@@ -200,6 +200,11 @@ export function toPageReadFixtureRows(sentQuery: SentQuery): unknown[] {
 		return [["written", FIXTURE_DATE, "owner-1", 0, null, ...topicColumns]]
 	}
 
+	// the topic that a Topic Post is on
+	if (text.startsWith('select "topic_id" from "topic_posts"')) {
+		return [["topic-1"]]
+	}
+
 	// the published Topic Post with its topic, its author with no provider photo, and its topic's saved counts
 	if (text.includes('from "topic_posts" inner join "topics"') && text.includes('"topic_posts"."id" = $1')) {
 		const topicPostRow = toSelectionRow(topicPostRowColumns.topicPost, {

@@ -26,6 +26,9 @@ type FakeInspectionRepository = {
 	// the first and latest pending pushes, and the last push Inspection's start
 	push?: { first: Date; latest: Date; lastStart: Date | null }
 
+	// when the sweep next checks the repository, unset for one it has not checked yet
+	nextInspectionCheckAt?: Date
+
 	// whether the repository holds a last read, which a scheduled Inspection is estimated against before it starts
 	hasReadBaseline?: boolean
 }
@@ -121,21 +124,53 @@ export function toReaderFailingFor(failingRepositoryId: number, error: Error): R
 	return fakeReader
 }
 
-// the Inspection Repositories after a read's cursor, by topic id, up to the read's limit if the query has one
-function toRepositoryPage(text: string, values: unknown[]): FakeInspectionRepository[] {
-	const sortedRepositories = fakeInspectionRepositories.toSorted((left, right) =>
-		left.topicId.localeCompare(right.topicId),
-	)
-	const afterTopicId = text.includes('"topic_repositories"."topic_id" >') ? String(values[0]) : ""
-	const pageRepositories = sortedRepositories.filter(({ topicId }) => topicId > afterTopicId)
-	return text.includes(" limit ") ? pageRepositories.slice(0, Number(values.at(-1))) : pageRepositories
+// bring forward the next check of a Topic's Inspection Repository, as a push, a failed Inspection, or a new schedule
+// does
+export function requestInspectionCheck(topicId: string): void {
+	const inspectionRepository = fakeInspectionRepositories.find((fakeRepository) => fakeRepository.topicId === topicId)
+	if (inspectionRepository) {
+		inspectionRepository.nextInspectionCheckAt = undefined
+	}
+}
+
+// the Inspection Repositories whose next check has come, less the ones the query names, the longest waiting first
+function toRepositoryPage(values: unknown[]): FakeInspectionRepository[] {
+	const [nowText, ...readTopicIds] = values.slice(0, -1)
+	const toCheckMs = ({ nextInspectionCheckAt }: FakeInspectionRepository): number =>
+		nextInspectionCheckAt?.getTime() ?? 0
+
+	// one page of the repositories to check now
+	return fakeInspectionRepositories
+		.filter((fakeRepository) => toCheckMs(fakeRepository) <= new Date(String(nowText)).getTime())
+		.filter(({ topicId }) => !readTopicIds.includes(topicId))
+		.toSorted((left, right) => toCheckMs(left) - toCheckMs(right) || left.topicId.localeCompare(right.topicId))
+		.slice(0, Number(values.at(-1)))
+}
+
+// store the next checks an update names after its own time: each Topic, the check its row stored, and the new check. a
+// row that stores another check keeps it
+function writeFakeNextChecks(values: unknown[]): void {
+	for (let i = 1; i < values.length; i += 3) {
+		const [topicId, storedNextInspectionCheckAt, nextInspectionCheckAt] = values.slice(i, i + 3)
+		const inspectionRepository = fakeInspectionRepositories.find((fakeRepository) => fakeRepository.topicId === topicId)
+
+		// a changed row is left alone
+		if (inspectionRepository && toStoredNextInspectionCheckAt(inspectionRepository) === storedNextInspectionCheckAt) {
+			inspectionRepository.nextInspectionCheckAt = new Date(String(nextInspectionCheckAt))
+		}
+	}
+}
+
+// a repository's stored next check as the page read returns it
+function toStoredNextInspectionCheckAt({ nextInspectionCheckAt }: FakeInspectionRepository): string | null {
+	return nextInspectionCheckAt?.toISOString() ?? null
 }
 
 // the queries of the stage, answered from the fake tables
 function answerQuery({ text, values }: SentQuery): unknown[][] {
-	// the Inspection Repositories that are not paused, and every Inspection of them
+	// the Inspection Repositories that are not paused
 	if (text.startsWith('select "topic_repositories"."topic_id", "topic_repositories"."owner_id"')) {
-		return toRepositoryPage(text, values).map((inspectionRepository) => [
+		return toRepositoryPage(values).map((inspectionRepository) => [
 			...[
 				inspectionRepository.topicId,
 				inspectionRepository.ownerId,
@@ -159,11 +194,29 @@ function answerQuery({ text, values }: SentQuery): unknown[][] {
 					]
 				: ["enterprise", null, null, null, null, inspectionRepository.scheduledFrequency ?? null]),
 			inspectionRepository.hasReadBaseline ?? false,
+			toStoredNextInspectionCheckAt(inspectionRepository),
 		])
 	}
-	if (text.startsWith('select "topic_id", "trigger"')) {
+
+	// the write of when a repository's commit was checked
+	if (text.startsWith('update "topic_repositories" set "commit_checked_at"')) {
+		const checkedRepository = fakeInspectionRepositories.find(({ topicId }) => values.includes(topicId))
+		if (checkedRepository) {
+			checkedRepository.commitCheckedAt = new Date(String(values[0]))
+		}
+		return []
+	}
+
+	// the write of each Topic's next check
+	if (text.startsWith('update "topic_repositories" set "next_inspection_check_at"')) {
+		writeFakeNextChecks(values)
+		return []
+	}
+
+	// each Topic's Inspections, newest first
+	if (text.startsWith('select "newest_inspections"."topic_id"')) {
 		return fakeInspections
-			.filter(({ topicId }) => values.includes(topicId))
+			.filter(({ topicId }) => (values[0] as string[]).includes(topicId))
 			.toSorted((left, right) => right.startedAt.getTime() - left.startedAt.getTime())
 			.map(({ topicId, trigger, status, startedAt, modulePaths }) => [
 				...[topicId, trigger, status, startedAt.toISOString(), modulePaths],

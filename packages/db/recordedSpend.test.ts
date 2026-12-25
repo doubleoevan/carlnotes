@@ -7,7 +7,7 @@ import { PLUS_USER_ACCESS_ROW, restoreConnectionPool, stubConnectionPool, toSqli
 import { db } from "./index"
 import { isMonthlyBudgetCutoffPassed } from "./monthlyBudgetCutoffs"
 import { type SpendQueryRows, withSpendQueryRows } from "./quotaTestFixtures"
-import { loadSpendByUserSince, loadSpendSince, monthlySpendDollars, toSpendCents } from "./recordedSpend"
+import { loadSpendSince, monthlySpendDollars, toSpendByUserQuery, toSpendCents } from "./recordedSpend"
 import { runWithRequestMemo } from "./requestMemo"
 import { saveTopicVideoWithSpend } from "./spends"
 
@@ -174,14 +174,24 @@ test("an Inspection counts once for the Topic's owner, even after the Topic is g
 	}
 })
 
-// a page of users' split spend is each user's own spend since the time, so a platform-sponsored Inspection, earlier
-// scans and chat, and another user's spend never reach a user's entry
-test("each user's scan, chat, and Inspection spend in a page of users match the user's own spend", async () => {
+// a page of users' spend is each user's own spend since the time, to the cent, so a platform-sponsored Inspection,
+// earlier scans and chat, and another user's spend never reach a user's row
+test("each user's spend in a page of users matches the user's own spend", async () => {
 	using spendDatabase = new Database(":memory:")
 	spendDatabase.exec(`
 		create table scans (owner_id text, started_at text, cost numeric);
 		create table chat_turns (user_id text, created_at text, cost numeric);
-		create table inspections (uses_free_public_inspection_allowance integer default 0, owner_id text, started_at text, cost numeric);
+		create table inspections (id text, uses_free_public_inspection_allowance integer default 0, owner_id text, started_at text, cost numeric);
+		create table episodes (id text, owner_id text, inspection_id text, created_at text, cost numeric);
+		create table topic_videos (episode_id text, created_at text, cost numeric, cost_in_spend_rows numeric);
+	`)
+
+	// the tables whose rows count as podcast episodes, Personal sources, topic images, and the rest
+	spendDatabase.exec(`
+		create table personal_source_distillation_spends (user_id text, created_at text, cost numeric);
+		create table topic_image_renders (user_id text, created_at text, cost numeric);
+		create table topic_post_discussions (user_id text, created_at text, cost numeric);
+		create table spends (uses_free_public_inspection_allowance integer default 0, kind text, user_id text, created_at text, cost numeric);
 	`)
 
 	// November's and October's rows for the two users on the page, and November's rows for a user off the page
@@ -191,30 +201,38 @@ test("each user's scan, chat, and Inspection spend in a page of users match the 
 		insert into chat_turns values ('owner','2026-11-01T01:00:00.000Z',0.5), ('member','2026-11-01T01:00:00.000Z',0.25),
 			('member','2026-11-01T01:00:00.000Z',0.25), ('member','2026-10-31T23:00:00.000Z',4),
 			('other-user','2026-11-01T01:00:00.000Z',3);
-		insert into inspections values (0,'owner','2026-11-01T01:00:00.000Z',1), (1,'owner','2026-11-01T01:00:00.000Z',2.5),
-			(0,'other-user','2026-11-01T01:00:00.000Z',5);
+		insert into inspections values ('billed',0,'owner','2026-11-01T01:00:00.000Z',1),
+			('sponsored',1,'owner','2026-11-01T01:00:00.000Z',2.5), ('other',0,'other-user','2026-11-01T01:00:00.000Z',5);
 	`)
 
-	// run the production SQL of the scan, chat, and Inspection sums against the rows, and read every other sum as empty
-	stubConnectionPool((sentQuery) => {
-		const fromTable = sentQuery.text.match(/ from "(\w+)"/)?.[1] ?? ""
-		return ["scans", "chat_turns", "inspections"].includes(fromTable) ? toSqliteRows(spendDatabase, sentQuery) : []
-	})
-	try {
-		// each entry holds its own user's November without the sponsored Inspection
-		const spendSince = new Date("2026-11-01T00:00:00Z")
-		const spendByUserId = await loadSpendByUserSince({ since: spendSince, userIds: ["owner", "member"] })
-		expect(spendByUserId).toEqual(
-			new Map([
-				["owner", { scanDollars: 1.25, chatDollars: 0.5, inspectionDollars: 1 }],
-				["member", { scanDollars: 0.75, chatDollars: 0.5, inspectionDollars: 0 }],
-			]),
-		)
+	// four costs of 0.4 cents, a film and a film spend row that count as podcast episodes, and a film spend row that
+	// bills no user
+	spendDatabase.exec(`
+		insert into episodes values ('billed','owner','billed','2026-11-02T00:00:00.000Z',0.004),
+			('sponsored','owner','sponsored','2026-11-02T00:00:00.000Z',6);
+		insert into topic_videos values ('billed','2026-11-02T00:00:00.000Z',3,1);
+		insert into personal_source_distillation_spends values ('owner','2026-11-02T00:00:00.000Z',0.004);
+		insert into topic_image_renders values ('owner','2026-11-02T00:00:00.000Z',0.004);
+		insert into topic_post_discussions values ('member','2026-11-02T00:00:00.000Z',0.3);
+		insert into spends (kind,user_id,created_at,cost) values ('topicVideoRender','owner','2026-11-02T00:00:00.000Z',1),
+			('urlAttachmentFetch','owner','2026-11-02T00:00:00.000Z',0.004), ('topicVideoRender',null,'2026-11-02T00:00:00.000Z',8);
+	`)
 
-		// each entry is the user's own spend since the time
-		for (const [userId, userSpend] of spendByUserId) {
-			const { scanDollars, chatDollars, inspectionDollars } = await loadSpendSince({ since: spendSince, userId })
-			expect(userSpend).toEqual({ scanDollars, chatDollars, inspectionDollars })
+	// run the production SQL against the rows
+	stubConnectionPool((sentQuery) => toSqliteRows(spendDatabase, sentQuery))
+	try {
+		const spendSince = new Date("2026-11-01T00:00:00Z")
+		const spendRows = await db.select().from(toSpendByUserQuery(spendSince, ["owner", "member"]))
+		expect(
+			spendRows.toSorted((firstSpendRow, secondSpendRow) => firstSpendRow.userId.localeCompare(secondSpendRow.userId)),
+		).toEqual([
+			{ userId: "member", scanCents: 75, chatCents: 50, inspectionCents: 0, totalCents: 155 },
+			{ userId: "owner", scanCents: 125, chatCents: 50, inspectionCents: 100, totalCents: 575 },
+		])
+
+		// each total is the user's own spend, rounded by kind as every budget comparison does
+		for (const { userId, totalCents } of spendRows) {
+			expect(totalCents).toBe(toSpendCents(await loadSpendSince({ since: spendSince, userId })))
 		}
 	} finally {
 		restoreConnectionPool()

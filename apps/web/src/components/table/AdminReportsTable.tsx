@@ -70,16 +70,12 @@ export function AdminReportsTable({
 	onResolved,
 }: {
 	reports: AdminReport[]
-	// the report the email linked to, shown first and highlighted
+	// the report the email linked to, which the first page starts with, highlighted
 	focusedReportId: string | null
 	onResolved: () => void
 }) {
-	// the linked report sorts to the top, then the rest newest first
-	const orderedReports = focusedReportId
-		? [...reports].sort((first, second) => Number(second.id === focusedReportId) - Number(first.id === focusedReportId))
-		: reports
 	const { pageRows, sort, pagination } = usePaginatedRowSort({
-		rows: orderedReports,
+		rows: reports,
 		valueByKey: reportSortValues,
 		initialPageSize: DEFAULT_PAGE_SIZE,
 	})

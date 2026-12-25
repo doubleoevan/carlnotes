@@ -220,9 +220,9 @@ export function toPackageIssuePage(
 	const issues: { id?: string; packageChange?: (typeof packageChanges)[number] }[] = []
 	for (const id of findingIds) {
 		// one issue per package change linked to the finding
-		const linked = byFinding.get(id)
-		if (linked) {
-			for (const packageChange of linked) {
+		const linkedPackageChanges = byFinding.get(id)
+		if (linkedPackageChanges) {
+			for (const packageChange of linkedPackageChanges) {
 				issues.push({ id, packageChange })
 			}
 		} else if (!issueTypes?.length || issueTypes.includes("stackHealth")) {
@@ -267,17 +267,32 @@ function groupPackageChanges(
 			continue
 		}
 		// a linked package change joins its finding's list
-		const linked = byFinding.get(packageChange.inspectionFindingId) ?? []
-		linked.push(packageChange)
-		byFinding.set(packageChange.inspectionFindingId, linked)
+		const linkedPackageChanges = byFinding.get(packageChange.inspectionFindingId) ?? []
+		linkedPackageChanges.push(packageChange)
+		byFinding.set(packageChange.inspectionFindingId, linkedPackageChanges)
 	}
 
 	return { byFinding, unlinkedPackageChanges }
 }
 
-/** Count the same rows the Issues table pages, including separate changes that share a finding. */
+/**
+ * Counts the package changes of the picked issue types that are linked to each finding. A finding with none has no
+ * entry.
+ */
+export function countPackageChangesByFinding(
+	packageChanges: PublishedPackageChangePage["inspectionPackageChanges"],
+	issueTypes?: InspectionIssueType[],
+): Map<string, number> {
+	const { byFinding } = groupPackageChanges(packageChanges, issueTypes, false)
+	return new Map([...byFinding].map(([findingId, linkedPackageChanges]) => [findingId, linkedPackageChanges.length]))
+}
+
+/**
+ * Counts the rows that the Issues table lists, one for each package change of a shared finding. A row without an id
+ * counts every finding of a status that no package change links.
+ */
 export function toPackageFilterCounts(
-	ordered: { id: string; status: InspectionFindingStatus }[],
+	findingCounts: { id?: string | null; status: InspectionFindingStatus; count?: number }[],
 	packageChanges: PublishedPackageChangePage["inspectionPackageChanges"],
 	includeUnlinkedPackageChanges: boolean,
 	statuses?: InspectionFindingStatus[],
@@ -288,16 +303,16 @@ export function toPackageFilterCounts(
 		undefined,
 		includeUnlinkedPackageChanges,
 	)
-	// one group per package change linked to each finding, or one for the finding alone
-	const groups = ordered.flatMap(({ id, status }) => {
-		const linked = byFinding.get(id)
-		return linked
-			? linked.map((row) => ({ status, types: row.packageChangeKinds, count: 1 }))
-			: [{ status, types: [], count: 1 }]
+	// one group per package change linked to each finding, or one for the findings alone
+	const findingGroups = findingCounts.flatMap(({ id, status, count = 1 }) => {
+		const linkedPackageChanges = id ? byFinding.get(id) : undefined
+		return linkedPackageChanges
+			? linkedPackageChanges.map((row) => ({ status, types: row.packageChangeKinds, count: 1 }))
+			: [{ status, types: [], count }]
 	})
 	// each unlinked package change counts as open
 	for (const packageChange of unlinkedPackageChanges) {
-		groups.push({ status: "open", types: packageChange.packageChangeKinds, count: 1 })
+		findingGroups.push({ status: "open", types: packageChange.packageChangeKinds, count: 1 })
 	}
-	return toInspectionFilterCounts(groups, statuses, issueTypes?.includes("stackHealth") ? undefined : issueTypes)
+	return toInspectionFilterCounts(findingGroups, statuses, issueTypes?.includes("stackHealth") ? undefined : issueTypes)
 }

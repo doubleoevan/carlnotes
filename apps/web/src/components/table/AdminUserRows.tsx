@@ -316,7 +316,7 @@ export function UserRow({
 			)}
 			{/* this user's topics subtable */}
 			{openSubtable === "topics" && (
-				<TopicsSubtableRow topics={userTopics} colSpan={ADMIN_TABLE_COLUMN_COUNT} onReloadPage={onReloadPage} />
+				<TopicsSubtableRow topics={userTopics} colSpan={ADMIN_TABLE_COLUMN_COUNT} onReloadPage={() => onReloadPage()} />
 			)}
 		</>
 	)

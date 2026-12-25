@@ -5,6 +5,7 @@
 import {
 	MADE_UP_SESSION_COOKIE,
 	toEdgeCacheFailure,
+	toFirstSitemapPaths,
 	toOwnerSharedPaths,
 	toSharedPaths,
 	toSitemapPages,
@@ -87,9 +88,16 @@ async function toTopicOwnerSharedPaths(topicId: string | undefined): Promise<str
 	return ownerUserId ? toOwnerSharedPaths(ownerUserId) : []
 }
 
-// find the listed pages in the live sitemap, and the paths to check from them and from the first Topic's owner
-const sitemapResponse = await fetchRead("/sitemap.xml", "the sitemap read")
-const sitemapPages = toSitemapPages(await sitemapResponse.text())
+// read the first live sitemap of each kind of public page
+const sitemapIndexResponse = await fetchRead("/sitemap.xml", "the sitemap index read")
+const sitemapDocuments: string[] = []
+for (const sitemapPath of toFirstSitemapPaths(await sitemapIndexResponse.text())) {
+	const sitemapResponse = await fetchRead(sitemapPath, `the read of ${sitemapPath}`)
+	sitemapDocuments.push(await sitemapResponse.text())
+}
+
+// find the pages they list, and the paths to check from them and from the first Topic's owner
+const sitemapPages = toSitemapPages(sitemapDocuments.join("\n"))
 const ownerSharedPaths = await toTopicOwnerSharedPaths(sitemapPages.topic?.topicId)
 const sharedPaths = [...toSharedPaths(sitemapPages), ...ownerSharedPaths, ...extraPaths]
 

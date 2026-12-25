@@ -16,7 +16,11 @@ import { db } from "@carlnotes/db"
 import { deletePodcastFeedCache } from "@carlnotes/db/podcastFeedCache"
 import { podcastEpisodeChapters, podcastEpisodes } from "@carlnotes/db/schema/podcast"
 import { topics } from "@carlnotes/db/schema/topics"
-import { clearVisitorPagesOfTopic } from "@carlnotes/db/visitorPageCaches"
+import {
+	clearVisitorPagesOfTopic,
+	loadTopicIdOfPodcastEpisode,
+	loadTopicPagesVersion,
+} from "@carlnotes/db/visitorPageCaches"
 import { removePodcastEpisode } from "@carlnotes/pipeline/podcast/removePodcastEpisode"
 import { zValidator } from "@hono/zod-validator"
 import { and, eq } from "drizzle-orm"
@@ -234,9 +238,15 @@ export const podcastEpisodesRoute = new Hono<AppEnv>()
 	.get("/episodes/:id/preview.png", async (context) => {
 		// respond 404 unless the podcast episode has published, and draw the card on its first request
 		const podcastEpisodeId = context.req.param("id")
+		const topicId = await loadTopicIdOfPodcastEpisode(podcastEpisodeId)
+		if (!topicId) {
+			return context.json({ error: "not found" }, 404)
+		}
+
+		// the cached lookup is keyed by the topic's page version, so a change to who may read the topic is a miss
 		const podcastEpisodeCardResponse = await toCardResponse({
 			context,
-			cardKey: `podcast-episode:${podcastEpisodeId}`,
+			cardKey: `podcast-episode:${podcastEpisodeId}:${await loadTopicPagesVersion(topicId)}`,
 			loadPreview: async () => {
 				const publishedPodcastEpisode = await loadPublishedPodcastEpisodeById(podcastEpisodeId)
 				return publishedPodcastEpisode

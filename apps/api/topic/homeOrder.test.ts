@@ -71,9 +71,9 @@ test("a new position moves the topic and clears the home's caches", async () => 
 	const { sentQueries, clearFeedCachesSpy } = stubFeaturedTopic(2)
 	expect((await sendTopicHomeOrder(1)).status).toBe(200)
 
-	// the topic leaves its position, then takes the new one
-	const orderWrites = sentQueries.filter(({ text }) => text.startsWith('update "topics" set "feature_order" = $1'))
-	expect(orderWrites.map(({ values }) => values[0])).toEqual([null, 1])
+	// one update writes the topic's new position
+	const orderWrites = sentQueries.filter(({ text }) => text.startsWith('update "topics" set "feature_order"'))
+	expect(orderWrites.map(({ values }) => values.slice(1))).toEqual([["topic-1", 1]])
 	expect(clearFeedCachesSpy).toHaveBeenCalledTimes(1)
 })
 
@@ -106,7 +106,7 @@ test("a batch of film moves writes each film and clears shared caches once", asy
 		if (text.startsWith('select "topic_videos"."id"')) {
 			return [["film-1", "ready", "published", "topic-1"]]
 		}
-		return text.includes('from "users"') ? [ADMIN_USER_ACCESS_ROW] : [[0]]
+		return text.includes('from "users"') ? [ADMIN_USER_ACCESS_ROW] : []
 	})
 	spyOn(edgeCache, "purgeHomeAtEdge").mockResolvedValue(undefined)
 	const clearFeedCachesSpy = spyOn(feedCaches, "clearSharedTopicFeedCaches").mockResolvedValue()
@@ -126,6 +126,8 @@ test("a batch of film moves writes each film and clears shared caches once", asy
 
 	// each film takes its position, and the shared caches are cleared after the batch alone
 	expect(homeOrderResponse.status).toBe(200)
-	expect(sentQueries.some(({ text }) => text.startsWith('update "topic_videos" set "home_order" = $1'))).toBe(true)
+	expect(
+		sentQueries.some(({ text }) => text.startsWith('update "topic_videos" set "home_order" = moved.position')),
+	).toBe(true)
 	expect(clearFeedCachesSpy).toHaveBeenCalledTimes(1)
 })

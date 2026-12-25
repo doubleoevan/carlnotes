@@ -1,4 +1,5 @@
 // the helpers for the topic page's reads: the gate, the scan history, and the owner, team, and invite fields
+
 import { toAvatarKeyVersion } from "@carlnotes/contracts/avatars"
 import { isDailyFrequency } from "@carlnotes/contracts/enums"
 import type { Invite } from "@carlnotes/contracts/invites"
@@ -6,8 +7,9 @@ import type { ProfileIdentity } from "@carlnotes/contracts/profiles"
 import type { TopicGateResponse, TopicResponse, TopicScan } from "@carlnotes/contracts/topics"
 import { db } from "@carlnotes/db"
 import { toDiscoverableRepositoryFilter } from "@carlnotes/db/contentFilters"
+import { dailyTopicIdsWithinLimit } from "@carlnotes/db/dailyTopicLimits"
 import { isMonthlyBudgetCutoffPassed } from "@carlnotes/db/monthlyBudgetCutoffs"
-import { dailyScanLimit, dailyTopicIdsWithinLimit } from "@carlnotes/db/quotas"
+import { dailyScanLimit } from "@carlnotes/db/quotas"
 import { teamMembers, teams } from "@carlnotes/db/schema/teams"
 import { teamTopics } from "@carlnotes/db/schema/teamTopics"
 import { topics } from "@carlnotes/db/schema/topics"

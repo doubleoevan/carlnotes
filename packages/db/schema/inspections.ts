@@ -223,6 +223,9 @@ export const inspectionRepositories = pgTable(
 		firstPushAt: timestamp("first_push_at", { withTimezone: true }),
 		latestPushAt: timestamp("latest_push_at", { withTimezone: true }),
 		lastPushInspectionAt: timestamp("last_push_inspection_at", { withTimezone: true }),
+		// when the sweep next checks whether a scheduled Inspection is due, null for a row it has not checked yet. a write
+		// that can make one due earlier sets it to the current time
+		nextInspectionCheckAt: timestamp("next_inspection_check_at", { withTimezone: true }),
 		githubGrantId: text("github_grant_id").references(() => githubRepositoryGrants.id, { onDelete: "restrict" }),
 		defaultBranch: text("default_branch").notNull(),
 		privateRepository: encryptedJson("private_repository").$type<{
@@ -272,6 +275,10 @@ export const inspectionRepositories = pgTable(
 			sql`${table.repositoryVisibility} = 'public' or ${table.modulePaths} is null`,
 		),
 		index("inspection_repository_grant_idx").on(table.githubGrantId),
+		// the Inspection Repositories the sweep checks, the longest waiting first
+		index("topic_repositories_next_check_idx")
+			.on(table.nextInspectionCheckAt.asc().nullsFirst(), table.topicId)
+			.where(sql`${table.pausedAt} is null`),
 		uniqueIndex("topic_repositories_owner_repository_kind_unique").on(
 			table.ownerId,
 			table.githubRepositoryId,

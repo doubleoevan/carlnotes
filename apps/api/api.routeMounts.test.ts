@@ -20,7 +20,10 @@ test("the chat room list and its mention count answer a visitor with nothing", a
 	stubRedisClient()
 	const roomsResponse = await apiRoute.request("/api/rooms")
 	expect(roomsResponse.status).toBe(200)
-	expect(await roomsResponse.json()).toEqual({ rooms: [] })
+	expect(await roomsResponse.json()).toEqual({ rooms: [], nextCursor: null })
+
+	// a cursor that no page returned is rejected
+	expect((await apiRoute.request("/api/rooms?cursor=nonsense")).status).toBe(400)
 
 	// the mention count, read on its own path
 	const mentionCountResponse = await apiRoute.request("/api/rooms/mention-count")

@@ -148,15 +148,19 @@ test("a token's delete clears its cached check and the listener's cached podcast
 	// the listener's two cached feeds and the token's cached check, beside another listener's feed
 	const storedValueByKey = stubRedisClient()
 
-	const listenerKeys = ["podcast-feed:topic-1:listener", "podcast-video-feed:topic-1:listener"]
-	for (const key of [...listenerKeys, "podcast-feed-token:token-1", "podcast-video-feed:topic-1:other-listener"]) {
+	const listenerKeys = ["gzipped-podcast-feed:topic-1:listener", "gzipped-podcast-video-feed:topic-1:listener"]
+	for (const key of [
+		...listenerKeys,
+		"podcast-feed-token:token-1",
+		"gzipped-podcast-video-feed:topic-1:other-listener",
+	]) {
 		storedValueByKey.set(key, "{}")
 	}
 
 	// the delete returns the token's row
 	stubConnectionPool((sentQuery) => (sentQuery.text.startsWith("delete") ? [["token-1"]] : []))
 	await deletePodcastFeedToken({ topicId: "topic-1", userId: "listener" })
-	expect([...storedValueByKey.keys()]).toEqual(["podcast-video-feed:topic-1:other-listener"])
+	expect([...storedValueByKey.keys()]).toEqual(["gzipped-podcast-video-feed:topic-1:other-listener"])
 })
 
 test.each(["private", "invite"] as const)(
@@ -192,7 +196,7 @@ test("Tech Stack feeds ignore earlier cached copies and withhold both formats af
 
 	// a public Tech Stack feed is built again over a cached copy in each format
 	for (const format of ["audio", "video"] as const) {
-		const key = format === "audio" ? "podcast-feed:topic-1:public" : "podcast-video-feed:topic-1:public"
+		const key = format === "audio" ? "gzipped-podcast-feed:topic-1:public" : "gzipped-podcast-video-feed:topic-1:public"
 		cache.set(key, JSON.stringify({ ...renderedPodcastFeed, xml: "restricted-marker" }))
 		const result = await loadRenderedPodcastFeed({ topic, listener: null, format })
 		expect(result.xml).toContain("Updated package")
@@ -230,31 +234,49 @@ test("a feed of 101 podcast episodes is cached, so a second request reads no row
 	expect(loadPublishedRowsSpy).toHaveBeenCalledTimes(1)
 	expect(secondPodcastFeed).toEqual(firstPodcastFeed)
 	expect(secondPodcastFeed.xml.match(/<item>/g)).toHaveLength(101)
-	expect(storedValueByKey.has("podcast-feed:topic-1:listener")).toBe(true)
-	expect(storedValueByKey.has("podcast-feed:topic-1:public")).toBe(false)
+	expect(storedValueByKey.has("gzipped-podcast-feed:topic-1:listener")).toBe(true)
+	expect(storedValueByKey.has("gzipped-podcast-feed:topic-1:public")).toBe(false)
 })
 
-test("a feed whose xml is larger than the byte limit lists every podcast episode and is not stored", async () => {
-	// 300 podcast episodes with long descriptions, between 256 KiB and 1 MiB of xml, requested twice
+test("a feed of 1,000 podcast episodes past 256 KiB of xml is stored compressed and read once", async () => {
+	// podcast episodes with long descriptions, requested twice
 	const storedValueByKey = stubRedisClient()
 	const podcastEpisodeDescription = "Carl and Vienna read the week's findings on espresso grinders. ".repeat(8)
 	const loadPublishedRowsSpy = spyOn(episodeRows, "loadPublishedPodcastEpisodeRows").mockResolvedValue(
-		toDailyPodcastEpisodeRows(300, new Date("2026-10-01T09:00:00Z")).map((podcastEpisodeRow) => ({
+		toDailyPodcastEpisodeRows(1000, new Date("2026-10-01T09:00:00Z")).map((podcastEpisodeRow) => ({
 			...podcastEpisodeRow,
 			description: podcastEpisodeDescription,
+		})),
+	)
+	const largePodcastFeed = await loadRenderedPodcastFeed({ topic: publicTopic, listener: null })
+	const cachedPodcastFeed = await loadRenderedPodcastFeed({ topic: publicTopic, listener: null })
+
+	// the second request returns the same feed from Redis, which holds fewer bytes than the xml
+	expect(Buffer.byteLength(largePodcastFeed.xml)).toBeGreaterThan(256 * 1024)
+	expect(cachedPodcastFeed).toEqual(largePodcastFeed)
+	expect(cachedPodcastFeed.xml.match(/<item>/g)).toHaveLength(1000)
+	expect(loadPublishedRowsSpy).toHaveBeenCalledTimes(1)
+	expect(storedValueByKey.get("gzipped-podcast-feed:topic-1:public")?.length).toBeLessThan(256 * 1024)
+})
+
+test("a feed whose compressed xml is larger than the byte limit is built for each request", async () => {
+	// 300 podcast episodes whose random descriptions do not compress, requested twice
+	const storedValueByKey = stubRedisClient()
+	const loadPublishedRowsSpy = spyOn(episodeRows, "loadPublishedPodcastEpisodeRows").mockResolvedValue(
+		toDailyPodcastEpisodeRows(300, new Date("2026-10-01T09:00:00Z")).map((podcastEpisodeRow) => ({
+			...podcastEpisodeRow,
+			description: Buffer.from(crypto.getRandomValues(new Uint8Array(1500))).toString("hex"),
 		})),
 	)
 	const largePodcastFeed = await loadRenderedPodcastFeed({ topic: publicTopic, listener: null })
 	const rebuiltPodcastFeed = await loadRenderedPodcastFeed({ topic: publicTopic, listener: null })
 
 	// each request builds the feed, the etag and its modified time stay, and only the version is stored
-	expect(Buffer.byteLength(largePodcastFeed.xml)).toBeGreaterThan(256 * 1024)
-	expect(Buffer.byteLength(largePodcastFeed.xml)).toBeLessThan(1024 * 1024)
 	expect(largePodcastFeed.xml.match(/<item>/g)).toHaveLength(300)
 	expect(loadPublishedRowsSpy).toHaveBeenCalledTimes(2)
 	expect(rebuiltPodcastFeed.etag).toBe(largePodcastFeed.etag)
 	expect(rebuiltPodcastFeed.lastModifiedMs).toBe(largePodcastFeed.lastModifiedMs)
-	expect([...storedValueByKey.keys()]).toEqual(["podcast-feed:topic-1:public:version"])
+	expect([...storedValueByKey.keys()]).toEqual(["gzipped-podcast-feed:topic-1:public:version"])
 })
 
 test("publishing a podcast episode refreshes a cached feed of 101 podcast episodes", async () => {

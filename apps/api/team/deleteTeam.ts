@@ -12,6 +12,7 @@ import { rebuildPlatformDashboard } from "@carlnotes/pipeline/dashboardRebuild"
 import { toTeamAvatarCacheTag } from "@carlnotes/server/edgePurge"
 import { and, eq } from "drizzle-orm"
 import { isLeaderRole } from "../authorization"
+import { trackBackgroundWork } from "../backgroundWork"
 import { deleteChatRoomAttachmentRows } from "../chat/roomAttachments"
 import { clearOwnTopicUpdates } from "../news/topicUpdatesCaches"
 import { loadUsername } from "../usernames"
@@ -62,11 +63,14 @@ export async function deleteTeam(userId: string, teamId: string): Promise<Delete
 		return updateTeamLeader(userId, teamId)
 	}
 
-	// delete the team's stored objects once the row is gone, clear the caller's own news that showed the team's topics
-	// and the team's page copy, and purge it from the edge
-	await Promise.all([deleteStoredObjects(deletedTeamObjectKeys), clearOwnTopicUpdates(userId)])
+	// delete the team's stored objects once the row is gone, without waiting for the deletes. a failed delete stays
+	// recorded as pending
+	trackBackgroundWork(deleteStoredObjects(deletedTeamObjectKeys))
+
+	// clear the caller's own news that showed the team's topics and the team's page copy, and purge it from the edge
+	await clearOwnTopicUpdates(userId)
 	await rebuildPlatformDashboard(true)
-	await purgeDeletedTeamAtEdge(teamId)
+	await purgeDeletedTeamsAtEdge([teamId])
 	return { status: "deleted" }
 }
 
@@ -138,13 +142,13 @@ export async function deleteTeamRow(transaction: DbTransaction, teamId: string):
 }
 
 /**
- * Clears a deleted team's page and Team Dashboard copies, then purges its avatar, its page, and its Team Dashboard
- * from the edge in one request.
+ * Clears deleted teams' page and Team Dashboard copies, then purges their avatars, pages, and Team Dashboards from the
+ * edge in one call.
  */
-export function purgeDeletedTeamAtEdge(teamId: string): Promise<void> {
+export function purgeDeletedTeamsAtEdge(teamIds: string[]): Promise<void> {
 	return clearPages({
-		teamIds: [teamId],
-		dashboardSubjects: [{ dashboardKind: "teamDashboard", subjectId: teamId }],
-		extraCacheTags: [toTeamAvatarCacheTag(teamId)],
+		teamIds,
+		dashboardSubjects: teamIds.map((teamId) => ({ dashboardKind: "teamDashboard", subjectId: teamId })),
+		extraCacheTags: teamIds.map(toTeamAvatarCacheTag),
 	})
 }

@@ -120,7 +120,7 @@ async function loadNoteComments({
 
 	// the page oldest first, and the cursor at its oldest comment if older ones remain
 	const { pageRows: pageNoteCommentRows, nextCursor } = toTimedRowPage({
-		lookaheadRows: noteCommentRows,
+		pageRowsPlusOne: noteCommentRows,
 		pageSize: NOTE_COMMENTS_PAGE_SIZE,
 	})
 	const comments = pageNoteCommentRows.reverse().map((noteCommentRow) => toNoteComment(noteCommentRow, userId))

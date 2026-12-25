@@ -6,10 +6,10 @@ import { db } from "@carlnotes/db"
 import { memoizeInRequest, memoizeRowsById } from "@carlnotes/db/requestMemo"
 import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
 import { topics } from "@carlnotes/db/schema/topics"
+import { loadTopicSubscriptionStartDates } from "@carlnotes/db/topicPermissions"
 import { isAfterSubscriberActivation } from "@carlnotes/db/topicSubscriptions"
 import { isPodcastEpisodeRecordingConfigured } from "@carlnotes/server/podcastEpisodeSettings"
 import { and, desc, eq, inArray, sql } from "drizzle-orm"
-import { topicSubscriptionStartDates } from "../topic/subscriptionStartDates"
 import { podcastEpisodeColumns, type TopicRow } from "./podcastEpisodeRows"
 import { loadPodcastEpisodeSummaries, loadPodcastEpisodes, type PodcastEpisodeRowTopic } from "./podcastEpisodeShapes"
 
@@ -119,7 +119,7 @@ export async function loadLatestPodcastEpisodeRowTopics(
 				.where(inArray(topics.id, missingTopicIds))
 			return new Map(missingPodcastEpisodeRows.map((row) => [row.podcastEpisodeRow.topicId ?? "", row]))
 		}).then((podcastEpisodeRowByTopicId) => [...podcastEpisodeRowByTopicId.values()]),
-		topicSubscriptionStartDates(topicRows, userId),
+		loadTopicSubscriptionStartDates(userId, topicRows),
 	])
 
 	// keep each newest podcast episode that the user may listen to, with its topic

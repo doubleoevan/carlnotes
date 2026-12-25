@@ -2,9 +2,9 @@
 // a session is stored under its token as { session, user }, and active-sessions-<userId> lists a user's tokens
 
 import { HOUR_MS } from "@carlnotes/contracts/time"
-import { eq } from "drizzle-orm"
+import { and, asc, eq, gt, inArray, lt, type SQL } from "drizzle-orm"
 import { db } from "./index"
-import { deleteRedisKeys, readRedisJson, replaceRedisJson, saveRedisJson } from "./redis"
+import { deleteRedisKeys, readRedisJson, readRedisJsonBatch, replaceRedisJson, saveRedisJson } from "./redis"
 import { sessions, users } from "./schema/users"
 
 // one entry of a user's active-sessions list, in the shape that Better Auth writes
@@ -20,6 +20,9 @@ type RefreshedSession = { token: string; userId: string; expiresAt: Date }
 // takes far less
 const SESSIONS_REVOKED_MS = HOUR_MS
 
+// how many expired sessions one sweep deletes
+const EXPIRED_SESSION_BATCH_SIZE = 1000
+
 // how a users row is read. a test passes a fake
 type LoadUserRow = (userId: string) => Promise<unknown>
 
@@ -34,23 +37,40 @@ export async function refreshSessionUser(userId: string, loadUser: LoadUserRow =
 		return
 	}
 
-	// every session token that the user holds
-	const sessionTokens = await loadSessionTokens(userId)
+	// the stored sessions of every token that the user holds and that has not expired
+	const sessionTokens = await loadSessionTokens(userId, gt(sessions.expiresAt, new Date()))
+	const storedSessionByToken = await readRedisJsonBatch<StoredSession>(sessionTokens)
 
-	// rewrite each stored session with the fresh row and keep the session's expiry.
+	// rewrite the stored sessions together with the fresh row and keep each session's expiry.
 	// a session deleted since the read stays deleted
-	for (const sessionToken of sessionTokens) {
-		const storedSession = await readRedisJson<StoredSession>(sessionToken)
-		const ttlMs = storedSession ? new Date(storedSession.session.expiresAt).getTime() - Date.now() : 0
-		if (storedSession && ttlMs > 0) {
-			await replaceRedisJson({ key: sessionToken, value: { ...storedSession, user: userRow }, ttlMs })
-		}
-	}
+	await Promise.all(
+		[...storedSessionByToken].map(async ([sessionToken, storedSession]) => {
+			const ttlMs = new Date(storedSession.session.expiresAt).getTime() - Date.now()
+			if (ttlMs > 0) {
+				await replaceRedisJson({ key: sessionToken, value: { ...storedSession, user: userRow }, ttlMs })
+			}
+		}),
+	)
+}
+
+/**
+ * Deletes one batch of expired sessions, oldest first.
+ */
+export async function deleteExpiredSessions(now: Date): Promise<void> {
+	const expiredSessions = db
+		.select({ id: sessions.id })
+		.from(sessions)
+		.where(lt(sessions.expiresAt, now))
+		.orderBy(asc(sessions.expiresAt))
+		.limit(EXPIRED_SESSION_BATCH_SIZE)
+
+	// delete that batch in the same statement
+	await db.delete(sessions).where(inArray(sessions.id, expiredSessions))
 }
 
 /**
  * Deletes the user's Redis sessions and active-sessions list. Returns false if Redis is unreachable.
- * The session tokens come from Postgres, which keeps every session. A token that the list missed is deleted too.
+ * The session tokens come from Postgres, which keeps every live session. A token that the list missed is deleted too.
  * The user's sessions are marked as revoked first, so cacheSession stores none of them while the mark lasts.
  */
 export async function revokeUserSessions(userId: string): Promise<boolean> {
@@ -109,9 +129,13 @@ async function loadUserRow(userId: string): Promise<unknown> {
 	return userRow
 }
 
-// every session token that the user holds, read from Postgres, which keeps every session
-async function loadSessionTokens(userId: string): Promise<string[]> {
-	const sessionRows = await db.select({ token: sessions.token }).from(sessions).where(eq(sessions.userId, userId))
+// every session token that the user holds and the filter keeps, read from Postgres, which keeps every session until the
+// sweep deletes it as expired
+async function loadSessionTokens(userId: string, sessionFilter?: SQL): Promise<string[]> {
+	const sessionRows = await db
+		.select({ token: sessions.token })
+		.from(sessions)
+		.where(and(eq(sessions.userId, userId), sessionFilter))
 	return sessionRows.map((sessionRow) => sessionRow.token)
 }
 

@@ -36,7 +36,7 @@ import { loadTopicPostPreview, toTopicPostPreviewCard } from "../share/preview"
 import { toTermsOutdatedResponse } from "../termsAcceptance"
 import { clearHomeCaches } from "../topic/homeOrder"
 import { setLinkTopicPostImage } from "./linkTopicPostImage"
-import { toLinkTopicPostModerationTexts, toTopicPostLinkFields } from "./linkTopicPosts"
+import { countTopicPostPublishToday, toLinkTopicPostModerationTexts, toTopicPostLinkFields } from "./linkTopicPosts"
 import { purgeTopicPostBodyImagesAtEdge, toTopicPostBodyImageCacheTags } from "./topicPostBodyImages"
 import { loadTopicPostCardsPage } from "./topicPostCards"
 import { respondWithTopicPostEditPublish, startTopicPostWorkflowBestEffort } from "./topicPostEditPublish"
@@ -226,7 +226,7 @@ export const topicPostsRoute = new Hono<AppEnv>()
 		}
 
 		// the publish counts against the day before a link Topic Post's article page is screened and its text is classified
-		if (!(await countSocialWriteToday(userId, "topicPost"))) {
+		if (!(await countTopicPostPublishToday(context, userId, topicPost))) {
 			return toLimitReachedResponse(context)
 		}
 

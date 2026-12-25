@@ -1,21 +1,21 @@
 import { authClient } from "@carlnotes/client/authClient"
 import { fetchAdminConsole, fetchFixPromptModelRecommendations } from "@carlnotes/client/billingClient"
 import { fetchAdminReports } from "@carlnotes/client/reportClient"
-import type { AdminConsoleResponse, AdminInspectionWeekRow, AdminTotals } from "@carlnotes/contracts/admin"
+import type { AdminConsoleResponse, AdminInspectionWeekRow } from "@carlnotes/contracts/admin"
 import { isAdminRole, isPaidPlan, plans } from "@carlnotes/contracts/enums"
 import type { FixPromptModelRecommendationRow } from "@carlnotes/contracts/fixPrompts"
-import { DEFAULT_PAGE_SIZE } from "@carlnotes/contracts/pagination"
-import { PLAN_NAMES } from "@carlnotes/contracts/plans"
+import { DEFAULT_PAGE_SIZE, type TableQuery } from "@carlnotes/contracts/pagination"
 import { type ProfileIdentity, toSessionProfileIdentity } from "@carlnotes/contracts/profiles"
-import type { AdminReport } from "@carlnotes/contracts/reports"
+import type { AdminReportsResponse } from "@carlnotes/contracts/reports"
 import { useStableCallback } from "@carlnotes/core/hooks/useStableCallback"
-import { useTablePage } from "@carlnotes/core/hooks/useTablePage"
-import { toBytesLabel, toCentsLabel, toSectionCountLabel } from "@carlnotes/core/lib/labels"
+import { TablePageContext, useTablePage } from "@carlnotes/core/hooks/useTablePage"
+import { toSectionCountLabel } from "@carlnotes/core/lib/labels"
 import { setOpenReportCount } from "@carlnotes/core/stores/openReportStore"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { Settings, ShieldUser } from "lucide-react"
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
+import { AdminTotalSummaries } from "@/components/admin/AdminTotalSummaries"
 import { DailySpendCutoffsCard } from "@/components/admin/DailySpendCutoffsCard"
 import { FixPromptModelRecommendationsCard } from "@/components/admin/FixPromptModelRecommendationsCard"
 import { InspectionModelInventory } from "@/components/admin/InspectionModelInventory"
@@ -34,7 +34,6 @@ import { AdminUsersTable } from "@/components/table/AdminUsersTable"
 import { usePageTitle } from "@/hooks/usePageTitle"
 import { useSearchParams } from "@/hooks/useSearchParams"
 import {
-	HIGHLIGHTED_CARD_CLASS,
 	HIGHLIGHTED_PAGE_BUTTON_CLASS,
 	PAGE_CLASS,
 	PAGE_HEADER_CLASS,
@@ -54,8 +53,13 @@ export function AdminPage() {
 	const [isManagingAdmins, setIsManagingAdmins] = useState(false)
 	// the Blocks card narrows the users table to the users under an admin block
 	const [isShowingAdminBlockedUsers, setIsShowingAdminBlockedUsers] = useState(false)
-	// the open reports, and the one the report email linked to
-	const [reports, setReports] = useState<AdminReport[]>([])
+	// the shown page of open reports with the query that read it, and the report that the report email linked to
+	const reportTable = useTablePage(DEFAULT_PAGE_SIZE)
+	const [reportsPage, setReportsPage] = useState<AdminReportsResponse & { query?: TableQuery }>({
+		reports: [],
+		openReportCount: 0,
+	})
+	const { reports, openReportCount } = reportsPage
 	const focusedReportId = useSearchParams().get("report")
 
 	// the Fix Prompt model recommendations, null until they load
@@ -68,8 +72,7 @@ export function AdminPage() {
 			.catch(() => toast.error("Couldn't load the Fix Prompt model recommendations."))
 	}, [])
 
-	// load the console payload, the open reports, and the model recommendations, and again after a deletion or
-	// resolution
+	// load the console payload, and again after a deletion or resolution
 	const userTable = useTablePage(DEFAULT_PAGE_SIZE)
 	const teamTable = useTablePage(DEFAULT_PAGE_SIZE)
 	const userQuery = userTable.query
@@ -78,18 +81,18 @@ export function AdminPage() {
 	const readTables = useCallback(() => {
 		// A second edit supersedes any remaining pages from the last refresh.
 		consoleRequest.current?.abort()
-		const controller = new AbortController()
-		consoleRequest.current = controller
-		fetchAdminConsole(controller.signal, userQuery, teamQuery, isShowingAdminBlockedUsers)
-			.then((result) => {
-				if (!controller.signal.aborted) {
+		const consoleAbortController = new AbortController()
+		consoleRequest.current = consoleAbortController
+		fetchAdminConsole(consoleAbortController.signal, userQuery, teamQuery, isShowingAdminBlockedUsers)
+			.then((loadedConsole) => {
+				if (!consoleAbortController.signal.aborted) {
 					consoleRequest.current = null
 					setIsForbidden(false)
-					setAdminConsole(result)
+					setAdminConsole(loadedConsole)
 				}
 			})
 			.catch(() => {
-				if (!controller.signal.aborted) {
+				if (!consoleAbortController.signal.aborted) {
 					setIsForbidden(true)
 				}
 			})
@@ -101,25 +104,47 @@ export function AdminPage() {
 		return () => consoleRequest.current?.abort()
 	}, [readTables, session])
 
-	const loadReportsAndModelRecommendations = useCallback(() => {
-		fetchAdminReports()
-			.then((openReports) => {
-				setReports(openReports)
-				setOpenReportCount(openReports.length)
+	// load one page of the open reports. a failed read keeps the page that is shown
+	const reportQuery = reportTable.query
+	const reportsRequest = useRef<AbortController | null>(null)
+	const readReports = useCallback(() => {
+		reportsRequest.current?.abort()
+		const reportsAbortController = new AbortController()
+		reportsRequest.current = reportsAbortController
+		fetchAdminReports({
+			table: reportQuery,
+			focusedReportId: focusedReportId ?? undefined,
+			signal: reportsAbortController.signal,
+		})
+			.then((loadedReportsPage) => {
+				if (!reportsAbortController.signal.aborted) {
+					setReportsPage({ ...loadedReportsPage, query: reportQuery })
+					setOpenReportCount(loadedReportsPage.openReportCount)
+				}
 			})
-			.catch(() => setReports([]))
-		loadModelRecommendations()
-	}, [loadModelRecommendations])
+			.catch(() => {
+				if (!reportsAbortController.signal.aborted) {
+					toast.error("Couldn't load the reports.")
+				}
+			})
+	}, [reportQuery, focusedReportId])
+	useEffect(() => {
+		if (session) {
+			readReports()
+		}
+		return () => reportsRequest.current?.abort()
+	}, [readReports, session])
 
 	useEffect(() => {
 		if (session) {
-			loadReportsAndModelRecommendations()
+			loadModelRecommendations()
 		}
-	}, [session, loadReportsAndModelRecommendations])
+	}, [session, loadModelRecommendations])
 	// A save can finish after the tables have moved to another page.
 	const loadConsole = useStableCallback((): void => {
 		readTables()
-		loadReportsAndModelRecommendations()
+		readReports()
+		loadModelRecommendations()
 	})
 
 	// refresh the whole console only when a deletion affects other rows and totals
@@ -191,7 +216,7 @@ export function AdminPage() {
 	if (!adminConsole) {
 		return (
 			<main className={ADMIN_PAGE_CLASS}>
-				<AdminPageHeader user={toSessionProfileIdentity(session.user)} openReportCount={reports.length}>
+				<AdminPageHeader user={toSessionProfileIdentity(session.user)} openReportCount={openReportCount}>
 					<div aria-hidden="true" className={cn(SKELETON_SHAPE_CLASS, "h-9 w-40 rounded-md")} />
 				</AdminPageHeader>
 				<div className="px-safe mt-6">
@@ -204,14 +229,14 @@ export function AdminPage() {
 	const { userTotals, teamTotals } = adminConsole
 	return (
 		<main className={ADMIN_PAGE_CLASS}>
-			<AdminPageHeader user={toSessionProfileIdentity(session.user)} openReportCount={reports.length}>
+			<AdminPageHeader user={toSessionProfileIdentity(session.user)} openReportCount={openReportCount}>
 				<Button className={HIGHLIGHTED_PAGE_BUTTON_CLASS} onClick={() => setIsManagingAdmins(true)}>
 					<Settings className="size-4" />
 					Manage admins
 				</Button>
 			</AdminPageHeader>
 			<div className="px-safe">
-				<TotalSummaries
+				<AdminTotalSummaries
 					totals={adminConsole.totals}
 					planCounts={adminConsole.planCounts}
 					teamCount={teamTotals.teamCount}
@@ -225,8 +250,10 @@ export function AdminPage() {
 				{/* the sections as accordions */}
 				<Accordion type="multiple" defaultValue={["reports", "users", "teams"]} className="mt-4">
 					{/* the open reports, resolved from here */}
-					<AccordionSection value="reports" title="Reports" countLabel={toSectionCountLabel(reports.length, "report")}>
-						<AdminReportsTable reports={reports} focusedReportId={focusedReportId} onResolved={loadConsole} />
+					<AccordionSection value="reports" title="Reports" countLabel={toSectionCountLabel(openReportCount, "report")}>
+						<TablePageContext value={reportTable.controls(openReportCount, reportsPage.query)}>
+							<AdminReportsTable reports={reports} focusedReportId={focusedReportId} onResolved={loadConsole} />
+						</TablePageContext>
 					</AccordionSection>
 					<AccordionSection value="users" title="Users" countLabel={toSectionCountLabel(userTotals.userCount, "user")}>
 						<AdminUsersTable
@@ -324,40 +351,6 @@ function AdminPageHeader({
 	)
 }
 
-// the platform totals: user counts per plan, the team count, storage, this month's cost, net revenue, and contribution
-function TotalSummaries({
-	totals,
-	planCounts,
-	teamCount,
-	adminBlockedUserCount,
-	isShowingAdminBlockedUsers,
-	onToggleAdminBlockedUsers,
-}: {
-	totals: AdminTotals
-	planCounts: number[]
-	teamCount: number
-	adminBlockedUserCount: number
-	isShowingAdminBlockedUsers: boolean
-	onToggleAdminBlockedUsers: () => void
-}) {
-	return (
-		<div className="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-7">
-			<PlanCountCard label="Users" counts={planCounts} />
-			<TotalCard label="Teams" figure={String(teamCount)} />
-			<TotalCard label="Storage" figure={toBytesLabel(totals.attributedBytes)} />
-			<TotalCard label="Cost this month" figure={toCentsLabel(totals.monthVariableCostCents)} />
-			{/* the web billing provider's revenue alone. a store's revenue is read in RevenueCat's dashboard */}
-			<TotalCard label="Net web revenue" figure={toCentsLabel(totals.netRevenueCents)} />
-			<TotalCard label="Contribution" figure={toCentsLabel(totals.contributionCents)} />
-			<AdminBlockedUsersCard
-				adminBlockedUserCount={adminBlockedUserCount}
-				isPressed={isShowingAdminBlockedUsers}
-				onToggle={onToggleAdminBlockedUsers}
-			/>
-		</div>
-	)
-}
-
 // summarize the cutoffs, limit, alert, and permissions in the Limits header
 function toLimitsSectionCountLabel(cutoffCount: number): string {
 	return [toSectionCountLabel(cutoffCount, "cutoff"), "1 limit", "1 alert", "4 permissions"].join(" · ")
@@ -368,58 +361,5 @@ function toInspectionCount(inspectionWeeks: AdminInspectionWeekRow[]): number {
 	return inspectionWeeks.reduce(
 		(inspectionCount, inspectionWeek) => inspectionCount + inspectionWeek.inspectionCount,
 		0,
-	)
-}
-
-// a card counting something per plan, one row per plan in order
-function PlanCountCard({ label, counts }: { label: string; counts: number[] }) {
-	return (
-		<div className="bg-card rounded-lg border p-3 shadow-raised">
-			<div className="text-muted-foreground text-xs">{label}</div>
-			<div className="mt-1 space-y-0.5 text-sm">
-				{plans.map((plan, index) => (
-					<div key={plan} className="flex justify-between gap-2">
-						<span>{PLAN_NAMES[plan]}</span>
-						<span className="font-semibold">{counts[index] ?? 0}</span>
-					</div>
-				))}
-			</div>
-		</div>
-	)
-}
-
-// the count of users under an admin block, a toggle that filters the users table to them
-function AdminBlockedUsersCard({
-	adminBlockedUserCount,
-	isPressed,
-	onToggle,
-}: {
-	adminBlockedUserCount: number
-	isPressed: boolean
-	onToggle: () => void
-}) {
-	return (
-		<button
-			type="button"
-			onClick={onToggle}
-			aria-pressed={isPressed}
-			className={cn(
-				"bg-card flex flex-col rounded-lg border p-3 text-left shadow-raised",
-				isPressed ? HIGHLIGHTED_CARD_CLASS : "hover:border-primary/50",
-			)}
-		>
-			<div className="text-muted-foreground text-xs">Blocks</div>
-			<div className="mt-1 font-semibold">{adminBlockedUserCount}</div>
-		</button>
-	)
-}
-
-// a card with a labeled summary figure
-function TotalCard({ label, figure }: { label: string; figure: string }) {
-	return (
-		<div className="bg-card rounded-lg border p-3 shadow-raised">
-			<div className="text-muted-foreground text-xs">{label}</div>
-			<div className="mt-1 font-semibold">{figure}</div>
-		</div>
 	)
 }

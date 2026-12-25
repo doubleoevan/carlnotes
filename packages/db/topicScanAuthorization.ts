@@ -10,9 +10,10 @@ import {
 	userTopicLimit,
 } from "@carlnotes/contracts/plans"
 import { count, eq } from "drizzle-orm"
+import { toOwnedDailyTopicFilter } from "./dailyTopicLimits"
 import { type DbHandle, db } from "./index"
 import { isMonthlyBudgetCutoffPassed } from "./monthlyBudgetCutoffs"
-import { loadBillingAccess, loadUserAccess, scansToday, toOwnedDailyTopicFilter } from "./quotas"
+import { loadBillingAccess, loadUserAccess, scansToday } from "./quotas"
 import { monthlySpendDollars, toSpendCents } from "./recordedSpend"
 import { topics } from "./schema/topics"
 

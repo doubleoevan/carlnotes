@@ -4,16 +4,20 @@
 import { toCanonicalUrl } from "@carlnotes/contracts/canonicalUrl"
 import { type ChatLinkPreview, toUrlOnlyLinkPreview } from "@carlnotes/contracts/chat"
 import type { TopicPostKind } from "@carlnotes/contracts/enums"
+import { PENDING_WAIT_HEADER, toPendingWait } from "@carlnotes/contracts/pendingWork"
 import {
 	type LinkTopicPostRejection,
 	type TopicPostSavePayload,
 	toLinkTopicPostUrl,
 } from "@carlnotes/contracts/topicPosts"
+import { countSocialWriteToday } from "@carlnotes/db/socialLimits"
 import { screenLinkTopicPostPage } from "@carlnotes/pipeline/topicPosts/linkTopicPostScreen"
 import { toFetchableUrl } from "@carlnotes/server/publicFetch"
 import type { Context } from "hono"
 import { loadOrFetchLinkPreview, loadStoredLinkPreview } from "../chat/linkPreviews"
 import type { AppEnv } from "../currentUser"
+import { toPendingResponse } from "../pendingResponse"
+import { isLinkTopicPostScreenStored, waitForLinkTopicPostScreen } from "./linkTopicPostScreenWait"
 import { toSpentBudgetResponse } from "./topicPostRejections"
 import type { TopicPostRow } from "./topicPosts"
 
@@ -75,14 +79,33 @@ export async function loadLinkTopicPostPreview(
 }
 
 /**
+ * Counts a publish against the author's day and returns whether it is within the day's limit. The polls of one publish
+ * count once.
+ */
+export async function countTopicPostPublishToday(
+	context: Context<AppEnv>,
+	userId: string,
+	topicPost: Pick<TopicPostRow["topicPost"], "id" | "kind" | "linkUrl" | "topicId">,
+): Promise<boolean> {
+	// a stored page screen belongs to a publish that already counted
+	const linkUrl = toLinkTopicPostUrl(topicPost)
+	const isPolled = toPendingWait(context.req.header(PENDING_WAIT_HEADER)) !== undefined
+	const { id: topicPostId, topicId } = topicPost
+	if (linkUrl && isPolled && (await isLinkTopicPostScreenStored({ userId, topicId, topicPostId, linkUrl }))) {
+		return true
+	}
+	return countSocialWriteToday(userId, "topicPost")
+}
+
+/**
  * Screens a link Topic Post's page and returns the texts its publish classifies beside the title and the note: its
- * card's title and description. Returns the refusal for an unsafe page, an unchecked one, and a spent budget. A
- * written Topic Post has no texts.
+ * card's title and description. Returns the refusal for an unsafe page, an unchecked one, and a spent budget, and a 202
+ * to a client that polls while the screen runs. A written Topic Post has no texts.
  */
 export async function toLinkTopicPostModerationTexts(
 	context: Context<AppEnv>,
 	userId: string,
-	topicPost: Pick<TopicPostRow["topicPost"], "kind" | "linkUrl" | "topicId">,
+	topicPost: Pick<TopicPostRow["topicPost"], "id" | "kind" | "linkUrl" | "topicId">,
 ): Promise<string[] | Response> {
 	// a written Topic Post has no page
 	const linkUrl = toLinkTopicPostUrl(topicPost)
@@ -90,8 +113,18 @@ export async function toLinkTopicPostModerationTexts(
 		return []
 	}
 
-	// screen the page. a page that could not be read publishes on its card
-	const screenLinkTopicPostPageResult = await screenLinkTopicPostPage({ userId, topicId: topicPost.topicId, linkUrl })
+	// screen the page. a page that could not be read publishes on its card, and a client that polls sends the publish
+	// again while the screen runs
+	const screenOptions = { userId, topicId: topicPost.topicId, linkUrl }
+	const pendingWait = toPendingWait(context.req.header(PENDING_WAIT_HEADER))
+	const screenLinkTopicPostPageResult = pendingWait
+		? await waitForLinkTopicPostScreen({ ...screenOptions, topicPostId: topicPost.id }, pendingWait)
+		: await screenLinkTopicPostPage(screenOptions)
+
+	// return a 202 if the screen is still running
+	if (screenLinkTopicPostPageResult === "pending") {
+		return toPendingResponse(context)
+	}
 
 	// refuse an unsafe page and one whose judgment failed, and stop the publish on a spent budget
 	if (screenLinkTopicPostPageResult === "unsafe" || screenLinkTopicPostPageResult === "unchecked") {

@@ -4,9 +4,9 @@
   for a private topic and, on an edit that changed neither the name nor the prompt, not classified again.
   `toTopicEditRejection` runs the same check on the topic as an agreed chat edit or `edit_topic` leaves it, before
   `applyTopicEdit` saves anything.
-- `topic/helpers.ts` — the topic page's reads; `topic/subscriptionStartDates.ts` — the subscription start dates that
-  gate an invite topic's findings; `topic/saveHelpers.ts` — the daily slot a frequency takes, a topic's new source rows,
-  and its first scan; `topic/firstScanSmoke.ts` — the smoke helper that waits for a created topic's first scan to reach
+- `topic/helpers.ts` — the topic page's reads; `topic/ownerAndTeamColumns.ts` — the owner and team columns that a
+  topic's table row selects; `topic/saveHelpers.ts` — the daily slot a frequency takes, a topic's new source rows, and
+  its first scan; `topic/firstScanSmoke.ts` — the smoke helper that waits for a created topic's first scan to reach
   Temporal, then stops it and waits for its workflow to end; `topic/teamTopicOptions.ts` — the topics a user may add to
   a team; `topic/accessibleFindings.ts` — the findings a user may read on a topic, with the owning team's bookmarks.
 - `topic/findings.ts` — the finding routes, and `topic/findingFeedback.ts` — the feedback a user gives a finding: the
@@ -48,17 +48,17 @@
   process's memory for an hour, so a related read ranks while Redis is unreachable. The related reads' tests store its
   centroid through `relatednessTestFixtures.ts`, which forgets the in-memory copy before and after each test that
   stubs the centroid, and build episode rows through `podcast/podcastEpisodeTestFixtures.ts`.
-- `topic/topics.ts` — the topic page read, whose scan costs, month's cost, and attachment details go only to a user
-  the gate grants `topic:viewOwnerDetails`, the owner or an admin; `topic/saveTopic.ts` — the create with its default
-  Sources and invites, and the update with its changed-field events, and `saveTopicVectorsOnVisibilityChange`, which
-  the update and the topic tools call to save the topic's vectors again after a visibility change, as
-  `topic/findingFeedback.ts`'s `setRating` does after a rating; `topic/topicsRoute.ts` — the topic routes over them,
-  which serve a visitor's topic page from one Redis copy for half a minute and limit source suggestions like a tool
-  caller. Its `DELETE /api/topics/:id/sources/:sourceId` removes one Source through `removeTopicSource` with the
-  `editor` origin: 204 once the Source is gone, 404 for a topic the user cannot see or another topic's Source, 403 for a
-  user or a visitor who may see the topic but not edit it, and 409 naming `webSearch` or `lastSource` if a rule keeps
-  the Source; `topic/deleteTopic.ts` — the delete, one transaction over every row a topic owns with its object keys
-  recorded.
+- `topic/topics.ts` — the topic page read, whose scan costs, month's cost, and attachment details go only to a user the
+  gate grants `topic:viewOwnerDetails`, the owner or an admin; `topic/createTopic.ts` — the create with its default
+  Sources and invites; `topic/updateTopic.ts` — the update with its changed-field events, and
+  `saveTopicVectorsOnVisibilityChange`, which the update and the topic tools call to save the topic's vectors again
+  after a visibility change, as `topic/findingFeedback.ts`'s `setRating` does after a rating; `topic/topicsRoute.ts` —
+  the topic routes over them, which serve a visitor's topic page from one Redis copy for half a minute and limit source
+  suggestions like a tool caller. Its `DELETE /api/topics/:id/sources/:sourceId` removes one Source through
+  `removeTopicSource` with the `editor` origin: 204 once the Source is gone, 404 for a topic the user cannot see or
+  another topic's Source, 403 for a user or a visitor who may see the topic but not edit it, and 409 naming `webSearch`
+  or `lastSource` if a rule keeps the Source; `topic/deleteTopic.ts` — the delete, one transaction over every row a
+  topic owns with its object keys recorded.
 - `topic/attachments.ts` — a topic attachment's routes: the url add, the context edit, the delete, the download, and
   the file upload; `topic/attachmentWrites.ts` — `addTopicAttachment`, the owner's add of a url's page or pasted text
   as a plain-text file, which the url route and `add_topic_attachment` share. The file upload and the url add count

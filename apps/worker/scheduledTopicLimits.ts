@@ -5,22 +5,18 @@ import { isDailyFrequency } from "@carlnotes/contracts/enums"
 import { HOUR_MS, MINUTE_MS, toUtcMonth } from "@carlnotes/contracts/time"
 import { db } from "@carlnotes/db"
 import { type DailySpendCutoffState, isDailySpendCutoffPassed } from "@carlnotes/db/dailySpendCutoffs"
-import { isMonthlyBudgetCutoffPassed } from "@carlnotes/db/monthlyBudgetCutoffs"
-import { dailyTopicIdsWithinLimit, loadDailyTopicIdsForOwners } from "@carlnotes/db/quotas"
+import { dailyTopicIdsWithinLimit, loadDailyTopicIdsForOwners } from "@carlnotes/db/dailyTopicLimits"
+import { loadDailyScansCutoffPassedByUserId } from "@carlnotes/db/monthlyBudgetCutoffs"
 import { toPlanUserIdQuery } from "@carlnotes/db/recordedSpend"
-import { cacheJson } from "@carlnotes/db/redis"
+import { cacheJsonBatch } from "@carlnotes/db/redis"
 import { runWithRequestMemo } from "@carlnotes/db/requestMemo"
 import { scans } from "@carlnotes/db/schema/scans"
 import { users } from "@carlnotes/db/schema/users"
-import { isUserLiteLLMKeyBudgetExhausted } from "@carlnotes/models/litellm"
-import { runWithConcurrency } from "@carlnotes/server/concurrency"
+import { loadBudgetExhaustedUserIds } from "@carlnotes/models/litellm"
 import { reportError } from "@carlnotes/server/monitoring"
 import { and, eq, gte, inArray, sql } from "drizzle-orm"
 import { frequencyWindowMs } from "./scheduledTopicFilter"
 import type { StartScheduledTopicPageOptions, Topic } from "./scheduledTopicScans"
-
-// Limit simultaneous budget and cutoff reads.
-const OWNER_BUDGET_READ_CONCURRENCY = 8
 
 // how long an owner's daily scans cutoff result stays in Redis, so a daily Topic held to weekly reads its owner's cutoff
 // once an hour instead of on every sweep
@@ -74,40 +70,38 @@ async function loadDailyTopicIdsByOwner(scheduledTopics: Topic[]): Promise<Map<s
 }
 
 /**
- * Returns the ids of the scheduled Topics' owners whose key budget is spent, reading each owner's budget once, and
- * from Redis if it was read in the past minute. An owner who has no key, or whose budget read fails, is left out.
+ * Returns the ids of the scheduled Topics' owners whose key budget is spent, reading every owner's budget together, and
+ * from Redis if it was read in the past minute. An owner who has no key is left out, and so is every owner if the read
+ * fails.
  */
 export async function loadBudgetExhaustedOwnerIds(scheduledTopics: Pick<Topic, "ownerId">[]): Promise<Set<string>> {
-	// read each distinct owner's budget.
-	// a read that throws an error is reported, and that owner's budget counts as not spent
+	// a read that throws an error is reported, and no owner's budget counts as spent
 	return loadMatchingOwnerIds({
 		ownerIds: [...new Set(scheduledTopics.map((topic) => topic.ownerId))],
-		readDescription: "the key budget",
-		isOwnerMatching: isKeyBudgetExhausted,
-	})
-}
-
-// whether the owner's key budget is spent, cached in Redis for a minute under the owner
-function isKeyBudgetExhausted(ownerId: string): Promise<boolean> {
-	return cacheJson({
-		key: `key-budget-exhausted:${ownerId}`,
+		readDescription: "the key budgets",
+		toKey: (ownerId) => `key-budget-exhausted:${ownerId}`,
 		ttlMs: KEY_BUDGET_TTL_MS,
-		load: () => isUserLiteLLMKeyBudgetExhausted(ownerId),
+		loadMissing: async (ownerIds) => {
+			const exhaustedOwnerIds = await loadBudgetExhaustedUserIds(ownerIds)
+			return new Map(ownerIds.map((ownerId) => [ownerId, exhaustedOwnerIds.has(ownerId)]))
+		},
 	})
 }
 
 /**
  * Returns the ids of the scheduled daily Topics that scanned in the past seven days and whose owner's spend is past the
  * daily scans cutoff, past which a daily Topic scans weekly. Each owner's cutoff result is cached in Redis for an hour.
- * An owner whose cutoff read fails is reported, and their Topics scan daily.
+ * A failed cutoff read is reported, and the Topics scan daily.
  */
 export async function loadDailyTopicOnWeeklyScanIds(scheduledTopics: Topic[], now: Date): Promise<Set<string>> {
 	// the distinct owners of the scheduled daily Topics whose spend is past the daily scans cutoff
 	const { dailyTopics, ownerIds } = toDailyTopicOwners(scheduledTopics)
 	const cutoffPassedOwnerIds = await loadMatchingOwnerIds({
 		ownerIds,
-		readDescription: "the daily scans cutoff",
-		isOwnerMatching: (ownerId) => isDailyScansCutoffPassed(ownerId, now),
+		readDescription: "the daily scans cutoffs",
+		toKey: (ownerId) => `daily-scans-cutoff:${toUtcMonth(now)}:${ownerId}`,
+		ttlMs: DAILY_SCANS_CUTOFF_TTL_MS,
+		loadMissing: loadDailyScansCutoffPassedByUserId,
 	})
 
 	// the daily Topics of the owners past the cutoff. none means no Scan read
@@ -167,36 +161,30 @@ function toDailyTopicOwners(scheduledTopics: Topic[]): { dailyTopics: Topic[]; o
 	return { dailyTopics, ownerIds: [...new Set(dailyTopics.map((topic) => topic.ownerId))] }
 }
 
-// the distinct owners to read, how a failed read names what it read, and the read that matches one owner
+// the distinct owners to read, how a failed read names what it read, each owner's key and time to live in Redis, and
+// the one read of every owner whose result Redis does not hold
 type LoadMatchingOwnerIdsOptions = {
 	ownerIds: string[]
 	readDescription: string
-	isOwnerMatching: (ownerId: string) => Promise<boolean>
+	toKey: (ownerId: string) => string
+	ttlMs: number
+	loadMissing: (ownerIds: string[]) => Promise<Map<string, boolean>>
 }
 
-// the ids of the owners whose read matches, reading each owner once.
-// a read that throws an error is reported, and that owner is left out
+// the ids of the owners whose result matches. a read that throws an error is reported and stored nowhere, and no owner
+// matches
 async function loadMatchingOwnerIds({
 	ownerIds,
 	readDescription,
-	isOwnerMatching,
+	...cacheJsonBatchOptions
 }: LoadMatchingOwnerIdsOptions): Promise<Set<string>> {
-	const isOwnerMatchingResults = await runWithConcurrency(ownerIds, OWNER_BUDGET_READ_CONCURRENCY, (ownerId) =>
-		isOwnerMatching(ownerId).catch((error: unknown) => {
-			console.error(`could not read ${readDescription} for owner ${ownerId}`, error)
-			reportError(error, "scheduled-scan", { ownerId })
-			return false
-		}),
-	)
-	return new Set(ownerIds.filter((_ownerId, i) => isOwnerMatchingResults[i]))
-}
-
-// whether the owner's spend is past the daily scans cutoff, cached in Redis for an hour under the owner and the UTC
-// month. a failed cutoff read throws an error and caches nothing
-function isDailyScansCutoffPassed(ownerId: string, now: Date): Promise<boolean> {
-	return cacheJson({
-		key: `daily-scans-cutoff:${toUtcMonth(now)}:${ownerId}`,
-		ttlMs: DAILY_SCANS_CUTOFF_TTL_MS,
-		load: () => isMonthlyBudgetCutoffPassed(ownerId, "dailyScans"),
-	})
+	try {
+		const isMatchingByOwnerId = await cacheJsonBatch({ ids: ownerIds, ...cacheJsonBatchOptions })
+		return new Set(ownerIds.filter((ownerId) => isMatchingByOwnerId.get(ownerId)))
+	} catch (error) {
+		// report the failed read and match no owner
+		console.error(`could not read ${readDescription}`, error)
+		reportError(error, "scheduled-scan", { read: readDescription })
+		return new Set()
+	}
 }

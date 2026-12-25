@@ -1,11 +1,11 @@
 // the minute sweep's copy of the Redis day buffer into the daily view and play counts. each taken row's count is added
 // to its daily count row, and its sketch of people merges into the row's saved sketch. a batch reads its rows' saved
 // sketches in one query, merges them in one Redis call, and adds each kind in one upsert
-import { toChunks } from "@carlnotes/contracts/arrays"
 import { type DbTransaction, db } from "@carlnotes/db"
 import {
 	clearFailedDailyCountSweeps,
 	countFailedDailyCountSweep,
+	DAILY_COUNT_BATCH_SIZE,
 	type DailyCountEntry,
 	type DailyPlayCountRow,
 	type DailyViewCountRow,
@@ -20,9 +20,6 @@ import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
 import { reportError } from "@carlnotes/server/monitoring"
 import { and, eq, inArray, or, sql } from "drizzle-orm"
 
-// how many daily count rows one save transaction writes
-const SAVE_BATCH_SIZE = 100
-
 // a taken view entry and a taken play entry
 type DailyViewCountEntry = DailyCountEntry & { dailyCountRow: DailyViewCountRow }
 type DailyPlayCountEntry = DailyCountEntry & { dailyCountRow: DailyPlayCountRow }
@@ -36,61 +33,72 @@ type ViewRowKeyColumns = { itemKind: string; itemId: string; day: string; placeK
 type PlayRowKeyColumns = { podcastEpisodeId: string; format: string; day: string; placeKey: string }
 
 /**
- * Takes every buffered daily count row and adds it to Postgres a batch at a time. A batch whose save fails is put back
- * in the buffer for the next sweep and reported with how many sweeps in a row have failed one, and a play of a deleted
- * podcast episode is dropped. A take that Redis could not run is reported, and so is a batch that could not be put back.
+ * Takes the buffered daily count rows a batch at a time and adds each batch to Postgres. A batch whose save fails is
+ * put back in the buffer, reported with how many sweeps in a row have failed one, and ends the sweep. A play of a
+ * deleted podcast episode is dropped. A take that Redis could not run is reported, and so is a batch that could not be
+ * put back.
  */
 export async function saveDailyCounts(): Promise<void> {
-	// a take that Redis could not run leaves the buffer as it is, and is reported
-	const dailyCountEntries = await takeDailyCountEntries()
-	if (!dailyCountEntries) {
-		console.error("could not take the daily counts from Redis")
-		reportError(new Error("the sweep could not take the daily counts from Redis"), "database")
-		return
-	}
+	while (true) {
+		// a take that Redis could not run leaves the buffer as it is, and is reported
+		const dailyCountEntries = await takeDailyCountEntries()
+		if (!dailyCountEntries) {
+			console.error("could not take the daily counts from Redis")
+			reportError(new Error("the sweep could not take the daily counts from Redis"), "database")
+			return
+		}
 
-	// drop the plays of podcast episodes deleted since, which have no row to add to
-	const savableEntries = await dropDeletedPodcastEpisodePlays(dailyCountEntries)
-	let failedSweepCount: number | null | undefined
-	for (const dailyCountBatch of toChunks(savableEntries, SAVE_BATCH_SIZE)) {
-		// save the batch's views and plays in one transaction, then drop its taken sketches
-		try {
-			await db.transaction(async (transaction) => {
-				await saveDailyViewCounts(
-					transaction,
-					dailyCountBatch.filter(
-						(dailyCountEntry): dailyCountEntry is DailyViewCountEntry =>
-							dailyCountEntry.dailyCountRow.dailyCountKind === "view",
-					),
-				)
-				await saveDailyPlayCounts(
-					transaction,
-					dailyCountBatch.filter(
-						(dailyCountEntry): dailyCountEntry is DailyPlayCountEntry =>
-							dailyCountEntry.dailyCountRow.dailyCountKind === "play",
-					),
-				)
-			})
-			await deleteTakenDailyCountSketches(dailyCountBatch)
-		} catch (error) {
-			// count this sweep once among the sweeps in a row that failed a batch, then report the failed batch
-			console.error("could not save the daily counts", error)
-			failedSweepCount ??= await countFailedDailyCountSweep()
-			reportError(error, "database", toFailedBatchReport(dailyCountBatch.length, failedSweepCount))
+		// a failed batch ends the sweep, because the next take could return the same rows
+		if (!(await saveDailyCountBatch(dailyCountEntries))) {
+			return
+		}
 
-			// put the batch back for the next sweep. a batch that Redis could not put back is lost, and is reported
-			if (!(await returnDailyCountEntries(dailyCountBatch))) {
-				console.error("could not put a failed daily count batch back in Redis")
-				reportError(new Error("the sweep could not put a failed daily count batch back in Redis"), "database", {
-					dailyCountRowCount: String(dailyCountBatch.length),
-				})
-			}
+		// a short batch is the last one, and ends the count of failed sweeps in a row
+		if (dailyCountEntries.length < DAILY_COUNT_BATCH_SIZE) {
+			await clearFailedDailyCountSweeps()
+			return
 		}
 	}
+}
 
-	// a sweep that saved every batch it took ends the count of failed sweeps in a row
-	if (failedSweepCount === undefined) {
-		await clearFailedDailyCountSweeps()
+// save one taken batch's views and plays in one transaction, then drop its taken sketches. return whether it was saved.
+// a failed batch is reported and put back for the next sweep
+async function saveDailyCountBatch(dailyCountEntries: DailyCountEntry[]): Promise<boolean> {
+	try {
+		// drop the plays of podcast episodes deleted since, which have no row to add to
+		const savableEntries = await dropDeletedPodcastEpisodePlays(dailyCountEntries)
+		await db.transaction(async (transaction) => {
+			await saveDailyViewCounts(
+				transaction,
+				savableEntries.filter(
+					(dailyCountEntry): dailyCountEntry is DailyViewCountEntry =>
+						dailyCountEntry.dailyCountRow.dailyCountKind === "view",
+				),
+			)
+			await saveDailyPlayCounts(
+				transaction,
+				savableEntries.filter(
+					(dailyCountEntry): dailyCountEntry is DailyPlayCountEntry =>
+						dailyCountEntry.dailyCountRow.dailyCountKind === "play",
+				),
+			)
+		})
+		await deleteTakenDailyCountSketches(savableEntries)
+		return true
+	} catch (error) {
+		// count this sweep among the sweeps in a row that failed a batch, then report the failed batch
+		console.error("could not save the daily counts", error)
+		const failedSweepCount = await countFailedDailyCountSweep()
+		reportError(error, "database", toFailedBatchReport(dailyCountEntries.length, failedSweepCount))
+
+		// put the batch back for the next sweep. a batch that Redis could not put back is lost, and is reported
+		if (!(await returnDailyCountEntries(dailyCountEntries))) {
+			console.error("could not put a failed daily count batch back in Redis")
+			reportError(new Error("the sweep could not put a failed daily count batch back in Redis"), "database", {
+				dailyCountRowCount: String(dailyCountEntries.length),
+			})
+		}
+		return false
 	}
 }
 

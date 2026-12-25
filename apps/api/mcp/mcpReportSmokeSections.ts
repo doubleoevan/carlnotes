@@ -52,7 +52,7 @@ async function checkReport(client: SmokeClient, findingId: string): Promise<void
 	}
 
 	// the open reports the admin console lists
-	const openReports = await loadOpenReports()
+	const { reports: openReports } = await loadOpenReports()
 	check(
 		"/mcp: the admin console's open reports list the report",
 		openReports.some((openReport) => openReport.subjectId === findingId && openReport.reporter.id === ownerId),

@@ -50,6 +50,7 @@ type ScoreTier = {
 	model: LanguageModel
 	stage: "scoringCheap" | "scoringPremium"
 	shouldWriteRelevanceExplanation: boolean
+	signal?: AbortSignal
 }
 
 /**
@@ -102,12 +103,14 @@ export async function scoreResource(
 	return scoreResourceContent(premiumTier, resourceContent, topicContext, budget, topicMemoryPrompt)
 }
 
-// what a safety judgment reads: the Resource, its content, the Topic's context text, and the key that pays
+// what a safety judgment reads: the Resource, its content, the Topic's context text, the key that pays, and the signal
+// that ends the call
 type JudgeResourceSafetyOptions = {
 	resourceId: string
 	resourceContent: string
 	topicContext: string
 	litellmApiKey?: string
+	signal?: AbortSignal
 }
 
 /**
@@ -119,9 +122,10 @@ export async function judgeResourceSafety({
 	resourceContent,
 	topicContext,
 	litellmApiKey,
+	signal,
 }: JudgeResourceSafetyOptions): Promise<boolean> {
 	const { isUnsafe } = await scoreResourceContent(
-		toCheapScoreTier(litellmApiKey),
+		{ ...toCheapScoreTier(litellmApiKey), signal },
 		resourceContent,
 		topicContext,
 		newBudget(),
@@ -162,9 +166,11 @@ async function scoreResourceContent(
 				...(scoreTier.stage === "scoringPremium" ? { providerOptions: LOW_REASONING_PROVIDER_OPTIONS } : {}),
 				output: Output.object({ schema: scoreSchema }),
 				prompt: scorePrompt.prompt,
+				abortSignal: scoreTier.signal,
 				...PRIVATE_MODEL_OPTIONS,
 			}).catch((error: unknown) => chargeScoringFailure(budget, scoreTier.stage, error)),
 		isPrivate: true,
+		signal: scoreTier.signal,
 		waitDeadlineAt: budget.modelCallWaitDeadlineAt,
 		label: scoreTier.stage,
 	}).catch(throwPrivateModelError)

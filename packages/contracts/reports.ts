@@ -2,6 +2,7 @@
 import { z } from "zod"
 import { reportResolutions, reportSubjectKinds } from "./enums"
 import { NOTE_COMMENT_MAX_CHARS } from "./notes"
+import { tableQuery } from "./pagination"
 import { userIdentity } from "./profiles"
 import { toCutText } from "./text"
 import { topicImageUrls } from "./topicImages"
@@ -78,8 +79,17 @@ const adminReport = z.object({
 
 export type AdminReport = z.infer<typeof adminReport>
 
-// the admin console's open reports
-export const adminReportsResponse = z.object({ reports: z.array(adminReport) })
+// one page of the admin console's reports table, and the report that the email linked to, which the first page starts
+// with
+export const adminReportsQuery = tableQuery.extend({ focusedReportId: z.string().optional() })
+export type AdminReportsQuery = z.infer<typeof adminReportsQuery>
+
+// one page of the admin console's open reports, and how many are open in all
+export const adminReportsResponse = z.object({
+	reports: z.array(adminReport),
+	openReportCount: z.number().int().nonnegative(),
+})
+export type AdminReportsResponse = z.infer<typeof adminReportsResponse>
 
 // the open report count
 export const adminReportCountResponse = z.object({ openReportCount: z.number().int().nonnegative() })

@@ -15,6 +15,7 @@ import { reserveInspectionModels } from "@carlnotes/db/inspectionExecution"
 import {
 	inspectionModelCalls,
 	inspectionReportedFindings,
+	inspectionRepositories,
 	inspectionSteps,
 	inspections,
 } from "@carlnotes/db/schema/inspections"
@@ -256,6 +257,14 @@ export async function failInspection({
 				cost: inspections.cost,
 				customer: inspections.customerModelCents,
 			})
+
+		// have the next sweep check the Topic's repository
+		if (failureUpdate) {
+			await transaction
+				.update(inspectionRepositories)
+				.set({ nextInspectionCheckAt: new Date() })
+				.where(eq(inspectionRepositories.topicId, topicId))
+		}
 		return failureUpdate
 	})
 

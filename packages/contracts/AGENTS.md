@@ -270,7 +270,8 @@ shapes, Check again, and the repository picker. Each response enum a later kind 
 `fixPrompts.ts` holds a Fix Prompt's two formats, `agentPrompt` and `githubIssue`, its case names, the model lines with
 the model table's text, an admin's save of one, the read's response, and `toFixPromptCommitLine`. `inspectionWork.ts`
 holds the task queues, the workflow names, and the workflow ids of an Inspection and its podcast episode, for the
-worker, its workflows, the api, and the Temporal client.
+worker, its workflows, the api, and the Temporal client. `pendingWork.ts` holds the `X-Pending-Wait` header and the 202
+body of a request that returns before its work ends.
 `inspectionSchedule.ts` holds an inspection Topic's schedule, when its next scheduled Inspection is due, a monthly
 kind's on the first scheduled weekday of a UTC month at the scheduled time, and how many are left in the UTC month,
 and `toInspectionEstimateCents`, the estimate from comparable complete reads or the kind’s cost per eligible megabyte.

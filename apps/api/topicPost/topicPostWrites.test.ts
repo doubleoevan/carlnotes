@@ -112,9 +112,9 @@ test("a deleted post leaves the home's featured items and its author's featured 
 	const writes = sentQueries.map(({ text }) => text).filter((text) => /^(update|delete)/.test(text))
 	expect(writes.map((text) => text.split(",")[0])).toEqual([
 		'update "topic_posts" set "home_order" = $1',
-		'update "topic_posts" set "home_order" = "topic_posts"."home_order" - 1',
+		'update "topic_posts" set "home_order" = "position"',
 		'update "topic_posts" set "profile_order" = $1',
-		'update "topic_posts" set "profile_order" = "topic_posts"."profile_order" - 1',
+		'update "topic_posts" set "profile_order" = "position"',
 		'delete from "topic_posts" where "topic_posts"."id" = $1 returning "author_user_id"',
 	])
 })

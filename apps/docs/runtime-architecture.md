@@ -71,7 +71,7 @@ number within that season.
 An episode reaches listeners three ways:
 
 - A public Topic has a public RSS feed at `/topics/:id/podcast.xml`. A private or invite Topic gives each listener
-  their own feed at `/podcast-feeds/:token.xml`. Redis caches each feed while its XML is at most 256 KiB.
+  their own feed at `/podcast-feeds/:token.xml`. Redis caches each feed while its compressed XML is at most 256 KiB.
 - The topic page has the player, and a docked player follows the listener from page to page. When an episode ends, the
   next unplayed episode from the listener's other Topics starts.
 - Each published episode has its own page with its transcript, rendered on the server for a public Topic.
@@ -102,12 +102,15 @@ context, the finding pass, and the rechecks run on the `inspections` queue with 
 writes, the comparison, and the email on `inspection-writes`. The finding pass checkpoints after each step, so a retry
 or a worker's restart resumes it and pays for no call twice.
 
-A repeat Inspection's estimate comes from a read of the repository. The api and the scheduled sweep measure the
-selection from the tree first. They read a selection of 50,000,000 bytes or less themselves. A larger one is estimated
-by `previewInspectionReadWorkflow` on the `inspections` queue, in a slot beside the finding passes. Its one attempt has
-5 minutes. A person's request waits up to 90 seconds for it and the sweep waits the 5 minutes. If the wait ends first,
-the estimate is unavailable and nothing is charged, the preview keeps running, and a repeated request joins it. A
-scheduled Inspection whose preview fails waits for a later sweep.
+A repeat Inspection's estimate comes from a read of the repository. `previewInspectionReadWorkflow` runs every estimate
+that a person asks for on the inspections worker, so the api holds no source. A selection of 50,000,000 bytes or less
+runs on the `inspection-previews` queue, which has two slots of its own on a replica, and a larger one takes a slot
+beside the finding passes on `inspections`. The scheduled sweep reads a small selection itself and sends a larger one to
+the worker. The preview's one attempt has 5 minutes. The web and mobile apps poll: each request waits up to 4 seconds
+and returns a 202 while the preview runs, for up to 85 seconds. A client that does not poll waits up to 90 seconds, and
+the sweep waits the 5 minutes. If the wait ends first, the estimate is unavailable and nothing is charged, the preview
+keeps running, and a repeated request joins it. Redis keeps a person's quotes for 15 minutes, so the start that confirms
+an estimate reads no source. A scheduled Inspection whose preview fails waits for a later sweep.
 
 The source reader, a Rust binary in `crates/source-reader/`, parses the files in a process of its own before the first
 model call. It returns the repository map, the static check candidates and the package call sites. It reads files as
@@ -241,7 +244,7 @@ from person to person.
 What still reaches the origin: every signed-in request, every write, the chat and MCP routes, the SSE streams, the
 first request for each shared copy, and a refresh once that copy is a minute old. Behind the edge the origin keeps its
 own short copies in Redis, so a miss rarely costs a query: a visitor's page reads and the home for 30 to 60 seconds,
-each card's lookup for a minute, and the sitemap, llms.txt, and each Topic's RSS feed for ten minutes. The deep health
+each card's lookup for a minute, and the sitemaps, llms.txt, and each Topic's RSS feed for ten minutes. The deep health
 check shares one query's result a second. A bundle file after `/assets/` that a release removed responds with a plain
 404 and never renders a page.
 

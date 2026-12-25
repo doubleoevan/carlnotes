@@ -43,6 +43,14 @@ export function toChatMentions(content: string, knownUsernames: string[]): strin
 }
 
 /**
+ * Returns the normalized username after every @ in a chat message, deduped, whether or not an account has it.
+ */
+export function toMentionedNormalizedUsernames(content: string): string[] {
+	const mentions = [...content.matchAll(CHAT_MENTION_PATTERN)]
+	return [...new Set(mentions.map((mention) => toNormalizedUsername(mention[2] ?? "")))]
+}
+
+/**
  * Whether the chat message addresses Carl by chat mention.
  */
 export function hasModelMention(chatMessage: string): boolean {

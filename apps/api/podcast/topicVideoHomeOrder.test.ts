@@ -50,7 +50,7 @@ async function sendFeature({
 		if (text.startsWith('select "topic_videos"."id"')) {
 			return filmRow ? [filmRow] : []
 		}
-		return [[0]]
+		return []
 	})
 
 	// the request, as a signed-in user
@@ -64,7 +64,9 @@ test("an admin features a ready film of a public topic and reports the change by
 	expect(status).toBe(200)
 
 	// the film takes its position among the home films
-	expect(sentQueries.some(({ text }) => text.startsWith('update "topic_videos" set "home_order" = $1'))).toBe(true)
+	expect(
+		sentQueries.some(({ text }) => text.startsWith('update "topic_videos" set "home_order" = moved.position')),
+	).toBe(true)
 	expect(trackEvent).toHaveBeenCalledWith("episode_video_home_order_change", "user-1", {
 		podcastEpisodeId: "episode-1",
 		position: 2,

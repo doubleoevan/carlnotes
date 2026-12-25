@@ -18,7 +18,7 @@ type TimedRowCursor = z.infer<typeof timedRowCursor>
 type TimedRowCursorFilterOptions = {
 	timedRowCursor: TimedRowCursor | null
 	timeColumn: Column
-	idColumn: Column
+	idColumn: Column | SQL.Aliased
 	direction: "before" | "after"
 }
 
@@ -39,19 +39,19 @@ export function toTimedRowCursorFilter({
 }
 
 // the rows a page read returned, one past the page if more remain, and how many rows a page holds
-type TimedRowPageOptions<Row extends TimedRowCursor> = { lookaheadRows: Row[]; pageSize: number }
+type TimedRowPageOptions<Row extends TimedRowCursor> = { pageRowsPlusOne: Row[]; pageSize: number }
 
 /**
  * Returns a page's rows without the row read past it, and the cursor at the page's last row if more rows remain.
  */
 export function toTimedRowPage<Row extends TimedRowCursor>({
-	lookaheadRows,
+	pageRowsPlusOne,
 	pageSize,
 }: TimedRowPageOptions<Row>): { pageRows: Row[]; nextCursor: string | null } {
 	// the page, and no cursor if no row was read past it
-	const pageRows = lookaheadRows.slice(0, pageSize)
+	const pageRows = pageRowsPlusOne.slice(0, pageSize)
 	const lastPageRow = pageRows.at(-1)
-	if (lookaheadRows.length <= pageSize || !lastPageRow) {
+	if (pageRowsPlusOne.length <= pageSize || !lastPageRow) {
 		return { pageRows, nextCursor: null }
 	}
 	return { pageRows, nextCursor: toJsonCursor({ at: lastPageRow.at, id: lastPageRow.id }) }

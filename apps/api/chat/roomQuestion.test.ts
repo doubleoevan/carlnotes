@@ -71,9 +71,14 @@ test("buildModelRoomQuestion reads an answered chat message older than the windo
 		createdAt: new Date(),
 	})
 	const sentQueries = stubConnectionPool(({ text }) =>
-		text.includes("order by") && text.includes("desc") ? [windowChatMessageRow] : [],
+		text.includes('order by "room_messages"."id" desc') ? [windowChatMessageRow] : [],
 	)
 	await buildModelRoomQuestion(db as unknown as DbTransaction, "topic-1", "team-1")
+
+	// the shared files are read by name, uploader and words, within a file limit and a character limit
+	const sharedFilesQuery = sentQueries.find(({ text }) => text.startsWith('select "room_attachments"."name"'))
+	expect(sharedFilesQuery?.text).not.toContain('"room_attachments"."object_key"')
+	expect(sharedFilesQuery?.values.slice(-2)).toEqual([100, 1_004_000])
 
 	// the answered read names the topic, the team, and the answered id
 	const answeredQuery = sentQueries.find(({ text }) => text.includes('"room_messages"."id" in ('))

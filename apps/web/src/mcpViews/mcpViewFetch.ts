@@ -1,7 +1,8 @@
 // the fetch an MCP view runs with. the MCP view's security policy names no connections, so the api requests the site's
 // components make are returned here. a podcast episode the player loads comes from the tool result, a finding's
-// feedback, a comment thread's read, a Comment's post, a reaction's save, a Topic Post's read, and a Dashboard's chart
-// selection go to their tools, and every other request fails
+// feedback, a page of an Activity table, a comment thread's read, a Comment's post, a reaction's save, a Topic Post's
+// read, and a Dashboard's chart selection go to their tools, and every other request fails
+import { activityTableQuery } from "@carlnotes/contracts/activity"
 import { dashboardParam, dashboardQuery } from "@carlnotes/contracts/dashboards"
 import { DASHBOARD_TOOL_KINDS, type McpViewData } from "@carlnotes/contracts/mcpViews"
 import { findingRatingNoteResponse } from "@carlnotes/contracts/payloads"
@@ -23,6 +24,9 @@ const FINDING_RATING_PATH_PATTERN = /^\/api\/topic-findings\/([^/]+)\/rating$/
 
 // a Topic Post's own read, which its info popup sends
 const TOPIC_POST_PATH_PATTERN = /^\/api\/topic-posts\/([^/]+)$/
+
+// a later page of one of the Activity page's tables
+const ACTIVITY_TABLE_PATH_PATTERN = /^\/api\/activity\/(subscriptions|invites)$/
 
 // a Dashboard's read of one chart selection, which a chart's choice sends
 const DASHBOARD_PATH_PATTERN = /^\/api\/dashboards\/([^/]+)\/([^/]+)$/
@@ -69,13 +73,22 @@ async function mcpViewFetch(input: RequestInfo | URL, init?: RequestInit): Promi
 		return saveReaction(init?.body)
 	}
 
-	// a Topic Post's and a Dashboard's reads go through their tools, and any other request fails
+	// an Activity table page, a rating note, a Topic Post, and a Dashboard are read through their tools. any other
+	// request fails
 	const toolReadResponse = method === "GET" ? readThroughTool(requestUrl) : null
 	return toolReadResponse ?? Response.json({ error: "a view reads only what its tool returned" }, { status: 503 })
 }
 
-// a Topic Post's read or a Dashboard's chart selection through its tool, or null for any other read
+// read an Activity table page, a rating note, a Topic Post, or a Dashboard through its tool. returns null for any other
+// read
 function readThroughTool(requestUrl: URL): Promise<Response> | null {
+	// one page of an Activity table through its tool
+	const activityTableName = ACTIVITY_TABLE_PATH_PATTERN.exec(requestUrl.pathname)?.[1]
+	if (activityTableName) {
+		return readActivityTable(activityTableName, requestUrl.searchParams)
+	}
+
+	// a finding's rating note through its tool
 	const findingId = FINDING_RATING_PATH_PATTERN.exec(requestUrl.pathname)?.[1]
 	if (findingId) {
 		return readFindingRatingNote(decodeURIComponent(findingId))
@@ -88,6 +101,15 @@ function readThroughTool(requestUrl: URL): Promise<Response> | null {
 	// try the dashboard path last
 	const dashboardMatch = DASHBOARD_PATH_PATTERN.exec(requestUrl.pathname)
 	return dashboardMatch ? readDashboard(dashboardMatch, requestUrl.searchParams) : null
+}
+
+// read one page of an Activity table through read_activity, whose activity holds that page in the table's place
+async function readActivityTable(tableName: string, searchParams: URLSearchParams): Promise<Response> {
+	const { page, pageSize, sortKey, descending } = activityTableQuery.parse(Object.fromEntries(searchParams))
+	const toolResult = await callMcpViewTool("read_activity", {
+		table: { name: tableName, page, page_size: pageSize, sort_key: sortKey, is_descending: Boolean(descending) },
+	})
+	return toToolResponse(toolResult, ({ activity: mcpViewActivity }) => mcpViewActivity?.activity)
 }
 
 // read the note through metadata reserved for the view

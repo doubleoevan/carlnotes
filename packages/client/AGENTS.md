@@ -41,37 +41,36 @@ session-only account routes. The one-time key response must remain in the curren
 - Most clients build on `apiClient()`. Some calls, and all of `chatClient.ts`, `flagContentClient.ts`, and
   `voiceClient.ts`, use `fetchApi` instead. `pageReadClient.ts` reads each page's one page read, its head with the page,
   and returns null for a 404, with `cardPagesQuery.ts`'s `toPageQuery` for a paged read's page value.
-  `pageHeadClient.ts` reads an invite page's head.
-  `updatesClient.ts` reads the day's recap. `topicUpdatesClient.ts` reads one page of the signed-in user's news or of a
-  profile's, and `commentMentionClient.ts` reads the signed-in user's unseen Comment Mentions and marks them seen.
-  `dashboardClient.ts` reads a Dashboard page's snapshot for one chart selection, the full one for its owner or a
-  team's member, and the Google Maps settings.
-  `topicPostClient.ts` reads a Topic's Topic Posts and one post, and
-  creates, saves, publishes, and deletes one, returning why a write changed nothing. It also sets a post's place among
-  its author's featured profile items, and for an admin its place among the home's featured items, with the rows the admin's dialog lists.
-  `viewerCountsClient.ts` sends a topic page's view and reads a topic's or a podcast episode's counts, a public
-  topic's through `toReadRequestInit` without credentials so the edge can cache them, as `dashboardClient.ts` does.
-  `statusReadClient.ts` reads the status reads a page's poll sends in place of its page, a film's, a Topic Post
+  `pageHeadClient.ts` reads an invite page's head. `updatesClient.ts` reads the day's recap. `topicUpdatesClient.ts`
+  reads one page of the signed-in user's news or of a profile's, and `commentMentionClient.ts` reads the signed-in
+  user's unseen Comment Mentions and marks them seen. `dashboardClient.ts` reads a Dashboard page's snapshot for one
+  chart selection, the full one for its owner or a team's member, and the Google Maps settings. `topicPostClient.ts`
+  reads a Topic's Topic Posts and one post, and creates, saves, publishes, and deletes one, returning why a write
+  changed nothing. It also sets a post's place among its author's featured profile items, and for an admin its place
+  among the home's featured items, with the rows the admin's dialog lists. `pendingWork.ts` sends a request again half a
+  second after each 202, for up to 85 seconds, and then once more for the fallback. A publish and an inspection estimate
+  go through it. `viewerCountsClient.ts` sends a topic page's view and reads a topic's or a podcast episode's counts, a
+  public topic's through `toReadRequestInit` without credentials so the edge can cache them, as `dashboardClient.ts`
+  does. `statusReadClient.ts` reads the status reads a page's poll sends in place of its page, a film's, a Topic Post
   Discussion's, a Topic's latest Scan's, and an inspection Topic's latest Inspection's, a public subject's without
-  credentials, each null on a failed read.
-  `inspectionClient.ts` previews and creates an inspection Topic and starts an Inspection of one, each returning its
-  body or its refusal, the preview's with the modules of a repository over the limit and the start's with the cents
-  short. It reads a page of Inspection Findings, one finding by its id, null if the reader may not see it, and up to 50
-  findings by id in one request. It sends a reader's thumbs through `showFailedWrite`, and sends mark fixed, dismiss,
-  and restore, and for an editor it reads and saves the Inspection Repository's module paths and sends Check again.
-  `fixPromptClient.ts` reads an Inspection Finding's Fix Prompt through `readFixPrompt`, and the export of the issues
-  list's statuses through `readFixPromptExport`, each of which throws an error with the api's reason on a failed read.
-  `userBlockClient.ts` blocks and unblocks a user and reads the block list, `pushClient.ts` registers and unregisters
-  the phone's push token and saves one push preference, passing the token through and keeping nothing, `reportClient.ts`
-  reads the admin console's open reports and resolves one, and `termsClient.ts` records the signed-in user's acceptance
-  of the published Terms. `apiClient()`'s fetch calls the app's `onTermsOutdated` on a 403 whose body is the terms
-  rejection, so the app opens its acceptance dialog.
-  `voiceClient.ts` posts a recording as a `VoiceRecordingBody`, the browser's `Blob` or the app's `NativeFilePart`,
-  which `apiClient.ts`'s `appendNativeFilePart` adds to a form as the attachment and avatar uploads do. It reads a
-  spoken part's audio through the reader that `configureVoiceClient({ readSpokenPartAudio })` sets. The browser keeps
-  the `Blob` default, and the mobile app reads the bytes and their content type.
-  `voiceClientTestFixtures.ts` holds the voice tests' topic voice chat page and spoken question timings.
-  `fetchTestFixtures.ts` holds `stubFetch` and `stubFailingFetch`, the fetch stubs the client tests share.
+  credentials, each null on a failed read. `inspectionClient.ts` previews and creates an inspection Topic and starts an
+  Inspection of one, each returning its body or its refusal, the preview's with the modules of a repository over the
+  limit and the start's with the cents short. It reads a page of Inspection Findings, one finding by its id, null if the
+  reader may not see it, and up to 50 findings by id in one request. It sends a reader's thumbs through
+  `showFailedWrite`, and sends mark fixed, dismiss, and restore, and for an editor it reads and saves the Inspection
+  Repository's module paths and sends Check again. `fixPromptClient.ts` reads an Inspection Finding's Fix Prompt through
+  `readFixPrompt`, and the export of the issues list's statuses through `readFixPromptExport`, each of which throws an
+  error with the api's reason on a failed read. `userBlockClient.ts` blocks and unblocks a user and reads the block
+  list, `pushClient.ts` registers and unregisters the phone's push token and saves one push preference, passing the
+  token through and keeping nothing, `reportClient.ts` reads the admin console's open reports and resolves one, and
+  `termsClient.ts` records the signed-in user's acceptance of the published Terms. `apiClient()`'s fetch calls the app's
+  `onTermsOutdated` on a 403 whose body is the terms rejection, so the app opens its acceptance dialog. `voiceClient.ts`
+  posts a recording as a `VoiceRecordingBody`, the browser's `Blob` or the app's `NativeFilePart`, which
+  `apiClient.ts`'s `appendNativeFilePart` adds to a form as the attachment and avatar uploads do. It reads a spoken
+  part's audio through the reader that `configureVoiceClient({ readSpokenPartAudio })` sets. The browser keeps the
+  `Blob` default, and the mobile app reads the bytes and their content type. `voiceClientTestFixtures.ts` holds the
+  voice tests' topic voice chat page and spoken question timings. `fetchTestFixtures.ts` holds `stubFetch` and
+  `stubFailingFetch`, the fetch stubs the client tests share.
 - A client returns values and never touches the browser. `billingClient.ts` returns the Checkout and Customer Portal
   urls, and the web app sends the browser to them; `apps/web/src/lib/inviteUrl.ts` builds an
   invite token's url on the page's origin; and an error shows through the `showError` the app configures.

@@ -1,29 +1,20 @@
-// the seo files and the public topic queries they read. the files are the sitemap, llms.txt, llms-full.txt, and
-// security.txt
+// the seo files and the public topic queries they read. the files are llms.txt, llms-full.txt, and security.txt
 import { join } from "node:path"
-import { isPublishedPodcastEpisode } from "@carlnotes/contracts/podcast"
 import { PODCAST_SHOW_NAME } from "@carlnotes/contracts/podcastEpisodes"
-import { toMetaDescription, toPodcastEpisodePath, toTopicPath, toTopicPostPath } from "@carlnotes/contracts/seo"
-import { TRUST_LINK } from "@carlnotes/contracts/site"
+import { toMetaDescription, toTopicPath } from "@carlnotes/contracts/seo"
 import { DAY_MS } from "@carlnotes/contracts/time"
 import type { PublicTopic } from "@carlnotes/contracts/topics"
 import { db, isFindingShown, isPublicAndShown } from "@carlnotes/db"
 import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
-import { releases } from "@carlnotes/db/schema/releases"
 import { findings, scans } from "@carlnotes/db/schema/scans"
-import { teams } from "@carlnotes/db/schema/teams"
+import type { teams } from "@carlnotes/db/schema/teams"
 import { teamTopics } from "@carlnotes/db/schema/teamTopics"
-import { topicPosts } from "@carlnotes/db/schema/topicPosts"
 import { topics } from "@carlnotes/db/schema/topics"
 import { DOCS_CONTENT_DIRECTORY, listDocsMarkdownPaths } from "@carlnotes/server/docsContent"
 import { isPodcastEpisodeRecordingConfigured } from "@carlnotes/server/podcastEpisodeSettings"
-import { and, desc, eq, exists, gt, inArray, isNotNull, or, type SQL, sql } from "drizzle-orm"
+import { and, desc, eq, inArray, or, type SQL, sql } from "drizzle-orm"
 import { type PublicPodcastEpisodeRow, toPublicPodcastEpisodePages } from "./podcast/podcastSeo"
-import { toReleasePath } from "./releases"
 import { cacheForTtl } from "./ttlCache"
-
-// the pages the sitemap always lists
-const STATIC_ROUTES = ["/", "/specials", "/specials/day", "/plans", "/terms", "/privacy", TRUST_LINK.href]
 
 // how many topics llms.txt lists, and how many podcast episodes
 const LLMS_TOPIC_LIMIT = 50
@@ -31,145 +22,6 @@ const LLMS_PODCAST_EPISODE_LIMIT = 50
 
 // how long the parsed docs pages are kept before a read lists and parses their files again
 const DOCS_PAGES_TTL_MS = 60_000
-
-/**
- * The sitemap, built from live data on each request: the static routes, the blog pages, every public Topic, and the
- * Topic Posts of public Topics.
- * Profile pages are too thin to promote to a crawler, and a team is listed only once it has a public topic.
- * The docs are absent because they are statically built files instead of anything this route can read, and the docs site emits its own sitemap.
- */
-export async function toSitemapXml(appUrl: string, blogPaths: string[] = []): Promise<string> {
-	// Keep just the XML between pages. No topic descriptions, release bodies or episode scripts are needed.
-	const entries = [
-		...STATIC_ROUTES.map((path) => toSitemapEntry(`${appUrl}${path === "/" ? "" : path}`)),
-		...blogPaths.map((path) => toSitemapEntry(`${appUrl}${path}`)),
-	]
-	await appendSitemapPages(
-		entries,
-		async (after, limit) =>
-			db
-				.select({ id: topics.id, name: topics.name, updated: topicFeedUpdatedAt })
-				.from(topics)
-				.where(and(isPublicAndShown, after ? gt(topics.id, after) : undefined))
-				.orderBy(topics.id)
-				.limit(limit),
-		(row) => toSitemapEntry(appUrl + toTopicPath(row), row.updated),
-	)
-
-	// Join each episode to its visible topic instead of sending the entire list of topic ids back to the database.
-	if (isPodcastEpisodeRecordingConfigured()) {
-		await appendSitemapPages(
-			entries,
-			async (after, limit) =>
-				db
-					.select({
-						id: podcastEpisodes.id,
-						topicId: topics.id,
-						name: topics.name,
-						season: podcastEpisodes.season,
-						episodeNumber: podcastEpisodes.episodeNumber,
-						publishedAt: podcastEpisodes.publishedAt,
-					})
-					.from(podcastEpisodes)
-					.innerJoin(topics, eq(topics.id, podcastEpisodes.topicId))
-					.where(
-						and(
-							isPublicAndShown,
-							eq(podcastEpisodes.status, "published"),
-							after ? gt(podcastEpisodes.id, after) : undefined,
-						),
-					)
-					.orderBy(podcastEpisodes.id)
-					.limit(limit),
-			(row) =>
-				isPublishedPodcastEpisode(row)
-					? toSitemapEntry(
-							appUrl + toPodcastEpisodePath({ id: row.topicId, name: row.name }, row),
-							row.publishedAt ?? undefined,
-						)
-					: "",
-		)
-	}
-
-	// Keep the visibility rules for posts and teams independent of the topic listing.
-	await appendSitemapPages(
-		entries,
-		async (after, limit) =>
-			db
-				.select({
-					id: topicPosts.id,
-					title: topicPosts.title,
-					publishedAt: topicPosts.publishedAt,
-					editedAt: topicPosts.editedAt,
-					topicId: topics.id,
-					topicName: topics.name,
-				})
-				.from(topicPosts)
-				.innerJoin(topics, eq(topics.id, topicPosts.topicId))
-				.where(
-					and(
-						eq(topics.visibility, "public"),
-						isNotNull(topicPosts.publishedAt),
-						after ? gt(topicPosts.id, after) : undefined,
-					),
-				)
-				.orderBy(topicPosts.id)
-				.limit(limit),
-		(row) =>
-			toSitemapEntry(
-				appUrl + toTopicPostPath({ id: row.topicId, name: row.topicName }, row),
-				row.editedAt ?? row.publishedAt ?? undefined,
-			),
-	)
-	await appendSitemapPages(
-		entries,
-		async (after, limit) =>
-			db
-				.select({ id: teams.id })
-				.from(teams)
-				.where(
-					and(
-						eq(teams.isPublic, true),
-						exists(db.select({ id: topics.id }).from(topics).where(toTeamPublicTopicsFilter(teams.id))),
-						after ? gt(teams.id, after) : undefined,
-					),
-				)
-				.orderBy(teams.id)
-				.limit(limit),
-		(row) => toSitemapEntry(`${appUrl}/teams/${row.id}`),
-	)
-
-	// Release pages use the tag and publication date only.
-	entries.push(toSitemapEntry(`${appUrl}/releases`))
-	await appendSitemapPages(
-		entries,
-		async (after, limit) =>
-			db
-				.select({ id: releases.id, tag: releases.tag, releasedAt: releases.releasedAt })
-				.from(releases)
-				.where(and(eq(releases.isPrerelease, false), after ? gt(releases.id, after) : undefined))
-				.orderBy(releases.id)
-				.limit(limit),
-		(row) => toSitemapEntry(appUrl + toReleasePath(row.tag), row.releasedAt),
-	)
-	return `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${entries.join("")}</urlset>`
-}
-
-async function appendSitemapPages<Row extends { id: string }>(
-	entries: string[],
-	load: (after: string | undefined, limit: number) => Promise<Row[]>,
-	format: (row: Row) => string,
-): Promise<void> {
-	// Advance by primary key so inserts and deletes cannot shift the next page.
-	const pageSize = 500
-	let after: string | undefined
-	do {
-		// Keep each page as one chunk of the cached document.
-		const rows = await load(after, pageSize)
-		entries.push(rows.map(format).join(""))
-		after = rows.length === pageSize ? rows.at(-1)?.id : undefined
-	} while (after)
-}
 
 /**
  * Every public Topic with enough findings to show, most recently changed first, or the first ones up to a limit.
@@ -200,7 +52,7 @@ export const lastScanSummary = sql<string | null>`${lastScanSummaryQuery}`
 
 // when a topic's feed last gained a shown finding, or the topic's creation time if it has none
 const newestFindingCreatedAtQuery = sql`(select max(${findings.createdAt}) from ${findings} where ${findings.topicId} = ${topics.id} and ${isFindingShown})`
-const topicFeedUpdatedAt = sql<Date>`coalesce(${newestFindingCreatedAtQuery}, ${topics.createdAt})`.mapWith(
+export const topicFeedUpdatedAt = sql<Date>`coalesce(${newestFindingCreatedAtQuery}, ${topics.createdAt})`.mapWith(
 	topics.createdAt,
 )
 
@@ -404,12 +256,6 @@ export function toSecurityTxt(appUrl: string): string {
 		"Preferred-Languages: en",
 		"",
 	].join("\n")
-}
-
-// one sitemap url element, with its last-modified date
-function toSitemapEntry(url: string, lastModified?: Date): string {
-	const lastmod = lastModified ? `<lastmod>${lastModified.toISOString()}</lastmod>` : ""
-	return `<url><loc>${Bun.escapeHTML(url)}</loc>${lastmod}</url>`
 }
 
 /**

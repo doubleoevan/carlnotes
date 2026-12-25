@@ -585,7 +585,8 @@ they are.
 
 A person's own profile page SHALL draw its topics table from the Topic rows its page read returns, and SHALL NOT read
 the Activity page's payload for them. The Activity read SHALL send the reads that do not depend on one another together,
-where it sent each after the one before it.
+where it sent each after the one before it. It SHALL return the first 50 followed Topics and the first 50 sent invites
+with the count of each.
 
 #### Scenario: One's own profile sends no Activity read
 
@@ -596,7 +597,8 @@ where it sent each after the one before it.
 #### Scenario: The Activity read runs its reads together
 
 - **WHEN** `GET /api/activity` loads for a person with Topics
-- **THEN** its independent reads run together, and the response holds what it held before
+- **THEN** its independent reads run together, and the response holds the first 50 followed Topics and the first 50 sent
+  invites with the count of each
 
 ### Requirement: The profile uses the current reader’s access
 

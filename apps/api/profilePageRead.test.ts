@@ -178,22 +178,6 @@ test("every profile read holds one page of Topic Posts, the first unless it name
 	expect(loadTopicPostCardsSpy.mock.calls[0]?.slice(0, 3)).toEqual(["person-1", false, 1])
 })
 
-test("the person's own read keeps all eight rank choices alongside the first six cards", async () => {
-	spyOn(topicUpdatesCaches, "readCachedTopicUpdates").mockResolvedValue(NEWS)
-	spyOn(profileReadAccess, "loadProfileReadAccess").mockResolvedValue("person")
-	const profileTopicPostRankChoices = PROFILE_TOPIC_POST_IDS.map((id) => ({
-		id,
-		title: id,
-		topicName: "Coffee",
-		isTopicPublic: true,
-	}))
-	loadProfileSpy.mockResolvedValue({ ...PROFILE_WITH_TOPIC_POSTS, profileTopicPostRankChoices })
-	const ownProfile = await readProfileRoute("/profiles/person-1/page", "person-1")
-	expect(ownProfile.profileTopicPosts.map((post) => post.id)).toEqual(PROFILE_TOPIC_POST_IDS.slice(0, 6))
-	expect(ownProfile.profileTopicPostsPage).toEqual({ page: 0, totalCount: 8 })
-	expect(ownProfile.profileTopicPostRankChoices).toEqual(profileTopicPostRankChoices)
-})
-
 test("a visitor's later page of a profile's Topic Posts reads that page alone, and the first is the profile's copy", async () => {
 	spyOn(topicUpdatesCaches, "readCachedTopicUpdates").mockResolvedValue(NEWS)
 	loadProfileSpy.mockResolvedValue(PROFILE_WITH_TOPIC_POSTS)

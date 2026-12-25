@@ -19,8 +19,9 @@ worker, and the evals all start. It imports `@carlnotes/db`, `@carlnotes/server`
   `litellmProxy.ts`, the proxy's key api that creates, deletes, and reads a key. A key is created at signup, or by
   `loadOrProvisionUserLiteLLMKey` before a user's first model call if that user has no key. A key is also replaced,
   read, and reset on the first of the month by the reset job (`apps/worker/resetMonthlyBudgets.ts`), and
-  `isUserLiteLLMKeyBudgetStale` tells billing whether a key's max budget still matches its user's budget. Every proxy
-  admin call times out after five seconds. A Scan creates its owner's missing key before any Source runs.
+  `isUserLiteLLMKeyBudgetStale` tells billing whether a key's max budget still matches its user's budget.
+  `loadBudgetExhaustedUserIds` returns which of many users spent their key's budget, from one query and one proxy call.
+  Every proxy admin call times out after five seconds. A Scan creates its owner's missing key before any Source runs.
   `litellmTestFixtures.ts` is the stub proxy, the proxy that cannot be reached (`stubUnreachableProxy`, which the api's
   scan route tests and the worker's scheduled topic limit tests share), the connection pool stub that keeps the call
   order, the user row, and the setup and restore that each LiteLLM test file runs around every test.

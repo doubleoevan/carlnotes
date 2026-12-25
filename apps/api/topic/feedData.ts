@@ -20,6 +20,7 @@ import {
 	toConsumptionJoinCondition,
 	USER_FINDING_COLUMNS,
 } from "./findings"
+import { toActiveMembershipJoinCondition } from "./ownerAndTeamColumns"
 import { startOfUtcMonth } from "./quotas"
 
 // the most findings the feed query pulls per topic
@@ -277,10 +278,7 @@ async function loadFeedTeamRows(topicIds: string[], userId: string | null): Prom
 		})
 		.from(topics)
 		.innerJoin(teams, eq(teams.id, topics.teamId))
-		.leftJoin(
-			teamMembers,
-			and(eq(teamMembers.teamId, teams.id), eq(teamMembers.userId, userId ?? ""), eq(teamMembers.isActive, true)),
-		)
+		.leftJoin(teamMembers, toActiveMembershipJoinCondition(userId))
 		.where(inArray(topics.id, topicIds))
 }
 

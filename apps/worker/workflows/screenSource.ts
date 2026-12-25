@@ -4,6 +4,7 @@ import { toActivityApplicationFailure } from "@carlnotes/contracts/scanFailure"
 import {
 	QUEUED_STAGE_TIMEOUT_MS,
 	RETRYABLE_SCREEN_FAILURE_TYPE,
+	SCREEN_ATTEMPT_TIMEOUT_MS,
 	SCREEN_ATTEMPTS,
 } from "@carlnotes/pipeline/stageTimeouts"
 import { proxyActivities } from "@temporalio/workflow"
@@ -12,7 +13,7 @@ import type * as activities from "./screenSourceActivities"
 // one bounded fetch, so the per-attempt timeout is short. the schedule-to-close bound covers
 // the wait for a screen slot
 const { screenSource, failSource } = proxyActivities<typeof activities>({
-	startToCloseTimeout: "2 minutes",
+	startToCloseTimeout: SCREEN_ATTEMPT_TIMEOUT_MS,
 	scheduleToCloseTimeout: QUEUED_STAGE_TIMEOUT_MS,
 	retry: { maximumAttempts: SCREEN_ATTEMPTS },
 })

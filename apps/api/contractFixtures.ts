@@ -350,6 +350,9 @@ const EXPO_PUSH_TOKEN = "ExponentPushToken[contract-fixture]"
 export const CONTRACT_FIXTURES: Record<string, ContractFixture> = {
 	// activity
 	"activityClient.fetchActivity": toFixture(activityRoute, { query: { userId: USER_ID } }, { users: USER_COLUMNS }),
+	"activityClient.fetchActivitySubscriptions": toFixture(activityRoute, {}, { users: USER_COLUMNS }),
+	"activityClient.fetchActivityInvites": toFixture(activityRoute, {}, { users: USER_COLUMNS }),
+	"activityClient.fetchTopicMonthScans": toFixture(activityRoute, { params: TOPIC_PARAMS }, TOPIC_TABLES),
 	"activityClient.fetchTopicInviteBadges": toFixture(
 		receivedInvitesRoute,
 		{},

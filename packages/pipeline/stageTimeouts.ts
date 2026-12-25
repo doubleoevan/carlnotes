@@ -38,9 +38,10 @@ export const MAX_SCAN_DURATION_MS = 2 * QUEUED_STAGE_TIMEOUT_MS + FINISH_TOTAL_T
 // how long past its workflow's longest run a row may stay in progress before the reaper acts on it
 export const REAPER_MARGIN_MS = 15 * MINUTE_MS
 
-// how many times a url Source's screen may be attempted, and the failure type that names an attempt the next one may
-// pass: a rate limit, a server error, a timeout, or a dropped connection
+// how many times a url Source's screen may be attempted, how long each attempt may run, and the failure type that names
+// an attempt the next one may pass: a rate limit, a server error, a timeout, or a dropped connection
 export const SCREEN_ATTEMPTS = 3
+export const SCREEN_ATTEMPT_TIMEOUT_MS = 2 * MINUTE_MS
 export const RETRYABLE_SCREEN_FAILURE_TYPE = "TransientScreenFailure"
 
 // Temporal's default retry policy: the first retry waits a second, and each wait after it doubles
@@ -223,9 +224,11 @@ export const INSPECTION_CONTEXT_TIMEOUT_MS = 5 * MINUTE_MS
 export const INSPECTION_SHORT_ATTEMPTS = 3
 
 // the time for one read preview attempt to wait for a slot, store a snapshot, read the selection and estimate the cost.
-// a request waits a shorter time that ends before a proxy's 100 seconds. the next request joins the running preview
+// a request that polls waits a few seconds, and the next request joins the running preview. an app that does not poll
+// waits a longer time that ends before a proxy's 100 seconds
 export const INSPECTION_READ_PREVIEW_TIMEOUT_MS = 5 * MINUTE_MS
 export const INSPECTION_READ_PREVIEW_REQUEST_WAIT_MS = 90_000
+export const INSPECTION_READ_PREVIEW_POLL_WAIT_MS = 4_000
 
 // the finding work gets eight hours an attempt and three attempts. it heartbeats and resumes from its checkpoint, and an
 // attempt that a worker's shutdown cut short is scheduled again without counting

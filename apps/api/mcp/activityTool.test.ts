@@ -5,6 +5,7 @@ import type { ActivityResponse } from "@carlnotes/contracts/activity"
 import { MCP_VIEW_META_KEY } from "@carlnotes/contracts/mcpViews"
 import type { TeamsPageResponse } from "@carlnotes/contracts/teams"
 import { UNTRUSTED_DATA_TAG } from "@carlnotes/models/prompts/write"
+import type { SubscriptionRowFields } from "../activity"
 import * as activity from "../activity"
 import * as receivedInvites from "../invite/receivedInvites"
 import * as teamsPage from "../team/teamsPage"
@@ -30,6 +31,9 @@ test("respond_to_invite accepts a team invite by the id read_activity lists", as
 		subscriptions: [{ topicId: "topic-1", name: "Espresso", owner: SENDER, inviteId: "invite-1" }],
 		invites: [],
 	} as unknown as ActivityResponse)
+	spyOn(activity, "loadInvitedTopicSubscriptions").mockResolvedValue([
+		{ topicId: "topic-1", name: "Espresso", owner: SENDER, inviteId: "invite-1" },
+	] as unknown as SubscriptionRowFields[])
 	spyOn(teamsPage, "loadTeamsPage").mockResolvedValue({
 		receivedInvites: [{ inviteId: "invite-2", teamId: "team-1", name: "Roasters", sender: SENDER }],
 		sentInvites: [],
@@ -60,6 +64,38 @@ test("respond_to_invite accepts a team invite by the id read_activity lists", as
 	const acceptResult = await toToolHandler("respond_to_invite")({ invite_id: "invite-2", is_accepted: true })
 	expect(acceptSpy.mock.calls[0]?.slice(0, 2)).toEqual(["user-1", "invite-2"])
 	expect(acceptResult.structuredContent).toMatchObject({ status: "joinedTeam", teamId: "team-1" })
+})
+
+test("a table argument reads that table's page, and the totals count every row", async () => {
+	// a second page of followed topics, of 120 rows with one invite among them, and 70 sent invites
+	const loadActivitySpy = spyOn(activity, "loadActivity").mockResolvedValue({
+		topics: [],
+		subscriptions: [{ topicId: "topic-6", name: "Espresso", owner: SENDER, inviteId: null }],
+		subscriptionCounts: { rowCount: 120, activeCount: 100, emailOnCount: 90 },
+		invites: [],
+		inviteCounts: { rowCount: 70, acceptedCount: 3 },
+	} as unknown as ActivityResponse)
+	spyOn(activity, "loadInvitedTopicSubscriptions").mockResolvedValue([
+		{ topicId: "topic-1", name: "Pour over", owner: SENDER, inviteId: "invite-1" },
+	] as unknown as SubscriptionRowFields[])
+	spyOn(teamsPage, "loadTeamsPage").mockResolvedValue({
+		receivedInvites: [],
+		sentInvites: [],
+	} as unknown as TeamsPageResponse)
+	spyOn(mcpViewData, "loadMcpViewSession").mockResolvedValue(null)
+	const toolResult = await toToolHandler("read_activity")({
+		table: { name: "subscriptions", page: 1, page_size: 5, sort_key: "name", is_descending: false },
+	})
+
+	// the page and its order reach the activity read, and the text counts the rows off the page
+	expect(loadActivitySpy.mock.calls[0]?.[2]).toEqual({
+		subscriptions: { page: 1, pageSize: 5, sortKey: "name", descending: undefined },
+	})
+	expect(toolResult.structuredContent).toMatchObject({
+		followedTopics: { totalCount: 119 },
+		receivedInvites: { totalCount: 1 },
+		sentInvites: { totalCount: 70 },
+	})
 })
 
 test("a visitor is asked to connect an account", async () => {

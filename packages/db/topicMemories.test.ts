@@ -73,13 +73,16 @@ test("a Journal count reads only the rows that can group and counts the rest in 
 
 test("every read of ratings counts only the raters who may rate now", async () => {
 	// the Journal page and the ranked prompt read, each with its subqueries over the ratings
-	const queries = stubConnectionPool(() => [])
+	const queries = stubConnectionPool(({ text }) =>
+		isJournalGroupRead(text) ? [toJournalGroupRow({ id: "memory-1", embedding: null })] : [],
+	)
 	await loadTopicMemoriesPage({ topicId: "topic-1", userId: "user-1", page: 1 })
 	await loadRankedTopicMemories({ topicId: "topic-1" })
-	expect(queries).toHaveLength(2)
 	// each subquery names the owner, the owning team's leader, and the owner's own membership
 	const toCount = (text: string, part: string): number => text.split(part).length - 1
-	for (const { text } of queries) {
+	const ratingReads = queries.filter(({ text }) => text.includes('"topic_memory_feedback"'))
+	expect(ratingReads).toHaveLength(2)
+	for (const { text } of ratingReads) {
 		const ratingReadCount = toCount(text, 'from "topic_memory_feedback"')
 		expect(ratingReadCount).toBeGreaterThan(0)
 		// one rater rule a subquery
@@ -211,45 +214,55 @@ test("clearing a rating also removes the caller's correction", async () => {
 	expect(queries.some(({ text }) => text.startsWith('update "topic_memories"'))).toBe(false)
 })
 
-// one row of the Journal page's read, in its select order
+// whether a query is the Journal page's read of every row's grouping columns, not its read of the page's rows in full
+function isJournalGroupRead(text: string): boolean {
+	return text.includes('"group_embedding" from "topic_memories"')
+}
+
+// one row of the Journal page's grouping read, in its select order: its id, no date, its fact, and its vector as the
+// driver returns it
+type JournalGroupRow = { id: string; value?: string; embedding: string | null }
+function toJournalGroupRow({ id, value = "usd 10", embedding }: JournalGroupRow): unknown[] {
+	return [id, null, '["cafe"]', "price", value, TOPIC_MEMORY_EMBEDDING_MODEL, embedding]
+}
+
+// one row of the Journal page's full read, in its select order
 function toJournalRow(row: {
 	id: string
 	text: string
 	rating?: "up" | "down"
 	note?: string
-	// the fact's value, its vector as the driver returns it, its place by when it was added, and its last Scan's time
-	value?: string
-	embedding: string | null
-	rank: number
+	// its last Scan's time
 	lastSeenAt: string
 }): unknown[] {
-	const feedback = [row.rating ?? null, row.note ?? null]
-	const grouping = ['["cafe"]', "price", row.value ?? "usd 10", TOPIC_MEMORY_EMBEDDING_MODEL, row.embedding]
 	// the id, the wording, the kind, no date, no person, the first Scan's time, and no podcast episode
 	const claim = [row.id, row.text, "fact", null, null, "2026-11-01T09:00:00Z", null]
-	return [...claim, ...feedback, ...grouping, row.rank, row.lastSeenAt]
+	return [...claim, row.rating ?? null, row.note ?? null, row.lastSeenAt]
 }
 
 test("a newer statement of a fact does not hide the note that the caller saved on an older one", async () => {
 	// the caller rated the first statement, and a later Scan added a second one that now leads the group
-	stubConnectionPool(() => [
-		toJournalRow({
-			id: "memory-old",
-			text: "A coffee costs $10.",
-			rating: "up",
-			note: "Checked the menu.",
-			embedding: "[1,0]",
-			rank: 1,
-			lastSeenAt: "2026-11-01T09:00:00Z",
-		}),
-		toJournalRow({
-			id: "memory-new",
-			text: "A coffee costs ten dollars at the counter.",
-			embedding: "[0.99,0.1]",
-			rank: 2,
-			lastSeenAt: "2026-11-05T09:00:00Z",
-		}),
-	])
+	stubConnectionPool(({ text }) =>
+		isJournalGroupRead(text)
+			? [
+					toJournalGroupRow({ id: "memory-old", embedding: "[1,0]" }),
+					toJournalGroupRow({ id: "memory-new", embedding: "[0.99,0.1]" }),
+				]
+			: [
+					toJournalRow({
+						id: "memory-old",
+						text: "A coffee costs $10.",
+						rating: "up",
+						note: "Checked the menu.",
+						lastSeenAt: "2026-11-01T09:00:00Z",
+					}),
+					toJournalRow({
+						id: "memory-new",
+						text: "A coffee costs ten dollars at the counter.",
+						lastSeenAt: "2026-11-05T09:00:00Z",
+					}),
+				],
+	)
 	const page = await loadTopicMemoriesPage({ topicId: "topic-1", userId: "owner-1", page: 1 })
 
 	// one item with the newer wording, the caller's own rating and note, and the id that their rating is saved under
@@ -267,17 +280,16 @@ test("a newer statement of a fact does not hide the note that the caller saved o
 
 test("a Journal of seven facts shows the five added last, then two, and a page past the end shows the last page", async () => {
 	// seven facts of seven values in the order they were added, none of which can group
-	stubConnectionPool(() =>
-		Array.from({ length: 7 }, (_, index) =>
-			toJournalRow({
-				id: `memory-${index + 1}`,
-				text: `Coffee number ${index + 1} is on the menu.`,
-				value: `coffee ${index + 1}`,
-				embedding: null,
-				rank: index + 1,
-				lastSeenAt: "2026-11-01T09:00:00Z",
-			}),
-		),
+	const queries = stubConnectionPool(({ text, values }) =>
+		isJournalGroupRead(text)
+			? Array.from({ length: 7 }, (_, index) =>
+					toJournalGroupRow({ id: `memory-${index + 1}`, value: `coffee ${index + 1}`, embedding: null }),
+				)
+			: values
+					.filter((value) => String(value).startsWith("memory-"))
+					.map((id) =>
+						toJournalRow({ id: String(id), text: `${id} is on the menu.`, lastSeenAt: "2026-11-01T09:00:00Z" }),
+					),
 	)
 	const toPageIds = async (page: number): Promise<string[]> =>
 		(await loadTopicMemoriesPage({ topicId: "topic-1", userId: null, page })).items.map(({ id }) => id)
@@ -287,6 +299,12 @@ test("a Journal of seven facts shows the five added last, then two, and a page p
 	expect(await toPageIds(2)).toEqual(["memory-2", "memory-1"])
 	expect(await toPageIds(9)).toEqual(["memory-2", "memory-1"])
 	expect((await loadTopicMemoriesPage({ topicId: "topic-1", userId: null, page: 1 })).pageCount).toBe(2)
+
+	// each page reads the grouping columns of every row, and the text of the page's rows alone
+	const fullReadIdCounts = queries
+		.filter(({ text }) => !isJournalGroupRead(text))
+		.map(({ values }) => values.filter((value) => String(value).startsWith("memory-")).length)
+	expect(fullReadIdCounts).toEqual([5, 2, 2, 5])
 })
 
 test("a blank thumbs-down rejects every statement of the fact that the Journal shows as one", async () => {

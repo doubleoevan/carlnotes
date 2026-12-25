@@ -83,14 +83,15 @@ the route tree and renders it. The handler SHALL be mounted last, so every route
 Only a `GET` or `HEAD` reaches the handler, and any other method on a path the api does not claim SHALL respond 404.
 
 The api SHALL claim, ahead of the handler: its own `/api` tree, the mcp routes, the oauth well-known routes, the
-document routes that serve the sitemap, the feeds, the llms files, the IndexNow key file, and the security file, the
-blog and release pages it renders itself, the built docs, the built component browser, the ui's built client files, and
-the redirect of a page path that ends in a slash. Ahead of the ui's handler, and ahead of the blog and release pages, a
-page request SHALL pass the page guards: a visitor's address limited as the request-capacity capability states, rejected
-with a 429 past the limit, and a page url with a click id redirected as the edge-caching capability states. A visitor's
-render past the render limit SHALL get a 503 from the api instead of a render. A path after `/docs/` SHALL NOT reach the
-ui's handler, and a docs path that matches no built file SHALL get the docs site's own not-found page. A path after
-`/nightshift/` SHALL NOT reach the ui's handler either, and one that matches no built file SHALL respond 404.
+document routes that serve the sitemap index and its sitemaps, the feeds, the llms files, the IndexNow key file, and the
+security file, the blog and release pages it renders itself, the built docs, the built component browser, the ui's built
+client files, and the redirect of a page path that ends in a slash. Ahead of the ui's handler, and ahead of the blog and
+release pages, a page request SHALL pass the page guards: a visitor's address limited as the request-capacity capability
+states, rejected with a 429 past the limit, and a page url with a click id redirected as the edge-caching capability
+states. A visitor's render past the render limit SHALL get a 503 from the api instead of a render. A path after `/docs/`
+SHALL NOT reach the ui's handler, and a docs path that matches no built file SHALL get the docs site's own not-found
+page. A path after `/nightshift/` SHALL NOT reach the ui's handler either, and one that matches no built file SHALL
+respond 404.
 
 A page's title, canonical, card tags, and structured data SHALL be declared by its own route, and the server SHALL
 render them with the page.

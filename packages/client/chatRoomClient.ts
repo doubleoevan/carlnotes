@@ -1,11 +1,11 @@
 // the api client for a team topic's chat room and a team's own chat room: the chat messages, the post, and the stream url
 import {
 	CHAT_ROOM_ATTACHMENT_ERRORS,
-	type ChatRoom,
 	type ChatRoomAttachmentRejection,
 	type ChatRoomMessageLinkPreviewsResponse,
 	type ChatRoomMessagePage,
 	type ChatRoomMessagePostResponse,
+	type ChatRoomsResponse,
 	chatMentionCountResponse,
 	chatRoomMessageLinkPreviewsResponse,
 	chatRoomMessagePage,
@@ -204,25 +204,24 @@ export async function sendDeleteChatRoomMessage(
 }
 
 /**
- * Every chat room the signed-in user may open, latest first. A rejected read throws, so the chat panel shows its
- * error state instead of an empty menu.
+ * Returns a page of the chat rooms the signed-in user may open, latest first: the first page with the chat rooms of the
+ * topics they have open, or the older topic chat rooms after a cursor. A rejected read throws, so the chat panel shows
+ * its error state instead of an empty menu.
  */
-export async function fetchChatRooms(): Promise<ChatRoom[]> {
-	const response = await apiClient().api.rooms.$get({ query: {} })
+export async function fetchChatRooms({
+	cursor,
+	openTopicIds = [],
+}: {
+	cursor?: string
+	openTopicIds?: string[]
+} = {}): Promise<ChatRoomsResponse> {
+	const response = await apiClient().api.rooms.$get({
+		query: { cursor, openTopicIds: openTopicIds.join(",") || undefined },
+	})
 	if (!response.ok) {
 		throw new Error(`chat rooms load failed: ${response.status}`)
 	}
-	const { rooms: chatRooms } = await readApiResponse(chatRoomsResponse, response)
-	// share the team chat room's member list with its topic chat rooms
-	const membersByTeamId = new Map(
-		chatRooms
-			.filter((chatRoom) => chatRoom.topicId === null)
-			.map((chatRoom) => [chatRoom.teamId, chatRoom.chatRoomMembers]),
-	)
-	return chatRooms.map((chatRoom) => ({
-		...chatRoom,
-		chatRoomMembers: membersByTeamId.get(chatRoom.teamId) ?? chatRoom.chatRoomMembers,
-	}))
+	return readApiResponse(chatRoomsResponse, response)
 }
 
 /**

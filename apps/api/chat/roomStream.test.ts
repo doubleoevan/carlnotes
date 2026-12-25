@@ -3,6 +3,7 @@
 import { afterAll, expect, mock, spyOn, test } from "bun:test"
 import type { RoomTopicToolCalls } from "@carlnotes/contracts/chatTurns"
 import * as redis from "@carlnotes/db/redis"
+import * as redisSubscriptions from "@carlnotes/db/redisSubscriptions"
 import { CATCH_UP_CHAT_MESSAGE_ID, notifyChatRoomMessage, onChatRoomMessage, toChatRoomPayload } from "./roomStream"
 
 // the payloads that this instance published, and the channel handler that the broker subscribed with
@@ -14,7 +15,7 @@ spyOn(redis, "publishToChannel").mockImplementation(async ({ channelMessage }: r
 })
 
 // keep the channel handler that the broker subscribes with, so a test can deliver another instance's payload
-spyOn(redis, "subscribeToChannel").mockImplementation(
+spyOn(redisSubscriptions, "subscribeToChannel").mockImplementation(
 	(_channel: string, onChannelMessage: (channelMessage: string) => void) => {
 		deliverChatRoomPayload = onChannelMessage
 	},
@@ -22,7 +23,7 @@ spyOn(redis, "subscribeToChannel").mockImplementation(
 
 // keep the reconnect listener that the broker registers, so a test can bring the subscriber connection back
 let runSubscriberReconnect: () => void = () => {}
-spyOn(redis, "addSubscriberReconnectListener").mockImplementation((listener: () => void) => {
+spyOn(redisSubscriptions, "addSubscriberReconnectListener").mockImplementation((listener: () => void) => {
 	runSubscriberReconnect = listener
 })
 

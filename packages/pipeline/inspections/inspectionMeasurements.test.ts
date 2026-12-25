@@ -1,5 +1,5 @@
 import { expect, spyOn, test } from "bun:test"
-import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
+import { restoreConnectionPool, stubConnectionPool, toTableUpdates } from "@carlnotes/db/connectionPoolStub"
 import * as caches from "@carlnotes/db/statusReadCaches"
 import * as reservations from "@carlnotes/models/spendReservations"
 import * as analytics from "@carlnotes/server/analytics"
@@ -114,7 +114,7 @@ test("terminal writes attach the measured interval once and guard against a late
 		}
 
 		// require every stop to test eligibility and keep the offset monotonic
-		const writes = stageQueries.filter((query) => query.text.startsWith("update"))
+		const writes = toTableUpdates(stageQueries, "inspections")
 		expect(writes).toHaveLength(2)
 		expect(
 			stageQueries.filter((query) => query.text.startsWith("select") && query.text.includes("for update")),

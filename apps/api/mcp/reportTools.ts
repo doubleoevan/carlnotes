@@ -15,7 +15,6 @@ const REPORT_RESULT_TEXTS: Record<ReportContentResult, string> = {
 	unknownSubject: "Nothing this account may see has that id. Nothing was reported.",
 	limitReached: "This account has sent enough reports for one day. Nothing was reported.",
 	notConfigured: "Reports are not set up right now. Nothing was reported.",
-	failed: "The report did not send. Try again.",
 }
 
 /**

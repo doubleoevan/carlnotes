@@ -28,17 +28,20 @@ const LIST_TIMEOUT_MS = 5 * 60 * 1000
 const BUILD_TIMEOUT_MS = 15 * 60 * 1000
 const ATTEMPTS = 3
 
-// the build's input: the last completed UTC day, and the one Dashboard a rebuild names
+// the build's input: the last completed UTC day, the one Dashboard a rebuild names, and for a later page of the nightly
+// build the last Dashboard of the page before
 export type BuildDashboardSnapshotsWorkflowInput = {
 	lastDay: string
 	subject?: DashboardSubject
+	afterSubject?: DashboardSubject
 }
 
 // the listing and the retention delete may retry
-const { listDashboardSubjectsActivity, deleteExpiredDailyCountsActivity } = proxyActivities<typeof activities>({
-	startToCloseTimeout: LIST_TIMEOUT_MS,
-	retry: { maximumAttempts: ATTEMPTS },
-})
+const { listDashboardSubjectPageActivity, listDashboardSubjectsActivity, deleteExpiredDailyCountsActivity } =
+	proxyActivities<typeof activities>({
+		startToCloseTimeout: LIST_TIMEOUT_MS,
+		retry: { maximumAttempts: ATTEMPTS },
+	})
 
 // a batch's build and the share images may retry. a second write of an unchanged snapshot or image changes nothing
 const { buildDashboardSnapshotsActivity, drawDashboardShareImagesActivity } = proxyActivities<typeof activities>({
@@ -57,27 +60,36 @@ const rebuildRequested = defineSignal<[string]>(DASHBOARD_REBUILD_SIGNAL)
 
 /**
  * Builds the snapshots of one Dashboard, or of every Dashboard with daily count rows in the window, then writes the
- * changed summaries' AI summaries and draws their share images.
+ * changed summaries' AI summaries and draws their share images. The nightly build takes a page of Dashboards at a time
+ * and continues as new for the next page.
  */
 export async function buildDashboardSnapshotsWorkflow({
 	lastDay,
 	subject,
+	afterSubject,
 }: BuildDashboardSnapshotsWorkflowInput): Promise<void> {
 	if (subject) {
 		return rebuildDashboard(subject, lastDay)
 	}
 
-	// every Dashboard with daily count rows, a batch at a time.
-	// ponytail: one payload lists every Dashboard and one history holds the run, which Temporal's 2 MB payload limit
-	// fits to about 28,000 Dashboards. page the listing and continue as new per page past that
-	const subjects = await listDashboardSubjectsActivity(lastDay)
+	// one page of the Dashboards with daily count rows. a build that started before the listing was paged takes them all
+	const { subjects, nextAfterSubject } = patched("dashboard-subject-pages")
+		? await listDashboardSubjectPageActivity({ lastDay, afterSubject })
+		: { subjects: await listDashboardSubjectsActivity(lastDay), nextAfterSubject: undefined }
+
+	// the page's snapshots, a batch at a time
 	const changedSummaries: ChangedDashboardSummary[] = []
 	for (const batchSubjects of toChunks(subjects, BATCH_SIZE)) {
 		changedSummaries.push(...(await buildDashboardSnapshotsActivity({ subjects: batchSubjects, lastDay })))
 	}
 
-	// the changed summaries' AI summaries and share images, then the daily count rows past the retention
+	// the page's changed AI summaries and share images, then the next page in a fresh history
 	await finishChangedSummaries(changedSummaries, lastDay)
+	if (nextAfterSubject) {
+		return continueAsNew<typeof buildDashboardSnapshotsWorkflow>({ lastDay, afterSubject: nextAfterSubject })
+	}
+
+	// the daily count rows past the retention, after the last page
 	await deleteExpiredDailyCountsActivity(lastDay)
 }
 

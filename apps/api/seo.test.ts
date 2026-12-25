@@ -4,12 +4,12 @@ import { readFileSync } from "node:fs"
 import { hasSubstringsInOrder } from "@carlnotes/contracts/textOrderTestFixtures"
 import { DAY_MS } from "@carlnotes/contracts/time"
 import type { PublicTopic } from "@carlnotes/contracts/topics"
-import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
+import { restoreConnectionPool, stubConnectionPool, toCountRow } from "@carlnotes/db/connectionPoolStub"
 import { restoreRedisClient, stubRedisClient } from "@carlnotes/db/redisClientStub"
 import * as analytics from "@carlnotes/server/analytics"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
 import { documentsRoute } from "./documents"
-import { loadDocsPages, toLlmsFullTxt, toLlmsTxt, toSecurityTxt, toSitemapXml, toTopicDescription } from "./seo"
+import { loadDocsPages, toLlmsFullTxt, toLlmsTxt, toSecurityTxt, toTopicDescription } from "./seo"
 
 // a public topic as loadPublicTopics returns it
 const PUBLIC_TOPIC = {
@@ -73,12 +73,19 @@ test("llms.txt follows the convention", async () => {
 })
 
 // each document read inside its ten minutes reads Redis, so a crawler's repeat or a changed query string sends no query
-test("a second sitemap, llms.txt, or Topic feed read sends no query", async () => {
-	// the in-memory Redis store, and a database with no rows
+test("a second sitemap index, sitemap, llms.txt, or Topic feed read sends no query", async () => {
+	// the in-memory Redis store, and a database that counts one page of each kind and lists one topic in the sitemap
 	stubRedisClient()
-	const sentQueries = stubConnectionPool()
+	const sentQueries = stubConnectionPool(({ text }) => {
+		if (text.startsWith("select count(*)")) {
+			return [toCountRow(1)]
+		}
+		return text.includes('order by "topics"."id" limit') ? [["topic-1", "Coffee", null]] : []
+	})
+
+	// read each document twice
 	try {
-		for (const documentPath of ["/sitemap.xml", "/llms.txt", "/topics/topic-1/feed.xml"]) {
+		for (const documentPath of ["/sitemap.xml", "/sitemaps/topics-1.xml", "/llms.txt", "/topics/topic-1/feed.xml"]) {
 			// the first read builds the document from the database
 			const firstResponse = await documentsRoute.request(documentPath)
 			const firstQueryCount = sentQueries.length
@@ -133,58 +140,6 @@ test("llms-full.txt includes page bodies and no topics", async () => {
 	expect(llmsFullTxt).toContain("Carl reads.")
 	expect(llmsFullTxt).not.toMatch(/carlnotes\.com\/topics\//)
 	expect(llmsFullTxt).not.toContain("/nightshift")
-})
-
-// the sitemap lists the static routes and never the component browser
-test("the sitemap leaves the component browser out", async () => {
-	// no database rows, so the sitemap holds its fixed pages alone
-	stubConnectionPool()
-	try {
-		// a static route is listed, and the component browser is not
-		const sitemapXml = await toSitemapXml("https://carlnotes.com")
-		expect(sitemapXml).toContain("<loc>https://carlnotes.com/plans</loc>")
-		expect(sitemapXml).toContain("<loc>https://carlnotes.com/specials</loc>")
-		expect(sitemapXml).toContain("<loc>https://carlnotes.com/specials/day</loc>")
-		expect(sitemapXml.split("<loc>https://carlnotes.com/trust</loc>")).toHaveLength(2)
-		// exclude the separate docs and component sites
-		expect(sitemapXml).not.toContain("/docs/")
-		expect(sitemapXml).not.toContain("/nightshift")
-	} finally {
-		restoreConnectionPool()
-	}
-})
-
-// the sitemap lists a public Topic's published Topic Post, and its read leaves every other Topic's posts out
-test("the sitemap lists the Topic Posts of public topics alone", async () => {
-	// one published post on a public Topic, with its edit time
-	const sentQueries = stubConnectionPool(({ text }) =>
-		text.includes('from "topic_posts"')
-			? [
-					[
-						"post-1",
-						"Light Roasts",
-						new Date("2026-11-01T10:00:00Z"),
-						new Date("2026-11-01T10:05:00Z"),
-						"topic-1",
-						"Coffee",
-					],
-				]
-			: [],
-	)
-	try {
-		// the post's page is listed at its path, dated by its edit
-		const sitemapXml = await toSitemapXml("https://carlnotes.com")
-		expect(sitemapXml).toContain("<loc>https://carlnotes.com/topics/topic-1/coffee/posts/post-1/light-roasts</loc>")
-		expect(sitemapXml).toContain("2026-11-01")
-
-		// the read keeps public Topics and published posts alone
-		const topicPostQuery = sentQueries.find((sentQuery) => sentQuery.text.includes('from "topic_posts"'))
-		expect(topicPostQuery?.text).toContain('"topics"."visibility" = $1')
-		expect(topicPostQuery?.values).toEqual(["public", 500])
-		expect(topicPostQuery?.text).toContain('"topic_posts"."published_at" is not null')
-	} finally {
-		restoreConnectionPool()
-	}
 })
 
 // the docs loader parses the folded frontmatter every docs page uses

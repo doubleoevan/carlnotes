@@ -14,10 +14,10 @@ import * as results from "../mcp/results"
 import { toResultText, toToolHandler, VISITOR } from "../mcp/toolTestFixtures"
 import * as topicPostMcpViewData from "../mcp/topicPostMcpViewData"
 import { searchTopicPosts } from "../search/topicPostSearch"
-import { toSitemapXml } from "../seo"
 import { toTopicFeedXml } from "../share/feed"
 import type { TopicPreview } from "../share/topicImage"
 import { toTopicPostPreview } from "../share/topicPostImage"
+import { toSitemapXml } from "../sitemap"
 import * as topicPostCards from "./topicPostCards"
 import { toTopicPostPageHead } from "./topicPostPageHead"
 import { toTopicPostResponse } from "./topicPostResponse"
@@ -151,8 +151,10 @@ test("no read of a link Topic Post holds a sentence of its page, and none reads 
 			: [],
 	)
 	readTexts.push(JSON.stringify(await searchTopicPosts({ userId: null, isAdmin: false, query: "burrs", limit: 5 })))
+	const sitemapRow = [topicPost.id, topicPost.title, topicPost.publishedAt, null, topic.id, topic.name]
+	stubConnectionPool(({ text }) => (text.includes('from "topic_posts"') ? [sitemapRow] : []))
+	readTexts.push((await toSitemapXml({ appUrl: "https://carlnotes.com", sitemapName: "topic-posts-1" })) ?? "")
 	stubConnectionPool(({ text }) => (text.includes('from "topics" inner join "users"') ? [TOPIC_FEED_ROW] : []))
-	readTexts.push(await toSitemapXml("https://carlnotes.com"))
 	readTexts.push((await toTopicFeedXml("topic-1", "https://carlnotes.com")) ?? "")
 
 	// every read is built, and none holds the page's sentence

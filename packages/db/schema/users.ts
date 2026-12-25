@@ -106,7 +106,11 @@ export const sessions = pgTable(
 			.$onUpdate(() => new Date())
 			.notNull(),
 	},
-	(table) => [index("sessions_user_id_idx").on(table.userId)],
+	(table) => [
+		index("sessions_user_id_idx").on(table.userId),
+		// find the expired sessions, oldest first
+		index("sessions_expires_at_idx").on(table.expiresAt),
+	],
 )
 
 // the accounts table

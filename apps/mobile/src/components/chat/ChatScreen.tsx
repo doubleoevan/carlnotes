@@ -1,7 +1,7 @@
 import { toSessionAvatarVersion } from "@carlnotes/contracts/avatars"
 import { isAdminRole } from "@carlnotes/contracts/enums"
 import { toTeamPath } from "@carlnotes/contracts/seo"
-import { reloadChatRooms } from "@carlnotes/core/hooks/useUpdateBadges"
+import { loadOlderChatRooms, reloadChatRooms } from "@carlnotes/core/hooks/useUpdateBadges"
 import { toChatKey, toPrivateChatPage } from "@carlnotes/core/lib/chatConversations"
 import { setChatId } from "@carlnotes/core/stores/chatConversationStore"
 import { useHasChatRoomsLoadFailed } from "@carlnotes/core/stores/chatRoomStore"
@@ -97,6 +97,7 @@ function ChatScreenContent({ state: chatPageState }: { state: ChatPageState }) {
 					}))}
 					onChange={(value) => setChatId(chatChoices.find((choice) => toChatKey(choice.id) === value)?.id ?? null)}
 					onOpen={() => void reloadChatRooms()}
+					onEndReached={() => void loadOlderChatRooms()}
 				/>
 			</View>
 			{/* failed conversations read */}

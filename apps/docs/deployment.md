@@ -94,10 +94,10 @@ built and published by CI:
    output in the same step, so a deploy never fails on the image. The script's log line
    `compiling the source reader, because its image could not be pulled` shows that a build took this path.
 4. The `web` and `worker` targets copy the binary to `/app/crates/source-reader/target/release/source-reader` and run it
-   with `--version`. The api runs it to estimate a read of a selection up to 50 MB, and the inspections worker reads
-   every selection. That is the default path, so set `SOURCE_READER_PATH` only to run another build. The inspections
-   worker runs the binary with `--version` at its start and stops if the binary is missing or its rules version differs
-   from the code's.
+   with `--version`. The sweep runs it to estimate a scheduled read of a selection up to 50 MB, and the inspections
+   worker runs it for every other estimate and for every Inspection. That is the default path, so set
+   `SOURCE_READER_PATH` only to run another build. The inspections worker runs the binary with `--version` at its start
+   and stops if the binary is missing or its rules version differs from the code's.
 
 PHP support adds about 20 seconds to a release build of the reader and 380 MiB to its peak memory. Both crates were
 measured on 2026-12-24, side by side with four jobs each: `main`'s crate with Java and Kotlin support, and the same
@@ -335,6 +335,24 @@ the job succeeds. A new, empty database can run the full job directly.
 
 ```sql
 CREATE INDEX CONCURRENTLY IF NOT EXISTS "inspections_pending_report_idx" ON "inspections" USING btree ("updated_at","id") WHERE "status" = 'succeeded' AND "topic_id" IS NOT NULL AND ("email_state" IN ('waiting','report','episode') OR "stage" IN ('recording','rendering'));
+```
+
+The Inspection check release holds two, in `0243_next_inspection_check.sql`. The first reads a new column, so add the
+column by hand before its index. The column is nullable with no default, so Postgres adds it without rewriting the
+table:
+
+```sql
+ALTER TABLE "topic_repositories" ADD COLUMN IF NOT EXISTS "next_inspection_check_at" timestamp with time zone;
+CREATE INDEX CONCURRENTLY IF NOT EXISTS "topic_repositories_next_check_idx" ON "topic_repositories" USING btree ("next_inspection_check_at" NULLS FIRST,"topic_id") WHERE "topic_repositories"."paused_at" is null;
+CREATE INDEX CONCURRENTLY IF NOT EXISTS "sessions_expires_at_idx" ON "sessions" USING btree ("expires_at");
+```
+
+A replica of the previous release does not know the column, so a push or a schedule edit that it handles during the
+rollout can wait up to a day for its Inspection. Once no replica of that release is left, make every repository due so
+the next sweeps check each one again:
+
+```sql
+UPDATE "topic_repositories" SET "next_inspection_check_at" = NULL WHERE "next_inspection_check_at" IS NOT NULL;
 ```
 
 The launch hardening release holds eleven, in `0187_launch_hardening.sql`:
@@ -932,9 +950,9 @@ Every process holds a database pool, so the pool count comes first.
 |---|---|---|---|---|---|
 | `app` | the api, the MCP server, and every stream | 1 vCPU and 2,048 MB, 2 to 4 replicas autoscaled at 70% CPU | 150 seconds | startup and liveness on `/api/health`, readiness on `/api/health/ready` | raise the autoscaler's maximum, then the plan |
 | `web` | every page render, document, and public image, once its routes are added | the same as `app` | 150 seconds | the same as `app` | raise the autoscaler's maximum, then the plan |
-| `temporal-worker` | every Temporal queue but the three that render films and `inspections`, with the films' and an Inspection's short writes | 2 vCPU and 4,096 MB, 2 to 4 replicas autoscaled on `carlnotes_scan_demand` at 16, 2 GB disk | 150 seconds | none | raise the autoscaler's maximum, or add replicas by hand |
+| `temporal-worker` | every Temporal queue but the three that render films, `inspections`, and `inspection-previews`, with the films' and an Inspection's short writes | 2 vCPU and 4,096 MB, 2 to 4 replicas autoscaled on `carlnotes_scan_demand` at 16, 2 GB disk | 150 seconds | none | raise the autoscaler's maximum, or add replicas by hand |
 | `temporal-films` | the film queue, the rebuild queue, and the backfill's queue | 4 vCPU and 8 GB, 1 to 4 replicas autoscaled on `carlnotes_film_demand` at 2, 5 GB disk, `TOPIC_VIDEO_CONCURRENCY=2` | 180 seconds | none | raise the autoscaler's maximum, or add replicas by hand |
-| `temporal-inspections` | an Inspection's workflow, its long steps, a large selection's read preview, and its podcast episode's child workflow on `inspections` | 4 vCPU and 8 GB, 1 to 4 replicas autoscaled on `carlnotes_inspection_demand` at 2, 5 GB disk, `INSPECTION_CONCURRENCY` 2 by default | 150 seconds | none | raise the autoscaler's maximum, or add replicas by hand. A new `INSPECTION_CONCURRENCY` changes the autoscaling target and the disk with it |
+| `temporal-inspections` | an Inspection's workflow, its long steps, a large selection's read preview, and its podcast episode's child workflow on `inspections`, and a person's other read previews on `inspection-previews` | 4 vCPU and 8 GB, 1 to 4 replicas autoscaled on `carlnotes_inspection_demand` at 2, 5 GB disk, `INSPECTION_CONCURRENCY` 2 by default | 150 seconds | none | raise the autoscaler's maximum, or add replicas by hand. A new `INSPECTION_CONCURRENCY` changes the autoscaling target and the disk with it |
 | `temporal` | the Temporal server | 1 vCPU and 1,024 MB, 1 replica | **Owner** | TCP liveness on 7233 | raise the plan |
 | `litellm` | the proxy in front of every model call | 1 vCPU and 4,096 MB, 2 replicas | **Owner** | liveness on `/health/liveliness` | add replicas |
 | `redis` addon | Redis 8.10.1, eviction `allkeys-lru` | 0.2 vCPU and 512 MB, 1 replica, 6 GB NVMe disk | not applicable | the platform's | raise the plan |
@@ -982,6 +1000,7 @@ restarts inside one review fail that Scan.
 | `topic-memories` | `temporal-worker` | 2 | `TOPIC_MEMORY_CONCURRENCY` |
 | `dashboard-snapshots` | `temporal-worker` | 2 | fixed |
 | `inspections` | `temporal-inspections` | 2 | `INSPECTION_CONCURRENCY` |
+| `inspection-previews` | `temporal-inspections` | 2 | fixed |
 | `inspection-writes` | `temporal-worker` | 8 | fixed |
 | `episode-video-writes` | `temporal-worker` | 8 | fixed |
 | `episode-videos` | `temporal-films` | 1, and 2 once `TOPIC_VIDEO_CONCURRENCY=2` is set | `TOPIC_VIDEO_CONCURRENCY` |

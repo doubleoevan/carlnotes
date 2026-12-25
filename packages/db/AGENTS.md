@@ -130,7 +130,8 @@ and `@carlnotes/contracts`, with `drizzle-orm` and `@neondatabase/serverless`.
   The Topic delete lists the Topic's checkpoint prefix and its own snapshots' prefix.
 - `storedObjectRequests.ts` signs requests, retries transient errors and resumes an interrupted read at the first undelivered byte.
 - `store.ts` is object storage, through Bun's built-in S3 client that the `S3_*` settings select: the uploads, the
-  reads, the object keys, and `deleteStoredObject`. `listStoredObjects` lists a prefix's keys with their last modified
+  reads, the object keys, `deleteStoredObject`, and `deleteStoredObjectBatch`, which deletes many keys at once and
+  writes both outcomes in one statement each. `listStoredObjects` lists a prefix's keys with their last modified
   times, and `deleteListedStoredObjects` deletes listed keys with no pending row and returns the keys that failed. It deletes through the bucket and clears the key's row in
   `pending_object_deletions`, and a failed delete writes its failure to that row with the next try pushed back. A write
   that deletes or fails the row naming an object records the key with `recordPendingObjectDeletions` in the same
@@ -157,9 +158,11 @@ and `@carlnotes/contracts`, with `drizzle-orm` and `@neondatabase/serverless`.
   bucket.
 - `visitorPageCaches.ts` — the Redis copies of the page reads every visitor shares, under `visitor-page:`: the profile,
   the team page, the home, and a Dashboard page for 60 seconds, and the topic, podcast episode, and Topic Post pages for
-  30. `readVisitorPage` stores a read only if it is shared. `clearVisitorPagesOfTopic` reads a topic's owner, teams,
-  published podcast episodes, and published Topic Posts with their authors in one statement and deletes every copy that
-  shows the topic in one delete; a delete reads the keys first through `loadVisitorPagesOfTopic`, which also returns
+  30. `readVisitorPage` stores a read only if it is shared. A podcast episode's and a Topic Post's copy is stored with
+  its topic's page version, `topic-pages-version:<topicId>`, and a copy with an earlier version is a miss.
+  `clearVisitorPagesOfTopic` reads a topic's owner, teams, and published Topic Posts' authors in one statement, deletes
+  the topic's, profiles', and team pages' copies in one delete, and gives the topic a new page version, however many
+  podcast episodes and posts it has. A delete reads the keys first through `loadVisitorPagesOfTopic`, which also returns
   the people and teams whose pages show the topic, so the api purges their edge tags. The api, the pipeline, and
   `avatars.ts` call it and the profile, team, team member, Topic Post, and Dashboard clears beside it.
 - `clearPages.ts` — `clearPages` deletes the named profiles', team pages', Topic Post pages', and Dashboards' visitor
@@ -178,27 +181,28 @@ and `@carlnotes/contracts`, with `drizzle-orm` and `@neondatabase/serverless`.
 - `redis.ts` — the Redis store, on Bun's built-in client from `REDIS_URL`. `runWithRedis` runs one operation and returns
   null on any failure, including a command with no reply in two seconds, and three such commands in a row replace the
   client, so a wedged connection never holds every request. `cacheJson` returns a cached value, or loads the value and
-  caches it, and concurrent callers of one key in a process share one load. `statusReadCaches.ts` holds the status
-  copies the api's status reads load through `cacheJson`, `status:<kind>:<subjectId>` for twice its poll's first
-  interval, a minute for a film, 30 seconds for a Topic Post Discussion, 6 for a Scan, and 20 for an Inspection, and
-  `clearStatusReads`, which every status or stage write calls, the reaper's failed writes included. `redisGauges.ts`
-  holds the extra gauges the minute line reads: the store's counts with the server's used and maximum memory, warning if the command connection is
-  down, at eight tenths of the memory limit, and at ten errors in a minute. `redisRateLimits.ts` holds the rate limits
-  over the store: `incrementRateLimitWindow` is the fixed window counter behind the api's shared limiters,
-  `countRateLimitHit` counts a hit and returns whether it is within a limit, and `takeRateLimitSlot` is the slot that
-  one call holds at a time, behind the Resend limits that the api and the worker share, the crates.io limit that the
-  worker's replicas share and the one-hour slot that each report of the sweep takes. `waitForRateLimitSlot.ts` waits
-  until a call has its slot, up to the caller's wait limit if there is one. It returns false for a call that goes out
-  without the slot. `publishToChannel` and `subscribeToChannel` are the fan-out, and each process subscribes on one
-  subscriber connection. `addSubscriberReconnectListener` runs a listener each time that connection has come back
-  after a drop. `readAndResetRedisGauges` returns the minute line's counts. `redisConnection.ts` is one connection and
-  its reconnects: the client options, the connect with its backoff, the reconnect on a drop, and the failed operation
-  count. The store holds a command connection and a subscriber connection over it. The store reconnects with no limit on
-  attempts, and the reconnect delay doubles from one second up to 30 seconds. If an operation returns null, the caller
-  goes on without Redis. Sessions read Postgres, a cache calls its loader, and a Resend call goes out without a slot. A
-  crates.io request takes its turn from a timer in its own process. A limiter counts the hit in this process's memory
-  instead, so a caller stays bounded at the limit per replica.
-  `incrementSharedRateLimitWindow` returns null on failure so public speech cannot spend a separate allowance on each replica.
+  caches it, and concurrent callers of one key in a process share one load. `cacheJsonBatch` reads many ids in one call
+  and loads the missing ones together. `statusReadCaches.ts` holds the status copies the api's status reads load through
+  `cacheJson`, `status:<kind>:<subjectId>` for twice its poll's first interval, a minute for a film, 30 seconds for a
+  Topic Post Discussion, 6 for a Scan, and 20 for an Inspection, and `clearStatusReads`, which every status or stage
+  write calls, the reaper's failed writes included. `redisGauges.ts` holds the extra gauges the minute line reads: the
+  store's counts with the server's used and maximum memory, warning if the command connection is down, at eight tenths
+  of the memory limit, and at ten errors in a minute. `redisRateLimits.ts` holds the rate limits over the store:
+  `incrementRateLimitWindow` is the fixed window counter behind the api's shared limiters, `countRateLimitHit` counts a
+  hit and returns whether it is within a limit, and `takeRateLimitSlot` is the slot that one call holds at a time,
+  behind the Resend limits that the api and the worker share, the crates.io limit that the worker's replicas share and
+  the one-hour slot that each report of the sweep takes. `waitForRateLimitSlot.ts` waits until a call has its slot, up
+  to the caller's wait limit if there is one. It returns false for a call that goes out without the slot.
+  `publishToChannel` and `subscribeToChannel` are the fan-out, and each process subscribes on one subscriber connection.
+  `addSubscriberReconnectListener` runs a listener each time that connection has come back after a drop.
+  `readAndResetRedisGauges` returns the minute line's counts. `redisConnection.ts` is one connection and its reconnects:
+  the client options, the connect with its backoff, the reconnect on a drop, and the failed operation count. The store
+  holds a command connection and a subscriber connection over it. The store reconnects with no limit on attempts, and
+  the reconnect delay doubles from one second up to 30 seconds. If an operation returns null, the caller goes on without
+  Redis. Sessions read Postgres, a cache calls its loader, and a Resend call goes out without a slot. A crates.io
+  request takes its turn from a timer in its own process. A limiter counts the hit in this process's memory instead, so
+  a caller stays bounded at the limit per replica. `incrementSharedRateLimitWindow` returns null on failure so public
+  speech cannot spend a separate allowance on each replica.
 - `viewerCounts.ts` — a topic's viewers and a podcast episode's listeners, one Redis HyperLogLog each, named by a
   `ViewerCountRef`. `addViewer` adds one person and lists the ref as changed if the counter grew, `readViewerEstimate`
   reads the estimate, `takeChangedViewerCountRefs` takes the changed set for the worker's sync, and
@@ -222,18 +226,22 @@ and `@carlnotes/contracts`, with `drizzle-orm` and `@neondatabase/serverless`.
   `podcastEpisodeHomeOrder.ts` wraps it for one podcast episode, for the films of some podcast episodes, and for every
   podcast episode and film of a topic that leaves the public set. `topicFeaturedOrders.ts` releases all of a topic's
   home orders and the featured profile items that name it in one call, for a topic that leaves the public set or is
-  deleted. `profileOrder.ts` holds the same for a profile's featured items:
-  a topic's, a podcast episode's, and a film's among their topic's owner's, each limited to twelve, and a Topic Post's
-  among its author's, with no limit, with `releaseTopicProfileOrders`, which returns the users whose featured items a topic's
-  change released, `releaseTopicVideoProfileOrders` for the films of removed podcast episodes, and
-  `releaseTopicPostProfileOrder` for a deleted post. `featuredOrder.ts` is the write and the release both share.
-  `topic_posts.home_order` and `topic_posts.profile_order` hold a Topic Post's two orders.
+  deleted. `profileOrder.ts` holds the same for a profile's featured items: a topic's, a podcast episode's, and a film's
+  among their topic's owner's, each limited to twelve, and a Topic Post's among its author's, with no limit, with
+  `releaseTopicProfileOrders`, which returns the users whose featured items a topic's change released,
+  `releaseTopicVideoProfileOrders` for the films of removed podcast episodes, and `releaseTopicPostProfileOrder` for a
+  deleted post. `featuredOrder.ts` is the write and the release both share, and it writes the positions that changed in
+  one statement. `topic_posts.home_order` and `topic_posts.profile_order` hold a Topic Post's two orders.
+- `dailyTopicLimits.ts` — the daily Topics within each owner's plan limit, and the scans each owner has left today.
+- `redisSubscriptions.ts` — the channels this process listens to, on one subscriber connection that subscribes them
+  again after a drop. `redis.ts` publishes.
 - `quotas.ts` — the derived per-user limits, and `loadUserAccess`, the one read of a user's role, plan, budget override,
   and admin block, which the api and the worker share. `memoizeUserAccessInRequest` memoizes an access row that another
   read joined in the request memo, so `loadUserAccess` sends no read of its own. `startOfUtcDay` and `startOfUtcMonth`
   are when a quota day and the month's spend roll over. `hasFullPodcastEpisodes` is true on a paid plan or for an admin,
   and the free plan gets short podcast episodes.
-- `recordedSpend.ts` — the recorded spend. `monthlySpendDollars` reads a user's spend for the month on scans, chat
+- `recordedSpend.ts` — the recorded spend. `toSpendByUserQuery` groups it by the user it bills, for the admin console
+  and for many users' cutoffs. `monthlySpendDollars` reads a user's spend for the month on scans, chat
   turns, and podcast episodes, once per request through the request memo. `loadSpendSince` sums eight tables for one
   user, for one plan's users who are not admins (`toPlanUserIdQuery`), or for every user, and `toSpendCents` adds a
   recorded spend's kinds in cents. Owner-billed film rows in `spends` count as `podcastEpisodeDollars` by the UTC
@@ -256,6 +264,10 @@ and `@carlnotes/contracts`, with `drizzle-orm` and `@neondatabase/serverless`.
   this month, at the mean cost of `loadRecentScanCostDollars` over the scans not started by hand, with a weekdays topic
   charged only for the weekdays left, and `loadMonthlyBudgetCutoffs` returns every cutoff for the spend meter. The
   manual Inspections cutoff moves down by the scheduled Inspections left this month.
+  `loadDailyScansCutoffPassedByUserId` checks the daily scans cutoff of many users in one set of reads.
+- `inspectionChecks.ts` — `requestInspectionChecks`, which makes the next sweep check every Inspection Repository of an
+  owner after a change to their plan or role. `topic_repositories.next_inspection_check_at` holds when the sweep checks
+  a repository next, and null means the next sweep.
 - `inspectionEstimates.ts` — an inspection Topic's estimate, its pick's default scaled by what its last three succeeded
   Inspections with their podcast episodes and topic videos cost against the sizes they read, and
   `loadScheduledInspectionCentsLeft`, the
@@ -308,7 +320,8 @@ and `@carlnotes/contracts`, with `drizzle-orm` and `@neondatabase/serverless`.
   session update hook, so a session missing from Redis is stored at its next daily refresh. A revocation marks the
   user's sessions as revoked for an hour first, and `cacheSession` deletes what it stored for a marked user, so no
   session is cached again while an account closes. The worker reaches `refreshSessionUser` through `avatars.ts` if
-  the sweep publishes or deletes an unchecked avatar.
+  the sweep publishes or deletes an unchecked avatar. `deleteExpiredSessions` deletes up to 1,000 expired sessions a
+  sweep.
 - `worstCaseMonthlySpend.ts` — `loadWorstCaseMonthlySpend`, the parts of the admin console's worst case free-plan spend:
   the sum of the monthly budgets of the free users who are not admins, each override in place of the plan's, and the
   signups of each of the past 30 days from one grouped query.
@@ -448,19 +461,19 @@ and `@carlnotes/contracts`, with `drizzle-orm` and `@neondatabase/serverless`.
   all come after it.
 - Tests: `bun test packages/db`; `*.smoke.ts` run under `doppler run`.
 
-`authorization.ts` owns the shared capability gate.
-`topicViewAccess.ts` shares Topic visibility rules between single and paged reads.
-`topicScanAuthorization.ts` checks monthly spend, Topic limits and manual scan eligibility. `topicPermissions.ts`, `topicSubscriptions.ts`, and
-`findingPermissions.ts` supply its existing visibility, subscription, and collection grant rules; the API keeps
-compatibility exports. `toPersonalSourcesTopicFilter` in `topicPermissions.ts` is the editable Topics less every
-inspection Topic, which every Personal sources read files into. `toOwnedDailyTopicFilter` in `quotas.ts` is the one
-count of a user's daily Topics for the gate and the sweep, and it leaves out every inspection Topic.
-`isOverRepositoryLimit` in `authorization.ts` counts the distinct repositories of a user's inspection Topics.
-`personalSourcesAuthority.ts` adds the sender isolation within normal Topic edit authority and preserves cleanup after
-downgrade. `schema/personalSources.ts` stores encrypted Personal sources items, derived context and lasting activation,
-queue claims, retry identities, daily confirmation counters, API-key digests, encrypted private annotations and pending
-replies, durable mail confirmations, and summarization spend. Composite references keep each entry's Source, Topic, and
-sender consistent.
+`authorization.ts` owns the shared capability gate. `topicViewAccess.ts` shares Topic visibility rules between single
+and paged reads. `topicScanAuthorization.ts` checks monthly spend, Topic limits and manual scan eligibility.
+`topicPermissions.ts`, `topicSubscriptions.ts`, and `findingPermissions.ts` supply its existing visibility,
+subscription, and collection grant rules; the API keeps compatibility exports. `loadVisibleTopicFindingIds` applies the
+Finding rule to many Findings in the same few reads. `toPersonalSourcesTopicFilter` in `topicPermissions.ts` is the
+editable Topics less every inspection Topic, which every Personal sources read files into. `toOwnedDailyTopicFilter` in
+`dailyTopicLimits.ts` is the one count of a user's daily Topics for the gate and the sweep, and it leaves out every
+inspection Topic. `isOverRepositoryLimit` in `authorization.ts` counts the distinct repositories of a user's inspection
+Topics. `personalSourcesAuthority.ts` adds the sender isolation within normal Topic edit authority and preserves cleanup
+after downgrade. `schema/personalSources.ts` stores encrypted Personal sources items, derived context and lasting
+activation, queue claims, retry identities, daily confirmation counters, API-key digests, encrypted private annotations
+and pending replies, durable mail confirmations, and summarization spend. Composite references keep each entry's Source,
+Topic, and sender consistent.
 
 `store.ts` exports the podcast audio URL lifetime beside its signer so the API reports the same expiry it signs.
 `toDashboardShareImageKey` names a Dashboard page's share image by the public snapshot ID and summary hash.
@@ -498,7 +511,8 @@ its discussion and, for one reader, its chat. `store.ts` holds a discussion's au
 decision records. `topicMemoryGroups.ts` computes reversible groups within the same subject, claim type and value.
 `toVisibleTopicMemoryGroups` in `topicMemories.ts` is the read behind a Journal count: it counts in SQL the rows that
 can join no group and returns only the rows that share a key with another row, and `toTopicMemoryGroupCount` adds the
-two. `topicMemories.ts` applies access filtering before grouping, and `loadRankedTopicMemories` in
+two. The grouping reads only the columns that group a row, and a page then reads its own rows whole. `topicMemories.ts`
+applies access filtering before grouping, and `loadRankedTopicMemories` in
 `rankedTopicMemories.ts` selects a bounded set of ranked claims for prompts.
 The Topic's owner may rate every active topic memory, and so may a leader of the team that owns the Topic while the
 owner is an active member of it. A team that only holds a share of the Topic never rates. `canRateTopicMemories` in

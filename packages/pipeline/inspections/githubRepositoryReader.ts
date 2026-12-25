@@ -4,6 +4,7 @@
 import { runWithConcurrency } from "@carlnotes/server/concurrency"
 import { readGitHubPublicToken } from "@carlnotes/server/githubPublicSettings"
 import { fetchPublicUrl, readBoundedBody, readLimitedBody } from "@carlnotes/server/publicFetch"
+import { listGitHubTree } from "./githubRepositoryTree"
 import { isGitHubRepositoryName, parseGitHubRepositoryUrl } from "./githubRepositoryUrl"
 import { checkGitHubStatus, type FetchUrl, GITHUB_API_ORIGIN, readGitHubJson, requestGitHub } from "./githubRequests"
 import {
@@ -12,8 +13,8 @@ import {
 	RepositoryReadError,
 	type RepositoryReader,
 	type RepositoryRelease,
-	type RepositoryTreeEntry,
 	toCommitSubject,
+	toGitSha,
 } from "./repositoryReader"
 import { setNewestEntry } from "./setNewestEntry"
 
@@ -62,7 +63,7 @@ export function createGitHubRepositoryReader({
 		compareCommits: async (repository, base, head) => {
 			// This endpoint establishes ancestry only. The complete selected trees determine changed paths.
 			const result = await readJson<{ status: string; total_commits: number }>(
-				`${toRepositoryPath(repository)}/compare/${toCommitSha(base)}...${toCommitSha(head)}?per_page=1`,
+				`${toRepositoryPath(repository)}/compare/${toGitSha(base)}...${toGitSha(head)}?per_page=1`,
 			)
 			return {
 				isAncestor: result.status === "ahead" || result.status === "identical",
@@ -72,12 +73,12 @@ export function createGitHubRepositoryReader({
 		readDefaultBranchCommit: (repository) => readDefaultBranchCommit({ fetchUrl, repository }),
 		readCommitSubject: async (repository, commitSha) => {
 			// the git commit read returns the message without the diff that the commits read includes
-			const commitPath = `${toRepositoryPath(repository)}/git/commits/${toCommitSha(commitSha)}`
+			const commitPath = `${toRepositoryPath(repository)}/git/commits/${toGitSha(commitSha)}`
 			return toCommitSubject((await readJson<{ message: string }>(commitPath)).message)
 		},
-		listTree: (repository, commitSha) => listTree({ readJson, repository, commitSha }),
-		readFiles: (repository, commitSha, paths) =>
-			readFiles({ fetchUrl, repository, ref: toCommitSha(commitSha), paths }),
+		listTree: (repository, commitSha) =>
+			listGitHubTree({ readJson, repositoryPath: toRepositoryPath(repository), commitSha: toGitSha(commitSha) }),
+		readFiles: (repository, commitSha, paths) => readFiles({ fetchUrl, repository, ref: toGitSha(commitSha), paths }),
 		readArchive: (repository, commitSha) => readArchive({ fetchUrl, repository, commitSha }),
 		readMaintenanceDate: async (repository) => {
 			const [latest] = await readJson<{ commit: { committer?: { date: string } } }[]>(
@@ -90,14 +91,14 @@ export function createGitHubRepositoryReader({
 			const { sha, commit } = await readJson<{ sha: string; commit: { committer?: { date: string } } }>(
 				`${toRepositoryPath(repository)}/commits/${encodeURIComponent(tag)}`,
 			)
-			const files = await readFiles({ repository, fetchUrl, ref: toCommitSha(sha), paths: [path] })
-			const text = files.get(path)
+			const textByPath = await readFiles({ repository, fetchUrl, ref: toGitSha(sha), paths: [path] })
+			const text = textByPath.get(path)
 			return text ? { text, committedAt: commit.committer?.date ?? null } : undefined
 		},
 		readFileAtTag: async (repository, tag, path) => {
 			// GitHub resolves the tag in the request for the file
-			const files = await readFiles({ fetchUrl, repository, ref: tag, paths: [path] })
-			return files.get(path)
+			const textByPath = await readFiles({ fetchUrl, repository, ref: tag, paths: [path] })
+			return textByPath.get(path)
 		},
 		readReleases: async (repository, limit, page = 1) => {
 			// GitHub lists at most 100 releases a page
@@ -124,17 +125,6 @@ function toRepositoryPath(repository: RepositoryName): string {
 	return `/repos/${repository.githubOwner}/${repository.githubName}`
 }
 
-// a commit SHA is 40 hex characters
-const COMMIT_SHA_PATTERN = /^[0-9a-f]{40}$/i
-
-// a commit SHA checked before it enters a request path
-function toCommitSha(commitSha: string): string {
-	if (!COMMIT_SHA_PATTERN.test(commitSha)) {
-		throw new RepositoryReadError("failed", `not a commit SHA: ${commitSha}`)
-	}
-	return commitSha
-}
-
 // the default branch's commit SHA, which GitHub returns as text for the sha media type
 async function readDefaultBranchCommit({
 	fetchUrl,
@@ -152,102 +142,7 @@ async function readDefaultBranchCommit({
 	const commitPath = `${toRepositoryPath(repository)}/commits/${encodeURIComponent(repository.defaultBranch)}`
 	const response = await requestGitHub({ fetchUrl, path: commitPath, accept: "application/vnd.github.sha" })
 	await checkGitHubStatus(response, commitPath)
-	return toCommitSha((await response.text()).trim())
-}
-
-// the fields of a tree listing the reader keeps
-type GitHubTree = { truncated: boolean; tree: { path: string; type: string; sha: string; size?: number }[] }
-
-// A truncated tree can point to the same subtree under thousands of different names.
-const MAX_TREE_REQUESTS = 100
-const MAX_TREE_ENTRIES = 200_000
-const TREE_TIMEOUT_MS = 60_000
-
-// every blob of a commit's tree. GitHub cuts a large recursive listing short, so that one is read folder by folder
-async function listTree({
-	readJson,
-	repository,
-	commitSha,
-}: {
-	readJson: <Json>(path: string) => Promise<Json>
-	repository: RepositoryName
-	commitSha: string
-}): Promise<RepositoryTreeEntry[]> {
-	// a whole listing is the blobs of the recursive read
-	const treesPath = `${toRepositoryPath(repository)}/git/trees`
-	const recursiveTree = await readJson<GitHubTree>(`${treesPath}/${toCommitSha(commitSha)}?recursive=1`)
-	if (!recursiveTree.truncated) {
-		// A complete listing has the same entry limit as a folder walk. The measure checks total blob bytes.
-		if (recursiveTree.tree.length > MAX_TREE_ENTRIES) {
-			throw new RepositoryReadError("failed", "GitHub tree exceeded the inspection entry limit")
-		}
-		return toTreeEntries({ githubTree: recursiveTree, folderPath: "" }).treeEntries
-	}
-
-	// read each folder without recursion, queueing the folders it holds, until none is left. each folder is one request
-	const treeEntries: RepositoryTreeEntry[] = []
-	const folderTrees = new Map<string, GitHubTree>()
-	let entryCount = 0
-	const deadline = Date.now() + TREE_TIMEOUT_MS
-	// Reuse a subtree's bytes under each path that refers to it.
-	async function readFolder(treeSha: string): Promise<GitHubTree> {
-		let folderTree = folderTrees.get(treeSha)
-		if (!folderTree) {
-			// bound the folder cache
-			if (folderTrees.size >= MAX_TREE_REQUESTS || Date.now() >= deadline) {
-				throw new RepositoryReadError("failed", "GitHub tree exceeded the inspection request limit")
-			}
-			// fetch and remember the missing tree
-			folderTree = await readJson<GitHubTree>(`${treesPath}/${toCommitSha(treeSha)}`)
-			folderTrees.set(treeSha, folderTree)
-		}
-		return folderTree
-	}
-
-	const unreadFolders = [{ treeSha: commitSha, folderPath: "" }]
-	for (let folder = unreadFolders.pop(); folder; folder = unreadFolders.pop()) {
-		// a folder too large for even its own listing cannot be read whole
-		const folderTree = await readFolder(folder.treeSha)
-		entryCount += folderTree.tree.length
-		if (entryCount > MAX_TREE_ENTRIES) {
-			throw new RepositoryReadError("failed", "GitHub tree exceeded the inspection entry limit")
-		}
-		if (folderTree.truncated) {
-			throw new RepositoryReadError("failed", `GitHub cut short the listing of ${folder.folderPath || "the root"}`)
-		}
-
-		// keep the folder's blobs and queue the folders it holds
-		const folderEntries = toTreeEntries({ githubTree: folderTree, folderPath: folder.folderPath })
-		for (const entry of folderEntries.treeEntries) {
-			// collect entries under the entry count and request limits
-			treeEntries.push(entry)
-		}
-		unreadFolders.push(...folderEntries.subfolders)
-	}
-	return treeEntries
-}
-
-// a listing's blobs with their full paths, and its folders to read next. a submodule is neither, so it is skipped
-function toTreeEntries({ githubTree, folderPath }: { githubTree: GitHubTree; folderPath: string }): {
-	treeEntries: RepositoryTreeEntry[]
-	subfolders: { treeSha: string; folderPath: string }[]
-} {
-	// sort the listing's entries into blobs and folders
-	const treeEntries: RepositoryTreeEntry[] = []
-	const subfolders: { treeSha: string; folderPath: string }[] = []
-	for (const githubTreeEntry of githubTree.tree) {
-		// keep a blob with its full path
-		const path = `${folderPath}${githubTreeEntry.path}`
-		if (githubTreeEntry.type === "blob") {
-			treeEntries.push({ path, size: githubTreeEntry.size ?? 0 })
-		}
-
-		// queue a folder with the path its entries start with
-		if (githubTreeEntry.type === "tree") {
-			subfolders.push({ treeSha: githubTreeEntry.sha, folderPath: `${path}/` })
-		}
-	}
-	return { treeEntries, subfolders }
+	return toGitSha((await response.text()).trim())
 }
 
 // a few small files at a commit or a tag by path, each read raw. a path or a tag GitHub does not find is left out
@@ -313,7 +208,7 @@ async function readArchive({
 	commitSha: string
 }): Promise<ReadableStream<Uint8Array>> {
 	// read the archive and return its body unread
-	const archivePath = `${toRepositoryPath(repository)}/tarball/${toCommitSha(commitSha)}`
+	const archivePath = `${toRepositoryPath(repository)}/tarball/${toGitSha(commitSha)}`
 	const response = await requestGitHub({ fetchUrl, path: archivePath, accept: "application/vnd.github+json" })
 	await checkGitHubStatus(response, archivePath)
 	if (!response.body) {

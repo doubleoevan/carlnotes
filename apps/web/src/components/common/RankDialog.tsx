@@ -15,6 +15,7 @@ import { Button } from "@/components/primitives/button"
 import { Dialog, DialogContent, DialogFooter, DialogTitle } from "@/components/primitives/dialog"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/primitives/select"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/primitives/tooltip"
+import { ListEnd } from "./ListEnd"
 
 // one row on the web: the drag button, the position and name, and the X
 function RankDialogRow({
@@ -202,7 +203,7 @@ const RANK_DIALOG_ELEMENTS: RankDialogElements = {
 		</div>
 	),
 	Row: RankDialogRow,
-	AddPicker: ({ label, addableItems, onAdd }) => (
+	AddPicker: ({ label, addableItems, onAdd, onEndReached }) => (
 		<Select
 			value=""
 			onValueChange={(addedItemId) => {
@@ -221,6 +222,7 @@ const RANK_DIALOG_ELEMENTS: RankDialogElements = {
 						{addableItem.label}
 					</SelectItem>
 				))}
+				{onEndReached && <ListEnd onEndReached={onEndReached} />}
 			</SelectContent>
 		</Select>
 	),
@@ -244,16 +246,15 @@ const RANK_DIALOG_ELEMENTS: RankDialogElements = {
 
 /**
  * The list that orders featured topics, films, podcast episodes, or Topic Posts on the web: the admin's home featured items,
- * opened from a topic's, a podcast episode's, or a Topic Post's page or from the home page, and a person's own featured items,
- * opened from their profile page.
+ * opened from a topic's, a podcast episode's, or a Topic Post's page or from the home page.
  */
 export function RankDialog(props: Omit<ComponentProps<typeof SharedRankDialog>, "elements">) {
 	return <SharedRankDialog {...props} elements={RANK_DIALOG_ELEMENTS} />
 }
 
 /**
- * The signed-in user's own featured profile items on the web, opened from the page of one of their topics, podcast episodes, or
- * Topic Posts.
+ * The signed-in user's own featured profile items on the web, opened from their profile page or from the page of one of
+ * their topics, podcast episodes, or Topic Posts.
  */
 export function ProfileRankDialog(
 	props: Omit<ComponentProps<typeof SharedProfileRankDialog>, "elements" | "userId" | "onError">,

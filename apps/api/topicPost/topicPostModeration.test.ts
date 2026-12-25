@@ -20,10 +20,10 @@ test("moderation keeps the earliest violation and starts no later piece", async 
 		return "harassment"
 	})
 	try {
-		// the first piece's violation wins, and only the four pieces started together are checked
-		const text = "a".repeat(MODERATION_TEXT_MAX_CHARS) + "b".repeat(8 * MODERATION_TEXT_MAX_CHARS)
+		// the first piece's violation wins, and only the eight pieces started together are checked
+		const text = "a".repeat(MODERATION_TEXT_MAX_CHARS) + "b".repeat(16 * MODERATION_TEXT_MAX_CHARS)
 		expect(await toObjectionableTopicPostCategory([text], "post")).toBe("hate")
-		expect(check).toHaveBeenCalledTimes(4)
+		expect(check).toHaveBeenCalledTimes(8)
 	} finally {
 		check.mockRestore()
 	}
@@ -49,17 +49,17 @@ test("moderation waits for the running checks and throws an earlier failure", as
 		return "hate"
 	})
 	try {
-		// the failure is thrown after the three running checks finish, and no later piece starts
-		const text = "a".repeat(MODERATION_TEXT_MAX_CHARS) + "b".repeat(6 * MODERATION_TEXT_MAX_CHARS)
+		// the failure is thrown after the seven running checks finish, and no later piece starts
+		const text = "a".repeat(MODERATION_TEXT_MAX_CHARS) + "b".repeat(12 * MODERATION_TEXT_MAX_CHARS)
 		await expect(toObjectionableTopicPostCategory([text], "post")).rejects.toThrow("failed check")
-		expect(finished).toBe(3)
-		expect(check).toHaveBeenCalledTimes(4)
+		expect(finished).toBe(7)
+		expect(check).toHaveBeenCalledTimes(8)
 	} finally {
 		check.mockRestore()
 	}
 })
 
-test("moderation keeps at most four checks running, starts each piece as a slot frees, and starts nothing after a violation", async () => {
+test("moderation keeps at most eight checks running, starts each piece as a slot frees, and starts nothing after a violation", async () => {
 	// a slow piece (s) holds one slot until the test releases it, the quick (q) pieces move through the others, and a
 	// violation (v) is quickest
 	let runningCount = 0
@@ -80,24 +80,24 @@ test("moderation keeps at most four checks running, starts each piece as a slot 
 		},
 	)
 	try {
-		// eight clean pieces with the slow one first. the quick ones start as the other three slots free
+		// sixteen clean pieces with the slow one first. the quick ones start as the other seven slots free
 		const toPieceText = (pieceLetters: string): string =>
 			[...pieceLetters].map((pieceLetter) => pieceLetter.repeat(MODERATION_TEXT_MAX_CHARS)).join("")
-		const categoryCheck = toObjectionableTopicPostCategory([toPieceText("sqqqqqqq")], "post")
-		for (let pollAttempt = 0; pollAttempt < 200 && toObjectionableCategorySpy.mock.calls.length < 8; pollAttempt++) {
+		const categoryCheck = toObjectionableTopicPostCategory([toPieceText("sqqqqqqqqqqqqqqq")], "post")
+		for (let pollAttempt = 0; pollAttempt < 200 && toObjectionableCategorySpy.mock.calls.length < 16; pollAttempt++) {
 			await Bun.sleep(1)
 		}
 
-		// every piece started while the slow one still held its slot, never more than four at once
-		expect(toObjectionableCategorySpy).toHaveBeenCalledTimes(8)
+		// every piece started while the slow one still held its slot, never more than eight at once
+		expect(toObjectionableCategorySpy).toHaveBeenCalledTimes(16)
 		releaseSlowPiece()
 		expect(await categoryCheck).toBeNull()
-		expect(maxRunningCount).toBe(4)
+		expect(maxRunningCount).toBe(8)
 
 		// a violation in the second piece starts no piece past the ones already running
 		toObjectionableCategorySpy.mockClear()
-		expect(await toObjectionableTopicPostCategory([toPieceText("qvqqqqqqqqqq")], "post")).toBe("hate")
-		expect(toObjectionableCategorySpy).toHaveBeenCalledTimes(4)
+		expect(await toObjectionableTopicPostCategory([toPieceText("qvqqqqqqqqqqqqqqqqqq")], "post")).toBe("hate")
+		expect(toObjectionableCategorySpy).toHaveBeenCalledTimes(8)
 	} finally {
 		toObjectionableCategorySpy.mockRestore()
 	}

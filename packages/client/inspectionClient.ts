@@ -50,9 +50,11 @@ import {
 	inspectionStartResponse,
 	inspectionStopResponse,
 } from "@carlnotes/contracts/inspections"
+import { PENDING_WAIT_HEADER } from "@carlnotes/contracts/pendingWork"
 import { z } from "zod"
 import { type ApiResponse, apiClient, readApiErrorMessage, readApiResponse } from "./apiClient"
 import { showFailedWrite } from "./clientWrite"
+import { sendUntilDone } from "./pendingWork"
 
 // the statuses a refusal returns with its reason
 const REFUSAL_STATUSES = new Set([402, 403, 409, 422, 503])
@@ -392,16 +394,21 @@ async function readInspectionResponse<Body extends z.ZodType, Refusal extends z.
 	return readApiResponse(schema, response)
 }
 
-/** Ask the server for the pinned cost before a manual read. */
+/** Ask the server for the pinned cost before a manual read, polling while the inspections worker estimates it. */
 export async function sendInspectionReadPreview(
 	topicId: string,
-	ownerFull = false,
+	{ ownerFull = false, signal }: { ownerFull?: boolean; signal?: AbortSignal } = {},
 ): Promise<z.infer<typeof inspectionReadPreview>> {
-	const response = await apiClient().api.topics[":id"].inspections.estimate.$post(
-		{
-			param: { id: topicId },
-		},
-		{ headers: { "X-Inspection-Full": ownerFull ? "1" : "0" } },
+	const response = await sendUntilDone(
+		(pendingWait) =>
+			apiClient().api.topics[":id"].inspections.estimate.$post(
+				{ param: { id: topicId } },
+				{
+					headers: { "X-Inspection-Full": ownerFull ? "1" : "0", [PENDING_WAIT_HEADER]: pendingWait },
+					init: { signal },
+				},
+			),
+		signal,
 	)
 	return readApiResponse(inspectionReadPreview, response)
 }

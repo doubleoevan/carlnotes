@@ -2,6 +2,7 @@
 // first, and reads limits for no Topic behind the pages it starts
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { restoreConnectionPool } from "@carlnotes/db/connectionPoolStub"
+import * as dailyTopicLimits from "@carlnotes/db/dailyTopicLimits"
 import * as quotas from "@carlnotes/db/quotas"
 import * as scan from "@carlnotes/pipeline/scan"
 import * as temporalClient from "@carlnotes/pipeline/temporalClient"
@@ -24,14 +25,23 @@ type PagedSweep = {
 	startedTopicIds: string[]
 }
 
-// stub a sweep over the given count of scheduled Topics: the ids in sweep order, each page's Topics, each page's
-// limits, with the given owners over quota, and the starts. topic-000 is the Topic that has waited longest
+// stub a sweep over the given count of scheduled Topics: the ids a page at a time in sweep order, each page's Topics,
+// each page's limits, with the given owners over quota, and the starts. topic-000 is the Topic that has waited longest
 function stubPagedSweep(scheduledTopicCount: number, overQuotaOwnerIds: string[] = []): PagedSweep {
 	const scheduledTopics = Array.from({ length: scheduledTopicCount }, (_, place) =>
 		toScheduledTopic(`topic-${String(place).padStart(3, "0")}`, `owner-${place % 3}`),
 	)
 	const pagedSweep: PagedSweep = { pageReads: [], limitReadTopicIds: [], startedTopicIds: [] }
-	spyOn(scheduledTopicPages, "loadScheduledTopicIds").mockResolvedValue(scheduledTopics.map((topic) => topic.id))
+	spyOn(scheduledTopicPages, "loadScheduledTopicIdPage").mockImplementation(async (_now, cursor) => {
+		const laterTopicIds = scheduledTopics
+			.map((topic) => topic.id)
+			.filter((topicId) => topicId > (cursor?.topicId ?? ""))
+
+		// the first 250 of the ids and the cursor after them
+		const topicIds = laterTopicIds.slice(0, 250)
+		const nextCursor = { lastCompletedScanStartedAt: null, topicId: topicIds.at(-1) ?? "" }
+		return { topicIds, scheduledTopicCount: laterTopicIds.length, nextCursor }
+	})
 
 	// a page is the Topics of the page's ids, in the order of the ids
 	spyOn(scheduledTopicPages, "loadScheduledTopics").mockImplementation(async (topicIds) => {
@@ -45,7 +55,7 @@ function stubPagedSweep(scheduledTopicCount: number, overQuotaOwnerIds: string[]
 		return { dailyTopicIdsByOwner: new Map(), dailyTopicOnWeeklyScanIds: new Set(), budgetExhaustedOwnerIds: new Set() }
 	})
 	spyOn(scheduledTopicLimits, "loadDailySpendCutoffOwnerIds").mockResolvedValue(new Set())
-	spyOn(quotas, "loadRemainingScansForOwners").mockImplementation(
+	spyOn(dailyTopicLimits, "loadRemainingScansForOwners").mockImplementation(
 		async (ownerIds) => new Map(ownerIds.map((id) => [id, overQuotaOwnerIds.includes(id) ? 0 : 1000])),
 	)
 	spyOn(quotas, "scansRemainingToday").mockImplementation(async (ownerId) =>
@@ -108,15 +118,16 @@ test("a sweep reads on past the Topics it has to skip until it has started as ma
 })
 
 test("a sweep that may start more Scans than are scheduled reads every page and leaves none behind", async () => {
-	const pagedSweep = stubPagedSweep(250)
+	const pagedSweep = stubPagedSweep(260)
 	const topicSweepSummary = await startPagedSweep(1000)
 
-	// pages of the most Topics a page may hold, and a short page that ends the read
+	// a page of the most Topics a page may hold, the rest of the first ids, and the ids of the second read
 	expect(pagedSweep.pageReads).toEqual([
 		{ firstTopicId: "topic-000", topicCount: 200 },
 		{ firstTopicId: "topic-200", topicCount: 50 },
+		{ firstTopicId: "topic-250", topicCount: 10 },
 	])
-	expect(topicSweepSummary).toMatchObject({ scheduled: 250, started: 250, skippedOverBacklog: 0 })
+	expect(topicSweepSummary).toMatchObject({ scheduled: 260, started: 260, skippedOverBacklog: 0 })
 })
 
 test("a sweep that could not read the scheduled queue reads no page and leaves every Topic", async () => {

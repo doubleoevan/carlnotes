@@ -1,15 +1,19 @@
 // the sweep's retries of the pending object deletions
 
+import { toChunks } from "@carlnotes/contracts/arrays"
 import { DAY_MS } from "@carlnotes/contracts/time"
 import { db } from "@carlnotes/db"
 import { pendingObjectDeletions } from "@carlnotes/db/schema/storage"
-import { deleteStoredObject } from "@carlnotes/db/store"
+import { deleteStoredObjectBatch } from "@carlnotes/db/store"
 import { reportError } from "@carlnotes/server/monitoring"
-import { asc, eq, lte } from "drizzle-orm"
+import { asc, inArray, lte } from "drizzle-orm"
 
 // how many pending keys one run retries, and how long a key may stay pending before it is reported once
 const RETRY_BATCH_SIZE = 200
 const REPORT_AFTER_MS = DAY_MS
+
+// how many keys are checked again and then deleted at once. a small chunk keeps the check close to each delete
+const OBJECT_DELETION_CHUNK_SIZE = 50
 
 // what one run did
 export type PendingObjectDeletionRetrySummary = { deletedCount: number; failedCount: number }
@@ -34,23 +38,23 @@ export async function retryPendingObjectDeletions(): Promise<PendingObjectDeleti
 		.orderBy(asc(pendingObjectDeletions.recordedAt))
 		.limit(RETRY_BATCH_SIZE)
 
-	// delete each one, and report a stale key that failed again
+	// delete them in small chunks, and report the stale keys that failed again
 	const pendingObjectDeletionRetrySummary = { deletedCount: 0, failedCount: 0 }
-	for (const pendingObjectDeletionRow of pendingObjectDeletionRows) {
+	for (const pendingObjectDeletionChunk of toChunks(pendingObjectDeletionRows, OBJECT_DELETION_CHUNK_SIZE)) {
 		// a key that a save named since the read is no longer pending, and its object stays
-		if (!(await isObjectDeletionPending(pendingObjectDeletionRow.objectKey))) {
+		const pendingObjectKeys = await loadPendingObjectKeys(pendingObjectDeletionChunk.map(({ objectKey }) => objectKey))
+		if (pendingObjectKeys.length === 0) {
 			continue
 		}
 
-		// count a success
-		if (await deleteStoredObject(pendingObjectDeletionRow.objectKey)) {
-			pendingObjectDeletionRetrySummary.deletedCount += 1
-			continue
-		}
-
-		// count a failure, and report the key if it has been pending for over a day
-		pendingObjectDeletionRetrySummary.failedCount += 1
-		await reportStalePendingObjectDeletion(pendingObjectDeletionRow, now)
+		// count the successes and the failures, and report each failed key that has been pending for over a day
+		const failedObjectKeys = await deleteStoredObjectBatch(pendingObjectKeys)
+		pendingObjectDeletionRetrySummary.deletedCount += pendingObjectKeys.length - failedObjectKeys.size
+		pendingObjectDeletionRetrySummary.failedCount += failedObjectKeys.size
+		await reportStalePendingObjectDeletions(
+			pendingObjectDeletionChunk.filter(({ objectKey }) => failedObjectKeys.has(objectKey)),
+			now,
+		)
 	}
 
 	// log a run that had something to do
@@ -62,13 +66,13 @@ export async function retryPendingObjectDeletions(): Promise<PendingObjectDeleti
 	return pendingObjectDeletionRetrySummary
 }
 
-// whether a key is still pending deletion
-async function isObjectDeletionPending(objectKey: string): Promise<boolean> {
-	const [pendingKeyRow] = await db
+// the keys among these that are still pending deletion
+async function loadPendingObjectKeys(objectKeys: string[]): Promise<string[]> {
+	const pendingKeyRows = await db
 		.select({ objectKey: pendingObjectDeletions.objectKey })
 		.from(pendingObjectDeletions)
-		.where(eq(pendingObjectDeletions.objectKey, objectKey))
-	return pendingKeyRow !== undefined
+		.where(inArray(pendingObjectDeletions.objectKey, objectKeys))
+	return pendingKeyRows.map((pendingKeyRow) => pendingKeyRow.objectKey)
 }
 
 // one pending key as the retry reads it
@@ -77,26 +81,29 @@ type PendingObjectDeletionRow = Pick<
 	"objectKey" | "recordedAt" | "attemptCount" | "reportedAt"
 >
 
-// report a key pending for over a day once, and mark it reported
-async function reportStalePendingObjectDeletion(
-	pendingObjectDeletionRow: PendingObjectDeletionRow,
+// report each failed key pending for over a day once, and mark them reported
+async function reportStalePendingObjectDeletions(
+	failedObjectDeletionRows: PendingObjectDeletionRow[],
 	now: Date,
 ): Promise<void> {
-	// skip a key that is not a day old yet, or that was reported already
-	if (
-		pendingObjectDeletionRow.reportedAt ||
-		now.getTime() - pendingObjectDeletionRow.recordedAt.getTime() < REPORT_AFTER_MS
-	) {
+	// leave out a key that is not a day old yet, or that was reported already
+	const staleObjectDeletionRows = failedObjectDeletionRows.filter(
+		({ reportedAt, recordedAt }) => !reportedAt && now.getTime() - recordedAt.getTime() >= REPORT_AFTER_MS,
+	)
+	if (staleObjectDeletionRows.length === 0) {
 		return
 	}
 
-	// report the key with its failed attempts, then mark it reported
-	reportError(new Error("a stored object has been pending deletion for over a day"), "object-storage", {
-		objectKey: pendingObjectDeletionRow.objectKey,
-		attemptCount: String(pendingObjectDeletionRow.attemptCount + 1),
-	})
+	// report each key with its failed attempts, then mark them reported
+	for (const { objectKey, attemptCount } of staleObjectDeletionRows) {
+		reportError(new Error("a stored object has been pending deletion for over a day"), "object-storage", {
+			objectKey,
+			attemptCount: String(attemptCount + 1),
+		})
+	}
+	const staleObjectKeys = staleObjectDeletionRows.map(({ objectKey }) => objectKey)
 	await db
 		.update(pendingObjectDeletions)
 		.set({ reportedAt: now })
-		.where(eq(pendingObjectDeletions.objectKey, pendingObjectDeletionRow.objectKey))
+		.where(inArray(pendingObjectDeletions.objectKey, staleObjectKeys))
 }

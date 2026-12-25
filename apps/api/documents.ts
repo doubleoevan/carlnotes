@@ -29,8 +29,9 @@ import {
 } from "./podcast/podcastFeedTokens"
 import { loadReleases, toReleasePath, toReleaseSummary } from "./releases"
 import { NOINDEX_HEADER } from "./responseHeaders"
-import { loadDocsPages, loadLlmsTxtRows, toLlmsFullTxt, toLlmsTxt, toSecurityTxt, toSitemapXml } from "./seo"
+import { loadDocsPages, loadLlmsTxtRows, toLlmsFullTxt, toLlmsTxt, toSecurityTxt } from "./seo"
 import { toSiteFeedXml, toTopicFeedXml } from "./share/feed"
+import { toSitemapIndexXml, toSitemapXml } from "./sitemap"
 
 // how long the sitemap, llms.txt, and each Topic's RSS feed are kept in Redis before a read builds them again
 const DOCUMENT_CACHE_TTL_MS = 10 * MINUTE_MS
@@ -188,19 +189,41 @@ export const documentsRoute = new Hono<AppEnv>()
 			...NOINDEX_HEADER,
 		})
 	})
-	// the crawler map of every public page, generated from live data and kept in Redis for ten minutes, whatever the
-	// request's query string
+	// the crawler map of every public page, generated from live data: the index, and each sitemap it links to. each is
+	// kept in Redis for ten minutes on its own, whatever the request's query string
 	.get("/sitemap.xml", async (context) => {
+		return context.body(await loadSitemapIndexXml(), 200, toDocumentHeaders("application/xml; charset=utf-8", 3600))
+	})
+	.get("/sitemaps/:file{[a-z0-9-]+\\.xml}", async (context) => {
+		// an address that the index does not list builds nothing and adds no key to Redis
+		const sitemapPath = `/sitemaps/${context.req.param("file")}`
+		if (!(await loadSitemapIndexXml()).includes(`${sitemapPath}</loc>`)) {
+			return context.text("not found", 404)
+		}
+
+		// build the sitemap, or read its stored copy
+		const sitemapName = context.req.param("file").slice(0, -".xml".length)
 		const sitemapXml = await cacheJson({
-			key: "sitemap-xml",
+			key: `sitemap-xml:${sitemapName}`,
 			ttlMs: DOCUMENT_CACHE_TTL_MS,
 			load: async () => {
 				const blogPaths = ["/blog", ...(await loadPages("blog")).map((blogPage) => `/blog/${blogPage.slug}`)]
-				return toSitemapXml(appUrl(), blogPaths)
+				return toSitemapXml({ appUrl: appUrl(), sitemapName, blogPaths })
 			},
 		})
-		return context.body(sitemapXml, 200, toDocumentHeaders("application/xml; charset=utf-8", 3600))
+		return sitemapXml
+			? context.body(sitemapXml, 200, toDocumentHeaders("application/xml; charset=utf-8", 3600))
+			: context.text("not found", 404)
 	})
+
+// the sitemap index, kept in Redis like each sitemap
+function loadSitemapIndexXml(): Promise<string> {
+	return cacheJson({
+		key: "sitemap-xml",
+		ttlMs: DOCUMENT_CACHE_TTL_MS,
+		load: () => toSitemapIndexXml(appUrl()),
+	})
+}
 
 // the signing fingerprints as Doppler lists them, comma separated, trimmed, and without empties
 function toSigningFingerprints(value: string | undefined): string[] {

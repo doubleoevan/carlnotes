@@ -71,6 +71,7 @@ export async function readPodcastEpisodePageRead({
 	}
 	return readVisitorPage({
 		key: toVisitorPodcastEpisodePageKey(podcastEpisodePageAddress),
+		versionedTopicId: podcastEpisodePageAddress.topicId,
 		pageKind: "podcastEpisode",
 		load: () => buildPodcastEpisodePageRead({ userId: null, podcastEpisodePageAddress }),
 		isShared: (podcastEpisodePageRead) => Boolean(podcastEpisodePageRead?.podcastEpisodePage),

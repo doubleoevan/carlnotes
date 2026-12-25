@@ -86,11 +86,12 @@ const RANK_DIALOG_ELEMENTS: RankDialogElements = {
 	),
 	List: ({ children }) => <View>{children}</View>,
 	Row: RankDialogRow,
-	AddPicker: ({ label, addableItems, onAdd }) => (
+	AddPicker: ({ label, addableItems, onAdd, onEndReached }) => (
 		<ChoiceSelect
 			label={label}
 			value=""
 			presentation="sheet"
+			onEndReached={onEndReached}
 			options={addableItems.map((addableItem) => ({ value: addableItem.id, label: addableItem.label }))}
 			onChange={(addedItemId) => {
 				const addedItem = addableItems.find((addableItem) => addableItem.id === addedItemId)
@@ -127,8 +128,8 @@ export function RankDialog(props: Omit<ComponentProps<typeof SharedRankDialog>, 
 }
 
 /**
- * The signed-in user's own featured profile items in the app, opened from the screen of one of their topics, podcast episodes,
- * or Topic Posts.
+ * The signed-in user's own featured profile items in the app, opened from their profile or from the screen of one of
+ * their topics, podcast episodes, or Topic Posts.
  */
 export function ProfileRankDialog(
 	props: Omit<ComponentProps<typeof SharedProfileRankDialog>, "elements" | "userId" | "onError">,

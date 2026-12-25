@@ -1,7 +1,7 @@
 // the chat room mentions api helpers to update the badge counts
 
 import type { ChatMention } from "@carlnotes/contracts/chat"
-import { toMentionedUserIds } from "@carlnotes/contracts/chatMentions"
+import { hasAllMention, toMentionedNormalizedUsernames, toMentionedUserIds } from "@carlnotes/contracts/chatMentions"
 import { db } from "@carlnotes/db"
 import { deleteRedisKeys } from "@carlnotes/db/redis"
 import { chatRoomMentions, chatRoomMessages } from "@carlnotes/db/schema/chat"
@@ -9,7 +9,7 @@ import { teamMembers } from "@carlnotes/db/schema/teams"
 import { users } from "@carlnotes/db/schema/users"
 import { toUnseenChatMentionFilter } from "@carlnotes/db/updateCounts"
 import { decryptChatText } from "@carlnotes/server/privateText"
-import { and, desc, eq, inArray, isNull, lte, type SQL, sql } from "drizzle-orm"
+import { and, desc, eq, inArray, isNotNull, isNull, lte, or, type SQL, sql } from "drizzle-orm"
 import { toTopicFilter } from "./roomAccess"
 
 // how much of the chat message the badge tooltip shows
@@ -27,12 +27,14 @@ export async function saveChatMentions(
 	chatMessage: string,
 	replyToChatMessageId: number | null,
 ): Promise<number> {
+	// the members that the message names or replies to
+	const repliedToUserId = await toRepliedToUserId(replyToChatMessageId)
+	const teamMembers = await loadAddressedTeamMembers({ teamId, chatMessage, repliedToUserId })
+
 	// every notified member becomes one row, inserted in a single statement
-	const teamMembers = await teamMemberUsernames(teamId)
 	const mentionedUserIds = new Set(toMentionedUserIds(chatMessage, teamMembers, senderId))
 
 	// a reply notifies the replied-to user like a chat mention would
-	const repliedToUserId = await toRepliedToUserId(replyToChatMessageId)
 	if (
 		repliedToUserId &&
 		repliedToUserId !== senderId &&
@@ -142,8 +144,30 @@ export async function loadTopicChatMentions(
 		return new Map()
 	}
 
-	// the unseen rows for these topics, and the map that groups the chat mentions by topic
-	const chatMentionRows = await loadUnseenChatMentions(userId, inArray(chatRoomMessages.topicId, topicIds))
+	return toChatMentionsByTopicId(
+		await loadUnseenChatMentions(userId, inArray(chatRoomMessages.topicId, topicIds)),
+		userId,
+	)
+}
+
+/**
+ * Returns a user's unseen chat mentions in every topic chat room of these teams, mapped to a topic id.
+ */
+export async function loadTeamTopicChatMentions(
+	userId: string,
+	teamIds: string[],
+): Promise<Map<string, ChatMention[]>> {
+	return toChatMentionsByTopicId(
+		await loadUnseenChatMentions(
+			userId,
+			and(isNotNull(chatRoomMessages.topicId), inArray(chatRoomMessages.teamId, teamIds)),
+		),
+		userId,
+	)
+}
+
+// group unseen chat mention rows by topic
+function toChatMentionsByTopicId(chatMentionRows: UnseenChatMentionRow[], userId: string): Map<string, ChatMention[]> {
 	const chatMentionsByTopicId = new Map<string, ChatMention[]>()
 
 	// group each row under its topic
@@ -208,13 +232,38 @@ async function toRepliedToUserId(replyToChatMessageId: number | null): Promise<s
 	return repliedTo?.authorUserId ?? null
 }
 
-// the active team members' usernames, keyed by user id who have access to the chat room
-async function teamMemberUsernames(teamId: string): Promise<{ userId: string; username: string }[]> {
+// a chat message in a team's chat room, and the author it replies to if that is a person
+type LoadAddressedTeamMembersOptions = { teamId: string; chatMessage: string; repliedToUserId: string | null }
+
+// the active team members that a chat message addresses: every member on @all, otherwise the ones it names and the
+// author it replies to. a message that addresses nobody reads nothing
+async function loadAddressedTeamMembers({
+	teamId,
+	chatMessage,
+	repliedToUserId,
+}: LoadAddressedTeamMembersOptions): Promise<{ userId: string; username: string }[]> {
+	const isEveryMemberAddressed = hasAllMention(chatMessage)
+	const normalizedUsernames = toMentionedNormalizedUsernames(chatMessage)
+	if (!isEveryMemberAddressed && normalizedUsernames.length === 0 && !repliedToUserId) {
+		return []
+	}
+
+	// only active members have access to the chat room
+	const addressedMemberFilter = or(
+		inArray(users.usernameNormalized, normalizedUsernames),
+		repliedToUserId ? eq(users.id, repliedToUserId) : undefined,
+	)
 	return db
 		.select({ userId: users.id, username: users.username })
 		.from(teamMembers)
 		.innerJoin(users, eq(users.id, teamMembers.userId))
-		.where(and(eq(teamMembers.teamId, teamId), eq(teamMembers.isActive, true)))
+		.where(
+			and(
+				eq(teamMembers.teamId, teamId),
+				eq(teamMembers.isActive, true),
+				isEveryMemberAddressed ? undefined : addressedMemberFilter,
+			),
+		)
 }
 
 /**

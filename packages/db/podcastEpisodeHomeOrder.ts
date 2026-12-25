@@ -2,7 +2,7 @@
 // one podcast episode, for the films of some podcast episodes, and for every podcast episode and film of a topic
 
 import { and, eq, inArray, isNotNull } from "drizzle-orm"
-import { releaseHomeOrder, releaseTopicHomeOrders } from "./homeOrder"
+import { releaseHomeOrder, releaseHomeOrders, releaseTopicHomeOrders } from "./homeOrder"
 import { type DbHandle, db } from "./index"
 import { podcastEpisodes, topicVideos } from "./schema/podcast"
 
@@ -17,8 +17,8 @@ export async function releasePodcastEpisodeHomeOrder(
 }
 
 /**
- * Clears the home order of the films of the given podcast episodes, one at a time so the orders stay contiguous.
- * Returns whether any had one.
+ * Clears the home order of the films of the given podcast episodes, and closes the gaps they leave. Returns whether any
+ * had one.
  */
 export async function releaseTopicVideoHomeOrders(
 	podcastEpisodeIds: string[],
@@ -29,17 +29,12 @@ export async function releaseTopicVideoHomeOrders(
 		.select({ id: topicVideos.id })
 		.from(topicVideos)
 		.where(and(inArray(topicVideos.podcastEpisodeId, podcastEpisodeIds), isNotNull(topicVideos.homeOrder)))
-
-	// release each in turn
-	for (const homeOrderRow of homeOrderRows) {
-		await releaseHomeOrder({ table: topicVideos, id: homeOrderRow.id, handle })
-	}
-	return homeOrderRows.length > 0
+	return releaseHomeOrders({ table: topicVideos, ids: homeOrderRows.map(({ id }) => id), handle })
 }
 
 /**
- * Clears the home order of every podcast episode of a topic and of their films, one at a time so the orders stay
- * contiguous. Returns whether any had one.
+ * Clears the home order of every podcast episode of a topic and of their films, and closes the gaps they leave. Returns
+ * whether any had one.
  */
 export async function releaseTopicPodcastEpisodeHomeOrders(topicId: string, handle: DbHandle = db): Promise<boolean> {
 	// release the topic's featured podcast episodes

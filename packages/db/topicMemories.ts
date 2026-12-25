@@ -11,10 +11,10 @@ import {
 	toTopicMemoryPageNumber,
 } from "@carlnotes/contracts/topicMemories"
 import { TOPIC_MEMORY_GROUP_CANDIDATE_LIMIT, toMostPreciseTopicMemoryDate } from "@carlnotes/contracts/topicMemoryWork"
-import { type AnyColumn, and, eq, ne, or, type SQL, sql } from "drizzle-orm"
+import { type AnyColumn, and, eq, inArray, ne, or, type SQL, sql } from "drizzle-orm"
 import { alias } from "drizzle-orm/pg-core"
 import { toActivatedScanFilter, toPlatformAdminFilter, toTopicRoleFilter } from "./contentFilters"
-import { db } from "./index"
+import { type DbHandle, db } from "./index"
 import { podcastEpisodes } from "./schema/podcast"
 import { scans } from "./schema/scans"
 import { teamMembers } from "./schema/teams"
@@ -85,18 +85,11 @@ export const topicMemoryIsSaved = sql<boolean>`exists (
 	and ${topicMemoryRaterCanRate}
 )`
 
-// a Journal page before the caller's own canRate, and a row that the page groups
+// a Journal page before the caller's own canRate, and a row that the page shows or folds into its group
 type JournalPage = Omit<TopicMemoriesPage, "canRate">
 type JournalRow = Omit<TopicMemory, "firstScanAt" | "factDate"> & {
-	rank?: number
 	factDate: string | null
 	firstScanAt: Date
-	// the columns that group duplicate rows
-	subject: (typeof topicMemories.$inferSelect)["subject"]
-	claimType: (typeof topicMemories.$inferSelect)["claimType"]
-	value: (typeof topicMemories.$inferSelect)["value"]
-	embedding: number[] | null
-	embeddingModel: string
 	lastSeenAt: Date
 }
 
@@ -112,9 +105,7 @@ export async function loadTopicMemoriesPage({
 	page: number
 	visibility?: (typeof topics.$inferSelect)["visibility"]
 }): Promise<JournalPage> {
-	// group authorized rows before slicing. a group never straddles pages
-	const rows = await selectTopicMemoryRows({ topicId, userId, visibility })
-	return toTopicMemoryPage(rows, page)
+	return loadJournalPage({ handle: db, page, topicId, userId, visibility })
 }
 
 /**
@@ -133,52 +124,72 @@ export async function loadMemberTopicMemoriesPage({
 	topic: Pick<typeof topics.$inferSelect, keyof typeof gatedTopicColumns | "inspectionKind">
 	page: JournalPage
 } | null> {
-	// anchor the count and page to the permitted Topic so an empty page is distinct from a denied read
-	const entries = selectTopicMemoryRows({ topicId, userId }).as("journal_entries")
-	const canReadPrivateTopic = userId ? toTopicRoleFilter(userId) : undefined
-	const rows = await db
-		.select({
-			topic: { ...gatedTopicColumns, inspectionKind: topics.inspectionKind },
-			entry: {
-				id: entries.id,
-				text: entries.text,
-				factDate: entries.factDate,
-				person: entries.person,
-				kind: entries.kind,
-				firstScanAt: entries.firstScanAt,
-				episodeNumber: entries.episodeNumber,
-				rating: entries.rating,
-				note: entries.note,
-				subject: entries.subject,
-				claimType: entries.claimType,
-				value: entries.value,
-				embedding: entries.embedding,
-				embeddingModel: entries.embeddingModel,
-				lastSeenAt: entries.lastSeenAt,
-			},
-		})
-		.from(topics)
-		.leftJoinLateral(entries, sql`true`)
-		.where(and(eq(topics.id, topicId), or(ne(topics.visibility, "private"), canReadPrivateTopic)))
-		.orderBy(entries.rank)
-	const first = rows[0]
-	return first
-		? {
-				topic: first.topic,
-				page: toTopicMemoryPage(
-					rows.flatMap(({ entry }) => (entry ? [entry] : [])),
-					page,
-				),
-			}
-		: null
+	return db.transaction(
+		async (journalTransaction) => {
+			// a permitted Topic with an empty page is distinct from a denied read
+			const canReadPrivateTopic = userId ? toTopicRoleFilter(userId) : undefined
+			const [topic] = await journalTransaction
+				.select({ ...gatedTopicColumns, inspectionKind: topics.inspectionKind })
+				.from(topics)
+				.where(and(eq(topics.id, topicId), or(ne(topics.visibility, "private"), canReadPrivateTopic)))
+			return topic
+				? { topic, page: await loadJournalPage({ handle: journalTransaction, page, topicId, userId }) }
+				: null
+		},
+		{ isolationLevel: "repeatable read", accessMode: "read only" },
+	)
 }
 
-// compare the user's invite activation with the first Scan
-function selectTopicMemoryRows(options: VisibleTopicMemoriesOptions) {
-	const { userId } = options
+/**
+ * Reads one page of the groups that the user may see. The groups are formed from each visible row's grouping columns,
+ * and only the page's own rows are read in full. A group is never split between pages.
+ */
+async function loadJournalPage({
+	handle,
+	page,
+	...visibleOptions
+}: VisibleTopicMemoriesOptions & { handle: DbHandle; page: number }): Promise<JournalPage> {
+	// rank groups by their first saved row and show the most recently added groups first
+	const groupRows = await selectVisibleTopicMemoryGroupRows(visibleOptions, handle).orderBy(
+		topicMemories.createdAt,
+		topicMemories.id,
+	)
+	const topicMemoryGroups = groupTopicMemories(groupRows).reverse()
+
+	// clamp to the last page
+	const pageCount = Math.ceil(topicMemoryGroups.length / TOPIC_MEMORY_PAGE_SIZE)
+	const firstGroupIndex = (toTopicMemoryPageNumber(page, pageCount) - 1) * TOPIC_MEMORY_PAGE_SIZE
+	const pageGroups = topicMemoryGroups.slice(firstGroupIndex, firstGroupIndex + TOPIC_MEMORY_PAGE_SIZE)
+	if (pageGroups.length === 0) {
+		return { items: [], pageCount }
+	}
+
+	// the page's rows in full, back in their groups
+	const pageTopicMemoryIds = pageGroups.flatMap((topicMemoryGroup) => topicMemoryGroup.map(({ id }) => id))
+	const journalRows = await selectTopicMemoryRows({
+		handle,
+		userId: visibleOptions.userId,
+		topicMemoryIds: pageTopicMemoryIds,
+	})
+	const journalRowById = new Map(journalRows.map((journalRow) => [journalRow.id, journalRow]))
+	const topicMemoryItems = pageGroups.flatMap((topicMemoryGroup) =>
+		toTopicMemoryItems(topicMemoryGroup.flatMap(({ id }) => journalRowById.get(id) ?? [])),
+	)
+	return { items: topicMemoryItems, pageCount }
+}
+
+// the given topic memories as the Journal shows them, with the user's own rating and note of each
+function selectTopicMemoryRows({
+	handle,
+	userId,
+	topicMemoryIds,
+}: {
+	handle: DbHandle
+	userId: string | null
+	topicMemoryIds: string[]
+}): Promise<JournalRow[]> {
 	const latestScan = alias(scans, "journal_latest_scan")
-	const addedOrder = sql`${topicMemories.createdAt}, ${topicMemories.id}`
-	return db
+	return handle
 		.select({
 			id: topicMemories.id,
 			text: topicMemories.text,
@@ -192,14 +203,11 @@ function selectTopicMemoryRows(options: VisibleTopicMemoriesOptions) {
 			episodeNumber: podcastEpisodes.episodeNumber,
 			rating: topicMemoryFeedback.rating,
 			note: topicMemoryFeedback.note,
-			...topicMemoryGroupingColumns(),
-			rank: sql<number>`row_number() over (order by ${addedOrder})`.as("journal_rank"),
 			lastSeenAt: sql<Date>`${latestScan.startedAt}`.mapWith(latestScan.startedAt).as("last_seen_at"),
 		})
 		.from(topicMemories)
 		.innerJoin(scans, eq(scans.id, topicMemories.firstScanId))
 		.innerJoin(latestScan, eq(latestScan.id, topicMemories.lastSeenScanId))
-		.innerJoin(topics, eq(topics.id, topicMemories.topicId))
 		.leftJoin(podcastEpisodes, eq(podcastEpisodes.scanId, scans.id))
 		.leftJoin(
 			topicMemoryFeedback,
@@ -207,8 +215,7 @@ function selectTopicMemoryRows(options: VisibleTopicMemoriesOptions) {
 				? and(eq(topicMemoryFeedback.topicMemoryId, topicMemories.id), eq(topicMemoryFeedback.userId, userId))
 				: sql`false`,
 		)
-		.where(toVisibleTopicMemories(options))
-		.orderBy(addedOrder)
+		.where(inArray(topicMemories.id, topicMemoryIds))
 }
 
 /**
@@ -233,41 +240,27 @@ export function topicMemoryGroupingColumns() {
 	}
 }
 
-function toTopicMemoryPage(rows: JournalRow[], page: number): JournalPage {
-	// rank groups by their first saved row and show the most recently added groups first
-	const groups = groupTopicMemories(rows, preferTopicMemoryRepresentative).reverse()
-	// clamp to the last page of the same grouped snapshot used to choose the representatives
-	const pageCount = Math.ceil(groups.length / TOPIC_MEMORY_PAGE_SIZE)
-	const start = (toTopicMemoryPageNumber(page, pageCount) - 1) * TOPIC_MEMORY_PAGE_SIZE
-	return {
-		items: groups.slice(start, start + TOPIC_MEMORY_PAGE_SIZE).flatMap((group) => {
-			const [first] = group
-			if (!first) {
-				return []
-			}
-			// a page item has no grouping column
-			const {
-				subject: _subject,
-				claimType: _claimType,
-				value: _value,
-				embedding: _embedding,
-				embeddingModel: _model,
-				lastSeenAt: _lastSeenAt,
-				rank: _rank,
-				...row
-			} = first
-			const text = toNamedTopicMemoryText(row.text, row.person) ?? row.text
-			// a newer statement with no date must not hide compatible evidence of the event day
-			const factDate = group.reduce((date, member) => toMostPreciseTopicMemoryDate(date, member.factDate), row.factDate)
-			// the caller's own rating and note come from the statement that they rated, with its id, so a newer
-			// statement of the fact never hides them and their next rating edits the same row. a correction on any
-			// statement marks the fact
-			const { id, rating, note } = group.find((member) => member.rating !== null) ?? first
-			const kind = group.some((member) => member.kind === "correction") ? "correction" : row.kind
-			return [{ ...row, id, rating, note, kind, text, factDate, firstScanAt: row.firstScanAt.toISOString() }]
-		}),
-		pageCount,
+// one group of rows as the Journal shows it, or none for a group with no row
+function toTopicMemoryItems(journalRows: JournalRow[]): JournalPage["items"] {
+	const sortedJournalRows = journalRows.toSorted(preferTopicMemoryRepresentative)
+	const [firstJournalRow] = sortedJournalRows
+	if (!firstJournalRow) {
+		return []
 	}
+
+	// a newer statement with no date must not hide compatible evidence of the event day
+	const { lastSeenAt: _lastSeenAt, ...row } = firstJournalRow
+	const text = toNamedTopicMemoryText(row.text, row.person) ?? row.text
+	const factDate = sortedJournalRows.reduce(
+		(preciseDate, journalRow) => toMostPreciseTopicMemoryDate(preciseDate, journalRow.factDate),
+		row.factDate,
+	)
+
+	// the caller's own rating and note come from the statement that they rated, with its id, so a newer statement of the
+	// fact never hides them and their next rating edits the same row. a correction on any statement marks the fact
+	const { id, rating, note } = sortedJournalRows.find((journalRow) => journalRow.rating !== null) ?? firstJournalRow
+	const kind = sortedJournalRows.some((journalRow) => journalRow.kind === "correction") ? "correction" : row.kind
+	return [{ ...row, id, rating, note, kind, text, factDate, firstScanAt: row.firstScanAt.toISOString() }]
 }
 
 type VisibleTopicMemoriesOptions = {
@@ -276,9 +269,13 @@ type VisibleTopicMemoriesOptions = {
 	visibility?: (typeof topics.$inferSelect)["visibility"]
 }
 
-function selectVisibleTopicMemoryGroupRows(options: VisibleTopicMemoriesOptions) {
-	return db
-		.select({ id: topicMemories.id, factDate: topicMemories.factDate, ...topicMemoryGroupingColumns() })
+function selectVisibleTopicMemoryGroupRows(options: VisibleTopicMemoriesOptions, handle: DbHandle = db) {
+	return handle
+		.select({
+			id: topicMemories.id,
+			factDate: topicMemories.factDate,
+			...topicMemoryGroupingColumns(),
+		})
 		.from(topicMemories)
 		.innerJoin(scans, eq(scans.id, topicMemories.firstScanId))
 		.innerJoin(topics, eq(topics.id, topicMemories.topicId))

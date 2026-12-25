@@ -30,6 +30,9 @@ type Change =
 	| { action: "refresh" | "remove"; version: number }
 	| { action: "select"; version: number; modelId: string; monthlyLimitCents: number }
 
+// how long the role probes of one access check may take together
+const ACCESS_CHECK_TIMEOUT_MS = 45_000
+
 async function currentConnection(ownerId: string): Promise<Connection | undefined> {
 	const [row] = await db.select().from(connections).where(eq(connections.ownerId, ownerId))
 	return row
@@ -123,21 +126,26 @@ async function checkAccess(
 	}
 	// test the roles required by the current evidence version
 	const { template } = await fetchPromptTemplate("check-inspection-access")
-	for (const role of inspectionRoles) {
-		signal?.throwIfAborted()
-		const prompt = writePrompt(template, { role })
-		await probeInspectionRole(
-			{
-				ownerId,
-				credential,
-				modelId,
-				prompt,
-				role,
-				effort: evidence ? inspectionEffort(role, evidence.efforts) : undefined,
-			},
-			signal,
-		)
-	}
+	signal?.throwIfAborted()
+
+	// probe every role together under one deadline
+	const deadlineSignal = AbortSignal.timeout(ACCESS_CHECK_TIMEOUT_MS)
+	const probeSignal = signal ? AbortSignal.any([signal, deadlineSignal]) : deadlineSignal
+	await Promise.all(
+		inspectionRoles.map((role) =>
+			probeInspectionRole(
+				{
+					ownerId,
+					credential,
+					modelId,
+					prompt: writePrompt(template, { role }),
+					role,
+					effort: evidence ? inspectionEffort(role, evidence.efforts) : undefined,
+				},
+				probeSignal,
+			),
+		),
+	)
 	return evidence?.modelId ?? null
 }
 

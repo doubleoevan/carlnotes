@@ -1,6 +1,7 @@
 // the admin writes: a user's role, budget override, admin plan change, a platform's minimum app version, the spend
 // control settings, and the Fix Prompt model recommendations, and the admin console routes
 
+import { cardsPageQuery } from "@carlnotes/contracts/cardPages"
 import { isNativePlatform } from "@carlnotes/contracts/clientTelemetry"
 import { fixPromptModelRecommendationPayload } from "@carlnotes/contracts/fixPrompts"
 import { platformInspectionRequest } from "@carlnotes/contracts/inspectionProviders"
@@ -11,8 +12,9 @@ import {
 	setRolePayload,
 	spendControlSettingsPayload,
 } from "@carlnotes/contracts/payloads"
-import { resolveReportPayload } from "@carlnotes/contracts/reports"
+import { adminReportsQuery, resolveReportPayload } from "@carlnotes/contracts/reports"
 import { db } from "@carlnotes/db"
+import { requestInspectionChecks } from "@carlnotes/db/inspectionChecks"
 import { users } from "@carlnotes/db/schema/users"
 import { refreshSessionUser } from "@carlnotes/db/sessions"
 import { replaceUserLiteLLMKey } from "@carlnotes/models/litellm"
@@ -58,7 +60,9 @@ async function setUserRole(
 		return "missing"
 	}
 
-	// write the role to the user's sessions, then reissue the LiteLLM key for the new role
+	// make the next sweep check the user's Inspection Repositories, write the role to the user's sessions, then reissue
+	// the LiteLLM key for the new role
+	await requestInspectionChecks(targetUserId, db)
 	await refreshSessionUser(targetUserId)
 	await replaceUserLiteLLMKey(targetUserId)
 	return "set"
@@ -239,14 +243,18 @@ export const adminRoute = new Hono<AppEnv>()
 		const userTeams = await loadAdminUserTeams(context.req.param("id"))
 		return userTeams ? context.json({ teams: userTeams }) : context.json({ error: "not found" }, 404)
 	})
-	.get("/admin/teams/:id/topics", async (context) => {
+	.get("/admin/teams/:id/topics", zValidator("query", cardsPageQuery), async (context) => {
 		// reject a signed-out visitor and anyone but an admin
 		const userId = await toAllowedUserId(context, "admin:console")
 		if (typeof userId !== "string") {
 			return userId
 		}
-		const teamTopics = await loadAdminTeamTopics({ teamId: context.req.param("id"), adminUserId: userId })
-		return teamTopics ? context.json({ topics: teamTopics }) : context.json({ error: "not found" }, 404)
+		const teamTopicsPage = await loadAdminTeamTopics({
+			teamId: context.req.param("id"),
+			adminUserId: userId,
+			page: context.req.valid("query").page,
+		})
+		return teamTopicsPage ? context.json(teamTopicsPage) : context.json({ error: "not found" }, 404)
 	})
 	.get(
 		"/admin/topics/:id/subscribers",
@@ -275,13 +283,13 @@ export const adminRoute = new Hono<AppEnv>()
 			return topicSubscribers ? context.json(topicSubscribers) : context.json({ error: "not found" }, 404)
 		},
 	)
-	.get("/admin/reports", async (context) => {
+	.get("/admin/reports", zValidator("query", adminReportsQuery), async (context) => {
 		// reject a signed-out visitor and anyone but an admin
 		const userId = await toAllowedUserId(context, "admin:console")
 		if (typeof userId !== "string") {
 			return userId
 		}
-		return context.json({ reports: await loadOpenReports() })
+		return context.json(await loadOpenReports(context.req.valid("query")))
 	})
 	.get("/admin/reports/count", async (context) => {
 		// reject a signed-out visitor and anyone but an admin

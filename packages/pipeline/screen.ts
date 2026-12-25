@@ -2,8 +2,10 @@
 
 import { db, isSourcePending } from "@carlnotes/db"
 import { sources } from "@carlnotes/db/schema/topics"
+import { runWithConcurrency } from "@carlnotes/server/concurrency"
 import { reportError } from "@carlnotes/server/monitoring"
-import { and, asc, count, eq, inArray, sql } from "drizzle-orm"
+import { and, asc, count, eq, inArray, isNull, lte, or, sql } from "drizzle-orm"
+import { SCREEN_ATTEMPT_TIMEOUT_MS, SCREEN_ATTEMPTS } from "./stageTimeouts"
 import { isTemporalTransportFailure, startSourceScreenWorkflow } from "./temporalClient"
 
 // how long a Topic's first Scan can wait for its Sources to finish their screen, and how often it looks
@@ -13,18 +15,31 @@ const SCREEN_POLL_MS = 500
 // how many pending Sources one sweep across every Topic starts
 const SWEEP_SCREEN_START_LIMIT = 100
 
+// how many screens start at once, and how long after a Source's last start a sweep leaves its running screen alone
+const SCREEN_START_CONCURRENCY = 8
+const SCREEN_RUN_MS = SCREEN_ATTEMPTS * SCREEN_ATTEMPT_TIMEOUT_MS
+
 /**
  * Starts the url Source screen workflow for every Source of a Topic still waiting on one, or for the
- * `SWEEP_SCREEN_START_LIMIT` such Sources across all Topics whose screen started longest ago, never started ones first.
+ * `SWEEP_SCREEN_START_LIMIT` such Sources across all Topics whose screen started longest ago, never started ones first,
+ * leaving out the ones whose screen may still be running.
  * Safe to repeat: a Source whose check is already running is rejected by its workflow id, so this starts a freshly saved
  * Source or picks up one whose start never happened.
  */
 export async function screenPendingSources(topicId?: string): Promise<void> {
 	// the pending Sources, of one Topic if a Topic is given
+	const latestEndedScreenStartedAt = new Date(Date.now() - SCREEN_RUN_MS)
 	const pendingSourcesQuery = db
 		.select({ id: sources.id })
 		.from(sources)
-		.where(topicId ? and(isSourcePending, eq(sources.topicId, topicId)) : isSourcePending)
+		.where(
+			and(
+				isSourcePending,
+				topicId
+					? eq(sources.topicId, topicId)
+					: or(isNull(sources.screenStartedAt), lte(sources.screenStartedAt, latestEndedScreenStartedAt)),
+			),
+		)
 		.$dynamic()
 
 	// every pending Source of a Topic, or the sweep's least recently started, so no pending Source waits forever
@@ -36,22 +51,26 @@ export async function screenPendingSources(topicId?: string): Promise<void> {
 
 	// one Source that cannot be started never stops the others
 	const attemptedSourceIds: string[] = []
-	for (const source of pendingSources) {
+	let isTemporalUnreachable = false
+	await runWithConcurrency(pendingSources, SCREEN_START_CONCURRENCY, async (pendingSource) => {
+		// a Temporal server that cannot be reached fails every later start the same way, so they are left pending
+		if (isTemporalUnreachable) {
+			return
+		}
 		try {
-			await startSourceScreenWorkflow(source.id)
+			await startSourceScreenWorkflow(pendingSource.id)
 		} catch (error) {
-			// the next sweep attempts this Source again
-			console.error(`could not start the screen for source ${source.id}`, error)
-			reportError(error, "source-screen", { sourceId: source.id })
-
-			// a Temporal server that cannot be reached fails every later start the same way, so they are left pending
+			// a later sweep attempts this Source again
+			console.error(`could not start the screen for source ${pendingSource.id}`, error)
+			reportError(error, "source-screen", { sourceId: pendingSource.id })
 			if (isTemporalTransportFailure(error)) {
-				break
+				isTemporalUnreachable = true
+				return
 			}
 		}
 		// a start that reached Temporal counts as an attempt, whether it started the screen or not
-		attemptedSourceIds.push(source.id)
-	}
+		attemptedSourceIds.push(pendingSource.id)
+	})
 
 	// record the attempted starts, which puts their Sources behind the others in the next sweep
 	if (attemptedSourceIds.length > 0) {

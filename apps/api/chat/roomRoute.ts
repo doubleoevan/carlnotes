@@ -1,5 +1,6 @@
 // the chat room routes: the page, the stream, posting, the shared files, and the deletes
 
+import type { ChatRoomsResponse } from "@carlnotes/contracts/chat"
 import { chatRoomMessagePayload } from "@carlnotes/contracts/payloads"
 import { chatRoomsQuery } from "@carlnotes/contracts/routeShapes"
 import { attachmentStream } from "@carlnotes/db/store"
@@ -9,6 +10,7 @@ import type { z } from "zod"
 import { loadChatMentionCount } from "../badges"
 import { toSignedOutRejection } from "../bodyLimit"
 import { type AppEnv, currentUser, toAnalyticsProperties } from "../currentUser"
+import { parseJsonCursor, timedRowCursor } from "../cursors"
 import { toObjectionableContentResponse } from "../moderation"
 import { toolCallerRateLimiter } from "../rateLimit"
 import { isSessionTermsCurrent, toTermsOutdatedRejection } from "../termsAcceptance"
@@ -89,10 +91,22 @@ async function postChatRoomMessageRoute(
 
 // the chat room routes. every access rejection is a 404, so a chat room's existence follows the team's
 export const chatRoomRoute = new Hono<AppEnv>()
-	// every chat room the user may open, for the chat panel that the app shell mounts once
+	// a page of the chat rooms the user may open, for the chat panel that the app shell mounts once
 	.get("/rooms", zValidator("query", chatRoomsQuery), async (context) => {
+		// a cursor that no page returned is rejected
+		const { cursor: cursorText, openTopicIds } = context.req.valid("query")
+		const cursor = cursorText ? parseJsonCursor(timedRowCursor, cursorText) : null
+		if (cursorText && !cursor) {
+			return context.json({ error: "invalid cursor" }, 400)
+		}
+
+		// a visitor has no chat rooms
 		const userId = currentUser(context)
-		return context.json({ rooms: userId ? await loadChatRooms(userId) : [] })
+		return context.json(
+			userId
+				? await loadChatRooms(userId, { cursor, openTopicIds: openTopicIds?.split(",").filter(Boolean) })
+				: ({ rooms: [], nextCursor: null } satisfies ChatRoomsResponse),
+		)
 	})
 	// the unseen chat mention count alone, from one indexed select that Redis caches briefly
 	.get("/rooms/mention-count", async (context) => {

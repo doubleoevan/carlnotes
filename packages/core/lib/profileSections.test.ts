@@ -5,6 +5,7 @@ import { expect, test } from "bun:test"
 import type { OwnerTopic } from "@carlnotes/contracts/activity"
 import type {
 	ProfilePodcastEpisodeCard,
+	ProfileResponse,
 	ProfileTopicCard,
 	ProfileTopicPostCard,
 } from "@carlnotes/contracts/profilePage"
@@ -20,6 +21,8 @@ import {
 	toProfileTopicPostRankItems,
 	toProfileTopicRankItems,
 	toProfileTopicTablePages,
+	toRankChoiceItems,
+	toRankChoicesSection,
 } from "./profileSections"
 import {
 	HOME_RANK_OPTION_LABELS,
@@ -59,20 +62,38 @@ test("the featured topics are the first cards, and a private topic or a team top
 	expect(profileTopicRankItems.candidateItems.map((candidateItem) => candidateItem.id)).toEqual(["a", "b"])
 })
 
-test("a profile whose cards hold one page of its topics lists every topic from its rank choices", () => {
-	// the cards hold the first page, and the rank choices hold every topic, the featured ones first
-	const profileTopicRankItems = toProfileTopicRankItems({
-		profileTopics: [toProfileTopicCard("a", true)],
-		profileTopicRankChoices: [
-			toProfileTopicCard("a", true),
-			toProfileTopicCard("b", true),
-			toProfileTopicCard("c", false),
-			toProfileTopicCard("d", true),
-		],
-		pinnedTopicCount: 2,
+test("the rows from the pages of choices hold each choice once, the featured ones first", () => {
+	const toRankChoice = (id: string, isFeatured: boolean) => ({
+		id,
+		name: `Post ${id}`,
+		topicName: "Coffee",
+		isFeatured,
 	})
-	expect(profileTopicRankItems.featuredItems.map((featuredItem) => featuredItem.id)).toEqual(["a", "b"])
-	expect(profileTopicRankItems.candidateItems.map((candidateItem) => candidateItem.id)).toEqual(["a", "b", "d"])
+	const rankChoiceItems = toRankChoiceItems("posts", [
+		{ rankChoices: [toRankChoice("a", true), toRankChoice("b", false)], nextPage: 1 },
+		{ rankChoices: [toRankChoice("b", false), toRankChoice("c", false)], nextPage: null },
+	])
+	expect(rankChoiceItems.featuredItems).toEqual([{ id: "a", label: "Post a · Coffee" }])
+	expect(rankChoiceItems.candidateItems.map((candidateItem) => candidateItem.id)).toEqual(["a", "b", "c"])
+	expect(rankChoiceItems.limit).toBeUndefined()
+})
+
+test("the choices are read by the page unless the profile holds the whole section", () => {
+	// a profile with one card of the topics and of the posts, and how many there are in all
+	const toProfile = (totalCount: number) => {
+		const position = { page: 0, totalCount }
+		return {
+			profileTopics: [{}],
+			profileTopicsPage: position,
+			profileTopicPosts: [{}],
+			profileTopicPostsPage: position,
+		} as unknown as ProfileResponse
+	}
+	expect(toRankChoicesSection("topics", undefined)).toBe("topics")
+	expect(toRankChoicesSection("topics", toProfile(2))).toBe("topics")
+	expect(toRankChoicesSection("posts", toProfile(2))).toBe("posts")
+	expect(toRankChoicesSection("posts", toProfile(1))).toBeNull()
+	expect(toRankChoicesSection("films", undefined)).toBeNull()
 })
 
 // a podcast episode card or a film card with its title, whether its topic is public, and whether the person owns its

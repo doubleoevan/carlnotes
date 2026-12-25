@@ -1,4 +1,5 @@
-// the read preview's activity. the activity runs on the `inspections` queue in a slot beside the finding passes
+// the read preview's activity. a large selection's preview runs on the `inspections` queue in a slot beside the finding
+// passes, and any other preview on the `inspection-previews` queue
 
 import type { InspectionReadPreviewInput } from "@carlnotes/contracts/inspectionWork"
 import { type InspectionQuotes, previewInspectionReadHere } from "@carlnotes/pipeline/inspections/inspectionReadPreview"

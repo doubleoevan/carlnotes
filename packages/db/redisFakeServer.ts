@@ -109,6 +109,12 @@ function toFakeRedisClient(fakeRedisServer: FakeRedisServer): FakeRedisClient {
 			await stallIfCommandStalled()
 			return fakeRedisServer.storedValueByKey.get(key) ?? null
 		},
+		// a batch read fails and hangs as a get does
+		async mget(...keys: string[]): Promise<(string | null)[]> {
+			throwIfCommandFailing()
+			await stallIfCommandStalled()
+			return keys.map((key) => fakeRedisServer.storedValueByKey.get(key) ?? null)
+		},
 		// a get-and-delete fails and hangs as a get does, then reads a shared key and deletes it
 		async getdel(key: string): Promise<string | null> {
 			throwIfCommandFailing()

@@ -8,7 +8,7 @@ import { topicImageRenders, topicImages } from "@carlnotes/db/schema/topicImages
 import { topics } from "@carlnotes/db/schema/topics"
 import { recordPendingObjectDeletions } from "@carlnotes/db/store"
 import { clearVisitorPagesOfTopic } from "@carlnotes/db/visitorPageCaches"
-import { purgeEdgeCacheTagsAndWait, toTopicImageCacheTag } from "@carlnotes/server/edgePurge"
+import { purgeEdgeCacheTagsWithDeferredRetry, toTopicImageCacheTag } from "@carlnotes/server/edgePurge"
 import { and, desc, eq, getTableColumns } from "drizzle-orm"
 import { startTopicImageWorkflow } from "../temporalClient"
 import { forgetTopicCovers } from "./topicCovers"
@@ -234,7 +234,7 @@ export async function replaceTopicImage({
 		} finally {
 			// a public topic's replaced files leave the edge even if a clear fails
 			if (topicRow.previousHash && topicRow.visibility === "public") {
-				await purgeEdgeCacheTagsAndWait(toTopicImageCacheTag(topicId))
+				await purgeEdgeCacheTagsWithDeferredRetry(toTopicImageCacheTag(topicId))
 			}
 		}
 	}
@@ -279,7 +279,7 @@ export async function removeTopicImageUpload(topicId: string): Promise<boolean> 
 	if (removedUpload) {
 		await Promise.all([forgetTopicCovers(topicId), clearVisitorPagesOfTopic(topicId)])
 		if (removedUpload.visibility === "public") {
-			await purgeEdgeCacheTagsAndWait(toTopicImageCacheTag(topicId))
+			await purgeEdgeCacheTagsWithDeferredRetry(toTopicImageCacheTag(topicId))
 		}
 	}
 	return removedUpload !== null

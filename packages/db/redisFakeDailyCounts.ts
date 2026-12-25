@@ -21,7 +21,7 @@ export function runFakeDailyCountCommand(
 
 	// the daily count scripts are the ones that read or write a hash
 	const [script = "", , ...scriptValues] = commandArguments
-	if (command !== "EVAL" || !(script.includes("HINCRBY") || script.includes("HGETALL"))) {
+	if (command !== "EVAL" || !(script.includes("HINCRBY") || script.includes("HRANDFIELD"))) {
 		return undefined
 	}
 
@@ -30,20 +30,18 @@ export function runFakeDailyCountCommand(
 		return runFakeCountScript(storedValueByKey, script.includes("SADD"), scriptValues)
 	}
 
-	// the take script returns the hash's pairs, empties it, and moves each row's sketch to its taken key
-	if (script.includes("HGETALL")) {
-		const [countsKey = "", sketchKeyPrefix = "", takenSketchKeyPrefix = ""] = scriptValues
-		const countByDailyCountField = readCounts(storedValueByKey, countsKey)
-		storedValueByKey.delete(countsKey)
+	// the take script returns a batch of the hash's pairs, drops them, and moves each row's sketch to its taken key
+	if (script.includes("HRANDFIELD")) {
+		const [countsKey = "", sketchKeyPrefix = "", takenSketchKeyPrefix = "", batchSize = "0"] = scriptValues
+		const bufferedCounts = Object.entries(readCounts(storedValueByKey, countsKey))
+		const takenCounts = bufferedCounts.slice(0, Number(batchSize))
+		storedValueByKey.set(countsKey, JSON.stringify(Object.fromEntries(bufferedCounts.slice(takenCounts.length))))
 
 		// move each sketch, then return the pairs flat
-		for (const dailyCountField of Object.keys(countByDailyCountField)) {
+		for (const [dailyCountField] of takenCounts) {
 			moveKey(storedValueByKey, `${sketchKeyPrefix}${dailyCountField}`, `${takenSketchKeyPrefix}${dailyCountField}`)
 		}
-		return Object.entries(countByDailyCountField).flatMap(([dailyCountField, count]) => [
-			dailyCountField,
-			String(count),
-		])
+		return takenCounts.flatMap(([dailyCountField, count]) => [dailyCountField, String(count)])
 	}
 
 	// the return script adds a count back and merges the taken sketch back into the live one

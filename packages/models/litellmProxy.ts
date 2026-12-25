@@ -327,8 +327,21 @@ function authHeaders(masterKey: string): Record<string, string> {
 	return { Authorization: `Bearer ${masterKey}`, "Content-Type": "application/json" }
 }
 
-// Match each spend only to the requested key. A rotated key can share an owner with an older one.
+/**
+ * Reads many keys' recorded spends in one call. A key that the proxy no longer lists has no entry. Returns null if the
+ * read fails.
+ */
 export async function readLiteLLMSpends(keys: string[]): Promise<Map<string, number> | null> {
+	const litellmKeyBudgets = await readLiteLLMKeyBudgets(keys)
+	return litellmKeyBudgets && new Map([...litellmKeyBudgets].map(([key, { spendDollars }]) => [key, spendDollars]))
+}
+
+/**
+ * Reads many keys' recorded spends and maximum budgets in one call. Each one is matched only to its requested key,
+ * because a rotated key can share an owner with an older one. A key that the proxy no longer lists has no entry.
+ * Returns null if the read fails.
+ */
+export async function readLiteLLMKeyBudgets(keys: string[]): Promise<Map<string, LiteLLMKeyBudget> | null> {
 	try {
 		const { baseURL, masterKey } = litellmConfig()
 		const response = await fetch(`${baseURL}/v2/key/info`, {
@@ -342,21 +355,23 @@ export async function readLiteLLMSpends(keys: string[]): Promise<Map<string, num
 		}
 
 		// each key by its hash
-		const { info } = (await response.json()) as { info: { token?: string; key_hash?: string; spend: number }[] }
+		const { info } = (await response.json()) as {
+			info: { token?: string; key_hash?: string; spend: number; max_budget?: number | null }[]
+		}
 		const byHash = new Map(keys.map((key) => [createHash("sha256").update(key).digest("hex"), key]))
 
-		// each key's spend, and no answer if a key is missing or listed twice
-		const spends = new Map<string, number>()
+		// each key's budget, and null if a row names no requested key, has no finite spend, or repeats a key
+		const litellmKeyBudgets = new Map<string, LiteLLMKeyBudget>()
 		for (const row of info) {
 			const key = byHash.get(row.key_hash ?? row.token ?? "")
-			if (!key || !Number.isFinite(row.spend) || spends.has(key)) {
+			if (!key || !Number.isFinite(row.spend) || litellmKeyBudgets.has(key)) {
 				return null
 			}
-			spends.set(key, row.spend)
-		}
 
-		// every key's spend, or none if a key went unanswered
-		return spends.size === keys.length ? spends : null
+			// keep the key's spend and its budget, null for a key without one
+			litellmKeyBudgets.set(key, { spendDollars: row.spend, maxBudgetDollars: row.max_budget ?? null })
+		}
+		return litellmKeyBudgets
 	} catch {
 		return null
 	}

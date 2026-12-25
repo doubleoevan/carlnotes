@@ -7,6 +7,7 @@ import { attachmentStream, deleteStoredObjects } from "@carlnotes/db/store"
 import { and, eq } from "drizzle-orm"
 import type { Context } from "hono"
 import { isLeaderRole, loadUserAccess } from "../authorization"
+import { trackBackgroundWork } from "../backgroundWork"
 import { currentUser } from "../currentUser"
 import { toTeamRole } from "../team/members"
 import { toStoredFileHeaders } from "../topic/attachments"
@@ -48,7 +49,7 @@ export async function clearChatRoom(context: Context, topicId: string | null, te
 	})
 
 	// delete the objects once the rows are gone, without holding the response
-	void deleteStoredObjects(objectKeys)
+	trackBackgroundWork(deleteStoredObjects(objectKeys))
 	return context.json({ ok: true })
 }
 

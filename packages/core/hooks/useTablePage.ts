@@ -9,6 +9,11 @@ export type TablePage = {
 	sort: RowSort
 	visibilityCounts?: Record<"private" | "public" | "team", number>
 	acceptedCount?: number
+	// the counts over every row that the subscriptions table's footer shows
+	activeCount?: number
+	emailOnCount?: number
+	// the totals over every row that the scans table's footer shows
+	scanTotals?: { foundCount: number; keptCount: number; costCents: number }
 }
 export const TablePageContext = createContext<TablePage | null>(null)
 
@@ -29,7 +34,7 @@ export function useTablePage(size: number = TABLE_PAGE_SIZE, initialSort?: strin
 		const pageCount = Math.max(1, Math.ceil(rowCount / pageSize))
 		return {
 			pagination: {
-				page: Math.min(pageIndex, pageCount - 1),
+				page: toShownPageIndex({ page: pageIndex, totalCount: rowCount, pageSize }),
 				pageCount,
 				pageSize,
 				rowCount,

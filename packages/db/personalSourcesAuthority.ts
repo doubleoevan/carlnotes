@@ -146,6 +146,28 @@ export async function hasUnconvertedPersonalSources(
 }
 
 /**
+ * Returns the ids of the Topics with Personal sources left to convert among the given ones, in one read.
+ */
+export async function loadUnconvertedPersonalSourcesTopicIds(topicIds: string[]): Promise<Set<string>> {
+	// an empty selection needs no database query
+	if (topicIds.length === 0) {
+		return new Set()
+	}
+
+	// the Topics whose generated text predates the private conversion
+	const contextRows = await db
+		.selectDistinct({ topicId: topicPersonalSourceContexts.topicId })
+		.from(topicPersonalSourceContexts)
+		.where(
+			and(
+				inArray(topicPersonalSourceContexts.topicId, topicIds),
+				eq(topicPersonalSourceContexts.publicOutputsVersion, 0),
+			),
+		)
+	return new Set(contextRows.map((contextRow) => contextRow.topicId))
+}
+
+/**
  * Returns the filter that keeps Topics with no legacy generated text that still needs private conversion.
  */
 export function toConvertedPersonalSourcesFilter(): SQL {

@@ -14,9 +14,12 @@ const authors = alias(users, "authors")
 // how long a report may stay open before the sweep mails one reminder
 const REPORT_REMINDER_AFTER_MS = 12 * 60 * 60 * 1000
 
+// how many reports one sweep reminds of. later sweeps take the rest
+const REPORT_REMINDER_BATCH_SIZE = 50
+
 /**
- * Mails one reminder for each report still open past the reminder delay, and records the send so it never repeats.
- * Returns how many reminders were sent.
+ * Mails one reminder for each report still open past the reminder delay, up to one sweep's batch, and records the send
+ * so it never repeats. Returns how many reminders were sent.
  */
 export async function remindOpenReports(now = new Date()): Promise<number> {
 	// without a support inbox there is nowhere to remind
@@ -25,7 +28,7 @@ export async function remindOpenReports(now = new Date()): Promise<number> {
 		return 0
 	}
 
-	// the open reports past the delay that were never reminded, oldest first
+	// the oldest open reports past the delay that were never reminded
 	const reminderCutoff = new Date(now.getTime() - REPORT_REMINDER_AFTER_MS)
 	const reportRows = await db
 		.select({
@@ -42,10 +45,11 @@ export async function remindOpenReports(now = new Date()): Promise<number> {
 		.leftJoin(authors, eq(authors.id, reports.subjectAuthorUserId))
 		.where(and(isNull(reports.resolvedAt), isNull(reports.remindedAt), lt(reports.createdAt, reminderCutoff)))
 		.orderBy(asc(reports.createdAt))
+		.limit(REPORT_REMINDER_BATCH_SIZE)
 
-	// claim each one, then mail it. a rejected send gives the claim back for the next sweep, and one failure stops
-	// nothing else
+	// claim each one, then mail it
 	let sentCount = 0
+	let hasPreviousSendFailed = false
 	for (const reportRow of reportRows) {
 		// claim the row, and skip one another sweep claimed first
 		const [claimedReport] = await db
@@ -71,12 +75,19 @@ export async function remindOpenReports(now = new Date()): Promise<number> {
 			isReminder: true,
 		})
 
-		// count the send, or give the claim back
+		// count the send. two failed sends in a row end the sweep, because Resend is probably down
 		if (isAccepted) {
 			sentCount += 1
-		} else {
-			await db.update(reports).set({ remindedAt: null }).where(eq(reports.id, reportRow.id))
+			hasPreviousSendFailed = false
+			continue
 		}
+
+		// release a failed send's claim, so the next sweep sends it
+		await db.update(reports).set({ remindedAt: null }).where(eq(reports.id, reportRow.id))
+		if (hasPreviousSendFailed) {
+			break
+		}
+		hasPreviousSendFailed = true
 	}
 	return sentCount
 }

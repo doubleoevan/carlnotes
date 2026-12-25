@@ -1,12 +1,13 @@
 // carl's question for one chat room turn, written from the chat window, the running summary it rolls,
 // and the room's shared files
 
+import { CHAT_ATTACHMENT_TEXT_CHARS, CHAT_ROOM_ATTACHMENT_LIMIT } from "@carlnotes/contracts/chat"
 import { type DbTransaction, db } from "@carlnotes/db"
 import { chatRoomAttachments, chatRoomMessages, chatRoomSummaries } from "@carlnotes/db/schema/chat"
 import { fetchPromptTemplate } from "@carlnotes/models/prompts/fetch"
 import { writePrompt } from "@carlnotes/models/prompts/write"
 import { decryptChatText } from "@carlnotes/server/privateText"
-import { and, asc, desc, eq, gt, inArray, lt, sql } from "drizzle-orm"
+import { and, asc, desc, eq, gt, inArray, lt, lte, sql } from "drizzle-orm"
 import { toDecryptedLengthSql } from "./encryption"
 import { toTopicFilter } from "./roomAccess"
 
@@ -23,6 +24,11 @@ const MAX_ROOM_QUESTION_TEMPLATE_CHARS = 4000 + SUMMARY_MAX_CHARS
 // the characters each transcript line and each shared file adds beside its own words: an author, a quoted line it
 // answers, and a file's name and uploader
 const ROOM_LINE_LABEL_CHARS = 200
+
+// the most shared files that a turn question includes, newest first, and the most characters they add. the character
+// limit is one member's file limit times the longest file
+const MAX_QUESTION_FILES = 100
+const MAX_QUESTION_FILE_CHARS = CHAT_ROOM_ATTACHMENT_LIMIT * (CHAT_ATTACHMENT_TEXT_CHARS + ROOM_LINE_LABEL_CHARS)
 
 // what the template's summary slot says for a chat room with no running summary yet
 export const EMPTY_CHAT_ROOM_SUMMARY = "Nothing yet."
@@ -90,20 +96,14 @@ export async function loadModelRoomQuestionChars(topicId: string | null, teamId:
 		.limit(CHAT_ROOM_WINDOW_MESSAGES)
 		.as("window_chat_messages")
 
-	// sum the window's lines and the chat room's ready files, each file with its own label
-	const fileCharsSql = sql<number>`${toDecryptedLengthSql(chatRoomAttachments.context)} + ${ROOM_LINE_LABEL_CHARS}`
+	// sum the window's lines and the shared files that the question includes
+	const questionFiles = toQuestionFilesQuery(topicId, teamId)
 	const [[windowRow], [attachmentsRow]] = await Promise.all([
 		db.select({ chars: sql<string>`coalesce(sum(${windowChatMessages.lineChars}), 0)` }).from(windowChatMessages),
 		db
-			.select({ chars: sql<string>`coalesce(sum(${fileCharsSql}), 0)` })
-			.from(chatRoomAttachments)
-			.where(
-				and(
-					toTopicFilter(chatRoomAttachments.topicId, topicId),
-					eq(chatRoomAttachments.teamId, teamId),
-					eq(chatRoomAttachments.status, "ready"),
-				),
-			),
+			.select({ chars: sql<string>`coalesce(max(${questionFiles.totalFileChars}), 0)` })
+			.from(questionFiles)
+			.where(lte(questionFiles.totalFileChars, MAX_QUESTION_FILE_CHARS)),
 	])
 	return MAX_ROOM_QUESTION_TEMPLATE_CHARS + Number(windowRow?.chars ?? 0) + Number(attachmentsRow?.chars ?? 0)
 }
@@ -188,14 +188,18 @@ async function toChatRoomMessages(
 		.join("\n")
 }
 
-// the chat room's attachments, each with the words or description carl reads them by
-async function toChatRoomAttachmentsBlock(
-	transaction: DbTransaction,
-	topicId: string | null,
-	teamId: string,
-): Promise<string> {
-	const chatRoomAttachmentRows = await transaction
-		.select()
+// the chat room's newest ready files, each with the most characters that it and every newer file add to the question.
+// the lengths come from the encrypted text's length, without decrypting it
+function toQuestionFilesQuery(topicId: string | null, teamId: string) {
+	// the newest files, each with its own label
+	const newestFiles = db
+		.select({
+			id: chatRoomAttachments.id,
+			createdAt: chatRoomAttachments.createdAt,
+			fileChars: sql<number>`${toDecryptedLengthSql(chatRoomAttachments.context)} + ${ROOM_LINE_LABEL_CHARS}`.as(
+				"file_chars",
+			),
+		})
 		.from(chatRoomAttachments)
 		.where(
 			and(
@@ -204,7 +208,41 @@ async function toChatRoomAttachmentsBlock(
 				eq(chatRoomAttachments.status, "ready"),
 			),
 		)
-		.orderBy(asc(chatRoomAttachments.createdAt))
+		.orderBy(desc(chatRoomAttachments.createdAt), desc(chatRoomAttachments.id))
+		.limit(MAX_QUESTION_FILES)
+		.as("newest_files")
+
+	// the running total from the newest file back
+	return db
+		.select({
+			id: newestFiles.id,
+			totalFileChars:
+				sql<number>`sum(${newestFiles.fileChars}) over (order by ${newestFiles.createdAt} desc, ${newestFiles.id} desc)`.as(
+					"total_file_chars",
+				),
+		})
+		.from(newestFiles)
+		.as("question_files")
+}
+
+// the chat room's newest attachments within the question's limits, oldest first, each with the words or description
+// carl reads them by
+async function toChatRoomAttachmentsBlock(
+	transaction: DbTransaction,
+	topicId: string | null,
+	teamId: string,
+): Promise<string> {
+	const questionFiles = toQuestionFilesQuery(topicId, teamId)
+	const chatRoomAttachmentRows = await transaction
+		.select({
+			name: chatRoomAttachments.name,
+			uploaderUsername: chatRoomAttachments.uploaderUsername,
+			context: chatRoomAttachments.context,
+		})
+		.from(chatRoomAttachments)
+		.innerJoin(questionFiles, eq(questionFiles.id, chatRoomAttachments.id))
+		.where(lte(questionFiles.totalFileChars, MAX_QUESTION_FILE_CHARS))
+		.orderBy(asc(chatRoomAttachments.createdAt), asc(chatRoomAttachments.id))
 
 	// a chat room with nothing shared says so in the template's slot
 	if (chatRoomAttachmentRows.length === 0) {

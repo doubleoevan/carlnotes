@@ -75,10 +75,10 @@ const RESEND_QUOTA_ERRORS = new Set(["daily_quota_exceeded", "monthly_quota_exce
 // how long one Resend call may take before it is abandoned as a network failure
 const RESEND_TIMEOUT_MS = 20_000
 
-// how many attempts an account email gets, and the wait after its first failed attempt if Resend names none. each
+// how many attempts an account email gets, and the wait after a call's first failed attempt if Resend names none. each
 // later wait doubles
 const ACCOUNT_EMAIL_ATTEMPTS = 6
-const ACCOUNT_EMAIL_BACKOFF_MS = 5000
+const EMAIL_RETRY_BACKOFF_MS = 5000
 
 /**
  * Returns whether Resend will take this address. One address that Resend rejects fails a whole batch.
@@ -199,16 +199,23 @@ async function sendAccountEmailCall(deliveryId: string, message: AccountEmailMes
 	}
 }
 
-// the wait before an account email's next attempt, which is the wait Resend named or a backoff that doubles with each
-// failed attempt. null for a failure that no other attempt can help
+// the wait before an account email's next attempt, or null for a failure that no other attempt can help
 function toAccountEmailRetryDelayMs(error: unknown, attempt: number): number | null {
-	if (!(error instanceof AccountEmailCallFailure) || error.failedResendCallResult.outcome !== "retryable") {
+	return error instanceof AccountEmailCallFailure ? toEmailRetryDelayMs(error.failedResendCallResult, attempt) : null
+}
+
+/**
+ * Returns the wait before a Resend call's next attempt, which is the wait Resend named or a backoff that doubles with
+ * each failed attempt. Null for a call that Resend accepted and for a failure that no other attempt can help.
+ */
+export function toEmailRetryDelayMs(resendCallResult: ResendCallResult, attempt: number): number | null {
+	if (resendCallResult.outcome !== "retryable") {
 		return null
 	}
 
 	// a rate limit waits as long as Resend asked, and any other failure waits on the backoff
-	const { retryAfterSeconds } = error.failedResendCallResult
-	return retryAfterSeconds === null ? ACCOUNT_EMAIL_BACKOFF_MS * 2 ** (attempt - 1) : retryAfterSeconds * 1000
+	const { retryAfterSeconds } = resendCallResult
+	return retryAfterSeconds === null ? EMAIL_RETRY_BACKOFF_MS * 2 ** (attempt - 1) : retryAfterSeconds * 1000
 }
 
 /**

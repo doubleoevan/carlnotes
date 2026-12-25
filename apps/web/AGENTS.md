@@ -86,30 +86,31 @@ the browser bundle and renders pages through the server build, behind its own ro
   which the inspection estimate's price flashes with too. `LazyDialogFrame.tsx` is the dialog that `lib/lazyDialog.tsx`
   shows while a dialog's code loads, and with Cancel and Try again if the load fails. `InlineLazyDialogFrame` shows the
   failure in place, for content inside a popover or dialog that is already open.
+  `ListEnd.tsx` is the end of a scrolling list, which asks for more items once it scrolls into view.
   `ScrollBox.tsx` is the bordered box that scrolls its overflow on the highlight scrollbar with a tab stop, and with
   `copyMarkdown` set it shows a copy button on its corner. `SourceResultsChart.tsx` is the Source footnotes bar chart
   in a scan recap. It fetches nothing, and it shows a trash button on an open row only for a Source id that its caller
   names as removable.
 - `components/table/` — the page tables and their cells: `TopicNameLink.tsx`, a topic's linked name with its latest
   podcast episode's play button, and `PodcastEpisodeTitleLink.tsx`, a podcast episode's linked title with its play
-  button. `AdminReportsTable.tsx` is the admin console's open content reports, the one the email linked to first, each
-  with its reported avatar or images and Remove, Block, and Clear. Remove reads Reset avatar on a published avatar
-  and Regenerate on a reported image or podcast episode. `TopicsTable.tsx`, `OwnerTopicsTable.tsx`,
-  `TeamMembersTable.tsx`, `TeamsMembershipTable.tsx`,
-  `TopicSubscriptionsTable.tsx`, `TopicInvitesTable.tsx`, and `SentInvitesTable.tsx` adapt their core tables, and
-  `TableConfirmDialog.tsx` is their delete confirmation, its target linked or in bold, and `TooltipSwitch.tsx` and
-  `TooltipRemoveButton.tsx` are their row switch and ghost X button, each with a tooltip that names its action.
-  `TeamSubtables.tsx` holds the members or topics subtable a membership row opens under itself, on the sunken card, and
-  `loadTeamSubtablesPage`, the team page read that fills it, `AdminUserRows.tsx` the admin users table's row with its
-  subtables, and `PagedTableSection.tsx` the titled section of a paged, sortable table that Similar topics and both
-  episode tables share. `OwnerTopicsTable.tsx` opens a topic row's scan costs from `TopicScansTable.tsx` and, in the
-  admin console, its subscribers from `TopicSubscribersTable.tsx`, which reads them when it opens. `UserLinks.tsx` holds
-  the links the user tables share: the avatar and username to the profile, and the email and plan to the activity and
-  account pages. `TableSelect.tsx` gives the native role, visibility, plan and page-size menus a consistent chevron inset.
-  `usePagination` in `TablePagination.tsx` wraps core's shared pagination hook with server-rendered row
-  handling. `usePaginatedRowSort` adds the same server policy around core's shared sorting and page-reset hook. It
-  starts a table at ten rows a page unless it asks for another size, and its `ScriptedTablePagination` shows a paged
-  table's pagination only with JavaScript.
+  button. `AdminReportsTable.tsx` is the admin console's open content reports, sorted and paged by the server with the
+  one the email linked to first, each with its reported avatar or images and Remove, Block, and Clear. Remove reads
+  Reset avatar on a published avatar and Regenerate on a reported image or podcast episode. `TopicsTable.tsx`,
+  `OwnerTopicsTable.tsx`, `TeamMembersTable.tsx`, `TeamsMembershipTable.tsx`, `TopicSubscriptionsTable.tsx`,
+  `TopicInvitesTable.tsx`, and `SentInvitesTable.tsx` adapt their core tables, and `TableConfirmDialog.tsx` is their
+  delete confirmation, its target linked or in bold, and `TooltipSwitch.tsx` and `TooltipRemoveButton.tsx` are their row
+  switch and ghost X button, each with a tooltip that names its action. `TeamSubtables.tsx` holds the members or topics
+  subtable a membership row opens under itself, on the sunken card, and `loadTeamSubtablesPage`, the team page read that
+  fills it, `AdminUserRows.tsx` the admin users table's row with its subtables, and `PagedTableSection.tsx` the titled
+  section of a paged, sortable table that Similar topics and both episode tables share. `OwnerTopicsTable.tsx` opens a
+  topic row's scan costs from `TopicScansTable.tsx` and, in the admin console, its subscribers from
+  `TopicSubscribersTable.tsx`, which reads them when it opens. `UserLinks.tsx` holds the links the user tables share:
+  the avatar and username to the profile, and the email and plan to the activity and account pages. `TableSelect.tsx`
+  gives the native role, visibility, plan and page-size menus a consistent chevron inset. `usePagination` in
+  `TablePagination.tsx` wraps core's shared pagination hook with server-rendered row handling. `usePaginatedRowSort`
+  adds the same server policy around core's shared sorting and page-reset hook. It starts a table at ten rows a page
+  unless it asks for another size, and its `ScriptedTablePagination` shows a paged table's pagination only with
+  JavaScript. `TablePageFailedNotice.tsx` is the line and Try again button over a table whose page failed to load.
 - `components/chat/` — the chat panel, both composers, the chat message lists, and the hooks behind them.
   `ChatRoomTooltip.tsx` shows the chat room's page link and members in the chat panel header and the chat room picker.
   Readers outside the team see its publicly listed members and a count of members who keep their team membership private.
@@ -262,7 +263,8 @@ the browser bundle and renders pages through the server build, behind its own ro
   with its pitch note button, and `HomeHeadline.tsx` is the home page's shimmering headline, on both faces.
   The header shows the tutorial video button beside the logo on every page. `Footer.tsx` is the global footer,
   `DocsLink.tsx` is every link to the docs, which opens in a new tab.
-- `components/admin/` — the admin console's own pieces beyond its tables: `MobileMinimumVersionsCard.tsx`, each
+- `components/admin/` — the admin console's own pieces beyond its tables: `AdminTotalSummaries.tsx`, the platform totals
+  above the tables; `MobileMinimumVersionsCard.tsx`, each
   platform's minimum app version with who saved it and the input that raises, lowers, or clears it;
   `DailySpendCutoffsCard.tsx`, the Limits section: the meter of the day's free-plan spend and rings of the waiting first
   scans and the past hour's signups, each over its settings, which save when a field loses focus, except the cutoffs,
@@ -515,7 +517,8 @@ the browser bundle and renders pages through the server build, behind its own ro
   loader's data loads in the browser through `useLoadInBrowser` in the same file. `useLoadInBrowser` skips the first
   load while hydrating data the server already read. Code without its route's typed `useSearch` reads the query string
   as `URLSearchParams` through `useSearchParams` in `hooks/useSearchParams.ts`. `useCtaPromptToast` in
-  `hooks/useCtaPromptToast.ts` toasts the prompt that a page's `cta` param names, on the signup and plans pages.
+  `hooks/useCtaPromptToast.ts` toasts the prompt that a page's `cta` param names, on the signup and plans pages. The
+  chat panel reads its chat rooms through `useChatRoomsLoad` in `hooks/useChatRoomsLoad.ts`.
   `useIsSignedInBeforeSession` in `hooks/useIsSignedInBeforeSession.ts` says whether the page shows as signed in. The
   page load's session cookie decides until Better Auth's session request finishes, and the session decides after. An
   element that fades in as it scrolls into view takes its class from `useRevealClassName` in

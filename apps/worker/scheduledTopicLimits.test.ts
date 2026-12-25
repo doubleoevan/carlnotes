@@ -1,8 +1,8 @@
 // scheduled topic limit tests: the owners whose budget is spent, the daily Topics that run weekly past the daily scans
-// cutoff and the cutoff cached in Redis, the limit loads' one read of each owner's access row, and the free owners past
-// the scheduled scans cutoff
+// cutoff and the cutoff cached in Redis, the limit loads' one set of queries for a page, and the free owners past the
+// scheduled scans cutoff
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
-import { PLUS_USER_ACCESS_ROW, restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
+import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import { toDailySpendCutoffState } from "@carlnotes/db/dailySpendCutoffTestFixtures"
 import * as monthlyBudgetCutoffs from "@carlnotes/db/monthlyBudgetCutoffs"
 import { restoreRedisClient, stubRedisClient } from "@carlnotes/db/redisClientStub"
@@ -41,7 +41,7 @@ afterEach(() => {
 test("an owner's key budget is read from the proxy once a minute, across pages", async () => {
 	// two pages with owner-1's Topics, and a budget read that finds owner-1's budget spent
 	const storedValueByKey = stubRedisClient()
-	const budgetReadSpy = spyOn(litellm, "isUserLiteLLMKeyBudgetExhausted").mockResolvedValue(true)
+	const budgetReadSpy = spyOn(litellm, "loadBudgetExhaustedUserIds").mockResolvedValue(new Set(["owner-1"]))
 	expect(await loadBudgetExhaustedOwnerIds([toScheduledTopic("a", "owner-1")])).toEqual(new Set(["owner-1"]))
 	expect(await loadBudgetExhaustedOwnerIds([toScheduledTopic("b", "owner-1")])).toEqual(new Set(["owner-1"]))
 
@@ -50,54 +50,50 @@ test("an owner's key budget is read from the proxy once a minute, across pages",
 	expect(storedValueByKey.get("key-budget-exhausted:owner-1")).toBe("true")
 })
 
-// each owner's budget is read once, no matter how many of that owner's Topics are scheduled.
+// the page's owners are read together, no matter how many of each owner's Topics are scheduled.
 // only an owner whose budget is spent is returned
-test("each owner's budget is read once, and only an owner whose budget is spent is returned", async () => {
+test("the owners' budgets are read together, and only an owner whose budget is spent is returned", async () => {
 	// three Topics of two owners, and a budget read that finds only owner-1's budget spent
 	const scheduledTopics = [
 		toScheduledTopic("a", "owner-1"),
 		toScheduledTopic("b", "owner-1"),
 		toScheduledTopic("c", "owner-2"),
 	]
-	const isUserLiteLLMKeyBudgetExhaustedSpy = spyOn(litellm, "isUserLiteLLMKeyBudgetExhausted").mockImplementation(
-		async (userId) => userId === "owner-1",
+	const loadBudgetExhaustedUserIdsSpy = spyOn(litellm, "loadBudgetExhaustedUserIds").mockResolvedValue(
+		new Set(["owner-1"]),
 	)
 
-	// only owner-1 is returned, and each owner's budget is read once
+	// only owner-1 is returned, and one read names each owner once
 	expect(await loadBudgetExhaustedOwnerIds(scheduledTopics)).toEqual(new Set(["owner-1"]))
-	expect(isUserLiteLLMKeyBudgetExhaustedSpy.mock.calls.map(([userId]) => userId).sort()).toEqual(["owner-1", "owner-2"])
+	expect(loadBudgetExhaustedUserIdsSpy.mock.calls).toEqual([[["owner-1", "owner-2"]]])
 })
 
 // an owner whose budget read fails, or who has no key yet, is left out
 test("an owner whose budget read fails or who has no key is left out", async () => {
 	// an owner with a key, and a proxy that cannot be reached
-	stubConnectionPool(() => [["owner@example.com", "sk-owner", "user", "free", null]])
+	stubConnectionPool(() => [["owner-1", "sk-owner"]])
 	const fetchMock = stubUnreachableProxy()
 	expect(await loadBudgetExhaustedOwnerIds([toScheduledTopic("a")])).toEqual(new Set())
 	expect(fetchMock).toHaveBeenCalledTimes(1)
 
 	// an owner with no key yet is left out, and that owner's budget is never read from the proxy
-	stubConnectionPool(() => [["owner@example.com", null, "user", "free", null]])
+	stubRedisClient()
+	stubConnectionPool(() => [])
 	expect(await loadBudgetExhaustedOwnerIds([toScheduledTopic("a")])).toEqual(new Set())
 	expect(fetchMock).toHaveBeenCalledTimes(1)
 })
 
-// one owner's budget read that throws an error is reported, and that owner is left out.
-// the other owners' budgets are still read
-test("an owner whose budget read throws an error is reported and left out", async () => {
-	// owner-1's read throws an error, and owner-2's budget is spent
+// a budget read that throws an error is reported once and stored nowhere, and no owner is returned
+test("a budget read that throws an error is reported and leaves every owner out", async () => {
+	const storedValueByKey = stubRedisClient()
 	const reportErrorSpy = quietErrorReports()
-	spyOn(litellm, "isUserLiteLLMKeyBudgetExhausted").mockImplementation(async (userId) => {
-		if (userId === "owner-1") {
-			throw new Error("connection lost")
-		}
-		return true
-	})
+	spyOn(litellm, "loadBudgetExhaustedUserIds").mockRejectedValue(new Error("connection lost"))
 
-	// owner-2 is returned, and owner-1's failure is reported once
+	// two owners whose budgets cannot be read
 	const scheduledTopics = [toScheduledTopic("a", "owner-1"), toScheduledTopic("b", "owner-2")]
-	expect(await loadBudgetExhaustedOwnerIds(scheduledTopics)).toEqual(new Set(["owner-2"]))
+	expect(await loadBudgetExhaustedOwnerIds(scheduledTopics)).toEqual(new Set())
 	expect(reportErrorSpy).toHaveBeenCalledTimes(1)
+	expect(storedValueByKey.size).toBe(0)
 })
 
 // only the daily Topics of an owner past the daily scans cutoff are read for a Scan this week. a weekly Topic and an
@@ -106,8 +102,8 @@ test("the daily Topics on weekly scans are those of owners past the cutoff that 
 	// owner-1 is past the daily scans cutoff and owner-2 is not, and topic a scanned this week
 	stubRedisClient()
 	const sentQueries = stubConnectionPool(() => [["a"]])
-	spyOn(monthlyBudgetCutoffs, "isMonthlyBudgetCutoffPassed").mockImplementation(
-		async (ownerId) => ownerId === "owner-1",
+	spyOn(monthlyBudgetCutoffs, "loadDailyScansCutoffPassedByUserId").mockImplementation(
+		async (ownerIds) => new Map(ownerIds.map((ownerId) => [ownerId, ownerId === "owner-1"])),
 	)
 	const scheduledTopics = [
 		{ ...toScheduledTopic("a"), frequency: "daily" as const },
@@ -132,8 +128,8 @@ test("a second sweep within the hour reads no daily scans cutoff", async () => {
 	// owner-1 is past the daily scans cutoff, and their daily topic a scanned this week
 	const storedValueByKey = stubRedisClient()
 	stubConnectionPool(() => [["a"]])
-	const isMonthlyBudgetCutoffPassedSpy = spyOn(monthlyBudgetCutoffs, "isMonthlyBudgetCutoffPassed").mockResolvedValue(
-		true,
+	const loadCutoffPassedSpy = spyOn(monthlyBudgetCutoffs, "loadDailyScansCutoffPassedByUserId").mockResolvedValue(
+		new Map([["owner-1", true]]),
 	)
 	const scheduledTopics = [{ ...toScheduledTopic("a"), frequency: "daily" as const }]
 	const now = new Date("2026-10-20T00:00:00Z")
@@ -141,7 +137,7 @@ test("a second sweep within the hour reads no daily scans cutoff", async () => {
 	// both sweeps hold topic a to weekly, and only the first read the cutoff, which Redis caches for the owner and month
 	expect(await loadDailyTopicOnWeeklyScanIds(scheduledTopics, now)).toEqual(new Set(["a"]))
 	expect(await loadDailyTopicOnWeeklyScanIds(scheduledTopics, now)).toEqual(new Set(["a"]))
-	expect(isMonthlyBudgetCutoffPassedSpy).toHaveBeenCalledTimes(1)
+	expect(loadCutoffPassedSpy).toHaveBeenCalledTimes(1)
 	expect(storedValueByKey.get("daily-scans-cutoff:2026-10:owner-1")).toBe("true")
 })
 
@@ -152,7 +148,7 @@ test("a failed daily scans cutoff read is reported, and the next sweep reads the
 	const storedValueByKey = stubRedisClient()
 	const sentQueries = stubConnectionPool()
 	const reportErrorSpy = quietErrorReports()
-	const isMonthlyBudgetCutoffPassedSpy = spyOn(monthlyBudgetCutoffs, "isMonthlyBudgetCutoffPassed").mockRejectedValue(
+	const loadCutoffPassedSpy = spyOn(monthlyBudgetCutoffs, "loadDailyScansCutoffPassedByUserId").mockRejectedValue(
 		new Error("connection lost"),
 	)
 	const scheduledTopics = [{ ...toScheduledTopic("a"), frequency: "daily" as const }]
@@ -161,40 +157,26 @@ test("a failed daily scans cutoff read is reported, and the next sweep reads the
 	// each sweep runs topic a daily with no Scan read, reports the failure, and reads the cutoff again
 	expect(await loadDailyTopicOnWeeklyScanIds(scheduledTopics, now)).toEqual(new Set())
 	expect(await loadDailyTopicOnWeeklyScanIds(scheduledTopics, now)).toEqual(new Set())
-	expect(isMonthlyBudgetCutoffPassedSpy).toHaveBeenCalledTimes(2)
+	expect(loadCutoffPassedSpy).toHaveBeenCalledTimes(2)
 	expect(reportErrorSpy).toHaveBeenCalledTimes(2)
 	expect(sentQueries).toHaveLength(0)
 	expect(storedValueByKey.size).toBe(0)
 })
 
-// the daily topic limit and the daily scans cutoff each read the owner's access row, and the sweep's limit loads share
-// one read of it
-test("the sweep's limit loads read each owner's access row once", async () => {
-	// a plus owner with one daily topic and no spend
-	stubRedisClient()
-	const sentQueries = stubConnectionPool(({ text }) => {
-		// each sum returns no spend, the access read a plus owner, the topic read topic a, and any other read no rows
-		if (text.includes("sum(")) {
-			return [["0"]]
-		}
-		if (text.includes('from "users"')) {
-			return [PLUS_USER_ACCESS_ROW]
-		}
-		return text.includes('from "topics"') ? [["a"]] : []
-	})
-
-	// the owner's key budget has room left, and their one daily topic is scheduled
-	spyOn(litellm, "isUserLiteLLMKeyBudgetExhausted").mockResolvedValue(false)
-	const scheduledTopics = [{ ...toScheduledTopic("a"), frequency: "daily" as const }]
-
-	// topic a runs daily, and the owner's access row was read once
-	const scheduledTopicLimits = await loadScheduledTopicLimits(scheduledTopics, new Date("2026-10-20T00:00:00Z"))
-	expect(scheduledTopicLimits).toEqual({
-		dailyTopicIdsByOwner: new Map([["owner-1", new Set(["a"])]]),
-		dailyTopicOnWeeklyScanIds: new Set(),
-		budgetExhaustedOwnerIds: new Set(),
-	})
-	expect(sentQueries.filter((sentQuery) => sentQuery.text.includes('from "users"'))).toHaveLength(1)
+// the number of queries is the same for two owners as for a page of owners
+test("the sweep's limit loads send the same queries for a page of owners as for two", async () => {
+	spyOn(litellm, "loadBudgetExhaustedUserIds").mockResolvedValue(new Set())
+	const countLimitQueries = async (ownerCount: number): Promise<number> => {
+		stubRedisClient()
+		const sentQueries = stubConnectionPool(() => [])
+		const scheduledTopics = Array.from({ length: ownerCount }, (_, i) => ({
+			...toScheduledTopic(`topic-${i}`, `owner-${i}`),
+			frequency: "daily" as const,
+		}))
+		await loadScheduledTopicLimits(scheduledTopics, new Date("2026-10-20T00:00:00Z"))
+		return sentQueries.length
+	}
+	expect(await countLimitQueries(200)).toBe(await countLimitQueries(2))
 })
 
 // below the scheduled scans cutoff, or with an unavailable state, no owner is read

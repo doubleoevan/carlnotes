@@ -7,17 +7,8 @@ import { toTopicPostsPageOptions, toTopicTableCount } from "@carlnotes/core/lib/
 import { toProfileChatContext } from "@carlnotes/core/lib/chatConversations"
 import { toProfileWithUserState } from "@carlnotes/core/lib/pageUserStates"
 import { sendProfileViewOnce } from "@carlnotes/core/lib/pageViews"
-import {
-	sendProfileOrderMoves,
-	toProfileRankDialogItems,
-	toProfileRankedNouns,
-} from "@carlnotes/core/lib/profileSections"
-import {
-	type FeaturedOrderMove,
-	PROFILE_RANK_OPTION_LABELS,
-	type RankedNoun,
-	toProfileRankDialogLabels,
-} from "@carlnotes/core/lib/rankDialog"
+import { toProfileRankedNouns } from "@carlnotes/core/lib/profileSections"
+import { PROFILE_RANK_OPTION_LABELS, type RankedNoun } from "@carlnotes/core/lib/rankDialog"
 import { REQUEST_FAILED_TEXT } from "@carlnotes/core/lib/sessionCopy"
 import { toggleUserBlock, toUserBlockLabel } from "@carlnotes/core/lib/userBlocks"
 import { getRouteApi, useNavigate } from "@tanstack/react-router"
@@ -27,7 +18,7 @@ import { toast } from "sonner"
 import { EditProfileModal } from "@/components/account/EditProfileModal"
 import { ProfileHeader } from "@/components/account/ProfileHeader"
 import { ProfileSections } from "@/components/account/ProfileSections"
-import { RankDialog } from "@/components/common/pageDialogs"
+import { ProfileRankDialog } from "@/components/common/pageDialogs"
 import { ViewerCountLine } from "@/components/common/ViewerCountLine"
 import { PageSkeleton } from "@/components/layout/PageSkeleton"
 import { toSignupNavigation } from "@/components/session/signupPrompts"
@@ -187,18 +178,6 @@ export function ProfilePage() {
 		}
 	}
 
-	// send a rank dialog's moves one at a time, then reload the profile once. a rejected move keeps the dialog open
-	const handleSaveProfileOrder = async (featuredOrderMoves: FeaturedOrderMove[]): Promise<void> => {
-		try {
-			await sendProfileOrderMoves(rankedNoun ?? "topics", featuredOrderMoves)
-		} catch (error) {
-			toast.error(REQUEST_FAILED_TEXT)
-			throw error
-		} finally {
-			await handleReloadProfile()
-		}
-	}
-
 	// load the topics that the New team modal offers, then open the modal
 	const handleOpenNewTeamModal = async (): Promise<void> => {
 		setAddableTopics(await fetchAddableTopics())
@@ -296,10 +275,10 @@ export function ProfilePage() {
 			{/* the owner's list of featured topics, films, podcast episodes, or Topic Posts, with the ones they may still
 			    feature */}
 			{rankedNoun && isOwnProfile && (
-				<RankDialog
-					labels={toProfileRankDialogLabels(rankedNoun)}
-					{...toProfileRankDialogItems(rankedNoun, profile)}
-					onSave={handleSaveProfileOrder}
+				<ProfileRankDialog
+					rankedNoun={rankedNoun}
+					profile={profile}
+					onSaveSettled={handleReloadProfile}
 					onClose={() => setRankedNoun(null)}
 				/>
 			)}

@@ -21,7 +21,7 @@ import { describeTaskQueue, type TaskQueueDescription } from "@carlnotes/pipelin
 import { type ReportedStage, reportError } from "@carlnotes/server/monitoring"
 import { topicVideoConcurrency } from "@carlnotes/server/podcastEpisodeSettings"
 import { scanDispatchLimit } from "@carlnotes/server/scanSettings"
-import { and, asc, eq, getTableColumns, isNotNull, isNull, sql } from "drizzle-orm"
+import { and, asc, eq, getTableColumns, isNotNull, isNull, notInArray, type SQL, sql } from "drizzle-orm"
 import { readReportedTaskQueue } from "./taskQueueReads"
 
 /**
@@ -50,32 +50,31 @@ export async function startUndispatchedScans({
 	cutoffState,
 	dispatchableScanCount,
 }: StartUndispatchedScansOptions): Promise<Set<string>> {
-	// read the open rows still attached to a Topic, oldest first, with whether each is a first scan and whether it waits
-	const undispatchedScans = await db
-		.select({
-			...getTableColumns(scans),
-			isFirstScan: sql<boolean>`${toFirstScanFilter()}`,
-			isWaitingScan: sql<boolean>`(${toWaitingScanFilter(cutoffState)})`,
-		})
+	// the full rows this sweep starts: the oldest waiting scans up to the limit, and the oldest others up to the count
+	const waitingScanFilter = toWaitingScanFilter(cutoffState)
+	const [startedWaitingScans, startedOrphanedScans] = await Promise.all([
+		loadOldestUndispatchedScans(waitingScanFilter, toFirstScanDispatchLimit(cutoffState)),
+		loadOldestUndispatchedScans(sql`(${waitingScanFilter}) is not true`, dispatchableScanCount),
+	])
+
+	// the Topics of every other undispatched row, which wait for a later sweep, by id alone
+	const startedScanIds = [...startedWaitingScans, ...startedOrphanedScans].map((startedScan) => startedScan.id)
+	const undispatchedScanTopicRows = await db
+		.selectDistinct({ topicId: scans.topicId })
 		.from(scans)
-		.where(and(isScanRunning, isNull(scans.dispatchedAt), isNotNull(scans.topicId)))
-		.orderBy(asc(scans.startedAt), asc(scans.id))
-	if (undispatchedScans.length === 0) {
-		return new Set()
+		.where(and(undispatchedScanFilter, notInArray(scans.id, startedScanIds)))
+	const waitingScanTopicIds = new Set(
+		undispatchedScanTopicRows.map((undispatchedScanTopicRow) => undispatchedScanTopicRow.topicId as string),
+	)
+
+	// return early if this sweep starts no Scan
+	if (startedScanIds.length === 0) {
+		return waitingScanTopicIds
 	}
 
-	// split the waiting scans the limit starts from the ones that keep waiting
-	const waitingScans = undispatchedScans.filter((undispatchedScan) => undispatchedScan.isWaitingScan)
-	const firstScanDispatchLimit = toFirstScanDispatchLimit(cutoffState)
-	const startedWaitingScans = waitingScans.slice(0, firstScanDispatchLimit)
-	const stillWaitingScans = waitingScans.slice(firstScanDispatchLimit)
-
-	// split the rows that are not waiting into the ones the dispatchable count starts and the ones the next sweep starts
-	const orphanedScans = undispatchedScans.filter((undispatchedScan) => !undispatchedScan.isWaitingScan)
-	const startedOrphanedScans = orphanedScans.slice(0, dispatchableScanCount)
-	const deferredOrphanedScans = orphanedScans.slice(dispatchableScanCount)
+	// log what this sweep starts
 	console.log(
-		`dispatching ${startedOrphanedScans.length} of ${orphanedScans.length} scans that were opened but never started and ${startedWaitingScans.length} of ${waitingScans.length} waiting scans`,
+		`dispatching ${startedOrphanedScans.length} scans that were opened but never started and ${startedWaitingScans.length} waiting scans, and the scans of ${waitingScanTopicIds.size} topics wait`,
 	)
 
 	// one failing Scan never stops the others, and a Temporal server that cannot be reached stops them all: every
@@ -95,9 +94,25 @@ export async function startUndispatchedScans({
 			break
 		}
 	}
-	return new Set(
-		[...stillWaitingScans, ...deferredOrphanedScans].map((undispatchedScan) => undispatchedScan.topicId as string),
-	)
+	return waitingScanTopicIds
+}
+
+// the open rows still attached to a Topic that no caller dispatched
+const undispatchedScanFilter = and(isScanRunning, isNull(scans.dispatchedAt), isNotNull(scans.topicId))
+
+// the oldest undispatched rows that match a filter, up to a limit, each with whether it is its Topic's first scan
+async function loadOldestUndispatchedScans(scanFilter: SQL, limit: number): Promise<UndispatchedScan[]> {
+	if (limit === 0) {
+		return []
+	}
+
+	// read the oldest rows first
+	return db
+		.select({ ...getTableColumns(scans), isFirstScan: sql<boolean>`${toFirstScanFilter()}` })
+		.from(scans)
+		.where(and(undispatchedScanFilter, scanFilter))
+		.orderBy(asc(scans.startedAt), asc(scans.id))
+		.limit(limit)
 }
 
 // an undispatched row with whether it is its Topic's first scan

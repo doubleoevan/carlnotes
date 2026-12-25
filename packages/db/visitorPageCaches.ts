@@ -1,9 +1,10 @@
 // the Redis copies of the page reads that every visitor shares: their keys, how long each lives, the read-through load
 // that fills one, and the deletes that clear them
 import type { DashboardSubject } from "@carlnotes/contracts/dashboards"
+import { HOUR_MS } from "@carlnotes/contracts/time"
 import { and, eq, inArray, isNotNull, sql } from "drizzle-orm"
 import { db } from "./index"
-import { cacheJson, deleteRedisKeys } from "./redis"
+import { cacheJson, deleteRedisKeys, runWithRedis } from "./redis"
 import { podcastEpisodes } from "./schema/podcast"
 import { teamTopics } from "./schema/teamTopics"
 import { topicPosts } from "./schema/topicPosts"
@@ -27,10 +28,14 @@ const VISITOR_PAGE_TTL_MS: Record<VisitorPageKind, number> = {
 // the prefix of every visitor page copy's key
 const VISITOR_PAGE_KEY_PREFIX = "visitor-page"
 
-// a page read's copy key, its page's kind for the lifetime, the load that builds the visitor's read, and whether a
-// built read is the page every visitor shares
+// how long a topic's page version is kept, far longer than any copy stored with it
+const TOPIC_PAGES_VERSION_TTL_MS = HOUR_MS
+
+// a page read's copy key, the topic whose page version the copy is stored with if it has one, its page's kind for the
+// lifetime, the load that builds the visitor's read, and whether a built read is the page every visitor shares
 type ReadVisitorPageOptions<PageRead> = {
 	key: string
+	versionedTopicId?: string
 	pageKind: VisitorPageKind
 	load: () => Promise<PageRead>
 	isShared: (pageRead: PageRead) => boolean
@@ -38,15 +43,75 @@ type ReadVisitorPageOptions<PageRead> = {
 
 /**
  * Returns a visitor's page read from its copy, or builds it on a miss and stores it for its page's lifetime if it is
- * shared. A missing or gated page is returned and never stored. While Redis is unreachable each read builds its own.
+ * shared. A copy stored with an earlier page version of its topic is a miss. A missing or gated page is returned and
+ * never stored. While Redis is unreachable each read builds its own.
  */
-export function readVisitorPage<PageRead>({
+export async function readVisitorPage<PageRead>({
 	key,
+	versionedTopicId,
 	pageKind,
 	load,
 	isShared,
 }: ReadVisitorPageOptions<PageRead>): Promise<PageRead> {
-	return cacheJson({ key, ttlMs: VISITOR_PAGE_TTL_MS[pageKind], load, isStorable: isShared })
+	const topicPagesVersion = versionedTopicId ? await loadTopicPagesVersion(versionedTopicId) : undefined
+	return cacheJson({
+		key,
+		version: topicPagesVersion,
+		ttlMs: VISITOR_PAGE_TTL_MS[pageKind],
+		load,
+		isStorable: isShared,
+	})
+}
+
+/**
+ * Returns the page version of a topic, which every copy of its podcast episodes' and Topic Posts' pages is stored with.
+ * A read that failed returns a version that no copy has.
+ */
+export async function loadTopicPagesVersion(topicId: string): Promise<string> {
+	const storedVersion = await runWithRedis(
+		"get",
+		async (client) => (await client.get(toTopicPagesVersionKey(topicId))) ?? "0",
+	)
+	return storedVersion ?? crypto.randomUUID()
+}
+
+/**
+ * Returns the id of a Topic Post's topic, which never changes, or null for a missing post.
+ */
+export function loadTopicIdOfTopicPost(topicPostId: string): Promise<string | null> {
+	return loadCachedTopicId(`topic-id:topic-post:${topicPostId}`, () =>
+		db.select({ topicId: topicPosts.topicId }).from(topicPosts).where(eq(topicPosts.id, topicPostId)),
+	)
+}
+
+/**
+ * Returns the id of a podcast episode's topic, which never changes, or null for a missing podcast episode.
+ */
+export function loadTopicIdOfPodcastEpisode(podcastEpisodeId: string): Promise<string | null> {
+	return loadCachedTopicId(`topic-id:podcast-episode:${podcastEpisodeId}`, () =>
+		db
+			.select({ topicId: podcastEpisodes.topicId })
+			.from(podcastEpisodes)
+			.where(eq(podcastEpisodes.id, podcastEpisodeId)),
+	)
+}
+
+// a topic id, cached for an hour. a missing row is never cached
+function loadCachedTopicId(
+	key: string,
+	readRows: () => PromiseLike<{ topicId: string | null }[]>,
+): Promise<string | null> {
+	return cacheJson({
+		key,
+		ttlMs: HOUR_MS,
+		load: async () => (await readRows())[0]?.topicId ?? null,
+		isStorable: (topicId) => topicId !== null,
+	})
+}
+
+// the Redis key of a topic's page version
+function toTopicPagesVersionKey(topicId: string): string {
+	return `topic-pages-version:${topicId}`
 }
 
 /**
@@ -91,27 +156,40 @@ export type PodcastEpisodePageAddress = { topicId: string; season: number; episo
  * Returns the key of a podcast episode page's copy.
  */
 export function toVisitorPodcastEpisodePageKey({ topicId, season, episodeNumber }: PodcastEpisodePageAddress): string {
-	return `${VISITOR_PAGE_KEY_PREFIX}:podcast-episode:${topicId}:${season}:${episodeNumber}`
+	return `${VISITOR_PAGE_KEY_PREFIX}:podcast-episode:v2:${topicId}:${season}:${episodeNumber}`
 }
 
 /**
  * Returns the key of a Topic Post page's copy.
  */
 export function toVisitorTopicPostPageKey(topicPostId: string): string {
-	return `${VISITOR_PAGE_KEY_PREFIX}:topic-post:${topicPostId}`
+	return `${VISITOR_PAGE_KEY_PREFIX}:topic-post:v2:${topicPostId}`
 }
 
-// the keys of the copies of every page that shows a topic, and the people and teams whose pages show it
+// the keys of a topic's own copies and of the profiles and team pages that show it, and those people and teams. its
+// podcast episodes' and Topic Posts' copies are cleared through its page version
 export type VisitorPagesOfTopic = { pageKeys: string[]; profileUserIds: string[]; teamIds: string[] }
 
 /**
- * Deletes the copies of every page that shows the topics: each topic's page, its podcast episode pages, its Topic Post
- * pages, its owner's profile, its Topic Posts' authors' profiles, and the page of each team that holds it, in one
- * delete.
+ * Clears the copies of every page that shows the topics: each topic's page, its podcast episode pages, its Topic Post
+ * pages, its owner's profile, its Topic Posts' authors' profiles, and the page of each team that holds it.
  */
 export async function clearVisitorPagesOfTopic(...topicIds: string[]): Promise<void> {
 	const visitorPagesOfTopics = await loadVisitorPagesOfTopics(topicIds)
-	await deleteRedisKeys(...new Set(visitorPagesOfTopics.flatMap((visitorPagesOfTopic) => visitorPagesOfTopic.pageKeys)))
+	await Promise.all([
+		deleteRedisKeys(...new Set(visitorPagesOfTopics.flatMap(({ pageKeys }) => pageKeys))),
+		...new Set(topicIds).values().map(replaceTopicPagesVersion),
+	])
+}
+
+/**
+ * Gives a topic a new page version, so every stored copy of its podcast episodes' and Topic Posts' pages and cards is
+ * a miss and expires on its own.
+ */
+export async function replaceTopicPagesVersion(topicId: string): Promise<void> {
+	await runWithRedis("set", (client) =>
+		client.set(toTopicPagesVersionKey(topicId), crypto.randomUUID(), "PX", TOPIC_PAGES_VERSION_TTL_MS),
+	)
 }
 
 /**
@@ -143,8 +221,9 @@ export async function clearVisitorDashboardPages(...dashboardSubjects: Dashboard
 }
 
 /**
- * Returns the keys of the copies of every page that shows a topic, and the people and teams whose pages show it, read
- * in one statement. A delete reads them before its rows go, because a topic that is gone keeps only its own page's key.
+ * Returns the keys of a topic's own copies and of the profiles and team pages that show it, and those people and teams,
+ * read in one statement. A delete reads them before its rows go, because a topic that is gone keeps only its own page's
+ * key.
  */
 export async function loadVisitorPagesOfTopic(topicId: string): Promise<VisitorPagesOfTopic> {
 	const [topicPageRow] = await loadTopicPageRows([topicId])
@@ -166,8 +245,7 @@ async function loadVisitorPagesOfTopics(topicIds: string[]): Promise<VisitorPage
 }
 
 /**
- * Returns each topic's owner, holding teams, published podcast episodes' numbers, and published Topic Posts with their
- * authors.
+ * Returns each topic's owner, holding teams, and the authors of its published Topic Posts.
  */
 function loadTopicPageRows(topicIds: string[]): Promise<TopicPageRow[]> {
 	return db
@@ -178,12 +256,9 @@ function loadTopicPageRows(topicIds: string[]): Promise<TopicPageRow[]> {
 			sharedTeamIds: sql<
 				string[] | null
 			>`(select array_agg(${teamTopics.teamId}) from ${teamTopics} where ${teamTopics.topicId} = ${topics.id})`,
-			podcastEpisodeNumbers: sql<
-				{ id: string; season: number; episodeNumber: number }[] | null
-			>`(select json_agg(json_build_object('id', ${podcastEpisodes.id}, 'season', ${podcastEpisodes.season}, 'episodeNumber', ${podcastEpisodes.episodeNumber})) from ${podcastEpisodes} where ${and(eq(podcastEpisodes.topicId, topics.id), isNotNull(podcastEpisodes.season), isNotNull(podcastEpisodes.episodeNumber))})`,
-			topicPosts: sql<
-				{ id: string; authorUserId: string }[] | null
-			>`(select json_agg(json_build_object('id', ${topicPosts.id}, 'authorUserId', ${topicPosts.authorUserId})) from ${topicPosts} where ${and(eq(topicPosts.topicId, topics.id), isNotNull(topicPosts.publishedAt))})`,
+			authorUserIds: sql<
+				string[] | null
+			>`(select array_agg(distinct ${topicPosts.authorUserId}) from ${topicPosts} where ${and(eq(topicPosts.topicId, topics.id), isNotNull(topicPosts.publishedAt))})`,
 		})
 		.from(topics)
 		.where(inArray(topics.id, topicIds))
@@ -195,8 +270,7 @@ type TopicPageRow = {
 	ownerId: string
 	teamId: string | null
 	sharedTeamIds: string[] | null
-	podcastEpisodeNumbers: { id: string; season: number; episodeNumber: number }[] | null
-	topicPosts: { id: string; authorUserId: string }[] | null
+	authorUserIds: string[] | null
 }
 
 /**
@@ -207,29 +281,14 @@ function toVisitorPagesOfTopic(topicId: string, topicPageRow: TopicPageRow | und
 		return { pageKeys: [toVisitorTopicPageKey(topicId)], profileUserIds: [], teamIds: [] }
 	}
 
-	// the topic's own page and its podcast episode pages, by season and number. a topic with none of a kind reads null for it
-	const podcastEpisodeNumbers = topicPageRow.podcastEpisodeNumbers ?? []
-	const topicPostRows = topicPageRow.topicPosts ?? []
-	const podcastEpisodePageKeys = podcastEpisodeNumbers.map(({ season, episodeNumber }) =>
-		toVisitorPodcastEpisodePageKey({ topicId, season, episodeNumber }),
-	)
-
-	// the Topic Posts' pages, then the profiles and team pages that list the topic or its Topic Posts
-	const topicPostPageKeys = topicPostRows.map((topicPost) => toVisitorTopicPostPageKey(topicPost.id))
-	const profileUserIds = [
-		...new Set([topicPageRow.ownerId, ...topicPostRows.map((topicPost) => topicPost.authorUserId)]),
-	]
+	// the profiles and team pages that list the topic or its Topic Posts. a topic with none of a kind reads null for it
+	const profileUserIds = [...new Set([topicPageRow.ownerId, ...(topicPageRow.authorUserIds ?? [])])]
 	const teamIds = [topicPageRow.teamId, ...(topicPageRow.sharedTeamIds ?? [])].filter((teamId) => teamId !== null)
 	// A permission change also invalidates both the ordinary and version-mismatch preview lookups.
-	const previewKeys = [
-		`card-lookup:topic:${topicId}`,
-		...podcastEpisodeNumbers.map(({ id }) => `card-lookup:podcast-episode:${id}`),
-	]
 	const pageKeys = [
 		toVisitorTopicPageKey(topicId),
-		...previewKeys.flatMap((key) => [key, `${key}:recheck`]),
-		...podcastEpisodePageKeys,
-		...topicPostPageKeys,
+		`card-lookup:topic:${topicId}`,
+		`card-lookup:topic:${topicId}:recheck`,
 		...profileUserIds.map(toVisitorProfilePageKey),
 		...teamIds.map(toVisitorTeamPageKey),
 	]

@@ -349,16 +349,17 @@ and `TeamSections` over `components/common/pageSectionsElements.tsx`. The profil
 in their loading states. `src/teamTopicRemoval.ts` removes a Topic from a team for the team screen and the add to team
 sheet, and throws the line both show if the remove fails. `components/team/TeamHeader.tsx` adapts core's `TeamHeader`
 with the leader's avatar picker, and `components/activity/ActivitySections.tsx` adapts core's `ActivitySections` with
-the subscriptions and sent invites tables, whose delete confirmations `components/table/TableConfirmAlert.tsx` opens as
-the system alert. `components/common/ViewerCountLine.tsx` adapts core's Visitors line at the end of the profile, team,
-and Topic Post screens, with the links to the person's Topic Dashboard and Podcast Dashboard and the team's Team
-Dashboard, and its stories show a link Topic Post's line for its author and for a reader.
-`components/dashboard/DashboardScreen.tsx` is a Dashboard screen over core's `Dashboard`, with `dashboardElements.tsx`
-for its sections, cards, controls, and the sheet a tapped point opens, and `components/common/avatarHeaderElements.tsx`
-for core's `AvatarHeader`, `AvatarHeaderSkeleton`, and `DashboardSubjectHeader` under the screen's title, which the
-Teams, Activity, and Account screens share. `dashboardPageIcons.ts` holds each page's icon, which the screen's title,
-the loading state of `teams/specials.tsx`, and the user menu share. `DashboardBarChart.tsx` draws the top ten as native
-rows, `DashboardPieChart.tsx` the pie and `DashboardTrendChart.tsx` the trend with Victory Native on Skia,
+the subscriptions and sent invites tables, which read later pages through core's `SortedTablePage`, and whose delete
+confirmations `components/table/TableConfirmAlert.tsx` opens as the system alert.
+`components/common/ViewerCountLine.tsx` adapts core's Visitors line at the end of the profile, team, and Topic Post
+screens, with the links to the person's Topic Dashboard and Podcast Dashboard and the team's Team Dashboard, and its
+stories show a link Topic Post's line for its author and for a reader. `components/dashboard/DashboardScreen.tsx` is a
+Dashboard screen over core's `Dashboard`, with `dashboardElements.tsx` for its sections, cards, controls, and the sheet
+a tapped point opens, and `components/common/avatarHeaderElements.tsx` for core's `AvatarHeader`,
+`AvatarHeaderSkeleton`, and `DashboardSubjectHeader` under the screen's title, which the Teams, Activity, and Account
+screens share. `dashboardPageIcons.ts` holds each page's icon, which the screen's title, the loading state of
+`teams/specials.tsx`, and the user menu share. `DashboardBarChart.tsx` draws the top ten as native rows,
+`DashboardPieChart.tsx` the pie and `DashboardTrendChart.tsx` the trend with Victory Native on Skia,
 `DashboardWordCloud.tsx` the word cloud with react-native-svg, and `PlaceMap.tsx` the map with react-native-maps, on
 Google Maps on Android and on iOS if the build has `GOOGLE_MAPS_IOS_API_KEY`, else Apple Maps. An Android build without
 its Maps key shows tappable places with their counts and detail sheets. Each has a story beside it.
@@ -476,12 +477,12 @@ its loading state share. `src/components/common/PageHeaderRow.tsx` holds the ava
 title and the counts beside the avatar as the web's header draws them at phone width, and below it at a text size too
 large for them to fit beside it. `src/sectionClasses.ts` holds the classes a section and its loading state share:
 `SKELETON_SHAPE_CLASS`, a placeholder's fill, the collapsible section's box and title row, the news card's heading row,
-`STANDALONE_LEGAL_LINK_CLASS` for standalone legal links with a 48-point minimum touch target, and `COUNTS_LINE_CLASS` for the
-visitors and counts line that `ViewerCountLine` and `TopicCountsLine` share. A screen's
-loading state is laid out in the loaded screen's own classes and components, so a section's loading state is
-`AccordionSection` with `isLoading` or `components/topic/CollapsibleSectionSkeleton.tsx`, and the news list's is its own
-loading rows. `components/topic/TopicSkeleton.tsx` is the topic screen's loading state, and exports the film card's, the
-player card's, and the empty section card's loading states that the podcast episode screen's loading state shares.
+`STANDALONE_LEGAL_LINK_CLASS` for standalone legal links with a 48-point minimum touch target, and `COUNTS_LINE_CLASS`
+for the visitors and counts line that `ViewerCountLine` and `TopicCountsLine` share. A screen's loading state is laid
+out in the loaded screen's own classes and components, so a section's loading state is `AccordionSection` with
+`isLoading` or `components/topic/CollapsibleSectionSkeleton.tsx`, and the news list's is its own loading rows.
+`components/topic/TopicSkeleton.tsx` is the topic screen's loading state, and exports the film card's, the player
+card's, and the empty section card's loading states that the podcast episode screen's loading state shares.
 
 ## Personal sources and search
 

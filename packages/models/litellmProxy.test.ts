@@ -151,7 +151,18 @@ test("a call is priced at the alias the proxy says served it, or at the alias it
 	expect(toServedAlias(undefined, "code-inspection-model")).toBe("code-inspection-model")
 })
 
-test("bulk spend follows key identity across reordering and falls back for missing identifiers", async () => {
+test("bulk spend leaves out a key that the proxy no longer lists", async () => {
+	// the proxy lists one of the two keys
+	const token = createHash("sha256").update("listed").digest("hex")
+	const fetchSpy = spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json({ info: [{ token, spend: 2 }] }))
+	try {
+		expect(await readLiteLLMSpends(["listed", "deleted"])).toEqual(new Map([["listed", 2]]))
+	} finally {
+		fetchSpy.mockRestore()
+	}
+})
+
+test("bulk spend follows key identity across reordering and is null for missing identifiers", async () => {
 	// Simulate the two proxy response formats without contacting the service.
 	const hash = (key: string): string => createHash("sha256").update(key).digest("hex")
 	const fetchSpy = spyOn(globalThis, "fetch")

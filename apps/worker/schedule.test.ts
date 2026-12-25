@@ -2,6 +2,7 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { restoreConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import * as jobLease from "@carlnotes/db/jobLease"
+import * as sessions from "@carlnotes/db/sessions"
 import * as dashboardWorkflows from "@carlnotes/pipeline/dashboardWorkflowClient"
 import * as firecrawlCredit from "@carlnotes/pipeline/firecrawlCredit"
 import * as recentUpdatesVideoRecordings from "@carlnotes/pipeline/podcast/recentUpdatesVideoRecording"
@@ -46,6 +47,7 @@ test("a sweep whose leased stage throws still saves the daily counts and reports
 	spyOn(recentUpdatesVideoRecordings, "deleteExpiredRecentUpdatesVideoRecordings").mockImplementation(
 		recordStage("expired recent updates video recordings"),
 	)
+	spyOn(sessions, "deleteExpiredSessions").mockImplementation(recordStage("expired sessions"))
 	spyOn(uncheckedImageChecks, "checkUncheckedImages").mockImplementation(recordStage("unchecked images"))
 	spyOn(reportReminders, "remindOpenReports").mockImplementation(recordStage("report reminders"))
 
@@ -68,6 +70,7 @@ test("a sweep whose leased stage throws still saves the daily counts and reports
 	expect(ranStageNames).toEqual([
 		"viewer counts",
 		"daily counts",
+		"expired sessions",
 		"expired recent updates video recordings",
 		"object deletions",
 		"unchecked images",

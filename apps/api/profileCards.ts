@@ -4,9 +4,11 @@
 import { CARDS_PAGE_SIZE, type CardsPagePosition, TOPIC_TABLE_PAGE_SIZE } from "@carlnotes/contracts/cardPages"
 import type {
 	ProfilePodcastEpisodeCard,
+	ProfileRankChoicesPage,
 	ProfileResponse,
 	ProfileTopicCard,
 	ProfileTopicPostCard,
+	profileRankChoicesQuery,
 } from "@carlnotes/contracts/profilePage"
 import { db, isPublicAndShown } from "@carlnotes/db"
 import { toMemberTeamIdsQuery, toTeamTopicFilter } from "@carlnotes/db/memberTeamTopics"
@@ -15,6 +17,7 @@ import { topicPosts } from "@carlnotes/db/schema/topicPosts"
 import { topics } from "@carlnotes/db/schema/topics"
 import { and, asc, desc, eq, isNotNull, type SQL, sql } from "drizzle-orm"
 import type { AnyPgColumn } from "drizzle-orm/pg-core"
+import type { z } from "zod"
 import { loadPodcastEpisodeCards, toPodcastEpisodeCardList, toTopicCards } from "./home/topicCards"
 import {
 	loadProfilePodcastEpisodeIds,
@@ -23,6 +26,9 @@ import {
 } from "./profilePodcastEpisodeSections"
 import { loadProfileOrderTopicPostPage, PROFILE_TOPIC_POST_ORDER, toTopicPostCards } from "./topicPost/topicPostCards"
 import { loadTopicRowPage, type TopicRowPage, toEitherTopicFilter } from "./topicRowPages"
+
+// how many topics or Topic Posts one page of a person's rank choices holds
+const PROFILE_RANK_CHOICES_PAGE_SIZE = 50
 
 // whose profile it is, and who reads it
 type ProfileTopicFilterOptions = { profileUserId: string; profileReadAccess: ProfileReadAccess }
@@ -37,14 +43,13 @@ type LoadProfileCardsOptions = {
 }
 
 // the cards of a profile's topic, Topic Video, and podcast episode sections, each with how many of the section are
-// featured, the page of topic cards, and every topic of the section for the person's featured list
+// featured, and the page of topic cards
 type ProfileCards = Pick<
 	ProfileResponse,
 	// the topic cards
 	| "profileTopics"
 	| "pinnedTopicCount"
 	| "profileTopicsPage"
-	| "profileTopicRankChoices"
 	// the film and podcast episode cards
 	| "profileTopicPodcastEpisodeVideos"
 	| "pinnedTopicPodcastEpisodeVideoCount"
@@ -71,20 +76,15 @@ export async function loadProfileCards({
 		loadProfileTopicVideoIds(topicFilter, profileUserId),
 	])
 
-	// the page's cards, one read of the cards of both sections' podcast episodes, each podcast episode once, and every
-	// topic of the section for the person's featured list on their own profile if there is more than one page
-	const isRankChoicesRead = userId === profileUserId
+	// the page's cards, and one read of the cards of both sections' podcast episodes, each podcast episode once
 	const sectionPodcastEpisodeIds = [
 		...profileTopicVideoIds.podcastEpisodeIds,
 		...profilePodcastEpisodeIds.podcastEpisodeIds,
 	]
 	const { rows: topicRows, position: topicCardsPagePosition, featuredCount } = topicRowPage
-	const [profileTopicCards, podcastEpisodeCards, profileTopicRankChoices] = await Promise.all([
+	const [profileTopicCards, podcastEpisodeCards] = await Promise.all([
 		toProfileTopicCards({ topicRows, profileUserId, userId }),
 		loadPodcastEpisodeCards([...new Set(sectionPodcastEpisodeIds)]),
-		isRankChoicesRead && topicCardsPagePosition.totalCount > topicRows.length
-			? loadProfileTopicRankChoices(topicFilter, profileUserId)
-			: undefined,
 	])
 
 	// each section's cards in its ids' order, each with whether its topic is public and whether the person owns it
@@ -107,7 +107,6 @@ export async function loadProfileCards({
 		profileTopics: profileTopicCards,
 		pinnedTopicCount: featuredCount,
 		profileTopicsPage: topicCardsPagePosition,
-		profileTopicRankChoices,
 		// the Topic Video cards, right before the podcast episode cards
 		profileTopicPodcastEpisodeVideos: toProfilePodcastEpisodeCards(profileTopicVideoIds.podcastEpisodeIds),
 		pinnedTopicPodcastEpisodeVideoCount: profileTopicVideoIds.pinnedTopicPodcastEpisodeVideoCount,
@@ -160,22 +159,64 @@ export function loadProfileTopicCardRowPage({
 	})
 }
 
-// every topic of a profile's cards in the profile's order, with whether it is public and whether the person owns it,
-// which the person's featured list chooses from
-function loadProfileTopicRankChoices(
-	topicFilter: SQL | undefined,
+/**
+ * Loads one zero-based page of what a person may feature on their own profile, in the profile's order: the public
+ * topics they own, or their published Topic Posts of public topics.
+ */
+export async function loadProfileRankChoicesPage(
 	profileUserId: string,
-): Promise<NonNullable<ProfileResponse["profileTopicRankChoices"]>> {
+	{ section, page }: z.infer<typeof profileRankChoicesQuery>,
+): Promise<ProfileRankChoicesPage> {
+	const rankChoiceRows = await (section === "topics"
+		? toTopicRankChoicesQuery(profileUserId)
+		: toTopicPostRankChoicesQuery(profileUserId)
+	)
+		.limit(PROFILE_RANK_CHOICES_PAGE_SIZE + 1)
+		.offset(page * PROFILE_RANK_CHOICES_PAGE_SIZE)
+
+	// one row past the page tells whether another page follows
+	return {
+		rankChoices: rankChoiceRows.slice(0, PROFILE_RANK_CHOICES_PAGE_SIZE),
+		nextPage: rankChoiceRows.length > PROFILE_RANK_CHOICES_PAGE_SIZE ? page + 1 : null,
+	}
+}
+
+// the public topics of a person's cards that they own, in the profile's order
+function toTopicRankChoicesQuery(profileUserId: string) {
+	const cardTopicFilter = toProfileCardTopicFilter({ profileUserId, profileReadAccess: "person" })
 	return db
 		.select({
 			id: topics.id,
 			name: topics.name,
-			isPublic: eq(topics.visibility, "public").mapWith(Boolean),
-			isOwned: eq(topics.ownerId, profileUserId).mapWith(Boolean),
+			topicName: sql<string | null>`null`,
+			isFeatured: isNotNull(topics.profileOrder).mapWith(Boolean),
 		})
 		.from(topics)
-		.where(topicFilter)
+		.where(and(cardTopicFilter, eq(topics.ownerId, profileUserId), eq(topics.visibility, "public")))
 		.orderBy(...toOwnProfileTopicOrder(profileUserId))
+		.$dynamic()
+}
+
+// a person's published Topic Posts of public topics, in the profile's order
+function toTopicPostRankChoicesQuery(authorUserId: string) {
+	return db
+		.select({
+			id: topicPosts.id,
+			name: topicPosts.title,
+			topicName: sql<string | null>`${topics.name}`,
+			isFeatured: isNotNull(topicPosts.profileOrder).mapWith(Boolean),
+		})
+		.from(topicPosts)
+		.innerJoin(topics, eq(topics.id, topicPosts.topicId))
+		.where(
+			and(
+				eq(topicPosts.authorUserId, authorUserId),
+				isNotNull(topicPosts.publishedAt),
+				eq(topics.visibility, "public"),
+			),
+		)
+		.orderBy(...PROFILE_TOPIC_POST_ORDER)
+		.$dynamic()
 }
 
 /**
@@ -198,24 +239,22 @@ export function loadTeamTopicCardRowPage(topicFilter: SQL | undefined, page: num
 	})
 }
 
-// one page of the Topic Post cards of a profile, with how many of every one are featured
+// one page of the Topic Post cards of a profile, with how many of them all are featured
 type ProfileTopicPostCards = {
 	profileTopicPosts: ProfileTopicPostCard[]
 	pinnedTopicPostCount: number
-	profileTopicPostRankChoices?: Pick<ProfileTopicPostCard, "id" | "title" | "topicName" | "isTopicPublic">[]
 	profileTopicPostsPage: CardsPagePosition
 }
 
 /**
  * Loads one zero-based page of the cards of a person's published Topic Posts: the featured ones in their order, then
- * the rest newest first, with how many of every one are featured. The author reads every Topic Post, with every one of
- * them for the featured list if there is more than one page. Other readers see Topic Posts from public topics.
+ * the rest newest first, with how many of them all are featured. The author's pages hold every Topic Post. Other
+ * readers see Topic Posts from public topics.
  */
 export async function loadProfileTopicPostCards(
 	authorUserId: string,
 	isAuthor: boolean,
 	topicPostsPage = 0,
-	shouldIncludeTopicPostRankChoices = true,
 ): Promise<ProfileTopicPostCards> {
 	const {
 		rows: topicPostRows,
@@ -229,20 +268,6 @@ export async function loadProfileTopicPostCards(
 
 	// each card with whether its topic is public, and how many of the rows are featured
 	return {
-		profileTopicPostRankChoices:
-			isAuthor && shouldIncludeTopicPostRankChoices && position.totalCount > topicPostCards.length
-				? await db
-						.select({
-							id: topicPosts.id,
-							title: topicPosts.title,
-							topicName: topics.name,
-							isTopicPublic: eq(topics.visibility, "public").mapWith(Boolean),
-						})
-						.from(topicPosts)
-						.innerJoin(topics, eq(topics.id, topicPosts.topicId))
-						.where(and(eq(topicPosts.authorUserId, authorUserId), isNotNull(topicPosts.publishedAt)))
-						.orderBy(...PROFILE_TOPIC_POST_ORDER)
-				: undefined,
 		profileTopicPosts: topicPostCards.map((topicPostCard, index) => ({
 			...topicPostCard,
 			isTopicPublic: topicPostRows[index]?.topic.visibility === "public",

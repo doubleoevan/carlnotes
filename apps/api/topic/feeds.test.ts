@@ -126,7 +126,8 @@ test("clearVisitorTopicCaches drops the page copy and RSS feed always and the fe
 	await clearVisitorTopicCaches({ topicId: "t1", visibility: "private" })
 	expect(storedValueByKey.has(toVisitorTopicPageKey("t1"))).toBe(false)
 	expect(storedValueByKey.has(toTopicFeedXmlKey("t1"))).toBe(false)
-	expect(storedValueByKey.size).toBe(storedKeyCount - 2)
+	// two copies go and the topic's new page version is stored
+	expect(storedValueByKey.size).toBe(storedKeyCount - 1)
 
 	// a change to a public topic, a topic made public, a topic made private, and a released home order each drop the
 	// feed copies too

@@ -1,8 +1,8 @@
 // the Inspection Repositories that the sweep's scheduled Inspections read: the ones not paused whose owner is not
-// closing, a page of Topics at a time, and the due ones among them, by a push's quiet period or the Topic's schedule,
-// with their Inspections
+// closing and whose next check has come, a page of Topics at a time, and the due ones among them, by a push's quiet
+// period or the Topic's schedule, with their Inspections
 
-import { isInspectionPushDue } from "@carlnotes/contracts/inspectionPush"
+import { isInspectionPushDue, toInspectionPushDueAt } from "@carlnotes/contracts/inspectionPush"
 import {
 	hasReachedMonthlyInspectionLimit,
 	type InspectionSchedule,
@@ -10,16 +10,23 @@ import {
 	toNextScheduledInspectionAt,
 } from "@carlnotes/contracts/inspectionSchedule"
 import { inspectionFrequency, isEnterprisePlan } from "@carlnotes/contracts/plans"
+import { DAY_MS, MINUTE_MS } from "@carlnotes/contracts/time"
 import { db } from "@carlnotes/db"
 import { toOpenAccountFilter } from "@carlnotes/db/accountClosing"
 import { authorizedRepositoryColumns, pinnedModulePaths } from "@carlnotes/db/inspectionMetadata"
 import { inspectionRepositories, inspections } from "@carlnotes/db/schema/inspections"
 import { topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
-import { and, desc, eq, gt, inArray, isNull, lt, or, sql } from "drizzle-orm"
+import { and, desc, eq, isNull, lte, notInArray, or, type SQL, sql } from "drizzle-orm"
 
 // how many Inspection Repositories one page of the sweep's read holds, which limits the Topics a history read names
 const SCHEDULED_INSPECTION_PAGE_SIZE = 500
+
+// how many due Topics one sweep inspects. the rest stay due for the next sweep
+const SWEEP_INSPECTION_LIMIT = 50
+
+// how many of a Topic's newest Inspections of one trigger and status the schedule reads
+const NEWEST_INSPECTIONS_PER_READ = 2
 
 // the Inspection Repository's columns the schedule reads
 type ScheduledInspectionRepositoryColumns = Pick<
@@ -43,36 +50,87 @@ export type ScheduledInspectionRepository = ScheduledInspectionRepositoryColumns
 	InspectionSchedule & {
 		isPush: boolean
 		hasReadBaseline: boolean
+		storedNextInspectionCheckAt: string | null
 		inspectionHistory: (ScheduledInspectionHistoryRow & { modulePaths: string[] | null })[]
 	}
 
 // an Inspection Repository as one page of the read returns it, with its owner's plan, before its Inspections are read
 type InspectionRepositoryPageRow = ScheduledInspectionRepositoryColumns &
 	InspectionSchedule &
-	Pick<typeof users.$inferSelect, "plan"> & { hasReadBaseline: boolean }
+	Pick<typeof users.$inferSelect, "plan"> & { hasReadBaseline: boolean; storedNextInspectionCheckAt: string | null }
 
-// read the Inspection Repositories that are not paused and whose scheduled Inspection is due, with their Inspections, a
-// page of Topics at a time so no read names more Topics than one page
+// read the Inspection Repositories that are not paused and whose scheduled Inspection is due, with their Inspections,
+// the longest waiting first and up to one sweep's limit. only the rows whose next check has come are read, a page at a
+// time, and each one that is not due yet stores the time of its next check
 export async function loadScheduledInspectionRepositories(now: Date): Promise<ScheduledInspectionRepository[]> {
-	// the due Inspection Repositories so far, and the last Topic the previous page read
 	const dueInspectionRepositories: ScheduledInspectionRepository[] = []
-	let afterTopicId: string | undefined
 	while (true) {
 		// one page of Inspection Repositories, and the due ones among them
-		const inspectionRepositoryRows = await loadInspectionRepositoryPage(afterTopicId)
+		const inspectionRepositoryRows = await loadInspectionRepositoryPage(
+			now,
+			dueInspectionRepositories.map(({ topicId }) => topicId),
+		)
 		dueInspectionRepositories.push(...(await toDueInspectionRepositories(inspectionRepositoryRows, now)))
 
-		// a short page is the last one
-		if (inspectionRepositoryRows.length < SCHEDULED_INSPECTION_PAGE_SIZE) {
-			return dueInspectionRepositories
+		// stop at the sweep's limit, or after a short page, which is the last one
+		const isLimitReached = dueInspectionRepositories.length >= SWEEP_INSPECTION_LIMIT
+		if (isLimitReached || inspectionRepositoryRows.length < SCHEDULED_INSPECTION_PAGE_SIZE) {
+			break
 		}
-		afterTopicId = inspectionRepositoryRows.at(-1)?.topicId
 	}
+
+	// move the due Topics to the back of the order, so a Topic that stays due never blocks the others
+	const scheduledInspectionRepositories = dueInspectionRepositories.slice(0, SWEEP_INSPECTION_LIMIT)
+	await writeNextInspectionChecks(
+		scheduledInspectionRepositories.map(({ topicId, storedNextInspectionCheckAt }) => ({
+			topicId,
+			storedNextInspectionCheckAt,
+			nextInspectionCheckAt: now,
+		})),
+	)
+	return scheduledInspectionRepositories
 }
 
-// one page of the Inspection Repositories that are not paused and whose owner is not closing, by Topic after the
-// cursor, with their scheduled time, weekday, and week of the month
-function loadInspectionRepositoryPage(afterTopicId: string | undefined): Promise<InspectionRepositoryPageRow[]> {
+// a Topic, the next check that its row stored as the sweep read the row, and the next check to store
+type NextInspectionCheck = { topicId: string; storedNextInspectionCheckAt: string | null; nextInspectionCheckAt: Date }
+
+/**
+ * Writes when the sweep next checks each Topic's Inspection Repository. A row whose next check changed after the sweep
+ * read the row, as a push does, keeps that change.
+ */
+export async function writeNextInspectionChecks(nextInspectionChecks: NextInspectionCheck[]): Promise<void> {
+	if (nextInspectionChecks.length === 0) {
+		return
+	}
+	const nextInspectionCheckRows = nextInspectionChecks.map(
+		({ topicId, storedNextInspectionCheckAt, nextInspectionCheckAt }) =>
+			sql`(${topicId}::text, ${storedNextInspectionCheckAt}::timestamptz, ${nextInspectionCheckAt.toISOString()}::timestamptz)`,
+	)
+	await db
+		.update(inspectionRepositories)
+		.set({ nextInspectionCheckAt: sql`next_checks.next_check_at` })
+		.from(
+			sql`(values ${sql.join(nextInspectionCheckRows, sql`, `)}) as next_checks(topic_id, stored_next_check_at, next_check_at)`,
+		)
+		.where(
+			and(
+				sql`${inspectionRepositories.topicId} = next_checks.topic_id`,
+				sql`${inspectionRepositories.nextInspectionCheckAt} is not distinct from next_checks.stored_next_check_at`,
+			),
+		)
+}
+
+// the Inspection Repositories the sweep has not checked yet, or whose next check has come
+function toInspectionCheckDueFilter(now: Date): SQL | undefined {
+	return or(
+		isNull(inspectionRepositories.nextInspectionCheckAt),
+		lte(inspectionRepositories.nextInspectionCheckAt, now),
+	)
+}
+
+// one page of the Inspection Repositories to check that are not paused and whose owner is not closing, the longest
+// waiting first and without the due ones already found, with their scheduled time, weekday, and week of the month
+function loadInspectionRepositoryPage(now: Date, dueTopicIds: string[]): Promise<InspectionRepositoryPageRow[]> {
 	return db
 		.select({
 			topicId: inspectionRepositories.topicId,
@@ -92,6 +150,8 @@ function loadInspectionRepositoryPage(afterTopicId: string | undefined): Promise
 			lastPushInspectionAt: inspectionRepositories.lastPushInspectionAt,
 			scheduledFrequency: inspectionRepositories.scheduledFrequency,
 			hasReadBaseline: sql<boolean>`${inspectionRepositories.readBaseline} is not null`,
+			// as text, because a Date drops the microseconds that a later comparison needs
+			storedNextInspectionCheckAt: sql<string | null>`${inspectionRepositories.nextInspectionCheckAt}::text`,
 		})
 		.from(inspectionRepositories)
 		.innerJoin(users, eq(users.id, inspectionRepositories.ownerId))
@@ -100,150 +160,150 @@ function loadInspectionRepositoryPage(afterTopicId: string | undefined): Promise
 			and(
 				isNull(inspectionRepositories.pausedAt),
 				toOpenAccountFilter(),
-				afterTopicId ? gt(inspectionRepositories.topicId, afterTopicId) : undefined,
+				toInspectionCheckDueFilter(now),
+				dueTopicIds.length > 0 ? notInArray(inspectionRepositories.topicId, dueTopicIds) : undefined,
 			),
 		)
-		.orderBy(inspectionRepositories.topicId)
+		.orderBy(sql`${inspectionRepositories.nextInspectionCheckAt} asc nulls first`, inspectionRepositories.topicId)
 		.limit(SCHEDULED_INSPECTION_PAGE_SIZE)
 }
 
-// the Inspection Repositories of one page whose scheduled Inspection is due, with their Inspections newest first
+// the Inspection Repositories of one page whose scheduled Inspection is due, with their Inspections newest first. each
+// of the others stores when the sweep next checks it
 async function toDueInspectionRepositories(
 	inspectionRepositoryRows: InspectionRepositoryPageRow[],
 	now: Date,
 ): Promise<ScheduledInspectionRepository[]> {
-	// leave out the push schedules whose quiet period has not ended, and read no history for a page with no candidate
-	const candidateInspectionRepositories = inspectionRepositoryRows
-		.map((inspectionRepositoryRow) => ({
-			...inspectionRepositoryRow,
-			isPush:
-				!!inspectionRepositoryRow.plan &&
-				isEnterprisePlan(inspectionRepositoryRow.plan) &&
-				inspectionFrequency(
-					inspectionRepositoryRow.plan,
-					inspectionRepositoryRow.inspectionKind,
-					!!inspectionRepositoryRow.githubGrantId,
-				) === "push",
-		}))
-		.filter((inspectionRepository) => !inspectionRepository.isPush || isInspectionPushDue(inspectionRepository, now))
-	if (candidateInspectionRepositories.length === 0) {
-		return []
+	// read no history for the push schedules whose quiet period has not ended or that hold no push
+	const pageInspectionRepositories = inspectionRepositoryRows.map((inspectionRepositoryRow) => ({
+		...inspectionRepositoryRow,
+		isPush: isPushSchedule(inspectionRepositoryRow),
+	}))
+	const inspectionHistoriesByTopicId = await loadInspectionHistories(
+		pageInspectionRepositories
+			.filter((inspectionRepository) => !inspectionRepository.isPush || isInspectionPushDue(inspectionRepository, now))
+			.map(({ topicId }) => topicId),
+	)
+
+	// split the due Topics from the ones to check later
+	const dueInspectionRepositories: ScheduledInspectionRepository[] = []
+	const nextInspectionChecks: NextInspectionCheck[] = []
+	for (const pageInspectionRepository of pageInspectionRepositories) {
+		const inspectionRepository = {
+			...pageInspectionRepository,
+			inspectionHistory: inspectionHistoriesByTopicId.get(pageInspectionRepository.topicId) ?? [],
+		}
+
+		// keep the repository if it is due, or its next check if it is not
+		const nextInspectionCheckAt = toNextInspectionCheckAt(inspectionRepository, now)
+		if (nextInspectionCheckAt.getTime() <= now.getTime()) {
+			dueInspectionRepositories.push(inspectionRepository)
+		} else {
+			const { topicId, storedNextInspectionCheckAt } = inspectionRepository
+			nextInspectionChecks.push({ topicId, storedNextInspectionCheckAt, nextInspectionCheckAt })
+		}
 	}
 
-	// each Topic's two newest Inspections, its two newest of each trigger, and its newest of each status and trigger
-	const recentInspectionIds = db
-		.select({
-			id: inspections.id,
-			recent:
-				sql<number>`row_number() over(partition by ${inspections.topicId} order by ${inspections.startedAt} desc,${inspections.id} desc)`.as(
-					"recent",
-				),
-			byTrigger:
-				sql<number>`row_number() over(partition by ${inspections.topicId},${inspections.trigger} order by ${inspections.startedAt} desc,${inspections.id} desc)`.as(
-					"by_trigger",
-				),
-			byStatus:
-				sql<number>`row_number() over(partition by ${inspections.topicId},${inspections.status},${inspections.trigger} order by ${inspections.startedAt} desc,${inspections.id} desc)`.as(
-					"by_status",
-				),
-		})
-		.from(inspections)
-		.where(
-			inArray(
-				inspections.topicId,
-				candidateInspectionRepositories.map((inspectionRepository) => inspectionRepository.topicId),
-			),
-		)
-		.as("recent_inspections")
-	const inspectionRows = await db
+	// store when the sweep next checks each repository that is not due
+	await writeNextInspectionChecks(nextInspectionChecks)
+	return dueInspectionRepositories
+}
+
+// whether an owner's plan inspects the repository after a push instead of on a calendar
+function isPushSchedule({ plan, inspectionKind, githubGrantId }: InspectionRepositoryPageRow): boolean {
+	return !!plan && isEnterprisePlan(plan) && inspectionFrequency(plan, inspectionKind, !!githubGrantId) === "push"
+}
+
+// when the sweep next checks a Topic: now or earlier if its scheduled Inspection is due, and within a day otherwise
+function toNextInspectionCheckAt(
+	inspectionRepository: ScheduledInspectionRepository & Pick<InspectionRepositoryPageRow, "plan">,
+	now: Date,
+): Date {
+	const nextDayMs = now.getTime() + DAY_MS
+	const { isPush, inspectionHistory } = inspectionRepository
+	if (isPush) {
+		// a push is due once its quiet period ends, and a due one waits for the Topic's running Inspection
+		const pushDueMs = toInspectionPushDueAt(inspectionRepository)?.getTime() ?? nextDayMs
+		const isInspectionRunning = inspectionHistory.some((inspection) => inspection.status === "running")
+		const nextCheckMs = isInspectionRunning ? Math.max(pushDueMs, now.getTime() + MINUTE_MS) : pushDueMs
+		return new Date(Math.min(nextCheckMs, nextDayMs))
+	}
+
+	// the Topic's next scheduled time, no sooner than a day after its last commit read
+	const { plan, githubGrantId, inspectionKind, commitCheckedAt } = inspectionRepository
+	const { scheduledTime, scheduledDayOfWeek, scheduledFrequency, scheduledWeekOfMonth } = inspectionRepository
+	const scheduleOptions = {
+		plan,
+		hasInstallation: !!githubGrantId,
+		inspectionKind,
+		schedule: { scheduledFrequency, scheduledTime, scheduledDayOfWeek, scheduledWeekOfMonth },
+		inspectionHistory,
+	}
+	const scheduledMs = toNextScheduledInspectionAt(scheduleOptions).getTime()
+	const nextCheckMs = Math.max(scheduledMs, commitCheckedAt ? commitCheckedAt.getTime() + DAY_MS : 0)
+
+	// a due Topic whose month already has its scheduled Inspection waits for the next month
+	if (nextCheckMs <= now.getTime() && hasReachedMonthlyInspectionLimit({ ...scheduleOptions, now })) {
+		const nextMonthMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)
+		return new Date(Math.min(nextMonthMs, nextDayMs))
+	}
+	return new Date(Math.min(nextCheckMs, nextDayMs))
+}
+
+// each Topic's two newest Inspections of every trigger and status, newest first, read through the Topic index
+async function loadInspectionHistories(
+	topicIds: string[],
+): Promise<Map<string, ScheduledInspectionRepository["inspectionHistory"]>> {
+	const inspectionHistoriesByTopicId = new Map<string, ScheduledInspectionRepository["inspectionHistory"]>()
+	if (topicIds.length === 0) {
+		return inspectionHistoriesByTopicId
+	}
+
+	// one short read for each Topic, trigger, and status
+	const newestInspections = db
 		.select({
 			topicId: inspections.topicId,
 			trigger: inspections.trigger,
 			status: inspections.status,
 			startedAt: inspections.startedAt,
-			modulePaths: pinnedModulePaths,
+			id: inspections.id,
+			modulePaths: pinnedModulePaths.as("pinned_module_paths"),
 		})
 		.from(inspections)
 		.where(
-			inArray(
-				inspections.id,
-				db
-					.select({ id: recentInspectionIds.id })
-					.from(recentInspectionIds)
-					.where(
-						or(
-							lt(recentInspectionIds.recent, 3),
-							lt(recentInspectionIds.byTrigger, 3),
-							eq(recentInspectionIds.byStatus, 1),
-						),
-					),
+			and(
+				sql`${inspections.topicId} = schedule_reads.topic_id`,
+				sql`${inspections.trigger} = schedule_reads.trigger`,
+				sql`${inspections.status} = schedule_reads.status`,
 			),
 		)
 		.orderBy(desc(inspections.startedAt), desc(inspections.id))
+		.limit(NEWEST_INSPECTIONS_PER_READ)
+		.as("newest_inspections")
+	const inspectionRows = await db
+		.select({
+			topicId: newestInspections.topicId,
+			trigger: newestInspections.trigger,
+			status: newestInspections.status,
+			startedAt: newestInspections.startedAt,
+			modulePaths: newestInspections.modulePaths,
+		})
+		.from(
+			sql`(select topic_id, trigger, status from unnest(${sql.param(topicIds)}::text[]) as topic_id cross join unnest(enum_range(null::inspection_trigger)) as trigger cross join unnest(enum_range(null::inspection_status)) as status) as schedule_reads`,
+		)
+		.crossJoinLateral(newestInspections)
+		.orderBy(desc(newestInspections.startedAt), desc(newestInspections.id))
 
 	// group the rows by Topic, newest first
-	const inspectionHistoriesByTopicId = new Map<string, typeof inspectionRows>()
-	for (const inspectionRow of inspectionRows) {
-		if (!inspectionRow.topicId) {
+	for (const { topicId, ...inspection } of inspectionRows) {
+		if (!topicId) {
 			continue
 		}
 
 		// add the row to its Topic's history
-		const topicInspectionHistory = inspectionHistoriesByTopicId.get(inspectionRow.topicId) ?? []
-		topicInspectionHistory.push(inspectionRow)
-		inspectionHistoriesByTopicId.set(inspectionRow.topicId, topicInspectionHistory)
+		const topicInspectionHistory = inspectionHistoriesByTopicId.get(topicId) ?? []
+		topicInspectionHistory.push(inspection)
+		inspectionHistoriesByTopicId.set(topicId, topicInspectionHistory)
 	}
-
-	// keep the Topics a push or the schedule makes due
-	return candidateInspectionRepositories
-		.map((inspectionRepository) => ({
-			...inspectionRepository,
-			inspectionHistory: inspectionHistoriesByTopicId.get(inspectionRepository.topicId) ?? [],
-		}))
-		.filter(
-			({
-				plan,
-				isPush,
-				firstPushAt,
-				latestPushAt,
-				lastPushInspectionAt,
-				githubGrantId,
-				inspectionKind,
-				scheduledTime,
-				scheduledDayOfWeek,
-				scheduledFrequency,
-				scheduledWeekOfMonth,
-				inspectionHistory,
-			}) => {
-				// a push is due once its quiet period ends, if no Inspection of the Topic is running
-				if (isPush) {
-					return (
-						!inspectionHistory.some((inspection) => inspection.status === "running") &&
-						isInspectionPushDue({ firstPushAt, latestPushAt, lastPushInspectionAt }, now)
-					)
-				}
-
-				// a scheduled Topic is due once its next scheduled time has passed
-				const topicSchedule = { scheduledFrequency, scheduledTime, scheduledDayOfWeek, scheduledWeekOfMonth }
-				const isDue =
-					toNextScheduledInspectionAt({
-						plan,
-						hasInstallation: !!githubGrantId,
-						inspectionKind,
-						schedule: topicSchedule,
-						inspectionHistory,
-					}).getTime() <= now.getTime()
-				return (
-					isDue &&
-					!hasReachedMonthlyInspectionLimit({
-						plan,
-						hasInstallation: !!githubGrantId,
-						inspectionKind,
-						schedule: topicSchedule,
-						inspectionHistory,
-						now,
-					})
-				)
-			},
-		)
+	return inspectionHistoriesByTopicId
 }

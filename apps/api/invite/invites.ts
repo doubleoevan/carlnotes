@@ -210,8 +210,8 @@ export async function loadPendingTopicInvites(topicId: string, cursor?: string):
 		.orderBy(invites.invitedAt, invites.id)
 		.limit(pageSize + 1)
 
-	// keep the lookahead row for the next request
-	const { pageRows: pageInviteRows, nextCursor } = toTimedRowPage({ lookaheadRows: inviteRows, pageSize })
+	// leave the row past the page for the next request
+	const { pageRows: pageInviteRows, nextCursor } = toTimedRowPage({ pageRowsPlusOne: inviteRows, pageSize })
 	return { invites: pageInviteRows.map(toInvite), nextCursor: nextCursor ?? undefined }
 }
 

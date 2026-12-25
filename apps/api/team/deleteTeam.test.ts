@@ -37,10 +37,10 @@ function toSoloTeamRows({ text }: SentQuery, teamRole: string): unknown[] {
 }
 
 test("a team deleted with nobody else on it purges its avatar, its page, and its Team Dashboard from the edge", async () => {
-	// a leader alone on the team, with Redis and object storage stubbed
+	// a leader alone on the team, and object deletes that never finish, which the delete does not wait for
 	const fetchSpy = stubEdgePurge()
 	stubRedisClient()
-	spyOn(store, "deleteStoredObjects").mockResolvedValue(undefined)
+	spyOn(store, "deleteStoredObjects").mockReturnValue(new Promise<void>(() => {}))
 	stubConnectionPool((sentQuery) => toSoloTeamRows(sentQuery, "leader"))
 
 	// the delete removes the team row and purges the team's three tags in one request

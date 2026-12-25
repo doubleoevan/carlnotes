@@ -164,6 +164,7 @@ async function queuePush(deliveryId: string, webhookDelivery: Delivery): Promise
 				firstPushAt: sql`coalesce(${inspectionRepositories.firstPushAt},now())`,
 				// Settlement compares JS timestamps. Even same-millisecond deliveries need distinct values.
 				latestPushAt: sql`greatest(date_trunc('milliseconds', clock_timestamp()), ${inspectionRepositories.latestPushAt} + interval '1 millisecond')`,
+				nextInspectionCheckAt: new Date(),
 			})
 			.where(
 				and(

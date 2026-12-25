@@ -16,6 +16,7 @@ import {
 	MAX_ATTACHMENT_CONTEXT_CHARS,
 	MAX_DRAFT_INVITES,
 	MAX_TOPIC_DRAFT_TAGS,
+	MAX_TOPIC_INVITES,
 	MAX_TOPIC_SOURCES,
 	TOPIC_DRAFT_TAG_CHARS,
 	TOPIC_NAME_CHARS,
@@ -141,7 +142,7 @@ export const updateTopicPayload = z.object({
 	// how many findings a scan is set to keep for this topic
 	maxTopicFindings: maxTopicFindingsPayload,
 	// the full list of a topic's invited email addresses
-	inviteEmails: z.array(z.string().trim().toLowerCase().pipe(z.email())),
+	inviteEmails: z.array(z.string().trim().toLowerCase().pipe(z.email())).max(MAX_TOPIC_INVITES),
 	// stored, staged, and prompt-derived Sources are combined into one array and limited to MAX_TOPIC_SOURCES
 	sources: z.array(updateTopicSource).max(MAX_TOPIC_SOURCES),
 })

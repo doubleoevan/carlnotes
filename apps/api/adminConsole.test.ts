@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test"
 import { restoreConnectionPool, stubConnectionPool, toSqliteRows } from "@carlnotes/db/connectionPoolStub"
 import { startOfUtcMonth } from "@carlnotes/db/quotas"
 import { restoreRedisClient, stubRedisClient } from "@carlnotes/db/redisClientStub"
-import { computeContributionCents, loadAdminTeams, loadAdminUsers } from "./adminConsole"
+import { computeContributionCents, loadAdminTeamRows, loadAdminUserRows } from "./adminConsole"
 import { toCountsByTeamId } from "./team/helpers"
 
 // each test writes through an in-memory Redis
@@ -46,7 +46,7 @@ test("the users table sums each owner's Inspections into the owner's Inspections
 	// two users without a LiteLLM key, the owner's month of Inspections, and nothing else
 	const sentQueries = stubConnectionPool(({ text }) => {
 		if (text.includes('from "inspections"')) {
-			return [["owner", "3.5"]]
+			return [["owner", 0, 0, 350, 350]]
 		}
 		// the users read, and an empty result for every other read
 		if (text.startsWith('select "id", "email"')) {
@@ -55,8 +55,8 @@ test("the users table sums each owner's Inspections into the owner's Inspections
 		return []
 	})
 
-	// read the users table
-	const userRows = await loadAdminUsers()
+	// read the two users' rows
+	const userRows = await loadAdminUserRows(["owner", "member"])
 
 	// the owner's column holds the sum, the member's holds none, and the sum does not read the topics table
 	expect(userRows.map((userRow) => [userRow.id, userRow.inspectionSpendCents])).toEqual([
@@ -66,26 +66,6 @@ test("the users table sums each owner's Inspections into the owner's Inspections
 	const inspectionSumQueries = sentQueries.filter(({ text }) => text.includes('from "inspections"'))
 	expect(inspectionSumQueries).toHaveLength(1)
 	expect(inspectionSumQueries[0]?.text).not.toContain('"topics"')
-})
-
-// the teams table counts a team's members and topics as the teams page does, its shared topics included
-test("the teams table's member and topic counts match the teams page's counts", async () => {
-	// one team with three active members, two topics it owns, and four topics shared with it, and no spend
-	const rowsByFromTable: Record<string, unknown[][]> = {
-		teams: [["team-1", "Team", false, "2026-11-01 00:00:00+00", null]],
-		team_members: [["team-1", 3]],
-		topics: [["team-1", 2]],
-		team_topics: [["team-1", 4]],
-	}
-	stubConnectionPool(({ text }) => rowsByFromTable[text.match(/ from "(\w+)"/)?.[1] ?? ""] ?? [])
-
-	// the row's counts are the teams page's counts
-	const [teamRow] = await loadAdminTeams()
-	expect(await toCountsByTeamId(["team-1"])).toEqual(new Map([["team-1", { memberCount: 3, topicCount: 6 }]]))
-	expect({ memberCount: teamRow?.memberCount, topicCount: teamRow?.topicCount }).toEqual({
-		memberCount: 3,
-		topicCount: 6,
-	})
 })
 
 // a team that owns topics A and B, with B also shared into it, and topic C shared in, with this month's scans and chat
@@ -121,19 +101,20 @@ function toTeamDatabase(): Database {
 	return teamDatabase
 }
 
-// a topic the team owns and also holds a shared row for counts once, and a topic shared in counts too
-test("the teams table counts each of a team's topics once", async () => {
+// a topic the team owns and also holds a shared row for counts once, and a topic shared in counts too, on both pages
+test("the teams table and the teams page count each of a team's topics once", async () => {
 	using teamDatabase = toTeamDatabase()
 	stubConnectionPool((sentQuery) => toSqliteRows(teamDatabase, sentQuery))
-	const [teamRow] = await loadAdminTeams()
-	expect(teamRow?.topicCount).toBe(3)
+	const [teamRow] = await loadAdminTeamRows(["team-1"])
+	expect(teamRow).toMatchObject({ memberCount: 1, topicCount: 3 })
+	expect(await toCountsByTeamId(["team-1"])).toEqual(new Map([["team-1", { memberCount: 1, topicCount: 3 }]]))
 })
 
 // a team's spend is its owned topics' scans and chat and its own room's chat, never a shared-in topic's
 test("the teams table's spend leaves out the topics shared into the team", async () => {
 	using teamDatabase = toTeamDatabase()
 	stubConnectionPool((sentQuery) => toSqliteRows(teamDatabase, sentQuery))
-	const [teamRow] = await loadAdminTeams()
+	const [teamRow] = await loadAdminTeamRows(["team-1"])
 	expect({ scanSpendCents: teamRow?.scanSpendCents, chatSpendCents: teamRow?.chatSpendCents }).toEqual({
 		scanSpendCents: 150,
 		chatSpendCents: 35,

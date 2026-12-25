@@ -1,6 +1,7 @@
 import type { SubscriptionRow } from "@carlnotes/contracts/activity"
 import type { ReactNode } from "react"
 import type { TableColumn } from "../components/DataTable"
+import type { TablePage } from "../hooks/useTablePage"
 import { toMonthYearLabel, toTopicOwnerName } from "./labels"
 
 // subscription tables start with the newest followed topic and share every other sort
@@ -16,6 +17,7 @@ export const subscriptionSortValues = {
  * Builds Activity's shared subscription columns and totals.
  */
 export function toTopicSubscriptionsTableColumns({
+	table,
 	subscriptions,
 	renderText,
 	renderName,
@@ -24,6 +26,8 @@ export function toTopicSubscriptionsTableColumns({
 	renderEmails,
 	renderRemove,
 }: {
+	// the server's page of the table with the counts over every row, or null for a table that holds every row
+	table: TablePage | null
 	subscriptions: SubscriptionRow[]
 	renderText: (text: string) => ReactNode
 	renderName: (row: SubscriptionRow) => ReactNode
@@ -34,8 +38,9 @@ export function toTopicSubscriptionsTableColumns({
 	renderRemove: (row: SubscriptionRow) => ReactNode
 }): TableColumn<SubscriptionRow>[] {
 	// count confirmed preferences across the complete set
-	const activeCount = subscriptions.filter((row) => row.isActive).length
-	const emailCount = subscriptions.filter((row) => row.isEmailEnabled).length
+	const rowCount = table?.pagination.rowCount ?? subscriptions.length
+	const activeCount = table?.activeCount ?? subscriptions.filter((row) => row.isActive).length
+	const emailCount = table?.emailOnCount ?? subscriptions.filter((row) => row.isEmailEnabled).length
 
 	// the Emails column, only for a table that renders its switch
 	const emailsColumns: TableColumn<SubscriptionRow>[] = renderEmails
@@ -46,7 +51,7 @@ export function toTopicSubscriptionsTableColumns({
 					width: 112,
 					tooltip: "Receive emails",
 					render: renderEmails,
-					footer: renderText(`${emailCount}/${subscriptions.length} on`),
+					footer: renderText(`${emailCount}/${rowCount} on`),
 				},
 			]
 		: []
@@ -64,7 +69,7 @@ export function toTopicSubscriptionsTableColumns({
 			label: "Active",
 			width: 112,
 			render: renderActive,
-			footer: renderText(`${activeCount}/${subscriptions.length} active`),
+			footer: renderText(`${activeCount}/${rowCount} active`),
 		},
 		...emailsColumns,
 		{ key: "remove", label: "", width: 56, isSortable: false, render: renderRemove },

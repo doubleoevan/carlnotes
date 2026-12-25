@@ -83,8 +83,13 @@ export const chatConversationQuery = z.object({
 	before: socialId.optional(),
 })
 
-// the chat room list's query, a flag that app version 0.1.0 sends and the list ignores
-export const chatRoomsQuery = z.object({ sharedMembers: z.literal("1").optional() })
+// the chat room list's query: the cursor of the older topic chat rooms, the topics the user has open, whose chat rooms
+// the first page lists however old they are, and a flag that app version 0.1.0 sends and the list ignores
+export const chatRoomsQuery = z.object({
+	cursor: z.string().max(512).optional(),
+	openTopicIds: z.string().max(512).optional(),
+	sharedMembers: z.literal("1").optional(),
+})
 
 // the chat room routes' queries: the page before a message id, the ids to preview, and the id to resume after
 export const chatRoomMessagesQuery = z.object({ before: z.string().optional() })

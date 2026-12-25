@@ -158,7 +158,8 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 			const readSnapshot = spyOn(inspectionSnapshot, "readInspectionSnapshot").mockResolvedValue(currentFiles)
 			// capture the planned work without using historical prices
 			const loadInspectionEstimateCentsSpy = spyOn(estimates, "loadInspectionEstimateCents").mockResolvedValue(500)
-			expect(await previewInspectionRead(topicId, charge.ownerId, false)).toMatchObject({
+			const readPreviewInput = { topicId, userId: charge.ownerId, includeFullInspection: false }
+			expect((await previewInspectionReadHere({ ...readPreviewInput, ownerFull: false }))?.quote).toMatchObject({
 				mode: "incremental",
 				changedBytes: 0,
 			})
@@ -168,7 +169,7 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 			loadInspectionEstimateCentsSpy
 				.mockResolvedValueOnce(500)
 				.mockRejectedValueOnce(new Error("unexpected second estimate"))
-			expect(await previewInspectionRead(topicId, charge.ownerId, true)).toMatchObject({
+			expect((await previewInspectionReadHere({ ...readPreviewInput, ownerFull: true }))?.quote).toMatchObject({
 				mode: "full",
 				estimateCents: 500,
 			})
@@ -186,7 +187,9 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 			readSnapshot.mockResolvedValue(new Map([...previousFiles, ["main.ts", changedText]]))
 			loadInspectionEstimateCentsSpy.mockReset()
 			loadInspectionEstimateCentsSpy.mockResolvedValue(500)
-			expect(await previewInspectionRead(topicId, charge.ownerId, false)).toMatchObject({ mode: "incremental" })
+			expect((await previewInspectionReadHere({ ...readPreviewInput, ownerFull: false }))?.quote).toMatchObject({
+				mode: "incremental",
+			})
 			const changedBytes = Buffer.byteLength(changedText)
 			expect(loadInspectionEstimateCentsSpy.mock.calls.at(-1)?.[2]).toMatchObject({
 				mode: "incremental",
@@ -198,7 +201,7 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 )
 
 test.skipIf(!isIsolatedInspectionDatabase)(
-	"a selection past the local preview limit is estimated on the inspections worker",
+	"a person's preview and a large selection are estimated on the inspections worker",
 	async () => {
 		await withInspectionFixture("performance", async ({ topicId, charge, commitSha }) => {
 			// measure a selection of 60 MB from the tree
@@ -209,25 +212,32 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 			const readSnapshot = spyOn(inspectionSnapshot, "readInspectionSnapshot").mockResolvedValue(repositoryFiles)
 
 			// the preview returns the worker's quote. this process reads no file
+			spyOn(aliases, "readInspectionAliasIdentity").mockResolvedValue("fixture")
 			const workerQuotes = { quote: { topicId, mode: "full", estimateCents: 900 } } as InspectionQuotes
 			const runOnWorker = spyOn(temporal, "runInspectionReadPreviewWorkflow").mockResolvedValue(workerQuotes)
-			const previewInput = { topicId, userId: charge.ownerId, ownerFull: false, includeFullInspection: false }
+			const previewInput = {
+				topicId,
+				userId: charge.ownerId,
+				ownerFull: false,
+				includeFullInspection: true,
+				isSmallSelection: true,
+			}
 			expect(await previewInspectionRead(topicId, charge.ownerId, false)).toBe(workerQuotes.quote)
-			expect(runOnWorker).toHaveBeenCalledWith(previewInput, 90_000)
+			expect(runOnWorker).toHaveBeenCalledWith(previewInput, 4_000)
 			expect(readSnapshot).not.toHaveBeenCalled()
 
 			// a scheduled preview has no request waiting and waits for the whole preview
 			await previewInspectionRead(topicId, null, false)
-			expect(runOnWorker).toHaveBeenLastCalledWith({ ...previewInput, userId: null }, 300_000)
+			const scheduledInput = { ...previewInput, userId: null, includeFullInspection: false, isSmallSelection: false }
+			expect(runOnWorker).toHaveBeenLastCalledWith(scheduledInput, 300_000)
 
 			// the worker reads the selection itself without measuring the selection or starting another worker preview
-			spyOn(aliases, "readInspectionAliasIdentity").mockResolvedValue("fixture")
 			spyOn(estimates, "loadInspectionEstimateCents").mockResolvedValue(500)
 			expect(await previewInspectionReadHere(previewInput)).toMatchObject({
 				quote: { mode: "full", estimateCents: 500 },
 			})
 			expect(readSnapshot).toHaveBeenCalledTimes(1)
-			expect(measureSelection).toHaveBeenCalledTimes(2)
+			expect(measureSelection).toHaveBeenCalledTimes(1)
 			expect(runOnWorker).toHaveBeenCalledTimes(2)
 		})
 	},

@@ -1,12 +1,13 @@
-import type { ActivityResponse } from "@carlnotes/contracts/activity"
 import {
 	type ActivitySectionsElements,
+	type ActivitySectionsPayload,
 	ActivitySections as SharedActivitySections,
 } from "@carlnotes/core/components/ActivitySections"
 import { AccordionSection } from "@/components/common/AccordionSection"
 import { AnchorLink } from "@/components/common/AnchorLink"
 import { Accordion } from "@/components/primitives/accordion"
 import { EmptyListCard } from "@/components/table/TableCard"
+import { TablePageFailedNotice } from "@/components/table/TablePageFailedNotice"
 import { TopicInvitesTable } from "@/components/table/TopicInvitesTable"
 import { TopicSubscriptionsTable } from "@/components/table/TopicSubscriptionsTable"
 import { SECTIONS_UNDER_AVATAR_HEADER_CLASS } from "@/lib/styleClasses"
@@ -16,10 +17,13 @@ import { SECTIONS_UNDER_AVATAR_HEADER_CLASS } from "@/lib/styleClasses"
  */
 export function ActivitySections({
 	activity,
+	viewedUserId,
 	isOwnView,
 	onReload,
 }: {
-	activity: Pick<ActivityResponse, "subscriptions" | "invites">
+	activity: ActivitySectionsPayload
+	// the user an admin reads, or undefined on the user's own page
+	viewedUserId?: string
 	// false for an admin reading another user's page, who sees disabled controls
 	isOwnView: boolean
 	onReload: () => void
@@ -27,6 +31,7 @@ export function ActivitySections({
 	return (
 		<SharedActivitySections
 			activity={activity}
+			viewedUserId={viewedUserId}
 			isOwnView={isOwnView}
 			renderSubscriptionsTable={(subscriptions) => (
 				<TopicSubscriptionsTable subscriptions={subscriptions} onReloadPage={onReload} isReadOnly={!isOwnView} />
@@ -60,4 +65,5 @@ export const ACTIVITY_SECTIONS_ELEMENTS: ActivitySectionsElements = {
 			{children}
 		</AnchorLink>
 	),
+	LoadFailed: TablePageFailedNotice,
 }

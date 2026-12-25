@@ -1,7 +1,9 @@
 import type { ActivityScan, OwnerTopic } from "@carlnotes/contracts/activity"
 import { DataTable } from "@carlnotes/core/components/DataTable"
+import { TablePageContext } from "@carlnotes/core/hooks/useTablePage"
 import { durationMsBetween, toDurationLabel } from "@carlnotes/core/lib/labels"
 import { scanSortValues, toTopicScansTableColumns } from "@carlnotes/core/lib/topicScansTableColumns"
+import { useContext } from "react"
 import { CoffeeLoading } from "@/components/branding/CoffeeLoading"
 import { Popover, PopoverCloseButton, PopoverContent, PopoverTrigger } from "@/components/primitives/popover"
 import { TopicScanRecap } from "@/components/topic/TopicScanRecap"
@@ -25,7 +27,9 @@ export function TopicScansTable({
 }) {
 	// sort and page the same rows as the native table
 	const { pageRows, sort, pagination } = usePaginatedRowSort({ rows: scans, valueByKey: scanSortValues })
+	const table = useContext(TablePageContext)
 	const columns = toTopicScansTableColumns({
+		table,
 		scans,
 		renderText: (text) => <span>{text}</span>,
 		renderTime: (scan) => <ScanNotesCell scan={scan} topic={topic} />,

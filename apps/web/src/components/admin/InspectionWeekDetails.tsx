@@ -3,7 +3,9 @@ import type { AdminInspectionRow, AdminInspectionWeekRow } from "@carlnotes/cont
 import { INSPECTION_KIND_NAMES } from "@carlnotes/contracts/inspections"
 import type { TableColumn } from "@carlnotes/core/components/DataTable"
 import { toCentsLabel } from "@carlnotes/core/lib/labels"
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
+import { toast } from "sonner"
+import { Button } from "@/components/primitives/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/primitives/dialog"
 import { DataTable } from "@/components/table/DataTable"
 import { STANDALONE_LINK_CLASS } from "@/lib/styleClasses"
@@ -39,14 +41,19 @@ const inspectionSortValues = {
 export function InspectionWeekDetails({ week: inspectionWeek }: { week: AdminInspectionWeekRow }) {
 	// ignore late results when an admin switches weeks
 	const [inspectionRows, setInspectionRows] = useState<AdminInspectionRow[] | null>(null)
+	const [nextCursor, setNextCursor] = useState<string | null>(null)
+	const [isLoadingMoreInspections, setIsLoadingMoreInspections] = useState(false)
 	const [hasInspectionLoadFailed, setInspectionLoadFailed] = useState(false)
 	const [openInspectionId, setOpenInspectionId] = useState<string | null>(null)
+	const currentWeekRef = useRef(inspectionWeek)
 	useEffect(() => {
+		currentWeekRef.current = inspectionWeek
 		let isInspectionRequestCurrent = true
 		fetchAdminInspections(inspectionWeek).then(
-			(loadedInspections) => {
+			(inspectionsPage) => {
 				if (isInspectionRequestCurrent) {
-					setInspectionRows(loadedInspections)
+					setInspectionRows(inspectionsPage.inspections)
+					setNextCursor(inspectionsPage.nextCursor)
 				}
 			},
 			() => {
@@ -59,6 +66,22 @@ export function InspectionWeekDetails({ week: inspectionWeek }: { week: AdminIns
 			isInspectionRequestCurrent = false
 		}
 	}, [inspectionWeek])
+
+	// add the week's next page under the loaded rows. a failed page keeps them and leaves the button to try again
+	async function handleShowMoreClick(cursor: string): Promise<void> {
+		setIsLoadingMoreInspections(true)
+		try {
+			const inspectionsPage = await fetchAdminInspections(inspectionWeek, cursor)
+			if (currentWeekRef.current === inspectionWeek) {
+				setInspectionRows((loadedRows) => [...(loadedRows ?? []), ...inspectionsPage.inspections])
+				setNextCursor(inspectionsPage.nextCursor)
+			}
+		} catch {
+			toast.error("Couldn’t load more inspections. Try again.")
+		} finally {
+			setIsLoadingMoreInspections(false)
+		}
+	}
 
 	// keep starts and costs visible even without call history
 	if (hasInspectionLoadFailed) {
@@ -178,6 +201,18 @@ export function InspectionWeekDetails({ week: inspectionWeek }: { week: AdminIns
 				initialSort={{ key: "started", isDescending: true }}
 				getRowId={(inspectionRow) => inspectionRow.id}
 			/>
+			{/* the week's older inspections */}
+			{nextCursor && (
+				<Button
+					variant="ghost"
+					size="sm"
+					className="justify-self-start"
+					disabled={isLoadingMoreInspections}
+					onClick={() => handleShowMoreClick(nextCursor)}
+				>
+					Show more inspections
+				</Button>
+			)}
 			{/* selected inspection */}
 			{selectedInspection && (
 				<Dialog open onOpenChange={() => setOpenInspectionId(null)}>

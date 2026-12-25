@@ -167,3 +167,29 @@ test("a failed batch that Redis could not put back is reported as lost", async (
 	expect(reportedMessages[1]).toBe("the sweep could not put a failed daily count batch back in Redis")
 	expect(reportErrorSpy.mock.calls[1]?.[2]).toEqual({ dailyCountRowCount: "1" })
 })
+
+test("a sweep takes the buffer a batch at a time, and a failed batch ends it with every count still buffered", async () => {
+	// 250 buffered views, which are three batches
+	stubRedisClient()
+	for (let i = 0; i < 250; i++) {
+		await addDailyView({ itemKind: "finding", itemId: `finding-${i}`, element: "u:user-1", place: null })
+	}
+	const takeSpy = spyOn(dailyCountBuffer, "takeDailyCountEntries")
+	spyOn(monitoring, "reportError").mockImplementation(() => {})
+	const insertState = { isFailing: true }
+	stubFailingViewCountInsert(insertState)
+
+	// the first batch fails, so the sweep takes no other
+	await saveDailyCounts()
+	expect(takeSpy).toHaveBeenCalledTimes(1)
+
+	// the next sweep takes batches of 100, 100, and 50, and empties the buffer
+	takeSpy.mockClear()
+	insertState.isFailing = false
+	await saveDailyCounts()
+	const takenBatches = await Promise.all(
+		takeSpy.mock.results.map(({ value }) => value as ReturnType<typeof takeDailyCountEntries>),
+	)
+	expect(takenBatches.map((takenBatch) => takenBatch?.length)).toEqual([100, 100, 50])
+	expect(await takeDailyCountEntries()).toEqual([])
+})

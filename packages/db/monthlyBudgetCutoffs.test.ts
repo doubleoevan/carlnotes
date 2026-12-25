@@ -1,10 +1,25 @@
 // monthly budget cutoff tests: each cutoff at its plan's share of the budget, an admin with and without a budget
 // override, and the cost of the daily scans left this month that sets the daily scans cutoff
-import { expect, test } from "bun:test"
+import { afterEach, expect, setSystemTime, test } from "bun:test"
 import { type MonthlyBudgetCutoffKind, toMonthlyBudgetCutoffs } from "@carlnotes/contracts/plans"
-import { ADMIN_USER_ACCESS_ROW } from "./connectionPoolStub"
-import { isMonthlyBudgetCutoffPassed, toDailyScanCentsLeft } from "./monthlyBudgetCutoffs"
+import {
+	ADMIN_USER_ACCESS_ROW,
+	PLUS_USER_ACCESS_ROW,
+	restoreConnectionPool,
+	stubConnectionPool,
+} from "./connectionPoolStub"
+import {
+	isMonthlyBudgetCutoffPassed,
+	loadDailyScansCutoffPassedByUserId,
+	toDailyScanCentsLeft,
+} from "./monthlyBudgetCutoffs"
 import { withSpendQueryRows } from "./quotaTestFixtures"
+
+// the connection pool's own query and the clock come back after each test
+afterEach(() => {
+	restoreConnectionPool()
+	setSystemTime()
+})
 
 // a plus user's budget is 1500 cents, so spoken questions stop at 600 cents and podcast episodes at 1125, and at 600
 // cents every later plus cutoff is still ahead. a premium user's full podcast episodes stop at 2450 of 3500. a free
@@ -99,4 +114,32 @@ test("a weekdays Topic counts only the weekdays left this month", () => {
 			now: new Date("2026-10-20T00:00:00Z"),
 		}),
 	).toBeCloseTo(168)
+})
+
+test("many users' daily scans cutoffs are read together, each from their own spend and daily Topics", async () => {
+	// twelve days are left in the month. two plus users have a daily Topic, and one who spent the budget has none
+	setSystemTime(new Date("2026-10-20T00:00:00.000Z"))
+	const userIds = ["user-under", "user-over", "user-without-daily"]
+	const sentQueries = stubConnectionPool(({ text }) => {
+		if (text.includes("billed_user_id")) {
+			return [
+				["user-over", 1500],
+				["user-without-daily", 1500],
+			]
+		}
+
+		// the two daily Topics, no Scan's cost, and every user's plan
+		if (text.startsWith('select "id", "owner_id", "frequency" from "topics"')) {
+			return userIds.slice(0, 2).map((userId) => [`${userId}-topic`, userId, "daily"])
+		}
+		return text.includes('from "users"') ? userIds.map((userId) => [userId, ...PLUS_USER_ACCESS_ROW]) : []
+	})
+
+	// only the user past the budget with a daily Topic is past the cutoff, in the same reads however many users there are
+	expect([...(await loadDailyScansCutoffPassedByUserId(userIds))]).toEqual([
+		["user-under", false],
+		["user-over", true],
+		["user-without-daily", false],
+	])
+	expect(sentQueries).toHaveLength(5)
 })

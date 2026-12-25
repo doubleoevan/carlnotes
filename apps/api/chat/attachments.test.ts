@@ -9,7 +9,7 @@ import * as store from "@carlnotes/db/store"
 import * as attach from "@carlnotes/pipeline/attach"
 import { toSignedInApp } from "../testSession"
 import * as attachmentExtraction from "./attachmentExtraction"
-import { chatAttachmentsRoute, storeTopicChatAttachments } from "./attachments"
+import { chatAttachmentsRoute, deleteChatAttachments, storeTopicChatAttachments } from "./attachments"
 import { toAttachmentsByChatTurnId } from "./chatAttachmentReads"
 
 // an attachment kind is validated: an image includes a data url and text includes text, never crossed
@@ -156,6 +156,26 @@ test("a kept pdf summarizes the text its chat turn read without extracting it ag
 	await storeTopicChatAttachments("user-1", "topic-1", "turn-1", [keptPdf], "sk-user")
 	expect(generateAttachmentContextSpy).toHaveBeenCalledWith("Carl's notes from the chat turn.", "sk-user")
 	expect(extractTextSpy).not.toHaveBeenCalled()
+})
+
+test("clearing a conversation's attachments records and deletes their rows without waiting for their objects", async () => {
+	// one file with a stored object and one shared text without, and object deletes that never finish
+	const sentQueries = stubConnectionPool(({ text }) =>
+		text.startsWith("select")
+			? [
+					["attachment-1", "chat/attachment-1.png"],
+					["attachment-2", null],
+				]
+			: [],
+	)
+	const deleteStoredObjectsSpy = spyOn(store, "deleteStoredObjects").mockReturnValue(new Promise<void>(() => {}))
+	await deleteChatAttachments("topic-1", "user-1")
+
+	// the key is recorded before the rows go, and only the stored object is deleted
+	const writeTexts = sentQueries.map(({ text }) => text).filter((text) => /^(insert|delete)/.test(text))
+	expect(writeTexts[0]).toStartWith('insert into "pending_object_deletions"')
+	expect(writeTexts[1]).toStartWith('delete from "chat_attachments"')
+	expect(deleteStoredObjectsSpy).toHaveBeenCalledWith(["chat/attachment-1.png"])
 })
 
 // a kept attachment another user owns, or none at all, reads as a missing one

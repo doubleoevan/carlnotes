@@ -3,6 +3,7 @@ import { expect, test } from "bun:test"
 import {
 	FIXED_SHARED_PATHS,
 	toEdgeCacheFailure,
+	toFirstSitemapPaths,
 	toOwnerSharedPaths,
 	toSharedPaths,
 	toSitemapPages,
@@ -34,6 +35,18 @@ test("the shared paths are the fixed ones and each listed page's page and page r
 		"/api/teams/team-1/page",
 		"/api/dashboards/teamDashboard/team-1/page",
 		"/api/status/topics/topic-1/scan",
+	])
+})
+
+// the index links the fixed pages and each kind of public page, and the check reads the first sitemap of each kind
+test("the first sitemap of each kind of public page is read", () => {
+	const sitemapNames = ["pages", "topics-1", "topics-2", "topic-posts-1"]
+	const sitemapElements = sitemapNames.map(
+		(name) => `<sitemap><loc>https://carlnotes.com/sitemaps/${name}.xml</loc></sitemap>`,
+	)
+	expect(toFirstSitemapPaths(`<sitemapindex>${sitemapElements.join("")}</sitemapindex>`)).toEqual([
+		"/sitemaps/topics-1.xml",
+		"/sitemaps/topic-posts-1.xml",
 	])
 })
 

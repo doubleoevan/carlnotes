@@ -9,7 +9,11 @@ import { topics } from "@carlnotes/db/schema/topics"
 import { recordPendingObjectDeletions } from "@carlnotes/db/store"
 import { clearVisitorPagesOfTopic } from "@carlnotes/db/visitorPageCaches"
 import { topicImageModel } from "@carlnotes/models/topicImageModel"
-import { purgeEdgeCacheTagsAndWait, toTopicImageCacheTag, toTopicPostCacheTag } from "@carlnotes/server/edgePurge"
+import {
+	purgeEdgeCacheTagsWithDeferredRetry,
+	toTopicImageCacheTag,
+	toTopicPostCacheTag,
+} from "@carlnotes/server/edgePurge"
 import { eq } from "drizzle-orm"
 import { toTopicPostImageObjectKeys } from "../topicImages/topicImageFiles"
 import {
@@ -170,7 +174,7 @@ export async function replaceTopicPostImage({
 		// the edge purge runs even if the visitor page clear fails
 		if (replacedImage.visibility === "public") {
 			const replacedFileTags = replacedImage.previousHash ? [toTopicImageCacheTag(replacedImage.topicId)] : []
-			await purgeEdgeCacheTagsAndWait(toTopicPostCacheTag(topicPostId), ...replacedFileTags)
+			await purgeEdgeCacheTagsWithDeferredRetry(toTopicPostCacheTag(topicPostId), ...replacedFileTags)
 		}
 	}
 	return true
@@ -228,7 +232,10 @@ export async function removeTopicPostImageUpload(topicPostId: string): Promise<b
 	} finally {
 		// purge a public topic's post page and image from the edge, even if the visitor pages fail to clear
 		if (removedUpload.visibility === "public") {
-			await purgeEdgeCacheTagsAndWait(toTopicPostCacheTag(topicPostId), toTopicImageCacheTag(removedUpload.topicId))
+			await purgeEdgeCacheTagsWithDeferredRetry(
+				toTopicPostCacheTag(topicPostId),
+				toTopicImageCacheTag(removedUpload.topicId),
+			)
 		}
 	}
 	return true

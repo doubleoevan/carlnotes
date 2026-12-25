@@ -4,10 +4,10 @@ import { TablePageContext } from "@carlnotes/core/hooks/useTablePage"
 import { RETRY_SENT_TEAM_INVITES, SENT_TEAM_INVITES_ERROR, useSentTeamInvites } from "@carlnotes/core/hooks/useTeams"
 import { TEAM_INVITES_TABLE_LABELS } from "@carlnotes/core/lib/sentInvitesTableColumns"
 import { CoffeeLoading } from "@/components/branding/CoffeeLoading"
-import { Button } from "@/components/primitives/button"
 import { TeamLink } from "@/components/team/TeamLink"
 import { type SentInviteRow, SentInvitesTable } from "./SentInvitesTable"
 import { TableCard } from "./TableCard"
+import { TablePageFailedNotice } from "./TablePageFailedNotice"
 
 export { TEAM_INVITES_TABLE_LABELS } from "@carlnotes/core/lib/sentInvitesTableColumns"
 
@@ -26,12 +26,7 @@ export function SentTeamInvitesTable({
 }) {
 	const { data: invites, retry, controls } = useSentTeamInvites(initialInvites, sentInviteCount)
 	const failure = retry && (
-		<p role="alert">
-			{SENT_TEAM_INVITES_ERROR}{" "}
-			<Button variant="link" aria-label={RETRY_SENT_TEAM_INVITES} onClick={retry}>
-				Try again
-			</Button>
-		</p>
+		<TablePageFailedNotice message={SENT_TEAM_INVITES_ERROR} retryLabel={RETRY_SENT_TEAM_INVITES} onRetry={retry} />
 	)
 	if (!invites) {
 		return (

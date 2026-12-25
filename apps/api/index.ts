@@ -8,7 +8,6 @@ import { runWithRequestMemo, runWithRowMemo } from "@carlnotes/db/requestMemo"
 import { FetchedSourceLimitError } from "@carlnotes/db/topicSourceCapacity"
 import { shutdownTelemetry, startTelemetry } from "@carlnotes/models/telemetry"
 import { shutdownAnalytics } from "@carlnotes/server/analytics"
-import { waitForPendingPurgeRetries } from "@carlnotes/server/edgePurge"
 import { reportError, shutdownMonitoring, startMonitoring } from "@carlnotes/server/monitoring"
 import { validatePersonalSourcesEmailSettings } from "@carlnotes/server/personalSourcesSettings"
 import { startRuntimeGauges } from "@carlnotes/server/runtimeGauges"
@@ -23,6 +22,7 @@ import { readApiExtraGauges } from "./apiGauges"
 import { appVersionGate } from "./appVersionGate"
 import { auth } from "./auth"
 import { PROVIDER_PHOTO_ORIGINS } from "./avatars"
+import { waitForBackgroundWork } from "./backgroundWork"
 import { defaultBodyLimit } from "./bodyLimit"
 import { trackBotFetches } from "./botAnalytics"
 import { DOCS_BUNDLE_ROOT, UI_CLIENT_ROOT } from "./bundlePaths"
@@ -357,10 +357,10 @@ async function flushProcess(): Promise<void> {
 
 // Start process-wide timers and signal handlers only for the API and web services.
 if (import.meta.main) {
-	// Report the replica's gauges each minute and drain requests and edge purge retries on deploy.
+	// Report the replica's gauges each minute and drain requests and background work on deploy.
 	startRuntimeGauges({ processName, readPoolGauges, readExtraGauges: readApiExtraGauges })
 	process.once("SIGTERM", () => {
-		const drainOptions = { ...readDrainSettings(), waitForBackgroundWork: waitForPendingPurgeRetries }
+		const drainOptions = { ...readDrainSettings(), waitForBackgroundWork }
 		void drain({ ...drainOptions, flush: flushProcess }).finally(() => process.exit(0))
 	})
 }

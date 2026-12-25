@@ -1,6 +1,7 @@
 // a Topic's public podcast feed and film feed, and each listener's own feeds at paths after a feed token.
 // a feed token is created on first use, checked against the listener's access, and deleted with that access
 
+import { gunzipSync, gzipSync } from "node:zlib"
 import {
 	type PodcastEpisodeFormat,
 	type PodcastFeedUrlResponse,
@@ -28,8 +29,9 @@ const PODCAST_FEED_CACHE_TTL_MS = 15 * 60 * 1000
 // how long a feed's etag and its modified time stay in Redis, so a rebuilt feed with the same etag keeps its time
 const PODCAST_FEED_VERSION_TTL_MS = 30 * DAY_MS
 
-// the most bytes of xml that a feed may have and still be cached in Redis. a larger feed is built for each request.
-// each listener's feed is cached under its own key, so this limit times the listeners bounds the feeds' memory
+// the most bytes that a feed's gzipped xml may take in base64 and still be cached in Redis, enough for thousands of
+// podcast episodes. a larger feed is built for each request. each listener's feed is cached under its own key, so this
+// limit times the listeners bounds the feeds' memory
 const MAX_CACHED_PODCAST_FEED_BYTES = 256 * 1024
 
 // how long a token's passing check stays in Redis. a feed works this long at most after its listener loses access
@@ -49,6 +51,9 @@ type PodcastFeedTokenListener = { topicId: string; userId: string }
 
 // a rendered feed with the etag and the modified time that a conditional request compares
 export type RenderedPodcastFeed = { xml: string; etag: string; lastModifiedMs: number }
+
+// a rendered feed as Redis stores it, with its xml compressed
+type StoredPodcastFeed = Omit<RenderedPodcastFeed, "xml"> & { gzippedXml: string }
 
 // the Topic, the listener whose own feed to build, or null for the public feed, and the feed's format, audio by default
 type LoadRenderedPodcastFeedOptions = {
@@ -193,8 +198,8 @@ export async function loadPodcastFeedTokenListener(podcastFeedToken: string): Pr
 }
 
 /**
- * Loads a Topic's rendered podcast feed or film feed from Redis, or builds the feed and caches it if its xml is within
- * the byte limit. The film feed lists only the podcast episodes with a ready film.
+ * Loads a Topic's rendered podcast feed or film feed from Redis, or builds the feed and caches it if its gzipped xml is
+ * within the byte limit as base64 text. The film feed lists only the podcast episodes with a ready film.
  */
 export async function loadRenderedPodcastFeed({
 	topic,
@@ -212,9 +217,10 @@ export async function loadRenderedPodcastFeed({
 		listenerUserId: listener?.userId ?? null,
 		format,
 	})
-	const cachedPodcastFeed = shouldBypassFeedCache ? null : await readRedisJson<RenderedPodcastFeed>(podcastFeedCacheKey)
-	if (cachedPodcastFeed) {
-		return cachedPodcastFeed
+	const storedPodcastFeed = shouldBypassFeedCache ? null : await readRedisJson<StoredPodcastFeed>(podcastFeedCacheKey)
+	if (storedPodcastFeed) {
+		const { gzippedXml, etag, lastModifiedMs } = storedPodcastFeed
+		return { xml: gunzipSync(Buffer.from(gzippedXml, "base64")).toString(), etag, lastModifiedMs }
 	}
 
 	// the podcast episodes that the listener may listen to, newest first.
@@ -256,11 +262,15 @@ export async function loadRenderedPodcastFeed({
 			: builtPodcastFeed.lastModifiedMs
 	const renderedPodcastFeed = { ...builtPodcastFeed, lastModifiedMs }
 
-	// save the etag with its modified time, and cache a feed whose xml is no larger than the limit
+	// save the etag with its modified time
 	const podcastFeedVersion = { etag: renderedPodcastFeed.etag, lastModifiedMs }
 	await saveRedisJson({ key: podcastFeedVersionKey, value: podcastFeedVersion, ttlMs: PODCAST_FEED_VERSION_TTL_MS })
-	if (Buffer.byteLength(renderedPodcastFeed.xml) <= MAX_CACHED_PODCAST_FEED_BYTES) {
-		await saveRedisJson({ key: podcastFeedCacheKey, value: renderedPodcastFeed, ttlMs: PODCAST_FEED_CACHE_TTL_MS })
+
+	// cache a feed whose gzipped xml fits the limit in base64
+	const gzippedXml = gzipSync(renderedPodcastFeed.xml).toString("base64")
+	if (gzippedXml.length <= MAX_CACHED_PODCAST_FEED_BYTES) {
+		const cachedPodcastFeed: StoredPodcastFeed = { ...podcastFeedVersion, gzippedXml }
+		await saveRedisJson({ key: podcastFeedCacheKey, value: cachedPodcastFeed, ttlMs: PODCAST_FEED_CACHE_TTL_MS })
 	}
 	return renderedPodcastFeed
 }

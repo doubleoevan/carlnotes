@@ -1,7 +1,7 @@
-import { fetchProfile } from "@carlnotes/client/profileClient"
 import type { ProfileResponse } from "@carlnotes/contracts/profilePage"
 import { type ComponentType, type ReactNode, useEffect, useRef, useState } from "react"
-import { sendProfileOrderMoves, toProfileRankDialogItems } from "../lib/profileSections"
+import { useProfileRankItems } from "../hooks/useProfileRankItems"
+import { sendProfileOrderMoves } from "../lib/profileSections"
 import {
 	type FeaturedOrderMove,
 	type RankDialogLabels,
@@ -34,7 +34,13 @@ export type RankDialogElements = {
 	Frame: ComponentType<{ title: string; removeConfirm: ReactNode; onClose: () => void; children: ReactNode }>
 	List: ComponentType<{ children: ReactNode }>
 	Row: ComponentType<RankDialogRowProps>
-	AddPicker: ComponentType<{ label: string; addableItems: RankedItem[]; onAdd: (addedItem: RankedItem) => void }>
+	AddPicker: ComponentType<{
+		label: string
+		addableItems: RankedItem[]
+		onAdd: (addedItem: RankedItem) => void
+		// the picker's list scrolled to its end. absent once every item has loaded
+		onEndReached?: () => void
+	}>
 	EmptyText: ComponentType<{ children: string }>
 	Footer: ComponentType<{ isSaving: boolean; onCancel: () => void; onSave: () => void }>
 	RemoveConfirm: ComponentType<{ title: string; text: string; onConfirm: () => void; onClose: () => void }>
@@ -50,6 +56,8 @@ type RankDialogProps = {
 	// every item the dialog may add, featured or not, and the most rows the order holds
 	candidateItems?: RankedItem[]
 	limit?: number
+	// load more candidates. absent while they load, after a failed load, and once all have loaded
+	onLoadMoreCandidates?: () => void
 	onSave: (featuredOrderMoves: FeaturedOrderMove[]) => Promise<void>
 	onClose: () => void
 	elements: RankDialogElements
@@ -67,6 +75,7 @@ export function RankDialog({
 	isPageItemFeatured = false,
 	candidateItems = [],
 	limit,
+	onLoadMoreCandidates,
 	onSave,
 	onClose,
 	elements,
@@ -164,6 +173,14 @@ export function RankDialog({
 	const addableItems = isUnderLimit
 		? candidateItems.filter((candidateItem) => !rankedItems.some((rankedItem) => rankedItem.id === candidateItem.id))
 		: []
+
+	// the picker hides with nothing to add, so load more once every candidate loaded so far is in the order
+	const hasAddedAllCandidates = isUnderLimit && addableItems.length === 0
+	useEffect(() => {
+		if (hasAddedAllCandidates) {
+			onLoadMoreCandidates?.()
+		}
+	}, [hasAddedAllCandidates, onLoadMoreCandidates])
 	return (
 		<Frame
 			title={labels.title}
@@ -203,6 +220,7 @@ export function RankDialog({
 				<AddPicker
 					label={labels.addLabel}
 					addableItems={addableItems}
+					onEndReached={onLoadMoreCandidates}
 					onAdd={(addedItem) => setRankedItems((currentOrder) => [...currentOrder, addedItem])}
 				/>
 			)}
@@ -216,80 +234,78 @@ export function RankDialog({
 type ProfileRankDialogProps = {
 	userId: string
 	rankedNoun: RankedNoun
-	pageItem: RankedItem
-	onSaved?: () => void
-	// a profile that did not load, or a move the api rejected
+	// the page's own item, absent on the profile page, which offers every item alike
+	pageItem?: RankedItem
+	// the profile, if the page already holds it
+	profile?: ProfileResponse
+	// a save, whether the api applied every move or rejected one
+	onSaveSettled?: () => Promise<void>
+	// rows that did not load, or a move the api rejected
 	onError: () => void
 	onClose: () => void
 	elements: RankDialogElements
 }
 
 /**
- * The rank dialog of a person's own featured profile items, opened from the page of one of their topics, podcast episodes, or
- * Topic Posts. It reads the profile's featured items first, then offers the page's item a place among them.
+ * The rank dialog of a person's own featured profile items, opened from their profile page or from the page of one of
+ * their topics, podcast episodes, or Topic Posts. It loads the featured items first, then offers the page's item a
+ * place among them. The picker loads more topics or Topic Posts as it scrolls.
  */
 export function ProfileRankDialog({
 	userId,
 	rankedNoun,
 	pageItem,
-	onSaved,
+	profile,
+	onSaveSettled,
 	onError,
 	onClose,
 	elements,
 }: ProfileRankDialogProps) {
-	const [profile, setProfile] = useState<ProfileResponse | null>(null)
+	const { profileRankItems, isLoadFailed, loadMoreChoices, reloadChoices } = useProfileRankItems({
+		userId,
+		rankedNoun,
+		profile,
+	})
 
-	// the handlers the load reads, which a new render replaces without reloading the profile
+	// the handlers a failed load calls, which a new render replaces without calling them again
 	const handlersRef = useRef({ onError, onClose })
 	handlersRef.current = { onError, onClose }
 
-	// read the person's profile once. a profile that does not load closes the dialog
+	// rows that do not load close the dialog
 	useEffect(() => {
-		let isCurrent = true
-		fetchProfile(userId)
-			.then((fetchedProfile) => {
-				if (!fetchedProfile) {
-					throw new Error("the profile is missing")
-				}
-				if (isCurrent) {
-					setProfile(fetchedProfile)
-				}
-			})
-			.catch(() => {
-				if (isCurrent) {
-					handlersRef.current.onError()
-					handlersRef.current.onClose()
-				}
-			})
-		return () => {
-			isCurrent = false
+		if (isLoadFailed) {
+			handlersRef.current.onError()
+			handlersRef.current.onClose()
 		}
-	}, [userId])
-	if (!profile) {
+	}, [isLoadFailed])
+	if (!profileRankItems) {
 		return null
 	}
 
 	// the page's item joins the order if it is featured already or the featured items are under their limit, which Topic Posts do
 	// not have. a full profile adds it from the picker once a featured item is removed
-	const { featuredItems, candidateItems, limit } = toProfileRankDialogItems(rankedNoun, profile)
-	const isPageItemFeatured = featuredItems.some((featuredItem) => featuredItem.id === pageItem.id)
+	const { featuredItems, candidateItems, limit } = profileRankItems
+	const isPageItemFeatured = featuredItems.some((featuredItem) => featuredItem.id === pageItem?.id)
 	const hasPageItem = isPageItemFeatured || limit === undefined || featuredItems.length < limit
 
-	// send the moves, and report a rejected one, which keeps the dialog open
+	// send the moves, and report a rejected one, which keeps the dialog open. the choices load again either way
 	const handleSave = async (featuredOrderMoves: FeaturedOrderMove[]): Promise<void> => {
 		try {
 			await sendProfileOrderMoves(rankedNoun, featuredOrderMoves)
 		} catch (error) {
 			onError()
 			throw error
+		} finally {
+			reloadChoices()
+			await onSaveSettled?.()
 		}
-		onSaved?.()
 	}
 	return (
 		<RankDialog
 			labels={toProfileRankDialogLabels(rankedNoun)}
 			featuredItems={featuredItems}
 			candidateItems={candidateItems}
+			onLoadMoreCandidates={loadMoreChoices}
 			limit={limit}
 			pageItem={hasPageItem ? pageItem : undefined}
 			isPageItemFeatured={isPageItemFeatured}

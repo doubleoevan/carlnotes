@@ -1,13 +1,14 @@
 // report tests: the daily rate limit window in Redis, the rejection of the report past the fiftieth, a refunded report, a chat
 // message report stored and mailed with its author blocked, a message in a room the sender is not in rejected, and a
 // comment's hot take flag event
-import { afterEach, expect, mock, spyOn, test } from "bun:test"
+import { afterEach, expect, type Mock, mock, spyOn, test } from "bun:test"
 import { DAY_MS } from "@carlnotes/contracts/time"
 import { restoreConnectionPool, stubConnectionPool, toTableRow } from "@carlnotes/db/connectionPoolStub"
 import * as redisRateLimits from "@carlnotes/db/redisRateLimits"
 import { chatRoomMessages } from "@carlnotes/db/schema/chat"
 import * as emails from "@carlnotes/emails/email"
 import * as analytics from "@carlnotes/server/analytics"
+import * as monitoring from "@carlnotes/server/monitoring"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
 import { toJsonRequest, toSignedInApp } from "../testSession"
 import { canReport, flagContent, flagContentRoute, refundReport } from "./flagContent"
@@ -59,6 +60,16 @@ function toReportQueryRows(isMember: boolean) {
 	}
 }
 
+// stub an email that never finishes sending, with a promise that resolves once the send starts
+function stubUnfinishedEmail(): { sendEmailSpy: Mock<typeof emails.sendEmail>; emailStarted: Promise<void> } {
+	const emailStart = Promise.withResolvers<void>()
+	const sendEmailSpy = spyOn(emails, "sendEmail").mockImplementation(() => {
+		emailStart.resolve()
+		return new Promise<boolean>(() => {})
+	})
+	return { sendEmailSpy, emailStarted: emailStart.promise }
+}
+
 // the fiftieth report of a day is allowed and the next is rejected. the reports count under the user's Redis key for
 // a day
 test("a user reads whether they reported a subject", async () => {
@@ -95,10 +106,10 @@ test("a refund lowers the count on the user's key", async () => {
 test("a room message report is stored, blocks its author, and is mailed", async () => {
 	Bun.env.SUPPORT_EMAIL = "support@carlnotes.test"
 	spyOn(redisRateLimits, "incrementRateLimitWindow").mockResolvedValue({ count: 1, resetAt: 0 })
-	const sendEmailSpy = spyOn(emails, "sendEmail").mockResolvedValue(true)
+	const { sendEmailSpy, emailStarted } = stubUnfinishedEmail()
 	const sentQueries = stubConnectionPool(toReportQueryRows(true))
 
-	// the report, with the author blocked in the same submission
+	// the report, with the author blocked in the same submission. the response does not wait for the email
 	const response = await toSignedInApp(flagContentRoute, "user-1").request(
 		"/flag-content",
 		toJsonRequest({ subjectKind: "chatMessage", subjectId: "42", reason: "insults", shouldBlockAuthor: true }),
@@ -111,14 +122,38 @@ test("a room message report is stored, blocks its author, and is mailed", async 
 		expect.arrayContaining(["chatMessage", "42", "user-2", "user-1", "insults"]),
 	)
 
-	// the user block, and the email with the console link
+	// the user block
 	const insertUserBlockQuery = sentQueries.find((sentQuery) => sentQuery.text.startsWith('insert into "user_blocks"'))
 	expect(insertUserBlockQuery?.values).toEqual(expect.arrayContaining(["user-1", "user-2"]))
+
+	// the email starts in the background
+	await emailStarted
 	expect(sendEmailSpy).toHaveBeenCalledTimes(1)
 	const sentEmail = sendEmailSpy.mock.calls[0]?.[0]
 	expect(sentEmail?.to).toBe("support@carlnotes.test")
 	expect(sentEmail?.subject).toContain("chat message reported")
 	expect(sentEmail?.emailContent).toContain("/admin?report=report-1")
+})
+
+// an email that throws an error leaves the report accepted and stored, and the error is reported
+test("a report whose email fails is still accepted, and the failure is reported", async () => {
+	Bun.env.SUPPORT_EMAIL = "support@carlnotes.test"
+	spyOn(redisRateLimits, "incrementRateLimitWindow").mockResolvedValue({ count: 1, resetAt: 0 })
+	const decrementRateLimitWindowSpy = spyOn(redisRateLimits, "decrementRateLimitWindow").mockResolvedValue(undefined)
+	const sendEmailError = new Error("no mailer")
+	spyOn(emails, "sendEmail").mockRejectedValue(sendEmailError)
+	stubConnectionPool(toReportQueryRows(true))
+
+	// the reported error, once the email fails
+	const errorReported = Promise.withResolvers<unknown>()
+	spyOn(monitoring, "reportError").mockImplementation((error) => errorReported.resolve(error))
+	const response = await toSignedInApp(flagContentRoute, "user-1").request(
+		"/flag-content",
+		toJsonRequest({ subjectKind: "chatMessage", subjectId: "42", reason: "insults" }),
+	)
+	expect(response.status).toBe(200)
+	expect(await errorReported.promise).toBe(sendEmailError)
+	expect(decrementRateLimitWindowSpy).not.toHaveBeenCalled()
 })
 
 // a message in a room the sender is not a member of is rejected as not found, stores nothing, and mails nothing

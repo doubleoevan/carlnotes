@@ -9,7 +9,8 @@ import {
 	stubConnectionPool,
 } from "@carlnotes/db/connectionPoolStub"
 import { activityRoute, loadActivity, loadInvitedTopicSubscriptions, toSubscriptionRows } from "./activity"
-import { toActivityTopics, toCents } from "./activityTopics"
+import { toCents } from "./activityScans"
+import { toActivityTopics } from "./activityTopics"
 import { toSignedInApp } from "./testSession"
 
 // the owner every owned topic row names
@@ -29,7 +30,7 @@ test("toCents converts the dollars string and zeroes malformed values", () => {
 })
 
 // each owned topic includes its month scan count, cost sum, and subtable rows
-test("toActivityTopics groups scans per topic and sums their cents", () => {
+test("toActivityTopics groups the newest scans per topic and shows the month's totals", () => {
 	const topicRows = [
 		{
 			id: "t1",
@@ -84,10 +85,17 @@ test("toActivityTopics groups scans per topic and sums their cents", () => {
 		},
 	]
 	// only the first topic has subscribers, so the second proves a missing count reads as zero
-	const [agents, quiet] = toActivityTopics({ topicRows, scanRows, subscriberCountByTopic: new Map([["t1", 3]]) })
+	const [agents, quiet] = toActivityTopics({
+		topicRows,
+		scanRows,
+		scanTotalsByTopic: new Map([["t1", { scanCount: 60, foundCount: 700, keptCount: 90, costCents: 35 }]]),
+		subscriberCountByTopic: new Map([["t1", 3]]),
+	})
 
-	// the topic with scans counts them and sums their cost in cents
-	expect(agents?.monthScanCount).toBe(2)
+	// the topic's figures count every scan of the month, past the newest ones the row holds
+	expect(agents?.monthScanCount).toBe(60)
+	expect(agents?.monthFoundCount).toBe(700)
+	expect(agents?.monthKeptCount).toBe(90)
 	expect(agents?.subscriberCount).toBe(3)
 	expect(quiet?.subscriberCount).toBe(0)
 	expect(agents?.monthCostCents).toBe(35)
@@ -150,6 +158,7 @@ test("toActivityTopics and toSubscriptionRows include each topic's latest podcas
 	const [ownedTopicWithEpisode, ownedTopicWithoutEpisode] = toActivityTopics({
 		topicRows: [ownedTopicRow("t1"), ownedTopicRow("t2")],
 		scanRows: [],
+		scanTotalsByTopic: new Map(),
 		subscriberCountByTopic: new Map(),
 		latestPodcastEpisodeByTopic,
 	})
@@ -196,46 +205,24 @@ function toOwnerAndTeamColumns(topicId: string, memberUserId: string | null): un
 		: [...ownerColumns, "team-private", "Back room", null, false, memberUserId]
 }
 
-// the subscriptions query's row and the invites query's row for one topic each, and every other query empty but the
-// user's verified address
+// one page of the followed topics, with a subscription's row and a pending invitation's, and every other query empty
+// but the user's verified address
 function stubSubscriptionAndInviteRows(memberUserId: string | null): SentQuery[] {
 	return stubConnectionPool(({ text }) => {
 		// the user's verified address, which the pending invitations read needs
 		if (text.includes('"email_verified"')) {
 			return [["someone@example.com", true]]
 		}
-		// a subscription to the public team's topic
-		if (text.includes('from "subscriptions" inner join "topics"')) {
-			return [
-				[
-					"topic-public",
-					"Espresso",
-					...toOwnerAndTeamColumns("topic-public", memberUserId),
-					"public",
-					null,
-					"2026-07-01 00:00:00+00",
-					true,
-					true,
-					null,
-				],
-			]
+		if (!text.includes('"subscribed_and_invited_topics" inner join "topics"')) {
+			return []
 		}
-		// a pending invitation to the private team's topic
-		if (text.includes('from "invites" inner join "topics" on "topics"."id"')) {
-			return [
-				[
-					"invite-1",
-					"topic-private",
-					"Pour over",
-					...toOwnerAndTeamColumns("topic-private", memberUserId),
-					"private",
-					null,
-					"2026-07-02 00:00:00+00",
-					null,
-				],
-			]
-		}
-		return []
+		// a subscription to the public team's topic, and a pending invitation to the private team's
+		const subscribedColumns = ["public", null, "2026-07-02 00:00:00+00", true, true, null]
+		const invitedColumns = ["private", null, "2026-07-01 00:00:00+00", false, false, "invite-1"]
+		return [
+			["topic-public", "Espresso", ...toOwnerAndTeamColumns("topic-public", memberUserId), ...subscribedColumns],
+			["topic-private", "Pour over", ...toOwnerAndTeamColumns("topic-private", memberUserId), ...invitedColumns],
+		]
 	})
 }
 
@@ -249,7 +236,7 @@ test("loadActivity names a private team on a subscription row only for its activ
 		{ topicId: "topic-private", team: null },
 	])
 
-	// an active member sees the private team, and both queries join the membership on the user's active row
+	// an active member sees the private team, and the query joins the membership on the user's active row
 	const sentQueries = stubSubscriptionAndInviteRows("user-1")
 	const memberActivity = await loadActivity("user-1", "user-1")
 	expect(memberActivity.subscriptions.map(({ topicId, team }) => ({ topicId, team }))).toEqual([
@@ -258,7 +245,7 @@ test("loadActivity names a private team on a subscription row only for its activ
 	])
 	const membershipJoin =
 		'left join "team_members" on ("team_members"."team_id" = "teams"."id" and "team_members"."user_id" = $'
-	expect(sentQueries.filter(({ text }) => text.includes(membershipJoin))).toHaveLength(2)
+	expect(sentQueries.filter(({ text }) => text.includes(membershipJoin))).toHaveLength(1)
 })
 
 // another user's activity is a private read, so a non-admin reads it as missing
@@ -267,4 +254,30 @@ test("a non-admin asking for another user's activity gets a 404", async () => {
 	const response = await toSignedInApp(activityRoute, "user-1").request("/activity?userId=user-2")
 	expect(response.status).toBe(404)
 	expect(await response.json()).toEqual({ error: "not found" })
+})
+
+// a table's page asks the database for that page alone, in the table's order
+test("an Activity table's page is ordered and limited in the query", async () => {
+	const sentQueries = stubConnectionPool(() => [])
+	const activityApp = toSignedInApp(activityRoute, "user-1")
+	const tableQueryString = "page=2&pageSize=10&sortKey=name&descending=1"
+
+	// the followed topics and the sent invites each read ten rows past the first twenty
+	expect(await (await activityApp.request(`/activity/subscriptions?${tableQueryString}`)).json()).toEqual({
+		subscriptions: [],
+	})
+	expect(await (await activityApp.request("/activity/invites?page=2&pageSize=10")).json()).toEqual({ invites: [] })
+	const pageQueries = sentQueries.filter(({ text }) => text.includes(" limit $"))
+	expect(pageQueries.map(({ values }) => values.slice(-2))).toEqual([
+		[10, 20],
+		[10, 20],
+	])
+	expect(pageQueries[0]?.text).toContain('order by lower("topics"."name" collate "und-x-icu") desc')
+})
+
+// what a scan cost is the owner's and an admin's to read
+test("a topic's month scans are missing to anyone but its owner and an admin", async () => {
+	stubConnectionPool(({ text }) => (text.includes('from "topics"') ? [["owner-1"]] : [FREE_USER_ACCESS_ROW]))
+	const response = await toSignedInApp(activityRoute, "user-1").request("/activity/topics/topic-1/scans")
+	expect(response.status).toBe(404)
 })

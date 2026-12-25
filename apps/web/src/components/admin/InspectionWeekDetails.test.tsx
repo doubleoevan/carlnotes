@@ -1,29 +1,67 @@
 import { expect, spyOn, test } from "bun:test"
 import * as billing from "@carlnotes/client/billingClient"
-import type { AdminInspectionWeekRow } from "@carlnotes/contracts/admin"
+import type { AdminInspectionRow, AdminInspectionWeekRow } from "@carlnotes/contracts/admin"
+import { act } from "react"
 import { renderTestHook, waitForHook } from "@/lib/hookTestHarness"
 import { InspectionWeekDetails } from "./InspectionWeekDetails"
 
+// one failed Inspection of a deleted Topic, in a week of three
+const FAILED_INSPECTION: AdminInspectionRow = {
+	id: "inspected",
+	topicName: null,
+	startedAt: "2026-12-14T01:00:00Z",
+	trigger: "manual",
+	readMode: "full",
+	status: "failed",
+	costCents: 0,
+}
+const PERFORMANCE_WEEK: AdminInspectionWeekRow = {
+	weekStart: "2026-12-14",
+	inspectionKind: "performance",
+	inspectionCount: 3,
+	costCents: 0,
+	falsePositiveShare: null,
+	confirmedFixedShare: null,
+	measurements: [],
+}
+
+test("Show more inspections adds the week's next page under the first and leaves with the last page", async () => {
+	const fetchAdminInspectionsSpy = spyOn(billing, "fetchAdminInspections").mockImplementation(async (_week, cursor) =>
+		cursor
+			? { inspections: [{ ...FAILED_INSPECTION, id: "older", topicName: "Older topic" }], nextCursor: null }
+			: { inspections: [{ ...FAILED_INSPECTION, topicName: "Newer topic" }], nextCursor: "after-newer" },
+	)
+	const weekDetailsView = await renderTestHook(
+		() => PERFORMANCE_WEEK,
+		(currentWeek) => <InspectionWeekDetails week={currentWeek} />,
+	)
+	try {
+		// the first page has the button, which asks for the page after its cursor
+		const findShowMoreButton = (): HTMLButtonElement | undefined =>
+			Array.from(weekDetailsView.container.querySelectorAll("button")).find(
+				(button) => button.textContent === "Show more inspections",
+			)
+		await waitForHook(() => findShowMoreButton() !== undefined)
+		await act(async () => findShowMoreButton()?.click())
+		await waitForHook(() => weekDetailsView.container.textContent?.includes("Older topic") ?? false)
+
+		// both pages show, and no page follows the last
+		expect(fetchAdminInspectionsSpy.mock.calls.map(([, cursor]) => cursor)).toEqual([undefined, "after-newer"])
+		expect(weekDetailsView.container.textContent).toContain("Newer topic")
+		expect(findShowMoreButton()).toBeUndefined()
+	} finally {
+		await weekDetailsView.close()
+		fetchAdminInspectionsSpy.mockRestore()
+	}
+})
+
 test("an expanded week shows actual means with independent samples, byte units and a missing value", async () => {
-	// Keep a deleted Topic in a failed Inspection's totals.
-	const fetchAdminInspectionsSpy = spyOn(billing, "fetchAdminInspections").mockResolvedValue([
-		{
-			id: "inspected",
-			topicName: null,
-			startedAt: "2026-12-14T01:00:00Z",
-			trigger: "manual",
-			readMode: "full",
-			status: "failed",
-			costCents: 0,
-		},
-	])
+	const fetchAdminInspectionsSpy = spyOn(billing, "fetchAdminInspections").mockResolvedValue({
+		inspections: [FAILED_INSPECTION],
+		nextCursor: null,
+	})
 	const inspectionWeek: AdminInspectionWeekRow = {
-		weekStart: "2026-12-14",
-		inspectionKind: "performance",
-		inspectionCount: 3,
-		costCents: 0,
-		falsePositiveShare: null,
-		confirmedFixedShare: null,
+		...PERFORMANCE_WEEK,
 		measurements: [
 			{ name: "peakResidentBytes", mean: 67108864, samples: 1 },
 			{ name: "filesParsed", mean: 0, samples: 2 },

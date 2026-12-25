@@ -70,7 +70,7 @@ function toPendingObjectDeletionInserts(sentQueries: SentQuery[]): SentQuery[] {
 }
 
 // a team the user led alone is deleted with the request, its chat room attachment and avatar keys recorded in the
-// deleting transaction, their objects deleted after it, and its avatar and Team Dashboard purged from the edge
+// deleting transaction for the sweep to delete, and its avatar and Team Dashboard purged from the edge
 test("a close deletes a solo team with its chat room attachments and avatar", async () => {
 	// the purge on, no configured Redis, a user leading one team alone, and the console quiet
 	delete Bun.env.REDIS_URL
@@ -95,16 +95,13 @@ test("a close deletes a solo team with its chat room attachments and avatar", as
 		return toClosingUserRows({ text })
 	})
 
-	// the close starts, both keys are recorded, and both objects are deleted together
+	// the close starts, and both keys are recorded without a wait on the bucket
 	expect(await startAccountClose("user-1", "user-1", TEST_ANALYTICS_PROPERTIES)).toBe("started")
 	const pendingObjectDeletionInserts = toPendingObjectDeletionInserts(sentQueries)
 	expect(pendingObjectDeletionInserts.flatMap(({ values }) => values)).toEqual(
 		expect.arrayContaining(["topics/t1/room-attachments/r1/notes.pdf", "avatars/teams/team-1/9c1b.webp"]),
 	)
-	expect(deleteStoredObjectsSpy.mock.calls[0]?.[0]).toEqual([
-		"topics/t1/room-attachments/r1/notes.pdf",
-		"avatars/teams/team-1/9c1b.webp",
-	])
+	expect(deleteStoredObjectsSpy).not.toHaveBeenCalled()
 
 	// the team's avatar and Team Dashboard leave the edge
 	expect(toPurgedTags(fetchSpy)).toEqual(

@@ -2,7 +2,7 @@ import { authClient } from "@carlnotes/client/authClient"
 import type { ChatRoom } from "@carlnotes/contracts/chat"
 import { toTeamPath, toTopicPath } from "@carlnotes/contracts/seo"
 import { useCommentMentionsLoad } from "@carlnotes/core/hooks/useCommentMentionsLoad"
-import { reloadChatRooms, useUpdateBadges } from "@carlnotes/core/hooks/useUpdateBadges"
+import { useUpdateBadges } from "@carlnotes/core/hooks/useUpdateBadges"
 import {
 	toChatRoomMenuOrder,
 	toPrivateChatId,
@@ -11,19 +11,14 @@ import {
 	toPrivateChatPage,
 } from "@carlnotes/core/lib/chatConversations"
 import { VISITOR_CHAT_COPY } from "@carlnotes/core/lib/chatCopy"
-import { activateChatAccount } from "@carlnotes/core/stores/chatConversationStore"
-import {
-	setChatRooms,
-	toFirstChatMention,
-	useAllChatMentions,
-	useChatRooms,
-} from "@carlnotes/core/stores/chatRoomStore"
+import { toFirstChatMention, useAllChatMentions, useChatRooms } from "@carlnotes/core/stores/chatRoomStore"
 import { useChatTopicPost } from "@carlnotes/core/stores/topicPostChatStore"
 import { useLocation, useNavigate } from "@tanstack/react-router"
-import { lazy, Suspense, useCallback, useEffect, useState } from "react"
+import { lazy, Suspense, useCallback, useEffect } from "react"
 import { Button } from "@/components/primitives/button"
 import { toSignupNavigation } from "@/components/session/signupPrompts"
 import { JoinTeamButton } from "@/components/team/JoinTeamButton"
+import { useChatRoomsLoad } from "@/hooks/useChatRoomsLoad"
 import { useSearchParams } from "@/hooks/useSearchParams"
 import { isWideScreen } from "@/lib/utils"
 import {
@@ -75,6 +70,7 @@ function toChatRoomOptions(
 		}),
 		chatMentions: chatRoomOption.chatMentions,
 		chatRoomMembers: chatRoomOption.chatRoomMembers,
+		additionalMemberCount: chatRoomOption.additionalMemberCount,
 		onSelect: () => {
 			// open the chat room at its earliest chat mention, if any, so reading forward passes the rest in order
 			const chatId: ChatId = { kind: "room", teamId: chatRoomOption.teamId, topicId: chatRoomOption.topicId }
@@ -132,34 +128,6 @@ function useOpenNewTopicChatOnEmptyFeed(pageContext: ChatPageContext | null, pan
 	}, [isUserTopicFeedEmpty])
 }
 
-// the read of the chat rooms for the dropdown menu, and whether the user's list has loaded yet
-function useChatRoomsLoad(userId: string | undefined): { hasLoadedChatRooms: boolean; updateChatRooms: () => void } {
-	const [hasLoadedChatRooms, setHasLoadedChatRooms] = useState(false)
-	useEffect(() => activateChatAccount(userId ?? null), [userId])
-	const updateChatRooms = useCallback((): void => {
-		if (!userId) {
-			setChatRooms([])
-			setHasLoadedChatRooms(true)
-			return
-		}
-		// only the latest read for this account can finish loading the switcher
-		void reloadChatRooms().then((isCurrentRead) => {
-			if (isCurrentRead) {
-				setHasLoadedChatRooms(true)
-			}
-		})
-	}, [userId])
-	useEffect(() => {
-		// a user change starts the list over. the badge poll's first read loads a user's rooms, so only a visitor's
-		// empty list is set here
-		setHasLoadedChatRooms(false)
-		if (!userId) {
-			updateChatRooms()
-		}
-	}, [userId, updateChatRooms])
-	return { hasLoadedChatRooms, updateChatRooms }
-}
-
 // opens the chat room of the team that a chat mention badge's link names, on the topic the page shows
 function useOpenLinkedChatRoom(pageContext: ChatPageContext | null): void {
 	const linkedTeamId = useSearchParams().get("chat")
@@ -182,7 +150,7 @@ export function AppChatPanel() {
 	// the chat rooms, each with the user's unread chat mentions in it, and whether their list has loaded yet
 	const chatRooms = useChatRooms()
 	const userId = session?.user.id
-	const { hasLoadedChatRooms, updateChatRooms } = useChatRoomsLoad(userId)
+	const { hasLoadedChatRooms, updateChatRooms } = useChatRoomsLoad(userId, pageContext?.topicId)
 
 	// poll the chat mention count, the topic invitation badges, and an admin's open report count while the tab is visible
 	// and online

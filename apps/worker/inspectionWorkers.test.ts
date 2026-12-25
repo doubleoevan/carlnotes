@@ -10,9 +10,9 @@ import { createInspectionWorkers } from "./inspectionWorkers"
 const restoreEnvSettings = saveEnvSettings(["SOURCE_READER_PATH"])
 afterEach(restoreEnvSettings)
 
-test("the Worker starts with the built source reader", () => {
+test("the Workers start with the built source reader", () => {
 	delete Bun.env.SOURCE_READER_PATH
-	expect(createInspectionWorkers((workerOptions) => workerOptions)).toHaveLength(1)
+	expect(createInspectionWorkers((workerOptions) => workerOptions)).toHaveLength(2)
 })
 
 test("a missing source reader stops the start and names its path", () => {

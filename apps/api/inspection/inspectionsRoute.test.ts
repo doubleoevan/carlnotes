@@ -1,6 +1,7 @@
 // the manual start and stop route tests cover a visitor, a missing Topic, a Topic that is not an inspection Topic, an
 // editor that the gate refuses, each start and stop result's status and body and a preview that ends with no quote
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
+import { PENDING_WAIT_HEADER } from "@carlnotes/contracts/pendingWork"
 import * as authorization from "@carlnotes/db/authorization"
 import { restoreConnectionPool, stubConnectionPool, toTableRow } from "@carlnotes/db/connectionPoolStub"
 import { topics } from "@carlnotes/db/schema/topics"
@@ -128,6 +129,13 @@ test("an estimate whose preview ends with no quote is unavailable, and nothing s
 	// a preview that throws an error is unavailable too
 	previewSpy.mockRejectedValue(new Error("the preview workflow failed"))
 	expect((await estimateApp.request(estimatePath, { method: "POST" })).status).toBe(409)
+
+	// a client that polls is told that the preview still runs
+	previewSpy.mockResolvedValue("pending")
+	const pollRequestInit = { method: "POST", headers: { [PENDING_WAIT_HEADER]: "poll" } }
+	const pendingResponse = await estimateApp.request(estimatePath, pollRequestInit)
+	expect([pendingResponse.status, await pendingResponse.json()]).toEqual([202, { status: "pending" }])
+	expect(previewSpy.mock.calls.at(-1)?.[2]).toMatchObject({ pendingWait: "poll" })
 
 	// the preview was asked for the caller's next read and a full read. no Inspection started
 	const previewOptions = { ownerFull: false, includeFullInspection: true }

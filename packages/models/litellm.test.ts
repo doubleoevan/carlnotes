@@ -1,7 +1,8 @@
 // LiteLLM key replacement tests: the replacement stores its key over the key it read alone, and a replacement that
 // another one beat deletes its own key
-import { afterEach, beforeEach, expect, test } from "bun:test"
-import { replaceUserLiteLLMKey } from "./litellm"
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test"
+import { loadBudgetExhaustedUserIds, replaceUserLiteLLMKey } from "./litellm"
+import * as litellmProxy from "./litellmProxy"
 import {
 	restoreLiteLLMTest,
 	setUpLiteLLMTest,
@@ -70,4 +71,30 @@ test("a replacement sized before a budget change stores nothing and reads as not
 
 	// the created key is deleted, and the store names the plan and the override the key was sized from
 	expect(proxyRequests[1]?.body).toEqual({ keys: ["sk-new"] })
+})
+
+test("the users past their budgets come from one query and one proxy read, and a failed read names none", async () => {
+	// a user at the budget, one under it, one with no maximum, and one the proxy did not name
+	const sentQueries = stubConnectionPoolInCallOrder(() => [
+		["spent", "sk-spent"],
+		["under", "sk-under"],
+		["unlimited", "sk-unlimited"],
+		["unread", "sk-unread"],
+	])
+	const readSpy = spyOn(litellmProxy, "readLiteLLMKeyBudgets").mockResolvedValue(
+		new Map([
+			["sk-spent", { spendDollars: 5, maxBudgetDollars: 5 }],
+			["sk-under", { spendDollars: 4.99, maxBudgetDollars: 5 }],
+			["sk-unlimited", { spendDollars: 500, maxBudgetDollars: null }],
+		]),
+	)
+
+	// only the spent key's user, from one query and one read
+	const userIds = ["spent", "under", "unlimited", "unread", "no-key"]
+	expect(await loadBudgetExhaustedUserIds(userIds)).toEqual(new Set(["spent"]))
+	expect([sentQueries.length, readSpy.mock.calls.length]).toEqual([1, 1])
+
+	// a proxy that cannot be read stops no user
+	readSpy.mockResolvedValue(null)
+	expect(await loadBudgetExhaustedUserIds(userIds)).toEqual(new Set())
 })

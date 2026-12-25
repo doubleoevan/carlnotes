@@ -7,7 +7,7 @@ import { userBlocks } from "@carlnotes/db/schema/userBlocks"
 import { users } from "@carlnotes/db/schema/users"
 import { clearUnseenCommentMentions } from "@carlnotes/db/unseenCommentMentions"
 import { trackEvent } from "@carlnotes/server/analytics"
-import { and, desc, eq, or } from "drizzle-orm"
+import { and, desc, eq, inArray, or } from "drizzle-orm"
 import { Hono } from "hono"
 import { toUnseenChatMentionCountKey } from "./chat/mentions"
 import { type AppEnv, currentUser } from "./currentUser"
@@ -64,12 +64,18 @@ export async function deleteUserBlock(blockerUserId: string, blockedUserId: stri
  * Returns whether the blocker has blocked the user.
  */
 export async function hasUserBlock(blockerUserId: string, blockedUserId: string): Promise<boolean> {
-	const [userBlockRow] = await db
-		.select({ blockedUserId: userBlocks.blockedUserId })
+	return (await loadBlockerUserIds([blockerUserId], blockedUserId)).has(blockerUserId)
+}
+
+/**
+ * Loads which of the users have blocked a user.
+ */
+export async function loadBlockerUserIds(userIds: string[], blockedUserId: string): Promise<Set<string>> {
+	const userBlockRows = await db
+		.select({ blockerUserId: userBlocks.blockerUserId })
 		.from(userBlocks)
-		.where(and(eq(userBlocks.blockerUserId, blockerUserId), eq(userBlocks.blockedUserId, blockedUserId)))
-		.limit(1)
-	return Boolean(userBlockRow)
+		.where(and(inArray(userBlocks.blockerUserId, userIds), eq(userBlocks.blockedUserId, blockedUserId)))
+	return new Set(userBlockRows.map((userBlockRow) => userBlockRow.blockerUserId))
 }
 
 /**

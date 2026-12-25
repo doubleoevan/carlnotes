@@ -4,7 +4,8 @@ import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { HOUR_MS } from "@carlnotes/contracts/time"
 import { restoreConnectionPool, stubConnectionPool } from "./connectionPoolStub"
 import * as redis from "./redis"
-import { cacheSession, refreshSessionUser, revokeUserSessions } from "./sessions"
+import { restoreRedisClient, stubRedisClient } from "./redisClientStub"
+import { cacheSession, deleteExpiredSessions, refreshSessionUser, revokeUserSessions } from "./sessions"
 
 // a session expiry an hour from now, and the users row before and after a rename
 const SESSION_EXPIRES_AT = new Date(Date.now() + HOUR_MS)
@@ -18,25 +19,30 @@ function stubRedisKeys(keys: Record<string, unknown>): void {
 }
 
 // the session tokens that Postgres holds for a test, one row each
-function stubSessionTokens(sessionTokens: string[]): void {
-	stubConnectionPool(() => sessionTokens.map((sessionToken) => [sessionToken]))
+function stubSessionTokens(sessionTokens: string[]): ReturnType<typeof stubConnectionPool> {
+	return stubConnectionPool(() => sessionTokens.map((sessionToken) => [sessionToken]))
 }
 
 // the connection pool's own query, put back after each test along with the spied Redis functions
 afterEach(() => {
 	restoreConnectionPool()
+	restoreRedisClient()
 	mock.restore()
 })
 
 // a user refresh rewrites each stored session with the fresh users row and keeps the session's expiry
 test("refreshSessionUser replaces each stored session with the fresh users row", async () => {
 	// Postgres holds two tokens. Redis holds only the first, and no active-sessions list
-	stubSessionTokens(["token-a", "token-b"])
-	stubRedisKeys({
-		"token-a": { session: { token: "token-a", expiresAt: SESSION_EXPIRES_AT.toISOString() }, user: OLD_USER_ROW },
-	})
+	const sentQueries = stubSessionTokens(["token-a", "token-b"])
+	const storedValueByKey = stubRedisClient()
+	const session = { token: "token-a", expiresAt: SESSION_EXPIRES_AT.toISOString() }
+	storedValueByKey.set("token-a", JSON.stringify({ session, user: OLD_USER_ROW }))
 	const replaceRedisJsonSpy = spyOn(redis, "replaceRedisJson").mockResolvedValue(undefined)
 	await refreshSessionUser("user-1", async () => NEW_USER_ROW)
+
+	// one query, which leaves out the expired sessions
+	expect(sentQueries).toHaveLength(1)
+	expect(sentQueries[0]?.text).toContain('"sessions"."expires_at" > $2')
 
 	// one replace under the stored token, with the new users row and a time to live of nearly an hour
 	expect(replaceRedisJsonSpy).toHaveBeenCalledTimes(1)
@@ -115,4 +121,18 @@ test("cacheSession leaves a stored session alone", async () => {
 	const saveRedisJsonSpy = spyOn(redis, "saveRedisJson").mockResolvedValue(undefined)
 	await cacheSession({ token: "token-a", userId: "user-1", expiresAt: SESSION_EXPIRES_AT }, async () => NEW_USER_ROW)
 	expect(saveRedisJsonSpy).not.toHaveBeenCalled()
+})
+
+test("expired sessions are deleted one batch at a time, oldest first", async () => {
+	const sentQueries = stubConnectionPool(() => [])
+	const now = new Date("2026-11-01T00:00:00.000Z")
+	await deleteExpiredSessions(now)
+
+	// one delete, of the rows a limited read of the expired sessions names
+	expect(sentQueries).toHaveLength(1)
+	expect(sentQueries[0]?.text).toMatch(
+		/^delete from "sessions" where "sessions"\."id" in \(select "id" from "sessions"/,
+	)
+	expect(sentQueries[0]?.text).toMatch(/"expires_at" < \$1 order by "sessions"\."expires_at" asc limit \$2\)/)
+	expect(sentQueries[0]?.values[0]).toBe(now.toISOString())
 })

@@ -126,3 +126,16 @@ export type RepositoryReader = {
 	readFileAtTag?(repository: RepositoryName, tag: string, path: string): Promise<string | undefined>
 	readReleases(repository: RepositoryName, limit: number, page?: number): Promise<RepositoryRelease[]>
 }
+
+// a commit's or a tree's SHA is 40 hex characters
+const GIT_SHA_PATTERN = /^[0-9a-f]{40}$/i
+
+/**
+ * Returns the SHA of a commit or a tree, checked before it enters a request path.
+ */
+export function toGitSha(gitSha: string): string {
+	if (!GIT_SHA_PATTERN.test(gitSha)) {
+		throw new RepositoryReadError("failed", `not a Git SHA: ${gitSha}`)
+	}
+	return gitSha
+}

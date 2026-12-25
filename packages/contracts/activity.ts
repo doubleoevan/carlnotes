@@ -4,6 +4,7 @@ import { z } from "zod"
 import { chatMention } from "./chat"
 import { frequencies, scanStatuses, visibilities } from "./enums"
 import { inviteRow } from "./invites"
+import { tableQuery } from "./pagination"
 import { monthlyBudgetCutoff } from "./plans"
 import { podcastEpisodeSummary } from "./podcast"
 import { profileIdentity } from "./profiles"
@@ -38,6 +39,9 @@ export const ownerTopic = z.object({
 	frequency: z.enum(frequencies),
 	// the month-to-date figures and dates the row renders
 	monthScanCount: z.number(),
+	// what the month's scans found and kept in all, absent from an api older than the fields
+	monthFoundCount: z.number().optional(),
+	monthKeptCount: z.number().optional(),
 	// active subscribers, counted the same way the feed and topic page count them. the owner's own row never counts
 	subscriberCount: z.number(),
 	createdAt: z.string(),
@@ -52,6 +56,7 @@ export const ownerTopic = z.object({
 	team: teamIdentity.nullable(),
 	// the owner's own subscription decides whether this topic emails them
 	isEmailEnabled: z.boolean(),
+	// the month's newest scans, up to ACTIVITY_TABLE_PAGE_SIZE of them
 	scans: z.array(activityScan),
 	// the user's unseen chat room mentions, latest first
 	chatMentions: z.array(chatMention),
@@ -81,6 +86,27 @@ const subscriptionRow = z.object({
 
 export type SubscriptionRow = z.infer<typeof subscriptionRow>
 
+// how many rows the Activity payload holds of each of its tables, which is also the largest page a table may ask for
+export const ACTIVITY_TABLE_PAGE_SIZE = 50
+
+// the counts over every followed topic and pending invite
+const subscriptionCounts = z.object({ rowCount: z.number(), activeCount: z.number(), emailOnCount: z.number() })
+export type SubscriptionCounts = z.infer<typeof subscriptionCounts>
+
+// the counts over every sent topic invite, and how many of the invitees follow
+const sentInviteCounts = z.object({ rowCount: z.number(), acceptedCount: z.number() })
+export type SentInviteCounts = z.infer<typeof sentInviteCounts>
+
+// one page of an Activity table in the order the table asks for, and the user an admin reads
+export const activityTableQuery = tableQuery.extend({ userId: z.string().optional() })
+
+// one page of the followed topics, and one page of the sent topic invites
+export const activitySubscriptionsPage = z.object({ subscriptions: z.array(subscriptionRow) })
+export const activityInvitesPage = z.object({ invites: z.array(inviteRow) })
+
+// one page of a topic's scans this month, in the order the table asks for
+export const activityScansPage = z.object({ scans: z.array(activityScan) })
+
 // the Activity payload: whose it is, metered variable spend against the budget, owned topics,
 export const activityResponse = z.object({
 	// whose activity this is: the user's own, or the user an admin is viewing
@@ -94,8 +120,12 @@ export const activityResponse = z.object({
 	// the monthly budget cutoffs, lowest share first
 	monthlyBudgetCutoffs: z.array(monthlyBudgetCutoff),
 	topics: z.array(ownerTopic),
+	// the first page of the followed topics and of the sent invites, newest first, with the counts over all of them. an
+	// api older than the counts sends every row
 	subscriptions: z.array(subscriptionRow),
+	subscriptionCounts: subscriptionCounts.optional(),
 	invites: z.array(inviteRow),
+	inviteCounts: sentInviteCounts.optional(),
 })
 
 export type ActivityResponse = z.infer<typeof activityResponse>

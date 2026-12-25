@@ -10,9 +10,10 @@ afterEach(() => {
 	mock.restore()
 })
 
-test("a failed screen start is reported and the next Source still starts, and a start that cannot reach Temporal is the last", async () => {
+test("a failed screen start is reported and the next Source still starts, and no start follows one that cannot reach Temporal", async () => {
 	// three pending Sources, a quiet console, and the reports
-	const sentQueries = stubConnectionPool(() => [["source-1"], ["source-2"], ["source-3"]])
+	let pendingSourceIds = ["source-1", "source-2", "source-3"]
+	const sentQueries = stubConnectionPool(() => pendingSourceIds.map((sourceId) => [sourceId]))
 	spyOn(console, "error").mockImplementation(() => {})
 	const reportErrorSpy = spyOn(monitoring, "reportError").mockImplementation(() => {})
 
@@ -26,13 +27,14 @@ test("a failed screen start is reported and the next Source still starts, and a 
 	])
 	expect(toTableUpdates(sentQueries, "sources").at(-1)?.values.slice(-3)).toEqual(["source-1", "source-2", "source-3"])
 
-	// a start that never connects is the only attempt, and no Source is recorded as attempted
+	// the starts under way when one never connects are the only attempts, and no Source is recorded as attempted
 	startSpy.mockClear()
 	startSpy.mockRejectedValue(
 		new temporalClient.TemporalConnectError(new Error("Failed to connect before the deadline")),
 	)
+	pendingSourceIds = Array.from({ length: 20 }, (_, i) => `source-${i}`)
 	await screenPendingSources()
-	expect(startSpy.mock.calls.map(([sourceId]) => sourceId)).toEqual(["source-1"])
+	expect(startSpy).toHaveBeenCalledTimes(8)
 	expect(toTableUpdates(sentQueries, "sources")).toHaveLength(1)
 })
 
@@ -75,6 +77,7 @@ test("repeated sweeps start every pending Source within the limit, least recentl
 
 	// each sweep reads by last start and starts no more than the limit, and every Source has started at least once
 	expect(sentQueries[0]?.text).toContain('order by "sources"."screen_started_at" asc nulls first, "sources"."id" asc')
+	expect(sentQueries[0]?.text).toContain('("sources"."screen_started_at" is null or "sources"."screen_started_at" <= $')
 	expect(startCounts).toEqual([100, 100, 100])
 	expect([...lastSweepBySourceId.values()].filter((lastSweep) => lastSweep === 0)).toHaveLength(0)
 
@@ -82,5 +85,6 @@ test("repeated sweeps start every pending Source within the limit, least recentl
 	startSpy.mockClear()
 	await screenPendingSources("topic-1")
 	expect(sentQueries.at(-2)?.text).not.toContain(" limit ")
+	expect(sentQueries.at(-2)?.text).not.toContain("screen_started_at")
 	expect(startSpy).toHaveBeenCalledTimes(250)
 })

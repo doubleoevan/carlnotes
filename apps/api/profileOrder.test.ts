@@ -13,24 +13,25 @@ afterEach(() => {
 	mock.restore()
 })
 
+// a read of a person's featured rows, as many as the count, none of them the row a request moves, or a write, which
+// returns no row
+function toFeaturedRows(queryText: string, featuredCount: number): unknown[][] {
+	return queryText.startsWith("select")
+		? Array.from({ length: featuredCount }, (_, index) => [`featured-${index + 1}`, index + 1])
+		: []
+}
+
 // a topic row in the gated columns' order, with its owner and its visibility, and the count of its owner's featured items
 function stubTopicRow(
 	ownerId: string,
 	visibility: "public" | "private",
 	featuredCount = 0,
 ): ReturnType<typeof stubConnectionPool> {
-	return stubConnectionPool(({ text }) => {
-		// how many topics the owner has featured
-		if (text.includes("count(*)")) {
-			return [[featuredCount]]
-		}
-
-		// the topic holds no profile order yet, and a write returns no row
-		if (text.includes('"profile_order"')) {
-			return text.startsWith("select") ? [[null]] : []
-		}
-		return text.includes('from "topics"') ? [["topic-1", ownerId, visibility, null]] : []
-	})
+	return stubConnectionPool(({ text }) =>
+		text.includes('"profile_order"')
+			? toFeaturedRows(text, featuredCount)
+			: [["topic-1", ownerId, visibility, null, null]],
+	)
 }
 
 // send a position for the topic as the given user, or as a visitor
@@ -47,7 +48,8 @@ test("the owner features their public topic", async () => {
 	const sentQueries = stubTopicRow("owner-1", "public")
 	const response = await sendTopicProfileOrder("owner-1", 1)
 	expect(response.status).toBe(200)
-	expect(sentQueries.some(({ text }) => text.startsWith('update "topics" set "profile_order" = $1'))).toBe(true)
+	const orderWrite = sentQueries.find(({ text }) => text.startsWith('update "topics" set "profile_order"'))
+	expect(orderWrite?.values.slice(1)).toEqual(["topic-1", 1])
 })
 
 test("a visitor is unauthorized, and another user is told the topic is missing", async () => {
@@ -79,20 +81,11 @@ function stubTopicPostRow({
 	visibility?: "public" | "private"
 	featuredCount?: number
 } = {}): ReturnType<typeof stubConnectionPool> {
-	return stubConnectionPool(({ text }) => {
-		// how many Topic Posts the author has featured
-		if (text.includes("count(*)")) {
-			return [[featuredCount]]
-		}
-
-		// the post's author, published time, and topic's visibility
-		if (text.includes('inner join "topics"')) {
-			return [["author-1", publishedAt, visibility]]
-		}
-
-		// the post holds no profile order yet, and a write returns no row
-		return text.startsWith("select") ? [[null]] : []
-	})
+	return stubConnectionPool(({ text }) =>
+		text.includes('inner join "topics"')
+			? [["post-1", "author-1", publishedAt, visibility]]
+			: toFeaturedRows(text, featuredCount),
+	)
 }
 
 // send a position for the Topic Post as the given user, or as a visitor
@@ -108,9 +101,9 @@ function sendTopicPostProfileOrder(userId: string | null, position: number): Res
 test("the author features their published Topic Post of a public topic, inside their own featured items", async () => {
 	const sentQueries = stubTopicPostRow()
 	expect((await sendTopicPostProfileOrder("author-1", 1)).status).toBe(200)
-	const orderWrite = sentQueries.find(({ text }) => text.startsWith('update "topic_posts" set "profile_order" = $1'))
-	expect(orderWrite?.values[0]).toBe(1)
-	expect(sentQueries.some(({ text }) => text.includes('"topic_posts"."author_user_id" = $1'))).toBe(true)
+	const orderWrite = sentQueries.find(({ text }) => text.startsWith('update "topic_posts" set "profile_order"'))
+	expect(orderWrite?.values.slice(1)).toEqual(["post-1", 1])
+	expect(sentQueries.some(({ text }) => text.includes('"topic_posts"."author_user_id" in ($1)'))).toBe(true)
 })
 
 test("a visitor is unauthorized, and anyone but the author is told the Topic Post is missing", async () => {
@@ -136,8 +129,8 @@ test("an author's featured Topic Posts have no limit, so a thirteenth featured i
 	// the author already holds twelve featured items, and the thirteenth takes the next position
 	const sentQueries = stubTopicPostRow({ featuredCount: 12 })
 	expect((await sendTopicPostProfileOrder("author-1", 13)).status).toBe(200)
-	const orderWrite = sentQueries.find(({ text }) => text.startsWith('update "topic_posts" set "profile_order" = $1'))
-	expect(orderWrite?.values[0]).toBe(13)
+	const orderWrite = sentQueries.find(({ text }) => text.startsWith('update "topic_posts" set "profile_order"'))
+	expect(orderWrite?.values.slice(1)).toEqual(["post-1", 13])
 })
 
 // a film row with its status, its podcast episode's status, and its topic in the gated columns' order, and the count of
@@ -153,20 +146,11 @@ function stubTopicVideoRow({
 	visibility?: "public" | "private"
 	featuredCount?: number
 } = {}): ReturnType<typeof stubConnectionPool> {
-	return stubConnectionPool(({ text }) => {
-		// how many films the owner has featured
-		if (text.includes("count(*)")) {
-			return [[featuredCount]]
-		}
-
-		// the film with its podcast episode's status and its topic
-		if (text.includes('inner join "topics"')) {
-			return [["film-1", status, podcastEpisodeStatus, "topic-1", "owner-1", visibility, null]]
-		}
-
-		// the film holds no profile order yet, and a write returns no row
-		return text.startsWith("select") ? [[null]] : []
-	})
+	return stubConnectionPool(({ text }) =>
+		text.includes('inner join "topics"')
+			? [["film-1", "episode-1", status, podcastEpisodeStatus, "topic-1", "owner-1", visibility, null, null]]
+			: toFeaturedRows(text, featuredCount),
+	)
 }
 
 // send a position for the film of a podcast episode as the given user, or as a visitor
@@ -188,9 +172,8 @@ test("the owner features their ready film of a public topic, which purges their 
 
 	// the film is found by its podcast episode, and the write names the film's own row
 	expect(sentQueries[0]?.values).toEqual(["episode-1"])
-	const orderWrite = sentQueries.find(({ text }) => text.startsWith('update "topic_videos" set "profile_order" = $1'))
-	expect(orderWrite?.values[0]).toBe(1)
-	expect(orderWrite?.values.at(-1)).toBe("film-1")
+	const orderWrite = sentQueries.find(({ text }) => text.startsWith('update "topic_videos" set "profile_order"'))
+	expect(orderWrite?.values.slice(1)).toEqual(["film-1", 1])
 
 	// the owner's profile is purged, and the event names the film kind, the podcast episode, and the position
 	expect(purgeProfileSpy).toHaveBeenCalledWith("owner-1")
@@ -228,19 +211,13 @@ test("a film still rendering, a removed podcast episode's, a private topic's, an
 test("a profile batch stops at the first unavailable topic and clears the accepted changes once", async () => {
 	// The first topic belongs to the user and the second one is missing.
 	const purge = spyOn(edgeCache, "clearProfilePage").mockResolvedValue(undefined)
-	const queries = stubConnectionPool(({ text, values }) => {
-		// stub the count query
-		if (text.includes("count(*)")) {
-			return [[0]]
-		}
-		// handle profile reads and writes
-		if (text.includes('"profile_order"')) {
-			return text.startsWith("select") ? [[null]] : []
-		}
-		return text.includes('from "topics"') && values.includes("first") ? [["first", "owner-1", "public", null]] : []
-	})
+	const queries = stubConnectionPool(({ text }) =>
+		text.includes('"profile_order"')
+			? []
+			: ["first", "last"].map((topicId) => [topicId, "owner-1", "public", null, null]),
+	)
 
-	// The remaining move must never reach the database.
+	// The remaining move must never be written.
 	const response = await toSignedInApp(profileOrderRoute, "owner-1").request("/profile-order", {
 		method: "PATCH",
 		headers: { "content-type": "application/json" },
@@ -251,5 +228,21 @@ test("a profile batch stops at the first unavailable topic and clears the accept
 	})
 	expect(response.status).toBe(404)
 	expect(purge).toHaveBeenCalledTimes(1)
-	expect(queries.some(({ values }) => values.includes("last"))).toBe(false)
+	const orderWrites = queries.filter(({ text }) => text.startsWith("update"))
+	expect(orderWrites.map(({ values }) => values.slice(1))).toEqual([["first", 1]])
+	expect(queries).toHaveLength(3)
+})
+
+test("a page of rank choices is the signed-in user's own, and rejects a visitor and a section with no pages", async () => {
+	stubConnectionPool(() => [["topic-1", "Coffee", null, true]])
+	const ownerApp = toSignedInApp(profileOrderRoute, "owner-1")
+	const ownResponse = await ownerApp.request("/profile-order?section=topics&page=0")
+	expect(await ownResponse.json()).toEqual({
+		rankChoices: [{ id: "topic-1", name: "Coffee", topicName: null, isFeatured: true }],
+		nextPage: null,
+	})
+
+	// no session, then the films, which have no pages
+	expect((await profileOrderRoute.request("/profile-order?section=topics&page=0")).status).toBe(401)
+	expect((await ownerApp.request("/profile-order?section=films&page=0")).status).toBe(400)
 })

@@ -1,7 +1,11 @@
-// the read preview workflow estimates the cost of an inspection Topic's next read for a selection too large for the api
-// or the sweep to read. the workflow's name must not change because a workflow under way replays by name
+// the read preview workflow estimates the cost of an inspection Topic's next read for a person, or for the sweep if the
+// selection is too large for it. the workflow's name must not change because a workflow under way replays by name
 
-import { INSPECTION_TASK_QUEUE, type InspectionReadPreviewInput } from "@carlnotes/contracts/inspectionWork"
+import {
+	INSPECTION_READ_PREVIEW_TASK_QUEUE,
+	INSPECTION_TASK_QUEUE,
+	type InspectionReadPreviewInput,
+} from "@carlnotes/contracts/inspectionWork"
 import type { InspectionQuotes } from "@carlnotes/pipeline/inspections/inspectionReadPreview"
 import { HEARTBEAT_TIMEOUT_MS, INSPECTION_READ_PREVIEW_TIMEOUT_MS } from "@carlnotes/pipeline/stageTimeouts"
 import { proxyActivities } from "@temporalio/workflow"
@@ -9,11 +13,20 @@ import type * as activities from "./previewInspectionReadActivities"
 
 // allow one attempt within the preview's time. the time counts from when the activity is scheduled.
 // a heartbeat tells the activity once the time is up
-const { previewInspectionReadActivity } = proxyActivities<typeof activities>({
-	taskQueue: INSPECTION_TASK_QUEUE,
+const PREVIEW_ACTIVITY_OPTIONS = {
 	scheduleToCloseTimeout: INSPECTION_READ_PREVIEW_TIMEOUT_MS,
 	heartbeatTimeout: HEARTBEAT_TIMEOUT_MS,
 	retry: { maximumAttempts: 1 },
+}
+
+// a preview of a large selection takes a slot beside the finding passes, and any other preview has slots of its own
+const largePreviewActivities = proxyActivities<typeof activities>({
+	...PREVIEW_ACTIVITY_OPTIONS,
+	taskQueue: INSPECTION_TASK_QUEUE,
+})
+const smallPreviewActivities = proxyActivities<typeof activities>({
+	...PREVIEW_ACTIVITY_OPTIONS,
+	taskQueue: INSPECTION_READ_PREVIEW_TASK_QUEUE,
 })
 
 /**
@@ -22,5 +35,8 @@ const { previewInspectionReadActivity } = proxyActivities<typeof activities>({
 export async function previewInspectionReadWorkflow(
 	previewInput: InspectionReadPreviewInput,
 ): Promise<InspectionQuotes | null> {
+	const { previewInspectionReadActivity } = previewInput.isSmallSelection
+		? smallPreviewActivities
+		: largePreviewActivities
 	return await previewInspectionReadActivity(previewInput)
 }

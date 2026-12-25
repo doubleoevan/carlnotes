@@ -32,9 +32,9 @@ test("a removed Podcast Episode clears the cached reads of the users its comment
 			: []
 	})
 
-	// no key is deleted from Redis and no object from storage
+	// no key is deleted from Redis, and the object deletes never finish, which the removal does not wait for
 	const deleteRedisKeysSpy = spyOn(redis, "deleteRedisKeys").mockResolvedValue(0)
-	spyOn(store, "deleteStoredObjects").mockResolvedValue()
+	spyOn(store, "deleteStoredObjects").mockReturnValue(new Promise<void>(() => {}))
 	expect(await removePodcastEpisode("podcast-episode-1")).toBe(true)
 
 	// the mentioned users are read before the comments are deleted, and their cached reads are cleared

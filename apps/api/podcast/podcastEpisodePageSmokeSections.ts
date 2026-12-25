@@ -1,6 +1,6 @@
 // the podcast episode page smoke sections: the gate of an invite topic's episode page, the 404 of a private topic's,
 // the sitemap, the topic gates, the link-preview card, and a public topic's episode page
-import { toSitemapXml } from "../seo"
+import { loadEverySitemapXml } from "../sitemapTestFixtures"
 import { loadTopicGateResponse } from "../topic/helpers"
 import {
 	chapterSourceHost,
@@ -27,7 +27,7 @@ export async function checkGatedPodcastEpisodePages(): Promise<void> {
 	// the topic's owner still opens the page
 	check(
 		"the sitemap lists nothing of the invite topic",
-		!(await toSitemapXml("https://carlnotes.example.com")).includes(inviteTopicId),
+		!(await loadEverySitemapXml("https://carlnotes.example.com")).includes(inviteTopicId),
 	)
 	const invitePodcastEpisodePath = `/topics/${inviteTopicId}/episodes/2026/1`
 	const visitorInvitePodcastEpisodeResponse = await request({ path: invitePodcastEpisodePath, userId: null })
@@ -71,7 +71,7 @@ export async function checkGatedPodcastEpisodePages(): Promise<void> {
 	)
 	check(
 		"the sitemap lists nothing of the private topic",
-		!(await toSitemapXml("https://carlnotes.example.com")).includes(privateTopicId),
+		!(await loadEverySitemapXml("https://carlnotes.example.com")).includes(privateTopicId),
 	)
 
 	// the topic page's gate names an invite topic, and a private or public topic has no gate

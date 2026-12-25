@@ -26,7 +26,7 @@ export function toTopicPostModerationTexts(html: string): string[] {
 }
 
 // how many pieces are classified at once
-const MODERATION_PIECE_CONCURRENCY = 4
+const MODERATION_PIECE_CONCURRENCY = 8
 
 /**
  * Returns the category that a Topic Post's texts violate, or null. The texts are joined and classified in pieces of

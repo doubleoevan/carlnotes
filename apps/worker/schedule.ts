@@ -16,6 +16,7 @@ import { toLastCompletedUtcDay } from "@carlnotes/contracts/time"
 import { sizeConnectionPool } from "@carlnotes/db"
 import { loadDailySpendCutoffState } from "@carlnotes/db/dailySpendCutoffs"
 import { runWithJobLease } from "@carlnotes/db/jobLease"
+import { deleteExpiredSessions } from "@carlnotes/db/sessions"
 import { shutdownTelemetry, startTelemetry } from "@carlnotes/models/telemetry"
 import { startDashboardSnapshotsWorkflow } from "@carlnotes/pipeline/dashboardWorkflowClient"
 import { reportFirecrawlCreditSpent } from "@carlnotes/pipeline/firecrawlCredit"
@@ -145,12 +146,13 @@ type SweepStage = {
 }
 
 // the sweep's stages in order: the leased sweep and the leased viewer count sync, which also saves the daily counts,
-// then, once the leases are released, the pending object deletions, the unchecked images, the reminder of reports
-// left open, the day's notifications emails, the Dashboard build for the last completed UTC day, the day's spend, and
-// a Firecrawl credit that a review found spent
+// then, once the leases are released, the expired sessions, the expired recent updates video recordings, the pending
+// object deletions, the unchecked images, the reminder of reports left open, the day's notifications emails, the
+// Dashboard build for the last completed UTC day, the day's spend, and a Firecrawl credit that a review found spent
 const SWEEP_STAGES: SweepStage[] = [
 	{ name: "scheduled scans", reportedStage: "scheduled-scan", run: () => runScheduledTopicScans() },
 	{ name: "viewer counts", reportedStage: "database", run: () => syncViewerCounts() },
+	{ name: "expired sessions", reportedStage: "database", run: () => deleteExpiredSessions(new Date()) },
 	{
 		name: "expired recent updates video recordings",
 		reportedStage: "object-storage",

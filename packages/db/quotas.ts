@@ -1,5 +1,5 @@
 // per-user limits, the user access row, the UTC day and month starts, and the podcast episode checks
-import { dailyFrequencies, isAdminRole } from "@carlnotes/contracts/enums"
+import { isAdminRole } from "@carlnotes/contracts/enums"
 import {
 	ADMIN_QUOTA,
 	MAX_TOPIC_POST_BODY_IMAGE_BYTES,
@@ -8,7 +8,7 @@ import {
 	type UserAccess,
 } from "@carlnotes/contracts/plans"
 import { DAY_MS, toUtcDay } from "@carlnotes/contracts/time"
-import { and, count, eq, gte, inArray, isNull, ne, type SQL, sql } from "drizzle-orm"
+import { and, count, eq, gte, inArray, isNull, ne, sql } from "drizzle-orm"
 import { type DbHandle, type DbTransaction, db } from "./index"
 import { countRateLimitHit } from "./redisRateLimits"
 import { memoizeInRequest } from "./requestMemo"
@@ -17,7 +17,6 @@ import { scans } from "./schema/scans"
 import { teamMembers } from "./schema/teams"
 import { topicImageRenders } from "./schema/topicImages"
 import { topicPostDiscussions } from "./schema/topicPosts"
-import { topics } from "./schema/topics"
 import { users } from "./schema/users"
 
 // how many teams a user may create in a day
@@ -90,8 +89,20 @@ async function readUserAccess(userId: string, handle: DbHandle): Promise<UserAcc
 	return toUserAccess(user)
 }
 
+/**
+ * Returns the access of many users, read in one query. A missing user reads as a free plan with no role.
+ */
+export async function loadUserAccessByUserId(userIds: string[]): Promise<Map<string, UserAccess>> {
+	const userRows = await db
+		.select({ id: users.id, ...userAccessColumns })
+		.from(users)
+		.where(inArray(users.id, userIds))
+	const userRowById = new Map(userRows.map((userRow) => [userRow.id, userRow]))
+	return new Map(userIds.map((userId) => [userId, toUserAccess(userRowById.get(userId))]))
+}
+
 // a user's access from their access columns, with a missing user read as a free plan with no role
-function toUserAccess(user: UserAccessRow | undefined): UserAccess {
+export function toUserAccess(user: UserAccessRow | undefined): UserAccess {
 	return {
 		isAdmin: isAdminRole(user?.role),
 		isAdminBlocked: Boolean(user?.adminBlockedAt),
@@ -276,139 +287,4 @@ export function startOfUtcDay(moment: Date): Date {
 // utc midnight starting the given moment's month, when monthly spend and the key budget roll over
 export function startOfUtcMonth(moment: Date): Date {
 	return new Date(Date.UTC(moment.getUTCFullYear(), moment.getUTCMonth(), 1))
-}
-
-/**
- * The ids of the user's Topics that their plan runs on a daily frequency, oldest first. A user whose daily
- * Topics outgrew their limit by downgrading, or by having them before the limit existed, keeps the topics
- * they have held longest, and the rest fall out of the daily schedule. An admin keeps all their topics.
- */
-export async function dailyTopicIdsWithinLimit(userId: string): Promise<Set<string>> {
-	const dailyTopics = await loadDailyTopicsWithinLimit(userId)
-	return new Set(dailyTopics.map((dailyTopic) => dailyTopic.id))
-}
-
-/**
- * Returns the filter for the Topics a user owns on a daily or weekdays frequency that the daily topic limit counts. An
- * inspection Topic is never scanned, so its frequency takes no slot.
- */
-export function toOwnedDailyTopicFilter(userId: string): SQL | undefined {
-	return and(
-		eq(topics.ownerId, userId),
-		inArray(topics.frequency, [...dailyFrequencies]),
-		isNull(topics.inspectionKind),
-	)
-}
-
-/**
- * Returns the user's daily and weekdays Topics within the plan's daily topic limit, oldest first, each with its
- * frequency.
- */
-export async function loadDailyTopicsWithinLimit(
-	userId: string,
-): Promise<Pick<typeof topics.$inferSelect, "id" | "frequency">[]> {
-	// every Topic that the user runs on a daily frequency, oldest first, so which topics are kept is stable between sweeps
-	const [{ isAdmin, plan }, { billingInterval }, dailyTopicRows] = await Promise.all([
-		loadUserAccess(userId),
-		loadBillingAccess(userId),
-		db
-			.select({ id: topics.id, frequency: topics.frequency })
-			.from(topics)
-			.where(toOwnedDailyTopicFilter(userId))
-			.orderBy(topics.createdAt),
-	])
-
-	// admins bypass the daily topic limit
-	const limit = isAdmin ? dailyTopicRows.length : PLANS[plan].dailyTopicLimit[billingInterval]
-	return dailyTopicRows.slice(0, limit)
-}
-
-// Resolve limits for a sweep page in one join, retaining the defaults for missing accounts and subscriptions.
-async function loadDailyOwnerLimits(
-	ownerIds: string[],
-): Promise<Map<string, { topics: number; scans: number; isAdmin: boolean }>> {
-	// load owner plans and billing details
-	const rows = await db
-		.select({ id: users.id, ...userAccessColumns, billingInterval: billingSubscriptions.billingInterval })
-		.from(users)
-		.leftJoin(billingSubscriptions, eq(billingSubscriptions.userId, users.id))
-		.where(inArray(users.id, ownerIds))
-	// index the requested owners
-	const byOwner = new Map(rows.map((row) => [row.id, row]))
-	return new Map(
-		ownerIds.map((ownerId) => {
-			// derive access and billing interval
-			const row = byOwner.get(ownerId)
-			const { isAdmin, plan } = toUserAccess(row)
-			const interval = row?.billingInterval ?? "monthly"
-			return [
-				ownerId,
-				{
-					topics: isAdmin ? Infinity : PLANS[plan].dailyTopicLimit[interval],
-					scans: isAdmin ? ADMIN_QUOTA : PLANS[plan].dailyScanLimit[interval],
-					isAdmin,
-				},
-			]
-		}),
-	)
-}
-
-// The oldest eligible daily topics across all owners on the page.
-export async function loadDailyTopicIdsForOwners(ownerIds: string[]): Promise<Map<string, Set<string>>> {
-	const selected = new Map(ownerIds.map((id) => [id, new Set<string>()]))
-	if (!ownerIds.length) {
-		return selected
-	}
-	const [limits, rows] = await Promise.all([
-		loadDailyOwnerLimits(ownerIds),
-		db
-			.select({ id: topics.id, ownerId: topics.ownerId })
-			.from(topics)
-			.where(
-				and(
-					inArray(topics.ownerId, ownerIds),
-					inArray(topics.frequency, [...dailyFrequencies]),
-					isNull(topics.inspectionKind),
-				),
-			)
-			.orderBy(topics.createdAt),
-	])
-	// fill each owner’s selection up to its limit
-	for (const row of rows) {
-		const ids = selected.get(row.ownerId)
-		if (ids && ids.size < (limits.get(row.ownerId)?.topics ?? 0)) {
-			// include the eligible topic
-			ids.add(row.id)
-		}
-	}
-	return selected
-}
-
-// The same UTC-day exclusions as scansToday, grouped across the page's new owners.
-export async function loadRemainingScansForOwners(ownerIds: string[]): Promise<Map<string, number>> {
-	if (!ownerIds.length) {
-		return new Map()
-	}
-	const [limits, counts] = await Promise.all([
-		loadDailyOwnerLimits(ownerIds),
-		db
-			.select({ ownerId: scans.ownerId, used: count() })
-			.from(scans)
-			.where(
-				and(
-					inArray(scans.ownerId, ownerIds),
-					ne(scans.status, "failed"),
-					isNull(scans.stoppedAt),
-					gte(scans.startedAt, startOfUtcDay(new Date())),
-				),
-			)
-			.groupBy(scans.ownerId),
-	])
-	const usedByOwner = new Map(counts.map((row) => [row.ownerId, row.used]))
-	return new Map(
-		[...limits].map(([id, limit]) => [
-			id,
-			limit.isAdmin ? ADMIN_QUOTA : Math.max(0, limit.scans - (usedByOwner.get(id) ?? 0)),
-		]),
-	)
 }

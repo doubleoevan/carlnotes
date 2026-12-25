@@ -6,6 +6,10 @@ import { toStoreListeners } from "./storeListeners"
 const openedChatRoomKeys = new Set<string>()
 // the chat rooms that the chat panel last read
 let chatRooms: ChatRoom[] = []
+// the cursor of the older topic chat rooms, or null once every chat room is read
+let nextChatRoomsCursor: string | null = null
+// the open topics whose chat rooms the last read asked for
+let lastReadOpenTopicIds: string[] = []
 // whether the last chat room read failed
 let hasChatRoomsLoadFailed = false
 const { publish, useStoreVersion } = toStoreListeners()
@@ -24,19 +28,84 @@ export function markChatRoomOpened(topicId: string | null, teamId: string): void
 }
 
 /**
- * Replaces the chat rooms with what the chat panel last read.
+ * Replaces the chat rooms with the first page that the chat panel last read, the cursor of the page after it, and the
+ * open topics that the read asked for.
  */
-export function setChatRooms(updatedChatRooms: ChatRoom[]): void {
-	chatRooms = updatedChatRooms
+export function setChatRooms(
+	updatedChatRooms: ChatRoom[],
+	{ nextCursor = null, openTopicIds = [] }: { nextCursor?: string | null; openTopicIds?: string[] } = {},
+): void {
+	chatRooms = withTeamMembers(updatedChatRooms)
+	nextChatRoomsCursor = nextCursor
+	lastReadOpenTopicIds = openTopicIds
 	hasChatRoomsLoadFailed = false
 	publish()
 }
 
 /**
- * Records a chat room read that failed, keeping the rooms last read on screen.
+ * Adds a page of older chat rooms to the ones already read. A chat room on both stays once, as first read.
  */
-export function markChatRoomsLoadFailed(): void {
+export function addChatRooms(olderChatRooms: ChatRoom[], nextCursor: string | null): void {
+	const listedChatRoomKeys = new Set(chatRooms.map((chatRoom) => toChatRoomKey(chatRoom.topicId, chatRoom.teamId)))
+	const addedChatRooms = olderChatRooms.filter(
+		(chatRoom) => !listedChatRoomKeys.has(toChatRoomKey(chatRoom.topicId, chatRoom.teamId)),
+	)
+	chatRooms = withTeamMembers([...chatRooms, ...addedChatRooms])
+	nextChatRoomsCursor = nextCursor
+	publish()
+}
+
+// share the team chat room's member list with its topic chat rooms
+function withTeamMembers(listedChatRooms: ChatRoom[]): ChatRoom[] {
+	const teamChatRoomByTeamId = new Map(
+		listedChatRooms
+			.filter((chatRoom) => chatRoom.topicId === null)
+			.map((teamChatRoom) => [teamChatRoom.teamId, teamChatRoom]),
+	)
+	return listedChatRooms.map((chatRoom) => {
+		const { chatRoomMembers, additionalMemberCount } = teamChatRoomByTeamId.get(chatRoom.teamId) ?? chatRoom
+		return { ...chatRoom, chatRoomMembers, additionalMemberCount }
+	})
+}
+
+/**
+ * Returns the cursor of the older chat rooms, or null once every chat room is read.
+ */
+export function toNextChatRoomsCursor(): string | null {
+	return nextChatRoomsCursor
+}
+
+/**
+ * Returns the cursor of the older chat rooms, and re-renders the caller when it changes.
+ */
+export function useNextChatRoomsCursor(): string | null {
+	useStoreVersion()
+	return nextChatRoomsCursor
+}
+
+/**
+ * Returns whether the chat rooms read so far would include a topic's chat room if the user has one, and re-renders the
+ * caller when that changes.
+ */
+export function useHasReadTopicChatRooms(topicId: string | null | undefined): boolean {
+	useStoreVersion()
+
+	// a topic's room is known once every page is read, a read asked for the topic, or its room is listed
+	return (
+		!topicId ||
+		nextChatRoomsCursor === null ||
+		lastReadOpenTopicIds.includes(topicId) ||
+		chatRooms.some((chatRoom) => chatRoom.topicId === topicId)
+	)
+}
+
+/**
+ * Records a chat room read that failed, keeping the rooms last read on screen. The open topics it asked for count as
+ * read, so nothing waits on their chat rooms.
+ */
+export function markChatRoomsLoadFailed(openTopicIds: string[] = []): void {
 	hasChatRoomsLoadFailed = true
+	lastReadOpenTopicIds = openTopicIds
 	publish()
 }
 
@@ -54,6 +123,8 @@ export function useHasChatRoomsLoadFailed(): boolean {
 export function resetChatRooms(): void {
 	// clear account-owned rooms and mention state
 	chatRooms = []
+	nextChatRoomsCursor = null
+	lastReadOpenTopicIds = []
 	hasChatRoomsLoadFailed = false
 	openedChatRoomKeys.clear()
 	publish()

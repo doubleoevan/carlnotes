@@ -27,9 +27,14 @@ export type NotificationsEmailItem = {
 	text: string | null
 }
 
-// everything one email says: the items newest first, and the links back into the app
+// how many items of each kind an email is about
+export type NotificationsEmailItemCounts = Partial<Record<NotificationsEmailItem["kind"], number>>
+
+// everything one email says: the items newest first, how many there are of each kind, because the items may be only the
+// newest of them, and the links back into the app
 export type NotificationsEmailProps = {
 	items: NotificationsEmailItem[]
+	itemCounts: NotificationsEmailItemCounts
 	appUrl?: string
 	unsubscribeUrl?: string
 }
@@ -38,9 +43,9 @@ export type NotificationsEmailProps = {
  * Returns the email's subject line: how many hot takes, replies, reactions, and mentions wait, each only if it has
  * any.
  */
-export function toNotificationsEmailSubject({ items }: NotificationsEmailProps): string {
+export function toNotificationsEmailSubject({ itemCounts }: Pick<NotificationsEmailProps, "itemCounts">): string {
 	const toCountLabel = (kinds: NotificationsEmailItem["kind"][], singular: string, plural: string): string[] => {
-		const count = items.filter((item) => kinds.includes(item.kind)).length
+		const count = kinds.reduce((sum, kind) => sum + (itemCounts[kind] ?? 0), 0)
 		return count > 0 ? [`${count} ${count === 1 ? singular : plural}`] : []
 	}
 	const countLabels = [
@@ -70,9 +75,10 @@ function toItemAction({ kind, reactionLabel }: NotificationsEmailItem): string {
 
 // the template. the brand header, each quoted item, the count of the remainder, and the way to turn the email off
 export default function NotificationsEmail(props: NotificationsEmailProps): ReactElement {
-	const { items, appUrl, unsubscribeUrl } = props
+	const { items, itemCounts, appUrl, unsubscribeUrl } = props
 	const quotedItems = items.slice(0, NOTIFICATIONS_EMAIL_MAX_QUOTES)
-	const moreCount = items.length - quotedItems.length
+	const itemCount = Object.values(itemCounts).reduce((sum, count) => sum + count, 0)
+	const moreCount = itemCount - quotedItems.length
 	return (
 		<EmailShell preview={toNotificationsEmailSubject(props)} appUrl={appUrl}>
 			<EmailIntro heading="Carl left you a note">
@@ -145,6 +151,7 @@ NotificationsEmail.PreviewProps = {
 			text: null,
 		},
 	],
+	itemCounts: { reaction: 1, reply: 1, comment: 1, commentReaction: 1 },
 	appUrl: SITE_URL,
 	unsubscribeUrl: `${SITE_URL}/api/unsubscribe?token=preview`,
 } satisfies NotificationsEmailProps

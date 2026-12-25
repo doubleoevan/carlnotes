@@ -13,9 +13,10 @@ import { deleteStoredObject } from "@carlnotes/db/store"
 import { eq, inArray, max } from "drizzle-orm"
 import { UI_SERVER_ENTRY } from "./bundlePaths"
 import { RENDERED_CACHE_TAG, RENDERED_EDGE_CACHE_CONTROL } from "./edgeCache"
-import { loadPublicTopics, loadTopicFeedUpdatedAt, toSitemapXml } from "./seo"
+import { loadPublicTopics, loadTopicFeedUpdatedAt } from "./seo"
 import { toTopicPreview } from "./share/preview"
 import { toTopicPreviewKey } from "./share/topicImage"
+import { loadEverySitemapXml } from "./sitemapTestFixtures"
 
 // the summary each fixture scan writes, short enough to be its topic's whole description
 const SCAN_SUMMARY = "Carl read everything the smoke run left."
@@ -238,7 +239,7 @@ try {
 
 	// the sitemap lists the public topic's url with its slug, and neither the private topic nor the team, which has
 	// no public topic
-	const sitemapXml = await toSitemapXml(API_ORIGIN)
+	const sitemapXml = await loadEverySitemapXml(API_ORIGIN)
 	failUnless(sitemapXml.split(`<loc>${API_ORIGIN}/trust</loc>`).length === 2, "expected one Trust URL")
 	failUnless(!sitemapXml.includes("/docs/topics/security-faq/"), "the FAQ belongs in the docs sitemap")
 	failUnless(sitemapXml.includes(`<loc>${API_ORIGIN}${publicTopicPath}</loc>`), "the sitemap misses the public topic")

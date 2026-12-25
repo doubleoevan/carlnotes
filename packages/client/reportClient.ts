@@ -1,6 +1,7 @@
 // the admin console's report calls: the open reports, their count for the badge, and resolving one
+import { type TableQuery, toTableQuery } from "@carlnotes/contracts/pagination"
 import {
-	type AdminReport,
+	type AdminReportsResponse,
 	adminReportCountResponse,
 	adminReportsResponse,
 	type ReportResolution,
@@ -8,14 +9,26 @@ import {
 import { apiClient } from "./apiClient"
 
 /**
- * Reads the open reports, newest first. Throws an error on a rejection.
+ * Reads one page of the open reports in the table's order, or newest first with the focused report before the rest.
+ * Throws an error on a rejection.
  */
-export async function fetchAdminReports(): Promise<AdminReport[]> {
-	const response = await apiClient().api.admin.reports.$get()
+export async function fetchAdminReports({
+	table,
+	focusedReportId,
+	signal,
+}: {
+	table: TableQuery
+	focusedReportId?: string
+	signal?: AbortSignal
+}): Promise<AdminReportsResponse> {
+	const response = await apiClient().api.admin.reports.$get(
+		{ query: { ...toTableQuery(table), focusedReportId } },
+		{ init: { signal } },
+	)
 	if (!response.ok) {
 		throw new Error(`reports failed: ${response.status}`)
 	}
-	return adminReportsResponse.parse(await response.json()).reports
+	return adminReportsResponse.parse(await response.json())
 }
 
 /**

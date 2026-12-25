@@ -2,6 +2,7 @@
 // each queue group polls, and how many activities the Workers on some queues have in progress
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test"
 import {
+	INSPECTION_READ_PREVIEW_TASK_QUEUE,
 	INSPECTION_TASK_QUEUE,
 	INSPECTION_WORKFLOW,
 	INSPECTION_WRITE_TASK_QUEUE,
@@ -69,7 +70,7 @@ test("the main and inspections queue groups leave film polling to the isolated f
 	expect(readTopicVideoStartup().isTopicVideoQueuePolled).toBe(true)
 })
 
-// main keeps an Inspection's short writes, and an inspection replica polls the inspection queue alone
+// main keeps an Inspection's short writes, and an inspection replica polls the inspection and read preview queues
 test("each queue group polls only its own task queues, and a worker with no queue group polls every queue", async () => {
 	// each group's task queues, with films and its backfill on
 	const readQueueGroupTaskQueues = async (queueGroup: WorkerQueueGroup): Promise<string[]> => {
@@ -95,11 +96,15 @@ test("each queue group polls only its own task queues, and a worker with no queu
 
 	// films and inspections poll their own queues alone, and a worker with no queue group polls every queue
 	expect(await readQueueGroupTaskQueues("films")).toEqual(topicVideoTaskQueues)
-	expect(await readQueueGroupTaskQueues("inspections")).toEqual([INSPECTION_TASK_QUEUE])
+	expect(await readQueueGroupTaskQueues("inspections")).toEqual([
+		INSPECTION_TASK_QUEUE,
+		INSPECTION_READ_PREVIEW_TASK_QUEUE,
+	])
 	expect(await readQueueGroupTaskQueues("all")).toEqual([
 		...mainTaskQueues,
 		...topicVideoTaskQueues,
 		INSPECTION_TASK_QUEUE,
+		INSPECTION_READ_PREVIEW_TASK_QUEUE,
 	])
 })
 

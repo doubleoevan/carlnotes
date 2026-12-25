@@ -74,6 +74,25 @@ export function toReadableTopicFilter(userId: string | null, isAdmin = false): S
 	)
 }
 
+/**
+ * Returns the ids of the topics the user may view among the given ones, in one read. It applies the rule of the
+ * topic:view capability.
+ */
+export async function loadViewableTopicIds(userId: string, topicIds: string[]): Promise<Set<string>> {
+	// an empty selection needs no database query
+	if (topicIds.length === 0) {
+		return new Set()
+	}
+
+	// read the user's access and filter the requested topics
+	const { isAdmin } = await loadUserAccess(userId)
+	const viewableTopicRows = await db
+		.select({ id: topics.id })
+		.from(topics)
+		.where(and(inArray(topics.id, topicIds), toReadableTopicFilter(userId, isAdmin)))
+	return new Set(viewableTopicRows.map((viewableTopicRow) => viewableTopicRow.id))
+}
+
 // Resolve the same non-public view gate in bulk for image references.
 export async function loadViewableNonPublicTopicIds(userId: string, topicIds: string[]): Promise<Set<string>> {
 	if (!topicIds.length) {

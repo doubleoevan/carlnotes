@@ -14,6 +14,7 @@ import {
 	NOW,
 	quietRepositoryIds,
 	readRepositoryIds,
+	requestInspectionCheck,
 	runScheduledInspectionsStage,
 	sentQueries,
 	setInspectionStartResult,
@@ -32,6 +33,11 @@ afterEach(() => {
 	mock.restore()
 })
 
+// the writes that clear a push once its Inspection started
+function toPushSettlements(): typeof sentQueries {
+	return sentQueries.filter(({ text }) => text.includes('"last_push_inspection_at" = $'))
+}
+
 test("a pending push survives a busy Topic and cooldown, then checks the live head despite a recent daily read", async () => {
 	// a push kind switched on, with no installation and no dispatch
 	spyOn(rollout, "isInspectionEnabled").mockReturnValue(true)
@@ -49,13 +55,14 @@ test("a pending push survives a busy Topic and cooldown, then checks the live he
 	fakeInspections.push({ topicId: "topic-1", trigger: "manual", status: "running", startedAt: NOW, modulePaths: null })
 	expect((await runScheduledInspectionsStage(cooldownEndAt)).scheduled).toBe(0)
 	expect(readRepositoryIds).toEqual([])
-	expect(sentQueries.some((sentQuery) => sentQuery.text.startsWith('update "topic_repositories"'))).toBe(false)
+	expect(toPushSettlements()).toHaveLength(0)
 
 	// only a started Inspection clears the pending push and starts a new hourly cooldown
 	fakeInspections.pop()
+	requestInspectionCheck("topic-1")
 	setInspectionStartResult({ status: "underWay", inspectionId: "manual-inspection" })
 	await runScheduledInspectionsStage(cooldownEndAt)
-	expect(sentQueries.filter((query) => query.text.startsWith('update "topic_repositories"'))).toHaveLength(0)
+	expect(toPushSettlements()).toHaveLength(0)
 
 	// a started push Inspection reads the live head and writes no commit check
 	setInspectionStartResult({ status: "started", inspectionId: "push-inspection" })
@@ -64,11 +71,10 @@ test("a pending push survives a busy Topic and cooldown, then checks the live he
 	expect(toCommitCheckWrites()).toHaveLength(0)
 
 	// one update clears the observed delivery and starts the cooldown at the start time
-	const topicRepositoryUpdates = sentQueries.filter((query) => query.text.startsWith('update "topic_repositories"'))
-	expect(topicRepositoryUpdates).toHaveLength(1)
-	expect(topicRepositoryUpdates[0]?.text).toContain('"last_push_inspection_at"')
-	expect(topicRepositoryUpdates[0]?.values).toContain(pendingPush.latest.toISOString())
-	expect(topicRepositoryUpdates[0]?.values).toContain(cooldownEndAt.toISOString())
+	const pushSettlements = toPushSettlements()
+	expect(pushSettlements).toHaveLength(1)
+	expect(pushSettlements[0]?.values).toContain(pendingPush.latest.toISOString())
+	expect(pushSettlements[0]?.values).toContain(cooldownEndAt.toISOString())
 })
 
 test("a pending push for a kind that is switched off reads and starts nothing", async () => {
@@ -186,8 +192,44 @@ test("the sweep reads Inspection Repositories and their histories a page of 500 
 	// three pages of repositories, and each history read binds no more than its page's Topics
 	const repositoryReads = sentQueries.filter(({ text }) => text.startsWith('select "topic_repositories"."topic_id"'))
 	const historyReadTopicBindCounts = sentQueries
-		.filter(({ text }) => text.startsWith('select "topic_id", "trigger"'))
-		.map(({ values }) => values.filter((boundValue) => String(boundValue).startsWith("topic-")).length)
+		.filter(({ text }) => text.startsWith('select "newest_inspections"."topic_id"'))
+		.map(({ values }) => (values[0] as string[]).length)
 	expect(repositoryReads).toHaveLength(3)
 	expect(historyReadTopicBindCounts).toEqual([500, 500, 201])
+})
+
+test("a later sweep reads only the repositories whose next check has come, with their histories", async () => {
+	// one Topic that is due and 600 that are not
+	for (let i = 0; i < 601; i++) {
+		addDueInspectionRepository(`topic-${String(i).padStart(4, "0")}`)
+		const lastInspection = fakeInspections.at(-1) as FakeInspection
+		lastInspection.startedAt = new Date(NOW.getTime() - (i === 0 ? 31 : 3) * DAY_MS)
+	}
+	await runScheduledInspectionsStage()
+
+	// a minute later the due Topic alone is read, though its repository was read within the day
+	sentQueries.length = 0
+	expect((await runScheduledInspectionsStage(new Date(NOW.getTime() + MINUTE_MS))).scheduled).toBe(0)
+	const historyReads = sentQueries.filter(({ text }) => text.startsWith('select "newest_inspections"."topic_id"'))
+	expect(historyReads.map(({ values }) => values[0])).toEqual([["topic-0000"]])
+
+	// a write that brings a check forward is read by the next sweep
+	requestInspectionCheck("topic-0600")
+	sentQueries.length = 0
+	await runScheduledInspectionsStage(new Date(NOW.getTime() + 2 * MINUTE_MS))
+	const nextHistoryReads = sentQueries.filter(({ text }) => text.startsWith('select "newest_inspections"."topic_id"'))
+	expect(nextHistoryReads.map(({ values }) => values[0])).toEqual([["topic-0600"]])
+})
+
+test("one sweep inspects 50 due Topics, and the next sweep takes the ones that waited", async () => {
+	// 70 due Topics, where every start is refused so each one stays due
+	for (let i = 0; i < 70; i++) {
+		addDueInspectionRepository(`topic-${String(i).padStart(4, "0")}`)
+	}
+	expect((await runScheduledInspectionsStage()).scheduled).toBe(50)
+	expect(new Set(readRepositoryIds).size).toBe(50)
+
+	// the 20 that waited come next
+	expect((await runScheduledInspectionsStage(new Date(NOW.getTime() + MINUTE_MS))).scheduled).toBe(20)
+	expect(new Set(readRepositoryIds).size).toBe(70)
 })

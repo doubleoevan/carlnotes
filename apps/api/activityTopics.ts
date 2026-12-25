@@ -1,13 +1,18 @@
 // the activity rows for a set of topics: each topic's month scans, counts, chat mentions, and latest podcast episode
-import type { ActivityScan, OwnerTopic } from "@carlnotes/contracts/activity"
+import type { OwnerTopic } from "@carlnotes/contracts/activity"
 import type { ChatMention } from "@carlnotes/contracts/chat"
-import { toCentsFromDollars } from "@carlnotes/contracts/plans"
 import type { PodcastEpisodeSummary } from "@carlnotes/contracts/podcast"
 import { db } from "@carlnotes/db"
-import { scans } from "@carlnotes/db/schema/scans"
 import { topicEmailSends } from "@carlnotes/db/schema/topicEmailSends"
 import { subscriptions, topics } from "@carlnotes/db/schema/topics"
-import { and, count, desc, eq, gte, inArray } from "drizzle-orm"
+import { and, count, eq, gte, inArray } from "drizzle-orm"
+import {
+	loadMonthScanTotals,
+	loadNewestMonthScans,
+	type MonthScanRow,
+	type MonthScanTotals,
+	toActivityScan,
+} from "./activityScans"
 import { loadTopicChatMentions } from "./chat/mentions"
 import { loadLatestPodcastEpisodeSummaries } from "./podcast/latestPodcastEpisodes"
 import { startOfUtcMonth } from "./topic/quotas"
@@ -27,23 +32,6 @@ type TopicRow = {
 	// the times the activity list sorts and dates its rows by
 	createdAt: Date
 	updatedAt: Date
-}
-
-// the month-scan rows that hang off each topic in the sub-table
-type ScanRow = {
-	id: string
-	topicId: string
-	// the outcome and, for a failed scan, the recorded reason
-	status: ActivityScan["status"]
-	error: string | null
-	startedAt: Date
-	finishedAt: Date | null
-	// set if the user stopped the scan, which the recap line reads
-	stoppedAt: Date | null
-	// what the scan found, kept, and cost
-	foundCount: number
-	keptCount: number
-	costDollars: string
 }
 
 // the topics to build rows for, the signed-in user viewing the rows, and the user whose chat mentions the rows show
@@ -81,9 +69,9 @@ export async function loadTopics({
 		return []
 	}
 
-	// the topic rows themselves with their owner and owning team, and their scan history this month
+	// the topic rows themselves with their owner and owning team, and their scans' totals and newest scans this month
 	const monthStart = startOfUtcMonth(new Date())
-	const [topicRowsWithoutOwners, topicOwners] = await Promise.all([
+	const [topicRowsWithoutOwners, topicOwners, scanTotalsByTopic, scanRows] = await Promise.all([
 		db
 			.select({
 				id: topics.id,
@@ -98,33 +86,13 @@ export async function loadTopics({
 			.from(topics)
 			.where(inArray(topics.id, topicIds)),
 		loadTopicOwners(topicIds, signedInUserId),
+		loadMonthScanTotals(topicIds),
+		loadNewestMonthScans(topicIds),
 	])
 	const topicRows = topicRowsWithoutOwners.flatMap((topicRow) => {
 		const topicOwner = topicOwners.get(topicRow.id)
 		return topicOwner ? [{ ...topicRow, ...topicOwner }] : []
 	})
-	const monthScanRows = await db
-		.select({
-			id: scans.id,
-			topicId: scans.topicId,
-			// the scan outcome and its recorded failure reason for the recap popover
-			status: scans.status,
-			error: scans.error,
-			startedAt: scans.startedAt,
-			finishedAt: scans.finishedAt,
-			stoppedAt: scans.stoppedAt,
-			// what the scan found, kept, and cost
-			foundCount: scans.foundCount,
-			keptCount: scans.keptCount,
-			costDollars: scans.cost,
-		})
-		.from(scans)
-		.where(and(inArray(scans.topicId, topicIds), gte(scans.startedAt, monthStart)))
-		.orderBy(desc(scans.startedAt))
-	const monthScans = monthScanRows.filter(
-		(scanRow): scanRow is typeof scanRow & { topicId: string } => scanRow.topicId !== null,
-	)
-
 	// the counts each topic column reads, each query checking the topic's own owner
 	const subscriberRows = await db
 		.select({ topicId: subscriptions.topicId, count: count() })
@@ -152,7 +120,8 @@ export async function loadTopics({
 		.where(and(inArray(subscriptions.topicId, topicIds), eq(subscriptions.subscriberUserId, topics.ownerId)))
 	return toActivityTopics({
 		topicRows,
-		scanRows: monthScans,
+		scanRows,
+		scanTotalsByTopic,
 		subscriberCountByTopic: new Map(
 			subscriberRows.map((subscriberRow) => [subscriberRow.topicId, subscriberRow.count]),
 		),
@@ -168,7 +137,9 @@ export async function loadTopics({
 // the rows and the counts that each owned topic row is built from, keyed by topic id
 type ToActivityTopicsOptions = {
 	topicRows: TopicRow[]
-	scanRows: ScanRow[]
+	// each topic's newest scans this month, and the totals over all of them
+	scanRows: MonthScanRow[]
+	scanTotalsByTopic: Map<string, MonthScanTotals>
 	subscriberCountByTopic: Map<string, number>
 	// the maps that a caller may leave out, each read as empty
 	emailEnabledByTopic?: Map<string, boolean>
@@ -180,6 +151,7 @@ type ToActivityTopicsOptions = {
 export function toActivityTopics({
 	topicRows,
 	scanRows,
+	scanTotalsByTopic,
 	subscriberCountByTopic,
 	emailEnabledByTopic = new Map(),
 	emailCountByTopic = new Map(),
@@ -190,6 +162,7 @@ export function toActivityTopics({
 	const scansByTopic = Map.groupBy(scanRows, (scan) => scan.topicId)
 	return topicRows.map((topic) => {
 		const topicScans = scansByTopic.get(topic.id) ?? []
+		const scanTotals = scanTotalsByTopic.get(topic.id)
 		return {
 			id: topic.id,
 			ownerUserId: topic.ownerId,
@@ -199,37 +172,21 @@ export function toActivityTopics({
 			visibility: topic.visibility,
 			frequency: topic.frequency,
 			// the month figures and dates the row's columns render
-			monthScanCount: topicScans.length,
+			monthScanCount: scanTotals?.scanCount ?? 0,
+			monthFoundCount: scanTotals?.foundCount ?? 0,
+			monthKeptCount: scanTotals?.keptCount ?? 0,
 			// a topic nobody subscribes to has no row in the count query at all
 			subscriberCount: subscriberCountByTopic.get(topic.id) ?? 0,
 			createdAt: topic.createdAt.toISOString(),
 			updatedAt: topic.updatedAt.toISOString(),
-			monthCostCents: topicScans.reduce((sum, scan) => sum + toCents(scan.costDollars), 0),
+			monthCostCents: scanTotals?.costCents ?? 0,
 			// the number of emails sent to the topic's owner this month
 			monthEmailCount: emailCountByTopic.get(topic.id) ?? 0,
 			// the owner holds a subscription to their own topic, and a missing row reads as on, matching the column default
 			isEmailEnabled: emailEnabledByTopic.get(topic.id) ?? true,
 			chatMentions: mentionByTopic.get(topic.id) ?? [],
 			latestPodcastEpisode: latestPodcastEpisodeByTopic.get(topic.id) ?? null,
-			scans: topicScans.map((scan) => ({
-				id: scan.id,
-				status: scan.status,
-				error: scan.error,
-				startedAt: scan.startedAt.toISOString(),
-				finishedAt: scan.finishedAt?.toISOString() ?? null,
-				stoppedAt: scan.stoppedAt?.toISOString() ?? null,
-				foundCount: scan.foundCount,
-				keptCount: scan.keptCount,
-				costCents: toCents(scan.costDollars),
-			})),
+			scans: topicScans.map(toActivityScan),
 		}
 	})
-}
-
-/**
- * Cents from a dollars string, how scans.cost is stored. A null or malformed value reads as zero.
- */
-export function toCents(dollars: string | null): number {
-	const amount = Number(dollars)
-	return Number.isFinite(amount) ? toCentsFromDollars(amount) : 0
 }

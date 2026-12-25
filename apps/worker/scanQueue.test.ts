@@ -36,17 +36,45 @@ type ToUndispatchedScanRowOptions = {
 	isWaitingScan?: boolean
 }
 
-// an undispatched Scan row as the connection pool returns the row, followed by the first scan and waiting scan flags.
-// only its id, Topic, owner, status, and manual flag are set
+// an undispatched Scan row as the full read returns it, followed by the first scan flag, and whether it waits. only its
+// id, Topic, owner, status, and manual flag are set
 function toUndispatchedScanRow({
 	id,
 	isManual,
 	topicId = "topic-1",
 	isFirstScan = false,
 	isWaitingScan = false,
-}: ToUndispatchedScanRowOptions): unknown[] {
+}: ToUndispatchedScanRowOptions): UndispatchedScanRow {
 	const scanRow = toTableRow(scans, { id, topicId, ownerId: "owner-1", status: "running", isManual })
-	return [...scanRow, isFirstScan, isWaitingScan]
+	return { id, topicId, isWaitingScan, columns: [...scanRow, isFirstScan] }
+}
+
+// the stub's undispatched row: the columns the full read returns, and the facts its reads filter by
+type UndispatchedScanRow = { id: string; topicId: string; isWaitingScan: boolean; columns: unknown[] }
+
+// stub the sweep's reads of the undispatched rows, oldest first: the waiting ones and the others, each up to the read's
+// limit, and the Topics of the rows that neither read returned. a write returns one row unless given others
+function stubUndispatchedScans(
+	undispatchedScanRows: UndispatchedScanRow[],
+	updatedRows: unknown[][] = [["updated-scan"]],
+): ReturnType<typeof stubConnectionPool> {
+	return stubConnectionPool(({ text, values }) => {
+		if (!text.startsWith("select")) {
+			return updatedRows
+		}
+
+		// the Topics left waiting are every row's but the ones the sweep starts
+		if (text.startsWith("select distinct")) {
+			return undispatchedScanRows.filter(({ id }) => !values.includes(id)).map(({ topicId }) => [topicId])
+		}
+
+		// the rows of one read: the waiting ones or the rest
+		const isOrphanedRead = text.includes("is not true")
+		return undispatchedScanRows
+			.filter(({ isWaitingScan }) => isWaitingScan !== isOrphanedRead)
+			.slice(0, Number(values.at(-1)))
+			.map(({ columns }) => columns)
+	})
 }
 
 // how many rows that are not waiting one sweep may start, the default dispatch limit with an empty scan queue
@@ -61,7 +89,7 @@ const PASSED_CUTOFF_FREE_PLAN_SPEND_CENTS = 15_000
 // an undispatched Scan whose owner's budget is spent is marked failed instead of started, unless the Scan is manual
 test("an undispatched Scan whose owner's budget is spent is marked failed, and a manual Scan still starts", async () => {
 	// a scheduled row and a manual row of one owner whose key budget is spent, with a quiet console
-	stubConnectionPool(() => [
+	stubUndispatchedScans([
 		toUndispatchedScanRow({ id: "scheduled-scan", isManual: false }),
 		toUndispatchedScanRow({ id: "manual-scan", isManual: true }),
 	])
@@ -87,7 +115,7 @@ test("an undispatched Scan whose owner's budget is spent is marked failed, and a
 // the sweep starts an undispatched Scan whose owner's budget is not spent
 test("an undispatched Scan whose owner's budget is not spent starts", async () => {
 	// a scheduled row whose owner's key budget is not spent, with a quiet console
-	stubConnectionPool(() => [toUndispatchedScanRow({ id: "scheduled-scan", isManual: false })])
+	stubUndispatchedScans([toUndispatchedScanRow({ id: "scheduled-scan", isManual: false })])
 	spyOn(console, "log").mockImplementation(() => {})
 	spyOn(litellm, "isUserLiteLLMKeyBudgetExhausted").mockResolvedValue(false)
 	const failUnstartedScanSpy = spyOn(scan, "failUnstartedScan").mockResolvedValue(undefined)
@@ -105,7 +133,7 @@ test("an undispatched Scan whose owner's budget is not spent starts", async () =
 // a budget read that throws an error is reported, and the Scan is neither marked failed nor started
 test("an undispatched Scan whose owner's budget read throws an error is reported and left undispatched", async () => {
 	// a scheduled row whose owner's budget read throws an error, with a quiet console and error report
-	const sentQueries = stubConnectionPool(() => [toUndispatchedScanRow({ id: "scheduled-scan", isManual: false })])
+	const sentQueries = stubUndispatchedScans([toUndispatchedScanRow({ id: "scheduled-scan", isManual: false })])
 	spyOn(console, "log").mockImplementation(() => {})
 	spyOn(console, "error").mockImplementation(() => {})
 	spyOn(litellm, "isUserLiteLLMKeyBudgetExhausted").mockRejectedValue(new Error("connection lost"))
@@ -117,9 +145,9 @@ test("an undispatched Scan whose owner's budget read throws an error is reported
 		dispatchableScanCount: DISPATCHABLE_SCAN_COUNT,
 	})
 
-	// the error is reported with the Scan's id, and only the read of the undispatched rows was sent
+	// the error is reported with the Scan's id, and only the two reads of the undispatched rows were sent
 	expect(reportErrorSpy.mock.calls[0]?.slice(1)).toEqual(["scheduled-scan", { scanId: "scheduled-scan" }])
-	expect(sentQueries.map((sentQuery) => sentQuery.text.split(" ")[0])).toEqual(["select"])
+	expect(sentQueries.map((sentQuery) => sentQuery.text.split(" ")[0])).toEqual(["select", "select"])
 	expect(failUnstartedScanSpy).not.toHaveBeenCalled()
 	expect(scanTopicSpy).not.toHaveBeenCalled()
 })
@@ -128,7 +156,7 @@ test("an undispatched Scan whose owner's budget read throws an error is reported
 test("an undispatched Scan that stopped running after the sweep read the row is not started", async () => {
 	// the select returns a scheduled row, and the update of its start time matches no row
 	const undispatchedScanRows = [toUndispatchedScanRow({ id: "scheduled-scan", isManual: false })]
-	const sentQueries = stubConnectionPool(({ text }) => (text.startsWith("select") ? undispatchedScanRows : []))
+	const sentQueries = stubUndispatchedScans(undispatchedScanRows, [])
 
 	// an owner whose key budget is not spent, with a quiet console
 	spyOn(console, "log").mockImplementation(() => {})
@@ -140,9 +168,9 @@ test("an undispatched Scan that stopped running after the sweep read the row is 
 	})
 
 	// the update matches only a row that is still running, and no Scan started
-	expect(sentQueries[1]?.text).toStartWith('update "scans"')
-	expect(sentQueries[1]?.text).toContain('"scans"."status" = $')
-	expect(sentQueries[1]?.values).toEqual(expect.arrayContaining(["scheduled-scan", "running"]))
+	expect(sentQueries[2]?.text).toStartWith('update "scans"')
+	expect(sentQueries[2]?.text).toContain('"scans"."status" = $')
+	expect(sentQueries[2]?.values).toEqual(expect.arrayContaining(["scheduled-scan", "running"]))
 	expect(scanTopicSpy).not.toHaveBeenCalled()
 })
 
@@ -158,7 +186,7 @@ test("waiting scans start oldest first up to the first scan dispatch limit", asy
 			isWaitingScan: true,
 		}),
 	)
-	const sentQueries = stubConnectionPool(() => waitingScanRows)
+	const sentQueries = stubUndispatchedScans(waitingScanRows)
 	spyOn(console, "log").mockImplementation(() => {})
 	const scanTopicSpy = spyOn(scan, "scanTopic").mockResolvedValue({ status: "running" })
 	const waitingScanTopicIds = await startUndispatchedScans({
@@ -192,7 +220,7 @@ test("waiting scans start oldest first up to the first scan dispatch limit", asy
 // a limit of zero starts no waiting scan
 test("a first scan dispatch limit of zero starts no waiting scan", async () => {
 	// one waiting first scan, with a quiet console
-	stubConnectionPool(() => [
+	stubUndispatchedScans([
 		toUndispatchedScanRow({ id: "first-scan", isManual: false, isFirstScan: true, isWaitingScan: true }),
 	])
 	spyOn(console, "log").mockImplementation(() => {})
@@ -210,7 +238,7 @@ test("a first scan dispatch limit of zero starts no waiting scan", async () => {
 // a waiting first scan starts without its owner's key budget being read
 test("a waiting first scan whose owner's key budget is spent still starts", async () => {
 	// one waiting first scan of an owner whose key budget is spent, with a quiet console
-	stubConnectionPool(() => [
+	stubUndispatchedScans([
 		toUndispatchedScanRow({ id: "first-scan", isManual: false, isFirstScan: true, isWaitingScan: true }),
 	])
 	spyOn(console, "log").mockImplementation(() => {})
@@ -231,7 +259,7 @@ test("a waiting first scan whose owner's key budget is spent still starts", asyn
 // an orphaned first scan that does not wait starts with the creation trigger, not the scheduled one
 test("an orphaned first scan starts with the creation trigger", async () => {
 	// an orphaned first scan whose owner's key budget is not spent, with a quiet console
-	const sentQueries = stubConnectionPool(() => [
+	const sentQueries = stubUndispatchedScans([
 		toUndispatchedScanRow({ id: "first-scan", isManual: false, isFirstScan: true }),
 	])
 	spyOn(console, "log").mockImplementation(() => {})
@@ -250,7 +278,7 @@ test("an orphaned first scan starts with the creation trigger", async () => {
 // rows that are not waiting start oldest first up to the dispatchable count, and the rest wait for the next sweep
 test("undispatched Scans past the dispatchable count wait for the next sweep", async () => {
 	// three rows of three Topics, oldest first, that a sweep of two dispatches reads
-	stubConnectionPool(() => [
+	stubUndispatchedScans([
 		toUndispatchedScanRow({ id: "scan-1", isManual: true, topicId: "topic-1" }),
 		toUndispatchedScanRow({ id: "scan-2", isManual: true, topicId: "topic-2" }),
 		toUndispatchedScanRow({ id: "scan-3", isManual: true, topicId: "topic-3" }),
@@ -273,11 +301,7 @@ const HEALTHY_SCAN_QUEUE = { pollerCount: 1, backlogCount: 0, oldestBacklogAgeMs
 // every later dispatch would wait out its own deadline against the same server, so the first such failure ends them
 test("a dispatch that cannot reach Temporal is the sweep's last, and the rows after it stay undispatched", async () => {
 	// three orphaned rows, a start that never connects, and a quiet console
-	stubConnectionPool(({ text }) =>
-		text.startsWith("select")
-			? ["scan-1", "scan-2", "scan-3"].map((id) => toUndispatchedScanRow({ id, isManual: true }))
-			: [["scan-1"]],
-	)
+	stubUndispatchedScans(["scan-1", "scan-2", "scan-3"].map((id) => toUndispatchedScanRow({ id, isManual: true })))
 	spyOn(console, "log").mockImplementation(() => {})
 	spyOn(console, "error").mockImplementation(() => {})
 	const reportErrorSpy = spyOn(monitoring, "reportError").mockImplementation(() => {})
@@ -311,7 +335,7 @@ test("a scan dispatch limit of zero still starts waiting scans up to the first s
 	const orphanedScanRows = [0, 1].map((i) =>
 		toUndispatchedScanRow({ id: `orphaned-scan-${i}`, isManual: true, topicId: `orphaned-topic-${i}` }),
 	)
-	stubConnectionPool(() => [...waitingScanRows, ...orphanedScanRows])
+	stubUndispatchedScans([...waitingScanRows, ...orphanedScanRows])
 	spyOn(console, "log").mockImplementation(() => {})
 	const scanTopicSpy = spyOn(scan, "scanTopic").mockResolvedValue({ status: "running" })
 

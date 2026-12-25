@@ -1,7 +1,12 @@
-// the read preview workflow tests. the workflow returns the quotes that its activity estimated on the inspections queue
+// the read preview workflow tests: the workflow returns the quotes that its activity estimated, a small selection's on
+// the read preview queue and a large one's on the inspections queue.
 // the tests load the workflow from the Inspection's workflows file as the inspections worker does
 import { afterAll, beforeAll, expect, test } from "bun:test"
-import { INSPECTION_READ_PREVIEW_WORKFLOW, INSPECTION_TASK_QUEUE } from "@carlnotes/contracts/inspectionWork"
+import {
+	INSPECTION_READ_PREVIEW_TASK_QUEUE,
+	INSPECTION_READ_PREVIEW_WORKFLOW,
+	INSPECTION_TASK_QUEUE,
+} from "@carlnotes/contracts/inspectionWork"
 import type { TestWorkflowEnvironment } from "@temporalio/testing"
 import { createWorkflowTestEnvironment, runTestWorkflow } from "./workflowTestFixtures"
 
@@ -43,4 +48,34 @@ test("a read preview returns the quotes that its activity estimated on the inspe
 	})
 	expect(workflowResult).toEqual(inspectionQuotes)
 	expect(previewInputs).toEqual([PREVIEW_INPUT])
+}, 120_000)
+
+test("a small selection's preview runs on the read previews' own queue", async () => {
+	// both queues have the activity, and each run records its queue
+	const runningTaskQueues: string[] = []
+	const toPreviewActivities = (taskQueue: string): { previewInspectionReadActivity: () => Promise<null> } => ({
+		previewInspectionReadActivity: async () => {
+			runningTaskQueues.push(taskQueue)
+			return null
+		},
+	})
+	const workflowResult = await runTestWorkflow({
+		testEnvironment,
+		workflowName: INSPECTION_READ_PREVIEW_WORKFLOW,
+		workflowArgs: [{ ...PREVIEW_INPUT, isSmallSelection: true }],
+		taskQueue: INSPECTION_TASK_QUEUE,
+		workers: [
+			{
+				taskQueue: INSPECTION_TASK_QUEUE,
+				workflowsPath: WORKFLOWS_PATH,
+				activities: toPreviewActivities(INSPECTION_TASK_QUEUE),
+			},
+			{
+				taskQueue: INSPECTION_READ_PREVIEW_TASK_QUEUE,
+				activities: toPreviewActivities(INSPECTION_READ_PREVIEW_TASK_QUEUE),
+			},
+		],
+	})
+	expect(workflowResult).toBeNull()
+	expect(runningTaskQueues).toEqual([INSPECTION_READ_PREVIEW_TASK_QUEUE])
 }, 120_000)

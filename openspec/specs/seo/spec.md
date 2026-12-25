@@ -255,11 +255,14 @@ Every page the ui renders, and every blog and release page, SHALL link the site-
 
 ### Requirement: The sitemap lists every page worth ranking from live data
 
-`GET /sitemap.xml` SHALL be generated from a live query, never a committed file, read through the Redis store's
-read-through cache with a short time to live, so a request inside it sends no query whatever its query string. It SHALL
-list only pages. These include the static routes (`/`, `/topics`, `/plans`, `/terms`, `/privacy`, `/trust`), the releases index and every
-published release's own page, the blog index and every post, every public shown Topic's page at its slugged url, the
-page of every published Podcast Episode of a public shown Topic, and every public team with at least one public Topic,
+`GET /sitemap.xml` SHALL be a sitemap index generated from live queries, never a committed file. It SHALL link one
+sitemap of the fixed pages and as many sitemaps of Topics, Podcast Episodes, Topic Posts, teams, and releases as each
+kind fills at 5,000 pages a sitemap. The index and each sitemap SHALL be read on their own through the Redis store's
+read-through cache with a short time to live, so a request inside it sends no query whatever its query string. A sitemap
+that the index does not link SHALL respond 404. The sitemaps SHALL list only pages. These include the static routes
+(`/`, `/plans`, `/terms`, `/privacy`, `/trust`, `/specials`, `/specials/day`), the releases index and every published
+release's own page, the blog index and every post, every public shown Topic's page at its slugged url, the page of every
+published Podcast Episode and Topic Post of a public shown Topic, and every public team with at least one public Topic,
 owned or shared with it. A Podcast Episode page's `lastmod` SHALL be when the Podcast Episode published. A Topic that
 stops qualifying SHALL leave the sitemap once the cached copy ends, and its Podcast Episode pages SHALL leave with it.
 Profile pages SHALL NOT be listed. A profile with a public Topic keeps its canonical url, every profile keeps its
@@ -319,6 +322,17 @@ continues to point at this one.
 - **WHEN** a crawler reads the site sitemap
 - **THEN** it finds one absolute URL for `/trust` alongside `/privacy`
 - **AND** the Security FAQ appears in the docs sitemap alone
+
+#### Scenario: A kind with more than 5,000 pages fills several sitemaps
+
+- **GIVEN** 5,001 published Podcast Episodes of public shown Topics
+- **WHEN** a crawler reads the sitemap index
+- **THEN** the index links two Podcast Episode sitemaps, and each of the 5,001 pages is in exactly one of them
+
+#### Scenario: A sitemap the index does not link
+
+- **WHEN** a request names a sitemap past the last one of its kind
+- **THEN** the response is 404
 
 ### Requirement: Structured data describes the site and its public topics
 

@@ -4,17 +4,8 @@ import { fetchProfilePageRead } from "@carlnotes/client/pageReadClient"
 import { toTopicPostsPageOptions, toTopicTableCount } from "@carlnotes/core/lib/cardSections"
 import { toProfileWithUserState } from "@carlnotes/core/lib/pageUserStates"
 import { sendProfileViewOnce } from "@carlnotes/core/lib/pageViews"
-import {
-	sendProfileOrderMoves,
-	toProfileRankDialogItems,
-	toProfileRankedNouns,
-} from "@carlnotes/core/lib/profileSections"
-import {
-	type FeaturedOrderMove,
-	PROFILE_RANK_OPTION_LABELS,
-	type RankedNoun,
-	toProfileRankDialogLabels,
-} from "@carlnotes/core/lib/rankDialog"
+import { toProfileRankedNouns } from "@carlnotes/core/lib/profileSections"
+import { PROFILE_RANK_OPTION_LABELS, type RankedNoun } from "@carlnotes/core/lib/rankDialog"
 import { REQUEST_FAILED_TEXT } from "@carlnotes/core/lib/sessionCopy"
 import { toggleUserBlock, toUserBlockLabel } from "@carlnotes/core/lib/userBlocks"
 import { useQuery } from "@tanstack/react-query"
@@ -25,7 +16,7 @@ import { ProfileFields } from "@/components/account/AccountSettings"
 import { ProfileHeader } from "@/components/account/ProfileHeader"
 import { ProfileSections } from "@/components/account/ProfileSections"
 import { LoadFailedNotice } from "@/components/common/LoadFailedNotice"
-import { RankDialog } from "@/components/common/RankDialog"
+import { ProfileRankDialog } from "@/components/common/RankDialog"
 import { Sheet } from "@/components/common/Sheet"
 import { ViewerCountLine } from "@/components/common/ViewerCountLine"
 import { PageScreen } from "@/components/layout/PageScreen"
@@ -106,17 +97,6 @@ export default function ProfileScreen() {
 		}
 	}
 
-	// send a rank sheet's moves one at a time, then reload the profile once. a rejected move keeps the sheet open
-	async function handleSaveProfileOrder(featuredOrderMoves: FeaturedOrderMove[]): Promise<void> {
-		try {
-			await sendProfileOrderMoves(rankedNoun ?? "topics", featuredOrderMoves)
-		} catch (error) {
-			showClientError(REQUEST_FAILED_TEXT)
-			throw error
-		} finally {
-			await query.refetch()
-		}
-	}
 	return (
 		<PageScreen
 			hasNewTopicButton={isOwnProfile}
@@ -188,10 +168,10 @@ export default function ProfileScreen() {
 			{/* the owner's list of featured topics, films, podcast episodes, or Topic Posts, with the ones they may still
 			    feature */}
 			{rankedNoun && isOwnProfile && profile && (
-				<RankDialog
-					labels={toProfileRankDialogLabels(rankedNoun)}
-					{...toProfileRankDialogItems(rankedNoun, profile)}
-					onSave={handleSaveProfileOrder}
+				<ProfileRankDialog
+					rankedNoun={rankedNoun}
+					profile={profile}
+					onSaveSettled={async () => void (await query.refetch())}
 					onClose={() => setRankedNoun(null)}
 				/>
 			)}

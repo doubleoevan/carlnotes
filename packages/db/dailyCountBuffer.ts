@@ -53,6 +53,9 @@ const COUNT_KEY_PREFIX = "daily-counts:counting:"
 // how many sweeps in a row could not save a batch
 const FAILED_SWEEP_COUNT_KEY = "daily-counts:failed-sweeps"
 
+// how many rows one take returns, which one save transaction writes
+export const DAILY_COUNT_BATCH_SIZE = 100
+
 // how long a counting or merge key lives if its work stops before it drops the key
 const TEMPORARY_KEY_SECONDS = 600
 
@@ -77,10 +80,11 @@ ${COUNT_SCRIPT_TAIL}`
 const PLAY_COUNT_SCRIPT = `if redis.call('SET', KEYS[1], '1', 'NX', 'EX', ARGV[1]) then
 ${COUNT_SCRIPT_TAIL}`
 
-// return every row's count and empty the hash, and move each row's sketch to its taken key in the same step
-const TAKE_SCRIPT = `local entries = redis.call('HGETALL', KEYS[1])
-redis.call('DEL', KEYS[1])
+// return a batch of the rows' counts and drop them from the hash, and move each row's sketch to its taken key in the
+// same step. the batch is random, so a row that cannot be saved does not hold back the same rows every sweep
+const TAKE_SCRIPT = `local entries = redis.call('HRANDFIELD', KEYS[1], ARGV[3], 'WITHVALUES')
 for i = 1, #entries, 2 do
+redis.call('HDEL', KEYS[1], entries[i])
 if redis.call('EXISTS', ARGV[1] .. entries[i]) == 1 then redis.call('RENAME', ARGV[1] .. entries[i], ARGV[2] .. entries[i]) end
 end return entries`
 
@@ -160,11 +164,19 @@ export async function addDailyPlay({
 }
 
 /**
- * Takes every buffered row's count, moving each row's sketch aside for the sweep, or returns null if Redis fails.
+ * Takes one batch of the buffered rows' counts, moving each row's sketch aside for the sweep, or returns null if Redis
+ * fails.
  */
 export async function takeDailyCountEntries(): Promise<DailyCountEntry[] | null> {
 	const flatEntries = await runWithRedis("daily count take", (client) =>
-		client.send("EVAL", [TAKE_SCRIPT, "1", COUNTS_KEY, SKETCH_KEY_PREFIX, TAKEN_SKETCH_KEY_PREFIX]),
+		client.send("EVAL", [
+			TAKE_SCRIPT,
+			"1",
+			COUNTS_KEY,
+			SKETCH_KEY_PREFIX,
+			TAKEN_SKETCH_KEY_PREFIX,
+			String(DAILY_COUNT_BATCH_SIZE),
+		]),
 	)
 	if (!Array.isArray(flatEntries)) {
 		return null

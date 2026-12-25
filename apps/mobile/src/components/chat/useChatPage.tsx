@@ -96,7 +96,7 @@ export function useChatPage({
 		queryFn: async () => {
 			const [pageContext] = await Promise.all([
 				loadChatPageContext({ topicId, teamId, profileUserId, userId }),
-				reloadChatRooms(),
+				reloadChatRooms(topicId),
 			])
 			return { pageContext, isVisible: pageContext !== null }
 		},

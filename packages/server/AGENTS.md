@@ -33,7 +33,8 @@ built-in, or a server SDK, and the package every server package imports. `@carln
 visibility change, and the worker after an account close or a public topic's image changes. A missing zone id or token
 skips it, and a failed purge is reported and never fails the write. `toUserAvatarCacheTag` and `toTeamAvatarCacheTag`
 name an avatar's tag. `purgeEdgeCacheTagsWithDeferredRetry` sends a rate-limited purge's retry in the background, and
-`waitForPendingPurgeRetries` is how a stopping process waits for it.
+`waitForPendingPurgeRetries` is how a stopping process waits for it. A purge of more than 30 tags is sent as several
+requests.
 
 `monitoring.ts` starts Sentry in the api and the worker and sends the error reports and the threshold warnings.
 `monitoringTracing.ts` defines what tracing reads and writes: the traces sampler, a request's transaction name and

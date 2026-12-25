@@ -19,12 +19,15 @@ import { fetchContent } from "../scrape"
 // how long a publish waits for the page's text before it publishes on the preview alone
 const PAGE_FETCH_TIME_LIMIT_MS = 20_000
 
+// how long the judgment may take with its retries, so a screen ends while the publish that waits for it still polls
+const JUDGMENT_TIME_LIMIT_MS = 60_000
+
 // what the screen found: an unsafe page, a page read and judged safe, a page that could not be read, a page whose
 // judgment failed, or a spent budget that stopped the fetch or the judgment
 export type LinkTopicPostPageScreen = "unsafe" | "read" | "unread" | "unchecked" | "budgetSpent"
 
 // whose budget pays, the Topic the page is judged against, and the Topic Post's link
-type ScreenLinkTopicPostPageOptions = { userId: string; topicId: string; linkUrl: string }
+export type ScreenLinkTopicPostPageOptions = { userId: string; topicId: string; linkUrl: string }
 
 /**
  * Screens a link Topic Post's page. A Resource already marked unsafe is unsafe with no fetch. Otherwise the stored text
@@ -136,6 +139,7 @@ async function judgeLinkTopicPostPage({
 			resourceContent: markdown,
 			topicContext: toTopicContextText(topicScanContext),
 			litellmApiKey: await loadOrProvisionUserLiteLLMKey(userId),
+			signal: AbortSignal.timeout(JUDGMENT_TIME_LIMIT_MS),
 		})
 		return isUnsafe ? "unsafe" : "read"
 	} catch (error) {

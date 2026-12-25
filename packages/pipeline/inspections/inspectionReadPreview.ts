@@ -5,19 +5,23 @@ import {
 	toInspectionReservationCents,
 } from "@carlnotes/contracts/inspections"
 import type { InspectionReadPreviewInput } from "@carlnotes/contracts/inspectionWork"
+import type { PendingWait } from "@carlnotes/contracts/pendingWork"
 import { db } from "@carlnotes/db"
 import { loadInspectionEstimateCents } from "@carlnotes/db/inspectionEstimates"
-import { loadInspectionPayer } from "@carlnotes/db/inspectionExecution"
 import { authorizedRepositoryColumns } from "@carlnotes/db/inspectionMetadata"
 import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
-import { readInspectionAliasIdentity } from "@carlnotes/models/inspectionModelAliases"
+import { createConcurrencyLimiter } from "@carlnotes/server/concurrency"
 import { defaultInspectionModel } from "@carlnotes/server/inspectionSettings"
 import { eq } from "drizzle-orm"
-import { INSPECTION_READ_PREVIEW_REQUEST_WAIT_MS, INSPECTION_READ_PREVIEW_TIMEOUT_MS } from "../stageTimeouts"
-import { runInspectionReadPreviewWorkflow } from "../temporalClient"
+import {
+	INSPECTION_READ_PREVIEW_POLL_WAIT_MS,
+	INSPECTION_READ_PREVIEW_REQUEST_WAIT_MS,
+	INSPECTION_READ_PREVIEW_TIMEOUT_MS,
+} from "../stageTimeouts"
+import { ReadPreviewWaitEndedError, runInspectionReadPreviewWorkflow } from "../temporalClient"
 import { collectInspectionFindingCandidates } from "./inspectionCandidates"
 import { toFindingPass } from "./inspectionFindingPrompts"
-import { customerModelIdentity, planInspectionRead } from "./inspectionReadEvidence"
+import { planInspectionRead } from "./inspectionReadEvidence"
 import { limitInspectionMap } from "./inspectionRepositoryMap"
 import { inspectionPolicyKey, inspectionSubjectPaths, selectInspectionSnapshotFiles } from "./inspectionScopes"
 import { readInspectionSnapshot, toModulePathsHash } from "./inspectionSnapshot"
@@ -25,6 +29,7 @@ import type { InspectionSourceRead } from "./inspectionSourceRead"
 import { inspectionRepositoryReader } from "./installedRepositoryReader"
 import { measureRepository } from "./measureRepository"
 import type { RepositoryMetadata, RepositoryReader } from "./repositoryReader"
+import { loadReadBillingIdentity, loadReadQuotes, saveReadQuotes, toReadQuotesKey } from "./storedReadQuotes"
 
 export type InspectionReadQuote = {
 	policyKey?: string
@@ -50,13 +55,20 @@ export type InspectionReadQuote = {
 
 /**
  * Previews real evidence without buying model work. Never trusts browser-provided costs, paths or a webhook diff.
+ * A person's start reuses the quote it confirms and waits a few seconds at most for any other quote.
  */
 export async function previewInspectionRead(
 	topicId: string,
 	userId: string | null,
 	ownerFull: boolean,
 ): Promise<InspectionReadQuote | null> {
-	return (await previewInspectionReadOptions(topicId, userId, { ownerFull }))?.quote ?? null
+	// the sweep waits for the whole preview
+	const inspectionQuotes = await previewInspectionReadOptions(topicId, userId, {
+		ownerFull,
+		includeFullInspection: userId !== null,
+		pendingWait: userId === null ? undefined : "final",
+	})
+	return inspectionQuotes === "pending" ? null : (inspectionQuotes?.quote ?? null)
 }
 
 /**
@@ -64,54 +76,93 @@ export async function previewInspectionRead(
  */
 type InspectionReadOptions = { ownerFull: boolean; includeFullInspection?: boolean }
 export type InspectionQuotes = { quote: InspectionReadQuote; fullInspection?: InspectionReadQuote }
-const pendingPreviews = new Map<string, Promise<InspectionQuotes | null>>()
 
-// the largest selection that the api and the sweep read themselves to estimate a read.
-// the inspections worker has the memory and the cores to read a larger selection and estimates that read
-const LOCAL_READ_PREVIEW_LIMIT_BYTES = 50_000_000
+// the largest selection that the sweep reads itself and that the read preview queue takes. the inspections worker reads
+// a larger selection in one of the slots of its finding passes
+const SMALL_SELECTION_LIMIT_BYTES = 50_000_000
+
+// the sweep's own reads run one at a time, because its job has the memory for one selection
+const runOneSweepRead = createConcurrencyLimiter(1)
 
 /**
- * Estimates a Topic's next read in this process no matter how large the selection is. The signal stops the source read.
+ * Previews a Topic's next read. A person's preview runs on the inspections worker, so the api never holds a
+ * repository's files. A client that polls gets "pending" while the preview runs. The sweep reads a small selection in
+ * its own process.
  */
-export function previewInspectionReadHere(
-	{ topicId, userId, ...readOptions }: InspectionReadPreviewInput,
-	signal?: AbortSignal,
-): Promise<InspectionQuotes | null> {
-	return calculateInspectionReadOptions(topicId, userId, readOptions, true, signal)
-}
-
-// Share only concurrent estimates for the same caller and options. Confirmations always recheck the commit.
 export async function previewInspectionReadOptions(
 	topicId: string,
 	userId: string | null,
-	options: InspectionReadOptions,
-): Promise<InspectionQuotes | null> {
-	// reuse a preview already in progress
-	const key = JSON.stringify([topicId, userId, options.ownerFull, !!options.includeFullInspection])
-	const pending = pendingPreviews.get(key)
-	if (pending) {
-		return pending
+	{ ownerFull, includeFullInspection = false, pendingWait }: InspectionReadOptions & { pendingWait?: PendingWait },
+): Promise<InspectionQuotes | "pending" | null> {
+	// a Topic that cannot be inspected has no quote
+	const previewRepository = await loadPreviewRepository(topicId, userId, ownerFull)
+	if (!previewRepository) {
+		return null
 	}
-	// limit concurrent previews
-	if (pendingPreviews.size >= 4) {
-		await Promise.race(pendingPreviews.values()).catch(() => null)
-		return previewInspectionReadOptions(topicId, userId, options)
-	}
+	try {
+		// reuse the quotes that this person already has for the same commit, selection, payer and model
+		const storedQuotes = userId ? await loadStoredQuotes(previewRepository, userId, ownerFull) : null
+		if (storedQuotes) {
+			return storedQuotes
+		}
 
-	// Release the slot on success, failure or loss of repository access.
-	const preview = calculateInspectionReadOptions(topicId, userId, options, false).finally(() =>
-		pendingPreviews.delete(key),
-	)
-	pendingPreviews.set(key, preview)
-	return preview
+		// read a small selection here for the sweep. a person's preview goes by the size the repository last had, because
+		// a poll never lists the repository's files
+		const selectionBytes = userId
+			? previewRepository.inspectableBytes
+			: (await measureRepository(previewRepository)).inspectableBytes
+		const isSmallSelection = selectionBytes <= SMALL_SELECTION_LIMIT_BYTES
+		const readOptions = { ownerFull, includeFullInspection }
+		if (!userId && isSmallSelection) {
+			return await runOneSweepRead(() => estimateInspectionRead(previewRepository, userId, readOptions))
+		}
+
+		// run or join the preview on the worker for as long as this caller can wait
+		const previewInput = { topicId, userId, ...readOptions, isSmallSelection }
+		return (
+			(await runInspectionReadPreviewWorkflow(previewInput, toPreviewWaitMs(userId, pendingWait))) ??
+			defaultReadQuote(previewRepository, ownerFull)
+		)
+	} catch (error) {
+		// a preview that still runs is pending for a client that polls. any other failure has the kind's default quote
+		return error instanceof ReadPreviewWaitEndedError && pendingWait === "poll"
+			? "pending"
+			: defaultReadQuote(previewRepository, ownerFull)
+	}
 }
 
-// estimate the read here, or on the inspections worker if the selection is too large for this process to read
-async function calculateInspectionReadOptions(
-	topicId: string,
-	userId: string | null,
-	{ ownerFull, includeFullInspection = false }: InspectionReadOptions,
-	isLargeSelectionReadHere: boolean,
+// return how long a caller waits for a preview: the sweep for the whole preview, a client that polls for a few seconds,
+// and an app that does not poll for as long as a request can last
+function toPreviewWaitMs(userId: string | null, pendingWait: PendingWait | undefined): number {
+	if (!userId) {
+		return INSPECTION_READ_PREVIEW_TIMEOUT_MS
+	}
+	return pendingWait ? INSPECTION_READ_PREVIEW_POLL_WAIT_MS : INSPECTION_READ_PREVIEW_REQUEST_WAIT_MS
+}
+
+// load a person's stored quotes for a read. the quotes of a next read hold the owner's full read too
+async function loadStoredQuotes(
+	previewRepository: PreviewRepository,
+	userId: string,
+	ownerFull: boolean,
+): Promise<InspectionQuotes | null> {
+	const nextReadQuotes = await loadReadQuotes(await toReadQuotesKey(previewRepository, userId, false))
+	if (!ownerFull) {
+		return nextReadQuotes
+	}
+
+	// the full read's own quotes, if no next read was quoted
+	return nextReadQuotes?.fullInspection
+		? { quote: nextReadQuotes.fullInspection }
+		: loadReadQuotes(await toReadQuotesKey(previewRepository, userId, true))
+}
+
+/**
+ * Estimates a Topic's next read in this process no matter how large the selection is, and stores a person's quotes for
+ * their next request and the start that confirms them. The signal stops the source read.
+ */
+export async function previewInspectionReadHere(
+	{ topicId, userId, ownerFull, includeFullInspection = false }: InspectionReadPreviewInput,
 	signal?: AbortSignal,
 ): Promise<InspectionQuotes | null> {
 	// a Topic that cannot be inspected has no quote
@@ -120,21 +171,14 @@ async function calculateInspectionReadOptions(
 		return null
 	}
 
+	// estimate the read, and store a person's quotes for the start
 	try {
-		// Measure the selected evidence before signing the quote.
-		const isEstimatedOnWorker =
-			!isLargeSelectionReadHere &&
-			(await measureRepository(previewRepository)).inspectableBytes > LOCAL_READ_PREVIEW_LIMIT_BYTES
-		if (!isEstimatedOnWorker) {
-			return await estimateInspectionRead(previewRepository, userId, { ownerFull, includeFullInspection }, signal)
+		const readOptions = { ownerFull, includeFullInspection }
+		const inspectionQuotes = await estimateInspectionRead(previewRepository, userId, readOptions, signal)
+		if (userId && inspectionQuotes) {
+			await saveReadQuotes(await toReadQuotesKey(previewRepository, userId, ownerFull), inspectionQuotes)
 		}
-
-		// Bound how long a caller waits for a preview.
-		const waitMs = userId ? INSPECTION_READ_PREVIEW_REQUEST_WAIT_MS : INSPECTION_READ_PREVIEW_TIMEOUT_MS
-		return (
-			(await runInspectionReadPreviewWorkflow({ topicId, userId, ownerFull, includeFullInspection }, waitMs)) ??
-			defaultReadQuote(previewRepository, ownerFull)
-		)
+		return inspectionQuotes
 	} catch (error) {
 		// Propagate cancellation and recover a failed estimate.
 		if (signal?.aborted) {
@@ -146,7 +190,7 @@ async function calculateInspectionReadOptions(
 
 // the repository of a Topic that can be inspected, at the commit of its default branch, with the repository row's
 // fields that an estimate reads
-type PreviewRepository = Pick<
+export type PreviewRepository = Pick<
 	typeof inspectionRepositories.$inferSelect,
 	"inspectableBytes" | "topicId" | "inspectionKind" | "inspectionModel" | "modulePaths" | "ownerId"
 > & { reader: RepositoryReader; repository: RepositoryMetadata; commitSha: string; baseline: string | null }
@@ -197,11 +241,7 @@ async function loadPreviewRepository(
 async function defaultReadQuote(repository: PreviewRepository, ownerFull: boolean): Promise<InspectionQuotes> {
 	const { inspectionKind, inspectionModel, ownerId, topicId, modulePaths, commitSha, baseline } = repository
 	const totalBytes = Math.max(1, repository.inspectableBytes)
-	const payer = await loadInspectionPayer(ownerId)
-	const alias =
-		payer === "customer"
-			? await customerModelIdentity(ownerId, inspectionKind)
-			: await readInspectionAliasIdentity(inspectionKind, inspectionModel)
+	const { inspectionPayer, inspectionModelAlias } = await loadReadBillingIdentity(repository)
 	// Use the kind's full-read constants when change evidence is unavailable.
 	const estimateCents = toDefaultInspectionEstimateCents({
 		inspectionKind,
@@ -210,7 +250,7 @@ async function defaultReadQuote(repository: PreviewRepository, ownerFull: boolea
 		defaultInspectionModel: defaultInspectionModel(),
 	})
 	const reserved = toInspectionReservationCents(inspectionKind, estimateCents, "full")
-	const platformHoldCents = payer === "customer" ? INSPECTION_RECORDING_RESERVATION_CENTS : reserved
+	const platformHoldCents = inspectionPayer === "customer" ? INSPECTION_RECORDING_RESERVATION_CENTS : reserved
 	return {
 		quote: {
 			topicId,
@@ -218,8 +258,8 @@ async function defaultReadQuote(repository: PreviewRepository, ownerFull: boolea
 			ownerId,
 			commitSha,
 			baseline,
-			alias,
-			payer,
+			alias: inspectionModelAlias,
+			payer: inspectionPayer,
 			mode: "full",
 			policyKey: inspectionPolicyKey(inspectionKind),
 			selection: toModulePathsHash(modulePaths, inspectionKind),

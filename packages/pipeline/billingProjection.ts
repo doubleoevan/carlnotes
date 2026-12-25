@@ -12,6 +12,7 @@ import {
 	type Plan,
 } from "@carlnotes/contracts/plans"
 import { type DbTransaction, db } from "@carlnotes/db"
+import { requestInspectionChecks } from "@carlnotes/db/inspectionChecks"
 import { billingSubscriptions } from "@carlnotes/db/schema/billing"
 import { users } from "@carlnotes/db/schema/users"
 import { refreshSessionUser } from "@carlnotes/db/sessions"
@@ -196,6 +197,7 @@ async function writeBillingProjection(
 			set: { ...projection, inspectionPayer: projection.inspectionPayer ?? "platform" },
 		})
 	await transaction.update(users).set({ plan: projection.plan }).where(eq(users.id, userId))
+	await requestInspectionChecks(userId, transaction)
 	const isWebSubscriptionDisplaced =
 		storedBillingSubscription?.provider === WEB_BILLING_PROVIDER && projection.provider !== WEB_BILLING_PROVIDER
 	return {

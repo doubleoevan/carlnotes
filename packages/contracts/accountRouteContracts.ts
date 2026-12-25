@@ -5,11 +5,18 @@ import { featuredOrderBatch } from "./topicPayloads"
 // Terms
 
 import { z } from "zod"
-import { activityResponse } from "./activity"
+import {
+	activityInvitesPage,
+	activityResponse,
+	activityScansPage,
+	activitySubscriptionsPage,
+	activityTableQuery,
+} from "./activity"
 import type { ApiRouteContract } from "./apiRouteContracts"
 import { badgesResponse } from "./badges"
 import { inviteAcceptResponse } from "./invites"
 import { profilePageQuery, profileTopicCardsQuery } from "./pageReads"
+import { tableQuery } from "./pagination"
 import {
 	inviteAccessPayload,
 	inviteDeletePayload,
@@ -18,7 +25,13 @@ import {
 	storeSubscriptionSyncPayload,
 	usernamePayload,
 } from "./payloads"
-import { profileResponse, profileTopicCardsPage, profileTopicsPage } from "./profilePage"
+import {
+	profileRankChoicesPage,
+	profileRankChoicesQuery,
+	profileResponse,
+	profileTopicCardsPage,
+	profileTopicsPage,
+} from "./profilePage"
 import { billingWireState, profileQuery, profileTeamStatusesResponse } from "./profiles"
 import { pushDeviceDeletePayload, pushDevicePayload, pushPreferencePayload } from "./pushDevices"
 import {
@@ -43,6 +56,25 @@ export const accountRouteContracts: Record<string, ApiRouteContract> = {
 		path: "/api/activity",
 		query: userIdQuery,
 		response: activityResponse,
+	},
+	"activityClient.fetchActivitySubscriptions": {
+		method: "GET",
+		path: "/api/activity/subscriptions",
+		query: activityTableQuery,
+		response: activitySubscriptionsPage,
+	},
+	"activityClient.fetchActivityInvites": {
+		method: "GET",
+		path: "/api/activity/invites",
+		query: activityTableQuery,
+		response: activityInvitesPage,
+	},
+	"activityClient.fetchTopicMonthScans": {
+		method: "GET",
+		path: "/api/activity/topics/:id/scans",
+		params: idParam,
+		query: tableQuery,
+		response: activityScansPage,
 	},
 	"activityClient.fetchTopicInviteBadges": {
 		method: "GET",
@@ -130,6 +162,12 @@ export const accountRouteContracts: Record<string, ApiRouteContract> = {
 		path: "/api/profile-order",
 		body: { json: featuredOrderBatch },
 		response: okResponse,
+	},
+	"profileClient.fetchProfileRankChoicesPage": {
+		method: "GET",
+		path: "/api/profile-order",
+		query: profileRankChoicesQuery,
+		response: profileRankChoicesPage,
 	},
 	"profileClient.fetchProfile": {
 		method: "GET",

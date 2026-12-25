@@ -22,12 +22,10 @@ function toRankDialogRows(queryText: string): unknown[][] {
 		: [["post-1", "Dialing in", "Home espresso"]]
 }
 
-// a read or a write of the home order while no row is featured: no order, a count of zero, and no row for a write
+// a read or a write of the home order while no row is featured: the Topic Post has no order, the featured list has no
+// row, and a write returns no row
 function toHomeOrderRows(queryText: string): unknown[][] {
-	if (!queryText.startsWith("select")) {
-		return []
-	}
-	return [[queryText.includes("count(*)") ? 0 : null]]
+	return queryText.startsWith('select "home_order"') ? [[null]] : []
 }
 
 // stand in for the reads around a featured position: each user's access row, the post, its topic, and the featured rows
@@ -78,8 +76,8 @@ function sendTopicPostHomeOrder(userId: string | null, position: number): Respon
 test("an admin features a published Topic Post of a public shown topic, and the home reads its cards again", async () => {
 	const { sentQueries, clearHomeSpy } = stubTopicPost()
 	expect((await sendTopicPostHomeOrder("admin-1", 1)).status).toBe(200)
-	const orderWrite = sentQueries.find(({ text }) => text.startsWith('update "topic_posts" set "home_order" = $1'))
-	expect(orderWrite?.values[0]).toBe(1)
+	const orderWrite = sentQueries.find(({ text }) => text.startsWith('update "topic_posts" set "home_order"'))
+	expect(orderWrite?.values.slice(1)).toEqual(["post-1", 1])
 	expect(clearHomeSpy).toHaveBeenCalledTimes(1)
 })
 

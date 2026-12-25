@@ -1,7 +1,6 @@
 // the nightly Dashboard build's activities: list the Dashboards with daily count rows in the window, build a batch of
 // their snapshots and purge their edge cache tags, write Carl's AI summaries, draw the share images, and delete daily
 // count rows past the retention
-import { toChunks } from "@carlnotes/contracts/arrays"
 import {
 	DAILY_COUNT_RETENTION_DAYS,
 	DASHBOARD_WINDOW_DAYS,
@@ -32,7 +31,7 @@ import {
 	writeDashboardAiSummaries,
 } from "@carlnotes/pipeline/dashboardAiSummary"
 import { toDashboardShareImagePng } from "@carlnotes/pipeline/dashboardShareImage"
-import { EDGE_PURGE_FAILED_MESSAGE, purgeEdgeCacheTags, toDashboardCacheTag } from "@carlnotes/server/edgePurge"
+import { purgeEdgeCacheTagsAndWait, toDashboardCacheTag } from "@carlnotes/server/edgePurge"
 import { reportError } from "@carlnotes/server/monitoring"
 import { and, eq, lt, type SQL } from "drizzle-orm"
 import { toRangeFirstDay } from "../dashboards/dashboardSeries"
@@ -41,23 +40,40 @@ import {
 	toDashboardAiSummaryCharts,
 	toDashboardAiSummaryReuseHashes,
 } from "../dashboards/dashboardSnapshots"
-import { listDashboardSubjects } from "../dashboards/dashboardSubjects"
-
-// the most tags one Cloudflare purge request takes
-const PURGE_TAG_LIMIT = 30
-
+import { listDashboardSubjectPage } from "../dashboards/dashboardSubjects"
 // one Dashboard with an AI summary to write at an access level
 export type ChangedDashboardSummary = DashboardSubject & { accessLevel: DashboardAccessLevel }
 
 // identify the snapshot whose data was read before starting an AI summary or image
 type DashboardSnapshotVersion = Pick<typeof dashboardSnapshots.$inferSelect, "id" | "contentHash">
 
+// the last completed day, and the last Dashboard of the page before, absent for the first page
+type ListDashboardSubjectPageActivityInput = { lastDay: string; afterSubject?: DashboardSubject }
+
 /**
- * Lists the Dashboards with a daily count row in the window ending on the last completed day.
+ * Lists one page of the Dashboards with a daily count row in the window ending on the last completed day.
  */
-export function listDashboardSubjectsActivity(lastDay: string): Promise<DashboardSubject[]> {
-	const firstDay = toRangeFirstDay(lastDay, DASHBOARD_WINDOW_DAYS)
-	return listDashboardSubjects(firstDay)
+export function listDashboardSubjectPageActivity({
+	lastDay,
+	afterSubject,
+}: ListDashboardSubjectPageActivityInput): ReturnType<typeof listDashboardSubjectPage> {
+	return listDashboardSubjectPage({ firstDay: toRangeFirstDay(lastDay, DASHBOARD_WINDOW_DAYS), afterSubject })
+}
+
+/**
+ * Lists every Dashboard with a daily count row in the window, for a nightly build that started before the listing was
+ * paged.
+ */
+export async function listDashboardSubjectsActivity(lastDay: string): Promise<DashboardSubject[]> {
+	const allSubjects: DashboardSubject[] = []
+	let afterSubject: DashboardSubject | undefined
+	do {
+		// one page, then the page after it
+		const { subjects, nextAfterSubject } = await listDashboardSubjectPageActivity({ lastDay, afterSubject })
+		allSubjects.push(...subjects)
+		afterSubject = nextAfterSubject
+	} while (afterSubject)
+	return allSubjects
 }
 
 // a batch of Dashboards and the last completed day
@@ -182,25 +198,10 @@ export async function deleteExpiredDailyCountsActivity(lastDay: string): Promise
 	await db.delete(dailyPlayCounts).where(lt(dailyPlayCounts.day, firstKeptDay))
 }
 
-// clear the Dashboards' page copies, then purge their public snapshots from the edge, a request per 30 tags, and
-// report a failed purge
+// clear the Dashboards' page copies, then purge their public snapshots from the edge
 async function purgeDashboardCacheTags(subjects: DashboardSubject[]): Promise<void> {
 	await clearVisitorDashboardPages(...subjects)
-	const tags = subjects.map(toDashboardCacheTag)
-	for (const tagChunk of toChunks(tags, PURGE_TAG_LIMIT)) {
-		// send one purge, and report a failure under the fixed message without failing the build
-		const edgePurgeResult = await purgeEdgeCacheTags({
-			tags: tagChunk,
-			zoneId: Bun.env.CLOUDFLARE_ZONE_ID,
-			apiToken: Bun.env.CLOUDFLARE_API_TOKEN,
-		})
-		if (edgePurgeResult.status === "failed") {
-			reportError(new Error(EDGE_PURGE_FAILED_MESSAGE), "dashboard", {
-				tags: tagChunk.join(", "),
-				reason: edgePurgeResult.reason,
-			})
-		}
-	}
+	await purgeEdgeCacheTagsAndWait(...subjects.map(toDashboardCacheTag))
 }
 
 // draw a public summary's share image and attach it to that snapshot version

@@ -64,6 +64,10 @@ function toFakeRedisClient(storedValueByKey: Map<string, string>): RedisConnecti
 		async get(key: string): Promise<string | null> {
 			return storedValueByKey.get(key) ?? null
 		},
+		// read many keys at once
+		async mget(...keys: string[]): Promise<(string | null)[]> {
+			return keys.map((key) => storedValueByKey.get(key) ?? null)
+		},
 		// read a key and delete it
 		async getdel(key: string): Promise<string | null> {
 			const storedValue = storedValueByKey.get(key) ?? null

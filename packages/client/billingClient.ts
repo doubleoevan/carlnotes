@@ -3,9 +3,10 @@ import type { OwnerTopic } from "@carlnotes/contracts/activity"
 import type {
 	AdminConsoleResponse,
 	AdminInspectionContext,
-	AdminInspectionRow,
+	AdminInspectionPage,
 	AdminInspectionWeekRow,
 	AdminRolePickerPage,
+	AdminTeamTopicsPage,
 	AdminTopicSubscriberPage,
 } from "@carlnotes/contracts/admin"
 import type { MobilePlatform } from "@carlnotes/contracts/clientTelemetry"
@@ -241,13 +242,16 @@ export async function fetchAdminUserTeams(userId: string): Promise<TeamSummary[]
 	return ((await response.json()) as { teams: TeamSummary[] }).teams
 }
 
-// one team's topics for the admin table's expandable row
-export async function fetchAdminTeamTopics(teamId: string): Promise<OwnerTopic[]> {
-	const response = await apiClient().api.admin.teams[":id"].topics.$get({ param: { id: teamId } })
+// one zero-based page of a team's topics for the admin table's expandable row
+export async function fetchAdminTeamTopics(teamId: string, page: number): Promise<AdminTeamTopicsPage> {
+	const response = await apiClient().api.admin.teams[":id"].topics.$get({
+		param: { id: teamId },
+		query: { page: String(page) },
+	})
 	if (!response.ok) {
 		throw new Error(`admin team topics failed: ${response.status}`)
 	}
-	return ((await response.json()) as { topics: OwnerTopic[] }).topics
+	return response.json()
 }
 
 /**
@@ -379,17 +383,18 @@ export async function fetchAdminInspectionContext(inspectionId: string): Promise
 	return (await response.json()).details
 }
 
-/** List the selected week's inspections before loading any model calls. */
-export async function fetchAdminInspections({
-	weekStart,
-	inspectionKind,
-}: AdminInspectionWeekRow): Promise<AdminInspectionRow[]> {
+/** List one page of the selected week's inspections before loading any model calls, from the first or after a cursor. */
+export async function fetchAdminInspections(
+	{ weekStart, inspectionKind }: AdminInspectionWeekRow,
+	cursor?: string,
+): Promise<AdminInspectionPage> {
 	// Only the public display name and inspection accounting fields are available here.
-	const response = await apiClient().api.admin.inspections.$get({ query: { week: weekStart, kind: inspectionKind } })
+	const query = { week: weekStart, kind: inspectionKind, ...(cursor ? { cursor } : {}) }
+	const response = await apiClient().api.admin.inspections.$get({ query })
 	if (!response.ok) {
 		throw new Error("Could not load inspections")
 	}
-	return (await response.json()).inspections
+	return await response.json()
 }
 
 /** Read one page of model requests for a single inspection. */

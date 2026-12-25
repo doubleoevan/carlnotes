@@ -2,7 +2,8 @@ import type { SubscriptionRow } from "@carlnotes/contracts/activity"
 import type { ProfileIdentity } from "@carlnotes/contracts/profiles"
 import { toTopicPath } from "@carlnotes/contracts/seo"
 import type { TeamIdentity } from "@carlnotes/contracts/teamIdentity"
-import { type ComponentType, useState } from "react"
+import { type ComponentType, useContext, useState } from "react"
+import { TablePageContext } from "../hooks/useTablePage"
 import type { ConfirmationProps, SortedTableElement } from "../lib/tableElements"
 import { subscriptionSortValues, toTopicSubscriptionsTableColumns } from "../lib/topicSubscriptionsTableColumns"
 
@@ -56,7 +57,9 @@ export function TopicSubscriptionsTable({
 	const [rowToDelete, setRowToDelete] = useState<SubscriptionRow | null>(null)
 
 	// the shared column composition and totals
+	const table = useContext(TablePageContext)
 	const columns = toTopicSubscriptionsTableColumns({
+		table,
 		subscriptions,
 		renderText: (text) => <Text>{text}</Text>,
 		renderName: (row) => <TopicName row={row} invitedLabel={row.inviteId ? "Invited" : null} />,

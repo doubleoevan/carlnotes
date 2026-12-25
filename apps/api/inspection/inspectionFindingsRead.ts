@@ -13,16 +13,14 @@ import {
 	inspectionFindingStatuses,
 	toInspectionFilterCounts,
 } from "@carlnotes/contracts/inspectionFindings"
-import { inspectionPathExclusion } from "@carlnotes/contracts/inspectionPackageChanges"
 import { FINDING_TYPE_SUBJECTS } from "@carlnotes/contracts/inspections"
 import { db } from "@carlnotes/db"
 import { inspectionFindings } from "@carlnotes/db/schema/inspections"
-import { and, asc, count, desc, eq, inArray, type SQL, sql } from "drizzle-orm"
+import { and, count, eq, inArray, type SQL, sql } from "drizzle-orm"
 import { z } from "zod"
 import { parseJsonCursor, toJsonCursor } from "../cursors"
 import {
 	INSPECTION_FINDING_STATUS_KEYS,
-	INSPECTION_FINDINGS_ORDER,
 	type InspectionFindingRow,
 	type InspectionFindingsFilter,
 	inspectionFindingRankKey,
@@ -33,7 +31,8 @@ import {
 	toInspectionFinding,
 	UNRANKED_INSPECTION_FINDING_KEY,
 } from "./inspectionFindingRows"
-import { readPublishedPackageChangeData, toPackageFilterCounts, toPackageIssuePage } from "./inspectionPackageChanges"
+import { readPublishedPackageChangeData } from "./inspectionPackageChanges"
+import { readPackageIssues } from "./packageIssuesRead"
 
 // a page's cursor: the last finding's status, Carl's rank of it, impact, last seen time in epoch seconds to the
 // microsecond, and id. a cursor from before the ranks reads as unranked
@@ -109,7 +108,6 @@ export async function readInspectionFindings({
 		return readPackageIssues({
 			topicId,
 			userId,
-			pageFilter,
 			sort,
 			pageNumber,
 			pageSize,
@@ -189,99 +187,6 @@ async function readInspectionFilterCounts({
 		statuses,
 		subject ? [subject] : issueTypes,
 	)
-}
-
-// Load ordered IDs before paging. A shared finding can occur on both sides of a page boundary.
-async function readPackageIssues({
-	statuses,
-	scopeFilter,
-	issueTypes,
-	topicId,
-	userId,
-	pageFilter,
-	sort,
-	pageNumber,
-	pageSize,
-	includeUnlinkedPackageChanges,
-}: {
-	// the Topic and the reader, and the page's filter, order, number, and size
-	topicId: string
-	userId: string | null
-	pageFilter: SQL | undefined
-	sort: "rank" | "recent"
-	pageNumber: number
-	pageSize: number
-	// whether the page holds package changes no finding links, and the statuses, scope, and issue types it holds
-	includeUnlinkedPackageChanges: boolean
-	statuses?: InspectionFindingStatus[]
-	scopeFilter: SQL | undefined
-	issueTypes?: InspectionIssueType[]
-}): Promise<InspectionFindingsResponse> {
-	// the Topic's findings, its published package changes, and its repository and latest compared Inspection
-	const [storedInspectionFindings, { page, replacedReviewFingerprints }, context] = await Promise.all([
-		db
-			.select({
-				id: inspectionFindings.id,
-				status: inspectionFindings.status,
-				filePath: inspectionFindings.filePath,
-				fingerprint: inspectionFindings.fingerprint,
-			})
-			.from(inspectionFindings)
-			.where(scopeFilter)
-			.orderBy(
-				...(sort === "recent"
-					? [desc(inspectionFindings.lastSeenAt), asc(inspectionFindings.id)]
-					: INSPECTION_FINDINGS_ORDER),
-			),
-		readPublishedPackageChangeData(topicId, true),
-		readFindingContext(topicId),
-	])
-
-	// Preserve closed history while showing one migration for all active versions.
-	const visibleInspectionFindings = storedInspectionFindings.filter(
-		({ status, fingerprint, filePath }) =>
-			!inspectionPathExclusion(filePath) &&
-			((status !== "open" && status !== "reopened") || !replacedReviewFingerprints?.has(fingerprint)),
-	)
-	// Closed findings retain their evidence but cannot request Fix Prompts.
-	const { ids, inspectionPackageChanges, findingCount } = toPackageIssuePage(
-		visibleInspectionFindings
-			.filter(({ status }) => !statuses?.length || statuses.includes(status))
-			.map(({ id }) => id),
-		page.inspectionPackageChanges,
-		includeUnlinkedPackageChanges && (!statuses?.length || statuses.includes("open")),
-		(pageNumber - 1) * pageSize,
-		pageSize,
-		issueTypes,
-		sort,
-	)
-	const selected = ids.length
-		? await selectInspectionFindingRows({
-				filter: and(pageFilter, inArray(inspectionFindings.id, ids)),
-				limit: ids.length,
-				userId,
-				order: sort === "recent" ? "recent" : "list",
-			})
-		: []
-	return {
-		...page,
-		filterCounts: toPackageFilterCounts(
-			visibleInspectionFindings,
-			page.inspectionPackageChanges,
-			includeUnlinkedPackageChanges,
-			statuses,
-			issueTypes,
-		),
-		packageInspectionSnapshot: page.packageInspectionSnapshot && {
-			...page.packageInspectionSnapshot,
-			repository: context.repository,
-		},
-		inspectionPackageChanges,
-		findings: selected.map((row) => toInspectionFinding(row, context)),
-		findingCount,
-		nextCursor: null,
-		counts: context.counts,
-	}
 }
 
 /**

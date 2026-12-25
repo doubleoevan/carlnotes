@@ -19,12 +19,15 @@ import {
 	PROFILE_TOPIC_LIMIT,
 	PROFILE_TOPIC_VIDEO_LIMIT,
 	type ProfilePodcastEpisodeCard,
+	type ProfileRankChoicesPage,
+	type ProfileRankChoicesSection,
 	type ProfileResponse,
 	type ProfileTopicCard,
 	type ProfileTopicPostCard,
 	type ProfileTopicsPage,
 } from "@carlnotes/contracts/profilePage"
 import type { ProfileAudience, Topic } from "@carlnotes/contracts/profiles"
+import { toDotSeparatedText } from "@carlnotes/contracts/text"
 import type { TopicPostCard } from "@carlnotes/contracts/topicPosts"
 import { type ServerCardPages, toServerCardPages } from "../hooks/useServerPagedCards"
 import {
@@ -76,11 +79,10 @@ export const PROFILE_SECTIONS = {
 export const PROFILE_SECTION_VALUES = Object.values(PROFILE_SECTIONS).map((profileSection) => profileSection.value)
 
 // the rows of a profile's rank dialog: the featured ones in their order, and every one its person may feature
-type ProfileRankItems = { featuredItems: RankedItem[]; candidateItems: RankedItem[] }
+export type ProfileRankItems = { featuredItems: RankedItem[]; candidateItems: RankedItem[]; limit?: number }
 
-// the profile fields that hold the topic cards, how many of the first are featured, and every topic the rank dialog
-// lists if the cards hold one page of them
-type ProfileTopicCards = Pick<ProfileResponse, "profileTopics" | "pinnedTopicCount" | "profileTopicRankChoices">
+// the profile fields that hold the topic cards and how many of the first are featured
+type ProfileTopicCards = Pick<ProfileResponse, "profileTopics" | "pinnedTopicCount">
 
 // the profile fields that hold the film cards and how many of the first are featured
 type ProfileTopicVideoCards = Pick<
@@ -93,19 +95,14 @@ type ProfilePodcastEpisodeCards = Pick<ProfileResponse, "profilePodcastEpisodes"
 
 /**
  * Returns the rows of the rank dialog for a profile's topics: the featured topics, which lead the cards, and every
- * public topic the person owns, which is what they may feature. A profile whose cards hold one page of its topics
- * lists every topic from its rank choices.
+ * public topic the person owns, which is what they may feature.
  */
-export function toProfileTopicRankItems({
-	profileTopics,
-	profileTopicRankChoices = profileTopics,
-	pinnedTopicCount,
-}: ProfileTopicCards): ProfileRankItems {
-	const rankedItems = profileTopicRankChoices.map((profileTopic) => ({ id: profileTopic.id, label: profileTopic.name }))
+export function toProfileTopicRankItems({ profileTopics, pinnedTopicCount }: ProfileTopicCards): ProfileRankItems {
+	const rankedItems = profileTopics.map((profileTopic) => ({ id: profileTopic.id, label: profileTopic.name }))
 	return {
 		featuredItems: rankedItems.slice(0, pinnedTopicCount),
 		candidateItems: rankedItems.filter((_rankedItem, index) => {
-			const profileTopic = profileTopicRankChoices[index]
+			const profileTopic = profileTopics[index]
 			return profileTopic?.isPublic && profileTopic.isOwned
 		}),
 	}
@@ -140,11 +137,8 @@ function toPodcastEpisodeCardRankItems(
 	}
 }
 
-// the profile fields that hold every Topic Post card and how many of the first are featured
-type ProfileTopicPostCards = Pick<
-	ProfileResponse,
-	"profileTopicPosts" | "pinnedTopicPostCount" | "profileTopicPostRankChoices"
->
+// the profile fields that hold the Topic Post cards and how many of the first are featured
+type ProfileTopicPostCards = Pick<ProfileResponse, "profileTopicPosts" | "pinnedTopicPostCount">
 
 /**
  * Returns the rows of the rank dialog for a profile's Topic Posts: the featured ones, which lead the cards, and every
@@ -152,14 +146,52 @@ type ProfileTopicPostCards = Pick<
  */
 export function toProfileTopicPostRankItems({
 	profileTopicPosts,
-	profileTopicPostRankChoices = profileTopicPosts,
 	pinnedTopicPostCount,
 }: ProfileTopicPostCards): ProfileRankItems {
 	return {
-		featuredItems: profileTopicPostRankChoices.slice(0, pinnedTopicPostCount).map(toTopicPostRankedItem),
-		candidateItems: profileTopicPostRankChoices
-			.filter((topicPost) => topicPost.isTopicPublic)
-			.map(toTopicPostRankedItem),
+		featuredItems: profileTopicPosts.slice(0, pinnedTopicPostCount).map(toTopicPostRankedItem),
+		candidateItems: profileTopicPosts.filter((topicPost) => topicPost.isTopicPublic).map(toTopicPostRankedItem),
+	}
+}
+
+/**
+ * Returns which list a rank dialog reads its choices from a page at a time: the person's topics or Topic Posts, unless
+ * the profile given holds the whole section, and none for the films and podcast episodes, which a profile always holds
+ * whole.
+ */
+export function toRankChoicesSection(
+	rankedNoun: RankedNoun,
+	profile: ProfileResponse | undefined,
+): ProfileRankChoicesSection | null {
+	if (rankedNoun === "films" || rankedNoun === "podcasts") {
+		return null
+	}
+
+	// a section is whole if its first page holds every card of it
+	const [profileCards, cardsPosition] =
+		rankedNoun === "topics"
+			? [profile?.profileTopics, profile?.profileTopicsPage]
+			: [profile?.profileTopicPosts, profile?.profileTopicPostsPage]
+	return profileCards && (!cardsPosition || cardsPosition.totalCount <= profileCards.length) ? null : rankedNoun
+}
+
+/**
+ * Returns the rows of the rank dialog from the pages of choices read so far, each choice once.
+ */
+export function toRankChoiceItems(
+	section: ProfileRankChoicesSection,
+	rankChoicesPages: ProfileRankChoicesPage[],
+): ProfileRankItems {
+	const rankChoices = rankChoicesPages.flatMap((rankChoicesPage) => rankChoicesPage.rankChoices)
+	const rankChoiceById = new Map(rankChoices.map((rankChoice) => [rankChoice.id, rankChoice]))
+	const toRankedItem = ({ id, name, topicName }: (typeof rankChoices)[number]): RankedItem => ({
+		id,
+		label: toDotSeparatedText([name, topicName]),
+	})
+	return {
+		featuredItems: [...rankChoiceById.values()].filter((rankChoice) => rankChoice.isFeatured).map(toRankedItem),
+		candidateItems: [...rankChoiceById.values()].map(toRankedItem),
+		limit: section === "topics" ? PROFILE_TOPIC_LIMIT : undefined,
 	}
 }
 
@@ -259,10 +291,7 @@ type ProfileRankCards = ProfileTopicCards & ProfileTopicVideoCards & ProfilePodc
  * Returns the rows and the limit of a profile's rank dialog for the topics, the films, the podcast episodes, or the
  * Topic Posts, which have no limit.
  */
-export function toProfileRankDialogItems(
-	rankedNoun: RankedNoun,
-	profile: ProfileRankCards,
-): ProfileRankItems & { limit?: number } {
+export function toProfileRankDialogItems(rankedNoun: RankedNoun, profile: ProfileRankCards): ProfileRankItems {
 	// the topics, or the films, which are named as their podcast episodes are
 	if (rankedNoun === "topics") {
 		return { ...toProfileTopicRankItems(profile), limit: PROFILE_TOPIC_LIMIT }

@@ -6,7 +6,8 @@ import { and, eq, isNotNull } from "drizzle-orm"
 import {
 	type FeaturedOrderTable,
 	releaseFeaturedOrder,
-	setFeaturedOrder,
+	releaseFeaturedOrders,
+	setFeaturedOrders,
 	type TopicFeaturedOrderTable,
 } from "./featuredOrder"
 import type { DbHandle, DbTransaction } from "./index"
@@ -27,7 +28,7 @@ export async function setHomeOrder({
 	position: number
 	transaction: DbTransaction
 }): Promise<void> {
-	await setFeaturedOrder({ featuredOrder: { table, columnKey: "homeOrder" }, id, position, transaction })
+	await setFeaturedOrders({ featuredOrder: { table, columnKey: "homeOrder" }, moves: [{ id, position }], transaction })
 }
 
 /**
@@ -47,8 +48,8 @@ export function releaseHomeOrder({
 }
 
 /**
- * Clears the home order of every podcast episode or every Topic Post of a topic, one at a time so the orders stay
- * contiguous. Returns whether any had one.
+ * Clears the home order of every podcast episode or every Topic Post of a topic, and closes the gaps they leave.
+ * Returns whether any had one.
  */
 export async function releaseTopicHomeOrders({
 	table,
@@ -59,15 +60,25 @@ export async function releaseTopicHomeOrders({
 	topicId: string
 	handle: DbHandle
 }): Promise<boolean> {
-	// the topic's featured rows, each released on its own so the gap closes each time
 	const homeOrderRows = await handle
 		.select({ id: table.id })
 		.from(table)
 		.where(and(eq(table.topicId, topicId), isNotNull(table.homeOrder)))
+	return releaseHomeOrders({ table, ids: homeOrderRows.map(({ id }) => id), handle })
+}
 
-	// release each in turn
-	for (const homeOrderRow of homeOrderRows) {
-		await releaseHomeOrder({ table, id: homeOrderRow.id, handle })
-	}
-	return homeOrderRows.length > 0
+/**
+ * Clears the home order of many featured rows and closes the gaps they leave. Returns whether there were any.
+ */
+export async function releaseHomeOrders({
+	table,
+	ids,
+	handle,
+}: {
+	table: FeaturedOrderTable
+	ids: string[]
+	handle: DbHandle
+}): Promise<boolean> {
+	await releaseFeaturedOrders({ featuredOrder: { table, columnKey: "homeOrder" }, ids, handle })
+	return ids.length > 0
 }

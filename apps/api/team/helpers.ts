@@ -1,27 +1,24 @@
 // the database helpers for the team api
 
-import type { OwnerTopic } from "@carlnotes/contracts/activity"
+import type { AdminTeamTopicsPage } from "@carlnotes/contracts/admin"
 import { toAvatarKeyVersion } from "@carlnotes/contracts/avatars"
-import { toCentsFromDollars } from "@carlnotes/contracts/plans"
 import type { ProfileTeamStatus } from "@carlnotes/contracts/profiles"
 import type { TeamSummary } from "@carlnotes/contracts/teams"
 import { db } from "@carlnotes/db"
-import { chatTurns } from "@carlnotes/db/schema/chat"
 import { invites } from "@carlnotes/db/schema/invites"
-import { scans } from "@carlnotes/db/schema/scans"
 import { teamMembers, teams } from "@carlnotes/db/schema/teams"
-import { teamTopics } from "@carlnotes/db/schema/teamTopics"
-import { topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
-import { and, count, eq, gt, gte, inArray, isNull, or, sql } from "drizzle-orm"
+import { and, count, eq, gt, inArray, isNull, or } from "drizzle-orm"
 import { alias } from "drizzle-orm/pg-core"
 import { loadTopics } from "../activityTopics"
 import { isLeaderRole } from "../authorization"
 import { toProfileIdentity } from "../avatars"
 import { loadTeamChatMentions } from "../chat/mentions"
+import { toRowsInOrder } from "../tableSorts"
 import { startOfUtcMonth } from "../topic/quotas"
+import { toMemberCountsByTeamQuery, toSpendByTeamQuery, toTopicCountsByTeamQuery } from "../userAndTeamTotals"
 import { loadDefaultTeam } from "./defaultTeam"
-import { loadTeamTopics } from "./teamPage"
+import { loadTeamTopicIdsPage } from "./teamPage"
 
 // the users table under a second name, so an invitation can join its sender beside its invitee
 export const senders = alias(users, "senders")
@@ -95,23 +92,29 @@ export async function loadProfileTeamStatuses(userId: string, profileUserId: str
 }
 
 /**
- * One team's topics in the shape the admin page renders them. An admin sees every topic the team holds and its scan costs.
+ * One zero-based page of a team's topics in the shape the admin page renders them, with where the page sits. An admin
+ * sees every topic the team holds and its scan costs.
  */
 export async function loadAdminTeamTopics({
 	teamId,
 	adminUserId,
+	page,
 }: {
 	teamId: string
 	adminUserId: string
-}): Promise<OwnerTopic[] | null> {
+	page: number
+}): Promise<AdminTeamTopicsPage | null> {
 	const [team] = await db.select({ id: teams.id }).from(teams).where(eq(teams.id, teamId))
 	if (!team) {
 		return null
 	}
 
 	// the same rows a user's own topics table reads, so both subtables show the same columns and totals
-	const teamTopicIds = (await loadTeamTopics(teamId)).map((topicRow) => topicRow.id)
-	return loadTopics({ topicIds: teamTopicIds, signedInUserId: adminUserId })
+	const { topicIds, ...pagePosition } = await loadTeamTopicIdsPage(teamId, page)
+	const teamTopics = await loadTopics({ topicIds, signedInUserId: adminUserId })
+
+	// return the topics in the page's order
+	return { topics: toRowsInOrder(teamTopics, topicIds, (teamTopic) => teamTopic.id), ...pagePosition }
 }
 
 /**
@@ -125,50 +128,16 @@ export async function toSpendByTeamId(
 		return new Map()
 	}
 
-	// the scans and the chat turns on those teams' topics, each summed in one grouped query, plus the teams' own
-	const monthStart = startOfUtcMonth(new Date())
-	const [scanRows, chatRows, teamRoomRows] = await Promise.all([
-		db
-			.select({ teamId: topics.teamId, dollars: sql<string>`coalesce(sum(${scans.cost}), 0)` })
-			.from(scans)
-			.innerJoin(topics, eq(topics.id, scans.topicId))
-			.where(and(inArray(topics.teamId, teamIds), gte(scans.startedAt, monthStart)))
-			.groupBy(topics.teamId),
-		db
-			.select({ teamId: topics.teamId, dollars: sql<string>`coalesce(sum(${chatTurns.cost}), 0)` })
-			.from(chatTurns)
-			.innerJoin(topics, eq(topics.id, chatTurns.topicId))
-			.where(and(inArray(topics.teamId, teamIds), gte(chatTurns.createdAt, monthStart)))
-			.groupBy(topics.teamId),
-		db
-			.select({ teamId: chatTurns.teamId, dollars: sql<string>`coalesce(sum(${chatTurns.cost}), 0)` })
-			.from(chatTurns)
-			// only chat room turns count. a member's private team conversation spends on their own meter alone
-			.where(
-				and(inArray(chatTurns.teamId, teamIds), eq(chatTurns.kind, "chat_room"), gte(chatTurns.createdAt, monthStart)),
-			)
-			.groupBy(chatTurns.teamId),
-	])
-
-	// the totals combine per team in cents
-	const chatCentsByTeamId = new Map(
-		chatRows.map((chatRow) => [chatRow.teamId, toCentsFromDollars(Number(chatRow.dollars))] as const),
-	)
-	for (const teamRoomRow of teamRoomRows) {
-		const cents = toCentsFromDollars(Number(teamRoomRow.dollars))
-		chatCentsByTeamId.set(teamRoomRow.teamId, (chatCentsByTeamId.get(teamRoomRow.teamId) ?? 0) + cents)
-	}
 	// one spend entry per team id. zeros where nothing was spent
-	const scanByTeamId = new Map(scanRows.map((row) => [row.teamId, row]))
-	const spendByTeamId = new Map<string, { scanCents: number; chatCents: number }>()
-	for (const teamId of teamIds) {
-		const scanRow = scanByTeamId.get(teamId)
-		spendByTeamId.set(teamId, {
-			scanCents: toCentsFromDollars(Number(scanRow?.dollars ?? 0)),
-			chatCents: chatCentsByTeamId.get(teamId) ?? 0,
-		})
-	}
-	return spendByTeamId
+	const teamSpend = toSpendByTeamQuery(startOfUtcMonth(new Date()))
+	const teamSpendRows = await db.select().from(teamSpend).where(inArray(teamSpend.teamId, teamIds))
+	const teamSpendRowByTeamId = new Map(teamSpendRows.map((teamSpendRow) => [teamSpendRow.teamId, teamSpendRow]))
+	return new Map(
+		teamIds.map((teamId) => {
+			const teamSpendRow = teamSpendRowByTeamId.get(teamId)
+			return [teamId, { scanCents: teamSpendRow?.scanSpendCents ?? 0, chatCents: teamSpendRow?.chatSpendCents ?? 0 }]
+		}),
+	)
 }
 
 /**
@@ -280,7 +249,7 @@ export async function loadPublicTeams(userId: string): Promise<TeamSummary[]> {
 }
 
 /**
- * Returns each team's active-member and topic counts, one grouped query per table.
+ * Returns each team's active-member and topic counts.
  */
 export async function toCountsByTeamId(
 	teamIds: string[],
@@ -288,37 +257,18 @@ export async function toCountsByTeamId(
 	if (teamIds.length === 0) {
 		return new Map()
 	}
-	// the active members, the team owned topics, and the topics shared in that the team does not own
-	const [memberRows, ownedTopicRows, sharedTopicRows] = await Promise.all([
-		db
-			.select({ teamId: teamMembers.teamId, memberCount: count() })
-			.from(teamMembers)
-			.where(and(inArray(teamMembers.teamId, teamIds), eq(teamMembers.isActive, true)))
-			.groupBy(teamMembers.teamId),
-		db
-			.select({ teamId: topics.teamId, topicCount: count() })
-			.from(topics)
-			.where(inArray(topics.teamId, teamIds))
-			.groupBy(topics.teamId),
-		db
-			.select({ teamId: teamTopics.teamId, topicCount: count() })
-			.from(teamTopics)
-			.innerJoin(topics, eq(topics.id, teamTopics.topicId))
-			.where(and(inArray(teamTopics.teamId, teamIds), sql`${topics.teamId} is distinct from ${teamTopics.teamId}`))
-			.groupBy(teamTopics.teamId),
+
+	// the active members, and the topics each team owns or shares in, each topic once
+	const memberCounts = toMemberCountsByTeamQuery()
+	const topicCounts = toTopicCountsByTeamQuery()
+	const [memberRows, topicRows] = await Promise.all([
+		db.select().from(memberCounts).where(inArray(memberCounts.teamId, teamIds)),
+		db.select().from(topicCounts).where(inArray(topicCounts.teamId, teamIds)),
 	])
 
-	// the team topics are the owned ones plus the shared ones, each topic once
-	const topicCountByTeamId = new Map(
-		ownedTopicRows.map((ownedTopicRow) => [ownedTopicRow.teamId, ownedTopicRow.topicCount]),
-	)
-	for (const sharedTopicRow of sharedTopicRows) {
-		topicCountByTeamId.set(
-			sharedTopicRow.teamId,
-			(topicCountByTeamId.get(sharedTopicRow.teamId) ?? 0) + sharedTopicRow.topicCount,
-		)
-	}
+	// one entry per team id
 	const memberCountByTeamId = new Map(memberRows.map((memberRow) => [memberRow.teamId, memberRow.memberCount]))
+	const topicCountByTeamId = new Map(topicRows.map((topicRow) => [topicRow.teamId, topicRow.topicCount]))
 	return new Map(
 		teamIds.map((teamId) => [
 			teamId,

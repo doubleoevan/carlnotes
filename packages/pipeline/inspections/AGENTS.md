@@ -85,14 +85,16 @@ ends at a queued job of PHP, because no visitor waits for the job.
 `inspectionFileRules.ts` classifies paths. Its `isRustTest` matches a Rust file under a `benches/` folder, a `tests.rs`
 module file and a file named with a `_test` or `_tests` suffix. `test.rs` is production code. `readInspectionTree.ts`
 lists a commit's tree and applies the Linguist attributes of its `.gitattributes` files. Once its limit of 4,000,000
-checks is spent, it keeps each checked file and names each other file as omitted. `inspectionReadDependencies.ts` adds
-an incremental read's Performance and Security dependencies from the old and new edges and settings.
-`pythonJobDispatch.ts` links Python handlers to their dispatchers and producers. `inspectionReadBinding.ts` saves the
-model binding and an incremental read's pinned selection, and `inspectionReadHistory.ts` saves coverage and the
-baseline. Its read evidence lists the `syntaxLanguages` that the read's reader parsed as syntax. The list replaced the
-Python marker `hasPythonSyntax`, which a read never writes. Evidence stored before the list has the base languages, and
-Python too if it has the marker. `needsSyntaxBaseline` checks whether a selected path, such as a `.py`, `.rs`, `.java`,
-`.kt` or `.php` file, is of a language that the list lacks. The plan then makes a full read with reason `baseline`.
+checks is spent, it keeps each checked file and names each other file as omitted. `githubRepositoryTree.ts` lists the
+tree through GitHub's api. It reads a tree that GitHub cuts short folder by folder, eight at once, and keeps the walk
+encrypted in Redis for ten minutes. `inspectionReadDependencies.ts` adds an incremental read's Performance and Security
+dependencies from the old and new edges and settings. `pythonJobDispatch.ts` links Python handlers to their dispatchers
+and producers. `inspectionReadBinding.ts` saves the model binding and an incremental read's pinned selection, and
+`inspectionReadHistory.ts` saves coverage and the baseline. Its read evidence lists the `syntaxLanguages` that the
+read's reader parsed as syntax. The list replaced the Python marker `hasPythonSyntax`, which a read never writes.
+Evidence stored before the list has the base languages, and Python too if it has the marker. `needsSyntaxBaseline`
+checks whether a selected path, such as a `.py`, `.rs`, `.java`, `.kt` or `.php` file, is of a language that the list
+lacks. The plan then makes a full read with reason `baseline`.
 `inspectionRollout.ts` recognizes rollout commands as text.
 
 `inspectionReadDecision.ts` chooses the read mode and widens an incremental read with the neighbors that
@@ -105,10 +107,12 @@ once and without their lines, because the next read compares only those calls.
 `inspectionMapTestFixtures.ts` builds a source file as the source reader lists it and plans the incremental read
 between two maps. `inspectionReadPlanTestFixtures.ts` plans a read of the next commit against a stored baseline.
 
-`inspectionReadPreview.ts` estimates a read. It measures the selection from the tree first. A selection above 50,000,000
-bytes is estimated by `runInspectionReadPreviewWorkflow` on the inspections worker, because the api and the sweep have
-neither the memory nor the cores to read it, and a smaller one is estimated in the calling process. A person's request
-waits 90 seconds for the worker and a scheduled preview 5 minutes, and a repeated request joins the preview under way.
+`inspectionReadPreview.ts` estimates a read. A person's estimate always runs on the inspections worker through
+`runInspectionReadPreviewWorkflow`, so the api never reads a repository's source. The sweep measures the selection from
+the tree and reads one of 50,000,000 bytes or less in its own process. A client that sends `X-Pending-Wait` waits 4
+seconds a request and polls, one that does not waits 90 seconds, and a scheduled preview waits 5 minutes. A repeated
+request joins the preview under way. `storedReadQuotes.ts` keeps a person's quotes for 15 minutes under the commit, the
+selection, the policy, the payer and the model, so the start that confirms an estimate reads nothing again.
 `previewInspectionReadHere` is what the worker's activity calls. `planInspectionRead` loads the read baseline after the
 source read, keeps each file's hash in `prior.hashes`, and collects the baseline's map before it returns. Select an
 Inspection with `inspectionColumnsWithoutReadEvidence` and a repository with `authorizedRepositoryColumns` unless the

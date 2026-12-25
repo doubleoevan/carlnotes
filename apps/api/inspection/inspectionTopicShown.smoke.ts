@@ -13,10 +13,11 @@ import { eq } from "drizzle-orm"
 import { listTopics } from "../mcp/topicResults"
 import { toTextMatchQuery } from "../podcast/podcastEpisodeSearch"
 import { readProfilePageRead } from "../profilePageRead"
-import { loadLlmsTxtRows, toSitemapXml } from "../seo"
+import { loadLlmsTxtRows } from "../seo"
 import { toTopicFeedXml } from "../share/feed"
 import { loadTopicPageHead } from "../share/pageHead"
 import { toTopicPreview } from "../share/preview"
+import { loadEverySitemapXml } from "../sitemapTestFixtures"
 import { loadTopicSectionIds } from "../topic/feeds"
 import { searchTopics } from "../topic/search"
 
@@ -42,7 +43,7 @@ async function loadShownPlaces(topic: { id: string; name: string }): Promise<Sho
 			readProfilePageRead({ profileUserId: ownerId, sessionUserId: `${runId}-reader`, audienceUserId: null }),
 			searchTopics({ userId: null, isAdmin: false, query: topic.name, limit: 5, isInspection: true }),
 			toTextMatchQuery({ query: topic.name, viewFilter: toPodcastEpisodeViewFilter(null), limit: 5 }),
-			toSitemapXml(APP_URL),
+			loadEverySitemapXml(APP_URL),
 			loadLlmsTxtRows(),
 		])
 	const [pageHead, mcpTopicPage] = await Promise.all([

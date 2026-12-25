@@ -1,15 +1,16 @@
 import { fetchAdminTeamMembers, fetchAdminTeamTopics } from "@carlnotes/client/billingClient"
-import type { OwnerTopic } from "@carlnotes/contracts/activity"
-import type { AdminTeamRow, AdminTeamTotals } from "@carlnotes/contracts/admin"
+import type { AdminTeamRow, AdminTeamTopicsPage, AdminTeamTotals } from "@carlnotes/contracts/admin"
 import { teamSortValues } from "@carlnotes/contracts/adminSort"
 import { DEFAULT_PAGE_SIZE } from "@carlnotes/contracts/pagination"
 import { toTeamPath } from "@carlnotes/contracts/seo"
 import type { TeamPageResponse } from "@carlnotes/contracts/teams"
 import { toCountLabel } from "@carlnotes/contracts/text"
+import { toServerCardPages } from "@carlnotes/core/hooks/useServerPagedCards"
 import type { TablePage } from "@carlnotes/core/hooks/useTablePage"
+import { toCardsPageRows } from "@carlnotes/core/lib/cardSections"
 import { toCentsLabel, toDateLabel } from "@carlnotes/core/lib/labels"
 import { cn } from "@carlnotes/nightshift/classNames"
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { toast } from "sonner"
 import { CoffeeLoading } from "@/components/branding/CoffeeLoading"
 import { TeamAvatar } from "@/components/branding/TeamAvatar"
@@ -112,7 +113,7 @@ export function AdminTeamsTable({
 function TeamRow({ team }: { team: AdminTeamRow }) {
 	// only one subtable shows at a time per row
 	const [openSubtable, setOpenSubtable] = useState<"members" | "topics" | null>(null)
-	const [teamTopics, setTeamTopics] = useState<OwnerTopic[] | null>(null)
+	const [teamTopicsPage, setTeamTopicsPage] = useState<AdminTeamTopicsPage | null>(null)
 	const [teamMembers, setTeamMembers] = useState<TeamPageResponse["members"] | null>(null)
 
 	// an admin can see any team's members, private teams included
@@ -130,14 +131,29 @@ function TeamRow({ team }: { team: AdminTeamRow }) {
 		}
 	}
 
-	// an admin can see every topic the team holds, whatever its visibility. loaded once and kept for the session
+	// an admin can see every topic the team holds, whatever its visibility. the first page is loaded once and kept for
+	// the session
 	async function handleTeamTopicsClick(): Promise<void> {
 		setOpenSubtable(openSubtable === "topics" ? null : "topics")
-		if (teamTopics !== null || team.topicCount === 0) {
-			return
+		if (teamTopicsPage === null && team.topicCount > 0) {
+			await loadTeamTopics()
 		}
+	}
+
+	// the page each topic was last read on, so an email change reloads the page that shows the topic
+	const pageIndexByTopicId = useRef(new Map<string, number>())
+	async function fetchTeamTopicsPage(pageIndex: number): Promise<AdminTeamTopicsPage> {
+		const fetchedPage = await fetchAdminTeamTopics(team.teamId, pageIndex)
+		for (const topic of fetchedPage.topics) {
+			pageIndexByTopicId.current.set(topic.id, fetchedPage.page)
+		}
+		return fetchedPage
+	}
+
+	// read a page of the team's topics: the first one, or a changed topic's page
+	async function loadTeamTopics(pageIndex = 0): Promise<void> {
 		try {
-			setTeamTopics(await fetchAdminTeamTopics(team.teamId))
+			setTeamTopicsPage(await fetchTeamTopicsPage(pageIndex))
 		} catch (error) {
 			console.error("admin team topics failed", error)
 			toast.error("Couldn't load that team's topics.")
@@ -201,7 +217,21 @@ function TeamRow({ team }: { team: AdminTeamRow }) {
 			)}
 			{/* the team's topics subtable */}
 			{openSubtable === "topics" && (
-				<TopicsSubtableRow topics={teamTopics} colSpan={7} onReloadPage={() => setTeamTopics(null)} />
+				<TopicsSubtableRow
+					topics={teamTopicsPage?.topics ?? null}
+					tablePages={
+						teamTopicsPage
+							? toServerCardPages({
+									queryKey: ["admin-team-topics", team.teamId],
+									rows: teamTopicsPage.topics,
+									position: teamTopicsPage,
+									fetchPage: (pageIndex) => fetchTeamTopicsPage(pageIndex).then(toCardsPageRows("topics")),
+								})
+							: undefined
+					}
+					colSpan={7}
+					onReloadPage={(topic) => void loadTeamTopics(pageIndexByTopicId.current.get(topic.id))}
+				/>
 			)}
 		</>
 	)

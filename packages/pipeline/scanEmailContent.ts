@@ -21,7 +21,7 @@ import {
 import { toUnsubscribeHeaders, toUnsubscribeUrl } from "@carlnotes/emails/unsubscribe"
 import { appBaseUrl } from "@carlnotes/server/appUrl"
 import { toLatestPodcastCoverPath } from "@carlnotes/server/podcastCoverPaths"
-import { and, desc, eq } from "drizzle-orm"
+import { and, desc, eq, or } from "drizzle-orm"
 
 // the Scan and Topic columns that an email reads
 export type EmailScan = Pick<typeof scans.$inferSelect, "id" | "status" | "scanSummary" | "error">
@@ -51,7 +51,7 @@ export async function toTopicScanEmailProps(
 ): Promise<{ subject: string; sharedProps: TopicScanEmailProps }> {
 	// the Scan's new Findings. an empty scan still sends the email with Carl's aside instead of a list
 	const newFindings = await newFindingsForScan(scan.id)
-	const allowedSummaryUrls = await topicFindingUrls(topic.id)
+	const allowedSummaryUrls = await loadScanSummaryFindingUrls(scan.id)
 
 	// the links back into the app for the email, both undefined if no app base url is configured
 	const appUrl = appBaseUrl()
@@ -152,7 +152,7 @@ export async function toManualScanEmailProps(topic: EmailTopic, scan: EmailScan)
 		topicName: topic.name,
 		findings: await newFindingsForScan(scan.id),
 		scanSummary: scan.scanSummary ?? undefined,
-		allowedSummaryUrls: await topicFindingUrls(topic.id),
+		allowedSummaryUrls: await loadScanSummaryFindingUrls(scan.id),
 		appUrl,
 		topicUrl,
 		podcastEpisode: await toScanEmailPodcastEpisode({ scanId: scan.id, topicUrl }),
@@ -196,14 +196,19 @@ export async function toTopicScanMessage({
 	}
 }
 
-// every url the Topic has a Finding for to use as the email's allowlist links
-async function topicFindingUrls(topicId: string): Promise<string[]> {
-	// the Topic's Findings joined to their Resource for the urls the recap can link
+// how many of a Scan's Findings its summary may link, above the most Findings a Topic keeps
+const SCAN_SUMMARY_FINDING_LIMIT = 1000
+
+// the urls the Scan's summary may link: the Findings it was written from, which the Scan first found or scored again
+async function loadScanSummaryFindingUrls(scanId: string): Promise<string[]> {
 	const findingRows = await db
 		.select({ url: resources.url })
 		.from(findings)
 		.innerJoin(resources, eq(findings.resourceId, resources.id))
-		.where(eq(findings.topicId, topicId))
+		.where(or(eq(findings.foundScanId, scanId), eq(findings.scanId, scanId)))
+		.orderBy(desc(findings.relevanceScore))
+		.limit(SCAN_SUMMARY_FINDING_LIMIT)
+
 	return findingRows.map((findingRow) => findingRow.url)
 }
 

@@ -51,19 +51,19 @@ the in-place section fixtures. Personal sources stay outside the fetched Source 
   integration tests exercise the shared composition through real DOM adapters, and device checks cover native adapters.
 
 - `stores/` — app state one module owns and any component may read, named `<thing>Store.ts`. `openReportStore.ts` holds
-  the open report count an admin's badges show.
-  `termsAcceptanceStore.ts` holds whether the Terms dialog is open: a write rejected for the Terms opens it, Not now
-  puts it off for that user, and the acceptance clears it. `appUpdateStore.ts` holds whether an installed build is
-  waiting on a store update: a 426 from any transport opens the blocking notice, a later body fills in the minimum,
-  and "Check again" clears it, with the notice's words in `@carlnotes/contracts/appVersions`. Each keeps its value in
-  module scope and takes its `publish` call and `useStoreVersion` hook from `storeListeners.ts`, the one place the
-  `useSyncExternalStore` contract lives, beside `toEventListeners` for a store's subscribe and announce of an event, so
-  two components read one live value with no provider wrapping them. Every store hook calls `useStoreVersion`, which
-  reads the same version as the server snapshot. `chatRoomStore.ts` is the user's chat rooms and their chat mention
-  badge counts, `noteBadgeStore.ts` the unread note counts the poll last read, with the notes opened this session that
-  already cleared, and `topicInviteStore.ts` the topic invitations waiting for the user's answer.
-  `podcastEpisodeQuestionRules.ts` holds a podcast player question's phases, endings, resume rule, chapter line label,
-  the mic's label, whether a podcast episode shows the mic, and what each mic slot shows.
+  the open report count an admin's badges show. `termsAcceptanceStore.ts` holds whether the Terms dialog is open: a
+  write rejected for the Terms opens it, Not now puts it off for that user, and the acceptance clears it.
+  `appUpdateStore.ts` holds whether an installed build is waiting on a store update: a 426 from any transport opens the
+  blocking notice, a later body fills in the minimum, and "Check again" clears it, with the notice's words in
+  `@carlnotes/contracts/appVersions`. Each keeps its value in module scope and takes its `publish` call and
+  `useStoreVersion` hook from `storeListeners.ts`, the one place the `useSyncExternalStore` contract lives, beside
+  `toEventListeners` for a store's subscribe and announce of an event, so two components read one live value with no
+  provider wrapping them. Every store hook calls `useStoreVersion`, which reads the same version as the server snapshot.
+  `chatRoomStore.ts` is the user's chat rooms and their chat mention badge counts, each chat room with its first 50
+  members and the count of the others, `noteBadgeStore.ts` the unread note counts the poll last read, with the notes
+  opened this session that already cleared, and `topicInviteStore.ts` the topic invitations waiting for the user's
+  answer. `podcastEpisodeQuestionRules.ts` holds a podcast player question's phases, endings, resume rule, chapter line
+  label, the mic's label, whether a podcast episode shows the mic, and what each mic slot shows.
   `podcastEpisodeQuestionStore.ts` drives the question: the pause and the resume, the recording's send and cancel, the
   chat turn it sends with the chapter, the audio adapter callbacks that end a question on a play or a seek, the
   sign-out's end that never resumes the podcast episode, and the snapshots that a chat panel showing that topic mirrors.
@@ -308,14 +308,15 @@ server-paged topic read keeps.
 section passes `isHidden` to `components/CardsSection`, which keeps it mounted so its page stays.
 `lib/rankDialog.ts` holds a rank dialog's rows, a Topic Post as a row, the moves, and the words for the home's featured items and
 a profile's, and `components/RankDialog` is the list that orders, adds, and removes featured items through each app's frame, rows,
-and picker. `components/ProfileSections` lays out a profile's news, its four card sections, and its topics and teams
-tables with their empty and loading states, and `components/TeamSections` a team page's four card sections, its members,
-its topics, and its notes. Both take the `PageSectionsElements` of `components/pageSectionsElements.tsx`: the group
-around the sections, the card sections and their cards, a collapsible section, and an empty section's card.
-`components/TeamHeader` is a team page's avatar, title, mention badge, counts, and description.
-`components/NewTopicEmptyCard` is a topic list with no topics, the home's or a profile's: the standard empty card,
-whose one body-text line starts a new topic. `NotesTable` hands its columns, totals, and starting sort to each app's
-standard `DataTable`.
+and picker. `hooks/useProfileRankItems` reads the topics or Topic Posts that a profile's rank dialog may add, a page at
+a time if the profile holds only some of them. `components/ProfileSections` lays out a profile's news, its four card
+sections, and its topics and teams tables with their empty and loading states, and `components/TeamSections` a team
+page's four card sections, its members, its topics, and its notes. Both take the `PageSectionsElements` of
+`components/pageSectionsElements.tsx`: the group around the sections, the card sections and their cards, a collapsible
+section, and an empty section's card. `components/TeamHeader` is a team page's avatar, title, mention badge, counts, and
+description. `components/NewTopicEmptyCard` is a topic list with no topics, the home's or a profile's: the standard
+empty card, whose one body-text line starts a new topic. `NotesTable` hands its columns, totals, and starting sort to
+each app's standard `DataTable`.
 `components/RelatedTopicsSection` is a topic page's similar topics. `lib/sourceResults.ts` shares Source footnote
 ordering, totals, detail labels, and the earlier-findings row. `lib/topicSources.ts` shares default/custom Source
 ordering, off states, screening messages, and staged Source summaries between both apps. `components/TopicSource`
@@ -372,10 +373,12 @@ Finding explanations remain plain text. Tasting Note editor headings retain the 
 `teamsMembershipTableColumns.ts`, which also holds `toTeamsPageRowId`. `components/TopicsTable`, `OwnerTopicsTable`,
 `TeamMembersTable`, `TeamsMembershipTable`, `TopicSubscriptionsTable`, `TopicInvitesTable`, and `SentInvitesTable`
 compose those columns over each app's elements, and `lib/tableElements.ts` holds the sorted table's props and a delete
-confirmation's parts that the tables share. `components/ActivitySections` is the Activity page's two sections. Each app
-supplies its link, switch, action, and table elements. Native horizontal
-scrolling and a fixed first column belong to the mobile adapter. Web retains its expandable subtables and
-server-rendered rows.
+confirmation's parts that the tables share. `components/ActivitySections` is the Activity page's two sections.
+`hooks/useSortedTablePage` pages and sorts a table whose payload holds its first rows, by the app while every row is
+loaded and by the server past them. `components/SortedTablePage` renders its page over each app's failed line, and
+`components/TopicMonthScans` gives a topic's scans table those pages. Each app supplies its link, switch, action, and
+table elements. Native horizontal scrolling and a fixed first column belong to the mobile adapter. Web retains its
+expandable subtables and server-rendered rows.
 
 `components/AccountBudget`, `AccountPlan`, `AccountFields`, `PlanCard`, `MonthlyBudgetCutoffTable`, `InviteFields`,
 and `TeamFields` share page and form composition. `PlanCard` takes the store's price and billing note, a portal action

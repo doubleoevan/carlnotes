@@ -85,7 +85,7 @@ async function run(): Promise<void> {
 	await seed()
 
 	// the team member's chat rooms: both team chat rooms, the owned topic in team A, and the shared topic in each team
-	const chatRooms = await loadChatRooms(memberId)
+	const { rooms: chatRooms } = await loadChatRooms(memberId)
 	const ownChatRooms = chatRooms.filter((chatRoom) => chatRoom.teamId === teamAId || chatRoom.teamId === teamBId)
 	check("the member gets a room per team plus one per held topic", ownChatRooms.length === 5, ownChatRooms)
 	check(
@@ -115,7 +115,7 @@ async function run(): Promise<void> {
 	)
 
 	// membership is the whole key, so someone on neither team has nothing to open
-	const nonMemberChatRooms = await loadChatRooms(nonMemberId)
+	const { rooms: nonMemberChatRooms } = await loadChatRooms(nonMemberId)
 	check("a non-member gets no rooms at all", nonMemberChatRooms.length === 0, nonMemberChatRooms)
 
 	// the badge count follows the chat mention rows, and a seen row stops counting

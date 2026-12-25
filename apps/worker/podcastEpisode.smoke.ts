@@ -189,7 +189,7 @@ async function check({
 
 	// whether the removed Podcast Episode's vector or any audio is left, and the user's spend this month
 	const removedVectorRows = await loadPodcastEpisodeVectorRows(podcastEpisodeId)
-	const isAudioLeft = await attachmentExists(toPodcastEpisodeAudioKey(podcastEpisodeId))
+	const isAudioLeft = await isAudioLeftAfterRemoval(podcastEpisodeId)
 	const monthlySpend = await monthlySpendDollars(userId)
 
 	const results: [string, boolean][] = [
@@ -251,6 +251,19 @@ async function check({
 		isTestPassing = isTestPassing && isPassed
 	}
 	return isTestPassing
+}
+
+// whether the removed Podcast Episode's audio is still stored after ten seconds. the removal starts the object deletes
+// without waiting for them
+async function isAudioLeftAfterRemoval(podcastEpisodeId: string): Promise<boolean> {
+	for (let attempt = 0; attempt < 20; attempt += 1) {
+		// stop at the first look that finds no audio
+		if (!(await attachmentExists(toPodcastEpisodeAudioKey(podcastEpisodeId)))) {
+			return false
+		}
+		await Bun.sleep(500)
+	}
+	return true
 }
 
 // seed, run the checks, and delete what was seeded no matter how the checks end

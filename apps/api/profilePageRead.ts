@@ -33,8 +33,8 @@ import { loadUserBlocksBetween } from "./userBlocks"
 /**
  * Serves `GET /api/profiles/:userId/page`, the profile's page read: the head, the profile, and the first page of the
  * week's news. A read with no session is served from the profile's copy, and the visitor audience of a signed-in admin
- * is read fresh. The read holds the first page of the topic cards and of the topic table, one page of Topic Posts, and
- * the person's rank choices. Serves one later page of the person's Topic Posts, topic cards, and topic table too.
+ * is read fresh. The read holds the first page of the topic cards and of the topic table, and one page of Topic Posts.
+ * Serves one later page of the person's Topic Posts, topic cards, and topic table too.
  */
 export const profilePageReadRoute = new Hono<AppEnv>()
 	.get(
@@ -154,8 +154,15 @@ async function readProfileTopicPostCards({
 	if (!(await loadUserAvatarRow(profileUserId))) {
 		return null
 	}
-	const posts = await loadProfileTopicPostCards(profileUserId, audienceUserId === profileUserId, topicPostsPage, false)
-	return { topicPosts: posts.profileTopicPosts, totalCount: posts.profileTopicPostsPage.totalCount }
+	const profileTopicPostCards = await loadProfileTopicPostCards(
+		profileUserId,
+		audienceUserId === profileUserId,
+		topicPostsPage,
+	)
+	return {
+		topicPosts: profileTopicPostCards.profileTopicPosts,
+		totalCount: profileTopicPostCards.profileTopicPostsPage.totalCount,
+	}
 }
 
 // the person whose profile it is, the signed-in reader, and the audience the reader reads it as, null for the visitor

@@ -1,6 +1,8 @@
+import { fetchActivityInvites, fetchActivitySubscriptions } from "@carlnotes/client/activityClient"
 import type { ActivityResponse } from "@carlnotes/contracts/activity"
 import type { ComponentType, ReactNode } from "react"
 import { toSectionCountLabel } from "../lib/labels"
+import { SortedTablePage, type TablePageFailedElement } from "./SortedTablePage"
 
 type Container = ComponentType<{ children: ReactNode }>
 export type ActivitySectionsElements = {
@@ -16,20 +18,30 @@ export type ActivitySectionsElements = {
 	EmptyCard: Container
 	EmptyText: ComponentType<{ children: string }>
 	EmptyLink: ComponentType<{ href: string; children: string }>
+	LoadFailed: TablePageFailedElement
 }
+
+// the fields of the Activity payload that the sections show. the counts are absent on a payload that holds every row
+export type ActivitySectionsPayload = Pick<
+	ActivityResponse,
+	"subscriptions" | "subscriptionCounts" | "invites" | "inviteCounts"
+>
 
 /**
  * Composes the Activity page's sections: the topics a user follows, then the topic invites they sent, each with its
  * count and its table or its empty card.
  */
 export function ActivitySections({
-	activity: { subscriptions, invites },
+	activity: { subscriptions, subscriptionCounts, invites, inviteCounts },
+	viewedUserId,
 	isOwnView,
 	renderSubscriptionsTable,
 	renderInvitesTable,
-	elements: { Sections, Section, EmptyCard, EmptyText, EmptyLink },
+	elements: { Sections, Section, EmptyCard, EmptyText, EmptyLink, LoadFailed },
 }: {
-	activity: Pick<ActivityResponse, "subscriptions" | "invites">
+	activity: ActivitySectionsPayload
+	// the user an admin reads, or undefined on the user's own page
+	viewedUserId?: string
 	// false for an admin reading another user's activity, whose empty sections say so plainly
 	isOwnView: boolean
 	renderSubscriptionsTable: (subscriptions: ActivityResponse["subscriptions"]) => ReactNode
@@ -49,22 +61,50 @@ export function ActivitySections({
 			)}
 		</EmptyCard>
 	)
+	const subscriptionRowCount = subscriptionCounts?.rowCount ?? subscriptions.length
+	const sentInviteCount = inviteCounts?.rowCount ?? invites.length
 	return (
 		<Sections>
 			{/* the user's subscriptions with their active and email preferences, and the invites sent to them */}
 			<Section
 				value="subscriptions"
 				title="Topics you follow"
-				countLabel={toSectionCountLabel(subscriptions.length, "topic")}
+				countLabel={toSectionCountLabel(subscriptionRowCount, "topic")}
 			>
-				{subscriptions.length > 0
-					? renderSubscriptionsTable(subscriptions)
-					: toEmptyCard("Follow a topic.", "No subscriptions.")}
+				{subscriptions.length > 0 ? (
+					<SortedTablePage
+						loadedRows={subscriptions}
+						rowCount={subscriptionRowCount}
+						queryKey={["activity-subscriptions", viewedUserId, subscriptionCounts]}
+						initialSortKey="subscribed"
+						fetchRows={(table, signal) => fetchActivitySubscriptions({ table, userId: viewedUserId, signal })}
+						footerTotals={subscriptionCounts}
+						LoadFailed={LoadFailed}
+						failedMessage="Couldn't load the topics you follow."
+						renderTable={renderSubscriptionsTable}
+					/>
+				) : (
+					toEmptyCard("Follow a topic.", "No subscriptions.")
+				)}
 			</Section>
 
 			{/* the invites the user sent */}
-			<Section value="invites" title="Your topic invites" countLabel={toSectionCountLabel(invites.length, "invite")}>
-				{invites.length > 0 ? renderInvitesTable(invites) : toEmptyCard("Share a topic.", "No invites.")}
+			<Section value="invites" title="Your topic invites" countLabel={toSectionCountLabel(sentInviteCount, "invite")}>
+				{invites.length > 0 ? (
+					<SortedTablePage
+						loadedRows={invites}
+						rowCount={sentInviteCount}
+						queryKey={["activity-invites", viewedUserId, inviteCounts]}
+						initialSortKey="invited"
+						fetchRows={(table, signal) => fetchActivityInvites({ table, userId: viewedUserId, signal })}
+						footerTotals={inviteCounts}
+						LoadFailed={LoadFailed}
+						failedMessage="Couldn't load your topic invites."
+						renderTable={renderInvitesTable}
+					/>
+				) : (
+					toEmptyCard("Share a topic.", "No invites.")
+				)}
 			</Section>
 		</Sections>
 	)

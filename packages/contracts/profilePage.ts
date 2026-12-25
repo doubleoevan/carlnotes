@@ -1,7 +1,7 @@
 // the profile page contract: the user, their topic table, and the teams they belong to
 import { z } from "zod"
 import { ownerTopic } from "./activity"
-import { cardsPagePosition, toCardsListPage } from "./cardPages"
+import { cardsPagePosition, cardsPageQuery, toCardsListPage } from "./cardPages"
 import { podcastEpisodeCard, topicCard } from "./home"
 import { topic } from "./profiles"
 import { teamSummary } from "./teams"
@@ -62,11 +62,6 @@ export const profileResponse = z.object({
 	// which page profileTopics holds, and how many cards the whole section holds. absent from an api older than the
 	// field, whose cards were the whole section
 	profileTopicsPage: cardsPagePosition.optional(),
-	// on the person's own profile with more topics than one page, every topic of the section for the featured list, in
-	// the section's order. absent otherwise
-	profileTopicRankChoices: z
-		.array(profileTopicCard.pick({ id: true, name: true, isPublic: true, isOwned: true }))
-		.optional(),
 	// the published podcast episodes of those topics that have a ready film, as film cards: the featured films in their
 	// order, then the most listened one of each other topic, with how many of the first are featured. the field's name
 	// must not change, because the frozen api contract reads it
@@ -80,10 +75,6 @@ export const profileResponse = z.object({
 	// order, then the rest newest first, with how many of the whole section are featured. the person reads every one,
 	// and anyone else the posts of public topics alone
 	profileTopicPosts: z.array(profileTopicPostCard),
-	// on the person's own profile with more posts than one page, every post for the featured list
-	profileTopicPostRankChoices: z
-		.array(profileTopicPostCard.pick({ id: true, title: true, topicName: true, isTopicPublic: true }))
-		.optional(),
 	pinnedTopicPostCount: z.number().int().nonnegative(),
 	// which page profileTopicPosts holds, and how many the whole section holds. absent from an api older than the field
 	profileTopicPostsPage: cardsPagePosition.optional(),
@@ -101,6 +92,22 @@ export type ProfileTopicCardsPage = z.infer<typeof profileTopicCardsPage>
 export const profileTopicsPage = toCardsListPage("topics", topic).extend({ ownTopics: z.array(ownerTopic).nullable() })
 
 export type ProfileTopicsPage = z.infer<typeof profileTopicsPage>
+
+// which of a person's lists a page of rank choices reads, and the zero-based page
+export const profileRankChoicesQuery = cardsPageQuery.extend({ section: z.enum(["topics", "posts"]) })
+
+export type ProfileRankChoicesSection = z.infer<typeof profileRankChoicesQuery>["section"]
+
+// one page of the topics or the Topic Posts that a person may feature on their own profile, the featured ones first in
+// their order, and the next page, null at the end. a Topic Post names its topic
+export const profileRankChoicesPage = z.object({
+	rankChoices: z.array(
+		z.object({ id: z.string(), name: z.string(), topicName: z.string().nullable(), isFeatured: z.boolean() }),
+	),
+	nextPage: z.number().int().nullable(),
+})
+
+export type ProfileRankChoicesPage = z.infer<typeof profileRankChoicesPage>
 
 /**
  * Returns a profile page's title: the person's username, then Café.

@@ -3,8 +3,8 @@ import { fetchChatRooms } from "@carlnotes/client/chatRoomClient"
 import { useEffect } from "react"
 import { isFocusedAndOnline, subscribeToFocusAndOnline } from "../lib/focusAndOnline"
 import { startUpdateBadgePoll } from "../lib/updateBadgePoll"
-import { toCurrentChatAccountGuard } from "../stores/chatConversationStore"
-import { markChatRoomsLoadFailed, setChatRooms } from "../stores/chatRoomStore"
+import { toCurrentChatAccountGuard, toOpenTopicIds } from "../stores/chatConversationStore"
+import { addChatRooms, markChatRoomsLoadFailed, setChatRooms, toNextChatRoomsCursor } from "../stores/chatRoomStore"
 import { beginCommentMentionsRead, setCommentMentions } from "../stores/commentMentionStore"
 import { resetNoteBadges } from "../stores/noteBadgeStore"
 import { setOpenReportCount } from "../stores/openReportStore"
@@ -50,22 +50,63 @@ export function useUpdateBadges(userId: string | null | undefined, reloadChatRoo
 }
 
 let chatRoomListReadVersion = 0
+// the cursor of the page of older chat rooms being read
+let loadingChatRoomsCursor: string | null = null
 
-/** Returns whether this chat room list read settled for the current account before a newer read replaced it. */
-export async function reloadChatRooms(): Promise<boolean> {
+/**
+ * Reads the first page of the chat rooms again, with the chat rooms of the open page's and conversation's topics, and
+ * of a topic that the caller is about to open. Returns whether this read settled for the current account before a newer
+ * read replaced it.
+ */
+export async function reloadChatRooms(openingTopicId?: string): Promise<boolean> {
 	// a menu refresh can finish after a subsequent join or leave has already reloaded the list
 	const isCurrentAccount = toCurrentChatAccountGuard()
 	const version = ++chatRoomListReadVersion
-	const chatRooms = await fetchChatRooms().catch(() => null)
+	const openTopicIds = [...new Set([...toOpenTopicIds(), ...(openingTopicId ? [openingTopicId] : [])])]
+	const chatRoomsPage = await fetchChatRooms({ openTopicIds }).catch(() => null)
 	if (!isCurrentAccount() || version !== chatRoomListReadVersion) {
 		return false
 	}
 
 	// only the newest read can change membership. a failed refresh keeps the last confirmed chat rooms
-	if (chatRooms === null) {
-		markChatRoomsLoadFailed()
+	if (chatRoomsPage === null) {
+		markChatRoomsLoadFailed(openTopicIds)
 	} else {
-		setChatRooms(chatRooms)
+		setChatRooms(chatRoomsPage.rooms, { nextCursor: chatRoomsPage.nextCursor, openTopicIds })
 	}
 	return true
+}
+
+/**
+ * Adds the next page of older chat rooms, if the last page read has one after it. A failed read adds nothing, and
+ * opening the menu again reads the list from the start.
+ */
+export async function loadOlderChatRooms(): Promise<void> {
+	// nothing is left to read, or a scroll already asked for this page
+	const cursor = toNextChatRoomsCursor()
+	if (!cursor || cursor === loadingChatRoomsCursor) {
+		return
+	}
+
+	// read the page
+	const isCurrentAccount = toCurrentChatAccountGuard()
+	const startedReadVersion = chatRoomListReadVersion
+	loadingChatRoomsCursor = cursor
+	const chatRoomsPage = await fetchChatRooms({ cursor }).catch(() => null)
+
+	// a read of another page that started since then keeps its own cursor
+	if (loadingChatRoomsCursor === cursor) {
+		loadingChatRoomsCursor = null
+	}
+
+	// a failed read adds nothing
+	if (!chatRoomsPage || !isCurrentAccount()) {
+		return
+	}
+
+	// read again if a reload since then replaced the list that this page follows
+	if (startedReadVersion !== chatRoomListReadVersion || cursor !== toNextChatRoomsCursor()) {
+		return loadOlderChatRooms()
+	}
+	addChatRooms(chatRoomsPage.rooms, chatRoomsPage.nextCursor)
 }

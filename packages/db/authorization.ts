@@ -38,7 +38,7 @@ export { loadSubscribedTopicIds as subscribedTopicIds } from "./topicSubscriptio
 export { loadViewableNonPublicTopicIds } from "./topicViewAccess"
 
 // the topic fields that every resource capability needs: identity, owner, visibility, and the team that owns it
-type GatedTopic = Pick<typeof topics.$inferSelect, "id" | "ownerId" | "visibility" | "teamId"> &
+export type GatedTopic = Pick<typeof topics.$inferSelect, "id" | "ownerId" | "visibility" | "teamId"> &
 	Partial<Pick<typeof topics.$inferSelect, "inspectionKind">>
 
 // the gated capabilities that "isAllowed" decides

@@ -3,6 +3,7 @@
 // a Topic Post's place among its author's featured profile items and the home's featured items. a Topic's first page of
 // posts comes with its page
 import { type ChatLinkPreview, linkPreviewResponse } from "@carlnotes/contracts/chat"
+import { PENDING_WAIT_HEADER } from "@carlnotes/contracts/pendingWork"
 import { regenerateTopicImageResponse, uploadTopicImageResponse } from "@carlnotes/contracts/topicImages"
 import {
 	type TopicPostBodyImageUploadResponse,
@@ -31,6 +32,7 @@ import {
 	readApiResponse,
 	readPageResponse,
 } from "./apiClient"
+import { sendUntilDone } from "./pendingWork"
 import type { UploadedTopicImage } from "./topicImageClient"
 import { notifyTopicUpdatesWrite } from "./topicUpdatesClient"
 
@@ -114,12 +116,18 @@ export async function fetchTopicPostLinkPreview(topicPostId: string): Promise<Ch
 }
 
 /**
- * Publishes a draft. Returns the published post, or why it stayed a draft.
+ * Publishes a draft. Returns the published post, or why it stayed a draft. The publish of a link Topic Post is sent
+ * again while the api screens the linked page.
  */
 export async function publishTopicPost(topicPostId: string): Promise<TopicPostWriteResult> {
 	// a published post reads the user's news again
 	const topicPostWriteResult = await toTopicPostWriteResult(() =>
-		apiClient().api["topic-posts"][":id"].publish.$post({ param: { id: topicPostId } }),
+		sendUntilDone((pendingWait) =>
+			apiClient().api["topic-posts"][":id"].publish.$post(
+				{ param: { id: topicPostId } },
+				{ headers: { [PENDING_WAIT_HEADER]: pendingWait } },
+			),
+		),
 	)
 	if (topicPostWriteResult.status === "saved") {
 		notifyTopicUpdatesWrite()

@@ -1,10 +1,11 @@
 import { authClient } from "@carlnotes/client/authClient"
 import { fetchScanNote, fetchTopicPage } from "@carlnotes/client/topicClient"
 import type { ActivityScan, OwnerTopic } from "@carlnotes/contracts/activity"
+import { TablePageContext } from "@carlnotes/core/hooks/useTablePage"
 import { durationMsBetween, toDurationLabel } from "@carlnotes/core/lib/labels"
 import { scanSortValues, toTopicScansTableColumns } from "@carlnotes/core/lib/topicScansTableColumns"
 import { useQuery } from "@tanstack/react-query"
-import { useState } from "react"
+import { useContext, useState } from "react"
 import { CoffeeLoading } from "@/components/branding/CoffeeLoading"
 import { Sheet } from "@/components/common/Sheet"
 import { Button } from "@/components/primitives/button"
@@ -16,7 +17,9 @@ import { DataTable } from "./DataTable"
  * Renders the shared scan history columns and recap.
  */
 export function TopicScansTable({ scans, topic }: { scans: ActivityScan[]; topic: Pick<OwnerTopic, "id" | "name"> }) {
+	const table = useContext(TablePageContext)
 	const columns = toTopicScansTableColumns({
+		table,
 		scans,
 		renderText: (text) => <Text className="text-sm">{text}</Text>,
 		renderTime: (scan) => <ScanNotesCell scan={scan} topic={topic} />,

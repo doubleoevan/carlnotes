@@ -91,7 +91,8 @@ describe("the chat response contracts", () => {
 	})
 
 	test("a chat rooms response, a mention count, a post, and the link preview responses parse", () => {
-		expect(chatRoomsResponse.parse({ rooms: [chatRoom] })).toEqual({ rooms: [chatRoom] })
+		const chatRoomsPage = { rooms: [chatRoom], nextCursor: null }
+		expect(chatRoomsResponse.parse(chatRoomsPage)).toEqual(chatRoomsPage)
 		expect(chatMentionCountResponse.parse({ count: 3 })).toEqual({ count: 3 })
 		expect(chatRoomMessagePostResponse.parse({ chatMessageId: 8, rejectionReason: null })).toEqual({
 			chatMessageId: 8,

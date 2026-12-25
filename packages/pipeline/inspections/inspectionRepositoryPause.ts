@@ -244,7 +244,7 @@ export async function checkInspectionRepositoryPause({
 		// Clear only the pause we checked. GitHub may have changed again while the read was in flight.
 		const [cleared] = await db
 			.update(inspectionRepositories)
-			.set({ pausedAt: null, pauseReason: null })
+			.set({ pausedAt: null, pauseReason: null, nextInspectionCheckAt: new Date() })
 			.where(
 				and(
 					eq(inspectionRepositories.topicId, topicId),

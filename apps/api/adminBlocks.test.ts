@@ -75,7 +75,7 @@ test("an admin block clears the copies of each Topic Post page that shows one of
 	// the block deletes the copy of that post's page
 	const deleteRedisKeysSpy = spyOn(redis, "deleteRedisKeys").mockResolvedValue(0)
 	await setAdminBlock("user-2", "admin-1")
-	expect(deleteRedisKeysSpy.mock.calls).toContainEqual(["visitor-page:topic-post:post-1"])
+	expect(deleteRedisKeysSpy.mock.calls).toContainEqual(["visitor-page:topic-post:v2:post-1"])
 })
 
 test("a user who is not an admin and a visitor block nobody", async () => {

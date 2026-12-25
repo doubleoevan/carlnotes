@@ -1,16 +1,22 @@
 // The first push bounds a burst. Never let one Topic start more than once per hour from pushes.
 type PushWindow = { firstPushAt: Date | null; latestPushAt: Date | null; lastPushInspectionAt: Date | null }
-export function isInspectionPushDue(
-	{ firstPushAt, latestPushAt, lastPushInspectionAt }: PushWindow,
-	now: Date,
-): boolean {
+export function isInspectionPushDue(pushWindow: PushWindow, now: Date): boolean {
+	const pushDueAt = toInspectionPushDueAt(pushWindow)
+	return pushDueAt !== null && now.getTime() >= pushDueAt.getTime()
+}
+
+/**
+ * Returns when a Topic's pending push is due for its Inspection, or null if no push is pending.
+ */
+export function toInspectionPushDueAt({ firstPushAt, latestPushAt, lastPushInspectionAt }: PushWindow): Date | null {
 	// require both ends of the push window
 	if (!firstPushAt || !latestPushAt) {
-		return false
+		return null
 	}
+
 	// combine the quiet period and deadline with the cooldown
 	const quiet = latestPushAt.getTime() + 300000
 	const deadline = firstPushAt.getTime() + 900000
 	const cooldown = lastPushInspectionAt ? lastPushInspectionAt.getTime() + 3600000 : 0
-	return now.getTime() >= Math.max(Math.min(quiet, deadline), cooldown)
+	return new Date(Math.max(Math.min(quiet, deadline), cooldown))
 }

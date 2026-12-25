@@ -6,17 +6,29 @@ import { deletePodcastFeedCache } from "@carlnotes/db/podcastFeedCache"
 import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
 import { deleteStoredObjects, listStoredObjectKeys } from "@carlnotes/db/store"
 import { runWithConcurrency } from "@carlnotes/server/concurrency"
+import { reportError } from "@carlnotes/server/monitoring"
 import { toPodcastCoverObjectKeyPrefix } from "@carlnotes/server/podcastCoverPaths"
 import { and, eq, gt, isNull } from "drizzle-orm"
 
 /**
- * Deletes a topic's cached podcast feeds and the stored covers drawn over its image: the show cover and the covers of
- * its published podcast episodes with no image of their own. Each is drawn again on its next request.
+ * Deletes a topic's cached podcast feeds, and starts the delete of the stored covers drawn over its image without
+ * waiting for it. The cover keys name the image, so a cover left behind by a failed delete is never served.
  */
 export async function forgetTopicCovers(topicId: string): Promise<void> {
 	// the feeds first, so no podcast app reads a cover url the next render will not serve
 	await deletePodcastFeedCache(topicId)
 
+	// delete the covers without waiting, because the listings grow with the topic's podcast episodes
+	void deleteTopicCovers(topicId).catch((error) =>
+		reportError(error, "topic-image", { topicId, step: "delete-covers" }),
+	)
+}
+
+/**
+ * Deletes the stored covers drawn over a topic's image: the show cover and the covers of its published podcast episodes
+ * with no image of their own. Each is drawn again on its next request.
+ */
+export async function deleteTopicCovers(topicId: string): Promise<void> {
 	// Page the ids without keeping a transaction open during storage requests. A failed listing must precede all deletes.
 	const pageSize = 100
 	const coverKeys: string[] = []

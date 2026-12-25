@@ -5,6 +5,7 @@ import {
 	type OwnerTopicsTableElements,
 	OwnerTopicsTable as SharedOwnerTopicsTable,
 } from "@carlnotes/core/components/OwnerTopicsTable"
+import { TopicMonthScans } from "@carlnotes/core/components/TopicMonthScans"
 import type { ServerCardPages } from "@carlnotes/core/hooks/useServerPagedCards"
 import { toCentsLabel } from "@carlnotes/core/lib/labels"
 import { ownerTopicSortValues } from "@carlnotes/core/lib/ownerTopicsTableColumns"
@@ -20,6 +21,7 @@ import { SUBTABLE_CARD_CLASS, TABLE_CLASS, TABLE_SCROLL_CLASS } from "@/lib/tabl
 import { DATA_TABLE_ELEMENTS, DataTable } from "./DataTable"
 import { SubtableCountButton } from "./SubtableCountButton"
 import { EmptyListCard } from "./TableCard"
+import { TablePageFailedNotice } from "./TablePageFailedNotice"
 import { TopicNameLink } from "./TopicNameLink"
 import { TopicScansTable } from "./TopicScansTable"
 import { TopicSubscribersTable } from "./TopicSubscribersTable"
@@ -47,14 +49,14 @@ export function OwnerTopicsTable({
 	tablePages?: ServerCardPages<OwnerTopic>
 	// on a profile, the person whose rows show the owner's controls
 	profileUserId?: string
-	onReloadPage: () => void
+	onReloadPage: (topic: OwnerTopic) => void
 	canListSubscribers?: boolean
 	className?: string
 }) {
 	// an email change saves, then the page reloads
 	async function handleEmailChange(topic: OwnerTopic, isEmailEnabled: boolean): Promise<void> {
 		await sendSubscriptionEmail(topic.id, isEmailEnabled, topic.ownerUserId)
-		onReloadPage()
+		onReloadPage(topic)
 	}
 	return (
 		<SharedOwnerTopicsTable
@@ -123,7 +125,11 @@ const OWNER_TOPICS_TABLE_ELEMENTS: OwnerTopicsTableElements = {
 	),
 	Detail: ({ topic, detail }) =>
 		detail === "scans" ? (
-			<TopicScansTable scans={topic.scans} topic={topic} />
+			<TopicMonthScans
+				topic={topic}
+				LoadFailed={TablePageFailedNotice}
+				renderTable={(scans) => <TopicScansTable scans={scans} topic={topic} />}
+			/>
 		) : (
 			<TopicSubscribersTable topicId={topic.id} />
 		),
@@ -159,12 +165,15 @@ export function TopicVisibility({ visibility }: { visibility: OwnerTopic["visibi
  */
 export function TopicsSubtableRow({
 	topics,
+	tablePages,
 	colSpan,
 	onReloadPage,
 }: {
 	topics: OwnerTopic[] | null
+	// the server's pages of the topics, or undefined for a row that holds every topic
+	tablePages?: ServerCardPages<OwnerTopic>
 	colSpan: number
-	onReloadPage: () => void
+	onReloadPage: (topic: OwnerTopic) => void
 }) {
 	return (
 		<tr className="border-b">
@@ -172,6 +181,7 @@ export function TopicsSubtableRow({
 				{topics ? (
 					<OwnerTopicsTable
 						topics={topics}
+						tablePages={tablePages}
 						onReloadPage={onReloadPage}
 						canListSubscribers
 						className={SUBTABLE_CARD_CLASS}

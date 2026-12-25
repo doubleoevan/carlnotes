@@ -2,7 +2,8 @@
 // a stored chat message reaches this instance's subscribers directly and every other instance through the channel
 import { EventEmitter } from "node:events"
 import type { RoomTopicToolCalls } from "@carlnotes/contracts/chatTurns"
-import { addSubscriberReconnectListener, publishToChannel, subscribeToChannel } from "@carlnotes/db/redis"
+import { publishToChannel } from "@carlnotes/db/redis"
+import { addSubscriberReconnectListener, subscribeToChannel } from "@carlnotes/db/redisSubscriptions"
 
 // the one channel that every instance subscribes to. the payload names the sending instance, the topic, the team,
 // and the chat message id. a fifth part holds the chat turn's tool calls if a topic tool left any

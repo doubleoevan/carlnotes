@@ -25,6 +25,7 @@ export function ChoiceSelect({
 	isTriggerIconShown = true,
 	onChange,
 	onOpen,
+	onEndReached,
 }: {
 	label: string
 	value: string
@@ -48,6 +49,8 @@ export function ChoiceSelect({
 	onChange: (value: string) => void
 	// what opening the choice list does besides showing it
 	onOpen?: () => void
+	// what scrolling a sheet's choices to the end does, such as loading more of them
+	onEndReached?: () => void
 }) {
 	// resolve the selected option and keep its menu inside the safe area
 	const insets = useSafeAreaInsets()
@@ -83,7 +86,13 @@ export function ChoiceSelect({
 				</Button>
 				{/* reuse the shared sheet's scrolling, dismissal, safe area, and focus return */}
 				{isOpen && (
-					<Sheet title={label} triggerRef={triggerRef} onClose={() => setIsOpen(false)} hasHighlightedScrollIndicator>
+					<Sheet
+						title={label}
+						triggerRef={triggerRef}
+						onClose={() => setIsOpen(false)}
+						onEndReached={onEndReached}
+						hasHighlightedScrollIndicator
+					>
 						{options.map((option) => (
 							<Button
 								key={option.value}

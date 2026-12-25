@@ -1,33 +1,27 @@
-// saving a topic: the create with its default Sources and invites, and the update with its changed-field events
+// saving a topic's edit: its fields, its invites and its Sources, and an event with the names of the changed fields
 
-import type { TopicDraft, UpdateTopicPayload } from "@carlnotes/contracts/topicPayloads"
+import type { UpdateTopicPayload } from "@carlnotes/contracts/topicPayloads"
 import { type DbTransaction, db } from "@carlnotes/db"
 import { resolveScheduledInspectionFrequency } from "@carlnotes/db/authorization"
 import { assertPersonalSourcesConverted, lockPersonalSourcesTopic } from "@carlnotes/db/personalSourcesLocks"
 import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
 import { invites } from "@carlnotes/db/schema/invites"
-import { scans } from "@carlnotes/db/schema/scans"
-import { sources, subscriptions, topics } from "@carlnotes/db/schema/topics"
-import { users } from "@carlnotes/db/schema/users"
+import { topics } from "@carlnotes/db/schema/topics"
 import { type ReleasedTopicFeaturedOrders, releaseTopicFeaturedOrders } from "@carlnotes/db/topicFeaturedOrders"
-import { addViewer } from "@carlnotes/db/viewerCounts"
-import { topicImageModel } from "@carlnotes/models/topicImageModel"
 import {
 	redrawUnpublishedImageFiles,
 	unpublishTopicUncheckedImages,
 } from "@carlnotes/pipeline/publishedUncheckedImages"
-import { startTopicImageRender } from "@carlnotes/pipeline/topicImages/topicImageRenders"
-import { notifyIndexNowOfTopicChange, refreshChangedTopic } from "@carlnotes/pipeline/topicIndexing"
+import { refreshChangedTopic } from "@carlnotes/pipeline/topicIndexing"
 import type { UncheckedImageHashSubject } from "@carlnotes/pipeline/uncheckedImages"
 import { trackEvent } from "@carlnotes/server/analytics"
-import { reportError } from "@carlnotes/server/monitoring"
-import { toUserViewerElement } from "@carlnotes/server/viewerElements"
 import { and, eq, inArray, isNotNull, isNull, notInArray } from "drizzle-orm"
-import { isAllowed, topicsRemaining } from "../authorization"
+import { isAllowed } from "../authorization"
 import type { AnalyticsProperties } from "../currentUser"
 import { toStoredInspectionTopicName } from "../inspection/inspectionTopicNames"
 import { startInviteEmails } from "../invite/emails"
 import { checkTopicInvitees } from "../invite/userInvites"
+import type { TopicSaveRejection } from "./createTopic"
 import {
 	checkInspectionTopicEdit,
 	type InspectionTopicRejection,
@@ -36,39 +30,10 @@ import {
 	type RepositoryUnavailableRejection,
 	type SecurityVisibilityRejection,
 } from "./inspectionTopicEdits"
-import { type PromptVersionOrigin, savePromptVersion } from "./promptVersions"
-import {
-	attachDraftTeam,
-	authorizeNewDailyTopic,
-	type DailyFrequencyRejection,
-	startFirstScan,
-	startPendingSourceScreens,
-	toNewSourceRow,
-	toResolvedPayloadSources,
-	type YoutubeSourceRejection,
-} from "./saveHelpers"
-import { type ObjectionableRejection, type TermsOutdatedRejection, toTopicSaveRejection } from "./saveTopicGate"
+import { savePromptVersion } from "./promptVersions"
+import { authorizeNewDailyTopic, startPendingSourceScreens, toResolvedPayloadSources } from "./saveHelpers"
+import { toTopicSaveRejection } from "./saveTopicGate"
 import { reconcileTopicSources } from "./saveTopicSources"
-import {
-	claimTopicDraftConfirmation,
-	readUsedTopicDraft,
-	type TopicDraftConfirmationRecord,
-} from "./topicDraftConfirmationRecords"
-
-// both creation and editing enforce the same frequency, invitation, and content checks
-type TopicSaveRejection =
-	| DailyFrequencyRejection
-	| InviteeRejection
-	| ObjectionableRejection
-	| TermsOutdatedRejection
-	| YoutubeSourceRejection
-
-// the outcome of a topic creation request
-type CreateTopicResult =
-	| { status: "created"; id: string; team?: Awaited<ReturnType<typeof attachDraftTeam>> | null }
-	| { status: "confirmationUsed" }
-	| { status: "quota" }
-	| TopicSaveRejection
 
 // the outcome of a topic edit
 export type UpdateTopicResult =
@@ -80,188 +45,8 @@ export type UpdateTopicResult =
 	| SecurityVisibilityRejection
 	| TopicSaveRejection
 
-// a save stopped by its invitee list: a recipient who is not accepting invites, or the sender's invite limit
-type InviteeRejection = { status: "inviteeRejected"; email: string } | { status: "inviteLimit" }
-
-// the editor's topic fields, and whether the new topic's podcast is on. left out, the podcast starts on
-type CreateTopicPayload = UpdateTopicPayload & Pick<TopicDraft, "isPodcastEnabled"> & { draftTeamId?: string }
-
 /**
- * Creates a topic for the user with its invites and sources, enforcing the topic limit.
- */
-export async function createTopic(
-	userId: string,
-	payload: CreateTopicPayload,
-	analyticsProperties: AnalyticsProperties,
-	// where the first prompt version is saved from. the editor unless a topic tool says otherwise
-	origin: PromptVersionOrigin = "editor",
-	confirmationRecord?: TopicDraftConfirmationRecord,
-): Promise<CreateTopicResult> {
-	// a successful retry returns its owned Topic even after the original creation filled the owner's quota
-	const existing = confirmationRecord && (await readUsedTopicDraft(db, userId, confirmationRecord))
-	if (existing) {
-		return existing
-	}
-	// enforce the topic limit and user role before writing anything.
-	if (!(await isAllowed(userId, "topic:create"))) {
-		return (confirmationRecord && (await readUsedTopicDraft(db, userId, confirmationRecord))) || { status: "quota" }
-	}
-
-	// check if a topic asking for a daily frequency can fit under the plan's daily topic limit
-	const dailyFrequency = await authorizeNewDailyTopic(userId, payload)
-	if (dailyFrequency) {
-		return dailyFrequency
-	}
-
-	// a topic other people read is checked before anything is written
-	const { name, prompt, tags, frequency, scheduledTime, scheduledDayOfWeek, visibility, maxTopicFindings } = payload
-	const topicSaveRejection = await toTopicSaveRejection({
-		name,
-		prompt,
-		tags,
-		visibility,
-		subjectId: userId,
-		userId,
-	})
-	if (topicSaveRejection) {
-		return topicSaveRejection
-	}
-
-	// one transaction writes the topic and everything hanging off it
-	// the deduped invite emails, shared by the insert inside the transaction and the emails after it
-	const inviteEmails = [...new Set(payload.inviteEmails)]
-	// each invitee resolves to an account and passes their invite-access setting before anything writes
-	const inviteeCheck = await checkTopicInvitees(userId, null, inviteEmails)
-	if (inviteeCheck.status !== "ok") {
-		return inviteeCheck
-	}
-
-	// each new YouTube Source resolves to the id its ingester reads, and a value that names nothing is rejected
-	const resolvedSources = await toResolvedPayloadSources(payload.sources)
-	if (resolvedSources.status !== "resolved") {
-		return resolvedSources
-	}
-	const { podcastNames } = resolvedSources
-	const created = await db.transaction(async (transaction) => {
-		// authorize distinct drafts against the same owner slot, and replay identical confirmations before checking limits
-		const rejection = await guardTopicCreation(transaction, userId, payload, confirmationRecord)
-		if (rejection) {
-			return rejection
-		}
-		// consume the preview atomically with every write. Only one caller starts the new Topic's first Scan.
-		const id = crypto.randomUUID()
-		const used = confirmationRecord && (await claimTopicDraftConfirmation(transaction, userId, confirmationRecord, id))
-		if (used) {
-			return used
-		}
-		// insert the topic row owned by the user
-		const [topic] = await transaction
-			.insert(topics)
-			.values({
-				id,
-				ownerId: userId,
-				name,
-				prompt,
-				tags,
-				frequency,
-				scheduledTime,
-				scheduledDayOfWeek,
-				visibility,
-				maxTopicFindings,
-				isPodcastEnabled: payload.isPodcastEnabled,
-			})
-			.returning()
-		if (!topic) {
-			throw new Error("failed to create topic")
-		}
-
-		// save the first prompt version
-		await savePromptVersion(transaction, { topicId: topic.id, prompt, userId, origin })
-
-		// the owner subscribes to their own topic, so its deliveries reach them like any other subscriber
-		await transaction.insert(subscriptions).values({ topicId: topic.id, subscriberUserId: userId })
-
-		// insert the invites, each with the account its address resolved to
-		if (inviteEmails.length > 0) {
-			await transaction.insert(invites).values(
-				inviteEmails.map((email) => ({
-					topicId: topic.id,
-					email,
-					invitedUserId: inviteeCheck.invitedUserIdByEmail.get(email) ?? null,
-					invitedByUserId: userId,
-				})),
-			)
-		}
-
-		// insert the new sources. a create payload never includes kept ids
-		const newSources = resolvedSources.payloadSources.flatMap((topicSource) =>
-			"id" in topicSource ? [] : [topicSource],
-		)
-		if (newSources.length > 0) {
-			await transaction
-				.insert(sources)
-				.values(newSources.map((topicSource) => toNewSourceRow(topic.id, topicSource, podcastNames)))
-		}
-
-		// open the first scan as running, so the new topic page shows a scan already under way
-		const [firstScan] = await transaction.insert(scans).values({ topicId: topic.id, ownerId: userId }).returning()
-		const team = payload.draftTeamId ? await attachDraftTeam(transaction, userId, payload.draftTeamId, topic.id) : null
-		return { topicId: topic.id, firstScan, team }
-	})
-	if ("status" in created) {
-		return created
-	}
-	const { topicId, firstScan } = created
-
-	// screen the url Sources that this topic was created with, then start the first Scan,
-	// or mark the first Scan failed if the owner's key budget is spent
-	startFirstScan(topicId, firstScan, userId).catch((error) => {
-		console.error(`could not start first scan for topic ${topicId}`, error)
-		reportError(error, "first-scan", { topicId, userId })
-	})
-
-	// draw the topic's image on the owner's budget, without delaying the response. the drawn covers show until it lands
-	startTopicImageRender({ topicId, userId, kind: "create", model: topicImageModel() }).catch((error) => {
-		console.error(`could not start the image render for topic ${topicId}`, error)
-		reportError(error, "topic-image", { topicId, userId })
-	})
-
-	// count the owner as the topic's first viewer
-	void addViewer({ kind: "topic", id: topicId }, toUserViewerElement(userId))
-
-	// email the invitations without delaying the topic created response
-	startInviteEmails({ id: topicId, name, ownerId: userId }, inviteEmails)
-
-	// tell IndexNow about a public topic that was created
-	notifyIndexNowOfTopicChange({ savedTopic: { id: topicId, name, visibility }, previousTopic: null })
-
-	// track the topic creation event
-	trackEvent("topic_created", userId, { ...analyticsProperties, topicId, origin })
-	return { status: "created", id: topicId, team: created.team }
-}
-
-// every creator uses this lock, including browser and signed draft requests racing for the final plan slot
-async function guardTopicCreation(
-	transaction: DbTransaction,
-	userId: string,
-	payload: CreateTopicPayload,
-	confirmationRecord?: TopicDraftConfirmationRecord,
-): Promise<CreateTopicResult | null> {
-	await transaction.select({ id: users.id }).from(users).where(eq(users.id, userId)).for("no key update")
-	// a retried confirmation returns the Topic it already created
-	const existing = confirmationRecord && (await readUsedTopicDraft(transaction, userId, confirmationRecord))
-	if (existing) {
-		return existing
-	}
-	// a new Topic needs a Topic left on the plan
-	if ((await topicsRemaining(userId, transaction)) <= 0) {
-		return { status: "quota" }
-	}
-	return authorizeNewDailyTopic(userId, payload, undefined, transaction)
-}
-
-/**
- * Applies the edit modal's saved fields and reconciles the invitee and source lists. owner or admin only.
+ * Applies the edit modal's saved fields and reconciles the invitee and source lists. Only a user who may edit the topic can save it.
  */
 export async function updateTopic(
 	userId: string,
@@ -314,7 +99,7 @@ export async function updateTopic(
 		return topicSaveRejection
 	}
 
-	// one transaction covers the fields and both reconciled invitee and source lists
+	// the new sources of the payload
 	const newSources = payload.sources.flatMap((topicSource) => ("id" in topicSource ? [] : [topicSource]))
 	// only the owner manages invites, so a team editor's save leaves the invite list untouched
 	const mayReconcileInvites = await isAllowed(userId, "topic:invite", topic)
@@ -339,7 +124,7 @@ export async function updateTopic(
 		return resolvedSources
 	}
 	const { podcastNames } = resolvedSources
-	// whether the visibility change released the topic's home order inside the transaction
+	// the home and profile orders that the visibility change released inside the transaction
 	let releasedFeaturedOrders: ReleasedTopicFeaturedOrders = { isHomeOrderReleased: false, releasedProfileUserIds: [] }
 	// the subjects whose unchecked image the visibility change unpublished
 	let uncheckedImageSubjects: UncheckedImageHashSubject[] = []
@@ -466,17 +251,17 @@ export async function updateTopic(
 	return { status: "saved" }
 }
 
-// older clients can update the week without resetting the saved frequency
+// write the inspection schedule fields that the payload includes, and make the Inspection check due now
 async function writeInspectionSchedule(
 	transaction: DbTransaction,
 	topic: typeof topics.$inferSelect,
 	payload: UpdateTopicPayload,
 ): Promise<void> {
-	if (!topic.inspectionKind || (!payload.scheduledFrequency && !payload.scheduledWeekOfMonth)) {
+	if (!topic.inspectionKind) {
 		return
 	}
 
-	// omitted fields keep their stored values
+	// omitted fields keep their stored values, and any saved time or weekday can make the next Inspection due earlier
 	const scheduledFrequency = payload.scheduledFrequency
 		? await resolveScheduledInspectionFrequency(
 				topic.ownerId,
@@ -487,7 +272,11 @@ async function writeInspectionSchedule(
 		: undefined
 	await transaction
 		.update(inspectionRepositories)
-		.set({ scheduledFrequency, scheduledWeekOfMonth: payload.scheduledWeekOfMonth })
+		.set({
+			scheduledFrequency,
+			scheduledWeekOfMonth: payload.scheduledWeekOfMonth,
+			nextInspectionCheckAt: new Date(),
+		})
 		.where(eq(inspectionRepositories.topicId, topic.id))
 }
 

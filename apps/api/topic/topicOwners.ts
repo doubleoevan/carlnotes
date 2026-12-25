@@ -7,8 +7,9 @@ import { memoizeInRequest } from "@carlnotes/db/requestMemo"
 import { teamMembers, teams } from "@carlnotes/db/schema/teams"
 import { topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
-import { and, eq, inArray, sql } from "drizzle-orm"
+import { eq, inArray } from "drizzle-orm"
 import { toTeamIdentity, withAvatarVersion } from "../avatars"
+import { OWNER_AND_TEAM_COLUMNS, toActiveMembershipJoinCondition } from "./ownerAndTeamColumns"
 
 // a topic's owner, and its owning team if the user may see the team named
 export type TopicOwner = { owner: ProfileIdentity; team: TeamIdentity | null }
@@ -32,31 +33,12 @@ async function readTopicOwners(topicIds: string[], userId: string | null): Promi
 	const topicOwnerRows = await db
 		.select({
 			topicId: topics.id,
-			owner: {
-				userId: users.id,
-				username: users.username,
-				avatarSource: users.avatarSource,
-				avatarKey: users.avatarKey,
-			},
-			team: {
-				teamId: teams.id,
-				name: teams.name,
-				avatarKey: teams.avatarKey,
-				isPublic: teams.isPublic,
-				memberUserId: teamMembers.userId,
-			},
+			...OWNER_AND_TEAM_COLUMNS,
 		})
 		.from(topics)
 		.innerJoin(users, eq(users.id, topics.ownerId))
 		.leftJoin(teams, eq(teams.id, topics.teamId))
-		.leftJoin(
-			teamMembers,
-			and(
-				eq(teamMembers.teamId, teams.id),
-				userId === null ? sql`false` : eq(teamMembers.userId, userId),
-				eq(teamMembers.isActive, true),
-			),
-		)
+		.leftJoin(teamMembers, toActiveMembershipJoinCondition(userId))
 		.where(inArray(topics.id, topicIds))
 	return new Map(
 		topicOwnerRows.map((topicOwnerRow) => [

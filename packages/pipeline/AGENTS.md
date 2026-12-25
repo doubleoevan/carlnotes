@@ -60,6 +60,9 @@ deleted content. Selection files atomically once and removes its choice metadata
 through `fetchPublicUrl` with `GITHUB_PUBLIC_TOKEN`, a token granted no permission, so a private repository reads as
 not found, as a deleted one does. `createGitHubRepositoryReader()` returns the reader, and `parseGitHubRepositoryUrl`
 in `inspections/githubRepositoryUrl.ts` checks that a url names one owner and name on `github.com`.
+`inspections/githubRepositoryTree.ts` lists a commit's tree. It walks the folders of a listing that GitHub cuts short
+and stores the finished walk in Redis for a few minutes. `inspections/storedReadQuotes.ts` stores a person's estimate
+for 15 minutes, so the start that confirms it does not read the repository again.
 `inspections/githubRequests.ts` sends each request with its retries. Every api url is built from a checked owner and
 name, a redirect is followed only to `api.github.com` or `codeload.github.com`, and the token goes to `api.github.com`
 alone. With no token the reader sends no request.
@@ -98,8 +101,8 @@ it; it imports `@carlnotes/models`, `@carlnotes/emails`, `@carlnotes/db`, `@carl
   takes its row back, as a discussion's does, and `failTopicPostDiscussion` reports the discussion it closes. A failed
   connect throws a `TemporalConnectError`, and `isTemporalTransportFailure` says whether a call failed because the
   server could not be reached in time, which the sweep's starts stop at. `screen.ts` starts the url Source screen
-  workflow, which fetches the page and marks the Source ready or failed, for every Source still waiting on one, and
-  stops at a start that cannot reach Temporal.
+  workflow, which fetches the page and marks the Source ready or failed, for every Source still waiting on one, eight at
+  once, skips one whose workflow started in the last six minutes, and stops at a start that cannot reach Temporal.
 - `attach.ts` validates the original size and type for file and URL uploads, records the pending key and encrypts the
   bytes before storage. Processing authenticates the file before extraction. Use mapped reads for the extracted
   context. `personalSources/matchTopics.ts` reads each page of eligible Topics and their ready attachments in one
@@ -196,7 +199,8 @@ it; it imports `@carlnotes/models`, `@carlnotes/emails`, `@carlnotes/db`, `@carl
 - `notify.ts` plans a topic scan email's batches and sends one batch or one report, recording the accepted sends with
   the Scan's id, so a retry never mails anyone twice; the worker's `sendScanEmail` workflow runs it.
   `scanEmailContent.ts` holds what a Scan's email says: the props the topic scan email and the report render from, and
-  one subscriber's rendered message, over the templates and `sendEmail` in `@carlnotes/emails`. A subscriber's first
+  one subscriber's rendered message, over the templates and `sendEmail` in `@carlnotes/emails`. A batch reads only the
+  Findings that the email shows, with their count. A subscriber's first
   topic scan email in a UTC month links their Topic Dashboard, and the accepted batch stamps the month in
   `users.dashboard_link_month`, so their later emails that month leave the line out.
 - `dashboardAiSummary.ts` writes one AI summary per Dashboard selection in a single call per access level, from the
@@ -286,10 +290,11 @@ it; it imports `@carlnotes/models`, `@carlnotes/emails`, `@carlnotes/db`, `@carl
   ready, re-render, and rebuild swaps, a Topic Post's summary, a discussion's publish and failure, and an image returned
   to its uploader delete the visitor page copies that show it through `@carlnotes/db/visitorPageCaches`, so a visitor's
   read never names a replaced file. `topicCovers.ts` drops a topic's cached podcast feeds and the stored covers drawn
-  over its image after a change. `removedImageUploads.ts` removes an uploaded image and draws it again on the platform's
-  budget, for a Topic, a Podcast Episode, a Topic Post, and a film. An admin's removal of a reported image and the
-  sweep's removal of a flagged upload on a private Topic both go through it. The sweep's `removeImageUpload` first marks
-  each ready film drawn from the upload rendering, then starts those films' rebuilds.
+  over its image after a change, listing the covers by their key prefix and deleting them in the background.
+  `removedImageUploads.ts` removes an uploaded image and draws it again on the platform's budget, for a Topic, a Podcast
+  Episode, a Topic Post, and a film. An admin's removal of a reported image and the sweep's removal of a flagged upload
+  on a private Topic both go through it. The sweep's `removeImageUpload` first marks each ready film drawn from the
+  upload rendering, then starts those films' rebuilds.
 - `uncheckedImages.ts` — the unchecked images: an upload whose image moderation could not run.
   `publishOrSaveUncheckedImage` publishes an upload that passed its check. An unchecked upload on an invite or public
   Topic is saved as unchecked: its files are stored, its `unchecked_images` row is written, and the subject's current

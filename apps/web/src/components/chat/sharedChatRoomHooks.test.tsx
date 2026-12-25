@@ -5,7 +5,7 @@ import type { TeamPageResponse } from "@carlnotes/contracts/teams"
 import { type ChatRoomState, FIRST_ITEM_INDEX_START, useChatRoom } from "@carlnotes/core/hooks/useChatRoom"
 import { useChatRoomMembers } from "@carlnotes/core/hooks/useChatRoomMembers"
 import { useRoomReply } from "@carlnotes/core/hooks/useRoomReply"
-import { reloadChatRooms } from "@carlnotes/core/hooks/useUpdateBadges"
+import { loadOlderChatRooms, reloadChatRooms } from "@carlnotes/core/hooks/useUpdateBadges"
 import type { ChatRoomHandlers } from "@carlnotes/core/lib/chatRoomStream"
 import { toStoryRoomMessage } from "@carlnotes/core/lib/chatStoryFixtures"
 import { UPDATE_STORY_TOPIC_CHAT_ROOM } from "@carlnotes/core/lib/updateCountStoryFixtures"
@@ -32,14 +32,107 @@ test("a late chat room list cannot restore a membership after a newer read remov
 	const earlierResponse = Promise.withResolvers<Response>()
 	let readCount = 0
 	globalThis.fetch = (async () =>
-		++readCount === 1 ? earlierResponse.promise : Response.json({ rooms: [] })) as unknown as typeof fetch
+		++readCount === 1
+			? earlierResponse.promise
+			: Response.json({ rooms: [], nextCursor: null })) as unknown as typeof fetch
 	const earlierRead = reloadChatRooms()
 	expect(await reloadChatRooms()).toBe(true)
 
 	// the older list arrives last and cannot restore the departed team's chat room or member list
-	earlierResponse.resolve(Response.json({ rooms: [UPDATE_STORY_TOPIC_CHAT_ROOM] }))
+	earlierResponse.resolve(Response.json({ rooms: [UPDATE_STORY_TOPIC_CHAT_ROOM], nextCursor: null }))
 	expect(await earlierRead).toBe(false)
 	expect(toChatRooms()).toEqual([])
+})
+
+test("the end of the chat room list reads the next page once, after a first page with the open topic", async () => {
+	// the first page has one more after it
+	activateChatAccount("reader")
+	setChatId({ kind: "private", topicId: "topic-open" })
+	const requestedUrls: string[] = []
+	globalThis.fetch = (async (input: RequestInfo | URL) => {
+		const requestedUrl = input instanceof Request ? input.url : String(input)
+		requestedUrls.push(requestedUrl)
+		return requestedUrl.includes("cursor=")
+			? Response.json({ rooms: [{ ...UPDATE_STORY_TOPIC_CHAT_ROOM, topicId: "topic-older" }], nextCursor: null })
+			: Response.json({ rooms: [UPDATE_STORY_TOPIC_CHAT_ROOM], nextCursor: "older" })
+	}) as unknown as typeof fetch
+	await reloadChatRooms()
+
+	// two scrolls to the end read the page once, and nothing is left to read after it
+	await Promise.all([loadOlderChatRooms(), loadOlderChatRooms()])
+	await loadOlderChatRooms()
+	expect(requestedUrls).toHaveLength(2)
+	expect(requestedUrls[0]).toContain("openTopicIds=topic-open")
+	expect(toChatRooms().map((chatRoom) => chatRoom.topicId)).toEqual([
+		UPDATE_STORY_TOPIC_CHAT_ROOM.topicId,
+		"topic-older",
+	])
+})
+
+test("an older page that a reload overtakes is read again, so no chat room stays missing", async () => {
+	// the first page has one more after it, and the first read of that page waits
+	activateChatAccount("reader")
+	const lateResponse = Promise.withResolvers<Response>()
+	const olderPage = { rooms: [{ ...UPDATE_STORY_TOPIC_CHAT_ROOM, topicId: "topic-older" }], nextCursor: null }
+	let olderPageReadCount = 0
+	globalThis.fetch = (async (input: RequestInfo | URL) => {
+		const requestedUrl = input instanceof Request ? input.url : String(input)
+		if (!requestedUrl.includes("cursor=")) {
+			return Response.json({ rooms: [UPDATE_STORY_TOPIC_CHAT_ROOM], nextCursor: "older" })
+		}
+		olderPageReadCount += 1
+		return olderPageReadCount === 1 ? lateResponse.promise : Response.json(olderPage)
+	}) as unknown as typeof fetch
+	await reloadChatRooms()
+
+	// a badge reload replaces the list while the older page is read
+	const olderRead = loadOlderChatRooms()
+	await reloadChatRooms()
+	lateResponse.resolve(Response.json(olderPage))
+	await olderRead
+
+	// the page was read again and added
+	expect(olderPageReadCount).toBe(2)
+	expect(toChatRooms().map((chatRoom) => chatRoom.topicId)).toEqual([
+		UPDATE_STORY_TOPIC_CHAT_ROOM.topicId,
+		"topic-older",
+	])
+})
+
+test("a late page of an old list keeps the cursor of the page being read", async () => {
+	// the list's older page waits, and a reload gives the list another cursor whose page waits too
+	activateChatAccount("reader")
+	const responseByCursor = new Map([
+		["first", Promise.withResolvers<Response>()],
+		["second", Promise.withResolvers<Response>()],
+	])
+	const requestedCursors: string[] = []
+	let reloadCount = 0
+	globalThis.fetch = (async (input: RequestInfo | URL) => {
+		const cursor = new URL(input instanceof Request ? input.url : String(input), "http://localhost").searchParams.get(
+			"cursor",
+		)
+		if (!cursor) {
+			reloadCount += 1
+			return Response.json({
+				rooms: [UPDATE_STORY_TOPIC_CHAT_ROOM],
+				nextCursor: reloadCount === 1 ? "first" : "second",
+			})
+		}
+		requestedCursors.push(cursor)
+		return responseByCursor.get(cursor)?.promise
+	}) as unknown as typeof fetch
+	await reloadChatRooms()
+	const firstRead = loadOlderChatRooms()
+	await reloadChatRooms()
+	const secondRead = loadOlderChatRooms()
+
+	// the first page ends while the second one is read, and asks for it no second time
+	responseByCursor.get("first")?.resolve(Response.json({ rooms: [], nextCursor: null }))
+	await firstRead
+	responseByCursor.get("second")?.resolve(Response.json({ rooms: [], nextCursor: null }))
+	await secondRead
+	expect(requestedCursors).toEqual(["first", "second"])
 })
 
 test("chat room members reuse the loaded team and refresh when another chat room is selected", async () => {

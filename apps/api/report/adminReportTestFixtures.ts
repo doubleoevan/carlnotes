@@ -3,7 +3,7 @@
 import { expect, mock } from "bun:test"
 import type { ReportedSubjectQuery } from "@carlnotes/contracts/payloads"
 import type { ReportResolution } from "@carlnotes/contracts/reports"
-import { restoreConnectionPool, type SentQuery } from "@carlnotes/db/connectionPoolStub"
+import { restoreConnectionPool, type SentQuery, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
 import type { Context } from "hono"
 import { resolveReport } from "./adminReports"
@@ -41,6 +41,19 @@ export const PROVIDER_PHOTO_URL = "https://lh3.googleusercontent.com/a/photo"
 // an open report row of a kind and a subject, with the other columns of OPEN_REPORT_ROW
 export function toOpenReportRow({ subjectKind, subjectId }: ReportedSubjectQuery): unknown[] {
 	return [`report-${subjectId}`, subjectKind, subjectId, ...OPEN_REPORT_ROW.slice(3)]
+}
+
+// return the open report rows and their count from every read of the reports, and the given rows from any other query
+export function stubOpenReports(
+	reportRows: unknown[][],
+	toQueryRows: (sentQuery: SentQuery) => unknown[] = () => [],
+): SentQuery[] {
+	return stubConnectionPool((sentQuery) => {
+		if (!sentQuery.text.includes('from "reports"')) {
+			return toQueryRows(sentQuery)
+		}
+		return sentQuery.text.startsWith("select count(*)") ? [{ count: reportRows.length }] : reportRows
+	})
 }
 
 // resolve report-1 as admin-1

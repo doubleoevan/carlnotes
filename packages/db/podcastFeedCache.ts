@@ -18,7 +18,8 @@ export function toPodcastFeedCacheKey({
 	listenerUserId,
 	format = "audio",
 }: ToPodcastFeedCacheKeyOptions): string {
-	const feedName = format === "video" ? "podcast-video-feed" : "podcast-feed"
+	// the feed is stored gzipped, so its key names say so
+	const feedName = format === "video" ? "gzipped-podcast-video-feed" : "gzipped-podcast-feed"
 	return `${feedName}:${topicId}:${listenerUserId ?? "public"}`
 }
 

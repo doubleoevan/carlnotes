@@ -9,8 +9,14 @@ import { topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
 import { runWithConcurrency } from "@carlnotes/server/concurrency"
 import { reportError } from "@carlnotes/server/monitoring"
-import { and, eq, isNotNull, isNull, lt, sql } from "drizzle-orm"
-import { deleteLiteLLMKey, type LiteLLMKeyBudget, provisionLiteLLMKey, readLiteLLMKeyBudget } from "./litellmProxy"
+import { and, eq, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm"
+import {
+	deleteLiteLLMKey,
+	type LiteLLMKeyBudget,
+	provisionLiteLLMKey,
+	readLiteLLMKeyBudget,
+	readLiteLLMKeyBudgets,
+} from "./litellmProxy"
 
 // how many key replacements the reset runs against the proxy at once
 const MONTHLY_BUDGET_RESET_CONCURRENCY = 4
@@ -128,7 +134,38 @@ async function deleteUnstoredLiteLLMKey(userId: string, key: string): Promise<vo
 export async function isUserLiteLLMKeyBudgetExhausted(userId: string): Promise<boolean> {
 	// compare the stored key's recorded spend with its maximum budget.
 	// no stored key, a failed read, and a budget with no maximum are never spent
-	const litellmKeyBudget = (await loadUserLiteLLMKeyBudget(userId))?.litellmKeyBudget
+	return isLiteLLMKeyBudgetExhausted((await loadUserLiteLLMKeyBudget(userId))?.litellmKeyBudget)
+}
+
+/**
+ * Returns the ids of the users whose stored key has spent its whole budget, read in one query and one proxy call. A
+ * user with no key is left out, and so is every user if the proxy read fails.
+ */
+export async function loadBudgetExhaustedUserIds(userIds: string[]): Promise<Set<string>> {
+	// the users who have a stored key
+	const litellmKeyRows = await db
+		.select({ userId: users.id, litellmVirtualKey: users.litellmVirtualKey })
+		.from(users)
+		.where(and(inArray(users.id, userIds), isNotNull(users.litellmVirtualKey)))
+	const litellmKeyByUserId = new Map(
+		litellmKeyRows.map((keyRow) => [keyRow.userId, keyRow.litellmVirtualKey as string]),
+	)
+	if (litellmKeyByUserId.size === 0) {
+		return new Set()
+	}
+
+	// every key's budget together, then the users whose budget is spent
+	const litellmKeyBudgets = await readLiteLLMKeyBudgets([...new Set(litellmKeyByUserId.values())])
+	return new Set(
+		[...litellmKeyByUserId]
+			.filter(([, key]) => isLiteLLMKeyBudgetExhausted(litellmKeyBudgets?.get(key)))
+			.map(([userId]) => userId),
+	)
+}
+
+// whether a key's recorded spend has reached its maximum budget. an unread budget and a budget with no maximum are
+// never exhausted
+function isLiteLLMKeyBudgetExhausted(litellmKeyBudget: LiteLLMKeyBudget | null | undefined): boolean {
 	return (
 		litellmKeyBudget?.maxBudgetDollars != null && litellmKeyBudget.spendDollars >= litellmKeyBudget.maxBudgetDollars
 	)

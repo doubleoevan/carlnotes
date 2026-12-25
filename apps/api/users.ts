@@ -20,7 +20,6 @@ import { runWithJobLease } from "@carlnotes/db/jobLease"
 import { teamMembers } from "@carlnotes/db/schema/teams"
 import { users } from "@carlnotes/db/schema/users"
 import { refreshSessionUser, revokeUserSessions } from "@carlnotes/db/sessions"
-import { deleteStoredObjects } from "@carlnotes/db/store"
 import { deleteLiteLLMKey } from "@carlnotes/models/litellmProxy"
 import { startWorkflowOnce } from "@carlnotes/pipeline/temporalClient"
 import { reportError } from "@carlnotes/server/monitoring"
@@ -33,7 +32,7 @@ import { toAllowedUserId } from "./authorization"
 import { cancelUserSubscription } from "./billing"
 import { type AnalyticsProperties, type AppEnv, currentUser, toAnalyticsProperties } from "./currentUser"
 import { deleteRevenueCatCustomer } from "./storeBilling"
-import { deleteTeamRow, purgeDeletedTeamAtEdge } from "./team/deleteTeam"
+import { deleteTeamRow, purgeDeletedTeamsAtEdge } from "./team/deleteTeam"
 
 // the error that both close routes send with a 503 while Redis is unreachable
 const ACCOUNT_CLOSE_UNAVAILABLE_TEXT = "closing an account is unavailable for a moment. try again"
@@ -98,19 +97,16 @@ async function setNewTeamLeaders(userId: string): Promise<void> {
 		}
 	}
 
-	// a team with nobody to promote is deleted
-	for (const { teamId } of onlyLeaderTeamRows) {
-		if (promoted.has(teamId)) {
-			continue
-		}
+	// a team with nobody to promote is deleted with the account, and its topics return to their topic owners. the
+	// transaction records its avatar and chat room attachment keys as pending, and the sweep deletes those objects
+	const deletedTeamIds = onlyLeaderTeamRows.map((row) => row.teamId).filter((teamId) => !promoted.has(teamId))
+	for (const teamId of deletedTeamIds) {
+		await db.transaction((transaction) => deleteTeamRow(transaction, teamId))
+	}
 
-		// nobody else is on the team, so it is deleted with the account, its avatar and chat room attachment keys
-		// recorded in the same transaction. its topics return to their topic owners
-		const deletedTeamObjectKeys = await db.transaction((transaction) => deleteTeamRow(transaction, teamId))
-
-		// delete the team's objects too, and purge its avatar and Team Dashboard from the edge
-		await deleteStoredObjects(deletedTeamObjectKeys)
-		await purgeDeletedTeamAtEdge(teamId)
+	// purge every deleted team's avatar, page, and Team Dashboard from the edge at once
+	if (deletedTeamIds.length > 0) {
+		await purgeDeletedTeamsAtEdge(deletedTeamIds)
 	}
 }
 

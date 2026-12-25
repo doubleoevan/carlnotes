@@ -4,7 +4,13 @@
 // read returns only activated rows unless the reader is a leader
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { CARDS_PAGE_SIZE, TOPIC_TABLE_PAGE_SIZE } from "@carlnotes/contracts/cardPages"
-import { restoreConnectionPool, type SentQuery, stubConnectionPool, toTableRow } from "@carlnotes/db/connectionPoolStub"
+import {
+	restoreConnectionPool,
+	type SentQuery,
+	stubConnectionPool,
+	toCountRow,
+	toTableRow,
+} from "@carlnotes/db/connectionPoolStub"
 import { topics } from "@carlnotes/db/schema/topics"
 import * as teamPageAccess from "@carlnotes/db/teamPageAccess"
 import * as mentions from "../chat/mentions"
@@ -289,10 +295,10 @@ function toFilteredMemberRows({ text, values }: SentQuery): typeof MEMBER_ROWS {
 }
 
 // open the team page for a reader with the given role, the members read stubbed with the member rows. returns the
-// shown member ids, the hidden member count, how many member rows the read returned, and how many members reads ran
+// shown member ids, the hidden member count, and how many member rows the read returned
 async function loadTeamPageMembers(
 	role: "leader" | "member" | null,
-): Promise<{ memberIds: string[]; hiddenMemberCount: number; fetchedMemberRowCount: number; memberReadCount: number }> {
+): Promise<{ memberIds: string[]; hiddenMemberCount: number; fetchedMemberRowCount: number }> {
 	// the team opens for the reader, with no chat mention, no topic table row, and no card
 	spyOn(teamPageAccess, "loadTeamPageAccess").mockResolvedValue({
 		team: { id: "team-1", name: "Design Guild", description: null, isPublic: true, avatarKey: null } as never,
@@ -308,15 +314,18 @@ async function loadTeamPageMembers(
 
 	// return the member rows for the member reads, and no row for every other read
 	let fetchedMemberRowCount = 0
-	let memberReadCount = 0
 	stubConnectionPool((sentQuery) => {
 		if (!sentQuery.text.includes('from "team_members"')) {
 			return []
 		}
 
-		// the members read returns the rows in its column order
+		// the hidden members' count
 		const memberRows = toFilteredMemberRows(sentQuery)
-		memberReadCount++
+		if (sentQuery.text.startsWith("select count(*)")) {
+			return [toCountRow(memberRows.length)]
+		}
+
+		// the members read returns the rows in its column order
 		fetchedMemberRowCount += memberRows.length
 		return memberRows.map(([userId, isActive, isMemberVisible, memberRole]) => [
 			userId,
@@ -335,15 +344,14 @@ async function loadTeamPageMembers(
 		throw new Error("the team page did not open")
 	}
 	const memberIds = teamPageResult.team.members.map((teamMember) => teamMember.userId)
-	return { memberIds, hiddenMemberCount: teamPageResult.team.hiddenMemberCount, fetchedMemberRowCount, memberReadCount }
+	return { memberIds, hiddenMemberCount: teamPageResult.team.hiddenMemberCount, fetchedMemberRowCount }
 }
 
-test("a visitor sees the visible active members and a count of the hidden active ones, from one members read", async () => {
+test("a visitor sees the visible active members and a count of the hidden active ones, and reads no hidden row", async () => {
 	const teamPageMembers = await loadTeamPageMembers(null)
 	expect(teamPageMembers.memberIds).toEqual(["user-leader", "user-visible"])
 	expect(teamPageMembers.hiddenMemberCount).toBe(1)
-	expect(teamPageMembers.fetchedMemberRowCount).toBe(3)
-	expect(teamPageMembers.memberReadCount).toBe(1)
+	expect(teamPageMembers.fetchedMemberRowCount).toBe(2)
 })
 
 test("a member sees every active member, hidden ones included, and no hidden count", async () => {

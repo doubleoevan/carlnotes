@@ -1,8 +1,8 @@
 // the recorded spend: a user's month, a page of users, one plan's users, or every user since a time, summed from each
 // table that bills
 import { type Plan, toCentsFromDollars } from "@carlnotes/contracts/plans"
-import { and, eq, exists, gte, inArray, not, type SQL, sql } from "drizzle-orm"
-import type { AnyPgColumn, PgTable } from "drizzle-orm/pg-core"
+import { and, eq, exists, gte, inArray, isNotNull, not, type SQL, sql } from "drizzle-orm"
+import { type AnyPgColumn, type PgTable, unionAll } from "drizzle-orm/pg-core"
 import { type DbHandle, db } from "./index"
 import { startOfUtcMonth } from "./quotas"
 import { memoizeInRequest } from "./requestMemo"
@@ -31,11 +31,20 @@ export type RecordedSpend = {
 	platformDollars: number
 }
 
-// a user's scan, chat, and Inspection dollars
-export type UserSpendByKind = Pick<RecordedSpend, "scanDollars" | "chatDollars" | "inspectionDollars">
-
 // a table that bills, the column of the user it bills, and the column of the time it is summed from
 type SumCostSinceOptions = { table: PgTable & { cost: AnyPgColumn }; userColumn: AnyPgColumn; timeColumn: AnyPgColumn }
+
+// the kinds of spend that bill a user, as loadSpendSince splits them
+const USER_SPEND_KINDS = [
+	"scan",
+	"chat",
+	"podcast_episode",
+	"personal_sources",
+	"topic_image",
+	"inspection",
+	"other",
+] as const
+type UserSpendKind = (typeof USER_SPEND_KINDS)[number]
 
 // the users whose spend a sum keeps: one user, a page of users, or a plan's users without admins. every user if all
 // are unset
@@ -44,10 +53,6 @@ type BilledUsers = { userId?: string; userIds?: string[]; billedPlan?: Plan }
 // one table's cost sum: the table and its scope. the scope is when the spend to sum starts, the users it keeps, and
 // the handle that reads it
 type CostSumQuery = SumCostSinceOptions & { since: Date; billedUsers: BilledUsers; handle: DbHandle }
-
-// a sum's dollars, and the user that the dollars bill in a sum per user
-type CostSumRow = { dollars: string }
-type UserCostSumRow = CostSumRow & { userId: string }
 
 // when the spend to sum starts, the one user whose spend to sum, and the plan whose users to sum without admins.
 // every user if both are unset
@@ -66,6 +71,34 @@ const INSPECTION_COST_OPTIONS: SumCostSinceOptions = {
 	userColumn: inspections.ownerId,
 	timeColumn: inspections.startedAt,
 }
+// the other tables that bill a user: the podcast episodes, the Personal sources summaries, the topic image renders,
+// which bill the user that asked for them, and the Topic Post Discussions, which bill the user that started them
+const PODCAST_EPISODE_COST_OPTIONS: SumCostSinceOptions = {
+	table: podcastEpisodes,
+	userColumn: podcastEpisodes.ownerId,
+	timeColumn: podcastEpisodes.createdAt,
+}
+const PERSONAL_SOURCES_COST_OPTIONS: SumCostSinceOptions = {
+	table: personalSourcesSummarySpends,
+	userColumn: personalSourcesSummarySpends.userId,
+	timeColumn: personalSourcesSummarySpends.createdAt,
+}
+const TOPIC_IMAGE_COST_OPTIONS: SumCostSinceOptions = {
+	table: topicImageRenders,
+	userColumn: topicImageRenders.userId,
+	timeColumn: topicImageRenders.createdAt,
+}
+const TOPIC_POST_DISCUSSION_COST_OPTIONS: SumCostSinceOptions = {
+	table: topicPostDiscussions,
+	userColumn: topicPostDiscussions.userId,
+	timeColumn: topicPostDiscussions.createdAt,
+}
+
+// whether a spend row is a film or recent updates video charge, including one whose episode has been deleted
+const isPodcastEpisodeSpend = inArray(spends.kind, [
+	...TOPIC_VIDEO_SPEND_KINDS,
+	...RECENT_UPDATES_VIDEO_RECORDING_KINDS,
+])
 
 /**
  * Returns this month's recorded spend for the user, split into scans, chat, and podcast episodes, read at most once per
@@ -90,12 +123,6 @@ export async function loadSpendSince(
 	const billedUsers = { userId, billedPlan }
 	const costSumScope = { since, billedUsers, handle }
 
-	// count film and recent updates video charges by kind, including charges whose episode has been deleted
-	const isPodcastEpisodeSpend = inArray(spends.kind, [
-		...TOPIC_VIDEO_SPEND_KINDS,
-		...RECENT_UPDATES_VIDEO_RECORDING_KINDS,
-	])
-
 	// sum each table's cost since the start time for the billed users
 	const [
 		[scanSpendRow],
@@ -110,32 +137,10 @@ export async function loadSpendSince(
 	] = await Promise.all([
 		sumCostSince({ ...SCAN_COST_OPTIONS, ...costSumScope }),
 		sumCostSince({ ...CHAT_TURN_COST_OPTIONS, ...costSumScope }),
-		sumCostSince({
-			table: podcastEpisodes,
-			userColumn: podcastEpisodes.ownerId,
-			timeColumn: podcastEpisodes.createdAt,
-			...costSumScope,
-		}),
-		sumCostSince({
-			table: personalSourcesSummarySpends,
-			userColumn: personalSourcesSummarySpends.userId,
-			timeColumn: personalSourcesSummarySpends.createdAt,
-			...costSumScope,
-		}),
-		// the topic image renders bill the user that asked for them
-		sumCostSince({
-			table: topicImageRenders,
-			userColumn: topicImageRenders.userId,
-			timeColumn: topicImageRenders.createdAt,
-			...costSumScope,
-		}),
-		// the Topic Post Discussions bill the user that started them
-		sumCostSince({
-			table: topicPostDiscussions,
-			userColumn: topicPostDiscussions.userId,
-			timeColumn: topicPostDiscussions.createdAt,
-			...costSumScope,
-		}),
+		sumCostSince({ ...PODCAST_EPISODE_COST_OPTIONS, ...costSumScope }),
+		sumCostSince({ ...PERSONAL_SOURCES_COST_OPTIONS, ...costSumScope }),
+		sumCostSince({ ...TOPIC_IMAGE_COST_OPTIONS, ...costSumScope }),
+		sumCostSince({ ...TOPIC_POST_DISCUSSION_COST_OPTIONS, ...costSumScope }),
 		// subtract the cost in spend rows to get the pre-release film cost
 		handle
 			.select({ dollars: sql<string>`coalesce(sum(${topicVideos.cost} - ${topicVideos.costInSpendRows}), 0)` })
@@ -192,68 +197,103 @@ export async function loadSpendSince(
 }
 
 /**
- * Returns each user's scan, chat, and Inspection spend recorded since a time, keyed by user id, for a page of users. It
- * keeps the filters of loadSpendSince, so a user's figures match their own monthly spend. A user with no spend has no
- * entry.
+ * Sums the spend of every user, or of the given users, recorded since a time in cents, grouped by user: the scan, chat,
+ * and Inspection cents, and the cents of every kind of spend together. It leaves out what the platform sponsored, as
+ * loadSpendSince does for one user.
  */
-export async function loadSpendByUserSince(
-	{ since, userIds }: { since: Date; userIds: string[] },
-	handle: DbHandle = db,
-): Promise<Map<string, UserSpendByKind>> {
-	if (userIds.length === 0) {
-		return new Map()
-	}
+export function toSpendByUserQuery(spentSince: Date, userIds?: string[]) {
+	// each cost beside the user it bills and its kind. two tables store a float, whose half cents would round to even
+	const toCostRows = (
+		{ table, userColumn, timeColumn }: SumCostSinceOptions,
+		{ spendKind, isPlatformSponsored }: { spendKind: UserSpendKind | SQL<UserSpendKind>; isPlatformSponsored?: SQL },
+	) =>
+		db
+			.select({
+				userId: sql<string>`${userColumn}`.as("billed_user_id"),
+				spendKind: (typeof spendKind === "string" ? toKindText(spendKind) : spendKind).as("spend_kind"),
+				cost: sql<string>`${table.cost}::numeric`.as("cost"),
+			})
+			.from(table)
+			.where(
+				and(
+					isNotNull(userColumn),
+					toBilledUserFilter(userColumn, { userIds }),
+					gte(timeColumn, spentSince),
+					isPlatformSponsored ? not(isPlatformSponsored) : undefined,
+				),
+			)
 
-	// sum each table's cost since the start time for each of the users, grouped by the user column it bills
-	const costSumScope = { since, billedUsers: { userIds }, handle }
-	const [scanRows, chatRows, inspectionRows] = await Promise.all([
-		sumCostSince({ ...SCAN_COST_OPTIONS, ...costSumScope, isGroupedByUser: true }),
-		sumCostSince({ ...CHAT_TURN_COST_OPTIONS, ...costSumScope, isGroupedByUser: true }),
-		sumCostSince({ ...INSPECTION_COST_OPTIONS, ...costSumScope, isGroupedByUser: true }),
-	])
+	// a film's cost before its charges had spend rows
+	const filmCosts = db
+		.select({
+			userId: sql<string>`${podcastEpisodes.ownerId}`.as("billed_user_id"),
+			spendKind: toKindText("podcast_episode").as("spend_kind"),
+			cost: sql<string>`${topicVideos.cost} - ${topicVideos.costInSpendRows}`.as("cost"),
+		})
+		.from(topicVideos)
+		.innerJoin(podcastEpisodes, eq(podcastEpisodes.id, topicVideos.podcastEpisodeId))
+		.where(
+			and(
+				isNotNull(podcastEpisodes.ownerId),
+				toBilledUserFilter(podcastEpisodes.ownerId, { userIds }),
+				gte(topicVideos.createdAt, spentSince),
+				not(toPlatformSponsoredPodcastEpisodeFilter(db, podcastEpisodes.inspectionId)),
+			),
+		)
 
-	// one entry per user with any spend, read from each kind's grouped sums
-	const spendByUserId = new Map<string, UserSpendByKind>()
-	const spendRowsByKind = [
-		["scanDollars", scanRows],
-		["chatDollars", chatRows],
-		["inspectionDollars", inspectionRows],
-	] as const
+	// every table that bills a user
+	const userCosts = unionAll(
+		toCostRows(SCAN_COST_OPTIONS, { spendKind: "scan" }),
+		toCostRows(CHAT_TURN_COST_OPTIONS, { spendKind: "chat" }),
+		toCostRows(INSPECTION_COST_OPTIONS, {
+			spendKind: "inspection",
+			isPlatformSponsored: eq(inspections.isPlatformSponsored, true),
+		}),
+		toCostRows(PODCAST_EPISODE_COST_OPTIONS, {
+			spendKind: "podcast_episode",
+			isPlatformSponsored: toPlatformSponsoredPodcastEpisodeFilter(db, podcastEpisodes.inspectionId),
+		}),
+		toCostRows(PERSONAL_SOURCES_COST_OPTIONS, { spendKind: "personal_sources" }),
+		toCostRows(TOPIC_IMAGE_COST_OPTIONS, { spendKind: "topic_image" }),
+		toCostRows(TOPIC_POST_DISCUSSION_COST_OPTIONS, { spendKind: "podcast_episode" }),
+		toCostRows(
+			{ table: spends, userColumn: spends.userId, timeColumn: spends.createdAt },
+			{
+				spendKind: sql`case when ${isPodcastEpisodeSpend} then ${toKindText("podcast_episode")} else ${toKindText("other")} end`,
+				isPlatformSponsored: eq(spends.isPlatformSponsored, true),
+			},
+		),
+		filmCosts,
+	).as("user_costs")
 
-	// set each kind's dollars on its users' entries
-	for (const [spendKind, spendRows] of spendRowsByKind) {
-		for (const spendRow of spendRows) {
-			// the user's entry, zeros if the user has none yet
-			const userSpend = spendByUserId.get(spendRow.userId) ?? { scanDollars: 0, chatDollars: 0, inspectionDollars: 0 }
-			userSpend[spendKind] = Number(spendRow.dollars)
-			spendByUserId.set(spendRow.userId, userSpend)
-		}
-	}
-	return spendByUserId
+	// one row per user with any spend, each kind rounded to cents before the total adds them, as toSpendCents does
+	const toKindCents = (spendKind: UserSpendKind): SQL<number> =>
+		sql<number>`round(coalesce(sum(${userCosts.cost}) filter (where ${userCosts.spendKind} = ${toKindText(spendKind)}), 0) * 100)`
+	return db
+		.select({
+			userId: userCosts.userId,
+			scanCents: toKindCents("scan").as("scan_cents"),
+			chatCents: toKindCents("chat").as("chat_cents"),
+			inspectionCents: toKindCents("inspection").as("inspection_cents"),
+			totalCents: sql<number>`${sql.join(USER_SPEND_KINDS.map(toKindCents), sql` + `)}`.as("total_cents"),
+		})
+		.from(userCosts)
+		.groupBy(userCosts.userId)
+		.as("user_spend")
 }
 
-// sum one table's cost since the start time for the billed users: one sum in all, or one sum per user if grouped by
-// the user column it bills
-function sumCostSince(costSumQuery: CostSumQuery & { isGroupedByUser: true }): Promise<UserCostSumRow[]>
-function sumCostSince(costSumQuery: CostSumQuery): Promise<CostSumRow[]>
-function sumCostSince({
-	isGroupedByUser = false,
-	...costSumQuery
-}: CostSumQuery & { isGroupedByUser?: boolean }): Promise<CostSumRow[]> {
-	// the table's summed cost, kept to the billed users since the start time
-	const { table, userColumn, handle } = costSumQuery
-	const dollars = sql<string>`coalesce(sum(${table.cost}), 0)`
-	const costSinceFilter = toCostSinceFilter(costSumQuery)
-	if (!isGroupedByUser) {
-		return handle.select({ dollars }).from(table).where(costSinceFilter)
-	}
+// a kind of spend as a text literal, because a union's columns take the type of their first row
+function toKindText(spendKind: UserSpendKind): SQL<UserSpendKind> {
+	return sql<UserSpendKind>`${sql.raw(`'${spendKind}'`)}`
+}
 
-	// select and group by the user column in a sum per user
+// sum one table's cost since the start time for the billed users
+function sumCostSince(costSumQuery: CostSumQuery): Promise<{ dollars: string }[]> {
+	const { table, handle } = costSumQuery
 	return handle
-		.select({ userId: sql<string>`${userColumn}`, dollars })
+		.select({ dollars: sql<string>`coalesce(sum(${table.cost}), 0)` })
 		.from(table)
-		.where(costSinceFilter)
-		.groupBy(userColumn)
+		.where(toCostSinceFilter(costSumQuery))
 }
 
 // filter a table's cost to the billed users and the time since. an Inspection or a podcast episode the platform

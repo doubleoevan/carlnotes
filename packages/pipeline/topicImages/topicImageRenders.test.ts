@@ -8,6 +8,7 @@ import { topicImageRenders } from "@carlnotes/db/schema/topicImages"
 import * as store from "@carlnotes/db/store"
 import { toVisitorTopicPageKey } from "@carlnotes/db/visitorPageCaches"
 import * as edgePurge from "@carlnotes/server/edgePurge"
+import * as monitoring from "@carlnotes/server/monitoring"
 import * as temporalClient from "../temporalClient"
 import * as topicCovers from "./topicCovers"
 import { deletePendingTopicImageRender, replaceTopicImage, startTopicImageRender } from "./topicImageRenders"
@@ -58,7 +59,7 @@ test("a replaced image deletes the visitor copy of the topic page, so the next r
 	const storedValueByKey = stubRedisClient()
 	storedValueByKey.set(toVisitorTopicPageKey("topic-1"), JSON.stringify({ imageHash: "old-hash" }))
 	spyOn(topicCovers, "forgetTopicCovers").mockResolvedValue(undefined)
-	const purgeSpy = spyOn(edgePurge, "purgeEdgeCacheTagsAndWait").mockResolvedValue(undefined)
+	const purgeSpy = spyOn(edgePurge, "purgeEdgeCacheTagsWithDeferredRetry").mockResolvedValue(undefined)
 
 	// the new image is the current one, and the copy that named the old one is gone
 	await replaceTopicImage({
@@ -106,12 +107,29 @@ test("cover cleanup bounds listings and deletes only after every prefix succeeds
 	})
 
 	// at most eight listings run at once, and every cover's key is deleted
-	await topicCovers.forgetTopicCovers("topic")
+	await topicCovers.deleteTopicCovers("topic")
 	expect(peakRequestCount).toBeLessThanOrEqual(8)
 	expect(new Set(deleteStoredObjectsSpy.mock.calls[0]?.[0]).size).toBe(301)
 
 	// a failed listing leaves every stored cover in place
 	listStoredObjectKeysSpy.mockRejectedValueOnce(new Error("listing failed"))
-	await expect(topicCovers.forgetTopicCovers("topic")).rejects.toThrow("listing failed")
+	await expect(topicCovers.deleteTopicCovers("topic")).rejects.toThrow("listing failed")
 	expect(deleteStoredObjectsSpy).toHaveBeenCalledTimes(1)
+})
+
+test("forgetting a topic's covers returns before the listings end, and a failed listing is reported", async () => {
+	// the feeds are deleted at once, and the listing waits
+	const deleteFeedsSpy = spyOn(podcastFeedCache, "deletePodcastFeedCache").mockResolvedValue(undefined)
+	const reportErrorSpy = spyOn(monitoring, "reportError").mockImplementation(() => {})
+	stubConnectionPool(() => [])
+	const listing = Promise.withResolvers<string[]>()
+	spyOn(store, "listStoredObjectKeys").mockReturnValue(listing.promise)
+	await topicCovers.forgetTopicCovers("topic")
+	expect(deleteFeedsSpy).toHaveBeenCalledTimes(1)
+	expect(reportErrorSpy).not.toHaveBeenCalled()
+
+	// the listing fails after the return, and the failure is reported with its topic
+	listing.reject(new Error("listing failed"))
+	await Bun.sleep(1)
+	expect(reportErrorSpy.mock.calls[0]?.slice(1)).toEqual(["topic-image", { topicId: "topic", step: "delete-covers" }])
 })

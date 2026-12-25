@@ -1,6 +1,7 @@
 // email a finished Scan's outcome. a scheduled Scan emails the Topic's subscribers in batches, and any other Scan
 // emails whoever ran it or created the Topic. each accepted send is recorded with its Scan, so a retry never repeats it
 
+import { toChunks } from "@carlnotes/contracts/arrays"
 import { toUtcMonth } from "@carlnotes/contracts/time"
 import { db } from "@carlnotes/db"
 import { toTopicRoleFilter } from "@carlnotes/db/contentFilters"
@@ -23,7 +24,7 @@ import {
 	renderManualScanEmailText,
 	toManualScanSubject,
 } from "@carlnotes/emails/manual-scan-email"
-import { and, eq, inArray, ne, or, type SQL, type SQLWrapper } from "drizzle-orm"
+import { and, asc, eq, gt, inArray, ne, notExists, or, type SQL, type SQLWrapper, sql } from "drizzle-orm"
 import {
 	type EmailScan,
 	type EmailTopic,
@@ -69,22 +70,29 @@ export async function planTopicScanEmail(scanId: string): Promise<string[][]> {
 		return []
 	}
 
-	// the Topic's current email subscribers, minus the ones that an earlier attempt already reached
-	const unsentRecipients = await loadUnsentRecipients({ scanId, topicId: emailScanTopic.topic.id })
+	// read the unsent subscribers a page at a time, keeping only the user ids at addresses Resend would accept
+	const recipientUserIds: string[] = []
+	let droppedAddressCount = 0
+	let plannedRecipients: PlannedRecipient[]
+	let afterUserId = ""
+	do {
+		plannedRecipients = await loadPlannedRecipientPage({ scanId, topicId: emailScanTopic.topic.id, afterUserId })
+		for (const { userId, email } of plannedRecipients) {
+			// one address that Resend rejects fails a whole batch, so it is dropped
+			if (isSendableAddress(email)) {
+				recipientUserIds.push(userId)
+			} else {
+				droppedAddressCount += 1
+			}
+			afterUserId = userId
+		}
+	} while (plannedRecipients.length === PLANNED_RECIPIENT_PAGE_SIZE)
 
-	// drop and report the addresses that Resend would reject. one of them fails a whole batch
-	const sendableRecipients = unsentRecipients.filter((recipient) => isSendableAddress(recipient.email))
-	if (sendableRecipients.length < unsentRecipients.length) {
-		reportDroppedAddresses("topic-scan", unsentRecipients.length - sendableRecipients.length)
+	// report the dropped addresses, then batch the user ids within Resend's per-call limit, one batch for each call
+	if (droppedAddressCount > 0) {
+		reportDroppedAddresses("topic-scan", droppedAddressCount)
 	}
-
-	// batch the user ids within Resend's per-call limit, one batch for each call
-	const recipientUserIdBatches: string[][] = []
-	for (let start = 0; start < sendableRecipients.length; start += RESEND_BATCH_LIMIT) {
-		const recipientBatch = sendableRecipients.slice(start, start + RESEND_BATCH_LIMIT)
-		recipientUserIdBatches.push(recipientBatch.map((recipient) => recipient.userId))
-	}
-	return recipientUserIdBatches
+	return toChunks(recipientUserIds, RESEND_BATCH_LIMIT)
 }
 
 // one topic scan email batch to send, with its Scan and the user ids planned for it
@@ -161,11 +169,11 @@ export async function sendScanReport({ scanId, recipientUserId }: SendScanReport
 	}
 
 	// skip a recipient that the report already reached, and a user who no longer exists
-	const [sentUserIds, [recipientUser]] = await Promise.all([
-		loadScanEmailRecipientUserIds(scanId),
+	const [isReportSent, [recipientUser]] = await Promise.all([
+		isScanEmailSent(scanId, recipientUserId),
 		db.select({ email: users.email }).from(users).where(eq(users.id, recipientUserId)),
 	])
-	if (sentUserIds.has(recipientUserId) || !recipientUser) {
+	if (isReportSent || !recipientUser) {
 		return { outcome: "skipped" }
 	}
 
@@ -206,21 +214,51 @@ async function loadEmailScanTopic(scanId: string): Promise<{ scan: EmailScan; to
 	return emailScanTopic ?? null
 }
 
-// the Scan and the Topic whose email subscribers to read, and for a batch, the user ids that were planned for it
-type LoadUnsentRecipientsOptions = { scanId: string; topicId: string; recipientUserIds?: string[] }
+// a subscriber the plan sends to, and how many of them one read returns
+type PlannedRecipient = Pick<Recipient, "userId" | "email">
+const PLANNED_RECIPIENT_PAGE_SIZE = 1000
 
-// the Topic's current email subscribers that the Scan's email has not reached yet
-async function loadUnsentRecipients({
+// the Scan, its Topic, and the last user id of the page before
+type LoadPlannedRecipientPageOptions = { scanId: string; topicId: string; afterUserId: string }
+
+// a page of the Topic's current email subscribers that the Scan's email has not reached yet, in user id order
+function loadPlannedRecipientPage({
+	scanId,
+	topicId,
+	afterUserId,
+}: LoadPlannedRecipientPageOptions): Promise<PlannedRecipient[]> {
+	return db
+		.select({ userId: users.id, email: users.email })
+		.from(subscriptions)
+		.innerJoin(users, eq(subscriptions.subscriberUserId, users.id))
+		.innerJoin(topics, eq(subscriptions.topicId, topics.id))
+		.where(
+			and(
+				toTopicScanEmailSubscriptionFilter(topicId),
+				toUnsentScanEmailFilter(scanId),
+				gt(subscriptions.subscriberUserId, afterUserId),
+			),
+		)
+		.orderBy(asc(subscriptions.subscriberUserId))
+		.limit(PLANNED_RECIPIENT_PAGE_SIZE)
+}
+
+// the Scan, its Topic, and the user ids planned for one batch
+type LoadUnsentRecipientsOptions = { scanId: string; topicId: string; recipientUserIds: string[] }
+
+// the batch's planned recipients who still subscribe by email and whom the Scan's email has not reached yet
+function loadUnsentRecipients({
 	scanId,
 	topicId,
 	recipientUserIds,
 }: LoadUnsentRecipientsOptions): Promise<Recipient[]> {
-	// read the subscribers and the Scan's sent rows together
-	const [subscriberRows, sentUserIds] = await Promise.all([
-		loadTopicScanEmailSubscribers(topicId, recipientUserIds),
-		loadScanEmailRecipientUserIds(scanId),
-	])
-	return subscriberRows.filter((subscriberRow) => !sentUserIds.has(subscriberRow.userId))
+	return selectTopicScanEmailSubscribers(
+		and(
+			toTopicScanEmailSubscriptionFilter(topicId),
+			toUnsentScanEmailFilter(scanId),
+			inArray(subscriptions.subscriberUserId, recipientUserIds),
+		),
+	)
 }
 
 /**
@@ -228,18 +266,22 @@ async function loadUnsentRecipients({
  * email on who can still read the Topic, limited to the given user ids if any.
  */
 export async function loadTopicScanEmailSubscribers(topicId: string, userIds?: string[]): Promise<Recipient[]> {
-	// one subscription row per user and Topic means no address repeats
+	return selectTopicScanEmailSubscribers(
+		and(
+			toTopicScanEmailSubscriptionFilter(topicId),
+			userIds ? inArray(subscriptions.subscriberUserId, userIds) : undefined,
+		),
+	)
+}
+
+// the subscribers a filter matches. one subscription row per user and Topic means no address repeats
+function selectTopicScanEmailSubscribers(subscriberFilter: SQL | undefined): Promise<Recipient[]> {
 	return db
 		.select({ userId: users.id, email: users.email, dashboardLinkMonth: users.dashboardLinkMonth })
 		.from(subscriptions)
 		.innerJoin(users, eq(subscriptions.subscriberUserId, users.id))
 		.innerJoin(topics, eq(subscriptions.topicId, topics.id))
-		.where(
-			and(
-				toTopicScanEmailSubscriptionFilter(topicId),
-				userIds ? inArray(subscriptions.subscriberUserId, userIds) : undefined,
-			),
-		)
+		.where(subscriberFilter)
 }
 
 /**
@@ -266,14 +308,25 @@ function toTopicScanEmailSubscriptionFilter(topicId: string): SQL | undefined {
 	)
 }
 
-// the user ids that the Scan's email already reached
-async function loadScanEmailRecipientUserIds(scanId: string): Promise<Set<string>> {
-	// a closed account leaves its row's recipient null, and is no longer a recipient anyway
+// a subscriber that the Scan's email has not reached yet
+function toUnsentScanEmailFilter(scanId: string): SQL {
+	return notExists(
+		db
+			.select({ one: sql`1` })
+			.from(topicEmailSends)
+			.where(
+				and(eq(topicEmailSends.scanId, scanId), eq(topicEmailSends.recipientUserId, subscriptions.subscriberUserId)),
+			),
+	)
+}
+
+// whether the Scan's email already reached one user
+async function isScanEmailSent(scanId: string, recipientUserId: string): Promise<boolean> {
 	const sentRows = await db
 		.select({ recipientUserId: topicEmailSends.recipientUserId })
 		.from(topicEmailSends)
-		.where(eq(topicEmailSends.scanId, scanId))
-	return new Set(sentRows.flatMap((sentRow) => (sentRow.recipientUserId ? [sentRow.recipientUserId] : [])))
+		.where(and(eq(topicEmailSends.scanId, scanId), eq(topicEmailSends.recipientUserId, recipientUserId)))
+	return sentRows.length > 0
 }
 
 // the accepted sends of a Scan's email to record

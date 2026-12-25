@@ -1,4 +1,3 @@
-import { loadRemainingInspectionBudgetCents, toInspectionBudgetOverage } from "./inspectionBudget"
 // the inspection routes: the preview and the create of an inspection Topic, and an editor's manual start of an
 // Inspection of an inspection Topic
 
@@ -13,6 +12,7 @@ import {
 	inspectionCreatePayload,
 	inspectionPreviewPayload,
 } from "@carlnotes/contracts/inspections"
+import { PENDING_WAIT_HEADER, toPendingWait } from "@carlnotes/contracts/pendingWork"
 import { db } from "@carlnotes/db"
 import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
 import {
@@ -32,6 +32,7 @@ import { isAllowed } from "../authorization"
 import { type AppEnv, currentUser } from "../currentUser"
 import { isSignedConfirmation, toSignedConfirmation } from "../mcp/signedConfirmations"
 import { toObjectionableContentResponse } from "../moderation"
+import { toPendingResponse } from "../pendingResponse"
 import { toolCallerRateLimiter } from "../rateLimit"
 import { toTermsOutdatedRejection } from "../termsAcceptance"
 import { loadViewableTopic } from "../topic/accessibleFindings"
@@ -41,6 +42,7 @@ import {
 	type InspectionCreateRefused,
 	previewInspectionTopic,
 } from "./createInspectionTopic"
+import { loadRemainingInspectionBudgetCents, toInspectionBudgetOverage } from "./inspectionBudget"
 
 // what a start returns if Temporal is unavailable
 const INSPECTION_UNAVAILABLE_ERROR = "inspections are temporarily unavailable, try again in a minute"
@@ -159,7 +161,11 @@ export const inspectionsRoute = new Hono<AppEnv>()
 		const options = await previewInspectionReadOptions(topicId, userId, {
 			ownerFull,
 			includeFullInspection: true,
+			pendingWait: toPendingWait(context.req.header(PENDING_WAIT_HEADER)),
 		}).catch(() => null)
+		if (options === "pending") {
+			return toPendingResponse(context)
+		}
 		if (!options) {
 			return context.json({ error: "Inspection estimate unavailable." }, 409)
 		}

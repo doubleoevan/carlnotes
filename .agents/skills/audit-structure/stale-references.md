@@ -424,7 +424,8 @@
   `db/redisConnection.ts`); the fake Redis server from `db/redis.test.ts` (now `db/redisFakeServer.ts`);
   `teamsRoute` from `api/team/teams.ts` (now `api/team/teamsRoute.ts`); `loadTeamPage` from `api/team/helpers.ts`
   (now `api/team/teamPage.ts`) and `loadTeamsPage` from it (now `api/team/teamsPage.ts`); `createTopic`,
-  `updateTopic`, and `notifyIndexNowOfTopicChange` from `api/topic/topics.ts` (now `api/topic/saveTopic.ts`);
+  `updateTopic`, and `notifyIndexNowOfTopicChange` from `api/topic/topics.ts` (now `api/topic/createTopic.ts` and
+  `api/topic/updateTopic.ts`);
   `chatRoomRoute`, `toBeforeChatMessageId`, and `toChatMessagePage` from `api/chat/room.ts` (now
   `api/chat/roomRoute.ts`)
 - the long-file splits of 2026-10-11, each moved whole: `addTopicSource`, `removeTopicSource`,
@@ -839,7 +840,8 @@
   `PURCHASE_COPY.manageBilling` in `packages/contracts/plans.ts` (now `PURCHASE_COPY.managePlan`)
 - the modules split out to break import cycles: `toScheduledTopicFilter` and `frequencyWindowMs` in
   `worker/schedule.ts` (now `worker/scheduledTopicFilter.ts`), `topicSubscriptionStartDate` and
-  `topicSubscriptionStartDates` in `api/topic/helpers.ts` (now `api/topic/subscriptionStartDates.ts`), the cache keys
+  `topicSubscriptionStartDates` in `api/topic/helpers.ts` (now
+  `loadTopicSubscriptionStartDates` in `db/topicPermissions.ts`), the cache keys
   and clears in `api/topic/feeds.ts` (now `db/topicFeedCaches.ts`), `api/topic/topicIndexing.ts` (now
   `pipeline/topicIndexing.ts`), `releaseHomeOrder` in `api/topic/homeOrder.ts` (now `releaseTopicFeaturedOrders` in
   `db/topicFeaturedOrders.ts`), `ChatPage`, `toChatPageId`, and `toChatKind` in
@@ -1199,3 +1201,12 @@
   `crates/source-reader/src/jvm_syntax/` (now `name_table.rs` with `SharedNames`, `packed_numbers.rs` and
   `linked_checks.rs` in `crates/source-reader/src/`), and `crates/source-reader/tests/jvm_files/support.rs` (now
   `crates/source-reader/tests/common/file_reads.rs`)
+- `api/topic/saveTopic.ts` (now `api/topic/createTopic.ts` and `api/topic/updateTopic.ts`); `loadAdminInspectionContext`
+  and `loadAdminInspections` in `api/adminInspectionWeeks.ts` (now with `loadAdminInspectionsPage` in
+  `api/adminInspections.ts`); `loadAdminUsers` and
+  `loadAdminTeams` in `api/adminConsole.ts` (removed)
+- `subscribeToChannel` and `addSubscriberReconnectListener` in `packages/db/redis.ts` (now
+  `packages/db/redisSubscriptions.ts`); `dailyTopicIdsWithinLimit`, `loadDailyTopicsWithinLimit`,
+  `loadDailyTopicsForOwners`, `loadDailyTopicIdsForOwners`, `loadRemainingScansForOwners`, and `toOwnedDailyTopicFilter`
+  in `packages/db/quotas.ts` (now `packages/db/dailyTopicLimits.ts`); `setFeaturedOrder` in
+  `packages/db/featuredOrder.ts` (now `setFeaturedOrders`)

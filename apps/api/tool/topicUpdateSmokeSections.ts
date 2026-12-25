@@ -4,7 +4,7 @@ import { db } from "@carlnotes/db"
 import { topicPromptVersions, topics } from "@carlnotes/db/schema/topics"
 import { eq } from "drizzle-orm"
 import { TEST_ANALYTICS_PROPERTIES } from "../analyticsTestFixtures"
-import { updateTopic } from "../topic/saveTopic"
+import { updateTopic } from "../topic/updateTopic"
 import { updateTopicFields, updateTopicPrompt } from "./topicTools"
 import { check, otherUserId, ownerId, toEditorPayload, topicId, versionCount } from "./topicToolsSmokeFixtures"
 

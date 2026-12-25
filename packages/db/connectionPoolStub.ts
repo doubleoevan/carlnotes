@@ -12,6 +12,9 @@ import { countRequestStatement } from "./queryTracing"
 const originalConnectionPoolQuery = connectionPool.query
 const originalDbTransaction = db.transaction
 
+// more columns than any count selects. a read ignores the columns past its own
+const EMPTY_COUNT_COLUMN_COUNT = 10
+
 // a query that the stubbed connection pool was sent: its sql and its values
 export type SentQuery = { text: string; values: unknown[] }
 
@@ -20,6 +23,13 @@ export type SentQuery = { text: string; values: unknown[] }
 export const FREE_USER_ACCESS_ROW = ["user", "free", null]
 export const PLUS_USER_ACCESS_ROW = ["user", "plus", null]
 export const ADMIN_USER_ACCESS_ROW = ["admin", "free", null]
+
+/**
+ * Returns the row of a count, in every column that a read may select and by the column's name that db.$count reads.
+ */
+export function toCountRow(count: number): number[] {
+	return Object.assign(new Array<number>(EMPTY_COUNT_COLUMN_COUNT).fill(count), { count })
+}
 
 /**
  * Returns the access row for the admin gate's read of the users table, and nothing for any other query.
@@ -45,7 +55,23 @@ export function toSqliteRows(sqliteDatabase: Database, { text, values }: SentQue
 	const sqliteBindings: Record<string, string | number | boolean | null> = Object.fromEntries(
 		values.map((value, i) => [`$${i + 1}`, value instanceof Date ? value.toISOString() : (value as string | null)]),
 	)
-	return sqliteDatabase.query(text).values(sqliteBindings) ?? []
+	return sqliteDatabase.query(toSqliteText(text)).values(sqliteBindings) ?? []
+}
+
+// rewrite a Postgres query's text as SQLite reads it
+function toSqliteText(queryText: string): string {
+	// drop the casts and the row lock, and name the columns of a values list in a select
+	const sqliteText = queryText
+		.replaceAll(/::\w+/g, "")
+		.replace(/ for (no key )?update$/, "")
+		.replace(/\((values .+)\) as (\w+)\((\w+),\s*(\w+)\)/, "(select column1 as $3, column2 as $4 from ($1)) as $2")
+
+	// SQLite takes no parentheses around a query that a union combines, so select from each one instead
+	return sqliteText
+		.replaceAll(" union all (", " union all select * from (")
+		.replaceAll(/ from \((\(+)select /g, (_match, parentheses: string) => {
+			return ` from (${"select * from (".repeat(parentheses.length)}select `
+		})
 }
 
 /**
@@ -79,7 +105,11 @@ export function stubConnectionPool(toQueryRows: (sentQuery: SentQuery) => unknow
 		const sentQuery = { text: typeof queryConfig === "string" ? queryConfig : queryConfig.text, values }
 		sentQueries.push(sentQuery)
 		countRequestStatement(sentQuery.text)
-		const rows = toQueryRows(sentQuery)
+		const stubbedRows = toQueryRows(sentQuery)
+
+		// a count always returns a row, so one that the stub leaves out counts zero in each of its columns
+		const isEmptyCount = stubbedRows.length === 0 && sentQuery.text.startsWith("select count(*)")
+		const rows = isEmptyCount ? [toCountRow(0)] : stubbedRows
 		return { rows, fields: [], rowCount: rows.length }
 	}) as unknown as typeof connectionPool.query
 

@@ -153,49 +153,41 @@ test("a reader without edit access cannot save", async () => {
 	expect(toWriteQueries(sentQueries)).toHaveLength(0)
 })
 
-test("table windows retain every tied note exactly once in case-insensitive name order", async () => {
+test("a name-sorted table page is ordered and limited in Postgres", async () => {
 	const access = spyOn(permissions, "loadPageAccess").mockResolvedValue({
 		canSeePage: true,
 		isAdmin: false,
 		isHoldingTeamMember: false,
 		isPageOwner: false,
 	})
+	// eleven public notes, of which the page's read returns one
 	const date = new Date("2026-01-01T00:00:00Z")
-	const rows = Array.from({ length: 11 }, (_, i) => ({
-		id: `note-${i}`,
-		name: i % 2 ? "B" : "a",
-		visibility: "public",
-	}))
-	// stub the note queries
-	stubConnectionPool(({ text, values }) => {
+	const noteRow = ["note-9", null, "team", "B", "public", "owner", date, date, "writer", date.toISOString()]
+	const sentQueries = stubConnectionPool(({ text }) => {
 		if (!text.includes('from "notes"')) {
 			return []
 		}
-		// distinguish the initial lookup from the joined read
-		if (!text.includes('join "users"')) {
-			return rows.map((row) => [row.id, row.visibility, row.name])
-		}
-		// return only requested rows
-		return rows
-			.filter((row) => values.includes(row.id))
-			.map((row) => [row.id, null, "team", row.name, row.visibility, "owner", date, date, "writer", date.toISOString()])
+		// the page's notes, or the counts
+		return text.includes('join "users"') ? [noteRow] : [["public", 11]]
 	})
 	try {
-		// collect ids across three pages
-		const ids: string[] = []
-		for (let page = 0; page < 3; page++) {
-			const response = await loadNotesPayload(
-				null,
-				{ kind: "team", team: { id: "team", isPublic: true, name: "Coffee" } },
-				{ page, pageSize: 5, sortKey: "name" },
-			)
-			// check counts and collect each page
-			expect(response?.totalCount).toBe(11)
-			expect(response?.visibilityCounts).toEqual({ private: 0, team: 0, public: 11 })
-			ids.push(...(response?.notes.map((note) => note.id) ?? []))
-		}
-		// verify the combined order
-		expect(ids).toEqual([0, 2, 4, 6, 8, 10, 1, 3, 5, 7, 9].map((i) => `note-${i}`))
+		// a page past the end shows the last page
+		const notesPayload = await loadNotesPayload(
+			null,
+			{ kind: "team", team: { id: "team", isPublic: true, name: "Coffee" } },
+			{ page: 9, pageSize: 5, sortKey: "name", descending: "1" },
+		)
+		expect(notesPayload?.totalCount).toBe(11)
+		expect(notesPayload?.visibilityCounts).toEqual({ private: 0, team: 0, public: 11 })
+		expect(notesPayload?.notes.map((note) => note.id)).toEqual(["note-9"])
+
+		// the one read of note rows sorts by name with fixed ties, and takes only the page
+		const [pageQuery, ...otherPageQueries] = sentQueries.filter(({ text }) => text.includes('"notes"."name"'))
+		expect(otherPageQueries).toEqual([])
+		expect(pageQuery?.text).toContain(
+			'order by lower("notes"."name" collate "und-x-icu") desc, "notes"."updated_at" desc, "notes"."id" desc limit',
+		)
+		expect(pageQuery?.values.slice(-2)).toEqual([5, 10])
 	} finally {
 		// restore the access check
 		access.mockRestore()

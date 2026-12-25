@@ -1,7 +1,7 @@
 import { sendInspectionReadPreview, sendInspectionStart, sendInspectionStop } from "@carlnotes/client/inspectionClient"
 import { INSPECTION_KIND_NAMES, type InspectionReadPreview } from "@carlnotes/contracts/inspections"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
-import { type ComponentProps, type ComponentType, type ReactNode, useState } from "react"
+import { type ComponentProps, type ComponentType, type ReactNode, useEffect, useRef, useState } from "react"
 import {
 	REPOSITORY_ACTIONS_COPY,
 	toInspectionEstimateFailedLine,
@@ -105,12 +105,21 @@ export function InspectionStartButton({
 		}
 	}
 
-	// A late response belongs only to the opening that requested it.
+	// A late response belongs only to the opening that requested it, and a closed dialog ends its polls.
+	const estimateAbortController = useRef<AbortController | null>(null)
+	useEffect(() => () => estimateAbortController.current?.abort(), [])
+	const closeInspectionDialog = (): void => {
+		estimateAbortController.current?.abort()
+		setDialog(null)
+	}
 	const openInspection = async (): Promise<void> => {
+		estimateAbortController.current?.abort()
+		const abortController = new AbortController()
+		estimateAbortController.current = abortController
 		const pending = { topicId: topic.id }
 		setDialog(pending)
 		try {
-			const estimates = await requests.sendInspectionReadPreview(topic.id)
+			const estimates = await requests.sendInspectionReadPreview(topic.id, { signal: abortController.signal })
 			const { incremental, full } = toInspectionReadChoices(estimates)
 			setDialog((current) => (current === pending ? { ...pending, estimates, selected: incremental ?? full } : current))
 		} catch {
@@ -148,7 +157,7 @@ export function InspectionStartButton({
 					repository={topic.inspectionRepository}
 					elements={{ Dialog, Choice, Repository }}
 					onSelect={(inspection) => setDialog({ ...activeDialog, selected: inspection })}
-					onClose={() => setDialog(null)}
+					onClose={closeInspectionDialog}
 					onConfirm={() => void handleInspectionAction("startInspection")}
 				/>
 			)}

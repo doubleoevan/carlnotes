@@ -77,8 +77,9 @@ export async function removePodcastEpisode(podcastEpisodeId: string): Promise<bo
 		return { objectKeys: removedObjectKeys, mentionedUserIds: removedPodcastEpisodes.mentionedUserIds }
 	})
 
-	// delete the audio once the row is marked, and clear the cached unseen Comment Mentions that its Comments held
-	await deleteStoredObjects(objectKeys)
+	// delete the audio and the film once the row is marked, without holding the caller, and clear the cached unseen
+	// Comment Mentions that its Comments held
+	void deleteStoredObjects(objectKeys)
 	await clearUnseenCommentMentions(mentionedUserIds)
 
 	// the removed podcast episode leaves its topic's visitor pages and Dashboards at once

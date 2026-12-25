@@ -10,8 +10,8 @@ import * as topicIndexing from "@carlnotes/pipeline/topicIndexing"
 import { saveTopicVectorsOnVisibilityChange } from "@carlnotes/pipeline/topicIndexing"
 import * as monitoring from "@carlnotes/server/monitoring"
 import * as authorization from "../authorization"
-import { updateTopic } from "./saveTopic"
 import * as saveTopicGate from "./saveTopicGate"
+import { updateTopic } from "./updateTopic"
 
 // put the pool and every spy back after each test
 afterEach(() => {

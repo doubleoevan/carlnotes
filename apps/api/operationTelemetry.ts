@@ -33,8 +33,6 @@ export const acceptedEventByRoute: Readonly<Record<string, UserAnalyticsEvent>> 
 	"DELETE /api/users/me": "account_close_requested",
 	"GET /api/admin/console": "admin_section_read",
 	"GET /api/admin/console/accounts": "admin_section_read",
-	"GET /api/admin/console/teams": "admin_section_read",
-	"GET /api/admin/console/users": "admin_section_read",
 	"GET /api/admin/inspections": "admin_section_read",
 	"GET /api/admin/inspections/:id/context": "admin_section_read",
 	"GET /api/attachments/:id/download": "attachment_downloaded",

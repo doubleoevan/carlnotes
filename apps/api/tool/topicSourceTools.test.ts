@@ -118,6 +118,12 @@ test("a source added to or removed from a public topic drops the visitors' feed 
 		storedValueByKey.set("visitor-topic-feed:unread", "{}")
 	}
 
+	// neither copy is left in Redis
+	const expectNoVisitorCopies = (): void => {
+		const copyKeys = [toVisitorTopicPageKey("t1"), "visitor-topic-feed:unread"]
+		expect(copyKeys.filter((copyKey) => storedValueByKey.has(copyKey))).toEqual([])
+	}
+
 	// an added source, into a topic with no sources or scans, drops both copies
 	fillVisitorCopies()
 	stubConnectionPool(({ text }) => (text.startsWith("insert") ? [["source-1"]] : []))
@@ -129,7 +135,7 @@ test("a source added to or removed from a public topic drops the visitors' feed 
 		origin: "chat",
 	})
 	expect(addTopicSourceResult.status).toBe("saved")
-	expect(storedValueByKey.size).toBe(0)
+	expectNoVisitorCopies()
 
 	// a removed source drops both copies too
 	fillVisitorCopies()
@@ -141,7 +147,7 @@ test("a source added to or removed from a public topic drops the visitors' feed 
 		origin: "chat",
 	})
 	expect(removeTopicSourceResult.status).toBe("saved")
-	expect(storedValueByKey.size).toBe(0)
+	expectNoVisitorCopies()
 })
 
 // the rows a source removal reads: the source row, the topic row it locks, and the topic's source count

@@ -222,11 +222,11 @@ Every feed SHALL send an `ETag` and a `Last-Modified`, and SHALL respond with 30
 validators still match. Each rendered feed and each token check SHALL be cached in Redis until a Podcast Episode of the
 Topic publishes or is removed, the Topic's name changes, or the listener's access changes, a feed for 15 minutes at most
 and a passing token check for one minute at most. A feed SHALL list every published Podcast Episode that the listener
-may listen to, no matter how many there are. A feed whose rendered XML is larger than 256 KiB (262,144 bytes) SHALL NOT
-be stored in Redis and SHALL be built for each request. A feed within that size SHALL be stored no matter how many
-Podcast Episodes it lists. A listener's own feed SHALL be stored under that listener's key alone. A Tech Stack Topic's
-feed SHALL NOT be stored in Redis, so each request lists its latest published evidence. If Redis cannot be reached, the
-feed SHALL still be served.
+may listen to, no matter how many there are. A feed SHALL be stored compressed. A feed whose compressed text is larger
+than 256 KiB (262,144 bytes) SHALL NOT be stored in Redis and SHALL be built for each request. A feed within that size
+SHALL be stored no matter how many Podcast Episodes it lists. A listener's own feed SHALL be stored under that
+listener's key alone. A Tech Stack Topic's feed SHALL NOT be stored in Redis, so each request lists its latest published
+evidence. If Redis cannot be reached, the feed SHALL still be served.
 
 #### Scenario: An unchanged feed is a 304
 
@@ -242,14 +242,14 @@ feed SHALL still be served.
 
 #### Scenario: A long feed keeps every Podcast Episode and is not stored
 
-- **GIVEN** a Topic whose published Podcast Episodes render to more than 256 KiB of feed XML
+- **GIVEN** a Topic whose published Podcast Episodes compress to more than 256 KiB of feed text
 - **WHEN** its feed is requested twice
 - **THEN** each response lists every Podcast Episode with the same `ETag` and `Last-Modified`, and the feed itself is
   not stored in Redis
 
 #### Scenario: A repeat request reads the cache
 
-- **GIVEN** a Topic with 101 published Podcast Episodes, whose feed renders to less than 256 KiB of XML
+- **GIVEN** a Topic with 101 published Podcast Episodes, whose feed compresses to less than 256 KiB of text
 - **WHEN** the same feed is requested twice with no publish between
 - **THEN** the second request reads no Podcast Episode rows from the database and returns the same `ETag`
 

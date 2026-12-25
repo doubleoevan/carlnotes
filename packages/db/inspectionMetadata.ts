@@ -178,6 +178,7 @@ export async function reconnectPrivateRepositories(
 				...protectedModules(modulePaths, "private"),
 				firstPushAt: null,
 				latestPushAt: null,
+				nextInspectionCheckAt: new Date(),
 			})
 			.where(eq(inspectionRepositories.topicId, topicId))
 	}

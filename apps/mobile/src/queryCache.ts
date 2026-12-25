@@ -400,7 +400,7 @@ async function removeUnavailableTopic({
 function toAvailableTopics(feed: TopicFeedResponse, unavailableTopicIds: Set<string>): TopicFeedResponse {
 	if (
 		!feed.sections.some((section) =>
-			(section.topicChoices ?? section.topics).some((topic) => unavailableTopicIds.has(topic.id)),
+			[...section.topics, ...(section.topicChoices ?? [])].some((topic) => unavailableTopicIds.has(topic.id)),
 		)
 	) {
 		return feed
@@ -408,19 +408,20 @@ function toAvailableTopics(feed: TopicFeedResponse, unavailableTopicIds: Set<str
 	return {
 		...feed,
 		sections: feed.sections.map((section) => {
-			// Choices cover the whole filtered section, including rows on other pages.
+			// the choices name the section's first topics, so the page's own topics may come after them
 			const topics = section.topics.filter((topic) => !unavailableTopicIds.has(topic.id))
 			const topicChoices = section.topicChoices?.filter((topic) => !unavailableTopicIds.has(topic.id))
-			// count removed topics using the available list
-			const removed =
-				section.topicChoices && topicChoices
-					? section.topicChoices.length - topicChoices.length
-					: section.topics.length - topics.length
+			// count each unavailable topic of the page and its choices once
+			const removedTopicCount = new Set(
+				[...section.topics, ...(section.topicChoices ?? [])]
+					.map((topic) => topic.id)
+					.filter((topicId) => unavailableTopicIds.has(topicId)),
+			).size
 			// reuse the original section if nothing changed
-			if (!removed) {
+			if (!removedTopicCount) {
 				return section
 			}
-			const totalCount = Math.max(0, (section.position?.totalCount ?? 0) - removed)
+			const totalCount = Math.max(0, (section.position?.totalCount ?? 0) - removedTopicCount)
 			// Keep the old page identity until the server replaces its rows.
 			return {
 				...section,

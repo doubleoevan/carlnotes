@@ -1,5 +1,6 @@
 // quota tests: the suggestion limit window and daily limit, the per-request access read, the billing provider, the
 // regeneration quotas, and full podcast episodes
+
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { isOverageBillable, PLANS } from "@carlnotes/contracts/plans"
 import {
@@ -9,11 +10,11 @@ import {
 	restoreConnectionPool,
 	stubConnectionPool,
 } from "./connectionPoolStub"
+import { loadDailyTopicsWithinLimit } from "./dailyTopicLimits"
 import {
 	hasFullPodcastEpisodes,
 	incrementDaySuggestionCount,
 	loadBillingAccess,
-	loadDailyTopicsWithinLimit,
 	loadDiscussionRegenerationQuota,
 	loadTopicImageRegenerationQuota,
 	loadUserAccess,
@@ -198,16 +199,17 @@ test("a paid plan and an admin get full episodes, and the free plan does not", a
 test("an old inspection Topic takes no daily slot from a newer daily Topic", async () => {
 	// a Plus user's daily Topics up to the monthly limit, and an older inspection Topic the read finds only unfiltered
 	const dailyTopicLimit = PLANS.plus.dailyTopicLimit.monthly
-	const dailyTopicRows: [string, string][] = Array.from({ length: dailyTopicLimit }, (_, topicIndex) => [
+	const dailyTopicRows: [string, string, string][] = Array.from({ length: dailyTopicLimit }, (_, topicIndex) => [
 		`daily-${topicIndex}`,
+		"plus-1",
 		"daily",
 	])
 	stubConnectionPool(({ text }) => {
 		if (text.includes('from "topics"')) {
 			const isInspectionTopicLeftOut = text.includes('"topics"."inspection_kind" is null')
-			return isInspectionTopicLeftOut ? dailyTopicRows : [["inspection-0", "daily"], ...dailyTopicRows]
+			return isInspectionTopicLeftOut ? dailyTopicRows : [["inspection-0", "plus-1", "daily"], ...dailyTopicRows]
 		}
-		return text.includes('from "billing_subscriptions"') ? [] : [PLUS_USER_ACCESS_ROW]
+		return [["plus-1", ...PLUS_USER_ACCESS_ROW]]
 	})
 
 	// every daily Topic stays within the limit

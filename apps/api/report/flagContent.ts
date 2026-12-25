@@ -10,8 +10,10 @@ import { DAY_MS } from "@carlnotes/contracts/time"
 import { countRateLimitHit, decrementRateLimitWindow } from "@carlnotes/db/redisRateLimits"
 import { sendReportEmail } from "@carlnotes/emails/reportEmail"
 import { trackEvent } from "@carlnotes/server/analytics"
+import { reportError } from "@carlnotes/server/monitoring"
 import { zValidator } from "@hono/zod-validator"
 import { Hono } from "hono"
+import { trackBackgroundWork } from "../backgroundWork"
 import { type AnalyticsProperties, type AppEnv, currentUser, toAnalyticsProperties } from "../currentUser"
 import { toSocialEventProperties } from "../social/reactions"
 import { loadSocialTarget } from "../social/socialTargets"
@@ -26,7 +28,7 @@ const DAILY_REPORT_LIMIT = 50
 const REPORT_RATE_LIMIT_WINDOW_MS = DAY_MS
 
 // the result from a report request
-export type ReportContentResult = "sent" | "unknownSubject" | "limitReached" | "notConfigured" | "failed"
+export type ReportContentResult = "sent" | "unknownSubject" | "limitReached" | "notConfigured"
 
 /**
  * Stores a report, emails it to the support address, and records what kind of thing was reported, or rejects the
@@ -95,20 +97,8 @@ async function saveAndSendReport(userId: string, payload: FlagContentPayload): P
 		return "sent"
 	}
 
-	// mail the report to the support inbox with the console link
-	const isAccepted = await sendNewReportEmail({
-		supportEmail,
-		reportId,
-		reportedSubject,
-		reporterUserId: userId,
-		reason: payload.reason,
-	})
-
-	// a report the mailer rejected stays stored for the console, and its spent slot comes back for the retry
-	if (!isAccepted) {
-		await refundReport(userId)
-		return "failed"
-	}
+	// mail the report to the support inbox with the console link, without delaying the response
+	startNewReportEmail({ supportEmail, reportId, reportedSubject, reporterUserId: userId, reason: payload.reason })
 	return "sent"
 }
 
@@ -121,20 +111,29 @@ type SendNewReportEmailOptions = {
 	reason: string
 }
 
-// mail one report to the support inbox. returns whether the mailer accepted it
+// start sending one report's email to the support inbox. a report whose email fails stays open in the console
+function startNewReportEmail(options: SendNewReportEmailOptions): void {
+	const reportEmailSend = sendNewReportEmail(options).catch((error) => {
+		console.error(`could not mail report ${options.reportId}`, error)
+		reportError(error, "email", { emailKind: "flag-content" })
+	})
+	trackBackgroundWork(reportEmailSend)
+}
+
+// mail one report to the support inbox.
 async function sendNewReportEmail({
 	supportEmail,
 	reportId,
 	reportedSubject,
 	reporterUserId,
 	reason,
-}: SendNewReportEmailOptions): Promise<boolean> {
+}: SendNewReportEmailOptions): Promise<void> {
 	// the sender's and the author's usernames for the admin to act on
 	const [reporterUsername, authorUsername] = await Promise.all([
 		loadUsername(reporterUserId),
 		reportedSubject.authorUserId ? loadUsername(reportedSubject.authorUserId) : null,
 	])
-	return sendReportEmail({
+	await sendReportEmail({
 		to: supportEmail,
 		reportId,
 		subjectPath: reportedSubject.path,
@@ -161,7 +160,7 @@ export async function canReport(userId: string): Promise<boolean> {
 }
 
 /**
- * Refunds one report for a send that the mailer rejected, or a repeat of a report already made.
+ * Refunds one report for a repeat of a report already made.
  */
 export function refundReport(userId: string): Promise<void> {
 	return decrementRateLimitWindow(toReportRateLimitWindowKey(userId))
@@ -248,9 +247,6 @@ export const flagContentRoute = new Hono<AppEnv>()
 		// each rejection reports in its own terms, so the dialog can show what actually went wrong
 		if (flagContentResult === "limitReached") {
 			return context.json({ error: "you have sent enough reports for one day" }, 429)
-		}
-		if (flagContentResult === "failed") {
-			return context.json({ error: "the report did not send. try again" }, 502)
 		}
 		// a subject that is missing or hidden from the user is a 404, and an unset SUPPORT_EMAIL is a 503
 		return flagContentResult === "unknownSubject"

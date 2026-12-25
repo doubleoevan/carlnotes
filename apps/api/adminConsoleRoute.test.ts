@@ -2,7 +2,7 @@
 // calls, the Inspection tooltip, the weekly costs and details, and the model calls read
 
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test"
-import type { AdminConsoleResponse } from "@carlnotes/contracts/admin"
+import type { AdminConsoleResponse, AdminInspectionPage } from "@carlnotes/contracts/admin"
 import {
 	ADMIN_USER_ACCESS_ROW,
 	FREE_USER_ACCESS_ROW,
@@ -12,6 +12,7 @@ import {
 } from "@carlnotes/db/connectionPoolStub"
 import { restoreRedisClient, stubRedisClient } from "@carlnotes/db/redisClientStub"
 import { adminRoute } from "./admin"
+import { ADMIN_INSPECTIONS_PAGE_SIZE } from "./adminInspections"
 import * as billing from "./billing"
 import { toSignedInApp } from "./testSession"
 
@@ -148,6 +149,7 @@ test("weekly costs show authorized repository titles, keep custom names and hide
 		if (sentQuery.text.includes('from "inspections"')) {
 			return ["map", "map", "custom", "revoked"].map((topicId, index) => [
 				String(index),
+				"2026-12-07T01:00:00.000000Z",
 				null,
 				"2026-12-07T01:00:00.000Z",
 				"manual",
@@ -192,6 +194,7 @@ test("weekly details keep stopped and historical inspections without joining mod
 			? [
 					[
 						"older",
+						"2026-12-03T12:30:00.000000Z",
 						"Public inspection",
 						"2026-12-03T12:30:00.000Z",
 						"scheduled",
@@ -200,7 +203,10 @@ test("weekly details keep stopped and historical inspections without joining mod
 						null,
 						"306.5499",
 					],
-					["closed", null, "2026-11-30T00:00:00.000Z", "manual", "incremental", "failed", "stopped", "0"],
+					[
+						...["closed", "2026-11-30T00:00:00.000000Z", null, "2026-11-30T00:00:00.000Z"],
+						...["manual", "incremental", "failed", "stopped", "0"],
+					],
 				]
 			: toConsoleRouteRows(sentQuery),
 	)
@@ -229,6 +235,7 @@ test("weekly details keep stopped and historical inspections without joining mod
 				costCents: 0,
 			},
 		],
+		nextCursor: null,
 	})
 
 	// the caller's access gates names, and no call history is required
@@ -239,6 +246,35 @@ test("weekly details keep stopped and historical inspections without joining mod
 	expect(inspectionsRead?.text).not.toContain("inspection_model_calls")
 	expect(inspectionsRead?.values).toContain("2026-11-30T00:00:00.000Z")
 	expect(inspectionsRead?.values).toContain("2026-12-07T00:00:00.000Z")
+})
+
+test("a week's Inspections come one page at a time, and only the page's private topics are named", async () => {
+	// one start past the page, each on its own private topic
+	const toInspectionRow = (_: unknown, i: number): unknown[] => [
+		...[`inspection-${i}`, "2026-12-08T01:00:00.123456Z", null, "2026-12-08T01:00:00.123Z"],
+		...["manual", "full", "succeeded", null, "1", `topic-${i}`],
+	]
+	const sentQueries = stubConnectionPool((sentQuery) =>
+		sentQuery.text.includes('from "inspections"')
+			? Array.from({ length: ADMIN_INSPECTIONS_PAGE_SIZE + 1 }, toInspectionRow)
+			: toConsoleRouteRows(sentQuery),
+	)
+	const app = toSignedInApp(adminRoute, "admin-1")
+	const inspectionsPath = "/admin/inspections?week=2026-12-07&kind=performance"
+	const inspectionPage = (await (await app.request(inspectionsPath)).json()) as AdminInspectionPage
+	expect(inspectionPage.inspections).toHaveLength(ADMIN_INSPECTIONS_PAGE_SIZE)
+
+	// the row past the page is neither returned nor named
+	const topicNameRead = sentQueries.find(({ text }) => text.includes('from "topic_repositories" inner join "topics"'))
+	expect(topicNameRead?.values).toContain(`topic-${ADMIN_INSPECTIONS_PAGE_SIZE - 1}`)
+	expect(topicNameRead?.values).not.toContain(`topic-${ADMIN_INSPECTIONS_PAGE_SIZE}`)
+
+	// the next page starts after the page's last row, to the microsecond, and a made-up cursor is rejected
+	await app.request(`${inspectionsPath}&cursor=${inspectionPage.nextCursor}`)
+	const nextPageRead = sentQueries.findLast(({ text }) => text.includes('from "inspections"'))
+	expect(nextPageRead?.values).toContain("2026-12-08T01:00:00.123456Z")
+	expect(nextPageRead?.values).toContain(`inspection-${ADMIN_INSPECTIONS_PAGE_SIZE - 1}`)
+	expect((await app.request(`${inspectionsPath}&cursor=made-up`)).status).toBe(400)
 })
 
 test("the individual model call query filters by inspection before paging", async () => {

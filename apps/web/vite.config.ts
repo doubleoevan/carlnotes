@@ -144,6 +144,7 @@ export default defineConfig(({ mode: buildMode }) =>
 						"/changelog": API_ORIGIN,
 						"/pricing": API_ORIGIN,
 						"/sitemap.xml": API_ORIGIN,
+						"/sitemaps/": API_ORIGIN,
 						"/feed.xml": API_ORIGIN,
 						"/llms.txt": API_ORIGIN,
 						"/llms-full.txt": API_ORIGIN,

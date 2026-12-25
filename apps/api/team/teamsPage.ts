@@ -1,4 +1,5 @@
 // the teams page read: the user's teams, the team invites waiting for an answer, and the team invites sent
+
 import { toAvatarKeyVersion } from "@carlnotes/contracts/avatars"
 import { toShownPageIndex } from "@carlnotes/contracts/cardPages"
 import type { TableQuery } from "@carlnotes/contracts/pagination"
@@ -11,6 +12,7 @@ import { users } from "@carlnotes/db/schema/users"
 import { and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, or, type SQL, sql } from "drizzle-orm"
 import { alias } from "drizzle-orm/pg-core"
 import { toProfileIdentity } from "../avatars"
+import { toMillisecondSortColumn, toNameSortColumn } from "../tableSorts"
 import { verifiedEmailQuery } from "../topic/permissions"
 import { loadTeamSummaries, senders, toCountsByTeamId, toSpendByTeamId } from "./helpers"
 
@@ -181,7 +183,7 @@ async function readSentTeamInviteKeys(
 
 	// read the page's ids by the lowercased name in the root ICU collation, which ignores case like the shared table.
 	// names that differ only by accent sort by accent before the sent time
-	const sortValue = sql`lower(${sentTeamInviteRows.value} collate "und-x-icu")`
+	const sortValue = toNameSortColumn(sql`${sentTeamInviteRows.value}`)
 	const pageInviteIdRows = await handle
 		.select({ id: sentTeamInviteRows.id })
 		.from(sentTeamInviteRows)
@@ -216,9 +218,9 @@ async function readSentTeamInvites(
 	const sort = table.descending ? desc : asc
 	const inviteOrder =
 		table.sortKey === "accepted"
-			? sort(sql`coalesce(date_trunc('milliseconds',${teamMembers.createdAt}),'-infinity'::timestamptz)`)
+			? sort(sql`coalesce(${toMillisecondSortColumn(teamMembers.createdAt)}, '-infinity'::timestamptz)`)
 			: table.sortKey === "invited" && !table.descending
-				? asc(sql`date_trunc('milliseconds',${invites.invitedAt})`)
+				? asc(toMillisecondSortColumn(invites.invitedAt))
 				: desc(invites.invitedAt)
 
 	// one page of the sent invitations with their team, invitee, and join time

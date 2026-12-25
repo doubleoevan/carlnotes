@@ -14,10 +14,10 @@ import { zValidator } from "@hono/zod-validator"
 import { and, eq, inArray, or, sql } from "drizzle-orm"
 import { type Context, Hono } from "hono"
 import { isAllowed } from "../authorization"
-import { isConnected } from "../connections"
+import { isConnected, loadConnectedUserIds } from "../connections"
 import { type AppEnv, currentUser } from "../currentUser"
 import { toTeamRole } from "../team/members"
-import { hasUserBlock } from "../userBlocks"
+import { hasUserBlock, loadBlockerUserIds } from "../userBlocks"
 import { startUserInviteEmail } from "./emails"
 import { toInvite } from "./invites"
 
@@ -50,7 +50,11 @@ export async function createUserInvite(
 
 	// the recipient's invite-access setting and the sender's connection to them, read once and used twice
 	const isConnectedRecipient = inviteRecipient ? await isConnected(senderUserId, inviteRecipient.id) : false
-	if (inviteRecipient && (await isRejectedByRecipient(inviteRecipient, senderUserId, isConnectedRecipient))) {
+	if (
+		inviteRecipient &&
+		(isInviteRejected(inviteRecipient.inviteAccess, isConnectedRecipient) ||
+			(await hasUserBlock(inviteRecipient.id, senderUserId)))
+	) {
 		return "not-accepting"
 	}
 
@@ -84,17 +88,26 @@ export async function createUserInvite(
 	return inviteStatus.invite
 }
 
-// whether the recipient's invite-access setting, or their block of the sender, rejects the invite. a block rejects in
-// the same words as the setting. the sender never learns of the user block
-async function isRejectedByRecipient(
-	inviteRecipient: InviteRecipient,
-	senderUserId: string,
-	isConnectedRecipient: boolean,
-): Promise<boolean> {
-	if (isInviteRejected(inviteRecipient.inviteAccess, isConnectedRecipient)) {
-		return true
+// the recipients whose invite-access setting, or whose block of the sender, rejects the invite. a block rejects in the
+// same words as the setting. the sender never learns of the user block
+async function loadRejectingUserIds(inviteRecipients: InviteRecipient[], senderUserId: string): Promise<Set<string>> {
+	if (inviteRecipients.length === 0) {
+		return new Set()
 	}
-	return hasUserBlock(inviteRecipient.id, senderUserId)
+
+	// the sender's connections and blocks among the recipients, each in one query
+	const recipientUserIds = inviteRecipients.map((inviteRecipient) => inviteRecipient.id)
+	const [connectedUserIds, blockerUserIds] = await Promise.all([
+		loadConnectedUserIds(senderUserId, recipientUserIds),
+		loadBlockerUserIds(recipientUserIds, senderUserId),
+	])
+	return new Set(
+		inviteRecipients
+			.filter(
+				({ id, inviteAccess }) => isInviteRejected(inviteAccess, connectedUserIds.has(id)) || blockerUserIds.has(id),
+			)
+			.map((inviteRecipient) => inviteRecipient.id),
+	)
 }
 
 // write the user's invite row: an existing pending invite is a no-op
@@ -261,19 +274,28 @@ export async function checkTopicInvitees(
 	const newInvites = inviteEmails.filter((email) => !pendingEmails.has(email) && !declinedEmails.has(email))
 	const reinvitedEmails = inviteEmails.filter((email) => declinedEmails.has(email))
 
-	// each newly invited or re-invited recipient's invite-access setting is checked, and every address resolves for the save
-	const invitedUserIdByEmail = new Map<string, string | null>()
-	for (const email of inviteEmails) {
-		const inviteRecipient = await resolveInviteRecipient({ email })
-		invitedUserIdByEmail.set(email, inviteRecipient?.id ?? null)
-		// only a newly invited or re-invited recipient's setting gates
-		const isNewlyInvited = !pendingEmails.has(email)
-		if (isNewlyInvited && inviteRecipient) {
-			const isConnectedRecipient = await isConnected(senderUserId, inviteRecipient.id)
-			if (await isRejectedByRecipient(inviteRecipient, senderUserId, isConnectedRecipient)) {
-				return { status: "inviteeRejected", email }
-			}
-		}
+	// every address resolves to its account for the save
+	const inviteRecipients: InviteRecipient[] = inviteEmails.length
+		? await db
+				.select({ id: users.id, email: users.email, inviteAccess: users.inviteAccess })
+				.from(users)
+				.where(inArray(users.email, inviteEmails))
+		: []
+	const inviteRecipientByEmail = new Map(
+		inviteRecipients.map((inviteRecipient) => [inviteRecipient.email, inviteRecipient]),
+	)
+	const invitedUserIdByEmail = new Map(
+		inviteEmails.map((email) => [email, inviteRecipientByEmail.get(email)?.id ?? null]),
+	)
+
+	// check only the newly invited and re-invited recipients. return the first rejected address in the list
+	const rejectingUserIds = await loadRejectingUserIds(
+		inviteRecipients.filter(({ email }) => !pendingEmails.has(email)),
+		senderUserId,
+	)
+	const rejectedEmail = inviteEmails.find((email) => rejectingUserIds.has(inviteRecipientByEmail.get(email)?.id ?? ""))
+	if (rejectedEmail) {
+		return { status: "inviteeRejected", email: rejectedEmail }
 	}
 
 	// the whole batch of new and re-invited invitations draws from the computed limit at once

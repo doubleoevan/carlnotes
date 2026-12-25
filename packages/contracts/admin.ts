@@ -1,6 +1,8 @@
 // the admin console contracts: its user, team, and topic subscriber rows, its totals, the mobile minimum versions, the
 // daily spend cutoffs with their settings, and the Inspections section's weeks
 
+import type { OwnerTopic } from "./activity"
+import type { CardsPagePosition } from "./cardPages"
 import type { MobilePlatform } from "./clientTelemetry"
 import type { InspectionKind } from "./enums"
 import type { InspectionStatus, InspectionTrigger } from "./inspections"
@@ -181,6 +183,9 @@ export type AdminInspectionRow = {
 	costCents: number
 }
 
+// one page of a week's Inspections, newest first, and the cursor of the next page, null after the last
+export type AdminInspectionPage = { inspections: AdminInspectionRow[]; nextCursor: string | null }
+
 // the admin-console payload: the users and teams tables with the totals summary, and the Inspections section's weeks,
 // newest first
 export type AdminConsoleResponse = {
@@ -213,6 +218,9 @@ export type AdminUserTotals = {
 	budgetCents: number
 	budgetOverrideCount: number
 }
+
+// one page of a team's topics in the admin table's expandable row, with where the page sits
+export type AdminTeamTopicsPage = { topics: OwnerTopic[] } & CardsPagePosition
 
 // the teams table's totals summary
 export type AdminTeamTotals = {

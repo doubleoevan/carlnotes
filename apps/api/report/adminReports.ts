@@ -4,6 +4,8 @@ import { toAvatarKeyVersion, toAvatarVersion } from "@carlnotes/contracts/avatar
 import type { ReportedSubjectQuery } from "@carlnotes/contracts/payloads"
 import {
 	type AdminReport,
+	type AdminReportsQuery,
+	type AdminReportsResponse,
 	REMOVABLE_REPORT_SUBJECT_KINDS,
 	type ReportResolution,
 	type ReportSubjectKind,
@@ -25,18 +27,14 @@ import { topicPosts } from "@carlnotes/db/schema/topicPosts"
 import { topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
 import { loadTopicImageUrlsByTopic, loadTopicPostImageUrlsByPost } from "@carlnotes/db/topicImages"
-import { and, desc, eq, inArray, isNull } from "drizzle-orm"
-import { alias } from "drizzle-orm/pg-core"
+import { and, eq, inArray, isNull } from "drizzle-orm"
 import type { Context } from "hono"
 import { setAdminBlock } from "../adminBlocks"
 import { publishedAvatarColumns, toPublishedAvatarFromUser } from "../avatars"
 import { toSignedTopicPostBodyImageUrl } from "../topicPost/topicPostBodyImages"
+import { loadOpenReportRows } from "./openReportRows"
 import { removeReportedSubject, removeReportedSubjectImages } from "./removeReportedSubject"
 import { toReportTextHash } from "./reports"
-
-// the reporter and the author, each joined to the report from the users table
-const reporters = alias(users, "reporters")
-const authors = alias(users, "authors")
 
 // the avatar or the images of a reported profile, team, or podcast episode: a published avatar's version, or a podcast
 // episode's own image with its film's poster
@@ -50,13 +48,18 @@ export async function countOpenReports(): Promise<number> {
 }
 
 /**
- * Loads the open reports newest first, each with its subject's avatar or images as they stand, whether Remove has
- * something to take down, and whether its subject is already deleted.
+ * Loads one page of the open reports, each with its subject's avatar or images as they stand, whether Remove has
+ * something to take down, and whether its subject is already deleted, and counts every open report.
  */
-export async function loadOpenReports(): Promise<AdminReport[]> {
-	// the open rows with both people's usernames
-	const reportRows = await loadOpenReportRows()
+export async function loadOpenReports(query: AdminReportsQuery = {}): Promise<AdminReportsResponse> {
+	// count the open reports, then read the page's rows with both people's usernames
+	const openReportCount = await countOpenReports()
+	const reportRows = await loadOpenReportRows(query, openReportCount)
+	return { reports: await toAdminReports(reportRows), openReportCount }
+}
 
+// the console's reports from their rows, with what each subject still has to take down
+async function toAdminReports(reportRows: Awaited<ReturnType<typeof loadOpenReportRows>>): Promise<AdminReport[]> {
 	// which removable subjects still exist, the reported images as they stand, and the avatars and podcast episode
 	// images that Remove alone takes down, read per kind in one query each
 	const [existingSubjectKeys, topicImageUrlsByTopic, topicPostImageUrlsByPost, subjectImagesBySubjectKey] =
@@ -111,32 +114,6 @@ export async function loadOpenReports(): Promise<AdminReport[]> {
 			canAdminBlock: Boolean(reportRow.authorId) && reportRow.authorAdminBlockedAt === null,
 		}
 	})
-}
-
-// the open report rows newest first, each with its reporter and its author
-// biome-ignore lint/nursery/useExplicitReturnType: the query's type is drizzle's generated builder type
-function loadOpenReportRows() {
-	return db
-		.select({
-			id: reports.id,
-			subjectKind: reports.subjectKind,
-			subjectId: reports.subjectId,
-			subjectText: reports.subjectText,
-			subjectPath: reports.subjectPath,
-			reason: reports.reason,
-			createdAt: reports.createdAt,
-			// the two people
-			reporterId: reporters.id,
-			reporterUsername: reporters.username,
-			authorId: authors.id,
-			authorUsername: authors.username,
-			authorAdminBlockedAt: authors.adminBlockedAt,
-		})
-		.from(reports)
-		.innerJoin(reporters, eq(reporters.id, reports.reporterUserId))
-		.leftJoin(authors, eq(authors.id, reports.subjectAuthorUserId))
-		.where(isNull(reports.resolvedAt))
-		.orderBy(desc(reports.createdAt))
 }
 
 // a reported body image's column copy at every size, signed for the admin, who may not be one of its post's readers

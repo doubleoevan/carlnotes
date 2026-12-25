@@ -54,7 +54,7 @@ const { and, count, desc, eq, isNull, ne, sql } = await import("drizzle-orm")
 // the api's own sign-up, topic, scan, and subscribe paths
 const { auth } = await import("../apps/api/auth")
 const { signGateToken } = await import("../apps/api/signupGate")
-const { createTopic } = await import("../apps/api/topic/saveTopic")
+const { createTopic } = await import("../apps/api/topic/createTopic")
 const { runManualScan } = await import("../apps/api/topic/scans")
 const { setTopicSubscription } = await import("../apps/api/topic/subscriptions")
 

@@ -50,7 +50,7 @@ export async function prioritizeRepositories(ownerId: string, repositoryIds: num
 			// number repository priorities from one
 			await tx
 				.update(inspectionRepositories)
-				.set({ repositoryPriority: index + 1 })
+				.set({ repositoryPriority: index + 1, nextInspectionCheckAt: new Date() })
 				.where(and(eq(inspectionRepositories.ownerId, ownerId), eq(inspectionRepositories.githubRepositoryId, id)))
 		}
 		return true

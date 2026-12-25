@@ -1,5 +1,5 @@
-// profile and team topic cards preserve visibility and featured order, and read one page of topics and of published
-// Topic Posts at a time with the counts of the whole list. the podcast episode sections and the person's rank choices
+// profile and team topic cards preserve visibility and featured order, and read one page of topics at a time with the
+// counts of the whole list. the person's rank choices are read a page at a time too, and the podcast episode sections
 // still read every topic
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { CARDS_PAGE_SIZE, TOPIC_TABLE_PAGE_SIZE } from "@carlnotes/contracts/cardPages"
@@ -10,15 +10,13 @@ import { eq, getTableColumns } from "drizzle-orm"
 import * as topicCards from "./home/topicCards"
 import {
 	loadProfileCards,
-	loadProfileTopicPostCards,
+	loadProfileRankChoicesPage,
 	loadProfileTopicRows,
 	loadProfileTopicTableRowPage,
 	loadTeamTopicCardRowPage,
 	toProfileCardTopicFilter,
 	toProfileTableTopicFilter,
 } from "./profileCards"
-import * as topicPostCards from "./topicPost/topicPostCards"
-import type { TopicPostRow } from "./topicPost/topicPosts"
 
 // put the connection pool and the spies back after each test
 afterEach(() => {
@@ -324,24 +322,26 @@ test("signature podcasts show a podcast episode of the twentieth topic, past the
 	expect(visitorCards.profilePodcastEpisodes.map(({ podcastEpisode }) => podcastEpisode.id)).toEqual(["episode-19"])
 })
 
-test("the person's own cards hold every topic as a rank choice past the first page, and another reader's hold none", async () => {
-	// the first page of six of twenty topics, and every topic of the section for the rank choice read
+test("the person's own cards read no topic past the page, and the featured list reads its choices by the page", async () => {
+	// the first page of six of twenty topics, and one choice more than a page holds
 	const sentQueries = stubConnectionPool(({ text }) => {
 		if (text.includes("over ()")) {
 			return toFirstOfTwentyTopicPageRows()
 		}
-		return text.startsWith('select "id", "name"')
-			? Array.from({ length: 20 }, (_, i) => [`topic-${i}`, `Topic ${i}`, true, true])
+		// the choices
+		return text.includes("limit $")
+			? Array.from({ length: 51 }, (_, i) => [`topic-${i}`, `Topic ${i}`, null, i < 2])
 			: []
 	})
-
-	// each topic's card by its id, and no podcast episode
 	spyOn(topicCards, "toTopicCards").mockImplementation(async (topicRows) =>
 		topicRows.map((topicRow) => ({ id: topicRow.id }) as never),
 	)
 	spyOn(topicCards, "loadPodcastEpisodeCards").mockResolvedValue([])
 
-	// the person's read holds six cards and all twenty rank choices
+	// the person's read sends the same queries as a visitor's
+	await loadFirstProfileCards("public", null)
+	const visitorQueryCount = sentQueries.length
+	sentQueries.length = 0
 	const ownCards = await loadProfileCards({
 		topicFilter: toProfileCardTopicFilter({ profileUserId: "user-1", profileReadAccess: "person" }),
 		profileUserId: "user-1",
@@ -349,100 +349,21 @@ test("the person's own cards hold every topic as a rank choice past the first pa
 		topicCardsPage: 0,
 	})
 	expect(ownCards.profileTopics).toHaveLength(CARDS_PAGE_SIZE)
-	expect(ownCards.profileTopicRankChoices?.map(({ id }) => id)).toEqual(
-		Array.from({ length: 20 }, (_, i) => `topic-${i}`),
-	)
+	expect(sentQueries).toHaveLength(visitorQueryCount)
 
-	// a visitor's read holds no rank choices and sends no read for them
-	sentQueries.length = 0
-	expect((await loadFirstProfileCards("public", null)).profileTopicRankChoices).toBeUndefined()
-	expect(sentQueries.some(({ text }) => text.startsWith('select "id", "name"'))).toBe(false)
-})
-
-// the profile order of Topic Posts: the featured ones by their position, then the newest first
-const TOPIC_POST_ORDER_SQL =
-	'order by "topic_posts"."profile_order" is null, "topic_posts"."profile_order" asc, "topic_posts"."published_at" desc'
-
-test("a visitor reads a person's published Topic Posts of public topics alone, and the person reads every one", async () => {
-	const sentQueries = stubConnectionPool(() => [])
-	await loadProfileTopicPostCards("user-1", false)
-	await loadProfileTopicPostCards("user-1", true)
-
-	// both reads take the person's published posts in the profile order, and the first filters on visibility
-	expect(sentQueries[0]?.text).toContain('"topic_posts"."published_at" is not null')
-	expect(sentQueries[0]?.text).toContain('"topic_posts"."author_user_id" = $1')
-	expect(sentQueries[0]?.text).toContain('"topics"."visibility" = $2')
-	expect(sentQueries[0]?.text).toContain(TOPIC_POST_ORDER_SQL)
-	expect(sentQueries[1]?.text).not.toContain('"topics"."visibility" =')
-
-	// a read that names no page reads the first page of six, with the count of every post and of the featured ones
-	for (const sentQuery of sentQueries) {
-		expect(sentQuery.text).toContain("count(*) over ()")
-		expect(sentQuery.text).toContain('count("topic_posts"."profile_order") over ()')
-		expect(sentQuery.text).toMatch(/ limit \$\d+$/)
-		expect(sentQuery.values.at(-1)).toBe(CARDS_PAGE_SIZE)
+	// a page of choices holds fifty in one read, and names the page after it
+	for (const section of ["topics", "posts"] as const) {
+		sentQueries.length = 0
+		const rankChoicesPage = await loadProfileRankChoicesPage("user-1", { section, page: 2 })
+		expect(rankChoicesPage.rankChoices).toHaveLength(50)
+		expect(rankChoicesPage.rankChoices[1]).toEqual({
+			id: "topic-1",
+			name: "Topic 1",
+			topicName: null,
+			isFeatured: true,
+		})
+		expect(rankChoicesPage.nextPage).toBe(3)
+		expect(sentQueries).toHaveLength(1)
+		expect(sentQueries[0]?.values.slice(-2)).toEqual([51, 100])
 	}
-})
-
-test("a profile's Topic Posts are one page: the featured ones, then the rest newest first", async () => {
-	// a row with its topic, its visibility, its profile order, and the day of November it was published. the test reads
-	// only the fields below
-	const toTopicPostRow = (id: string, topicId: string, profileOrder: number | null, day: number): TopicPostRow =>
-		({
-			topicPost: { id, topicId, profileOrder, publishedAt: new Date(Date.UTC(2026, 10, day)) },
-			topic: { id: topicId, visibility: topicId === "topic-a" ? "public" : "private" },
-		}) as TopicPostRow
-
-	// the rows in the profile order: the featured post, then the rest newest first
-	spyOn(topicPostCards, "loadProfileOrderTopicPostPage").mockResolvedValue({
-		position: { page: 0, totalCount: 4 },
-		featuredCount: 1,
-		rows: [
-			toTopicPostRow("post-a-featured", "topic-a", 1, 1),
-			toTopicPostRow("post-a-new", "topic-a", null, 9),
-			toTopicPostRow("post-b-new", "topic-b", null, 8),
-			toTopicPostRow("post-b-old", "topic-b", null, 2),
-		],
-	})
-	spyOn(topicPostCards, "toTopicPostCards").mockImplementation(async (topicPostRows) =>
-		topicPostRows.map(
-			({ topicPost }) => ({ id: topicPost.id, publishedAt: topicPost.publishedAt?.toISOString() ?? null }) as never,
-		),
-	)
-	const profileTopicPostCards = await loadProfileTopicPostCards("user-1", true)
-
-	// every post of the page in the order read, each with whether its topic is public, and the featured one counted
-	expect(
-		profileTopicPostCards.profileTopicPosts.map((topicPostCard) => [topicPostCard.id, topicPostCard.isTopicPublic]),
-	).toEqual([
-		["post-a-featured", true],
-		["post-a-new", true],
-		["post-b-new", false],
-		["post-b-old", false],
-	])
-	expect(profileTopicPostCards.pinnedTopicPostCount).toBe(1)
-	expect(profileTopicPostCards).not.toHaveProperty("topicPosts")
-})
-
-test("a profile counts featured Topic Posts beyond its first page", async () => {
-	// fourteen featured posts and six more, all on one topic
-	const topicPostRows = Array.from({ length: 20 }, (_, i) => ({
-		topicPost: { id: `post-${i}`, topicId: "topic-a", profileOrder: i < 14 ? i + 1 : null, publishedAt: new Date() },
-		topic: { id: "topic-a", visibility: "public" },
-	})) as TopicPostRow[]
-	const loadRowsSpy = spyOn(topicPostCards, "loadProfileOrderTopicPostPage").mockResolvedValue({
-		rows: topicPostRows.slice(0, 6),
-		position: { page: 0, totalCount: 20 },
-		featuredCount: 14,
-	})
-	spyOn(topicPostCards, "toTopicPostCards").mockImplementation(async (rows) =>
-		rows.map(({ topicPost }) => ({ id: topicPost.id }) as never),
-	)
-
-	// a visitor sees six cards and the full counts
-	const profileTopicPostCards = await loadProfileTopicPostCards("user-1", false, 0)
-	expect(profileTopicPostCards.profileTopicPosts).toHaveLength(6)
-	expect(profileTopicPostCards.profileTopicPostsPage?.totalCount).toBe(20)
-	expect(profileTopicPostCards.pinnedTopicPostCount).toBe(14)
-	expect(loadRowsSpy).toHaveBeenCalledTimes(1)
 })

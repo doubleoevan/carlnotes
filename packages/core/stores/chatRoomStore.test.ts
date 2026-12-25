@@ -2,7 +2,14 @@
 
 import { expect, test } from "bun:test"
 import type { ChatMention, ChatRoom } from "@carlnotes/contracts/chat"
-import { markChatRoomOpened, setChatRooms, toChatRooms, toFirstChatMention } from "./chatRoomStore"
+import {
+	addChatRooms,
+	markChatRoomOpened,
+	setChatRooms,
+	toChatRooms,
+	toFirstChatMention,
+	toNextChatRoomsCursor,
+} from "./chatRoomStore"
 
 // one waiting chat mention, which is what a badge counts
 const CHAT_MENTION: ChatMention = {
@@ -40,6 +47,18 @@ test("the topic rooms and the team rooms cover every room exactly once", () => {
 	const topicMentions = chatRooms.flatMap((chatRoom) => (chatRoom.topicId === null ? [] : chatRoom.chatMentions))
 	const teamMentions = chatRooms.flatMap((chatRoom) => (chatRoom.topicId === null ? chatRoom.chatMentions : []))
 	expect(topicMentions.length + teamMentions.length).toBe(chatRooms.flatMap((chatRoom) => chatRoom.chatMentions).length)
+})
+
+// the list names each team's members once, on the team's own chat room of the first page
+test("an older page adds its rooms once, with the members of their team", () => {
+	const chatRoomMembers = [{ userId: "user-1", username: "ana", avatarSource: null, avatarVersion: null }]
+	setChatRooms([{ ...TEAM_ROOM, chatRoomMembers, additionalMemberCount: 3 }, TOPIC_ROOM], { nextCursor: "older" })
+	addChatRooms([TOPIC_ROOM, { ...TOPIC_ROOM, topicId: "topic-2" }], null)
+
+	// the chat room on both pages stays once, and the older one lists the team's members
+	expect(toChatRooms().map((chatRoom) => chatRoom.topicId)).toEqual([null, "topic-1", "topic-2"])
+	expect(toChatRooms().at(-1)).toMatchObject({ chatRoomMembers, additionalMemberCount: 3 })
+	expect(toNextChatRoomsCursor()).toBeNull()
 })
 
 // the badge loads the earliest mention, so reading forward passes every later one in order

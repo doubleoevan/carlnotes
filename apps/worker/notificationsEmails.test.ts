@@ -2,18 +2,20 @@
 // quiet day recorded once, what an email covers, the activity a recipient may read, and a rejected send that gives its
 // day back
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
-import * as authorization from "@carlnotes/db/authorization"
 import { restoreConnectionPool, type SentQuery, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import * as findingPermissions from "@carlnotes/db/findingPermissions"
 import * as quotas from "@carlnotes/db/quotas"
 import * as topicPermissions from "@carlnotes/db/topicPermissions"
+import * as topicViewAccess from "@carlnotes/db/topicViewAccess"
 import * as email from "@carlnotes/emails/email"
 import * as notificationsEmail from "@carlnotes/emails/notifications-email"
 import * as notificationRows from "./notificationsEmailRows"
 import { sendDayNotificationsEmails, sendNotificationsEmails } from "./notificationsEmails"
 import {
+	MENTION_READ,
 	NO_TOPIC_POST,
 	NOW,
+	ONE_ITEM_COUNT,
 	stubSweepRows,
 	TODAY,
 	toActivityRow,
@@ -27,10 +29,10 @@ function findSendInserts(sentQueries: SentQuery[]): SentQuery[] {
 }
 
 // the mailer, which accepts every send unless a case says otherwise
-let sendEmail: ReturnType<typeof spyOn<typeof email, "sendEmail">>
+let sendIdempotentEmailCall: ReturnType<typeof spyOn<typeof email, "sendIdempotentEmailCall">>
 beforeEach(() => {
 	Bun.env.BETTER_AUTH_SECRET ??= "test-secret"
-	sendEmail = spyOn(email, "sendEmail").mockResolvedValue(true)
+	sendIdempotentEmailCall = spyOn(email, "sendIdempotentEmailCall").mockResolvedValue({ outcome: "accepted" })
 })
 
 // put the mailer and the connection pool back after each test
@@ -43,7 +45,7 @@ test("nothing is read or sent before the send hour", async () => {
 	const sentQueries = stubSweepRows({ reactionRows: [toReactionRow("roastfan")] })
 	expect(await sendNotificationsEmails(new Date("2026-11-06T14:59:00Z"))).toBe(0)
 	expect(sentQueries).toHaveLength(0)
-	expect(sendEmail).not.toHaveBeenCalled()
+	expect(sendIdempotentEmailCall).not.toHaveBeenCalled()
 })
 
 test("a reaction and a comment make one email that names both, with the day's row written first", async () => {
@@ -54,8 +56,8 @@ test("a reaction and a comment make one email that names both, with the day's ro
 	expect(await sendDayNotificationsEmails(NOW)).toBe(1)
 
 	// one email to the owner, newest first, with the unsubscribe headers
-	expect(sendEmail).toHaveBeenCalledTimes(1)
-	const [message] = sendEmail.mock.calls[0] ?? []
+	expect(sendIdempotentEmailCall).toHaveBeenCalledTimes(1)
+	const [message] = sendIdempotentEmailCall.mock.calls[0]?.[0].messages ?? []
 	expect(message?.to).toBe("owner@example.com")
 	expect(message?.subject).toBe("Carl left you a note: 1 hot take, 2 reactions")
 	expect(message?.emailKind).toBe("notifications")
@@ -79,7 +81,7 @@ test("a reaction and a comment make one email that names both, with the day's ro
 test("a quiet day sends nothing, and is recorded so the day's later sweeps read that person no more", async () => {
 	const sentQueries = stubSweepRows({})
 	expect(await sendDayNotificationsEmails(NOW)).toBe(0)
-	expect(sendEmail).not.toHaveBeenCalled()
+	expect(sendIdempotentEmailCall).not.toHaveBeenCalled()
 
 	// one insert records the day as quiet for the person, with the time of the check
 	const [quietDayInsert, ...otherInserts] = findSendInserts(sentQueries)
@@ -96,7 +98,7 @@ test("a quiet day sends nothing, and is recorded so the day's later sweeps read 
 test("a second sweep the same day sends nothing", async () => {
 	const sentQueries = stubSweepRows({ reactionRows: [toReactionRow("roastfan")], hasRowToday: true })
 	expect(await sendDayNotificationsEmails(NOW)).toBe(0)
-	expect(sendEmail).not.toHaveBeenCalled()
+	expect(sendIdempotentEmailCall).not.toHaveBeenCalled()
 
 	// the database leaves out a user with a row today, an email's or a quiet day's
 	const recipientsQuery = sentQueries.find((sentQuery) => sentQuery.text.includes('from "users"'))
@@ -117,7 +119,7 @@ test("a quiet day is not an email: the next day's email covers everything after 
 	expect(await sendDayNotificationsEmails(NOW)).toBe(1)
 
 	// both comments are after the last email, so the quiet day between them and today hides neither
-	const [message] = sendEmail.mock.calls[0] ?? []
+	const [message] = sendIdempotentEmailCall.mock.calls[0]?.[0].messages ?? []
 	expect(message?.plainTextContent).toContain("two days old")
 	expect(message?.plainTextContent).toContain("last night")
 
@@ -139,7 +141,7 @@ test("a first email reaches back to the last quiet day's check", async () => {
 	expect(await sendDayNotificationsEmails(NOW)).toBe(1)
 
 	// the reaction after the check is mailed, and the one before it, which the check already read, is not
-	const [message] = sendEmail.mock.calls[0] ?? []
+	const [message] = sendIdempotentEmailCall.mock.calls[0]?.[0].messages ?? []
 	expect(message?.plainTextContent).toContain("roastfan reacted")
 	expect(message?.plainTextContent).not.toContain("latte reacted")
 })
@@ -147,7 +149,7 @@ test("a first email reaches back to the last quiet day's check", async () => {
 test("a row that another sweep took first sends nothing", async () => {
 	stubSweepRows({ reactionRows: [toReactionRow("roastfan")], isDayFree: false })
 	expect(await sendDayNotificationsEmails(NOW)).toBe(0)
-	expect(sendEmail).not.toHaveBeenCalled()
+	expect(sendIdempotentEmailCall).not.toHaveBeenCalled()
 })
 
 test("an email covers only what happened since the last one", async () => {
@@ -157,7 +159,7 @@ test("an email covers only what happened since the last one", async () => {
 		lastActivityEndAt: new Date(NOW.getTime() - 120 * 60_000),
 	})
 	expect(await sendDayNotificationsEmails(NOW)).toBe(1)
-	const [message] = sendEmail.mock.calls[0] ?? []
+	const [message] = sendIdempotentEmailCall.mock.calls[0]?.[0].messages ?? []
 	expect(message?.plainTextContent).toContain("new words")
 	expect(message?.plainTextContent).not.toContain("old words")
 })
@@ -183,6 +185,7 @@ test("activity on someone else's Topic needs the Finding or the Topic to be read
 		null,
 		null,
 		...NO_TOPIC_POST,
+		ONE_ITEM_COUNT,
 	]
 	const mentionRows = [
 		toOtherTopicRow("roastfan", "finding-1", "topic-2"),
@@ -192,7 +195,7 @@ test("activity on someone else's Topic needs the Finding or the Topic to be read
 
 	// the recipient's mentions
 	stubConnectionPool(({ text }) => {
-		if (text.includes('from "comment_mentions"')) {
+		if (text.includes(MENTION_READ)) {
 			return mentionRows
 		}
 
@@ -204,15 +207,17 @@ test("activity on someone else's Topic needs the Finding or the Topic to be read
 	})
 
 	// the Finding is closed to the recipient, and the Topic is open
-	const isTopicFindingVisible = spyOn(findingPermissions, "isTopicFindingVisible").mockResolvedValue(false)
-	const isAllowed = spyOn(authorization, "isAllowed").mockResolvedValue(true)
+	const loadVisibleTopicFindingIds = spyOn(findingPermissions, "loadVisibleTopicFindingIds").mockResolvedValue(
+		new Set(),
+	)
+	const loadViewableTopicIds = spyOn(topicViewAccess, "loadViewableTopicIds").mockResolvedValue(new Set(["topic-3"]))
 
 	// only the Topic's comment is mailed, and each visibility is read once
 	expect(await sendDayNotificationsEmails(NOW)).toBe(1)
-	expect(isTopicFindingVisible).toHaveBeenCalledTimes(1)
-	expect(isAllowed).toHaveBeenCalledTimes(1)
-	expect(sendEmail.mock.calls[0]?.[0].plainTextContent).toContain("cupper")
-	expect(sendEmail.mock.calls[0]?.[0].plainTextContent).not.toContain("roastfan")
+	expect(loadVisibleTopicFindingIds.mock.calls).toEqual([["mentioned-1", ["finding-1"]]])
+	expect(loadViewableTopicIds.mock.calls).toEqual([["mentioned-1", ["topic-3"]]])
+	expect(sendIdempotentEmailCall.mock.calls[0]?.[0].messages[0]?.plainTextContent).toContain("cupper")
+	expect(sendIdempotentEmailCall.mock.calls[0]?.[0].messages[0]?.plainTextContent).not.toContain("roastfan")
 })
 
 test("a Podcast Episode published before the recipient's subscription activated stays out of the email", async () => {
@@ -236,6 +241,7 @@ test("a Podcast Episode published before the recipient's subscription activated 
 		1,
 		publishedAt,
 		...NO_TOPIC_POST,
+		ONE_ITEM_COUNT,
 	]
 	const mentionRows = [
 		toPodcastEpisodeRow("roastfan", "podcast-episode-old", new Date("2026-01-01T00:00:00Z")),
@@ -244,7 +250,7 @@ test("a Podcast Episode published before the recipient's subscription activated 
 
 	// the recipient's mentions
 	stubConnectionPool(({ text }) => {
-		if (text.includes('from "comment_mentions"')) {
+		if (text.includes(MENTION_READ)) {
 			return mentionRows
 		}
 
@@ -256,21 +262,26 @@ test("a Podcast Episode published before the recipient's subscription activated 
 	})
 
 	// the Topic is open, and the recipient's subscription activated between the two Podcast Episodes
-	spyOn(authorization, "isAllowed").mockResolvedValue(true)
+	spyOn(topicViewAccess, "loadViewableTopicIds").mockResolvedValue(new Set(["topic-2"]))
 	spyOn(quotas, "loadUserAccess").mockResolvedValue({ isAdmin: false } as Awaited<
 		ReturnType<typeof quotas.loadUserAccess>
 	>)
-	spyOn(topicPermissions, "topicSubscriptionStartDate").mockResolvedValue(new Date("2026-06-01T00:00:00Z"))
+	spyOn(topicPermissions, "loadTopicSubscriptionStartDates").mockResolvedValue(
+		new Map([["topic-2", new Date("2026-06-01T00:00:00Z")]]),
+	)
 
 	// only the later Podcast Episode's mention reaches the email
 	expect(await sendDayNotificationsEmails(NOW)).toBe(1)
-	const plainTextContent = sendEmail.mock.calls[0]?.[0].plainTextContent
+	const plainTextContent = sendIdempotentEmailCall.mock.calls[0]?.[0].messages[0]?.plainTextContent
 	expect(plainTextContent).toContain("cupper")
 	expect(plainTextContent).not.toContain("roastfan")
 })
 
 test("a rejected send gives the day back for the next sweep", async () => {
-	sendEmail.mockResolvedValue(false)
+	sendIdempotentEmailCall.mockResolvedValue({
+		outcome: "rejected",
+		failure: { httpStatus: 422, resendError: "validation_error" },
+	})
 	const sentQueries = stubSweepRows({ reactionRows: [toReactionRow("roastfan")] })
 	expect(await sendDayNotificationsEmails(NOW)).toBe(0)
 	const deleteQuery = sentQueries.find((sentQuery) =>
@@ -306,7 +317,7 @@ test("a render that throws takes no day and fails nothing else", async () => {
 	expect(sentQueries.some((sentQuery) => sentQuery.text.startsWith('insert into "notifications_email_sends"'))).toBe(
 		false,
 	)
-	expect(sendEmail).not.toHaveBeenCalled()
+	expect(sendIdempotentEmailCall).not.toHaveBeenCalled()
 })
 
 test("the sweep step imports no model call", async () => {
@@ -335,7 +346,7 @@ test("the sweep reads activity for at most a thousand recipients at a time", asy
 
 	// every quiet recipient is counted once
 	expect(await sendDayNotificationsEmails(NOW)).toBe(0)
-	expect(activity.mock.calls.map(([, ids]) => ids.length)).toEqual([1000, 1000, 100])
+	expect(activity.mock.calls.map(([{ recipientStarts }]) => recipientStarts.length)).toEqual([1000, 1000, 100])
 })
 
 test("a recipient's access is read once however many Podcast Episodes their activity names", async () => {
@@ -359,12 +370,13 @@ test("a recipient's access is read once however many Podcast Episodes their acti
 		1,
 		new Date("2026-11-01T00:00:00Z"),
 		...NO_TOPIC_POST,
+		ONE_ITEM_COUNT,
 	]
 	const mentionRows = ["podcast-episode-1", "podcast-episode-2", "podcast-episode-3"].map(toPodcastEpisodeRow)
 
 	// the real permission reads, answered from a recipient with a subscription since June
 	const sentQueries = stubConnectionPool(({ text }) => {
-		if (text.includes('from "comment_mentions"')) {
+		if (text.includes(MENTION_READ)) {
 			return mentionRows
 		}
 
@@ -376,9 +388,14 @@ test("a recipient's access is read once however many Podcast Episodes their acti
 			return [["user", "free", null, null, null]]
 		}
 
+		// the Topic is open to them, with no role on it
+		if (text.startsWith('select "id" from "topics"')) {
+			return text.includes('"inspection_kind"') ? [["topic-2"]] : []
+		}
+
 		// an active subscription, which activated in June
-		if (text.includes('from "subscriptions"')) {
-			return text.includes("min(") ? [["topic-2", "2026-06-01T00:00:00Z"]] : [["subscription-1"]]
+		if (text.includes("min(")) {
+			return [["topic-2", "2026-06-01T00:00:00Z"]]
 		}
 
 		// the day's row
@@ -388,10 +405,12 @@ test("a recipient's access is read once however many Podcast Episodes their acti
 	// every Podcast Episode published after the subscription, so one email
 	expect(await sendDayNotificationsEmails(NOW)).toBe(1)
 
-	// one access read and one team role read for the recipient
+	// one access read and one role read for the recipient, and no read that repeats for a Podcast Episode
 	const accessReads = sentQueries.filter(({ text }) => text.startsWith('select "role", "plan"'))
-	const teamRoleReads = sentQueries.filter(({ text }) => text.startsWith('select "role" from "team_members"'))
+	const roleReads = sentQueries.filter(
+		({ text }) => text.startsWith('select "id" from "topics"') && !text.includes('"inspection_kind"'),
+	)
 	expect(accessReads).toHaveLength(1)
-	expect(teamRoleReads).toHaveLength(1)
-	expect(sentQueries).toHaveLength(21)
+	expect(roleReads).toHaveLength(1)
+	expect(sentQueries).toHaveLength(14)
 })

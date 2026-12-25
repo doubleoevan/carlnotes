@@ -70,8 +70,8 @@ const meta = {
 		mocked(fetchAdminInspectionCalls).mockResolvedValue({ calls: [], hasMore: false })
 
 		// include a deleted topic in the first week
-		mocked(fetchAdminInspections).mockImplementation(async (inspectionWeek) =>
-			Array.from({ length: inspectionWeek.inspectionCount }, (_, i) => ({
+		mocked(fetchAdminInspections).mockImplementation(async (inspectionWeek) => ({
+			inspections: Array.from({ length: inspectionWeek.inspectionCount }, (_, i) => ({
 				id: `inspection-${i}`,
 				topicName: i === 0 ? "Coffee" : null,
 				startedAt: `${inspectionWeek.weekStart}T08:15:00Z`,
@@ -80,7 +80,8 @@ const meta = {
 				status: i === 0 ? ("succeeded" as const) : ("failed" as const),
 				costCents: i === 0 ? inspectionWeek.costCents : 0,
 			})),
-		)
+			nextCursor: null,
+		}))
 	},
 } satisfies Meta<typeof InspectionWeeksTable>
 

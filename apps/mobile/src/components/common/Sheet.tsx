@@ -34,12 +34,21 @@ export type SheetProps = {
 	onClose: () => void
 	triggerRef?: RefObject<ComponentRef<typeof View> | null>
 	hasHighlightedScrollIndicator?: boolean
+	// what scrolling to the end of the content does, such as loading more of a list
+	onEndReached?: () => void
 }
 
 /**
  * Presents a themed, dismissible native sheet with safe insets and focus return.
  */
-export function Sheet({ title, children, onClose, triggerRef, hasHighlightedScrollIndicator = false }: SheetProps) {
+export function Sheet({
+	title,
+	children,
+	onClose,
+	triggerRef,
+	hasHighlightedScrollIndicator = false,
+	onEndReached,
+}: SheetProps) {
 	// present once and let Android Back dismiss before navigating the screen
 	const sheetRef = useRef<BottomSheetModal>(null)
 	const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null)
@@ -114,7 +123,13 @@ export function Sheet({ title, children, onClose, triggerRef, hasHighlightedScro
 				persistentScrollbar
 				indicatorStyle={colorMode === "dark" ? "white" : "black"}
 				onLayout={(event) => setViewportHeight(event.nativeEvent.layout.height)}
-				onScroll={(event) => scrollOffset.setValue(event.nativeEvent.contentOffset.y)}
+				onScroll={({ nativeEvent: { contentOffset, layoutMeasurement, contentSize } }) => {
+					scrollOffset.setValue(contentOffset.y)
+					// at most one more screen of content is left below
+					if (contentOffset.y + layoutMeasurement.height * 2 >= contentSize.height) {
+						onEndReached?.()
+					}
+				}}
 				onScrollBeginDrag={scrollHandlers.onScrollBeginDrag}
 				onScrollEndDrag={scrollHandlers.onScrollEndDrag}
 				onMomentumScrollEnd={scrollHandlers.onMomentumScrollEnd}

@@ -1,5 +1,6 @@
 // the edge purge by cache tag, which the api and the worker both send after a public write
 
+import { toChunks } from "@carlnotes/contracts/arrays"
 import type { DashboardSubject } from "@carlnotes/contracts/dashboards"
 import { reportError } from "./monitoring"
 
@@ -17,6 +18,9 @@ export type EdgePurgeResult =
 	| { status: "purged" }
 	| { status: "skipped" }
 	| { status: "failed"; reason: string; deferredRetryWaitMs?: number }
+
+// how many tags Cloudflare takes in one purge request
+const PURGE_TAG_LIMIT = 30
 
 // how long one purge request may take before it counts as failed
 const PURGE_TIMEOUT_MS = 10_000
@@ -169,8 +173,8 @@ function toPurgeRetryWaitMs(retryAfter: string | null): number {
 }
 
 /**
- * Purges the tags from the edge in one request after a write or a deletion, reporting a failed purge and logging a
- * skipped one. A rate-limited purge waits out its Retry-After before this returns.
+ * Purges the tags from the edge after a write or a deletion, a request per 30 tags, reporting a failed purge and
+ * logging a skipped one. A rate-limited purge waits out its Retry-After before this returns.
  */
 export function purgeEdgeCacheTagsAndWait(...cacheTags: string[]): Promise<void> {
 	return purgeAndReport({ cacheTags, isRetryDeferred: false })
@@ -205,14 +209,15 @@ const RETRY_DEADLINE_SLACK_MS = 1_000
 // the tags of one purge, and whether a rate-limited purge's retry runs in the background
 type PurgeAndReportOptions = { cacheTags: string[]; isRetryDeferred: boolean }
 
-// purge the tags with the settings read from the environment, then report a failure and log a skip
+// purge the tags, as many at a time as one request takes. no tags have nothing to purge
 async function purgeAndReport({ cacheTags, isRetryDeferred }: PurgeAndReportOptions): Promise<void> {
-	// no tags have nothing to purge
-	if (cacheTags.length === 0) {
-		return
+	for (const cacheTagChunk of toChunks(cacheTags, PURGE_TAG_LIMIT)) {
+		await purgeTagChunkAndReport({ cacheTags: cacheTagChunk, isRetryDeferred })
 	}
+}
 
-	// send the purge with the settings read from the environment
+// purge one request's tags with the settings read from the environment, then report a failure and log a skip
+async function purgeTagChunkAndReport({ cacheTags, isRetryDeferred }: PurgeAndReportOptions): Promise<void> {
 	const edgePurgeSettings = { zoneId: Bun.env.CLOUDFLARE_ZONE_ID, apiToken: Bun.env.CLOUDFLARE_API_TOKEN }
 	const edgePurgeResult = await purgeEdgeCacheTags({ ...edgePurgeSettings, tags: cacheTags, isRetryDeferred })
 

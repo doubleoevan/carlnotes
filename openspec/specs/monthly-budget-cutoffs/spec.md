@@ -170,15 +170,15 @@ rules.
 - **THEN** the Scan is saved and emailed as usual, and no Podcast Episode is recorded for it
 
 ### Requirement: Daily Topics scan weekly past the daily Scans cutoff
-The daily Scans cutoff SHALL sit where the rest of the budget only covers the daily Scans left this month: one minus
-the cost of those Scans over the budget, never below zero. That cost SHALL be the user's daily Topics within their daily
+The daily Scans cutoff SHALL sit where the rest of the budget only covers the daily Scans left this month: one minus the
+cost of those Scans over the budget, never below zero. That cost SHALL be the user's daily Topics within their daily
 topic limit, at the mean cost of the user's latest 20 succeeded Scans that were not started by hand or at the average
 Scan cost without any, each daily Topic for each day until the next month starts and each weekdays Topic for each
-weekday. A user with no daily Topics SHALL have no such
-cutoff. Past it, the scheduled sweep SHALL skip a daily or weekdays Topic that has a Scan that succeeded in the past
-seven days, and count it as skipped past the daily Scans cutoff. The sweep MAY act on an owner's cutoff result read up
-to an hour earlier in the same UTC month. An owner whose cutoff cannot be read SHALL be reported, and their Topics SHALL
-scan daily, still stopped by the spent budget check that the sweep runs for every owner.
+weekday. A user with no daily Topics SHALL have no such cutoff. Past it, the scheduled sweep SHALL skip a daily or
+weekdays Topic that has a Scan that succeeded in the past seven days, and count it as skipped past the daily Scans
+cutoff. The sweep MAY act on an owner's cutoff result read up to an hour earlier in the same UTC month. The cutoffs of a
+page's owners SHALL be read together. A failed read SHALL be reported once, and the daily Topics of every owner in it
+SHALL scan daily, still stopped by the spent budget check that the sweep runs for every owner.
 
 #### Scenario: Past the cutoff, a daily Topic that scanned this week waits
 - **GIVEN** a daily Topic that scanned three days ago, whose owner's spend is past the daily Scans cutoff
@@ -199,6 +199,11 @@ scan daily, still stopped by the spent budget check that the sweep runs for ever
 - **GIVEN** a plus user with three daily Topics at a mean of 8 cents a Scan
 - **WHEN** the cutoff is read on October 20, with twelve days left
 - **THEN** it sits at about 81 percent of the budget, and later in the month it sits higher
+
+#### Scenario: A failed cutoff read lets the page scan
+
+- **WHEN** the read of a page's cutoffs fails
+- **THEN** the failure is reported once, and the page's daily Topics scan as if no owner had passed their cutoff
 
 ### Requirement: Manual Scans pause at the manual Scans cutoff
 Past the manual Scans cutoff and short of the whole budget, a manual Scan SHALL be rejected with a 402 and the label

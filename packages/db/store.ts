@@ -28,7 +28,7 @@ export {
 	toTopicPostDiscussionSpeechKey,
 } from "./storedObjectKeys"
 
-// how many keys one insert records, and how many objects are deleted at once
+// how many keys one write of the pending rows names, and how many objects are deleted at once
 const PENDING_OBJECT_DELETION_BATCH_SIZE = 500
 const OBJECT_DELETE_CONCURRENCY = 10
 
@@ -121,22 +121,38 @@ export function toStoredObjectKeys(rows: { objectKey: string | null }[]): string
  * try time pushed back. A failed pending row write is logged, and nothing is thrown.
  */
 export async function deleteStoredObject(objectKey: string): Promise<boolean> {
-	// delete the object, keeping a failure for the pending row
-	let deleteError: unknown = null
-	try {
-		await requestStorage("delete", () => objectBucket().delete(objectKey))
-	} catch (error) {
-		console.error(`stored object delete failed for ${objectKey}`, error)
-		deleteError = error
+	return (await deleteStoredObjectBatch([objectKey])).size === 0
+}
+
+/**
+ * Deletes one batch of stored objects a few at a time, with one pending row write for every success and one for every
+ * failure. Returns the keys whose delete failed.
+ */
+export async function deleteStoredObjectBatch(objectKeys: string[]): Promise<Set<string>> {
+	// delete each object, keeping each failure for its pending row
+	const lastErrorByKey = new Map<string, string>()
+
+	// one failed delete leaves the others running
+	await runWithConcurrency(objectKeys, OBJECT_DELETE_CONCURRENCY, async (objectKey) => {
+		try {
+			await requestStorage("delete", () => objectBucket().delete(objectKey))
+		} catch (error) {
+			console.error(`stored object delete failed for ${objectKey}`, error)
+			lastErrorByKey.set(objectKey, (error instanceof Error ? error.message : String(error)).slice(0, 500))
+		}
+	})
+
+	// write both outcomes to the pending rows, and log a failed write
+	const deletedKeys = objectKeys.filter((objectKey) => !lastErrorByKey.has(objectKey))
+	const outcomeWrites = [clearPendingObjectDeletions(deletedKeys), saveObjectDeletionFailures(lastErrorByKey)]
+	for (const outcomeWrite of await Promise.allSettled(outcomeWrites)) {
+		if (outcomeWrite.status === "rejected") {
+			console.error(`pending object deletion write failed for ${objectKeys.length} keys`, outcomeWrite.reason)
+		}
 	}
 
-	// write the outcome to the pending row, and log a failed write
-	try {
-		await savePendingObjectDeletionOutcome(objectKey, deleteError)
-	} catch (error) {
-		console.error(`pending object deletion write failed for ${objectKey}`, error)
-	}
-	return deleteError === null
+	// return the keys whose delete failed
+	return new Set(lastErrorByKey.keys())
 }
 
 // a stored object as a listing returns it: its key, and when it was last written, if the listing says
@@ -196,7 +212,9 @@ export async function deleteListedStoredObjects(objectKeys: string[]): Promise<s
  * Deletes stored objects a few at a time, without rejecting. A failed delete is logged and written to its pending row.
  */
 export async function deleteStoredObjects(objectKeys: string[]): Promise<void> {
-	await runWithConcurrency(objectKeys, OBJECT_DELETE_CONCURRENCY, deleteStoredObject)
+	for (const objectKeyBatch of toChunks(objectKeys, PENDING_OBJECT_DELETION_BATCH_SIZE)) {
+		await deleteStoredObjectBatch(objectKeyBatch)
+	}
 }
 
 /**
@@ -233,25 +251,23 @@ export async function deletePendingStoredObjects(objectKeys: string[], handle: D
 	})
 }
 
-// clear the pending row of a deleted object, or raise a pending key's attempt count, save the failure, and push the
-// next try back by a doubling delay up to a day
-async function savePendingObjectDeletionOutcome(objectKey: string, deleteError: unknown): Promise<void> {
-	// clear the pending row of a deleted object
-	if (deleteError === null) {
-		await clearPendingObjectDeletion(objectKey)
+// raise each failed key's attempt count, save its failure, and push its next try back by a doubling delay up to a day
+async function saveObjectDeletionFailures(lastErrorByKey: Map<string, string>): Promise<void> {
+	if (lastErrorByKey.size === 0) {
 		return
 	}
 
-	// save the failure and push back the next try
-	const lastError = (deleteError instanceof Error ? deleteError.message : String(deleteError)).slice(0, 500)
+	// one update for every key, each with its own error
+	const failureRows = [...lastErrorByKey].map(([objectKey, lastError]) => sql`(${objectKey}, ${lastError})`)
 	await db
 		.update(pendingObjectDeletions)
 		.set({
 			attemptCount: sql`${pendingObjectDeletions.attemptCount} + 1`,
-			lastError,
+			lastError: sql`failures.last_error`,
 			nextTryAt: sql`now() + make_interval(mins => least(power(2, ${pendingObjectDeletions.attemptCount} + 1), 1440)::integer)`,
 		})
-		.where(eq(pendingObjectDeletions.objectKey, objectKey))
+		.from(sql`(values ${sql.join(failureRows, sql`, `)}) as failures(object_key, last_error)`)
+		.where(sql`${pendingObjectDeletions.objectKey} = failures.object_key`)
 }
 
 // whether a stored object exists

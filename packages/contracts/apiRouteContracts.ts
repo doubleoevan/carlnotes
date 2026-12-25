@@ -55,6 +55,7 @@ export const API_ROUTE_HELPERS: readonly string[] = [
 	"chatClient.toChatRejection",
 	"clientWrite.showFailedWrite",
 	"clientWrite.WRITE_FAILED_TEXT",
+	"pendingWork.sendUntilDone",
 	"topicUpdatesClient.addTopicUpdatesWriteListener",
 	"topicUpdatesClient.notifyTopicUpdatesWrite",
 	"podcastEpisodeClient.isPodcastEpisodeAccessDenied",

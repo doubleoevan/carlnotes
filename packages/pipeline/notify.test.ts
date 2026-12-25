@@ -84,17 +84,21 @@ function toSubscriberRows(count: number): unknown[][] {
 	return Array.from({ length: count }, (_, index) => [`user-${index + 1}`, `user${index + 1}@example.com`])
 }
 
-// the plan leaves out whoever the Scan's email already reached and any address Resend would reject
-test("a plan leaves out recorded recipients and unsendable addresses, and reports the drop", async () => {
+// the plan's read leaves out whoever the Scan's email already reached, and the plan drops any address Resend would
+// reject
+test("a plan reads only unsent recipients, drops unsendable addresses, and reports the drop", async () => {
 	const reportErrorSpy = spyOn(monitoring, "reportError").mockImplementation(() => {})
-	stubDatabase([
-		{ sqlPattern: /from "scans"/, rows: [SUCCEEDED_SCAN_TOPIC_ROW] },
-		{ sqlPattern: /from "subscriptions"/, rows: [...toSubscriberRows(3), ["user-4", "not-an-address"]] },
-		{ sqlPattern: /from "topic_email_sends"/, rows: [["user-2"]] },
-	])
+	const sentQueries = stubConnectionPool(({ text }) => {
+		if (text.includes('from "scans"')) {
+			return [SUCCEEDED_SCAN_TOPIC_ROW]
+		}
+		return [...toSubscriberRows(2), ["user-4", "not-an-address"]]
+	})
 
-	// one batch of the two who remain, and a report that one address was dropped
-	expect(await planTopicScanEmail("scan-1")).toEqual([["user-1", "user-3"]])
+	// one batch of the two at sendable addresses, and a report that one address was dropped
+	expect(await planTopicScanEmail("scan-1")).toEqual([["user-1", "user-2"]])
+	expect(sentQueries.at(-1)?.text).toContain('not exists (select 1 from "topic_email_sends"')
+	expect(sentQueries.at(-1)?.values).toContain("scan-1")
 	expect(reportErrorSpy).toHaveBeenCalledWith(expect.any(Error), "email", {
 		emailKind: "topic-scan",
 		droppedCount: "1",
@@ -129,6 +133,20 @@ test("a topic scan email plan batches 205 subscribers into 100, 100, and 5", asy
 	expect(recipientUserIdBatches.map((recipientUserIdBatch) => recipientUserIdBatch.length)).toEqual([100, 100, 5])
 })
 
+// the subscribers are read a page at a time, each page after the last user id of the one before
+test("a topic scan email plan reads 1,000 subscribers at a time", async () => {
+	const subscriberRows = toSubscriberRows(1005)
+	const sentQueries = stubConnectionPool(({ text, values }) => {
+		if (text.includes('from "scans"')) {
+			return [SUCCEEDED_SCAN_TOPIC_ROW]
+		}
+		// the second page starts after the first page's last user
+		return values.includes("user-1000") ? subscriberRows.slice(1000) : subscriberRows.slice(0, 1000)
+	})
+	expect((await planTopicScanEmail("scan-1")).flat()).toHaveLength(1005)
+	expect(sentQueries.filter(({ text }) => text.includes('from "subscriptions"'))).toHaveLength(2)
+})
+
 // only a succeeded Scan sends a topic scan email
 test("a topic scan email plan for a failed Scan has no batches", async () => {
 	stubDatabase([{ sqlPattern: /from "scans"/, rows: [FAILED_SCAN_TOPIC_ROW] }])
@@ -137,17 +155,10 @@ test("a topic scan email plan for a failed Scan has no batches", async () => {
 
 // a batch sends only to the planned recipients who are still subscribed and not yet recorded, then records them
 test("a batch rechecks its recipients, sends one call, and records the accepted sends with the Scan", async () => {
-	// user-2 unsubscribed since the plan, so the subscription query no longer returns them, and user-3 was already sent to
+	// user-2 unsubscribed since the plan and user-3 was already sent to, so the subscription query returns neither
 	const recordedWrites = stubDatabase([
 		{ sqlPattern: /from "scans"/, rows: [SUCCEEDED_SCAN_TOPIC_ROW] },
-		{
-			sqlPattern: /from "subscriptions"/,
-			rows: [
-				["user-1", "user1@example.com"],
-				["user-3", "user3@example.com"],
-			],
-		},
-		{ sqlPattern: /from "topic_email_sends"/, rows: [["user-3"]] },
+		{ sqlPattern: /not exists \(select 1 from "topic_email_sends"/, rows: [["user-1", "user1@example.com"]] },
 	])
 	const { postedAddressLists } = stubResend(200)
 

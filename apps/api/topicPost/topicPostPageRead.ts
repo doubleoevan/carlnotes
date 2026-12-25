@@ -2,7 +2,7 @@
 // reader of a public post who neither wrote it nor may edit its Topic from one copy per post
 import type { TopicPostPageRead } from "@carlnotes/contracts/pageReads"
 import type { TopicPostResponse } from "@carlnotes/contracts/topicPosts"
-import { readVisitorPage, toVisitorTopicPostPageKey } from "@carlnotes/db/visitorPageCaches"
+import { loadTopicIdOfTopicPost, readVisitorPage, toVisitorTopicPostPageKey } from "@carlnotes/db/visitorPageCaches"
 import { isAllowed } from "../authorization"
 import { loadTopicPostPageHead } from "../share/pageHead"
 import { overlayUncheckedTopicPostImage } from "../uncheckedImageOverlays"
@@ -42,7 +42,8 @@ export async function readTopicPostPageRead({
 	topicPostId,
 }: ReadTopicPostPageReadOptions): Promise<TopicPostPageRead | null> {
 	if (!userId) {
-		return readVisitorTopicPostPageRead(topicPostId)
+		const topicId = await loadTopicIdOfTopicPost(topicPostId)
+		return topicId ? readVisitorTopicPostPageRead({ topicPostId, topicId }) : null
 	}
 
 	// the author, an editor or an admin, and a reader of a draft or of a post that is not public read the page built
@@ -56,7 +57,7 @@ export async function readTopicPostPageRead({
 	}
 
 	// anyone else reads the visitors' copy with their own part
-	const visitorPageRead = await readVisitorTopicPostPageRead(topicPostId)
+	const visitorPageRead = await readVisitorTopicPostPageRead({ topicPostId, topicId: topicPostRow.topic.id })
 	if (!visitorPageRead?.topicPost) {
 		return buildTopicPostPageRead({ userId, topicPostId, topicPostRow })
 	}
@@ -74,9 +75,16 @@ async function isSharedCopyReader(userId: string, { topicPost, topic }: TopicPos
 }
 
 // a visitor's page read of a Topic Post, from its copy, which only a published post a visitor may read fills
-function readVisitorTopicPostPageRead(topicPostId: string): Promise<TopicPostPageRead | null> {
+function readVisitorTopicPostPageRead({
+	topicPostId,
+	topicId,
+}: {
+	topicPostId: string
+	topicId: string
+}): Promise<TopicPostPageRead | null> {
 	return readVisitorPage({
 		key: toVisitorTopicPostPageKey(topicPostId),
+		versionedTopicId: topicId,
 		pageKind: "topicPost",
 		load: () => buildTopicPostPageRead({ userId: null, topicPostId }),
 		isShared: (topicPostPageRead) => Boolean(topicPostPageRead?.head && topicPostPageRead.topicPost),

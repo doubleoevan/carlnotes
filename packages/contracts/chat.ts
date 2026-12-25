@@ -181,14 +181,18 @@ const chatRoom = z.object({
 	teamAvatarVersion: z.string().nullable(),
 	// the user's unseen mentions in this chat room, badged on the menu row
 	chatMentions: z.array(chatMention),
-	// the team chat room supplies the member list for its topic chat rooms
+	// the team chat room supplies the member list for its topic chat rooms: the team's first members by username, and how
+	// many more it has
 	chatRoomMembers: z.array(profileIdentity),
+	additionalMemberCount: z.number().optional(),
 })
 
 export type ChatRoom = z.infer<typeof chatRoom>
 
-// every chat room the signed-in user may open, latest first
-export const chatRoomsResponse = z.object({ rooms: z.array(chatRoom) })
+// a page of the chat rooms the signed-in user may open, latest first, and the cursor of the older topic chat rooms,
+// null after the last
+export const chatRoomsResponse = z.object({ rooms: z.array(chatRoom), nextCursor: z.string().nullable() })
+export type ChatRoomsResponse = z.infer<typeof chatRoomsResponse>
 
 // the user's unviewed chat mentions summed over every chat room
 export const chatMentionCountResponse = z.object({ count: z.number() })

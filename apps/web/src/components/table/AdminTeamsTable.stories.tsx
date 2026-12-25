@@ -56,7 +56,11 @@ const meta = {
 	// a team's subtables load its members and topics from the mocked billing client
 	beforeEach: () => {
 		mocked(fetchAdminTeamMembers).mockResolvedValue(TEAM_MEMBER_FIXTURES)
-		mocked(fetchAdminTeamTopics).mockResolvedValue(OWNER_TOPIC_FIXTURES)
+		mocked(fetchAdminTeamTopics).mockResolvedValue({
+			topics: OWNER_TOPIC_FIXTURES,
+			page: 0,
+			totalCount: OWNER_TOPIC_FIXTURES.length,
+		})
 	},
 } satisfies Meta<typeof AdminTeamsTable>
 

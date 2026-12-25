@@ -6,7 +6,7 @@ import { podcastEpisodeChapters, podcastEpisodes } from "@carlnotes/db/schema/po
 import { topics } from "@carlnotes/db/schema/topics"
 import { recordPendingObjectDeletions } from "@carlnotes/db/store"
 import { clearVisitorPagesOfTopic } from "@carlnotes/db/visitorPageCaches"
-import { purgeEdgeCacheTagsAndWait, toTopicImageCacheTag } from "@carlnotes/server/edgePurge"
+import { purgeEdgeCacheTagsWithDeferredRetry, toTopicImageCacheTag } from "@carlnotes/server/edgePurge"
 import { asc, eq } from "drizzle-orm"
 import { toPodcastEpisodeImageObjectKeys } from "../topicImages/topicImageFiles"
 import { recordReplacedImageDeletions, succeedTopicImageRender } from "../topicImages/topicImageRenders"
@@ -165,6 +165,6 @@ export async function clearReplacedImageCopies({
 	// every visitor copy that shows the topic goes, and a public topic's files leave the edge
 	await clearVisitorPagesOfTopic(topicId)
 	if (visibility === "public") {
-		await purgeEdgeCacheTagsAndWait(toTopicImageCacheTag(topicId))
+		await purgeEdgeCacheTagsWithDeferredRetry(toTopicImageCacheTag(topicId))
 	}
 }

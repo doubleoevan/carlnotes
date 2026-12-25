@@ -1,175 +1,285 @@
-import type { AdminTeamTotals, AdminUserTotals } from "@carlnotes/contracts/admin"
-import { teamSortValues, userSortValues } from "@carlnotes/contracts/adminSort"
+// the admin console's users and teams tables: one page of each in the order the table sorts by, with the totals over
+// every row. Postgres sorts, filters and totals, so only the page's rows are read
+
+import type {
+	AdminTeamRow,
+	AdminTeamTotals,
+	AdminTotals,
+	AdminUserRow,
+	AdminUserTotals,
+} from "@carlnotes/contracts/admin"
+import type { teamSortValues, userSortValues } from "@carlnotes/contracts/adminSort"
+import { toShownPageIndex } from "@carlnotes/contracts/cardPages"
 import { isAdminRole, isPaidPlan, plans } from "@carlnotes/contracts/enums"
-import { DEFAULT_PAGE_SIZE, type SortValue, type TableQuery, toSortedRows } from "@carlnotes/contracts/pagination"
+import { DEFAULT_PAGE_SIZE, type TableQuery } from "@carlnotes/contracts/pagination"
+import { db } from "@carlnotes/db"
+import { toOpenAccountFilter } from "@carlnotes/db/accountClosing"
+import { toSpendByUserQuery } from "@carlnotes/db/recordedSpend"
+import { teams } from "@carlnotes/db/schema/teams"
+import { users } from "@carlnotes/db/schema/users"
+import { and, count, eq, isNotNull, type SQL, sql } from "drizzle-orm"
+import type { AnyPgColumn } from "drizzle-orm/pg-core"
+import { loadAdminTeamRows, loadAdminUserRows } from "./adminConsole"
+import { userBudgetCents } from "./authorization"
+import { toMillisecondSortColumn, toNameSortColumn, toPageWindow, toSortOrder } from "./tableSorts"
+import { startOfUtcMonth } from "./topic/quotas"
 import {
-	ADMIN_CONSOLE_CONTINUATION_PAGE_SIZE,
-	ADMIN_CONSOLE_FIRST_PAGE_SIZE,
-	loadAdminTeams,
-	loadAdminUsers,
-} from "./adminConsole"
+	toMemberCountsByTeamQuery,
+	toSpendByTeamQuery,
+	toStorageByUserQuery,
+	toTeamCountsByUserQuery,
+	toTopicCountsByTeamQuery,
+	toTopicCountsByUserQuery,
+} from "./userAndTeamTotals"
 
-// finish one batch before requesting the next
-async function* readAdminBatches<Row>(
-	load: (after?: string) => Promise<Row[]>,
-	id: (row: Row) => string,
-	signal: AbortSignal,
-) {
-	// start batching without a cursor
-	let after: string | undefined
-	while (true) {
-		signal.throwIfAborted()
-		// yield rows until the last partial batch
-		const batch = await load(after)
-		yield batch
-		if (batch.length < (after ? ADMIN_CONSOLE_CONTINUATION_PAGE_SIZE : ADMIN_CONSOLE_FIRST_PAGE_SIZE)) {
-			break
-		}
-		// require the cursor to advance
-		const lastRow = batch.at(-1)
-		if (!lastRow || id(lastRow) === after) {
-			throw new Error("Admin cursor did not advance")
-		}
-		after = id(lastRow)
-	}
-}
-
-// use only the table's own sort keys
-function toAdminSortValue<Row>(query: TableQuery, values: Record<string, (row: Row) => SortValue>) {
-	return query.sortKey && Object.hasOwn(values, query.sortKey) ? values[query.sortKey] : undefined
-}
-
-// read each batch once and add its totals, including live proxy spend
-async function readAdminTablePage<Row>(
-	query: TableQuery,
-	load: (after?: string) => Promise<Row[]>,
-	id: (row: Row) => string,
-	values: Record<string, (row: Row) => SortValue>,
-	include: (row: Row) => boolean,
-	signal: AbortSignal,
-): Promise<Row[]> {
-	// derive the requested offset and ordering
-	const pageSize = query.pageSize ?? DEFAULT_PAGE_SIZE
-	const pageOffset = (query.page ?? 0) * pageSize
-	const sortValue = toAdminSortValue(query, values)
-	// track matching rows and the last page
-	let rows: Row[] = []
-	let matchingRowCount = 0
-	let lastPageRows: Row[] = []
-	for await (const batch of readAdminBatches(load, id, signal)) {
-		// filter each batch before sorting
-		const matchingRows = batch.filter(include)
-		if (sortValue) {
-			rows = toSortedRows({
-				rows: rows.concat(matchingRows),
-				valueOfRow: sortValue,
-				isDescending: !!query.descending,
-			}).slice(0, pageOffset + pageSize)
-			matchingRowCount += matchingRows.length
-			continue
-		}
-		// keep the requested rows and the last page in case a deletion shortens the table
-		const startIndexInBatch = Math.max(0, pageOffset - matchingRowCount)
-		rows.push(...matchingRows.slice(startIndexInBatch, Math.max(0, pageOffset + pageSize - matchingRowCount)))
-		matchingRowCount += matchingRows.length
-		lastPageRows = lastPageRows.concat(matchingRows).slice(-(matchingRowCount % pageSize || pageSize))
-	}
-	// fall back to the last page for a stale offset
-	const startIndex = Math.min(pageOffset, Math.max(0, (Math.ceil(matchingRowCount / pageSize) - 1) * pageSize))
-	if (startIndex !== pageOffset && !sortValue) {
-		return lastPageRows
-	}
-	return sortValue ? rows.slice(startIndex, startIndex + pageSize) : rows
+// one page of the users table, its totals, how many users are on each plan and blocked, and the console's own totals
+type AdminUserTable = {
+	users: AdminUserRow[]
+	userTotals: AdminUserTotals
+	planCounts: number[]
+	blockedUserCount: number
+	storageAndCostTotals: Pick<AdminTotals, "attributedBytes" | "monthVariableCostCents">
 }
 
 /**
- * Loads one page of users with filtered totals and overall plan and block counts.
+ * Loads one page of users with filtered totals and overall plan and block counts. The cost column of a row is the live
+ * proxy spend, and the cost sort and total read the recorded spend.
  */
-export async function loadAdminUserTable(query: TableQuery, isBlockedOnly: boolean, signal: AbortSignal) {
-	const userTotals: AdminUserTotals = {
-		userCount: 0,
-		adminCount: 0,
-		paidUserCount: 0,
-		topicCount: 0,
-		teamCount: 0,
-		attributedBytes: 0,
-		scanSpendCents: 0,
-		chatSpendCents: 0,
-		inspectionSpendCents: 0,
-		monthVariableCostCents: 0,
-		budgetCents: 0,
-		budgetOverrideCount: 0,
-	}
-	const planCounts = plans.map(() => 0)
-	let blockedUserCount = 0
-	const spend = { attributedBytes: 0, monthVariableCostCents: 0 }
-	const users = await readAdminTablePage(
-		query,
-		loadAdminUsers,
-		(row) => row.id,
-		userSortValues,
-		(row) => {
-			// count plans and blocked accounts
-			const index = plans.indexOf(row.plan)
-			planCounts[index] = (planCounts[index] ?? 0) + 1
-			blockedUserCount += Number(row.isAdminBlocked)
-			// accumulate storage and usage costs
-			spend.attributedBytes += row.attributedBytes
-			spend.monthVariableCostCents += row.monthVariableCostCents ?? 0
-			// apply the blocked account filter
-			if (isBlockedOnly && !row.isAdminBlocked) {
-				return false
-			}
-			// update totals for matching users
-			userTotals.userCount++
-			userTotals.adminCount += Number(isAdminRole(row.role))
-			userTotals.paidUserCount += Number(isPaidPlan(row.plan))
-			userTotals.budgetOverrideCount += Number(row.budgetOverrideCents !== null)
-			for (const key of [
-				"topicCount",
-				"teamCount",
-				"attributedBytes",
-				"scanSpendCents",
-				"chatSpendCents",
-				"inspectionSpendCents",
-				"monthVariableCostCents",
-				"budgetCents",
-			] as const) {
-				userTotals[key] += row[key] ?? 0
-			}
-			return true
-		},
-		signal,
+export async function loadAdminUserTable(
+	tableQuery: TableQuery,
+	isBlockedOnly: boolean,
+	signal: AbortSignal,
+): Promise<AdminUserTable> {
+	// the sums of the users with each plan, role and block
+	const planRoleTotals = await loadPlanRoleTotals()
+	signal.throwIfAborted()
+
+	// the totals of the users that the table shows, and of every user
+	const userTotals = toUserTotals(
+		planRoleTotals.filter((planRoleTotalsRow) => !isBlockedOnly || planRoleTotalsRow.isAdminBlocked),
 	)
-	return { users, userTotals, planCounts, blockedUserCount, spend }
+	const { attributedBytes, monthVariableCostCents } = toUserTotals(planRoleTotals)
+	const planRoleTotalsByPlan = Map.groupBy(planRoleTotals, (planRoleTotalsRow) => planRoleTotalsRow.plan)
+	const planCounts = plans.map((plan) => toUserCount(planRoleTotalsByPlan.get(plan) ?? []))
+	const blockedUserCount = toUserCount(planRoleTotals.filter((planRoleTotalsRow) => planRoleTotalsRow.isAdminBlocked))
+
+	// the page's rows
+	const userIds = await loadUserIdsPage({ tableQuery, isBlockedOnly, userCount: userTotals.userCount })
+	signal.throwIfAborted()
+	return {
+		users: await loadAdminUserRows(userIds),
+		userTotals,
+		planCounts,
+		blockedUserCount,
+		storageAndCostTotals: { attributedBytes, monthVariableCostCents },
+	}
 }
 
 /**
  * Loads one page of teams and totals across all teams.
  */
-export async function loadAdminTeamTable(query: TableQuery, signal: AbortSignal) {
-	const teamTotals: AdminTeamTotals = {
-		teamCount: 0,
-		publicCount: 0,
-		memberCount: 0,
-		topicCount: 0,
-		scanSpendCents: 0,
-		chatSpendCents: 0,
+export async function loadAdminTeamTable(
+	tableQuery: TableQuery,
+	signal: AbortSignal,
+): Promise<{ teams: AdminTeamRow[]; teamTotals: AdminTeamTotals }> {
+	// total every team
+	const { memberCounts, topicCounts, teamSpend } = toTeamTotalsQueries()
+	const [teamTotals] = await db
+		.select({
+			teamCount: count(),
+			publicCount: sql<number>`count(*) filter (where ${teams.isPublic})`.mapWith(Number),
+			memberCount: toSum(memberCounts.memberCount),
+			topicCount: toSum(topicCounts.topicCount),
+			scanSpendCents: toSum(teamSpend.scanSpendCents),
+			chatSpendCents: toSum(teamSpend.chatSpendCents),
+		})
+		// a team with no members, topics or spend still counts
+		.from(teams)
+		.leftJoin(memberCounts, eq(memberCounts.teamId, teams.id))
+		.leftJoin(topicCounts, eq(topicCounts.teamId, teams.id))
+		.leftJoin(teamSpend, eq(teamSpend.teamId, teams.id))
+	signal.throwIfAborted()
+	if (!teamTotals) {
+		throw new Error("the teams table has no totals row")
 	}
-	const teams = await readAdminTablePage(
-		query,
-		loadAdminTeams,
-		(row) => row.teamId,
-		teamSortValues,
-		(row) => {
-			teamTotals.teamCount++
-			teamTotals.publicCount += Number(row.isPublic)
-			for (const key of ["memberCount", "topicCount", "scanSpendCents", "chatSpendCents"] as const) {
-				teamTotals[key] += row[key]
-			}
-			return true
-		},
-		signal,
+
+	// the page's rows
+	const teamIds = await loadTeamIdsPage(tableQuery, teamTotals.teamCount)
+	signal.throwIfAborted()
+	return { teams: await loadAdminTeamRows(teamIds), teamTotals }
+}
+
+// one plan, role and block, with the sums over its users
+type PlanRoleTotals = Awaited<ReturnType<typeof loadPlanRoleTotals>>[number]
+
+// sum the users table's columns for each plan, role and block
+async function loadPlanRoleTotals() {
+	const { topicCounts, teamCounts, userStorage, userSpend } = toUserTotalsQueries()
+	const isAdminBlocked = sql<boolean>`${isNotNull(users.adminBlockedAt)}`
+	return (
+		db
+			.select({
+				// the plan, the role and the block, and how many users have them
+				plan: users.plan,
+				role: users.role,
+				isAdminBlocked,
+				userCount: count(),
+				// the counts and the storage
+				topicCount: toSum(topicCounts.topicCount),
+				teamCount: toSum(teamCounts.teamCount),
+				attributedBytes: toSum(userStorage.attributedBytes),
+				// the month's recorded spend. a user without a key has no monthly cost, as on their row
+				scanSpendCents: toSum(userSpend.scanCents),
+				chatSpendCents: toSum(userSpend.chatCents),
+				inspectionSpendCents: toSum(userSpend.inspectionCents),
+				monthVariableCostCents:
+					sql<number>`coalesce(sum(${userSpend.totalCents}) filter (where ${isNotNull(users.litellmVirtualKey)}), 0)`.mapWith(
+						Number,
+					),
+				// the budget overrides
+				budgetOverrideCount: count(users.budgetOverrideCents),
+				budgetOverrideCents: toSum(users.budgetOverrideCents),
+			})
+			.from(users)
+			.leftJoin(topicCounts, eq(topicCounts.userId, users.id))
+			.leftJoin(teamCounts, eq(teamCounts.userId, users.id))
+			.leftJoin(userStorage, eq(userStorage.userId, users.id))
+			.leftJoin(userSpend, eq(userSpend.userId, users.id))
+			// a closing account counts nowhere
+			.where(toOpenAccountFilter())
+			.groupBy(users.plan, users.role, isAdminBlocked)
 	)
-	return { teams, teamTotals }
+}
+
+// how many users the rows count
+function toUserCount(planRoleTotals: PlanRoleTotals[]): number {
+	return planRoleTotals.reduce((userCount, planRoleTotalsRow) => userCount + planRoleTotalsRow.userCount, 0)
+}
+
+// add up the rows into the totals the users table shows
+function toUserTotals(planRoleTotals: PlanRoleTotals[]): AdminUserTotals {
+	const toTotal = (toRowValue: (planRoleTotalsRow: PlanRoleTotals) => number): number =>
+		planRoleTotals.reduce((total, planRoleTotalsRow) => total + toRowValue(planRoleTotalsRow), 0)
+	return {
+		// the users and what they own
+		userCount: toUserCount(planRoleTotals),
+		adminCount: toUserCount(planRoleTotals.filter((planRoleTotalsRow) => isAdminRole(planRoleTotalsRow.role))),
+		paidUserCount: toUserCount(planRoleTotals.filter((planRoleTotalsRow) => isPaidPlan(planRoleTotalsRow.plan))),
+		topicCount: toTotal((planRoleTotalsRow) => planRoleTotalsRow.topicCount),
+		teamCount: toTotal((planRoleTotalsRow) => planRoleTotalsRow.teamCount),
+		attributedBytes: toTotal((planRoleTotalsRow) => planRoleTotalsRow.attributedBytes),
+		// the month's spend
+		scanSpendCents: toTotal((planRoleTotalsRow) => planRoleTotalsRow.scanSpendCents),
+		chatSpendCents: toTotal((planRoleTotalsRow) => planRoleTotalsRow.chatSpendCents),
+		inspectionSpendCents: toTotal((planRoleTotalsRow) => planRoleTotalsRow.inspectionSpendCents),
+		monthVariableCostCents: toTotal((planRoleTotalsRow) => planRoleTotalsRow.monthVariableCostCents),
+		// a user without an override has the budget of their plan or role
+		budgetCents: toTotal(({ plan, role, userCount, budgetOverrideCount, budgetOverrideCents }) => {
+			const planRoleBudgetCents = userBudgetCents({ isAdmin: isAdminRole(role), plan, budgetOverrideCents: null })
+			return budgetOverrideCents + (userCount - budgetOverrideCount) * planRoleBudgetCents
+		}),
+		budgetOverrideCount: toTotal((planRoleTotalsRow) => planRoleTotalsRow.budgetOverrideCount),
+	}
+}
+
+// the table's query, whether it lists blocked users alone, and how many users it lists
+type LoadUserIdsPageOptions = { tableQuery: TableQuery; isBlockedOnly: boolean; userCount: number }
+
+// read the ids of the page's users in the order the table sorts by. Postgres leaves out each aggregate the sort does
+// not use
+async function loadUserIdsPage({ tableQuery, isBlockedOnly, userCount }: LoadUserIdsPageOptions): Promise<string[]> {
+	const { topicCounts, teamCounts, userStorage, userSpend } = toUserTotalsQueries()
+	const sortColumns: Record<keyof typeof userSortValues, SQL> = {
+		// the account's own columns
+		user: toNameSortColumn(sql`${users.username}`),
+		email: toNameSortColumn(sql`${users.email}`),
+		role: toNameSortColumn(sql`${users.role}::text`),
+		plan: toNameSortColumn(sql`${users.plan}::text`),
+		signup: toMillisecondSortColumn(users.createdAt),
+		lastLogin: sql`coalesce(${toMillisecondSortColumn(users.lastLoginAt)}, '-infinity')`,
+		// the counts and the storage
+		topics: toZeroIfNull(topicCounts.topicCount),
+		teams: toZeroIfNull(teamCounts.teamCount),
+		storage: toZeroIfNull(userStorage.attributedBytes),
+		// the month's recorded spend and the override
+		scans: toZeroIfNull(userSpend.scanCents),
+		chat: toZeroIfNull(userSpend.chatCents),
+		inspections: toZeroIfNull(userSpend.inspectionCents),
+		cost: sql`case when ${isNotNull(users.litellmVirtualKey)} then ${toZeroIfNull(userSpend.totalCents)} end`,
+		override: sql`${users.budgetOverrideCents}`,
+	}
+
+	// one page of ids. rows that tie are ordered by id
+	const { pageSize, offset } = toPageWindow({ ...tableQuery, rowCount: userCount })
+	const userRows = await db
+		.select({ id: users.id })
+		.from(users)
+		.leftJoin(topicCounts, eq(topicCounts.userId, users.id))
+		.leftJoin(teamCounts, eq(teamCounts.userId, users.id))
+		.leftJoin(userStorage, eq(userStorage.userId, users.id))
+		.leftJoin(userSpend, eq(userSpend.userId, users.id))
+		// a closing account leaves the list once its close starts
+		.where(and(toOpenAccountFilter(), isBlockedOnly ? isNotNull(users.adminBlockedAt) : undefined))
+		.orderBy(...toSortOrder(tableQuery, sortColumns), users.id)
+		.limit(pageSize)
+		.offset(offset)
+	return userRows.map((userRow) => userRow.id)
+}
+
+// read the ids of the page's teams in the order the table sorts by
+async function loadTeamIdsPage(tableQuery: TableQuery, teamCount: number): Promise<string[]> {
+	// each column's sort expression
+	const { memberCounts, topicCounts, teamSpend } = toTeamTotalsQueries()
+	const sortColumns: Record<keyof typeof teamSortValues, SQL> = {
+		team: toNameSortColumn(sql`${teams.name}`),
+		visibility: sql`${teams.isPublic}`,
+		created: toMillisecondSortColumn(teams.createdAt),
+		members: toZeroIfNull(memberCounts.memberCount),
+		topics: toZeroIfNull(topicCounts.topicCount),
+		scans: toZeroIfNull(teamSpend.scanSpendCents),
+		chat: toZeroIfNull(teamSpend.chatSpendCents),
+	}
+
+	// one page of ids
+	const { pageSize, offset } = toPageWindow({ ...tableQuery, rowCount: teamCount })
+	const teamRows = await db
+		.select({ id: teams.id })
+		.from(teams)
+		.leftJoin(memberCounts, eq(memberCounts.teamId, teams.id))
+		.leftJoin(topicCounts, eq(topicCounts.teamId, teams.id))
+		.leftJoin(teamSpend, eq(teamSpend.teamId, teams.id))
+		// the table's order. rows that tie are ordered by id
+		.orderBy(...toSortOrder(tableQuery, sortColumns), teams.id)
+		.limit(pageSize)
+		.offset(offset)
+	return teamRows.map((teamRow) => teamRow.id)
+}
+
+// the grouped subqueries that the users table joins by user
+function toUserTotalsQueries() {
+	return {
+		topicCounts: toTopicCountsByUserQuery(),
+		teamCounts: toTeamCountsByUserQuery(),
+		userStorage: toStorageByUserQuery(),
+		userSpend: toSpendByUserQuery(startOfUtcMonth(new Date())),
+	}
+}
+
+// the grouped subqueries that the teams table joins by team
+function toTeamTotalsQueries() {
+	return {
+		memberCounts: toMemberCountsByTeamQuery(),
+		topicCounts: toTopicCountsByTeamQuery(),
+		teamSpend: toSpendByTeamQuery(startOfUtcMonth(new Date())),
+	}
+}
+
+// a grouped query's column, or 0 for a user or team that the query has no row for
+function toZeroIfNull(column: AnyPgColumn | SQL | SQL.Aliased): SQL {
+	return sql`coalesce(${column}, 0)`
+}
+
+// a column's sum, or 0 if every value is empty
+function toSum(column: AnyPgColumn | SQL | SQL.Aliased): SQL<number> {
+	return sql<number>`coalesce(sum(${column}), 0)`.mapWith(Number)
 }

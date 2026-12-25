@@ -1,8 +1,8 @@
 // a row's position among the featured rows that share one order: the topics, the podcast episodes, the films, or the
 // Topic Posts featured on the home, or the ones a person featured on their profile. the write that inserts a row at a
-// position and the release that closes the gap it leaves
+// position and the release that closes the gap it leaves, for one row and for many at once
 
-import { and, count, eq, gt, gte, isNotNull, type SQL, sql } from "drizzle-orm"
+import { and, asc, eq, inArray, isNotNull, ne, type SQL, sql } from "drizzle-orm"
 import type { DbHandle, DbTransaction } from "./index"
 import type { podcastEpisodes, topicVideos } from "./schema/podcast"
 import type { topicPosts } from "./schema/topicPosts"
@@ -18,58 +18,98 @@ export type TopicFeaturedOrderTable = typeof podcastEpisodes | typeof topicPosts
 type FeaturedOrderColumnKey = "homeOrder" | "profileOrder"
 
 // one featured order: its table, the column that holds it, and the filter for the rows that share it. no filter is
-// every row of the table
-export type FeaturedOrder = { table: FeaturedOrderTable; columnKey: FeaturedOrderColumnKey; scopeFilter?: SQL }
+// every row of the table. a filter that covers several people's orders names the id of the person each row belongs to
+export type FeaturedOrder = {
+	table: FeaturedOrderTable
+	columnKey: FeaturedOrderColumnKey
+	scopeFilter?: SQL
+	ownerIdSql?: SQL
+}
+
+// the position a row is moved to, where zero clears it
+export type FeaturedOrderMove = { id: string; position: number }
 
 /**
- * Sets a row's position among the featured rows of its order, inside the caller's transaction. Position 0 clears it.
- * Any other position inserts the row there and pushes whatever held it, and everything below, down one. A position
- * past the end appends. A row that is already featured leaves its old position, and the gap closes before it is
- * inserted. Returns false and changes nothing if the order is at its limit and the row is not featured yet.
+ * Applies moves to a featured order one after another, inside the caller's transaction. Position 0 clears a row. Any
+ * other position inserts the row there and pushes whatever held it, and everything below, down one, and a position past
+ * the end appends. Reads the order once and writes every changed row in one update. Returns how many of the moves
+ * applied: a move that would feature another row on an order at its limit stops there.
  */
-export async function setFeaturedOrder({
+export async function setFeaturedOrders({
 	featuredOrder,
-	id,
-	position,
+	moves,
 	limit,
 	transaction,
 }: {
 	featuredOrder: FeaturedOrder
-	id: string
-	position: number
+	moves: FeaturedOrderMove[]
 	limit?: number
 	transaction: DbTransaction
-}): Promise<boolean> {
-	// a new featured item on a full order changes nothing. a featured row still moves, and a clear still clears
-	if (limit !== undefined && position > 0 && (await isNewFeaturePastLimit({ featuredOrder, id, limit, transaction }))) {
-		return false
-	}
-
-	// leave the current position, then take the new one
-	await releaseFeaturedOrder({ featuredOrder, id, handle: transaction })
-	if (position <= 0) {
-		return true
-	}
-
-	// how many rows are featured, so a position past the end appends
+}): Promise<number> {
+	// the featured rows in their order, locked so that a second write to them waits for this one
 	const { table, columnKey } = featuredOrder
 	const orderColumn = table[columnKey]
-	const targetPosition = toTargetPosition(position, await countFeaturedRows(featuredOrder, transaction))
+	const featuredRows = await transaction
+		.select({ id: table.id, position: orderColumn })
+		.from(table)
+		.where(toFeaturedFilter(featuredOrder))
+		.orderBy(asc(orderColumn), asc(table.id))
+		.for("no key update")
 
-	// push everything from the target position down, then set the row's order
+	// the order after the moves, with each row's old and new position
+	const { orderedIds, appliedMoveCount } = toMovedOrder({ featuredIds: featuredRows.map(({ id }) => id), moves, limit })
+	const previousPositionById = new Map(featuredRows.map(({ id, position }) => [id, position]))
+	const positionById = new Map(orderedIds.map((id, i) => [id, i + 1]))
+
+	// every row whose position changed, with null for one that left the order
+	const changedRows = [...new Set([...orderedIds, ...previousPositionById.keys()])]
+		.map((id) => ({ id, position: positionById.get(id) ?? null }))
+		.filter(({ id, position }) => position !== (previousPositionById.get(id) ?? null))
+	if (changedRows.length === 0) {
+		return appliedMoveCount
+	}
+
+	// one update writes them all
+	const changedRowValues = changedRows.map(({ id, position }) => sql`(${id}::text,${position}::integer)`)
 	await transaction
 		.update(table)
-		.set(toOrderValues(columnKey, sql`${orderColumn} + 1`))
-		.where(and(toFeaturedFilter(featuredOrder), gte(orderColumn, targetPosition)))
-	await transaction.update(table).set(toOrderValues(columnKey, targetPosition)).where(eq(table.id, id))
-	return true
+		.set(toOrderValues(columnKey, sql`moved.position`))
+		.from(sql`(values ${sql.join(changedRowValues, sql`,`)}) as moved(id,position)`)
+		.where(eq(table.id, sql`moved.id`))
+	return appliedMoveCount
 }
 
 /**
- * Returns the position a featured row takes, as an insert at a position or an append past the end.
+ * Returns the ids of a featured order after its moves, and how many of the moves applied before one passed the limit.
  */
-export function toTargetPosition(position: number, featuredCount: number): number {
-	return Math.min(position, featuredCount + 1)
+export function toMovedOrder({
+	featuredIds,
+	moves,
+	limit,
+}: {
+	featuredIds: string[]
+	moves: FeaturedOrderMove[]
+	limit?: number
+}): { orderedIds: string[]; appliedMoveCount: number } {
+	const orderedIds = [...featuredIds]
+	for (const [appliedMoveCount, { id, position }] of moves.entries()) {
+		// a new featured item on a full order stops the moves. a featured row still moves, and a clear still clears
+		const previousIndex = orderedIds.indexOf(id)
+		if (limit !== undefined && position > 0 && previousIndex === -1 && orderedIds.length >= limit) {
+			return { orderedIds, appliedMoveCount }
+		}
+
+		// take a featured row out of its position
+		if (previousIndex !== -1) {
+			orderedIds.splice(previousIndex, 1)
+		}
+
+		// insert the row at its new position, or at the end if the position is past it. position 0 leaves it out
+		if (position > 0) {
+			orderedIds.splice(position - 1, 0, id)
+		}
+	}
+	return { orderedIds, appliedMoveCount: moves.length }
 }
 
 /**
@@ -93,43 +133,52 @@ export async function releaseFeaturedOrder({
 		return false
 	}
 
-	// clear the row's order, then pull everything that was below it up one
-	await handle.update(table).set(toOrderValues(columnKey, null)).where(eq(table.id, id))
-	await handle
-		.update(table)
-		.set(toOrderValues(columnKey, sql`${orderColumn} - 1`))
-		.where(and(toFeaturedFilter(featuredOrder), gt(orderColumn, orderRow.order)))
+	// clear the row's order, then number the rows left from one
+	await releaseFeaturedOrders({ featuredOrder, ids: [id], handle })
 	return true
 }
 
-// whether featuring the row would add a featured row to an order that already holds its limit
-async function isNewFeaturePastLimit({
+/**
+ * Clears the positions of many rows in two updates, however many there are: the rows leave their order, then the rows
+ * left in each person's order take the positions from one without a gap.
+ */
+export async function releaseFeaturedOrders({
 	featuredOrder,
-	id,
-	limit,
-	transaction,
+	ids,
+	handle,
 }: {
 	featuredOrder: FeaturedOrder
-	id: string
-	limit: number
-	transaction: DbTransaction
-}): Promise<boolean> {
-	// a row that is already featured only moves, which adds nothing
-	const { table, columnKey } = featuredOrder
-	const [orderRow] = await transaction.select({ order: table[columnKey] }).from(table).where(eq(table.id, id))
-	if (orderRow?.order != null) {
-		return false
+	ids: string[]
+	handle: DbHandle
+}): Promise<void> {
+	if (ids.length === 0) {
+		return
 	}
-	return (await countFeaturedRows(featuredOrder, transaction)) >= limit
-}
 
-// how many rows the order holds
-async function countFeaturedRows(featuredOrder: FeaturedOrder, handle: DbHandle): Promise<number> {
-	const [featuredCountRow] = await handle
-		.select({ count: count() })
-		.from(featuredOrder.table)
+	// clear every row's order
+	const { table, columnKey, ownerIdSql } = featuredOrder
+	const orderColumn = table[columnKey]
+	await handle.update(table).set(toOrderValues(columnKey, null)).where(inArray(table.id, ids))
+
+	// the position each row left takes, counted within its owner's order if the filter covers several owners
+	const ownerPartitionSql = ownerIdSql ? sql`partition by ${ownerIdSql}` : sql``
+	const numberedRows = handle
+		.select({
+			id: table.id,
+			position: sql<number>`row_number() over (${ownerPartitionSql} order by ${orderColumn}, ${table.id})::integer`.as(
+				"position",
+			),
+		})
+		.from(table)
 		.where(toFeaturedFilter(featuredOrder))
-	return featuredCountRow?.count ?? 0
+		.as("numbered_rows")
+
+	// write the rows whose position changed
+	await handle
+		.update(table)
+		.set(toOrderValues(columnKey, sql`${numberedRows.position}`))
+		.from(numberedRows)
+		.where(and(eq(table.id, numberedRows.id), ne(orderColumn, numberedRows.position)))
 }
 
 // the filter for the rows that hold a position in the order

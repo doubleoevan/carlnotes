@@ -89,22 +89,22 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   them looks up a session. `drain.ts` is the drain the entry runs on SIGTERM, as `app` and as `web`: the readiness probe
   answers 503 `draining`, the replica keeps answering for `API_DRAIN_ROUTING_GRACE_MS` (5 seconds in production and none
   elsewhere), each open chat room stream ends through `endStreamOnDrain` so its client reconnects, the server stops
-  listening and waits for the requests in progress and the edge purge retries they deferred up to `API_DRAIN_LIMIT_MS`
-  (120 seconds) before it closes them, and
-  telemetry, analytics, and monitoring flush before the pool closes, for up to 10 seconds. `drain.test.ts` starts
-  `drainTestServer.ts` as a process of its own, because a drain is once for a process. After them, `appVersionGate.ts`
-  runs on every `/api` path ahead of the session lookup: a request whose platform header is `ios` or `android` and whose
-  app version is below that platform's minimum is rejected with 426 and the minimum and the store url, and every other
-  request passes. The minimums live in `mobileMinimumVersions.ts`: one row per platform in `mobile_minimum_versions`,
-  read through a one-minute Redis cache, none on any failure, and written from the admin console. `contractFixtures.ts`
-  holds, for each fixtured route contract key, the route, the user, the request, and the stubbed rows that
-  `contractCompatibility.test.ts` sends through the registered routes in-process; only tests import it. `index.ts`
-  responds with a json 404 to a path with a NUL byte, percent-encoded or decoded, ahead of every route. Its tests split
-  between `index.test.ts`, for the routing, the health checks, the api's own validation, and the security headers,
-  `pageRender.test.ts`, for the rendered pages, and `pageGuards.test.ts`, for the click id redirect and the render
-  limit, over the fake bundle and requests in `indexTestFixtures.ts`. `index.ts` serves the docs site's static build
-  from `apps/docs/dist` at `/docs`, stripping the prefix to find a file, and the web app's browser bundle from
-  `apps/web/dist/client`. `nightshift.ts` serves the Nightshift component browser's static Storybook from
+  listening and waits for the requests in progress and the background work they started (`backgroundWork.ts`: a link's
+  page screen, a report's email, and the edge purge retries they deferred) up to `API_DRAIN_LIMIT_MS` (120 seconds)
+  before it closes them, and telemetry, analytics, and monitoring flush before the pool closes, for up to 10 seconds.
+  `drain.test.ts` starts `drainTestServer.ts` as a process of its own, because a drain is once for a process. After
+  them, `appVersionGate.ts` runs on every `/api` path ahead of the session lookup: a request whose platform header is
+  `ios` or `android` and whose app version is below that platform's minimum is rejected with 426 and the minimum and the
+  store url, and every other request passes. The minimums live in `mobileMinimumVersions.ts`: one row per platform in
+  `mobile_minimum_versions`, read through a one-minute Redis cache, none on any failure, and written from the admin
+  console. `contractFixtures.ts` holds, for each fixtured route contract key, the route, the user, the request, and the
+  stubbed rows that `contractCompatibility.test.ts` sends through the registered routes in-process; only tests import
+  it. `index.ts` responds with a json 404 to a path with a NUL byte, percent-encoded or decoded, ahead of every route.
+  Its tests split between `index.test.ts`, for the routing, the health checks, the api's own validation, and the
+  security headers, `pageRender.test.ts`, for the rendered pages, and `pageGuards.test.ts`, for the click id redirect
+  and the render limit, over the fake bundle and requests in `indexTestFixtures.ts`. `index.ts` serves the docs site's
+  static build from `apps/docs/dist` at `/docs`, stripping the prefix to find a file, and the web app's browser bundle
+  from `apps/web/dist/client`. `nightshift.ts` serves the Nightshift component browser's static Storybook from
   `apps/web/dist/nightshift` at `/nightshift/`. It sets its own frame policy, opener isolation, and `noindex`, gives
   every fixed-name file an `ETag`, and caches only its hashed assets immutably, tested in `nightshift.test.ts`.
   `index.ts` renders every other page through `uiServer.ts`, which imports the web app's server build in
@@ -153,6 +153,8 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   shares, and `topicRowPages.ts` holds `loadClampedPage` and `toEitherTopicFilter` for the paged topic and Topic Post
   reads.
   `packages/db/profileReadAccess.ts` distinguishes the profile owner's access, an admin's access and the public view.
+  `GET /api/profile-order` reads one page of the topics or Topic Posts that a rank dialog may add, for the lists that
+  the profile page does not hold whole.
   An admin reads all of the person's own Topics except a private Topic whose Personal sources text is not converted.
   `topic/topicOwners.ts` reads each table row's owner and team for the Owner column. On a profile only the person's own
   featured items count. On profiles and teams, each film and podcast section keeps every featured pick, then one card
@@ -169,29 +171,32 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   the featured ones first and then the rest newest first, and the page's own read for their films, by the profile's film
   read, right before the podcast episodes. `apiPageStyle.ts` holds `API_PAGE_BASE_STYLE`, the body and
   link rules in the emails' palette that the api's own pages start with: the pages `content.ts` renders and the
-  unsubscribe page in `unsubscribe.ts`. `topic/topicFeedRoute.ts` holds `GET /api/topic-feed` with its rate limit, and
-  `share/previewCardsRoute.ts` the topic, profile, team, and invite `preview.png` cards. `billingRoute.ts` holds the
-  billing routes over `billing.ts` (web billing) and `webBillingPrices.ts` (configured price IDs) and
-  `storeBilling.ts` (the App Store and Google Play through RevenueCat); its web billing webhook responds 400 to a bad
-  signature and its RevenueCat webhook to a missing or wrong Authorization value, and each 500 to a verified event it
-  could not apply, so the provider retries it. `storeBilling.ts` re-reads the RevenueCat customer an event or the app's
-  store sync names and projects it, counting a sandbox purchase only in dev and for the ids in
-  `REVENUECAT_SANDBOX_USER_IDS`, and deletes the customer when the account closes. It reaches a customer by the user's
-  random `revenueCatAppUserId`, never the user id. Both providers write the one billing row through
-  `@carlnotes/pipeline/billingProjection`, where a row from another provider stays unless the new plan ranks higher,
-  an admin plan change gives way to any provider, and a web subscription that a higher store plan replaces is set to
-  cancel at its period end. `@carlnotes/server/webBillingClient` holds the web billing client both call. The account page's
-  billing state names no provider for an admin plan change. Web checkout responds 409 to a store subscriber.
-  `storeBillingTestFixtures.ts` holds the RevenueCat customers and the stubbed sync the store billing tests share.
-  `billing.test.ts` tests the subscription helpers and `billingRoute.test.ts` the requests the billing route takes, on
-  the plan prices in `billingTestFixtures.ts`.
-- `documents.ts` — the document routes: the sitemap, the site and topic feeds, the llms files, the IndexNow key,
+  unsubscribe page in `unsubscribe.ts`. `topic/userTopicSection.ts` reads one page of the feed's own or followed section
+  with its tags and the first 100 topics that the chat picker names. `topic/topicFeedRoute.ts` holds `GET
+  /api/topic-feed` with its rate limit, and `share/previewCardsRoute.ts` the topic, profile, team, and invite
+  `preview.png` cards. `billingRoute.ts` holds the billing routes over `billing.ts` (web billing) and
+  `webBillingPrices.ts` (configured price IDs) and `storeBilling.ts` (the App Store and Google Play through RevenueCat);
+  its web billing webhook responds 400 to a bad signature and its RevenueCat webhook to a missing or wrong Authorization
+  value, and each 500 to a verified event it could not apply, so the provider retries it. `storeBilling.ts` re-reads the
+  RevenueCat customer an event or the app's store sync names and projects it, counting a sandbox purchase only in dev
+  and for the ids in `REVENUECAT_SANDBOX_USER_IDS`, and deletes the customer when the account closes. It reaches a
+  customer by the user's random `revenueCatAppUserId`, never the user id. Both providers write the one billing row
+  through `@carlnotes/pipeline/billingProjection`, where a row from another provider stays unless the new plan ranks
+  higher, an admin plan change gives way to any provider, and a web subscription that a higher store plan replaces is
+  set to cancel at its period end. `@carlnotes/server/webBillingClient` holds the web billing client both call. The
+  account page's billing state names no provider for an admin plan change. Web checkout responds 409 to a store
+  subscriber. `storeBillingTestFixtures.ts` holds the RevenueCat customers and the stubbed sync the store billing tests
+  share. `billing.test.ts` tests the subscription helpers and `billingRoute.test.ts` the requests the billing route
+  takes, on the plan prices in `billingTestFixtures.ts`.
+- `documents.ts` — the document routes: the sitemaps, the site and topic feeds, the llms files, the IndexNow key,
   security.txt, and the two domain association documents the stores verify app links against,
   `/.well-known/apple-app-site-association` from `APPLE_TEAM_ID` and `/.well-known/assetlinks.json` from
   `ANDROID_SIGNING_FINGERPRINTS`, each 404 while its value is unset. `seo.ts` builds what they read, and `jsonLd.ts`
   the JSON-LD the topic page head includes. The blog and docs Markdown (`apps/docs/src/content/docs`) are read through
   `ttlCache.ts`, which keeps the parsed pages for a minute, so a new file appears within that minute without a restart.
-  The sitemap, llms.txt, and each Topic's RSS feed are read through `cacheJson` for ten minutes whatever the query
+  `sitemap.ts` builds `/sitemap.xml`, an index, and the `/sitemaps/<kind>-<n>.xml` files that it links to: the fixed
+  pages and up to 5,000 pages each of one kind of public page.
+  The sitemaps, llms.txt, and each Topic's RSS feed are read through `cacheJson` for ten minutes whatever the query
   string, and llms.txt reads its 50 topics and its 50 newest public podcast episodes in two reads of its own. A public
   Topic's podcast feeds keep their rendered feed in Redis and read the Topic's row on each request, so a Topic made
   private stops serving them at once.
@@ -331,34 +336,36 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   `kind` and `linkUrl` into the fields it writes: a save with no kind keeps the stored ones, a link the url guard
   refuses is a 422 `unusable-link`, and a kept link is stored canonical. It reads a link Topic Post's stored card, or
   its url alone, for the page's response, with the page's image only while the Topic Post's image is its `linkPreview`
-  image. It screens a link at publish and a published Topic Post's changed link: an unsafe page is a 422 `unsafe-page`,
-  a page the screen could not judge a 422 `unchecked-page`, and a spent budget a 429 with `SPENT_BUDGET_LINE`, each with
-  the old link kept. Every screened page's card title and description join the texts the publish classifies.
-  `topicPostRejections.ts` holds the 429 responses for the day's limit and a spent budget. `linkTopicPostImage.ts` gives
-  a link Topic Post its page's stored link preview image as its image after the publish returns, in the background
-  before the publish workflow starts. The image is a jpeg, png, or webp at least 600 pixels wide that
-  `toStrictImageModeration` finds clean, stored as an upload is with origin `linkPreview`. A published Topic Post's
-  changed link takes its new page's image or a drawn one only while its image is a `linkPreview` image, before the
-  summary workflow starts. `linkTopicPostsRoute.ts` serves `GET /api/topic-posts/:id/link-preview`, the saved link's
-  card for the Topic Post's author alone, behind `linkPreviewRateLimiter`. `topicPostSummaryRoute.ts` serves `POST
-  /api/topic-posts/:id/summary/regenerate`, the author's regenerate of the summary on the author's key, for a published
-  Topic Post whose author may still publish on its Topic, with a spent budget a 429 with `SPENT_BUDGET_LINE`.
-  `topicPostModeration.ts` holds the texts a reader sees in a body and their classification. An access rejection is a
-  404, a newer version a 409 `conflict` with the version, a short Topic Post a 400 `incomplete`, the day's limit a 429,
-  and a flagged text a 422. Each write sends its `social_topic_post_*` event with the two ids and `isOwner`, and no
-  text), `topicPosts.ts` (the row a page and a write read, without the unpublished edit, which
-  `loadTopicPostPendingEdit` reads for the author alone, and `canReadTopicPost`), `topicPostCards.ts` (the columns a
-  card and a list read, a Topic's list and its pages, a profile's pages, and the cards), `topicPostResponse.ts` (the
-  page's response for one reader, with a link Topic Post's card and its Link Clicks for its author alone), and
-  `topicPostWrites.ts` (the conditional save, the publish, the draft's create, and the delete, which releases the Topic
-  Post's home order and its profile order first. A published Topic Post's save writes its unpublished edit, and
-  `publishTopicPostEdit` applies that edit). `topicPostEditPublish.ts` checks and publishes an author's unpublished
-  edit: completeness, the changed link's daily limit, the changed link's screen, and moderation, then the edit event,
-  the changed link's image, and the summary. A changed link clears the stored summary and word count until Carl rewrites
-  them, and the origin of an image from its old page. A published Topic Post's delete clears the home's caches and
-  purges its author's profile page). `topicPostsRoute.test.ts`, `topicPostEditsRoute.test.ts`, the published edits, and
-  `linkTopicPostsRoute.test.ts`, a link Topic Post's save and card, share the draft and the stubbed reads and writes in
-  `topicPostsRouteTestFixtures.ts`.
+  image. `linkTopicPostScreenWait.ts` runs the screen behind the response for a client that sends `X-Pending-Wait`: a
+  publish returns a 202 after three seconds, Redis holds the result for the next poll, and a client's last request reads
+  a page still unscreened as unchecked. A publish without the header waits for the screen. `linkTopicPosts.ts` screens a
+  link at publish and a published Topic Post's changed link: an unsafe page is a 422 `unsafe-page`, a page the screen
+  could not judge a 422 `unchecked-page`, and a spent budget a 429 with `SPENT_BUDGET_LINE`, each with the old link
+  kept. Every screened page's card title and description join the texts the publish classifies. `topicPostRejections.ts`
+  holds the 429 responses for the day's limit and a spent budget. `linkTopicPostImage.ts` gives a link Topic Post its
+  page's stored link preview image as its image after the publish returns, in the background before the publish workflow
+  starts. The image is a jpeg, png, or webp at least 600 pixels wide that `toStrictImageModeration` finds clean, stored
+  as an upload is with origin `linkPreview`. A published Topic Post's changed link takes its new page's image or a drawn
+  one only while its image is a `linkPreview` image, before the summary workflow starts. `linkTopicPostsRoute.ts` serves
+  `GET /api/topic-posts/:id/link-preview`, the saved link's card for the Topic Post's author alone, behind
+  `linkPreviewRateLimiter`. `topicPostSummaryRoute.ts` serves `POST /api/topic-posts/:id/summary/regenerate`, the
+  author's regenerate of the summary on the author's key, for a published Topic Post whose author may still publish on
+  its Topic, with a spent budget a 429 with `SPENT_BUDGET_LINE`. `topicPostModeration.ts` holds the texts a reader sees
+  in a body and their classification. An access rejection is a 404, a newer version a 409 `conflict` with the version, a
+  short Topic Post a 400 `incomplete`, the day's limit a 429, and a flagged text a 422. Each write sends its
+  `social_topic_post_*` event with the two ids and `isOwner`, and no text), `topicPosts.ts` (the row a page and a write
+  read, without the unpublished edit, which `loadTopicPostPendingEdit` reads for the author alone, and
+  `canReadTopicPost`), `topicPostCards.ts` (the columns a card and a list read, a Topic's list and its pages, a
+  profile's pages, and the cards), `topicPostResponse.ts` (the page's response for one reader, with a link Topic Post's
+  card and its Link Clicks for its author alone), and `topicPostWrites.ts` (the conditional save, the publish, the
+  draft's create, and the delete, which releases the Topic Post's home order and its profile order first. A published
+  Topic Post's save writes its unpublished edit, and `publishTopicPostEdit` applies that edit).
+  `topicPostEditPublish.ts` checks and publishes an author's unpublished edit: completeness, the changed link's daily
+  limit, the changed link's screen, and moderation, then the edit event, the changed link's image, and the summary. A
+  changed link clears the stored summary and word count until Carl rewrites them, and the origin of an image from its
+  old page. A published Topic Post's delete clears the home's caches and purges its author's profile page).
+  `topicPostsRoute.test.ts`, `topicPostEditsRoute.test.ts`, the published edits, and `linkTopicPostsRoute.test.ts`, a
+  link Topic Post's save and card, share the draft and the stubbed reads and writes in `topicPostsRouteTestFixtures.ts`.
 - `topic/findingsRoute.ts` serves Finding previews, ratings, bookmarks, views and feedback. Search and Brews News use the same Finding read and permissions for their popup rows.
 - `news/` serves Topic updates for Home, profiles and Teams. `newsRoute.ts` also serves the released `GET /api/news`
   and `GET /api/profiles/:userId/news` routes. A profile accepts `audience=visitor` for a public preview.
@@ -422,6 +429,8 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   statuses match, and reads five findings per page in the Topics feed, ten on a Topic, or a cursor page for
   `read_inspection_findings`, with a subject filter that also reads a finding from before subjects by its finding
   type, and for the export the open findings in severity order with the hot path first.
+  `packageIssuesRead.ts` reads one numbered page of a Tech Stack Topic's issues in SQL, one issue for each package
+  change that a finding links to, and loads the findings of that page alone.
   `inspectionReportCardRoute.ts` serves `GET /api/topics/:id/inspection-report-card` to whoever may view an inspection
   Topic, kept by no cache, as the latest report card with whether the reader passes `fixPrompt:read` for Fix all.
   `inspectionReportCardRead.ts` compares the two latest published cards when coverage matches.
@@ -770,34 +779,38 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   `edgeCache.purge.ts` (`bun run edge:purge`) is the deploy job that clears the `rendered` tag right after the app
   deploys. `bun run check:edge` (`scripts/check-edge-cache.ts`, its rules in `scripts/edgeCacheCheck.ts`) reads after
   a release whether each shared path is stored at the edge.
-- `admin.ts` — the admin writes (a user's role and budget override, an admin plan change through
-  `POST /admin/users/:id/plan` over `@carlnotes/pipeline/adminPlanChanges`, with a 409 for a user billed on the web or through
-  a store, a platform's minimum app version, the spend control settings through `POST /admin/spend-control-settings`, and
-  the Fix Prompt model recommendations through `/admin/fix-prompt-model-recommendations` over
+- `admin.ts` — the admin writes (a user's role and budget override, an admin plan change through `POST
+  /admin/users/:id/plan` over `@carlnotes/pipeline/adminPlanChanges`, with a 409 for a user billed on the web or through
+  a store, a platform's minimum app version, the spend control settings through `POST /admin/spend-control-settings`,
+  and the Fix Prompt model recommendations through `/admin/fix-prompt-model-recommendations` over
   `fixPromptModelRecommendations.ts`, which lists, adds, saves, and deletes a row, refuses a kind, case, fix effort, and
-  position another row holds, and drops the cached lines on each write). `adminConsoleRoute.ts` handles the console
-  and inspection reads. `adminConsole.ts` loads users, teams and totals. Each has its own test file, and the access
-  rows the admin gate reads come from `toAdminGateRows` and `toAccessRows` in `@carlnotes/db/connectionPoolStub`.
-  `adminTopicSubscribers.ts` pages and sorts
-  the subscriber table by offset, counts the emails of the page's subscribers alone unless an email column sorts it,
-  and reads the full-list totals in one aggregate with the default order's first page. `adminConsoleRoute.ts` pages
-  the role picker's accounts by id. `toSqliteRows` in `@carlnotes/db/connectionPoolStub` runs stubbed queries on
-  in-memory SQLite for tests, and
-  `topic/homeOrderTestDatabase.ts` builds the home order tests' table. Other modules include `spendControlSettings.ts`
-  (the console's `dailySpendCutoffs` field read straight from the database: the
-  day's free-plan spend, the worst case monthly spend from `loadWorstCaseMonthlySpend`, each cutoff and whether it is
-  passed, the first scan dispatch limit with the waiting scan count from `toWaitingScanFilter`, the signup alert, a
-  film's generated image limit, and the four switches: the unverified accounts switch, the pauses on new podcast
-  episodes and on new films, and the home that shows featured items only. Its save writes the one
-  `spend_control_settings` row and deletes both cached reads, and a field the payload leaves out keeps its stored
-  value), `report/adminReports.ts` (the open content reports, each with its subject's avatar or images as they stand,
-  and resolving one), and `adminInspectionWeeks.ts` (the console's `inspectionWeeks` field for the Inspections section:
-  each inspection kind's UTC week of the latest 12, from Monday 00:00 UTC, with the Inspections started, their cost, and
-  two shares of the findings first reported that week, which read each finding's current status: the share dismissed as
-  a false positive, and the share an Inspection now has as fixed). The admin-only `/admin/inspections` read
-  lists each start and cost for a week. Private repository titles require an active grant and the admin’s own or team access.
-  The response omits raw Topic IDs. `/admin/inspection-calls` filters the ledger by inspection before pagination.
-  `/admin/inspections/:id/context` checks Topic access before reading pinned repository metadata. `emergencySwitches.test.ts` reads every switch with
+  position another row holds, and drops the cached lines on each write). `adminConsoleRoute.ts` handles the console and
+  inspection reads. `pendingResponse.ts` is the 202 that a polled request returns while its work runs. `adminConsole.ts`
+  loads users, teams and totals. `userAndTeamTotals.ts` holds the grouped queries of
+  users' and teams' counts, storage and spend, which the users and teams tables sort and total by and a page's rows
+  select from. The cost sort and the cost total read the recorded spend, and a row's cost cell reads the proxy, in one
+  request for the page. Each has its own test file, and the access rows the admin gate reads come from `toAdminGateRows`
+  and `toAccessRows` in `@carlnotes/db/connectionPoolStub`. `adminTopicSubscribers.ts` pages and sorts the subscriber
+  table by offset, counts the emails of the page's subscribers alone unless an email column sorts it, and reads the
+  full-list totals in one aggregate with the default order's first page. `adminConsoleRoute.ts` pages the role picker's
+  accounts by id. `toSqliteRows` in `@carlnotes/db/connectionPoolStub` runs stubbed queries on in-memory SQLite for
+  tests, and `topic/homeOrderTestDatabase.ts` builds the home order tests' table. Other modules include
+  `spendControlSettings.ts` (the console's `dailySpendCutoffs` field read straight from the database: the day's
+  free-plan spend, the worst case monthly spend from `loadWorstCaseMonthlySpend`, each cutoff and whether it is passed,
+  the first scan dispatch limit with the waiting scan count from `toWaitingScanFilter`, the signup alert, a film's
+  generated image limit, and the four switches: the unverified accounts switch, the pauses on new podcast episodes and
+  on new films, and the home that shows featured items only. Its save writes the one `spend_control_settings` row and
+  deletes both cached reads, and a field the payload leaves out keeps its stored value), `report/adminReports.ts` (one
+  page of the open content reports in the table's order, which `report/openReportRows.ts` reads, each with its subject's
+  avatar or images as they stand, and resolving one), and `adminInspectionWeeks.ts` (the console's `inspectionWeeks`
+  field for the Inspections section: each inspection kind's UTC week of the latest 12, from Monday 00:00 UTC, with the
+  Inspections started, their cost, and two shares of the findings first reported that week, which read each finding's
+  current status: the share dismissed as a false positive, and the share an Inspection now has as fixed).
+  `adminInspections.ts` lists the Inspections behind one row of that section and reads one Inspection's repository
+  details. The admin-only `/admin/inspections` read lists each start and cost for a week, 100 to a page. Private
+  repository titles require an active grant and the admin’s own or team access. The response omits raw Topic IDs.
+  `/admin/inspection-calls` filters the model calls by inspection before pagination. `/admin/inspections/:id/context`
+  checks Topic access before reading pinned repository metadata. `emergencySwitches.test.ts` reads every switch with
   nothing set and checks that each pause is named in one module.
 - The daily spend cutoffs in topic creation and the manual scan route: `topic/saveHelpers.ts` leaves a new Topic's
   first Scan running and undispatched for the sweep if `isFirstScanWaiting` says it waits, and starts the url Source
@@ -811,7 +824,7 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   passes only its name, visibility, and tags, which also refuses the podcast switch. Each answers 409 with the words.
 - `report/` — content reports: `report/flagContent.ts` (the `POST /api/flag-content` route, and `flagContent`, which
   it and `report_content` call: the daily limit in Redis, the stored report, the email to `SUPPORT_EMAIL` with the admin
-  console link, and the report's events), `report/reportSubjects.ts` (what a
+  console link, sent after the response, and the report's events), `report/reportSubjects.ts` (what a
   report names, a Topic, profile, Team, chat room message, note, or note comment, each resolved under the same read rule
   that lets the reporter see it), `report/socialReportSubjects.ts` (the same for a Finding, a Podcast Episode, and a
   comment), `report/reports.ts` (writing a report), and `report/removeReportedSubject.ts` (what resolving does to a
@@ -822,20 +835,20 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   The filter that hides a reported subject from its reporter in the room, comment, and note reads is
   `toUnreportedFilter` in `@carlnotes/db/contentFilters`. `report/adminReportTestFixtures.ts` holds the open report
   row and the resolve that the admin report tests and the Remove tests share.
--  `moderation.ts` — the check every text and image other users see goes through before it is stored:
+- `moderation.ts` — the check every text and image other users see goes through before it is stored:
   `toObjectionableCategory` classifies a text and `toObjectionableImageCategory` an image through
   `@carlnotes/models/moderation`, and each returns the category it violates or null. The image check also returns
   unreadable if the endpoint rejects the image itself, and unchecked if its classification failed, with a report that
-  names the subject and never the image. An unchecked avatar, and an unchecked image on an invite or public Topic,
-  is shown to its uploader alone. On a private Topic it is published and the sweep checks it again, and a chat room
-  image posts as before. A failed text classification fails open with the same kind of report, and a skipped check,
-  with no key set, passes and is not reported. `toObjectionableContentResponse` is the
-  422 the clients turn into Carl's rejection. The room post, note create, rename, and body save, comment post, username
-  save, team create and update, and `topic/saveTopic.ts` for an invite or public Topic's name, prompt, and tags all
-  check text. The room post's shared images and the user and team avatar uploads check images. `updateTopic` in
-  `topic/saveTopic.ts` and `updateTopicFields` in `tool/topicTools.ts` call `unpublishTopicUncheckedImages` before they
-  write a Topic's visibility, so a change is never blocked by an image, and a Regenerate drops an unpublished unchecked
-  image.
+  names the subject and never the image. An unchecked avatar, and an unchecked image on an invite or public Topic, is
+  shown to its uploader alone. On a private Topic it is published and the sweep checks it again, and a chat room image
+  posts as before. A failed text classification fails open with the same kind of report, and a skipped check, with no
+  key set, passes and is not reported. `toObjectionableContentResponse` is the 422 the clients turn into Carl's
+  rejection. The room post, note create, rename, and body save, comment post, username save, team create and update, and
+  `topic/createTopic.ts` and `topic/updateTopic.ts` for an invite or public Topic's name, prompt, and tags all check
+  text. The room post's shared images and the user and team avatar uploads check images. `updateTopic` in
+  `topic/updateTopic.ts` and `updateTopicFields` in `tool/topicTools.ts` call `unpublishTopicUncheckedImages` before
+  they write a Topic's visibility, so a change is never blocked by an image, and a Regenerate drops an unpublished
+  unchecked image.
 - `termsAcceptance.ts` — the Terms acceptance gate and route: `toTermsOutdatedResponse` is the 403 a user-content
   write gets while the session's accepted version is older than `TERMS_VERSION`, `isSessionTermsCurrent` is the same
   check as a boolean for a module the route calls, `hasAcceptedCurrentTerms` reads the
@@ -858,9 +871,13 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   session's id beside the user, read through `currentSessionId`. A room post whose `saveChatMentions` wrote rows starts
   the message's push workflow through `startChatMentionPushWorkflow` without awaiting it, and a failed start is
   reported under the `push` stage.
-- `activity.ts` — the activity page and its route, over `activityTopics.ts` (each topic's month scans, counts, chat
-  mentions, and latest podcast episode). `loadActivity` is exported for `read_activity`, and `loadProfile` in
-  `profiles.ts` for `read_profile`.
+- `activity.ts` — the activity page and its routes, over `activityTopics.ts` (each topic's counts, chat mentions, and
+  latest podcast episode), `activityScans.ts` (a topic's month scan totals and pages), `activitySubscriptions.ts` (the
+  followed topics), and `activitySentInvites.ts` (the sent topic invites). The page holds the first rows of each list
+  with its counts, and `GET /api/activity/subscriptions`, `/api/activity/invites`, and `/api/activity/topics/:id/scans`
+  read a later page or another order. `topic/ownerAndTeamColumns.ts` holds the owner and team columns of the topic rows,
+  and `tableSorts.ts` the sort order that the server-sorted tables share. `loadActivity` is exported for
+  `read_activity`, and `loadProfile` in `profiles.ts` for `read_profile`.
 - `invite/emails.ts` — the invitation emails for both targets, each its own `sendAccountEmail`, with a topic
   invitation's send recorded once Resend accepts it.
 - `invite/invites.ts` — the invite links, the topic or team a token opens, and the link routes. A topic's link shared
@@ -983,7 +1000,7 @@ MCP Topic suggestions include every editable destination, with only strong match
 filters that list. Current-page search-row metadata uses bounded viewer/podcast reads; podcast play tokens stay in MCP
 view-only metadata, including after cursor paging. The MCP picker excludes public discovery; automatic email routing
 keeps its minimum filing relevance. `mcp/topicSuggestionsAutocomplete.ts` reads at most five literal editable names plus
-one cursor lookahead, with the same authority and no model or write.
+one more for the cursor, with the same authority and no model or write.
 
 Accepted MCP sends attach bounded sender-authorized waiting links in MCP view-only metadata. Failure to load display
 links preserves the accepted confirmation. Version-twelve UI resources retain unversioned and earlier version aliases

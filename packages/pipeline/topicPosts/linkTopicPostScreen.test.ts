@@ -89,6 +89,7 @@ test("a safe page is fetched on the author's budget, judged on the author's key,
 		resourceContent: FETCH_CONTENT_RESULT.text,
 		topicContext: "Home espresso\n\nGrinders",
 		litellmApiKey: "author-key",
+		signal: expect.any(AbortSignal),
 	})
 	expect(storeSpy).toHaveBeenCalledWith("resource-1", {
 		markdown: FETCH_CONTENT_RESULT.text,

@@ -636,7 +636,7 @@ This is one table for the feature author and reviewer. Its first four groups com
 | scan-sweep • `*/15 * * * *` UTC | +`scheduled_job_finished` | Cron | started, skipped, failed |
 | Sweep • leases, spend cutoffs, queue checks, undispatched Scans, Reaper, pending Sources, scheduled Scans, Personal sources recovery | +`sweep_stage_finished` | Stage | dispatched, reaped, recovered, skipped |
 | Sweep • grant revocations, inventory refresh, resume, schedule Inspections and expire stored objects | +`sweep_stage_finished` +`inspection_requested` | Stage | started, unchanged, paused, expired |
-| Sweep • viewer and daily counts, expired recent updates video recordings, object deletions, Unchecked Images | +`sweep_stage_finished` | Stage | rows, retries, failures |
+| Sweep • viewer and daily counts, expired sessions, expired recent updates video recordings, object deletions, Unchecked Images | +`sweep_stage_finished` | Stage | rows, retries, failures |
 | Sweep • report reminders, notifications emails, Dashboard builds, daily spend check and Firecrawl credit check | +`sweep_stage_finished` | Stage | eligible, accepted, refused |
 | reset-monthly-budgets • `5 0 * * *` UTC | +`scheduled_job_finished` | Cron | users reset, failures |
 | Dev schema report • `23 10 * * *` UTC | +`scheduled_job_finished` | New cron | elapsed ms, outcome, drift names and migration lag in Actions |
@@ -698,3 +698,7 @@ The report records per-area file counts, skipped groups and the model that serve
 Read the stage durations from the Inspection log. `bun run inspections:calibrate INSPECTION_ID` uses Drizzle reads and prints costs, time to publication, cache charges by subject and suggested rates.
 It emits no client events, source paths or credentials. Complete reads get four times the weight of projections. Samples with insufficient evidence get zero weight.
 The existing report and Fix Prompt actions carry their usual client events. A failed film or recording leaves the report available.
+
+The web and mobile apps poll an inspection estimate and a link Topic Post's publish. Only the request that returns the
+estimate or the publish outcome sends its event, and a 202 sends none. A later page or another order of an Activity,
+admin or rank dialog table adds no client event, and its server read keeps the request's own trace and logs.

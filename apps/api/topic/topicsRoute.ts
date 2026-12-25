@@ -20,6 +20,7 @@ import { socialReadRateLimiter, toolCallerRateLimiter } from "../rateLimit"
 import { toTermsOutdatedRejection } from "../termsAcceptance"
 import { removeTopicSource } from "../tool/topicSourceTools"
 import { loadViewableTopic } from "./accessibleFindings"
+import { createTopic } from "./createTopic"
 import { deleteTopic } from "./deleteTopic"
 import { loadTopicGateResponse } from "./helpers"
 import {
@@ -29,10 +30,10 @@ import {
 } from "./inspectionTopicEdits"
 import { loadRelatedTopics } from "./relatedTopics"
 import { toYoutubeSourceRejectionMessage } from "./saveHelpers"
-import { createTopic, updateTopic } from "./saveTopic"
 import { loadTeamTopicOptions } from "./teamTopicOptions"
 import { loadTracedTopicPageWithHeadRows, readTopicPageRead, readVisitorTopicPage } from "./topicPageRead"
 import { loadTopicScansPage } from "./topicScansPage"
+import { updateTopic } from "./updateTopic"
 
 // how long Redis caches a topic page for poll reloads
 const TOPIC_PAGE_POLL_TTL_MS = 2000

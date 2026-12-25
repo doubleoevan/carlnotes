@@ -3,12 +3,11 @@ import { toHtmlText } from "@carlnotes/contracts/text"
 import { toTopicPostBodyImageIds } from "@carlnotes/contracts/topicPostBodyImages"
 import { isTopicPostComplete, toTopicPostCompleteness, toWordCount } from "@carlnotes/contracts/topicPosts"
 import { loadTopicPostBodyImageLimits } from "@carlnotes/db/quotas"
-import { countSocialWriteToday } from "@carlnotes/db/socialLimits"
 import type { Context } from "hono"
 import type { AppEnv } from "../currentUser"
 import { toObjectionableContentResponse } from "../moderation"
 import { sanitizeTopicPostHtml, sanitizeTopicPostNoteHtml } from "../noteHtml"
-import { type TopicPostLinkFields, toLinkTopicPostModerationTexts } from "./linkTopicPosts"
+import { countTopicPostPublishToday, type TopicPostLinkFields, toLinkTopicPostModerationTexts } from "./linkTopicPosts"
 import { loadHtmlWithoutRemovedBodyImages } from "./topicPostBodyImages"
 import { toObjectionableTopicPostCategory, toTopicPostModerationTexts } from "./topicPostModeration"
 import { toLimitReachedResponse } from "./topicPostRejections"
@@ -80,13 +79,14 @@ export async function toPublishedEditRejection(
 	// a changed link counts against the day like a publish, before its page is screened. the old link stays if the
 	// screen refuses the new page, and a note edit screens nothing
 	const isLinkChanged = linkFields.linkUrl !== topicPost.linkUrl
-	if (isLinkChanged && !(await countSocialWriteToday(userId, "topicPost"))) {
+	const linkTopicPost = { ...linkFields, id: topicPost.id, topicId: topicPost.topicId }
+	if (isLinkChanged && !(await countTopicPostPublishToday(context, userId, linkTopicPost))) {
 		return toLimitReachedResponse(context)
 	}
 
 	// the new page's screen, which returns its card's texts or the response that refuses it
 	const linkTopicPostModerationTexts = isLinkChanged
-		? await toLinkTopicPostModerationTexts(context, userId, { ...linkFields, topicId: topicPost.topicId })
+		? await toLinkTopicPostModerationTexts(context, userId, linkTopicPost)
 		: []
 	if (linkTopicPostModerationTexts instanceof Response) {
 		return linkTopicPostModerationTexts

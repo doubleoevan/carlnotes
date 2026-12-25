@@ -1,16 +1,16 @@
 // Redis store tests over fake clients: null on a failure, the cache, pub/sub, and reconnects
+
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
 import {
-	addSubscriberReconnectListener,
 	cacheJson,
 	deleteRedisKeys,
 	publishToChannel,
 	readAndResetRedisGauges,
 	readRedisJson,
+	readRedisJsonBatch,
 	replaceRedisJson,
 	runWithRedis,
 	saveRedisJsonIfAbsent,
-	subscribeToChannel,
 } from "./redis"
 import {
 	dropConnection,
@@ -21,6 +21,7 @@ import {
 	toInstantReconnectSetTimeout,
 	waitUntil,
 } from "./redisFakeServer"
+import { addSubscriberReconnectListener, subscribeToChannel } from "./redisSubscriptions"
 
 // the fake server that each test's store talks to, the fake clients that the store built, and a quiet console
 let fakeRedisServer: FakeRedisServer
@@ -113,6 +114,17 @@ test("a stored value that does not parse reads as a failure", async () => {
 })
 
 // one delete removes several keys and counts the ones that were there, no keys sends nothing, and a failure is null
+test("a batch read leaves out a value that does not parse and keeps the others", async () => {
+	fakeRedisServer.storedValueByKey.set("batch:good", '{"count":1}')
+	fakeRedisServer.storedValueByKey.set("batch:malformed", "{")
+	const storedCountByKey = await readRedisJsonBatch<{ count: number }>([
+		"batch:good",
+		"batch:malformed",
+		"batch:missing",
+	])
+	expect([...storedCountByKey]).toEqual([["batch:good", { count: 1 }]])
+})
+
 test("deleteRedisKeys deletes several keys at once and returns how many were there, or null on a failure", async () => {
 	// two stored keys and a missing one
 	fakeRedisServer.storedValueByKey.set("a", "1")

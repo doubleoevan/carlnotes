@@ -2,6 +2,7 @@ import { STOP_INSPECTION_FINDING_PASS, toInspectionWorkflowId } from "@carlnotes
 import { db } from "@carlnotes/db"
 import { inspections } from "@carlnotes/db/schema/inspections"
 import { retryOperation } from "@carlnotes/server/inspectionRetry"
+import { reportError } from "@carlnotes/server/monitoring"
 import { WorkflowNotFoundError } from "@temporalio/client"
 import { and, eq, inArray, isNull, sql } from "drizzle-orm"
 import { getClient, withClientDeadline } from "../temporalClient"
@@ -9,8 +10,8 @@ import { UNADMITTED_FINDING_BUDGET_CENTS } from "./dispatchInspection"
 import { recoverInterruptedInspection } from "./inspectionPublication"
 import { endFailedInspection } from "./inspectionStages"
 
-// Bound the wait for older cancellation workflows.
-const STOP_WAIT_MS = 20_000
+// how long a stop waits for Temporal to take the finding pass's signal
+const STOP_SIGNAL_WAIT_MS = 2_000
 
 // Report whether Stop reached a running Inspection.
 export type InspectionStop = { status: "stopped" } | { status: "idle" }
@@ -66,11 +67,7 @@ export async function stopTopicInspection(topicId: string, expectedInspectionId?
 		throw error
 	}
 
-	// the result rejects with the cancellation once the workflow wound down, or the wait ends first
-	// A background revocation only needs cancellation acknowledged. The interactive stop waits for the result.
-	if (!expectedInspectionId) {
-		await Promise.race([workflowHandle.result().catch(() => undefined), Bun.sleep(STOP_WAIT_MS)])
-	}
+	// the cancel is acknowledged. the workflow ends on its own
 	return { status: "stopped" }
 }
 
@@ -113,14 +110,18 @@ async function requestFindingStop(inspectionId: string, topicId: string): Promis
 		)
 	}
 	// A confirmed missing workflow cannot drain the pass. Publish the durable work through stopped recovery.
-	const signalResult = await Promise.race([
-		wakeFinder().catch((error: unknown) => (error instanceof WorkflowNotFoundError ? "missing" : undefined)),
-		Bun.sleep(STOP_WAIT_MS),
-	])
 	// A dispatcher still obtaining the initial reservation will observe the durable request at start.
-	if (signalResult === "missing" && acceptedStop.budget !== UNADMITTED_FINDING_BUDGET_CENTS) {
-		await finishMissingInspection(inspectionId)
-	}
+	// a recovery that fails is reported, because it can fail after the response
+	const finderWake = wakeFinder().catch(async (error: unknown) => {
+		if (error instanceof WorkflowNotFoundError && acceptedStop.budget !== UNADMITTED_FINDING_BUDGET_CENTS) {
+			await finishMissingInspection(inspectionId).catch((recoveryError) =>
+				reportError(recoveryError, "inspection", { step: "stop", inspectionId }),
+			)
+		}
+	})
+
+	// return after a short wait. a slower signal and its recovery still finish behind the response
+	await Promise.race([finderWake, Bun.sleep(STOP_SIGNAL_WAIT_MS)])
 	return { status: "stopped" }
 }
 

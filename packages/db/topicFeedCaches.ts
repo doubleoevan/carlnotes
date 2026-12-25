@@ -12,6 +12,7 @@ import { deleteRedisKeys } from "./redis"
 import {
 	clearVisitorProfilePages,
 	loadVisitorPagesOfTopic,
+	replaceTopicPagesVersion,
 	toVisitorHomePageKey,
 	type VisitorPagesOfTopic,
 } from "./visitorPageCaches"
@@ -86,6 +87,7 @@ export async function clearVisitorTopicCaches({
 		isHomeOrderReleased || (isTopicGone && (visibility === "public" || previousVisibility === "public"))
 	await Promise.all([
 		deleteRedisKeys(...pageKeys),
+		replaceTopicPagesVersion(topicId),
 		clearVisitorProfilePages(...releasedProfileUserIds),
 		deleteRedisKeys(
 			toTopicFeedXmlKey(topicId),

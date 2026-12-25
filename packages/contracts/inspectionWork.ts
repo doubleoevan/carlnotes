@@ -6,6 +6,9 @@ import type { InspectionFailureReason } from "./inspections"
 // an Inspection's long activities run on its own queue, and its short writes on another, both in the main queue group
 export const INSPECTION_TASK_QUEUE = "inspections"
 export const INSPECTION_WRITE_TASK_QUEUE = "inspection-writes"
+
+// the queue of a person's read previews of a small selection. it has slots of its own, apart from the finding passes
+export const INSPECTION_READ_PREVIEW_TASK_QUEUE = "inspection-previews"
 export const INSPECTION_WORKFLOW = "runInspectionWorkflow"
 export const INSPECTION_PODCAST_EPISODE_WORKFLOW = "recordInspectionPodcastEpisodeWorkflow"
 export const INSPECTION_READ_PREVIEW_WORKFLOW = "previewInspectionReadWorkflow"
@@ -29,13 +32,14 @@ export type InspectionPodcastEpisodeWorkflowInput = {
 }
 export type InspectionPodcastEpisodeResult = { podcastEpisodeId: string; isTopicVideoStarted: boolean }
 
-// a read preview workflow's input: the inspection Topic, the user who asks or null for the sweep,
-// and which quotes the preview estimates
+// a read preview workflow's input: the inspection Topic, the user who asks or null for the sweep, which quotes the
+// preview estimates, and whether its selection is small enough for the read preview queue
 export type InspectionReadPreviewInput = {
 	topicId: string
 	userId: string | null
 	ownerFull: boolean
 	includeFullInspection: boolean
+	isSmallSelection?: boolean
 }
 
 /**

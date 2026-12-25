@@ -42,6 +42,8 @@ export const TOPIC_PROMPT_CHARS = 2_000
 export const TOPIC_NAME_CHARS = 200
 
 export const MAX_DRAFT_INVITES = 20
+// how many invited email addresses one topic save may list. a save sends the topic's whole pending list
+export const MAX_TOPIC_INVITES = 1000
 
 /**
  * Returns an inspection Topic's default name: the repository's name on GitHub with its dashes, underscores, and dots as
@@ -382,7 +384,7 @@ export const topicFeedResponse = z.object({
 			key: displayEnum(topicSectionKeys),
 			position: cardsPagePosition.optional(),
 			allTags: z.array(z.string()).optional(),
-			// every matching topic id and name for chat when the cards span multiple pages
+			// the first matching topics' ids and names for chat when the cards span multiple pages, up to the limit below
 			topicChoices: z.array(z.object({ id: z.string(), name: z.string() })).optional(),
 			topics: z.array(topicFeed),
 		}),
@@ -397,6 +399,9 @@ export const topicFeedResponse = z.object({
 })
 
 export const TOPICS_PER_PAGE = 5
+
+// how many topics a section of the feed names for the chat picker
+export const TOPIC_CHOICES_LIMIT = 100
 
 // the one kind of topic a topic feed keeps: inspection Topics, or the topics that run Scans
 export const TOPIC_FEED_KINDS = ["topics", "inspections"] as const

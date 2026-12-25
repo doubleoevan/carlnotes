@@ -188,7 +188,7 @@ type Story = StoryObj<typeof meta>
 // Remove nor Block, and the topic's image shows Regenerate in Remove's place
 export const Default: Story = {}
 
-// the report the email linked to, sorted first and highlighted
+// the report the email linked to, highlighted
 export const Focused: Story = { args: { focusedReportId: "report-topic" } }
 
 // Clear asks first, then closes the report and reloads the list

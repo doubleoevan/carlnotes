@@ -1,5 +1,5 @@
-// the app's Redis store, with one command connection and one subscriber connection. a failed operation returns null
-// instead of throwing an error
+// the app's Redis store on one command connection. a failed operation returns null instead of throwing an error
+
 import { withTimeLimit } from "@carlnotes/contracts/time"
 import { clearMemoryRateLimitWindows } from "./memoryRateLimitWindows"
 import { countCacheRead } from "./queryTracing"
@@ -14,6 +14,7 @@ import {
 	stopConnection,
 	toConnection,
 } from "./redisConnection"
+import { forgetRedisSubscriptions } from "./redisSubscriptions"
 
 // how long one command may take before the store gives up on it and counts a failure
 const COMMAND_TIMEOUT_MS = 2000
@@ -36,22 +37,11 @@ class CommandTimeoutError extends Error {
 	}
 }
 
-// the command connection and the subscriber connection, built on first use so importing this module never opens a connection
+// the command connection, built on first use so importing this module never opens a connection
 let commandConnection: RedisConnection | null = null
-let subscriberConnection: RedisConnection | null = null
 
 // the minute's cache counts
 const minuteGauges = { cacheHitCount: 0, cacheMissCount: 0 }
-
-// the handler that each channel's messages go to
-const handlerByChannel = new Map<string, (channelMessage: string) => void>()
-
-// what runs each time the subscriber connection has come back after a drop, and whether it has connected before
-const subscriberReconnectListeners = new Set<() => void>()
-let hasSubscriberConnected = false
-
-// the channels that each subscriber client has subscribed, so no channel is subscribed twice on one client
-const subscribedChannelsByClient = new WeakMap<RedisConnectionClient, Set<string>>()
 
 // a cached read's key, how long a loaded value is stored, how to load the value, and whether a loaded value is stored.
 // every loaded value is stored unless isStorable says otherwise
@@ -67,9 +57,8 @@ export type CacheJsonOptions<Value> = {
 export type SaveRedisJsonOptions = { key: string; value: unknown; ttlMs: number }
 export type ReplaceRedisJsonOptions = SaveRedisJsonOptions
 
-// one message on one channel, to publish or to deliver
+// one message to publish on one channel
 export type PublishToChannelOptions = { channel: string; channelMessage: string }
-type DeliverChannelMessageOptions = PublishToChannelOptions
 
 /**
  * Runs one operation on the command connection and returns its result, or null on any failure.
@@ -177,6 +166,85 @@ export async function cacheJson<Value>({
 	})
 }
 
+/**
+ * Returns the JSON value stored under each key, read in one call. A key that holds none has no entry, and a failed read
+ * returns none.
+ */
+export async function readRedisJsonBatch<Value>(keys: string[]): Promise<Map<string, Value>> {
+	if (keys.length === 0) {
+		return new Map()
+	}
+
+	// pair each key with its stored value, leaving out the keys that hold none
+	const storedJsonTexts = (await runWithRedis("mget", (client) => client.mget(...keys))) ?? []
+	const storedValueByKey = new Map<string, Value>()
+	for (const [i, key] of keys.entries()) {
+		const storedJsonText = storedJsonTexts[i]
+		if (typeof storedJsonText !== "string") {
+			continue
+		}
+
+		// a value that does not parse counts as missing, and the other keys keep theirs
+		try {
+			storedValueByKey.set(key, JSON.parse(storedJsonText) as Value)
+		} catch (error) {
+			countError("mget", error)
+		}
+	}
+	return storedValueByKey
+}
+
+// the ids to read, the key of each one, the time to live, and the one load of every id that Redis does not hold
+type CacheJsonBatchOptions<Value> = {
+	ids: string[]
+	toKey: (id: string) => string
+	ttlMs: number
+	loadMissing: (missingIds: string[]) => Promise<Map<string, Value>>
+}
+
+/**
+ * Returns the JSON values stored for many ids, read in one call, and loads the ids Redis does not hold together,
+ * storing each loaded value for the time to live. An id that neither holds has no entry, and a failed read loads every
+ * id.
+ */
+export async function cacheJsonBatch<Value>({
+	ids,
+	toKey,
+	ttlMs,
+	loadMissing,
+}: CacheJsonBatchOptions<Value>): Promise<Map<string, Value>> {
+	if (ids.length === 0) {
+		return new Map()
+	}
+
+	// read the stored values
+	const storedValueByKey = await readRedisJsonBatch<Value>(ids.map(toKey))
+	const valueById = new Map<string, Value>()
+	const missingIds: string[] = []
+
+	// keep each stored value, and list each id without one
+	for (const id of ids) {
+		const storedValue = storedValueByKey.get(toKey(id))
+		if (storedValue === undefined) {
+			missingIds.push(id)
+		} else {
+			valueById.set(id, storedValue)
+		}
+	}
+
+	// load the missing ids together, and store each loaded value
+	if (missingIds.length > 0) {
+		const loadedValueById = await loadMissing(missingIds)
+		await Promise.all([...loadedValueById].map(([id, value]) => saveRedisJson({ key: toKey(id), value, ttlMs })))
+
+		// add the loaded values to the stored ones
+		for (const [id, value] of loadedValueById) {
+			valueById.set(id, value)
+		}
+	}
+	return valueById
+}
+
 // run a key's load, or join the load that this process is already running for the key
 function loadOnce<Value>(key: string, load: () => Promise<Value>): Promise<Value> {
 	// join the running load
@@ -243,28 +311,6 @@ export async function publishToChannel({ channel, channelMessage }: PublishToCha
 }
 
 /**
- * Delivers a channel's messages to its handler through the process's one subscriber connection.
- * A channel keeps its first handler, and a repeat call changes nothing.
- * An open subscription keeps the process alive.
- */
-export function subscribeToChannel(channel: string, onChannelMessage: (channelMessage: string) => void): void {
-	// register the channel's first handler, then subscribe the channel
-	if (handlerByChannel.has(channel)) {
-		return
-	}
-	handlerByChannel.set(channel, onChannelMessage)
-	void subscribeOneChannel(channel)
-}
-
-/**
- * Runs a listener each time the subscriber connection has come back after a drop and subscribed every channel again.
- * The first connect runs no listener.
- */
-export function addSubscriberReconnectListener(listener: () => void): void {
-	subscriberReconnectListeners.add(listener)
-}
-
-/**
  * Returns the minute's counts and whether the command connection is up, then resets the counts.
  */
 export function readAndResetRedisGauges(): RedisGauges {
@@ -284,19 +330,14 @@ export function readAndResetRedisGauges(): RedisGauges {
  */
 export function setRedisClientBuilder(nextBuildRedisClient: () => RedisConnectionClient): void {
 	// stop the old connections, so a reconnect they were waiting on never builds a client from the new builder
-	for (const connection of [commandConnection, subscriberConnection]) {
-		if (connection) {
-			stopConnection(connection)
-		}
+	if (commandConnection) {
+		stopConnection(commandConnection)
 	}
+	forgetRedisSubscriptions()
 
-	// use the new builder and forget the connections, the channel handlers, and the reconnect listeners
+	// use the new builder on the next command
 	replaceRedisClientBuilder(nextBuildRedisClient)
 	commandConnection = null
-	subscriberConnection = null
-	handlerByChannel.clear()
-	subscriberReconnectListeners.clear()
-	hasSubscriberConnected = false
 
 	// forget the counts, the deadline misses, and the memory windows
 	readAndResetRedisGauges()
@@ -308,75 +349,4 @@ export function setRedisClientBuilder(nextBuildRedisClient: () => RedisConnectio
 function toCommandConnection(): RedisConnection {
 	commandConnection ??= toConnection(async () => {})
 	return commandConnection
-}
-
-// the subscriber connection, built on first use. each fresh client subscribes every registered channel, then the
-// reconnect listeners run if the connection has connected before
-function toSubscriberConnection(): RedisConnection {
-	subscriberConnection ??= toConnection(async (client) => {
-		// subscribe every registered channel
-		for (const channel of handlerByChannel.keys()) {
-			await subscribeOnClient(client, channel)
-		}
-
-		// run the reconnect listeners on every connect after the first
-		if (hasSubscriberConnected) {
-			runSubscriberReconnectListeners()
-		}
-		hasSubscriberConnected = true
-	})
-	return subscriberConnection
-}
-
-// run each reconnect listener and log one that throws an error
-function runSubscriberReconnectListeners(): void {
-	for (const listener of subscriberReconnectListeners) {
-		// run the listener and log an error it throws
-		try {
-			listener()
-		} catch (error) {
-			console.error("redis reconnect listener failed", error)
-		}
-	}
-}
-
-// subscribe one new channel once the subscriber connection is up
-async function subscribeOneChannel(channel: string): Promise<void> {
-	// return if the subscriber connection cannot connect now. the connection's next successful attempt subscribes the channel
-	const connection = toSubscriberConnection()
-	if (!(await ensureConnected(connection))) {
-		return
-	}
-
-	// subscribe the channel unless the connection attempt already subscribed the channel.
-	// a failure schedules a reconnect, and the fresh client subscribes every registered channel
-	try {
-		await subscribeOnClient(connection.client, channel)
-	} catch (error) {
-		countError("subscribe", error)
-		scheduleReconnect(connection)
-	}
-}
-
-// subscribe a channel on a client at most once. the channel is marked before subscribing, so a concurrent caller skips the channel
-async function subscribeOnClient(client: RedisConnectionClient, channel: string): Promise<void> {
-	// read or start the client's set of subscribed channels and skip a channel that the set already has
-	const subscribedChannels = subscribedChannelsByClient.get(client) ?? new Set<string>()
-	subscribedChannelsByClient.set(client, subscribedChannels)
-	if (subscribedChannels.has(channel)) {
-		return
-	}
-
-	// mark the channel, then subscribe the channel
-	subscribedChannels.add(channel)
-	await client.subscribe(channel, (channelMessage) => deliverChannelMessage({ channel, channelMessage }))
-}
-
-// run a channel's handler with a channel message and log an error that the handler throws
-function deliverChannelMessage({ channel, channelMessage }: DeliverChannelMessageOptions): void {
-	try {
-		handlerByChannel.get(channel)?.(channelMessage)
-	} catch (error) {
-		console.error(`redis handler for ${channel} failed`, error)
-	}
 }

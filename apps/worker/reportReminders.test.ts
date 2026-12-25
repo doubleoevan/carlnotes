@@ -47,8 +47,34 @@ test("the read names the delay and the unreminded rows", async () => {
 	const readQuery = sentQueries.find((sentQuery) => sentQuery.text.includes('from "reports"'))
 	expect(readQuery?.text).toContain('"resolved_at" is null')
 	expect(readQuery?.text).toContain('"reminded_at" is null')
-	expect(readQuery?.values).toEqual([new Date("2026-10-29T10:00:00.000Z").toISOString()])
+	expect(readQuery?.values).toEqual([new Date("2026-10-29T10:00:00.000Z").toISOString(), 50])
 	expect(sendEmailSpy).not.toHaveBeenCalled()
+})
+
+// a provider that rejects two sends in a row rejects the rest, so the sweep stops and leaves them for a later one
+test("two rejected sends in a row end the sweep and give their claims back", async () => {
+	// three open reports, and a provider that accepts no email
+	Bun.env.SUPPORT_EMAIL = "support@carlnotes.test"
+	const sendEmailSpy = spyOn(emails, "sendEmail").mockResolvedValue(false)
+	const sentQueries = stubConnectionPool(({ text }) => {
+		if (text.includes('from "reports"')) {
+			return ["report-1", "report-2", "report-3"].map((reportId) => [reportId, ...OPEN_REPORT_ROW.slice(1)])
+		}
+		return text.startsWith('update "reports"') ? [["report-1"]] : []
+	})
+
+	// the sweep counts no reminder
+	expect(await remindOpenReports(new Date("2026-10-29T22:00:00.000Z"))).toBe(0)
+
+	// two sends, and a claim and its return for each of the first two reports
+	expect(sendEmailSpy).toHaveBeenCalledTimes(2)
+	const updateQueries = sentQueries.filter((sentQuery) => sentQuery.text.startsWith('update "reports"'))
+	expect(updateQueries).toHaveLength(4)
+	expect(updateQueries.some((updateQuery) => updateQuery.values.includes("report-3"))).toBe(false)
+
+	// one reminder that Resend rejects never holds back the later ones
+	sendEmailSpy.mockResolvedValue(true).mockResolvedValueOnce(false)
+	expect(await remindOpenReports(new Date("2026-10-29T22:00:00.000Z"))).toBe(2)
 })
 
 // without a support inbox the sweep reads nothing

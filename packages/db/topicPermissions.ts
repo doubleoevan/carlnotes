@@ -11,7 +11,7 @@ import { teamMembers } from "./schema/teams"
 import { teamTopics } from "./schema/teamTopics"
 import { subscriptions, topics } from "./schema/topics"
 import { users } from "./schema/users"
-import { hasSubscription, subscriptionActivatedAt } from "./topicSubscriptions"
+import { hasSubscription, subscriptionActivatedAt, subscriptionActivatedAtByTopicId } from "./topicSubscriptions"
 
 // a topic row, the shape every check in this file takes
 type TopicRow = typeof topics.$inferSelect
@@ -272,6 +272,47 @@ export async function topicSubscriptionStartDate(
 	}
 	// a signed-out user holds no subscription to activate
 	return userId ? subscriptionActivatedAt(userId, topic.id) : null
+}
+
+/**
+ * Returns topicSubscriptionStartDate's gate for each of the topics by topic id, in a fixed number of reads. A topic that
+ * no gate applies to has no entry.
+ */
+export async function loadTopicSubscriptionStartDates(
+	userId: string | null,
+	topicRows: Pick<TopicRow, "id" | "visibility">[],
+): Promise<Map<string, Date | null>> {
+	// only an invite topic gates what a user reads, and a signed-out user holds no subscription to activate
+	const inviteTopicIds = topicRows.filter(({ visibility }) => visibility === "invite").map(({ id }) => id)
+	if (inviteTopicIds.length === 0 || !userId) {
+		return new Map(inviteTopicIds.map((topicId) => [topicId, null]))
+	}
+
+	// an admin and a role on a topic lift its gate, and no active subscription closes it
+	const [{ isAdmin }, roleTopicIds, activatedAtByTopicId] = await Promise.all([
+		loadUserAccess(userId),
+		loadRoleTopicIds(userId, inviteTopicIds),
+		subscriptionActivatedAtByTopicId(userId, inviteTopicIds),
+	])
+	const gatedTopicIds = isAdmin ? [] : inviteTopicIds.filter((topicId) => !roleTopicIds.has(topicId))
+	return new Map(gatedTopicIds.map((topicId) => [topicId, activatedAtByTopicId.get(topicId) ?? null]))
+}
+
+/**
+ * Returns the ids of the topics the user has any role on among the given ones, in one read.
+ */
+export async function loadRoleTopicIds(userId: string, topicIds: string[]): Promise<Set<string>> {
+	// an empty selection needs no database query
+	if (topicIds.length === 0) {
+		return new Set()
+	}
+
+	// the topics the user owns or reaches through a team
+	const roleTopicRows = await db
+		.select({ id: topics.id })
+		.from(topics)
+		.where(and(inArray(topics.id, topicIds), toTopicRoleFilter(userId)))
+	return new Set(roleTopicRows.map((roleTopicRow) => roleTopicRow.id))
 }
 
 /**

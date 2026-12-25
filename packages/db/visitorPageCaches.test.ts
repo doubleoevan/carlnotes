@@ -1,5 +1,5 @@
 // visitor page copy tests: a shared read is stored and read back without a load, a gated or missing read is never
-// stored, and a topic's clear deletes the copy of every page that shows it in one delete
+// stored, and a topic's clear leaves no copy of a page that shows it
 import { afterEach, beforeEach, expect, test } from "bun:test"
 import { restoreConnectionPool, stubConnectionPool } from "./connectionPoolStub"
 import { restoreRedisClient, stubRedisClient } from "./redisClientStub"
@@ -25,6 +25,11 @@ afterEach(() => {
 	restoreConnectionPool()
 	restoreRedisClient()
 })
+
+// the keys of the stored page copies
+function toStoredPageKeys(): string[] {
+	return [...storedValueByKey.keys()].filter((key) => key.startsWith("visitor-page:"))
+}
 
 test("a shared read is stored and read back without a second load", async () => {
 	// the first read builds the page and stores it
@@ -67,26 +72,48 @@ test("every page's key is its own", () => {
 	expect(keys.every((key) => key.startsWith("visitor-page:"))).toBe(true)
 })
 
-test("a topic's clear deletes its page, its podcast episode and post pages, and the profiles and teams that list it", async () => {
-	// the topic's owner, its owning team, a sharing team, one published podcast episode, and one published post
-	const sentQueries = stubConnectionPool(() => [
-		[
-			"topic-1",
-			"owner-1",
-			"team-1",
-			["team-2"],
-			[{ id: "episode-1", season: 2026, episodeNumber: 3 }],
-			[{ id: "post-1", authorUserId: "author-1" }],
-		],
-	])
+test("a topic's clear makes the copies of its podcast episodes' and posts' pages a miss and keeps another topic's", async () => {
+	// a podcast episode page and a post page of the topic, and a post page of another topic, each counting its loads
+	stubConnectionPool(() => [])
+	const loadedKeys: string[] = []
+	const readPage = (key: string, versionedTopicId: string): Promise<string> =>
+		readVisitorPage({
+			key,
+			versionedTopicId,
+			pageKind: "topicPost",
+			load: async () => {
+				loadedKeys.push(key)
+				return "page"
+			},
+			isShared: () => true,
+		})
+	const podcastEpisodePageKey = toVisitorPodcastEpisodePageKey({ topicId: "topic-1", season: 2026, episodeNumber: 3 })
+	const readPages = async (): Promise<void> => {
+		await readPage(podcastEpisodePageKey, "topic-1")
+		await readPage(toVisitorTopicPostPageKey("post-1"), "topic-1")
+		await readPage(toVisitorTopicPostPageKey("post-2"), "topic-2")
+	}
+
+	// two rounds load each page once
+	await readPages()
+	await readPages()
+	expect(loadedKeys).toHaveLength(3)
+
+	// the clear makes the topic's two copies a miss, and the second round reads the new copies
+	loadedKeys.length = 0
+	await clearVisitorPagesOfTopic("topic-1")
+	await readPages()
+	await readPages()
+	expect(loadedKeys).toEqual([podcastEpisodePageKey, toVisitorTopicPostPageKey("post-1")])
+})
+
+test("a topic's clear deletes its page and card lookups, and the profiles and teams that list it", async () => {
+	// the topic's owner, its owning team, a sharing team, and the author of its published posts
+	const sentQueries = stubConnectionPool(() => [["topic-1", "owner-1", "team-1", ["team-2"], ["author-1"]]])
 	const clearedKeys = [
 		"card-lookup:topic:topic-1",
 		"card-lookup:topic:topic-1:recheck",
-		"card-lookup:podcast-episode:episode-1",
-		"card-lookup:podcast-episode:episode-1:recheck",
 		toVisitorTopicPageKey("topic-1"),
-		toVisitorPodcastEpisodePageKey({ topicId: "topic-1", season: 2026, episodeNumber: 3 }),
-		toVisitorTopicPostPageKey("post-1"),
 		toVisitorProfilePageKey("owner-1"),
 		toVisitorProfilePageKey("author-1"),
 		toVisitorTeamPageKey("team-1"),
@@ -107,8 +134,8 @@ test("a topic's clear deletes its page, its podcast episode and post pages, and 
 test("a clear of several topics reads them in one statement", async () => {
 	// two topics with an owner each, one listed twice
 	const sentQueries = stubConnectionPool(() => [
-		["topic-1", "owner-1", null, null, null, null],
-		["topic-2", "owner-2", null, null, null, null],
+		["topic-1", "owner-1", null, null, null],
+		["topic-2", "owner-2", null, null, null],
 	])
 	for (const key of [
 		toVisitorTopicPageKey("topic-1"),
@@ -121,7 +148,7 @@ test("a clear of several topics reads them in one statement", async () => {
 	// one read, and both topics' copies go
 	await clearVisitorPagesOfTopic("topic-1", "topic-2", "topic-1")
 	expect(sentQueries).toHaveLength(1)
-	expect(storedValueByKey.size).toBe(0)
+	expect(toStoredPageKeys()).toEqual([])
 })
 
 test("a topic that is gone clears its own page alone", async () => {
@@ -129,5 +156,5 @@ test("a topic that is gone clears its own page alone", async () => {
 	storedValueByKey.set(toVisitorTopicPageKey("topic-1"), "{}")
 	storedValueByKey.set(toVisitorProfilePageKey("owner-1"), "{}")
 	await clearVisitorPagesOfTopic("topic-1")
-	expect([...storedValueByKey.keys()]).toEqual([toVisitorProfilePageKey("owner-1")])
+	expect(toStoredPageKeys()).toEqual([toVisitorProfilePageKey("owner-1")])
 })

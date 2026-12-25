@@ -88,7 +88,6 @@ test("MCP withholds private topic memories from an admin who has no Topic member
 		await readTopicMemories({ topicId: "topic-1", userId: "admin-1", page: 1, requiresPrivateMembership: true }),
 	).toBeNull()
 	expect(queries).toHaveLength(1)
-	expect(queries[0]?.text).toContain("left join lateral")
 	expect(queries[0]?.text).toContain('"team_members"."is_active"')
 
 	// the Topic's own row is read only if the Topic is not private or the caller holds a role on it

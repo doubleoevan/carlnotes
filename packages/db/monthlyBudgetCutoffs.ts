@@ -1,5 +1,7 @@
-// the monthly budget cutoffs: whether a user's spend has passed one, the account page's list of them, and the cost of
-// the daily scans left this month that sets the daily scans cutoff
+// the monthly budget cutoffs: whether a user's spend, or each of many users', has passed one, the account page's list
+// of them, and the cost of the daily scans left this month that sets the daily scans cutoff
+
+import type { Frequency } from "@carlnotes/contracts/enums"
 import {
 	type MonthlyBudgetCutoff,
 	type MonthlyBudgetCutoffKind,
@@ -9,11 +11,12 @@ import {
 	userBudgetCents,
 } from "@carlnotes/contracts/plans"
 import { DAY_MS, isUtcWeekend } from "@carlnotes/contracts/time"
-import { and, desc, eq, type SQL } from "drizzle-orm"
+import { and, desc, eq, type SQL, sql } from "drizzle-orm"
+import { loadDailyTopicsForOwners, loadDailyTopicsWithinLimit } from "./dailyTopicLimits"
 import { db } from "./index"
 import { loadScheduledInspectionCentsLeft } from "./inspectionEstimates"
-import { loadDailyTopicsWithinLimit, loadUserAccess, startOfUtcDay } from "./quotas"
-import { monthlySpendDollars, toSpendCents } from "./recordedSpend"
+import { loadUserAccess, loadUserAccessByUserId, startOfUtcDay, startOfUtcMonth } from "./quotas"
+import { monthlySpendDollars, toSpendByUserQuery, toSpendCents } from "./recordedSpend"
 import { scans } from "./schema/scans"
 
 // how many of the user's latest succeeded scans that were not manual the daily scans cutoff averages the cost of
@@ -34,11 +37,86 @@ export async function isMonthlyBudgetCutoffPassed(userId: string, kind: MonthlyB
 	])
 
 	// compare the month's spend with the cutoff's share of the user's budget
-	const monthlyBudgetCutoffs = toMonthlyBudgetCutoffs({ userAccess, dailyScanCentsLeft, scheduledInspectionCentsLeft })
-	const monthlyBudgetCutoff = monthlyBudgetCutoffs.find((cutoff) => cutoff.kind === kind)
+	return isSpendPastCutoff({
+		cutoffKind: kind,
+		userAccess,
+		dailyScanCentsLeft,
+		scheduledInspectionCentsLeft,
+		spendCents: toSpendCents(monthlySpend),
+	})
+}
+
+/**
+ * Returns whether each user's monthly spend has reached the daily scans cutoff, past which a daily Topic scans weekly.
+ * It reads every user's access, spend, daily Topics, and recent scan costs together.
+ */
+export async function loadDailyScansCutoffPassedByUserId(userIds: string[]): Promise<Map<string, boolean>> {
+	// each read covers every user
+	const now = new Date()
+	const spendByUserQuery = toSpendByUserQuery(startOfUtcMonth(now), userIds)
+	const [userAccessByUserId, spendRows, dailyTopicsByUserId, scanCostRows] = await Promise.all([
+		loadUserAccessByUserId(userIds),
+		db.select({ userId: spendByUserQuery.userId, totalCents: spendByUserQuery.totalCents }).from(spendByUserQuery),
+		loadDailyTopicsForOwners(userIds),
+		loadRecentScanCostRows(userIds),
+	])
+	const spendCentsByUserId = new Map(spendRows.map((spendRow) => [spendRow.userId, Number(spendRow.totalCents)]))
+	const scanCostRowsByUserId = Map.groupBy(scanCostRows, (scanCostRow) => scanCostRow.userId)
+
+	// each user's cutoff from their own spend, Topics, and scan costs
+	return new Map(
+		[...userAccessByUserId].map(([userId, userAccess]) => {
+			const recentScanCostDollars = (scanCostRowsByUserId.get(userId) ?? []).map(({ cost }) => Number(cost))
+			const dailyScanCentsLeft = toDailyTopicScanCentsLeft({
+				dailyTopics: dailyTopicsByUserId.get(userId) ?? [],
+				recentScanCostDollars,
+				now,
+			})
+			return [
+				userId,
+				isSpendPastCutoff({
+					cutoffKind: "dailyScans",
+					userAccess,
+					dailyScanCentsLeft,
+					// the scheduled Inspections left move only the manual Inspections cutoff
+					scheduledInspectionCentsLeft: 0,
+					spendCents: spendCentsByUserId.get(userId) ?? 0,
+				}),
+			]
+		}),
+	)
+}
+
+// the costs of each user's latest succeeded scans that were not manual, newest first, through the owner's index
+function loadRecentScanCostRows(userIds: string[]): Promise<{ userId: string; cost: string }[]> {
+	const recentScans = db
+		.select({ cost: scans.cost, startedAt: scans.startedAt })
+		.from(scans)
+		.where(and(sql`${scans.ownerId} = scan_owners.user_id`, eq(scans.isManual, false), eq(scans.status, "succeeded")))
+		.orderBy(desc(scans.startedAt))
+		.limit(MEAN_SCAN_COST_SCAN_COUNT)
+		.as("recent_scans")
+
+	// read each user's own scans through a lateral join
+	return db
+		.select({ userId: sql<string>`scan_owners.user_id`, cost: sql<string>`${recentScans.cost}` })
+		.from(sql`unnest(${sql.param(userIds)}::text[]) as scan_owners(user_id)`)
+		.crossJoinLateral(recentScans)
+		.orderBy(desc(recentScans.startedAt))
+}
+
+// a user's access, spend, and the costs left this month that set a cutoff
+type IsSpendPastCutoffOptions = Parameters<typeof toMonthlyBudgetCutoffs>[0] & {
+	cutoffKind: MonthlyBudgetCutoffKind
+	spendCents: number
+}
+
+// whether a month's spend has reached the cutoff's share of the user's budget. a plan without the cutoff never does
+function isSpendPastCutoff({ cutoffKind, spendCents, ...cutoffOptions }: IsSpendPastCutoffOptions): boolean {
+	const monthlyBudgetCutoff = toMonthlyBudgetCutoffs(cutoffOptions).find((cutoff) => cutoff.kind === cutoffKind)
 	return (
 		monthlyBudgetCutoff !== undefined &&
-		toSpendCents(monthlySpend) >= monthlyBudgetCutoff.budgetShare * userBudgetCents(userAccess)
+		spendCents >= monthlyBudgetCutoff.budgetShare * userBudgetCents(cutoffOptions.userAccess)
 	)
 }
 
@@ -65,13 +143,24 @@ async function loadDailyScanCentsLeft(userId: string): Promise<number> {
 		}),
 	])
 
-	// a weekdays Topic scans only on weekdays, and every other one each day
+	return toDailyTopicScanCentsLeft({ dailyTopics, recentScanCostDollars, now: new Date() })
+}
+
+// the cost of the daily Topics' scans left this month. a weekdays Topic scans only on weekdays, and every other one
+// each day
+function toDailyTopicScanCentsLeft({
+	dailyTopics,
+	...costOptions
+}: {
+	dailyTopics: { frequency: Frequency }[]
+	recentScanCostDollars: number[]
+	now: Date
+}): number {
 	const weekdaysTopicCount = dailyTopics.filter((dailyTopic) => dailyTopic.frequency === "weekdays").length
 	return toDailyScanCentsLeft({
 		dailyTopicCount: dailyTopics.length - weekdaysTopicCount,
 		weekdaysTopicCount,
-		recentScanCostDollars,
-		now: new Date(),
+		...costOptions,
 	})
 }
 

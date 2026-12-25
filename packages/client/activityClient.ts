@@ -1,8 +1,22 @@
 // the typed api client for the activity routes
-import { type ActivityResponse, activityResponse } from "@carlnotes/contracts/activity"
-import { type InviteAcceptResponse, inviteAcceptResponse, type TopicInviteBadge } from "@carlnotes/contracts/invites"
+import {
+	type ActivityResponse,
+	type ActivityScan,
+	activityInvitesPage,
+	activityResponse,
+	activityScansPage,
+	activitySubscriptionsPage,
+	type SubscriptionRow,
+} from "@carlnotes/contracts/activity"
+import {
+	type InviteAcceptResponse,
+	type InviteRow,
+	inviteAcceptResponse,
+	type TopicInviteBadge,
+} from "@carlnotes/contracts/invites"
+import { type TableQuery, toTableQuery } from "@carlnotes/contracts/pagination"
 import { topicInviteBadgesResponse } from "@carlnotes/contracts/routeShapes"
-import { apiClient, readApiResponse } from "./apiClient"
+import { apiClient, readApiResponse, readPageResponse } from "./apiClient"
 
 // the activity payload: monthly spend against budget, owned topics, subscriptions, and sent invitations
 export async function fetchActivity(userId?: string): Promise<ActivityResponse> {
@@ -11,6 +25,48 @@ export async function fetchActivity(userId?: string): Promise<ActivityResponse> 
 		throw new Error(`activity failed: ${response.status}`)
 	}
 	return readApiResponse(activityResponse, response)
+}
+
+// the page and order an Activity table asks for, the user an admin reads, and the signal that stops the read
+type ActivityTableReadOptions = { table: TableQuery; userId?: string; signal?: AbortSignal }
+
+/**
+ * Reads one page of the topics a user follows and the invites waiting for their answer, in the table's order.
+ */
+export async function fetchActivitySubscriptions(options: ActivityTableReadOptions): Promise<SubscriptionRow[]> {
+	const { table, userId, signal } = options
+	const query = { ...toTableQuery(table), userId }
+	const pageRequest = apiClient().api.activity.subscriptions.$get({ query }, { init: { signal } })
+	return (await readPageResponse(activitySubscriptionsPage, pageRequest, "activity subscriptions")).subscriptions
+}
+
+/**
+ * Reads one page of the topic invites a user sent, in the table's order.
+ */
+export async function fetchActivityInvites(options: ActivityTableReadOptions): Promise<InviteRow[]> {
+	const { table, userId, signal } = options
+	const query = { ...toTableQuery(table), userId }
+	const pageRequest = apiClient().api.activity.invites.$get({ query }, { init: { signal } })
+	return (await readPageResponse(activityInvitesPage, pageRequest, "activity invites")).invites
+}
+
+/**
+ * Reads one page of a topic's scans this month, in the table's order.
+ */
+export async function fetchTopicMonthScans({
+	topicId,
+	table,
+	signal,
+}: {
+	topicId: string
+	table: TableQuery
+	signal?: AbortSignal
+}): Promise<ActivityScan[]> {
+	const pageRequest = apiClient().api.activity.topics[":id"].scans.$get(
+		{ param: { id: topicId }, query: toTableQuery(table) },
+		{ init: { signal } },
+	)
+	return (await readPageResponse(activityScansPage, pageRequest, "topic month scans")).scans
 }
 
 // delete one invitation on a topic the user owns, which drops that invitee's subscription with it

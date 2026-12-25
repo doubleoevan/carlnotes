@@ -95,7 +95,14 @@ export function ActivityPage() {
 				!isLoadFailed && <AvatarHeaderSkeleton elements={WEB_AVATAR_HEADER_SKELETON_ELEMENTS} />
 			)}
 			{activity ? (
-				<ActivitySections activity={activity} isOwnView={isOwnView} onReload={reloadActivity} />
+				<ActivitySections
+					// another user's tables start over on their first page
+					key={viewedUserId}
+					activity={activity}
+					viewedUserId={isOwnView ? undefined : viewedUserId}
+					isOwnView={isOwnView}
+					onReload={reloadActivity}
+				/>
 			) : isLoadFailed ? (
 				<p className="text-muted-foreground mt-6 text-sm">{"Carl couldn't find this activity. He checked twice."}</p>
 			) : (

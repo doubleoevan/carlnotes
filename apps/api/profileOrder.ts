@@ -1,102 +1,65 @@
 // a topic's, a podcast episode's, and a film's position among the rows their topic's owner featured on their profile,
 // and a Topic Post's among the ones its author featured on theirs: the writes and their routes
 
+import { profileRankChoicesQuery } from "@carlnotes/contracts/profilePage"
 import { type FeaturedOrderBatch, featuredOrderBatch, featuredOrderPayload } from "@carlnotes/contracts/topicPayloads"
 import { db } from "@carlnotes/db"
-import {
-	setPodcastEpisodeProfileOrder,
-	setTopicPostProfileOrder,
-	setTopicProfileOrder,
-	setTopicVideoProfileOrder,
-} from "@carlnotes/db/profileOrder"
+import { setProfileOrders } from "@carlnotes/db/profileOrder"
 import { podcastEpisodes, topicVideos } from "@carlnotes/db/schema/podcast"
 import { topicPosts } from "@carlnotes/db/schema/topicPosts"
 import { topics } from "@carlnotes/db/schema/topics"
 import { gatedTopicColumns } from "@carlnotes/db/topicPermissions"
 import { trackEvent } from "@carlnotes/server/analytics"
 import { zValidator } from "@hono/zod-validator"
-import { eq } from "drizzle-orm"
+import { eq, inArray } from "drizzle-orm"
 import { type Context, Hono } from "hono"
-import { isAllowed } from "./authorization"
+import { type GatedTopic, isAllowed } from "./authorization"
 import { type AppEnv, currentUser, toAnalyticsProperties } from "./currentUser"
 import { clearProfilePage } from "./edgeCache"
+import { loadProfileRankChoicesPage } from "./profileCards"
 
-// whether the profile order was applied, and if not, which rule rejected it: no such row for this user, a topic that
-// is not public, a podcast episode or a Topic Post that is not published, or a film that is not ready, or a profile
-// whose featured topics, films, or podcast episodes are at their limit
-type ProfileOrderResult = "ranked" | "missing" | "notPublic" | "full"
+// why a move is rejected. missing: the user has no such row. notPublic: the topic is not public, the podcast episode or
+// Topic Post is not published, or the film is not ready. full: the section's featured rows are at their limit
+type ProfileOrderRejection = "missing" | "notPublic" | "full"
 
-// what a profile order request names: the user, the row, and the position, where zero clears it
-type SetProfileOrderOptions = { userId: string; id: string; position: number }
+// a row the user may move: the id a request names it by, its own id, and whether it may be featured
+type ProfileOrderRow = { requestedId: string; rowId: string; isFeaturable: boolean }
 
-/**
- * Sets a public topic's position among the topics its owner featured on their profile. Only the topic's owner sets it,
- * and anyone else is told the topic is missing.
- */
-async function setTopicProfileOrderForOwner({
-	userId,
-	id,
-	position,
-}: SetProfileOrderOptions): Promise<ProfileOrderResult> {
-	// the topic, for its owner alone
-	const [topic] = await db.select(gatedTopicColumns).from(topics).where(eq(topics.id, id))
-	if (!topic || !(await isAllowed(userId, "profile:setProfileOrder", topic))) {
-		return "missing"
-	}
+// the topics a request names that the user owns
+async function loadOwnTopicRows(userId: string, topicIds: string[]): Promise<ProfileOrderRow[]> {
+	const topicRows = await db.select({ topic: gatedTopicColumns }).from(topics).where(inArray(topics.id, topicIds))
+	const ownTopicRows = await toOwnTopicRows(userId, topicRows)
 
 	// only a public topic holds a profile order
-	if (topic.visibility !== "public") {
-		return "notPublic"
-	}
-	const isRanked = await db.transaction((transaction) =>
-		setTopicProfileOrder({ id, ownerId: topic.ownerId, position, transaction }),
-	)
-	return isRanked ? "ranked" : "full"
+	return ownTopicRows.map(({ topic }) => ({
+		requestedId: topic.id,
+		rowId: topic.id,
+		isFeaturable: topic.visibility === "public",
+	}))
 }
 
-/**
- * Sets a published podcast episode's position among the podcast episodes its topic's owner featured on their profile,
- * with the topic's rules.
- */
-async function setPodcastEpisodeProfileOrderForOwner({
-	userId,
-	id,
-	position,
-}: SetProfileOrderOptions): Promise<ProfileOrderResult> {
-	// the podcast episode's status and its topic, for the topic's owner alone
-	const [podcastEpisodeRow] = await db
-		.select({ status: podcastEpisodes.status, topic: gatedTopicColumns })
+// the podcast episodes a request names whose topics the user owns
+async function loadOwnPodcastEpisodeRows(userId: string, podcastEpisodeIds: string[]): Promise<ProfileOrderRow[]> {
+	const podcastEpisodeRows = await db
+		.select({ id: podcastEpisodes.id, status: podcastEpisodes.status, topic: gatedTopicColumns })
 		.from(podcastEpisodes)
 		.innerJoin(topics, eq(topics.id, podcastEpisodes.topicId))
-		.where(eq(podcastEpisodes.id, id))
-	if (!podcastEpisodeRow || !(await isAllowed(userId, "profile:setProfileOrder", podcastEpisodeRow.topic))) {
-		return "missing"
-	}
+		.where(inArray(podcastEpisodes.id, podcastEpisodeIds))
 
 	// only a published podcast episode of a public topic holds a profile order
-	const { status, topic } = podcastEpisodeRow
-	if (status !== "published" || topic.visibility !== "public") {
-		return "notPublic"
-	}
-	const isRanked = await db.transaction((transaction) =>
-		setPodcastEpisodeProfileOrder({ id, ownerId: topic.ownerId, position, transaction }),
-	)
-	return isRanked ? "ranked" : "full"
+	return (await toOwnTopicRows(userId, podcastEpisodeRows)).map(({ id, status, topic }) => ({
+		requestedId: id,
+		rowId: id,
+		isFeaturable: status === "published" && topic.visibility === "public",
+	}))
 }
 
-/**
- * Sets a ready film's position among the films its topic's owner featured on their profile, with the topic's rules.
- * The id is the film's podcast episode.
- */
-async function setTopicVideoProfileOrderForOwner({
-	userId,
-	id,
-	position,
-}: SetProfileOrderOptions): Promise<ProfileOrderResult> {
-	// the film with its podcast episode's status and its topic, for the topic's owner alone
-	const [filmRow] = await db
+// the films a request names by their podcast episodes, whose topics the user owns
+async function loadOwnTopicVideoRows(userId: string, podcastEpisodeIds: string[]): Promise<ProfileOrderRow[]> {
+	const filmRows = await db
 		.select({
 			id: topicVideos.id,
+			podcastEpisodeId: topicVideos.podcastEpisodeId,
 			status: topicVideos.status,
 			podcastEpisodeStatus: podcastEpisodes.status,
 			topic: gatedTopicColumns,
@@ -104,66 +67,109 @@ async function setTopicVideoProfileOrderForOwner({
 		.from(topicVideos)
 		.innerJoin(podcastEpisodes, eq(podcastEpisodes.id, topicVideos.podcastEpisodeId))
 		.innerJoin(topics, eq(topics.id, podcastEpisodes.topicId))
-		.where(eq(topicVideos.podcastEpisodeId, id))
-	if (!filmRow || !(await isAllowed(userId, "profile:setProfileOrder", filmRow.topic))) {
-		return "missing"
-	}
+		.where(inArray(topicVideos.podcastEpisodeId, podcastEpisodeIds))
 
 	// only a ready film of a published podcast episode of a public topic holds a profile order
-	const { status, podcastEpisodeStatus, topic } = filmRow
-	if (status !== "ready" || podcastEpisodeStatus !== "published" || topic.visibility !== "public") {
-		return "notPublic"
-	}
-	const isRanked = await db.transaction((transaction) =>
-		setTopicVideoProfileOrder({ id: filmRow.id, ownerId: topic.ownerId, position, transaction }),
-	)
-	return isRanked ? "ranked" : "full"
+	return (await toOwnTopicRows(userId, filmRows)).map((filmRow) => ({
+		requestedId: filmRow.podcastEpisodeId,
+		rowId: filmRow.id,
+		isFeaturable:
+			filmRow.status === "ready" &&
+			filmRow.podcastEpisodeStatus === "published" &&
+			filmRow.topic.visibility === "public",
+	}))
 }
 
-/**
- * Sets a published Topic Post's position among the Topic Posts its author featured on their profile, with the topic's
- * rules and no limit. Only the post's author sets it, and anyone else is told the post is missing.
- */
-async function setTopicPostProfileOrderForAuthor({
-	userId,
-	id,
-	position,
-}: SetProfileOrderOptions): Promise<ProfileOrderResult> {
-	// the Topic Post's author and published time, and its topic's visibility, for the author alone
-	const [topicPostRow] = await db
+// the Topic Posts a request names that the user wrote
+async function loadOwnTopicPostRows(userId: string, topicPostIds: string[]): Promise<ProfileOrderRow[]> {
+	const topicPostRows = await db
 		.select({
+			id: topicPosts.id,
 			authorUserId: topicPosts.authorUserId,
 			publishedAt: topicPosts.publishedAt,
 			visibility: topics.visibility,
 		})
 		.from(topicPosts)
 		.innerJoin(topics, eq(topics.id, topicPosts.topicId))
-		.where(eq(topicPosts.id, id))
-	if (!topicPostRow || topicPostRow.authorUserId !== userId) {
-		return "missing"
-	}
+		.where(inArray(topicPosts.id, topicPostIds))
 
 	// only a published Topic Post of a public topic holds a profile order
-	if (!topicPostRow.publishedAt || topicPostRow.visibility !== "public") {
-		return "notPublic"
+	return topicPostRows
+		.filter(({ authorUserId }) => authorUserId === userId)
+		.map(({ id, publishedAt, visibility }) => ({
+			requestedId: id,
+			rowId: id,
+			isFeaturable: publishedAt !== null && visibility === "public",
+		}))
+}
+
+// the rows whose topic's profile order the user may set
+async function toOwnTopicRows<Row extends { topic: GatedTopic }>(userId: string, rows: Row[]): Promise<Row[]> {
+	const isAllowedByRowIndex = await Promise.all(
+		rows.map(({ topic }) => isAllowed(userId, "profile:setProfileOrder", topic)),
+	)
+	return rows.filter((_row, i) => isAllowedByRowIndex[i])
+}
+
+// each section's name in the event, and the read of the rows that a request's ids name
+const PROFILE_ORDER_SECTIONS: Record<
+	FeaturedOrderBatch["section"],
+	{
+		eventKind: "topic" | "podcastEpisode" | "topicVideo" | "topicPost"
+		loadRows: (userId: string, requestedIds: string[]) => Promise<ProfileOrderRow[]>
+	}
+> = {
+	topics: { eventKind: "topic", loadRows: loadOwnTopicRows },
+	films: { eventKind: "topicVideo", loadRows: loadOwnTopicVideoRows },
+	podcasts: { eventKind: "podcastEpisode", loadRows: loadOwnPodcastEpisodeRows },
+	posts: { eventKind: "topicPost", loadRows: loadOwnTopicPostRows },
+}
+
+// apply the moves in order up to the first one that a rule rejects. returns how many applied, and the rule, or null
+async function applyProfileOrderMoves(
+	userId: string,
+	{ section, moves }: FeaturedOrderBatch,
+): Promise<{ appliedMoveCount: number; profileOrderRejection: ProfileOrderRejection | null }> {
+	// the rows the user may move, in one read
+	const requestedIds = moves.map(({ id }) => id)
+	const profileOrderRows = await PROFILE_ORDER_SECTIONS[section].loadRows(userId, requestedIds)
+	const rowByRequestedId = new Map(
+		profileOrderRows.map((profileOrderRow) => [profileOrderRow.requestedId, profileOrderRow]),
+	)
+
+	// the moves before the first one that names no row of the user's, or a row that may not be featured
+	const allowedMoves: { id: string; position: number }[] = []
+	let profileOrderRejection: ProfileOrderRejection | null = null
+	for (const { id, position } of moves) {
+		// keep the reason, and drop the moves after it
+		const profileOrderRow = rowByRequestedId.get(id)
+		if (!profileOrderRow?.isFeaturable) {
+			profileOrderRejection = profileOrderRow ? "notPublic" : "missing"
+			break
+		}
+		allowedMoves.push({ id: profileOrderRow.rowId, position })
 	}
 
-	// an author's featured Topic Posts have no limit, so the write always applies
-	await db.transaction((transaction) => setTopicPostProfileOrder({ id, ownerId: userId, position, transaction }))
-	return "ranked"
+	// stop if the first move was rejected
+	if (allowedMoves.length === 0) {
+		return { appliedMoveCount: 0, profileOrderRejection }
+	}
+
+	// write them together. a move past the section's limit is dropped with the moves after it
+	const appliedMoveCount = await db.transaction((transaction) =>
+		setProfileOrders({ section, ownerId: userId, moves: allowedMoves, transaction }),
+	)
+	return {
+		appliedMoveCount,
+		profileOrderRejection: appliedMoveCount < allowedMoves.length ? "full" : profileOrderRejection,
+	}
 }
 
-// which kind of row a profile order request features, and the write that features it
-type ProfileOrderWrite = {
-	kind: "topic" | "podcastEpisode" | "topicVideo" | "topicPost"
-	setProfileOrder: (options: SetProfileOrderOptions) => Promise<ProfileOrderResult>
-}
-
-// answer one profile order request: run the write for the signed-in user, purge their profile, and report the change
+// respond to one profile order request: apply the moves for the signed-in user, purge their profile, and report the
+// changes
 async function respondToProfileOrder(
 	context: Context<AppEnv>,
-	moves: FeaturedOrderBatch["moves"],
-	{ kind, setProfileOrder }: ProfileOrderWrite,
+	{ section, moves }: FeaturedOrderBatch,
 ): Promise<Response> {
 	// reject a signed-out visitor
 	const userId = currentUser(context)
@@ -171,84 +177,72 @@ async function respondToProfileOrder(
 		return context.json({ error: "unauthorized" }, 401)
 	}
 
-	// position zero clears the row's order. a row that is missing, or is someone else's, reads as not found
-	let hasChanges = false
-	try {
-		for (const { id, position } of moves) {
-			const profileOrderResult = await setProfileOrder({ userId, id, position })
-			if (profileOrderResult === "missing") {
-				return context.json({ error: "not found" }, 404)
-			}
-
-			// each other rejection is a conflict that names its rule
-			if (profileOrderResult === "notPublic") {
-				return context.json(
-					{
-						error:
-							"only a public topic and its published podcast episodes, ready films, and Topic Posts can be featured",
-					},
-					409,
-				)
-			}
-			if (profileOrderResult === "full") {
-				return context.json({ error: "the profile's featured items are at their limit" }, 409)
-			}
-
-			// the owner's profile page shows the change at once, and the event names ids alone
-			hasChanges = true
-			trackEvent("social_profile_order_change", userId, {
-				...toAnalyticsProperties(context),
-				kind,
-				objectId: id,
-				position,
-			})
-		}
-	} finally {
-		// clear the cached profile after a change
-		if (hasChanges) {
-			await clearProfilePage(userId)
-		}
+	// the owner's profile page shows the change at once, and each event names ids alone
+	const { appliedMoveCount, profileOrderRejection } = await applyProfileOrderMoves(userId, { section, moves })
+	for (const { id, position } of moves.slice(0, appliedMoveCount)) {
+		trackEvent("social_profile_order_change", userId, {
+			...toAnalyticsProperties(context),
+			kind: PROFILE_ORDER_SECTIONS[section].eventKind,
+			objectId: id,
+			position,
+		})
 	}
-	return context.json({ ok: true })
+	if (appliedMoveCount > 0) {
+		await clearProfilePage(userId)
+	}
+
+	// a row that is missing, or is someone else's, reads as not found. each other rejection is a conflict that names
+	// its rule
+	if (profileOrderRejection === "missing") {
+		return context.json({ error: "not found" }, 404)
+	}
+	if (profileOrderRejection === "notPublic") {
+		return context.json(
+			{
+				error: "only a public topic and its published podcast episodes, ready films, and Topic Posts can be featured",
+			},
+			409,
+		)
+	}
+	return profileOrderRejection === "full"
+		? context.json({ error: "the profile's featured items are at their limit" }, 409)
+		: context.json({ ok: true })
 }
 
 // the profile order routes, for a topic's owner and a Topic Post's author only
-const profileWrites: Record<FeaturedOrderBatch["section"], ProfileOrderWrite> = {
-	topics: { kind: "topic", setProfileOrder: setTopicProfileOrderForOwner },
-	films: { kind: "topicVideo", setProfileOrder: setTopicVideoProfileOrderForOwner },
-	podcasts: { kind: "podcastEpisode", setProfileOrder: setPodcastEpisodeProfileOrderForOwner },
-	posts: { kind: "topicPost", setProfileOrder: setTopicPostProfileOrderForAuthor },
-}
 export const profileOrderRoute = new Hono<AppEnv>()
-	.patch("/profile-order", zValidator("json", featuredOrderBatch), (context) => {
-		const { moves, section } = context.req.valid("json")
-		return respondToProfileOrder(context, moves, profileWrites[section])
+	.get("/profile-order", zValidator("query", profileRankChoicesQuery), async (context) => {
+		// one page of what the signed-in user may feature on their own profile
+		const userId = currentUser(context)
+		if (!userId) {
+			return context.json({ error: "unauthorized" }, 401)
+		}
+		return context.json(await loadProfileRankChoicesPage(userId, context.req.valid("query")))
 	})
+	.patch("/profile-order", zValidator("json", featuredOrderBatch), (context) =>
+		respondToProfileOrder(context, context.req.valid("json")),
+	)
 	.patch("/topics/:id/profile-order", zValidator("json", featuredOrderPayload), (context) =>
-		respondToProfileOrder(
-			context,
-			[{ id: context.req.param("id"), position: context.req.valid("json").position }],
-			profileWrites.topics,
-		),
+		respondToProfileOrder(context, {
+			section: "topics",
+			moves: [{ id: context.req.param("id"), position: context.req.valid("json").position }],
+		}),
 	)
 	.patch("/podcast-episodes/:id/profile-order", zValidator("json", featuredOrderPayload), (context) =>
-		respondToProfileOrder(
-			context,
-			[{ id: context.req.param("id"), position: context.req.valid("json").position }],
-			profileWrites.podcasts,
-		),
+		respondToProfileOrder(context, {
+			section: "podcasts",
+			moves: [{ id: context.req.param("id"), position: context.req.valid("json").position }],
+		}),
 	)
 	.patch("/podcast-episodes/:id/video/profile-order", zValidator("json", featuredOrderPayload), (context) =>
-		respondToProfileOrder(
-			context,
-			[{ id: context.req.param("id"), position: context.req.valid("json").position }],
-			profileWrites.films,
-		),
+		respondToProfileOrder(context, {
+			section: "films",
+			moves: [{ id: context.req.param("id"), position: context.req.valid("json").position }],
+		}),
 	)
 	.patch("/topic-posts/:id/profile-order", zValidator("json", featuredOrderPayload), (context) =>
-		respondToProfileOrder(
-			context,
-			[{ id: context.req.param("id"), position: context.req.valid("json").position }],
-			profileWrites.posts,
-		),
+		respondToProfileOrder(context, {
+			section: "posts",
+			moves: [{ id: context.req.param("id"), position: context.req.valid("json").position }],
+		}),
 	)

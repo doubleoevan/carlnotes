@@ -1,7 +1,13 @@
 // the Activity page's payload, the user's own or, for an admin, any user's
 
-import type { ActivityResponse, MonthlySpend, SubscriptionRow } from "@carlnotes/contracts/activity"
+import {
+	type ActivityResponse,
+	activityTableQuery,
+	type MonthlySpend,
+	type SubscriptionRow,
+} from "@carlnotes/contracts/activity"
 import { toAvatarVersion } from "@carlnotes/contracts/avatars"
+import { type TableQuery, tableQuery } from "@carlnotes/contracts/pagination"
 import { toCentsFromDollars } from "@carlnotes/contracts/plans"
 import type { PodcastEpisodeSummary } from "@carlnotes/contracts/podcast"
 import { db } from "@carlnotes/db"
@@ -9,15 +15,20 @@ import { loadUserEmail, toPendingTopicInviteFilter } from "@carlnotes/db/inviteF
 import { loadMonthlyBudgetCutoffs } from "@carlnotes/db/monthlyBudgetCutoffs"
 import { invites } from "@carlnotes/db/schema/invites"
 import { teamMembers, teams } from "@carlnotes/db/schema/teams"
-import { subscriptions, topics } from "@carlnotes/db/schema/topics"
+import { topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
-import { and, desc, eq, isNotNull, isNull, ne, or, type SQL, sql } from "drizzle-orm"
-import { Hono } from "hono"
+import { zValidator } from "@hono/zod-validator"
+import { desc, eq } from "drizzle-orm"
+import { type Context, Hono } from "hono"
+import { loadMonthScansPage } from "./activityScans"
+import { loadSentInviteCounts, loadSentInviteRowsPage } from "./activitySentInvites"
+import { loadSubscriptionCounts, loadSubscriptionRowsPage } from "./activitySubscriptions"
 import { loadOwnedTopics } from "./activityTopics"
 import { isAllowed, loadUserAccess, monthlySpendDollars, userBudgetCents } from "./authorization"
-import { toProfileIdentity, toTeamIdentity, withAvatarVersion } from "./avatars"
+import { toTeamIdentity, withAvatarVersion } from "./avatars"
 import type { AppEnv } from "./currentUser"
 import { loadLatestPodcastEpisodeSummaries } from "./podcast/latestPodcastEpisodes"
+import { OWNER_AND_TEAM_COLUMNS, toActiveMembershipJoinCondition } from "./topic/ownerAndTeamColumns"
 
 // the subscription row fields that the queries read, with the subscribed time as a date
 export type SubscriptionRowFields = Omit<SubscriptionRow, "subscribedAt" | "latestPodcastEpisode"> & {
@@ -26,10 +37,17 @@ export type SubscriptionRowFields = Omit<SubscriptionRow, "subscribedAt" | "late
 	imageHash: string | null
 }
 
+// the page and order of each table on the Activity page, the first page in its own order by default
+export type ActivityTables = { subscriptions?: TableQuery; invites?: TableQuery }
+
 /**
  * Assembles the user's Activity payload for the signed-in user: the user, or an admin viewing the user's activity.
  */
-export async function loadActivity(userId: string, signedInUserId: string): Promise<ActivityResponse> {
+export async function loadActivity(
+	userId: string,
+	signedInUserId: string,
+	tables: ActivityTables = {},
+): Promise<ActivityResponse> {
 	// the user's identity and this month's spend sums first, apart from the other reads. the spend meter below reads the
 	// sums from the request memo
 	const [[userRow]] = await Promise.all([
@@ -40,38 +58,16 @@ export async function loadActivity(userId: string, signedInUserId: string): Prom
 		monthlySpendDollars(userId),
 	])
 
-	// the page's other independent reads together: the spend against the budget, the subscriptions, the invitations
-	// the user sent, the invitations waiting for the user, and the owned topics
-	const [spendMeter, subscriptionRows, inviteRows, invitedTopicSubscriptions, ownedTopics] = await Promise.all([
+	// the page's other independent reads together: the spend against the budget, one page of the followed topics with
+	// the invitations waiting for the user, one page of the invitations the user sent, their counts, and the owned topics
+	const [spendMeter, subscriptions, subscriptionCounts, sentInvites, inviteCounts, ownedTopics] = await Promise.all([
 		loadMonthlySpend(userId),
-		loadSubscriptionRows(userId),
-		loadSentInviteRows(userId),
-		loadInvitedTopicSubscriptions(userId),
+		loadSubscriptionsPage({ userId, signedInUserId, table: tables.subscriptions }),
+		loadSubscriptionCounts(userId),
+		loadSentInviteRowsPage(userId, tables.invites),
+		loadSentInviteCounts(userId),
 		loadOwnedTopics({ userId, signedInUserId }),
 	])
-
-	// the subscriptions and the pending invitations, each with the latest podcast episode that the signed-in user may
-	// listen to
-	const subscriptionRowFields: SubscriptionRowFields[] = [
-		// convert the joined owner and team columns to their identities before the rows merge
-		...subscriptionRows.map((subscriptionRow) => ({
-			...subscriptionRow,
-			owner: withAvatarVersion(subscriptionRow.owner),
-			team: toTeamIdentity(subscriptionRow.team),
-		})),
-		...invitedTopicSubscriptions,
-	]
-	const subscriptionTopicRows = subscriptionRowFields.map((subscriptionRow) => ({
-		id: subscriptionRow.topicId,
-		name: subscriptionRow.name,
-		ownerId: subscriptionRow.owner.userId,
-		visibility: subscriptionRow.visibility,
-		imageHash: subscriptionRow.imageHash,
-	}))
-	const subscriptionPodcastEpisodeByTopic = await loadLatestPodcastEpisodeSummaries(
-		subscriptionTopicRows,
-		signedInUserId,
-	)
 
 	return {
 		// whose activity this is, for the page's profile link
@@ -83,144 +79,34 @@ export async function loadActivity(userId: string, signedInUserId: string): Prom
 		},
 		...spendMeter,
 		topics: ownedTopics,
-		subscriptions: toSubscriptionRows(subscriptionRowFields, subscriptionPodcastEpisodeByTopic),
-		invites: inviteRows.map((inviteRow) => ({
-			inviteId: inviteRow.inviteId,
-			topicId: inviteRow.topicId ?? "",
-			name: inviteRow.name,
-			// the email address if the sender typed one, null on a username invitation
-			inviteeEmail: inviteRow.inviteeEmail,
-			invitee: toProfileIdentity(inviteRow.invitee),
-			invitedAt: inviteRow.invitedAt.toISOString(),
-			subscribedAt: inviteRow.subscribedAt?.toISOString() ?? null,
-		})),
+		subscriptions,
+		subscriptionCounts,
+		invites: sentInvites,
+		inviteCounts,
 	}
 }
 
-// a user's identity columns as a joined read returns them, before the avatar key becomes a version
-type UserIdentityColumns = {
-	userId: string
-	username: (typeof users.$inferSelect)["username"]
-	avatarSource: (typeof users.$inferSelect)["avatarSource"]
-	avatarKey: (typeof users.$inferSelect)["avatarKey"]
-}
+// the user whose followed topics to load, the signed-in user viewing them, and the page and order the table asks for
+type LoadSubscriptionsPageOptions = { userId: string; signedInUserId: string; table?: TableQuery }
 
-// a subscription on a topic the user does not own, with its owner's and its team's joined columns
-type SubscriptionJoinRow = {
-	topicId: string
-	name: string
-	owner: UserIdentityColumns
-	team: Parameters<typeof toTeamIdentity>[0]
-	visibility: (typeof topics.$inferSelect)["visibility"]
-	imageHash: (typeof topics.$inferSelect)["imageHash"]
-	// the subscription's own columns, with no invite id
-	subscribedAt: Date
-	isActive: boolean
-	isEmailEnabled: boolean
-	inviteId: string | null
-}
-
-// the owner's and the owning team's columns that a subscription row and a pending invitation row both select
-const OWNER_AND_TEAM_COLUMNS = {
-	owner: {
-		userId: users.id,
-		username: users.username,
-		avatarSource: users.avatarSource,
-		avatarKey: users.avatarKey,
-	},
-	team: {
-		teamId: teams.id,
-		name: teams.name,
-		avatarKey: teams.avatarKey,
-		isPublic: teams.isPublic,
-		memberUserId: teamMembers.userId,
-	},
-}
-
-// the join condition that matches the user's team_members row in the owning team only while the user is an
-// active member
-function toActiveMembershipJoinCondition(userId: string): SQL | undefined {
-	return and(eq(teamMembers.teamId, teams.id), eq(teamMembers.userId, userId), eq(teamMembers.isActive, true))
-}
-
-// the user's subscriptions on topics they do not own, both active and inactive alike
-function loadSubscriptionRows(userId: string): Promise<SubscriptionJoinRow[]> {
-	return (
-		db
-			.select({
-				topicId: topics.id,
-				name: topics.name,
-				...OWNER_AND_TEAM_COLUMNS,
-				visibility: topics.visibility,
-				imageHash: topics.imageHash,
-				subscribedAt: subscriptions.createdAt,
-				isActive: subscriptions.isActive,
-				isEmailEnabled: subscriptions.isEmailEnabled,
-				// the subscription's own columns, with no invite id
-				inviteId: sql<string | null>`null`,
-			})
-			.from(subscriptions)
-			.innerJoin(topics, eq(subscriptions.topicId, topics.id))
-			.innerJoin(users, eq(topics.ownerId, users.id))
-			.leftJoin(teams, eq(teams.id, topics.teamId))
-			// whether this user belongs to the owning team, which decides if a private one may be named
-			.leftJoin(teamMembers, toActiveMembershipJoinCondition(userId))
-			.where(and(ne(topics.ownerId, userId), eq(subscriptions.subscriberUserId, userId)))
-	)
-}
-
-// an invitation the user sent, with the invitee's account if there is one and the time they subscribed
-type SentInviteRow = {
-	inviteId: string
-	topicId: (typeof invites.$inferSelect)["topicId"]
-	name: string
-	inviteeEmail: (typeof invites.$inferSelect)["email"]
-	invitedAt: (typeof invites.$inferSelect)["invitedAt"]
-	// the time the invitee subscribed, and their account, both null until there is one
-	subscribedAt: Date | null
-	invitee: UserIdentityColumns | null
-}
-
-// the invitations the user sent on their own topics, and whether each invitee subscribed
-function loadSentInviteRows(userId: string): Promise<SentInviteRow[]> {
-	return db
-		.select({
-			inviteId: invites.id,
-			topicId: invites.topicId,
-			name: topics.name,
-			inviteeEmail: invites.email,
-			invitedAt: invites.invitedAt,
-			subscribedAt: subscriptions.createdAt,
-			// the invitee's account, null until the invitation names or resolves to one
-			invitee: {
-				userId: users.id,
-				username: users.username,
-				avatarSource: users.avatarSource,
-				avatarKey: users.avatarKey,
-			},
-		})
-		.from(invites)
-		.innerJoin(topics, eq(invites.topicId, topics.id))
-		.leftJoin(
-			users,
-			or(eq(users.id, invites.invitedUserId), and(isNull(invites.invitedUserId), eq(users.email, invites.email))),
-		)
-		.leftJoin(
-			subscriptions,
-			and(
-				eq(subscriptions.topicId, invites.topicId),
-				eq(subscriptions.subscriberUserId, users.id),
-				eq(subscriptions.isActive, true),
-			),
-		)
-		.where(
-			// user invites, matched by email or by account, and invite links left out. declined rows are stored but hidden here
-			and(
-				eq(topics.ownerId, userId),
-				or(isNotNull(invites.email), isNotNull(invites.invitedUserId)),
-				isNull(invites.declinedAt),
-			),
-		)
+// one page of the followed topics and pending invitations, each with the latest podcast episode that the signed-in user
+// may listen to
+async function loadSubscriptionsPage({
+	userId,
+	signedInUserId,
+	table,
+}: LoadSubscriptionsPageOptions): Promise<SubscriptionRow[]> {
+	// read the page's rows, then the latest podcast episodes of the page's topics
+	const subscriptionRows = await loadSubscriptionRowsPage(userId, table)
+	const topicRows = subscriptionRows.map((subscriptionRow) => ({
+		id: subscriptionRow.topicId,
+		name: subscriptionRow.name,
+		ownerId: subscriptionRow.owner.userId,
+		visibility: subscriptionRow.visibility,
+		imageHash: subscriptionRow.imageHash,
+	}))
+	const latestPodcastEpisodeByTopic = await loadLatestPodcastEpisodeSummaries(topicRows, signedInUserId)
+	return toSubscriptionRows(subscriptionRows, latestPodcastEpisodeByTopic)
 }
 
 /**
@@ -322,8 +208,54 @@ export function toSubscriptionRows(
 	}))
 }
 
-// the activity page route. an admin may name another user to read, and everyone else reads themselves
-export const activityRoute = new Hono<AppEnv>().get("/activity", async (context) => {
+// the activity page routes: the page's read, and one page of each of its tables in the order the table asks for. an
+// admin may name another user to read, and everyone else reads themselves
+export const activityRoute = new Hono<AppEnv>()
+	.get("/activity", async (context) => {
+		// the whole page
+		const activityUsers = await toActivityUsers(context)
+		if (activityUsers instanceof Response) {
+			return activityUsers
+		}
+		return context.json(await loadActivity(activityUsers.userId, activityUsers.signedInUserId))
+	})
+	.get("/activity/subscriptions", zValidator("query", activityTableQuery), async (context) => {
+		// one page of the followed topics
+		const activityUsers = await toActivityUsers(context)
+		if (activityUsers instanceof Response) {
+			return activityUsers
+		}
+		const table = context.req.valid("query")
+		return context.json({ subscriptions: await loadSubscriptionsPage({ ...activityUsers, table }) })
+	})
+	.get("/activity/invites", zValidator("query", activityTableQuery), async (context) => {
+		// one page of the sent topic invites
+		const activityUsers = await toActivityUsers(context)
+		if (activityUsers instanceof Response) {
+			return activityUsers
+		}
+		return context.json({ invites: await loadSentInviteRowsPage(activityUsers.userId, context.req.valid("query")) })
+	})
+	.get("/activity/topics/:id/scans", zValidator("query", tableQuery), async (context) => {
+		// reject a signed-out visitor
+		const user = context.get("user")
+		if (!user) {
+			return context.json({ error: "unauthorized" }, 401)
+		}
+
+		// only the topic's owner and an admin see what its scans cost. anyone else reads it as missing
+		const topicId = context.req.param("id")
+		const [topicRow] = await db.select({ ownerId: topics.ownerId }).from(topics).where(eq(topics.id, topicId))
+		if (!topicRow || (topicRow.ownerId !== user.id && !(await isAllowed(user.id, "admin:console")))) {
+			return context.json({ error: "not found" }, 404)
+		}
+		return context.json({ scans: await loadMonthScansPage(topicId, context.req.valid("query")) })
+	})
+
+// the user whose activity a request reads and the signed-in user reading it, or the response that rejects the request
+async function toActivityUsers(
+	context: Context<AppEnv>,
+): Promise<{ userId: string; signedInUserId: string } | Response> {
 	// reject a signed-out visitor
 	const user = context.get("user")
 	if (!user) {
@@ -333,7 +265,7 @@ export const activityRoute = new Hono<AppEnv>().get("/activity", async (context)
 	// without the userId param, the user loads their own activity
 	const requestedUserId = context.req.query("userId")
 	if (!requestedUserId || requestedUserId === user.id) {
-		return context.json(await loadActivity(user.id, user.id))
+		return { userId: user.id, signedInUserId: user.id }
 	}
 
 	// viewing another user's activity requires the admin:console permission. anyone else reads it as missing
@@ -341,9 +273,9 @@ export const activityRoute = new Hono<AppEnv>().get("/activity", async (context)
 		return context.json({ error: "not found" }, 404)
 	}
 
-	// show the target user's activity, or nothing if no such user exists
-	const [targetUser] = await db.select({ id: users.id }).from(users).where(eq(users.id, requestedUserId))
-	return targetUser
-		? context.json(await loadActivity(targetUser.id, user.id))
+	// show the requested user's activity, or nothing if no such user exists
+	const [requestedUser] = await db.select({ id: users.id }).from(users).where(eq(users.id, requestedUserId))
+	return requestedUser
+		? { userId: requestedUser.id, signedInUserId: user.id }
 		: context.json({ error: "not found" }, 404)
-})
+}

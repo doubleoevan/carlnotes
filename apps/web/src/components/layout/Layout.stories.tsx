@@ -12,7 +12,7 @@ import { Layout } from "./Layout"
 
 // the chat panel's badge poll for a signed-in user, with nothing waiting
 function mockEmptyBadgePoll(): void {
-	mocked(fetchChatRooms).mockResolvedValue([])
+	mocked(fetchChatRooms).mockResolvedValue({ rooms: [], nextCursor: null })
 	mocked(fetchBadges).mockResolvedValue({
 		chat: { count: 0 },
 		topicInvites: [],

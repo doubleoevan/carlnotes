@@ -9,17 +9,27 @@ import { zValidator } from "@hono/zod-validator"
 import { and, desc, eq, gt, gte, like, lt, ne, or, sql } from "drizzle-orm"
 import { Hono } from "hono"
 import { z } from "zod"
-import { ADMIN_CONSOLE_CONTINUATION_PAGE_SIZE, loadAdminTeams, loadAdminTotals, loadAdminUsers } from "./adminConsole"
+import { loadAdminTotals } from "./adminConsole"
 import { loadAdminTeamTable, loadAdminUserTable } from "./adminConsolePages"
-import { loadAdminInspectionContext, loadAdminInspections, loadAdminInspectionWeeks } from "./adminInspectionWeeks"
+import { loadAdminInspectionContext, loadAdminInspectionsPage } from "./adminInspections"
+import { loadAdminInspectionWeeks } from "./adminInspectionWeeks"
 import { isAdminRole, toAllowedUserId } from "./authorization"
 import type { AppEnv } from "./currentUser"
+import { parseJsonCursor, timedRowCursor } from "./cursors"
 import { toContainsLikePattern } from "./likePattern"
 import { loadMobileMinimumVersionRows } from "./mobileMinimumVersions"
 import { loadAdminDailySpendCutoffs } from "./spendControlSettings"
 
-const consolePageQuery = z.object({ after: z.string().min(1).max(128) })
 const inspectionWeekQuery = z.object({ week: z.iso.date(), kind: z.enum(inspectionKinds) })
+
+// a page of a week's Inspections, whose cursor must be one that the page before returned
+const inspectionPageQuery = inspectionWeekQuery.extend({
+	cursor: z
+		.string()
+		.max(512)
+		.refine((cursor) => parseJsonCursor(timedRowCursor, cursor) !== null)
+		.optional(),
+})
 
 // the role picker's page size, which is also the largest page a request may ask for
 export const ROLE_PICKER_PAGE_SIZE = 100
@@ -27,7 +37,7 @@ export const ROLE_PICKER_PAGE_SIZE = 100
 // a role picker page: the user id it starts after, the role its users hold, and the text their email or username
 // contains
 const rolePickerPageQuery = z.object({
-	after: consolePageQuery.shape.after.optional(),
+	after: z.string().min(1).max(128).optional(),
 	role: z.enum(["admin", "user"]).optional(),
 	search: z.string().trim().max(128).optional(),
 })
@@ -44,16 +54,16 @@ export const adminConsoleRoute = new Hono<AppEnv>()
 		const details = await loadAdminInspectionContext(adminUserId, context.req.param("id"))
 		return context.json({ details })
 	})
-	.get("/admin/inspections", zValidator("query", inspectionWeekQuery), async (context) => {
+	.get("/admin/inspections", zValidator("query", inspectionPageQuery), async (context) => {
 		// The weekly list can include names from private repositories.
 		const adminUserId = await toAllowedUserId(context, "admin:console")
 		if (typeof adminUserId !== "string") {
 			return adminUserId
 		}
 
-		// the week's Inspections of the kind asked for
-		const { week, kind } = context.req.valid("query")
-		return context.json({ inspections: await loadAdminInspections(adminUserId, week, kind) })
+		// one page of the week's Inspections of the kind asked for
+		const { week, kind: inspectionKind, cursor } = context.req.valid("query")
+		return context.json(await loadAdminInspectionsPage({ adminId: adminUserId, week, inspectionKind, cursor }))
 	})
 	.get(
 		"/admin/inspection-calls",
@@ -100,35 +110,6 @@ export const adminConsoleRoute = new Hono<AppEnv>()
 			return context.json({ calls: rows.slice(0, 50).map((row) => row.call), hasMore: rows.length > 50 })
 		},
 	)
-	.get("/admin/console/users", zValidator("query", consolePageQuery), async (context) => {
-		// reject a signed-out visitor and anyone but an admin
-		const userId = await toAllowedUserId(context, "admin:console")
-		if (typeof userId !== "string") {
-			return userId
-		}
-
-		// the page of users after the cursor, and the cursor of the next page if this one is full
-		const users = await loadAdminUsers(context.req.valid("query").after)
-		return context.json({
-			users,
-			userPageCursor: users.length === ADMIN_CONSOLE_CONTINUATION_PAGE_SIZE ? users.at(-1)?.id : null,
-		})
-	})
-	.get("/admin/console/teams", zValidator("query", consolePageQuery), async (context) => {
-		// reject a signed-out visitor and anyone but an admin
-		const userId = await toAllowedUserId(context, "admin:console")
-		if (typeof userId !== "string") {
-			return userId
-		}
-
-		// the page of teams after the cursor, and the cursor of the next page if this one is full
-		const teams = await loadAdminTeams(context.req.valid("query").after)
-		return context.json({
-			teams,
-			teamPageCursor: teams.length === ADMIN_CONSOLE_CONTINUATION_PAGE_SIZE ? teams.at(-1)?.teamId : null,
-		})
-	})
-
 	.get("/admin/console/accounts", zValidator("query", rolePickerPageQuery), async (context) => {
 		// only an admin may page the accounts
 		const adminUserId = await toAllowedUserId(context, "admin:console")
@@ -204,26 +185,31 @@ export const adminConsoleRoute = new Hono<AppEnv>()
 			// load the two table pages with their totals
 			const query = context.req.valid("query")
 			const signal = context.req.raw.signal
-			const [{ spend, ...userTable }, teamTable, mobileMinimumVersions, dailySpendCutoffs, inspectionWeeks] =
-				await Promise.all([
-					loadAdminUserTable(query, !!query.blocked, signal),
-					loadAdminTeamTable(
-						{
-							page: query.teamPage,
-							pageSize: query.teamPageSize,
-							sortKey: query.teamSortKey,
-							descending: query.teamDescending,
-						},
-						signal,
-					),
-					loadMobileMinimumVersionRows(),
-					loadAdminDailySpendCutoffs(),
-					loadAdminInspectionWeeks(),
-				])
+			const [
+				{ storageAndCostTotals, ...userTable },
+				teamTable,
+				mobileMinimumVersions,
+				dailySpendCutoffs,
+				inspectionWeeks,
+			] = await Promise.all([
+				loadAdminUserTable(query, !!query.blocked, signal),
+				loadAdminTeamTable(
+					{
+						page: query.teamPage,
+						pageSize: query.teamPageSize,
+						sortKey: query.teamSortKey,
+						descending: query.teamDescending,
+					},
+					signal,
+				),
+				loadMobileMinimumVersionRows(),
+				loadAdminDailySpendCutoffs(),
+				loadAdminInspectionWeeks(),
+			])
 			return context.json({
 				...userTable,
 				...teamTable,
-				totals: await loadAdminTotals(spend),
+				totals: await loadAdminTotals(storageAndCostTotals),
 				mobileMinimumVersions,
 				dailySpendCutoffs,
 				inspectionWeeks,

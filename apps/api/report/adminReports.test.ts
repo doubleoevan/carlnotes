@@ -2,6 +2,7 @@
 // the images that Remove would take down. Clear closes a report without touching the content, and Block puts an admin
 // block on the author
 import { afterEach, expect, test } from "bun:test"
+import type { AdminReportsQuery } from "@carlnotes/contracts/reports"
 import { toPodcastEpisodeImageUrls, toTopicVideoPosterUrl } from "@carlnotes/contracts/topicImages"
 import { stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import { loadOpenReports } from "./adminReports"
@@ -11,6 +12,7 @@ import {
 	PROVIDER_PHOTO_URL,
 	resolveOpenReport,
 	restoreAdminReportTest,
+	stubOpenReports,
 	toOpenReportRow,
 } from "./adminReportTestFixtures"
 import { toReportTextHash } from "./reports"
@@ -21,15 +23,13 @@ afterEach(restoreAdminReportTest)
 // the list shapes the report, and a comment that no longer exists shows as gone
 test("the open list shapes each report and marks gone content", async () => {
 	// two reports of two comments, of which only the first comment still exists
-	stubConnectionPool(({ text }) => {
-		if (text.includes('from "reports"')) {
-			return [OPEN_REPORT_ROW, toOpenReportRow({ subjectKind: "noteComment", subjectId: "c2" })]
-		}
-		return text.includes('from "note_comments"') ? [["c1"]] : []
-	})
+	stubOpenReports([OPEN_REPORT_ROW, toOpenReportRow({ subjectKind: "noteComment", subjectId: "c2" })], ({ text }) =>
+		text.includes('from "note_comments"') ? [["c1"]] : [],
+	)
 
 	// the first report in full, and the second marked gone
-	const openReports = await loadOpenReports()
+	const { reports: openReports, openReportCount } = await loadOpenReports()
+	expect(openReportCount).toBe(2)
 	expect(openReports).toHaveLength(2)
 	expect(openReports[0]).toEqual({
 		id: "report-1",
@@ -51,56 +51,76 @@ test("the open list shapes each report and marks gone content", async () => {
 	expect(openReports[1]?.isSubjectDeleted).toBe(true)
 })
 
+// a page reads its own rows alone, in the table's order, with the report the email linked to first until a column sorts
+test("the open list reads one page in the table's order", async () => {
+	const reportRows = Array.from({ length: 23 }, () => OPEN_REPORT_ROW)
+	const loadOrderedRead = async (query: AdminReportsQuery) => {
+		const sentQueries = stubOpenReports(reportRows)
+		await loadOpenReports(query)
+		return { orderBy: sentQueries[1]?.text.split(" order by ")[1], values: sentQueries[1]?.values }
+	}
+
+	// the focused report leads the first page, and a page past the last one reads the last one
+	const newestFirst = '"reports"."created_at" desc, "reports"."id" desc'
+	expect(await loadOrderedRead({ focusedReportId: "report-9", page: 7 })).toEqual({
+		orderBy: `("reports"."id" = $1) desc, ${newestFirst} limit $2 offset $3`,
+		values: ["report-9", 10, 20],
+	})
+
+	// a sorted column orders every open report, and an unknown one keeps the newest first
+	const kindOrder = await loadOrderedRead({ focusedReportId: "report-9", sortKey: "kind", descending: "1" })
+	expect(kindOrder.orderBy).toStartWith('lower("reports"."subject_kind"::text collate "und-x-icu") desc nulls last, ')
+	expect((await loadOrderedRead({ sortKey: "constructor" })).orderBy).toStartWith(newestFirst)
+})
+
 // a profile report shows a published avatar and offers its reset, and a profile on the initials offers neither
 test("the open list offers the reset on a profile with an upload or a published provider photo alone", async () => {
 	// three profile reports, and each profile's avatar columns
-	const sentQueries = stubConnectionPool(({ text }) => {
-		if (text.includes('from "reports"')) {
-			return ["user-upload", "user-provider", "user-initials"].map((subjectId) =>
-				toOpenReportRow({ subjectKind: "profile", subjectId }),
-			)
-		}
+	const reportRows = ["user-upload", "user-provider", "user-initials"].map((subjectId) =>
+		toOpenReportRow({ subjectKind: "profile", subjectId }),
+	)
 
-		// an upload, a published provider photo, and a provider photo its user never published
-		return text.includes('from "users"')
+	// an upload, a published provider photo, and a provider photo its user never published
+	const sentQueries = stubOpenReports(reportRows, ({ text }) =>
+		text.includes('from "users"')
 			? [
 					["user-upload", "upload", "avatars/user-upload/upload-version.png", null],
 					["user-provider", "oauth", null, PROVIDER_PHOTO_URL],
 					["user-initials", "generated", null, PROVIDER_PHOTO_URL],
 				]
-			: []
-	})
-	const openReports = await loadOpenReports()
+			: [],
+	)
+	const { reports: openReports } = await loadOpenReports()
 
 	// the upload's version and the provider photo's, and no avatar and no reset for the initials
 	expect(openReports.map((openReport) => openReport.subjectAvatarVersion)).toEqual(["upload-version", "oauth", null])
 	expect(openReports.map((openReport) => openReport.canRemove)).toEqual([true, true, false])
 	expect(openReports.some((openReport) => openReport.isSubjectDeleted)).toBe(false)
 
-	// one read covers the three profiles, beside the read of the reports
-	expect(sentQueries).toHaveLength(2)
+	// one read covers the three profiles, beside the count and the read of the reports
+	expect(sentQueries).toHaveLength(3)
 })
 
 // a team report shows an uploaded avatar and offers its reset, and a team with no avatar offers neither
 test("the open list offers the reset on a team with an uploaded avatar alone", async () => {
 	// two team reports, and each team's stored avatar
-	const sentQueries = stubConnectionPool(({ text }) => {
-		if (text.includes('from "reports"')) {
-			return ["team-avatar", "team-initials"].map((subjectId) => toOpenReportRow({ subjectKind: "team", subjectId }))
-		}
-		return text.includes('from "teams"')
-			? [
-					["team-avatar", "avatars/teams/team-avatar/team-version.webp"],
-					["team-initials", null],
-				]
-			: []
-	})
-	const openReports = await loadOpenReports()
+	const sentQueries = stubOpenReports(
+		["team-avatar", "team-initials"].map((subjectId) => toOpenReportRow({ subjectKind: "team", subjectId })),
+		({ text }) =>
+			text.includes('from "teams"')
+				? [
+						["team-avatar", "avatars/teams/team-avatar/team-version.webp"],
+						["team-initials", null],
+					]
+				: [],
+	)
+	const { reports: openReports } = await loadOpenReports()
 
-	// the upload's version with the reset, and neither for the team with no avatar, in one read beside the reports
+	// the upload's version with the reset, and neither for the team with no avatar, in one read beside the reports and
+	// their count
 	expect(openReports.map((openReport) => openReport.subjectAvatarVersion)).toEqual(["team-version", null])
 	expect(openReports.map((openReport) => openReport.canRemove)).toEqual([true, false])
-	expect(sentQueries).toHaveLength(2)
+	expect(sentQueries).toHaveLength(3)
 })
 
 // a podcast episode report shows the podcast episode's own image and its film's poster, and offers Regenerate while the
@@ -108,21 +128,19 @@ test("the open list offers the reset on a team with an uploaded avatar alone", a
 test("the open list shows a podcast episode's image and its film's poster, and offers Regenerate", async () => {
 	// three podcast episode reports. the first has its own image and a film with one, the second has neither yet, and
 	// the third was removed after its report
-	const sentQueries = stubConnectionPool(({ text }) => {
-		if (text.includes('from "reports"')) {
-			return ["podcast-episode-film", "podcast-episode-plain", "podcast-episode-removed"].map((subjectId) =>
-				toOpenReportRow({ subjectKind: "podcastEpisode", subjectId }),
-			)
-		}
-		return text.includes('from "episodes"')
+	const reportRows = ["podcast-episode-film", "podcast-episode-plain", "podcast-episode-removed"].map((subjectId) =>
+		toOpenReportRow({ subjectKind: "podcastEpisode", subjectId }),
+	)
+	const sentQueries = stubOpenReports(reportRows, ({ text }) =>
+		text.includes('from "episodes"')
 			? [
 					["podcast-episode-film", "published", "topic-1", "image-hash", "video-image-hash"],
 					["podcast-episode-plain", "published", "topic-1", null, null],
 					["podcast-episode-removed", "removed", "topic-1", null, null],
 				]
-			: []
-	})
-	const openReports = await loadOpenReports()
+			: [],
+	)
+	const { reports: openReports } = await loadOpenReports()
 
 	// the image's urls and the poster's, and none for the two podcast episodes with no image
 	expect(openReports.map((openReport) => openReport.subjectImage)).toEqual([
@@ -137,22 +155,20 @@ test("the open list shows a podcast episode's image and its film's poster, and o
 	])
 
 	// a standing podcast episode offers Regenerate even before its image is drawn, and a removed one does not, in one
-	// read beside the reports
+	// read beside the reports and their count
 	expect(openReports.map((openReport) => openReport.canRemove)).toEqual([true, true, false])
-	expect(sentQueries).toHaveLength(2)
+	expect(sentQueries).toHaveLength(3)
 })
 
 // a Finding and a Topic have nothing for Remove to take down, so their reports offer Clear and Block alone
 test.each(["finding", "topic"] as const)("the open list offers no Remove on a %s", async (subjectKind) => {
-	const sentQueries = stubConnectionPool(({ text }) =>
-		text.includes('from "reports"') ? [toOpenReportRow({ subjectKind, subjectId: "subject-1" })] : [],
-	)
-	const [openReport] = await loadOpenReports()
+	const sentQueries = stubOpenReports([toOpenReportRow({ subjectKind, subjectId: "subject-1" })])
+	const [openReport] = (await loadOpenReports()).reports
 
-	// no Remove, an author to block, and no read beside the reports
+	// no Remove, an author to block, and no read beside the reports and their count
 	expect(openReport?.canRemove).toBe(false)
 	expect(openReport?.canAdminBlock).toBe(true)
-	expect(sentQueries).toHaveLength(1)
+	expect(sentQueries).toHaveLength(2)
 })
 
 // Clear writes the resolution and touches no content

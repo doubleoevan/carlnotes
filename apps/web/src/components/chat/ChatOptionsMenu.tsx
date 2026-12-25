@@ -3,13 +3,15 @@
 import type { ChatMention, ChatRoom } from "@carlnotes/contracts/chat"
 import { toChatMentionCount } from "@carlnotes/contracts/chat"
 import type { TeamIdentity } from "@carlnotes/contracts/teamIdentity"
+import { loadOlderChatRooms } from "@carlnotes/core/hooks/useUpdateBadges"
 import { NEW_TOPIC_CHAT_COPY, toPrivateChatLabel } from "@carlnotes/core/lib/chatCopy"
-import { useAllChatMentions } from "@carlnotes/core/stores/chatRoomStore"
+import { useAllChatMentions, useNextChatRoomsCursor } from "@carlnotes/core/stores/chatRoomStore"
 import { ChevronDown, Plus, Trash2 } from "lucide-react"
 import { useState } from "react"
 import { HostAvatar } from "@/components/branding/HostAvatar"
 import { TeamAvatar } from "@/components/branding/TeamAvatar"
 import { CountBadge } from "@/components/common/CountBadge"
+import { ListEnd } from "@/components/common/ListEnd"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/primitives/popover"
 import { MENU_OPTION_CLASS } from "@/lib/styleClasses"
 import { ChatRoomMenuRow } from "./ChatRoomMenuRow"
@@ -29,8 +31,9 @@ export type ChatRoomOption = {
 	isTeamChatRoom?: boolean
 	// the chat mentions for the badge and tooltip
 	chatMentions?: ChatMention[]
-	// the chat room members shown in the tooltip
+	// the chat room members shown in the tooltip, how many more the team has, and how many keep their membership private
 	chatRoomMembers?: ChatRoom["chatRoomMembers"]
+	additionalMemberCount?: number
 	hiddenMemberCount?: number
 	onSelect: () => void
 }
@@ -101,6 +104,7 @@ export function ChatOptionsMenu({
 
 	// every chat mention across the app, for the badge on the trigger row
 	const chatMentions = useAllChatMentions()
+	const nextChatRoomsCursor = useNextChatRoomsCursor()
 
 	// nothing to switch to and nothing to clear. no row to show
 	if (!hasChatOptions({ chatRoomOptions, onPrivateChat, onNewTopicChat, onClear })) {
@@ -173,6 +177,8 @@ export function ChatOptionsMenu({
 						<span className="min-w-0 flex-1 truncate">{clearLabel ?? "Clear chat"}</span>
 					</button>
 				)}
+				{/* older chat rooms load as the end of the list scrolls into view */}
+				{nextChatRoomsCursor && <ListEnd key={nextChatRoomsCursor} onEndReached={() => void loadOlderChatRooms()} />}
 			</PopoverContent>
 		</Popover>
 	)

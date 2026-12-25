@@ -4,7 +4,7 @@ import { Database } from "bun:sqlite"
 import { afterEach, expect, test } from "bun:test"
 import { restoreConnectionPool, stubConnectionPool, toSqliteRows } from "@carlnotes/db/connectionPoolStub"
 import { restoreRedisClient, stubRedisClient } from "@carlnotes/db/redisClientStub"
-import { loadTeamChatMentions, loadTopicChatMentions, saveSeenChatMentions } from "./mentions"
+import { loadTeamChatMentions, loadTopicChatMentions, saveChatMentions, saveSeenChatMentions } from "./mentions"
 
 // put the connection pool and the Redis client back after each test
 afterEach(() => {
@@ -33,6 +33,32 @@ function toChatMentionDatabase(): Database {
 	`)
 	return chatMentionDatabase
 }
+
+test("a post reads only the members that it names or replies to, and none if it addresses nobody", async () => {
+	// maya and penny, as the member read returns them, and maya as the replied-to author
+	const sentQueries = stubConnectionPool(({ text }) => {
+		if (text.includes('from "team_members"')) {
+			return [
+				["user-2", "maya"],
+				["user-3", "Pen-ny"],
+			]
+		}
+		return text.startsWith('select "author_user_id" from "room_messages"') ? [["user-2"]] : []
+	})
+	const toMemberReads = () => sentQueries.filter(({ text }) => text.includes('from "team_members"'))
+
+	// a message with no mention and no reply reads no member, and an email address is no mention
+	expect(await saveChatMentions("team-1", "user-1", 7, "write to me@penny.com", null)).toBe(0)
+	expect(toMemberReads()).toEqual([])
+
+	// a named member and the replied-to author are the only members asked for
+	expect(await saveChatMentions("team-1", "user-1", 8, "@PENNY look", 6)).toBe(2)
+	expect(toMemberReads()[0]?.values).toEqual(["team-1", true, "penny", "user-2"])
+
+	// @all asks for every active member
+	expect(await saveChatMentions("team-1", "user-1", 9, "@all look", null)).toBe(2)
+	expect(toMemberReads()[1]?.values).toEqual(["team-1", true])
+})
 
 test("a team room mention badges the team until the room is opened, and a topic room mention stays", async () => {
 	// every read and write runs on the database, the Postgres cast left out

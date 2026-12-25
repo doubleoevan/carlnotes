@@ -9,6 +9,7 @@ export const FIXED_SHARED_PATHS = [
 	"/docs/",
 	"/releases",
 	"/sitemap.xml",
+	"/sitemaps/pages.xml",
 	"/llms.txt",
 	"/robots.txt",
 	"/api/topic-feed",
@@ -30,7 +31,16 @@ type SitemapPages = {
 }
 
 /**
- * Returns the first public Topic, podcast episode, Topic Post, and team page that the sitemap's xml lists.
+ * Returns the path of each kind of public page's first sitemap, from the xml of the sitemap index.
+ */
+export function toFirstSitemapPaths(sitemapIndexXml: string): string[] {
+	return [...sitemapIndexXml.matchAll(/<loc>https?:\/\/[^/<]+(\/sitemaps\/[a-z-]+-1\.xml)<\/loc>/g)].map(
+		(match) => match[1] ?? "",
+	)
+}
+
+/**
+ * Returns the first public Topic, podcast episode, Topic Post, and team page that the sitemaps' xml lists.
  */
 export function toSitemapPages(sitemapXml: string): SitemapPages {
 	// every listed path, without the origin

@@ -1,6 +1,7 @@
 import type { ActivityScan } from "@carlnotes/contracts/activity"
 import type { ReactNode } from "react"
 import type { TableColumn } from "../components/DataTable"
+import type { TablePage } from "../hooks/useTablePage"
 import { durationMsBetween, toCentsLabel, toDateLabel } from "./labels"
 
 // chronological and numeric sorting for Scan history on both platforms
@@ -16,18 +17,23 @@ export const scanSortValues = {
  * Builds Scan history's shared columns, formatting, and complete totals.
  */
 export function toTopicScansTableColumns({
+	table,
 	scans,
 	renderText,
 	renderTime,
 }: {
+	// the server's page of the table with the totals over every scan, or null for a table that holds every scan
+	table: TablePage | null
 	scans: ActivityScan[]
 	renderText: (text: string) => ReactNode
 	renderTime: (scan: ActivityScan) => ReactNode
 }): TableColumn<ActivityScan>[] {
-	// total all loaded scans, including the ones on other pages
-	const foundCount = scans.reduce((total, scan) => total + scan.foundCount, 0)
-	const keptCount = scans.reduce((total, scan) => total + scan.keptCount, 0)
-	const costCents = scans.reduce((total, scan) => total + scan.costCents, 0)
+	// total every scan of the month, including the ones on other pages
+	const { foundCount, keptCount, costCents } = table?.scanTotals ?? {
+		foundCount: scans.reduce((total, scan) => total + scan.foundCount, 0),
+		keptCount: scans.reduce((total, scan) => total + scan.keptCount, 0),
+		costCents: scans.reduce((total, scan) => total + scan.costCents, 0),
+	}
 	return [
 		{
 			key: "date",

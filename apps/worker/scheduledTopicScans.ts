@@ -3,7 +3,8 @@
 import { SCHEDULED_SCAN_SPENT_BUDGET_REASON } from "@carlnotes/contracts/scanFailure"
 import { db } from "@carlnotes/db"
 import type { DailySpendCutoffState } from "@carlnotes/db/dailySpendCutoffs"
-import { loadRemainingScansForOwners, scansRemainingToday } from "@carlnotes/db/quotas"
+import { loadRemainingScansForOwners } from "@carlnotes/db/dailyTopicLimits"
+import { scansRemainingToday } from "@carlnotes/db/quotas"
 import { scans } from "@carlnotes/db/schema/scans"
 import type { topics } from "@carlnotes/db/schema/topics"
 import { clearStatusReads } from "@carlnotes/db/statusReadCaches"
@@ -12,7 +13,7 @@ import { isTemporalTransportFailure } from "@carlnotes/pipeline/temporalClient"
 import { reportError } from "@carlnotes/server/monitoring"
 import { and, eq } from "drizzle-orm"
 import { isWithinDailyTopicLimit, loadDailySpendCutoffOwnerIds, loadScheduledTopicLimits } from "./scheduledTopicLimits"
-import { loadScheduledTopicIds, loadScheduledTopics } from "./scheduledTopicPages"
+import { loadScheduledTopicIdPage, loadScheduledTopics } from "./scheduledTopicPages"
 
 // a persisted Topic, and what one topic sweep did
 export type Topic = typeof topics.$inferSelect
@@ -48,22 +49,33 @@ export async function startScheduledTopicScanPages({
 	dispatchableScanCount,
 	...startOptions
 }: StartScheduledTopicScanPagesOptions): Promise<TopicSweepSummary> {
-	// read the scheduled Topics' ids once in sweep order, count them for the summary, and leave them all if the queue
+	// read the first ids of the scheduled Topics, which counts them all for the summary, and leave them all if the queue
 	// could not be read
-	const scheduledTopicIds = await loadScheduledTopicIds(now)
-	const topicSweepSummary = emptyTopicSweepSummary(scheduledTopicIds.length)
+	let scheduledTopicIdPage = await loadScheduledTopicIdPage(now)
+	const topicSweepSummary = emptyTopicSweepSummary(scheduledTopicIdPage.scheduledTopicCount)
 	if (dispatchableScanCount === null) {
 		return { ...topicSweepSummary, skippedTemporalOutage: topicSweepSummary.scheduled }
 	}
 
 	// each owner's remaining scan count is read once across the pages
 	const remainingScanCountByOwner = new Map<string, number>()
+	let unreadTopicIds = scheduledTopicIdPage.topicIds
 	let readTopicCount = 0
-	while (topicSweepSummary.started < dispatchableScanCount && readTopicCount < scheduledTopicIds.length) {
-		// read as many Topics as the sweep may still start, within the page's bounds
+	while (topicSweepSummary.started < dispatchableScanCount && readTopicCount < topicSweepSummary.scheduled) {
+		// read the next ids once every Topic of the ones before was read
+		if (unreadTopicIds.length === 0) {
+			scheduledTopicIdPage = await loadScheduledTopicIdPage(now, scheduledTopicIdPage.nextCursor)
+			unreadTopicIds = scheduledTopicIdPage.topicIds
+		}
+		if (unreadTopicIds.length === 0) {
+			break
+		}
+
+		// read as many Topics as the sweep may still start
 		const remainingStartCount = dispatchableScanCount - topicSweepSummary.started
-		const limit = Math.min(Math.max(remainingStartCount, MIN_SCHEDULED_TOPIC_PAGE_SIZE), MAX_SCHEDULED_TOPIC_PAGE_SIZE)
-		const pageTopicIds = scheduledTopicIds.slice(readTopicCount, readTopicCount + limit)
+		const pageSize = toScheduledTopicPageSize(remainingStartCount)
+		const pageTopicIds = unreadTopicIds.slice(0, pageSize)
+		unreadTopicIds = unreadTopicIds.slice(pageSize)
 		const scheduledTopics = await loadScheduledTopics(pageTopicIds)
 		readTopicCount += pageTopicIds.length
 
@@ -90,6 +102,11 @@ export async function startScheduledTopicScanPages({
 	// if the sweep started as many Scans as it may, the Topics it never read stay scheduled behind the backlog
 	topicSweepSummary.skippedOverBacklog += Math.max(topicSweepSummary.scheduled - readTopicCount, 0)
 	return topicSweepSummary
+}
+
+// how many Topics one page reads: as many as the sweep may still start, within the page's bounds
+function toScheduledTopicPageSize(remainingStartCount: number): number {
+	return Math.min(Math.max(remainingStartCount, MIN_SCHEDULED_TOPIC_PAGE_SIZE), MAX_SCHEDULED_TOPIC_PAGE_SIZE)
 }
 
 // add one page's outcome counts to the sweep's. the scheduled count is the sweep's own
@@ -268,9 +285,9 @@ function toDailyTopicSkip(
 /**
  * Returns a topic sweep summary of the scheduled Topic count with every outcome count at zero.
  */
-export function emptyTopicSweepSummary(scheduledCount: number): TopicSweepSummary {
+export function emptyTopicSweepSummary(scheduledTopicCount: number): TopicSweepSummary {
 	return {
-		scheduled: scheduledCount,
+		scheduled: scheduledTopicCount,
 		started: 0,
 		skippedWaitingScan: 0,
 		skippedOverDailySpendCutoff: 0,

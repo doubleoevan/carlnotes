@@ -94,7 +94,7 @@ export async function saveInspectionRepositoryModulePaths(
 			...protectedModules(modulePaths, inspectionRepository.repositoryVisibility ?? "public"),
 			inspectableBytes,
 			moduleCount: modules.length,
-			...(isOversizedCleared ? { pausedAt: null, pauseReason: null } : {}),
+			...(isOversizedCleared ? { pausedAt: null, pauseReason: null, nextInspectionCheckAt: new Date() } : {}),
 		})
 		.where(eq(inspectionRepositories.topicId, inspectionRepository.topicId))
 	const pauseReason = isOversizedCleared ? null : inspectionRepository.pauseReason

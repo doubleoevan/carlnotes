@@ -3,7 +3,7 @@
 // gate, whose refusal for budget sends the owner one notice a UTC month. it runs under the sweep's job lease
 
 import { isInspectionEnabled } from "@carlnotes/contracts/enums"
-import { DAY_MS } from "@carlnotes/contracts/time"
+import { DAY_MS, HOUR_MS } from "@carlnotes/contracts/time"
 import { db } from "@carlnotes/db"
 import { hasInspectionPlan } from "@carlnotes/db/authorization"
 import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
@@ -18,11 +18,13 @@ import { inspectionRepositoryReader } from "@carlnotes/pipeline/inspections/inst
 import type { RepositoryReader } from "@carlnotes/pipeline/inspections/repositoryReader"
 import { isSameModulePaths, startInspection } from "@carlnotes/pipeline/inspections/startInspection"
 import { trackBotEvent } from "@carlnotes/server/analytics"
+import { runWithConcurrency } from "@carlnotes/server/concurrency"
 import { reportError } from "@carlnotes/server/monitoring"
 import { and, eq, isNull, lt, or, sql } from "drizzle-orm"
 import {
 	loadScheduledInspectionRepositories,
 	type ScheduledInspectionRepository,
+	writeNextInspectionChecks,
 } from "./scheduledInspectionRepositories"
 
 // what one sweep did with the scheduled inspection Topics
@@ -34,6 +36,12 @@ export type ScheduledInspectionSummary = {
 	skippedForBudget: number
 	failed: number
 }
+
+// how many due Topics the sweep reads at once
+const SCHEDULED_INSPECTION_CONCURRENCY = 4
+
+// how long until the sweep checks a Topic again if its owner's plan or its kind may not inspect it
+const NOT_READ_RECHECK_DELAY_MS = HOUR_MS
 
 // what the sweep did with one Topic
 type ScheduledInspectionOutcome = "started" | "unchanged" | "paused" | "skippedForBudget" | "notRead" | "notStarted"
@@ -62,26 +70,37 @@ export async function startScheduledInspections({
 	}
 	signal.throwIfAborted()
 
-	// each due Topic in turn, under the lease
+	// a few due Topics at a time, under the lease
 	const scheduledInspectionRepositories = await loadScheduledInspectionRepositories(now)
 	summary.scheduled = scheduledInspectionRepositories.length
-	for (const inspectionRepository of scheduledInspectionRepositories) {
-		signal.throwIfAborted()
-		try {
-			// each outcome that the summary counts
-			const outcome = await startScheduledInspection({ inspectionRepository, now, reader, signal })
-			if (outcome !== "notRead" && outcome !== "notStarted") {
-				summary[outcome] += 1
-			}
-		} catch (error) {
-			// Losing the lease stops the entire sweep, including on its last Topic.
+	await runWithConcurrency(
+		scheduledInspectionRepositories,
+		SCHEDULED_INSPECTION_CONCURRENCY,
+		async (inspectionRepository) => {
 			signal.throwIfAborted()
+			try {
+				// each outcome that the summary counts
+				const startOutcome = await startScheduledInspection({ inspectionRepository, now, reader, signal })
+				if (startOutcome === "notRead") {
+					// the sweep stored its own time as this Topic's next check
+					const { topicId } = inspectionRepository
+					const nextInspectionCheckAt = new Date(now.getTime() + NOT_READ_RECHECK_DELAY_MS)
+					await writeNextInspectionChecks([
+						{ topicId, storedNextInspectionCheckAt: now.toISOString(), nextInspectionCheckAt },
+					])
+				} else if (startOutcome !== "notStarted") {
+					summary[startOutcome] += 1
+				}
+			} catch (error) {
+				// Losing the lease stops the entire sweep, including on its last Topic.
+				signal.throwIfAborted()
 
-			// A Topic failure leaves the next Topic scheduled.
-			reportError(error, "inspection", { step: "schedule", topicId: inspectionRepository.topicId })
-			summary.failed += 1
-		}
-	}
+				// A Topic failure leaves the next Topic scheduled.
+				reportError(error, "inspection", { step: "schedule", topicId: inspectionRepository.topicId })
+				summary.failed += 1
+			}
+		},
+	)
 	return summary
 }
 

@@ -1,19 +1,19 @@
 // the access checks for a topic's findings: who may see a finding, and who may rate and bookmark one, alone or for
 // many topics at once
 
-import { and, eq, inArray } from "drizzle-orm"
-import { toTopicRoleFilter } from "./contentFilters"
+import { eq, inArray } from "drizzle-orm"
 import { type DbHandle, db } from "./index"
-import { hasUnconvertedPersonalSources } from "./personalSourcesAuthority"
+import { hasUnconvertedPersonalSources, loadUnconvertedPersonalSourcesTopicIds } from "./personalSourcesAuthority"
 import { loadUserAccess } from "./quotas"
 import { findings, scans } from "./schema/scans"
 import { topics } from "./schema/topics"
-import { assertNever, gatedTopicColumns, toTopicEditRole, toTopicRole } from "./topicPermissions"
+import { assertNever, gatedTopicColumns, loadRoleTopicIds, toTopicEditRole, toTopicRole } from "./topicPermissions"
 import {
 	hasSubscription,
 	isVisibleAfterActivation,
 	loadSubscribedTopicIds,
 	subscriptionActivatedAt,
+	subscriptionActivatedAtByTopicId,
 } from "./topicSubscriptions"
 
 /**
@@ -65,16 +65,12 @@ export async function loadTopicFindingPermissions(
 
 	// the topics the user has a role on, and the ones they subscribe to
 	const topicIds = topicRows.map((topicRow) => topicRow.id)
-	const [roleTopicRows, subscribedTopicIds] = await Promise.all([
-		db
-			.select({ id: topics.id })
-			.from(topics)
-			.where(and(inArray(topics.id, topicIds), toTopicRoleFilter(userId))),
+	const [roleTopicIds, subscribedTopicIds] = await Promise.all([
+		loadRoleTopicIds(userId, topicIds),
 		loadSubscribedTopicIds(userId, topicIds),
 	])
 
 	// a role allows both, and a subscription allows rating on a topic whose subscribers may rate
-	const roleTopicIds = new Set(roleTopicRows.map((roleTopicRow) => roleTopicRow.id))
 	return new Map(
 		topicRows.map((topicRow) => {
 			const hasRole = roleTopicIds.has(topicRow.id)
@@ -135,11 +131,78 @@ export async function isTopicFindingVisible(userId: string | null, findingId: st
 		return false
 	}
 
+	// read each fact the rule needs for this topic alone
+	return isFindingTopicVisible({
+		userId,
+		topic,
+		accessReads: {
+			hasRole: async () => (await toTopicRole(userId, topic)) !== null,
+			hasUnconvertedPersonalSources: () => hasUnconvertedPersonalSources(topic.id),
+			loadSubscriptionActivatedAt: async () => (userId ? subscriptionActivatedAt(userId, topic.id) : null),
+		},
+	})
+}
+
+/**
+ * Returns the ids of the topic findings the user may see among the given ones, by isTopicFindingVisible's rule, in the
+ * same few reads however many findings there are.
+ */
+export async function loadVisibleTopicFindingIds(userId: string, findingIds: string[]): Promise<Set<string>> {
+	// an empty selection needs no database query
+	if (findingIds.length === 0) {
+		return new Set()
+	}
+
+	// each finding's topic and scan, then the user's role, subscription, and Personal sources state for all of the topics
+	const findingTopics = await toFindingTopicQuery().where(inArray(findings.id, findingIds))
+	const topicIds = [...new Set(findingTopics.map((findingTopic) => findingTopic.id))]
+	const [roleTopicIds, activatedAtByTopicId, unconvertedTopicIds] = await Promise.all([
+		loadRoleTopicIds(userId, topicIds),
+		subscriptionActivatedAtByTopicId(userId, topicIds),
+		loadUnconvertedPersonalSourcesTopicIds(topicIds),
+	])
+
+	// the rule for each finding, from the reads above
+	const visibleFindingIds = new Set<string>()
+	for (const { findingId, ...topic } of findingTopics) {
+		const isVisible = await isFindingTopicVisible({
+			userId,
+			topic,
+			accessReads: {
+				hasRole: async () => roleTopicIds.has(topic.id),
+				hasUnconvertedPersonalSources: async () => unconvertedTopicIds.has(topic.id),
+				loadSubscriptionActivatedAt: async () => activatedAtByTopicId.get(topic.id) ?? null,
+			},
+		})
+		if (isVisible) {
+			visibleFindingIds.add(findingId)
+		}
+	}
+	return visibleFindingIds
+}
+
+// what the finding rule reads about a user and a finding's topic, each only if the rule comes to it
+type FindingTopicAccessReads = {
+	hasRole: () => Promise<boolean>
+	hasUnconvertedPersonalSources: () => Promise<boolean>
+	loadSubscriptionActivatedAt: () => Promise<Date | null>
+}
+
+// whether the user may see a finding of this topic, by the topic's visibility and its scan's start time
+async function isFindingTopicVisible({
+	userId,
+	topic,
+	accessReads,
+}: {
+	userId: string | null
+	topic: Omit<FindingTopic, "findingId">
+	accessReads: FindingTopicAccessReads
+}): Promise<boolean> {
 	// the owner and every team member see the topic's full history, and a private topic with Personal sources left to
 	// convert stays closed to everyone but its owner
-	if ((await toTopicRole(userId, topic)) !== null) {
+	if (await accessReads.hasRole()) {
 		const isOpenToRoles = topic.visibility !== "private" || topic.ownerId === userId
-		return isOpenToRoles || !(await hasUnconvertedPersonalSources(topic.id))
+		return isOpenToRoles || !(await accessReads.hasUnconvertedPersonalSources())
 	}
 
 	// anyone else sees a public topic outright, and a private one only as an admin
@@ -152,12 +215,12 @@ export async function isTopicFindingVisible(userId: string | null, findingId: st
 				return false
 			}
 			return (
-				isVisibleAfterActivation(topic.scanStartedAt, await subscriptionActivatedAt(userId, topic.id)) ||
+				isVisibleAfterActivation(topic.scanStartedAt, await accessReads.loadSubscriptionActivatedAt()) ||
 				(await isUserAdmin(userId))
 			)
 		// a private topic with Personal sources left to convert stays closed to an admin
 		case "private":
-			return (await isUserAdmin(userId)) && !(await hasUnconvertedPersonalSources(topic.id))
+			return (await isUserAdmin(userId)) && !(await accessReads.hasUnconvertedPersonalSources())
 		// a new visibility value fails to compile here
 		default:
 			return assertNever(topic.visibility)
@@ -169,21 +232,24 @@ async function isUserAdmin(userId: string | null): Promise<boolean> {
 	return userId !== null && (await loadUserAccess(userId)).isAdmin
 }
 
-// the id, owner, and visibility of a topic finding's topic plus its scan's start time
-async function loadFindingTopic(findingId: string): Promise<
-	| (Pick<typeof topics.$inferSelect, "id" | "ownerId" | "visibility" | "teamId"> & {
-			scanStartedAt: (typeof scans.$inferSelect)["startedAt"]
-	  })
-	| undefined
-> {
-	// one join maps from the finding to its topic and to the scan that produced it
-	const [topic] = await db
-		.select({ ...gatedTopicColumns, scanStartedAt: scans.startedAt })
+// a topic finding's topic by its access columns, plus its scan's start time
+type FindingTopic = Pick<typeof topics.$inferSelect, "id" | "ownerId" | "visibility" | "teamId"> & {
+	findingId: string
+	scanStartedAt: (typeof scans.$inferSelect)["startedAt"]
+}
+
+// the read that maps each finding to its topic and to the scan that produced it
+// biome-ignore lint/nursery/useExplicitReturnType: the caller adds the filter to this Drizzle query.
+function toFindingTopicQuery() {
+	return db
+		.select({ ...gatedTopicColumns, scanStartedAt: scans.startedAt, findingId: findings.id })
 		.from(findings)
 		.innerJoin(topics, eq(findings.topicId, topics.id))
 		.innerJoin(scans, eq(findings.scanId, scans.id))
-		.where(eq(findings.id, findingId))
-		.limit(1)
-	// undefined when the finding id matches nothing
+}
+
+// one finding's topic, or undefined if the finding id matches nothing
+async function loadFindingTopic(findingId: string): Promise<FindingTopic | undefined> {
+	const [topic] = await toFindingTopicQuery().where(eq(findings.id, findingId)).limit(1)
 	return topic
 }

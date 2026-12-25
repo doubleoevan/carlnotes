@@ -1,17 +1,16 @@
 // profile order tests: an owner features inside their own topics, podcast episodes, and films, up to the limit, and an
-// author inside their own Topic Posts, with no limit, and a topic that leaves the public set and a removed podcast
-// episode release their featured items
+// author inside their own Topic Posts, with no limit, each batch in one read and one update, and a topic that leaves
+// the public set and a removed podcast episode release their featured items in a fixed number of statements
 import { afterEach, describe, expect, test } from "bun:test"
-import { restoreConnectionPool, stubConnectionPool } from "./connectionPoolStub"
+import type { FeaturedOrderBatch } from "@carlnotes/contracts/topicPayloads"
+import { restoreConnectionPool, type SentQuery, stubConnectionPool } from "./connectionPoolStub"
+import { type FeaturedOrderMove, toMovedOrder } from "./featuredOrder"
 import { db } from "./index"
 import {
 	releaseTopicPostProfileOrder,
 	releaseTopicProfileOrders,
 	releaseTopicVideoProfileOrders,
-	setPodcastEpisodeProfileOrder,
-	setTopicPostProfileOrder,
-	setTopicProfileOrder,
-	setTopicVideoProfileOrder,
+	setProfileOrders,
 } from "./profileOrder"
 
 // put the connection pool back after each test
@@ -22,135 +21,142 @@ afterEach(() => {
 // every update also stamps updated_at, which takes a placeholder of its own
 const UPDATED_AT = expect.any(String)
 
+// move rows of one owner's section, whose featured rows are the ids given in their order
+async function sendMoves(
+	section: FeaturedOrderBatch["section"],
+	featuredIds: string[],
+	moves: FeaturedOrderMove[],
+): Promise<{ appliedMoveCount: number; sentQueries: SentQuery[] }> {
+	const sentQueries = stubConnectionPool(({ text }) =>
+		text.startsWith("select") ? featuredIds.map((id, index) => [id, index + 1]) : [],
+	)
+	const appliedMoveCount = await db.transaction((transaction) =>
+		setProfileOrders({ section, ownerId: "owner-1", moves, transaction }),
+	)
+	return { appliedMoveCount, sentQueries }
+}
+
+// the ids of a full section
+const FULL_SECTION_IDS = Array.from({ length: 12 }, (_, index) => `item-${index + 1}`)
+
+describe("a moved order", () => {
+	test("each move applies to the order the last one left, and a position past the end appends", () => {
+		const moves = [
+			{ id: "c", position: 1 },
+			{ id: "a", position: 0 },
+			{ id: "d", position: 2 },
+			{ id: "e", position: 9 },
+		]
+		expect(toMovedOrder({ featuredIds: ["a", "b", "c"], moves })).toEqual({
+			orderedIds: ["c", "d", "b", "e"],
+			appliedMoveCount: 4,
+		})
+	})
+
+	test("a new featured item on a full order stops the moves, and a move or a clear before it still applies", () => {
+		const moves = [
+			{ id: "item-12", position: 1 },
+			{ id: "new-1", position: 1 },
+			{ id: "item-1", position: 0 },
+		]
+		const { orderedIds, appliedMoveCount } = toMovedOrder({ featuredIds: FULL_SECTION_IDS, moves, limit: 12 })
+		expect([orderedIds[0], orderedIds.length, appliedMoveCount]).toEqual(["item-12", 12, 1])
+
+		// a clear makes room for the next row
+		const clearThenFeatureMoves = [
+			{ id: "item-1", position: 0 },
+			{ id: "new-1", position: 12 },
+		]
+		expect(
+			toMovedOrder({ featuredIds: FULL_SECTION_IDS, moves: clearThenFeatureMoves, limit: 12 }).appliedMoveCount,
+		).toBe(2)
+	})
+})
+
 describe("a profile order", () => {
-	test("a topic joins its owner's featured items alone, counted and moved inside that owner's topics", async () => {
-		// the topic has no order, and its owner has featured three topics
-		const sentQueries = stubConnectionPool(({ text }) => (text.includes("count(*)") ? [[3]] : [[null]]))
-		const isRanked = await db.transaction((transaction) =>
-			setTopicProfileOrder({ id: "topic-1", ownerId: "owner-1", position: 2, transaction }),
+	test("a batch reads the owner's featured topics once and writes every changed row in one update", async () => {
+		const { appliedMoveCount, sentQueries } = await sendMoves(
+			"topics",
+			["topic-1", "topic-2", "topic-3"],
+			[
+				{ id: "topic-9", position: 2 },
+				{ id: "topic-3", position: 0 },
+			],
 		)
-		expect(isRanked).toBe(true)
+		expect(appliedMoveCount).toBe(2)
 
-		// the limit check reads the order and the count, then the write runs as the home's does, scoped to the owner
-		const scopedCount =
-			'select count(*) from "topics" where ("topics"."profile_order" is not null and "topics"."owner_id" = $1)'
+		// the first topic keeps its position, so the update leaves it out
 		expect(sentQueries.map(({ text }) => text)).toEqual([
-			'select "profile_order" from "topics" where "topics"."id" = $1',
-			scopedCount,
-			'select "profile_order" from "topics" where "topics"."id" = $1',
-			scopedCount,
-			'update "topics" set "profile_order" = "topics"."profile_order" + 1, "updated_at" = $1 where (("topics"."profile_order" is not null and "topics"."owner_id" = $2) and "topics"."profile_order" >= $3)',
-			'update "topics" set "profile_order" = $1, "updated_at" = $2 where "topics"."id" = $3',
+			'select "id", "profile_order" from "topics" where ("topics"."profile_order" is not null and "topics"."owner_id" in ($1)) order by "topics"."profile_order" asc, "topics"."id" asc for no key update',
+			'update "topics" set "profile_order" = moved.position, "updated_at" = $1 from (values ($2::text,$3::integer),($4::text,$5::integer),($6::text,$7::integer)) as moved(id,position) where "topics"."id" = moved.id',
 		])
-		expect(sentQueries[4]?.values).toEqual([UPDATED_AT, "owner-1", 2])
+		expect(sentQueries[1]?.values).toEqual([UPDATED_AT, "topic-9", 2, "topic-2", 3, "topic-3", null])
 	})
 
-	test("a thirteenth featured item is rejected and writes nothing", async () => {
-		// the topic has no order, and its owner already holds twelve featured items
-		const sentQueries = stubConnectionPool(({ text }) => (text.includes("count(*)") ? [[12]] : [[null]]))
-		const isRanked = await db.transaction((transaction) =>
-			setTopicProfileOrder({ id: "topic-13", ownerId: "owner-1", position: 1, transaction }),
-		)
-		expect(isRanked).toBe(false)
-		expect(sentQueries.some(({ text }) => text.startsWith("update"))).toBe(false)
+	test("an order that a batch leaves as it was writes nothing", async () => {
+		const { appliedMoveCount, sentQueries } = await sendMoves("topics", ["topic-1"], [{ id: "topic-1", position: 1 }])
+		expect(appliedMoveCount).toBe(1)
+		expect(sentQueries).toHaveLength(1)
 	})
 
-	test("a featured topic still moves on a full profile, and a clear still clears", async () => {
-		// the topic holds position four of twelve
-		const sentQueries = stubConnectionPool(({ text }) => (text.includes("count(*)") ? [[12]] : [[4]]))
-		const isMoved = await db.transaction((transaction) =>
-			setTopicProfileOrder({ id: "topic-4", ownerId: "owner-1", position: 1, transaction }),
-		)
-		const isCleared = await db.transaction((transaction) =>
-			setTopicProfileOrder({ id: "topic-4", ownerId: "owner-1", position: 0, transaction }),
-		)
+	test("a thirteenth featured topic, film, or podcast episode is rejected and writes nothing, and a Topic Post is set", async () => {
+		for (const section of ["topics", "films", "podcasts"] as const) {
+			const { appliedMoveCount, sentQueries } = await sendMoves(section, FULL_SECTION_IDS, [
+				{ id: "new-1", position: 1 },
+			])
+			expect(appliedMoveCount).toBe(0)
+			expect(sentQueries).toHaveLength(1)
+		}
 
-		// both writes ran, and the rows below the old position moved up
-		expect([isMoved, isCleared]).toEqual([true, true])
-		expect(sentQueries.some(({ text }) => text.includes('"profile_order" = "topics"."profile_order" - 1'))).toBe(true)
+		// an author's featured Topic Posts have no limit
+		const { appliedMoveCount, sentQueries } = await sendMoves("posts", FULL_SECTION_IDS, [
+			{ id: "new-1", position: 20 },
+		])
+		expect(appliedMoveCount).toBe(1)
+		expect(sentQueries[1]?.values).toEqual([UPDATED_AT, "new-1", 13])
 	})
 
-	test("a podcast episode's featured items are the featured episodes of its owner's topics", async () => {
-		const sentQueries = stubConnectionPool(({ text }) => (text.includes("count(*)") ? [[0]] : [[null]]))
-		await db.transaction((transaction) =>
-			setPodcastEpisodeProfileOrder({ id: "episode-1", ownerId: "owner-1", position: 1, transaction }),
-		)
-		expect(sentQueries[1]?.text).toBe(
-			'select count(*) from "episodes" where ("episodes"."profile_order" is not null and "episodes"."topic_id" in (select "id" from "topics" where "topics"."owner_id" = $1))',
-		)
-	})
-
-	test("a film's featured items are the featured films of its owner's topics' podcast episodes, up to twelve", async () => {
-		// the film has no order, and its owner has featured none, then twelve
-		const sentQueries = stubConnectionPool(({ text }) => (text.includes("count(*)") ? [[0]] : [[null]]))
-		const isRanked = await db.transaction((transaction) =>
-			setTopicVideoProfileOrder({ id: "film-1", ownerId: "owner-1", position: 1, transaction }),
-		)
-		expect(isRanked).toBe(true)
-		expect(sentQueries[1]?.text).toBe(
-			'select count(*) from "topic_videos" where ("topic_videos"."profile_order" is not null and "topic_videos"."episode_id" in (select "id" from "episodes" where "episodes"."topic_id" in (select "id" from "topics" where "topics"."owner_id" = $1)))',
-		)
-		expect(sentQueries[1]?.values).toEqual(["owner-1"])
-
-		// a thirteenth featured item is rejected and writes nothing
-		const fullQueries = stubConnectionPool(({ text }) => (text.includes("count(*)") ? [[12]] : [[null]]))
-		const isThirteenthRanked = await db.transaction((transaction) =>
-			setTopicVideoProfileOrder({ id: "film-13", ownerId: "owner-1", position: 1, transaction }),
-		)
-		expect(isThirteenthRanked).toBe(false)
-		expect(fullQueries.some(({ text }) => text.startsWith("update"))).toBe(false)
+	test("a podcast episode's, a film's, and a Topic Post's featured items are its owner's alone", async () => {
+		const scopeFilters = {
+			podcasts: '"episodes"."topic_id" in (select "id" from "topics" where "topics"."owner_id" in ($1))',
+			films:
+				'"topic_videos"."episode_id" in (select "id" from "episodes" where "episodes"."topic_id" in (select "id" from "topics" where "topics"."owner_id" in ($1)))',
+			posts: '"topic_posts"."author_user_id" in ($1)',
+		}
+		for (const section of ["podcasts", "films", "posts"] as const) {
+			const { sentQueries } = await sendMoves(section, [], [{ id: "item-1", position: 1 }])
+			expect(sentQueries[0]?.text).toContain(scopeFilters[section])
+			expect(sentQueries[0]?.values).toEqual(["owner-1"])
+		}
 	})
 
 	test("removed podcast episodes release their films' featured items among each owner's featured films", async () => {
-		// two featured films of two owners, then each film at position two, and a write returns no row
-		const sentQueries = stubConnectionPool(({ text }) => {
-			if (text.includes('from "topic_videos" inner join "episodes"')) {
-				return [
-					["film-1", "owner-1"],
-					["film-2", "owner-2"],
-				]
-			}
-			return text.startsWith("select") ? [[2]] : []
-		})
+		// two featured films of two owners, and a write returns no row
+		const sentQueries = stubConnectionPool(({ text }) =>
+			text.startsWith("select")
+				? [
+						["film-1", "owner-1"],
+						["film-2", "owner-2"],
+					]
+				: [],
+		)
 		expect(await releaseTopicVideoProfileOrders(["episode-1", "episode-2"], db)).toEqual(["owner-1", "owner-2"])
 
 		// the read takes the featured films of those podcast episodes alone
 		expect(sentQueries[0]?.text).toContain('"topic_videos"."episode_id" in ($1, $2)')
 		expect(sentQueries[0]?.text).toContain('"topic_videos"."profile_order" is not null')
 
-		// each film is cleared, and the films below it move up inside its own owner's featured items
-		const closedGaps = sentQueries.filter(({ text }) => text.includes('"profile_order" - 1'))
-		expect(closedGaps.map(({ values }) => values)).toEqual([
-			[UPDATED_AT, "owner-1", 2],
-			[UPDATED_AT, "owner-2", 2],
-		])
+		// one update clears both films, and one numbers the films left in each owner's order
+		expect(sentQueries).toHaveLength(3)
+		expect(sentQueries[1]?.values).toEqual([null, UPDATED_AT, "film-1", "film-2"])
+		expect(sentQueries[2]?.text).toContain("row_number() over (partition by (select owner_topics.owner_id")
+		expect(sentQueries[2]?.values).toEqual([UPDATED_AT, "owner-1", "owner-2"])
 	})
 
 	test("a podcast episode whose film is not featured releases nothing", async () => {
 		const sentQueries = stubConnectionPool(() => [])
 		expect(await releaseTopicVideoProfileOrders(["episode-1"], db)).toEqual([])
 		expect(sentQueries.some(({ text }) => text.startsWith("update"))).toBe(false)
-	})
-
-	test("a Topic Post's featured items are the featured Topic Posts of its author, with no limit", async () => {
-		// the post has no order, and its author has featured none, then twelve
-		const sentQueries = stubConnectionPool(({ text }) => (text.includes("count(*)") ? [[0]] : [[null]]))
-		const isRanked = await db.transaction((transaction) =>
-			setTopicPostProfileOrder({ id: "post-1", ownerId: "author-1", position: 1, transaction }),
-		)
-		expect(isRanked).toBe(true)
-		expect(sentQueries[1]?.text).toBe(
-			'select count(*) from "topic_posts" where ("topic_posts"."profile_order" is not null and "topic_posts"."author_user_id" = $1)',
-		)
-
-		// a thirteenth featured item past the end takes the next position
-		const thirteenthQueries = stubConnectionPool(({ text }) => (text.includes("count(*)") ? [[12]] : [[null]]))
-		const isThirteenthRanked = await db.transaction((transaction) =>
-			setTopicPostProfileOrder({ id: "post-13", ownerId: "author-1", position: 20, transaction }),
-		)
-		expect(isThirteenthRanked).toBe(true)
-		const orderWrite = thirteenthQueries.find(({ text }) => text.includes('set "profile_order" = $1'))
-		expect(orderWrite?.values[0]).toBe(13)
 	})
 
 	test("a deleted Topic Post releases its featured position among its author's featured items", async () => {
@@ -164,39 +170,38 @@ describe("a profile order", () => {
 		expect(await releaseTopicPostProfileOrder("post-1", db)).toBe("author-1")
 
 		// the rows below it move up inside that author's featured items alone
-		expect(sentQueries.at(-1)?.text).toBe(
-			'update "topic_posts" set "profile_order" = "topic_posts"."profile_order" - 1, "updated_at" = $1 where (("topic_posts"."profile_order" is not null and "topic_posts"."author_user_id" = $2) and "topic_posts"."profile_order" > $3)',
-		)
-		expect(sentQueries.at(-1)?.values).toEqual([UPDATED_AT, "author-1", 2])
+		expect(sentQueries.at(-1)?.text).toContain("row_number() over (partition by ")
+		expect(sentQueries.at(-1)?.text).toContain('"topic_posts"."author_user_id" in ($2)')
+		expect(sentQueries.at(-1)?.values).toEqual([UPDATED_AT, "author-1"])
 	})
 
-	test("a topic leaving the public set releases its own featured position and its podcast episodes', films', and Topic Posts' featured items", async () => {
-		// the topic's owner, one featured Topic Post by another author, one featured podcast episode, one featured film, and
-		// each row's order
-		const sentQueries = stubConnectionPool(({ text }) => {
-			if (text.startsWith('select "owner_id" from "topics"')) {
-				return [["owner-1"]]
-			}
-			if (text.startsWith('select "id", "author_user_id" from "topic_posts"')) {
-				return [["post-1", "author-2"]]
-			}
+	test("a topic leaving the public set releases its items' featured positions in the same statements for one post or fifty", async () => {
+		// send the release of a topic with that many featured Topic Posts by two authors, one featured podcast episode, and
+		// one featured film
+		const releaseTopic = async (topicPostCount: number) => {
+			const rowsByQueryText: [queryText: string, rows: unknown[][]][] = [
+				['select "owner_id" from "topics"', [["owner-1"]]],
+				[
+					'select "id", "author_user_id" from "topic_posts"',
+					Array.from({ length: topicPostCount }, (_, index) => [`post-${index}`, `author-${index % 2}`]),
+				],
+				['select "id" from "episodes"', [["episode-1"]]],
+				['from "topic_videos" inner join "episodes"', [["film-1", "owner-1"]]],
+				// the topic holds position two, and a write returns no row
+				["select", [[2]]],
+			]
+			const sentQueries = stubConnectionPool(
+				({ text }) => rowsByQueryText.find(([queryText]) => text.includes(queryText))?.[1] ?? [],
+			)
+			return { releasedUserIds: await releaseTopicProfileOrders("topic-1", db), sentQueries }
+		}
 
-			// the topic's featured podcast episode, and the featured film of one of its podcast episodes
-			if (text.startsWith('select "id" from "episodes"')) {
-				return [["episode-1"]]
-			}
-			if (text.includes('from "topic_videos" inner join "episodes"')) {
-				return [["film-1", "owner-1"]]
-			}
+		// the owner's and each author's profiles changed
+		const { releasedUserIds, sentQueries } = await releaseTopic(50)
+		expect(releasedUserIds).toEqual(["owner-1", "author-0", "author-1"])
+		expect(sentQueries).toHaveLength((await releaseTopic(1)).sentQueries.length)
 
-			// each row holds position two, and a write returns no row
-			return text.startsWith("select") ? [[2]] : []
-		})
-
-		// the owner's and the author's profiles changed
-		expect(await releaseTopicProfileOrders("topic-1", db)).toEqual(["owner-1", "author-2"])
-
-		// each release clears its row and moves the rows below it up
+		// each release clears its rows and closes the gaps they leave
 		const clearedTables = sentQueries
 			.filter(({ text }) => text.includes('"profile_order" = $1'))
 			.map(({ text }) => text.split('"')[1])
@@ -209,20 +214,16 @@ describe("a profile order", () => {
 	})
 
 	test("a topic whose only featured item is one of its films still names its owner", async () => {
-		// the topic's owner, one featured film at position one, and nothing else featured
+		// the topic's owner, one featured film, and nothing else featured
 		stubConnectionPool(({ text }) => {
 			if (text.startsWith('select "owner_id" from "topics"')) {
 				return [["owner-1"]]
 			}
+			// the film, and no other featured row
 			if (text.includes('from "topic_videos" inner join "episodes"')) {
 				return [["film-1", "owner-1"]]
 			}
-
-			// the film's own order, no featured Topic Post or podcast episode, and no order on the topic
-			if (text.startsWith('select "profile_order" from "topic_videos"')) {
-				return [[1]]
-			}
-			return text.startsWith('select "id"') ? [] : [[null]]
+			return text.startsWith('select "profile_order"') ? [[null]] : []
 		})
 
 		// the owner's profile changed
@@ -235,8 +236,7 @@ describe("a profile order", () => {
 			if (text.startsWith('select "owner_id" from "topics"')) {
 				return [["owner-1"]]
 			}
-			const isFeaturedRowsRead = text.startsWith('select "id"') || text.includes('from "topic_videos"')
-			return isFeaturedRowsRead ? [] : [[null]]
+			return text.startsWith('select "profile_order"') ? [[null]] : []
 		})
 
 		// nothing is released, so no profile changed

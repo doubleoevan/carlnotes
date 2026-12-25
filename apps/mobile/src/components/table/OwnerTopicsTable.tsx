@@ -4,12 +4,14 @@ import {
 	type OwnerTopicsTableElements,
 	OwnerTopicsTable as SharedOwnerTopicsTable,
 } from "@carlnotes/core/components/OwnerTopicsTable"
+import { TopicMonthScans } from "@carlnotes/core/components/TopicMonthScans"
 import type { ServerCardPages } from "@carlnotes/core/hooks/useServerPagedCards"
 import { toCentsLabel } from "@carlnotes/core/lib/labels"
 import { ownerTopicSortValues } from "@carlnotes/core/lib/ownerTopicsTableColumns"
 import { ChevronDown } from "lucide-react-native"
 import { Fragment } from "react"
 import { View } from "react-native"
+import { LoadFailedNotice } from "@/components/common/LoadFailedNotice"
 import { PreferenceSwitch } from "@/components/common/PreferenceSwitch"
 import { Sheet } from "@/components/common/Sheet"
 import { UserProfileLink } from "@/components/common/UserProfileLink"
@@ -83,7 +85,11 @@ const OWNER_TOPICS_TABLE_ELEMENTS: OwnerTopicsTableElements = {
 	),
 	Detail: ({ topic, onClose }) => (
 		<Sheet title="Brew costs" onClose={onClose}>
-			<TopicScansTable topic={topic} scans={topic.scans} />
+			<TopicMonthScans
+				topic={topic}
+				LoadFailed={LoadFailedNotice}
+				renderTable={(scans) => <TopicScansTable topic={topic} scans={scans} />}
+			/>
 		</Sheet>
 	),
 	Table: ({ topics, columns, renderDetail }) => (

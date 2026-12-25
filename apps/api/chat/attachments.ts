@@ -1,4 +1,5 @@
 import { trackEvent } from "@carlnotes/server/analytics"
+import { trackBackgroundWork } from "../backgroundWork"
 // storing and deleting the attachments a user sends with a chat turn, different from the topic attachments that an
 // owner uploads, with their routes
 
@@ -197,7 +198,7 @@ async function deleteKeptAttachment(userId: string, keptAttachmentId: string): P
  * Deletes the chat attachments for a topic, or for one user on that topic, with their stored objects.
  */
 export async function deleteChatAttachments(topicId: string, userId?: string): Promise<void> {
-	// read the rows, record their keys and delete the rows in one transaction, then delete the objects
+	// read the rows with their keys
 	const chatAttachmentRows = await db
 		.select({ id: chatAttachments.id, objectKey: chatAttachments.objectKey })
 		.from(chatAttachments)
@@ -210,7 +211,8 @@ export async function deleteChatAttachments(topicId: string, userId?: string): P
 		return
 	}
 
-	// record the keys and delete the rows in one transaction, then delete the objects
+	// record the keys and delete the rows in one transaction, then delete the objects without waiting for the deletes.
+	// a failed delete stays recorded as pending
 	const objectKeys = toStoredObjectKeys(chatAttachmentRows)
 	await db.transaction(async (transaction) => {
 		await recordPendingObjectDeletions({ handle: transaction, objectKeys })
@@ -221,7 +223,7 @@ export async function deleteChatAttachments(topicId: string, userId?: string): P
 			),
 		)
 	})
-	await deleteStoredObjects(objectKeys)
+	trackBackgroundWork(deleteStoredObjects(objectKeys))
 }
 
 // a chat attachment's routes, both scoped to the user who sent it

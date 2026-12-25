@@ -1,8 +1,11 @@
 // the user profile api client
 import {
+	type ProfileRankChoicesPage,
+	type ProfileRankChoicesSection,
 	type ProfileResponse,
 	type ProfileTopicCardsPage,
 	type ProfileTopicsPage,
+	profileRankChoicesPage,
 	profileResponse,
 	profileTopicCardsPage,
 	profileTopicsPage,
@@ -75,6 +78,21 @@ export async function fetchProfileTopicsPage(userId: string, page: number): Prom
 		profileTopicsPage,
 		apiClient().api.profiles[":userId"].topics.$get({ param: { userId }, query: { page: String(page) } }),
 		"profile topics",
+	)
+}
+
+/**
+ * Fetches one zero-based page of the topics or the Topic Posts that the signed-in user may feature on their own
+ * profile, the featured ones first, rejecting a failed read.
+ */
+export async function fetchProfileRankChoicesPage(
+	section: ProfileRankChoicesSection,
+	page: number,
+): Promise<ProfileRankChoicesPage> {
+	return readPageResponse(
+		profileRankChoicesPage,
+		apiClient().api["profile-order"].$get({ query: { section, page: String(page) } }),
+		"profile rank choices",
 	)
 }
 

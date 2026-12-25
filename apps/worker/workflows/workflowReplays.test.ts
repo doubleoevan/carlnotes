@@ -23,6 +23,7 @@ const REPLAYED_HISTORIES = [
 	{ workflowsFile: "recordPodcastEpisode.ts", historyFile: "discussion-recorded-before-launch-hardening.json" },
 	{ workflowsFile: "runTopicScan.ts", historyFile: "scan-succeeded-before-launch-hardening.json" },
 	{ workflowsFile: "runTopicScan.ts", historyFile: "scan-reviewing-before-launch-hardening.json" },
+	{ workflowsFile: "buildDashboardSnapshots.ts", historyFile: "dashboards-built-before-subject-pages.json" },
 	{ workflowsFile: "topicMemories.ts", historyFile: "topic-memory-backfill-failures-before-launch-hardening.json" },
 ]
 

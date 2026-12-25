@@ -75,6 +75,14 @@ export function toChatId(): ChatId | null {
 }
 
 /**
+ * Returns the topics that the open page and the selected conversation are about.
+ */
+export function toOpenTopicIds(): string[] {
+	const openTopicIds = [pageContext?.topicId, chatId?.topicId]
+	return [...new Set(openTopicIds.filter((topicId): topicId is string => Boolean(topicId)))]
+}
+
+/**
  * Switches the chat panel to a chat room or a private chat.
  */
 export function setChatId(nextChatId: ChatId | null): void {

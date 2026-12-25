@@ -155,6 +155,25 @@ export const Profile: Story = {
 	},
 }
 
+// a person with more topics than one page, whose picker loads the next page once its list ends in view
+export const ProfileMoreChoices: Story = {
+	args: {
+		labels: toProfileRankDialogLabels("topics"),
+		pageItem: undefined,
+		featuredItems: HOME_TOPICS.slice(0, 1),
+		candidateItems: HOME_TOPICS,
+		limit: 12,
+		onLoadMoreCandidates: fn(),
+	},
+	parameters: { session: "user" },
+	play: async ({ userEvent, args }) => {
+		const dialog = within(await screen.findByRole("dialog", { name: "Featured topics" }))
+		await expect(args.onLoadMoreCandidates).not.toHaveBeenCalled()
+		await userEvent.click(dialog.getByRole("combobox", { name: "Add a topic" }))
+		await waitFor(() => expect(args.onLoadMoreCandidates).toHaveBeenCalled())
+	},
+}
+
 // a person with nothing featured yet reads the empty line above the picker
 export const ProfileEmpty: Story = {
 	args: {

@@ -94,7 +94,7 @@ export function ChatRoomTooltip({ chatRoom, isPanelEnlarged, disabled, children 
 
 // the tooltip mounts this list on open, including for a chat room with many members
 function ChatRoomTooltipMembers({ chatRoom }: { chatRoom: ChatRoomOption }) {
-	const { chatRoomMembers, hiddenMemberCount = 0 } = chatRoom
+	const { chatRoomMembers, additionalMemberCount = 0, hiddenMemberCount = 0 } = chatRoom
 	return (
 		<>
 			{chatRoomMembers && chatRoomMembers.length > 0 && (
@@ -107,6 +107,7 @@ function ChatRoomTooltipMembers({ chatRoom }: { chatRoom: ChatRoomOption }) {
 					))}
 				</ul>
 			)}
+			{additionalMemberCount > 0 && <p className="mt-1.5">{toCountLabel(additionalMemberCount, "more member")}</p>}
 			{hiddenMemberCount > 0 && <p className="mt-1.5">{toCountLabel(hiddenMemberCount, "hidden member")}</p>}
 		</>
 	)

@@ -334,6 +334,16 @@ export async function terminateWorkflow(workflowId: string, reason: string): Pro
 }
 
 /**
+ * Reports that a caller's wait ended while the read preview still runs.
+ */
+export class ReadPreviewWaitEndedError extends Error {
+	constructor() {
+		super("the read preview outlasted the wait")
+		this.name = "ReadPreviewWaitEndedError"
+	}
+}
+
+/**
  * Runs or joins a read preview on the inspections queue. Returns its quotes, or null if the Topic cannot be inspected.
  */
 export async function runInspectionReadPreviewWorkflow(
@@ -360,7 +370,7 @@ export async function runInspectionReadPreviewWorkflow(
 	return withTimeLimit({
 		work: previewQuotes,
 		timeLimitMs: waitMs,
-		toError: () => new Error("the read preview outlasted the wait"),
+		toError: () => new ReadPreviewWaitEndedError(),
 	}).finally(() => waitController.abort())
 }
 

@@ -1,14 +1,16 @@
 // notifications email activity read tests: what each read leaves out, whose activity it reads, how a mention is
 // quoted, and the reads of a Topic Post's author
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
-import * as authorization from "@carlnotes/db/authorization"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
+import * as topicViewAccess from "@carlnotes/db/topicViewAccess"
 import * as email from "@carlnotes/emails/email"
 import { sendDayNotificationsEmails } from "./notificationsEmails"
 import {
+	MENTION_READ,
 	NO_FINDING_OR_PODCAST_EPISODE,
 	NO_TOPIC_POST,
 	NOW,
+	ONE_ITEM_COUNT,
 	stubSweepRows,
 	TOPIC_COLUMNS,
 	TOPIC_POST_AUTHOR_READ,
@@ -17,10 +19,10 @@ import {
 } from "./notificationsEmailTestFixtures"
 
 // the mailer, which accepts every send unless a case says otherwise
-let sendEmail: ReturnType<typeof spyOn<typeof email, "sendEmail">>
+let sendIdempotentEmailCall: ReturnType<typeof spyOn<typeof email, "sendIdempotentEmailCall">>
 beforeEach(() => {
 	Bun.env.BETTER_AUTH_SECRET ??= "test-secret"
-	sendEmail = spyOn(email, "sendEmail").mockResolvedValue(true)
+	sendIdempotentEmailCall = spyOn(email, "sendIdempotentEmailCall").mockResolvedValue({ outcome: "accepted" })
 })
 
 // put the mailer and the connection pool back after each test
@@ -57,8 +59,8 @@ test("the sweep reads only the recipients' activity, and nothing with no recipie
 	const sentQueries = stubSweepRows({ reactionRows: [toReactionRow("roastfan")] })
 	await sendDayNotificationsEmails(NOW)
 	const reactionsQuery = sentQueries.find((sentQuery) => sentQuery.text.includes('from "reactions"'))
-	expect(reactionsQuery?.text).toContain('"topics"."owner_id" in')
-	expect(reactionsQuery?.values).toContain("owner-1")
+	expect(reactionsQuery?.text).toContain('recipient_starts.user_id = "topics"."owner_id"')
+	expect(reactionsQuery?.values).toContainEqual(["owner-1"])
 	expect(sentQueries.find((sentQuery) => sentQuery.text.includes('from "users"'))?.text).not.toContain(
 		'"users"."id" in',
 	)
@@ -84,11 +86,12 @@ test("a mention quotes its Comment's first line alone", async () => {
 		"Tea",
 		...NO_FINDING_OR_PODCAST_EPISODE,
 		...NO_TOPIC_POST,
+		ONE_ITEM_COUNT,
 	]
 
 	// the recipient's mention, their row, and the day's
 	stubConnectionPool(({ text }) => {
-		if (text.includes('from "comment_mentions"')) {
+		if (text.includes(MENTION_READ)) {
 			return [mentionRow]
 		}
 		// the recipient's row, then the day's
@@ -97,11 +100,11 @@ test("a mention quotes its Comment's first line alone", async () => {
 		}
 		return text.startsWith('insert into "notifications_email_sends"') ? [["mentioned-1"]] : []
 	})
-	spyOn(authorization, "isAllowed").mockResolvedValue(true)
+	spyOn(topicViewAccess, "loadViewableTopicIds").mockImplementation(async (_userId, topicIds) => new Set(topicIds))
 
 	// the email holds the first line and neither of the other two
 	expect(await sendDayNotificationsEmails(NOW)).toBe(1)
-	const { plainTextContent } = sendEmail.mock.calls[0]?.[0] ?? {}
+	const { plainTextContent } = sendIdempotentEmailCall.mock.calls[0]?.[0].messages[0] ?? {}
 	expect(plainTextContent).toContain("the first line")
 	expect(plainTextContent).not.toContain("the second line")
 	expect(plainTextContent).not.toContain("the third line")
@@ -118,6 +121,7 @@ function toTopicPostCommentRow(recipientUserId: string): unknown[] {
 		...NO_FINDING_OR_PODCAST_EPISODE,
 		"post-1",
 		"Dialing in",
+		ONE_ITEM_COUNT,
 	]
 }
 
@@ -134,11 +138,11 @@ test("a Comment on a member's Topic Post reaches the member, named by the post's
 		return text.startsWith('insert into "notifications_email_sends"') ? [["member-1"]] : []
 	})
 	// the topic is open to the member
-	spyOn(authorization, "isAllowed").mockResolvedValue(true)
+	spyOn(topicViewAccess, "loadViewableTopicIds").mockImplementation(async (_userId, topicIds) => new Set(topicIds))
 	expect(await sendDayNotificationsEmails(NOW)).toBe(1)
 
 	// the email quotes the Comment under the post's title, and links to the post's page
-	const [message] = sendEmail.mock.calls[0] ?? []
+	const [message] = sendIdempotentEmailCall.mock.calls[0]?.[0].messages ?? []
 	expect(message?.to).toBe("member@example.com")
 	expect(message?.plainTextContent).toContain("roastfan left a hot take on Dialing in")
 	expect(message?.plainTextContent).toContain("the pancake part is right")
@@ -156,7 +160,7 @@ test("an owner who wrote the Topic Post gets its Comment once, under the post's 
 	// the owner's own read holds the Comment, and the read for a post's author holds nothing for them
 	stubSweepRows({ commentRows: [toTopicPostCommentRow("owner-1")] })
 	expect(await sendDayNotificationsEmails(NOW)).toBe(1)
-	const { plainTextContent = "", subject } = sendEmail.mock.calls[0]?.[0] ?? {}
+	const { plainTextContent = "", subject } = sendIdempotentEmailCall.mock.calls[0]?.[0].messages[0] ?? {}
 	expect(subject).toBe("Carl left you a note: 1 hot take")
 	expect(plainTextContent.split("roastfan left a hot take on Dialing in")).toHaveLength(2)
 })
@@ -164,7 +168,7 @@ test("an owner who wrote the Topic Post gets its Comment once, under the post's 
 test("a mention and a reply stay out of the reads of a Topic Post's author, who already reads them as Comments", async () => {
 	const sentQueries = stubSweepRows({})
 	await sendDayNotificationsEmails(NOW)
-	const mentionQuery = sentQueries.find((sentQuery) => sentQuery.text.includes('from "comment_mentions"'))
+	const mentionQuery = sentQueries.find((sentQuery) => sentQuery.text.includes(MENTION_READ))
 	const replyQuery = sentQueries.find(
 		(sentQuery) => sentQuery.text.includes('from "comments"') && sentQuery.text.includes('"target_comments"'),
 	)

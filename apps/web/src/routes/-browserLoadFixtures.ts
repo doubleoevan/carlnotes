@@ -124,7 +124,7 @@ export const session = {
 export const data: Record<string, unknown> = {
 	[`/api/profiles/${USER_ID}/page`]: { head: PROFILE_HEAD, profile: PROFILE, news: null, userState: null },
 	"/api/badges": { chat: { count: 0 }, topicInvites: [], notes: { badges: [] }, mentions: { commentMentions: [] } },
-	"/api/rooms": { rooms: [] },
+	"/api/rooms": { rooms: [], nextCursor: null },
 	"/api/teams": { teams: [], sentInvites: [], receivedInvites: [] },
 	"/api/topic-feed": toTestTopicFeedResponse(),
 	"/api/home": { ...EMPTY_HOME, homePodcastEpisodes: [card], homeTopicPodcastEpisodeVideos: [card] },
