@@ -386,52 +386,52 @@
 			"sha256": "22bdfeda1bb03897265bed8fe6679ffcd748f43ec34e6a08f70d1641ee9153c4"
 		},
 		"account-plancard--enterprise-growth/dark-roast-desktop.png": {
-			"workflowRunId": "50580831550",
-			"commit": "6d92898fdfe379ffe43f7173aecaaf4da1101dcb",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "42bbc80fbf1dde19cd3045c2bc8b6531d00995d855d7504f940dad26d72310ff"
+			"sha256": "8b9631eef724db7288838c008319f794d509c01ea58681e6fc9a899182149a43"
 		},
 		"account-plancard--enterprise-growth/dark-roast-phone.png": {
-			"workflowRunId": "50580831550",
-			"commit": "6d92898fdfe379ffe43f7173aecaaf4da1101dcb",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "d80660d90466feb8c985b48ea298f3ef2a5823ab1c3c72e89db9b9263e833e71"
+			"sha256": "ca8989373c1151785b3c2bb57f1a505dde0289afe36fd0e73bce2e079fa1ebb4"
 		},
 		"account-plancard--enterprise-growth/latte-desktop.png": {
-			"workflowRunId": "50580831550",
-			"commit": "6d92898fdfe379ffe43f7173aecaaf4da1101dcb",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "d28774304db45e1faf9b9b0c46c1cfcfd7d744fdf4aa9659c141195418dc322d"
+			"sha256": "4cad3cf1427b576eaa6f0692bcad121e678394b8727824659d5a8c654e782512"
 		},
 		"account-plancard--enterprise-growth/latte-phone.png": {
-			"workflowRunId": "50580831550",
-			"commit": "6d92898fdfe379ffe43f7173aecaaf4da1101dcb",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "5c319cba8b7b335e9f9d60cc298177fbf8dca59168996f940b52ae98d63699f7"
+			"sha256": "63104ff7db6e3c9e6a2ffc86bc1995cbe2a435e9003675cb018b0fe6e1fe5d4a"
 		},
 		"account-plancard--enterprise-scale/dark-roast-desktop.png": {
-			"workflowRunId": "50580831550",
-			"commit": "6d92898fdfe379ffe43f7173aecaaf4da1101dcb",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "5120b2ae44cc7d7cd790b34269dfe7777bdcb2a7248d3e027d59f3185b1ed40b"
+			"sha256": "8396b643deadb6000fc05aa61d152ee432ebd4064c01e341a7a44c2eed83bb36"
 		},
 		"account-plancard--enterprise-scale/dark-roast-phone.png": {
-			"workflowRunId": "50580831550",
-			"commit": "6d92898fdfe379ffe43f7173aecaaf4da1101dcb",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "31cfc1d7dac136c68f1dcbc832635cbc92663ee5c59397444e10d6cdd188c3ba"
+			"sha256": "eb47b71b029d0e6dd4117ceda4504877587ee20ab33925b9ad53babd2ee9f0eb"
 		},
 		"account-plancard--enterprise-scale/latte-desktop.png": {
-			"workflowRunId": "50580831550",
-			"commit": "6d92898fdfe379ffe43f7173aecaaf4da1101dcb",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "4475a28e9cad6c614aaeb5961bc252c22b2343c6e83671f0e894f927a2766d5e"
+			"sha256": "66e62833d22fada68c0bd5a5e463ebea6aa0e42314973248910ca5c9950ed0f6"
 		},
 		"account-plancard--enterprise-scale/latte-phone.png": {
-			"workflowRunId": "50580831550",
-			"commit": "6d92898fdfe379ffe43f7173aecaaf4da1101dcb",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "db67c3d80cb9bc5b2b7baf217994300207f0f795e62dbecbb36c4ce90dee65c8"
+			"sha256": "75e18cba2f19b0c4cdaa9d1cd33d79f59ecf8da5097ac76db9c93c6afbb3979c"
 		},
 		"account-plancard--enterprise/dark-roast-desktop.png": {
 			"workflowRunId": "50580831550",
@@ -4969,6 +4969,78 @@
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
 			"sha256": "0ba436728c383c3f206fdd78963cd61576ceedb5c8d420d5dcf133e663b44cb0"
 		},
+		"common-labeledswitch--interactive/dark-roast-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "122d0785cee99a29f1e7c72a7deaedb2b04cebd0015f5f859f5fd2a9ce97be2a"
+		},
+		"common-labeledswitch--interactive/dark-roast-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "954bdcd07f4b8028ed8adc5f86ca2a64aff750f9b3384dd2fa18fa3a8ecc5687"
+		},
+		"common-labeledswitch--interactive/latte-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "5b24738879dc8899bd61ad7679aa69d730f7b68f7a40e48d5796b5fe9b70df0a"
+		},
+		"common-labeledswitch--interactive/latte-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "25bb30e537f4c1c37e946d4481443a434aed4fd811c460259fbd9e5f69618882"
+		},
+		"common-labeledswitch--off/dark-roast-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "122d0785cee99a29f1e7c72a7deaedb2b04cebd0015f5f859f5fd2a9ce97be2a"
+		},
+		"common-labeledswitch--off/dark-roast-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "954bdcd07f4b8028ed8adc5f86ca2a64aff750f9b3384dd2fa18fa3a8ecc5687"
+		},
+		"common-labeledswitch--off/latte-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "5b24738879dc8899bd61ad7679aa69d730f7b68f7a40e48d5796b5fe9b70df0a"
+		},
+		"common-labeledswitch--off/latte-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "25bb30e537f4c1c37e946d4481443a434aed4fd811c460259fbd9e5f69618882"
+		},
+		"common-labeledswitch--on/dark-roast-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "95c5161eb595730feb5d3fb0f94306390889aa610da59b74e8d5544e8d7d22d6"
+		},
+		"common-labeledswitch--on/dark-roast-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "07e5bed3625a03e2adb468276efc22de801c6dcbef84a3f1d354619607e99e43"
+		},
+		"common-labeledswitch--on/latte-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "4f78d585015f338f562e8ffcb082179698781358f6cc046ac6e9eac114579ce5"
+		},
+		"common-labeledswitch--on/latte-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "1b81a93719f53612788782e6ed4a773304fe21076df38864451d9ef055462363"
+		},
 		"common-lazydialogframe--failed-without-close/dark-roast-desktop.png": {
 			"workflowRunId": "50580831550",
 			"commit": "6d92898fdfe379ffe43f7173aecaaf4da1101dcb",
@@ -5208,6 +5280,30 @@
 			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
 			"sha256": "46442f2a9b5166fed7684ee49bb940d4ef0e5a7f2e70275e3506d33f8fa576ff"
+		},
+		"common-listend--loads-older-rows/dark-roast-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "1544393e3d2f62a89da2b2af85d831d99d055dc010e18ca5d7cbf40606600e5c"
+		},
+		"common-listend--loads-older-rows/dark-roast-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "2f335ee9370a187b9f742e8743b517f854fb0be81ccb8fd36712f5478ef39e22"
+		},
+		"common-listend--loads-older-rows/latte-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "30a48444e7f642555262ad7f325668dba24bfafc63cf7bd8e8aedde417e6dd9e"
+		},
+		"common-listend--loads-older-rows/latte-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "717e68faf3fa5462e670a9d84f0b117c7d2637b587f18eaabe20cd7ffe17a7ff"
 		},
 		"common-meterbar--default/dark-roast-desktop.png": {
 			"workflowRunId": "49013115984",
@@ -6024,6 +6120,30 @@
 			"commit": "19e51034cd93bdddf614e75e7f8b7cb2a29ccd44",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
 			"sha256": "932539ffb47a430d776db6bab0e51cd8a0883f9c21d2c0c79f24c86ef8ce4b29"
+		},
+		"common-rankdialog--profile-more-choices/dark-roast-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "734d5344e2315fea021f0ef2c583e02101a69092efda102f95ab6f6bbf369896"
+		},
+		"common-rankdialog--profile-more-choices/dark-roast-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "33841d19a056c6193ab3716526b7f9fbb2769c6882ecef852b4e3e27b862b150"
+		},
+		"common-rankdialog--profile-more-choices/latte-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "9eeb2084c84055f03b8c2bd72619dbb120f05d943489dbb267138b4ceba51fad"
+		},
+		"common-rankdialog--profile-more-choices/latte-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "37ac2a58b90f32452eb2ce8c442ce620d925f51853f03a8e7c8be4710e1c7029"
 		},
 		"common-rankdialog--profile-posts-page/dark-roast-desktop.png": {
 			"workflowRunId": "49013115984",
@@ -8978,28 +9098,28 @@
 			"sha256": "912f398efd9f32465d77179e91eae18c73de5132a9c36ba5474ec45a142f0e51"
 		},
 		"inspection-newinspectiondialog--pick-and-start/dark-roast-desktop.png": {
-			"workflowRunId": "50580831550",
-			"commit": "6d92898fdfe379ffe43f7173aecaaf4da1101dcb",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "a71484a008e49431859d350faf6766be88968db12ca17997277d35981081c879"
+			"sha256": "e9486c1dd9bbe47546f8fdd521775c7131609cf6aefacfe1bad8f77d20a0158a"
 		},
 		"inspection-newinspectiondialog--pick-and-start/dark-roast-phone.png": {
-			"workflowRunId": "51194127054",
-			"commit": "19e51034cd93bdddf614e75e7f8b7cb2a29ccd44",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "d009199565a56bae6a243b8f7a79564c30638fc4c2d0afb7c2ab2e0bf265ac64"
+			"sha256": "35d795c273fd56c6281340af8eea05391664b50810842e649a7338881be3348d"
 		},
 		"inspection-newinspectiondialog--pick-and-start/latte-desktop.png": {
-			"workflowRunId": "50580831550",
-			"commit": "6d92898fdfe379ffe43f7173aecaaf4da1101dcb",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "c071100286f8c153a22683d82a2c9cf8b7a1df683b5763241ba97744a6524ecd"
+			"sha256": "e6111b55401c71f8b39a85bdc7d801ae6cea23754ac89f08ef2ee0e24513c224"
 		},
 		"inspection-newinspectiondialog--pick-and-start/latte-phone.png": {
-			"workflowRunId": "51194127054",
-			"commit": "19e51034cd93bdddf614e75e7f8b7cb2a29ccd44",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "064961c733f21a93c1d7d423fc90bd5329cb3626af3da89fad92453f14f9a51b"
+			"sha256": "380ad82ca809fc06cab40ad5187542a4de7315776733b4ece535595b48432042"
 		},
 		"inspection-newinspectiondialog--private-repository/dark-roast-desktop.png": {
 			"workflowRunId": "49013115984",
@@ -9098,28 +9218,28 @@
 			"sha256": "5848e469f305109ec72f87679ebf28bdb731abe9b6478b23dd913f6e5df2fd99"
 		},
 		"inspection-newinspectiondialog--short/dark-roast-desktop.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "cd2a89fbe8e54d260dec3e210e2944b69581a87bb441e6417898191c324afef5"
+			"sha256": "e2f384e99744d665e2252f78d4dd2fb5078c88142af6e905aaae7a76389161cc"
 		},
 		"inspection-newinspectiondialog--short/dark-roast-phone.png": {
-			"workflowRunId": "51194127054",
-			"commit": "19e51034cd93bdddf614e75e7f8b7cb2a29ccd44",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "7cae2d0023b62fc397facc72f59427809105c0673195c26512819db8efcad39a"
+			"sha256": "72387bbdc9ad6f7eda3b0bba7406365a518b50827f4ce3842ec7efc4707f4d2c"
 		},
 		"inspection-newinspectiondialog--short/latte-desktop.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "3996a97cd0dd0d787ac1d3a4f8601b0d6bdee6b5a6da0c111d8060e1ec207031"
+			"sha256": "4bd2f1d171da9f53160da771116a98a667934262f47650db002cea047b100715"
 		},
 		"inspection-newinspectiondialog--short/latte-phone.png": {
-			"workflowRunId": "51194127054",
-			"commit": "19e51034cd93bdddf614e75e7f8b7cb2a29ccd44",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "71dbda23949015f942f901140943db6bb3c46d4d3e54b673ee4b1e897e26c401"
+			"sha256": "ca748e459336bf75a3ca5daca73a792b3092b423cc9cafb200717354f9dcb057"
 		},
 		"layout-docslink--header-button/dark-roast-desktop.png": {
 			"workflowRunId": "49013115984",
@@ -9374,16 +9494,16 @@
 			"sha256": "a10b8fc50b969e9edc4390a326532ef5fb61c350757ff68491ec73bede50827b"
 		},
 		"layout-headermenu--admin/dark-roast-phone.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "1c27d62d4af6434b62188a598a33648541a5e8d67f27a98b10818b5dd999311b"
+			"sha256": "9fdef9e7aa40405cdf73a65bb9784b8a332a317cd85c49c6c150cf92fab9c9be"
 		},
 		"layout-headermenu--admin/latte-phone.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "40b1ebf6a4c4587e112235662ee54735a6497798f7eea085ea7f0b846b62d730"
+			"sha256": "9ac45f89d4443dbf6af60ee69ef4b617327b9db5890435844ea8903396e24f2e"
 		},
 		"layout-headermenu--dark-theme/dark-roast-phone.png": {
 			"workflowRunId": "49013115984",
@@ -9392,16 +9512,16 @@
 			"sha256": "edac5fbd18f27ba70b770f7fef296bd713fed59a529c3809d13633f72fc0882e"
 		},
 		"layout-headermenu--user/dark-roast-phone.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "3b777853d820d7c798a0c1ed64428dddf60c86597a45668b809af464714c0e78"
+			"sha256": "901db98149c31d65c2dd1974a6f0552e578eb00b8a950b23b7ace5c71a940ee0"
 		},
 		"layout-headermenu--user/latte-phone.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "9214e65b23087887ff5d956076201296bbe584977d9c76c12695e9461cb18dea"
+			"sha256": "5e07b7e4a4f0a5db1509cd832d3975aeb36218b44d6219a25957ac751648a1a1"
 		},
 		"layout-headermenu--visitor/dark-roast-phone.png": {
 			"workflowRunId": "49013115984",
@@ -9416,16 +9536,16 @@
 			"sha256": "907f26c061d29adc4bbf269f36c424e88888935ee29acc67f3666dd776bcf6e8"
 		},
 		"layout-headermenu--with-updates/dark-roast-phone.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "77a82cc76d9f74febea13162d589051df335c3f8bbab049288ab85cb08a441ce"
+			"sha256": "36aaa18bed6de130cd038351a15f8421263f690b59bbcc7ea6fd93c883f83534"
 		},
 		"layout-headermenu--with-updates/latte-phone.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "0264ee0cac8afb4cbef097636814cbb3f8c95d98448bf4112118b1aaf296d2d4"
+			"sha256": "eb5afe179f9f8c0ce6203000583bcbcd760196066677f95e2be0f2a4e36f3b47"
 		},
 		"layout-homeheadline--default/dark-roast-desktop.png": {
 			"workflowRunId": "49013115984",
@@ -9836,16 +9956,16 @@
 			"sha256": "6feaf8874fb6674b22e6f26205a57bd87db22750bdf7447e7bc955a061bbe4cb"
 		},
 		"layout-usermenu--admin-open/dark-roast-desktop.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "3fc8fc92011af12246b2ff4bf0bb0cab1815173ea6d6a321f409513ccfdd6e14"
+			"sha256": "d8d714296684c97e5a366b839b7847666c4e1310557c0abaa90bf39b2a3ec9c9"
 		},
 		"layout-usermenu--admin-open/latte-desktop.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "813ee9f101756050892dc20f99971fd8a677ceda1c79325183dda534a091353c"
+			"sha256": "a824a857820fe23d99eb4f0359a2e506630dfd7f3804c407357f5bd321880106"
 		},
 		"layout-usermenu--closed/dark-roast-desktop.png": {
 			"workflowRunId": "49013115984",
@@ -9860,40 +9980,40 @@
 			"sha256": "9f20bb461c3c6315822e2728c736bf29f7b2488e8c23970309f59489ee3d0bf2"
 		},
 		"layout-usermenu--on-profile-page/dark-roast-desktop.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "700b806fe8a387000f4d4c422862ed38b48d23ec98c82f57557be7a99cc61916"
+			"sha256": "8804192cd49ff2276de107fb429991e613d65a139bbcad9d70f0a8462034b21d"
 		},
 		"layout-usermenu--on-profile-page/latte-desktop.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "7db7242a45a7d14759c8ad345346131fa87ac5e2844761b59d87038fbf995a26"
+			"sha256": "7b2ee6f868a867efcdb74e5edc36a77f6668b544a4e1304138c4c8f10355ba8d"
 		},
 		"layout-usermenu--open/dark-roast-desktop.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "47bc80b720406ac55cc037163c4f6e4e04c2e8ac071a8d2e54c81380c1eaf6b5"
+			"sha256": "6dfe73cb3789fe7f25748b3a082049199e9e9e5523b44f817f8c19340be6e660"
 		},
 		"layout-usermenu--open/latte-desktop.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "25c1ae1944032085a2a8a6cf0d4d63f68613ee895679102f5cd79e55f050e3a6"
+			"sha256": "2e263f016f24509b45f42cbc1837dbe8db317e66f0bbd1478b04244c1b13d980"
 		},
 		"layout-usermenu--with-updates/dark-roast-desktop.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "854551cc4ceb0e43b949a175b3bcdea003c5bf40211d3bdf5c07bfd3bcd5a3d0"
+			"sha256": "127c999045b6dabc6ac021fd86b2db6fc4986479fd70d4a6dbd335bfc9a77728"
 		},
 		"layout-usermenu--with-updates/latte-desktop.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "d4c9da0da1bc99823419f6a08eb06fda926d9c0574e2f30535fcacea9b14df11"
+			"sha256": "a9a022342d53204b4aab94a999c8daa6496bbcacded5c61667586946972ca3bb"
 		},
 		"mcp-apps-mcp-views-accountmcpview--past-due/dark-roast-desktop.png": {
 			"workflowRunId": "49013115984",
@@ -10976,148 +11096,148 @@
 			"sha256": "57bb91f36d97724fb0716fc2cc8b893634597c26cf7e64e38e8145576f9ecce8"
 		},
 		"mcp-apps-mcp-views-topicdrafteditor--empty-fields/dark-roast-desktop.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "46fcd367faa08555935f9398218888b69c93d860490fdcbdd90c228e4cc87ded"
+			"sha256": "6d893e2ec7766277f729cdc92fa22659fcf2ec79965e8be8b667801185a235bf"
 		},
 		"mcp-apps-mcp-views-topicdrafteditor--empty-fields/dark-roast-phone.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "25f9df7fed6a83f52429b8b604ca7b60815da26ae4b3f345b2080c24ae2e1de9"
+			"sha256": "eed5d9b3d7e6d5d1cfe9249b4a6aaebf710bb26d78cb410e11b119ffb111cc84"
 		},
 		"mcp-apps-mcp-views-topicdrafteditor--empty-fields/latte-desktop.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "f3be7856fc4fa1414df81f345964e27bbfe0029e25c49603e10a7ebd732cba33"
+			"sha256": "fa447e80278f6910bf198c4c8f3703d8bf75dc5df968fc7353927150166d21a6"
 		},
 		"mcp-apps-mcp-views-topicdrafteditor--empty-fields/latte-phone.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "71edecbcb1d765f8e55b2cd6cacc36e95ce8fe4438ac46e21eff371e2ae1da1d"
+			"sha256": "5f261a544167a351f7215487e5ea4c54611aa8ec139513e5d85c41b8a2bfd38d"
 		},
 		"mcp-apps-mcp-views-topicdrafteditor--saving/dark-roast-desktop.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "86e3ba93ba06cc3d227e81b60076f3da0ee0fe1aaf3ee4d1a0c45336e4409a73"
+			"sha256": "170b189b65481cac754f5d0126b47f191b7910deb71e9807cda44e8f0443ad6b"
 		},
 		"mcp-apps-mcp-views-topicdrafteditor--saving/dark-roast-phone.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "f13ff6aa841dad4b05bad68fbc80da4732fe952c9208e066a2b495e35be8db69"
+			"sha256": "590fdafae95b1b478eb8668a0a49b2d6d22b23c7ecc805412367b1c83cd659f5"
 		},
 		"mcp-apps-mcp-views-topicdrafteditor--saving/latte-desktop.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "a3cb92e556f8932b1ffc850f1de797b4ae8e49c3310a6c83e2d3ac99d48f2e26"
+			"sha256": "2614a215560595744029ace4b54f98eac2dfa2cab2d31f7df1db7e93493a07f9"
 		},
 		"mcp-apps-mcp-views-topicdrafteditor--saving/latte-phone.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "be8648e9e6828a15b9b91e26184da10e8527bd75dd0d8cc26b8c1bcad106ca9b"
+			"sha256": "2646c845d02b3b00c838d54589be8795890a44ba4e89599b4b31c87217c06d6b"
 		},
 		"mcp-apps-mcp-views-topicdrafteditor--source-limit/dark-roast-desktop.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "97a89403a3898bd6456c0fff7f8617bab18576409fd1408082fc6e307ba6f5eb"
+			"sha256": "d3cfdc1352cc1153002065ab671a4f838fb32bc7c2c2139f1f42145d55a292ad"
 		},
 		"mcp-apps-mcp-views-topicdrafteditor--source-limit/dark-roast-phone.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "9d37ff3a94da76dc66640bea138b0a428c99ce42257924b8cd5ced2dab4fe2d1"
+			"sha256": "fdd86f41abb813b54c40f60d20828b8f6f3de51d9dd2969f16cb8e041ad357eb"
 		},
 		"mcp-apps-mcp-views-topicdrafteditor--source-limit/latte-desktop.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "a315147160d07fa98c09c0f8a674c829d8d279551dc649d404508df498c7dedd"
+			"sha256": "06167a13050223243dcfd87e6fb12c40f8b8fcc29a3f73d56704866d16ef0135"
 		},
 		"mcp-apps-mcp-views-topicdrafteditor--source-limit/latte-phone.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "e6bc98d9973c903701255de89db9a3c53d5875db3621569286d289ef1940c620"
+			"sha256": "e762d1abc9ce754156ed4ff98cfc5ae43b10e88e3c164598184af2bf70f62502"
 		},
 		"mcp-apps-mcp-views-topicdrafteditor--with-chat-links/dark-roast-desktop.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "7d89825696d33dcaf0820546db2e0581b8f72bde2665e3fed0f0d63d0fe946f9"
+			"sha256": "cc419bbf9c459ac78f1fc434c21d363ddc8b4af1c12b1f95f24aa5160bdc8a9a"
 		},
 		"mcp-apps-mcp-views-topicdrafteditor--with-chat-links/dark-roast-phone.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "caf897fab6dfe8279bfe73c8433be18e1dada45511744fc026118079108fd97b"
+			"sha256": "30b7f766a70d957caad44cd12d618dae63bb0cd8e255084dbf818e25d6fd8a94"
 		},
 		"mcp-apps-mcp-views-topicdrafteditor--with-chat-links/latte-desktop.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "65dad21f3d5805f044c077c86ba0ce56bf4e33c35434005bf59716e31babed97"
+			"sha256": "19c4cc76b1017615c2aa2d666d3186b0c4db62072a8dcf87b016eac8cef6aade"
 		},
 		"mcp-apps-mcp-views-topicdrafteditor--with-chat-links/latte-phone.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "d98d9c72f477a601e0fcc07573be2857e4554ffa7d09836488c02ec00358219c"
+			"sha256": "5a87ee74c78b2e67bec76da9376026ad5380b8e144c38031ebb9835f7b643b4d"
 		},
 		"mcp-apps-mcp-views-topicmcpview--create-preview/dark-roast-desktop.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "f7c1d45607ff926238962972bac0287c3164eaf11ed431f3a5f1b27d18cf3d60"
+			"sha256": "e3438ce96b96e9499a88f20ffe25c6f17c8d03100f60dc293536ac1556f56a0e"
 		},
 		"mcp-apps-mcp-views-topicmcpview--create-preview/dark-roast-phone.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "d102854e19c77addf85afd8c4ceee2e672ae6d8c156e8b2b509b574c6de54c9f"
+			"sha256": "c882f0a08127f6d3485fb2e7199e185fd63f1d1e0eb27370cfe9b6a20f5959c5"
 		},
 		"mcp-apps-mcp-views-topicmcpview--create-preview/latte-desktop.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "1faa1b04a1635360de17c026c48e8240cdb9773677370d65d65bb8434721e4f0"
+			"sha256": "92a67bfac028897744b87b9f3cf26ac616f1611a5ee2c239d579710baf49c0bb"
 		},
 		"mcp-apps-mcp-views-topicmcpview--create-preview/latte-phone.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "233cbc4dfc737e0dbc26c8cc7fdc45a2445ddb7504caeb8df0a1dea8d069af2c"
+			"sha256": "8ce6a456ddc24fcaee6c58a5f218de8e3098f30788b8e38159f5fb97fca866fc"
 		},
 		"mcp-apps-mcp-views-topicmcpview--create-with-chat-links/dark-roast-desktop.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "934a3d5f2a1f5d199ec737927f4e44dc9705ff294c4533cf892062296cfc9cbd"
+			"sha256": "12d2bf6ae9d80d18a6340b6f49faa259ba92325edb51040c76678f6ae9cd7b3e"
 		},
 		"mcp-apps-mcp-views-topicmcpview--create-with-chat-links/dark-roast-phone.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "448192ffd1a6b8d33bd12511343d8c2044535e60692177360a1672b88a32c938"
+			"sha256": "9ce2be85a4b48f13bb3ce46e8b42c9ee403c5b85b1c456d67559306e4978b575"
 		},
 		"mcp-apps-mcp-views-topicmcpview--create-with-chat-links/latte-desktop.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "25876b01153b2371100f89547438c5ef6a811cc5e11eeb7319651d384ed40e1b"
+			"sha256": "8560c68611cd4fa308997d662cfe4a55432d6f71a12a4c59b55f61e244d2922f"
 		},
 		"mcp-apps-mcp-views-topicmcpview--create-with-chat-links/latte-phone.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "931be58bf0ea32fe57a06334b53aca14c72a08d717d0a3cf171256c08009cd9b"
+			"sha256": "e8b1e08bebf709c90757488bbcbec59dcaf552b6ed522bc6644f2cc08d9d83b0"
 		},
 		"mcp-apps-mcp-views-topicmcpview--image-saved/dark-roast-desktop.png": {
 			"workflowRunId": "49013115984",
@@ -13303,6 +13423,102 @@
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
 			"sha256": "72cb0d0b73eadd433d42f0ac9332408bb6ed40cc1c9915a292c7b51dea14b41a"
 		},
+		"pages-scancalendarpage--day/dark-roast-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "bba0bbd7ac74c94b920520f9450a3ee56cfb28b0cb23a70a971a7705d3a983da"
+		},
+		"pages-scancalendarpage--day/latte-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "f5c153ec558782ca813ed987773cd03709cbb436f26806a7a9dfe2b8c9066597"
+		},
+		"pages-scancalendarpage--empty/dark-roast-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "0b546a598d93740118306190e5215fe5ea5392b1906993b3b4578f391ace9ee2"
+		},
+		"pages-scancalendarpage--empty/latte-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "613602bff6a772f27a94952a300b421de9c53569c22d8ef2469e18e186e9b798"
+		},
+		"pages-scancalendarpage--failed/dark-roast-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "d6194e8798558e7ceaf342f1f36b1624b60571abf472c43eab6b73293cae099a"
+		},
+		"pages-scancalendarpage--failed/latte-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "c766b9447c292d52973dba58975c89ecbce4022f59f333ab46c91ff694e6d71e"
+		},
+		"pages-scancalendarpage--loading/dark-roast-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "f681db11b34dd315337b8bbccc8ff3fbd445cc598141a156b8b5e0bf23abbbfc"
+		},
+		"pages-scancalendarpage--loading/latte-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "94ffd4314fb604c9a9a570d998c0813e9ec390542da5023069c51589625e14e8"
+		},
+		"pages-scancalendarpage--no-estimate/dark-roast-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "b9f4a1080f7740b3f59278e38badea57cd7140b32cb0fbf4a614b3e03d9d431d"
+		},
+		"pages-scancalendarpage--no-estimate/latte-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "3bdc72da4664ea399ed3477b7bc651ede92b8cb806ae1b750bf6db7af3ce9b7a"
+		},
+		"pages-scancalendarpage--phone-day/dark-roast-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "88c5a040f78dfd53e3bc1abe88a5a623bab63cb2d594e0ff9030095833850542"
+		},
+		"pages-scancalendarpage--phone-day/latte-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "1847a2e861fbe73b7164a3d04c652e9cba7e15a87d940c59a5bbdcdc3f652d55"
+		},
+		"pages-scancalendarpage--phone-week/dark-roast-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "5cb07e040e7722495e928f14298164e10dd9764b0144cc951fb2bd86a0fbc123"
+		},
+		"pages-scancalendarpage--phone-week/latte-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "8ebaef73eda1706945fbf786ee3da12d6c1ac2b134a0212366b95789c964794b"
+		},
+		"pages-scancalendarpage--week/dark-roast-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "bc340e28269294595bae78d454c35744c606e83873241d3375ea3b0d67c6d238"
+		},
+		"pages-scancalendarpage--week/latte-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "eb1f39426da439a81a7ecd15d53397ec1c46f61107529355c4a7830b0c20ade6"
+		},
 		"pages-searchpage--default/dark-roast-desktop.png": {
 			"workflowRunId": "50580831550",
 			"commit": "6d92898fdfe379ffe43f7173aecaaf4da1101dcb",
@@ -13604,28 +13820,28 @@
 			"sha256": "c9911050d885c9f2de4af590e1215e506603f855d20e6e44ed4ba6d8c7da5399"
 		},
 		"pages-trustpage--desktop-dark/dark-roast-desktop.png": {
-			"workflowRunId": "51150978240",
-			"commit": "2df430d59c313d2dacdbfe67db31c9df82e7b8cc",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "149101a0421a7945917fcc949e0bfc09b73f8154159e16b8a5c6224bfcffa341"
+			"sha256": "8358f9b2a7ba6d8d929f50d658afb5627672767b7305e782472e321a247b4a1d"
 		},
 		"pages-trustpage--desktop-light/latte-desktop.png": {
-			"workflowRunId": "51150978240",
-			"commit": "2df430d59c313d2dacdbfe67db31c9df82e7b8cc",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "6e7ffc94a665cf4fc403d2ad4133e626c9589f90894564833596e97b0a24e42b"
+			"sha256": "970f7ac446b28e9434b5a297c4d409a887c2962c605b5453def011769b1d4070"
 		},
 		"pages-trustpage--phone-dark/dark-roast-phone.png": {
-			"workflowRunId": "51150978240",
-			"commit": "2df430d59c313d2dacdbfe67db31c9df82e7b8cc",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "bdf31d2bbfcb8f5fe92095416196eb20a1338396230dee742e5dcc8d0895fbd1"
+			"sha256": "025f8d28a9930d17b9d36100a57cbcea98c00abf4ae71232f000c31edf4e95bb"
 		},
 		"pages-trustpage--phone-light/latte-phone.png": {
-			"workflowRunId": "51150978240",
-			"commit": "2df430d59c313d2dacdbfe67db31c9df82e7b8cc",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "2e0fbced91fc2c9b1cf2d221b0c7671dddd6a6828fe9e303629bb350c32592a4"
+			"sha256": "0f48e5f4b8082424a105613177b5549a48e13f04d180cbaeb97ddb5c32f64496"
 		},
 		"patterns-button--all-button-classes-disabled/dark-roast-desktop.png": {
 			"workflowRunId": "49013115984",
@@ -16639,6 +16855,60 @@
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
 			"sha256": "b36710c229e69d382a92432d599f142175514e3e98bf4a5e7f88b348d8ce580d"
 		},
+		"primitives-calendar--compact-month-dark/dark-roast-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "a2d7c80a9085096afaa85a5b779e416a2a37fee3fc435970b4b72df60bab0b2d"
+		},
+		"primitives-calendar--compact-month/dark-roast-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "a2d7c80a9085096afaa85a5b779e416a2a37fee3fc435970b4b72df60bab0b2d"
+		},
+		"primitives-calendar--compact-month/latte-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "5ecaba7be80d2473fcb7b8035209543168ab0b439b277a2b931c0508b0a059ac"
+		},
+		"primitives-calendar--day-dark/dark-roast-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "4ec882511cc3b0be8ab667df311d7887a8fc2b2db72b9c35b27406feaa5b94d4"
+		},
+		"primitives-calendar--day/dark-roast-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "4ec882511cc3b0be8ab667df311d7887a8fc2b2db72b9c35b27406feaa5b94d4"
+		},
+		"primitives-calendar--day/latte-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "ac3facea5f12a9309a757af5ac43921f0dc40f220e07becb64dd82df375bc0c5"
+		},
+		"primitives-calendar--week-dark/dark-roast-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "eea9bc2d42edee24743c9a7c42abbea02434951a3831f8ef36aed0ffbcd48a37"
+		},
+		"primitives-calendar--week/dark-roast-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "eea9bc2d42edee24743c9a7c42abbea02434951a3831f8ef36aed0ffbcd48a37"
+		},
+		"primitives-calendar--week/latte-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "ef863d980b4cfa083b1773534b6d5f1b2bb356bb83dce3a0208ab3b763e800ab"
+		},
 		"primitives-card--default/dark-roast-desktop.png": {
 			"workflowRunId": "49013115984",
 			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
@@ -18126,6 +18396,402 @@
 			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
 			"sha256": "5ea9f9000ba0e2ca2d762af417262fbad596bc42ba90d480e2553ad070d161f9"
+		},
+		"scan-calendar-scancalendarestimate--breakdown/dark-roast-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "25028185056a91aa345b70fe6e090f0e8895e16e9efaff1b6f1e4f6ed690de34"
+		},
+		"scan-calendar-scancalendarestimate--breakdown/dark-roast-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "664185ba247eef9c9ff073d349985543cbf7fb45423b28a80cb949e7f5f74596"
+		},
+		"scan-calendar-scancalendarestimate--breakdown/latte-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "20f9a57c889d6defaba814dbc97ddc9a6044cc9a3400c2ebf35941bd2116c76c"
+		},
+		"scan-calendar-scancalendarestimate--breakdown/latte-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "8cb3c1d7affb2b878e5aa72c24be8d4d80a0bd717f59ee6ff767a0d69d6422df"
+		},
+		"scan-calendar-scancalendarestimate--header/dark-roast-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "51da0733c89c2e9f4c8129041e45690200b693a05ceea0e0156fa5a941cb22a4"
+		},
+		"scan-calendar-scancalendarestimate--header/dark-roast-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "babc25a3bae935f89eb1a174fd8aa06610f6c643cc8da5cacfdc81a1a6d0e2d8"
+		},
+		"scan-calendar-scancalendarestimate--header/latte-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "204b7e7e1ee65cd991c82932febc86afd8dcbcb3bb61ba9d14fa020b12eaedb7"
+		},
+		"scan-calendar-scancalendarestimate--header/latte-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "9117596cc8381fdb7889c6adc990410845eba7e815d05484076998ece6c77151"
+		},
+		"scan-calendar-scancalendarestimate--phone-breakdown/dark-roast-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "664185ba247eef9c9ff073d349985543cbf7fb45423b28a80cb949e7f5f74596"
+		},
+		"scan-calendar-scancalendarestimate--phone-breakdown/latte-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "8cb3c1d7affb2b878e5aa72c24be8d4d80a0bd717f59ee6ff767a0d69d6422df"
+		},
+		"scan-calendar-scancalendarfeeddialog--copied/dark-roast-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "50e81aaf6e8cca463bd5c1642602bcc02a2c15bc21cc7068290ed54bf2461e40"
+		},
+		"scan-calendar-scancalendarfeeddialog--copied/dark-roast-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "1683452eaaabfb99ab1bddcea1689765e297a2351a20dc922d8ed31064034ae1"
+		},
+		"scan-calendar-scancalendarfeeddialog--copied/latte-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "32b8c91bf3cc4c2850a9409a075a6341f7b19b9a4a03b4e6a16f22d690334f0b"
+		},
+		"scan-calendar-scancalendarfeeddialog--copied/latte-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "a2815f81a1b97e7b72a9b1a4279b5daf8eedfcc3107eb31862c07288b9ef577a"
+		},
+		"scan-calendar-scancalendarfeeddialog--copy-during-reset/dark-roast-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "0b328383f729e378e93950a5ce1d01209d04464934d83b49b62202c24f15284d"
+		},
+		"scan-calendar-scancalendarfeeddialog--copy-during-reset/dark-roast-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "5e5dbabe270e0ddb70e66f79f2b7ec5d317902be2273a915a211428b377aaba4"
+		},
+		"scan-calendar-scancalendarfeeddialog--copy-during-reset/latte-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "e79f33709b526346fe45d69ed7c74d93494f5762bd1bd38277b78a731f455c24"
+		},
+		"scan-calendar-scancalendarfeeddialog--copy-during-reset/latte-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "1fe8784ae45350ed59ee49dbbd10cfc7d710221090cba1bd3fc790c675b3b365"
+		},
+		"scan-calendar-scancalendarfeeddialog--copy-failed/dark-roast-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "44fd7a073daa4f158e076397cc5c52d4651ada660b7090fd8482de775506ea75"
+		},
+		"scan-calendar-scancalendarfeeddialog--copy-failed/dark-roast-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "c2873f6111df7c2496ec9cf38fd8ae7a1926f23cf14c2ad245546ded5a9b5eb1"
+		},
+		"scan-calendar-scancalendarfeeddialog--copy-failed/latte-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "f91b9625ba0ff888eb0e4bdfcbaed47432f71310270ca44bb3734c0bb370fe76"
+		},
+		"scan-calendar-scancalendarfeeddialog--copy-failed/latte-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "739e041cf40ac7a6030586ba830f2f5e6504d34ab12ab232e9f879b0c8a3bbb3"
+		},
+		"scan-calendar-scancalendarfeeddialog--loaded/dark-roast-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "d22251f479975f514f099d06fe8ec1da47d8c3db8b7321d6c237c827554e5b48"
+		},
+		"scan-calendar-scancalendarfeeddialog--loaded/dark-roast-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "90447679a001b0be2da5a9832d891cb0062ff780d954b71e7fe5a5dbaf8cdacd"
+		},
+		"scan-calendar-scancalendarfeeddialog--loaded/latte-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "3687adef665cfa2b762efe15965c25395f913c6827907654ff6c2e4f4d59ed64"
+		},
+		"scan-calendar-scancalendarfeeddialog--loaded/latte-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "7da1ce4b834b1947c1d0d029c1f9961d26316fbefabf025b88d78b9c518871dd"
+		},
+		"scan-calendar-scancalendarfeeddialog--loading/dark-roast-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "ffed162a6f2fd8d32f09971da85633a93cb094639cbec89f4b261e1a36356dbf"
+		},
+		"scan-calendar-scancalendarfeeddialog--loading/dark-roast-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "fa4b4f152644c31ff4f7a106e17a1e183c58fe0b19da3c9d0a52a17e092434af"
+		},
+		"scan-calendar-scancalendarfeeddialog--loading/latte-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "d433f23e743f904d874f32f4988209125dd19f625b32e4bd1f37769cd404728f"
+		},
+		"scan-calendar-scancalendarfeeddialog--loading/latte-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "11af36872b542dfed535dd00e54ffd739f5690dcc142e0d9e23164a9e53f179f"
+		},
+		"scan-calendar-scancalendarfeeddialog--reset-confirmation/dark-roast-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "6f79081fb78c7a804549598dc58c8df71f2ea1034dec0b4c26961f915695e252"
+		},
+		"scan-calendar-scancalendarfeeddialog--reset-confirmation/dark-roast-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "9e0c5bbf74182bdeb217d36300199d4aebd626d343d102fccab8a18576c2f1ea"
+		},
+		"scan-calendar-scancalendarfeeddialog--reset-confirmation/latte-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "3c33eac7b5446b43d59dffa4efdca1c58bb1eec4af4f909dfd13fdfd0681a141"
+		},
+		"scan-calendar-scancalendarfeeddialog--reset-confirmation/latte-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "fd96049fbd9ede6bb8711f8d9e9eb1d9fad8f134eb51ba2e4a2f0451b0746371"
+		},
+		"scan-calendar-scancalendarfeeddialog--reset-done/dark-roast-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "f1262a45d4de0159bbcd4a813c72e95a6fec168752b15c14d2a0e10b7c499024"
+		},
+		"scan-calendar-scancalendarfeeddialog--reset-done/dark-roast-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "6ea1747e8292d7182f47e37a66df166fa815c1ccc8fa6e3e1e699b8a1faea0c6"
+		},
+		"scan-calendar-scancalendarfeeddialog--reset-done/latte-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "fd71e6d5f8ca82ad36ea162aec0a66f1c88ac3ca671151991569e0dcb6967b55"
+		},
+		"scan-calendar-scancalendarfeeddialog--reset-done/latte-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "f165b0128e761ecd2ef7adb57692fc8a88165bdf17ed1595b52b064fb2356b2d"
+		},
+		"scan-calendar-scancalendarfeeddialog--unavailable/dark-roast-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "59987f12be02d2f36a4daf7620bc53e0878d62f8576e3fa918e8bb772e69401c"
+		},
+		"scan-calendar-scancalendarfeeddialog--unavailable/dark-roast-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "34b40935043b36c6a68d0c05829e80f784cb9ea665e16ca4c43bbe981ef72648"
+		},
+		"scan-calendar-scancalendarfeeddialog--unavailable/latte-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "721fb71c76cf7c06b31e86592d38dcb0f45decbc6ecc7e02f4485c561130c2c5"
+		},
+		"scan-calendar-scancalendarfeeddialog--unavailable/latte-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "5ee3e7d0816f794be4f2bc0b756b06abe2741d1a0311116c0103e819d8b1a3fd"
+		},
+		"scan-calendar-scancalendarscheduledslotfields--next-scheduled-slot/dark-roast-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "ff9027629d8d7a7ef4cba40a722b5489fb76a6c6d63870bf716231be24427318"
+		},
+		"scan-calendar-scancalendarscheduledslotfields--next-scheduled-slot/dark-roast-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "67f1f230f32845e3871a4be6c460c3185bff6f47f69fd88dfbfa65ab2c66dc45"
+		},
+		"scan-calendar-scancalendarscheduledslotfields--next-scheduled-slot/latte-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "b1bb1c2912f38f98d9b4dd7e18409d26806fe2e27d034ccf6977160979f3334d"
+		},
+		"scan-calendar-scancalendarscheduledslotfields--next-scheduled-slot/latte-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "8165664889b473cc91c8e4e09db7a664101ff82972aba6a6e1dbc0f7b53a14b9"
+		},
+		"scan-calendar-scancalendarscheduledslotfields--skipped/dark-roast-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "9f88846fc259d46353351fff88291a2342d895dfe2cfebcd28d81775e78889a9"
+		},
+		"scan-calendar-scancalendarscheduledslotfields--skipped/dark-roast-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "890d94d6812d08cf32dd37d9777a414089069ae46cb39aeb62e0310ecfc94b7d"
+		},
+		"scan-calendar-scancalendarscheduledslotfields--skipped/latte-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "7b73a3794c179dc9a0809ea172956d27b609c09bc5826b7b182e10715f07c59e"
+		},
+		"scan-calendar-scancalendarscheduledslotfields--skipped/latte-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "f814269a38988d9825bd18ae7c8ee230efb45b8ed7771c8e252317b647275f64"
+		},
+		"scan-calendar-scancalendarscheduleform--inspection-on-push/dark-roast-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "0dc79a5cf1e2c3300dd647ca7bdc5dbee217e6970fdbb71c702beeccd6408ed7"
+		},
+		"scan-calendar-scancalendarscheduleform--inspection-on-push/dark-roast-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "b0088bb23ed68bab921d10c7979d65f2865e4a360a82e6fc65798ae544de87d6"
+		},
+		"scan-calendar-scancalendarscheduleform--inspection-on-push/latte-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "dcc4a44709971846e75a6da253a469f5d75c69646e0f9c95828705f4fb594170"
+		},
+		"scan-calendar-scancalendarscheduleform--inspection-on-push/latte-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "59fc346f9141aba3c30f2c7ae9e0c949072028c6fa465d4d979faf0d41fa1e0c"
+		},
+		"scan-calendar-scancalendarscheduleform--inspection/dark-roast-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "817f55485a8f025774acfcfb2f0adef9c17034bb7bf8503b8393f674412c949c"
+		},
+		"scan-calendar-scancalendarscheduleform--inspection/dark-roast-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "d572d55f51a95f967ccac6c3660bf9a0a595fa2f549c28d2b44543f09884c598"
+		},
+		"scan-calendar-scancalendarscheduleform--inspection/latte-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "202dd1069b3ad42677b8ad2f852a1f52b6e89c5420a721085b655370e9bb28cc"
+		},
+		"scan-calendar-scancalendarscheduleform--inspection/latte-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "19d1b689dd70295ef6fc5fce682c1b5b75852544035543e4c1209de5e173bdaf"
+		},
+		"scan-calendar-scancalendarscheduleform--owner/dark-roast-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "64faae1a0853b9cd8a63a5f87a9968db9b26dd1740aa7130290a2d6d8717387d"
+		},
+		"scan-calendar-scancalendarscheduleform--owner/dark-roast-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "a5f777ccb476b04cac9a28221cc97d2f25789e46819213b711ca3a2e6d810fab"
+		},
+		"scan-calendar-scancalendarscheduleform--owner/latte-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "4b547bae8e3665e870ac8f77020da08974942f19ad097b65b567e15c29d33197"
+		},
+		"scan-calendar-scancalendarscheduleform--owner/latte-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "b1690d4bba120db03bf842f676c07bd45ac97022961f212b4ed6ee95c2ff9c16"
+		},
+		"scan-calendar-scancalendarscheduleform--paused/dark-roast-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "899890b1231bf3336a728054d455cf5c39526f5bc3cc50d3d38c795e249a431f"
+		},
+		"scan-calendar-scancalendarscheduleform--paused/dark-roast-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "52f9b5861e74f080aa9a193737cdd1aea9ce9a6f042a4533e05704cc14737bda"
+		},
+		"scan-calendar-scancalendarscheduleform--paused/latte-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "9135ba438d953a5fc0acb8707f0b626cc2af7ed97b80b45f0677f06408aed444"
+		},
+		"scan-calendar-scancalendarscheduleform--paused/latte-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "d60a4c83029e543ffd9866ba8a4305a05a65e0e65a95b787783570433fefea75"
 		},
 		"search-searchresultrow--ranked/dark-roast-desktop.png": {
 			"workflowRunId": "49013115984",
@@ -20779,6 +21445,30 @@
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
 			"sha256": "7804097cb1235fe0ae8e34cca58e86d86f9ad08fc867abdbd36681c798b5e189"
 		},
+		"table-tablepagefailednotice--try-again/dark-roast-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "15a1271bf545b8b85d2a77f878862f35f6187d67ab004bd25c029550ef6ac534"
+		},
+		"table-tablepagefailednotice--try-again/dark-roast-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "7f32d866e9eb2132fde2f8765ab2c3f34c1c1cc9c304f63ef23a242de0568e65"
+		},
+		"table-tablepagefailednotice--try-again/latte-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "5626f8c0a3d37881044dc4138f5d84c409a2a973da3781f2321a3f33085a631b"
+		},
+		"table-tablepagefailednotice--try-again/latte-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "c73c6833074f698950681d1b6bde3455684b544375a910bbf252638aa57bd7df"
+		},
 		"table-tablepagination--first-page/dark-roast-desktop.png": {
 			"workflowRunId": "49013115984",
 			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
@@ -22963,6 +23653,66 @@
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
 			"sha256": "baae47fd11b589852a37220e695c51c36c79ad87a4363f50147e553533fabe5b"
 		},
+		"topic-edittopicmodal--biweekly-topic-dark/dark-roast-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "79b8a722922d8225aaeffbabac41e70bdd821751ac05bfe47100f3cee9ba6dee"
+		},
+		"topic-edittopicmodal--biweekly-topic-phone-dark/dark-roast-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "8aba8f87d983ae5bb6a354d6ffca887781ffb53e386d165f6eaeef87c0c004e2"
+		},
+		"topic-edittopicmodal--biweekly-topic-phone/dark-roast-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "8aba8f87d983ae5bb6a354d6ffca887781ffb53e386d165f6eaeef87c0c004e2"
+		},
+		"topic-edittopicmodal--biweekly-topic-phone/latte-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "4f21c3d06919dfa34de0ec4555bb959c06adc9e5efec8d6cc6e1b019b0382ce5"
+		},
+		"topic-edittopicmodal--biweekly-topic/dark-roast-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "79b8a722922d8225aaeffbabac41e70bdd821751ac05bfe47100f3cee9ba6dee"
+		},
+		"topic-edittopicmodal--biweekly-topic/latte-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "d39f44ee55fe36d91d730c44848f20da20acd502a7d6dffb032725c12ee10924"
+		},
+		"topic-edittopicmodal--inspection-topic-in-another-zone/dark-roast-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "72123a77cd3d844e827a07fee31405077991445af96f4a66be79275235d91776"
+		},
+		"topic-edittopicmodal--inspection-topic-in-another-zone/dark-roast-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "42ded23347ea2abb3a3d500c7cc30d15cafe5f43be37b7ca43e0447dea15eb4c"
+		},
+		"topic-edittopicmodal--inspection-topic-in-another-zone/latte-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "fff8b8e1a9fa0fb1b33c6a5bee62550e139babdc1eb1e38200a804148088c34c"
+		},
+		"topic-edittopicmodal--inspection-topic-in-another-zone/latte-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "bbc58dbdad350f37d52a47b84b989ca445405644b244e7db300e4aa83b6fbcc7"
+		},
 		"topic-edittopicmodal--inspection-topic/dark-roast-desktop.png": {
 			"workflowRunId": "49013115984",
 			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
@@ -22986,6 +23736,54 @@
 			"commit": "19e51034cd93bdddf614e75e7f8b7cb2a29ccd44",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
 			"sha256": "59ffd9b5ab4847a390b0abd3c8794ce36019523a09e2e045dd758020cd3c9471"
+		},
+		"topic-edittopicmodal--monthly-topic/dark-roast-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "88a64ec826e240d6fdf6eb6e1b9246ab2e36527cfa13c279c87ed67315c976e5"
+		},
+		"topic-edittopicmodal--monthly-topic/dark-roast-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "205f9aa4d2aceee34f937043227709ba358f9d7b4855e67523c26e35c4a86842"
+		},
+		"topic-edittopicmodal--monthly-topic/latte-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "53a2612fd317f0734418cf0cfad740e8b94f0ae6221255f2c6b182bf999a0586"
+		},
+		"topic-edittopicmodal--monthly-topic/latte-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "34ad4ae52fd94d7bb8c29bd15d6791bd3952802ff72ab7e8377e5f777b54e314"
+		},
+		"topic-edittopicmodal--paused-inspection-topic/dark-roast-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "e1da6d1ed4e460eb0b87e5d2341ecf8f47360fb25796ebb6f8fd69998e54777e"
+		},
+		"topic-edittopicmodal--paused-inspection-topic/dark-roast-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "365e5588a6241ea7514ef68848a4c975e2feb6a8e9a36ca59d6b9a869a6b7e11"
+		},
+		"topic-edittopicmodal--paused-inspection-topic/latte-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "cba383b75796f13e69933b6b75842d5ebfd1d00e925f4774b51bbeb35962da08"
+		},
+		"topic-edittopicmodal--paused-inspection-topic/latte-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "b20784d3981c4791addda119c739b3b04bec460a2575e026754007bfba539f75"
 		},
 		"topic-edittopicmodal--private-inspection/dark-roast-desktop.png": {
 			"workflowRunId": "49013115984",
@@ -23011,29 +23809,77 @@
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
 			"sha256": "eb445653a0aa38473ab5838f920a20125d1f145567a4b378b8548eea25e05685"
 		},
-		"topic-edittopicmodal--topic/dark-roast-desktop.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+		"topic-edittopicmodal--quarter-past-time/dark-roast-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "6cd133f63be80a1171c5df6363b6818189bb966ec46769a1325b345829d74e65"
+			"sha256": "ca19ce56640f704b941e444594192901bbfc3ddaccb9fa1e2bb03468e1bb697e"
+		},
+		"topic-edittopicmodal--quarter-past-time/dark-roast-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "ada52ebee2dbd0b86ac68731a91246adf04acd612056a76438e0537b7354daa7"
+		},
+		"topic-edittopicmodal--quarter-past-time/latte-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "ea4bc522e62b168ae7d460b15d77d20d72e8a773363c8cfc036fe9b73426ffa6"
+		},
+		"topic-edittopicmodal--quarter-past-time/latte-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "407514468e4cf6919b3b3c3a90a86879dead577bba2aa978c98eb078792eb352"
+		},
+		"topic-edittopicmodal--topic-in-another-zone/dark-roast-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "8f4ea161a581d1bd9ec14c6673b8fea2c98b2561f82ffb49872202f85ccabcef"
+		},
+		"topic-edittopicmodal--topic-in-another-zone/dark-roast-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "7347117d2a8510778fd832cbc3427caf1eb093de1b632279c169af7c1a4001a4"
+		},
+		"topic-edittopicmodal--topic-in-another-zone/latte-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "803e9c7456e60e92f93b0087b4d552c0a58a71be3f123ee798e71f892f505015"
+		},
+		"topic-edittopicmodal--topic-in-another-zone/latte-phone.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "378f6aed32725a42efa6993de78c8c571e3abe5ecb678dbc20eafd10e29adee0"
+		},
+		"topic-edittopicmodal--topic/dark-roast-desktop.png": {
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "c8c6ab122adaba35119acf0e8670ae38431decef792cc598bddecab31399981d"
 		},
 		"topic-edittopicmodal--topic/dark-roast-phone.png": {
-			"workflowRunId": "51194127054",
-			"commit": "19e51034cd93bdddf614e75e7f8b7cb2a29ccd44",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "18c81b11c255828edfc85b257742a138e610b1b1cf169b35a5d9b195143b5658"
+			"sha256": "68688ee14e8dbea6cc6df63018824b27a95ced2e7ec9485cc348e97e21c0e623"
 		},
 		"topic-edittopicmodal--topic/latte-desktop.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "4f46d2460821b9ad442aae9db48cb5fd67bc1d9584807f5ee48f33bd02cfdd5a"
+			"sha256": "f0df6edda83cdc0f7b3a130d9fca8c4a7a536a10416e51a5973dc7fc008938e4"
 		},
 		"topic-edittopicmodal--topic/latte-phone.png": {
-			"workflowRunId": "51194127054",
-			"commit": "19e51034cd93bdddf614e75e7f8b7cb2a29ccd44",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "fc5e9502fa093541a97cb1bc56d8ece1a88c5e5252f6b019ca6ffad3aad1685a"
+			"sha256": "a323d19fe71fd395620661cdaec27434144a56058b4e0c445c51741bd8369228"
 		},
 		"topic-newtopicemptycard--default/dark-roast-desktop.png": {
 			"workflowRunId": "49013115984",
@@ -25700,100 +26546,100 @@
 			"sha256": "df338199bb47f7fdc12287434905ade3bbff027ca8f54df6f61a92c4bf640a93"
 		},
 		"topic-topicsettingscard--collapsed/dark-roast-desktop.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "30ba85797231d1b1930474b2a016a820ccc249f26af5b92d92e14a4ac690643b"
+			"sha256": "4afb2b7619e5c4b18007652b35bac75b8056061867cde287d5caa694f2bf14ab"
 		},
 		"topic-topicsettingscard--collapsed/dark-roast-phone.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "b53885228f961b7b931913da3e54a39c011541742bbc02867c36d776436f7a84"
+			"sha256": "90082850a8247ace80832f8b1987dbb45117c8d0ef53b0a2a5fbe7468ddb178e"
 		},
 		"topic-topicsettingscard--collapsed/latte-desktop.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "77f243c0b3f346aeb8b3f6378ad93de1a8f0e83a0af7b72ba3b4a9e1a2887af2"
+			"sha256": "062e8da420f60118a38485dc247c55aeed8d617b29decb95fee603a5138e3578"
 		},
 		"topic-topicsettingscard--collapsed/latte-phone.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "412d678a0f98e8fe3cb0f644458d56f77516cb106ec817cd0c2e8a4ad318c123"
+			"sha256": "0b97bc14093a6e9d85bef9e91c4486a2d6ce30c1bfaa439ba602b7701129054b"
 		},
 		"topic-topicsettingscard--default/dark-roast-desktop.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "30ba85797231d1b1930474b2a016a820ccc249f26af5b92d92e14a4ac690643b"
+			"sha256": "4afb2b7619e5c4b18007652b35bac75b8056061867cde287d5caa694f2bf14ab"
 		},
 		"topic-topicsettingscard--default/dark-roast-phone.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "b53885228f961b7b931913da3e54a39c011541742bbc02867c36d776436f7a84"
+			"sha256": "90082850a8247ace80832f8b1987dbb45117c8d0ef53b0a2a5fbe7468ddb178e"
 		},
 		"topic-topicsettingscard--default/latte-desktop.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "77f243c0b3f346aeb8b3f6378ad93de1a8f0e83a0af7b72ba3b4a9e1a2887af2"
+			"sha256": "062e8da420f60118a38485dc247c55aeed8d617b29decb95fee603a5138e3578"
 		},
 		"topic-topicsettingscard--default/latte-phone.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "412d678a0f98e8fe3cb0f644458d56f77516cb106ec817cd0c2e8a4ad318c123"
+			"sha256": "0b97bc14093a6e9d85bef9e91c4486a2d6ce30c1bfaa439ba602b7701129054b"
 		},
 		"topic-topicsettingscard--empty/dark-roast-desktop.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "f00c33d690f3f7dc92c81a99f37a53e8e6535a113fb73570f278d731dcc960b5"
+			"sha256": "0d8668371568ae5d0d49302fa3cc72aba37061586f71f69a8913e4420384f592"
 		},
 		"topic-topicsettingscard--empty/dark-roast-phone.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "7402a70c2e1b325bb316858828e168d0237c5a2cdb6bbc74caca6eb3a2dacff4"
+			"sha256": "565b3d828518f6944575e565b866a034cdda6fbeaaf2c10ca5c1d5e5a1ae6250"
 		},
 		"topic-topicsettingscard--empty/latte-desktop.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "ecf6cf56c95741614ef942040507d41e9737305b4537ad51b954ad6c78e90db0"
+			"sha256": "05bc79f97e0356f1c4b089857532d2c5e23af235acbb6359e44428f2fca4ec91"
 		},
 		"topic-topicsettingscard--empty/latte-phone.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "fe7da65eccba2608d2873b8c5c1638ce0a063b92e15428f957d6e0ed21cb2386"
+			"sha256": "23c4b8fc1090822259e67a5905d91eb59ffff3392731fbac0179c8921e4d1b75"
 		},
 		"topic-topicsettingscard--entry-expanded/dark-roast-desktop.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "4ab8cb353e9bec53d6721d145c8cf7d2c54186114b097dd8e1160e2abc96bef7"
+			"sha256": "24ee0582cdedef97d68444e1137cedd98808adcf980e52a49496b0e8fec27c56"
 		},
 		"topic-topicsettingscard--entry-expanded/dark-roast-phone.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "4d24eb23cd95131094cbe2a8b001895d242f4d42d5eb9ce99c324941e40f447c"
+			"sha256": "22ca9579323ac57e0138325b3fbc2060297eddcbfafc8c38b89d6ef634ccda90"
 		},
 		"topic-topicsettingscard--entry-expanded/latte-desktop.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "f9fd88334847c2f23ebe75be18982a311502448ed402b4c5fd1733e319d7522a"
+			"sha256": "aa18b1f80f0c53a9760583ff25f839c36ec0cb20e3581036f699c81a0dbdbc15"
 		},
 		"topic-topicsettingscard--entry-expanded/latte-phone.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "7141cd5ef8b05ca10b69fd9b09cf58336898a9bd1429c03c5b209d5f748bb1b8"
+			"sha256": "ec0ee62276d954d8b8042aa4364761ff4dd30574ddc195c9a5710f71b00ef74f"
 		},
 		"topic-topicsettingscard--inspection-topic/dark-roast-desktop.png": {
 			"workflowRunId": "49013115984",
@@ -25820,52 +26666,52 @@
 			"sha256": "9e7f01f20aaf4d7795734246cb7476d897d6762405bd35b50b5f95d9150b63b8"
 		},
 		"topic-topicsettingscard--paginated/dark-roast-desktop.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "a1c4fb69d2a8ef6d3f36518c5b5b08ea9045841dc8c6688233a0b038e2cb20cf"
+			"sha256": "0ac4df5a3c2c1e1b38d4b46bc0af1b0f2a5fff92f5023b839eb2d8ef32390382"
 		},
 		"topic-topicsettingscard--paginated/dark-roast-phone.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "fbb9d5a2d1fafaa284cdf427fb335b0d728589dbe90aae6a3c6ca2941a6e08df"
+			"sha256": "9c25b66912eeef8c3257884ba9c218235e0b37407a1bdaabe465e3b3a03e2073"
 		},
 		"topic-topicsettingscard--paginated/latte-desktop.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "d302b0765303c29f6ef12a8088d0c1c07ae1af79e2d0e4d9949bd3a039e1840e"
+			"sha256": "7386c0a7a440180c4c4edf432a7a60098a31d0958f1540e7de10b939fabd21ae"
 		},
 		"topic-topicsettingscard--paginated/latte-phone.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "7cf53e6e48c6c4f2fc59d3cd4cd736e2ad4ab2ef7b9da9c910022b0ae1f9e6b9"
+			"sha256": "627bfd85928e083e4db7c5fa86223d9d36ea8513743b7d3656241ae9a28f7184"
 		},
 		"topic-topicsettingscard--with-items/dark-roast-desktop.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "b934389ce903eaebee84b93fe78869fd15757428f75a5cd55799dd7c53f8c2f1"
+			"sha256": "6e34787a8108cce1ee43e8f5d0b7b4a95670be9d998d22d9d9302263535941eb"
 		},
 		"topic-topicsettingscard--with-items/dark-roast-phone.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "24d0c1f4d59b5a52af116241876e4f82b3ba67dfa53cd2c2328b7cf299fc6845"
+			"sha256": "67c495aa665df8ffbe9bf806552fa921f0cc79f640d93c04d2971f2a744ed4cb"
 		},
 		"topic-topicsettingscard--with-items/latte-desktop.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "5f881d13ca45a6791c2f2648baecd4e3d76c8a68866272754ee94476c197e8f7"
+			"sha256": "4bb2b4f0d19a6f8c88596c5c47668e27033c5a6b416dbe1d2e78855614ae861a"
 		},
 		"topic-topicsettingscard--with-items/latte-phone.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51817281740",
+			"commit": "f2c0e7433c83a312c5506068ac779bc2bd1c4398",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "0bedc69a75dde6b06bfa7279964573931dfd05827025e8cd7b40ad253f6b514f"
+			"sha256": "a821fae2a0ab1cb80d2ddd5a2b91d9b702b9ad9926faa029c9ca73b32a3af40e"
 		},
 		"topic-topicskeleton--default/dark-roast-desktop.png": {
 			"workflowRunId": "49013115984",
