@@ -2,6 +2,7 @@
 // this file joins each calibrated eval's own cases file into the list that the eval runs
 import type { LanguageModel } from "ai"
 import { ATTACHMENT_SUMMARIES_RUBRIC_CALIBRATIONS } from "./graderCalibrationAttachmentSummariesCases"
+import { INSPECTION_FIELD_NOTES_RUBRIC_CALIBRATIONS } from "./graderCalibrationInspectionFieldNotesCases"
 import { NEW_TOPIC_CHAT_RUBRIC_CALIBRATIONS } from "./graderCalibrationNewTopicChatCases"
 import { PODCAST_CHAT_RUBRIC_CALIBRATIONS } from "./graderCalibrationPodcastChatCases"
 import { PODCAST_EPISODE_SCRIPT_RUBRIC_CALIBRATIONS } from "./graderCalibrationPodcastEpisodeScriptCases"
@@ -57,6 +58,7 @@ const RUBRIC_CALIBRATIONS: RubricCalibration[] = [
 	...ATTACHMENT_SUMMARIES_RUBRIC_CALIBRATIONS,
 	...TEAM_CHAT_RUBRIC_CALIBRATIONS,
 	...UPDATES_RECAP_RUBRIC_CALIBRATIONS,
+	...INSPECTION_FIELD_NOTES_RUBRIC_CALIBRATIONS,
 ]
 
 // every case that the eval runs. each rubric's passing output, then its failing output

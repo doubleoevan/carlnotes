@@ -25,6 +25,7 @@ part of `bun test` or the push gate. Run a prompt's eval before shipping a chang
 | `topic-post-discussion/` | the script of the two hosts' recorded talk about a Topic Post | `bun run eval:topic-post-discussion` |
 | `topic-post-chat/` | a question asked from a Topic Post's page, answered from the post and its shared Comments | `bun run eval:topic-post-chat` |
 | `topic-matching/` | how a sent item ranks a user's editable Topics, with no model writing anything | `bun run eval:topic-matching` |
+| `inspection-field-notes/` | the field notes that an Inspection keeps about its repository | `bun run eval:inspection-field-notes` |
 | `inspection-findings/` | Performance, Quality and Security finding passes on eight fixture repositories, scored against labelled symbols | `bun run eval:inspection-findings` |
 
 The promptfoo evals and the review pipeline eval call the local LiteLLM proxy (`bun run carl-up`), under Doppler.
@@ -915,7 +916,8 @@ run leaves them out. The tree builds with Go 1.24.
 
 Start `bun run eval:inspection-findings` before any change to an inspection prompt, the finding pass, or the model an
 inspection kind calls, which is the model and effort `litellm-config.yaml` sets for the kind's
-`health-inspection-<kind>-full` and `health-inspection-<kind>` aliases, and commit its result in that change.
+`health-inspection-<kind>-full` and `health-inspection-<kind>` aliases, and commit its result in that change. A change
+to the field notes prompt runs `bun run eval:inspection-field-notes` instead, because the finding pass never sends it.
 
 `--inspection-model <model>` runs the Performance and Quality fixtures and the Tech Stack eval on another platform
 model, one of `anthropicPremium`, `anthropicStandard`, `openaiPremium`, and `openaiStandard`. The Security fixture

@@ -109,6 +109,7 @@
 		"eval:topic-matching": "doppler run -- bun evals/topic-matching/topicMatchingEval.ts",
 		"eval:topic-chat-tools": "doppler run -- bun evals/topic-chat-tools/topicChatToolsEval.ts",
 		"eval:podcast-chat": "doppler run -- bun evals/podcast-chat/podcastChatEval.ts",
+		"eval:inspection-field-notes": "doppler run -- bun evals/inspection-field-notes/inspectionFieldNotesEval.ts",
 		"eval:inspection-findings": "doppler run -- bun evals/inspection-findings/inspectionFindingsEval.ts",
 		"eval:inspection-findings:rust-release": "doppler run -- bun evals/inspection-findings/inspectionFindingsEval.ts --suite rust-release",
 		"eval:inspection-findings:jvm-release": "doppler run -- bun evals/inspection-findings/inspectionFindingsEval.ts --suite jvm-release",

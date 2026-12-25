@@ -28,7 +28,7 @@ import {
 } from "./inspectionFieldNotes"
 import { loadPinnedInspection, toPinnedCheckpointStore } from "./inspectionStages"
 import type { InspectionArchitecture } from "./readInspectionArchitecture"
-import { sendSchemaLockedInspectionCall } from "./schemaLockedInspectionCall"
+import { type SchemaLockedInspectionCallResult, sendSchemaLockedInspectionCall } from "./schemaLockedInspectionCall"
 import { redactInspectionSecretValues } from "./secretValues"
 
 // the most field notes one Inspection adds, and the most active field notes the call reads
@@ -46,11 +46,11 @@ const ISSUE_DISMISSAL_REASON_WORDS: Record<InspectionDismissalReason, string> = 
 }
 
 // the call's output. code limits the count and each text's length, which structured outputs do not enforce
-const fieldNotesOutput = z.strictObject({
+const inspectionFieldNotesOutput = z.strictObject({
 	addedFieldNotes: z.array(z.strictObject({ text: z.string() })),
 	outdatedFieldNoteIds: z.array(z.string()),
 })
-type FieldNotesOutput = z.infer<typeof fieldNotesOutput>
+export type InspectionFieldNotesOutput = z.infer<typeof inspectionFieldNotesOutput>
 
 // how the step ended: notes written with their counts, written before, or skipped with no call or no usable result
 export type InspectionFieldNotesUpdate =
@@ -115,7 +115,7 @@ export async function updateInspectionFieldNotes({
 		loadRejectedInspectionFieldNoteTexts(pinned.topicId),
 	])
 	const { githubOwner, githubName } = pinned.repository
-	const { prompt } = await buildInspectionFieldNotesPrompt({
+	const call = await sendInspectionFieldNotesCall({
 		inspectionKind: pinned.inspectionKind,
 		repositoryName: `${githubOwner}/${githubName}`,
 		architecture: checkpoint.architecture.read,
@@ -123,11 +123,6 @@ export async function updateInspectionFieldNotes({
 		dismissedFindings,
 		fieldNotes,
 		rejectedFieldNotes,
-	})
-	const call = await sendSchemaLockedInspectionCall({
-		inspectionKind: pinned.inspectionKind,
-		prompt,
-		outputSchema: fieldNotesOutput,
 	})
 	await chargeInspection({
 		inspectionId,
@@ -185,7 +180,7 @@ export function toFieldNotesLimitDollars({
  * never a rejected note's text, the given active notes it marks outdated, and the given active notes it keeps.
  */
 export function toFieldNoteChanges(
-	output: FieldNotesOutput,
+	output: InspectionFieldNotesOutput,
 	fieldNotes: Pick<ActiveInspectionFieldNote, "id" | "text">[],
 	rejectedFieldNotes: string[] = [],
 ): { addedTexts: string[]; outdatedIds: string[]; keptIds: string[] } {
@@ -210,6 +205,17 @@ export function toFieldNoteChanges(
 
 	// the first 12 new texts, the most useful first as the call returned them
 	return { addedTexts: addedTexts.slice(0, MAX_ADDED_FIELD_NOTES), outdatedIds, keptIds }
+}
+
+/**
+ * Sends the call that writes a repository's new field notes and names the outdated ones.
+ */
+export async function sendInspectionFieldNotesCall(
+	fieldNotesPromptInput: InspectionFieldNotesPromptInput,
+): Promise<SchemaLockedInspectionCallResult<InspectionFieldNotesOutput>> {
+	const { prompt } = await buildInspectionFieldNotesPrompt(fieldNotesPromptInput)
+	const { inspectionKind } = fieldNotesPromptInput
+	return sendSchemaLockedInspectionCall({ inspectionKind, prompt, outputSchema: inspectionFieldNotesOutput })
 }
 
 /**
@@ -333,12 +339,13 @@ function loadPromptFindings(topicId: string): Promise<InspectionFieldNotePromptF
 
 // a Topic's dismissed findings with when each was last dismissed, the most recently seen first
 function loadPromptDismissedFindings(topicId: string): Promise<PromptDismissedFinding[]> {
-	// the newest dismissed event of each finding
-	const dismissedAt = sql<Date | null>`(
+	// the newest dismissed event of each finding. drizzle drops the table name from a top-level column in a one-table
+	// select, so the subquery nests in an outer sql fragment
+	const lastDismissedAtQuery = sql`(
 		select max(${inspectionFindingEvents.createdAt}) from ${inspectionFindingEvents}
 		where ${inspectionFindingEvents.inspectionFindingId} = ${inspectionFindings.id}
 		and ${inspectionFindingEvents.kind} = 'dismissed'
-	)`.mapWith(inspectionFindingEvents.createdAt)
+	)`
 	return db
 		.select({
 			// what and where the finding is
@@ -350,7 +357,7 @@ function loadPromptDismissedFindings(topicId: string): Promise<PromptDismissedFi
 			// why and when the owners dismissed it
 			issueDismissalReason: inspectionFindings.issueDismissalReason,
 			note: inspectionFindings.note,
-			dismissedAt,
+			dismissedAt: sql<Date | null>`${lastDismissedAtQuery}`.mapWith(inspectionFindingEvents.createdAt),
 		})
 		.from(inspectionFindings)
 		.where(and(eq(inspectionFindings.topicId, topicId), eq(inspectionFindings.status, "dismissed")))

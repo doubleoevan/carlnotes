@@ -1,9 +1,9 @@
 {
 	"name": "grader-calibration",
-	"passedRunCount": 46,
-	"runCount": 46,
-	"ranOn": "2026-11-05",
-	"commit": "14a06ba2",
+	"passedRunCount": 48,
+	"runCount": 48,
+	"ranOn": "2026-12-25",
+	"commit": "83a6affb",
 	"hasUncommittedChanges": true,
 	"writerModelIds": [],
 	"graderModelId": "chat-model, score-model"

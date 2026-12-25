@@ -63,6 +63,7 @@
 				"evals/topic-post-chat/topicPostChatEval.ts",
 				"evals/suggested-replies/suggestedReplyEval.ts",
 				"evals/grader-calibration/graderCalibrationEval.ts",
+				"evals/inspection-field-notes/inspectionFieldNotesEval.ts",
 				"evals/new-topic-chat/newTopicChatEval.ts",
 				"evals/podcast-chat/podcastChatEval.ts",
 				"evals/podcast-episode-script/podcastEpisodeScriptEval.ts",
