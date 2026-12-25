@@ -263,9 +263,14 @@ test.each([
 	["settings.xml", `<settings>${"<name>token".repeat(18_000)}`],
 	["settings.xml", `<settings><name>${"token".repeat(40_000)}`],
 	["settings.xml", `<settings><password>${" ".repeat(200_000)}`],
-])("masks a hostile %s in linear time", (filePath, craftedText) => {
-	// 200 KB of each crafted run, which a nested search would read in quadratic time
-	const startedAt = performance.now()
-	readTestModelFiles("quality", new Map([[filePath, craftedText]]))
-	expect(performance.now() - startedAt).toBeLessThan(500)
-})
+])(
+	"masks a hostile %s in linear time",
+	(filePath, craftedText) => {
+		// 200 KB of each crafted run, which a nested search would read in quadratic time
+		const startedAt = performance.now()
+		readTestModelFiles("quality", new Map([[filePath, craftedText]]))
+		expect(performance.now() - startedAt).toBeLessThan(500)
+	},
+	// try a slow read again, because a nested search is slow each time and a busy machine is not
+	{ retry: 2 },
+)

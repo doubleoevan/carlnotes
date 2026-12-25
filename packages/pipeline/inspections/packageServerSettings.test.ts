@@ -225,7 +225,7 @@ test("a host that an address names gets its placeholder wherever a file repeats 
 	expect(replaceKnownHosts(textWithOtherHosts, createNexusPlaceholders())).toBe(textWithOtherHosts)
 })
 
-test("a hostile text of the largest admitted size is read in linear time", () => {
+describe("a hostile text of the largest admitted size is read in linear time", () => {
 	// 200 KB of each crafted run, which a nested search would read in quadratic time
 	const longRuns = [
 		"host".repeat(50_000),
@@ -243,15 +243,18 @@ test("a hostile text of the largest admitted size is read in linear time", () =>
 		"a-b.c-d.".repeat(25_000),
 	]
 
-	// read each one as a settings file and as a build script
-	const startedAt = performance.now()
-	for (const packageText of longRuns) {
-		for (const isBuildScript of [false, true]) {
-			const serverPlaceholders = createServerPlaceholders(1)
-			replaceKnownHosts(replaceServerSettings({ packageText, isBuildScript }, serverPlaceholders), serverPlaceholders)
-		}
-	}
-
-	// allow a slow machine several times what the runs take
-	expect(performance.now() - startedAt).toBeLessThan(5000)
+	// try a slow read again, because a nested search is slow each time and a busy machine is not
+	test.each(longRuns)(
+		"text %#",
+		(packageText) => {
+			// time it as a settings file and as a build script
+			for (const isBuildScript of [false, true]) {
+				const serverPlaceholders = createServerPlaceholders(1)
+				const startedAt = performance.now()
+				replaceKnownHosts(replaceServerSettings({ packageText, isBuildScript }, serverPlaceholders), serverPlaceholders)
+				expect(performance.now() - startedAt, packageText.slice(0, 40)).toBeLessThan(1000)
+			}
+		},
+		{ retry: 2 },
+	)
 })

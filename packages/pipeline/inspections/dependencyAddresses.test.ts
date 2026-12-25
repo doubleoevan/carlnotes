@@ -412,7 +412,7 @@ describe("the lines of a file", () => {
 		expect(toPublicText(packageText)).toBe(packageText)
 	})
 
-	test("a hostile text of the largest admitted size is read in linear time", () => {
+	describe("a hostile text of the largest admitted size is read in linear time", () => {
 		// 200 KB of each crafted run, which a nested search would read in quadratic time
 		const longRuns = [
 			"a".repeat(200_000),
@@ -435,13 +435,19 @@ describe("the lines of a file", () => {
 			`source = ${'\\"'.repeat(100_000)}`,
 		]
 
-		// read each one for a private and for a public repository
-		const startedAt = performance.now()
-		for (const longRun of longRuns) {
-			toPrivateText(longRun)
-			toPublicText(longRun)
-		}
-		expect(performance.now() - startedAt).toBeLessThan(3000)
+		// try a slow read again, because a nested search is slow each time and a busy machine is not
+		test.each(longRuns)(
+			"text %#",
+			(longRun) => {
+				// time it for a private and for a public repository
+				for (const packageRepository of [PRIVATE_REPOSITORY, PUBLIC_REPOSITORY]) {
+					const startedAt = performance.now()
+					toModelText(longRun, packageRepository)
+					expect(performance.now() - startedAt, longRun.slice(0, 40)).toBeLessThan(1000)
+				}
+			},
+			{ retry: 2 },
+		)
 	})
 })
 

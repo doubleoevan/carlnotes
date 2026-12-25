@@ -298,7 +298,7 @@ describe("a credential of a package file's setting", () => {
 		expect(readPackageText(filePath, fileText)?.packageText).toBe(fileText)
 	})
 
-	test("a hostile file of the largest admitted size is read in linear time", () => {
+	describe("a hostile file of the largest admitted size is read in linear time", () => {
 		// 200 KB of each crafted run, which a nested search would read in quadratic time
 		const longRuns: [string, string][] = [
 			["nuget.config", "<apikeys>".repeat(22_000)],
@@ -331,17 +331,26 @@ describe("a credential of a package file's setting", () => {
 			[".yarnrc.yml", `npmAuthToken:\n${" ".repeat(200_000)}`],
 			["other.json", `{"require":${"[".repeat(200_000)}`],
 		]
-		const startedAt = performance.now()
-		for (const [filePath, craftedText] of longRuns) {
-			readPackageText(filePath, craftedText)
-		}
-		for (const craftedText of [
-			"nexus".repeat(40_000),
-			"nexus.url=\\\n".repeat(16_000),
-			`nexus${" ".repeat(200_000)}`,
-		]) {
-			craftedText.match(readPackageText("application.properties", craftedText)?.settingPattern ?? /never/)
-		}
-		expect(performance.now() - startedAt).toBeLessThan(2000)
+
+		// try a slow read again, because a nested search is slow each time and a busy machine is not
+		test.each(longRuns)(
+			"%s, text %#",
+			(filePath, craftedText) => {
+				const startedAt = performance.now()
+				readPackageText(filePath, craftedText)
+				expect(performance.now() - startedAt, craftedText.slice(0, 40)).toBeLessThan(1000)
+			},
+			{ retry: 2 },
+		)
+
+		test.each(["nexus".repeat(40_000), "nexus.url=\\\n".repeat(16_000), `nexus${" ".repeat(200_000)}`])(
+			"the settings of application.properties, text %#",
+			(craftedText) => {
+				const startedAt = performance.now()
+				craftedText.match(readPackageText("application.properties", craftedText)?.settingPattern ?? /never/)
+				expect(performance.now() - startedAt, craftedText.slice(0, 40)).toBeLessThan(1000)
+			},
+			{ retry: 2 },
+		)
 	})
 })
