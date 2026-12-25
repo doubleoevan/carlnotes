@@ -134,18 +134,16 @@ async function loadScanTopicLatestScans(scanTopicIds: string[]): Promise<Map<str
 		return scanTopicLatestScans
 	}
 
-	// the two facts of each Topic's Scans, each one read from an index: the latest success, and a running Scan
+	// the two facts of a Topic row's Scans, each one read from an index: the latest success, and a running Scan.
+	// drizzle drops the table name from a top-level column in a one-table select, so each subquery nests in an outer sql
+	// fragment
+	const lastSucceededAtQuery = sql`(select ${scans.startedAt} from ${scans} where ${scans.topicId} = ${topics.id} and ${scans.status} = 'succeeded' order by ${scans.startedAt} desc limit 1)`
+	const runningScanQuery = sql`exists (select 1 from ${scans} where ${scans.topicId} = ${topics.id} and ${scans.status} = 'running')`
 	const statRows = await db
 		.select({
 			topicId: topics.id,
-			lastSucceededAt:
-				sql<Date | null>`(select ${scans.startedAt} from ${scans} where ${scans.topicId} = ${topics.id} and ${scans.status} = 'succeeded' order by ${scans.startedAt} desc limit 1)`
-					.mapWith(scans.startedAt)
-					.as("last_succeeded_at"),
-			hasRunningScan:
-				sql<boolean>`exists (select 1 from ${scans} where ${scans.topicId} = ${topics.id} and ${scans.status} = 'running')`.as(
-					"has_running_scan",
-				),
+			lastSucceededAt: sql<Date | null>`${lastSucceededAtQuery}`.mapWith(scans.startedAt).as("last_succeeded_at"),
+			hasRunningScan: sql<boolean>`${runningScanQuery}`.as("has_running_scan"),
 		})
 		.from(topics)
 		.where(inArray(topics.id, scanTopicIds))

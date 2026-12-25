@@ -79,7 +79,9 @@ scan Topic with whether it has a completed Scan. The slots its completed schedul
 a day come from `loadRecordedScheduledSlotAts` in `packages/db/scheduledScanReads.ts`, which the calendar reads too. The
 rule itself has one home, `toCurrentScheduledSlot` in `packages/contracts/scanSchedule.ts`, which
 `toScheduledTopicSlots` calls for each Topic, so the calendar and the sweep never disagree. A Topic is due its slot from
-the slot's start until its day, week, or month ends, and Brew now records no slot), `scheduledTopicPages.ts` (the
+the slot's start until its day, week, or month ends, and Brew now records no slot.
+`scheduledTopicFilter.integration.test.ts` runs the read on a disposable database, where a Topic with a completed Scan
+is not new and a Topic without one is), `scheduledTopicPages.ts` (the
 scheduled Topics in sweep order with the slot each one records, a Topic that never completed a Scan first, then the
 earliest slot, then the Topic id, whatever the owner's plan, from the scan Topics' schedule rows read 1,000 at a time by
 Topic id, and the Topics of a page of those ids, which `startScheduledTopicScanPages` in `scheduledTopicScans.ts` reads until the sweep has started as many

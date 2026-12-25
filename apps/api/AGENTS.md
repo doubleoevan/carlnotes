@@ -500,7 +500,8 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   the feed itself at `/api/calendar-feeds/:tokenFile`, `POST /api/topics/:id/schedule-changes`, its `DELETE` for Undo
   and "Put it back", and `PATCH /api/topics/:id/schedule` for the schedule card), `scanCalendarRead.ts` (the entries of
   a range and the month's counts and estimate), `upcomingStarts.ts` (each Topic's upcoming starts as its sweep runs
-  them, with the slot due now), `scanCalendarEstimates.ts` (the month's estimate on the Topics the user pays for, and
+  them, with the slot due now. `upcomingStarts.integration.test.ts` reads each Topic's own Scans on a disposable
+  database), `scanCalendarEstimates.ts` (the month's estimate on the Topics the user pays for, and
   one Topic's after each write), `topicScheduledSlotSchedules.ts` (a Topic's schedule with its moves and skips, an
   inspection Topic's from its repository row), `scheduleChangeSaves.ts` (a move, a skip, and a move of them all, each
   behind `topic:edit` and the schedule version), `scheduleChangeUndo.ts` (Undo and "Put it back" behind the same checks,

@@ -75,6 +75,9 @@ export function compareScheduledTopicSlots(left: ScheduledTopicSlot, right: Sche
 // ponytail: every scan Topic's schedule row each sweep, a page at a time. Keep a next slot column, or move the rule
 // into sql, if scan Topics reach the hundreds of thousands
 export async function loadScanTopicScheduleRows(afterTopicId?: string): Promise<ScanTopicScheduleRow[]> {
+	// whether a Topic row has a completed Scan. drizzle drops the table name from a top-level column in a one-table
+	// select, so the subquery nests in an outer sql fragment
+	const completedScanQuery = sql`exists (select 1 from ${scans} where ${scans.topicId} = ${topics.id} and ${isCompletedScan})`
 	return db
 		.select({
 			topicId: topics.id,
@@ -85,7 +88,7 @@ export async function loadScanTopicScheduleRows(afterTopicId?: string): Promise<
 			scheduledTimeZone: topics.scheduledTimeZone,
 			scheduledWeekStart: topics.scheduledWeekStart,
 			scheduleSetAt: topics.scheduleSetAt,
-			hasCompletedScan: sql<boolean>`exists (select 1 from ${scans} where ${scans.topicId} = ${topics.id} and ${isCompletedScan})`,
+			hasCompletedScan: sql<boolean>`${completedScanQuery}`,
 		})
 		.from(topics)
 		.where(

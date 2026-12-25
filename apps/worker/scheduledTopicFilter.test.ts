@@ -131,6 +131,9 @@ test("the schedule read is one narrow row for each scan Topic, with its complete
 		'not exists (select "id" from "users" where ("users"."id" = "topics"."owner_id" and "users"."closing_at" is not null))',
 	)
 
+	// the completed Scan is one of the Topic's own
+	expect(sentQueries[0]?.text).toContain('"scans"."topic_id" = "topics"."id"')
+
 	// a running Scan, and a failed one that was dispatched and never picked up, is no completed Scan
 	expect(sentQueries[0]?.text).toContain("<> 'running'")
 	expect(sentQueries[0]?.text).toContain(
