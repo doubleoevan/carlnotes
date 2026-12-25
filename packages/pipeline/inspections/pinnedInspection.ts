@@ -15,6 +15,7 @@ export type PinnedInspectionRow = {
 	findingBudgetCents?: number | null
 	stopRequestedAt?: Date | null
 	inheritedCents?: number
+	pinnedInspectionModel?: typeof inspections.$inferSelect.pinnedInspectionModel
 	inspectionPayer?: "platform" | "customer"
 	cost: string
 	hasReadEvidence?: boolean
@@ -60,6 +61,7 @@ export async function loadPinnedInspection(inspectionId: string): Promise<Pinned
 			readReasons: inspections.readReasons,
 			readAlias: inspections.readAlias,
 			inspectionPayer: inspections.inspectionPayer,
+			pinnedInspectionModel: inspections.pinnedInspectionModel,
 			progressRevision: inspections.progressRevision,
 			findingBudgetCents: inspections.findingBudgetCents,
 			stopRequestedAt: inspections.stopRequestedAt,

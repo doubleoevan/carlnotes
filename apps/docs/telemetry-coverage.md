@@ -656,6 +656,16 @@ This is one table for the feature author and reviewer. Its first four groups com
 
 ## Inspection coverage and spending
 
+Web and mobile share the model picker. A changed quote reuses `visit_inspection_estimate_shown`.
+There is no separate model-choice event. Compare `inspection_estimate_prepared` with the preview and
+short refusals. A separate repository check records `inspection_repository_checked`. Follow HTTP creation
+and manual starts through `inspection_requested`, MCP through `mcp_tool_called` for `create_inspection`,
+and scheduled starts through the worker workflow. A rejected Security request returns 400 before any paid work.
+Use the existing workflow and provider spans to check latency, redacted errors, retries and pauses.
+Reconcile each attempt’s public model ID, identity source, effort, token counts, rate tier and cost with
+the ledger. Check the aggregate fallback counters in the report. Keep keys, private deployment paths,
+repository content, prompts, replies and tool output out of events, traces and logs.
+
 A finding cited by two subjects counts once in the report and its existing events. Both subjects retain their own
 read and spend counters. The issue popup shows related subjects on web and mobile. No new action fires. Worker
 dispatch evidence and supporting citations stay out of analytics, logs and spans. The fixture gate records a

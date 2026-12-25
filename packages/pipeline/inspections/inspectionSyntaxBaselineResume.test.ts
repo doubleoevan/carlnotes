@@ -382,7 +382,7 @@ test.each(LATER_LANGUAGES)(
 
 		// expect the publication of a pass with no stored evidence to set the inspected commit and to keep the baseline
 		const publicationQueries = stubConnectionPool(({ text: queryText }) =>
-			queryText.startsWith('update "inspections"') ? [[null, [], null, null]] : [],
+			queryText.startsWith('update "inspections"') ? [["anthropicPremium", null, [], null, null]] : [],
 		)
 		await db.transaction((transaction) => publishInspectionStatus(transaction, PINNED_INCREMENTAL_READ))
 		const [repositoryUpdate] = toTableUpdates(publicationQueries, "topic_repositories")

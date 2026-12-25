@@ -1,7 +1,8 @@
 // inspection estimate tests: the estimate from the size default and the last succeeded totals, and the price of each
 // subject a quote reads
 import { expect, test } from "bun:test"
-import { toInspectionEstimateCents } from "./inspectionEstimates"
+import type { InspectionModel } from "./enums"
+import { toInspectionEstimateCents, toPriceWeightedInspectionBytes } from "./inspectionEstimates"
 
 test("the estimate scales the size default by the last succeeded totals, held at 500 cents", () => {
 	// totals that read the size estimated average to their mean, and a low mean is held at the minimum
@@ -89,4 +90,55 @@ test("a five-subject baseline scales only paid reading as subjects narrow and ne
 			succeededInspectionCosts: [measured],
 		}),
 	).toBe(1000)
+})
+
+test("a measured session enters its model's long tier only at that model's boundary", () => {
+	// Keep concurrent 800 kB sessions independent even if their combined tokens would cross both tiers.
+	const sessionCostRatio = (inspectionModel: InspectionModel, measuredPromptTokens: number): number =>
+		toPriceWeightedInspectionBytes({ inspectableBytes: 800_000, inspectionModel, measuredPromptTokens }) / 800000
+	expect(sessionCostRatio("grok4_7", 199999)).toBeLessThan(1)
+	expect(sessionCostRatio("grok4_7", 200000)).toBeCloseTo(1.204)
+	expect(sessionCostRatio("grok4_6", 200000)).toBeCloseTo(1.204)
+	// Price the whole prompt, including the cached prefix, at the effective tier.
+	for (const inspectionModel of ["openaiPremium", "openaiStandard"] as const) {
+		expect(sessionCostRatio(inspectionModel, 200000)).toBe(sessionCostRatio(inspectionModel, 272000))
+		expect(sessionCostRatio(inspectionModel, 272001)).toBeGreaterThan(sessionCostRatio(inspectionModel, 272000))
+	}
+	for (const inspectionModel of ["anthropicStandard", "gemini4Carbon", "glm5_3"] as const) {
+		expect(sessionCostRatio(inspectionModel, 200000)).toBe(sessionCostRatio(inspectionModel, 300000))
+	}
+})
+
+test("a complete 3.26 MB Performance receipt calibrates the reader separately from the finishing work", () => {
+	// Replay the recorded finder mix against all short tiers at the largest observed prompt.
+	for (const [inspectionModel, finderDollars] of Object.entries({
+		anthropicPremium: 36.091625,
+		anthropicStandard: 21.280117,
+		openaiPremium: 42.560233,
+		openaiStandard: 10.640058,
+		gemini4Carbon: 21.280117,
+		grok4_7: 21.713074,
+		grok4_6: 21.713074,
+		glm5_3: 12.326618,
+	})) {
+		const readerCostRatio =
+			toPriceWeightedInspectionBytes({
+				inspectableBytes: 3_261_762,
+				inspectionModel: inspectionModel as InspectionModel,
+				measuredPromptTokens: 165_889,
+			}) / 3_261_762
+		expect(Math.abs((readerCostRatio * 36.091625) / finderDollars - 1)).toBeLessThan(0.002)
+	}
+	// Test unchanged-scope historical scaling without claiming a second independent sample.
+	const subjectBytes = { hotPathIo: 3261762 }
+	const estimateCents = toInspectionEstimateCents({
+		inspectionKind: "performance",
+		inspectableBytes: 3261762,
+		scopeBytes: subjectBytes,
+		defaultInspectionModel: "anthropicPremium",
+		succeededInspectionCosts: [
+			{ inspectableBytes: 3_261_762, subjectBytes, finderDollars: 36.091625, totalCostDollars: 40.87576 },
+		],
+	})
+	expect(estimateCents).toBe(4088)
 })

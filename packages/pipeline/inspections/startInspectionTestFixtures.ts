@@ -27,6 +27,7 @@ type StubInspectionRow = {
 	status: string
 	failureReason: string | null
 	// what the unchanged check reads of the row
+	pinnedInspectionModel?: string | null
 	commitSha: string | null
 	modulePaths: string[] | null
 	isPassStoppedAtBudget: boolean
@@ -83,6 +84,7 @@ function toQueryRows({ text, values }: { text: string; values: unknown[] }): unk
 				topicId: TOPIC_ID,
 				ownerId: OWNER_ID,
 				inspectionKind: "performance",
+				inspectionModel: "anthropicStandard",
 				githubRepositoryId: 42,
 				githubOwner: "acme",
 				githubName: "shop",
@@ -100,21 +102,22 @@ function toQueryRows({ text, values }: { text: string; values: unknown[] }): unk
 	// Find the requested Inspection even when a projected expression binds its own parameters first.
 	if (text.includes('from "inspections" left join "topic_repositories"') && text.includes('"inspection_payer"')) {
 		return stubbedTables.inspectionRows
-			.filter((row) => row.id === values.at(-1))
-			.map((row) => [
-				row.ownerId,
+			.filter((inspectionRow) => inspectionRow.id === values.at(-1))
+			.map((inspectionRow) => [
+				inspectionRow.ownerId,
 				"platform",
 				"performance",
 				null,
 				null,
 				null,
-				row.status,
+				inspectionRow.status,
 				null,
 				0,
 				null,
 				false,
 				false,
-				"anthropicPremium",
+				inspectionRow.pinnedInspectionModel ?? null,
+				"anthropicStandard",
 			])
 	}
 	// the Inspection under way and the last succeeded Inspection
@@ -125,6 +128,7 @@ function toQueryRows({ text, values }: { text: string; values: unknown[] }): unk
 			? matchingRows.map((inspectionRow) => [inspectionRow.id])
 			: matchingRows.map((inspectionRow) => [
 					inspectionRow.commitSha,
+					inspectionRow.pinnedInspectionModel ?? null,
 					inspectionRow.modulePaths,
 					inspectionRow.isPassStoppedAtBudget,
 					inspectionRow.readReasons ?? null,
@@ -169,7 +173,7 @@ function insertStubRow(values: unknown[]): unknown[] {
 	}
 
 	// the new running row
-	const [inspectionId, , , , , , , , , , , , ownerId, startedByUserId] = values.map((columnValue) =>
+	const [inspectionId, , , , , , , , , , , , , ownerId, startedByUserId] = values.map((columnValue) =>
 		columnValue === null ? null : String(columnValue),
 	)
 	stubbedTables.inspectionRows.push({

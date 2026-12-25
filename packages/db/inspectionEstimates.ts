@@ -2,7 +2,7 @@
 // Topics, which keeps the manual Inspections cutoff below what those Inspections need
 
 import type { InspectionKind, InspectionModel } from "@carlnotes/contracts/enums"
-import { toInspectionEstimateCents } from "@carlnotes/contracts/inspectionEstimates"
+import { inspectionScriptCostRatio, toInspectionEstimateCents } from "@carlnotes/contracts/inspectionEstimates"
 import type { SucceededInspectionCost } from "@carlnotes/contracts/inspectionRepositories"
 import { isActiveRepository } from "@carlnotes/contracts/inspectionRepositoryChoices"
 import { type ScheduledInspectionHistoryRow, toScheduledInspectionCount } from "@carlnotes/contracts/inspectionSchedule"
@@ -32,6 +32,7 @@ type EstimatedTopic = {
 }
 
 type PlannedInspectionWork = {
+	inspectionModel: InspectionModel
 	bytes: number
 	scopeBytes: Record<string, number>
 	alias: string
@@ -56,8 +57,8 @@ export async function loadInspectionEstimateCents(
 		.from(inspectionRepositories)
 		.where(eq(inspectionRepositories.topicId, topicId))
 
-	// a Topic that is not an inspection Topic has no estimate
-	if (!inspectionRepository) {
+	// Use the preview’s own fallback if its model changed during the source read.
+	if (!inspectionRepository || (plannedWork && plannedWork.inspectionModel !== inspectionRepository.inspectionModel)) {
 		return null
 	}
 
@@ -223,6 +224,22 @@ export async function loadSucceededInspectionCosts(
 // the handle that reads, and the read mode and the route of the Inspections that count
 type SucceededInspectionCostsOptions = { handle?: DbHandle; readMode?: "full" | "incremental"; readAlias?: string }
 
+// Adjust only the settled writing charge. Keep unknown legacy receipts and customer rates unchanged.
+function platformScriptAdjustmentDollars(): ReturnType<typeof sql> {
+	const scriptReceipt = inspectionModelCalls.measurement
+	const defaultScriptCostRatio = inspectionScriptCostRatio(defaultInspectionModel())
+	const previousScriptCostRatio = sql`case
+		when ${scriptReceipt}->>'modelId' like 'claude-fable-%' then ${inspectionScriptCostRatio("anthropicPremium")}
+		when ${scriptReceipt}->>'modelId' like 'claude-opus-%' then ${inspectionScriptCostRatio("anthropicStandard")}
+		when ${scriptReceipt}->>'modelId' like 'gpt-%-astra' then ${inspectionScriptCostRatio("openaiPremium")}
+		when ${scriptReceipt}->>'modelId' like 'gpt-%-sol' then ${inspectionScriptCostRatio("openaiStandard")} end`
+	// Limit the adjustment to the same indexed, completed Inspections as the finder sum.
+	return sql`case when ${inspections.inspectionPayer}='platform' and ${inspections.inspectionKind}<>'security' then
+		coalesce((select sum(cast(${scriptReceipt}->>'costDollars' as numeric) * (cast(${defaultScriptCostRatio} as numeric) * 1.0 / cast((${previousScriptCostRatio}) as numeric) - 1))
+		from ${inspectionModelCalls} where ${inspectionModelCalls.inspectionId}=${inspections.id} and ${scriptReceipt}->>'role' in ('outline','chapter')),0)
+		else 0 end`
+}
+
 // each Topic's latest succeeded Inspections' costs, newest first, read for every Topic at once
 async function loadSucceededInspectionCostsByTopicId(
 	topicIds: string[],
@@ -233,13 +250,13 @@ async function loadSucceededInspectionCostsByTopicId(
 	}
 
 	// Attribute a missing legacy route only to a compatible platform model.
-	const historicalModel = sql`${inspections.findingUsage}->>'inspectionModel'`
-	const matchesInspectionModel = sql`${historicalModel}=${inspectionRepositories.inspectionModel}`
-	const legacyPremiumCondition = and(
+	const previousInspectionModel = sql`${inspections.findingUsage}->>'inspectionModel'`
+	const matchesInspectionModel = sql`${previousInspectionModel}=${inspectionRepositories.inspectionModel}`
+	const legacyFableReadCondition = and(
 		isNull(inspections.readAlias),
 		eq(inspectionRepositories.inspectionModel, "anthropicPremium"),
 		eq(inspections.inspectionPayer, "platform"),
-		or(isNull(historicalModel), matchesInspectionModel),
+		or(isNull(previousInspectionModel), matchesInspectionModel),
 	)
 
 	// rank each Topic's succeeded Inspections of its current kind and model, newest first
@@ -267,8 +284,8 @@ async function loadSucceededInspectionCostsByTopicId(
 				sql`array_position(${inspections.readReasons},'incomplete') is null`,
 				sql`${inspections.inspectionPayer}=coalesce(${billingSubscriptions.inspectionPayer},'platform')`,
 				readAlias
-					? or(eq(inspections.readAlias, readAlias), legacyPremiumCondition)
-					: or(and(eq(inspections.inspectionPayer, "platform"), matchesInspectionModel), legacyPremiumCondition),
+					? or(eq(inspections.readAlias, readAlias), legacyFableReadCondition)
+					: or(and(eq(inspections.inspectionPayer, "platform"), matchesInspectionModel), legacyFableReadCondition),
 				sql`not exists (select 1 from ${inspectionModelCalls} where ${inspectionModelCalls.inspectionId}=${inspections.id} and
 					(${inspectionModelCalls.pendingCents}>0 or ${inspectionModelCalls.measurement}->>'status'='pending'))`,
 				// Tech Stack checks the same dependency set on full and incremental reads
@@ -287,7 +304,7 @@ async function loadSucceededInspectionCostsByTopicId(
 			finderDollars: sql<
 				string | null
 			>`(select sum(cast(${inspectionModelCalls.measurement}->>'costDollars' as numeric)) from ${inspectionModelCalls} where ${inspectionModelCalls.inspectionId}=${inspections.id} and ${inspectionModelCalls.measurement}->>'role'='finder')`,
-			totalCostDollars: sql<string>`${inspections.cost} + ${inspections.customerModelCents}/100.0 + coalesce(${podcastEpisodes.cost}, 0) + coalesce(${topicVideos.cost}, 0)`,
+			totalCostDollars: sql<string>`${inspections.cost} + ${inspections.customerModelCents}/100.0 + coalesce(${podcastEpisodes.cost}, 0) + coalesce(${topicVideos.cost}, 0) + ${platformScriptAdjustmentDollars()}`,
 			inspectableBytes: sql<string>`${inspections.inspectableBytes}`,
 		})
 		.from(rankedInspections)

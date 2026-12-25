@@ -92,7 +92,8 @@ sending any request body.
 #### Scenario: Each role on the platform payer
 
 - **WHEN** a platform-paid Security inspection runs every role, retry and fallback
-- **THEN** each call resolves to Claude Opus 5.5, and no call names a Fable, Haiku or OpenAI route
+- **THEN** each role starts on Claude Opus 5.6 and only the existing Opus recovery policy can retry on 5.5
+- **AND** no role uses Fable, Haiku, OpenAI or any newly offered provider
 
 #### Scenario: Each role on an own key
 
@@ -145,8 +146,18 @@ or request a Suggested Reply.
 
 ### Requirement: The platform offers Opus alone for Security
 
-For Security, the model selector SHALL show Claude Opus 5.5 selected and the other models disabled with “Security models
-are restricted.” Preview and create SHALL refuse any other model for Security with status 400 instead of substituting.
+For Security, web and mobile SHALL show only models allowed for Security. Today the sole choice is Claude Opus 5.6. Retain the restriction text. Preview and create SHALL refuse every other choice with status 400 before writing anything or dispatching a call.
+
+#### Scenario: An owner opens the Security select
+
+- **WHEN** the owner picks Security on either client
+- **THEN** only Claude Opus 5.6 appears and is selected
+- **AND** no unavailable option is listed, even as disabled
+
+#### Scenario: A client submits another model
+
+- **WHEN** a Security preview or create names any model outside the Security allowlist
+- **THEN** return 400 without substituting Opus, saving a Topic or making a model call
 
 #### Scenario: A request names Fable
 
@@ -160,8 +171,8 @@ are restricted.” Preview and create SHALL refuse any other model for Security 
 
 #### Scenario: Switching back
 
-- **WHEN** the owner picks Security and then Performance in the dialog
-- **THEN** the Performance selection returns to the model the owner chose before
+- **WHEN** the owner picks Security and then Performance, Quality or Tech Stack in the dialog
+- **THEN** the earlier eligible choice and its estimate return even after a Security preview or refusal
 
 ### Requirement: Own keys serve Security on Anthropic, Bedrock and Vertex
 
@@ -257,7 +268,7 @@ every token at those prices in its cost, its pass's spend, and its owner's month
 
 #### Scenario: A long call is charged at the long-context prices
 
-- **GIVEN** a GPT-6.2 Astra finder call with 20,000 uncached input tokens, 280,000 cache read tokens, and 2,000 output
+- **GIVEN** a released Astra finder call with 20,000 uncached input tokens, 280,000 cache read tokens, and 2,000 output
   tokens
 - **WHEN** its cost is recorded
 - **THEN** it is $0.664, every token at the long-context prices, where the short-context prices would charge $0.352
@@ -273,27 +284,6 @@ every token at those prices in its cost, its pass's spend, and its owner's month
 - **GIVEN** a Claude Fable 5.2 finder call with a 300,000 token prompt
 - **WHEN** its cost is recorded
 - **THEN** every token is at the route's one set of prices
-
-### Requirement: An OpenAI model's default estimate prices the bytes past 272K tokens at its long-context ratio
-
-The system SHALL apply short-context input rates up to 1,088,000 bytes per estimated session and the long-context rate above that threshold, corresponding to 272,000 prompt tokens. Use a long-context ratio of 2 for GPT-6.2 Astra and 0.5 for GPT-6.2 Sol against Fable. Claude retains its short-context ratio. Preserve separate script and fixed costs.
-
-#### Scenario: A large read's estimate prices its long context
-
-- **GIVEN** a first Performance projection of 2,000,000 bytes with no individual session sizes available
-- **WHEN** an owner chooses GPT-6.2 Astra
-- **THEN** the estimate is 2,018 cents with 1,065 fixed cents, 1,088,000 bytes at 327 cents per MB and 912,000 bytes at twice that rate
-- **AND** the same projection on Claude Fable 5.2 costs 1,719 cents
-
-#### Scenario: The configuration and the estimate share the threshold
-
-- **WHEN** a route on an `openai/` inspection model lacks a long-context price, or names a threshold other than 272K
-- **THEN** the configuration test fails
-
-#### Scenario: Several short sessions
-
-- **WHEN** two separately priced Astra sessions each have 800,000 bytes of input
-- **THEN** price both at the short-context ratio without charging long-context rates on their sum
 
 ### Requirement: The inspection payer determines every chat model call
 
@@ -400,11 +390,11 @@ Across all kinds, three consecutive logical steps exhausting transient model ret
 
 ### Requirement: One evaluated default applies to Performance, Quality and Tech Stack
 
-Performance, Quality and Tech Stack SHALL default to Claude Opus (`anthropicStandard`) in both modes only if both
-matched Opus runs independently retain 39/39 planted issues and 97/97 labels at finding prompt version 19 with all
+Performance, Quality and Tech Stack SHALL default to Claude Opus 5.6 (`anthropicStandard`) in both modes only if both
+matched Opus 5.6 reads with Fable 5.2 guidance and rechecks independently retain 39/39 planted issues and 97/97 labels at finding prompt version 19 with all
 integrity checks passing. Otherwise keep Claude Fable (`anthropicPremium`) for all three. A server whose
-`DEFAULT_INSPECTION_MODEL` setting names an inspection model SHALL use that model as the default of all three kinds
-instead. Production leaves the setting unset, and development sets `anthropicStandard`. Preserve Fable in the picker,
+`DEFAULT_INSPECTION_MODEL` setting names an eligible inspection model SHALL use that model as the default of all three kinds
+instead. Use only the released platform readers for discovery. Production leaves the setting unset, and development sets `anthropicStandard`. Preserve Fable in the picker,
 later explicit choices, title routes, connected providers and Security’s Opus restriction.
 
 #### Scenario: Opus retains all detections and labels
@@ -434,10 +424,15 @@ later explicit choices, title routes, connected providers and Security’s Opus 
 
 #### Scenario: Existing platform Topics migrate once
 
-- **WHEN** Opus wins both modes
-- **THEN** move existing platform-funded Performance, Quality and Tech Stack Topics on Fable to Opus exactly once and
-  require one new full baseline
-- **AND** leave connected providers, other models and active execution pins alone
+- **WHEN** the schema migration runs once
+- **THEN** change the default for future inserts without updating any existing Topic, recommendation or baseline
+
+#### Scenario: Existing Topics keep their saved models
+
+- **WHEN** the default changes to Opus
+- **THEN** use Opus only for new Topics that omit the reader choice
+- **AND** preserve every saved selection, baseline, active Inspection, customer grant and historical receipt
+- **AND** let scheduled and manual reads continue on the saved model
 
 #### Scenario: Title routing survives a switch
 
@@ -469,9 +464,97 @@ later explicit choices, title routes, connected providers and Security’s Opus 
 #### Scenario: An unset setting keeps the evaluated default
 
 - **WHEN** `DEFAULT_INSPECTION_MODEL` is unset or empty
-- **THEN** Performance, Quality and Tech Stack default to the evaluated default model
+- **THEN** after both modes pass, Performance, Quality and Tech Stack use Claude Opus 5.6 for omitted choices and platform scripts
+- **AND** the database default, preview, create, estimates, scheduled starts and both clients agree
 
 #### Scenario: A setting that names no inspection model fails
 
 - **WHEN** `DEFAULT_INSPECTION_MODEL` names something other than an inspection model
 - **THEN** the api's preview and creation and the worker's activity throw an error that names the setting
+- **AND** the same rule excludes a candidate withheld from release or requiring an explicit owner choice
+
+### Requirement: The AI model select offers released readers in one order
+
+Web and mobile SHALL use the existing AI model select for Performance, Quality and Tech Stack. Offer only released platform models in the order below. The API SHALL enforce the same availability. Preserve the existing customer credential options.
+
+#### Scenario: An owner compares the released models
+
+- **WHEN** an owner compares models on either client for each of the three kinds
+- **THEN** show Claude Opus 5.6, Claude Fable 5.2, GPT-6.2 Astra and GPT-6.2 Sol in that order
+- **AND** apply the server default until the owner chooses a model and reprice the selection immediately
+
+#### Scenario: A candidate has no passing result
+
+- **WHEN** a new provider’s candidate fails, lacks a key, reaches the spending cap or has incomplete evidence
+- **THEN** omit it from the choices, direct requests and fallbacks and keep the relative order of the remaining models
+- **AND** keep GPT-6.2 Astra when a replacement misses a planted issue, makes a wrong finding or gives a broken fix
+
+### Requirement: Each released reader completes all three kinds
+
+Each candidate, including an upgrade to a released model, SHALL meet the findings eval’s own bar for Performance, Quality and Tech Stack. Every pass must finish without refusal. Each finding call must identify the chosen deployment. Keep evidence by model apart from the default result. The podcast episode’s OpenAI chapter schema SHALL require nullable optional fields and treat null as absent.
+
+#### Scenario: The eval runs an eligible model
+
+- **WHEN** the fixtures run for Astra 6.3, Gemini 4 Carbon, Grok 4.7, Grok 4.6 or GLM 5.3
+- **THEN** check each candidate independently and reject fallback, another model, a missing identity or an incomplete pass as evidence for that reader
+- **AND** keep Fable judgments separate from the chosen reader’s finding calls
+
+#### Scenario: The podcast episode's script on an OpenAI route
+
+- **WHEN** a chapter draft has an optional style on an OpenAI route
+- **THEN** send a strict schema with all keys required and parse a null style as absent
+
+#### Scenario: A refusal ends the pass by name
+
+- **WHEN** a finding pass receives a refusal
+- **THEN** record the refusal by name and store none of the refused text as an Inspection Finding
+
+### Requirement: Fallback keeps the original provider
+
+Retry and fallback SHALL preserve the provider of that role, its payer, and any customer grant. A missing alternate SHALL follow existing retry, pause, resume and gap reporting rules without a new provider. Keep Opus recovery and decision routing independent.
+
+#### Scenario: An alternate exists
+
+- **WHEN** a platform reader exhausts retries and a fallback is allowed
+- **THEN** pair only Fable with Opus, Astra with Sol or Grok 4.7 with Grok 4.6, in either direction within an eligible pair
+- **AND** name and charge the serving model and preserve completed steps
+
+#### Scenario: No approved alternate exists
+
+- **WHEN** the reader is Gemini, GLM or the only released Grok
+- **THEN** make no alternate dispatch, including for titles or a resumed call
+
+### Requirement: A model’s rate schedule applies to the entire request
+
+Every released route SHALL supply four prices per applicable tier. Count uncached input, cache reads and cache writes exactly once toward the prompt threshold. Use one tier for the entire request and all spend records. Prices below are dollars per million tokens in input, cached input, cache write and output order.
+
+#### Scenario: Both Grok fixtures cross the boundary
+
+- **WHEN** either Grok receives 199,999 prompt tokens
+- **THEN** apply $2, $0.50, $2 and $6
+- **AND** at exactly 200,000 or more apply $4, $1, $4 and $12 to every token, including output
+
+#### Scenario: A model has one price at every length
+
+- **WHEN** Gemini or GLM accepts a request of any supported length
+- **THEN** use $4, $0.20, $5 and $20 for Gemini from rollout and $1.40, $0.26, $1.40 and $4.40 for GLM
+
+#### Scenario: A rate or boundary is missing
+
+- **WHEN** any model route omits one component, uses the wrong boundary or has a mismatched rate
+- **THEN** reject the configuration before release and never treat an absent price as zero
+
+### Requirement: The estimate uses the reader’s observed token mix
+
+Estimates SHALL price each projected session using measured uncached input, cache reads, writes and output. Match each model’s own boundary. Use the measured size projection when the plan lacks session sizes. Preserve separate script and fixed charges.
+
+#### Scenario: Several short sessions
+
+- **WHEN** two Astra sessions each have 800,000 bytes of input at four bytes per token
+- **THEN** price both as short sessions, independently of the sum
+
+#### Scenario: A large read includes cache hits
+
+- **WHEN** a cached session reaches 200,000 prompt tokens
+- **THEN** estimate Grok at its higher rates and Astra at its short rates
+- **AND** for Astra and Sol use long rates only above 272,000 tokens

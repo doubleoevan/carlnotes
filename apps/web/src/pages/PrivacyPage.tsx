@@ -83,11 +83,11 @@ We use third-party providers to run the service. Each one receives only what its
 | Neon | Application database | Account, topics, findings, feedback, encrypted Personal sources items and derived personal sources context |
 | Northflank | Application hosting | Everything in transit through the app |
 | Cloudflare | File storage and bot protection | Attachments, encrypted inspection snapshots, signup signals |
-| Fireworks AI | Scoring, summaries, embeddings, podcast scripts and chat on inspections other than Security when you use our key | Your context documents, fetched page content, and bounded personal sources text for summarization and private relevance scoring. For inspection chat, your questions and relevant findings |
-| Google (Gemini) | Podcast audio, spoken questions, replies read aloud and image generation | Google Gemini receives image prompts and the script of each podcast episode, including Health Code Inspection episodes. The recording of each spoken question, which Google transcribes with storage turned off and we never keep. The text of Carl's replies that are read aloud: replies to spoken questions, and any reply you tap play on. Google does not use any of this to train or improve its models. It may log it for a limited time, which its abuse monitoring policy sets at 55 days, only to detect abuse and make legally required disclosures |
-| Anthropic | Every kind of Health Code Inspection and, with our key, Security inspection chat on Claude Opus | Relevant code, file names, repository context and chat questions. Anthropic keeps API data for up to 30 days and never uses it for training |
+| Fireworks AI | Scoring, summaries, embeddings, podcast scripts and chat on inspections other than Security when you use our key | Your context documents, fetched page content, and bounded personal sources text for summarization and private relevance scoring. For inspection chat, your questions and relevant findings. Fireworks AI discards ordinary inference content after responding. An account-only prompt cache can last up to 24 hours. Abuse investigations and legal obligations can require longer storage |
+| Google | Podcast audio, spoken questions, replies read aloud and image generation | Google receives image prompts and the script of each podcast episode, including Health Code Inspection episodes. The recording of each spoken question, which Google transcribes with storage turned off and we never keep. The text of Carl's replies that are read aloud: replies to spoken questions, and any reply you tap play on. Google keeps paid API prompts, context and outputs for 55 days for abuse monitoring. It excludes this data from general model training and may use it to train abuse detection systems |
+| Anthropic | Every kind of Health Code Inspection and Security inspection chat on Claude Opus when you use our key | Relevant code, file names, repository context and chat questions. When CarlNotes pays, Claude reviews cited evidence for guidance and rechecks even when you choose GPT. Anthropic keeps API data for up to 30 days and never uses it for training |
 | GitHub | Repository access for Health Code Inspections | Requests for the selected repository's files, metadata, releases and commits through the GitHub App or CarlNotes' own token. For its dependencies, requests for their public release notes and whether their GitHub repositories are public |
-| OpenAI | Health Code Inspections when you choose a GPT model, and moderation of images other people see | Relevant code, file names and repository context for GPT. Each avatar you upload and each image you share to a team room. OpenAI does not train its models on data sent through its API |
+| OpenAI | Health Code Inspections when you choose a GPT model with our key, and moderation of images other people see | Relevant code, file names and repository context for GPT. Each avatar you upload and each image you share to a team room. OpenAI does not train its models on data sent through its API |
 | Exa and Firecrawl | Web search and page fetching | Search queries derived from ordinary Topic context, and public links selected for fetching. For public repositories, Exa receives the homepage URL and selected public links from the README. Web searches in public inspection chat can send Exa package names. Private personal sources text is excluded from search queries |
 | Source APIs, npm, PyPI, crates.io, Maven Central, Packagist and the Go module proxy | Reading sources and checking package versions | Requests for source content, and public package, crate and module names for version checks |
 | Resend | Email delivery and receiving | Email addresses and outbound email contents, plus messages delivered to the address Carl sends brew reports from. Inspection emails for private repositories include only finding titles, a link to the Topic, and the podcast episode's cover, title and link |
@@ -99,9 +99,9 @@ We use third-party providers to run the service. Each one receives only what its
 | Apple (App Store) and Google (Google Play) | Subscriptions bought in the mobile app | Your purchase, its payment, and your store account's subscription status |
 | RevenueCat | Subscription status for plans bought in the mobile app | A random id for your account, the store's purchase receipts and subscription events, your store country, and app and device information |
 
-We select providers that do not train models on data submitted through their APIs. Their own terms govern their handling of that data.
+We use services that exclude API content from general model training. Their own terms govern their handling of that data.
 
-**Your own model credentials.** If you connect Anthropic, OpenAI, AWS Bedrock or Google Vertex for inspections, every model call that reads your code, including chat, uses your account under your terms. We store your credentials encrypted until you remove them. Google Gemini still turns inspection episode scripts into audio.
+**Your own model credentials.** If you connect Anthropic, OpenAI, AWS Bedrock or Google Vertex for inspections, every model call that reads your code, including chat, uses your account under your terms. We store your credentials encrypted until you remove them. Google still turns inspection episode scripts into audio.
 
 We also share when the law requires it, to protect the service or its users from harm, or as part of a business transfer such as an acquisition. If ownership changes, we will tell you before your data moves.
 
@@ -229,7 +229,7 @@ export function PrivacyPage() {
 		<main className={LEGAL_PAGE_CLASS}>
 			<h1 className={PAGE_TITLE_CLASS}>Privacy Policy</h1>
 			<p className="text-muted-foreground mt-2 text-sm">
-				Effective date: July 24, 2026 · Last updated: December 22, 2026
+				Effective date: July 24, 2026 · Last updated: December 24, 2026
 			</p>
 			<Markdown options={LEGAL_TABLE_MARKDOWN_OPTIONS}>{PRIVACY_BODY}</Markdown>
 		</main>

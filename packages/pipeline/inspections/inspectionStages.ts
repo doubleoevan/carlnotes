@@ -366,6 +366,7 @@ export async function publishInspectionStatus(
 			),
 		)
 		.returning({
+			pinnedInspectionModel: inspections.pinnedInspectionModel,
 			inspectionPackageChanges: inspections.inspectionPackageChanges,
 			readReasons: inspections.readReasons,
 			readEvidence: inspections.readEvidence,
@@ -402,7 +403,9 @@ export async function publishInspectionStatus(
 			inspectedCommitSha: commitSha,
 			...(completedInspection.readEvidence
 				? {
-						readBaseline: sql`(select ${inspections.readEvidence} from ${inspections} where ${inspections.id} = ${inspectionId})`,
+						// Keep a late completion from repopulating a migrated Topic’s baseline.
+						readBaseline: sql`case when ${inspectionRepositories.inspectionModel} = ${completedInspection.pinnedInspectionModel ?? inspectionRepositories.inspectionModel}
+							then (select ${inspections.readEvidence} from ${inspections} where ${inspections.id} = ${inspectionId}) else null end`,
 					}
 				: {}),
 		})

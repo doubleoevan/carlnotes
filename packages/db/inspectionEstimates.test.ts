@@ -49,6 +49,7 @@ test("the estimate is the mean of the last three succeeded totals with their med
 	const estimate = (): Promise<number | null> =>
 		loadInspectionEstimateCents("topic-1", undefined, {
 			mode: "full",
+			inspectionModel: "anthropicPremium",
 			bytes: 2900000,
 			alias: "legacy",
 			scopeBytes: { hotPathIo: 2900000 },
@@ -73,6 +74,11 @@ test("the estimate is the mean of the last three succeeded totals with their med
 	expect(await estimate()).toBe(2517)
 	fixtures.exec("update inspections set customer_model_cents=300 where id='first'")
 	expect(await estimate()).toBe(2617)
+	// Reprice only the Fable script inside the first episode on the new default writer.
+	fixtures.exec(
+		`insert into inspection_model_calls(inspection_id,measurement) values ('first','{"role":"chapter","modelId":"claude-fable-5-2","costDollars":1.20}')`,
+	)
+	expect(await estimate()).toBe(2597)
 })
 
 test("a pick smaller than what the last Inspection read scales the estimate down", async () => {
@@ -87,6 +93,7 @@ test("a pick smaller than what the last Inspection read scales the estimate down
 	expect(
 		await loadInspectionEstimateCents("topic-1", undefined, {
 			mode: "full",
+			inspectionModel: "anthropicPremium",
 			bytes: 7400000,
 			alias: "legacy",
 			scopeBytes: { hotPathIo: 7400000 },
@@ -99,12 +106,12 @@ test("a Topic with no succeeded Inspection is estimated from its measured size, 
 		insert into topic_repositories(topic_id,owner_id,inspection_kind,inspectable_bytes,paused_at,scheduled_week_of_month) values ('topic-1', 'owner', 'performance', 2900000, null, 'first');
 		insert into inspections(id,topic_id,trigger,status,started_at,cost,inspectable_bytes) values ('failed', 'topic-1', 'creation', 'failed', '2026-11-01 00:00:00+00', 9, 2900000);
 	`)
-	expect(await loadInspectionEstimateCents("topic-1")).toBe(15567)
+	expect(await loadInspectionEstimateCents("topic-1")).toBe(15310)
 	expect(await loadInspectionEstimateCents("topic-2")).toBeNull()
 
-	// The same 2.9 MB selection starts at $65.59 with Sol, whose bytes past 1,088,000 cost twice as much.
+	// Reprice the same selection on Sol with the default Opus script.
 	fixtures.exec("update topic_repositories set inspection_model = 'openaiStandard' where topic_id = 'topic-1'")
-	expect(await loadInspectionEstimateCents("topic-1")).toBe(6559)
+	expect(await loadInspectionEstimateCents("topic-1")).toBe(4524)
 })
 
 test("Tech Stack averages full and incremental charges without scaling by source size", async () => {
@@ -198,12 +205,24 @@ test("only complete, settled reads for this payer and route count toward the las
 	update inspections set stop_requested_at='now' where id='stopped';
 	insert into inspection_model_calls values ('pending','{"role":"finder","status":"pending"}',100);`)
 	expect(
-		await loadInspectionEstimateCents("t", undefined, { bytes: 500, alias: "one", scopeBytes: {}, mode: "full" }),
+		await loadInspectionEstimateCents("t", undefined, {
+			inspectionModel: "anthropicPremium",
+			bytes: 500,
+			alias: "one",
+			scopeBytes: {},
+			mode: "full",
+		}),
 	).toBe(1200)
 	// A partial predecessor already paid for some of the completed selection.
 	fixtures.exec("update inspections set resumed_from='first-attempt' where id='complete'")
 	expect(
-		await loadInspectionEstimateCents("t", undefined, { bytes: 500, alias: "one", scopeBytes: {}, mode: "full" }),
+		await loadInspectionEstimateCents("t", undefined, {
+			inspectionModel: "anthropicPremium",
+			bytes: 500,
+			alias: "one",
+			scopeBytes: {},
+			mode: "full",
+		}),
 	).toBe(500)
 })
 
@@ -212,11 +231,11 @@ test("unquoted reads use the selected model even after switching back", async ()
  insert into inspections(id,topic_id,status,started_at,cost,inspectable_bytes,read_alias,finding_usage)
  values ('cheaper','switch','succeeded','2026-12-01',10,2900000,'reader','{"inspectionModel":"anthropicStandard"}');
  insert into inspection_model_calls(inspection_id,measurement) values ('cheaper','{"role":"finder","costDollars":9}')`)
-	expect(await loadInspectionEstimateCents("switch")).toBe(15567)
+	expect(await loadInspectionEstimateCents("switch")).toBe(15310)
 	fixtures.exec("update topic_repositories set inspection_model='anthropicStandard'")
-	expect(await loadInspectionEstimateCents("switch")).toBe(8051)
+	expect(await loadInspectionEstimateCents("switch")).toBe(8771)
 	fixtures.exec("update topic_repositories set inspection_model='anthropicPremium'")
-	expect(await loadInspectionEstimateCents("switch")).toBe(15567)
+	expect(await loadInspectionEstimateCents("switch")).toBe(15310)
 })
 
 test("a missing route cannot override an explicit historical model", async () => {
@@ -225,7 +244,18 @@ test("a missing route cannot override an explicit historical model", async () =>
 	insert into inspections(id,topic_id,inspection_kind,status,cost,inspectable_bytes,started_at,finding_usage)
 	values ('cheap','changed','upgrades','succeeded',12,500,'1','{"inspectionModel":"anthropicStandard"}')`)
 	const loadPlannedEstimateCents = (): Promise<number | null> =>
-		loadInspectionEstimateCents("changed", undefined, { bytes: 500, alias: "one", scopeBytes: {}, mode: "full" })
+		loadInspectionEstimateCents("changed", undefined, {
+			inspectionModel: "anthropicPremium",
+			bytes: 500,
+			alias: "one",
+			scopeBytes: {},
+			mode: "full",
+		})
+	// Discard historical pricing if the Topic changes model while the preview runs.
+	fixtures.exec("update topic_repositories set inspection_model='anthropicStandard' where topic_id='changed'")
+	expect(await loadPlannedEstimateCents()).toBeNull()
+	// Compare the prior read only after the selected model matches again.
+	fixtures.exec("update topic_repositories set inspection_model='anthropicPremium' where topic_id='changed'")
 	expect(await loadPlannedEstimateCents()).toBe(500)
 	fixtures.exec("update inspections set finding_usage=null where id='cheap'")
 	expect(await loadPlannedEstimateCents()).toBe(1200)

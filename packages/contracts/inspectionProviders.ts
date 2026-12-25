@@ -1,10 +1,10 @@
 import { z } from "zod"
-import { type InspectionKind, type InspectionModel, inspectionKinds } from "./enums"
+import { type InspectionKind, type InspectionModel, inspectionKinds, inspectionModels } from "./enums"
 export const inspectionProviders = ["anthropic", "openai", "bedrock", "vertex"] as const
 export type InspectionProvider = (typeof inspectionProviders)[number]
 
 // a Security inspection's only platform model, Claude Opus
-export const SECURITY_INSPECTION_MODEL: InspectionModel = "anthropicStandard"
+export const SECURITY_INSPECTION_MODEL = "anthropicStandard" as const
 // the providers whose keys may run a Security inspection
 const securityInspectionProviders: readonly InspectionProvider[] = ["anthropic", "bedrock", "vertex"]
 // what an owner without Claude Opus on an allowed provider is told when they pick Security
@@ -25,6 +25,20 @@ export function inspectionOpusVersion(modelId?: string): "5-5" | "5-6" | undefin
 }
 
 /**
+ * Recognizes public receipt IDs without exposing private deployment suffixes.
+ */
+export function isPublicInspectionModelId(inspectionModelId: string): boolean {
+	if (inspectionModelId.length > 64) {
+		return false
+	}
+	return (
+		/^(?:gpt-\d+(?:\.\d+)?(?:o|-(?:astra|sol|mini|nano|pro|codex))?|o[1-9](?:-mini)?|claude-(?:opus|sonnet|haiku|fable)-\d+(?:-\d+)?)(?:-\d{8}|-\d{4}-\d\d-\d\d)?$/.test(
+			inspectionModelId,
+		) || /^(?:grok-4\.[67]|gemini-4-carbon|glm-5p3)$/.test(inspectionModelId)
+	)
+}
+
+/**
  * Returns the platform model a kind runs if none was chosen, Claude Opus for Security and the given default otherwise.
  */
 export function toDefaultInspectionModel(
@@ -35,10 +49,12 @@ export function toDefaultInspectionModel(
 }
 
 /**
- * Returns whether a kind may call a platform model. Only Security limits it.
+ * Returns whether an owner can select this released model for the kind.
  */
 export function isInspectionModelAllowed(inspectionKind: InspectionKind, inspectionModel: InspectionModel): boolean {
-	return inspectionKind !== "security" || inspectionModel === SECURITY_INSPECTION_MODEL
+	return inspectionKind === "security"
+		? inspectionModel === SECURITY_INSPECTION_MODEL
+		: inspectionModels.some((releasedInspectionModel) => releasedInspectionModel === inspectionModel)
 }
 
 /**

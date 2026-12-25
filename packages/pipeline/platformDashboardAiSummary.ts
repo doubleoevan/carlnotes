@@ -54,23 +54,33 @@ export function toPlatformDashboardFacts(
 /** Identifies the effective wording, including Carl's shared voice, before any random data fences are added. */
 export async function loadPlatformDashboardPrompt() {
 	// use the same identity for matching bundled and registry copies
-	const [source, carlWrittenVoiceBlock] = await Promise.all([
+	const [dashboardPrompt, carlWrittenVoiceBlock, summaryNamesBlock] = await Promise.all([
 		fetchPromptTemplate("write-platform-dashboard-ai-summary"),
 		loadPromptFragment("carl-written-voice"),
+		loadPromptFragment("dashboard-summary-names"),
 	])
-	const template = stripFrontmatter(source.template).trim()
-	const hash = new Bun.CryptoHasher("sha256").update(JSON.stringify([template, carlWrittenVoiceBlock])).digest("hex")
-	return { template, registryPrompt: source.registryPrompt, carlWrittenVoiceBlock, hash }
+	const promptTemplate = stripFrontmatter(dashboardPrompt.template).trim()
+	const promptHash = new Bun.CryptoHasher("sha256")
+		.update(JSON.stringify([promptTemplate, carlWrittenVoiceBlock, summaryNamesBlock]))
+		.digest("hex")
+	return {
+		template: promptTemplate,
+		registryPrompt: dashboardPrompt.registryPrompt,
+		carlWrittenVoiceBlock,
+		summaryNamesBlock,
+		hash: promptHash,
+	}
 }
 
 /** Writes one AI summary for each public selection in the window. */
 export async function writePlatformDashboardAiSummaries(
 	window: PlatformDashboardWindow,
 	facts: PlatformDashboardFacts,
-	source?: PlatformDashboardPrompt,
+	dashboardPrompt?: PlatformDashboardPrompt,
 ): Promise<Partial<Record<PlatformDashboardSelection, string>> | null> {
 	// fence everything that contains a title or location
-	const { template, registryPrompt, carlWrittenVoiceBlock } = source ?? (await loadPlatformDashboardPrompt())
+	const { template, registryPrompt, carlWrittenVoiceBlock, summaryNamesBlock } =
+		dashboardPrompt ?? (await loadPlatformDashboardPrompt())
 	const prompt = writePrompt(
 		template,
 		{ chartsBlock: JSON.stringify(facts.charts) },
@@ -80,6 +90,7 @@ export async function writePlatformDashboardAiSummaries(
 			selections: facts.charts.map(({ selection }) => selection).join(", "),
 			numbersBlock: facts.numbers.join("\n"),
 			carlWrittenVoiceBlock,
+			summaryNamesBlock,
 		},
 	)
 

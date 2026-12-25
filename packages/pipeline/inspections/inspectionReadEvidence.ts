@@ -35,6 +35,7 @@ type InspectionReadPlanInput = {
 	treeEntries?: ReadonlyArray<{ path: string }>
 	metrics?: Record<string, number>
 	signal?: AbortSignal
+	pinnedInspectionModel?: typeof inspectionRepositories.$inferSelect.inspectionModel | null
 	inspectionPayer?: "platform" | "customer"
 	topicId: string
 	inspectionKind: InspectionKind
@@ -153,27 +154,29 @@ export async function planInspectionRead(readPlanInput: InspectionReadPlanInput)
 
 	// load the repository's owner, last read and chosen model after the source read.
 	// the last read's map then stays out of memory while the source reader runs
-	const repositoryRow = await loadRepositoryWithBaseline(topicId)
+	const inspectionRepository = await loadInspectionRepositoryWithBaseline(topicId, readPlanInput.pinnedInspectionModel)
 
 	// use the last read only if it is usable on this map version and read the last inspected commit
-	const { decodedBaseline } = repositoryRow
+	const { decodedBaseline } = inspectionRepository
 	const matchingEvidence =
-		decodedBaseline.evidence?.commitSha === repositoryRow.inspectedCommitSha ? decodedBaseline.evidence : undefined
+		decodedBaseline.evidence?.commitSha === inspectionRepository.inspectedCommitSha
+			? decodedBaseline.evidence
+			: undefined
 	const previousReadEvidence =
 		matchingEvidence && !needsSyntaxBaseline(matchingEvidence, snapshotFiles.keys()) ? matchingEvidence : undefined
 	// Keep the prior identity for independent full-read reasons, never for reusing missing edges.
 	const isBaselineUnusable =
-		!previousReadEvidence && hasPreviousInspection(repositoryRow.inspectedCommitSha, decodedBaseline.state)
+		!previousReadEvidence && hasPreviousInspection(inspectionRepository.inspectedCommitSha, decodedBaseline.state)
 
 	// the payer and the rules identity, which for Quality covers the repository's rulebook
-	const inspectionPayer = readPlanInput.inspectionPayer ?? (await loadInspectionPayer(repositoryRow.ownerId))
+	const inspectionPayer = readPlanInput.inspectionPayer ?? (await loadInspectionPayer(inspectionRepository.ownerId))
 	const readRulesIdentity = readRules(inspectionKind, snapshotFiles)
 
 	// the model identity and the commits since the last read
 	const aiModelAlias =
 		inspectionPayer === "customer"
-			? await customerModelIdentity(repositoryRow.ownerId, inspectionKind)
-			: await readInspectionAliasIdentity(inspectionKind, repositoryRow.inspectionModel)
+			? await customerModelIdentity(inspectionRepository.ownerId, inspectionKind)
+			: await readInspectionAliasIdentity(inspectionKind, inspectionRepository.inspectionModel)
 	const comparison =
 		previousReadEvidence && previousReadEvidence.commitSha !== commitSha && repositoryReader.compareCommits
 			? await repositoryReader.compareCommits(repository, previousReadEvidence.commitSha, commitSha).catch(() => null)
@@ -195,7 +198,7 @@ export async function planInspectionRead(readPlanInput: InspectionReadPlanInput)
 		policyAdditions,
 		current: sourceRead.map,
 		unreadPaths,
-		first: !repositoryRow.inspectedCommitSha,
+		first: !inspectionRepository.inspectedCommitSha,
 		ownerFull,
 		selection: modulePathsHash,
 		alias: aiModelAlias,
@@ -228,7 +231,7 @@ export async function planInspectionRead(readPlanInput: InspectionReadPlanInput)
 }
 
 // the repository's owner, last inspected commit and chosen model, with its stored baseline decoded
-type RepositoryWithBaseline = Pick<
+type InspectionRepositoryWithBaseline = Pick<
 	typeof inspectionRepositories.$inferSelect,
 	"ownerId" | "inspectedCommitSha" | "inspectionModel"
 > & {
@@ -239,9 +242,12 @@ type RepositoryWithBaseline = Pick<
  * Loads the repository with its stored baseline decoded. A value that fails to decode never fails the read, and the
  * value as stored stays inside this function, so planning keeps only the decoded baseline in memory.
  */
-async function loadRepositoryWithBaseline(topicId: string): Promise<RepositoryWithBaseline> {
+async function loadInspectionRepositoryWithBaseline(
+	topicId: string,
+	pinnedInspectionModel: InspectionReadPlanInput["pinnedInspectionModel"],
+): Promise<InspectionRepositoryWithBaseline> {
 	// load the repository's row with its baseline as stored
-	const [repositoryRow] = await db
+	const [inspectionRepository] = await db
 		.select({
 			ownerId: inspectionRepositories.ownerId,
 			readBaseline: sql<unknown>`${inspectionRepositories.readBaseline}`,
@@ -250,12 +256,16 @@ async function loadRepositoryWithBaseline(topicId: string): Promise<RepositoryWi
 		})
 		.from(inspectionRepositories)
 		.where(eq(inspectionRepositories.topicId, topicId))
-	if (!repositoryRow) {
+	if (!inspectionRepository) {
 		throw new Error("Missing repository")
 	}
 	// keep the decoded baseline in place of the value as stored
-	const { readBaseline, ...repositoryFields } = repositoryRow
-	return { ...repositoryFields, decodedBaseline: decodeReadEvidence(readBaseline, topicId) }
+	const { readBaseline, ...repositoryFields } = inspectionRepository
+	return {
+		...repositoryFields,
+		inspectionModel: pinnedInspectionModel ?? repositoryFields.inspectionModel,
+		decodedBaseline: decodeReadEvidence(readBaseline, topicId),
+	}
 }
 
 // keep every field of the last read but the map. keep each file's hash in place of the map

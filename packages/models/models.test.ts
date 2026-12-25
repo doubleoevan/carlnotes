@@ -139,7 +139,8 @@ test("SDK generation, streaming, and embeddings send LiteLLM redaction on the wi
 
 test("inspectModel calls the kind's role alias at the proxy's Anthropic Messages route on the user's key, with redaction", async () => {
 	// capture the real request the Anthropic SDK sends through the module's LiteLLM fetch
-	const restoreEnv = saveEnvSettings(["LITELLM_BASE_URL", "LITELLM_MASTER_KEY"])
+	const restoreEnv = saveEnvSettings(["DEFAULT_INSPECTION_MODEL", "LITELLM_BASE_URL", "LITELLM_MASTER_KEY"])
+	delete Bun.env.DEFAULT_INSPECTION_MODEL
 	Bun.env.LITELLM_BASE_URL = "http://litellm.test"
 	Bun.env.LITELLM_MASTER_KEY = "master"
 	const requests: { url: string; aiModel: string; headers: Headers }[] = []
@@ -156,7 +157,7 @@ test("inspectModel calls the kind's role alias at the proxy's Anthropic Messages
 			id: "msg_1",
 			type: "message",
 			role: "assistant",
-			model: "claude-fable-5-2",
+			model: "claude-opus-5-6",
 			content: [{ type: "text", text: "hello" }],
 			stop_reason: "end_turn",
 			usage: { input_tokens: 1, output_tokens: 1 },
@@ -165,8 +166,8 @@ test("inspectModel calls the kind's role alias at the proxy's Anthropic Messages
 	try {
 		// one call on the performance kind's alias, and its full read's alias apart from it
 		const { client, aiModelAlias } = inspectModel("performance", "sk-user")
-		expect(aiModelAlias).toBe("health-inspection-performance")
-		expect(inspectModel("performance", "sk-user", "fullRead").aiModelAlias).toBe("health-inspection-performance-full")
+		expect(aiModelAlias).toBe("health-inspection-standard")
+		expect(inspectModel("performance", "sk-user", "fullRead").aiModelAlias).toBe("health-inspection-standard-full")
 		await client.messages.create({
 			model: aiModelAlias,
 			max_tokens: 16,
@@ -176,7 +177,7 @@ test("inspectModel calls the kind's role alias at the proxy's Anthropic Messages
 		// the call reached the proxy's /v1/messages on the user's key, never Anthropic, and asked for redaction
 		expect(requests).toHaveLength(1)
 		expect(requests[0]?.url).toBe("http://litellm.test/v1/messages")
-		expect(requests[0]?.aiModel).toBe("health-inspection-performance")
+		expect(requests[0]?.aiModel).toBe("health-inspection-standard")
 		expect(requests[0]?.headers.get("authorization")).toBe("Bearer sk-user")
 		expect(requests[0]?.headers.get("x-api-key")).toBeNull()
 		expect(requests[0]?.headers.get("x-litellm-enable-message-redaction")).toBe("true")
@@ -189,7 +190,8 @@ test("inspectModel calls the kind's role alias at the proxy's Anthropic Messages
 
 test("concurrent inspection activities keep the selected model for reads and nested calls, not for the script", async () => {
 	// simulate two Topics reaching the same worker together
-	const restoreEnv = saveEnvSettings(["LITELLM_BASE_URL", "LITELLM_MASTER_KEY"])
+	const restoreEnv = saveEnvSettings(["DEFAULT_INSPECTION_MODEL", "LITELLM_BASE_URL", "LITELLM_MASTER_KEY"])
+	delete Bun.env.DEFAULT_INSPECTION_MODEL
 	Bun.env.LITELLM_BASE_URL = "http://litellm.test"
 	Bun.env.LITELLM_MASTER_KEY = "master"
 	const load = spyOn(execution, "loadInspectionExecution").mockImplementation(async (id) => ({
@@ -207,10 +209,10 @@ test("concurrent inspection activities keep the selected model for reads and nes
 					expect(inspectModel("performance", undefined, "fullRead").aiModelAlias).toBe(`${aiModelAlias}-full`)
 					expect(inspectModel("quality", undefined, "incrementalRead").aiModelAlias).toBe(aiModelAlias)
 
-					// the script runs on the kind's default model, Claude Fable 5.2, with its fallback
+					// Keep the script on the default Opus route across both Topics.
 					const script = inspectionScriptModel()
-					expect(script.aiModelAlias).toBe("code-inspection-model")
-					expect(script.fallbackAiModelAlias).toBe("code-inspection-model-fallback")
+					expect(script.aiModelAlias).toBe("health-inspection-standard-full")
+					expect(script.fallbackAiModelAlias).toBeUndefined()
 
 					// a nested step keeps the activity's model
 					await withInspectionStep("architecture", async () => {
@@ -221,7 +223,7 @@ test("concurrent inspection activities keep the selected model for reads and nes
 				}),
 			),
 		)
-		expect(inspectModel("quality").aiModelAlias).toBe("health-inspection-quality")
+		expect(inspectModel("quality").aiModelAlias).toBe("health-inspection-standard")
 	} finally {
 		load.mockRestore()
 		restoreEnv()

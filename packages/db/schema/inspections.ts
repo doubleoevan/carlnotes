@@ -326,6 +326,8 @@ export const inspections = pgTable(
 		// Historical costs remain separate from the owner’s monthly budget.
 		isPlatformSponsored: boolean("uses_free_public_inspection_allowance").notNull().default(false),
 		inspectionPayer: text("inspection_payer").$type<"platform" | "customer">().notNull().default("platform"),
+		// keep the platform model chosen at the start even if the Topic changes
+		pinnedInspectionModel: text("platform_model", { enum: inspectionModels }),
 		provider: text("provider").$type<InspectionProvider>(),
 		providerModelId: encryptedText("provider_model_id"),
 		credentialVersion: integer("credential_version"),

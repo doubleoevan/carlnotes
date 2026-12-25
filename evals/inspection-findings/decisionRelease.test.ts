@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { InspectionModelAttempt } from "@carlnotes/contracts/inspectionModelCalls"
+import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
 import { completedDecisionReads, quoteDecisionRead } from "./decisionRelease"
 import type { FixtureReport } from "./evaluateInspectionFixture"
 import { createEvalSpendRecord, evalRound } from "./inspectionEvalSpend"
@@ -59,6 +60,80 @@ test("grade the discovery and judgment routes independently", () => {
 	expect(report([finder, { ...guidance, role: "recheck", modelId: finder.modelId }]).otherModelCallCount).toBe(1)
 	expect(report([finder, { ...finder, role: "guidance" }]).otherModelCallCount).toBe(1)
 	expect(report([finder, guidance]).decisionModels).toEqual({ guidance: ["claude-fable-5-2"] })
+})
+
+test("an eval without a model flag checks which model answered on the expected alias", () => {
+	const restoreEnvSettings = saveEnvSettings(["DEFAULT_INSPECTION_MODEL"])
+	try {
+		// Reject a different provider reply on a correctly configured Opus route.
+		delete Bun.env.DEFAULT_INSPECTION_MODEL
+		const fableReplyOnOpusRoute = {
+			role: "finder",
+			alias: "health-inspection-standard-full",
+			status: "succeeded",
+			modelId: "claude-fable-5-2",
+		} as InspectionModelAttempt
+		expect(
+			toInspectionModelCallReport({ inspectionKind: "performance", attempts: [fableReplyOnOpusRoute] })
+				.otherModelCallCount,
+		).toBe(1)
+		// Require proof of 6.2 when a platform override selects Astra.
+		Bun.env.DEFAULT_INSPECTION_MODEL = "openaiPremium"
+		const astraAttempt = {
+			...fableReplyOnOpusRoute,
+			alias: "health-inspection-openai-premium-full",
+			modelId: "gpt-6.2-astra",
+		}
+		expect(
+			toInspectionModelCallReport({ inspectionKind: "performance", attempts: [astraAttempt] }).otherModelCallCount,
+		).toBe(1)
+		expect(
+			toInspectionModelCallReport({
+				inspectionKind: "performance",
+				attempts: [{ ...astraAttempt, modelSource: "proxyReceipt" }],
+			}).otherModelCallCount,
+		).toBe(0)
+		// reject even a verified reply from the failed trial on the same alias
+		expect(
+			toInspectionModelCallReport({
+				inspectionKind: "performance",
+				attempts: [{ ...astraAttempt, modelId: "gpt-6.3-astra", modelSource: "provider" }],
+			}).otherModelCallCount,
+		).toBe(1)
+	} finally {
+		restoreEnvSettings()
+	}
+})
+
+test("only a confirmed retry of the same call clears a failed finder attempt", () => {
+	// Simulate a transport failure followed by a receipt for the same logical call.
+	const failedAttempt = {
+		inspectionId: "inspection",
+		logicalCallId: "first",
+		attempt: 1,
+		alias: "health-inspection-openai-premium-full",
+		role: "finder",
+		status: "failed",
+		modelId: "gpt-6.2-astra",
+	} as InspectionModelAttempt
+	// Confirm the deployed model on the successful second attempt.
+	const confirmedRetry = {
+		...failedAttempt,
+		attempt: 2,
+		status: "succeeded" as const,
+		modelSource: "provider" as const,
+	}
+	// Keep pending, unrelated, unconfirmed and off-model work outside the release gate.
+	const countOtherModelCalls = (...attempts: InspectionModelAttempt[]): number =>
+		toInspectionModelCallReport({ attempts, inspectionKind: "performance", inspectionModel: "openaiPremium" })
+			.otherModelCallCount
+	expect(countOtherModelCalls(failedAttempt, confirmedRetry)).toBe(0)
+	expect(countOtherModelCalls(failedAttempt)).toBe(1)
+	expect(countOtherModelCalls(failedAttempt, { ...confirmedRetry, logicalCallId: "other" })).toBe(1)
+	// Reject unconfirmed attempts and any conflicting response.
+	expect(countOtherModelCalls({ ...failedAttempt, status: "pending" }, confirmedRetry)).toBe(1)
+	expect(countOtherModelCalls({ ...failedAttempt, modelId: "other" }, confirmedRetry)).toBe(1)
+	expect(countOtherModelCalls(failedAttempt, { ...confirmedRetry, modelSource: "configured" })).toBe(2)
 })
 
 test("quote every changed judgment and keep both prior and target charges", () => {

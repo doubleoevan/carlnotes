@@ -208,10 +208,12 @@ export const scheduledInspectionFrequencies = ["monthly", "weekly"] as const
 export type ScheduledInspectionFrequency = (typeof scheduledInspectionFrequencies)[number]
 
 // the platform model selected when an inspection Topic is created
-export const inspectionModels = ["anthropicPremium", "anthropicStandard", "openaiPremium", "openaiStandard"] as const
-export type InspectionModel = (typeof inspectionModels)[number]
-// Claude Fable 5.2, the default model of every kind but Security if the server's DEFAULT_INSPECTION_MODEL names none
-export const DEFAULT_INSPECTION_MODEL: InspectionModel = "anthropicPremium"
+export const inspectionModels = ["anthropicStandard", "anthropicPremium", "openaiPremium", "openaiStandard"] as const
+export type ReleasedInspectionModel = (typeof inspectionModels)[number]
+// Keep fixture bindings out of the API, saved choices and implicit defaults until they qualify.
+export const inspectionEvalModels = [...inspectionModels, "gemini4Carbon", "grok4_7", "grok4_6", "glm5_3"] as const
+export type InspectionModel = (typeof inspectionEvalModels)[number]
+export const DEFAULT_INSPECTION_MODEL = "anthropicStandard" as const
 
 // what a Health Code Inspection reads a repository for. each kind names its own model, finding types, and frequency
 export const inspectionKinds = ["performance", "quality", "upgrades", "security"] as const

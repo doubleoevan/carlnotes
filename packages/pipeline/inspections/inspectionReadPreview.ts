@@ -32,6 +32,7 @@ import type { RepositoryMetadata, RepositoryReader } from "./repositoryReader"
 import { loadReadBillingIdentity, loadReadQuotes, saveReadQuotes, toReadQuotesKey } from "./storedReadQuotes"
 
 export type InspectionReadQuote = {
+	inspectionModel: PreviewRepository["inspectionModel"]
 	policyKey?: string
 	topicId: string
 	ownerId: string
@@ -253,6 +254,7 @@ async function defaultReadQuote(repository: PreviewRepository, ownerFull: boolea
 	const platformHoldCents = inspectionPayer === "customer" ? INSPECTION_RECORDING_RESERVATION_CENTS : reserved
 	return {
 		quote: {
+			inspectionModel,
 			topicId,
 			ownerFull,
 			ownerId,
@@ -287,6 +289,7 @@ async function estimateInspectionRead(
 
 	// plan the read that the finding pass would make
 	const plan = await planInspectionRead({
+		pinnedInspectionModel: inspectionModel,
 		reader,
 		topicId,
 		repository,
@@ -322,6 +325,7 @@ async function estimateInspectionRead(
 			)
 		}
 		return loadInspectionEstimateCents(topicId, db, {
+			inspectionModel,
 			mode: readMode,
 			bytes: readBytes,
 			alias: plan.aiModelAlias,
@@ -367,6 +371,7 @@ async function estimateInspectionRead(
 			plan.inspectionPayer === "customer" ? INSPECTION_RECORDING_RESERVATION_CENTS : reservedCents
 		return {
 			policyKey: inspectionPolicyKey(inspectionKind),
+			inspectionModel,
 			payer: plan.inspectionPayer,
 			platformHoldCents,
 			customerHoldCents: reservedCents - platformHoldCents,

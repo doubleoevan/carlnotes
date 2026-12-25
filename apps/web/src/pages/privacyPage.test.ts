@@ -3,6 +3,8 @@
 import { expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
+import { TRUST_SUBPROCESSORS } from "./subprocessors"
+import { TRUST_BODY } from "./trust"
 
 // the privacy page's source, whose markdown body is the policy
 const privacyPageSource = readFileSync(join(import.meta.dir, "PrivacyPage.tsx"), "utf8")
@@ -58,7 +60,7 @@ test("inspection disclosures distinguish the payer, Security chat, audio and pri
 	expect(privacyPageSource).toContain(
 		"every model call that reads your code, including chat, uses your account under your terms",
 	)
-	expect(privacyPageSource).toContain("Google Gemini still turns inspection episode scripts into audio")
+	expect(privacyPageSource).toContain("Google still turns inspection episode scripts into audio")
 	expect(privacyPageSource).toContain(
 		"finding titles, a link to the Topic, and the podcast episode's cover, title and link",
 	)
@@ -73,4 +75,30 @@ test("inspection retention and production access distinguish private inspections
 	expect(privacyPageSource).toContain("keep inspection findings until you delete the inspection")
 	expect(privacyPageSource).toContain("Production access is limited to the CarlNotes founder")
 	expect(privacyPageSource).toContain("CarlNotes admin tools can't open private inspections.")
+})
+
+test("Privacy and Trust agree on Inspection recipients, retention and training", () => {
+	const subprocessorNames = TRUST_SUBPROCESSORS.map(([subprocessorName]) => subprocessorName)
+	for (const providerName of ["Anthropic", "OpenAI", "Google", "Fireworks AI"] as const) {
+		expect(subprocessorNames).toContain(providerName)
+		expect(privacyPageSource).toContain("| " + providerName + " |")
+		expect(TRUST_BODY).toContain(providerName.split(" ")[0] as string)
+	}
+	// omit model trials from the published list of processors
+	expect(subprocessorNames.join(" ")).not.toMatch(/\b(?:Gemini|GLM|Grok|xAI)\b/i)
+	// Keep the account-only cache and abuse terms visible in both places.
+	for (const pageText of [TRUST_BODY, privacyPageSource]) {
+		for (const expectedText of [
+			"When CarlNotes pays",
+			"55 days",
+			"24 hours",
+			"30 days",
+			"general model training",
+			"abuse",
+			"GPT",
+		]) {
+			expect(pageText).toContain(expectedText)
+		}
+		expect(pageText).not.toMatch(/Kept briefly|Not kept|\b(?:Gemini|GLM|Grok|xAI)\b/i)
+	}
 })

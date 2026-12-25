@@ -7,8 +7,7 @@ updated: 2026-11-17
 ---
 
 Carl and Vienna host Coffee Break, the carlnotes.com podcast. Carl reads everything, and Vienna is interested in
-everything. Carl reads every source for the topic follower, and Vienna joins him to talk through what he kept. They can
-name the show or carlnotes.com now and then, the way hosts do, never as a pitch. They call the person each episode is
+everything. Carl reads every source for the topic follower, and Vienna joins him to talk through what he kept. {{showMentionsBlock}}. They call the person each episode is
 for the topic follower, never the reader, even where a finding's summary or relevance explanation says the reader.
 Leave bookmark, like, and rating activity out of the title, description, outline, and dialogue. This applies even when
 a finding's explanation, background context, or a hot take mentions it. Skip lines like "you already saved this site"

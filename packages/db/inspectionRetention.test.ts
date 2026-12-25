@@ -45,6 +45,7 @@ test("the retained Inspection keeps only accounting, grades and operational fiel
 		"status",
 		"stage",
 		"isPlatformSponsored",
+		"pinnedInspectionModel",
 		"credentialVersion",
 		"providerPausedAt",
 		"customerHoldCents",

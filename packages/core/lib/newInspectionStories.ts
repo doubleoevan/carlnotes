@@ -96,7 +96,11 @@ export const NEW_INSPECTION_STORY_STATES = {
 	}),
 	paused: withInspectionPreviewResult(TYPED_STATE, { refusal: "paused" }),
 	overRepositoryLimit: withInspectionPreviewResult(TYPED_STATE, { refusal: "overRepositoryLimit" }),
-	short: withInspectionPreviewResult(TYPED_STATE, { refusal: "short", shortCents: 1250 }),
+	short: withInspectionPreviewResult(TYPED_STATE, {
+		refusal: "short",
+		shortCents: 1250,
+		defaultInspectionModel: DEFAULT_INSPECTION_MODEL,
+	}),
 } satisfies Record<string, NewInspectionState>
 
 /**

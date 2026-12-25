@@ -11,18 +11,19 @@ import { toChatCompletionResponse } from "./chatCompletionTestFixtures"
 import { inspectionScriptCharge, withInspectionCalls } from "./inspectionModelCalls"
 import { retryAlternateInspectionRoute } from "./inspectionModelRouting"
 import { forgetLiteLLMModelPrices } from "./litellmProxy"
-import { ASTRA_PRICES, FABLE_PRICES, toModelInfoEntry } from "./modelPriceTestFixtures"
+import { ASTRA_PRICES, toModelInfoEntry } from "./modelPriceTestFixtures"
 import { inspectionScriptModel } from "./models"
 
-test("every inspection kind's podcast episode script is written by the script alias, with its fallback named", async () => {
+test("an explicit Fable script uses its dedicated alias and fallback", async () => {
 	// Leave the route change to the recording workflow after its retries.
-	const proxy = Bun.YAML.parse(await Bun.file("litellm-config.yaml").text()) as {
+	const proxyConfig = Bun.YAML.parse(await Bun.file("litellm-config.yaml").text()) as {
 		router_settings: { fallbacks?: unknown[] }
 	}
-	expect(proxy.router_settings.fallbacks ?? []).not.toContainEqual(
+	expect(proxyConfig.router_settings.fallbacks ?? []).not.toContainEqual(
 		expect.objectContaining({ "code-inspection-model": expect.anything() }),
 	)
-	const restoreEnv = saveEnvSettings(["LITELLM_BASE_URL", "LITELLM_MASTER_KEY"])
+	const restoreEnvSettings = saveEnvSettings(["DEFAULT_INSPECTION_MODEL", "LITELLM_BASE_URL", "LITELLM_MASTER_KEY"])
+	Bun.env.DEFAULT_INSPECTION_MODEL = "anthropicPremium"
 	Bun.env.LITELLM_BASE_URL = "http://litellm.test"
 	Bun.env.LITELLM_MASTER_KEY = "master"
 	try {
@@ -32,16 +33,16 @@ test("every inspection kind's podcast episode script is written by the script al
 		expect(fallbackAiModelAlias).toBe("code-inspection-model-fallback")
 		expect(typeof aiModel === "string" ? aiModel : aiModel.modelId).toBe("code-inspection-model")
 	} finally {
-		restoreEnv()
+		restoreEnvSettings()
 	}
 })
 
 test("retry a free script rejection within the activity only for pre-patch recordings", async () => {
 	// Record only the alternate requests sent after a free refusal.
-	const rejected = Object.assign(new Error("unavailable"), { freeRejection: true })
-	const aliases: string[] = []
-	const attempt = async (alias: string): Promise<Response> => {
-		aliases.push(alias)
+	const freeRejection = Object.assign(new Error("unavailable"), { freeRejection: true })
+	const requestedAliases: string[] = []
+	const sendScriptRequest = async (scriptAlias: string): Promise<Response> => {
+		requestedAliases.push(scriptAlias)
 		return Response.json({})
 	}
 	// Keep the new workflow in charge of its explicit fallback.
@@ -51,14 +52,18 @@ test("retry a free script rejection within the activity only for pre-patch recor
 		async () => {
 			const aiModelAlias = "code-inspection-model"
 			const fallbackAiModelAlias = "code-inspection-model-fallback"
-			await expect(retryAlternateInspectionRoute(rejected, "script", aiModelAlias, attempt)).rejects.toThrow(
-				"unavailable",
-			)
-			await retryAlternateInspectionRoute(rejected, "script", aiModelAlias, attempt, { fallbackAiModelAlias })
-			expect(aliases).toEqual(["code-inspection-model-fallback"])
-			// Preserve the compatible tier when the old route lacked a dedicated alternate.
-			await retryAlternateInspectionRoute(rejected, "script", aiModelAlias, attempt, {})
-			expect(aliases.at(-1)).toBe("health-inspection-standard-full")
+			await expect(
+				retryAlternateInspectionRoute(freeRejection, "script", aiModelAlias, sendScriptRequest),
+			).rejects.toThrow("unavailable")
+			await retryAlternateInspectionRoute(freeRejection, "script", aiModelAlias, sendScriptRequest, {
+				fallbackAiModelAlias,
+			})
+			expect(requestedAliases).toEqual(["code-inspection-model-fallback"])
+			// Stop when a legacy writer has no alternate on its own provider.
+			await expect(
+				retryAlternateInspectionRoute(freeRejection, "script", aiModelAlias, sendScriptRequest, {}),
+			).rejects.toThrow("unavailable")
+			expect(requestedAliases).toHaveLength(1)
 		},
 		async () => {},
 		{ inspectionKind: "performance", inspectionModel: "anthropicPremium" },
@@ -67,7 +72,7 @@ test("retry a free script rejection within the activity only for pre-patch recor
 
 test("keep the explicit fallback on the script provider and Security on Opus", async () => {
 	// Resolve each script route without dispatching a model call.
-	const restoreEnv = saveEnvSettings(["DEFAULT_INSPECTION_MODEL", "LITELLM_BASE_URL", "LITELLM_MASTER_KEY"])
+	const restoreEnvSettings = saveEnvSettings(["DEFAULT_INSPECTION_MODEL", "LITELLM_BASE_URL", "LITELLM_MASTER_KEY"])
 	Bun.env.LITELLM_BASE_URL = "http://litellm.test"
 	Bun.env.LITELLM_MASTER_KEY = "master"
 	try {
@@ -104,7 +109,7 @@ test("keep the explicit fallback on the script provider and Security on Opus", a
 			{ inspectionKind: "security", inspectionModel: "anthropicStandard" },
 		)
 	} finally {
-		restoreEnv()
+		restoreEnvSettings()
 	}
 })
 
@@ -117,8 +122,15 @@ const OWN_KEY_RATES = {
 }
 
 test("an Inspection the platform pays for on GPT-6.2 Astra writes its script on the kind's default model", async () => {
-	// the proxy lists the script alias on Claude Fable 5.2 and the premium OpenAI route on GPT-6.2 Astra
-	const restoreEnv = saveEnvSettings(["LITELLM_BASE_URL", "LITELLM_MASTER_KEY"])
+	// the proxy lists the script alias on Claude Opus 5.6 and the premium OpenAI route on GPT-6.2 Astra
+	const opusTokenPrices = {
+		inputCostPerToken: 0.000004,
+		cacheReadInputTokenCost: 0.0000002,
+		cacheCreationInputTokenCost: 0.000005,
+		outputCostPerToken: 0.00002,
+	}
+	const restoreEnvSettings = saveEnvSettings(["DEFAULT_INSPECTION_MODEL", "LITELLM_BASE_URL", "LITELLM_MASTER_KEY"])
+	delete Bun.env.DEFAULT_INSPECTION_MODEL
 	Bun.env.LITELLM_BASE_URL = "http://litellm.test"
 	Bun.env.LITELLM_MASTER_KEY = "master"
 	forgetLiteLLMModelPrices()
@@ -132,9 +144,9 @@ test("an Inspection the platform pays for on GPT-6.2 Astra writes its script on 
 			return Response.json({
 				data: [
 					toModelInfoEntry({
-						alias: "code-inspection-model",
-						prices: FABLE_PRICES,
-						model: "anthropic/claude-fable-5-2",
+						alias: "health-inspection-standard-full",
+						prices: opusTokenPrices,
+						model: "anthropic/claude-opus-5-6",
 					}),
 					toModelInfoEntry({
 						alias: "health-inspection-openai-premium-full",
@@ -154,7 +166,7 @@ test("an Inspection the platform pays for on GPT-6.2 Astra writes its script on 
 			"outline",
 			async () => {
 				const script = inspectionScriptModel()
-				expect(script.aiModelAlias).toBe("code-inspection-model")
+				expect(script.aiModelAlias).toBe("health-inspection-standard-full")
 				await generateText({ model: script.aiModel, prompt: "outline" })
 			},
 			async (attemptRow) => {
@@ -163,29 +175,29 @@ test("an Inspection the platform pays for on GPT-6.2 Astra writes its script on 
 			{ inspectionKind: "performance", inspectionModel: "openaiPremium" },
 		)
 
-		// the one call asks for the script alias, and its spend row holds Fable's prices and the cost at them
-		expect(requestedAliases).toEqual(["code-inspection-model"])
+		// the one call asks for the script alias, and its spend row holds Opus’s prices and the cost at them
+		expect(requestedAliases).toEqual(["health-inspection-standard-full"])
 		expect(attemptRows.at(-1)).toMatchObject({
-			alias: "code-inspection-model",
+			alias: "health-inspection-standard-full",
 			payer: "platform",
 			status: "succeeded",
-			modelId: "claude-fable-5-2",
+			modelId: "claude-opus-5-6",
 		})
 		expect(attemptRows.at(-1)?.costDollars).toBeCloseTo(
-			120 * FABLE_PRICES.inputCostPerToken + 6 * FABLE_PRICES.outputCostPerToken,
+			120 * opusTokenPrices.inputCostPerToken + 6 * opusTokenPrices.outputCostPerToken,
 			12,
 		)
 	} finally {
 		// the fetch, the prices, and the env put back
 		fetchSpy.mockRestore()
 		forgetLiteLLMModelPrices()
-		restoreEnv()
+		restoreEnvSettings()
 	}
 })
 
 test("an own-key OpenAI Inspection writes its script on the customer's model at the grant's rates", async () => {
 	// a customer-paid Quality Inspection whose grant names GPT-6.2 Astra on the owner's OpenAI key
-	const restoreEnv = saveEnvSettings(["LITELLM_BASE_URL", "LITELLM_MASTER_KEY"])
+	const restoreEnvSettings = saveEnvSettings(["LITELLM_BASE_URL", "LITELLM_MASTER_KEY"])
 	Bun.env.LITELLM_BASE_URL = "http://litellm.test"
 	Bun.env.LITELLM_MASTER_KEY = "master"
 	const openaiGrant = {
@@ -242,6 +254,6 @@ test("an own-key OpenAI Inspection writes its script on the customer's model at 
 		saveSpy.mockRestore()
 		adapterSpy.mockRestore()
 		fetchSpy.mockRestore()
-		restoreEnv()
+		restoreEnvSettings()
 	}
 })

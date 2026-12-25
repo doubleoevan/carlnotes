@@ -31,17 +31,24 @@ export async function loadPodcastEpisodeSegmentBlocks(goodbyeOpening: string): P
 	podcastAudienceBlock: string
 	podcastSpeechBlock: string
 	goodbyeOpening: string
+	segmentInstructionsBlock: string
+	segmentMaterialBlock: string
 	podcastSignOffBlock: string
 }> {
-	const [podcastAudienceBlock, podcastSpeechBlock, signOff] = await Promise.all([
-		loadPromptFragment("podcast-episode-audience"),
-		loadPromptFragment("podcast-episode-speech"),
-		fetchPromptTemplate("podcast-episode-sign-off"),
-	])
+	const [podcastAudienceBlock, podcastSpeechBlock, signOff, segmentMaterialBlock, segmentInstructionsBlock] =
+		await Promise.all([
+			loadPromptFragment("podcast-episode-audience"),
+			loadPromptFragment("podcast-episode-speech"),
+			fetchPromptTemplate("podcast-episode-sign-off"),
+			loadPromptFragment("podcast-segment-material"),
+			loadPromptFragment("podcast-segment-instructions"),
+		])
 	return {
 		podcastAudienceBlock,
 		podcastSpeechBlock,
 		goodbyeOpening,
+		segmentMaterialBlock,
+		segmentInstructionsBlock,
 		podcastSignOffBlock: writePrompt(signOff.template, {}, { goodbyeOpening }),
 	}
 }

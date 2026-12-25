@@ -324,6 +324,13 @@ its model in parentheses. With no model line the table SHALL be absent.
 - **WHEN** the table holds no row for the finding's inspection kind, case, and fix effort
 - **THEN** the dialog shows no model table and no heading
 
+#### Scenario: A model recommendation is read after rollout
+
+- **WHEN** a member opens a Fix Prompt on web or mobile
+- **THEN** show GPT-6.2 Astra for the default large Performance Codex recommendation
+- **AND** read the current stored rows, respecting admin changes and keeping Security limited to Claude recommendations
+- **AND** leave GPT-6.2 Sol and all other unaffected recommendations unchanged
+
 ### Requirement: The copy control copies the Fix Prompt text alone
 
 The copy control SHALL copy the chosen format's text and nothing else: not the commit line and not the model table. It

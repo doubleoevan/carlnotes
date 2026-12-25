@@ -73,20 +73,21 @@ export const OUTLINE = {
 	chapterTitles: ["The orders loop", "Every search sorts everything"],
 }
 
-// the script alias at Claude Fable 5.2's prices and its fallback at Claude Opus 5.5's, as the proxy's /model/info lists
-// them
+// Use Opus prices for the default writer and Fable’s backup route.
 const SCRIPT_MODEL_INFO = {
 	data: [
 		toModelInfoEntry({ alias: "code-inspection-model", prices: FABLE_PRICES }),
-		{
-			model_name: "code-inspection-model-fallback",
-			model_info: {
-				input_cost_per_token: 0.000004,
-				cache_read_input_token_cost: 0.0000002,
-				cache_creation_input_token_cost: 0.000005,
-				output_cost_per_token: 0.00002,
-			},
-		},
+		...["health-inspection-standard-full", "code-inspection-model-fallback"].map((aiModelAlias) =>
+			toModelInfoEntry({
+				alias: aiModelAlias,
+				prices: {
+					inputCostPerToken: 0.000004,
+					cacheReadInputTokenCost: 0.0000002,
+					cacheCreationInputTokenCost: 0.000005,
+					outputCostPerToken: 0.00002,
+				},
+			}),
+		),
 	],
 }
 
@@ -117,7 +118,13 @@ export async function sendStubbedScriptCall<Result>(
 	transientFailures = 0,
 ): Promise<Result> {
 	// the proxy's url and key, and a fresh price read
-	const restoreEnv = saveEnvSettings(["LITELLM_BASE_URL", "LITELLM_MASTER_KEY"])
+	const restoreEnvSettings = saveEnvSettings(["LITELLM_BASE_URL", "LITELLM_MASTER_KEY", "DEFAULT_INSPECTION_MODEL"])
+	// Exercise both the Fable override and the production default.
+	if (servedAlias.startsWith("code-inspection-model")) {
+		Bun.env.DEFAULT_INSPECTION_MODEL = "anthropicPremium"
+	} else {
+		delete Bun.env.DEFAULT_INSPECTION_MODEL
+	}
 	Bun.env.LITELLM_BASE_URL = "http://litellm.test"
 	Bun.env.LITELLM_MASTER_KEY = "master"
 	forgetLiteLLMModelPrices()
@@ -152,6 +159,6 @@ export async function sendStubbedScriptCall<Result>(
 		// the fetch, the prices, and the env put back
 		fetchSpy.mockRestore()
 		forgetLiteLLMModelPrices()
-		restoreEnv()
+		restoreEnvSettings()
 	}
 }

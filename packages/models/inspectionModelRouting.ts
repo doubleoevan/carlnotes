@@ -1,6 +1,10 @@
-import type { InspectionKind, InspectionModel } from "@carlnotes/contracts/enums"
+import { type InspectionKind, type InspectionModel, inspectionModels } from "@carlnotes/contracts/enums"
 import type { InspectionModelAttempt } from "@carlnotes/contracts/inspectionModelCalls"
-import { type InspectionRole, inspectionProviderPause } from "@carlnotes/contracts/inspectionProviders"
+import {
+	type InspectionRole,
+	inspectionProviderPause,
+	isPublicInspectionModelId,
+} from "@carlnotes/contracts/inspectionProviders"
 import { pauseInspectionProvider } from "@carlnotes/db/inspectionExecution"
 import { countInspectionMetric } from "@carlnotes/server/inspectionRetry"
 import { type InspectionCallContext, inspectionCallContext } from "./inspectionCallContext"
@@ -50,29 +54,29 @@ export async function reserveVerificationCost(
  * Records the alternate model family without exposing deployment names.
  */
 export function recordInspectionFallbackModel(
-	attempt: InspectionModelAttempt,
+	inspectionModelAttempt: InspectionModelAttempt,
 	primaryAiModelAlias: string,
 	servingAiModelAlias: string,
 ): void {
 	if (
 		primaryAiModelAlias === servingAiModelAlias &&
-		(attempt.payer === "customer" || attempt.alias === primaryAiModelAlias)
+		(inspectionModelAttempt.payer === "customer" || inspectionModelAttempt.alias === primaryAiModelAlias)
 	) {
 		return
 	}
 	// Use the confirmed role when the serving ID is unavailable.
-	const servingModelId = attempt.modelId?.toLowerCase() ?? ""
-	if (servingModelId.includes("opus") || servingAiModelAlias.startsWith("health-inspection-standard")) {
+	const servingAiModelId = inspectionModelAttempt.modelId?.toLowerCase() ?? ""
+	if (servingAiModelId.includes("opus") || servingAiModelAlias.startsWith("health-inspection-standard")) {
 		countInspectionMetric("fallbackOpus")
 	} else if (
-		servingModelId.includes("fable") ||
+		servingAiModelId.includes("fable") ||
 		servingAiModelAlias.startsWith("health-inspection-performance") ||
 		servingAiModelAlias.startsWith("health-inspection-quality")
 	) {
 		// Keep provider deployment names private.
 		countInspectionMetric("fallbackFable")
-	} else if (/^(gpt-|o[1-9]|claude-)[a-z0-9_.-]{1,64}$/.test(servingModelId)) {
-		countInspectionMetric(`fallbackModel_${servingModelId}`)
+	} else if (isPublicInspectionModelId(servingAiModelId)) {
+		countInspectionMetric(`fallbackModel_${servingAiModelId}`)
 	}
 }
 
@@ -80,15 +84,17 @@ export function recordInspectionFallbackModel(
  * Replaces the requested model before calculating the new dispatch hold.
  */
 export async function toReroutedInspectionRequest(
-	alias: string,
+	aiModelAlias: string,
 	input: RequestInfo | URL,
 	init?: RequestInit,
 ): Promise<RequestInit> {
-	const body = init?.body ?? (input instanceof Request ? input.clone().body : null)
-	const requestBody = (await new Response(body).json()) as Record<string, unknown>
-	const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined))
-	headers.delete("content-length")
-	return { ...init, headers, body: JSON.stringify({ ...requestBody, model: alias }) }
+	// read the original payload from the request or its options
+	const rawRequestBody = init?.body ?? (input instanceof Request ? input.clone().body : null)
+	const requestBody = (await new Response(rawRequestBody).json()) as Record<string, unknown>
+	// let the client recalculate the length after the model changes
+	const requestHeaders = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined))
+	requestHeaders.delete("content-length")
+	return { ...init, headers: requestHeaders, body: JSON.stringify({ ...requestBody, model: aiModelAlias }) }
 }
 
 /**
@@ -96,9 +102,9 @@ export async function toReroutedInspectionRequest(
  */
 export async function retryAlternateInspectionRoute(
 	error: unknown,
-	role: InspectionRole,
+	inspectionRole: InspectionRole,
 	primaryAiModelAlias: string,
-	attempt: (alias: string) => Promise<Response>,
+	sendInspectionRequest: (aiModelAlias: string) => Promise<Response>,
 	legacyScriptRoute?: { fallbackAiModelAlias?: string },
 ): Promise<Response> {
 	const callContext = inspectionCallContext.getStore()
@@ -111,30 +117,30 @@ export async function retryAlternateInspectionRoute(
 		if (isDecisionCall) {
 			return pauseRejectedProvider(callContext.inspectionId, error)
 		}
-		return retryCustomerModel(callContext.inspectionId, error, attempt)
+		return retryCustomerModel(callContext.inspectionId, error, sendInspectionRequest)
 	}
 	// Keep the in-activity fallback for recordings whose history predates explicit route selection.
-	if (isDecisionCall || (role === "script" && !legacyScriptRoute)) {
+	if (isDecisionCall || (inspectionRole === "script" && !legacyScriptRoute?.fallbackAiModelAlias)) {
 		throw error
 	}
 	// Retry a different deployment or tier within the chosen provider.
-	const alternateAiModelAlias =
+	const fallbackAiModelAlias =
 		legacyScriptRoute?.fallbackAiModelAlias ??
-		(await alternateRoute(callContext.inspectionKind, callContext.inspectionModel, role))
-	if (alternateAiModelAlias === primaryAiModelAlias) {
+		(await toFallbackAiModelAlias(callContext.inspectionKind, callContext.inspectionModel, inspectionRole))
+	if (!fallbackAiModelAlias || fallbackAiModelAlias === primaryAiModelAlias) {
 		throw error
 	}
-	return attempt(alternateAiModelAlias)
+	return sendInspectionRequest(fallbackAiModelAlias)
 }
 
 // Try only a verified model on the original customer provider.
 async function retryCustomerModel(
 	inspectionId: string,
 	error: unknown,
-	attempt: (alias: string) => Promise<Response>,
+	sendInspectionRequest: (aiModelAlias: string) => Promise<Response>,
 ): Promise<Response> {
 	try {
-		return await attempt("customer-alternate")
+		return await sendInspectionRequest("customer-alternate")
 	} catch (failure) {
 		// Preserve pending receipts across pauses.
 		if ((failure as { freeRejection?: boolean })?.freeRejection || String(failure).includes("provider unavailable")) {
@@ -152,23 +158,46 @@ async function pauseRejectedProvider(inspectionId: string, error: unknown): Prom
 	throw new Error("Inspection provider paused")
 }
 
-// Keep tier changes within the original provider.
-export const alternateModels: Record<InspectionModel, InspectionModel> = {
+// retry only within the selected provider
+const fallbackInspectionModels: Partial<Record<InspectionModel, InspectionModel>> = {
 	anthropicStandard: "anthropicPremium",
 	anthropicPremium: "anthropicStandard",
 	openaiStandard: "openaiPremium",
 	openaiPremium: "openaiStandard",
+	grok4_7: "grok4_6",
+	grok4_6: "grok4_7",
 }
 
-async function alternateRoute(
+/** Returns a fallback only when both models are available from the same provider. */
+export function toFallbackInspectionModel(
+	inspectionModel: InspectionModel,
+	releasedInspectionModels: readonly InspectionModel[] = inspectionModels,
+): InspectionModel | undefined {
+	const fallbackInspectionModel = fallbackInspectionModels[inspectionModel]
+	return fallbackInspectionModel &&
+		releasedInspectionModels.includes(inspectionModel) &&
+		releasedInspectionModels.includes(fallbackInspectionModel)
+		? fallbackInspectionModel
+		: undefined
+}
+
+async function toFallbackAiModelAlias(
 	inspectionKind: InspectionKind,
 	inspectionModel: InspectionModel,
-	role: InspectionRole,
-): Promise<string> {
+	inspectionRole: InspectionRole,
+): Promise<string | undefined> {
 	if (inspectionKind === "security") {
 		return "health-inspection-standard-full"
 	}
+	const fallbackInspectionModel = toFallbackInspectionModel(inspectionModel)
+	if (!fallbackInspectionModel) {
+		return undefined
+	}
+	// keep the requested role when switching models
 	const { toInspectionModelAliases } = await import("./inspectionModelAliases")
-	const modelAliases = toInspectionModelAliases(inspectionKind, alternateModels[inspectionModel])
-	return modelAliases[role === "script" ? "fullRead" : role === "findingTitles" ? "inspection" : role]
+	const fallbackAliases = toInspectionModelAliases(inspectionKind, fallbackInspectionModel)
+	if (inspectionRole === "script") {
+		return fallbackAliases.fullRead
+	}
+	return fallbackAliases[inspectionRole === "findingTitles" ? "inspectionFindingTitles" : inspectionRole]
 }

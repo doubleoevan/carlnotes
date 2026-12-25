@@ -198,17 +198,20 @@ export async function buildInspectionFindingRecheckPrompt({
 		inspectionHotPathBlock,
 		performanceControlsBlock,
 		performanceSeverityBlock,
+		recheckEvidenceBlock,
 	] = await Promise.all([
 		fetchPromptTemplate(inspectionKind === "security" ? "inspection-security-recheck" : "inspection-finding-recheck"),
 		loadPromptFragment("inspection-hot-path"),
 		loadPerformanceControlsBlock(inspectionKind),
 		inspectionKind === "security" ? "" : loadPromptFragment("inspection-performance-severity"),
+		loadPromptFragment("inspection-recheck-evidence"),
 	])
 	const untrustedValues = { finding: findingText.join("\n"), symbolLines: symbolLines.text || "none" }
 	const prompt = writePrompt(template, untrustedValues, {
 		inspectionHotPathBlock,
 		performanceControlsBlock,
 		performanceSeverityBlock,
+		recheckEvidenceBlock,
 		inspectionKindName: INSPECTION_KIND_NAMES[inspectionKind],
 	})
 	return { prompt, name, registryPrompt }

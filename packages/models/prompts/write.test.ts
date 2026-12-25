@@ -77,14 +77,19 @@ const TRUSTED_SENTENCE_FRAGMENT_NAMES = new Set([
 
 // every template keeps its untrusted inputs below the instructions and closes with the app's own restatement
 test("every prompt template ends with app-authored text, not an interpolated value", () => {
+	const recheckEvidenceBlock = FALLBACK_PROMPT_TEMPLATES["inspection-recheck-evidence"]
+	expect(recheckEvidenceBlock).not.toContain("{{")
 	const promptTemplates = Object.entries(FALLBACK_PROMPT_TEMPLATES).filter(
-		([name]) => !TRUSTED_SENTENCE_FRAGMENT_NAMES.has(name),
+		([promptName]) => !TRUSTED_SENTENCE_FRAGMENT_NAMES.has(promptName),
 	)
-	for (const [name, template] of promptTemplates) {
-		// the body's last non-empty line is the restatement, so the model reads our words last
-		const bodyLines = template.trim().split("\n")
-		const lastLine = bodyLines.filter((line) => line.trim().length > 0).at(-1) ?? ""
-		expect(lastLine, `${name} must restate the task after its last untrusted block`).not.toContain("{{")
+	for (const [promptName, promptTemplate] of promptTemplates) {
+		// Expand only the fixed recheck sentence before checking the final instruction.
+		const promptLines = promptTemplate
+			.replace("{{recheckEvidenceBlock}}", recheckEvidenceBlock.trim())
+			.trim()
+			.split("\n")
+		const lastPromptLine = promptLines.filter((promptLine) => promptLine.trim().length > 0).at(-1) ?? ""
+		expect(lastPromptLine, `${promptName} must restate the task after its last untrusted block`).not.toContain("{{")
 	}
 })
 

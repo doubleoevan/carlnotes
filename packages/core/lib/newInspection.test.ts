@@ -20,11 +20,17 @@ import { toPickerModules, toPickerTotal, withToggledModule } from "./newInspecti
 import { MODULES, PREVIEW, PREVIEWED_STATE } from "./newInspectionTestFixtures"
 
 test.each(["performance", "quality", "upgrades"] as const)(
-	"%s starts on Fable and keeps an explicit Opus or Fable choice",
+	"%s starts on Opus and keeps an explicit Opus or Fable choice",
 	(inspectionKind) => {
 		// Verify both clients' first render and their retained selection after repricing.
 		const dialogState = { ...PREVIEWED_STATE, inspectionKind, inspectionModel: undefined }
-		expect(toInspectionModelField(dialogState).value).toBe("anthropicPremium")
+		expect(toInspectionModelField(dialogState).value).toBe("anthropicStandard")
+		expect(toInspectionModelOptions(inspectionKind).map((modelOption) => modelOption.value)).toEqual([
+			"anthropicStandard",
+			"anthropicPremium",
+			"openaiPremium",
+			"openaiStandard",
+		])
 		// Keep saved choices enabled when repricing.
 		for (const inspectionModelChoice of ["anthropicStandard", "anthropicPremium"] as const) {
 			const selected = withInspectionModel(dialogState, inspectionModelChoice)
@@ -40,12 +46,24 @@ test.each(["performance", "quality", "upgrades"] as const)(
 	},
 )
 
+test("a legacy preview without a default keeps the Fable choice the server will use", () => {
+	// Distinguish a new draft from a response sent before the API named its default.
+	expect(toInspectionModelField(EMPTY_NEW_INSPECTION).value).toBe("anthropicStandard")
+	const legacyPreview = { ...PREVIEW, defaultInspectionModel: undefined }
+	const legacyState = withInspectionPreviewResult(EMPTY_NEW_INSPECTION, legacyPreview)
+	expect(toInspectionModelField(legacyState).value).toBe("anthropicPremium")
+	expect(toInspectionPreviewPayload(legacyState).inspectionModel).toBeUndefined()
+	// Use the latest refusal even when the dialog still holds an older preview.
+	const legacyRefusal = withInspectionPreviewResult(PREVIEWED_STATE, { refusal: "short", shortCents: 10 })
+	expect(toInspectionModelField(legacyRefusal).value).toBe("anthropicPremium")
+})
+
 test("a server whose default is Claude Opus starts the picker on Opus and estimates a Fable pick as the server does", () => {
 	// a preview of 3.0 MB that the server estimated on its default, Claude Opus
 	const opusPreview = {
 		...PREVIEW,
 		inspectableBytes: 3_000_000,
-		estimateCents: 8044,
+		estimateCents: 9081,
 		defaultInspectionModel: "anthropicStandard",
 	} as const
 	const opusState = withInspectionPreviewResult(PREVIEWED_STATE, opusPreview)
@@ -64,25 +82,29 @@ test("a server whose default is Claude Opus starts the picker on Opus and estima
 
 test("the AI model reprices a measured selection and sends that price on Start", () => {
 	// the same measured snapshot and title survive each switch
-	const preview = { ...PREVIEW, commitSha: "abc1234" }
-	const initial = withInspectionPreviewResult(PREVIEWED_STATE, preview)
-	const options = toInspectionModelOptions("performance")
-	expect(options.map(({ label }) => label)).toEqual([
-		"Claude Fable 5.2",
+	const inspectionPreview = { ...PREVIEW, commitSha: "abc1234" }
+	const initialInspectionState = withInspectionPreviewResult(PREVIEWED_STATE, inspectionPreview)
+	const inspectionModelOptions = toInspectionModelOptions("performance")
+	expect(inspectionModelOptions.map((modelOption) => modelOption.label)).toEqual([
 		"Claude Opus 5.6",
+		"Claude Fable 5.2",
 		"GPT-6.2 Astra",
 		"GPT-6.2 Sol",
 	])
-	for (const [index, { value, isDisabled }] of options.entries()) {
-		const state = withInspectionModel(initial, value)
-		// the OpenAI models price the 16,912,000 bytes past 272K prompt tokens at their long-context ratios
-		const expectedEstimateCents = [91082, 45809, 175659, 44316][index]
+	for (const [optionIndex, { value: inspectionModel, isDisabled }] of inspectionModelOptions.entries()) {
+		const updatedInspectionState = withInspectionModel(initialInspectionState, inspectionModel)
+		// Price each subject at the chosen reader’s rates.
+		const expectedEstimateCents = [53395, 90825, 193873, 48678][optionIndex]
 		expect(isDisabled).toBe(false)
-		expect(state.inspectionPreview?.estimateCents).toBe(expectedEstimateCents)
+		expect(updatedInspectionState.inspectionPreview?.estimateCents).toBe(expectedEstimateCents)
 		expect(
-			toInspectionCreatePayload({ state, settings: DEFAULT_NEW_INSPECTION_SETTINGS, initialTeam: undefined }),
+			toInspectionCreatePayload({
+				state: updatedInspectionState,
+				settings: DEFAULT_NEW_INSPECTION_SETTINGS,
+				initialTeam: undefined,
+			}),
 		).toMatchObject({
-			inspectionModel: value,
+			inspectionModel,
 			expectedEstimateCents,
 			expectedCommitSha: "abc1234",
 			expectedInspectionPayer: "platform",

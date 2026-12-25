@@ -139,7 +139,7 @@ function toPinnedRun(inspectionKind: "security" | "performance") {
 		version: 3,
 		status: "running",
 		paused: null,
-		inspectionModel: "anthropicStandard",
+		topicInspectionModel: "anthropicStandard",
 	}
 }
 
@@ -256,24 +256,40 @@ test("another kind's run that loses its grant fails as before, with no provider 
 	expect(toTableUpdates(sentQueries, "inspections")).toEqual([])
 })
 
-test("a platform run with no pinned model runs the environment's default model, and a pinned Fable stays on Fable", async () => {
-	// development's default, Claude Opus
+test("a platform execution prefers its pin, then the Topic, then the environment", async () => {
+	// use three distinct readers so each level has a visible effect
 	stubConnectionPool()
 	const restoreEnvSettings = saveEnvSettings(["DEFAULT_INSPECTION_MODEL"])
-	Bun.env.DEFAULT_INSPECTION_MODEL = "anthropicStandard"
+	Bun.env.DEFAULT_INSPECTION_MODEL = "openaiStandard"
 	try {
 		// a platform-paid Performance run pinned to the given model or to none
-		const toPlatformRunHandle = (inspectionModel: InspectionModel | null): DbHandle =>
+		const toPlatformInspectionHandle = (
+			pinnedInspectionModel: InspectionModel | null,
+			topicInspectionModel: InspectionModel | null = "anthropicStandard",
+		): DbHandle =>
 			toHandle([
-				[{ ...toPinnedRun("performance"), inspectionPayer: "platform", inspectionModel }],
+				[
+					{
+						...toPinnedRun("performance"),
+						inspectionPayer: "platform",
+						pinnedInspectionModel,
+						topicInspectionModel,
+					},
+				],
 				[{ inspectionPayer: "platform" }],
 			])
 
 		// the unpinned run takes the default, and the run pinned to Claude Fable keeps Fable
-		const unpinnedExecution = await loadInspectionExecution("inspection-1", toPlatformRunHandle(null))
-		expect(unpinnedExecution.inspectionModel).toBe("anthropicStandard")
-		const fableExecution = await loadInspectionExecution("inspection-1", toPlatformRunHandle("anthropicPremium"))
-		expect(fableExecution.inspectionModel).toBe("anthropicPremium")
+		const defaultInspection = await loadInspectionExecution("inspection-1", toPlatformInspectionHandle(null, null))
+		expect(defaultInspection.inspectionModel).toBe("openaiStandard")
+		const unpinnedInspection = await loadInspectionExecution("inspection-1", toPlatformInspectionHandle(null))
+		expect(unpinnedInspection.inspectionModel).toBe("anthropicStandard")
+		// Prefer the execution pin even if both current settings differ.
+		const fableInspection = await loadInspectionExecution(
+			"inspection-1",
+			toPlatformInspectionHandle("anthropicPremium"),
+		)
+		expect(fableInspection.inspectionModel).toBe("anthropicPremium")
 	} finally {
 		restoreEnvSettings()
 	}

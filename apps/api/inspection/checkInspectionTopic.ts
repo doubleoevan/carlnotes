@@ -1,5 +1,5 @@
 // Every preview checks repository access and size. The dialog can estimate before a plan upgrade.
-import { type InspectionKind, type InspectionModel, isInspectionEnabled } from "@carlnotes/contracts/enums"
+import { type InspectionKind, isInspectionEnabled, type ReleasedInspectionModel } from "@carlnotes/contracts/enums"
 import { isInspectionModelAllowed, SECURITY_INSPECTION_MODEL } from "@carlnotes/contracts/inspectionProviders"
 import {
 	type InspectionCreateRefusal,
@@ -48,7 +48,7 @@ export type InspectionTopicRequest = {
 	githubGrantId?: string
 	// the inspection kind, the model asked for, the picked module paths, and an optional reader
 	inspectionKind: InspectionKind
-	inspectionModel?: InspectionModel
+	inspectionModel?: ReleasedInspectionModel
 	modulePaths?: string[]
 	reader?: RepositoryReader
 }
@@ -56,7 +56,7 @@ export type InspectionTopicRequest = {
 // a request that every refusal passed: the repository, the stored module paths, the measured size, and the estimate
 export type CheckedInspectionTopic = {
 	status: "checked"
-	inspectionModel: InspectionModel
+	inspectionModel: ReleasedInspectionModel
 	inspectionPayer: InspectionPayer
 	// the repository at its default branch's commit and the grant that reads it
 	commitSha: string
@@ -174,7 +174,7 @@ async function checkInspectionPlan(
 			status: "allowed"
 			canCreate: boolean
 			inspectionPayer: InspectionPayer
-			inspectionModel: InspectionModel
+			inspectionModel: ReleasedInspectionModel
 			customerModelId?: string
 	  }
 	| InspectionCreateRefused
@@ -207,7 +207,7 @@ async function loadInspectionModel(
 	inspectionPayer: InspectionPayer,
 	{ inspectionKind, inspectionModel: requestedInspectionModel }: InspectionTopicRequest,
 ): Promise<
-	{ status: "allowed"; inspectionModel: InspectionModel; customerModelId?: string } | InspectionCreateRefused
+	{ status: "allowed"; inspectionModel: ReleasedInspectionModel; customerModelId?: string } | InspectionCreateRefused
 > {
 	// another kind's model, which a customer's connected model takes precedence over
 	if (inspectionKind !== "security") {
@@ -216,10 +216,11 @@ async function loadInspectionModel(
 
 	// the platform runs Claude Opus, and refuses a request for any other model
 	const securityModelRefusal: InspectionCreateRefused = { status: "refused", refusal: "securityModelUnavailable" }
+	if (!isInspectionModelAllowed("security", requestedInspectionModel ?? SECURITY_INSPECTION_MODEL)) {
+		return securityModelRefusal
+	}
 	if (inspectionPayer === "platform") {
-		return isInspectionModelAllowed("security", requestedInspectionModel ?? SECURITY_INSPECTION_MODEL)
-			? { status: "allowed", inspectionModel: SECURITY_INSPECTION_MODEL }
-			: securityModelRefusal
+		return { status: "allowed", inspectionModel: SECURITY_INSPECTION_MODEL }
 	}
 
 	// a customer model key runs the account's allowed Opus model
@@ -237,8 +238,8 @@ async function loadInspectionModel(
 // the environment's default
 function toPlatformInspectionModel(
 	inspectionPayer: InspectionPayer,
-	requestedInspectionModel?: InspectionModel,
-): InspectionModel {
+	requestedInspectionModel?: ReleasedInspectionModel,
+): ReleasedInspectionModel {
 	return inspectionPayer === "customer"
 		? defaultInspectionModel()
 		: (requestedInspectionModel ?? defaultInspectionModel())

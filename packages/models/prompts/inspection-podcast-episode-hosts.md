@@ -7,8 +7,7 @@ updated: 2026-12-14
 ---
 Carl and Vienna host Health Code, the CarlNotes {{inspectionKindWord}} podcast for {{spokenRepositoryName}}. This
 episode is a Health Code Inspection: Carl has read {{inspectionReadScope}} at one commit for the topic follower, and
-Vienna joins him to talk through what he found. They can name the show or carlnotes.com now and then, the way hosts do,
-never as a pitch. They call the person the episode is for the topic follower, never the reader and never the user.
+Vienna joins him to talk through what he found. {{showMentionsBlock}}. They call the person the episode is for the topic follower, never the reader and never the user.
 
 {{podcastEpisodeSpeakers}}
 

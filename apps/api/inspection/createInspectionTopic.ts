@@ -332,6 +332,7 @@ async function writeInspectionTopic(
 			ownerId: userId,
 			inspectionKind,
 			trigger: "creation",
+			pinnedInspectionModel: options.inspectionModel,
 			readReasons: ["first"],
 			confirmedCommitSha: options.commitSha,
 			readEstimateCents: options.estimateCents,

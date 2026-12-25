@@ -4,6 +4,7 @@
 import { z } from "zod"
 import type { InspectionFindingUsage } from "./inspectionFindings"
 import { packageCoverageGap } from "./inspectionPackageChanges"
+import { isPublicInspectionModelId } from "./inspectionProviders"
 import {
 	INSPECTION_SUBJECT_NAMES,
 	type InspectionGap,
@@ -211,21 +212,24 @@ export function inspectionModelNote(metrics?: Record<string, number> | null): st
 	if (metrics?.opusRetentionFallback) {
 		return "Carl switched to Claude Opus 5.5 because the connected key’s data retention settings ruled out Opus 5.6."
 	}
-	const alternateModels = Object.entries(metrics ?? {}).flatMap(([key, count]) => {
-		if (!(count > 0)) {
+	const fallbackModelNames = Object.entries(metrics ?? {}).flatMap(([metricName, metricCount]) => {
+		if (!(metricCount > 0)) {
 			return []
 		}
 		// Preserve the labels of older receipts.
-		if (key === "fallbackOpus") {
+		if (metricName === "fallbackOpus") {
 			return ["Claude Opus"]
 		}
-		if (key === "fallbackFable") {
+		if (metricName === "fallbackFable") {
 			return ["Claude Fable"]
 		}
 		// Allow only the model identifiers accepted on receipts.
-		return /^fallbackModel_(?:gpt-|o[1-9]|claude-)[a-z0-9_.-]{1,64}$/.test(key) ? [key.slice(14)] : []
+		const fallbackModelId = metricName.slice("fallbackModel_".length)
+		return metricName.startsWith("fallbackModel_") && isPublicInspectionModelId(fallbackModelId)
+			? [fallbackModelId]
+			: []
 	})
-	return alternateModels.length ? `Carl also used ${alternateModels.join(", ")}.` : undefined
+	return fallbackModelNames.length ? `Carl also used ${fallbackModelNames.join(", ")}.` : undefined
 }
 
 /**

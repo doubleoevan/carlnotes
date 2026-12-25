@@ -26,12 +26,14 @@ import checkTopicMemoryClaimsTemplate from "./check-topic-memory-claims.md" with
 import confirmTopicMemoryReplacementsTemplate from "./confirm-topic-memory-replacements.md" with { type: "text" }
 import continueInspectionSubjectTemplate from "./continue-inspection-subject.md" with { type: "text" }
 import currentDayContextTemplate from "./current-day-context.md" with { type: "text" }
+import summaryNamesTemplate from "./dashboard-summary-names.md" with { type: "text" }
 import inspectionArchitectureReadTemplate from "./inspection-architecture-read.md" with { type: "text" }
 import inspectionFieldNotesTemplate from "./inspection-field-notes.md" with { type: "text" }
 import inspectionFieldNotesBackgroundTemplate from "./inspection-field-notes-background.md" with { type: "text" }
 import inspectionFindingPassCompactionTemplate from "./inspection-finding-pass-compaction.md" with { type: "text" }
 import inspectionFindingRanksTemplate from "./inspection-finding-ranks.md" with { type: "text" }
 import inspectionFindingRecheckTemplate from "./inspection-finding-recheck.md" with { type: "text" }
+import findingResponseTemplate from "./inspection-finding-response.md" with { type: "text" }
 import inspectionFindingTitlesTemplate from "./inspection-finding-titles.md" with { type: "text" }
 import inspectionFixGuidanceTemplate from "./inspection-fix-guidance.md" with { type: "text" }
 import inspectionHotPathTemplate from "./inspection-hot-path.md" with { type: "text" }
@@ -44,6 +46,7 @@ import inspectionPodcastEpisodeOutlineTemplate from "./inspection-podcast-episod
 import inspectionPodcastEpisodeSegmentTemplate from "./inspection-podcast-episode-segment.md" with { type: "text" }
 import inspectionQualityFindingsTemplate from "./inspection-quality-findings.md" with { type: "text" }
 import inspectionQualityTaskTemplate from "./inspection-quality-task.md" with { type: "text" }
+import recheckEvidenceTemplate from "./inspection-recheck-evidence.md" with { type: "text" }
 import inspectionSecurityConductTemplate from "./inspection-security-conduct.md" with { type: "text" }
 import inspectionSecurityFindingsTemplate from "./inspection-security-findings.md" with { type: "text" }
 import inspectionSecurityRecheckTemplate from "./inspection-security-recheck.md" with { type: "text" }
@@ -61,6 +64,9 @@ import podcastEpisodeHostsTemplate from "./podcast-episode-hosts.md" with { type
 import podcastSignOffTemplate from "./podcast-episode-sign-off.md" with { type: "text" }
 import podcastSpeechTemplate from "./podcast-episode-speech.md" with { type: "text" }
 import podcastTitleLimitTemplate from "./podcast-episode-title-limit.md" with { type: "text" }
+import segmentInstructionsTemplate from "./podcast-segment-instructions.md" with { type: "text" }
+import segmentMaterialTemplate from "./podcast-segment-material.md" with { type: "text" }
+import showMentionsTemplate from "./podcast-show-mentions.md" with { type: "text" }
 import prepareInspectionGuidanceTemplate from "./prepare-inspection-guidance.md" with { type: "text" }
 import prepareQualityGuidanceTemplate from "./prepare-quality-guidance.md" with { type: "text" }
 import prepareSecurityGuidanceTemplate from "./prepare-security-guidance.md" with { type: "text" }
@@ -92,6 +98,7 @@ import topicMemoryClaimRulesTemplate from "./topic-memory-claim-rules.md" with {
 import topicPostDiscussionCommentsAndNoteTemplate from "./topic-post-discussion-comments-and-note.md" with {
 	type: "text",
 }
+import discussionInstructionsTemplate from "./topic-post-discussion-instructions.md" with { type: "text" }
 import topicPostDiscussionLengthTemplate from "./topic-post-discussion-length.md" with { type: "text" }
 import topicPostDiscussionNumbersTemplate from "./topic-post-discussion-numbers.md" with { type: "text" }
 import topicPostDiscussionOpeningTemplate from "./topic-post-discussion-opening.md" with { type: "text" }
@@ -109,6 +116,13 @@ import writeTopicPostDiscussionTemplate from "./write-topic-post-discussion.md" 
 
 // the prompts this app serves, and their fallback templates for when the registry can't serve them
 export const FALLBACK_PROMPT_TEMPLATES = {
+	"topic-post-discussion-instructions": discussionInstructionsTemplate,
+	"dashboard-summary-names": summaryNamesTemplate,
+	"podcast-segment-instructions": segmentInstructionsTemplate,
+	"podcast-segment-material": segmentMaterialTemplate,
+	"podcast-show-mentions": showMentionsTemplate,
+	"inspection-finding-response": findingResponseTemplate,
+	"inspection-recheck-evidence": recheckEvidenceTemplate,
 	"podcast-episode-sign-off": podcastSignOffTemplate,
 	"podcast-episode-description-limit": podcastDescriptionLimitTemplate,
 	"podcast-episode-title-limit": podcastTitleLimitTemplate,

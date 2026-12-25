@@ -54,6 +54,7 @@ export type InspectionStartCheck = {
 
 // the running row a start inserts, with the Inspection Repository's kind, visibility, owner name, and module paths as now
 export type RunningInspectionRow = {
+	pinnedInspectionModel?: InspectionRepositoryRow["inspectionModel"]
 	readMode?: "full" | "incremental"
 	readReasons?: string[]
 	// pin the comparison commits
@@ -140,8 +141,8 @@ export async function startInspection({
 			.from(inspectionRepositories)
 			.where(eq(inspectionRepositories.topicId, topicId))
 			.for("no key update")
-		// A caller without a preview cannot turn a possible incremental read into a full charge.
-		if (trigger === "manual" && !quote && current?.hasReadBaseline) {
+		// Require a new preview if the model changed or a manual start skipped a baseline quote.
+		if (quote ? quote.inspectionModel !== current?.inspectionModel : trigger === "manual" && current?.hasReadBaseline) {
 			return "previewRequired" as const
 		}
 		// recheck the locked repository and owner
@@ -149,6 +150,7 @@ export async function startInspection({
 			!current ||
 			current.pausedAt !== null ||
 			current.ownerId !== inspectionRepository.ownerId ||
+			current.inspectionModel !== inspectionRepository.inspectionModel ||
 			// validate the quote and current inspection settings
 			(quote &&
 				(!matchesReadQuote(current, quote, startedByUserId) ||
@@ -167,6 +169,7 @@ export async function startInspection({
 				repositoryVisibility: inspectionRepository.repositoryVisibility,
 				githubOwner: inspectionRepository.githubOwner,
 				modulePaths: current.modulePaths,
+				pinnedInspectionModel: current.inspectionModel,
 				readEstimateCents: estimateCents,
 				...quotedFields(quote),
 			},
@@ -285,6 +288,7 @@ async function isUnchangedCommit({
 	const [lastSucceeded] = await db
 		.select({
 			commitSha: inspections.commitSha,
+			pinnedInspectionModel: inspections.pinnedInspectionModel,
 			modulePaths: pinnedModulePaths,
 			isPassStoppedAtBudget: inspections.isPassStoppedAtBudget,
 			readReasons: inspections.readReasons,
@@ -301,6 +305,8 @@ async function isUnchangedCommit({
 	// allow another read of the same commit after incomplete checks
 	if (
 		!lastSucceeded?.commitSha ||
+		(lastSucceeded.pinnedInspectionModel &&
+			lastSucceeded.pinnedInspectionModel !== inspectionRepository.inspectionModel) ||
 		lastSucceeded.isPassStoppedAtBudget ||
 		lastSucceeded.readReasons?.includes("incomplete") ||
 		lastSucceeded.inspectionPackageChanges?.incomplete ||

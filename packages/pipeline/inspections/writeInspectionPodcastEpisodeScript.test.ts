@@ -80,7 +80,7 @@ function stubOutlineInput(): void {
 test("a platform-paid outline on GPT-6.2 Astra sends the repository Journal's Takeaways to the kind's default model", async () => {
 	// the outline written on an Inspection bound to GPT-6.2 Astra, with its calls recorded and no database row
 	stubOutlineInput()
-	await sendStubbedScriptCall("code-inspection-model", ONE_CHAPTER_OUTLINE, () =>
+	await sendStubbedScriptCall("health-inspection-standard-full", ONE_CHAPTER_OUTLINE, () =>
 		withInspectionCalls(
 			"inspection-1",
 			"outline",
@@ -92,7 +92,7 @@ test("a platform-paid outline on GPT-6.2 Astra sends the repository Journal's Ta
 
 	// the call asks for the script alias, and its prompt holds the field note and the Takeaway
 	const chatRequestBody = sentChatRequestBodies.at(-1)
-	expect(chatRequestBody?.model).toBe("code-inspection-model")
+	expect(chatRequestBody?.model).toBe("health-inspection-standard-full")
 	expect(JSON.stringify(chatRequestBody?.messages)).toContain(JOURNAL_TAKEAWAY_TEXT)
 	expect(JSON.stringify(chatRequestBody?.messages)).toContain("Order lists are read in src/orders.ts")
 })

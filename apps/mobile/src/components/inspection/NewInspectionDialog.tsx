@@ -222,7 +222,7 @@ export const NEW_INSPECTION_DIALOG_ELEMENTS: NewInspectionDialogElements = {
 				<Text className="text-sm text-muted-foreground">{props.label}</Text>
 				{description && <Text className="shrink text-sm text-link">{description}</Text>}
 			</View>
-			<ChoiceSelect {...props} />
+			<ChoiceSelect {...props} presentation={Platform.OS === "android" ? "sheet" : "dropdown"} />
 		</View>
 	),
 	Estimate: InspectionEstimate,

@@ -238,8 +238,8 @@ async function readInspectionExecution(
 	inspectionKind: InspectionKind
 	scriptReservationOwnerId?: string
 }> {
-	// the Inspection's pinned payer, provider, model, and credential version, with its Topic's model
-	const [pin] = await handle
+	// the Inspection's pinned payer, provider, model, and credential version, with its original platform model
+	const [inspectionRow] = await handle
 		.select({
 			ownerId: inspections.ownerId,
 			inspectionPayer: inspections.inspectionPayer,
@@ -254,60 +254,68 @@ async function readInspectionExecution(
 			requiresOpus55: sql<boolean>`${inspections.recoveryMetrics}->>'opusRetentionFallback'='1'`,
 			isScriptPending: hasPendingInspectionScript,
 			isPlatformSponsored: inspections.isPlatformSponsored,
-			inspectionModel: inspectionRepositories.inspectionModel,
+			pinnedInspectionModel: inspections.pinnedInspectionModel,
+			topicInspectionModel: inspectionRepositories.inspectionModel,
 		})
 		.from(inspections)
 		.leftJoin(inspectionRepositories, eq(inspectionRepositories.topicId, inspections.topicId))
 		.where(eq(inspections.id, inspectionId))
 
-	// Require the original payer and an active read, recording or queued script retry.
+	// allow recording to finish after the Inspection publishes its report
+	const isFinishingRecording =
+		inspectionRow?.status === "succeeded" &&
+		inspectionRow.progressRevision != null &&
+		inspectionRow.stage === "recording"
+
+	// require the same payer for active work and pending script retries
 	if (
-		!pin?.ownerId ||
-		pin.paused ||
-		// Permit late media only while an explicit request is pending.
-		(pin.status !== "running" &&
-			!pin.isScriptPending &&
-			!(pin.status === "succeeded" && pin.progressRevision != null && pin.stage === "recording")) ||
-		(await loadInspectionPayer(pin.ownerId, handle)) !== pin.inspectionPayer
+		!inspectionRow?.ownerId ||
+		inspectionRow.paused ||
+		(inspectionRow.status !== "running" && !inspectionRow.isScriptPending && !isFinishingRecording) ||
+		(await loadInspectionPayer(inspectionRow.ownerId, handle)) !== inspectionRow.inspectionPayer
 	) {
 		throw new Error("Inspection payer unavailable")
 	}
 	// apply the same settlement fence in child and enrichment activities.
 	const inspectionAttemptContext = inspectionAttempt.getStore()
-	if (inspectionAttemptContext && pin.progressRevision != null) {
+	if (inspectionAttemptContext && inspectionRow.progressRevision != null) {
 		inspectionAttemptContext.durable = true
 	}
-	// a platform payer runs the Topic's model
-	const { inspectionKind } = pin
-	if (pin.inspectionPayer === "platform") {
+	// Use the Topic only for older executions without a pin.
+	const { inspectionKind } = inspectionRow
+	if (inspectionRow.inspectionPayer === "platform") {
 		return {
 			grant: null,
-			...(pin.isScriptPending && !pin.isPlatformSponsored && { scriptReservationOwnerId: pin.ownerId }),
-			inspectionModel: pin.inspectionModel ?? toDefaultInspectionModel(inspectionKind, defaultInspectionModel()),
+			...(inspectionRow.isScriptPending &&
+				!inspectionRow.isPlatformSponsored && { scriptReservationOwnerId: inspectionRow.ownerId }),
+			inspectionModel:
+				inspectionRow.pinnedInspectionModel ??
+				inspectionRow.topicInspectionModel ??
+				toDefaultInspectionModel(inspectionKind, defaultInspectionModel()),
 			inspectionKind,
 		}
 	}
 
 	// the owner's current grant
-	const ownerInspectionGrant = await customerInspectionGrant(pin.ownerId, handle, inspectionKind)
+	const ownerInspectionGrant = await customerInspectionGrant(inspectionRow.ownerId, handle, inspectionKind)
 
 	// pause a Security Inspection whose account no longer reaches its pinned model, which leaves the credentials valid
 	const isPinnedModelLost =
 		!ownerInspectionGrant ||
-		ownerInspectionGrant.credential.provider !== pin.provider ||
-		ownerInspectionGrant.modelId !== pin.modelId
+		ownerInspectionGrant.credential.provider !== inspectionRow.provider ||
+		ownerInspectionGrant.modelId !== inspectionRow.modelId
 	if (inspectionKind === "security" && isPinnedModelLost) {
 		throw new InspectionEntitlementLost()
 	}
 
 	// refuse a grant whose provider, credential version, or model differs from the pin
-	if (isPinnedModelLost || ownerInspectionGrant.version !== pin.version) {
+	if (isPinnedModelLost || ownerInspectionGrant.version !== inspectionRow.version) {
 		throw new Error("Inspection provider unavailable")
 	}
 
 	// Security runs Claude Opus, and every other kind runs the default model
 	return {
-		grant: pin.requiresOpus55 ? { ...ownerInspectionGrant, requiresOpus55: true } : ownerInspectionGrant,
+		grant: inspectionRow.requiresOpus55 ? { ...ownerInspectionGrant, requiresOpus55: true } : ownerInspectionGrant,
 		inspectionModel: toDefaultInspectionModel(inspectionKind, defaultInspectionModel()),
 		inspectionKind,
 	}

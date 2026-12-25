@@ -45,6 +45,10 @@ export const INSPECTION_MODEL_BASE_ALIASES = {
 	anthropicStandard: "health-inspection-standard",
 	openaiPremium: "health-inspection-openai-premium",
 	openaiStandard: "health-inspection-openai-standard",
+	gemini4Carbon: "health-inspection-gemini-4-carbon",
+	grok4_7: "health-inspection-grok-4-7",
+	grok4_6: "health-inspection-grok-4-6",
+	glm5_3: "health-inspection-glm-5-3",
 } as const
 
 // the alias that a Security Topic's chat reply calls, which the proxy runs on Claude Opus

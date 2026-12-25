@@ -1558,6 +1558,17 @@ an admin's edit.
 - **WHEN** the next release deploys
 - **THEN** the row still holds the admin's value
 
+#### Scenario: An installation already has recommendations
+
+- **WHEN** a stored Codex recommendation still names GPT-6.2 Astra
+- **THEN** retain its model name and leave all recommendations unchanged
+- **AND** preserve ordering, notes, efforts, other names, Security restrictions and admin edits
+
+#### Scenario: An admin has customized a recommendation
+
+- **WHEN** the editor, note or model identifies a custom choice
+- **THEN** preserve that row, its effort and its order
+
 ### Requirement: Small and medium fixes have two recommendations each
 
 The Performance defaults SHALL use low reasoning effort for small fixes, medium for medium fixes and high for
@@ -1865,3 +1876,28 @@ Each Inspection SHALL retain its selected scope, coverage, reason codes, current
 
 - **WHEN** a client reads an Inspection predating these fields
 - **THEN** return the historical status without inventing detailed coverage or billable steps
+
+### Requirement: Only new Inspection Topics take the new default
+
+The default for a new Inspection Repository SHALL be Claude Opus 5.6 once both modes qualify. A change of default SHALL leave every existing Topic’s selection and baseline intact.
+
+#### Scenario: The upgrade sees mixed payers
+
+- **WHEN** the migration runs
+- **THEN** change only the column default and add a nullable field for the platform model saved at the start of an Inspection
+- **AND** preserve existing platform and customer rows, Security, user settings and Fix Prompt recommendations
+
+#### Scenario: The owner changes models after a preview
+
+- **WHEN** a start sees a different model from the one used for the quote
+- **THEN** require another preview and reserve no funds
+
+#### Scenario: An Inspection is underway
+
+- **WHEN** a Topic’s current choice differs from the model saved at the start of an Inspection
+- **THEN** keep the original model for that Inspection and do not replace the next reader’s baseline with an incompatible one
+
+#### Scenario: A later choice survives another deployment
+
+- **WHEN** the owner explicitly chooses Fable and the deployment runs again
+- **THEN** the saved Fable selection remains

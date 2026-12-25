@@ -6,7 +6,7 @@ import type {
 	InspectionTokenCounts,
 	ModelTokenPrices,
 } from "@carlnotes/contracts/inspectionModelCalls"
-import { inspectionOpusVersion } from "@carlnotes/contracts/inspectionProviders"
+import { inspectionOpusVersion, isPublicInspectionModelId } from "@carlnotes/contracts/inspectionProviders"
 import { inspectionCallContext } from "./inspectionCallContext"
 import { type InspectionProviderStop, inspectionStopReason } from "./inspectionOpusRecovery"
 import { configuredModelId, matchesProxyDeployment, readLiteLLMModelPrices, toCallCostDollars } from "./litellmProxy"
@@ -69,32 +69,47 @@ export async function applyInspectionReceipt(
 	}
 }
 
-function applyServingModel(row: InspectionModelAttempt, response: Response, reportedModel: unknown): void {
-	const reportedId = toInspectionModelId(reportedModel)
-	const modelId = reportedId ?? toInspectionModelId(configuredModelId(row.rates)) ?? row.modelId
-	if (modelId) {
-		row.modelId = modelId
+function applyServingModel(
+	inspectionModelAttempt: InspectionModelAttempt,
+	proxyResponse: Response,
+	providerModelName: unknown,
+): void {
+	const reportedModelId = toInspectionModelId(providerModelName)
+	const servingAiModelId =
+		reportedModelId ??
+		toInspectionModelId(configuredModelId(inspectionModelAttempt.rates)) ??
+		inspectionModelAttempt.modelId
+	if (servingAiModelId) {
+		inspectionModelAttempt.modelId = servingAiModelId
 		// Separate a confirmed deployment from a configured alias.
-		row.modelSource = reportedId
+		inspectionModelAttempt.modelSource = reportedModelId
 			? "provider"
-			: matchesProxyDeployment(row.rates, response)
+			: matchesProxyDeployment(inspectionModelAttempt.rates, proxyResponse)
 				? "proxyReceipt"
 				: "configured"
 	}
 }
 
 // Keep provider model identifiers only. Reject credentials, URLs, account paths and private deployment names.
-export function toInspectionModelId(value: unknown): string | undefined {
-	if (typeof value !== "string" || value.length > 140) {
+export function toInspectionModelId(providerModelName: unknown): string | undefined {
+	if (typeof providerModelName !== "string" || providerModelName.length > 140) {
 		return undefined
 	}
 	// strip provider-qualified deployment paths without recording any private component
-	const version = inspectionOpusVersion(value)
-	if (version && !value.includes("://") && /^[a-z0-9_.:@/-]+$/i.test(value)) {
-		return `claude-opus-${version}`
+	const opusVersion = inspectionOpusVersion(providerModelName)
+	if (opusVersion && !providerModelName.includes("://") && /^[a-z0-9_.:@/-]+$/i.test(providerModelName)) {
+		return `claude-opus-${opusVersion}`
 	}
-	const id = value.replace(/^(?:anthropic|openai)\//, "")
-	return /^(?:claude-|gpt-|o[1-9](?:-|$))[a-z0-9._-]*$/i.test(id) ? id : undefined
+	// Accept only public model names and the one public Fireworks account.
+	if (/^(?:gemini\/)?gemini-4-carbon$/.test(providerModelName) || /^(?:xai\/)?grok-4\.[67]$/.test(providerModelName)) {
+		return providerModelName.split("/").at(-1)
+	}
+	if (/^(?:(?:fireworks_ai\/)?accounts\/fireworks\/models\/)?glm-5p3$/.test(providerModelName)) {
+		return "glm-5p3"
+	}
+	// Retain the original Claude and GPT receipt formats.
+	const inspectionModelId = providerModelName.replace(/^(?:anthropic\/(?=claude-)|openai\/(?=gpt-|o\d))/, "")
+	return isPublicInspectionModelId(inspectionModelId) ? inspectionModelId : undefined
 }
 
 /**

@@ -41,7 +41,8 @@ function findOptionalKeyPaths(jsonSchema: unknown, path = "$"): string[] {
 }
 
 test("an outline call is priced at the script alias, or at the fallback's prices if the fallback served it", async () => {
-	// 1,000 input and 1,000 output tokens: $0.048 on Claude Fable 5.2, and $0.024 on Claude Opus 5.5
+	// 1,000 input and 1,000 output tokens: $0.048 on Claude Fable 5.2, and $0.024 on Claude Opus 5.6
+	expect(await toOutlineCostDollars("health-inspection-standard-full")).toBeCloseTo(0.024, 6)
 	expect(await toOutlineCostDollars("code-inspection-model")).toBeCloseTo(0.048, 6)
 	expect(await toOutlineCostDollars("code-inspection-model-fallback")).toBeCloseTo(0.024, 6)
 })

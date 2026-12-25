@@ -91,13 +91,13 @@ worker, and the evals all start. It imports `@carlnotes/db`, `@carlnotes/server`
 - `models.ts` `inspectModel(inspectionKind, litellmApiKey, role)` uses the selected model in the activity’s
   `withInspectionCalls` context, on the alias that `inspectionModelAliases.ts` `toInspectionModelAliases` maps the kind,
   the model, and the role to. That file also lists the Security aliases and reads the deployment behind an alias. The
-  default Claude Fable 5.2 routes retain their original aliases. Claude Opus 5.6, GPT-6.2 Astra and GPT-6.2 Sol have
+  default is Claude Opus 5.6. Claude Fable 5.2 keeps its original aliases. Opus, GPT-6.2 Astra and GPT-6.2 Sol have
   their own routes in `litellm-config.yaml`. The provider keys are `INSPECTION_ANTHROPIC_API_KEY` and
   `INSPECTION_OPENAI_API_KEY`. Customer connections use their verified model. The Messages client calls `/v1/messages`
   with `INSPECT_MODEL_TIMEOUT_MS` and `INSPECTION_OUTPUT_TOKENS`. Only the Claude routes request Anthropic compaction.
   The full read and podcast script use high effort. A call that no Inspection bound runs the kind's default model,
   which `DEFAULT_INSPECTION_MODEL` names. `inspectionScriptModel` returns the kind's default model for every
-  platform-paid script. The recording workflow retries Claude Fable 5.2 on `code-inspection-model` before
+  platform-paid script. With a Fable override the recording workflow retries `code-inspection-model` before
   requesting Opus on `code-inspection-model-fallback`. Other defaults use their full-read alias. After retries,
   the standard Anthropic and both OpenAI defaults can switch tiers within their provider. Security stays on
   Claude Opus. `inspectionOpusRecovery.ts` retries a 5.6 schema stop once before sending that same request
@@ -217,3 +217,12 @@ podcast episode hosts fragment holds the shared update and Quality rules.
 ## Inspection reports
 
 `inspectionProviderRequest.ts` builds the provider request and classifies gateway outcomes. `inspectionModelCalls.ts` reserves the physical dispatch and hands the finder receipt and measurements to the step transaction. `modelCallRetry.ts` applies one bounded retry policy. `modelCallFailure.ts` distinguishes exhausted Budget and provider rejections. An uncertain dispatch retains its hold until settlement.
+
+The finder and recheck builders load the inspection-finding-response and inspection-recheck-evidence
+fragments. Both sets of hosts use podcast-show-mentions. Episode segments share podcast-segment-material
+and podcast-segment-instructions. Dashboard summaries use dashboard-summary-names and both forms of
+Topic Post discussion use topic-post-discussion-instructions. Keep source values inside their original fences.
+
+The fixture-only aliases in `evals/inspection-findings/inspectionModelCandidates.yaml` use `GEMINI_API_KEY`,
+`INSPECTION_XAI_API_KEY` and `FIREWORKS_API_KEY`. A legacy recording can retry inside its activity
+only when its writer has a dedicated fallback on that provider.

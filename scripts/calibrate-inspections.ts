@@ -118,7 +118,12 @@ function toInspectionPriceRatio(
 		console.log(id.slice(0, 8), "has no stored reader model. Using anthropicPremium reference prices.")
 	}
 	const scopeBytes = Math.max(inspectableBytes, 1)
-	return toPriceWeightedInspectionBytes(scopeBytes, inspectionModel ?? "anthropicPremium") / scopeBytes
+	return (
+		toPriceWeightedInspectionBytes({
+			inspectableBytes: scopeBytes,
+			inspectionModel: inspectionModel ?? "anthropicPremium",
+		}) / scopeBytes
+	)
 }
 
 function isFullInspectionSample(inspectionRow: { readMode: string; resumedFrom: string | null }): boolean {

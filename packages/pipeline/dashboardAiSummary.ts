@@ -93,9 +93,10 @@ export async function buildDashboardAiSummaryPrompt({
 	charts,
 }: DashboardAiSummaryInput): Promise<BuiltPrompt> {
 	// the template and the facts it is written from
-	const [{ template, registryPrompt }, carlWrittenVoiceBlock] = await Promise.all([
+	const [{ template, registryPrompt }, carlWrittenVoiceBlock, summaryNamesBlock] = await Promise.all([
 		fetchPromptTemplate("write-dashboard-ai-summary"),
 		loadPromptFragment("carl-written-voice"),
+		loadPromptFragment("dashboard-summary-names"),
 	])
 	const prompt = writePrompt(
 		template,
@@ -106,6 +107,7 @@ export async function buildDashboardAiSummaryPrompt({
 			maxChars: String(DASHBOARD_AI_SUMMARY_MAX_CHARS),
 			selections: charts.map(({ selection }) => selection).join(", "),
 			carlWrittenVoiceBlock,
+			summaryNamesBlock,
 		},
 	)
 

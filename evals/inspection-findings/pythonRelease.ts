@@ -45,7 +45,7 @@ export async function saveReleaseProgress(
 	releasePlan: ReleaseSuite[],
 	blockedSuiteKeys: string[],
 	evalSpend = evaluationSpend(),
-	inspectionModel = defaultInspectionModel(),
+	inspectionModel: InspectionModel = defaultInspectionModel(),
 	stoppedBeforeSuiteKey?: string,
 ): Promise<ReleaseGateProgress> {
 	const unfinishedSuites = releasePlan.filter(

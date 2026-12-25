@@ -4,8 +4,8 @@ import { toDeviceTimeZone } from "@carlnotes/client/deviceTimeZone"
 import {
 	type DayOfWeek,
 	type InspectionKind,
-	type InspectionModel,
 	isInspectionEnabled,
+	type ReleasedInspectionModel,
 	type Visibility,
 	type WeekOfMonth,
 } from "@carlnotes/contracts/enums"
@@ -192,7 +192,7 @@ export function toModuleLabel(modulePath: string): string {
 // the dialog's state: the url typed, the latest preview or refusal, and the module paths picked. a story starts the
 // dialog in any of them
 export type NewInspectionState = {
-	inspectionModel?: InspectionModel
+	inspectionModel?: ReleasedInspectionModel
 	inspectionKind?: InspectionKind
 	githubGrantId?: string
 	isPrivateRepository?: boolean

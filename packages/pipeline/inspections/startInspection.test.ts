@@ -82,9 +82,10 @@ test("a manual start with a baseline cannot bypass confirmation by omitting the 
 	expectNothingWritten()
 })
 
-test("a confirmation made under an earlier policy key is refused before any spend", async () => {
+test("a changed model or policy invalidates the quote before any spend", async () => {
 	// the same quote, confirmed before and after the source reader's rules changed
 	const inspectionQuote = {
+		inspectionModel: "anthropicStandard" as const,
 		topicId: TOPIC_ID,
 		ownerId: OWNER_ID,
 		ownerFull: true,
@@ -105,9 +106,14 @@ test("a confirmation made under an earlier policy key is refused before any spen
 	expect((await startInspection({ ...start, quote: { ...inspectionQuote, policyKey: "1.6" } })).status).toBe("refused")
 	expectNothingWritten()
 
-	// the current key starts the read
-	const currentQuote = { ...inspectionQuote, policyKey: inspectionPolicyKey("performance") }
-	expect((await startInspection({ ...start, quote: currentQuote })).status).toBe("started")
+	// Reject the earlier Fable quote even if its policy and commit still match.
+	const opusQuote = { ...inspectionQuote, policyKey: inspectionPolicyKey("performance") }
+	const fableQuote = { ...opusQuote, inspectionModel: "anthropicPremium" as const }
+	expect(await startInspection({ ...start, quote: fableQuote })).toEqual({ status: "previewRequired" })
+	expectNothingWritten()
+
+	// Admit the new Opus quote for this commit.
+	expect((await startInspection({ ...start, quote: opusQuote })).status).toBe("started")
 })
 
 test.each(["recording", "film", "speech"])("a %s pause leaves report admission open", async (pause) => {
@@ -147,6 +153,17 @@ test("a manual start at the last succeeded Inspection's commit and module paths 
 
 	// other module paths read something new
 	stubbedTables.topicModulePaths = ["packages/api"]
+	expect((await startManual()).status).toBe("started")
+})
+
+test("choosing Opus after a Fable read allows a new read at the same commit", async () => {
+	// Refuse an unchanged Opus read on the same commit and selection.
+	stubbedTables.inspectionRows = [toSucceededRow({ pinnedInspectionModel: "anthropicStandard" })]
+	expect(await startManual()).toEqual({ status: "refused", refusal: "unchanged" })
+	expectNothingWritten()
+
+	// Allow an Opus read when the previous Inspection used Fable.
+	stubbedTables.inspectionRows = [toSucceededRow({ pinnedInspectionModel: "anthropicPremium" })]
 	expect((await startManual()).status).toBe("started")
 })
 

@@ -66,39 +66,83 @@ export function toInspectionStartCents(inspectionKind: InspectionKind, estimateC
 	return Math.max(estimateCents, toInspectionKeptCents(inspectionKind) + MIN_INSPECTION_ESTIMATE_CENTS)
 }
 
-// each model's input price against Claude Fable 5.2's, in short context and past OpenAI's long-context threshold.
-// Fable and Astra share the same base rates, Opus costs half as much, and Sol a quarter. Past 272K prompt tokens OpenAI
-// doubles Astra's and Sol's input prices, and the Claude models keep theirs
-const INSPECTION_MODEL_COST_RATIOS: Record<InspectionModel, { shortContext: number; longContext: number }> = {
-	anthropicPremium: { shortContext: 1, longContext: 1 },
-	anthropicStandard: { shortContext: 0.5, longContext: 0.5 },
-	openaiPremium: { shortContext: 1, longContext: 2 },
-	openaiStandard: { shortContext: 0.25, longContext: 0.5 },
+// use the largest prompt that still gets the lower price
+export const OPENAI_SHORT_PROMPT_TOKEN_LIMIT = 272_000
+export const GROK_SHORT_PROMPT_TOKEN_LIMIT = 199_999
+
+// Weight each reader by recorded input, cache reads, cache writes and output. Price the script separately.
+type InspectionModelCostRatios = {
+	ordinaryRead: number
+	largeRead: number
+	script: number
+	longContext?: { shortPromptTokenLimit: number; costRatio: number }
+}
+const grokCostRatios = {
+	ordinaryRead: 0.251,
+	largeRead: 0.602,
+	script: 0.25,
+	longContext: { shortPromptTokenLimit: GROK_SHORT_PROMPT_TOKEN_LIMIT, costRatio: 1.204 },
+}
+const INSPECTION_MODEL_COST_RATIOS: Record<InspectionModel, InspectionModelCostRatios> = {
+	anthropicPremium: { ordinaryRead: 1, largeRead: 1, script: 1 },
+	anthropicStandard: { ordinaryRead: 0.516, largeRead: 0.59, script: 0.5 },
+	openaiPremium: {
+		ordinaryRead: 1.032,
+		largeRead: 1.179,
+		script: 1,
+		longContext: { shortPromptTokenLimit: OPENAI_SHORT_PROMPT_TOKEN_LIMIT, costRatio: 2.252 },
+	},
+	openaiStandard: {
+		ordinaryRead: 0.258,
+		largeRead: 0.295,
+		script: 0.25,
+		longContext: { shortPromptTokenLimit: OPENAI_SHORT_PROMPT_TOKEN_LIMIT, costRatio: 0.563 },
+	},
+	gemini4Carbon: { ordinaryRead: 0.516, largeRead: 0.59, script: 0.5 },
+	grok4_7: grokCostRatios,
+	grok4_6: grokCostRatios,
+	glm5_3: { ordinaryRead: 0.164, largeRead: 0.342, script: 0.175 },
 }
 
-// OpenAI's long-context threshold in prompt tokens, and the inspectable bytes a session's prompt holds at it, at four
-// bytes a token
-export const LONG_CONTEXT_PROMPT_TOKENS = 272_000
-const LONG_CONTEXT_INSPECTABLE_BYTES = LONG_CONTEXT_PROMPT_TOKENS * 4
+/**
+ * Returns the relative script charge for a platform writer.
+ */
+export function inspectionScriptCostRatio(inspectionModel: InspectionModel): number {
+	return INSPECTION_MODEL_COST_RATIOS[inspectionModel].script
+}
 
 // Preserve the existing non-reader allowance, including the independent title route.
 const FIXED_REPORT_CENTS = 20
 
 /**
- * Weights each context range by the selected reader’s model prices before rounding money.
+ * Returns the subject size adjusted for the selected model's price and prompt length.
  */
-export function toPriceWeightedInspectionBytes(inspectableBytes: number, inspectionModel: InspectionModel): number {
-	const shortContextBytes = Math.min(Math.max(0, inspectableBytes), LONG_CONTEXT_INSPECTABLE_BYTES)
-	const inspectionModelRates = INSPECTION_MODEL_COST_RATIOS[inspectionModel]
+export function toPriceWeightedInspectionBytes({
+	inspectableBytes,
+	inspectionModel,
+	measuredPromptTokens,
+}: {
+	inspectableBytes: number
+	inspectionModel: InspectionModel
+	measuredPromptTokens?: number
+}): number {
+	const subjectBytes = Math.max(0, inspectableBytes)
+	const { ordinaryRead, largeRead, longContext } = INSPECTION_MODEL_COST_RATIOS[inspectionModel]
+	// give the recorded large read more weight as the subject grows
+	const largeReadShare = Math.min(1, subjectBytes / 3_261_762)
+	const readCostRatio = ordinaryRead + (largeRead - ordinaryRead) * largeReadShare
+	// Estimate one subject's largest prompt from the observed 165,889 tokens in 3.26 MB.
+	const largestPromptTokens = measuredPromptTokens ?? Math.ceil((subjectBytes * 165_889) / 3_261_762)
 	return (
-		shortContextBytes * inspectionModelRates.shortContext +
-		Math.max(0, inspectableBytes - shortContextBytes) * inspectionModelRates.longContext
+		subjectBytes *
+		(longContext && largestPromptTokens > longContext.shortPromptTokenLimit ? longContext.costRatio : readCostRatio)
 	)
 }
 
 // a default estimate's kind and inspectable bytes, the model that reads them, and the environment's default model,
 // which writes the podcast episode script
 type ToDefaultInspectionEstimateCentsOptions = {
+	scopeBytes?: Record<string, number>
 	inspectionKind: InspectionKind
 	inspectableBytes: number
 	inspectionModel: InspectionModel
@@ -109,6 +153,7 @@ type ToDefaultInspectionEstimateCentsOptions = {
  * Returns the estimate in cents of a Topic with no succeeded Inspection, rounded up to a cent and at least the minimum.
  */
 export function toDefaultInspectionEstimateCents({
+	scopeBytes,
 	inspectionKind,
 	inspectableBytes,
 	inspectionModel,
@@ -117,26 +162,36 @@ export function toDefaultInspectionEstimateCents({
 	// Keep the package minimum and non-reader charges independent of the selected model.
 	const { defaultEstimateFixedCents, defaultEstimateCentsPerMegabyte, defaultEstimateScriptCents } =
 		INSPECTION_KINDS[inspectionKind]
-	const aiModelCostRatios = INSPECTION_MODEL_COST_RATIOS[inspectionModel]
+	const inspectionModelCostRatios = INSPECTION_MODEL_COST_RATIOS[inspectionModel]
 
 	// the podcast episode script at the price of the kind's default model
 	const scriptInspectionModel = toDefaultInspectionModel(inspectionKind, defaultInspectionModel)
-	const scriptCents = defaultEstimateScriptCents * INSPECTION_MODEL_COST_RATIOS[scriptInspectionModel].shortContext
+	const scriptCostCents = defaultEstimateScriptCents * inspectionScriptCostRatio(scriptInspectionModel)
 
 	// Price the bounded ranking and reporting work within the same minimum as other kinds.
 	if (inspectionKind === "upgrades") {
 		return Math.max(
 			MIN_INSPECTION_ESTIMATE_CENTS,
-			Math.ceil(defaultEstimateFixedCents - defaultEstimateScriptCents + scriptCents),
+			Math.ceil(defaultEstimateFixedCents - defaultEstimateScriptCents + scriptCostCents),
 		)
 	}
 
 	// Price the reference reader and the default script independently.
-	const priceWeightedBytes = toPriceWeightedInspectionBytes(inspectableBytes, inspectionModel)
+	const subjectByteCounts = Object.values(scopeBytes ?? toProjectedSubjectBytes(inspectionKind, inspectableBytes))
+	const totalSubjectBytes = subjectByteCounts.reduce((runningBytes, subjectBytes) => runningBytes + subjectBytes, 0)
+	const weightedSubjectBytes = subjectByteCounts.reduce(
+		(weightedBytes, subjectBytes) =>
+			weightedBytes + toPriceWeightedInspectionBytes({ inspectableBytes: subjectBytes, inspectionModel }),
+		0,
+	)
+	const weightedInspectionBytes = totalSubjectBytes ? (inspectableBytes * weightedSubjectBytes) / totalSubjectBytes : 0
+	// Add the charges outside the variable subject work.
 	const fixedReaderCents = defaultEstimateFixedCents - defaultEstimateScriptCents - FIXED_REPORT_CENTS
-	const fixedCents = FIXED_REPORT_CENTS + fixedReaderCents * aiModelCostRatios.shortContext + scriptCents
-	const cents = fixedCents + (defaultEstimateCentsPerMegabyte * priceWeightedBytes) / BYTES_PER_MEGABYTE
-	return Math.max(MIN_INSPECTION_ESTIMATE_CENTS, Math.ceil(cents))
+	const fixedEstimateCents =
+		FIXED_REPORT_CENTS + fixedReaderCents * inspectionModelCostRatios.ordinaryRead + scriptCostCents
+	const estimateCents =
+		fixedEstimateCents + (defaultEstimateCentsPerMegabyte * weightedInspectionBytes) / BYTES_PER_MEGABYTE
+	return Math.max(MIN_INSPECTION_ESTIMATE_CENTS, Math.ceil(estimateCents))
 }
 
 /**
@@ -160,6 +215,7 @@ export function toInspectionEstimateCents({
 	// the selected model's default estimate
 	const selectedInspectionModel = inspectionModel ?? toDefaultInspectionModel(inspectionKind, defaultInspectionModel)
 	const defaultEstimateCents = toDefaultInspectionEstimateCents({
+		scopeBytes,
 		inspectionKind,
 		inspectableBytes,
 		inspectionModel: selectedInspectionModel,
@@ -183,11 +239,11 @@ export function toInspectionEstimateCents({
 		inspectionModel: selectedInspectionModel,
 		defaultInspectionModel,
 	})
-	const priceSubjectBytes = (subjectBytes: number): number =>
-		toPriceWeightedInspectionBytes(subjectBytes, selectedInspectionModel)
+	const toWeightedSubjectBytes = (subjectBytes: number): number =>
+		toPriceWeightedInspectionBytes({ inspectableBytes: subjectBytes, inspectionModel: selectedInspectionModel })
 	// the projected weighted bytes, and the succeeded reads to compare with
 	const projectedWeightedBytes = Object.values(projectedSubjectBytes).reduce(
-		(weightedByteCount, subjectBytes) => weightedByteCount + priceSubjectBytes(subjectBytes),
+		(weightedByteCount, subjectBytes) => weightedByteCount + toWeightedSubjectBytes(subjectBytes),
 		0,
 	)
 	const comparableInspectionCosts = succeededInspectionCosts
@@ -202,7 +258,9 @@ export function toInspectionEstimateCents({
 		.slice(0, 3)
 	// with no comparable read, the default estimate, or the fixed part alone for an empty selection
 	if (!comparableInspectionCosts.length) {
-		return Object.values(selectedSubjectBytes).some((bytes) => bytes > 0) ? defaultEstimateCents : fixedEstimateCents
+		return Object.values(selectedSubjectBytes).some((subjectBytes) => subjectBytes > 0)
+			? defaultEstimateCents
+			: fixedEstimateCents
 	}
 	const finishingCostsCents = comparableInspectionCosts.map(
 		(succeededInspectionCost) =>
@@ -223,22 +281,22 @@ export function toInspectionEstimateCents({
 			// a measured zero-dollar subject stays free
 			const subjectDollars = succeededInspectionCost.subjectDollars?.[inspectionSubject]
 			if (subjectDollars !== undefined && subjectDollars >= 0) {
-				return [(100 * subjectDollars) / priceSubjectBytes(previousSubjectBytes)]
+				return [(100 * subjectDollars) / toWeightedSubjectBytes(previousSubjectBytes)]
 			}
 
 			// a legacy total spread over its original subjects
 			const previousWeightedBytes = Object.values(succeededInspectionCost.subjectBytes ?? {}).reduce(
-				(weightedByteCount, priorSubjectBytes) => weightedByteCount + priceSubjectBytes(priorSubjectBytes),
+				(weightedByteCount, priorSubjectBytes) => weightedByteCount + toWeightedSubjectBytes(priorSubjectBytes),
 				0,
 			)
 			return previousWeightedBytes ? [(100 * (succeededInspectionCost.finderDollars ?? 0)) / previousWeightedBytes] : []
 		})
 		// the fitted rate for a subject absent from history
-		const defaultRate = projectedWeightedBytes
+		const defaultCentsPerByte = projectedWeightedBytes
 			? (defaultEstimateCents - fixedEstimateCents) / projectedWeightedBytes
 			: 0
-		const subjectRate = centsPerWeightedByte.length ? mean(centsPerWeightedByte) : defaultRate
-		estimatedCents += priceSubjectBytes(subjectBytes) * subjectRate
+		const subjectCentsPerByte = centsPerWeightedByte.length ? mean(centsPerWeightedByte) : defaultCentsPerByte
+		estimatedCents += toWeightedSubjectBytes(subjectBytes) * subjectCentsPerByte
 	}
 	// round once after combining all subjects
 	return Math.max(MIN_INSPECTION_ESTIMATE_CENTS, Math.ceil(Number(estimatedCents.toFixed(6))))

@@ -1,7 +1,7 @@
 // the inspection aliases: every Security role and script alias runs Claude Opus in the proxy's config, the OpenAI
 // routes name their long-context prices, and a Security inspection bound to another model throws before a call
 import { expect, spyOn, test } from "bun:test"
-import { LONG_CONTEXT_PROMPT_TOKENS } from "@carlnotes/contracts/inspectionEstimates"
+import { OPENAI_SHORT_PROMPT_TOKEN_LIMIT } from "@carlnotes/contracts/inspectionEstimates"
 import * as execution from "@carlnotes/db/inspectionExecution"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
 import { SECURITY_INSPECTION_ALIASES, toInspectionModelAliases } from "./inspectionModelAliases"
@@ -57,23 +57,42 @@ test("every OpenAI inspection route names its four long-context prices at the th
 	const litellmConfig = Bun.YAML.parse(await Bun.file("litellm-config.yaml").text()) as {
 		model_list: { model_name: string; litellm_params: Record<string, unknown> }[]
 	}
-	const openaiEntries = litellmConfig.model_list.filter(
+	const openaiRoutes = litellmConfig.model_list.filter(
 		(modelEntry) =>
 			modelEntry.model_name.startsWith("health-inspection-") &&
 			String(modelEntry.litellm_params.model).startsWith("openai/"),
 	)
-	expect(openaiEntries.length).toBe(6)
+	expect(openaiRoutes.length).toBe(6)
 
-	// each names all four prices past the estimate's threshold, above its short-context price
-	const thresholdSuffix = `_above_${LONG_CONTEXT_PROMPT_TOKENS / 1000}k_tokens`
-	for (const { litellm_params: params } of openaiEntries) {
-		for (const priceKey of [
-			"input_cost_per_token",
-			"cache_read_input_token_cost",
-			"cache_creation_input_token_cost",
-			"output_cost_per_token",
-		]) {
-			expect(params[`${priceKey}${thresholdSuffix}`]).toBeGreaterThan(params[priceKey] as number)
+	// Check the three roles of each platform slot against its public ID and both price tiers.
+	const longContextSuffix = `_above_${OPENAI_SHORT_PROMPT_TOKEN_LIMIT / 1000}k_tokens`
+	const tokenPriceKeys = [
+		"input_cost_per_token",
+		"cache_read_input_token_cost",
+		"cache_creation_input_token_cost",
+		"output_cost_per_token",
+	]
+	for (const [openaiTier, providerModelId, shortContextPrices, longContextPrices] of [
+		["premium", "openai/gpt-6.2-astra", [8, 0.4, 10, 40], [16, 0.8, 20, 60]],
+		["standard", "openai/gpt-6.2-sol", [2, 0.1, 2.5, 10], [4, 0.2, 5, 15]],
+	] as const) {
+		// Match by alias so a duplicated entry cannot hide a missing role.
+		for (const [roleSuffix, reasoningEffort] of [
+			["", "xhigh"],
+			["-titles", "low"],
+			["-full", "high"],
+		] as const) {
+			const aiModelAlias = `health-inspection-openai-${openaiTier}${roleSuffix}`
+			const routeSettings = openaiRoutes.find((modelRoute) => modelRoute.model_name === aiModelAlias)?.litellm_params
+			expect(routeSettings).toMatchObject({ model: providerModelId, reasoning_effort: reasoningEffort })
+			// Match all four components on each side of the boundary.
+			for (const [priceIndex, tokenPriceKey] of tokenPriceKeys.entries()) {
+				expect(routeSettings?.[tokenPriceKey]).toBeCloseTo(Number(shortContextPrices[priceIndex]) / 1e6, 14)
+				expect(routeSettings?.[tokenPriceKey + longContextSuffix]).toBeCloseTo(
+					Number(longContextPrices[priceIndex]) / 1e6,
+					14,
+				)
+			}
 		}
 	}
 })
@@ -95,9 +114,9 @@ test("every Security alias in the proxy's config names Claude Opus", async () =>
 })
 
 test("a Security call with no bound model, as a smoke or an eval makes, runs on Claude Opus", () => {
-	// the kind's default model, Claude Opus, where any other kind gets the premium model
+	// Use the same default deployment through kind-specific aliases.
 	expect(currentInspectionModel("security")).toBe("anthropicStandard")
-	expect(currentInspectionModel("performance")).toBe("anthropicPremium")
+	expect(currentInspectionModel("performance")).toBe("anthropicStandard")
 	expect(toInspectionModelAliases("security")).toEqual(toInspectionModelAliases("security", "anthropicStandard"))
 })
 

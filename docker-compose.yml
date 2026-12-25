@@ -35,6 +35,7 @@ services:
       - GEMINI_API_KEY=${GEMINI_API_KEY}
       - INSPECTION_ANTHROPIC_API_KEY=${INSPECTION_ANTHROPIC_API_KEY:-${CODE_INSPECTION_API_KEY:-}}
       - INSPECTION_OPENAI_API_KEY=${INSPECTION_OPENAI_API_KEY:-}
+      - INSPECTION_XAI_API_KEY=${INSPECTION_XAI_API_KEY:-}
       - MODERATION_OPENAI_API_KEY=${OPENAI_API_KEY:-}
   # the Redis behind the api's sessions, response caches, shared limiters, and the chat and note fan-out.
   # bun's client needs Redis 7.2 or later

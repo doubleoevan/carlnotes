@@ -211,7 +211,7 @@ test("a partial refresh keeps the earlier baseline, and a complete refresh lets 
 	expect(String(toUpdatedValue(partialReadUpdate, "read_reasons"))).toContain("incomplete")
 
 	// the publication of an incomplete read leaves the repository's row and its baseline alone
-	const incompleteInspectionRow = [null, ["baseline", "incomplete"], null, null]
+	const incompleteInspectionRow = ["anthropicPremium", null, ["baseline", "incomplete"], null, null]
 	const publicationQueries = stubConnectionPool(({ text }) =>
 		text.startsWith('update "inspections"') ? [incompleteInspectionRow] : [],
 	)

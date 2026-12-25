@@ -8,7 +8,7 @@ import {
 	DEFAULT_INSPECTION_MODEL,
 	type InspectionKind,
 	type InspectionModel,
-	inspectionModels,
+	inspectionEvalModels,
 } from "@carlnotes/contracts/enums"
 import { SECURITY_INSPECTION_MODEL } from "@carlnotes/contracts/inspectionProviders"
 import { toInspectionModelAliases } from "@carlnotes/models/inspectionModelAliases"
@@ -50,8 +50,8 @@ delete Bun.env.LANGFUSE_SECRET_KEY
 // the platform model that --inspection-model names, which the Performance, Quality, and Tech Stack passes run on. with
 // no flag each kind runs on the default model that DEFAULT_INSPECTION_MODEL names
 const inspectionModelFlag = evalFlags["inspection-model"]
-if (inspectionModelFlag !== undefined && !inspectionModels.includes(inspectionModelFlag as InspectionModel)) {
-	throw new Error(`--inspection-model must be one of ${inspectionModels.join(", ")}, not ${inspectionModelFlag}`)
+if (inspectionModelFlag !== undefined && !inspectionEvalModels.includes(inspectionModelFlag as InspectionModel)) {
+	throw new Error(`--inspection-model must be one of ${inspectionEvalModels.join(", ")}, not ${inspectionModelFlag}`)
 }
 const boundInspectionModel = inspectionModelFlag as InspectionModel | undefined
 const measuredInspectionModel = boundInspectionModel ?? defaultInspectionModel()

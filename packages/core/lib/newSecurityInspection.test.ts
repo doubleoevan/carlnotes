@@ -65,12 +65,10 @@ test("Security previews and creates security on Claude Opus and never public, an
 	expect(toInspectionVisibilityMessage()).toBe("Only public repos can have public inspections.")
 })
 
-test("Security disables the unavailable models without changing their names", () => {
-	const options = toInspectionModelOptions("security")
-	expect(options.filter(({ isDisabled }) => !isDisabled).map(({ value }) => value)).toEqual(["anthropicStandard"])
-	expect(options.map((inspectionModelOption) => inspectionModelOption.label)).toEqual(
-		toInspectionModelOptions("performance").map((inspectionModelOption) => inspectionModelOption.label),
-	)
+test("Security offers only Claude Opus in both apps", () => {
+	expect(toInspectionModelOptions("security")).toEqual([
+		{ value: "anthropicStandard", label: "Claude Opus 5.6", isDisabled: false },
+	])
 })
 
 test("an own-key Security preview names the account's Opus model and offers no model choice", () => {

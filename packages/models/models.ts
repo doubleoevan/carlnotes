@@ -28,7 +28,7 @@ import {
 	inspectionFetch,
 	isUsingAnthropicInspectionOptions,
 } from "./inspectionModelCalls"
-import { alternateModels } from "./inspectionModelRouting"
+import { toFallbackInspectionModel } from "./inspectionModelRouting"
 import { readLiteLLMModelPrices } from "./litellmProxy"
 import { toErrorCauses } from "./modelCallFailure"
 
@@ -48,9 +48,8 @@ const INSPECTION_SCRIPT_ALIAS = "code-inspection-model"
 const INSPECTION_SCRIPT_FALLBACK_ALIAS = "code-inspection-model-fallback"
 
 /**
- * The output tokens every call to an inspection kind's alias asks for. litellm-config.yaml runs the full read's alias at
- * high effort and the others at xhigh, where Anthropic advises at least 64,000 so the thinking and the result both fit,
- * and a call's own max_tokens outranks the proxy's.
+ * Reserve enough output for reasoning and the reply. Full reads use high effort. Other roles respect
+ * the deployment’s effort limit and the title route’s lower setting. A call’s max_tokens takes precedence.
  */
 export const INSPECTION_OUTPUT_TOKENS = 64_000
 
@@ -110,14 +109,28 @@ export function scoreModel(litellmApiKey?: string): LanguageModel {
 	return createModelProxyClient(litellmApiKey).chat("score-model")
 }
 
+function toInspectionReasoningEffort(
+	inspectionModel: InspectionModel,
+	inspectionRole: InspectionModelRole,
+): "low" | "high" | "xhigh" {
+	if (inspectionModel === "glm5_3" || inspectionRole === "fullRead") {
+		return "high"
+	}
+	// Use the least effort for titles where supported.
+	if (inspectionRole === "inspectionFindingTitles") {
+		return "low"
+	}
+	return inspectionModel === "gemini4Carbon" ? "high" : "xhigh"
+}
+
 /**
  * Returns the Messages client and the selected model's alias for this inspection role.
- * Both providers use the proxy's Messages endpoint.
+ * All providers use the proxy's Messages endpoint.
  */
 export function inspectModel(
 	inspectionKind: InspectionKind,
 	litellmApiKey?: string,
-	role: InspectionModelRole = "inspection",
+	inspectionRole: InspectionModelRole = "inspection",
 ): InspectionModelClient {
 	// the proxy url is always required, and the call bills the user's key or the master key
 	const baseURL = Bun.env.LITELLM_BASE_URL
@@ -125,16 +138,20 @@ export function inspectModel(
 	if (!baseURL || !authToken) {
 		throw new Error("LITELLM_BASE_URL and LITELLM_MASTER_KEY must be set to route LLM calls through the proxy")
 	}
-	const aiModelAlias = toInspectionModelAliases(inspectionKind)[role]
+	// respect the chosen model's reasoning limit
+	const inspectionModel = currentInspectionModel(inspectionKind)
+	const aiModelAlias = toInspectionModelAliases(inspectionKind, inspectionModel)[inspectionRole]
+	const reasoningEffort = toInspectionReasoningEffort(inspectionModel, inspectionRole)
+	// record the role's effort on each receipt
 	const client = new Anthropic({
 		baseURL,
 		apiKey: null,
 		authToken,
 		fetch: inspectionFetch(
 			aiModelAlias,
-			role === "fullRead" ? "high" : role === "inspectionFindingTitles" ? "low" : "xhigh",
+			reasoningEffort,
 			(input, init) => fetchLiteLLMModel(input, init).then(toInspectionKeyResponse),
-			role === "inspectionFindingTitles" ? "findingTitles" : role,
+			inspectionRole === "inspectionFindingTitles" ? "findingTitles" : inspectionRole,
 		),
 		timeout: INSPECT_MODEL_TIMEOUT_MS,
 		...(inspectionAttempt.getStore() ? { maxRetries: 0 } : {}),
@@ -148,12 +165,12 @@ export function inspectModel(
  */
 export function readInspectionModelPrices(
 	inspectionKind: InspectionKind,
-	role: InspectionModelRole = "inspection",
+	inspectionRole: InspectionModelRole = "inspection",
 ): Promise<ModelTokenPrices> {
-	return inspectionCallPrices(toInspectionModelAliases(inspectionKind)[role])
+	return inspectionCallPrices(toInspectionModelAliases(inspectionKind)[inspectionRole])
 }
 
-function scriptAlias(inspectionModel: InspectionModel): string {
+function toScriptAiModelAlias(inspectionModel: InspectionModel): string {
 	return inspectionModel === "anthropicPremium"
 		? INSPECTION_SCRIPT_ALIAS
 		: `${INSPECTION_MODEL_BASE_ALIASES[inspectionModel]}-full`
@@ -179,14 +196,16 @@ export function inspectionScriptModel(
 		assertSecurityInspectionModel(currentInspectionModel())
 	}
 
-	// Keep older recordings on their original route and Security on Opus.
+	// Resolve the kind’s writer before deciding whether a legacy recording may retry.
 	const scriptInspectionModel = toDefaultInspectionModel(inspectionKind, defaultInspectionModel())
-	const primaryAiModelAlias = scriptAlias(scriptInspectionModel)
+	const fallbackInspectionModel = toFallbackInspectionModel(scriptInspectionModel)
+	const primaryAiModelAlias = toScriptAiModelAlias(scriptInspectionModel)
+	// Restrict explicit script retries to the writer's provider.
 	const fallbackAiModelAlias =
 		scriptInspectionModel === "anthropicPremium"
 			? INSPECTION_SCRIPT_FALLBACK_ALIAS
-			: shouldUseFallback !== undefined && inspectionKind && inspectionKind !== "security"
-				? scriptAlias(alternateModels[scriptInspectionModel])
+			: fallbackInspectionModel && shouldUseFallback !== undefined && inspectionKind && inspectionKind !== "security"
+				? toScriptAiModelAlias(fallbackInspectionModel)
 				: undefined
 	// Dispatch and price the explicit retry on the same alias.
 	if (shouldUseFallback && !fallbackAiModelAlias) {
@@ -207,37 +226,51 @@ export function inspectionScriptModel(
 	return { aiModel: client.chat(aiModelAlias), aiModelAlias, fallbackAiModelAlias }
 }
 
+const providerKeyErrors = [
+	[
+		/Missing xAI API Key|(?:XAIException|api\.x\.ai).*(?:invalid_api_key|Incorrect API key|Invalid API key)/i,
+		"INSPECTION_XAI_API_KEY",
+	],
+	[/Missing Gemini API Key|GeminiException.*(?:API_KEY_INVALID|API key not valid)/i, "GEMINI_API_KEY"],
+	[
+		/Missing Fireworks(?: AI)? API Key|Fireworks(?:AI)?Exception.*(?:invalid_api_key|Invalid API key)/i,
+		"FIREWORKS_API_KEY",
+	],
+	[/Missing OpenAI API Key|OpenAIException.*(?:invalid_api_key|Incorrect API key)/s, "INSPECTION_OPENAI_API_KEY"],
+] as const
+
 /** Name the missing provider setting only when the upstream service identifies itself. */
-export async function toInspectionKeyResponse(response: Response): Promise<Response> {
-	if (response.status !== 401) {
-		return response
+export async function toInspectionKeyResponse(proxyResponse: Response): Promise<Response> {
+	if (proxyResponse.status !== 401) {
+		return proxyResponse
 	}
 
 	// The proxy can also reject a user’s virtual key with a 401.
-	const body = await response.clone().text()
-	if (
-		body.includes("Missing OpenAI API Key") ||
-		(body.includes("OpenAIException") && (body.includes("invalid_api_key") || body.includes("Incorrect API key")))
-	) {
+	const errorBody = await proxyResponse.clone().text()
+	const apiKeySetting = providerKeyErrors.find(([errorPattern]) => errorPattern.test(errorBody))?.[1]
+	if (apiKeySetting) {
 		return Response.json(
 			{
 				type: "error",
-				error: { type: "authentication_error", message: "Check INSPECTION_OPENAI_API_KEY on the LiteLLM service." },
+				error: { type: "authentication_error", message: `Check ${apiKeySetting} on the LiteLLM service.` },
 			},
 			{ status: 401 },
 		)
 	}
-	const line = body.includes("Missing Anthropic API Key")
+	const anthropicKeyMessage = errorBody.includes("Missing Anthropic API Key")
 		? MISSING_INSPECTION_KEY_LINE
-		: body.includes("AnthropicException") && body.includes("invalid x-api-key")
+		: errorBody.includes("AnthropicException") && errorBody.includes("invalid x-api-key")
 			? REJECTED_INSPECTION_KEY_LINE
 			: null
 
 	// any other 401 passes through, and a key's 401 returns its line
-	if (!line) {
-		return response
+	if (!anthropicKeyMessage) {
+		return proxyResponse
 	}
-	return Response.json({ type: "error", error: { type: "authentication_error", message: line } }, { status: 401 })
+	return Response.json(
+		{ type: "error", error: { type: "authentication_error", message: anthropicKeyMessage } },
+		{ status: 401 },
+	)
 }
 
 // the score model needs room for reasoning and structured output

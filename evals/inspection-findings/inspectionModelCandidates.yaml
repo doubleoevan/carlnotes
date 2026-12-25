@@ -1,0 +1,109 @@
+# Use only in the isolated fixture proxy. Keep the released aliases in litellm-config.yaml.
+model_list:
+  - model_name: health-inspection-gemini-4-carbon
+    litellm_params: &gemini4Carbon
+      model: gemini/gemini-4-carbon
+      api_key: os.environ/GEMINI_API_KEY
+      reasoning_effort: high
+      timeout: 900
+      stream_timeout: 300
+      input_cost_per_token: 0.000004
+      cache_read_input_token_cost: 0.0000002
+      cache_creation_input_token_cost: 0.000005
+      output_cost_per_token: 0.00002
+    model_info: &gemini4Carbon_info
+      supports_function_calling: true
+      supports_prompt_caching: true
+  - model_name: health-inspection-gemini-4-carbon-full
+    litellm_params:
+      <<: *gemini4Carbon
+      reasoning_effort: high
+    model_info: *gemini4Carbon_info
+  - model_name: health-inspection-gemini-4-carbon-titles
+    litellm_params:
+      <<: *gemini4Carbon
+      reasoning_effort: low
+    model_info: *gemini4Carbon_info
+
+  - model_name: health-inspection-grok-4-7
+    litellm_params: &grok4_7
+      model: xai/grok-4.7
+      api_key: os.environ/INSPECTION_XAI_API_KEY
+      reasoning_effort: xhigh
+      timeout: 900
+      stream_timeout: 300
+      input_cost_per_token: 0.000002
+      cache_read_input_token_cost: 0.0000005
+      cache_creation_input_token_cost: 0.000002
+      output_cost_per_token: 0.000006
+      input_cost_per_token_above_200k_tokens: 0.000004
+      cache_read_input_token_cost_above_200k_tokens: 0.000001
+      cache_creation_input_token_cost_above_200k_tokens: 0.000004
+      output_cost_per_token_above_200k_tokens: 0.000012
+    model_info: &grok4_7_info
+      supports_function_calling: true
+      supports_prompt_caching: true
+  - model_name: health-inspection-grok-4-7-full
+    litellm_params:
+      <<: *grok4_7
+      reasoning_effort: high
+    model_info: *grok4_7_info
+  - model_name: health-inspection-grok-4-7-titles
+    litellm_params:
+      <<: *grok4_7
+      reasoning_effort: low
+    model_info: *grok4_7_info
+
+  - model_name: health-inspection-grok-4-6
+    litellm_params: &grok4_6
+      model: xai/grok-4.6
+      api_key: os.environ/INSPECTION_XAI_API_KEY
+      reasoning_effort: xhigh
+      timeout: 900
+      stream_timeout: 300
+      input_cost_per_token: 0.000002
+      cache_read_input_token_cost: 0.0000005
+      cache_creation_input_token_cost: 0.000002
+      output_cost_per_token: 0.000006
+      input_cost_per_token_above_200k_tokens: 0.000004
+      cache_read_input_token_cost_above_200k_tokens: 0.000001
+      cache_creation_input_token_cost_above_200k_tokens: 0.000004
+      output_cost_per_token_above_200k_tokens: 0.000012
+    model_info: &grok4_6_info
+      supports_function_calling: true
+      supports_prompt_caching: true
+  - model_name: health-inspection-grok-4-6-full
+    litellm_params:
+      <<: *grok4_6
+      reasoning_effort: high
+    model_info: *grok4_6_info
+  - model_name: health-inspection-grok-4-6-titles
+    litellm_params:
+      <<: *grok4_6
+      reasoning_effort: low
+    model_info: *grok4_6_info
+
+  - model_name: health-inspection-glm-5-3
+    litellm_params: &glm5_3
+      model: fireworks_ai/accounts/fireworks/models/glm-5p3
+      api_key: os.environ/FIREWORKS_API_KEY
+      reasoning_effort: high
+      timeout: 900
+      stream_timeout: 300
+      input_cost_per_token: 0.0000014
+      cache_read_input_token_cost: 0.00000026
+      cache_creation_input_token_cost: 0.0000014
+      output_cost_per_token: 0.0000044
+    model_info: &glm5_3_info
+      supports_function_calling: true
+      supports_prompt_caching: true
+  - model_name: health-inspection-glm-5-3-full
+    litellm_params:
+      <<: *glm5_3
+      reasoning_effort: high
+    model_info: *glm5_3_info
+  - model_name: health-inspection-glm-5-3-titles
+    litellm_params:
+      <<: *glm5_3
+      reasoning_effort: high
+    model_info: *glm5_3_info

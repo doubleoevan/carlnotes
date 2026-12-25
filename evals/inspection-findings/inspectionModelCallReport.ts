@@ -3,37 +3,84 @@ import type { InspectionModelAttempt } from "@carlnotes/contracts/inspectionMode
 import { inspectionOpusVersion } from "@carlnotes/contracts/inspectionProviders"
 import { canDecideFinding, findingDecisionModel, isFindingDecision } from "@carlnotes/models/inspectionDecisionModel"
 import { inspectionOpusFallbackAlias, toInspectionModelAliases } from "@carlnotes/models/inspectionModelAliases"
+import { currentInspectionModel } from "@carlnotes/models/inspectionModelCalls"
+
+const expectedModelIds: Partial<Record<InspectionModel, string>> = {
+	openaiPremium: "gpt-6.2-astra",
+	gemini4Carbon: "gemini-4-carbon",
+	grok4_7: "grok-4.7",
+	grok4_6: "grok-4.6",
+	glm5_3: "glm-5p3",
+}
+
+function hasConfirmedInspectionModel(inspectionModelAttempt: InspectionModelAttempt, expectedModelId: string): boolean {
+	return (
+		inspectionModelAttempt.status === "succeeded" &&
+		inspectionModelAttempt.modelId === expectedModelId &&
+		(inspectionModelAttempt.modelSource === "provider" || inspectionModelAttempt.modelSource === "proxyReceipt") &&
+		!inspectionModelAttempt.stopReason
+	)
+}
+
+// Credit a failure only after the same call succeeds on the same route and model.
+function hasConfirmedModelCall(
+	modelAttempt: InspectionModelAttempt,
+	attempts: InspectionModelAttempt[],
+	expectedModelId: string,
+): boolean {
+	if (modelAttempt.status !== "failed") {
+		return hasConfirmedInspectionModel(modelAttempt, expectedModelId)
+	}
+	// Keep a mismatched deployment disqualifying even after a successful retry.
+	if (modelAttempt.modelId && modelAttempt.modelId !== expectedModelId) {
+		return false
+	}
+	// Match the logical call before accepting the later provider receipt.
+	return attempts.some(
+		(retryAttempt) =>
+			retryAttempt.inspectionId === modelAttempt.inspectionId &&
+			retryAttempt.logicalCallId === modelAttempt.logicalCallId &&
+			retryAttempt.role === modelAttempt.role &&
+			retryAttempt.subject === modelAttempt.subject &&
+			retryAttempt.attempt > modelAttempt.attempt &&
+			retryAttempt.alias === modelAttempt.alias &&
+			hasConfirmedInspectionModel(retryAttempt, expectedModelId),
+	)
+}
 
 /** Verify the failed attempts on this call before crediting a 5.5 recovery to its original route. */
-export function requestedInspectionAlias(row: InspectionModelAttempt, attempts: InspectionModelAttempt[]): string {
+export function requestedInspectionAlias(
+	inspectionModelAttempt: InspectionModelAttempt,
+	callAttempts: InspectionModelAttempt[],
+): string {
 	if (
-		!row.opusFallback ||
-		row.alias !== inspectionOpusFallbackAlias(row.effort) ||
-		inspectionOpusVersion(row.modelId) !== "5-5"
+		!inspectionModelAttempt.opusFallback ||
+		inspectionModelAttempt.alias !== inspectionOpusFallbackAlias(inspectionModelAttempt.effort) ||
+		inspectionOpusVersion(inspectionModelAttempt.modelId) !== "5-5"
 	) {
-		return row.alias
+		return inspectionModelAttempt.alias
 	}
 	// Match earlier 5.6 rejections for this logical call, role and subject.
-	const priorRejections = attempts.filter(
-		(receipt) =>
-			receipt.inspectionId === row.inspectionId &&
-			receipt.logicalCallId === row.logicalCallId &&
-			receipt.role === row.role &&
-			receipt.subject === row.subject &&
+	const priorRejections = callAttempts.filter(
+		(priorAttempt) =>
+			priorAttempt.inspectionId === inspectionModelAttempt.inspectionId &&
+			priorAttempt.logicalCallId === inspectionModelAttempt.logicalCallId &&
+			priorAttempt.role === inspectionModelAttempt.role &&
+			priorAttempt.subject === inspectionModelAttempt.subject &&
 			// match only earlier rejections of this logical request
-			receipt.attempt < row.attempt &&
-			receipt.stopReason === row.opusFallback &&
-			receipt.status === "failed" &&
-			inspectionOpusVersion(receipt.modelId) === "5-6",
+			priorAttempt.attempt < inspectionModelAttempt.attempt &&
+			priorAttempt.stopReason === inspectionModelAttempt.opusFallback &&
+			priorAttempt.status === "failed" &&
+			inspectionOpusVersion(priorAttempt.modelId) === "5-6",
 	)
 	// Require both primary attempts for a schema recovery and one for a refusal.
-	const expectedRejectionCount = row.opusFallback === "schema_enforcement_failed" ? 2 : 1
-	const originalAlias = priorRejections[0]?.alias
-	return originalAlias &&
+	const expectedRejectionCount = inspectionModelAttempt.opusFallback === "schema_enforcement_failed" ? 2 : 1
+	const originalAiModelAlias = priorRejections[0]?.alias
+	return originalAiModelAlias &&
 		priorRejections.length === expectedRejectionCount &&
-		priorRejections.every((attempt) => attempt.alias === originalAlias)
-		? originalAlias
-		: row.alias
+		priorRejections.every((rejectedAttempt) => rejectedAttempt.alias === originalAiModelAlias)
+		? originalAiModelAlias
+		: inspectionModelAttempt.alias
 }
 
 /**
@@ -42,48 +89,54 @@ export function requestedInspectionAlias(row: InspectionModelAttempt, attempts: 
 export function toInspectionModelCallReport({
 	attempts,
 	inspectionKind,
-	inspectionModel,
+	inspectionModel = currentInspectionModel(inspectionKind),
 }: {
 	attempts: InspectionModelAttempt[]
 	inspectionKind: InspectionKind
 	inspectionModel?: InspectionModel
 }): { modelIds: string[]; otherModelCallCount: number; decisionModels: Record<string, string[]> } {
-	const modelAliases = toInspectionModelAliases(inspectionKind, inspectionModel)
-	const inspectionModelAliases = Object.values(modelAliases)
-	const modelFamily =
+	const aliasesByRole = toInspectionModelAliases(inspectionKind, inspectionModel)
+	const inspectionModelAliases = Object.values(aliasesByRole)
+	const expectedModelFamily =
 		inspectionModel === "anthropicPremium" ? "fable" : inspectionModel === "anthropicStandard" ? "opus" : undefined
 	// Check the model returned by the provider, including package ranking and verification.
-	const decisionAlias = toInspectionModelAliases(inspectionKind, findingDecisionModel(inspectionKind)).inspection
+	const decisionModelAlias = toInspectionModelAliases(inspectionKind, findingDecisionModel(inspectionKind)).inspection
 	const decisionModels: Record<string, string[]> = {}
+	const expectedModelId = expectedModelIds[inspectionModel]
 	const unexpectedAttempts = attempts.filter((modelAttempt) => {
-		const requested = requestedInspectionAlias(modelAttempt, attempts)
+		const requestedAiModelAlias = requestedInspectionAlias(modelAttempt, attempts)
 		// Pin rejection-capable roles even when discovery uses a different family.
 		if (isFindingDecision(modelAttempt.role)) {
-			const ids = decisionModels[modelAttempt.role] ?? []
-			decisionModels[modelAttempt.role] = ids
-			const modelId = modelAttempt.modelId ?? modelAttempt.alias
-			if (!ids.includes(modelId)) {
-				ids.push(modelId)
-			}
+			const decisionModelIds = decisionModels[modelAttempt.role] ?? []
+			const decisionModelId = modelAttempt.modelId ?? modelAttempt.alias
+			decisionModels[modelAttempt.role] = [...new Set([...decisionModelIds, decisionModelId])]
 			// Verify both the requested deployment and its actual response.
 			return (
-				requested !== decisionAlias ||
+				requestedAiModelAlias !== decisionModelAlias ||
 				(modelAttempt.status === "succeeded" && !canDecideFinding(inspectionKind, modelAttempt.modelId))
 			)
 		}
-		if (!inspectionModelAliases.includes(requested)) {
+		if (!inspectionModelAliases.includes(requestedAiModelAlias)) {
 			return true
 		}
+		// confirm which model answered from the provider or proxy receipt
+		if (expectedModelId) {
+			return !hasConfirmedModelCall(modelAttempt, attempts, expectedModelId)
+		}
 		// Leave the independent finding title route in place.
-		if (!modelFamily || modelAttempt.status !== "succeeded" || requested === modelAliases.inspectionFindingTitles) {
+		if (
+			!expectedModelFamily ||
+			modelAttempt.status !== "succeeded" ||
+			requestedAiModelAlias === aliasesByRole.inspectionFindingTitles
+		) {
 			return false
 		}
 		// Verify the actual serving model after checking its alias.
-		return !modelAttempt.modelId?.toLowerCase().includes(modelFamily)
+		return !modelAttempt.modelId?.toLowerCase().includes(expectedModelFamily)
 	})
 	return {
 		decisionModels,
-		modelIds: [...new Set(attempts.map((attempt) => attempt.modelId ?? attempt.alias))],
+		modelIds: [...new Set(attempts.map((modelAttempt) => modelAttempt.modelId ?? modelAttempt.alias))],
 		otherModelCallCount: unexpectedAttempts.length,
 	}
 }

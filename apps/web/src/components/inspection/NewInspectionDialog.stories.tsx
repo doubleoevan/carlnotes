@@ -171,7 +171,7 @@ export const PickAndStart: Story = {
 		// a pick previews again with its estimate under the table and the size at the right, with the title, the tags,
 		// the schedule, and the visibility above the table
 		await userEvent.click(dialog.getByRole("switch", { name: "apps/checkout-api" }))
-		await expect(await dialog.findByText("$630.77")).toBeVisible()
+		await expect(await dialog.findByText("$368.77")).toBeVisible()
 		await expect(dialog.getByText(toInspectionSizeText(12_400_000))).toBeVisible()
 		await expect(dialog.getByRole("combobox", { name: "Frequency" })).toHaveTextContent("Monthly")
 		await expect(dialog.getByRole("combobox", { name: "Scheduled week" })).toHaveTextContent("First")
@@ -184,10 +184,10 @@ export const PickAndStart: Story = {
 
 		// the model picker updates the price without starting another inspection
 		const aiModel = dialog.getByRole("combobox", { name: "AI model" })
-		await expect(aiModel).toHaveTextContent("Claude Fable 5.2")
+		await expect(aiModel).toHaveTextContent("Claude Opus 5.6")
 		await userEvent.click(aiModel)
 		await userEvent.click(await dialog.findByRole("option", { name: "GPT-6.2 Sol" }))
-		await expect(await dialog.findByText("$303.14")).toBeVisible()
+		await expect(await dialog.findByText("$318.51")).toBeVisible()
 		await waitFor(() => expect(dialog.getByRole("combobox", { name: "AI model" })).toHaveTextContent("GPT-6.2 Sol"))
 
 		// Cancel and Start inspection, and nothing is created until the start

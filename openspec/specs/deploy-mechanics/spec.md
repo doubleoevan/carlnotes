@@ -647,80 +647,39 @@ record or encode an inspection podcast episode.
 
 ### Requirement: The LiteLLM service alone holds the code inspection key
 
-`CODE_INSPECTION_API_KEY`, one dedicated Anthropic key, SHALL be set on the LiteLLM service alone: in
-`docker-compose.yml`, which local development and CI both start, on the Northflank `litellm` service, and in Doppler
-dev and prd. It SHALL be listed in `.env.example`. The app and the worker SHALL NOT read it and SHALL reach Claude only
-through the proxy. The LiteLLM service SHALL take the key and the `health-inspection-*` aliases in the release that
-adds inspections.
+The proxy alone SHALL hold platform inference credentials. Use INSPECTION_ANTHROPIC_API_KEY and INSPECTION_OPENAI_API_KEY for Claude and GPT. Reuse GEMINI_API_KEY and FIREWORKS_API_KEY for Gemini and GLM. Grok requires INSPECTION_XAI_API_KEY. List the settings in the environment example and document local, CI and production provisioning.
 
 #### Scenario: The local proxy has the key
 
-- **WHEN** `bun run carl-up` starts the local services
-- **THEN** the LiteLLM container has `CODE_INSPECTION_API_KEY` in its environment
+- **WHEN** local development or CI starts the proxy
+- **THEN** the proxy receives the configured provider keys through Compose, including the dedicated xAI setting for Grok
+- **AND** the deployment guide maps the same settings to the production LiteLLM service
 
 #### Scenario: The worker runs without the key
 
-- **WHEN** the app and the worker start with no `CODE_INSPECTION_API_KEY` in their environment
-- **THEN** they start normally, and an Inspection's finding pass still reaches `health-inspection-performance-full`
-  through the proxy
+- **WHEN** the app and worker start without platform provider keys
+- **THEN** each can still call an eligible model through its proxy alias without reading the underlying provider secret
 
 ### Requirement: Every inspection alias bills the code inspection key with no fallback key
 
-Every `health-inspection-*` and `code-inspection-model*` alias in `litellm-config.yaml` SHALL set `api_key:
-os.environ/CODE_INSPECTION_API_KEY`. `docker-compose.yml` and `infra/litellm/Dockerfile` SHALL start the proxy with
-`ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` unset, so the proxy has no other Anthropic key to fall back to. A missing
-or rejected key SHALL fail the call with a message that names `CODE_INSPECTION_API_KEY`.
+Every platform Inspection alias SHALL use its designated provider key. Keep the legacy Anthropic setting only as a startup compatibility mapping. Never retry a rejected credential with another account or a general provider key.
 
 #### Scenario: The proxy has no key to fall back to
 
-- **WHEN** `bun run carl-up` starts the local services, or the `litellm` service starts in production
-- **THEN** the proxy process has no `ANTHROPIC_API_KEY` and no `ANTHROPIC_AUTH_TOKEN`
+- **WHEN** the local or production proxy starts
+- **THEN** clear general Anthropic credentials and the general OpenAI credential after isolating moderation
+- **AND** no Inspection may use those general credentials
 
 #### Scenario: A missing key fails the call by name
 
-- **GIVEN** a proxy started with no `CODE_INSPECTION_API_KEY`
-- **WHEN** an Inspection's finding pass calls `health-inspection-performance-full`
-- **THEN** the call fails with a message that names `CODE_INSPECTION_API_KEY`
-- **AND** no other Anthropic key is billed
+- **WHEN** an Inspection route has no configured key
+- **THEN** the operator error names the required setting without its value, including INSPECTION_XAI_API_KEY for either Grok
+- **AND** make no request to a different provider
 
 #### Scenario: A rejected key fails the call by name
 
-- **GIVEN** a proxy whose `CODE_INSPECTION_API_KEY` Anthropic rejects
-- **WHEN** an Inspection's architecture read calls `health-inspection-performance`
-- **THEN** the call fails with a message that names `CODE_INSPECTION_API_KEY`
-
-### Requirement: Each inspection alias sets its reasoning effort in the proxy's config
-
-Each inspection alias SHALL set its reasoning effort in `litellm-config.yaml` as `reasoning_effort`, which the proxy
-sends as `output_config.effort`. The full read aliases, `health-inspection-<kind>-full`, and the script aliases SHALL
-run at `high`. The other `health-inspection-*` aliases SHALL run at `xhigh`, or `high` on a model without it. Every
-`health-inspection-*` call SHALL ask for 64,000 output tokens. No inspection or script call SHALL send an effort.
-
-#### Scenario: The full read runs at high with room to think
-
-- **WHEN** an Inspection's finding pass calls `health-inspection-performance-full`
-- **THEN** Anthropic receives `output_config.effort` of `high` and a `max_tokens` of 64,000
-
-#### Scenario: The architecture read runs at xhigh
-
-- **WHEN** an Inspection's architecture read calls `health-inspection-performance`
-- **THEN** Anthropic receives `output_config.effort` of `xhigh` and a `max_tokens` of 64,000
-
-#### Scenario: A call with an output format keeps the alias's effort
-
-- **WHEN** a recheck calls `health-inspection-performance` with its output format
-- **THEN** Anthropic receives an `output_config` that holds both the format and the effort `xhigh`
-
-#### Scenario: The script runs at high and falls back to Claude Opus 5.5
-
-- **GIVEN** a script call to `code-inspection-model` that Claude Fable 5.2 fails after its retries
-- **WHEN** the router falls back
-- **THEN** `code-inspection-model-fallback` serves it on Claude Opus 5.5 at `high`
-
-#### Scenario: No inspection call sends an effort
-
-- **WHEN** an inspection or a script call is sent
-- **THEN** it holds no reasoning effort and no provider option that sets one
+- **WHEN** a provider rejects a platform credential
+- **THEN** identify its setting safely and bill no alternative account
 
 ### Requirement: A model swap restarts the LiteLLM service with no app deploy
 
@@ -1145,3 +1104,39 @@ The start-release job SHALL require a successful isolated migration replay.
 #### Scenario: Failed or skipped replay
 - **WHEN** replay fails, is cancelled or is skipped
 - **THEN** no release is started
+
+### Requirement: The proxy applies effort by role and provider
+
+The proxy SHALL set each route’s reasoning effort. Use high for full reads and scripts, xhigh for incremental reads and verification, and high where xhigh is unsupported. Keep titles at low where supported. GLM uses high. Preserve the 64,000 output token request for inspection aliases. The caller SHALL leave effort to the alias.
+
+#### Scenario: The full read runs at high with room to think
+
+- **WHEN** an Inspection's finding pass calls `health-inspection-performance-full`
+- **THEN** Anthropic receives `output_config.effort` of `high` and a `max_tokens` of 64,000
+
+#### Scenario: The architecture read runs at xhigh
+
+- **WHEN** an Inspection's architecture read calls `health-inspection-performance`
+- **THEN** Anthropic receives `output_config.effort` of `xhigh` and a `max_tokens` of 64,000
+
+#### Scenario: A call with an output format keeps the alias's effort
+
+- **WHEN** a recheck calls `health-inspection-performance` with its output format
+- **THEN** Anthropic receives an `output_config` that holds both the format and the effort `xhigh`
+
+#### Scenario: The script runs at high and falls back to Claude Opus 5.6
+
+- **GIVEN** an explicit Fable default and a script call to `code-inspection-model` that Claude Fable 5.2 fails after its retries
+- **WHEN** the recording workflow requests the named alternate
+- **THEN** `code-inspection-model-fallback` serves it on Claude Opus 5.6 at `high`
+
+#### Scenario: No inspection call sends an effort
+
+- **WHEN** an inspection or a script call is sent
+- **THEN** it holds no reasoning effort and no provider option that sets one
+
+#### Scenario: Effort matches the chosen deployment
+
+- **WHEN** the proxy serves Astra, Gemini, Grok or GLM through its role aliases
+- **THEN** preserve the requested schema and tools alongside the model’s supported effort
+- **AND** use high for Gemini and GLM in roles that use xhigh on Astra and Grok

@@ -302,7 +302,7 @@ it reaches no folder rule unless `NAMESPACE_LANGUAGES` lists its name as a categ
 A path with no source root and no namespace folder keeps every folder rule. `inspectionKinds.ts` defines the
 inspection kinds, finding types, subjects, and each kind's limits and default estimate cents, and
 `inspectionEstimates.ts` the size limits, the reservation and start cents, each model's short- and long-context cost
-ratios, the default estimate, and `toInspectionEstimateCents`, the estimate from comparable complete reads or the
+ratios from recorded cache and output usage, the default estimate on Claude Opus 5.6, and `toInspectionEstimateCents`, the estimate from comparable complete reads or the
 kind's cost per eligible megabyte. `inspections.ts` exports them alongside the request and response schemas.
 
 ## Telemetry

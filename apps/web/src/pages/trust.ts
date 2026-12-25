@@ -8,9 +8,9 @@ export const TRUST_BODY = `Carl reads your code and your sources so he can tell 
 
 - Carl never runs your code. He reads it as text.
 - CarlNotes encrypts your code with its own keys before storing it, on top of our providers' encryption.
-- AI providers never train on your data.
+- Our AI providers exclude your content from general model training.
 - A private repository's inspection is never public. Only the people you invite can open it.
-- Delete an inspection and everything it learned goes with it.
+- Deleting an inspection removes its private snapshots and findings from CarlNotes. Provider retention periods are listed below.
 - Bring your own model key and every AI call that reads your code runs on your account.
 
 ## Connecting GitHub
@@ -39,18 +39,20 @@ Everything travels over TLS. Our database and file storage encrypt everything at
 
 - Your team. Inspections follow your Topic's visibility. A private repository's inspection is private or invite only, and it never appears in search, public pages, feeds or Specials.
 - CarlNotes. Production access is limited to the CarlNotes founder and used only to keep the service running or when you ask us for help. CarlNotes admin tools can't open private inspections.
-- AI providers. They process your code to write findings and episodes, and they don't train on it.
+- AI providers. They process your code to write findings and episodes, under the terms below.
 
 ## AI providers
 
+When CarlNotes pays, these providers handle code and chat. With your own key, your verified provider handles both.
+
 | Provider | What it does | Your data |
 | --- | --- | --- |
-| Anthropic (Claude) | Reads your code, writes findings and episodes | Not used for training. Kept up to 30 days for safety review |
-| OpenAI (GPT) | The same, when you pick a GPT model | Not used for training. Kept up to 30 days for abuse checks |
-| Fireworks AI | Carl's chat about an inspection, unless you bring your own key | Not used for training. Not kept |
-| Google Gemini | Turns episode scripts into audio | Not used for training. Kept briefly for abuse checks |
+| Anthropic (Claude) | Reads code, writes episodes and reviews cited evidence even when you choose GPT | Not used for training. Kept up to 30 days for safety review |
+| OpenAI (GPT) | Reads relevant code, paths and repository context when you pick GPT | Not used for training. Kept up to 30 days for abuse checks |
+| Fireworks AI | Questions and relevant findings for chat outside Security | No general model training. Ordinary inference content is discarded after the response. Account-only prompt cache up to 24 hours, with legal and abuse exceptions |
+| Google | Turns scripts into audio and handles spoken questions, read-aloud replies and images | Prompts, context and outputs kept for 55 days for abuse monitoring. No general model training. Google may train abuse detection systems |
 
-Need zero retention? Bring your own Anthropic, OpenAI, AWS Bedrock or Google Vertex key. Every AI call that reads your code, chat included, then runs on your account under your own terms.
+To use your own retention terms, bring your own Anthropic, OpenAI, AWS Bedrock or Google Vertex key. Every AI call that reads your code, chat included, then runs on your account under your own terms.
 
 ## Where your data lives
 

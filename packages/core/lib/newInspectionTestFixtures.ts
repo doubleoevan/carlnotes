@@ -6,6 +6,7 @@ export const MODULES = [
 	{ path: "packages/db", inspectableBytes: 5_600_000 },
 ]
 export const PREVIEW: InspectionPreviewResponse = {
+	defaultInspectionModel: "anthropicStandard",
 	githubOwner: "acme",
 	githubName: "shop",
 	topicName: "Shop Performance inspection",

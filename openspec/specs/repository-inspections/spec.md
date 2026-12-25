@@ -1981,7 +1981,8 @@ Quality is disabled, the dialog offers Performance to eligible accounts.
 - **GIVEN** Security is available and the account can start a paid inspection
 - **WHEN** the user picks Security
 - **THEN** the dialog previews and creates `security` through the same repository, workspace, estimate and schedule
-  steps, offers only Private and Invite only, and shows Claude Opus 5.5 as the only model
+  steps, offers only Private and Invite only, and shows Claude Opus 5.6 as the only platform model
+- **AND** both web and mobile hide every ineligible model and restore the prior eligible selection when leaving Security
 
 ### Requirement: The Inspection choice follows account eligibility
 
@@ -3474,3 +3475,18 @@ follow, and a save that changes the schedule SHALL store the time zone of the br
   scheduled on the first Monday at 17:00 in `UTC`, in December
 - **THEN** its Clipboard card reads "Monthly on the first Monday at 9:00 AM PT", and its Inspections start when they
   did
+
+### Requirement: Installed clients keep working when readers expand
+
+Preview and workspace responses SHALL remain readable by installed clients. A model that an older client does not recognize SHALL never be relabeled as a different reader. Current clients must receive the actual selection and server default.
+
+#### Scenario: A Topic uses a newly released model
+
+- **WHEN** a client frozen on the original four choices reads the Topic’s workspaces
+- **THEN** its existing response fields stay within the released contract and saving workspace changes preserves the selected reader
+- **AND** a current client prices that reader using the server default for the script
+
+#### Scenario: An older client previews a known model
+
+- **WHEN** the client omits the choice or names any of the original model values
+- **THEN** resolve the eligible choice on the server and validate the confirmed price before dispatch

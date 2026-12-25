@@ -8,23 +8,32 @@ import { saveEnvSettings } from "./savedEnvSettings"
 const restoreEnvSettings = saveEnvSettings(["DEFAULT_INSPECTION_MODEL", "INSPECTION_CONCURRENCY", "SOURCE_READER_PATH"])
 afterEach(restoreEnvSettings)
 
-test("the default model is Claude Fable 5.2 unless DEFAULT_INSPECTION_MODEL names another", () => {
+test("the default model is Claude Opus 5.6 unless DEFAULT_INSPECTION_MODEL names another", () => {
 	// unset and empty read as the code's default
 	delete Bun.env.DEFAULT_INSPECTION_MODEL
-	expect(defaultInspectionModel()).toBe("anthropicPremium")
-	Bun.env.DEFAULT_INSPECTION_MODEL = ""
-	expect(defaultInspectionModel()).toBe("anthropicPremium")
-
-	// a development environment names Claude Opus 5.5
-	Bun.env.DEFAULT_INSPECTION_MODEL = "anthropicStandard"
 	expect(defaultInspectionModel()).toBe("anthropicStandard")
+	Bun.env.DEFAULT_INSPECTION_MODEL = ""
+	expect(defaultInspectionModel()).toBe("anthropicStandard")
+
+	// Preserve an explicit Fable override.
+	Bun.env.DEFAULT_INSPECTION_MODEL = "anthropicPremium"
+	expect(defaultInspectionModel()).toBe("anthropicPremium")
 })
 
 // a misspelled name must fail loudly instead of running the code's default
 test("a name that is not an inspection model throws an error", () => {
-	for (const settingValue of ["claude-opus-5-5", "AnthropicStandard", "opus"]) {
-		Bun.env.DEFAULT_INSPECTION_MODEL = settingValue
+	for (const invalidModelSetting of [
+		"claude-opus-5-5",
+		"AnthropicStandard",
+		"opus",
+		"gemini4Carbon",
+		"glm5_3",
+		"grok4_7",
+		"grok4_6",
+	]) {
+		Bun.env.DEFAULT_INSPECTION_MODEL = invalidModelSetting
 		expect(() => defaultInspectionModel()).toThrow("DEFAULT_INSPECTION_MODEL")
+		expect(() => defaultInspectionModel()).not.toThrow(invalidModelSetting)
 	}
 })
 

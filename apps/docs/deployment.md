@@ -486,6 +486,10 @@ deploying the model picker. Keep `CODE_INSPECTION_API_KEY` while any deployment 
 Keep `OPENAI_API_KEY` for image moderation. The proxy exposes it to the moderation alias as `MODERATION_OPENAI_API_KEY`.
 The platform inventory uses the inspection keys where configured. The worker calls the proxy.
 
+Leave `DEFAULT_INSPECTION_MODEL` unset on the API and worker. New Inspection Topics default to Claude Opus 5.6.
+Migration 0245 changes the column default and adds a nullable model field for new Inspections. It leaves existing
+Topics, baselines, credentials and Fix Prompt recommendations untouched. Keep both GPT routes on 6.2.
+
 The app refreshes prices from the proxy’s `/model/info` every five minutes. Update the deployment and its rates
 together in `litellm-config.yaml`. An OpenAI route also records OpenAI's prices for a request past 272,000 input tokens
 in the four `_above_272k_tokens` keys, and the estimate's long ratios in `packages/contracts/inspectionEstimates.ts`

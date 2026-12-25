@@ -9,6 +9,7 @@ import {
 	forgetLiteLLMModelPrices,
 	readLiteLLMModelPrices,
 	readLiteLLMSpends,
+	readModelIdentity,
 	toCallTokenPrices,
 	toServedAlias,
 } from "./litellmProxy"
@@ -69,6 +70,26 @@ test("an alias's prices are the four costs the proxy lists, read once for many c
 		expect(new Headers(fetchSpy.mock.calls[0]?.[1]?.headers).get("authorization")).toBe("Bearer master")
 	} finally {
 		fetchSpy.mockRestore()
+	}
+})
+
+test("a refreshed route without a model ID cannot reuse the previous deployment identity", async () => {
+	// Let the first snapshot expire with a complete deployment identity.
+	const clockSpy = spyOn(Date, "now").mockReturnValue(1)
+	const fetchSpy = spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json(MODEL_INFO))
+	const inspectionAlias = "health-inspection-performance"
+	try {
+		expect(await readModelIdentity(inspectionAlias)).toHaveLength(64)
+		clockSpy.mockReturnValue(600_000)
+		// Keep rates available without attaching the earlier deployment to them.
+		const routeWithoutModel = { model_name: inspectionAlias, model_info: MODEL_INFO.data[0]?.model_info }
+		fetchSpy.mockResolvedValueOnce(Response.json({ data: [routeWithoutModel] }))
+		expect(await readLiteLLMModelPrices(inspectionAlias)).toEqual(FABLE_PRICES)
+		await expect(readModelIdentity(inspectionAlias)).rejects.toThrow("Inspection model identity unavailable")
+	} finally {
+		// Restore the clock and network for the next test.
+		fetchSpy.mockRestore()
+		clockSpy.mockRestore()
 	}
 })
 
@@ -210,3 +231,31 @@ test("the open source proxy keeps accounting without messages or requester addre
 	expect(liteLLMConfig.general_settings?.disable_spend_logs).not.toBe(true)
 	expect(liteLLMConfig.litellm_settings?.turn_off_message_logging).toBe(true)
 })
+
+test.each([true, false])(
+	"refuse ambiguous inspection targets even with a malformed deployment first=%s",
+	async (isUnpricedRouteFirst) => {
+		// Simulate a hidden target with incomplete pricing on the same alias.
+		const pricedRoute = MODEL_INFO.data[0]
+		const unpricedRoute = { ...pricedRoute, model_info: {} }
+		const negativePriceRoute = {
+			...pricedRoute,
+			model_name: "health-inspection-invalid",
+			model_info: { ...pricedRoute?.model_info, input_cost_per_token: -1 },
+		}
+		const modelInfoSpy = spyOn(globalThis, "fetch").mockResolvedValue(
+			Response.json({
+				data: [
+					...(isUnpricedRouteFirst ? [unpricedRoute, pricedRoute] : [pricedRoute, unpricedRoute]),
+					negativePriceRoute,
+				],
+			}),
+		)
+		try {
+			await expect(readLiteLLMModelPrices("health-inspection-performance")).rejects.toThrow()
+			await expect(readLiteLLMModelPrices("health-inspection-invalid")).rejects.toThrow()
+		} finally {
+			modelInfoSpy.mockRestore()
+		}
+	},
+)

@@ -1,14 +1,14 @@
 import {
 	DEFAULT_INSPECTION_MODEL,
 	type InspectionKind,
-	type InspectionModel,
 	inspectionModels,
+	type ReleasedInspectionModel,
 } from "@carlnotes/contracts/enums"
 import { isInspectionModelAllowed, SECURITY_INSPECTION_MODEL } from "@carlnotes/contracts/inspectionProviders"
 import { toDefaultInspectionEstimateCents } from "@carlnotes/contracts/inspections"
 import { NEW_INSPECTION_COPY, type NewInspectionState } from "./newInspection"
 
-const INSPECTION_MODEL_NAMES: Record<InspectionModel, string> = {
+const INSPECTION_MODEL_NAMES: Record<ReleasedInspectionModel, string> = {
 	anthropicPremium: "Claude Fable 5.2",
 	anthropicStandard: "Claude Opus 5.6",
 	openaiPremium: "GPT-6.2 Astra",
@@ -16,33 +16,37 @@ const INSPECTION_MODEL_NAMES: Record<InspectionModel, string> = {
 }
 
 /** Keep the owner's model selection when they switch back from Security's restricted model. */
-export function toInspectionModelField(state: NewInspectionState): {
-	value: InspectionModel
+export function toInspectionModelField(newInspectionState: NewInspectionState): {
+	value: ReleasedInspectionModel
 	description?: string
 	options: ReturnType<typeof toInspectionModelOptions>
 } {
-	const { inspectionKind = "performance", inspectionModel } = state
+	const { inspectionKind = "performance", inspectionModel } = newInspectionState
 	const isSecurityInspection = inspectionKind === "security"
 	return {
 		value: isSecurityInspection
 			? SECURITY_INSPECTION_MODEL
-			: (inspectionModel ?? toServerDefaultInspectionModel(state)),
+			: (inspectionModel ?? toServerDefaultInspectionModel(newInspectionState)),
 		description: isSecurityInspection ? NEW_INSPECTION_COPY.securityAiModelNotice : undefined,
 		options: toInspectionModelOptions(inspectionKind),
 	}
 }
 
-/** Both apps keep unavailable choices visible. */
+/**
+ * Returns only the readers available to both apps.
+ */
 export function toInspectionModelOptions(inspectionKind: InspectionKind): {
-	value: InspectionModel
+	value: ReleasedInspectionModel
 	label: string
 	isDisabled: boolean
 }[] {
-	return inspectionModels.map((value) => ({
-		value,
-		label: INSPECTION_MODEL_NAMES[value],
-		isDisabled: !isInspectionModelAllowed(inspectionKind, value),
-	}))
+	return inspectionModels
+		.filter((inspectionModel) => isInspectionModelAllowed(inspectionKind, inspectionModel))
+		.map((inspectionModel) => ({
+			value: inspectionModel,
+			label: INSPECTION_MODEL_NAMES[inspectionModel],
+			isDisabled: false,
+		}))
 }
 
 /** Offer a different model after a budget refusal as well as beside a valid estimate. */
@@ -54,14 +58,17 @@ export function canChooseInspectionModel({ inspectionPreview, refusal }: NewInsp
 }
 
 /** Reprice the measured selection immediately. The server checks its size and cost again on Start. */
-export function withInspectionModel(state: NewInspectionState, inspectionModel: InspectionModel): NewInspectionState {
+export function withInspectionModel(
+	newInspectionState: NewInspectionState,
+	inspectionModel: ReleasedInspectionModel,
+): NewInspectionState {
 	// an earlier refusal needs a new preview before it can authorize a start
-	const { inspectionPreview, inspectionKind = "performance" } = state
+	const { inspectionPreview, inspectionKind = "performance" } = newInspectionState
 	if (inspectionKind === "security") {
-		return state
+		return newInspectionState
 	}
-	if (!inspectionPreview || state.refusal) {
-		return { ...state, inspectionModel }
+	if (!inspectionPreview || newInspectionState.refusal) {
+		return { ...newInspectionState, inspectionModel }
 	}
 
 	// use the same price for the estimate and the amount confirmed at creation
@@ -69,14 +76,15 @@ export function withInspectionModel(state: NewInspectionState, inspectionModel: 
 		inspectionKind,
 		inspectableBytes: inspectionPreview.inspectableBytes,
 		inspectionModel,
-		defaultInspectionModel: toServerDefaultInspectionModel(state),
+		defaultInspectionModel: toServerDefaultInspectionModel(newInspectionState),
 	})
-	return { ...state, inspectionModel, inspectionPreview: { ...inspectionPreview, estimateCents } }
+	return { ...newInspectionState, inspectionModel, inspectionPreview: { ...inspectionPreview, estimateCents } }
 }
 
 /**
- * Returns the server's default model from its latest preview or refusal, or Claude Fable 5.2 from an older api.
+ * Show the server’s default. APIs that predate the default field always used Fable.
  */
-function toServerDefaultInspectionModel({ inspectionPreview, refusal }: NewInspectionState): InspectionModel {
-	return inspectionPreview?.defaultInspectionModel ?? refusal?.defaultInspectionModel ?? DEFAULT_INSPECTION_MODEL
+function toServerDefaultInspectionModel({ inspectionPreview, refusal }: NewInspectionState): ReleasedInspectionModel {
+	const latestResponse = refusal ?? inspectionPreview
+	return latestResponse ? (latestResponse.defaultInspectionModel ?? "anthropicPremium") : DEFAULT_INSPECTION_MODEL
 }

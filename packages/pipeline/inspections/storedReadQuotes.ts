@@ -48,7 +48,7 @@ export async function toReadQuotesKey(
 	// what a person's quotes depend on, hashed into the key
 	const readIdentity = [userId, ownerFull, commitSha, baseline, modulePathsHash, inspectionPolicyKey(inspectionKind)]
 	const readIdentityHash = new Bun.CryptoHasher("sha256")
-		.update(JSON.stringify([...readIdentity, inspectionPayer, inspectionModelAlias]))
+		.update(JSON.stringify([...readIdentity, previewRepository.inspectionModel, inspectionPayer, inspectionModelAlias]))
 		.digest("hex")
 	return `inspection-read-quotes:${topicId}:${readIdentityHash}`
 }

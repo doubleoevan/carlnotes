@@ -155,14 +155,16 @@ async function loadTopicPostDiscussionBlocks({
 	maxWordCount,
 }: LoadTopicPostDiscussionBlocksOptions): Promise<Record<string, string>> {
 	const discussionLengthVariables = { minWords: String(minWordCount), maxWords: String(maxWordCount) }
-	const [openingBlock, numbersBlock, opinionsBlock, commentsAndNoteBlock, lengthBlock] = await Promise.all([
-		loadPromptFragment("topic-post-discussion-opening", { subjectNoun }),
-		loadPromptFragment("topic-post-discussion-numbers", { subjectNoun }),
-		loadPromptFragment("topic-post-discussion-opinions"),
-		loadPromptFragment("topic-post-discussion-comments-and-note"),
-		loadPromptFragment("topic-post-discussion-length", discussionLengthVariables),
-	])
-	return { openingBlock, numbersBlock, opinionsBlock, commentsAndNoteBlock, lengthBlock }
+	const [openingBlock, numbersBlock, opinionsBlock, commentsAndNoteBlock, discussionInstructionsBlock, lengthBlock] =
+		await Promise.all([
+			loadPromptFragment("topic-post-discussion-opening", { subjectNoun }),
+			loadPromptFragment("topic-post-discussion-numbers", { subjectNoun }),
+			loadPromptFragment("topic-post-discussion-opinions"),
+			loadPromptFragment("topic-post-discussion-comments-and-note"),
+			loadPromptFragment("topic-post-discussion-instructions"),
+			loadPromptFragment("topic-post-discussion-length", discussionLengthVariables),
+		])
+	return { openingBlock, numbersBlock, opinionsBlock, commentsAndNoteBlock, discussionInstructionsBlock, lengthBlock }
 }
 
 /**

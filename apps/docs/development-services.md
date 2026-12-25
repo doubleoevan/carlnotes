@@ -97,12 +97,14 @@ An Inspection reads source files with the source reader, a Rust binary. Install 
 toolchain on the first build. Run `bun run build:source-reader` after a change to `crates/source-reader/` while the
 worker runs. Set `SOURCE_READER_PATH` to use a binary at another path.
 
-`DEFAULT_INSPECTION_MODEL` names the model of every kind but Security if a topic chose none: `anthropicPremium` for
-Claude Fable 5.2, `anthropicStandard` for Claude Opus 5.6, `openaiPremium` or `openaiStandard`. Unset, it is Claude
-Fable 5.2, which production runs. The Doppler `dev` and `dev_personal` configs set `anthropicStandard`, so development
-spends on Claude Opus 5.6. A topic can still choose any model, Claude Fable 5.2 included. The podcast episode script of
-an inspection the platform pays for stays on the kind's default model, or Claude Opus 5.6 for Security, whatever the
-topic chose. The api and the worker read the setting, so restart both after changing it. `litellm-config.yaml` maps the
+With `DEFAULT_INSPECTION_MODEL` unset, new Performance, Quality and Tech Stack Topics default to Claude Opus 5.6 (`anthropicStandard`). Existing Topics keep their saved model.
+A Topic can choose Fable 5.2 (`anthropicPremium`), GPT-6.2 Astra (`openaiPremium`) or GPT-6.2 Sol (`openaiStandard`).
+These four values are also the only server overrides. Security always starts on Opus 5.6.
+The default writes platform podcast outlines and chapters even when a Topic chooses a different reader.
+Fable handles guidance and rechecks outside Security. Customer connections use their own verified models.
+For isolated candidate routes and provider settings see the [fixture guide](../../evals/README.md#inspection-reader-qualification).
+
+The api and the worker read the setting, so restart both after changing it. `litellm-config.yaml` maps the
 aliases to deployments and their prices. Change the model and its rates together, then run `bun run litellm:restart`.
 The app refreshes its prices within five minutes.
 

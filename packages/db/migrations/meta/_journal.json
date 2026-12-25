@@ -1716,6 +1716,13 @@
       "when": 1798170062594,
       "tag": "0244_scan_calendar",
       "breakpoints": true
+    },
+    {
+      "idx": 245,
+      "version": "7",
+      "when": 1798175108326,
+      "tag": "0245_pin_inspection_reader_and_default_opus",
+      "breakpoints": true
     }
   ]
 }

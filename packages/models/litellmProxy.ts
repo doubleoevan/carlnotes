@@ -2,6 +2,10 @@
 // per-token prices
 
 import { createHash } from "node:crypto"
+import {
+	GROK_SHORT_PROMPT_TOKEN_LIMIT,
+	OPENAI_SHORT_PROMPT_TOKEN_LIMIT,
+} from "@carlnotes/contracts/inspectionEstimates"
 import type { CallTokenPrices, ModelTokenPrices } from "@carlnotes/contracts/inspectionModelCalls"
 import { inspectionAttempt, retryRemoteRead } from "@carlnotes/server/inspectionRetry"
 
@@ -187,7 +191,6 @@ export function toServedAlias(headers: Record<string, string> | undefined, alias
  * Forgets the prices this process read, so the next read asks the proxy again.
  */
 export function forgetLiteLLMModelPrices(): void {
-	modelIdentities.clear()
 	modelPricesRead = null
 }
 
@@ -203,17 +206,18 @@ export function matchesProxyDeployment(prices: ModelTokenPrices, response: Respo
 	return !!deployment && deploymentByPriceSnapshot.get(prices) === deployment
 }
 
-function rememberDeployment(prices: ModelTokenPrices, modelInfo: unknown): void {
-	const id = (modelInfo as { id?: unknown }).id
-	if (typeof id === "string") {
-		deploymentByPriceSnapshot.set(prices, id)
+function rememberDeployment(tokenPrices: ModelTokenPrices, modelInfo: unknown): void {
+	const deploymentId = (modelInfo as { id?: unknown }).id
+	if (typeof deploymentId === "string") {
+		deploymentByPriceSnapshot.set(tokenPrices, deploymentId)
 	}
 }
-const modelIdentities = new Map<string, string>()
+// Keep the identity on the same snapshot as the prices, even across overlapping refreshes.
+const identityByPriceSnapshot = new WeakMap<ModelTokenPrices, string>()
 /** Identify a resolved deployment without retaining provider credentials or configuration. */
 export async function readModelIdentity(alias: string): Promise<string> {
-	await readLiteLLMModelPrices(alias)
-	const identity = modelIdentities.get(alias)
+	const tokenPrices = await readLiteLLMModelPrices(alias)
+	const identity = identityByPriceSnapshot.get(tokenPrices)
 	if (!identity) {
 		throw new Error("Inspection model identity unavailable")
 	}
@@ -223,20 +227,24 @@ export async function readModelIdentity(alias: string): Promise<string> {
 async function fetchModelPrices(): Promise<Map<string, ModelTokenPrices>> {
 	// ask the proxy for every alias and its model info
 	const { baseURL, masterKey } = litellmConfig()
-	const readPrices = (signal?: AbortSignal): Promise<Response> =>
+	const fetchModelInfo = (signal?: AbortSignal): Promise<Response> =>
 		fetch(`${baseURL}/model/info`, {
 			headers: authHeaders(masterKey),
 			signal: signal
 				? AbortSignal.any([signal, AbortSignal.timeout(LITELLM_ADMIN_TIMEOUT_MS)])
 				: AbortSignal.timeout(LITELLM_ADMIN_TIMEOUT_MS),
 		})
-	const response = inspectionAttempt.getStore() ? await retryRemoteRead("model", readPrices) : await readPrices()
-	if (!response.ok) {
-		throw Object.assign(new Error(`litellm model/info failed: ${response.status}`), { status: response.status })
+	const modelInfoResponse = inspectionAttempt.getStore()
+		? await retryRemoteRead("model", fetchModelInfo)
+		: await fetchModelInfo()
+	if (!modelInfoResponse.ok) {
+		throw Object.assign(new Error(`litellm model/info failed: ${modelInfoResponse.status}`), {
+			status: modelInfoResponse.status,
+		})
 	}
 
 	// keep each alias whose four costs are numbers
-	const { data } = (await response.json()) as {
+	const { data: modelEntries } = (await modelInfoResponse.json()) as {
 		data?: {
 			model_name?: unknown
 			model_info?: unknown
@@ -246,25 +254,39 @@ async function fetchModelPrices(): Promise<Map<string, ModelTokenPrices>> {
 
 	// each alias's prices, from its routes
 	const pricesByAlias = new Map<string, ModelTokenPrices>()
-	for (const { model_name: alias, model_info: modelInfo, litellm_params: params } of data ?? []) {
-		const prices = toModelTokenPrices(modelInfo)
-		if (typeof alias === "string" && prices) {
-			const hasMultipleTargets = pricesByAlias.has(alias)
-			pricesByAlias.set(alias, prices)
-			if (params?.model) {
-				// Multiple deployment targets make a configured alias ambiguous.
-				if (!hasMultipleTargets) {
-					modelByPriceSnapshot.set(prices, params.model)
-					rememberDeployment(prices, modelInfo)
-				}
-				modelIdentities.set(
-					alias,
-					createHash("sha256")
-						.update(JSON.stringify([alias, params.model, params.reasoning_effort]))
-						.digest("hex"),
-				)
-			}
+	const seenAliases = new Set<string>()
+	for (const { model_name: aiModelAlias, model_info: modelInfo, litellm_params: routeSettings } of modelEntries ?? []) {
+		if (typeof aiModelAlias !== "string") {
+			continue
 		}
+		// Count every deployment, including those that omit rates.
+		if (seenAliases.has(aiModelAlias) && aiModelAlias.includes("inspection")) {
+			pricesByAlias.delete(aiModelAlias)
+			continue
+		}
+		// Require complete rates before pricing the route.
+		const hasMultipleDeployments = seenAliases.has(aiModelAlias)
+		seenAliases.add(aiModelAlias)
+		const tokenPrices = toModelTokenPrices(modelInfo, routeSettings?.model)
+		if (!tokenPrices) {
+			continue
+		}
+		// Save rates even when a general-purpose route has no model ID.
+		pricesByAlias.set(aiModelAlias, tokenPrices)
+		if (!routeSettings?.model) {
+			continue
+		}
+		// Preserve the exact model behind a single priced route.
+		if (!hasMultipleDeployments) {
+			modelByPriceSnapshot.set(tokenPrices, routeSettings.model)
+			rememberDeployment(tokenPrices, modelInfo)
+		}
+		identityByPriceSnapshot.set(
+			tokenPrices,
+			createHash("sha256")
+				.update(JSON.stringify([aiModelAlias, routeSettings.model, routeSettings.reasoning_effort]))
+				.digest("hex"),
+		)
 	}
 
 	return pricesByAlias
@@ -275,41 +297,65 @@ const LONG_CONTEXT_PRICE_KEY_PATTERN = /^input_cost_per_token_above_(\d+)k_token
 
 // an alias's model info as its four prices and its long-context prices, or null if any short-context price is not a
 // number. long-context prices count only if all four are numbers at one threshold
-function toModelTokenPrices(modelInfo: unknown): ModelTokenPrices | null {
+function toModelTokenPrices(modelInfo: unknown, providerModelId?: string): ModelTokenPrices | null {
 	// the four short-context prices
 	const modelInfoFields = (modelInfo ?? {}) as Record<string, unknown>
-	const shortContext = toCallTokenPriceFields(modelInfoFields, "")
-	if (!shortContext) {
+	const shortContextPrices = toCallTokenPriceFields(modelInfoFields, "")
+	if (!shortContextPrices) {
 		return null
 	}
 
-	// the long-context prices at the threshold that a numeric input price's key names. the proxy lists null for the
-	// thresholds a model has no price at
-	// ponytail: one threshold a model. LiteLLM charges the highest one a prompt passes, so read every threshold if a
-	// route ever prices two
-	const thresholdThousands = Object.entries(modelInfoFields)
-		.filter(([, price]) => typeof price === "number")
-		.map(([key]) => LONG_CONTEXT_PRICE_KEY_PATTERN.exec(key)?.[1])
-		.find((threshold) => threshold !== undefined)
+	// ignore the empty price fields the proxy includes for other prompt lengths
+	const tokenLimitInThousands = Object.entries(modelInfoFields)
+		.filter(([, tokenPrice]) => typeof tokenPrice === "number")
+		.map(([priceKey]) => LONG_CONTEXT_PRICE_KEY_PATTERN.exec(priceKey)?.[1])
+		.find((tokenLimit) => tokenLimit !== undefined)
 
 	// the long-context prices at that threshold, beside the short-context ones
-	const longContext = thresholdThousands
-		? toCallTokenPriceFields(modelInfoFields, `_above_${thresholdThousands}k_tokens`)
+	const longContextPrices = tokenLimitInThousands
+		? toCallTokenPriceFields(modelInfoFields, `_above_${tokenLimitInThousands}k_tokens`)
 		: null
-	return longContext
-		? { ...shortContext, longContext: { ...longContext, promptTokenThreshold: Number(thresholdThousands) * 1000 } }
-		: shortContext
+	// check the model's prices before reserving funds
+	const isGrokModel = /^(?:xai\/)?grok-4\.[67]$/.test(providerModelId ?? "")
+	const isAstraOrSolModel = /^(?:openai\/)?gpt-6\.[23]-(?:astra|sol)$/.test(providerModelId ?? "")
+	// check where the long prompt price starts
+	const configuredTokenLimit = Number(tokenLimitInThousands) * 1000
+	if (
+		(isGrokModel && configuredTokenLimit !== GROK_SHORT_PROMPT_TOKEN_LIMIT + 1) ||
+		(isAstraOrSolModel && configuredTokenLimit !== OPENAI_SHORT_PROMPT_TOKEN_LIMIT)
+	) {
+		return null
+	}
+	// reject a partially priced tier
+	if (!longContextPrices) {
+		return tokenLimitInThousands ? null : shortContextPrices
+	}
+	// charge Grok's higher price starting at exactly 200,000 tokens
+	return {
+		...shortContextPrices,
+		longContext: {
+			...longContextPrices,
+			promptTokenThreshold: isGrokModel ? GROK_SHORT_PROMPT_TOKEN_LIMIT : configuredTokenLimit,
+		},
+	}
 }
 
 // the four prices whose keys end in the suffix, or null if any of them is not a number
-function toCallTokenPriceFields(modelInfoFields: Record<string, unknown>, suffix: string): CallTokenPrices | null {
-	const prices = {
-		inputCostPerToken: modelInfoFields[`input_cost_per_token${suffix}`],
-		cacheReadInputTokenCost: modelInfoFields[`cache_read_input_token_cost${suffix}`],
-		cacheCreationInputTokenCost: modelInfoFields[`cache_creation_input_token_cost${suffix}`],
-		outputCostPerToken: modelInfoFields[`output_cost_per_token${suffix}`],
+function toCallTokenPriceFields(
+	modelInfoFields: Record<string, unknown>,
+	priceKeySuffix: string,
+): CallTokenPrices | null {
+	const tokenPrices = {
+		inputCostPerToken: modelInfoFields[`input_cost_per_token${priceKeySuffix}`],
+		cacheReadInputTokenCost: modelInfoFields[`cache_read_input_token_cost${priceKeySuffix}`],
+		cacheCreationInputTokenCost: modelInfoFields[`cache_creation_input_token_cost${priceKeySuffix}`],
+		outputCostPerToken: modelInfoFields[`output_cost_per_token${priceKeySuffix}`],
 	}
-	return Object.values(prices).every((price) => typeof price === "number") ? (prices as CallTokenPrices) : null
+	return Object.values(tokenPrices).every(
+		(tokenPrice) => typeof tokenPrice === "number" && Number.isFinite(tokenPrice) && tokenPrice >= 0,
+	)
+		? (tokenPrices as CallTokenPrices)
+		: null
 }
 
 // the proxy base url and master key, required for every admin call

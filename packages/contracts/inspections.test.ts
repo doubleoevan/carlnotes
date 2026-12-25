@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { z } from "zod"
-import { DEFAULT_INSPECTION_MODEL, type InspectionKind, type InspectionModel } from "./enums"
+import type { InspectionKind, InspectionModel } from "./enums"
 import { fixPromptFormatDisplay } from "./fixPrompts"
 import { toDefaultInspectionModel } from "./inspectionProviders"
 import {
@@ -31,12 +31,11 @@ test("the Performance kind holds the constants of its design", () => {
 	expect(performance.fixPromptCases.default).toEqual({ shape: "measureFirst" })
 })
 
-// a default estimate where DEFAULT_INSPECTION_MODEL is unset, so Claude Fable 5.2 writes every script but Security's
-// and reads for a Topic that chose no model
+// Keep the explicit Fable override as the historical price reference.
 function toFableDefaultEstimateCents({
 	inspectionKind,
 	inspectableBytes,
-	inspectionModel = toDefaultInspectionModel(inspectionKind, DEFAULT_INSPECTION_MODEL),
+	inspectionModel = toDefaultInspectionModel(inspectionKind, "anthropicPremium"),
 }: {
 	inspectionKind: InspectionKind
 	inspectableBytes: number
@@ -46,7 +45,7 @@ function toFableDefaultEstimateCents({
 		inspectionKind,
 		inspectableBytes,
 		inspectionModel,
-		defaultInspectionModel: DEFAULT_INSPECTION_MODEL,
+		defaultInspectionModel: "anthropicPremium",
 	})
 }
 
@@ -80,7 +79,7 @@ test("the calibrated source estimates round the final cents once", () => {
 		}),
 	).toBe(2540)
 	// Include the server handlers and shared helpers reached in frontend folders.
-	expect(toFableDefaultEstimateCents({ inspectionKind: "security", inspectableBytes: 1_000_000 })).toBe(572)
+	expect(toFableDefaultEstimateCents({ inspectionKind: "security", inspectableBytes: 1_000_000 })).toBe(608)
 	expect(
 		toFableDefaultEstimateCents({
 			inspectionKind: "security",
@@ -114,14 +113,14 @@ test("a selection at the size limit is estimated by the same formula as a smalle
 	}
 })
 
-test("GPT reader prices double only on bytes above the 272K prompt threshold", () => {
+test("GPT readers price projected subjects at their recorded cache mix", () => {
 	expect(
 		toFableDefaultEstimateCents({
 			inspectionKind: "performance",
 			inspectableBytes: 2_000_000,
 			inspectionModel: "openaiPremium",
 		}),
-	).toBe(15627)
+	).toBe(12099)
 	expect(
 		toFableDefaultEstimateCents({
 			inspectionKind: "performance",
@@ -135,14 +134,14 @@ test("GPT reader prices double only on bytes above the 272K prompt threshold", (
 			inspectableBytes: 2_000_000,
 			inspectionModel: "openaiStandard",
 		}),
-	).toBe(4308)
+	).toBe(3428)
 	expect(
 		toFableDefaultEstimateCents({
 			inspectionKind: "performance",
 			inspectableBytes: 1_000_000,
 			inspectionModel: "openaiPremium",
 		}),
-	).toBe(6065)
+	).toBe(6416)
 })
 
 test("the reader choice leaves script rates, the Tech Stack minimum and zero byte slope intact", () => {
@@ -152,14 +151,14 @@ test("the reader choice leaves script rates, the Tech Stack minimum and zero byt
 			inspectableBytes: 1_000_000,
 			inspectionModel: "openaiStandard",
 		}),
-	).toBe(1918)
+	).toBe(2006)
 	expect(
 		toFableDefaultEstimateCents({
 			inspectionKind: "performance",
 			inspectableBytes: 1_000_000,
 			inspectionModel: "anthropicStandard",
 		}),
-	).toBe(3300)
+	).toBe(3477)
 	// Add the short script and the reader's share of the package allowance once.
 	expect(
 		toFableDefaultEstimateCents({ inspectionKind: "upgrades", inspectableBytes: 0, inspectionModel: "openaiStandard" }),
@@ -221,8 +220,8 @@ test("an environment whose default is Claude Opus estimates the script on Opus a
 		inspectableBytes: 1_000_000,
 		inspectionModel: "anthropicStandard" as const,
 	}
-	expect(toDefaultInspectionEstimateCents({ ...securityRead, defaultInspectionModel: "anthropicPremium" })).toBe(572)
-	expect(toDefaultInspectionEstimateCents({ ...securityRead, defaultInspectionModel: "anthropicStandard" })).toBe(572)
+	expect(toDefaultInspectionEstimateCents({ ...securityRead, defaultInspectionModel: "anthropicPremium" })).toBe(608)
+	expect(toDefaultInspectionEstimateCents({ ...securityRead, defaultInspectionModel: "anthropicStandard" })).toBe(608)
 })
 
 test("a legacy start can reserve 53,000 cents and needs at least 3,500 cents", () => {

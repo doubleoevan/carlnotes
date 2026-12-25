@@ -11,11 +11,16 @@ No. Inspections read your files as text. Nothing from your repository is install
 
 ## Do AI providers train on my code?
 
-No. Anthropic, OpenAI, Fireworks AI and Google don't train on data sent through their APIs.
+Our providers exclude your code from general model training. When CarlNotes pays, Anthropic reviews cited code
+even if you choose OpenAI’s GPT to read the repository, and Fireworks AI handles chat outside Security.
+With your own key, your verified provider handles both code and chat. Google turns scripts into audio and may
+use abuse monitoring data to train enforcement systems.
 
 ## How long do AI providers keep it?
 
-Anthropic and OpenAI keep it up to 30 days for safety and abuse checks. Fireworks AI keeps nothing. For zero retention, bring your own key.
+Anthropic and OpenAI keep it up to 30 days for safety and abuse checks. Fireworks AI discards ordinary
+inference content after responding. Its account-only prompt cache can last up to 24 hours, with exceptions for
+abuse or legal obligations. Google keeps paid API prompts, context and outputs for 55 days for abuse monitoring.
 
 ## Can I use my own model key?
 
@@ -49,7 +54,7 @@ Inspections of that repository pause right away and nothing new is read. Reconne
 
 ## What happens when I delete an inspection or close my account?
 
-Its snapshots, findings, codebase facts, episodes and films are deleted. Copies at AI providers age out within 30 days, and backups within 90 days.
+Its snapshots, findings, codebase facts, episodes and films are deleted. Provider copies follow the periods above. CarlNotes backups expire within 90 days.
 
 ## Where is my data stored?
 

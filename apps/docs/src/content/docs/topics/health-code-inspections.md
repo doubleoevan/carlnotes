@@ -392,18 +392,28 @@ When you return, open **Choose a repository** under **Connect GitHub** and choos
    last. For private repositories, choose **invite** (the default) to share with specific people or **private**.
 5. Switch on workspaces if you want Carl to read less of the repo. The estimate follows what you pick and flashes as it
    changes.
-6. Choose **AI model** below the estimate. Claude Fable 5.2 is the default. Claude Opus 5.6, GPT-6.2 Astra and
-   GPT-6.2 Sol are also available. The estimate updates when you choose. OpenAI charges more for the GPT models once a
-   selection passes about 1 MB, and the estimate includes it. The topic keeps your choice for later inspections.
+6. Choose **AI model** below the estimate. New topics default to Claude Opus 5.6. Existing topics keep their saved model. Performance, Quality and Tech Stack
+   also offer Claude Fable 5.2, GPT-6.2 Astra and GPT-6.2 Sol. Security lists only Opus. Switching back restores
+   your earlier pick. The estimate accounts for cached input, output and the higher GPT rate when an individual
+   prompt exceeds 272,000 tokens. The topic keeps your choice for later inspections.
    The model you choose looks for issues. When CarlNotes pays for the models, Claude Fable 5.2 reviews cited code
    for fix guidance and rechecks, even if you chose GPT. Claude Opus handles those reviews for Security.
-   The same Claude model writes the podcast episode from the saved issues, field notes and Takeaways.
+   The default model writes the platform’s episode script. For example, a new 3 MB Performance selection
+   costs an estimated $90.81 on Opus or $158.10 on Fable with the same Opus script.
+
+   Anthropic and OpenAI may keep relevant code, paths and context for up to 30 days. Fireworks AI processes
+   questions and findings for chat outside Security. Its account-only prompt cache can last up to 24 hours,
+   subject to abuse or legal exceptions. Google makes episode audio and keeps paid API prompts, context
+   and outputs for 55 days for abuse monitoring. These services exclude content from general model training.
+   Google may train abuse detection systems. [Read the security FAQ](../security-faq/).
    With your own key, Carl uses a verified model on your connected provider. If it can’t run the required review,
    Carl keeps the verified issues, marks the check incomplete and leaves the previous complete read in place.
 7. Press **Start inspection**. The first inspection starts right away. **Cancel** closes the dialog.
 
 The estimate is free. The topic owner pays for the work the inspection does, even when a teammate starts it.
 The minimum estimate is $5. Carl uses up to three comparable complete reads of the topic and adjusts for what each subject needs to read. Tech Stack checks package usage locally, so its price doesn’t grow with the size of your source files.
+
+For the $90.81 Performance example, the spending limit allows up to $181.62 to find issues and reserves up to $30 separately for the remaining checks and recording. The hold can be smaller when the inspection type or available funds limit the work. You pay for the work Carl does. A Budget stop lists the issues found and the subjects Carl couldn’t finish.
 
 The estimate covers the full read. The final cost depends on the work Carl does. He can go over the Budget. A separate spending limit guards against runaway costs. If Carl reaches it, you still get the report and its Fix Prompts.
 
@@ -552,7 +562,7 @@ a Laravel facade or a class alias. They point each inspection at different code.
 
 | Inspection | What the local checks look for in PHP |
 | --- | --- |
-| Performance | Eloquent and Doctrine relations read once per row, also in Blade and Twig templates and API resources. Queries in a loop, also one method down, reads with no limit, web requests and `sleep` calls while a visitor waits, and queue workers, in Laravel, Symfony, WordPress, Drupal and other PHP frameworks. `Http::pool` and promises with no limit. Model calls through openai-php, Prism, LLPhant, Laravel AI, Symfony AI, Neuron and the Anthropic, Gemini, Bedrock and WordPress AI clients. |
+| Performance | Eloquent and Doctrine relations read once per row, also in Blade and Twig templates and API resources. Queries in a loop, also one method down, reads with no limit, web requests and `sleep` calls while a visitor waits, and queue workers, in Laravel, Symfony, WordPress, Drupal and other PHP frameworks. `Http::pool` and promises with no limit. Model calls through openai-php, Prism, LLPhant, Laravel AI, Symfony AI, Neuron and the Anthropic, Google, Bedrock and WordPress AI clients. |
 | Security | Shell commands, code built from text, `unserialize`, raw SQL, raw HTML, file paths and request URLs, each only if it takes a changing value. Passwords, keys and tokens in code and settings. |
 | Code Quality | Repeated code, code in the wrong module, files over 400 lines or with three or more types, and functions over 80 lines or nested four levels deep |
 | Tech Stack | The packages your `composer.json` files require and the calls that use them. See [PHP packages](#php-packages). |
@@ -669,6 +679,8 @@ Carl uses the report and the issues most relevant to your question. A partial in
 Open **Report** and look under **Areas Carl didn't finish**. Each area shows how many files Carl read. **Some issues weren't double-checked** refers to new issues. **Earlier issues awaiting verification** refers to issues from an earlier inspection. Skipping a file leaves its earlier issues open.
 
 Carl saves each issue with its charge. He retries temporary errors, then tries another permitted model. If you use your own key, Carl stays with your provider. During an outage, he publishes an interim report and retries automatically for up to an hour. The report updates in place when service resumes.
+
+For a large Performance fix, the default Fix Prompt recommends GPT-6.2 Astra at high effort if you use Codex. Your admin can change these recommendations. Your choice of model for the read stays separate.
 
 You can read the report while Carl records the episode. If you follow the topic with email on, your report email links to the Fix Prompts, the episode and the film. The players become available as the recordings finish. A pause notice is separate.
 

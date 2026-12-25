@@ -489,3 +489,12 @@ and runs every isolated suite but the worker's chaos suite, and CI's `inspection
 and pull request. The validated results of structured calls live encrypted with their charges in private steps. A replay
 uses the same result without paying for another call. A finding turn retains a single pending transaction on database
 interruption so the final drain can retry persistence under the original charge.
+
+## Inspection readers
+
+The platform defaults to Claude Opus 5.6. Scripts use the kind’s default. Fable 5.2 handles guidance and rechecks
+outside Security. `startInspection.ts` binds the platform model at admission. `pinnedInspection.ts` passes it
+to read planning. A different model cannot inherit that checkpoint or publish its baseline for the new reader.
+
+The response shape in `inspectionFindingPrompts.ts` and the evidence reminder in `inspectionRecheckModel.ts`
+come from shared prompt fragments. Performance and Security share the response format and recheck evidence rule.

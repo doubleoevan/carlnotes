@@ -13,6 +13,7 @@ import {
 import { toPodcastEpisodeSpeakersSentence } from "@carlnotes/contracts/podcastEpisodes"
 import { loadCurrentDayContext } from "@carlnotes/models/prompts/currentDayContext"
 import { type BuiltPrompt, fetchPromptTemplate } from "@carlnotes/models/prompts/fetch"
+import { loadPromptFragment } from "@carlnotes/models/prompts/fragment"
 import { writePrompt } from "@carlnotes/models/prompts/write"
 import { PLANNED_WORDS_PER_MINUTE, toGoodbyeOpeningSentence } from "../podcast/generatePodcastEpisodeScript"
 import { loadPodcastEpisodeOutlineBlocks, loadPodcastEpisodeSegmentBlocks } from "../podcast/podcastEpisodePromptBlocks"
@@ -37,13 +38,17 @@ async function toInspectionPodcastEpisodeHostsBlock({
 	showNameValues: ShowNameValues
 	plan: InspectionPodcastEpisodePlan
 }): Promise<string> {
-	const { template } = await fetchPromptTemplate("inspection-podcast-episode-hosts")
+	const [{ template }, showMentionsBlock] = await Promise.all([
+		fetchPromptTemplate("inspection-podcast-episode-hosts"),
+		loadPromptFragment("podcast-show-mentions"),
+	])
 	return writePrompt(
 		template,
 		{},
 		{
 			...showNameValues,
 			inspectionReadScope: toInspectionReadScope(plan),
+			showMentionsBlock,
 			podcastEpisodeSpeakers: toPodcastEpisodeSpeakersSentence(),
 		},
 	)

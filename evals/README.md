@@ -767,14 +767,28 @@ with both locations, fingerprints and the reason. A correction does not count as
 
 ### Compare Inspection models
 
-Use `--dry-run` to inspect the bound model and file counts without paying for a call. The unflagged command runs the
-model that `DEFAULT_INSPECTION_MODEL` names and writes the badge result if that model is production's default, Claude
-Fable 5.2. Development names Claude Opus, so an unflagged run there saves as `inspection-findings-anthropic-standard`.
-Name Fable for the run to write the badge result from development:
+## Inspection reader qualification
+
+Use `--dry-run` to inspect the bound reader and file counts without paying. An unflagged run on the production
+default now writes the ordinary `inspection-findings` badge result. With no override, that is Claude Opus 5.6.
+A Fable override writes `inspection-findings-anthropic-premium`. Keep fixture trials separate from the badge.
 
 ```bash
-DEFAULT_INSPECTION_MODEL=anthropicPremium doppler run --preserve-env=DEFAULT_INSPECTION_MODEL -- bun evals/inspection-findings/inspectionFindingsEval.ts
+REDIS_URL=redis://127.0.0.1:1 INSPECTION_EVAL_LEDGER=logs/expand-inspection-models.sqlite INSPECTION_EVAL_LIMIT_DOLLARS=60 bun evals/inspection-findings/inspectionFindingsEval.ts --dry-run --suite performance
 ```
+
+Use a separate loopback LiteLLM instance on the digest in `infra/litellm/Dockerfile`. Append the entries in
+`inspection-findings/inspectionModelCandidates.yaml` to a private copy of the proxy’s model list. Verify the three premium GPT aliases use
+`openai/gpt-6.2-astra`. Keep Sol on 6.2.
+Supply the trial credentials only to the isolated instance. Disable proxy retries and message logging. Use an independent
+master key and no shared storage. Verify all four prices and deployments at `/model/info` before dispatch.
+Set `LITELLM_BASE_URL` on the test process to that loopback URL. Stop only the container you started.
+
+The December 23 Java and December 24 PHP reports each confirm 39/39 issues and 97/97 labels in both modes.
+All 856 requests in the offline comparison matched. Keep the released Astra 6.2 routes and recommendations.
+The proposed replacement missed a planted issue and reported a false positive. No new provider qualified.
+The ledger's `model_attempts`, `charges` and `refused_reservations` tables distinguish completed calls from
+holds and denied attempts. A missing, unresolved, refused or off-model result cannot qualify a reader.
 
 Add `--inspection-model anthropicPremium` or `--inspection-model anthropicStandard` and `--read-mode full`
 or `--read-mode incremental` for a separate result under `evals/results/scoped-reads/`. Security always uses Opus. Add
@@ -920,8 +934,8 @@ inspection kind calls, which is the model and effort `litellm-config.yaml` sets 
 to the field notes prompt runs `bun run eval:inspection-field-notes` instead, because the finding pass never sends it.
 
 `--inspection-model <model>` runs the Performance and Quality fixtures and the Tech Stack eval on another platform
-model, one of `anthropicPremium`, `anthropicStandard`, `openaiPremium`, and `openaiStandard`. The Security fixture
-keeps Claude Opus. Each fixture's report records how its pass ended, the models that served its calls, and the calls
+model, one of `anthropicPremium`, `anthropicStandard`, `openaiPremium`, and `openaiStandard`. For fixture trials only, the isolated proxy also accepts the candidates listed in the overlay. Require a provider response or matching proxy receipt
+with the exact Astra or trial deployment ID. An alias alone cannot confirm it. The Security fixture keeps Claude Opus. Each fixture's report records how its pass ended, the models that served its calls, and the calls
 on an alias the bound model does not run. The bar also needs every pass to end without a refusal and no call off the
 bound model's aliases. The result saves as `inspection-findings-<model>`, such as
 `evals/results/inspection-findings-openai-premium.json`, so the badge result stays as it is. Runs kept to

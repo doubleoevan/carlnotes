@@ -104,10 +104,19 @@ export async function findInspectionResumeSource(
 
 type ReadBinding = Pick<
 	typeof inspections.$inferSelect,
-	"inspectionKind" | "readAlias" | "findingBudgetCents" | "findingUsage"
+	"inspectionKind" | "pinnedInspectionModel" | "inspectionPayer" | "readAlias" | "findingBudgetCents" | "findingUsage"
 >
 // Keep an unbound legacy checkpoint eligible.
 function isCompatibleRead(previousInspection: ReadBinding, currentInspection: ReadBinding): boolean {
+	// Resume a platform cursor only with its pinned reader.
+	if (
+		previousInspection.inspectionPayer === "platform" &&
+		previousInspection.pinnedInspectionModel != null &&
+		previousInspection.pinnedInspectionModel !== currentInspection.pinnedInspectionModel
+	) {
+		return false
+	}
+	// Match the reader deployment on both cursors.
 	if (
 		previousInspection.readAlias !== currentInspection.readAlias &&
 		(previousInspection.findingBudgetCents !== null || previousInspection.readAlias !== null)
