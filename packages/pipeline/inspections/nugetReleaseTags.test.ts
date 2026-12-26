@@ -113,11 +113,17 @@ test("a plain tag counts in a repository that is named after the package", async
 
 test("any other tag counts only if it stands at the commit that the version was built from", async () => {
 	const { versions: versionsByTag, requestedTags } = await readTags({
-		tagNames: ["v4.0.0", "core-3.0.0", "v2.0.0", "v1.0.0", "v9.0.0"],
-		listedVersions: ["1.0.0", "2.0.0", "3.0.0", "4.0.0"],
-		commitByTag: { "v4.0.0": toCommit("4"), "core-3.0.0": toCommit("3"), "v2.0.0": toCommit("another build") },
+		tagNames: ["v4.0.0", "v4.0.0-rc.1", "core-3.0.0", "v2.0.0", "v1.0.0", "v9.0.0"],
+		listedVersions: ["1.0.0", "2.0.0", "3.0.0", "4.0.0-rc.1", "4.0.0"],
+		commitByTag: {
+			"v4.0.0": toCommit("4"),
+			"v4.0.0-rc.1": toCommit("4-rc.1"),
+			"core-3.0.0": toCommit("3"),
+			"v2.0.0": toCommit("another build"),
+		},
 		commitByVersion: {
 			"4.0.0": toCommit("4").toUpperCase(),
+			"4.0.0-rc.1": toCommit("4-rc.1"),
 			"3.0.0": toCommit("3"),
 			"2.0.0": toCommit("2"),
 			"1.0.0": toCommit("1"),
@@ -125,7 +131,7 @@ test("any other tag counts only if it stands at the commit that the version was 
 	})
 	expect(versionsByTag).toEqual({ "v4.0.0": "4.0.0", "core-3.0.0": "3.0.0" })
 
-	// neither the installed version nor a version of another package is asked for
+	// no tag of a prerelease, of the installed version or of another package's version is asked for
 	expect(requestedTags).toEqual(["v4.0.0", "core-3.0.0", "v2.0.0"])
 })
 
@@ -154,8 +160,8 @@ test("a tag that the repository no longer has and a version with no commit give 
 	expect(hasFailedRead).toBe(false)
 })
 
-test("at most the 12 newest tags are compared, and a failed read ends the comparison", async () => {
-	const listedVersions = Array.from({ length: 20 }, (_, versionIndex) => `${21 - versionIndex}.0.0`)
+test("at most the 40 newest tags are compared, and a failed read ends the comparison", async () => {
+	const listedVersions = Array.from({ length: 50 }, (_, versionIndex) => `${51 - versionIndex}.0.0`)
 	const versionCommits = listedVersions.map((listedVersion): [string, string] => [
 		listedVersion,
 		toCommit(listedVersion),
@@ -169,13 +175,13 @@ test("at most the 12 newest tags are compared, and a failed read ends the compar
 		),
 	}
 	const { versions: versionsByTag, requestedTags } = await readTags(readOptions)
-	expect(requestedTags).toHaveLength(12)
-	expect(Object.values(versionsByTag)).toEqual(listedVersions.slice(0, 12))
+	expect(requestedTags).toHaveLength(40)
+	expect(Object.values(versionsByTag)).toEqual(listedVersions.slice(0, 40))
 
 	// the reads that already run end, and the later ones never start
-	const failedRead = await readTags({ ...readOptions, failedTag: "v21.0.0" })
+	const failedRead = await readTags({ ...readOptions, failedTag: "v51.0.0" })
 	expect(failedRead.hasFailedRead).toBe(true)
-	expect(failedRead.requestedTags.length).toBeLessThan(12)
+	expect(failedRead.requestedTags.length).toBeLessThan(40)
 })
 
 test("a release with no text, one after the Inspection and a package without an installed version give nothing", async () => {

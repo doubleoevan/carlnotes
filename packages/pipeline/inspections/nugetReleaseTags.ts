@@ -1,6 +1,6 @@
 // decide which of a repository's release tags name the versions of one NuGet package
 import { runWithConcurrency } from "@carlnotes/server/concurrency"
-import { compareNugetVersions, isNugetVersion, toNormalizedNugetVersion } from "./nugetVersions"
+import { compareNugetVersions, isNugetVersion, isStableNugetVersion, toNormalizedNugetVersion } from "./nugetVersions"
 import { toVersionTag, type VersionTag } from "./packageVersions"
 import type { RepositoryName, RepositoryReader, RepositoryRelease } from "./repositoryReader"
 
@@ -9,8 +9,9 @@ const NAME_SEPARATOR_PATTERN = /[-._/@]?v?$/i
 // the start of a tag that names a version alone, as in v8.9.1
 const PLAIN_TAG_PATTERN = /^v?$/i
 
-// how many tags are compared with the commit of their version, and how many of them at once
-const MAX_CHECKED_TAGS = 12
+// how many tags are compared with the commit of their version, and how many of them at once. Aspire released 37 stable
+// versions in 13 months
+const MAX_CHECKED_TAGS = 40
 const MAX_CONCURRENT_TAG_READS = 4
 
 /**
@@ -115,9 +116,12 @@ async function readBuiltTags(
 		return { builtTags: [], hasFailedRead: false }
 	}
 
-	// a tag of an earlier version has nothing to add
+	// a tag of an earlier version has nothing to add, and the notes of a prerelease never count
 	const checkedTags = versionTags
-		.filter(({ releaseVersion }) => compareNugetVersions(releaseVersion, earliestInstalledVersion) > 0)
+		.filter(
+			({ releaseVersion }) =>
+				isStableNugetVersion(releaseVersion) && compareNugetVersions(releaseVersion, earliestInstalledVersion) > 0,
+		)
 		.slice(0, MAX_CHECKED_TAGS)
 
 	// the first failed read ends the reads, because GitHub may refuse every later one too

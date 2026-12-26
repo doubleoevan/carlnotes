@@ -11,8 +11,9 @@ export type NugetSource = {
 	changelog?: UpstreamChangelog
 }
 
-// a link to GitHub without the place on the page. an address in release notes is short, so a longer text is no link
-const GITHUB_LINK_PATTERN = /https?:\/\/github\.com\/[^\s"'<>()[\]#?]{1,500}/g
+// a link to GitHub without the place on the page or the punctuation after the link. an address in release notes is
+// short, so a longer text is no link
+const GITHUB_LINK_PATTERN = /https?:\/\/github\.com\/[^\s"'<>()[\]#?]{1,500}(?<![.,;:!])/g
 // an address of any site
 const LINK_PATTERN = /https?:\/\/[^\s"'<>()[\]]{1,2000}/g
 const CHANGELOG_FILE_PATTERN = /changelog\.md$/i

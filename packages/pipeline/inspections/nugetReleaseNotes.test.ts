@@ -49,6 +49,12 @@ test("only a changelog of the package's own repository counts as the package's",
 		"https://github.com/acme/kettle/blob/core-2.0.0/RELEASENOTES.md\nhttps://github.com/acme/kettle/blob/core-2.0.0/src/Kettle/CHANGELOG.md"
 	expect(toChangelog(twoLinks)).toEqual({ path: "src/Kettle/CHANGELOG.md", commitOrTag: "core-2.0.0" })
 
+	// a link can end its sentence, as in the notes of every OpenTelemetry package
+	for (const sentenceEnd of [".", ".\n", ", or ask us", "..."]) {
+		const linkSentence = `For detailed changes see: https://github.com/acme/kettle/blob/main/CHANGELOG.md${sentenceEnd}`
+		expect(toChangelog(linkSentence)).toEqual({ path: "CHANGELOG.md", commitOrTag: "main" })
+	}
+
 	// another repository, a page of releases and another site have no changelog of this package
 	expect(toChangelog("https://github.com/acme/samovar/blob/main/CHANGELOG.md")).toBeUndefined()
 	expect(toChangelog("https://github.com/acme/kettle/releases/tag/v2.0.0")).toBeUndefined()
