@@ -117,10 +117,14 @@ export function Calendar({
 				now={now}
 				headerToolbar={false}
 				height={isCompact ? "auto" : "100%"}
+				// the weekday letters scroll away with the compact month's days
+				tableHeaderSticky={false}
 				events={fullCalendarEvents}
 				eventColor="transparent"
 				eventContrastColor="var(--color-foreground)"
 				eventContent={renderEventContent}
+				// a month entry starts at its day's left edge, with no room kept for the theme's dot
+				listItemEventBeforeClass="hidden!"
 				eventClick={({ event }) => onEventPress?.(event.id)}
 				editable={!isCompact}
 				eventDurationEditable={false}

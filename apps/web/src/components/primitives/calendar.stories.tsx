@@ -94,7 +94,18 @@ export const Day: Story = {
 export const DayDark: Story = { args: { view: "day" }, globals: { ...PHONE_VIEWPORT_GLOBALS, theme: "dark" } }
 
 // the month at desktop width, each day's entries in time order
-export const Month: Story = { args: { view: "month" } }
+export const Month: Story = {
+	args: { view: "month" },
+	play: async ({ canvas }) => {
+		// an entry starts within a few pixels of its day's left edge
+		const [calendarEntry] = await canvas.findAllByRole("listitem")
+		const calendarEntryBox = calendarEntry?.querySelector("span") as HTMLElement
+		const calendarDayCell = calendarEntry?.closest("[role=cell]") as HTMLElement
+		const calendarEntryIndent =
+			calendarEntryBox.getBoundingClientRect().left - calendarDayCell.getBoundingClientRect().left
+		await expect(calendarEntryIndent).toBeLessThan(8)
+	},
+}
 
 // the month on a phone
 export const MonthPhone: Story = { args: { view: "month" }, globals: PHONE_VIEWPORT_GLOBALS }
@@ -105,6 +116,14 @@ export const MonthDark: Story = { args: { view: "month" }, globals: { ...DESKTOP
 // the compact month beside the view, marking today and the week in view, with no entries
 export const CompactMonth: Story = {
 	args: { isCompact: true, markedDays: { from: new Date(2026, 11, 6), to: new Date(2026, 11, 12) } },
+	play: async ({ canvas, canvasElement }) => {
+		// the weekday letters scroll with the days, so nothing around them is sticky
+		let calendarElement = (await canvas.findAllByRole("columnheader"))[0] as HTMLElement
+		while (calendarElement !== canvasElement) {
+			await expect(calendarElement).not.toHaveStyle({ position: "sticky" })
+			calendarElement = calendarElement.parentElement as HTMLElement
+		}
+	},
 }
 
 // the compact month in dark mode

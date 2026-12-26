@@ -49,6 +49,7 @@ export function NewInspectionTopicFields({
 			/>
 			<TagsField label={NEW_INSPECTION_COPY.tagsLabel} tags={settings.tags} onChange={(tags) => setSetting({ tags })} />
 			<ScheduleField
+				canScheduleWeekly={canScheduleWeekly}
 				frequency={canScheduleWeekly ? (settings.scheduledFrequency ?? frequency) : frequency}
 				onFrequencyChange={canScheduleWeekly ? (scheduledFrequency) => setSetting({ scheduledFrequency }) : undefined}
 				scheduledTime={settings.scheduledTime}
