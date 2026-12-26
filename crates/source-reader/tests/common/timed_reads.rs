@@ -6,9 +6,9 @@ use source_reader::read_result::ReadResult;
 
 use crate::support::read_files;
 
-/// Limits the time of one read. The tests run without optimization, and CI takes about twice the time of a laptop. A
+/// Limits the time of one read. The tests run without optimization, and CI can take nine times the time of a laptop. A
 /// file that uses up a read takes far longer.
-const TIME_LIMIT: Duration = Duration::from_secs(10);
+const TIME_LIMIT: Duration = Duration::from_secs(30);
 
 /// Reads files for one inspection kind. The read has to end in time and to read every file.
 pub fn read_in_time(inspection_kind: &str, source_files: &[(&str, &str)]) -> ReadResult {

@@ -72,10 +72,11 @@ test("the list of needs marks the gems that a gem needs in its own version", () 
 test("the lists in the repository have the form that the script writes", async () => {
 	const contentsText = await Bun.file("crates/source-reader/data/gem-contents.json").text()
 	const dependenciesText = await Bun.file("packages/pipeline/inspections/gemDependencies.json").text()
+	const contentsByGem = JSON.parse(contentsText)
 	const { gems: gemRows, shippedGems } = JSON.parse(dependenciesText)
 	const loadedGems = toLoadedGems(
 		gemRows.map(([gemName, ...neededGemNames]: string[]) => ({
-			...toLoadedGem(gemName ?? "", { listedContents: JSON.parse(contentsText)[gemName ?? ""] ?? {} }),
+			...toLoadedGem(gemName ?? "", { listedContents: contentsByGem[gemName ?? ""] ?? {} }),
 			neededGems: neededGemNames.map((neededGemName) => ({
 				gemName: neededGemName.replace("=", ""),
 				versionRequirements: neededGemName.startsWith("=") ? ["= 1.0.0"] : [],
