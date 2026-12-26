@@ -12,6 +12,7 @@ import { capitalize, toScheduleSentence } from "@carlnotes/contracts/scheduleLab
 import { toDeviceTimeZoneSchedule } from "@carlnotes/contracts/scheduleSaves"
 import { toTimeZoneLabel, UTC_TIME_ZONE } from "@carlnotes/contracts/time"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
+import type { ReactNode } from "react"
 import { toBrewsWord } from "./labels"
 
 // order scheduled scans from the least frequent choice
@@ -83,6 +84,13 @@ export type ScheduleTimeZoneLineProps = {
 	scheduledTimeZone: string
 	deviceTimeZone: string
 	onUseDeviceTimeZone: () => void
+}
+
+// the schedule card's pause switch, which sits at the right end of the selects' row if it fits, and whether the
+// selects show the schedule paused
+export type SchedulePauseProps = {
+	isPaused?: boolean
+	pauseSwitch?: ReactNode
 }
 
 /**

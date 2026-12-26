@@ -377,7 +377,8 @@ export function PodcastSwitch({
 }
 
 /**
- * Shows a Topic's schedule fields, muted while paused, with an existing Topic's Pause under them.
+ * Shows a Topic's schedule fields, muted while paused, with an existing Topic's Pause at the right end of their row if
+ * it fits.
  */
 function TopicScheduleFields({
 	topic,
@@ -392,60 +393,57 @@ function TopicScheduleFields({
 	dailyTopicsRemaining?: number
 	dailyTopicLimit?: number
 }) {
+	// an existing Topic's Pause, and the zone line both schedules show
+	const pauseSwitch = fields.isSchedulePaused !== undefined && (
+		<LabeledSwitch
+			label={toSchedulePauseLabel(fields.isSchedulePaused)}
+			isChecked={fields.isSchedulePaused}
+			onChange={fields.setIsSchedulePaused}
+		/>
+	)
+	const timeZoneLine = {
+		scheduledTimeZone: fields.scheduledTimeZone,
+		deviceTimeZone: fields.deviceTimeZone,
+		onUseDeviceTimeZone: fields.useDeviceTimeZone,
+	}
+
+	// an inspection Topic's schedule, or a Topic's scan frequency, its scheduled time, the week (monthly only), the day
+	// (weekly and monthly), and the zone line
+	if (isInspection) {
+		return (
+			<InspectionScheduleField
+				frequency={fields.scheduledFrequency ?? topic?.inspectionRepository?.frequency}
+				onFrequencyChange={fields.setScheduledFrequency}
+				canScheduleWeekly={topic?.inspectionRepository?.canScheduleWeekly}
+				canStartOnPush={topic?.inspectionRepository?.canStartOnPush}
+				scheduledTime={fields.scheduledTime}
+				scheduledDayOfWeek={fields.scheduledDayOfWeek}
+				onScheduledTimeChange={fields.setScheduledTime}
+				onScheduledDayOfWeekChange={fields.setScheduledDayOfWeek}
+				scheduledWeekOfMonth={fields.scheduledWeekOfMonth}
+				onScheduledWeekOfMonthChange={fields.setScheduledWeekOfMonth}
+				timeZoneLine={timeZoneLine}
+				isPaused={fields.isSchedulePaused}
+				pauseSwitch={pauseSwitch}
+			/>
+		)
+	}
 	return (
-		// the schedule with an existing Topic's Pause under it, as far below the selects and above the next field as the
-		// selects sit below their label
-		<div className={cn("flex flex-col gap-1.5", fields.isSchedulePaused !== undefined && "-mb-2.5")}>
-			{/* an inspection Topic's schedule, or a Topic's scan frequency, its scheduled time, the week (monthly
-			    only), the day (weekly and monthly), and the zone line, muted while paused */}
-			<div className={fields.isSchedulePaused ? "opacity-60" : undefined}>
-				{isInspection ? (
-					<InspectionScheduleField
-						frequency={fields.scheduledFrequency ?? topic?.inspectionRepository?.frequency}
-						onFrequencyChange={fields.setScheduledFrequency}
-						canScheduleWeekly={topic?.inspectionRepository?.canScheduleWeekly}
-						canStartOnPush={topic?.inspectionRepository?.canStartOnPush}
-						scheduledTime={fields.scheduledTime}
-						scheduledDayOfWeek={fields.scheduledDayOfWeek}
-						onScheduledTimeChange={fields.setScheduledTime}
-						onScheduledDayOfWeekChange={fields.setScheduledDayOfWeek}
-						scheduledWeekOfMonth={fields.scheduledWeekOfMonth}
-						onScheduledWeekOfMonthChange={fields.setScheduledWeekOfMonth}
-						timeZoneLine={{
-							scheduledTimeZone: fields.scheduledTimeZone,
-							deviceTimeZone: fields.deviceTimeZone,
-							onUseDeviceTimeZone: fields.useDeviceTimeZone,
-						}}
-					/>
-				) : (
-					<ScheduleFields
-						frequency={fields.frequency}
-						onFrequencyChange={fields.setFrequency}
-						hasDailySlot={hasDailySlotLeft(dailyTopicsRemaining, topic?.frequency)}
-						dailyTopicsRemaining={dailyTopicsRemaining}
-						dailyTopicLimit={dailyTopicLimit}
-						scheduledTime={fields.scheduledTime}
-						onScheduledTimeChange={fields.setScheduledTime}
-						scheduledDayOfWeek={fields.scheduledDayOfWeek}
-						onScheduledDayOfWeekChange={fields.setScheduledDayOfWeek}
-						scheduledWeekOfMonth={fields.scheduledWeekOfMonth}
-						onScheduledWeekOfMonthChange={fields.setScheduledWeekOfMonth}
-						timeZoneLine={{
-							scheduledTimeZone: fields.scheduledTimeZone,
-							deviceTimeZone: fields.deviceTimeZone,
-							onUseDeviceTimeZone: fields.useDeviceTimeZone,
-						}}
-					/>
-				)}
-			</div>
-			{/* an existing Topic's Pause under the schedule's selects */}
-			{fields.isSchedulePaused !== undefined && (
-				<LabeledSwitch
-					label={toSchedulePauseLabel(fields.isSchedulePaused)}
-					isChecked={fields.isSchedulePaused}
-					onChange={fields.setIsSchedulePaused}
-				/>
-			)}
-		</div>
+		<ScheduleFields
+			frequency={fields.frequency}
+			onFrequencyChange={fields.setFrequency}
+			hasDailySlot={hasDailySlotLeft(dailyTopicsRemaining, topic?.frequency)}
+			dailyTopicsRemaining={dailyTopicsRemaining}
+			dailyTopicLimit={dailyTopicLimit}
+			scheduledTime={fields.scheduledTime}
+			onScheduledTimeChange={fields.setScheduledTime}
+			scheduledDayOfWeek={fields.scheduledDayOfWeek}
+			onScheduledDayOfWeekChange={fields.setScheduledDayOfWeek}
+			scheduledWeekOfMonth={fields.scheduledWeekOfMonth}
+			onScheduledWeekOfMonthChange={fields.setScheduledWeekOfMonth}
+			timeZoneLine={timeZoneLine}
+			isPaused={fields.isSchedulePaused}
+			pauseSwitch={pauseSwitch}
+		/>
 	)
 }

@@ -22,7 +22,7 @@ import {
 	toRemainingCountTexts,
 } from "../lib/scanCalendarCopy"
 import type { ScanCalendarScheduleDraft } from "../lib/scanCalendarScheduleDraft"
-import type { ScheduleTimeZoneLineProps } from "../lib/topicSchedule"
+import type { SchedulePauseProps, ScheduleTimeZoneLineProps } from "../lib/topicSchedule"
 import type { ScanCalendarElements } from "./ScanCalendar"
 import { ScanCalendarEstimate } from "./ScanCalendarEstimate"
 import { ScanCalendarScheduledSlotFields } from "./ScanCalendarScheduledSlotFields"
@@ -41,12 +41,14 @@ export type ScanCalendarScheduleElements = {
 		isDisabled?: boolean
 	}>
 	TopicRow: ComponentType<{ topic: ScanCalendarTopic; titleAside?: ReactNode; action?: ReactNode }>
-	ScheduleFields: ComponentType<{
-		topic: ScanCalendarTopic
-		draft: ScanCalendarScheduleDraft
-		onDraftChange: (draft: ScanCalendarScheduleDraft) => void
-		timeZoneLine: ScheduleTimeZoneLineProps
-	}>
+	ScheduleFields: ComponentType<
+		SchedulePauseProps & {
+			topic: ScanCalendarTopic
+			draft: ScanCalendarScheduleDraft
+			onDraftChange: (draft: ScanCalendarScheduleDraft) => void
+			timeZoneLine: ScheduleTimeZoneLineProps
+		}
+	>
 	Select: ComponentType<{
 		label: string
 		value: string

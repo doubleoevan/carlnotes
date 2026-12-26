@@ -3,7 +3,7 @@ import {
 	type ScanCalendarScheduleDraft,
 	toScanCalendarScheduleFieldChanges,
 } from "@carlnotes/core/lib/scanCalendarScheduleDraft"
-import type { ScheduleTimeZoneLineProps } from "@carlnotes/core/lib/topicSchedule"
+import type { SchedulePauseProps, ScheduleTimeZoneLineProps } from "@carlnotes/core/lib/topicSchedule"
 import { InspectionScheduleField } from "@/components/inspection/InspectionScheduleField"
 import { ScheduleFields } from "@/components/topic/EditTopicFields"
 
@@ -16,7 +16,9 @@ export function ScanCalendarScheduleFields({
 	draft,
 	onDraftChange,
 	timeZoneLine,
-}: {
+	isPaused,
+	pauseSwitch,
+}: SchedulePauseProps & {
 	topic: ScanCalendarTopic
 	draft: ScanCalendarScheduleDraft
 	onDraftChange: (draft: ScanCalendarScheduleDraft) => void
@@ -42,6 +44,8 @@ export function ScanCalendarScheduleFields({
 				scheduledDayOfWeek={draft.scheduledDayOfWeek}
 				scheduledWeekOfMonth={scheduledWeekOfMonth}
 				timeZoneLine={timeZoneLine}
+				isPaused={isPaused}
+				pauseSwitch={pauseSwitch}
 				{...changes}
 			/>
 		)
@@ -51,6 +55,8 @@ export function ScanCalendarScheduleFields({
 	return (
 		<ScheduleFields
 			shouldShowQuota={false}
+			isPaused={isPaused}
+			pauseSwitch={pauseSwitch}
 			fields={{
 				frequency: draft.frequency,
 				setFrequency: onFrequencyChange,

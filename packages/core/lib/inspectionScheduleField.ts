@@ -20,6 +20,7 @@ import { UTC_TIME_ZONE } from "@carlnotes/contracts/time"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import {
 	SCHEDULED_WEEK_LABEL,
+	type SchedulePauseProps,
 	type ScheduleTimeZoneLineProps,
 	toDeviceTimeZoneTopicSchedule,
 	toInspectionScheduledSlotFrequency,
@@ -27,7 +28,7 @@ import {
 
 // both apps use the same frequency choices for new and existing inspections: the frequency, its change, and whether
 // the select offers Weekly, which the owner's plan allows, and On push, which the GitHub App allows
-export type InspectionScheduleFieldProps = {
+export type InspectionScheduleFieldProps = SchedulePauseProps & {
 	frequency?: InspectionFrequency
 	onFrequencyChange?: (frequency: ScheduledInspectionFrequency) => void
 	canScheduleWeekly?: boolean

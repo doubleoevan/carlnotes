@@ -8,7 +8,7 @@ import { DAY_OF_WEEK_OPTIONS, WEEK_OF_MONTH_OPTIONS } from "@carlnotes/core/lib/
 import { View } from "react-native"
 import { ChoiceSelect } from "@/components/common/ChoiceSelect"
 import { Text } from "@/components/primitives/text"
-import { ScheduleRow, ScheduleTimeZoneLine } from "@/components/topic/EditTopicFields"
+import { ScheduleRow, ScheduleSelectsRow, ScheduleTimeZoneLine } from "@/components/topic/EditTopicFields"
 
 /**
  * Shows an inspection Topic's frequency, with Weekly and On push where they are allowed, and the week, day and time of
@@ -27,6 +27,8 @@ export function InspectionScheduleField({
 	onScheduledDayOfWeekChange,
 	onScheduledWeekOfMonthChange,
 	timeZoneLine,
+	isPaused,
+	pauseSwitch,
 }: InspectionScheduleFieldProps) {
 	// the frequencies the select offers, and the picked one's change
 	const frequencyOptions = toInspectionFrequencyOptions(
@@ -53,12 +55,16 @@ export function InspectionScheduleField({
 
 			{/* the frequency, the week of the month, the weekday, and the time in one row. On push has no slot */}
 			{frequency === "push" ? (
-				frequencySelect
+				<ScheduleSelectsRow isPaused={isPaused} pauseSwitch={pauseSwitch}>
+					{frequencySelect}
+				</ScheduleSelectsRow>
 			) : (
 				<ScheduleRow
 					scheduledTime={scheduledTime}
 					isDisabled={isDisabled}
 					onScheduledTimeChange={onScheduledTimeChange}
+					isPaused={isPaused}
+					pauseSwitch={pauseSwitch}
 					start={
 						<>
 							{frequencySelect}

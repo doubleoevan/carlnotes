@@ -398,9 +398,10 @@ that brew's note." if the note cannot be read.
 ### Requirement: An editor's card holds the schedule fields, the Pause and the next slot
 
 For a user who may edit a Topic that has slots, the card SHALL show under the row the Topic edit's schedule fields, or
-an inspection Topic's schedule field, with a switch under the frequency selects that reads "Paused" while on and "Pause"
-while off, as far below the selects and above the next section as the selects sit below their label, then a "Next brew"
-section for the Topic's next slot. While the schedule is paused the selects SHALL look muted, a change to one SHALL save
+an inspection Topic's schedule field, with a switch that reads "Paused" while on and "Pause" while off at the right end
+of the frequency selects' row if it fits, or on its own line at the left under the selects if not, as far below the
+selects and above the next section as the selects sit below their label, then a "Next brew" section for the Topic's
+next slot. While the schedule is paused the selects SHALL look muted, a change to one SHALL save
 with the Pause turned off, and "Carl won't start a brew until you turn this off." SHALL show in place of that section.
 An inspection Topic that starts on a push SHALL show its schedule field with On push picked and no next slot. A
 follower's Topic SHALL show the schedule sentence alone.
@@ -434,6 +435,13 @@ follower's Topic SHALL show the schedule sentence alone.
 - **WHEN** the owner presses a monthly inspection Topic's upcoming Inspection
 - **THEN** the card shows the inspection schedule field with Pause and a "Next inspection" section, and with Pause on
   it reads "Carl won't start an inspection until you turn this off."
+
+#### Scenario: The Pause sits beside the selects if they leave room
+
+- **GIVEN** a daily Topic, whose frequency and time selects leave room in the card's row
+- **WHEN** an editor opens its card
+- **THEN** the Pause sits at the right end of the selects' row, and on a row too full for it the Pause sits on its own
+  line at the left
 
 ### Requirement: The Next brew section moves or skips the Topic's next slot
 

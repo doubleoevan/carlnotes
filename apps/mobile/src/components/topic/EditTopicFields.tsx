@@ -11,6 +11,7 @@ import {
 	isPlanLimitedFrequency,
 	SCHEDULED_DAY_LABEL,
 	SCHEDULED_WEEK_LABEL,
+	type SchedulePauseProps,
 	type ScheduleTimeZoneLineProps,
 	toDailyTopicQuotaDescription,
 	toDailyTopicQuotaLabel,
@@ -19,6 +20,7 @@ import {
 	WEEK_OF_MONTH_OPTIONS,
 } from "@carlnotes/core/lib/topicSchedule"
 import { usePurchaseOffers } from "@carlnotes/core/stores/purchaseOffersStore"
+import { cn } from "@carlnotes/nightshift/classNames"
 import DateTimePicker from "@react-native-community/datetimepicker"
 import { router } from "expo-router"
 import { Coffee, X } from "lucide-react-native"
@@ -59,7 +61,9 @@ export function ScheduleFields({
 	dailyTopicLimit,
 	topicFrequency,
 	shouldShowQuota = true,
-}: {
+	isPaused,
+	pauseSwitch,
+}: SchedulePauseProps & {
 	fields: ScheduleFieldsState
 	dailyTopicsRemaining?: number
 	dailyTopicLimit?: number
@@ -106,6 +110,8 @@ export function ScheduleFields({
 			<ScheduleRow
 				scheduledTime={fields.scheduledTime}
 				onScheduledTimeChange={fields.setScheduledTime}
+				isPaused={isPaused}
+				pauseSwitch={pauseSwitch}
 				start={
 					<ChoiceSelect
 						label="Frequency"
@@ -191,7 +197,9 @@ export function ScheduleRow({
 	scheduledTime,
 	isDisabled,
 	onScheduledTimeChange,
-}: {
+	isPaused,
+	pauseSwitch,
+}: SchedulePauseProps & {
 	start: ReactNode
 	end?: ReactNode
 	scheduledTime: string
@@ -206,7 +214,7 @@ export function ScheduleRow({
 	const time = new Date(2026, 0, 1, hour, minute)
 	return (
 		<View className="gap-2">
-			<View className="flex-row flex-wrap gap-2">
+			<ScheduleSelectsRow isPaused={isPaused} pauseSwitch={pauseSwitch}>
 				{start}
 				<Button
 					variant="outline"
@@ -217,7 +225,7 @@ export function ScheduleRow({
 					<Text>{time.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</Text>
 				</Button>
 				{end}
-			</View>
+			</ScheduleSelectsRow>
 			{isPickingTime && (
 				<DateTimePicker
 					accessibilityLabel="Scheduled time"
@@ -236,6 +244,19 @@ export function ScheduleRow({
 					}}
 				/>
 			)}
+		</View>
+	)
+}
+
+/**
+ * Shows a schedule's selects in a wrapping row, faded while the schedule is paused, with the pause switch at the row's
+ * right end if it fits and on its own line at the left if not.
+ */
+export function ScheduleSelectsRow({ isPaused, pauseSwitch, children }: SchedulePauseProps & { children: ReactNode }) {
+	return (
+		<View className="w-full flex-row flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
+			<View className={cn("flex-row flex-wrap gap-2", isPaused && "opacity-60")}>{children}</View>
+			{pauseSwitch}
 		</View>
 	)
 }

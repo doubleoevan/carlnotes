@@ -1,5 +1,5 @@
-// the schedule card's form for the Topic a press loaded: the Topic edit's schedule fields with the pause switch under
-// them. A change saves at once, and the save's toast says so
+// the schedule card's form for the Topic a press loaded: the Topic edit's schedule fields with the pause switch at the
+// end of their row. A change saves at once, and the save's toast says so
 import type { ScanCalendarTopic } from "@carlnotes/contracts/scanCalendar"
 import { toDeviceTimeZoneSchedule } from "@carlnotes/contracts/scheduleSaves"
 import { useState } from "react"
@@ -51,14 +51,20 @@ export function ScanCalendarScheduleForm({
 		onUseDeviceTimeZone: () => saveDraft({ ...draft, scheduledTimeZone: deviceTimeZone }),
 	}
 	return (
-		<Group className="flex flex-col gap-1.5 pt-1">
-			<Group className={draft.isSchedulePaused ? "opacity-60" : undefined}>
-				<ScheduleFields topic={topic} draft={draft} onDraftChange={changeDraft} timeZoneLine={timeZoneLine} />
-			</Group>
-			<Switch
-				label={toSchedulePauseLabel(!!draft.isSchedulePaused)}
-				isChecked={draft.isSchedulePaused ?? false}
-				onChange={(isSchedulePaused) => saveDraft({ ...draft, isSchedulePaused })}
+		<Group className="pt-1">
+			<ScheduleFields
+				topic={topic}
+				draft={draft}
+				onDraftChange={changeDraft}
+				timeZoneLine={timeZoneLine}
+				isPaused={draft.isSchedulePaused}
+				pauseSwitch={
+					<Switch
+						label={toSchedulePauseLabel(!!draft.isSchedulePaused)}
+						isChecked={draft.isSchedulePaused ?? false}
+						onChange={(isSchedulePaused) => saveDraft({ ...draft, isSchedulePaused })}
+					/>
+				}
 			/>
 		</Group>
 	)

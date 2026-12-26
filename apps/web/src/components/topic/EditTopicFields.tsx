@@ -4,6 +4,7 @@ import {
 	isPlanLimitedFrequency,
 	SCHEDULED_DAY_LABEL,
 	SCHEDULED_WEEK_LABEL,
+	type SchedulePauseProps,
 	type ScheduleTimeZoneLineProps,
 	toDailyTopicQuotaDescription,
 	toDailyTopicQuotaLabel,
@@ -19,9 +20,10 @@ import { ADMIN_QUOTA } from "@carlnotes/contracts/plans"
 import { toFrequencyLabel } from "@carlnotes/contracts/scheduleLabels"
 import { MAX_TOPIC_SOURCES } from "@carlnotes/contracts/topics"
 import type { TopicTeamField } from "@carlnotes/core/hooks/useTopicTeamChoice"
+import { cn } from "@carlnotes/nightshift/classNames"
 import { useNavigate } from "@tanstack/react-router"
 import { Coffee, X } from "lucide-react"
-import { useId, useState } from "react"
+import { type ReactNode, useId, useState } from "react"
 import { FieldLabel } from "@/components/common/FieldLabel"
 import { InviteEditor } from "@/components/invite/InviteEditor"
 import { Button } from "@/components/primitives/button"
@@ -48,7 +50,9 @@ export function ScheduleFields({
 	onScheduledWeekOfMonthChange,
 	timeZoneLine,
 	shouldShowQuota = true,
-}: {
+	isPaused,
+	pauseSwitch,
+}: SchedulePauseProps & {
 	frequency: Frequency
 	onFrequencyChange: (frequency: Frequency) => void
 	hasDailySlot: boolean
@@ -108,7 +112,7 @@ export function ScheduleFields({
 					<DailyTopicQuotaLink dailyTopicsRemaining={dailyTopicsRemaining} dailyTopicLimit={dailyTopicLimit} />
 				)}
 			</div>
-			<div className="flex flex-wrap gap-2">
+			<ScheduleSelectsRow isPaused={isPaused} pauseSwitch={pauseSwitch}>
 				<Select
 					value={frequency}
 					onValueChange={handleFrequencyChange}
@@ -149,8 +153,21 @@ export function ScheduleFields({
 						{dayOfWeekSelect}
 					</div>
 				)}
-			</div>
+			</ScheduleSelectsRow>
 			{timeZoneLine && <ScheduleTimeZoneLine {...timeZoneLine} />}
+		</div>
+	)
+}
+
+/**
+ * Shows a schedule's selects in a wrapping row, faded while the schedule is paused, with the pause switch at the row's
+ * right end if it fits and on its own line at the left if not.
+ */
+export function ScheduleSelectsRow({ isPaused, pauseSwitch, children }: SchedulePauseProps & { children: ReactNode }) {
+	return (
+		<div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
+			<div className={cn("flex flex-wrap gap-2", isPaused && "opacity-60")}>{children}</div>
+			{pauseSwitch}
 		</div>
 	)
 }

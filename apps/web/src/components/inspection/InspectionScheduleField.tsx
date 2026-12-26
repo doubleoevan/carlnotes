@@ -7,7 +7,7 @@ import { DAY_OF_WEEK_OPTIONS, WEEK_OF_MONTH_OPTIONS } from "@carlnotes/core/lib/
 import { useId } from "react"
 import { FieldLabel } from "@/components/common/FieldLabel"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/primitives/select"
-import { ScheduleTimeZoneLine } from "@/components/topic/EditTopicFields"
+import { ScheduleSelectsRow, ScheduleTimeZoneLine } from "@/components/topic/EditTopicFields"
 import { TimePicker } from "@/components/topic/TimePicker"
 
 // one of the field's selects: its value, its options, its width, and its name for a screen reader or its label's id
@@ -38,6 +38,8 @@ export function InspectionScheduleField({
 	onScheduledDayOfWeekChange,
 	onScheduledWeekOfMonthChange,
 	timeZoneLine,
+	isPaused,
+	pauseSwitch,
 }: InspectionScheduleFieldProps) {
 	const frequencySelectId = useId()
 	return (
@@ -46,7 +48,7 @@ export function InspectionScheduleField({
 
 			{/* the frequency, the week of the month, the weekday, and the time in one row of a dialog's width, each select
 			    as wide as its longest option with a little less padding than a select's default. On push has no slot */}
-			<div className="flex flex-wrap gap-2">
+			<ScheduleSelectsRow isPaused={isPaused} pauseSwitch={pauseSwitch}>
 				<ScheduleSelect
 					id={frequencySelectId}
 					value={frequency}
@@ -86,7 +88,7 @@ export function InspectionScheduleField({
 						/>
 					</>
 				)}
-			</div>
+			</ScheduleSelectsRow>
 			{timeZoneLine && frequency !== "push" && <ScheduleTimeZoneLine {...timeZoneLine} />}
 		</div>
 	)
