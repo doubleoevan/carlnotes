@@ -5,6 +5,7 @@ import { isInspectableSource, isReadmePath } from "./inspectionFileRules"
 import type { InspectionRepositoryMap, InspectionRepositoryMapFile } from "./inspectionRepositoryMap"
 import { isRulebookPath } from "./inspectionRulebook"
 import { findWorkspaceMemberPaths } from "./repositoryModules"
+import { isRubyManifest } from "./rubyFilePaths"
 
 const guidePathPattern =
 	/(?:^|\/)(?:package\.json|pyproject\.toml|cargo\.toml|go\.mod|go\.work|pom\.xml|(?:build|settings)\.gradle|composer\.json|makefile|justfile|\.cursorrules|\.clinerules|\.windsurfrules|agents?\.md|claude\.md|gemini\.md|skill\.md)|(?:^|\/)\.(?:agents|codex|claude|cursor|github\/instructions)\//i
@@ -36,7 +37,8 @@ export function agentReadinessPaths(
 // a guide, a README or a manifest that the build commands of a guide name
 function isGuideOrManifest(filePath: string): boolean {
 	return (
-		isReadmePath(filePath) || isRulebookPath(filePath) || guidePathPattern.test(filePath) || isDotnetManifest(filePath)
+		guidePathPattern.test(filePath) ||
+		[isReadmePath, isRulebookPath, isDotnetManifest, isRubyManifest].some((isGuide) => isGuide(filePath))
 	)
 }
 

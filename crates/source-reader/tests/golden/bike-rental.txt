@@ -1,0 +1,836 @@
+performance candidate Procfile:1 release
+performance candidate Procfile:2 release
+performance candidate app/blueprints/rental_blueprint.rb:5 loopQuery Ruby Rental.station, with rows from RentalsController.index
+performance candidate app/controllers/rentals_controller.rb:11 blockingRequest Ruby Faraday.post
+performance candidate app/controllers/weather_controller.rb:3 blockingRequest Ruby Net::HTTP.get
+performance candidate app/jobs/check_webhook_job.rb:2 workerQueue Ruby CheckWebhookJob < ActiveJob::Base
+performance candidate app/jobs/notify_workshop_job.rb:2 workerQueue Ruby NotifyWorkshopJob < ActiveJob::Base
+performance candidate app/jobs/refresh_forecasts_job.rb:2 workerQueue Ruby RefreshForecastsJob < ActiveJob::Base
+performance candidate app/jobs/refresh_part_prices_job.rb:2 workerQueue Ruby RefreshPartPricesJob < ActiveJob::Base
+performance candidate app/jobs/resize_photo_job.rb:2 workerQueue Ruby ResizePhotoJob < ActiveJob::Base
+performance candidate app/models/concerns/rateable.rb:15 unboundedRead Ruby Rating.where
+performance candidate app/services/invoice_export.rb:7 unboundedRead Ruby Invoice.paid.order
+performance candidate app/services/rental_report.rb:12 loopQuery Ruby Rental.bike, with rows from StationsController.report
+performance candidate app/services/station_board.rb:12 loopQuery Ruby Station.bikes.count, which `includes` does not change
+performance candidate app/services/station_board.rb:25 loopQuery Ruby Station.count_open_repairs
+performance candidate app/services/vendor/part_prices.rb:13 unboundedRead Ruby Thread
+performance candidate app/services/vendor/part_prices.rb:28 blockingRequest Ruby Faraday.get
+performance candidate app/views/bikes/index.html.erb:6 loopQuery Ruby Bike.station, with rows from BikesController.index
+performance candidate config/schedule.rb:1 workerQueue Ruby every
+performance candidate config/schedule.rb:13 workerQueue Ruby every
+performance candidate config/schedule.rb:5 workerQueue Ruby every
+performance candidate config/schedule.rb:9 workerQueue Ruby every
+performance file Gemfile c1b975519e24143f91c09acda3137a0ba97dd3db14fc6ceb2defe74d25052ced 13
+performance file Procfile 88e3c53c8e5ed5b01045724dd2665e5fb6c1315247d1a640e6ad443270f7c374 4
+performance file README.md 6337093e3ebdd1549b524f8306b41553479063dddea297a939edb81e2e802e37 17
+performance file Rakefile 0036acb820b7b29cb23dccc258b25e36c8530256f30a37bf35111309c3c5eeca 4
+performance file app/blueprints/bike_blueprint.rb d783306157129b2b1f2ce15181ae89c9996fc7b8e28eef646c0d790f7e05befe 7
+performance file app/blueprints/rental_blueprint.rb a12cfcee1f5b03c45f1c4175508a341b627eb65ac89ec7f827a24b0afee68000 7
+performance file app/controllers/api/bikes_controller.rb a4c13d135968d4dd6e7d937cc3de1c62987fb927ed9389988c6eddfe5e149f27 8
+performance file app/controllers/api/rentals_controller.rb cebcee0edf7d54a8255a0795d017d226c80adaabf842c6f602b282cf0665d49c 14
+performance file app/controllers/application_controller.rb 15ad77278d3eea856cbaee97c466c039b50ed4041ab73db67bd9abc0f6b8edd1 18
+performance file app/controllers/bikes_controller.rb 9a0afb5a8a7628cb40c5408bcd91f17f8b02f5011510baf515c00e75e1f6cdda 17
+performance file app/controllers/exports_controller.rb 935040a8d348461e6d5dbe22570e9893a00b4d1e9b79d66e9d9ba9084ab7a2e3 12
+performance file app/controllers/rentals_controller.rb 1d035115c082f9e5ee7ff1428c0597bd4c3bd2eb860ff0b49986e012a14acb5e 25
+performance file app/controllers/sessions_controller.rb b79b21a21e691d79e5fb10fede76d40dde0d29d615e0f254c4f9b596d89a2821 16
+performance file app/controllers/stations_controller.rb 19a7f484870845105cce1e65ad8aac73a2593b41629d595c663676ec055820eb 24
+performance file app/controllers/tours_controller.rb 00c672ff0bc71697dcb901720211b48113bf2b72d62592795ed188f949298df9 12
+performance file app/controllers/vendors_controller.rb 0c36ba22acbc3f1ee48237eb6af4603ad954357bedf7c270b8b7d525d7cbc919 16
+performance file app/controllers/weather_controller.rb 5fd2a9644defbe43bf29764d92a3f84f01a1c8c27f66540c864d300c483dbe15 14
+performance file app/helpers/application_helper.rb 4ff426cffd3c9b3203ef18a4eb7516a9baaee29abc9b93005f3c156e97ebd0a5 7
+performance file app/jobs/application_job.rb bf56cda35fba1ed924412e3b15490f1b369634cf31c1e773c4dbdbdb2bd0ab77 4
+performance file app/jobs/check_webhook_job.rb f1385da81b3a265018ae471999dccf1207c86842925b513164b02c13d38ba436 14
+performance file app/jobs/notify_workshop_job.rb 66894f736d2e1a4a316771754c5e67beb2aa8379f5be786d44db56a78f481856 10
+performance file app/jobs/refresh_forecasts_job.rb 0e58bb8bb444c743d016c803343d581a8d73dc9f392e6cf5939365847202871f 9
+performance file app/jobs/refresh_part_prices_job.rb dc00dda842beb9d1aa72a68182cfa7552fc7c29ca8a92c8f5362f77959d33c77 10
+performance file app/jobs/resize_photo_job.rb 8916ecd01dc660b9a44ecbbb7f2da60cf2f8c56717fdb0b1502353385188875c 16
+performance file app/models/application_record.rb 12bf7d0eaefce4d50e0719991e19b48a36a7865aeb7ac745980584806155fdc1 4
+performance file app/models/bike.rb 0bd5d1e873d181ba8a21c9f4a2682d99d9117fae6b146ab73b94d1cd3812186a 8
+performance file app/models/concerns/rateable.rb 4a76bf45c38b564f338d25e53baf29d63e788238cfc4c6a6eebdef134eda6236 25
+performance file app/models/customer.rb 0f1c8d992b554fd5bf3d5ef3fbb7861d0e1b60c015dd6e14f9008283f05e36b8 5
+performance file app/models/invoice.rb b1ff1477e7c2f0adabcbc8c8a51b3f3284f52569b323dadacd843755140dcd42 6
+performance file app/models/part_price.rb 543daf7f817fe110cf0d0f0e663873fa295429b1afba6ed8ebc9faf2faea19fa 4
+performance file app/models/rating.rb 991e55c394374ca41777b740dec7ded09fac27427f9f4e8facc323d19e6bffb5 5
+performance file app/models/rental.rb b42f60d678272a884f226c3b62a969b08607c4106c780957d1180c41f01b7887 20
+performance file app/models/repair.rb b1baacd7d7bc5d6fdcee566ab6312a42d746df7ad97f0e24af7ec3c9393c6b3c 4
+performance file app/models/station.rb b7fd62b77535c1b7a9790b5c655229771d39011f5943d72eeb9a87b92eed664d 11
+performance file app/models/tour.rb b653b3dd39f9d49847cb054c38c7bddb250e17680f68b765c783f1545139162d 6
+performance file app/models/vendor.rb 5224876294bad55dc9665c0c4fb13bf0f6b90ef95cc508822177800052b7d3d2 4
+performance file app/services/bike_search.rb 1a134c9aeb0bf218aabc2798c4beab1613565e81127b068a97190cacd1d936d8 17
+performance file app/services/invoice_export.rb 6500fdf9271cc4825332a04093bffbb98d505287b351f04daebea2f1e6bd77dd 30
+performance file app/services/price_calculator.rb e9ef40109f4f79d564929dee21f6a9f9cf937bb2b2cf5188cb3a82edb0748af8 26
+performance file app/services/rental_report.rb e6a685c087070c6e342b42948a747080dbd3e4d3914fdbb12e068059a3c4fa69 29
+performance file app/services/station_board.rb f6f4b98c77ec28d5cafb731ba934393898e56b9b2961e60eddb21a0e04d60bd7 34
+performance file app/services/vendor/part_prices.rb 414e4911cd31fc2e58d06f17044c4a6bfc0775f212e477e21f0be33f4c9114db 38
+performance file app/views/bikes/index.html.erb e6b4bfecce4e59fde7c72601fdd5854794db5a4caae30196c8e5c8229d32afc7 11
+performance file app/views/layouts/application.html.erb 96a911cabc8d2e73da3bdee0e1df202fef8942df1123cd972c971af04bd3c7e1 11
+performance file app/views/rentals/index.html.erb 4b8e51e9ac33af1a5decdcac7ce9b1e32e6a5568f30881fefddef854eee42353 13
+performance file app/views/sessions/new.html.erb a59b4b2a9dfc9234b6ff66427a2b012a863045db56e9d7135c1fc9bd53dcf7cf 10
+performance file app/views/tours/index.html.erb ad3d580103454dd8ef4b7f6fd7c1421af4e7f5f15ffbd9f67d405880c24e3213 15
+performance file app/views/tours/show.html.erb 7bacd7d9bddc1a8ac87d30389564c5e164f97796281559df8314090e98b2eba4 7
+performance file config.ru 1496b3300336404623b29ef8316e8d91105ad3df30f5e33344d414149207d22b 4
+performance file config/application.rb 1c751259ca85b1be78675f74f3280bca6f3bf47f1a58cd4bbfde0784fda107a0 20
+performance file config/boot.rb 9dfc6e76e78374945645ae6d18ecfd84d445931e3f55424793d146d3fcf31f5f 4
+performance file config/database.yml b9d073036f598f15a43cd1478bed34c753e688221d552f1e142930554aa01753 16
+performance file config/environment.rb 0ec96b5fcce886083e3eb1cc5c73d4a7392de463f4aa21645e1a94a173813501 4
+performance file config/environments/development.rb 198873c635fe028e7a2e281162770a4c408492aadc06927f50331052f8567d48 6
+performance file config/environments/production.rb 291187ed92be043d9560fc8cdfbf3b2b21de65c14c5ff388042763765a64b828 7
+performance file config/environments/test.rb bab581c7dc2b614253d6b1e67b64714ee5ac8390a9bb715b90491d447cc5da02 7
+performance file config/puma.rb 7c25460328d5f651fa129afd2640a885ddd36a25ec1f000e74d1dfec8d7dcf6d 6
+performance file config/routes.rb 489653f8209d9b8269b435db8d4c232c33670d3d13b47852068cf636e26459e5 37
+performance file config/schedule.rb 427f5f3de3b7b37f29b5e1d4b56b783acc28a377900b31f6f41829e792b3929a 16
+performance file config/sidekiq.yml 9943c8569debd987b2dc882b29a9b3777e7c38f6e0dfecb891340060b2b6a824 4
+performance file config/sidekiq_slow.yml ce0b76f1d3756ea5ebcc1ebdaf57db4e1540d6b2dd3a21dfe3098b6b4f72c765 5
+performance file db/schema.rb 50e62f44c411c93681f27c517a0bf35fb445577c0a5d38382c6dca5da5dae4e5 96
+performance file db/seeds.rb 7096203a7873d3f870a9b11eb38adce38ac65bdf486b3c6d41a5b6f5937630a4 11
+performance file lib/tasks/invoices.rake 71ddc231c6118945a29ccd0abeb88677014ae444a90f428e55df447d6bd7bfc6 7
+performance file lib/tasks/queues.rake e6609608e0c039318fc9311919c8a64a51ed48656ecc96afe744f244a181330d 15
+performance reference Rakefile config/application.rb
+performance reference app/controllers/api/bikes_controller.rb app/blueprints/bike_blueprint.rb
+performance reference app/controllers/api/bikes_controller.rb app/controllers/application_controller.rb
+performance reference app/controllers/api/bikes_controller.rb app/models/bike.rb
+performance reference app/controllers/api/rentals_controller.rb app/blueprints/rental_blueprint.rb
+performance reference app/controllers/api/rentals_controller.rb app/controllers/application_controller.rb
+performance reference app/controllers/api/rentals_controller.rb app/models/customer.rb
+performance reference app/controllers/api/rentals_controller.rb app/models/rental.rb
+performance reference app/controllers/application_controller.rb app/models/customer.rb
+performance reference app/controllers/bikes_controller.rb app/controllers/application_controller.rb
+performance reference app/controllers/bikes_controller.rb app/jobs/resize_photo_job.rb
+performance reference app/controllers/bikes_controller.rb app/models/bike.rb
+performance reference app/controllers/bikes_controller.rb app/views/bikes/index.html.erb
+performance reference app/controllers/exports_controller.rb app/controllers/application_controller.rb
+performance reference app/controllers/exports_controller.rb app/services/invoice_export.rb
+performance reference app/controllers/rentals_controller.rb app/controllers/application_controller.rb
+performance reference app/controllers/rentals_controller.rb app/jobs/notify_workshop_job.rb
+performance reference app/controllers/rentals_controller.rb app/models/customer.rb
+performance reference app/controllers/rentals_controller.rb app/models/rental.rb
+performance reference app/controllers/rentals_controller.rb app/views/rentals/index.html.erb
+performance reference app/controllers/sessions_controller.rb app/controllers/application_controller.rb
+performance reference app/controllers/sessions_controller.rb app/models/customer.rb
+performance reference app/controllers/sessions_controller.rb app/views/sessions/new.html.erb
+performance reference app/controllers/stations_controller.rb app/controllers/application_controller.rb
+performance reference app/controllers/stations_controller.rb app/models/station.rb
+performance reference app/controllers/stations_controller.rb app/services/bike_search.rb
+performance reference app/controllers/stations_controller.rb app/services/rental_report.rb
+performance reference app/controllers/stations_controller.rb app/services/station_board.rb
+performance reference app/controllers/tours_controller.rb app/controllers/application_controller.rb
+performance reference app/controllers/tours_controller.rb app/models/concerns/rateable.rb
+performance reference app/controllers/tours_controller.rb app/models/tour.rb
+performance reference app/controllers/tours_controller.rb app/views/tours/index.html.erb
+performance reference app/controllers/tours_controller.rb app/views/tours/show.html.erb
+performance reference app/controllers/vendors_controller.rb app/controllers/application_controller.rb
+performance reference app/controllers/vendors_controller.rb app/jobs/check_webhook_job.rb
+performance reference app/controllers/vendors_controller.rb app/jobs/refresh_part_prices_job.rb
+performance reference app/controllers/vendors_controller.rb app/models/customer.rb
+performance reference app/controllers/weather_controller.rb app/controllers/application_controller.rb
+performance reference app/controllers/weather_controller.rb app/jobs/refresh_forecasts_job.rb
+performance reference app/jobs/check_webhook_job.rb app/jobs/application_job.rb
+performance reference app/jobs/notify_workshop_job.rb app/jobs/application_job.rb
+performance reference app/jobs/refresh_forecasts_job.rb app/jobs/application_job.rb
+performance reference app/jobs/refresh_part_prices_job.rb app/jobs/application_job.rb
+performance reference app/jobs/refresh_part_prices_job.rb app/services/vendor/part_prices.rb
+performance reference app/jobs/resize_photo_job.rb app/jobs/application_job.rb
+performance reference app/models/bike.rb app/models/application_record.rb
+performance reference app/models/bike.rb app/models/rental.rb
+performance reference app/models/bike.rb app/models/repair.rb
+performance reference app/models/bike.rb app/models/station.rb
+performance reference app/models/concerns/rateable.rb app/models/rating.rb
+performance reference app/models/customer.rb app/models/application_record.rb
+performance reference app/models/customer.rb app/models/rental.rb
+performance reference app/models/invoice.rb app/models/application_record.rb
+performance reference app/models/invoice.rb app/models/rental.rb
+performance reference app/models/part_price.rb app/models/application_record.rb
+performance reference app/models/part_price.rb app/models/vendor.rb
+performance reference app/models/rating.rb app/models/application_record.rb
+performance reference app/models/rating.rb app/models/customer.rb
+performance reference app/models/rental.rb app/models/application_record.rb
+performance reference app/models/rental.rb app/models/bike.rb
+performance reference app/models/rental.rb app/models/customer.rb
+performance reference app/models/rental.rb app/models/station.rb
+performance reference app/models/rental.rb app/services/price_calculator.rb
+performance reference app/models/repair.rb app/models/application_record.rb
+performance reference app/models/repair.rb app/models/bike.rb
+performance reference app/models/station.rb app/models/application_record.rb
+performance reference app/models/station.rb app/models/bike.rb
+performance reference app/models/station.rb app/models/rental.rb
+performance reference app/models/station.rb app/models/repair.rb
+performance reference app/models/tour.rb app/models/application_record.rb
+performance reference app/models/tour.rb app/models/concerns/rateable.rb
+performance reference app/models/tour.rb app/models/station.rb
+performance reference app/models/vendor.rb app/models/application_record.rb
+performance reference app/models/vendor.rb app/models/part_price.rb
+performance reference app/services/bike_search.rb app/models/bike.rb
+performance reference app/services/invoice_export.rb app/models/invoice.rb
+performance reference app/services/station_board.rb app/models/bike.rb
+performance reference app/services/station_board.rb app/models/station.rb
+performance reference app/services/vendor/part_prices.rb app/models/part_price.rb
+performance reference app/services/vendor/part_prices.rb app/models/vendor.rb
+performance reference app/views/rentals/index.html.erb app/helpers/application_helper.rb
+performance reference config.ru config/environment.rb
+performance reference config/application.rb config/boot.rb
+performance reference config/environment.rb config/application.rb
+performance reference config/routes.rb app/controllers/api/bikes_controller.rb
+performance reference config/routes.rb app/controllers/api/rentals_controller.rb
+performance reference config/routes.rb app/controllers/bikes_controller.rb
+performance reference config/routes.rb app/controllers/exports_controller.rb
+performance reference config/routes.rb app/controllers/rentals_controller.rb
+performance reference config/routes.rb app/controllers/sessions_controller.rb
+performance reference config/routes.rb app/controllers/stations_controller.rb
+performance reference config/routes.rb app/controllers/tours_controller.rb
+performance reference config/routes.rb app/controllers/vendors_controller.rb
+performance reference config/routes.rb app/controllers/weather_controller.rb
+performance reference db/seeds.rb app/models/bike.rb
+performance reference db/seeds.rb app/models/customer.rb
+performance reference db/seeds.rb app/models/invoice.rb
+performance reference db/seeds.rb app/models/rating.rb
+performance reference db/seeds.rb app/models/rental.rb
+performance reference db/seeds.rb app/models/station.rb
+performance reference db/seeds.rb app/models/tour.rb
+performance reference lib/tasks/invoices.rake app/services/invoice_export.rb
+quality candidate app/services/price_calculator.rb:8 functionStructure IfStatement
+quality file AGENTS.md 89451cbc465ef2a6cddd71c59163993d46f00aca959329c10a5778ef9d4dfc81 31
+quality file Gemfile c1b975519e24143f91c09acda3137a0ba97dd3db14fc6ceb2defe74d25052ced 13
+quality file Procfile 88e3c53c8e5ed5b01045724dd2665e5fb6c1315247d1a640e6ad443270f7c374 4
+quality file README.md 6337093e3ebdd1549b524f8306b41553479063dddea297a939edb81e2e802e37 17
+quality file Rakefile 0036acb820b7b29cb23dccc258b25e36c8530256f30a37bf35111309c3c5eeca 4
+quality file app/blueprints/bike_blueprint.rb d783306157129b2b1f2ce15181ae89c9996fc7b8e28eef646c0d790f7e05befe 7
+quality file app/blueprints/rental_blueprint.rb a12cfcee1f5b03c45f1c4175508a341b627eb65ac89ec7f827a24b0afee68000 7
+quality file app/controllers/api/bikes_controller.rb a4c13d135968d4dd6e7d937cc3de1c62987fb927ed9389988c6eddfe5e149f27 8
+quality file app/controllers/api/rentals_controller.rb cebcee0edf7d54a8255a0795d017d226c80adaabf842c6f602b282cf0665d49c 14
+quality file app/controllers/application_controller.rb 15ad77278d3eea856cbaee97c466c039b50ed4041ab73db67bd9abc0f6b8edd1 18
+quality file app/controllers/bikes_controller.rb 9a0afb5a8a7628cb40c5408bcd91f17f8b02f5011510baf515c00e75e1f6cdda 17
+quality file app/controllers/exports_controller.rb 935040a8d348461e6d5dbe22570e9893a00b4d1e9b79d66e9d9ba9084ab7a2e3 12
+quality file app/controllers/rentals_controller.rb 1d035115c082f9e5ee7ff1428c0597bd4c3bd2eb860ff0b49986e012a14acb5e 25
+quality file app/controllers/sessions_controller.rb b79b21a21e691d79e5fb10fede76d40dde0d29d615e0f254c4f9b596d89a2821 16
+quality file app/controllers/stations_controller.rb 19a7f484870845105cce1e65ad8aac73a2593b41629d595c663676ec055820eb 24
+quality file app/controllers/tours_controller.rb 00c672ff0bc71697dcb901720211b48113bf2b72d62592795ed188f949298df9 12
+quality file app/controllers/vendors_controller.rb 0c36ba22acbc3f1ee48237eb6af4603ad954357bedf7c270b8b7d525d7cbc919 16
+quality file app/controllers/weather_controller.rb 5fd2a9644defbe43bf29764d92a3f84f01a1c8c27f66540c864d300c483dbe15 14
+quality file app/helpers/application_helper.rb 4ff426cffd3c9b3203ef18a4eb7516a9baaee29abc9b93005f3c156e97ebd0a5 7
+quality file app/jobs/application_job.rb bf56cda35fba1ed924412e3b15490f1b369634cf31c1e773c4dbdbdb2bd0ab77 4
+quality file app/jobs/check_webhook_job.rb f1385da81b3a265018ae471999dccf1207c86842925b513164b02c13d38ba436 14
+quality file app/jobs/notify_workshop_job.rb 66894f736d2e1a4a316771754c5e67beb2aa8379f5be786d44db56a78f481856 10
+quality file app/jobs/refresh_forecasts_job.rb 0e58bb8bb444c743d016c803343d581a8d73dc9f392e6cf5939365847202871f 9
+quality file app/jobs/refresh_part_prices_job.rb dc00dda842beb9d1aa72a68182cfa7552fc7c29ca8a92c8f5362f77959d33c77 10
+quality file app/jobs/resize_photo_job.rb 8916ecd01dc660b9a44ecbbb7f2da60cf2f8c56717fdb0b1502353385188875c 16
+quality file app/models/application_record.rb 12bf7d0eaefce4d50e0719991e19b48a36a7865aeb7ac745980584806155fdc1 4
+quality file app/models/bike.rb 0bd5d1e873d181ba8a21c9f4a2682d99d9117fae6b146ab73b94d1cd3812186a 8
+quality file app/models/concerns/rateable.rb 4a76bf45c38b564f338d25e53baf29d63e788238cfc4c6a6eebdef134eda6236 25
+quality file app/models/customer.rb 0f1c8d992b554fd5bf3d5ef3fbb7861d0e1b60c015dd6e14f9008283f05e36b8 5
+quality file app/models/invoice.rb b1ff1477e7c2f0adabcbc8c8a51b3f3284f52569b323dadacd843755140dcd42 6
+quality file app/models/part_price.rb 543daf7f817fe110cf0d0f0e663873fa295429b1afba6ed8ebc9faf2faea19fa 4
+quality file app/models/rating.rb 991e55c394374ca41777b740dec7ded09fac27427f9f4e8facc323d19e6bffb5 5
+quality file app/models/rental.rb b42f60d678272a884f226c3b62a969b08607c4106c780957d1180c41f01b7887 20
+quality file app/models/repair.rb b1baacd7d7bc5d6fdcee566ab6312a42d746df7ad97f0e24af7ec3c9393c6b3c 4
+quality file app/models/station.rb b7fd62b77535c1b7a9790b5c655229771d39011f5943d72eeb9a87b92eed664d 11
+quality file app/models/tour.rb b653b3dd39f9d49847cb054c38c7bddb250e17680f68b765c783f1545139162d 6
+quality file app/models/vendor.rb 5224876294bad55dc9665c0c4fb13bf0f6b90ef95cc508822177800052b7d3d2 4
+quality file app/services/bike_search.rb 1a134c9aeb0bf218aabc2798c4beab1613565e81127b068a97190cacd1d936d8 17
+quality file app/services/invoice_export.rb 6500fdf9271cc4825332a04093bffbb98d505287b351f04daebea2f1e6bd77dd 30
+quality file app/services/price_calculator.rb e9ef40109f4f79d564929dee21f6a9f9cf937bb2b2cf5188cb3a82edb0748af8 26
+quality file app/services/rental_report.rb e6a685c087070c6e342b42948a747080dbd3e4d3914fdbb12e068059a3c4fa69 29
+quality file app/services/station_board.rb f6f4b98c77ec28d5cafb731ba934393898e56b9b2961e60eddb21a0e04d60bd7 34
+quality file app/services/vendor/part_prices.rb 414e4911cd31fc2e58d06f17044c4a6bfc0775f212e477e21f0be33f4c9114db 38
+quality file app/views/bikes/index.html.erb e6b4bfecce4e59fde7c72601fdd5854794db5a4caae30196c8e5c8229d32afc7 11
+quality file app/views/layouts/application.html.erb 96a911cabc8d2e73da3bdee0e1df202fef8942df1123cd972c971af04bd3c7e1 11
+quality file app/views/rentals/index.html.erb 4b8e51e9ac33af1a5decdcac7ce9b1e32e6a5568f30881fefddef854eee42353 13
+quality file app/views/sessions/new.html.erb a59b4b2a9dfc9234b6ff66427a2b012a863045db56e9d7135c1fc9bd53dcf7cf 10
+quality file app/views/tours/index.html.erb ad3d580103454dd8ef4b7f6fd7c1421af4e7f5f15ffbd9f67d405880c24e3213 15
+quality file app/views/tours/show.html.erb 7bacd7d9bddc1a8ac87d30389564c5e164f97796281559df8314090e98b2eba4 7
+quality file config.ru 1496b3300336404623b29ef8316e8d91105ad3df30f5e33344d414149207d22b 4
+quality file config/application.rb 1c751259ca85b1be78675f74f3280bca6f3bf47f1a58cd4bbfde0784fda107a0 20
+quality file config/boot.rb 9dfc6e76e78374945645ae6d18ecfd84d445931e3f55424793d146d3fcf31f5f 4
+quality file config/database.yml b9d073036f598f15a43cd1478bed34c753e688221d552f1e142930554aa01753 16
+quality file config/environment.rb 0ec96b5fcce886083e3eb1cc5c73d4a7392de463f4aa21645e1a94a173813501 4
+quality file config/environments/development.rb 198873c635fe028e7a2e281162770a4c408492aadc06927f50331052f8567d48 6
+quality file config/environments/production.rb 291187ed92be043d9560fc8cdfbf3b2b21de65c14c5ff388042763765a64b828 7
+quality file config/environments/test.rb bab581c7dc2b614253d6b1e67b64714ee5ac8390a9bb715b90491d447cc5da02 7
+quality file config/puma.rb 7c25460328d5f651fa129afd2640a885ddd36a25ec1f000e74d1dfec8d7dcf6d 6
+quality file config/routes.rb 489653f8209d9b8269b435db8d4c232c33670d3d13b47852068cf636e26459e5 37
+quality file config/schedule.rb 427f5f3de3b7b37f29b5e1d4b56b783acc28a377900b31f6f41829e792b3929a 16
+quality file config/sidekiq.yml 9943c8569debd987b2dc882b29a9b3777e7c38f6e0dfecb891340060b2b6a824 4
+quality file config/sidekiq_slow.yml ce0b76f1d3756ea5ebcc1ebdaf57db4e1540d6b2dd3a21dfe3098b6b4f72c765 5
+quality file db/seeds.rb 7096203a7873d3f870a9b11eb38adce38ac65bdf486b3c6d41a5b6f5937630a4 11
+quality file lib/tasks/invoices.rake 71ddc231c6118945a29ccd0abeb88677014ae444a90f428e55df447d6bd7bfc6 7
+quality file lib/tasks/queues.rake e6609608e0c039318fc9311919c8a64a51ed48656ecc96afe744f244a181330d 15
+quality file test/services/price_calculator_test.rb bdf5bf6d1bd2db17ca032bc9af0b8c3d559058141c8f60ae49c3594e6d46b4b3 8
+quality file test/test_helper.rb 2ef37552bd75834f4ab5865236935bb20d095bc6e7ab1b93b930cc1769837eea 4
+quality reference Rakefile config/application.rb
+quality reference app/controllers/api/bikes_controller.rb app/blueprints/bike_blueprint.rb
+quality reference app/controllers/api/bikes_controller.rb app/controllers/application_controller.rb
+quality reference app/controllers/api/bikes_controller.rb app/models/bike.rb
+quality reference app/controllers/api/rentals_controller.rb app/blueprints/rental_blueprint.rb
+quality reference app/controllers/api/rentals_controller.rb app/controllers/application_controller.rb
+quality reference app/controllers/api/rentals_controller.rb app/models/customer.rb
+quality reference app/controllers/api/rentals_controller.rb app/models/rental.rb
+quality reference app/controllers/application_controller.rb app/models/customer.rb
+quality reference app/controllers/bikes_controller.rb app/controllers/application_controller.rb
+quality reference app/controllers/bikes_controller.rb app/jobs/resize_photo_job.rb
+quality reference app/controllers/bikes_controller.rb app/models/bike.rb
+quality reference app/controllers/bikes_controller.rb app/views/bikes/index.html.erb
+quality reference app/controllers/exports_controller.rb app/controllers/application_controller.rb
+quality reference app/controllers/exports_controller.rb app/services/invoice_export.rb
+quality reference app/controllers/rentals_controller.rb app/controllers/application_controller.rb
+quality reference app/controllers/rentals_controller.rb app/jobs/notify_workshop_job.rb
+quality reference app/controllers/rentals_controller.rb app/models/customer.rb
+quality reference app/controllers/rentals_controller.rb app/models/rental.rb
+quality reference app/controllers/rentals_controller.rb app/views/rentals/index.html.erb
+quality reference app/controllers/sessions_controller.rb app/controllers/application_controller.rb
+quality reference app/controllers/sessions_controller.rb app/models/customer.rb
+quality reference app/controllers/sessions_controller.rb app/views/sessions/new.html.erb
+quality reference app/controllers/stations_controller.rb app/controllers/application_controller.rb
+quality reference app/controllers/stations_controller.rb app/models/station.rb
+quality reference app/controllers/stations_controller.rb app/services/bike_search.rb
+quality reference app/controllers/stations_controller.rb app/services/rental_report.rb
+quality reference app/controllers/stations_controller.rb app/services/station_board.rb
+quality reference app/controllers/tours_controller.rb app/controllers/application_controller.rb
+quality reference app/controllers/tours_controller.rb app/models/concerns/rateable.rb
+quality reference app/controllers/tours_controller.rb app/models/tour.rb
+quality reference app/controllers/tours_controller.rb app/views/tours/index.html.erb
+quality reference app/controllers/tours_controller.rb app/views/tours/show.html.erb
+quality reference app/controllers/vendors_controller.rb app/controllers/application_controller.rb
+quality reference app/controllers/vendors_controller.rb app/jobs/check_webhook_job.rb
+quality reference app/controllers/vendors_controller.rb app/jobs/refresh_part_prices_job.rb
+quality reference app/controllers/vendors_controller.rb app/models/customer.rb
+quality reference app/controllers/weather_controller.rb app/controllers/application_controller.rb
+quality reference app/controllers/weather_controller.rb app/jobs/refresh_forecasts_job.rb
+quality reference app/jobs/check_webhook_job.rb app/jobs/application_job.rb
+quality reference app/jobs/notify_workshop_job.rb app/jobs/application_job.rb
+quality reference app/jobs/refresh_forecasts_job.rb app/jobs/application_job.rb
+quality reference app/jobs/refresh_part_prices_job.rb app/jobs/application_job.rb
+quality reference app/jobs/refresh_part_prices_job.rb app/services/vendor/part_prices.rb
+quality reference app/jobs/resize_photo_job.rb app/jobs/application_job.rb
+quality reference app/models/bike.rb app/models/application_record.rb
+quality reference app/models/bike.rb app/models/rental.rb
+quality reference app/models/bike.rb app/models/repair.rb
+quality reference app/models/bike.rb app/models/station.rb
+quality reference app/models/concerns/rateable.rb app/models/rating.rb
+quality reference app/models/customer.rb app/models/application_record.rb
+quality reference app/models/customer.rb app/models/rental.rb
+quality reference app/models/invoice.rb app/models/application_record.rb
+quality reference app/models/invoice.rb app/models/rental.rb
+quality reference app/models/part_price.rb app/models/application_record.rb
+quality reference app/models/part_price.rb app/models/vendor.rb
+quality reference app/models/rating.rb app/models/application_record.rb
+quality reference app/models/rating.rb app/models/customer.rb
+quality reference app/models/rental.rb app/models/application_record.rb
+quality reference app/models/rental.rb app/models/bike.rb
+quality reference app/models/rental.rb app/models/customer.rb
+quality reference app/models/rental.rb app/models/station.rb
+quality reference app/models/rental.rb app/services/price_calculator.rb
+quality reference app/models/repair.rb app/models/application_record.rb
+quality reference app/models/repair.rb app/models/bike.rb
+quality reference app/models/station.rb app/models/application_record.rb
+quality reference app/models/station.rb app/models/bike.rb
+quality reference app/models/station.rb app/models/rental.rb
+quality reference app/models/station.rb app/models/repair.rb
+quality reference app/models/tour.rb app/models/application_record.rb
+quality reference app/models/tour.rb app/models/concerns/rateable.rb
+quality reference app/models/tour.rb app/models/station.rb
+quality reference app/models/vendor.rb app/models/application_record.rb
+quality reference app/models/vendor.rb app/models/part_price.rb
+quality reference app/services/bike_search.rb app/models/bike.rb
+quality reference app/services/invoice_export.rb app/models/invoice.rb
+quality reference app/services/station_board.rb app/models/bike.rb
+quality reference app/services/station_board.rb app/models/station.rb
+quality reference app/services/vendor/part_prices.rb app/models/part_price.rb
+quality reference app/services/vendor/part_prices.rb app/models/vendor.rb
+quality reference app/views/rentals/index.html.erb app/helpers/application_helper.rb
+quality reference config.ru config/environment.rb
+quality reference config/application.rb config/boot.rb
+quality reference config/environment.rb config/application.rb
+quality reference config/routes.rb app/controllers/api/bikes_controller.rb
+quality reference config/routes.rb app/controllers/api/rentals_controller.rb
+quality reference config/routes.rb app/controllers/bikes_controller.rb
+quality reference config/routes.rb app/controllers/exports_controller.rb
+quality reference config/routes.rb app/controllers/rentals_controller.rb
+quality reference config/routes.rb app/controllers/sessions_controller.rb
+quality reference config/routes.rb app/controllers/stations_controller.rb
+quality reference config/routes.rb app/controllers/tours_controller.rb
+quality reference config/routes.rb app/controllers/vendors_controller.rb
+quality reference config/routes.rb app/controllers/weather_controller.rb
+quality reference db/seeds.rb app/models/bike.rb
+quality reference db/seeds.rb app/models/customer.rb
+quality reference db/seeds.rb app/models/invoice.rb
+quality reference db/seeds.rb app/models/rating.rb
+quality reference db/seeds.rb app/models/rental.rb
+quality reference db/seeds.rb app/models/station.rb
+quality reference db/seeds.rb app/models/tour.rb
+quality reference lib/tasks/invoices.rake app/services/invoice_export.rb
+quality reference test/services/price_calculator_test.rb app/services/price_calculator.rb
+quality reference test/test_helper.rb config/environment.rb
+security candidate app/jobs/check_webhook_job.rb:8 requestUrl Ruby Net::HTTP.get_response
+security candidate app/jobs/resize_photo_job.rb:13 shellCommand Ruby system
+security candidate app/jobs/resize_photo_job.rb:9 fileSystemPath Ruby File.binread
+security candidate app/services/bike_search.rb:9 rawQuery Ruby Bike.find_by_sql
+security candidate app/views/tours/show.html.erb:6 rawHtml Ruby raw
+security file Gemfile c1b975519e24143f91c09acda3137a0ba97dd3db14fc6ceb2defe74d25052ced 13
+security file Procfile 88e3c53c8e5ed5b01045724dd2665e5fb6c1315247d1a640e6ad443270f7c374 4
+security file Rakefile 0036acb820b7b29cb23dccc258b25e36c8530256f30a37bf35111309c3c5eeca 4
+security file app/blueprints/bike_blueprint.rb d783306157129b2b1f2ce15181ae89c9996fc7b8e28eef646c0d790f7e05befe 7
+security file app/blueprints/rental_blueprint.rb a12cfcee1f5b03c45f1c4175508a341b627eb65ac89ec7f827a24b0afee68000 7
+security file app/controllers/api/bikes_controller.rb a4c13d135968d4dd6e7d937cc3de1c62987fb927ed9389988c6eddfe5e149f27 8
+security file app/controllers/api/rentals_controller.rb cebcee0edf7d54a8255a0795d017d226c80adaabf842c6f602b282cf0665d49c 14
+security file app/controllers/application_controller.rb 15ad77278d3eea856cbaee97c466c039b50ed4041ab73db67bd9abc0f6b8edd1 18
+security file app/controllers/bikes_controller.rb 9a0afb5a8a7628cb40c5408bcd91f17f8b02f5011510baf515c00e75e1f6cdda 17
+security file app/controllers/exports_controller.rb 935040a8d348461e6d5dbe22570e9893a00b4d1e9b79d66e9d9ba9084ab7a2e3 12
+security file app/controllers/rentals_controller.rb 1d035115c082f9e5ee7ff1428c0597bd4c3bd2eb860ff0b49986e012a14acb5e 25
+security file app/controllers/sessions_controller.rb b79b21a21e691d79e5fb10fede76d40dde0d29d615e0f254c4f9b596d89a2821 16
+security file app/controllers/stations_controller.rb 19a7f484870845105cce1e65ad8aac73a2593b41629d595c663676ec055820eb 24
+security file app/controllers/tours_controller.rb 00c672ff0bc71697dcb901720211b48113bf2b72d62592795ed188f949298df9 12
+security file app/controllers/vendors_controller.rb 0c36ba22acbc3f1ee48237eb6af4603ad954357bedf7c270b8b7d525d7cbc919 16
+security file app/controllers/weather_controller.rb 5fd2a9644defbe43bf29764d92a3f84f01a1c8c27f66540c864d300c483dbe15 14
+security file app/helpers/application_helper.rb 4ff426cffd3c9b3203ef18a4eb7516a9baaee29abc9b93005f3c156e97ebd0a5 7
+security file app/jobs/application_job.rb bf56cda35fba1ed924412e3b15490f1b369634cf31c1e773c4dbdbdb2bd0ab77 4
+security file app/jobs/check_webhook_job.rb f1385da81b3a265018ae471999dccf1207c86842925b513164b02c13d38ba436 14
+security file app/jobs/notify_workshop_job.rb 66894f736d2e1a4a316771754c5e67beb2aa8379f5be786d44db56a78f481856 10
+security file app/jobs/refresh_forecasts_job.rb 0e58bb8bb444c743d016c803343d581a8d73dc9f392e6cf5939365847202871f 9
+security file app/jobs/refresh_part_prices_job.rb dc00dda842beb9d1aa72a68182cfa7552fc7c29ca8a92c8f5362f77959d33c77 10
+security file app/jobs/resize_photo_job.rb 8916ecd01dc660b9a44ecbbb7f2da60cf2f8c56717fdb0b1502353385188875c 16
+security file app/models/application_record.rb 12bf7d0eaefce4d50e0719991e19b48a36a7865aeb7ac745980584806155fdc1 4
+security file app/models/bike.rb 0bd5d1e873d181ba8a21c9f4a2682d99d9117fae6b146ab73b94d1cd3812186a 8
+security file app/models/concerns/rateable.rb 4a76bf45c38b564f338d25e53baf29d63e788238cfc4c6a6eebdef134eda6236 25
+security file app/models/customer.rb 0f1c8d992b554fd5bf3d5ef3fbb7861d0e1b60c015dd6e14f9008283f05e36b8 5
+security file app/models/invoice.rb b1ff1477e7c2f0adabcbc8c8a51b3f3284f52569b323dadacd843755140dcd42 6
+security file app/models/part_price.rb 543daf7f817fe110cf0d0f0e663873fa295429b1afba6ed8ebc9faf2faea19fa 4
+security file app/models/rating.rb 991e55c394374ca41777b740dec7ded09fac27427f9f4e8facc323d19e6bffb5 5
+security file app/models/rental.rb b42f60d678272a884f226c3b62a969b08607c4106c780957d1180c41f01b7887 20
+security file app/models/repair.rb b1baacd7d7bc5d6fdcee566ab6312a42d746df7ad97f0e24af7ec3c9393c6b3c 4
+security file app/models/station.rb b7fd62b77535c1b7a9790b5c655229771d39011f5943d72eeb9a87b92eed664d 11
+security file app/models/tour.rb b653b3dd39f9d49847cb054c38c7bddb250e17680f68b765c783f1545139162d 6
+security file app/models/vendor.rb 5224876294bad55dc9665c0c4fb13bf0f6b90ef95cc508822177800052b7d3d2 4
+security file app/services/bike_search.rb 1a134c9aeb0bf218aabc2798c4beab1613565e81127b068a97190cacd1d936d8 17
+security file app/services/invoice_export.rb 6500fdf9271cc4825332a04093bffbb98d505287b351f04daebea2f1e6bd77dd 30
+security file app/services/price_calculator.rb e9ef40109f4f79d564929dee21f6a9f9cf937bb2b2cf5188cb3a82edb0748af8 26
+security file app/services/rental_report.rb e6a685c087070c6e342b42948a747080dbd3e4d3914fdbb12e068059a3c4fa69 29
+security file app/services/station_board.rb f6f4b98c77ec28d5cafb731ba934393898e56b9b2961e60eddb21a0e04d60bd7 34
+security file app/services/vendor/part_prices.rb 414e4911cd31fc2e58d06f17044c4a6bfc0775f212e477e21f0be33f4c9114db 38
+security file app/views/bikes/index.html.erb e6b4bfecce4e59fde7c72601fdd5854794db5a4caae30196c8e5c8229d32afc7 11
+security file app/views/layouts/application.html.erb 96a911cabc8d2e73da3bdee0e1df202fef8942df1123cd972c971af04bd3c7e1 11
+security file app/views/rentals/index.html.erb 4b8e51e9ac33af1a5decdcac7ce9b1e32e6a5568f30881fefddef854eee42353 13
+security file app/views/sessions/new.html.erb a59b4b2a9dfc9234b6ff66427a2b012a863045db56e9d7135c1fc9bd53dcf7cf 10
+security file app/views/tours/index.html.erb ad3d580103454dd8ef4b7f6fd7c1421af4e7f5f15ffbd9f67d405880c24e3213 15
+security file app/views/tours/show.html.erb 7bacd7d9bddc1a8ac87d30389564c5e164f97796281559df8314090e98b2eba4 7
+security file config.ru 1496b3300336404623b29ef8316e8d91105ad3df30f5e33344d414149207d22b 4
+security file config/application.rb 1c751259ca85b1be78675f74f3280bca6f3bf47f1a58cd4bbfde0784fda107a0 20
+security file config/boot.rb 9dfc6e76e78374945645ae6d18ecfd84d445931e3f55424793d146d3fcf31f5f 4
+security file config/database.yml b9d073036f598f15a43cd1478bed34c753e688221d552f1e142930554aa01753 16
+security file config/environment.rb 0ec96b5fcce886083e3eb1cc5c73d4a7392de463f4aa21645e1a94a173813501 4
+security file config/environments/development.rb 198873c635fe028e7a2e281162770a4c408492aadc06927f50331052f8567d48 6
+security file config/environments/production.rb 291187ed92be043d9560fc8cdfbf3b2b21de65c14c5ff388042763765a64b828 7
+security file config/environments/test.rb bab581c7dc2b614253d6b1e67b64714ee5ac8390a9bb715b90491d447cc5da02 7
+security file config/puma.rb 7c25460328d5f651fa129afd2640a885ddd36a25ec1f000e74d1dfec8d7dcf6d 6
+security file config/routes.rb 489653f8209d9b8269b435db8d4c232c33670d3d13b47852068cf636e26459e5 37
+security file config/schedule.rb 427f5f3de3b7b37f29b5e1d4b56b783acc28a377900b31f6f41829e792b3929a 16
+security file config/sidekiq.yml 9943c8569debd987b2dc882b29a9b3777e7c38f6e0dfecb891340060b2b6a824 4
+security file config/sidekiq_slow.yml ce0b76f1d3756ea5ebcc1ebdaf57db4e1540d6b2dd3a21dfe3098b6b4f72c765 5
+security file db/seeds.rb 7096203a7873d3f870a9b11eb38adce38ac65bdf486b3c6d41a5b6f5937630a4 11
+security file lib/tasks/invoices.rake 71ddc231c6118945a29ccd0abeb88677014ae444a90f428e55df447d6bd7bfc6 7
+security file lib/tasks/queues.rake e6609608e0c039318fc9311919c8a64a51ed48656ecc96afe744f244a181330d 15
+security file test/services/price_calculator_test.rb bdf5bf6d1bd2db17ca032bc9af0b8c3d559058141c8f60ae49c3594e6d46b4b3 8
+security file test/test_helper.rb 2ef37552bd75834f4ab5865236935bb20d095bc6e7ab1b93b930cc1769837eea 4
+security reference Rakefile config/application.rb
+security reference app/controllers/api/bikes_controller.rb app/blueprints/bike_blueprint.rb
+security reference app/controllers/api/bikes_controller.rb app/controllers/application_controller.rb
+security reference app/controllers/api/bikes_controller.rb app/models/bike.rb
+security reference app/controllers/api/rentals_controller.rb app/blueprints/rental_blueprint.rb
+security reference app/controllers/api/rentals_controller.rb app/controllers/application_controller.rb
+security reference app/controllers/api/rentals_controller.rb app/models/customer.rb
+security reference app/controllers/api/rentals_controller.rb app/models/rental.rb
+security reference app/controllers/application_controller.rb app/models/customer.rb
+security reference app/controllers/bikes_controller.rb app/controllers/application_controller.rb
+security reference app/controllers/bikes_controller.rb app/jobs/resize_photo_job.rb
+security reference app/controllers/bikes_controller.rb app/models/bike.rb
+security reference app/controllers/bikes_controller.rb app/views/bikes/index.html.erb
+security reference app/controllers/exports_controller.rb app/controllers/application_controller.rb
+security reference app/controllers/exports_controller.rb app/services/invoice_export.rb
+security reference app/controllers/rentals_controller.rb app/controllers/application_controller.rb
+security reference app/controllers/rentals_controller.rb app/jobs/notify_workshop_job.rb
+security reference app/controllers/rentals_controller.rb app/models/customer.rb
+security reference app/controllers/rentals_controller.rb app/models/rental.rb
+security reference app/controllers/rentals_controller.rb app/views/rentals/index.html.erb
+security reference app/controllers/sessions_controller.rb app/controllers/application_controller.rb
+security reference app/controllers/sessions_controller.rb app/models/customer.rb
+security reference app/controllers/sessions_controller.rb app/views/sessions/new.html.erb
+security reference app/controllers/stations_controller.rb app/controllers/application_controller.rb
+security reference app/controllers/stations_controller.rb app/models/station.rb
+security reference app/controllers/stations_controller.rb app/services/bike_search.rb
+security reference app/controllers/stations_controller.rb app/services/rental_report.rb
+security reference app/controllers/stations_controller.rb app/services/station_board.rb
+security reference app/controllers/tours_controller.rb app/controllers/application_controller.rb
+security reference app/controllers/tours_controller.rb app/models/concerns/rateable.rb
+security reference app/controllers/tours_controller.rb app/models/tour.rb
+security reference app/controllers/tours_controller.rb app/views/tours/index.html.erb
+security reference app/controllers/tours_controller.rb app/views/tours/show.html.erb
+security reference app/controllers/vendors_controller.rb app/controllers/application_controller.rb
+security reference app/controllers/vendors_controller.rb app/jobs/check_webhook_job.rb
+security reference app/controllers/vendors_controller.rb app/jobs/refresh_part_prices_job.rb
+security reference app/controllers/vendors_controller.rb app/models/customer.rb
+security reference app/controllers/weather_controller.rb app/controllers/application_controller.rb
+security reference app/controllers/weather_controller.rb app/jobs/refresh_forecasts_job.rb
+security reference app/jobs/check_webhook_job.rb app/jobs/application_job.rb
+security reference app/jobs/notify_workshop_job.rb app/jobs/application_job.rb
+security reference app/jobs/refresh_forecasts_job.rb app/jobs/application_job.rb
+security reference app/jobs/refresh_part_prices_job.rb app/jobs/application_job.rb
+security reference app/jobs/refresh_part_prices_job.rb app/services/vendor/part_prices.rb
+security reference app/jobs/resize_photo_job.rb app/jobs/application_job.rb
+security reference app/models/bike.rb app/models/application_record.rb
+security reference app/models/bike.rb app/models/rental.rb
+security reference app/models/bike.rb app/models/repair.rb
+security reference app/models/bike.rb app/models/station.rb
+security reference app/models/concerns/rateable.rb app/models/rating.rb
+security reference app/models/customer.rb app/models/application_record.rb
+security reference app/models/customer.rb app/models/rental.rb
+security reference app/models/invoice.rb app/models/application_record.rb
+security reference app/models/invoice.rb app/models/rental.rb
+security reference app/models/part_price.rb app/models/application_record.rb
+security reference app/models/part_price.rb app/models/vendor.rb
+security reference app/models/rating.rb app/models/application_record.rb
+security reference app/models/rating.rb app/models/customer.rb
+security reference app/models/rental.rb app/models/application_record.rb
+security reference app/models/rental.rb app/models/bike.rb
+security reference app/models/rental.rb app/models/customer.rb
+security reference app/models/rental.rb app/models/station.rb
+security reference app/models/rental.rb app/services/price_calculator.rb
+security reference app/models/repair.rb app/models/application_record.rb
+security reference app/models/repair.rb app/models/bike.rb
+security reference app/models/station.rb app/models/application_record.rb
+security reference app/models/station.rb app/models/bike.rb
+security reference app/models/station.rb app/models/rental.rb
+security reference app/models/station.rb app/models/repair.rb
+security reference app/models/tour.rb app/models/application_record.rb
+security reference app/models/tour.rb app/models/concerns/rateable.rb
+security reference app/models/tour.rb app/models/station.rb
+security reference app/models/vendor.rb app/models/application_record.rb
+security reference app/models/vendor.rb app/models/part_price.rb
+security reference app/services/bike_search.rb app/models/bike.rb
+security reference app/services/invoice_export.rb app/models/invoice.rb
+security reference app/services/station_board.rb app/models/bike.rb
+security reference app/services/station_board.rb app/models/station.rb
+security reference app/services/vendor/part_prices.rb app/models/part_price.rb
+security reference app/services/vendor/part_prices.rb app/models/vendor.rb
+security reference app/views/rentals/index.html.erb app/helpers/application_helper.rb
+security reference config.ru config/environment.rb
+security reference config/application.rb config/boot.rb
+security reference config/environment.rb config/application.rb
+security reference config/routes.rb app/controllers/api/bikes_controller.rb
+security reference config/routes.rb app/controllers/api/rentals_controller.rb
+security reference config/routes.rb app/controllers/bikes_controller.rb
+security reference config/routes.rb app/controllers/exports_controller.rb
+security reference config/routes.rb app/controllers/rentals_controller.rb
+security reference config/routes.rb app/controllers/sessions_controller.rb
+security reference config/routes.rb app/controllers/stations_controller.rb
+security reference config/routes.rb app/controllers/tours_controller.rb
+security reference config/routes.rb app/controllers/vendors_controller.rb
+security reference config/routes.rb app/controllers/weather_controller.rb
+security reference db/seeds.rb app/models/bike.rb
+security reference db/seeds.rb app/models/customer.rb
+security reference db/seeds.rb app/models/invoice.rb
+security reference db/seeds.rb app/models/rating.rb
+security reference db/seeds.rb app/models/rental.rb
+security reference db/seeds.rb app/models/station.rb
+security reference db/seeds.rb app/models/tour.rb
+security reference lib/tasks/invoices.rake app/services/invoice_export.rb
+security reference test/services/price_calculator_test.rb app/services/price_calculator.rb
+security reference test/test_helper.rb config/environment.rb
+upgrades call actionpack activerecord app/models/rental.rb:10 scope scope
+upgrades call actionpack app/controllers/application_controller.rb:1 ActionController::Base ActionController::Base
+upgrades call actionpack app/controllers/application_controller.rb:2 before_action before_action
+upgrades call actionpack app/controllers/bikes_controller.rb:4 before_action before_action
+upgrades call actionpack app/controllers/exports_controller.rb:2 before_action before_action
+upgrades call actionpack app/controllers/sessions_controller.rb:2 skip_before_action skip_before_action
+upgrades call actionpack app/controllers/sessions_controller.rb:8 ActionController::Parameters ActionController::Parameters#permit
+upgrades call actionpack app/controllers/stations_controller.rb:2 before_action before_action
+upgrades call actionpack app/controllers/vendors_controller.rb:2 before_action before_action
+upgrades call actionpack config/application.rb:6 require action_controller/railtie
+upgrades call actionpack config/routes.rb:10 member member
+upgrades call actionpack config/routes.rb:11 post post
+upgrades call actionpack config/routes.rb:12 post post
+upgrades call actionpack config/routes.rb:16 get get
+upgrades call actionpack config/routes.rb:17 get get
+upgrades call actionpack config/routes.rb:19 get get
+upgrades call actionpack config/routes.rb:2 root root
+upgrades call actionpack config/routes.rb:20 resources resources
+upgrades call actionpack config/routes.rb:21 member member
+upgrades call actionpack config/routes.rb:22 get get
+upgrades call actionpack config/routes.rb:23 get get
+upgrades call actionpack config/routes.rb:27 get get
+upgrades call actionpack config/routes.rb:28 get get
+upgrades call actionpack config/routes.rb:29 post post
+upgrades call actionpack config/routes.rb:30 post post
+upgrades call actionpack config/routes.rb:32 namespace namespace
+upgrades call actionpack config/routes.rb:33 resources resources
+upgrades call actionpack config/routes.rb:34 resources resources
+upgrades call actionpack config/routes.rb:4 resource resource
+upgrades call actionpack config/routes.rb:5 resources resources
+upgrades call actionpack config/routes.rb:6 resources resources
+upgrades call actionpack config/routes.rb:7 post post
+upgrades call actionpack config/routes.rb:9 resources resources
+upgrades call actionpack railties config/application.rb:14 config config
+upgrades call actionpack railties config/application.rb:16 config config
+upgrades call actionpack railties config/application.rb:17 config config
+upgrades call actionpack railties config/environments/development.rb:2 config config
+upgrades call actionpack railties config/environments/development.rb:3 config config
+upgrades call actionpack railties config/environments/development.rb:4 config config
+upgrades call actionpack railties config/environments/production.rb:2 config config
+upgrades call actionpack railties config/environments/production.rb:3 config config
+upgrades call actionpack railties config/environments/production.rb:4 config config
+upgrades call actionpack railties config/environments/production.rb:5 config config
+upgrades call actionpack railties config/environments/test.rb:2 config config
+upgrades call actionpack railties config/environments/test.rb:3 config config
+upgrades call actionpack railties config/environments/test.rb:4 config config
+upgrades call actionpack railties config/environments/test.rb:5 config config
+upgrades call actionview app/views/bikes/index.html.erb:1 provide provide
+upgrades call actionview app/views/bikes/index.html.erb:10 link_to link_to
+upgrades call actionview app/views/layouts/application.html.erb:5 csrf_meta_tags csrf_meta_tags
+upgrades call actionview app/views/rentals/index.html.erb:1 provide provide
+upgrades call actionview app/views/sessions/new.html.erb:1 provide provide
+upgrades call actionview app/views/sessions/new.html.erb:3 form_with form_with
+upgrades call actionview app/views/tours/index.html.erb:1 provide provide
+upgrades call actionview app/views/tours/index.html.erb:4 link_to link_to
+upgrades call actionview app/views/tours/show.html.erb:1 provide provide
+upgrades call actionview app/views/tours/show.html.erb:6 raw raw
+upgrades call actionview config/application.rb:7 require action_view/railtie
+upgrades call activejob app/jobs/application_job.rb:1 ActiveJob::Base ActiveJob::Base
+upgrades call activejob app/jobs/application_job.rb:2 ActiveJob::DeserializationError ActiveJob::DeserializationError
+upgrades call activejob app/jobs/application_job.rb:2 discard_on discard_on
+upgrades call activejob app/jobs/check_webhook_job.rb:5 queue_as queue_as
+upgrades call activejob app/jobs/refresh_part_prices_job.rb:3 queue_as queue_as
+upgrades call activejob app/jobs/resize_photo_job.rb:6 queue_as queue_as
+upgrades call activejob config/application.rb:4 require active_job/railtie
+upgrades call activemodel app/models/customer.rb:2 has_secure_password has_secure_password
+upgrades call activerecord app/models/application_record.rb:1 ActiveRecord::Base ActiveRecord::Base
+upgrades call activerecord app/models/application_record.rb:2 primary_abstract_class primary_abstract_class
+upgrades call activerecord app/models/bike.rb:2 belongs_to belongs_to
+upgrades call activerecord app/models/bike.rb:3 has_many has_many
+upgrades call activerecord app/models/bike.rb:4 has_many has_many
+upgrades call activerecord app/models/bike.rb:6 enum enum
+upgrades call activerecord app/models/concerns/rateable.rb:8 has_many has_many
+upgrades call activerecord app/models/customer.rb:3 has_many has_many
+upgrades call activerecord app/models/invoice.rb:2 belongs_to belongs_to
+upgrades call activerecord app/models/invoice.rb:4 enum enum
+upgrades call activerecord app/models/part_price.rb:2 belongs_to belongs_to
+upgrades call activerecord app/models/rating.rb:2 belongs_to belongs_to
+upgrades call activerecord app/models/rating.rb:3 belongs_to belongs_to
+upgrades call activerecord app/models/rental.rb:4 belongs_to belongs_to
+upgrades call activerecord app/models/rental.rb:5 belongs_to belongs_to
+upgrades call activerecord app/models/rental.rb:6 belongs_to belongs_to
+upgrades call activerecord app/models/rental.rb:8 enum enum
+upgrades call activerecord app/models/repair.rb:2 belongs_to belongs_to
+upgrades call activerecord app/models/station.rb:2 has_many has_many
+upgrades call activerecord app/models/station.rb:3 has_many has_many
+upgrades call activerecord app/models/station.rb:4 has_many has_many
+upgrades call activerecord app/models/tour.rb:4 belongs_to belongs_to
+upgrades call activerecord app/models/vendor.rb:2 has_one has_one
+upgrades call activerecord config/application.rb:5 require active_record/railtie
+upgrades call activesupport app/models/concerns/rateable.rb:11 class_methods class_methods
+upgrades call activesupport app/models/concerns/rateable.rb:3 ActiveSupport::Concern ActiveSupport::Concern
+upgrades call activesupport app/models/concerns/rateable.rb:7 included included
+upgrades call blueprinter app/blueprints/bike_blueprint.rb:1 Blueprinter::Base Blueprinter::Base
+upgrades call blueprinter app/blueprints/rental_blueprint.rb:1 Blueprinter::Base Blueprinter::Base
+upgrades call bundler config/application.rb:10 Bundler Bundler.require
+upgrades call bundler config/boot.rb:3 require bundler/setup
+upgrades call date db/seeds.rb:7 Date Date.current
+upgrades call faraday app/controllers/rentals_controller.rb:10 Faraday Faraday.new
+upgrades call faraday app/controllers/rentals_controller.rb:11 Faraday Faraday#post
+upgrades call faraday app/jobs/notify_workshop_job.rb:6 Faraday Faraday.new
+upgrades call faraday app/jobs/notify_workshop_job.rb:7 Faraday Faraday#post
+upgrades call faraday app/services/vendor/part_prices.rb:28 Faraday Faraday#get
+upgrades call faraday app/services/vendor/part_prices.rb:28 Faraday Faraday.new
+upgrades call json app/controllers/weather_controller.rb:3 JSON JSON.parse
+upgrades call json app/jobs/refresh_forecasts_job.rb:6 JSON JSON.parse
+upgrades call json app/services/vendor/part_prices.rb:28 JSON JSON.parse
+upgrades call mini_scheduler whenever config/schedule.rb:1 every every
+upgrades call mini_scheduler whenever config/schedule.rb:13 every every
+upgrades call mini_scheduler whenever config/schedule.rb:5 every every
+upgrades call mini_scheduler whenever config/schedule.rb:9 every every
+upgrades call net-http app/controllers/weather_controller.rb:3 Net::HTTP Net::HTTP.get
+upgrades call net-http app/jobs/check_webhook_job.rb:11 Net::HTTP Net::HTTP.get
+upgrades call net-http app/jobs/check_webhook_job.rb:8 Net::HTTP Net::HTTP.get_response
+upgrades call net-http app/jobs/refresh_forecasts_job.rb:6 Net::HTTP Net::HTTP.get
+upgrades call puma config/puma.rb:5 preload_app! preload_app!
+upgrades call railties Rakefile:3 Rails Rails.application
+upgrades call railties app/controllers/weather_controller.rb:9 Rails Rails.cache
+upgrades call railties app/jobs/check_webhook_job.rb:9 Rails Rails.cache
+upgrades call railties app/jobs/refresh_forecasts_job.rb:6 Rails Rails.cache
+upgrades call railties app/jobs/resize_photo_job.rb:3 Rails Rails
+upgrades call railties app/jobs/resize_photo_job.rb:4 Rails Rails
+upgrades call railties config.ru:3 Rails Rails.application
+upgrades call railties config/application.rb:10 Rails Rails.groups
+upgrades call railties config/application.rb:13 Rails::Application Rails::Application
+upgrades call railties config/application.rb:3 require rails
+upgrades call railties config/application.rb:8 require rails/test_unit/railtie
+upgrades call railties config/environment.rb:3 Rails Rails.application
+upgrades call railties config/environments/development.rb:1 Rails Rails.application
+upgrades call railties config/environments/production.rb:1 Rails Rails.application
+upgrades call railties config/environments/test.rb:1 Rails Rails.application
+upgrades call railties config/routes.rb:1 Rails Rails.application
+upgrades call railties config/schedule.rb:10 runner runner
+upgrades call railties config/schedule.rb:6 runner runner
+upgrades call railties lib/tasks/queues.rake:11 Rails Rails.logger
+upgrades call sidekiq lib/tasks/queues.rake:1 require sidekiq/api
+upgrades call sidekiq lib/tasks/queues.rake:10 Sidekiq::Queue Sidekiq::Queue#latency
+upgrades call sidekiq lib/tasks/queues.rake:10 Sidekiq::Queue Sidekiq::Queue.new
+upgrades call time app/models/rental.rb:14 Time Time.current
+upgrades call time app/models/rental.rb:17 Time Time.current
+upgrades file Gemfile c1b975519e24143f91c09acda3137a0ba97dd3db14fc6ceb2defe74d25052ced 13
+upgrades file Rakefile 0036acb820b7b29cb23dccc258b25e36c8530256f30a37bf35111309c3c5eeca 4
+upgrades file app/blueprints/bike_blueprint.rb d783306157129b2b1f2ce15181ae89c9996fc7b8e28eef646c0d790f7e05befe 7
+upgrades file app/blueprints/rental_blueprint.rb a12cfcee1f5b03c45f1c4175508a341b627eb65ac89ec7f827a24b0afee68000 7
+upgrades file app/controllers/api/bikes_controller.rb a4c13d135968d4dd6e7d937cc3de1c62987fb927ed9389988c6eddfe5e149f27 8
+upgrades file app/controllers/api/rentals_controller.rb cebcee0edf7d54a8255a0795d017d226c80adaabf842c6f602b282cf0665d49c 14
+upgrades file app/controllers/application_controller.rb 15ad77278d3eea856cbaee97c466c039b50ed4041ab73db67bd9abc0f6b8edd1 18
+upgrades file app/controllers/bikes_controller.rb 9a0afb5a8a7628cb40c5408bcd91f17f8b02f5011510baf515c00e75e1f6cdda 17
+upgrades file app/controllers/exports_controller.rb 935040a8d348461e6d5dbe22570e9893a00b4d1e9b79d66e9d9ba9084ab7a2e3 12
+upgrades file app/controllers/rentals_controller.rb 1d035115c082f9e5ee7ff1428c0597bd4c3bd2eb860ff0b49986e012a14acb5e 25
+upgrades file app/controllers/sessions_controller.rb b79b21a21e691d79e5fb10fede76d40dde0d29d615e0f254c4f9b596d89a2821 16
+upgrades file app/controllers/stations_controller.rb 19a7f484870845105cce1e65ad8aac73a2593b41629d595c663676ec055820eb 24
+upgrades file app/controllers/tours_controller.rb 00c672ff0bc71697dcb901720211b48113bf2b72d62592795ed188f949298df9 12
+upgrades file app/controllers/vendors_controller.rb 0c36ba22acbc3f1ee48237eb6af4603ad954357bedf7c270b8b7d525d7cbc919 16
+upgrades file app/controllers/weather_controller.rb 5fd2a9644defbe43bf29764d92a3f84f01a1c8c27f66540c864d300c483dbe15 14
+upgrades file app/helpers/application_helper.rb 4ff426cffd3c9b3203ef18a4eb7516a9baaee29abc9b93005f3c156e97ebd0a5 7
+upgrades file app/jobs/application_job.rb bf56cda35fba1ed924412e3b15490f1b369634cf31c1e773c4dbdbdb2bd0ab77 4
+upgrades file app/jobs/check_webhook_job.rb f1385da81b3a265018ae471999dccf1207c86842925b513164b02c13d38ba436 14
+upgrades file app/jobs/notify_workshop_job.rb 66894f736d2e1a4a316771754c5e67beb2aa8379f5be786d44db56a78f481856 10
+upgrades file app/jobs/refresh_forecasts_job.rb 0e58bb8bb444c743d016c803343d581a8d73dc9f392e6cf5939365847202871f 9
+upgrades file app/jobs/refresh_part_prices_job.rb dc00dda842beb9d1aa72a68182cfa7552fc7c29ca8a92c8f5362f77959d33c77 10
+upgrades file app/jobs/resize_photo_job.rb 8916ecd01dc660b9a44ecbbb7f2da60cf2f8c56717fdb0b1502353385188875c 16
+upgrades file app/models/application_record.rb 12bf7d0eaefce4d50e0719991e19b48a36a7865aeb7ac745980584806155fdc1 4
+upgrades file app/models/bike.rb 0bd5d1e873d181ba8a21c9f4a2682d99d9117fae6b146ab73b94d1cd3812186a 8
+upgrades file app/models/concerns/rateable.rb 4a76bf45c38b564f338d25e53baf29d63e788238cfc4c6a6eebdef134eda6236 25
+upgrades file app/models/customer.rb 0f1c8d992b554fd5bf3d5ef3fbb7861d0e1b60c015dd6e14f9008283f05e36b8 5
+upgrades file app/models/invoice.rb b1ff1477e7c2f0adabcbc8c8a51b3f3284f52569b323dadacd843755140dcd42 6
+upgrades file app/models/part_price.rb 543daf7f817fe110cf0d0f0e663873fa295429b1afba6ed8ebc9faf2faea19fa 4
+upgrades file app/models/rating.rb 991e55c394374ca41777b740dec7ded09fac27427f9f4e8facc323d19e6bffb5 5
+upgrades file app/models/rental.rb b42f60d678272a884f226c3b62a969b08607c4106c780957d1180c41f01b7887 20
+upgrades file app/models/repair.rb b1baacd7d7bc5d6fdcee566ab6312a42d746df7ad97f0e24af7ec3c9393c6b3c 4
+upgrades file app/models/station.rb b7fd62b77535c1b7a9790b5c655229771d39011f5943d72eeb9a87b92eed664d 11
+upgrades file app/models/tour.rb b653b3dd39f9d49847cb054c38c7bddb250e17680f68b765c783f1545139162d 6
+upgrades file app/models/vendor.rb 5224876294bad55dc9665c0c4fb13bf0f6b90ef95cc508822177800052b7d3d2 4
+upgrades file app/services/bike_search.rb 1a134c9aeb0bf218aabc2798c4beab1613565e81127b068a97190cacd1d936d8 17
+upgrades file app/services/invoice_export.rb 6500fdf9271cc4825332a04093bffbb98d505287b351f04daebea2f1e6bd77dd 30
+upgrades file app/services/price_calculator.rb e9ef40109f4f79d564929dee21f6a9f9cf937bb2b2cf5188cb3a82edb0748af8 26
+upgrades file app/services/rental_report.rb e6a685c087070c6e342b42948a747080dbd3e4d3914fdbb12e068059a3c4fa69 29
+upgrades file app/services/station_board.rb f6f4b98c77ec28d5cafb731ba934393898e56b9b2961e60eddb21a0e04d60bd7 34
+upgrades file app/services/vendor/part_prices.rb 414e4911cd31fc2e58d06f17044c4a6bfc0775f212e477e21f0be33f4c9114db 38
+upgrades file app/views/bikes/index.html.erb e6b4bfecce4e59fde7c72601fdd5854794db5a4caae30196c8e5c8229d32afc7 11
+upgrades file app/views/layouts/application.html.erb 96a911cabc8d2e73da3bdee0e1df202fef8942df1123cd972c971af04bd3c7e1 11
+upgrades file app/views/rentals/index.html.erb 4b8e51e9ac33af1a5decdcac7ce9b1e32e6a5568f30881fefddef854eee42353 13
+upgrades file app/views/sessions/new.html.erb a59b4b2a9dfc9234b6ff66427a2b012a863045db56e9d7135c1fc9bd53dcf7cf 10
+upgrades file app/views/tours/index.html.erb ad3d580103454dd8ef4b7f6fd7c1421af4e7f5f15ffbd9f67d405880c24e3213 15
+upgrades file app/views/tours/show.html.erb 7bacd7d9bddc1a8ac87d30389564c5e164f97796281559df8314090e98b2eba4 7
+upgrades file config.ru 1496b3300336404623b29ef8316e8d91105ad3df30f5e33344d414149207d22b 4
+upgrades file config/application.rb 1c751259ca85b1be78675f74f3280bca6f3bf47f1a58cd4bbfde0784fda107a0 20
+upgrades file config/boot.rb 9dfc6e76e78374945645ae6d18ecfd84d445931e3f55424793d146d3fcf31f5f 4
+upgrades file config/environment.rb 0ec96b5fcce886083e3eb1cc5c73d4a7392de463f4aa21645e1a94a173813501 4
+upgrades file config/environments/development.rb 198873c635fe028e7a2e281162770a4c408492aadc06927f50331052f8567d48 6
+upgrades file config/environments/production.rb 291187ed92be043d9560fc8cdfbf3b2b21de65c14c5ff388042763765a64b828 7
+upgrades file config/environments/test.rb bab581c7dc2b614253d6b1e67b64714ee5ac8390a9bb715b90491d447cc5da02 7
+upgrades file config/puma.rb 7c25460328d5f651fa129afd2640a885ddd36a25ec1f000e74d1dfec8d7dcf6d 6
+upgrades file config/routes.rb 489653f8209d9b8269b435db8d4c232c33670d3d13b47852068cf636e26459e5 37
+upgrades file config/schedule.rb 427f5f3de3b7b37f29b5e1d4b56b783acc28a377900b31f6f41829e792b3929a 16
+upgrades file db/seeds.rb 7096203a7873d3f870a9b11eb38adce38ac65bdf486b3c6d41a5b6f5937630a4 11
+upgrades file lib/tasks/invoices.rake 71ddc231c6118945a29ccd0abeb88677014ae444a90f428e55df447d6bd7bfc6 7
+upgrades file lib/tasks/queues.rake e6609608e0c039318fc9311919c8a64a51ed48656ecc96afe744f244a181330d 15
+upgrades reference Rakefile config/application.rb
+upgrades reference app/controllers/api/bikes_controller.rb app/blueprints/bike_blueprint.rb
+upgrades reference app/controllers/api/bikes_controller.rb app/controllers/application_controller.rb
+upgrades reference app/controllers/api/bikes_controller.rb app/models/bike.rb
+upgrades reference app/controllers/api/rentals_controller.rb app/blueprints/rental_blueprint.rb
+upgrades reference app/controllers/api/rentals_controller.rb app/controllers/application_controller.rb
+upgrades reference app/controllers/api/rentals_controller.rb app/models/customer.rb
+upgrades reference app/controllers/api/rentals_controller.rb app/models/rental.rb
+upgrades reference app/controllers/application_controller.rb app/models/customer.rb
+upgrades reference app/controllers/bikes_controller.rb app/controllers/application_controller.rb
+upgrades reference app/controllers/bikes_controller.rb app/jobs/resize_photo_job.rb
+upgrades reference app/controllers/bikes_controller.rb app/models/bike.rb
+upgrades reference app/controllers/bikes_controller.rb app/views/bikes/index.html.erb
+upgrades reference app/controllers/exports_controller.rb app/controllers/application_controller.rb
+upgrades reference app/controllers/exports_controller.rb app/services/invoice_export.rb
+upgrades reference app/controllers/rentals_controller.rb app/controllers/application_controller.rb
+upgrades reference app/controllers/rentals_controller.rb app/jobs/notify_workshop_job.rb
+upgrades reference app/controllers/rentals_controller.rb app/models/customer.rb
+upgrades reference app/controllers/rentals_controller.rb app/models/rental.rb
+upgrades reference app/controllers/rentals_controller.rb app/views/rentals/index.html.erb
+upgrades reference app/controllers/sessions_controller.rb app/controllers/application_controller.rb
+upgrades reference app/controllers/sessions_controller.rb app/models/customer.rb
+upgrades reference app/controllers/sessions_controller.rb app/views/sessions/new.html.erb
+upgrades reference app/controllers/stations_controller.rb app/controllers/application_controller.rb
+upgrades reference app/controllers/stations_controller.rb app/models/station.rb
+upgrades reference app/controllers/stations_controller.rb app/services/bike_search.rb
+upgrades reference app/controllers/stations_controller.rb app/services/rental_report.rb
+upgrades reference app/controllers/stations_controller.rb app/services/station_board.rb
+upgrades reference app/controllers/tours_controller.rb app/controllers/application_controller.rb
+upgrades reference app/controllers/tours_controller.rb app/models/concerns/rateable.rb
+upgrades reference app/controllers/tours_controller.rb app/models/tour.rb
+upgrades reference app/controllers/tours_controller.rb app/views/tours/index.html.erb
+upgrades reference app/controllers/tours_controller.rb app/views/tours/show.html.erb
+upgrades reference app/controllers/vendors_controller.rb app/controllers/application_controller.rb
+upgrades reference app/controllers/vendors_controller.rb app/jobs/check_webhook_job.rb
+upgrades reference app/controllers/vendors_controller.rb app/jobs/refresh_part_prices_job.rb
+upgrades reference app/controllers/vendors_controller.rb app/models/customer.rb
+upgrades reference app/controllers/weather_controller.rb app/controllers/application_controller.rb
+upgrades reference app/controllers/weather_controller.rb app/jobs/refresh_forecasts_job.rb
+upgrades reference app/jobs/check_webhook_job.rb app/jobs/application_job.rb
+upgrades reference app/jobs/notify_workshop_job.rb app/jobs/application_job.rb
+upgrades reference app/jobs/refresh_forecasts_job.rb app/jobs/application_job.rb
+upgrades reference app/jobs/refresh_part_prices_job.rb app/jobs/application_job.rb
+upgrades reference app/jobs/refresh_part_prices_job.rb app/services/vendor/part_prices.rb
+upgrades reference app/jobs/resize_photo_job.rb app/jobs/application_job.rb
+upgrades reference app/models/bike.rb app/models/application_record.rb
+upgrades reference app/models/bike.rb app/models/rental.rb
+upgrades reference app/models/bike.rb app/models/repair.rb
+upgrades reference app/models/bike.rb app/models/station.rb
+upgrades reference app/models/concerns/rateable.rb app/models/rating.rb
+upgrades reference app/models/customer.rb app/models/application_record.rb
+upgrades reference app/models/customer.rb app/models/rental.rb
+upgrades reference app/models/invoice.rb app/models/application_record.rb
+upgrades reference app/models/invoice.rb app/models/rental.rb
+upgrades reference app/models/part_price.rb app/models/application_record.rb
+upgrades reference app/models/part_price.rb app/models/vendor.rb
+upgrades reference app/models/rating.rb app/models/application_record.rb
+upgrades reference app/models/rating.rb app/models/customer.rb
+upgrades reference app/models/rental.rb app/models/application_record.rb
+upgrades reference app/models/rental.rb app/models/bike.rb
+upgrades reference app/models/rental.rb app/models/customer.rb
+upgrades reference app/models/rental.rb app/models/station.rb
+upgrades reference app/models/rental.rb app/services/price_calculator.rb
+upgrades reference app/models/repair.rb app/models/application_record.rb
+upgrades reference app/models/repair.rb app/models/bike.rb
+upgrades reference app/models/station.rb app/models/application_record.rb
+upgrades reference app/models/station.rb app/models/bike.rb
+upgrades reference app/models/station.rb app/models/rental.rb
+upgrades reference app/models/station.rb app/models/repair.rb
+upgrades reference app/models/tour.rb app/models/application_record.rb
+upgrades reference app/models/tour.rb app/models/concerns/rateable.rb
+upgrades reference app/models/tour.rb app/models/station.rb
+upgrades reference app/models/vendor.rb app/models/application_record.rb
+upgrades reference app/models/vendor.rb app/models/part_price.rb
+upgrades reference app/services/bike_search.rb app/models/bike.rb
+upgrades reference app/services/invoice_export.rb app/models/invoice.rb
+upgrades reference app/services/station_board.rb app/models/bike.rb
+upgrades reference app/services/station_board.rb app/models/station.rb
+upgrades reference app/services/vendor/part_prices.rb app/models/part_price.rb
+upgrades reference app/services/vendor/part_prices.rb app/models/vendor.rb
+upgrades reference app/views/rentals/index.html.erb app/helpers/application_helper.rb
+upgrades reference config.ru config/environment.rb
+upgrades reference config/application.rb config/boot.rb
+upgrades reference config/environment.rb config/application.rb
+upgrades reference config/routes.rb app/controllers/api/bikes_controller.rb
+upgrades reference config/routes.rb app/controllers/api/rentals_controller.rb
+upgrades reference config/routes.rb app/controllers/bikes_controller.rb
+upgrades reference config/routes.rb app/controllers/exports_controller.rb
+upgrades reference config/routes.rb app/controllers/rentals_controller.rb
+upgrades reference config/routes.rb app/controllers/sessions_controller.rb
+upgrades reference config/routes.rb app/controllers/stations_controller.rb
+upgrades reference config/routes.rb app/controllers/tours_controller.rb
+upgrades reference config/routes.rb app/controllers/vendors_controller.rb
+upgrades reference config/routes.rb app/controllers/weather_controller.rb
+upgrades reference db/seeds.rb app/models/bike.rb
+upgrades reference db/seeds.rb app/models/customer.rb
+upgrades reference db/seeds.rb app/models/invoice.rb
+upgrades reference db/seeds.rb app/models/rating.rb
+upgrades reference db/seeds.rb app/models/rental.rb
+upgrades reference db/seeds.rb app/models/station.rb
+upgrades reference db/seeds.rb app/models/tour.rb
+upgrades reference lib/tasks/invoices.rake app/services/invoice_export.rb

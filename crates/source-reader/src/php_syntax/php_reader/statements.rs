@@ -5,19 +5,16 @@ use std::num::NonZeroU16;
 use super::{ChildReading, OpenNode, PhpReader};
 use crate::leading_comments::LeadingComments;
 use crate::php_syntax::doc_comments::read_doc_tags;
-use crate::php_syntax::facts::{ContextKind, DeclaredType, FactId, NO_FACT, PhpExpression, UNKNOWN_EXPRESSION};
 use crate::php_syntax::node_kinds::{PHP_FIELDS, PhpKind, to_field, to_php_kind};
 use crate::php_syntax::written_names::is_method_name;
 use crate::syntax_tree::MAXIMUM_LINKS;
+use crate::untyped_languages::facts::{ContextKind, DeclaredType, Expression, FactId, NO_FACT, UNKNOWN_EXPRESSION};
 
 /// Names WordPress's database object. A `global` statement or the file's own code reaches it.
 const WORDPRESS_DATABASE: &str = "wpdb";
 
 /// Names the global variables that hold the database object of WordPress and of Moodle, each with the object's class.
 const SHARED_DATABASES: [(&str, &str); 2] = [(WORDPRESS_DATABASE, WORDPRESS_DATABASE), ("DB", "moodle_database")];
-
-/// Limits the returned values that a function keeps. The last one replaces the one before it past the limit.
-pub const MAXIMUM_RETURNED_VALUES: usize = 4;
 
 /// Lists the methods that change the query or the rows that they are called on. A statement can call one and leave the
 /// result.
@@ -124,11 +121,17 @@ impl<'source, 'tree> PhpReader<'source, 'tree> {
         let target_child = self.child_readings[loop_node.first_child_index + 1];
         let list_value = self.child_value(&list_child);
         self.fact_builder.open_context(ContextKind::ItemLoop, list_value);
-        let item_value = self.add_value_part(PhpExpression::ItemOf(list_value), list_value);
+        let item_value = self
+            .fact_builder
+            .add_value_part(Expression::ItemOf(list_value), list_value);
 
         // give a pair its key first and then its item
         if target_child.kind == PhpKind::KeyAndValue {
-            let key_value = self.add_value_part(PhpExpression::KeyOf(list_value), list_value);
+            let key_value = self
+                .fact_builder
+                .add_value_part(Expression::KeyOf(list_value), list_value);
+
+            // assign both parts
             for (child_index, loop_value) in [(0, key_value), (1, item_value)] {
                 if let Some(child_node) = target_child.node.named_child(child_index) {
                     self.assign_value(child_node, loop_value);
@@ -177,7 +180,7 @@ impl<'source, 'tree> PhpReader<'source, 'tree> {
 
         // bind the error to its type. a `catch` of several types holds an error with no single type
         let declared_type = self.read_declared_type(self.node_text(type_child.node), true);
-        let error_value = self.join_declared_type(declared_type, UNKNOWN_EXPRESSION);
+        let error_value = self.fact_builder.join_declared_type(declared_type, UNKNOWN_EXPRESSION);
         self.scoped_variables
             .set_variable(self.to_variable_name(variable_child.node), error_value);
     }
@@ -198,7 +201,9 @@ impl<'source, 'tree> PhpReader<'source, 'tree> {
 
             // bind a variable that no code has set yet, as in a file that another one includes
             if self.scoped_variables.find_variable(variable_name).is_none() {
-                let variable_value = self.join_declared_type(doc_comment_type, UNKNOWN_EXPRESSION);
+                let variable_value = self
+                    .fact_builder
+                    .join_declared_type(doc_comment_type, UNKNOWN_EXPRESSION);
                 self.scoped_variables.set_variable(variable_name, variable_value);
             }
         }
@@ -239,7 +244,7 @@ impl<'source, 'tree> PhpReader<'source, 'tree> {
         let variable_name = self.to_variable_name(variable_node);
         let variable_value = self.scoped_variables.find_variable(variable_name);
         if let Some(variable_value) = variable_value.filter(|_| call_child.value != UNKNOWN_EXPRESSION) {
-            let changed_value = self.fact_builder.add_expression(PhpExpression::ChangedVariable {
+            let changed_value = self.fact_builder.add_expression(Expression::ChangedVariable {
                 earlier_value: variable_value,
                 changing_call: call_child.value,
             });
@@ -260,26 +265,19 @@ impl<'source, 'tree> PhpReader<'source, 'tree> {
             return;
         };
 
-        // keep only the last value that a closure returns
-        let file_facts = &mut self.fact_builder.file_facts;
-        if open_function.closure_id != NO_FACT {
-            if let Some(closure_context) = file_facts.contexts.get_mut(open_function.closure_id as usize) {
-                closure_context.returned_value = returned_value;
-            }
-            return;
+        // keep the value for the innermost closure or function
+        if open_function.closure_id == NO_FACT {
+            self.fact_builder
+                .add_returned_value(open_function.function_id, returned_value);
+        } else {
+            self.fact_builder
+                .set_closure_result(open_function.closure_id, returned_value);
         }
-
-        // keep the first values of a function and the last one
-        let returned_values = &mut file_facts.functions[open_function.function_id as usize].returned_values;
-        if returned_values.len() == MAXIMUM_RETURNED_VALUES {
-            returned_values.pop();
-        }
-        returned_values.push(returned_value);
     }
 
     /// Keeps the class aliases of a file that returns its settings, as Laravel's `config/app.php` does.
     fn read_configured_aliases(&mut self, returned_value: FactId) {
-        let PhpExpression::Array(item_list) = self.fact_builder.file_facts.expression(returned_value) else {
+        let Expression::Array(item_list) = self.fact_builder.file_facts.expression(returned_value) else {
             return;
         };
 
@@ -287,7 +285,7 @@ impl<'source, 'tree> PhpReader<'source, 'tree> {
         let (item_pairs, _) = self.fact_builder.file_facts.list_values(item_list).as_chunks::<2>();
         let alias_item = item_pairs.iter().find(|[key_value, _]| {
             let key_expression = self.fact_builder.file_facts.expression(*key_value);
-            matches!(key_expression, PhpExpression::Text(key_text) if self.fact_builder.name_text(key_text) == "aliases")
+            matches!(key_expression, Expression::Text(key_text) if self.fact_builder.name_text(key_text) == "aliases")
         });
 
         // keep the array of the aliases
@@ -316,7 +314,7 @@ impl<'source, 'tree> PhpReader<'source, 'tree> {
         let mut shared_databases = SHARED_DATABASES.iter();
         let (_, class_text) = shared_databases.find(|(shared_name, _)| *shared_name == variable_name)?;
         let class_name = self.fact_builder.intern(*class_text);
-        Some(self.fact_builder.share_expression(PhpExpression::Typed(DeclaredType {
+        Some(self.fact_builder.share_expression(Expression::Typed(DeclaredType {
             class_name,
             ..DeclaredType::NONE
         })))
@@ -324,7 +322,7 @@ impl<'source, 'tree> PhpReader<'source, 'tree> {
 
     /// Says whether a value is WordPress's database object.
     pub(super) fn is_wordpress_database(&self, object_value: FactId) -> bool {
-        let PhpExpression::Typed(declared_type) = self.fact_builder.file_facts.expression(object_value) else {
+        let Expression::Typed(declared_type) = self.fact_builder.file_facts.expression(object_value) else {
             return false;
         };
         declared_type.class_name != NO_FACT

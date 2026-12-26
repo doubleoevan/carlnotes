@@ -2,7 +2,12 @@
 import { afterEach, beforeEach, expect, test } from "bun:test"
 import { toGoSum } from "./goModuleTestFixtures"
 import { packageChangeCandidates } from "./packageChangeCandidates"
-import { dependency as npmDependency, files as npmFiles, source as npmSource } from "./packageChangeTestFixtures"
+import {
+	dependency as npmDependency,
+	files as npmFiles,
+	npmLockRow,
+	source as npmSource,
+} from "./packageChangeTestFixtures"
 import type { PackageDependency } from "./packageDependencies"
 import type { PackageReleaseEvidence } from "./packageReleaseEvidence"
 import {
@@ -328,7 +333,7 @@ test("a crate keeps its own row, evidence, call sites and Fix Prompt beside a pa
 	])
 	const packageMetadata: [string, string][] = [
 		["Cargo.lock", cargoLock],
-		["package-lock.json", JSON.stringify({ packages: { "node_modules/pages": { version: "1.0.0" } } })],
+		npmLockRow,
 		["uv.lock", '[[package]]\nname="pages"\nversion="1.0.0"\nsource={registry="https://pypi.org/simple"}\n'],
 		["go.sum", toGoSum("example.com/pages v1.0.0")],
 	]

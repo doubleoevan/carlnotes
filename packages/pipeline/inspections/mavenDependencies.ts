@@ -1,7 +1,7 @@
 // read the packages that each pom.xml declares, at the versions that Maven decides
 import { posix } from "node:path"
 import { MANIFEST_PARSE_FAILURE_REASON } from "@carlnotes/contracts/inspectionPackageChanges"
-import type { MavenPom } from "@carlnotes/contracts/sourceReader"
+import type { MavenPom } from "@carlnotes/contracts/sourceReaderManifests"
 import { listFolderChain } from "./folderChain"
 import {
 	type AddJvmDependencyOptions,

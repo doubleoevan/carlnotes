@@ -5,8 +5,10 @@ use tree_sitter::Node;
 
 use super::declarations::is_name_kind;
 use super::{ChildReading, PhpReader};
-use crate::php_syntax::facts::{FactId, NO_FACT, PhpExpression, UNKNOWN_EXPRESSION};
 use crate::php_syntax::node_kinds::PhpKind;
+use crate::read_result::to_line_number;
+use crate::syntax_tree::to_line;
+use crate::untyped_languages::facts::{Expression, FactId, NO_FACT, UNKNOWN_EXPRESSION};
 
 /// Names the operation of an `echo`, a `print`, an `exit` and a `<?=`.
 const ECHO_NAME: &str = "echo";
@@ -108,12 +110,13 @@ impl<'tree> PhpReader<'_, 'tree> {
         call_node: Node<'tree>,
     ) -> FactId {
         let call_expression = self.create_function_call(function_name, argument_list);
-        self.add_call(call_expression, call_node)
+        self.fact_builder
+            .add_call(call_expression, to_line_number(to_line(call_node)))
     }
 
     /// Returns the call of a function of PHP itself.
-    pub(super) fn create_function_call(&mut self, function_name: &'static str, argument_list: FactId) -> PhpExpression {
-        PhpExpression::FunctionCall {
+    pub(super) fn create_function_call(&mut self, function_name: &'static str, argument_list: FactId) -> Expression {
+        Expression::FunctionCall {
             function_name: self.fact_builder.intern(function_name),
             namespace_name: NO_FACT,
             argument_list,

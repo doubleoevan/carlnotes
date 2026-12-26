@@ -40,10 +40,10 @@ When an issue makes the episode, Carl explains which work slows down or repeats.
 Carl checks for new releases every week, even if your repository hasn’t changed. Inspections start invite-only and include a podcast and film.
 
 Each package change has a row in **Issues**. Select the package name to open its GitHub repository. If the package has
-none, the name opens the file in your repository that declares it. For a Java, Kotlin, PHP or .NET package it opens the
-line that decides the version. Older reports may link to the release evidence. Select the issue title for versions,
-affected workspaces, code links and evidence. The line under the title shows the issue type and links to any podcast or
-film chapter about it. For a deprecated tool, Carl can link to its declaration in `package.json`, `go.mod`,
+none, the name opens the file in your repository that declares it. For a Java, Kotlin, PHP, .NET or Ruby package it
+opens the line that decides the version. Older reports may link to the release evidence. Select the issue title for
+versions, affected workspaces, code links and evidence. The line under the title shows the issue type and links to any
+podcast or film chapter about it. For a deprecated tool, Carl can link to its declaration in `package.json`, `go.mod`,
 `Cargo.toml`, `composer.json`, a Python dependency file, a Maven or Gradle build file or a .NET project file even if no
 file imports it. If you have prompt access, **The prompt** gives your coding agent a fix or a plan to check
 compatibility. You can rate the issue at the bottom. Choose **GitHub issue text** to copy the text and file an issue
@@ -268,6 +268,45 @@ Tech Stack has these limits for .NET:
 - He checks no advisory database. `dotnet list package --vulnerable` does.
 - One inspection looks up at most 1,000 packages. If nuget.org stays down, the report keeps the changes Carl could
   verify.
+
+### Ruby gems
+
+Select a workspace with Ruby source and a `Gemfile`, a `gems.rb` or a gemspec. Carl checks each gem that these files
+declare and reads its installed version in `Gemfile.lock` or `gems.locked`. If you pick one folder of a larger project,
+he still reads the `Gemfile` and the lock in the folders above it. He takes your Ruby version from `.ruby-version`,
+`.tool-versions`, the `Gemfile`, the lock or the gemspec. He reads a `Gemfile` and never runs it.
+
+For example, if you call `Faraday.get`, Carl can link a Faraday release to that line. He looks up the gem’s stable
+releases on RubyGems.org and reads their release notes on GitHub. A release that needs a newer Ruby than your project
+gets no recommendation. An issue names a new feature for a call in your code or a change to review before you upgrade.
+
+A Fix Prompt gives your coding agent `bundle update` for that one gem with `--conservative`, then `bundle check` and
+your test command. If your `Gemfile` rules the release out, the prompt names the line to change first. If another gem
+holds the release back, the prompt names that gem too. Carl never runs Bundler or your code.
+
+Carl never looks up a gem that comes from a local path, a git repository or another gem server, such as `sidekiq-pro`.
+`https://gem.coop` counts as RubyGems.org, because it serves every public gem. He also skips a gem if your `Gemfile`
+doesn’t allow its locked version. With no `Gemfile.lock` he checks only a requirement of one exact version. **Show
+incomplete checks** lists each gem he skipped, with the reason.
+
+In a private repository Carl looks up a gem only if its name is on his list of 3,445 public gems, or if he has already
+seen that exact version on RubyGems.org while reading a public repository. The name of a gem that only your company has
+never leaves CarlNotes. No inspection reads `.bundle/config`. [Private package servers](#private-package-servers) shows
+what a model reads of an address in your Bundler files.
+
+Tech Stack has these limits for Ruby:
+
+- **A gem that Carl doesn’t know gets no feature recommendation.** A second list says which constants, files and methods
+  3,411 public gems declare. It holds 99% of the gems that 45 public Rails applications declare.
+- **RubyGems.org marks no gem as abandoned and names no replacement.** So Carl reports neither for Ruby.
+- **A call counts only if it leads to one gem in your `Gemfile`.** `ActiveRecord::Base` belongs to `activerecord`, which
+  comes with `rails`, so that call counts for `rails`. If several of your gems bring a library in, a call to it counts
+  for none of them.
+- **A library that Ruby ships counts only if your `Gemfile` lists it.** `JSON.parse` works without the `json` gem.
+- He reads no test code, so he can’t link a release to a call in a test.
+- He checks no advisory database. `bundle audit` does.
+- Carl sends RubyGems.org five requests a second, and all inspections share them. One inspection looks up at most 1,000
+  gems. If RubyGems.org stays down, the report keeps the changes Carl could verify.
 
 ### How Carl checks a replacement
 
@@ -499,6 +538,13 @@ Entity Framework. Carl inspects no `*.Designer.cs` file. He reads the one beside
 file only to link the code that uses its classes. A folder that starts with a capital letter is a namespace, so he reads
 `Build` and `Design`.
 
+For Ruby, Carl recognizes `test` and `spec` folders, `*_test.rb` and `*_spec.rb` files and Cucumber’s
+`features/step_definitions` and `features/support` as tests. Performance and Tech Stack skip that code. Every inspection
+skips `vendor` and `coverage`, and beside a `Gemfile` also `tmp`, `log`, `public/assets` and `public/packs`. No
+inspection reads `config/master.key` or an encrypted `*.yml.enc` file. Only Performance reads `db/schema.rb`, to check
+which columns have an index. A folder below `lib` or below one such as `app/models` is a namespace, so Carl reads
+`app/models/ci/build`.
+
 - A repo at or under 345.0 MB is inspected whole unless you switch on workspaces. If the workspaces you pick fit, Carl
   reads every eligible file in them.
 - For a larger repo, you can still start right away, or switch on fewer workspaces. Carl reads whole files up to
@@ -532,22 +578,22 @@ on the language.
 
 | Support | Languages | What Carl's local checks do |
 | --- | --- | --- |
-| Full | TypeScript, JavaScript, Vue, Svelte, Go, Python, Rust, Java, Kotlin, PHP and C#, with JSX and TSX | Parse each file. They list its functions and types, follow imports and calls between files, and point Carl to code worth checking, such as a query in a loop, an unsafe call or an overgrown function. Tech Stack reads npm packages, Go modules, Python packages on PyPI, Rust crates on crates.io, Java and Kotlin packages on Maven Central, PHP packages on Packagist, and .NET packages on nuget.org. |
-| Read-only | Scala, C, C++, F#, Objective-C, Swift, Ruby, Elixir, Erlang, Clojure, Dart, Lua, Zig and shell scripts, plus Astro files, Blade and Twig templates, Razor, WebForms and XAML pages, HTML, stylesheets, SQL, schemas and configuration | Match patterns in the text. They find secrets, repeated code and likely queries, but they can miss how files connect. Tech Stack doesn’t check these languages’ packages. |
+| Full | TypeScript, JavaScript, Vue, Svelte, Go, Python, Rust, Java, Kotlin, PHP, C# and Ruby, with JSX and TSX and with ERB, Haml and Slim templates | Parse each file. They list its functions and types, follow imports and calls between files, and point Carl to code worth checking, such as a query in a loop, an unsafe call or an overgrown function. Tech Stack reads npm packages, Go modules, Python packages on PyPI, Rust crates on crates.io, Java and Kotlin packages on Maven Central, PHP packages on Packagist, .NET packages on nuget.org, and Ruby gems on RubyGems.org. |
+| Read-only | Scala, C, C++, F#, Objective-C, Swift, Elixir, Erlang, Clojure, Dart, Lua, Zig and shell scripts, plus Astro files, Blade and Twig templates, Razor, WebForms and XAML pages, HTML, stylesheets, SQL, schemas and configuration | Match patterns in the text. They find secrets, repeated code and likely queries, but they can miss how files connect. Tech Stack doesn’t check these languages’ packages. |
 
 Carl reads the code itself in both groups and reports the Performance, Code Quality and Security issues he finds. He
 checks that each issue points at real lines in your repo. In a fully supported language, he also checks that those lines
 belong to the function or type the issue names. Code Quality also reads source files in languages outside this table,
 such as Perl and R.
 
-In Go, Python, Rust, Java, Kotlin, PHP and C# a file counts as frontend code only if it uses a library that draws a page
-or a screen, such as `templ`, Streamlit, Leptos, Yew, Dioxus, egui, Compose, JavaFX, Livewire, Filament or Blazor. An
-`.html`, Blade, Twig or `.phtml` template, an Android layout file and a Razor, WebForms or XAML page count too. So does
-a PHP file with HTML between its code. A whole HTML page inside a code file counts if the page has a script or the file
-is in a folder such as `web`.
+In Go, Python, Rust, Java, Kotlin, PHP, C# and Ruby a file counts as frontend code only if it uses a library that draws
+a page or a screen, such as `templ`, Streamlit, Leptos, Yew, Dioxus, egui, Compose, JavaFX, Livewire, Filament, Blazor,
+ViewComponent or Phlex. An `.html`, Blade, Twig, `.phtml`, ERB, Haml or Slim template, an Android layout file and a
+Razor, WebForms or XAML page count too. So does a PHP file with HTML between its code. A whole HTML page inside a code
+file counts if the page has a script or the file is in a folder such as `web`.
 
-Mail templates, error pages and the unchanged frontend files of a new Laravel project count only beside other frontend
-code. A backend with no frontend code gets no grade for **Frontend rendering and bundle**.
+Mail templates, error pages and the unchanged frontend files of a new Laravel or Rails project count only beside other
+frontend code. A backend with no frontend code gets no grade for **Frontend rendering and bundle**.
 
 If the local checks can't read a file, Carl inspects the rest. **Report** lists the file with **Files Carl could not
 read**.
@@ -684,16 +730,44 @@ The checks parse your code and never compile it, so they have limits:
   about them.
 - C# gets no import cycle check, because the files of one namespace use each other by design.
 
+### Ruby
+
+The local checks follow Ruby calls between files. They find a class through Rails’ autoload rules or a `require`, and a
+method through `include`, `extend`, `delegate` and the parent classes. They read ERB, Haml and Slim templates as code,
+together with the action that renders them. They point each inspection at different code.
+
+| Inspection | What the local checks look for in Ruby |
+| --- | --- |
+| Performance | Active Record relations that no `includes` loads, read once per row in code, templates, serializers and GraphQL types. Queries in a loop, also one method down, and calls such as `count` that run a query even on loaded rows. Reads with no limit. Sequel, Mongoid, SQL and Redis calls count too. Web requests, `deliver_now` and `sleep` while a visitor waits. A thread or a promise for each row with no limit. Model calls through ruby-openai, RubyLLM, Langchain.rb, Raix, OmniAI and the OpenAI, Anthropic, Bedrock and Gemini clients. Active Job, Sidekiq, Resque, Delayed Job, Que, Shoryuken, Sneakers and Karafka workers, and scheduled jobs. |
+| Security | Shell commands, code built from text, unsafe loading such as `Marshal.load`, raw SQL, raw HTML, file paths and request URLs, each only if it takes a changing value. Passwords, keys and tokens in code and settings. |
+| Code Quality | Repeated code, code in the wrong module, files over 400 lines or with three or more types, and functions over 80 lines or nested four levels deep |
+| Tech Stack | The gems your `Gemfile` or gemspec declares and the calls that use them. See [Ruby gems](#ruby-gems). |
+
+Each match is a lead. Carl reads the code and reports an issue only if the code supports it.
+
+The checks parse your code and never run it, so they have limits:
+
+- They take a value’s type from the code around it, YARD comments and Sorbet signatures. A call on a value of unknown
+  type links to no function.
+- **They don’t follow a method that Ruby makes only while it runs.** `method_missing` is an example, and so are
+  `send(name)` and `define_method` in a loop. If you change such a method, an incremental read doesn’t add its callers.
+  A full read has them.
+- A template gets a lead about its rows only if the local checks find the code that renders it.
+- They look for no unused code and no unused gems, because Rails calls actions, callbacks and helpers by name.
+- They don’t look for XML external entities. A clean Security report says nothing about them.
+- Ruby gets no import cycle check, because Rails loads a class only when code uses it.
+
 ## When an inspection starts
 
 Carl follows Python calls through packages, including names exported from `__init__.py`. He checks for repeated
 Django or SQLAlchemy queries, blocking work in an async handler and unbounded batches of tasks. If an earlier
 inspection read Python as plain text, Carl reads the selected code in full once to learn these connections.
 
-If an earlier inspection read Rust, Java, Kotlin, PHP, C#, Vue or Svelte as plain text, Carl also reads the selected
-code in full once. Files ending in `.svelte.ts` or `.svelte.js` alone keep the existing read mode. A Gradle build script
-in Kotlin, such as `build.gradle.kts`, counts as Kotlin here. [Rust](#rust), [Java and Kotlin](#java-and-kotlin),
-[PHP](#php), [C#](#c) and [Vue and Svelte](#vue-and-svelte) list what the local checks look for.
+If an earlier inspection read Rust, Java, Kotlin, PHP, C#, Ruby, Vue or Svelte as plain text, Carl also reads the
+selected code in full once. Files ending in `.svelte.ts` or `.svelte.js` alone keep the existing read mode. A Gradle
+build script in Kotlin, such as `build.gradle.kts`, counts as Kotlin here. [Rust](#rust),
+[Java and Kotlin](#java-and-kotlin), [PHP](#php), [C#](#c), [Ruby](#ruby) and [Vue and Svelte](#vue-and-svelte) list
+what the local checks look for.
 
 The first complete inspection sets the baseline for your selection. A narrower check can reuse a previous complete
 read. A change of model needs one new full read. After that, a monthly inspection starts on the weekday of the week you
@@ -939,9 +1013,9 @@ See the [Security FAQ](/docs/topics/security-faq/) for who can read your code an
 
 ### Private package servers
 
-Your package files can name a server that only your company uses, such as a Nexus, an Artifactory or your own NuGet
-feed. In a private repository no model reads that name from a package file. It reads a placeholder, and you read the
-real name.
+Your package files can name a server that only your company uses, such as a Nexus, an Artifactory, your own NuGet feed
+or a gem server. In a private repository no model reads that name from a package file. It reads a placeholder, and you
+read the real name.
 
 | In your package file | What a model reads | What an issue shows you |
 | --- | --- | --- |
@@ -952,12 +1026,12 @@ A server keeps one placeholder in every inspection of the repository. So Carl ca
 
 - **Issues, fix prompts, full report emails, films and the MCP tools show the real address.** The podcast, the chat and
   an email that lists only titles say “your private package server”.
-- **Public servers keep their names.** npm, PyPI, crates.io, Maven Central, nuget.org and Packagist are examples. An
-  address on `github.com` keeps the host and gets a placeholder for its path.
+- **Public servers keep their names.** npm, PyPI, crates.io, Maven Central, nuget.org, Packagist and RubyGems.org are
+  examples. An address on `github.com` keeps the host and gets a placeholder for its path.
 - **A public repository keeps its addresses.** Only user names, passwords and tokens become `[hidden]`.
-- **Only package files get placeholders.** They are the files of npm, Python, Cargo, Maven, Gradle, .NET and Composer. A
-  model reads an address in your code, a workflow or a Dockerfile as you wrote it. The same goes for a Go module path
-  and for a name that you type in a note or in the chat.
+- **Only package files get placeholders.** They are the files of npm, Python, Cargo, Maven, Gradle, .NET, Composer and
+  Bundler. A model reads an address in your code, a workflow or a Dockerfile as you wrote it. The same goes for a Go
+  module path and for a name that you type in a note or in the chat.
 - **`[redacted URL]` hides a whole address from everyone.** Carl uses it if an address runs over several lines or if he
   can’t tell where its password ends. An older issue can show it for any private address.
 

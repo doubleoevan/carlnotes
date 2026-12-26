@@ -11,6 +11,7 @@ import { sourceReaderPath } from "@carlnotes/server/inspectionSettings"
 import { COMPONENT_PATH_PATTERN, COMPONENT_SETTINGS_PATTERN } from "./componentFiles"
 import { listComposerLoadedFiles } from "./composerLoadedFiles"
 import { isCsharpPath } from "./inspectionFileRules"
+import { isGemManifest } from "./rubyFilePaths"
 
 // the binary that cargo builds, at the same path in the repository and in the image
 const BUILT_SOURCE_READER_URL = new URL("../../../crates/source-reader/target/release/source-reader", import.meta.url)
@@ -21,10 +22,10 @@ const SOURCE_READER_THREADS = 2
 // the snapshot path that names the rest of standard input
 const STANDARD_INPUT_PATH = "-"
 
-// the files that imports and the names of packages resolve against. these files lead every stream. a bundler's settings
-// hold import aliases
+// the files that imports and the names of packages resolve against, beside the files that declare gems. these files lead
+// every stream. a bundler's settings hold import aliases
 const RESOLVER_MANIFEST_PATTERN =
-	/(?:^|\/)(?:[Pp]ackages\.config|package\.json|pnpm-workspace\.yaml|tsconfig[^/]*\.json|go\.mod|go\.work|pyproject\.toml|__init__\.py|Cargo\.toml|composer\.json|pom\.xml|(?:settings|build)\.gradle(?:\.kts)?|[^/]+\.(?:csproj|props|targets|projitems|slnx?))$/
+	/(?:^|\/)(?:[Pp]ackages\.config|package\.json|pnpm-workspace\.yaml|tsconfig[^/]*\.json|go\.mod|go\.work|pyproject\.toml|__init__\.py|Cargo\.toml|composer\.json|pom\.xml|(?:settings|build)\.gradle(?:\.kts)?|[^/]+\.(?:csproj|props|targets|projitems|slnx?)|config\/application\.rb|config\/initializers\/[^/]*(?:zeitwerk|autoload)[^/]*\.rb)$/
 
 // the files that can name a type of a C# file: C# code, and the pages and windows of .NET
 const CSHARP_TYPE_USER_PATTERN = /\.(?:ascx|aspx|axaml|cs|cshtml|master|razor|xaml)$/i
@@ -167,7 +168,9 @@ export function toDeclarationFiles(
  * Checks whether imports resolve against the file. Every run streams such a file first.
  */
 export function isResolverManifestPath(filePath: string): boolean {
-	return RESOLVER_MANIFEST_PATTERN.test(filePath) || COMPONENT_SETTINGS_PATTERN.test(filePath)
+	return (
+		RESOLVER_MANIFEST_PATTERN.test(filePath) || COMPONENT_SETTINGS_PATTERN.test(filePath) || isGemManifest(filePath)
+	)
 }
 
 /**

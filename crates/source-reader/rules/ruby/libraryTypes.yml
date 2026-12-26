@@ -1,0 +1,72 @@
+# names the class of the object that Ruby code gets from a library or a framework
+
+# the class of an object that a member of a library's class gives
+memberTypes:
+  - types: [ActiveRecord::Base, ApplicationRecord]
+    members:
+      connection: ActiveRecord::ConnectionAdapters::AbstractAdapter
+      lease_connection: ActiveRecord::ConnectionAdapters::AbstractAdapter
+  - types: [PG]
+    members: { connect: PG::Connection }
+  - types: [PG::Connection]
+    members: { async_connect: PG::Connection, connect: PG::Connection, open: PG::Connection }
+  - types: [Mysql2::Client]
+    members: { prepare: Mysql2::Statement }
+  - types: [SQLite3::Database]
+    members: { open: SQLite3::Database, prepare: SQLite3::Statement }
+  - types: [Sequel]
+    members:
+      connect: Sequel::Database
+      mysql2: Sequel::Database
+      postgres: Sequel::Database
+      sqlite: Sequel::Database
+      tinytds: Sequel::Database
+      trilogy: Sequel::Database
+  - types: [Sequel::Model]
+    members: { db: Sequel::Database }
+  - types: [Mongoid::Document]
+    members: { collection: Mongo::Collection }
+  - types: [Mongo::Client]
+    members: { "[]": Mongo::Collection }
+  - types: [ROM]
+    members: { container: ROM::Container }
+  # the response of a request has methods with the names of the requests too, such as `headers.get("Location")`
+  - types: [HTTP, HTTP::Client, HTTP::Session]
+    members:
+      delete: HTTP::Response
+      get: HTTP::Response
+      head: HTTP::Response
+      patch: HTTP::Response
+      post: HTTP::Response
+      put: HTTP::Response
+      request: HTTP::Response
+  - types: [HTTPX, HTTPX::Session]
+    members:
+      delete: HTTPX::Response
+      get: HTTPX::Response
+      head: HTTPX::Response
+      patch: HTTPX::Response
+      post: HTTPX::Response
+      put: HTTPX::Response
+      request: HTTPX::Response
+  - types: [ROM::Container]
+    members: { relations: ROM::RelationRegistry }
+  # the request that a route gives its block
+  - types: [Roda]
+    members: { route: Roda::RodaRequest }
+  # the mail that somebody sent to the application
+  - types: [ActionMailbox::Base, ApplicationMailbox]
+    members: { inbound_email: ActionMailbox::InboundEmail, mail: Mail::Message }
+  - types: [ActionMailbox::InboundEmail]
+    members: { mail: Mail::Message }
+# a class that extends one of these passes the calls on the class on to an object of its own
+facadeTypes:
+  - ActionMailer::Base
+  - ActiveSupport::CurrentAttributes
+  - ApplicationMailer
+# the class of the object that a function of a framework returns
+functionReturnedTypes:
+  cookies: ActionDispatch::Cookies::CookieJar
+  params: ActionController::Parameters
+  request: ActionDispatch::Request
+  tag: ActionView::Helpers::TagHelper::TagBuilder

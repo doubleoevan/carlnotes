@@ -1,6 +1,6 @@
 // find where a .NET project is built: the solution that lists it, the commands that check it and the version of the SDK
 import { posix } from "node:path"
-import type { SourceReaderPackageManifest } from "@carlnotes/contracts/sourceReader"
+import type { SourceReaderPackageManifest } from "@carlnotes/contracts/sourceReaderManifests"
 import { z } from "zod"
 import { isBelowFolder, listFolderChain } from "./folderChain"
 import { isNugetVersion } from "./nugetVersions"

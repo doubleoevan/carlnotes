@@ -50,6 +50,14 @@ describe("the package files of each ecosystem", () => {
 		"gradle/libs.versions.toml",
 		"gradle/kit.versions.toml",
 		"gradle.lockfile",
+		// Bundler
+		"Gemfile",
+		"api/Gemfile.lock",
+		"gems.rb",
+		"gems.locked",
+		"pricing/acme-pricing.gemspec",
+		"gemfiles/rails_8.gemfile",
+		"gemfiles/rails_8.gemfile.lock",
 		// .NET, in any letter case
 		"nuget.config",
 		"NuGet.Config",
@@ -414,6 +422,13 @@ describe("a credential of a package file's setting", () => {
 			[".yarnrc.yml", "npmAuthToken:\n ".repeat(13_000)],
 			[".yarnrc.yml", `npmAuthToken:\n${" ".repeat(200_000)}`],
 			["other.json", `{"require":${"[".repeat(200_000)}`],
+			["Gemfile", "://#{".repeat(40_000)],
+			["Gemfile", `://#{${"a".repeat(200_000)}`],
+			["Gemfile", `://#{${"{}".repeat(100_000)}`],
+			["Gemfile", `://${"#{a}".repeat(50_000)}`],
+			["Gemfile", `://#{ENV${"[".repeat(200_000)}}`],
+			["Gemfile", `://#{${"a.".repeat(100_000)} }`],
+			["Gemfile", `://"${" ".repeat(200_000)}`],
 		]
 
 		// try a slow read again, because a nested search is slow each time and a busy machine is not

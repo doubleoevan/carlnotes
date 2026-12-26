@@ -1,0 +1,4 @@
+# a slow job never takes a thread from the default queue
+:concurrency: 2
+:queues:
+  - slow

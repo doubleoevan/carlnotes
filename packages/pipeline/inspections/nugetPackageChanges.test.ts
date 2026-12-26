@@ -13,7 +13,7 @@ import {
 	stubNuget,
 	toNugetRequests,
 } from "./nugetPackageTestFixtures"
-import { files as npmFiles } from "./packageChangeTestFixtures"
+import { files as npmFiles, npmLockRow } from "./packageChangeTestFixtures"
 
 afterEach(restoreNuget)
 
@@ -370,9 +370,7 @@ test("a NuGet package keeps its own row and Fix Prompt beside an npm package of 
 	})
 	const { packageChanges, findings: packageFindings } = await readDotnetPackageReport({
 		snapshotFiles: new Map([...npmFiles, ...toKitchenFiles('<PackageReference Include="Pages" Version="1.0.0" />')]),
-		packageMetadata: [
-			["package-lock.json", JSON.stringify({ packages: { "node_modules/pages": { version: "1.0.0" } } })],
-		],
+		packageMetadata: [npmLockRow],
 	})
 
 	// the NuGet row names the line in the project and its page on nuget.org

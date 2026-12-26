@@ -3,7 +3,13 @@
 import { expect, test } from "bun:test"
 import { checkClinicCandidates } from "./dotnetCandidates"
 import { fixtureReadPlan } from "./inspectionEvalPolicy"
-import { listChangedPaths, refuseRequests } from "./inspectionEvalTestFixtures"
+import {
+	type CheckedFixture,
+	expectRefusedChange,
+	listChangedPaths,
+	type RefusedChange,
+	refuseRequests,
+} from "./inspectionEvalTestFixtures"
 import { loadNamedFixture } from "./inspectionFixtures"
 
 // the source folders of the app and of the project that it references, and the class of that project that the pair changes
@@ -11,20 +17,7 @@ const API_FOLDER = "src/ClinicScheduling.Api"
 const DOMAIN_FOLDER = "src/ClinicScheduling.Domain"
 const PAID_INVOICES_PATH = `${DOMAIN_FOLDER}/Billing/PaidInvoices.cs`
 
-// one text of one file to change, and the error that the check throws for it
-type RefusedChange = { filePath: string; originalText: string; changedText: string; errorText: string }
-
-async function expectRefusedChange({ filePath, originalText, changedText, errorText }: RefusedChange): Promise<void> {
-	// require the text that the test changes
-	refuseRequests()
-	const clinicFixture = await loadNamedFixture("clinic-scheduling")
-	const fileText = clinicFixture.snapshotFiles.get(filePath) ?? ""
-	expect(fileText).toContain(originalText)
-
-	// run the check with that one file changed
-	const changedFiles = new Map([[filePath, fileText.replace(originalText, changedText)]])
-	await expect(checkClinicCandidates(clinicFixture, changedFiles)).rejects.toThrow(errorText)
-}
+const CLINIC_FIXTURE: CheckedFixture = { fixtureName: "clinic-scheduling", checkCandidates: checkClinicCandidates }
 
 test("the clinic fixture holds every planted candidate and no candidate on a control", async () => {
 	const fetchSpy = refuseRequests()
@@ -71,7 +64,7 @@ test.each<[string, RefusedChange]>([
 		},
 	],
 ])("a planted issue is missing without %s", async (_missingPart, refusedChange) => {
-	await expectRefusedChange(refusedChange)
+	await expectRefusedChange(CLINIC_FIXTURE, refusedChange)
 })
 
 test.each<[string, RefusedChange]>([
@@ -141,7 +134,7 @@ test.each<[string, RefusedChange]>([
 		},
 	],
 ])("%s fails the clinic check", async (_changeText, refusedChange) => {
-	await expectRefusedChange(refusedChange)
+	await expectRefusedChange(CLINIC_FIXTURE, refusedChange)
 })
 
 test("the clinic pair reads the changed class of the domain project, its entity and its caller in the app", async () => {

@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use crate::shared_text::SharedText;
 
@@ -48,7 +48,7 @@ pub struct SharedNames {
 }
 
 /// Holds the names in the order that the read first met them.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct NameTable {
     /// Finds a name's place.
     name_ids: HashMap<SharedText, FactId>,
@@ -57,32 +57,39 @@ pub struct NameTable {
 }
 
 impl SharedNames {
+    /// Locks the names for this thread. A panic of another thread loses none of them.
+    pub fn lock_names(&self) -> MutexGuard<'_, NameTable> {
+        self.name_table.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// Returns the place of a name and adds a new name.
     pub fn intern(&self, name: &str) -> FactId {
-        // keep the names of the other threads if one thread stopped on a file
-        let mut name_table = self.name_table.lock().unwrap_or_else(PoisonError::into_inner);
-        name_table.intern(name)
+        self.lock_names().intern(name)
     }
 
     /// Takes the names once every file is read. The collection is empty afterward.
     pub fn take_name_table(&self) -> NameTable {
-        let mut name_table = self.name_table.lock().unwrap_or_else(PoisonError::into_inner);
-        std::mem::take(&mut *name_table)
+        std::mem::take(&mut *self.lock_names())
     }
 }
 
 impl NameTable {
     /// Returns the place of a name and adds a new name.
     pub fn intern(&mut self, name: &str) -> FactId {
-        if let Some(name_id) = self.name_ids.get(name) {
-            return *name_id;
-        }
+        self.find(name).unwrap_or_else(|| self.add_name(SharedText::from(name)))
+    }
+
+    /// Returns the place of a shared text and adds a new text with no copy of it.
+    pub fn intern_shared(&mut self, shared_name: &SharedText) -> FactId {
+        self.find(shared_name)
+            .unwrap_or_else(|| self.add_name(shared_name.clone()))
+    }
+
+    /// Adds a new name. Both directions keep the same text.
+    fn add_name(&mut self, shared_name: SharedText) -> FactId {
         let Ok(name_id) = FactId::try_from(self.name_texts.len()) else {
             return NO_FACT;
         };
-
-        // keep one copy of the text for both directions
-        let shared_name = SharedText::from(name);
         self.name_texts.push(shared_name.clone());
         self.name_ids.insert(shared_name, name_id);
         name_id

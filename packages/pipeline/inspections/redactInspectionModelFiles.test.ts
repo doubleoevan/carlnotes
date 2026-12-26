@@ -63,6 +63,23 @@ test("a bare code identifier cannot mask its uses throughout the selection", () 
 	expect(redactedFiles.get(".env")).not.toContain("barevalue")
 })
 
+test("a password that is a word is masked only in the file that sets it, and any other password in every file", () => {
+	const snapshotFiles = new Map([
+		["db/seeds.rb", 'Reader.create!(name: "library", password: "library")\nlibrary_card.save!'],
+		["app/models/loan.rb", 'belongs_to :library, class_name: "library"'],
+		["test/login_test.rb", 'sign_in(password: "Tr0ub4dor")'],
+		["bin/login", "sign_in Tr0ub4dor"],
+		["spec/factories/readers.rb", 'factory(:reader) { password { "password123" } }'],
+	])
+	expect(Object.fromEntries(readTestModelFiles("security", snapshotFiles))).toEqual({
+		"db/seeds.rb": 'Reader.create!(name: "••••", password: "••••")\nlibrary_card.save!',
+		"app/models/loan.rb": 'belongs_to :library, class_name: "library"',
+		"test/login_test.rb": 'sign_in(password: "••••")',
+		"bin/login": "sign_in ••••",
+		"spec/factories/readers.rb": 'factory(:reader) { password { "••••" } }',
+	})
+})
+
 test("unquoted source types and environment references stay visible across the selection", () => {
 	const sourceFiles = new Map([
 		["contracts.ts", "  accessToken: Promise<AuthenticationResult>\n  apiKey: process.env.OPENAI_API_KEY!"],

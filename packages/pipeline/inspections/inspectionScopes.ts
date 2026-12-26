@@ -19,7 +19,7 @@ import {
 import { findScreenLibraryPattern, hasSubjectOperation } from "./inspectionSubjectPatterns"
 
 export const INSPECTION_SCOPE_VERSION = 1
-export const INSPECTION_SCANNER_VERSIONS = { cleanup: 10, structure: 11, duplication: 6, secrets: 12 } as const
+export const INSPECTION_SCANNER_VERSIONS = { cleanup: 10, structure: 12, duplication: 7, secrets: 13 } as const
 
 // Invalidate only confirmations for a kind whose eligibility or scanner evidence changed.
 export function inspectionPolicyKey(inspectionKind: InspectionKind): string {
@@ -57,7 +57,7 @@ const wholeSelectionSubjects = new Set<InspectionSubject>([
 const settingsPathPattern =
 	/(^|\/)(?:\.github\/|\.circleci\/|infra\/|deploy(?:ments?)?\/|(?:dockerfile|procfile|jenkinsfile|compose|docker-compose|fly|northflank|vercel|serverless|wrangler|\.env)\b)|\.(?:tf|dockerfile|toml|ini|conf|properties|ya?ml)$/i
 const frontendPathPattern =
-	/(?:^|\/)(?:client|web|mobile|frontend|components?|views?|pages?|ui|browser|public|assets|styles?|res\/layout[^/]*)\/|(?:vite|rollup|esbuild|metro|webpack|next|rspack|parcel|bundler)\.config\.|\.(?:[jt]sx|css|scss|sass|less|vue|svelte|html?|astro|blade\.php|phtml|twig|cshtml|razor|a?xaml|aspx|ascx|master)$/i
+	/(?:^|\/)(?:client|web|mobile|frontend|components?|views?|pages?|ui|browser|public|assets|styles?|app\/javascript|res\/layout[^/]*)\/|(?:vite|rollup|esbuild|metro|webpack|next|rspack|parcel|bundler)\.config\.|\.(?:[jt]sx|css|scss|sass|less|vue|svelte|html?|astro|blade\.php|phtml|twig|cshtml|razor|a?xaml|aspx|ascx|master|haml|slim|html\.arb|(?:html|js|turbo_stream)(?:\+\w+)?\.erb)$/i
 const serverPathPattern =
 	/(?:^|\/)(?:server|api|routes?|handlers?|workers?|jobs?|middleware|auth|controllers?|services?|webhooks?)\/|(?:^|[./_-])(?:server|route|action|handler|worker|middleware|controller)[./_-]/i
 // Recognize source, guidance and worker entry points.
@@ -66,12 +66,19 @@ const serverEntryPattern =
 // recognize a server by its framework, browser code by its directive or its file type, and a worker by its path
 const serverRouterPattern = /['"](?:express|koa|@koa\/router|hono|fastify|node:http|@nestjs\/common)['"]/
 const clientDirectivePattern = /^[ \t]*['"]use client['"]/m
+const railsBrowserPathPattern = /(?:^|\/)app\/javascript\//
 const browserAssetPattern = /\.(?:css|scss|sass|less|html?|vue|svelte|astro|a?xaml)$/i
-// Mail templates, error pages and the frontend files of a new Laravel project are in projects with no screen of their
-// own, and so are the files that only name the imports and the layout of the Razor pages beside them.
+// Mail templates, error pages and the frontend files of a new Laravel or Rails project are in projects with no screen of
+// their own, and so are the files that only name the imports and the layout of the Razor pages beside them.
 const mailOrErrorTemplatePattern =
-	/(?:^|\/)(?:(?:e?mails?|errors?)(?:[-_]?templates?)?\/.+|error(?:[-_]?page|\d+)?(?:\.html)?)\.(?:blade\.php|html?|php|phtml|twig|(?:cshtml|razor)(?:\.cs)?)$/i
+	/(?:^|\/)(?:(?:e?mails?|errors?|(?:[^/]*_)?mailers?)(?:[-_]?templates?)?\/.+|error(?:[-_]?page|\d+)?(?:\.html)?|layouts\/(?:[^/]*_)?mailer(?:\.[^/]+)?|public\/[45]\d\d[^/]*)\.(?:blade\.php|html?|php|phtml|twig|erb|haml|slim|(?:cshtml|razor)(?:\.cs)?)$/i
 const newLaravelFilePattern = /(?:^|\/)resources\/(?:css\/app\.css|js\/bootstrap\.js)$/
+// the files that a new Rails project starts with, such as its layout and stylesheet, the scripts that start Stimulus
+// and Action Cable, and the files of an installed app
+const newRailsFilePattern =
+	/(?:^|\/)app\/(?:assets\/(?:config\/manifest\.js|\w+\/application(?:\.\w+)?\.(?:css|sass|scss))|javascript\/(?:channels|controllers)\/(?:application|consumer|hello_controller|index)\.js|views\/(?:layouts\/application\.html\.(?:erb|haml|slim)|pwa\/[^/]+))$/
+// a template of Ruby whose name says that it writes a text, a feed or a settings file
+const textTemplatePattern = /\.(?!(?:css|html|js|s[ac]ss|svg|turbo_stream)\b)\w+\.(?:erb|haml|slim)$/i
 const razorDirectivesPattern = /(?:^|\/)_(?:Imports\.razor|View(?:Imports|Start)\.cshtml)$/i
 const workerPathPattern =
 	/(?:^|[./_-])(?:workers?|cron|jobs?|schedules?|queues?|consumers?|release|deploy(?:ments?)?)(?:[./_-]|$)/i
@@ -113,7 +120,7 @@ function matchesSubjectPath(
 }
 
 function isServerSource(filePath: string, fileText: string, mapFile?: InspectionRepositoryMapFile): boolean {
-	if (clientDirectivePattern.test(fileText)) {
+	if (clientDirectivePattern.test(fileText) || railsBrowserPathPattern.test(filePath)) {
 		return false
 	}
 	// Keep server files and unknown source languages even under a presentation folder.
@@ -185,17 +192,27 @@ function isSubjectEvidence(
 	)
 }
 
-// Say whether a project can have this file and no screen of its own. An unchanged entry script of Laravel draws
-// nothing, its welcome page links to a site with lessons, and its bundler's configuration names a plugin.
+// Say whether a project can have this file and no screen of its own. An unchanged entry script of Laravel or Rails
+// draws nothing. The welcome page of Laravel links to a site with lessons, and Laravel's Vite configuration names a
+// plugin.
 function isProjectFileWithoutScreen(filePath: string, fileText: string): boolean {
 	// Accept a file whose path alone says so.
-	const nonScreenPathPatterns = [mailOrErrorTemplatePattern, razorDirectivesPattern, newLaravelFilePattern]
+	const nonScreenPathPatterns = [
+		mailOrErrorTemplatePattern,
+		textTemplatePattern,
+		razorDirectivesPattern,
+		newLaravelFilePattern,
+		newRailsFilePattern,
+	]
 	if (nonScreenPathPatterns.some((nonScreenPathPattern) => nonScreenPathPattern.test(filePath))) {
 		return true
 	}
 
 	// count an entry script that draws something as a screen
-	const isEntryScript = /(?:^|\/)resources\/js\/app\.js$/.test(filePath)
+	const isEntryScript =
+		/(?:^|\/)(?:resources\/js\/app|app\/(?:assets\/javascripts|javascript(?:\/packs)?)\/application)\.js$/.test(
+			filePath,
+		)
 	return (
 		(isEntryScript && !hasSubjectOperation("frontendRenderingAndBundle", filePath, fileText)) ||
 		(/(?:^|\/)welcome\.blade\.php$/.test(filePath) && fileText.includes("laracasts.com")) ||

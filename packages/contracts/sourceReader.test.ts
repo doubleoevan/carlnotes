@@ -65,6 +65,24 @@ const READER_RESULT = {
 			hasTestScript: true,
 			requires: [{ packageName: "guzzlehttp/guzzle", versionConstraint: "^7.8", group: "require", line: 9 }],
 		},
+		{
+			manifestKind: "bundler",
+			path: "fleet/Gemfile",
+			rubyRequirements: ["3.4.0"],
+			rubyVersionPath: "fleet/.ruby-version",
+			evaluatedPaths: [],
+			hasUnreadGems: false,
+			requires: [
+				{
+					gemName: "acme-rates",
+					versionRequirements: ["~> 2.1"],
+					groups: ["test"],
+					source: "folder",
+					isConditional: false,
+					line: 4,
+				},
+			],
+		},
 	],
 	unreadPaths: [{ path: "src/generated/huge.ts", reason: "parseTimeLimit" }],
 	peakResidentBytes: 61341696,
@@ -88,6 +106,24 @@ describe("the source reader's contract", () => {
 		}
 		expect(sourceReaderResult.parse(csharpResult)).toEqual(csharpResult as never)
 		expect(isSyntaxLanguage("csharp")).toBe(true)
+	})
+
+	test("accepts a Ruby file and a use of a gem", () => {
+		const [sourceReaderFile] = READER_RESULT.files
+		const [packageCallSite] = READER_RESULT.packageCallSites
+		const rubyUse = {
+			ecosystem: "rubygems",
+			packageName: "kt-paperclip paperclip",
+			symbolName: "Paperclip::Attachment",
+			api: "Paperclip::Attachment.new",
+		}
+		const rubyResult = {
+			...READER_RESULT,
+			files: [{ ...sourceReaderFile, path: "app/services/uploader.rb", language: "ruby" }],
+			packageCallSites: [{ ...packageCallSite, ...rubyUse }],
+		}
+		expect(sourceReaderResult.parse(rubyResult)).toEqual(rubyResult as never)
+		expect(isSyntaxLanguage("ruby")).toBe(true)
 	})
 
 	test("refuses an unknown symbol kind, unread reason and field", () => {

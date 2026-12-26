@@ -9,9 +9,10 @@ mod twig;
 
 use std::collections::HashMap;
 
-use crate::php_syntax::fact_builder::FactBuilder;
-use crate::php_syntax::facts::{ContextKind, EMPTY_LIST, FactId, NO_FACT, PhpExpression};
 use crate::read_result::to_line_number;
+use crate::untyped_languages::fact_builder::FactBuilder;
+use crate::untyped_languages::facts::{ContextKind, EMPTY_LIST, Expression, FactId, NO_FACT};
+use crate::untyped_languages::template_text::find_closing_bracket;
 
 /// Limits the bytes of one piece of code: the head of a loop, a tag of Twig or the members after a variable.
 const MAXIMUM_CODE_BYTES: usize = 1024;
@@ -86,8 +87,8 @@ pub fn read_template<'source>(language_name: &str, source_text: &'source str) ->
     } else {
         template_reader.read_twig();
     }
-    let has_php_operation = !template_reader.fact_builder.file_facts.operations.is_empty();
-    has_php_operation.then_some(template_reader.fact_builder)
+    let has_operation_fact = !template_reader.fact_builder.file_facts.operations.is_empty();
+    has_operation_fact.then_some(template_reader.fact_builder)
 }
 
 impl<'source> TemplateReader<'source> {
@@ -112,13 +113,13 @@ impl<'source> TemplateReader<'source> {
             chain_line += count_lines(&chain_text.as_bytes()[chain_offset..template_member.name_start]);
             let member_name_id = self.fact_builder.intern(template_member.name);
             let member_value = if template_member.is_call {
-                PhpExpression::Call {
+                Expression::Call {
                     object_value: chain_value,
                     method_name: member_name_id,
                     argument_list: EMPTY_LIST,
                 }
             } else {
-                PhpExpression::Property {
+                Expression::Property {
                     object_value: chain_value,
                     property_name: member_name_id,
                 }
@@ -148,7 +149,7 @@ impl<'source> TemplateReader<'source> {
         // keep the name for the value that the code around the template passes
         let variable_name_id = self.fact_builder.intern(variable_name);
         self.fact_builder
-            .share_expression(PhpExpression::PassedVariable(variable_name_id))
+            .share_expression(Expression::PassedVariable(variable_name_id))
     }
 
     /// Finds the member at a place of the code after a variable.
@@ -167,10 +168,14 @@ impl<'source> TemplateReader<'source> {
         // go on after the arguments of a call. a call with no end in sight ends the chain
         let is_call = chain_text[name_end..].starts_with('(');
         let member_end = if is_call {
-            find_closing_bracket(chain_text, name_end + 1).map_or(chain_text.len(), |closing_offset| closing_offset + 1)
+            let argument_start = name_end + 1;
+            find_closing_bracket(&chain_text[argument_start..], '(')
+                .map_or(chain_text.len(), |argument_length| argument_start + argument_length + 1)
         } else {
             name_end
         };
+
+        // describe the member with the place where it ends
         Some(TemplateMember {
             name: member_name,
             name_start,
@@ -187,8 +192,8 @@ impl<'source> TemplateReader<'source> {
         // give the loop's variables their values
         let mut variable_names = Vec::new();
         for (variable_name, loop_value) in [
-            (key_name, PhpExpression::KeyOf(loop_list)),
-            (item_name, PhpExpression::ItemOf(loop_list)),
+            (key_name, Expression::KeyOf(loop_list)),
+            (item_name, Expression::ItemOf(loop_list)),
         ] {
             if let Some(variable_name) = variable_name {
                 let loop_value = self.fact_builder.add_expression(loop_value);
@@ -267,57 +272,16 @@ fn is_name_byte(name_byte: u8) -> bool {
     name_byte.is_ascii_alphanumeric() || name_byte == b'_'
 }
 
-/// Finds the bracket that closes the one before a place. A bracket inside a quoted text does not count.
-fn find_closing_bracket(source_text: &str, search_start: usize) -> Option<usize> {
-    let mut open_brackets = 1_usize;
-    let mut text_offset = search_start;
-    while let Some(text_byte) = source_text.as_bytes().get(text_offset) {
-        match text_byte {
-            b'\'' | b'"' => text_offset = find_text_end(source_text, text_offset)?,
-            b'(' => open_brackets += 1,
-            b')' => open_brackets -= 1,
-            _ => {}
-        }
-
-        // stop at the bracket that closes the first one
-        if open_brackets == 0 {
-            return Some(text_offset);
-        }
-        text_offset += 1;
-    }
-    None
-}
-
-/// Finds the quote that closes a quoted text.
-fn find_text_end(source_text: &str, quote_offset: usize) -> Option<usize> {
-    let source_bytes = source_text.as_bytes();
-    let opening_quote = source_bytes.get(quote_offset)?;
-    let mut text_offset = quote_offset + 1;
-    while let Some(text_byte) = source_bytes.get(text_offset) {
-        if text_byte == opening_quote {
-            return Some(text_offset);
-        }
-
-        // skip a backslash with the character after it
-        text_offset += if *text_byte == b'\\' {
-            2
-        } else {
-            1
-        };
-    }
-    None
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::php_syntax::described_facts::to_described_facts;
+    use crate::untyped_languages::described_facts::DescribedFacts;
 
     /// Lists the line and the value of each operation in a template.
     fn list_operations(language_name: &str, source_text: &str) -> Vec<String> {
         let fact_builder = read_template(language_name, source_text);
         fact_builder.map_or_else(Vec::new, |fact_builder| {
-            to_described_facts(fact_builder).list_operations()
+            DescribedFacts::new(fact_builder.file_facts, fact_builder.name_texts).list_operations()
         })
     }
 

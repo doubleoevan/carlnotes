@@ -4,10 +4,11 @@ use tree_sitter::Node;
 
 use super::{ChildReading, OpenFunction, PhpReader};
 use crate::php_syntax::declared_types::join_types;
-use crate::php_syntax::facts::{AttributeTarget, NO_FACT, PhpExpression, UNKNOWN_EXPRESSION, to_fact_id};
 use crate::php_syntax::node_kinds::PhpKind;
-use crate::php_syntax::written_names::{NAME_SEPARATOR, to_last_part};
+use crate::php_syntax::written_names::NAME_SEPARATOR;
 use crate::syntax_tree::list_syntax_children;
+use crate::untyped_languages::facts::{AttributeTarget, Expression, NO_FACT, UNKNOWN_EXPRESSION, to_fact_id};
+use crate::untyped_languages::name_words::to_last_part;
 
 /// Starts the name of a model's local scope, such as `scopeOpen`.
 const SCOPE_START: &str = "scope";
@@ -29,7 +30,7 @@ impl<'source, 'tree> PhpReader<'source, 'tree> {
     /// its name or in its namespace.
     pub(super) fn is_route_action(&self, method_node: Node<'tree>) -> bool {
         let outer_type = self.fact_builder.file_facts.types.get(self.current_type() as usize);
-        let class_name = outer_type.map_or("", |php_type| self.fact_builder.name_text(php_type.name));
+        let class_name = outer_type.map_or("", |type_fact| self.fact_builder.name_text(type_fact.name));
         let is_controller = class_name.split(NAME_SEPARATOR).any(|name_part| {
             CONTROLLER_ENDINGS
                 .iter()
@@ -47,23 +48,23 @@ impl<'source, 'tree> PhpReader<'source, 'tree> {
     /// the attribute `#[Scope]`.
     fn is_local_scope(&self, open_function: OpenFunction<'source>) -> bool {
         let file_facts = &self.fact_builder.file_facts;
-        let Some(php_function) = file_facts.functions.get(open_function.function_id as usize) else {
+        let Some(function_fact) = file_facts.functions.get(open_function.function_id as usize) else {
             return false;
         };
-        if open_function.closure_id != NO_FACT || php_function.owner == NO_FACT {
+        if open_function.closure_id != NO_FACT || function_fact.owner == NO_FACT {
             return false;
         }
 
         // read the attributes of the method, which come right before its parameters
         let scope_target = AttributeTarget::Function(open_function.function_id);
         let last_attributes = file_facts.attributes.iter().rev();
-        let mut own_attributes = last_attributes.take_while(|php_attribute| php_attribute.target == scope_target);
-        let has_attribute = own_attributes.any(|php_attribute| {
-            to_last_part(self.fact_builder.name_text(php_attribute.class_name)) == SCOPE_ATTRIBUTE
+        let mut own_attributes = last_attributes.take_while(|attribute_fact| attribute_fact.target == scope_target);
+        let has_attribute = own_attributes.any(|attribute_fact| {
+            to_last_part(self.fact_builder.name_text(attribute_fact.class_name)) == SCOPE_ATTRIBUTE
         });
 
         // look for the name of any other local scope, such as `scopeOpen`
-        let method_name = self.fact_builder.name_text(php_function.name);
+        let method_name = self.fact_builder.name_text(function_fact.name);
         let scope_name = method_name.strip_prefix(SCOPE_START).unwrap_or_default();
         has_attribute || scope_name.starts_with(|first_character: char| first_character.is_ascii_uppercase())
     }
@@ -107,14 +108,14 @@ impl<'source, 'tree> PhpReader<'source, 'tree> {
         let received_value = if closure_id == NO_FACT {
             UNKNOWN_EXPRESSION
         } else {
-            self.fact_builder.add_expression(PhpExpression::ClosureParameter {
+            self.fact_builder.add_expression(Expression::ClosureParameter {
                 context_id: closure_id,
                 parameter_index: to_fact_id(parameter_index),
             })
         };
 
         // give the variable the value of both
-        let parameter_value = self.join_declared_type(declared_type, received_value);
+        let parameter_value = self.fact_builder.join_declared_type(declared_type, received_value);
         self.scoped_variables.set_variable(parameter_name, parameter_value);
     }
 
@@ -143,7 +144,7 @@ impl<'source, 'tree> PhpReader<'source, 'tree> {
         self.add_property(property_name, declared_type, NO_FACT, is_writable_outside);
 
         // give the parameter the same value as the property
-        let parameter_value = self.join_declared_type(declared_type, UNKNOWN_EXPRESSION);
+        let parameter_value = self.fact_builder.join_declared_type(declared_type, UNKNOWN_EXPRESSION);
         self.scoped_variables.set_variable(property_name, parameter_value);
     }
 }

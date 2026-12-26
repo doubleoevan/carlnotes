@@ -8,6 +8,7 @@ pub mod unread_packages;
 
 use std::collections::{BTreeSet, HashSet};
 
+use crate::packed_rows::RowList;
 use crate::read_result::{IncompletePackage, PackageCallSite, PackageEcosystem};
 use crate::repository_map::file_imports::MAXIMUM_CALLS;
 
@@ -15,7 +16,7 @@ use crate::repository_map::file_imports::MAXIMUM_CALLS;
 #[derive(Debug, Default)]
 pub struct FileCallSites {
     /// Lists each call to a package.
-    pub package_call_sites: Vec<PackageCallSite>,
+    pub package_call_sites: RowList<PackageCallSite>,
     /// Lists packages whose calls cannot all be listed.
     pub incomplete_packages: BTreeSet<IncompletePackage>,
 }
@@ -25,11 +26,14 @@ impl FileCallSites {
     /// incomplete. The first call of each name is kept before any repeated call, so a long file shows as many names as
     /// the limit allows.
     pub fn limit_calls(&mut self, file_path: &str) {
-        if self.package_call_sites.len() <= MAXIMUM_CALLS {
+        let open_call_sites = &mut self.package_call_sites.unpacked_rows;
+        if open_call_sites.len() <= MAXIMUM_CALLS {
             return;
         }
+
+        // keep the first call of each name in front
         let mut called_names = HashSet::new();
-        let every_call = std::mem::take(&mut self.package_call_sites).into_iter().enumerate();
+        let every_call = std::mem::take(open_call_sites).into_iter().enumerate();
         let (mut kept_calls, mut repeated_calls): (Vec<_>, Vec<_>) = every_call.partition(|(_, package_call_site)| {
             called_names.insert((
                 package_call_site.package_name.clone(),
@@ -38,13 +42,15 @@ impl FileCallSites {
             ))
         });
         kept_calls.append(&mut repeated_calls);
+
+        // record the packages of the calls past the limit
         for (_, package_call_site) in kept_calls.split_off(MAXIMUM_CALLS) {
             self.add_incomplete_package(package_call_site.ecosystem, &package_call_site.package_name, file_path);
         }
 
         // put the kept calls back in the order of the file
         kept_calls.sort_unstable_by_key(|(call_place, _)| *call_place);
-        self.package_call_sites = kept_calls
+        self.package_call_sites.unpacked_rows = kept_calls
             .into_iter()
             .map(|(_, package_call_site)| package_call_site)
             .collect();
@@ -52,31 +58,32 @@ impl FileCallSites {
 
     /// Keeps one record for each repeated call with the place of every other use.
     pub fn group_repeated_calls(&mut self) {
-        if self.package_call_sites.len() < 8 {
+        let open_call_sites = &mut self.package_call_sites.unpacked_rows;
+        if open_call_sites.len() < 8 {
             return;
         }
         let mut groups = std::collections::HashMap::<_, usize>::new();
-        for (offset, site) in std::mem::take(&mut self.package_call_sites).into_iter().enumerate() {
+        for (call_offset, call_site) in std::mem::take(open_call_sites).into_iter().enumerate() {
             // Group only when the binding, member and ambiguity of the line are identical.
             let key = (
-                site.package_name.clone(),
-                site.symbol_name.clone(),
-                site.api.clone(),
-                site.calls_on_line,
+                call_site.package_name.clone(),
+                call_site.symbol_name.clone(),
+                call_site.api.clone(),
+                call_site.calls_on_line,
             );
             if let Some(index) = groups.get(&key) {
-                self.package_call_sites[*index]
+                open_call_sites[*index]
                     .additional_lines
-                    .push((offset, site.line));
+                    .push((call_offset, call_site.line));
             } else {
                 // Keep the first occurrence as the shared record.
-                groups.insert(key, self.package_call_sites.len());
-                self.package_call_sites.push(site);
+                groups.insert(key, open_call_sites.len());
+                open_call_sites.push(call_site);
             }
         }
 
         // free the room that each growing list holds beyond its entries
-        for package_call_site in &mut self.package_call_sites {
+        for package_call_site in open_call_sites {
             package_call_site.additional_lines.shrink_to_fit();
         }
     }
@@ -129,7 +136,8 @@ mod tests {
                 call_site.additional_lines.clone(),
             )
         };
-        call_sites.package_call_sites.iter().map(to_grouped_call).collect()
+        let grouped_calls = call_sites.package_call_sites.unpacked_rows.iter();
+        grouped_calls.map(to_grouped_call).collect()
     }
 
     #[test]
@@ -148,7 +156,7 @@ mod tests {
         // call one api on every line and another one behind the limit
         let mut call_sites = FileCallSites::default();
         let pour_calls = (1..=MAXIMUM_CALLS + 1).map(|line| to_call_site("pour", line));
-        call_sites.package_call_sites.extend(pour_calls);
+        call_sites.package_call_sites.unpacked_rows.extend(pour_calls);
         call_sites
             .package_call_sites
             .push(to_call_site("boil", MAXIMUM_CALLS + 2));

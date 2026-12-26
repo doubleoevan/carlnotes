@@ -1,0 +1,9 @@
+<% provide :title, "Sign in" %>
+
+<%= form_with url: session_path do |form| %>
+  <%= form.label :email %>
+  <%= form.email_field :email %>
+  <%= form.label :password %>
+  <%= form.password_field :password %>
+  <%= form.submit "Sign in" %>
+<% end %>

@@ -1,0 +1,178 @@
+# says which values of Ruby code cannot change for the Security checks, besides literals, constants and numbers
+
+# the calls whose result holds no text that a visitor can choose, no matter what they get. each list says so by the name
+# of the function or the method alone, and by the class under `operations`
+safeCalls:
+  functions: [__method__, action_name, binding, controller_name, controller_path]
+  methods:
+    # numbers, dates and texts of plain characters
+    - abs
+    - bytesize
+    - ceil
+    - count
+    - floor
+    - hash
+    - hexdigest
+    - length
+    - lineno
+    - object_id
+    - parameterize
+    - round
+    - size
+    - strftime
+    - to_c
+    - to_d
+    - to_date
+    - to_datetime
+    - to_f
+    - to_fs
+    - to_i
+    - to_r
+    - to_time
+    # the names, the ids, the query text and the database settings of a model
+    - arel_table
+    - class_name
+    - column_names
+    - connection_db_config
+    - ids
+    - model_name
+    - polymorphic_name
+    - primary_key
+    - quoted_primary_key
+    - quoted_table_name
+    - sti_name
+    - table_name
+    - to_sql
+    # an item of a fixed list
+    - presence_in
+  operations:
+    # the settings of the application, which its operator writes
+    - { type: Rails, operations: [application, configuration, env, gem_version, groups, public_path, root, version] }
+    - { type: ENV, operations: ["[]", fetch] }
+    # dates, random values and numbers of the process
+    - type: Date
+      operations: &dates
+        - at
+        - civil
+        - current
+        - iso8601
+        - jd
+        - local
+        - new
+        - now
+        - parse
+        - rfc3339
+        - strptime
+        - today
+        - tomorrow
+        - utc
+        - yesterday
+        - zone
+    - { type: DateTime, operations: *dates }
+    - { type: Time, operations: *dates }
+    - type: SecureRandom
+      operations: [alphanumeric, base64, bytes, hex, random_number, urlsafe_base64, uuid, uuid_v4, uuid_v7]
+    - { type: Process, operations: [clock_gettime, pid] }
+    # the names that the database gives its parts
+    - type: ActiveRecord::Base
+      operations: &schemaNames
+        - adapter_name
+        - columns
+        - current_database
+        - current_schema
+        - data_sources
+        - foreign_keys
+        - indexes
+        - primary_key
+        - primary_keys
+        - schema_names
+        - tables
+        - views
+      chains: [connection, lease_connection]
+    - { type: ActiveRecord::ConnectionAdapters::AbstractAdapter, operations: *schemaNames }
+    # the values of a request that no visitor writes, and the cookies that the application signs
+    - { type: ActionDispatch::Cookies::CookieJar, operations: [encrypted, signed], chains: ["*"] }
+    - type: ActionDispatch::Request
+      operations:
+        [form_data?, format, get?, head?, ip, local?, post?, remote_ip, request_id, request_method, ssl?, uuid]
+
+conditionBuilders: []
+
+# the keys, the times and the dates of a row. no visitor chooses them
+safeRowProperties: [created_at, id, updated_at]
+rowKeyEnds: ["_at", "_id", "_on"]
+# these return the columns that their arguments name
+columnMethods: [pick, pluck]
+
+passThroughMethods: []
+# the result of these methods of a class or a module changes only with an argument. any other one can return anything
+passThroughClassMethods: [escape, format, generate, l, localize, parse, quote, t, translate, union]
+# these constants are classes or modules. any other constant with capital letters alone holds a value of the code
+capitalClassNames: [CGI, CSV, ERB, HTTP, HTTPX, IO, JSON, URI, YAML]
+# the text of a file comes with the code, unless the request names the file
+fileTextMethods: [binread, read, readlines]
+passThroughFunctions:
+  - address with a known host
+  - declared
+  - excerpt
+  - format
+  - l
+  - localize
+  - plain name
+  - plain text
+  - pluralize
+  - safe
+  - sprintf
+  - strip_links
+  - t
+  - translate
+  - word_wrap
+
+# these bring back what an escape in their argument took out
+decodingFunctions: []
+decodingMethods: [decode64, decode_www_form_component, unescape, unescapeHTML, unescape_html]
+
+# a call returns what its block returns
+mappingCalls:
+  - collect
+  - each_with_object
+  - filter_map
+  - flat_map
+  - inject
+  - map
+  - reduce
+  - then
+  - yield_self
+keyFunctions: []
+addressFunctions: []
+
+# a method returns an item of a list or a hash. its first argument only says which one
+itemMethods: ["[]", dig, fetch, slice, values_at]
+# a method returns the items of a list or some of them, and `split` the parts of a text. one with a block that chooses
+# the items can check them, so it is not here
+listMethods: [compact, compact_blank, first, flatten, last, presence, reverse, sort, split, take, to_a, uniq]
+# a method adds names to the folder before it. a list puts its argument between its items
+pathJoiningMethods: [join]
+# a method returns a text, no matter what the object is
+textMethods:
+  - capitalize
+  - concat
+  - downcase
+  - gsub
+  - html_safe
+  - insert
+  - join
+  - prepend
+  - squish
+  - strip
+  - strip_heredoc
+  - sub
+  - swapcase
+  - to_s
+  - tr
+  - upcase
+
+# the block of one of these gets the number of each element too
+numberingMethods: [each_with_index, with_index]
+# and the block of one of these gets a number alone
+countingMethods: [downto, each_index, step, times, upto]

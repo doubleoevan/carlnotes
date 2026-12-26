@@ -285,6 +285,29 @@ test("the .NET repository plants seven Performance issues beside seven controls,
 	expect(fetchSpy).not.toHaveBeenCalled()
 })
 
+test("the Rails repository plants ten Performance issues beside ten controls, and needs no request", async () => {
+	const fetchSpy = refuseRequests()
+	const bikeFixture = await loadNamedFixture("bike-rental")
+	const { labels: fixtureLabels, snapshotFiles } = bikeFixture
+	expectLabelsInFiles(bikeFixture)
+	expect(fixtureLabels.cleanSymbols).toHaveLength(10)
+	expect(
+		Object.fromEntries(Map.groupBy(fixtureLabels.plantedFindings, ({ findingType }) => findingType)),
+	).toMatchObject({
+		nPlusOneQuery: { length: 5 },
+		unboundedQuery: { length: 2 },
+		unboundedFanOut: { length: 1 },
+		synchronousIoOnHotPath: { length: 2 },
+	})
+
+	// a namespace folder keeps its files even if it has the name of an excluded folder. the test folder is left out
+	expect([...snapshotFiles.keys()]).toEqual(
+		expect.arrayContaining(["Gemfile", "Rakefile", "app/services/vendor/part_prices.rb", "lib/tasks/queues.rake"]),
+	)
+	expect([...snapshotFiles.keys()].filter((snapshotPath) => snapshotPath.startsWith("test/"))).toEqual([])
+	expect(fetchSpy).not.toHaveBeenCalled()
+})
+
 test("a fixture run refuses a request to GitHub and to each package registry, and passes any other on", async () => {
 	const savedFetch = globalThis.fetch
 	// Replace fetch with a stub that keeps each address that the refusal passes on.
@@ -296,12 +319,13 @@ test("a fixture run refuses a request to GitHub and to each package registry, an
 	globalThis.fetch = Object.assign(stubFetch, { preconnect: savedFetch.preconnect })
 	try {
 		refuseRepositoryRequests()
-		// Refuse each host of crates.io, Maven Central, Packagist and NuGet, two of GitHub and one registry of each other
-		// language.
+		// Refuse each host of crates.io, Maven Central, Packagist, NuGet and RubyGems.org, two of GitHub and one registry of
+		// each other language.
 		const refusedHosts = [
 			["crates.io", "index.crates.io", "static.crates.io"],
 			["repo1.maven.org", "repo.maven.apache.org"],
 			["packagist.org", "repo.packagist.org", "api.nuget.org", "www.nuget.org"],
+			["rubygems.org", "index.rubygems.org"],
 			["github.com", "api.github.com"],
 			["pypi.org", "registry.npmjs.org", "proxy.golang.org"],
 		]
@@ -322,7 +346,7 @@ test("a fixture run refuses a request to GitHub and to each package registry, an
 test("each label in a fully supported language names a symbol whose lines the map holds", async () => {
 	refuseRequests()
 	const labelsPaths = [...new Bun.Glob("*/labels*.json").scanSync(FIXTURE_REPOSITORIES_PATH)]
-	expect(labelsPaths).toHaveLength(16)
+	expect(labelsPaths).toHaveLength(17)
 	expect(labelsPaths).toEqual(expect.arrayContaining(["event-tickets/labels.json", "library-loans/labels.json"]))
 	for (const labelsPath of labelsPaths) {
 		// a fixture is named by its folder and by its inspection kind if each kind has labels of its own

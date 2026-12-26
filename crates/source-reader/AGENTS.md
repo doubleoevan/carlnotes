@@ -23,16 +23,21 @@ opens sockets joins `Cargo.lock`.
   threads. A panic costs the one file that caused it. A stack overflow ends the whole reader, so each thread gets the
   main thread's stack size. A new thread then joins and links what they read. On Linux the main thread can't use the
   memory that the reading threads have freed, and a new thread can. That saves about 27 MB of a Tech Stack read of C#
-  code at the size limit.
+  code at the size limit. PHP and Ruby files are linked on as many threads as read them.
 - `read_request.rs` and `read_result.rs` hold the request and the result. `read_result/package_manifests.rs` holds
   the declarations of a `package.json`, a Python manifest, a `go.mod`, a `go.work`, a `Cargo.toml` and a
   `composer.json`. A dependency that a `Cargo.toml` declares is the resolver's own `CargoDependency` in
   `import_resolver/cargo_packages.rs`, which the result writes as it is. `read_result/build_files/` holds what the
-  Maven, Gradle and .NET files declare, and `read_result/candidates.rs` the lines that the rules matched.
-  `PackageCallSite::new` in `read_result.rs` builds the package use of every language.
-  `file_reader.rs` reads one file: its map entry, its candidates, its package calls and what it declares as a
-  manifest. `file_reading.rs` holds the result, `FileReading`. Its `add_operation_candidate` and `finish_walk` hold
-  what the Python and the Rust walkers share: the candidate of an operation and the end of a file's walk.
+  Maven, Gradle and .NET files declare, `read_result/gem_manifest.rs` the rows of a Gemfile and a gemspec, and
+  `read_result/candidates.rs` the lines that the rules matched.
+  `PackageCallSite::new` in `read_result/package_call_sites.rs` builds the package use of every language, and
+  `read_result/listed_parts.rs` writes the parts of every file in path order. `packed_rows.rs` packs a list of rows into
+  one run of bytes, and `read_result/row_packing.rs` says how it writes a symbol and a package use. `file_reader.rs`
+  reads one file: its map entry, its candidates, its package calls and what it declares as a manifest.
+  `file_reader/script_files.rs` reads a TypeScript or JavaScript file and the script of a component, and
+  `file_reader/manifest_files.rs` a package manifest. `file_reading.rs` holds the result, `FileReading`. Its
+  `add_operation_candidate` and `finish_walk` hold what the Python and the Rust walkers share: the candidate of an
+  operation and the end of a file's walk.
   `syntax_tree.rs` parses a file under a time limit and walks its tree without recursion. It holds the two limits that
   both walkers read a value under, `MAXIMUM_VALUE_BYTES` and `MAXIMUM_LINKS`.
 - `read_limits.rs` is the watchdog for time and resident memory.
@@ -40,12 +45,14 @@ opens sockets joins `Cargo.lock`.
   bytes for it. A read at the size limit holds millions of entries, so give each new list its texts through a
   `TextPool`.
 - `parser_allocator.rs` lets the parser use mimalloc, because the system's allocator takes a tenth of the parse time.
-- PHP, C#, Java and Kotlin files are linked once the read holds every file. `reading_linker.rs` keeps what the links
-  need and drops the rest of the file reader first, because a link holds the declarations of every file. The links share
-  these files: `name_table.rs` holds each name once, `packed_numbers.rs` writes the packed facts, `type_ref.rs` names
-  the class of a value and `linked_checks.rs` holds the operation lists of the rules.
-  `repository_map/linked_results.rs` writes what a link found into a file's reading. `called_queries.rs` finds each
-  call in a loop whose called method runs a query in its own body. `leading_comments.rs` gives the walks of PHP and C#
+- PHP, Ruby, C#, Java and Kotlin files are linked once the read holds every file. `packed_readings.rs` keeps the reading
+  of each one as a run of bytes, because a read at the size limit holds 70,000 of them. Change such a reading only
+  through `PackedReading::change_reading`. `reading_linker.rs` keeps what the links need and drops the rest of the file
+  reader first, because a link holds the declarations of every file. The links share these files: `name_table.rs` holds
+  each name once, `packed_numbers.rs` writes the packed facts, `type_ref.rs` names the class of a value and
+  `linked_checks.rs` holds the operation lists of the rules.
+  `repository_map/linked_results.rs` writes what a link found into a file's reading. `called_queries.rs` finds each call
+  in a loop whose called method runs a query in its own body. `leading_comments.rs` gives the walks of PHP, Ruby and C#
   the comments right before a declaration, so a symbol starts at the first of them.
 - `python_syntax.rs` walks Python scopes and records ranges, imports, calls and signals. In `python_syntax/`,
   `scope.rs` binds local names, `expressions.rs` tracks query bounds and loaded relationships,
@@ -94,13 +101,14 @@ opens sockets joins `Cargo.lock`.
   Only a Quality read takes candidates, package uses, imports and calls from test code inside a production file. Every
   kind lists the symbols of that code.
 - `language.rs` maps a path to its language and its support. TypeScript, TSX, JavaScript, Go, Python, Rust, Java,
-  Kotlin, PHP and C# have a grammar. Vue and Svelte use the script grammars for code and template expressions.
-  Every other language is read as lines through text patterns, and so are the `blade`
-  and `twig` templates and the Razor, XAML and WebForms pages. A page also references the C# files of the types that it
-  names. A Python, Rust, Java, Kotlin, PHP or C# file takes only the `release` line rule, because its own reader
-  supplies every other check.
+  Kotlin, PHP, C# and Ruby have a grammar. Vue and Svelte use the script grammars for code and template expressions.
+  Every other language is read as lines through text patterns, and so are the
+  `blade`, `twig`, `erb`, `haml` and `slim` templates and the Razor, XAML and WebForms pages. A page also references the
+  C# files of the types that it names. A Python, Rust, Java, Kotlin, PHP, C# or Ruby file takes only the `release` line
+  rule, because its own reader supplies every other check.
 - `repository_map/` writes a file's symbols, calls and signals. `import_resolver/` resolves imports against the selected
-  paths, workspace packages, `tsconfig` paths, `go.mod`, `go.work`, `Cargo.toml` and `composer.json`.
+  paths, workspace packages, `tsconfig` paths, `go.mod`, `go.work`, `Cargo.toml`, `composer.json`, Gemfiles and
+  gemspecs.
   `import_resolver/cargo_packages.rs` indexes the Cargo packages of the selection from their manifests: each
   package's root files, edition, library name, Rust version, dependencies and what each crate name in its code stands
   for. It finds the crate names once, because a search of the declarations for each path takes minutes in a large
@@ -124,6 +132,10 @@ opens sockets joins `Cargo.lock`.
   For PHP, `import_resolver/composer_projects.rs` finds the files of a class by Composer's autoload rules. A file's own
   project decides first, then the projects that it requires, and then every other one. Its `composer_file.rs` reads one
   `composer.json`. Pass every selected `composer.json` into every resolver batch.
+  For Ruby, `import_resolver/ruby_projects.rs` finds the projects by their Gemfiles, their gemspecs and
+  `config/application.rb`, with the gems of each and the latest version that a requirement allows. A folder that has its
+  own `app/` is a part of the project around it. Pass each of those files into every resolver batch.
+  `linked_projects.rs` holds the projects of PHP and Ruby and says which ones a project sees.
 - `script_syntax/` resolves the names of a TypeScript or JavaScript file to their declarations, and `go_syntax/` those
   of a Go file. `script_syntax/script_scopes/` resolves every use in one walk of the scope tree once the file's names
   are declared. A Go file references the files that declare the names it uses, in its own package and in the packages it
@@ -173,51 +185,107 @@ opens sockets joins `Cargo.lock`.
     name, and the pipeline picks the one that the project has. Only a Tech Stack read opens the tables. Never read or
     edit the file by hand: `bun run nuget:package-tables` writes it, and `--show <name>` prints one package.
   - `described_facts.rs` writes the facts of a source as text for the tests.
-- `php_syntax/` reads PHP in two steps as well, because the class of a value and the relations of a row come from other
-  files. Here too a folder beside a file of the same name holds that file's parts.
-  - `php_reader.rs` reads a file in one walk of its tree and `fact_builder.rs` writes down what the file declares and
-    does as the facts of `facts.rs`. `written_names.rs` resolves each name by the file's own `namespace` and `use`
-    statements, `declared_types.rs` and `doc_comments.rs` read the types that the code writes, and `symbols.rs` lists
-    the symbols. `packed_facts.rs` packs the facts until the read holds every file. The walk knows a node by the numbers
-    of `node_kinds.rs`. Never run an ast-grep pattern on a PHP tree, because its grammar has other numbers.
-    `php_reader/page_values.rs` says what a value is worth at its place in a page: JSON is safe in a script and not in
-    html, a text without its tags is safe in html, and neither is safe in quotes.
-  - `template_reader.rs` writes the loops of a Blade or a Twig template down as such facts. It parses no PHP in one.
-  - `php_file_reader.rs` holds what the PHP files of a read share, and `repository_map/php_references.rs` links them.
-    `link_index.rs` holds every declaration, `declared_names.rs` finds one by its name and `resolved_values.rs` resolves
-    what functions return and what properties hold.
+- `untyped_languages/` holds what PHP and Ruby share. Both are read in two steps as well, because the class of a value
+  and the relations of a row come from other files. A folder beside a file of the same name holds that file's parts.
+  - `fact_builder.rs` writes down what a file declares and does as the facts of `facts.rs`, and `packed_facts.rs` packs
+    them until the read holds every file. `repository_map/untyped_references.rs` then links the files of one language.
+    A Ruby file that does more than the facts can hold is reported as unread.
+  - `repository_map/linking_threads.rs` links the files on the request's threads. They share the `LinkedItems` of
+    `link_index.rs` and what the language keeps in a `SharedDeclarations`, so change neither once the first file is
+    linked. Each thread has its own `LinkIndex` over them and its own `FileLinker`, and the first thread then takes over
+    the waiting rows and checks of the others in the order of the files. So any number of threads gives the same result.
+  - `linked_language.rs` is the trait that each language implements. Its `LanguageData` holds the fixed differences,
+    and its methods say what only the language knows: which class a name leads to, what a call reaches and which
+    links a file has beside its calls. Add a method there for a new difference, and no check of the language's name.
+  - `link_index.rs` holds every declaration, `declared_names.rs` finds one by its name and `resolved_values.rs` resolves
+    what functions return and what properties hold. It reads the files in rounds, because a value can depend on one of a
+    later file. For Ruby's Security checks two more rounds say for which checks the result of a method is safe, which
+    of its arguments reach it and what a property keeps of a request (`result_safety.rs`).
   - `value_typing.rs` gives each value one of the types of `value_types.rs`. `loaded_relations.rs` holds the relations
     that rows bring with them, and `known_values.rs` reads a path or an address that is fixed before the program runs.
     `used_operations.rs` pairs an operation with the value that its chain of calls starts at, and
     `used_operations/query_calls.rs` says whether the operation runs a query.
     `security_checks/visitor_values.rs` says whether a value holds request data or a column of a row, and
     `changing_values.rs` beside it whether a value can change, by the parts that `value_parts.rs` finds.
-    `value_search.rs` keeps the results of both, so a check reads each value of a file once.
+    `changing_paths.rs` asks the same of a path and `changing_hosts.rs` of the host of an address. `value_search.rs`
+    keeps the results of these searches, so a check reads each value of a file once. `checked_arguments.rs` lists the
+    values that an operation gives a check, and `built_texts.rs` says whether the code builds the text of a query
+    itself. `returned_values.rs` reads what the methods of the project return, and `kept_properties.rs` what the
+    properties of an object keep of what a visitor sent.
   - `file_links.rs` lists a file's references, calls, routes and queries. `performance_checks.rs` and
-    `security_checks.rs` list its candidates and `package_uses.rs` its uses of packages. `rendered_templates.rs` and
-    `passed_rows.rs` list the rows that it passes to templates and to API resources. Each template and each resource is
-    checked last, with at most eight sets of rows.
-  - `rule_files.rs` reads the rule files. `linked_rules.rs` gives each name its index and `name_roles.rs` says what a
-    name does. PHP ignores the letter case of a class, a function and a method. `LinkIndex::lower_name` returns
-    `NO_FACT` for a name that no declaration and no rule has, so compare its result and never read a text through it.
-    `holds_any_word` and `starts_with_word` in `written_names.rs` compare the written text.
+    `security_checks.rs` list its candidates. In `performance_checks/`, `repeating_contexts.rs` says how often a loop or
+    a block runs its code, `list_lengths.rs` how long a list can get, and `called_methods.rs` which queries a called
+    method runs for each round of the caller's loop.
+  - `passed_rows.rs` lists the rows that a file passes to templates, to API resources and to parameters, and
+    `repository_map/waiting_rows.rs` keeps them until every file is linked. A template and a resource are checked then,
+    and a file whose parameters get rows is checked again, with at most eight sets of rows for each. The file with the
+    fewest checks comes first, so that the rows of the other files reach a file before its last check.
+  - `rule_files.rs` reads the rule files of a language, with one struct for each file in `rule_files/`.
+    `linked_rules.rs` gives each name its index and `name_roles.rs` says what a name does.
+- `php_syntax/` reads PHP. `php_reader.rs` reads a file in one walk of its tree. `written_names.rs` resolves each name
+  by the file's own `namespace` and `use` statements, `declared_types.rs` and `doc_comments.rs` read the types that the
+  code writes, and `symbols.rs` lists the symbols. The walk knows a node by the numbers of `node_kinds.rs`. Never run an
+  ast-grep pattern on a PHP tree, because its grammar has other numbers. `php_reader/page_values.rs` says what a value
+  is worth at its place in a page: JSON is safe in a script and not in html, a text without its tags is safe in html,
+  and neither is safe in quotes.
+  - `template_reader.rs` writes the loops of a Blade or a Twig template down as facts. It parses no PHP in one.
+  - `php_file_reader.rs` holds what the PHP files of a read share, and `php_language.rs` implements the shared trait.
+    `package_uses.rs` lists the uses of packages. `rendered_templates.rs` finds the templates that a call renders.
+  - PHP ignores the letter case of a class, a function and a method. `LinkIndex::name_key` returns `NO_FACT` for a name
+    that no declaration and no rule has, so compare its result and never read a text through it.
+- `ruby_syntax/` reads Ruby and its ERB, Haml and Slim templates.
+  - `ruby_text.rs` prepares the text of a file for the grammar, and `template_code.rs` writes the code of a template as
+    Ruby with every line in its place. `ruby_reader.rs` reads both in one walk of the tree. In `ruby_reader/`,
+    `class_calls.rs` reads what a call in the body of a class declares, `relations.rs` the relations of a model,
+    `delegated_methods.rs` the methods that call another object and `block_code.rs` what the code of a block is.
+    `array_values.rs` marks where Ruby loads a relation to make an array of it, as `late + open` does.
+    `relation_names.rs` makes a class name of a relation's name with the inflections of Rails. The walk knows a node by
+    the numbers of `node_kinds.rs`. Never run an ast-grep pattern on a Ruby tree either.
+  - The reader writes some calls down as the value that they stand for, so that a Security check needs no knowledge of
+    them. `shell_commands.rs` gives a command its text or its words, `paths.rs` and `addresses.rs` join a path and an
+    address, `changed_texts.rs` follows a text that changes in place and `added_items.rs` a list that grows, and
+    `query_escapes.rs` says which escape makes a value safe in the text of a query. `request_values.rs` tells which
+    values a visitor sent, and `checked_values.rs` follows the values that a condition has checked, as
+    `condition_checks.rs` finds them. `value_checks.rs` says against which dangers a check helps, and
+    `plain_patterns.rs` which patterns leave plain characters alone. `page_texts.rs` writes each value that a template
+    prints or a route returns as a call of its own, and `ruby_language/page_outputs.rs` says whether the framework
+    around the file escapes it.
+  - `ruby_language.rs` implements the shared trait. `ruby_language/constant_search.rs` looks a constant up the way Ruby
+    does: in the modules around the code, in what they extend, and in the paths that the loader of Rails maps to a name.
+    `autoload_folders.rs` reads the folders of the loader and `paths_by_name.rs` finds the paths of a name. A class
+    that files open again has one table of members (`type_groups.rs`), and a module gives its methods to the classes
+    that include or extend it (`class_modules.rs`).
+  - `method_calls.rs` says what a call of a method reaches, `library_calls.rs` what a call of Rails returns and
+    `template_functions.rs` which helpers a template can call. `required_files.rs` lists the files behind `require`, and
+    `route_links.rs` the controllers behind a route. `declared_relations.rs` and `query_calls.rs` type the queries and
+    the relations of a model, and `key_columns.rs` says which of its columns that end in `_id` hold a key.
+  - `rendered_templates.rs` finds the templates that a call renders, and `own_templates.rs` the ones that an action or a
+    component renders with no call. `serializers.rs` lists the members that a serializer shows and the rows that it
+    gets. `file_roles.rs` says which paths hold code that runs outside a request, and `request_parameters.rs` which
+    parameters a visitor fills.
+  - `gem_manifests.rs` reads a Gemfile and a gemspec with the grammar and never runs one.
+  - `gem_contents.rs` finds the gems that declare a constant, a `require` path or a class body method in
+    `data/gem-contents.json`, and `ruby_language/package_uses.rs` lists the uses with every gem that has the name. The
+    pipeline picks the one that the project has. A name that no list has is no use. `bun run gem:contents` writes the
+    file and `bun run gem:contents <gem>` adds a gem. Edit only its methods by hand.
+  - Code that Ruby makes while it runs stays unknown. `define_method` with a name that changes, `method_missing`,
+    `class_eval` of a text and `send` of a name that changes give no symbol, no call and no reference.
 - `job_dispatch.rs` reads literal submissions and `python_syntax/dispatch.rs` binds dispatchers to imported handlers.
   Both return hashes for the current selection only.
 - `static_checks/` runs the rules over syntax, and `text_rules/` the rules that read lines, in every language.
   `package_call_sites/` lists the uses of imported packages and `package_manifests/` the dependencies a manifest
-  declares. `FileCallSites::group_repeated_calls` in `package_call_sites.rs` keeps one record for each repeated
-  package call of a Python, Rust, Java, Kotlin, PHP or C# file with the place of every other use, in every kind but
-  Quality.
-  `packages/pipeline/inspections/sourceReader.ts` restores a record for each use. A Quality read keeps one use for
-  each package and API in a Python or a Rust file.
+  declares. `FileCallSites::group_repeated_calls` in `package_call_sites.rs` keeps one record for each repeated package
+  call of a Python, Rust, Java, Kotlin, PHP, C# or Ruby file with the place of every other use, in every kind but
+  Quality. `packages/pipeline/inspections/sourceReader.ts` restores a record for each use. A Quality read keeps one use
+  for each package and API in a Python or a Rust file.
 - `package_manifests/maven_pom.rs` reads a `pom.xml` as written: nothing is inherited, interpolated or imported.
   `gradle_build.rs`, `gradle_settings.rs` and `gradle_version_catalog.rs` read the Gradle files. `gradle_tokens.rs`
   and `gradle_statements.rs` are the one reader of both DSLs, and `gradle_dependencies.rs` never guesses a
   coordinate. `gradle_build/managed_dependencies.rs` reads the versions that a build file sets for dependencies that
-  name none. `packages/contracts/sourceReader.ts` defines the rows of each file too. A build script is a manifest, so
-  the reader gives it no static check candidate. `packages/pipeline/inspections/securityStaticChecks.ts` still searches
-  it for passwords and keys. The Kotlin grammar never parses one, because the grammar ends the process at 512 string
-  templates that are open inside each other.
+  name none. `packages/contracts/sourceReaderManifests.ts` defines the rows of each file too. A build script is a
+  manifest, so the reader gives it no static check candidate.
+  `packages/pipeline/inspections/securityStaticChecks.ts` still searches it for passwords and keys. The Kotlin grammar
+  never parses one, because the grammar ends the process at 512 string templates that are open inside each other.
 - `package_manifests/dotnet_build_file.rs` reads a `.csproj`, a file that projects import and a `packages.config` as
   written, and `dotnet_solution.rs` lists the projects of a `.sln` or a `.slnx`. The pipeline works out the versions
   from these rows. `read_budget.rs` limits the rows of all build files together, because a limit for each file alone
@@ -242,32 +310,35 @@ opens sockets joins `Cargo.lock`.
   `databaseCalls.yml` the calls that run a query, `libraryTypes.yml` the class of an object that a library gives,
   `templates.yml` the calls that render a template, `requestCode.yml` the code that handles requests,
   `backgroundCode.yml` the code that runs on a queue, on a schedule or on a command line and `platformNames.yml` the
-  names of PHP itself. `php_syntax/rule_files/` has one struct for each file. C# rules are lists of full names in the
-  same way: `rules/csharp/repositoryMap.yml` for the routes, the jobs and the queries of the map and for the members,
-  casts and loops that the checks read, `rules/csharp/valueTypes.yml` for what a member of a type outside the repository
-  returns, `rules/performance/csharp/operations.yml` and `rules/security/csharp/operations.yml`.
-  `rules/security/text/dotnetRawHtml.yml` finds the output of a Razor or WebForms page that has no escape, as
-  `rawHtml.yml` beside it does for a Blade or a Twig template. `rules/performance/php/operations.yml` and
-  `rules/security/php/operations.yml` hold the checks, `rules/security/php/changingValues.yml` the calls and properties
-  whose value counts as fixed, and `rules/quality/php/functionStructure.yml` and
-  `rules/quality/csharp/functionStructure.yml` the limits of a function. Go and TypeScript use ast-grep's YAML. A
-  `typescript` rule covers TSX and JavaScript. A text rule can have a `fileFilter` with a pattern for the path and one
-  for the text, and it skips a file that matches neither. `unlessPath` clears a condition in a file whose path matches,
-  and `unlessText` takes the parts that its pattern matches out of the text before a condition looks at it. A Security
-  rule needs an `observation`, because the pipeline refuses a Security candidate without one.
+  names of PHP itself. `rules/ruby/` has the same seven files for Ruby. `untyped_languages/rule_files/` has one struct
+  for each file. The checks of both languages are in files of the same names too:
+  `rules/performance/php/operations.yml` and `rules/security/php/operations.yml` hold the checks,
+  `rules/security/php/changingValues.yml` the calls and properties whose value counts as fixed, and
+  `rules/quality/php/functionStructure.yml` the limits of a function. In Ruby's `functionStructure.yml`,
+  `nestsOnlyInFunctions` leaves out the blocks of a route file, a schema and a test. C# rules are lists of full names in
+  the same way: `rules/csharp/repositoryMap.yml` for the routes, the jobs and the queries of the map and for the
+  members, casts and loops that the checks read, `rules/csharp/valueTypes.yml` for what a member of a type outside the
+  repository returns, `rules/performance/csharp/operations.yml`, `rules/security/csharp/operations.yml` and
+  `rules/quality/csharp/functionStructure.yml`. `rules/security/text/dotnetRawHtml.yml` finds the output of a Razor or
+  WebForms page that has no escape, as `rawHtml.yml` beside it does for a Blade or a Twig template. Go and TypeScript
+  use ast-grep's YAML. A `typescript` rule covers TSX and JavaScript. A text rule can have a `fileFilter` with a pattern
+  for the path and one for the text, and it skips a file that matches neither. `unlessPath` clears a condition in a file
+  whose path matches, and `unlessText` takes the parts that its pattern matches out of the text before a condition looks
+  at it. A Security rule needs an `observation`, because the pipeline refuses a Security candidate without one.
   `rules/performance/typescript/workerQueue.yml` records both handlers, hours and concurrency when a shared worker
   dispatches between them. Its observation replaces the line's generic worker candidate. `src/rules.rs` embeds each file
   and pins a digest of them all. Its `to_rules_folder` names the folder of a kind, and its `parse_rule_file` reads one
   file by its path, as the operation and the function structure rules do.
 - `tests/golden/` holds the results of the TypeScript reader before this one on the TypeScript eval fixtures, and this
-  one's reviewed results on Go, Python, Rust, Java, Kotlin, PHP and C# fixtures. `tests/golden/parcel-tracker.txt` is
-  the Rust one, read from `evals/inspection-findings/repositories/parcel-tracker/tree`,
-  `tests/golden/order-fulfillment.txt` the Java and Kotlin one, `tests/golden/recipe-marketplace.txt` the PHP one and
-  `tests/golden/clinic-scheduling.txt` the C# one. `tests/fixtures/long-functions/` is the
-  one fixture the crate keeps itself, a Go module with a function past the line limit and a statement at the nesting
-  limit, because no Go eval fixture holds a quality candidate. `tests/go_rules.rs` runs each Go rule on a call it finds
-  and calls it ignores. `tests/rust_rules/` holds the Rust scenario tests, which read inline source strings as one batch
-  of a read does: `main.rs` names the modules, and `support.rs` holds the batch reader, the manifests and the check
+  one's reviewed results on Go, Python, Rust, Java, Kotlin, PHP, C# and Ruby fixtures. `tests/golden/parcel-tracker.txt`
+  is the Rust one, read from `evals/inspection-findings/repositories/parcel-tracker/tree`,
+  `tests/golden/order-fulfillment.txt` the Java and Kotlin one, `tests/golden/recipe-marketplace.txt` the PHP one,
+  `tests/golden/clinic-scheduling.txt` the C# one and `tests/golden/bike-rental.txt` the Ruby one.
+  `tests/fixtures/long-functions/` is the one fixture the crate keeps itself, a Go module with a function past the line
+  limit and a statement at the nesting limit, because no Go eval fixture holds a quality candidate.
+  `tests/go_rules.rs` runs each Go rule on a call it finds and calls it ignores. `tests/rust_rules/` holds the Rust
+  scenario tests, which read inline source strings as one batch of a read does: `main.rs` names the modules, and
+  `support.rs` holds the batch reader, the manifests and the check
   helpers. Its `to_manifest!` writes a package's manifest and its `read_library` reads a manifest with one library
   file. `symbols.rs` checks symbols and their lines, `modules.rs` the files that `mod` and `use` paths resolve to,
   `module_reexports.rs` the paths through a module that another file exports again, `calls.rs` the calls to other
@@ -282,11 +353,12 @@ opens sockets joins `Cargo.lock`.
   groups the files by what they check. Its `hostile_files.rs` reads crafted files that take minutes if a search has no
   limit. `tests/csharp_files/` does the same for C# files, pages and build files. Its `marked_checks.rs` compares the
   candidates of a file with the lines that the test's own text marks, and its `split_reads.rs` reads the parts of a
-  selection apart. All three read their files through `tests/common/file_reads.rs`.
-  `tests/common/check_lines.rs` writes a candidate on one line.
-  `tests/go_rules.rs` and `tests/rust_rules/main.rs` both include it with `#[path]`. `tests/common/mod.rs` writes a
-  request, runs the built binary and reads its result for `tests/binary.rs` and `tests/golden.rs`. A unit test in
-  `src/` that builds a resolver from paths and texts splits them with `to_selection` in `import_resolver.rs`.
+  selection apart. `tests/ruby_files/` does the same for Ruby, with the files that start with `security_` for the
+  Security checks. All four read their files through `tests/common/file_reads.rs`. `tests/common/check_lines.rs`
+  writes a candidate on one line. `tests/go_rules.rs` and `tests/rust_rules/main.rs` both include it with `#[path]`.
+  `tests/common/mod.rs` writes a request, runs the built binary and reads its result for `tests/binary.rs` and
+  `tests/golden.rs`. A unit test in `src/` that builds a resolver from paths and texts splits them with
+  `to_selection` in `import_resolver.rs`.
 
 ### Vue and Svelte
 

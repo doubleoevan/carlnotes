@@ -1,0 +1,14 @@
+<% provide :title, "Tours" %>
+
+<% @tours.each do |tour| %>
+  <h2><%= link_to tour.title, tour_path(tour) %></h2>
+  <p>Starts at <%= tour.station.name %></p>
+<% end %>
+
+<h2>Ratings of all tours</h2>
+<% @stars.each do |stars, count| %>
+  <p><%= stars %> stars: <%= count %></p>
+<% end %>
+<% @ratings.each do |rating| %>
+  <blockquote><%= rating.customer.name %>: <%= rating.text %></blockquote>
+<% end %>

@@ -1,4 +1,5 @@
-// check where a Rust or a PHP file declares the symbol that a report names, on the source reader's map of the file
+// check where a Rust, a PHP or a Ruby file declares the symbol that a report names, on the source reader's map of the
+// file
 import { expect, test } from "bun:test"
 import type { SourceReaderFile } from "@carlnotes/contracts/sourceReader"
 import { readSymbolRanges } from "./inspectionSymbolRanges"
@@ -100,4 +101,57 @@ test("a PHP class, interface, trait, enum, function and method is found under ea
 	]) {
 		expect(toSymbolRanges(methodName)).toEqual([[13, 17]])
 	}
+})
+
+test("a Ruby module, class and method is found under each form of its name", () => {
+	const billingLines = [
+		"module Billing",
+		"  # Adds up an invoice.",
+		"  class InvoiceTotals",
+		"    # the total of its lines",
+		"    def total",
+		"      lines.sum(&:cents)",
+		"    end",
+		"",
+		"    def paid? = total.zero?",
+		"  end",
+		"",
+		"  class Tax",
+		"    def self.total(cents)",
+		"      cents / 5",
+		"    end",
+		"  end",
+		"end",
+		"",
+		"class Admin::ReportsController",
+		"  def total",
+		"    Billing::Tax.total(100)",
+		"  end",
+		"end",
+		"",
+	]
+	const mapFiles = readTestMap(new Map([["lib/billing.rb", billingLines.join("\n")]])).files
+	const toSymbolRanges = createSymbolRangeReader(mapFiles[0])
+
+	// find a module and a class with its comment, with and without the modules in front
+	expect(toSymbolRanges("Billing")).toEqual([[1, 17]])
+	expect(["InvoiceTotals", "Billing::InvoiceTotals"].map(toSymbolRanges)).toEqual([[[2, 10]], [[2, 10]]])
+	expect(["ReportsController", "Admin::ReportsController"].map(toSymbolRanges)).toEqual([[[19, 23]], [[19, 23]]])
+
+	// find a method by its class, whichever sign stands between them
+	for (const methodName of ["Billing::InvoiceTotals#total", "InvoiceTotals#total", "InvoiceTotals.total"]) {
+		expect(toSymbolRanges(methodName)).toEqual([[4, 7]])
+	}
+	expect(toSymbolRanges("Tax.total")).toEqual([[13, 15]])
+	expect(toSymbolRanges("Admin::ReportsController#total")).toEqual([[20, 22]])
+
+	// find every method of a bare name, and find paid? with and without its question mark
+	for (const methodName of ["#total", "total"]) {
+		expect(toSymbolRanges(methodName)).toEqual([
+			[4, 7],
+			[13, 15],
+			[20, 22],
+		])
+	}
+	expect(["paid?", "InvoiceTotals#paid"].map(toSymbolRanges)).toEqual([[[9, 9]], [[9, 9]]])
 })

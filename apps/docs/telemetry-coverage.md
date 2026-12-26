@@ -69,6 +69,14 @@ parsed C#. A failed nuget.org request uses the registry retry counter. A persist
 retains the report. Keep NuGet package names, source lines, feed addresses and response bodies out of PostHog, spans,
 Sentry and logs.
 
+Ruby uses the same client events, worker outcomes and reader measurements and adds no event, span or metric. A selected
+file of Ruby code, a Gemfile or a gemspec adds the full-read reason `baseline` if the baseline lists no Ruby among its
+syntax languages, and a resumed pass follows the Python rules. An ERB, a Haml or a Slim template adds no reason, because
+the reader never counts it as parsed Ruby. A failed RubyGems.org request uses the registry retry counter. A persistent
+outage lowers package coverage and retains the report. The wait for the shared RubyGems.org slot counts in the stage's
+duration and in no retry counter. Keep gem names, source lines, server addresses and response bodies out of PostHog,
+spans, Sentry and logs.
+
 The placeholders for private package servers add no event, span or metric. A model request and its trace hold the
 placeholder alone. A finding keeps the real names in one encrypted column, so keep those names out of PostHog, spans,
 Sentry and logs too.
@@ -219,22 +227,28 @@ of the four kinds. The tree holds its own project files, so `upgrades` needs no 
 file's usings and its file-scoped namespace once and repeats the types below them. A namespace with a block repeats with
 its types. A page and a project file stay as written, and the last copy is finished.
 
-For every language together, run it on `evals/inspection-findings/repositories`, which holds the fixture repositories of
-each language with full support. At 345 MB that tree is about 63,000 small files, 40% more than the PHP tree's. Measure
-it after a change to the reader and after each new language, even if each language alone has headroom.
+For a Ruby measurement, run the same command on `evals/inspection-findings/repositories/bike-rental/tree` for each of
+the four kinds. The tree holds its own `Gemfile`, so `upgrades` needs no temporary tree. The benchmark repeats each Ruby
+file whole, because Ruby code has no imports that a file may write only once. A `Gemfile`, a gemspec, a template and a
+file with data after `__END__` stay as written, and the last copy is finished.
 
-On 2026-12-24 two slots read the five trees at 345 MB three times for each kind. The runs used the worker image, a fresh
-8 GiB container for each kind, no network and amd64 emulation on an Apple silicon Mac that other work also loaded. The
-rows of C# and of every language together are from the Linux reader with C# support, and the other rows are from the
-reader before it. C#'s rows for Performance and Security are from its final version, which was measured on 2026-12-25.
-Each value is the highest of the three runs. Every run met every limit, and no run left a measurement out.
+For every language together, run it on `evals/inspection-findings/repositories`, which holds the fixture repositories of
+each language with full support. At 345 MB that tree is 60,000 to 68,000 small files, about 50% more than the PHP
+tree's, and the Ruby tree is 67,000 to 82,000. Measure it after a change to the reader and after each new language, even
+if each language alone has headroom.
+
+On 2026-12-24 and 2026-12-25 two slots read the six trees at 345 MB three times for each kind. The runs used the worker
+image, a fresh 8 GiB container for each kind, no network and amd64 emulation on an Apple silicon Mac that other work
+also loaded. The rows of Ruby and of every language together are from the Linux reader with Ruby support, C#'s are from
+the reader with C# support, and the other rows are from the reader before that. Each value is the highest of the three
+runs. No run left a measurement out, and every run met every limit. One kind of the Ruby tree took more than 45 s.
 
 ```text
 Tree             Kind          Files    Time  Reader tree  Reader binary  Static check child  Container  Highest share
-Every language   Performance  62,730  42.9 s     374.2 MB       293.3 MB       in the worker   3,242 MB          0.476
-Every language   Security     63,000  33.3 s     373.3 MB       290.3 MB    192.7 MB, 20.3 s   3,016 MB          0.464
-Every language   Quality      63,794  34.4 s     368.3 MB       285.3 MB     351.2 MB, 9.3 s   3,561 MB          0.457
-Every language   Tech Stack   56,225  44.1 s     383.1 MB       299.8 MB                none   3,415 MB          0.489
+Every language   Performance  65,462  40.8 s     323.5 MB       240.7 MB       in the worker   3,011 MB          0.453
+Every language   Security     67,392  33.6 s     323.4 MB       241.4 MB    203.7 MB, 24.3 s   2,846 MB          0.402
+Every language   Quality      68,068  32.5 s     313.1 MB       230.4 MB     353.8 MB, 9.8 s   3,420 MB          0.439
+Every language   Tech Stack   59,940  35.2 s     334.7 MB       251.3 MB                none   3,546 MB          0.416
 Rust             Performance  30,290  31.2 s     240.5 MB       158.2 MB       in the worker   2,928 MB          0.346
 Rust             Security     29,175  23.8 s     237.3 MB       155.3 MB    202.6 MB, 21.6 s   2,710 MB          0.315
 Rust             Quality      31,347  26.6 s     242.5 MB       160.3 MB     321.4 MB, 6.4 s   3,428 MB          0.399
@@ -251,23 +265,33 @@ C#               Performance  34,770  39.2 s     375.4 MB       292.5 MB       i
 C#               Security     34,916  34.7 s     389.9 MB       307.8 MB    167.3 MB, 17.5 s   2,752 MB          0.484
 C#               Quality      36,000  37.6 s     367.3 MB       284.5 MB     325.1 MB, 7.1 s   2,683 MB          0.456
 C#               Tech Stack   32,994  40.8 s     378.3 MB       295.2 MB                none   3,877 MB          0.470
+Ruby             Performance  67,470  46.0 s     340.4 MB       259.7 MB       in the worker   3,564 MB          0.511
+Ruby             Security     79,820  44.7 s     375.9 MB       300.9 MB    193.4 MB, 30.4 s   3,060 MB          0.496
+Ruby             Quality      81,740  41.7 s     338.8 MB       255.8 MB    364.8 MB, 13.3 s   3,785 MB          0.463
+Ruby             Tech Stack   73,868  42.5 s     346.2 MB       263.7 MB                none   4,073 MB          0.474
 ```
 
 The goal for the time is 45 s, half of what production allows a read, and up to 50 s is accepted while other work loads
 the Mac. The reader tree and the static check child have to stay below 402.7 MB each and the container below 4,295 MB.
-Quality's clone search child peaked at 257.4 MB for 11.3 s, and every snapshot child stayed under 185 MB.
+Quality's clone search child peaked at 257.4 MB for at most 12.9 s, and every snapshot child stayed under 185 MB.
+
+**Ruby's Performance read took 46.0 s, over the goal.** The Ruby tree has the most files, symbols and source calls. The
+time counts from the start of a slot's reader until its result arrives. The first slot took 35.9 s. The second one took
+about ten seconds more, because it waits while the worker reads the first slot's result and hides the secrets in its
+files.
 
 Each read parsed and mapped every file and did the work below. "Kept" counts the candidates that the static checks kept.
-For Tech Stack it counts the npm, Go, Python and NuGet packages that the build files declare. The version of a crate and
-of a Composer package needs `Cargo.lock` or `composer.lock`, which the benchmark leaves out, and a Java or Kotlin
-package's needs Maven Central. The unresolved imports are packages that two of the fixtures import and declare nowhere.
+For Tech Stack it counts the npm, Go, Python and NuGet packages that the build files declare. The version of a crate, of
+a Composer package and of a gem needs `Cargo.lock`, `composer.lock` or `Gemfile.lock`, which the benchmark leaves out,
+and a Java or Kotlin package's needs Maven Central. The unresolved imports are packages that two of the fixtures import
+and declare nowhere.
 
 ```text
 Tree             Kind               Bytes    Symbols  Imports  Unresolved  Source calls  Package calls  Candidates   Kept
-Every language   Performance  346,985,300  1,260,210   72,080         850       294,440              0     118,490    500
-Every language   Security     346,584,672  1,267,056   71,568         840       304,584              0      75,264  2,336
-Every language   Quality      345,535,692  1,259,514   71,142         835       302,771         25,217      13,360  2,159
-Every language   Tech Stack   346,327,316  1,282,449   71,795         865       299,636        895,967           0  7,439
+Every language   Performance  345,897,800  1,278,568   75,970         710       348,610              0     134,900    600
+Every language   Security     346,630,752  1,317,456   77,616         720       369,792              0      73,872  2,288
+Every language   Quality      345,245,901  1,308,307   77,077         715       367,224         22,594      13,728  2,159
+Every language   Tech Stack   345,268,460  1,332,592   77,848         740       363,340      1,049,616           0  7,844
 Rust             Performance  345,246,585  1,068,305   40,775           0       161,935              0      74,560    300
 Rust             Security     345,179,928  1,070,139   40,845           0       162,213              0     112,032  2,000
 Rust             Quality      345,226,833  1,064,637   40,635           0       161,379         59,211      18,576  2,065
@@ -284,9 +308,13 @@ C#               Performance  345,396,640  1,182,180   56,730           0       
 C#               Security     345,108,540  1,185,940   55,986           0        77,056              0      39,130  2,000
 C#               Quality      345,265,200  1,182,000   55,800           0        76,800              0       9,600  1,164
 C#               Tech Stack   345,276,711  1,184,118   56,212           0        78,208        994,097           0  3,055
+Ruby             Performance  345,090,366  1,610,976  105,876           0       665,358              0     225,246    400
+Ruby             Security     345,242,376  1,925,504  127,712           0       826,444              0      79,820  2,000
+Ruby             Quality      345,111,160  1,912,960  126,880           0       821,060              0      19,520  1,159
+Ruby             Tech Stack   345,217,716  1,943,104  127,704           0       802,532      2,386,312           0      0
 ```
 
-Sixteen earlier runs missed a limit and stay on record.
+These earlier runs missed a limit and stay on record.
 
 - Performance's reader tree held 416.2 MB, a share of 0.517, until each map entry took fewer bytes in the reader.
 - Quality's static check child held 406.4 MB, a share of 0.505, until its request left out the symbols of Java and
@@ -297,7 +325,7 @@ Sixteen earlier runs missed a limit and stay on record.
 - Performance took 45.6 s, a share of 0.507, until the reader found a package's folders by name and stopped walking
   Java and Kotlin files for job submissions that it can never read there.
 - Tech Stack stopped with the reason `memory`, because its result text was longer than its source. The reader now
-  groups repeated package uses, and a result may be twice as long as its source up to 345,000,000 bytes.
+  groups repeated package uses, and a result may be four times as long as its source up to 345,000,000 bytes.
 - With every language together, Performance's reader tree held 419.4 MB, a share of 0.521. The reader then compiled one
   TypeScript check's pattern for 27.6 MB less, shared the texts of its candidates and dropped what only Rust and Go
   files need.
@@ -305,27 +333,36 @@ Sixteen earlier runs missed a limit and stay on record.
   and the garbage of each step was collected before the next one.
 - With PHP in that tree and mimalloc for the whole reader, Performance's reader tree held 429.7 MB, a share of 0.534.
   So only the parser takes its memory from mimalloc.
-- For C#, Tech Stack's reader tree held 407.2 MB, a share of 0.506, until the reader's lists took only the room that they
-  need and its link step ran on a thread of its own.
+- For C#, Tech Stack's reader tree held 407.2 MB, a share of 0.506, until the reader's lists took only the room that
+  they need and its link step ran on a thread of its own.
 - Performance took 45.1 s to 47.0 s for C# in five runs and 55.7 s for every language together, and Tech Stack took 48.2
   s for every language together, while other programs also loaded the Mac. The second slot waits while the first one
   hides the secrets in its files from the model. That search looks for the name of a secret first.
+- Ruby's first reader missed limits in each of its 12 runs. The reader tree held up to 485.1 MB for Performance, 607.1
+  MB for Security, 476.8 MB for Quality and 513.0 MB for Tech Stack, and the first two and Tech Stack took 51.7 s, 53.6
+  s and 56.8 s. Smaller lists in the link step gave 414.4 to 440.4 MB. The reader now packs each finished PHP, Ruby, C#,
+  Java and Kotlin file into one short run of bytes, and links PHP and Ruby files on two threads. That gave 338.8 to
+  375.9 MB and at most 46.0 s.
+- With that reader the container held 5,519 MB for Tech Stack, until the worker joined 2.4 million uses of gems to their
+  declarations with no new list for each use.
+- The container then held 4,861 MB for Quality, until the worker collected the garbage of the check child's request
+  before it sent the request. That gave 3,785 MB.
 
-The other languages lost nothing. The reader with PHP support and the one with C# gave the same result for this
-repository's 10,167 committed text files of up to 1 MB in every kind. On 107 public repositories in PHP, Java, Kotlin
-and other languages the new reader finds one more raw HTML line and two more AI calls, and it lists more names of a file
-that uses packages over 200 times. At 345 MB of this repository's files they took 10.1 s and 10.2 s on macOS, and the
-reader binary's peak was 100 MB and 106 MB.
+The other languages lost nothing. The reader with C#, Vue and Svelte and the one with Ruby gave the same result for this
+repository's 11,376 committed text files of up to 1 MB in every kind, and for 345 MB of PHP code for Performance and
+Tech Stack. In PHP a query text that grows in a branch gives a `rawQuery` line now. At 345 MB of this repository's
+files both took about 22 s on macOS, and the reader binary's peak was 165 MB and 153 MB.
 
 The next Inspection compares against the read evidence, which is packed and encrypted. For the 345 MB Java and Kotlin
 tree it took 36.1 MB for Performance, 36.3 MB for Security, 36.3 MB for Quality and 35.6 MB for Tech Stack. It stored no
 source call, because every call in the tree names the file that declares its method or function. The PHP tree took 29.4
 to 30.5 MB with at most 1,782 stored calls, which go through a Laravel facade. The C# tree took 26.2 to 26.5 MB and
-stored no call. With every language together it took 31.9 to 32.4 MB with at most 1,730 stored calls. This repository's
-TypeScript at the same size took 27.8 MB with 7,624 stored calls. The Java and Kotlin source of React Native, Expo and
-their community modules, 11,493,526 bytes in 3,026 files, took 1.4 MB, which is 42 MB for 345 MB. Composer's own PHP
-code, 2,418,402 bytes in 614 files, took 0.22 MB, which is 32 MB for 345 MB. Symbols take the most space: Java and
-Kotlin hold more than twice as many bytes of symbols as TypeScript of the same size.
+stored no call. The Ruby tree took 36.4 to 43.3 MB and stored no call. It holds 1.6 to 1.9 million symbols, the most of
+all. With every language together it took 32.6 to 33.5 MB with at most 1,480 stored calls. This repository's TypeScript
+at the same size took 27.8 MB with 7,624 stored calls. The Java and Kotlin source of React Native, Expo and their
+community modules, 11,493,526 bytes in 3,026 files, took 1.4 MB, which is 42 MB for 345 MB. Composer's own PHP code,
+2,418,402 bytes in 614 files, took 0.22 MB, which is 32 MB for 345 MB. Symbols take the most space: Java and Kotlin hold
+more than twice as many bytes of symbols as TypeScript of the same size.
 
 A read that fails is split until only the files that fail alone are left. One Performance slot read the C# tree in the
 same container, once with one file that fails at once in every batch that holds it:

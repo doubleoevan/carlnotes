@@ -1,19 +1,17 @@
 //! Reads the calls of a PHP file and the properties that the code reads.
 
-use tree_sitter::Node;
-
 use super::declarations::is_name_kind;
 use super::format_arguments::FORMATTING_FUNCTIONS;
 use super::keyword_calls::PRINTING_FUNCTIONS;
 use super::{ChildReading, OpenNode, PhpReader};
-use crate::php_syntax::facts::{
-    CONSTANT_EXPRESSION, EMPTY_LIST, FactId, MAXIMUM_LIST_VALUES, NO_FACT, PhpConstant, PhpExpression,
-    UNKNOWN_EXPRESSION,
-};
 use crate::php_syntax::node_kinds::{PhpKind, to_php_kind};
-use crate::php_syntax::written_names::{NAME_SEPARATOR, NameKind, holds_any_word, is_method_name};
+use crate::php_syntax::written_names::{NAME_SEPARATOR, NameKind, is_method_name};
 use crate::read_result::to_line_number;
 use crate::syntax_tree::{list_syntax_children, to_line};
+use crate::untyped_languages::facts::{
+    CONSTANT_EXPRESSION, ConstantFact, EMPTY_LIST, Expression, FactId, MAXIMUM_LIST_VALUES, NO_FACT, UNKNOWN_EXPRESSION,
+};
+use crate::untyped_languages::name_words::holds_any_word;
 
 /// Limits the arguments that a call keeps. The arguments past the limit count as one unknown value.
 const MAXIMUM_ARGUMENTS: usize = 64;
@@ -96,7 +94,7 @@ impl<'source, 'tree> PhpReader<'source, 'tree> {
                     return UNKNOWN_EXPRESSION;
                 }
                 (
-                    PhpExpression::New {
+                    Expression::New {
                         class_value,
                         argument_list,
                     },
@@ -132,7 +130,7 @@ impl<'source, 'tree> PhpReader<'source, 'tree> {
                     return UNKNOWN_EXPRESSION;
                 }
                 let method_name_id = self.fact_builder.intern(method_name);
-                let call_expression = PhpExpression::Call {
+                let call_expression = Expression::Call {
                     object_value,
                     method_name: method_name_id,
                     argument_list,
@@ -147,7 +145,9 @@ impl<'source, 'tree> PhpReader<'source, 'tree> {
         }
 
         // write down the call, and list one that counts for every file
-        let call_value = self.add_call(call_expression, name_node);
+        let call_value = self
+            .fact_builder
+            .add_call(call_expression, to_line_number(to_line(name_node)));
         if self.is_declaring_call(call_expression, self.node_text(name_node)) {
             self.fact_builder.file_facts.declaring_calls.push(call_value);
         }
@@ -156,8 +156,8 @@ impl<'source, 'tree> PhpReader<'source, 'tree> {
 
     /// Says whether a call counts for every file: a call of a declaring method, or of a parent's constructor with the
     /// class that the type works with.
-    fn is_declaring_call(&self, call_expression: PhpExpression, method_name: &str) -> bool {
-        let PhpExpression::Call {
+    fn is_declaring_call(&self, call_expression: Expression, method_name: &str) -> bool {
+        let Expression::Call {
             object_value,
             argument_list,
             ..
@@ -171,42 +171,16 @@ impl<'source, 'tree> PhpReader<'source, 'tree> {
 
         // count a constructor only if it calls its parent's
         let object_expression = self.fact_builder.file_facts.expression(object_value);
-        matches!(object_expression, PhpExpression::ParentClass(_)) && self.holds_class_or_closure(argument_list)
+        matches!(object_expression, Expression::ParentClass(_))
+            && self.fact_builder.holds_class_or_closure(argument_list)
     }
 
     /// Says whether a call says something even on an unknown object: as a limit, by its name or through its arguments.
     fn should_keep_call_on_unknown_object(&self, method_name: &str, argument_list: FactId) -> bool {
         is_method_name(method_name, &LIMITING_METHODS)
             || holds_any_word(method_name, &SAFE_QUERY_WORDS)
-            || self.holds_class_or_closure(argument_list)
-            || self.holds_query_text(argument_list)
-    }
-
-    /// Says whether an argument names a class or holds a closure. Such a call says something about its result or its
-    /// closure even on an unknown object, as `$container->get(Order::class)` does.
-    fn holds_class_or_closure(&self, argument_list: FactId) -> bool {
-        let file_facts = &self.fact_builder.file_facts;
-        file_facts.list_values(argument_list).iter().any(|argument_value| {
-            matches!(
-                file_facts.expression(*argument_value),
-                PhpExpression::ClassName(_) | PhpExpression::Closure(_)
-            )
-        })
-    }
-
-    /// Says whether an argument is the text of a query. Such a call reaches a database even on an unknown object, as
-    /// `$connection->query("SELECT ...")` does.
-    fn holds_query_text(&self, argument_list: FactId) -> bool {
-        let file_facts = &self.fact_builder.file_facts;
-        let is_query =
-            |argument_value: &FactId| matches!(file_facts.expression(*argument_value), PhpExpression::Query { .. });
-
-        // look into each value of a text that depends on a condition
-        let mut argument_values = file_facts.list_values(argument_list).iter();
-        argument_values.any(|argument_value| match file_facts.expression(*argument_value) {
-            PhpExpression::Choice(choice_list) => file_facts.list_values(choice_list).iter().any(is_query),
-            _ => is_query(argument_value),
-        })
+            || self.fact_builder.holds_class_or_closure(argument_list)
+            || self.fact_builder.holds_query_text(argument_list)
     }
 
     /// Reads the call of a function.
@@ -251,12 +225,14 @@ impl<'source, 'tree> PhpReader<'source, 'tree> {
         };
 
         // write down any other call
-        let call_expression = PhpExpression::FunctionCall {
+        let call_expression = Expression::FunctionCall {
             function_name: name_ids.name_id,
             namespace_name: name_ids.namespace_id,
             argument_list: kept_arguments,
         };
-        let call_value = self.add_call(call_expression, function_child.node);
+        let call_value = self
+            .fact_builder
+            .add_call(call_expression, to_line_number(to_line(function_child.node)));
 
         // list `class_alias` for every file, and read the arguments that some functions write into
         if function_name == "class_alias" {
@@ -274,21 +250,6 @@ impl<'source, 'tree> PhpReader<'source, 'tree> {
         self.find_returned_value(&function_name, argument_list)
             .or_else(|| self.find_json_value(&function_name, arguments_child, call_value))
             .unwrap_or(call_value)
-    }
-
-    /// Writes down a call with its operation and tells its closures that the call receives them.
-    pub(super) fn add_call(&mut self, call_expression: PhpExpression, name_node: Node<'tree>) -> FactId {
-        let call_value = self.fact_builder.add_expression(call_expression);
-        self.fact_builder
-            .add_operation(call_value, to_line_number(to_line(name_node)));
-        let (PhpExpression::Call { argument_list, .. }
-        | PhpExpression::FunctionCall { argument_list, .. }
-        | PhpExpression::New { argument_list, .. }) = call_expression
-        else {
-            return call_value;
-        };
-        self.fact_builder.set_closure_call(argument_list, call_value);
-        call_value
     }
 
     /// Returns the array that `compact('orders', 'total')` builds from the variables of those names.
@@ -313,7 +274,7 @@ impl<'source, 'tree> PhpReader<'source, 'tree> {
                 variable_value.unwrap_or(UNKNOWN_EXPRESSION),
             ]);
         }
-        self.add_array(&array_items)
+        self.fact_builder.add_array(&array_items)
     }
 
     /// Reads the constant that `define('ABSPATH', __DIR__ . '/')` declares.
@@ -321,8 +282,8 @@ impl<'source, 'tree> PhpReader<'source, 'tree> {
         let [name_value, constant_value, ..] = *self.fact_builder.file_facts.list_values(argument_list) else {
             return;
         };
-        if let PhpExpression::Text(text_id) = self.fact_builder.file_facts.expression(name_value) {
-            self.fact_builder.file_facts.constants.push(PhpConstant {
+        if let Expression::Text(text_id) = self.fact_builder.file_facts.expression(name_value) {
+            self.fact_builder.file_facts.constants.push(ConstantFact {
                 name: text_id,
                 owner: NO_FACT,
                 value: constant_value,
@@ -356,7 +317,7 @@ impl<'source, 'tree> PhpReader<'source, 'tree> {
             return CONSTANT_EXPRESSION;
         }
         let property_name_id = self.fact_builder.intern(property_name);
-        let property_value = self.fact_builder.add_expression(PhpExpression::Property {
+        let property_value = self.fact_builder.add_expression(Expression::Property {
             object_value,
             property_name: property_name_id,
         });
@@ -365,7 +326,7 @@ impl<'source, 'tree> PhpReader<'source, 'tree> {
         // one of its own relations once
         let is_own_object = matches!(
             self.fact_builder.file_facts.expression(object_value),
-            PhpExpression::OwnObject(_)
+            Expression::OwnObject(_)
         );
         let is_in_context = !is_own_object && self.fact_builder.current_context != NO_FACT;
         let is_api_resource = self

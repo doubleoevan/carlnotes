@@ -3,7 +3,8 @@
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import { type LineRange, toShownLines } from "@carlnotes/contracts/inspectionFindings"
 import type { InspectionFindingType } from "@carlnotes/contracts/inspections"
-import { findSecretValues, toRedactedSecret } from "../inspections/secretValues"
+import { isPlainWordSecret } from "../inspections/namedSecrets"
+import { findSecretValues, maskPlainWords, toRedactedSecret } from "../inspections/secretValues"
 
 // a shown line keeps at most this many characters
 const MAX_SOURCE_LINE_CHARS = 200
@@ -93,8 +94,10 @@ function toRedactedSourceLines({
 	const secretValues = [...secretLiterals, ...findSecretValues(fileText, filePath)]
 
 	// each line of each value with the whole value's redacted form, the longest first, so a value inside another never
-	// leaves part of the longer one
+	// leaves part of the longer one. a value that is a word counts only where it is no part of a longer word
+	const plainWords = secretValues.filter(isPlainWordSecret)
 	const lineRedactions = secretValues
+		.filter((secretValue) => !isPlainWordSecret(secretValue))
 		.flatMap((secretValue) =>
 			secretValue
 				.split(/\r?\n/)
@@ -103,10 +106,11 @@ function toRedactedSourceLines({
 				.map((valueLine) => ({ valueLine, redactedValue: toRedactedSecret(secretValue) })),
 		)
 		.sort((firstRedaction, secondRedaction) => secondRedaction.valueLine.length - firstRedaction.valueLine.length)
-	return sourceLines.map((sourceLine) =>
-		lineRedactions.reduce(
+	return sourceLines.map((sourceLine) => {
+		const lineWithoutCredentials = lineRedactions.reduce(
 			(redactedLine, { valueLine, redactedValue }) => redactedLine.split(valueLine).join(redactedValue),
 			sourceLine,
-		),
-	)
+		)
+		return maskPlainWords(lineWithoutCredentials, plainWords)
+	})
 }

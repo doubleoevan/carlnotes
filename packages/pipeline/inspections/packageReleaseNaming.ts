@@ -1,5 +1,7 @@
 // decide how a repository's tags and changelog name one package's versions, by the rule of the package's ecosystem
 
+import { toVersionHeadings } from "./gemChangelogHeadings"
+import { NEWEST_COMMIT, readGemReleaseTags } from "./gemReleaseTags"
 import { readArtifactReleaseTags } from "./mavenReleaseTags"
 import { readNugetReleaseTags } from "./nugetReleaseTags"
 import type { PackageReleaseEvidence } from "./packageReleaseEvidence"
@@ -12,6 +14,8 @@ export type ReleaseNaming = {
 	// the version that a tag names, or an empty string for another package's tag
 	toTagVersion: (tagName: string) => string
 	toHeadingVersion: (headingVersionText: string) => string
+	// turns the headings that name a version into Markdown, for a gem's changelog in another form
+	toVersionHeadings?: (changelogText: string) => string
 	// the tag of the latest release. the changelog is read at the tag if the release notes leave a version out
 	latestTagName: string
 	// a crate's folder at the latest tag. crates.io names no folder, so the manifests at the tag place the crate
@@ -29,7 +33,7 @@ export async function toReleaseNaming(options: SharedEvidenceOptions): Promise<R
 	if (upstream.ecosystem === "go") {
 		return toGoReleaseNaming(releaseEvidence, upstream, sharedReleases)
 	}
-	// the naming of a crate, a Maven artifact and a NuGet package can need reads
+	// the naming of a crate, a Maven artifact, a NuGet package and a gem can need reads
 	if (upstream.ecosystem === "cargo") {
 		return toCrateReleaseNaming(options)
 	}
@@ -39,6 +43,9 @@ export async function toReleaseNaming(options: SharedEvidenceOptions): Promise<R
 	// find the tags of a NuGet package by its name, its commits and its changelog
 	if (upstream.ecosystem === "nuget") {
 		return toNugetReleaseNaming(options)
+	}
+	if (upstream.ecosystem === "rubygems") {
+		return toGemReleaseNaming(options)
 	}
 	// name the releases of a Composer package by its versions alone
 	if (upstream.ecosystem === "composer") {
@@ -151,6 +158,33 @@ async function toNugetReleaseNaming({
 		latestTagName: latestTagName || (changelog?.commitOrTag ?? ""),
 		isChangelogShared: !changelog && !hasPlainTags,
 		packageCoverageReason: hasFailedRead ? "Couldn’t read the commit of every release tag." : undefined,
+	}
+}
+
+// one repository can hold several gems. a tag or a changelog counts only with evidence that names this gem
+async function toGemReleaseNaming({
+	releaseEvidence: { packageMetadataByVersion },
+	upstream: { packageName, changelog, linkedTagName },
+	reader: repositoryReader,
+	repository,
+}: SharedEvidenceOptions): Promise<ReleaseNaming> {
+	const { toTagVersion, toListedVersion, hasPlainTags, hasFailedRead } = await readGemReleaseTags({
+		reader: repositoryReader,
+		repository,
+		gemName: packageName,
+		listedVersions: Object.keys(packageMetadataByVersion),
+		linkedTagName,
+	})
+
+	// a changelog that the gem does not link is read at the tag that it links or at the newest commit
+	return {
+		toTagVersion,
+		toHeadingVersion: toListedVersion,
+		toVersionHeadings: (changelogText) =>
+			toVersionHeadings(changelogText, [packageName, repository.githubName, repository.githubOwner]),
+		latestTagName: changelog?.commitOrTag ?? linkedTagName ?? NEWEST_COMMIT,
+		isChangelogShared: !changelog && !hasPlainTags,
+		packageCoverageReason: hasFailedRead ? "Couldn’t read the gemspec at the root of the repository." : undefined,
 	}
 }
 

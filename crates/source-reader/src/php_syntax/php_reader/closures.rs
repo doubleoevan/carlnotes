@@ -1,8 +1,8 @@
 //! Reads the closures of a PHP file and the variables that they share with the code around them.
 
 use super::{ChildReading, OpenFunction, PhpReader};
-use crate::php_syntax::facts::{ContextKind, FactId, PhpExpression, UNKNOWN_EXPRESSION};
 use crate::php_syntax::node_kinds::{PhpKind, to_php_kind};
+use crate::untyped_languages::facts::{ContextKind, Expression, FactId, UNKNOWN_EXPRESSION};
 
 impl<'tree> PhpReader<'_, 'tree> {
     /// Enters a closure. A closure of one expression reads every variable of the code around it.
@@ -24,16 +24,16 @@ impl<'tree> PhpReader<'_, 'tree> {
         }
 
         // go on with the variables around the closure. the ones that it takes by reference can hold its last values
-        for (variable_name, last_value) in self.scoped_variables.close_scope() {
-            self.join_last_value(variable_name, last_value);
-        }
+        let last_values = self.scoped_variables.close_scope();
+        self.scoped_variables
+            .join_last_values(&mut self.fact_builder, last_values);
 
         // return the closure by the index of its context
         let Some(open_function) = self.open_functions.pop() else {
             return UNKNOWN_EXPRESSION;
         };
         self.fact_builder
-            .add_expression(PhpExpression::Closure(open_function.closure_id))
+            .add_expression(Expression::Closure(open_function.closure_id))
     }
 
     /// Gives a closure the variables that it takes from the code around it.
@@ -46,11 +46,13 @@ impl<'tree> PhpReader<'_, 'tree> {
             };
 
             // give the closure's variable the value of the one outside
-            if let Some(variable_node) =
-                variable_node.filter(|syntax_node| to_php_kind(*syntax_node) == PhpKind::Variable)
-            {
+            let is_variable = variable_node.is_some_and(|syntax_node| to_php_kind(syntax_node) == PhpKind::Variable);
+            if let Some(variable_node) = variable_node.filter(|_| is_variable) {
                 let variable_name = self.to_variable_name(variable_node);
-                let captured_value = self.scoped_variables.find_captured_variable(variable_name);
+                let captured_value = self
+                    .scoped_variables
+                    .find_captured_variable(variable_name)
+                    .unwrap_or(UNKNOWN_EXPRESSION);
                 self.scoped_variables.set_variable(variable_name, captured_value);
 
                 // share a reference, because the outer code gets what the closure leaves in the variable

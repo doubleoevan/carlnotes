@@ -1,0 +1,735 @@
+# names the Ruby models, queries, rows and lists that the repository map of every inspection kind reads, and the calls
+# that return a path. the Performance checks also read from here which rows a value holds. databaseCalls.yml names the
+# calls that run a query, libraryTypes.yml the class of an object that a library gives, requestCode.yml the code that
+# handles requests, backgroundCode.yml the code that runs outside a request and platformNames.yml the names of Ruby itself.
+# a method counts only on a value of a listed type
+
+# a class that extends or includes one of these is a model. an object of it is a database row
+modelTypes:
+  - ActiveRecord::Base
+  - ApplicationRecord
+  - Sequel::Model
+  - Mongoid::Document
+  # the models of gems that most applications use as they are
+  - ActionText::RichText
+  - ActiveStorage::Attachment
+  - ActiveStorage::Blob
+  - ActsAsTaggableOn::Tag
+  - ActsAsTaggableOn::Tagging
+  - Doorkeeper::AccessToken
+  - Doorkeeper::Application
+  - PaperTrail::Version
+# a call of one of these in the body of a model declares a relation to one row or to many rows
+oneRelationMethods:
+  - belongs_to
+  - embedded_in
+  - embeds_one
+  - has_one
+  - has_one_attached
+  - has_rich_text
+  - many_to_one
+  - one_to_one
+manyRelationMethods:
+  - embeds_many
+  - has_and_belongs_to_many
+  - has_many
+  - has_many_attached
+  - many_to_many
+  - one_to_many
+
+# a value of one of these types is a query, a collection of models or a list
+queryTypes:
+  - ActiveRecord::Relation
+  - ActiveRecord::AssociationRelation
+  - Mongoid::Criteria
+  - Sequel::Dataset
+  # a relation of ROM is a query for the rows of its table
+  - ROM::Relation
+  - Hanami::DB::Relation
+modelCollectionTypes: [ActiveRecord::Associations::CollectionProxy]
+collectionTypes:
+  - Array
+  - Enumerable
+  - Enumerator
+  - Enumerator::Lazy
+  - Set
+  - ActiveRecord::Associations::CollectionProxy
+
+# what a method of a query or of a model's class returns. a method in no list keeps a query, and it starts none on the
+# class of a model. Rails gives a query the methods of a list too, which read its rows
+queryMethods:
+  keepsQuery:
+    - accessible_by
+    - add_graph_aliases
+    - all
+    - all_of
+    - and
+    - annotate
+    - any_in
+    - any_of
+    - asc
+    - ascending
+    - associated
+    - association_join
+    - association_left_join
+    - batch_size
+    - between
+    - by_pk
+    - collation
+    - combine
+    - comment
+    - create_with
+    - cross_join
+    - dataset
+    - desc
+    - descending
+    - discarded
+    - distinct
+    - elem_match
+    - except
+    - exclude
+    - exclude_having
+    - excluding
+    - extending
+    - for_update
+    - friendly
+    - from
+    - from_self
+    - full_join
+    - graph
+    - group
+    - group_and_count
+    - group_append
+    - gt
+    - gte
+    - having
+    - hint
+    - in
+    - in_order_of
+    - inner_join
+    - invert
+    - invert_where
+    - join
+    - join_table
+    - joins
+    - kept
+    - left_join
+    - left_joins
+    - left_outer_join
+    - left_outer_joins
+    - lock
+    - lock_style
+    - lt
+    - lte
+    - max_time_ms
+    - merge
+    - missing
+    - naked
+    - ne
+    - near
+    - nin
+    - no_timeout
+    - none
+    - none_of
+    - nor
+    - not
+    - nowait
+    - offset
+    - only
+    - only_deleted
+    - optimizer_hints
+    - or
+    - order
+    - order_append
+    - order_by
+    - order_more
+    - order_prepend
+    - qualify
+    - ransack
+    - readonly
+    - references
+    - regroup
+    - reorder
+    - reselect
+    - result
+    - returning
+    - reverse_order
+    - rewhere
+    - right_join
+    - roots
+    - select
+    - select_all
+    - select_append
+    - select_group
+    - select_more
+    - select_prepend
+    - server
+    - skip
+    - skip_locked
+    - strict_loading
+    - tagged_with
+    - text_search
+    - undiscarded
+    - unfiltered
+    - ungraphed
+    - ungrouped
+    - union
+    - unlimited
+    - unordered
+    - unscope
+    - unscoped
+    - where
+    - with
+    - with_deleted
+    - with_discarded
+    - with_recursive
+    - with_size
+    - with_sql
+    - with_type
+    - without
+    - without_deleted
+  # `with_attached_photo` and `with_rich_text_body` load relations too. the reader knows them by the start of their names
+  # the reader writes `loadMissing` for what a `Preloader` loads
+  loadsRelations: [eager, eager_graph, eager_load, includes, loadMissing, preload]
+  # the pages of Kaminari and of will_paginate have a limit too
+  limitsRows: [limit, padding, page, paginate, per, per_page]
+  # each of these reads every row
+  returnsRows:
+    - compact
+    - compact_blank
+    - drop
+    - drop_while
+    - each
+    - each_entry
+    - each_with_index
+    - entries
+    - find_all
+    - find_by_sql
+    - including
+    - lazy
+    - load
+    - load_async
+    - presence
+    - records
+    - reject
+    - reload
+    - reverse
+    - reverse_each
+    - rotate
+    - shuffle
+    - slice
+    - sort
+    - sort_by
+    - take_while
+    - to_a
+    - to_ary
+    - to_set
+    - uniq
+    - values_at
+    - where_all
+    - where_each
+  returnsRowOfRows: [detect, max_by, min_by, sample]
+  returnsValueOfRows:
+    - all?
+    - as_hash
+    - as_json
+    - blank?
+    - chunk
+    - chunk_while
+    - collect
+    - collect_concat
+    - each_cons
+    - each_index
+    - each_slice
+    - each_with_object
+    - extract_associated
+    - filter_map
+    - find_index
+    - flat_map
+    - group_by
+    - in_groups
+    - in_groups_of
+    - index
+    - index_by
+    - index_with
+    - inject
+    - length
+    - map
+    - minmax_by
+    - partition
+    - present?
+    - reduce
+    - rindex
+    - slice_when
+    - split
+    - tally
+    - tally_by
+    - to_fs
+    - to_h
+    - to_hash
+    - to_hash_groups
+    - to_json
+    - to_sentence
+    - to_xml
+    - zip
+  # each of these reads the rows in batches
+  returnsLimitedRows: [find_each, paged_each]
+  # a finder of a column, such as `find_by_email`, does what `find_by` does. the reader knows it by the start of its name
+  returnsRow:
+    - "[]"
+    - authenticate_by
+    - build
+    - create
+    - create!
+    - create_or_find_by
+    - create_or_find_by!
+    - fifth
+    - fifth!
+    - find
+    - find_by
+    - find_by!
+    - find_one_and_delete
+    - find_one_and_replace
+    - find_one_and_update
+    - find_or_create_by
+    - find_or_create_by!
+    - find_or_initialize_by
+    - find_signed
+    - find_signed!
+    - find_sole_by
+    - first
+    - first!
+    - first_or_create
+    - first_or_create!
+    - first_or_initialize
+    - fourth
+    - fourth!
+    - last
+    - last!
+    - new
+    - one
+    - one!
+    - second
+    - second!
+    - second_to_last
+    - second_to_last!
+    - single_record
+    - single_record!
+    - sole
+    - take
+    - take!
+    - third
+    - third!
+    - third_to_last
+    - third_to_last!
+    - where_single_value
+    - with_pk
+    - with_pk!
+  # each of these runs a query, and its result counts as no row
+  returnsValue:
+    - any?
+    - as_set
+    - async_average
+    - async_count
+    - async_ids
+    - async_maximum
+    - async_minimum
+    - async_pick
+    - async_pluck
+    - async_sum
+    - average
+    - avg
+    - calculate
+    - clear
+    - commit
+    - count
+    - count_by_sql
+    - decrement_counter
+    - delete
+    - delete_all
+    - delete_by
+    - destroy
+    - destroy_all
+    - destroy_by
+    - empty?
+    - estimated_count
+    - exclude?
+    - exist?
+    - exists?
+    - explain
+    - find_in_batches
+    - get
+    - ids
+    - import
+    - in_batches
+    - include?
+    - increment_counter
+    - insert
+    - insert!
+    - insert_all
+    - insert_all!
+    - many?
+    - max
+    - maximum
+    - member?
+    - min
+    - minimum
+    - multi_insert
+    - none?
+    - one?
+    - pick
+    - pluck
+    - replace
+    - reset_counters
+    - select_hash
+    - select_hash_groups
+    - select_map
+    - select_order_map
+    - select_set
+    - single_value
+    - single_value!
+    - size
+    - sum
+    - to_sql
+    - touch_all
+    - truncate
+    - update
+    - update!
+    - update_all
+    - update_counters
+    - upsert
+    - upsert_all
+  # a method above that only builds a row or describes the query
+  runsNoQuery: [build, new, to_sql]
+  # a method above that returns several rows if it gets their number
+  takesRowCount: [first, last, sample, take]
+  # these start no query on the class of a model, because every class has the method or only the rows of a query have it.
+  # a `super` in the `reload` of a model is a call on its parent class
+  belongsToEveryClass:
+    - "as_json"
+    - "blank?"
+    - clear
+    - compact_blank
+    - "exclude?"
+    - group_by
+    - in_groups
+    - in_groups_of
+    - "include?"
+    - including
+    - index
+    - index_by
+    - index_with
+    - length
+    - load
+    - load_async
+    - presence
+    - "present?"
+    - records
+    - reload
+    - replace
+    - rindex
+    - rotate
+    - sample
+    - shuffle
+    - size
+    - slice
+    - sort
+    - sort_by
+    - split
+    - to_ary
+    - to_fs
+    - to_json
+    - to_sentence
+    - to_xml
+    - values_at
+  # a method above that only a query has. a method in no list that stands before it on the class of a model returns a
+  # query, as the scope of a gem does in `Rental.within_radius(box).where(open: true)`
+  belongsToQueriesAlone:
+    - delete_all
+    - destroy_all
+    - eager_load
+    - find_by
+    - "find_by!"
+    - find_each
+    - find_in_batches
+    - find_or_create_by
+    - "find_or_create_by!"
+    - find_or_initialize_by
+    - in_batches
+    - includes
+    - joins
+    - left_joins
+    - left_outer_joins
+    - limit
+    - order
+    - pluck
+    - preload
+    - references
+    - reorder
+    - rewhere
+    - unscope
+    - update_all
+    - where
+# with a block, each of these reads every row. without one, it adds a condition or lets the database look
+blockMethods:
+  returnsRows: [filter, select]
+  returnsRow: [find]
+  returnsValue: ["any?", count, "many?", max, min, "none?", "one?", sum]
+# each of these runs a query even if the rows of the relation are loaded, so loading them ahead changes nothing
+loadedRelationMethods:
+  - async_average
+  - async_count
+  - async_maximum
+  - async_minimum
+  - async_sum
+  - average
+  - calculate
+  - clear
+  - count
+  - create
+  - create!
+  - create_or_find_by
+  - create_or_find_by!
+  - delete
+  - delete_all
+  - delete_by
+  - destroy
+  - destroy_all
+  - destroy_by
+  - exists?
+  - explain
+  - find
+  - find_by
+  - find_by!
+  - find_or_create_by
+  - find_or_create_by!
+  - find_or_initialize_by
+  - find_sole_by
+  - insert
+  - insert!
+  - insert_all
+  - insert_all!
+  - maximum
+  - minimum
+  - reload
+  - replace
+  - sum
+  - touch_all
+  - update
+  - update!
+  - update_all
+  - upsert
+  - upsert_all
+# the block of one of these gets the object of the call, or a part of it if the object is a text
+queryClosureMethods: [gsub, "gsub!", scoping, sub, "sub!", tap, then, unscoped, yield_self]
+
+# what a method of one row returns. any other method that the model does not declare has no known result
+rowMethods:
+  keepsRow: [becomes, becomes!, dup, freeze, itself, lock!, presence, readonly!, reload, strict_loading!, tap]
+  runsQuery:
+    - decrement!
+    - delete
+    - destroy
+    - destroy!
+    - discard
+    - discard!
+    - increment!
+    - lock!
+    - purge
+    - reload
+    - save
+    - save!
+    - toggle!
+    - touch
+    - undiscard
+    - undiscard!
+    - update
+    - update!
+    - update_attribute
+    - update_attribute!
+    - update_attributes
+    - update_attributes!
+    - update_column
+    - update_columns
+    - upsert
+    - with_lock
+# what a method of many rows or of a list returns. any other method has no known result
+rowsMethods:
+  keepsRows:
+    - compact
+    - compact!
+    - compact_blank
+    - difference
+    - drop
+    - drop_while
+    - each
+    - each_entry
+    - each_with_index
+    - entries
+    - excluding
+    - filter
+    - filter!
+    - find_all
+    - freeze
+    - grep
+    - including
+    - intersection
+    - keep_if
+    - lazy
+    - load
+    - presence
+    - reject
+    - reject!
+    - reverse
+    - reverse_each
+    - rotate
+    - select
+    - select!
+    - shuffle
+    - shuffle!
+    - slice
+    - sort
+    - sort!
+    - sort_by
+    - sort_by!
+    - take_while
+    - tap
+    - to_a
+    - to_ary
+    - to_set
+    - union
+    - uniq
+    - uniq!
+    - values_at
+    - with_index
+    - without
+  returnsRow:
+    - at
+    - delete_at
+    - detect
+    - fetch
+    - fifth
+    - find
+    - first
+    - fourth
+    - last
+    - max_by
+    - min_by
+    - pop
+    - sample
+    - second
+    - second_to_last
+    - shift
+    - sole
+    - take
+    - third
+    - third_to_last
+# the tables that code reads with no model
+tableTypes: [ROM::RelationRegistry, Sequel::Database]
+tableMethods: ["[]", from]
+# an object of one of these reads tables. a name with no argument that its class does not declare is a table, as
+# `rentals` is in `rentals.by_pk(id).one`. `commands` adds the methods that write rows
+repositoryTypes: [Hanami::DB::Repo, ROM::Repository]
+repositoryMethods:
+  returnsRow: [create, update]
+  runsQuery: [create, delete, update]
+
+# the block of one of these calls runs once for each element
+perElementMethods:
+  - all?
+  - any?
+  - chunk_while
+  - collect
+  - collect!
+  - collect_concat
+  - count
+  - cycle
+  - delete_if
+  - detect
+  - downto
+  - drop_while
+  - each
+  - each_char
+  - each_child
+  - each_cons
+  - each_entry
+  - each_hash
+  - each_index
+  - each_key
+  - each_line
+  - each_pair
+  - each_record
+  - each_row
+  - each_value
+  - each_with_index
+  - each_with_object
+  - filter
+  - filter!
+  - filter_map
+  - find
+  - find_all
+  - find_each
+  - find_index
+  - flat_map
+  - foreach
+  - group_by
+  - index
+  - index_by
+  - index_with
+  - keep_if
+  - many?
+  - map
+  - map!
+  - max_by
+  - min_by
+  - minmax_by
+  - none?
+  - one?
+  - paged_each
+  - partition
+  - reject
+  - reject!
+  - reverse_each
+  - select
+  - select!
+  - slice_when
+  - sort_by
+  - sort_by!
+  - step
+  - sum
+  - take_while
+  - tally_by
+  - times
+  - to_h
+  - to_set
+  - transform_keys
+  - transform_keys!
+  - transform_values
+  - transform_values!
+  - uniq
+  - upto
+  - with_index
+  - with_object
+# the block of one of these calls gets the result so far as its first argument
+reduceMethods: [inject, reduce]
+# the block of one of these calls gets many rows at a time
+batchMethods: [each_slice, find_in_batches, in_batches, in_groups, in_groups_of]
+# each of these returns what its block returns for each element
+mappingMethods: [collect, collect!, collect_concat, filter_map, flat_map, map, map!]
+
+# a class that extends or includes one of these writes a row as JSON. it passes each member that it does not declare on to
+# the row
+resourceTypes:
+  - ActiveModel::Serializer
+  - Alba::Resource
+  - Blueprinter::Base
+  - FastJsonapi::ObjectSerializer
+  - Grape::Entity
+  - GraphQL::Schema::Interface
+  - GraphQL::Schema::Object
+  - JSONAPI::Serializer
+
+# the calls that name a folder of the project. the reader writes both down as functions
+projectFolderFunctions:
+  Rails.root: ""
+  Rails.public_path: public

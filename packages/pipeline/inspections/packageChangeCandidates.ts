@@ -38,7 +38,7 @@ export function packageChangeCandidates(
 		latestStablePackageVersion,
 		declaringWorkspacePaths: [workspace],
 		...(dependency.declarationPath ? { declarationPath: dependency.declarationPath } : {}),
-		...(dependency.ecosystem && ["maven", "composer", "nuget"].includes(dependency.ecosystem)
+		...(dependency.ecosystem && ["maven", "composer", "nuget", "rubygems"].includes(dependency.ecosystem)
 			? { declarationLine: dependency.declarationLine }
 			: {}),
 	}

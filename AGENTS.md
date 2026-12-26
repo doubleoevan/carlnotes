@@ -93,6 +93,10 @@ Beside them at the root:
   `nugetPackageTypes.ts`, `nugetShippedTypes.ts`, `nugetMemberTexts.ts`, `nugetMembersTable.ts` and
   `nugetPackageTables.ts` read a package and write the tables. Their tests read `scripts/fixtures/AcmeKettle.dll`, whose
   source is beside it.
+- `scripts/write-gem-contents.ts` — `bun run gem:contents` reads the listed gems from RubyGems.org and writes the
+  constants, the `require` paths and the methods that tell each gem apart, for the source reader, and the gems that each
+  one brings in, for the pipeline. `gemFile.ts` reads a gem, `gemDeclarations.ts` runs the source reader on its files,
+  `gemNameOwners.ts` chooses the gem that a name belongs to and `gemContentsTable.ts` writes the lists.
 - `Dockerfile` — one target per kind of service: `web` for `app` and `web`, `worker` for the workers and jobs, and
   `all-services` for both. A push to `main` releases through CI: once migration replay passes and the source reader jobs finish,
   the `start-release` job starts Northflank's `release-main` workflow through its API, which builds both
@@ -120,9 +124,10 @@ Beside them at the root:
   `worker-deploys`, the Python `inventory-service` and `tech-stack-python.json` fixtures, the Rust `parcel-tracker` and
   `tech-stack-rust.json` fixtures, the Java and Kotlin `order-fulfillment` and `tech-stack-jvm.json` fixtures, the PHP
   `recipe-marketplace` and `tech-stack-php.json` fixtures, the C# `clinic-scheduling` and `tech-stack-dotnet.json`
-  fixtures, the Go `freight-gateway`, and the Vue and Svelte `event-tickets` and `library-loans`.
-  The eval has the ordered `python-release`, `rust-release`, `jvm-release`, `php-release`, `csharp-release` and
-  `component-release` plans in `releasePlans.ts`, their runner in `pythonRelease.ts`, their scores in
+  fixtures, the Ruby `bike-rental` and `tech-stack-ruby.json` fixtures, the Go `freight-gateway`, and the Vue and
+  Svelte `event-tickets` and `library-loans`.
+  The eval has the ordered `python-release`, `rust-release`, `jvm-release`, `php-release`, `csharp-release`,
+  `ruby-release` and `component-release` plans in `releasePlans.ts`, their runner in `pythonRelease.ts`, their scores in
   `releaseScores.ts`, fixture revision checks in `inspectionReleaseSuite.ts`, repeat rules in `reliabilityRules.ts`,
   request comparisons in `componentRelease.ts`, component evidence in `componentCandidates.ts`, repeated fixture checks
   in `inspectionReliability.ts`, the guidance gate in
@@ -157,6 +162,8 @@ Generated or archived paths that burn context:
   `packages/nightshift/figma/` — generated from the Nightshift TypeScript source
 - `crates/source-reader/data/nuget-package-tables.bin`, `packages/pipeline/inspections/nugetPackageVersions.json` — the
   tables of NuGet packages that `bun run nuget:package-tables` writes
+- `crates/source-reader/data/gem-contents.json`, `packages/pipeline/inspections/gemDependencies.json` — the lists of
+  gems that `bun run gem:contents` writes
 - `apps/mobile/uniwind-types.d.ts` — the class-name declarations Uniwind generates from the theme; the source is
   `packages/nightshift/uniwindCss.ts`
 - `apps/mobile/.rnstorybook/storybook.requires.ts` — the stories index Storybook's Metro wrapper writes; the sources are

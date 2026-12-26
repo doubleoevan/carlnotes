@@ -4,6 +4,7 @@ import { COMPONENT_PATH_PATTERN } from "./componentFiles"
 import { isGoPath } from "./goModules"
 import { isCsharpPath, isDotnetPagePath, isPhpPath } from "./inspectionFileRules"
 import { isJvmSourcePath, isRustPath } from "./packageManifestPaths"
+import { isRubyPath, isRubyTemplate } from "./rubyFilePaths"
 
 // Detect subject operations in inert file text.
 const operationPatternsBySubject: Partial<Record<InspectionSubject, RegExp>> = {
@@ -93,12 +94,36 @@ const csharpOperationPatternsBySubject: Partial<Record<InspectionSubject, RegExp
 		/\b(?:AddCors|AllowAnyOrigin|(?:Disable|Ignore)Antiforgery\w*|Enable(?:Cors|DetailedErrors|SensitiveDataLogging)|ForwardedHeaders|IApplicationBuilder|IncludeErrorDetails|RequireHttpsMetadata|SetIsOriginAllowed|Use(?:Cors|DeveloperExceptionPage|DirectoryBrowser|Hsts|HttpsRedirection)|WebApplication|WithOrigins)\b/,
 	secrets: /\b(?:ILogger|Log(?:Critical|Debug|Error|Information|Trace|Warning))\b/,
 }
+// Detect operations by the names that only Ruby and its gems use, in code and in templates. An operation that a static
+// check finds and a query that the source reader lists need no name here.
+const rubyOperationPatternsBySubject: Partial<Record<InspectionSubject, RegExp>> = {
+	databaseQueries:
+		/\b(?:ActiveRecord::(?:Base|Migration|Schema)|ConnectionPool|Dalli|Elasticsearch|Mongo|Mysql2|OpenSearch|PG|Redis(?:Client)?|ROM|Searchkick|Sequel|SQLite3)\b|\$redis\b|\.(?:eager_load|includes|preload|with_lock)\b/,
+	aiCalls:
+		/\b(?:Anthropic|Aws::Bedrock\w*|Boxcars|Cohere|DSPy|Gemini|Google::GenAI|Groq|Langchain|LLM|MistralAI|Ollama|OmniAI|OpenAI|OpenRouter|Raix|RubyLLM)(?:::|\.)|\bacts_as_(?:chat|message|model)\b/,
+	capacityAndDeploys:
+		/\b(?:ActiveJob|before_fork|discard_on|GoodJob|Karafka|limits_concurrency|on_(?:\w+_)?(?:boot|shutdown)|preload_app|queue_as|retry_on|Shoryuken|Sidekiq|sidekiq_\w+|Sneakers|SolidQueue|worker_(?:shutdown_)?timeout)\b|\btrap[ (]+["':]/,
+	concurrencyAndJobs:
+		/\b(?:Async|ConditionVariable|deliver_later|Fiber|in_parallel|load_async|Monitor|Mutex|perform_(?:all_later|async|at|bulk|in|later)|Ractor|Typhoeus::Hydra)\b/,
+	injection:
+		/\b(?:Arel\.sql|class_eval|const_get|constantize|content_tag|Dir|ERB|Faraday|File|FileUtils|find_by_sql|HTTParty|html_safe|HTTPX?|instance_eval|IO|javascript_tag|Kernel|link_to|Liquid|load_file|Marshal|module_eval|Net::HTTP|Nokogiri|Oj|Open3|Pathname|PTY|public_send|RestClient|safe_constantize|sanitize\w*|send_(?:data|file)|simple_format|Tempfile|Typhoeus|unsafe_load|URI|YAML|Zip)\b|%x[^\w\s]|<%==|`[^`\n]*#\{/,
+	cryptography:
+		/\b(?:authenticate_by|generates_token_for|has_secure_(?:password|token)|JWE|Lockbox|message_verifier|Message(?:Encryptor|Verifier)|RbNaCl|secure_compare|SecureRandom|signed_(?:global_)?id|verify_mode)\b/,
+	configuration:
+		/\b(?:consider_all_requests_local|content_security_policy|force_ssl|host_authorization|permissions_policy|protect_from_forgery|session_store|skip_(?:before_action|forgery_protection)|verify_mode|VERIFY_NONE)\b/,
+	secrets:
+		/\b(?:Airbrake|Appsignal|Bugsnag|filter_parameters|Honeybadger|inspect|puts|Rollbar|Sentry|to_json)\b|^[ \t]*pp?[ (]/m,
+}
+// Match a new row of an association such as chat.messages.create(note_params), which the shared words take for a call
+// of an AI model. A call of an AI model has one of these options.
+const rubyNoisePattern =
+	/\b(?:completions|embeddings|images|messages|responses)\.create\s*\((?!(?:[^()]|\([^()]*\)){0,400}?\b(?:max_tokens|model|parameters):)/g
 // Match the parts of C# code that a shared word would match by mistake. The namespace System is no `system` call, a
 // field's name can start with an underscore, and every Html helper but Raw escapes what it writes.
 const csharpNoisePattern = /\bSystem(?:\.Runtime)?(?=[.;])|\b_+(?=[a-z])|\bHtml\.(?!Raw\b)/g
-// Name the libraries whose code draws a page or a screen. In Rust, Go, Python, Java, Kotlin, PHP and C# a folder named
-// web or client usually holds server code. A template counts by its own ending and an inline page by its text, so no
-// template engine is listed. The Rust pattern also names the crates that call the browser and the macros that hold
+// Name the libraries whose code draws a page or a screen. In Rust, Go, Python, Java, Kotlin, PHP, C# and Ruby a folder
+// named web or client usually holds server code. A template counts by its own ending and an inline page by its text, so
+// no template engine is listed. The Rust pattern also names the crates that call the browser and the macros that hold
 // markup, in any line but a comment.
 const rustScreenLibraryPattern =
 	/^(?![ \t]*(?:\/\/|\/?\*)).*\b(?:(?:adw|dioxus|eframe|egui|floem|fltk|freya|gloo|gpui|gtk4?|hypertext|iced|imgui|leptos|makepad_widgets|maud|relm4|slint|sycamore|vizia|wasm_bindgen|web_sys|xilem|yew)(?:_\w+)?::|(?:html|rsx|slint|view)!(?!=))/m
@@ -115,6 +140,11 @@ const phpScreenLibraryPattern =
 const csharpScreenLibraryPattern =
 	/\b(?:Avalonia|Eto\.Forms|Microsoft\.(?:AspNetCore\.Components|JSInterop|Maui|UI\.Xaml)|System\.Windows|UnityEngine\.UI(?:Elements)?|Windows\.UI\.Xaml|Xamarin\.Forms)\b|\bInitializeComponent\(\)/
 
+// a component often extends a class of its own project, which has one of these names. an admin panel draws the screens
+// that its classes describe
+const rubyScreenLibraryPattern =
+	/\b(?:ActiveAdmin\.register|Administrate::|Arbre::|Avo::|Cell::ViewModel|Glimmer|Madmin::|Phlex::|RailsAdmin|Trestle\.|ViewComponent::)|<\s*(?:::)?(?:Application(?:Component|View|ViewComponent)|(?:Components|Views)::Base)\b/
+
 /**
  * Says whether a file's code names an operation of a subject in shared words or in the words of its own language.
  */
@@ -128,6 +158,13 @@ export function hasSubjectOperation(
 		const csharpCode = sourceCode.replace(csharpNoisePattern, "")
 		return [operationPatternsBySubject, csharpOperationPatternsBySubject].some((patternsBySubject) =>
 			patternsBySubject[inspectionSubject]?.test(csharpCode),
+		)
+	}
+	// Leave out what misleads the shared words in Ruby.
+	if (isRubyPath(filePath) || isRubyTemplate(filePath)) {
+		const rubyCode = sourceCode.replace(rubyNoisePattern, "")
+		return [operationPatternsBySubject, rubyOperationPatternsBySubject].some((patternsBySubject) =>
+			patternsBySubject[inspectionSubject]?.test(rubyCode),
 		)
 	}
 	// Look for the shared words and for the names of the file's own language.
@@ -160,6 +197,10 @@ export function findScreenLibraryPattern(filePath: string): RegExp | undefined {
 	// Ask for a library in C# source alone. A page of ASP.NET counts by its own ending.
 	if (isCsharpPath(filePath)) {
 		return csharpScreenLibraryPattern
+	}
+	// Leave out a page of Arbre, which counts by its ending.
+	if (isRubyPath(filePath) && !/\.arb$/i.test(filePath)) {
+		return rubyScreenLibraryPattern
 	}
 	// Leave a file of any other language but Go and Python to its path and its operations.
 	if (isGoPath(filePath)) {

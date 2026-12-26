@@ -1,8 +1,10 @@
 // the package files of each ecosystem that can name a server, and the credentials that their settings hold. a new
 // ecosystem adds its files here and its public hosts in packageServerAddress.ts
 import type { PackageText } from "./dependencyAddresses"
+import { isPlaceholder } from "./namedSecrets"
 import { isGradleScript, isJvmBuildFile, isPythonPackageFile } from "./packageManifestPaths"
-import { findSecretValues, isPlaceholder, maskSourceSecret, redactSecretValues } from "./secretValues"
+import { isGemLock, isRubyPath } from "./rubyFilePaths"
+import { findSecretValues, maskSourceSecret, redactSecretValues } from "./secretValues"
 import { HIDDEN_CREDENTIAL } from "./serverPlaceholders"
 
 // a value that only says where the credential comes from: a variable of a shell, of PowerShell or of MSBuild, a function
@@ -41,6 +43,22 @@ const DOTNET_FILE_PATTERN =
 // a nuget.config file, and the sections that tell a NuGet config of any other name, such as NuGet.Release.config
 const NUGET_CONFIG_PATH_PATTERN = /(?:^|\/)nuget\.config$/i
 const NUGET_SECTION_PATTERN = /<(?:packageSources|packageSourceCredentials|apikeys|clientCertificates)[\s>]/i
+
+// the files of Bundler and Rake by the names that a Ruby project gives them: a list of gems, a gem's own specification, a
+// lock and the tasks that publish a gem. any other Ruby file counts with a line that declares a gem or a server, because
+// a list of gems can evaluate it
+const BUNDLER_FILE_PATTERN = /(?:^|\/)(?:gems\.(?:rb|locked)|(?:[^/]*\.)?gemfile(?:\.lock)?|[^/]*\.gemspec|Rakefile)$/i
+const BUNDLER_LINE_PATTERN = /\b(?:gem[ (]+["'][\w.-]|source[ (]+["']https?:|gem (?:install|push|sources) )/
+
+// a value that Ruby code puts into a text, as in "https://#{ENV["GEM_TOKEN"]}@gems.acme.example", and an address with
+// such values. the quotes in a value would end the address
+const RUBY_VALUE_PATTERN = /#\{((?:[^{}\r\n]|\{[^{}\r\n]*\})*)\}/g
+const RUBY_ADDRESS_PATTERN = new RegExp(String.raw`:\/\/(?:[^\s"'#]|#(?!\{)|${RUBY_VALUE_PATTERN.source})+`, "g")
+// the setting or the variable that such a value reads. any other code can hold the credential itself
+const RUBY_SETTING_PATTERN = /^\s*(?:ENV(?:\.fetch)?[([]\s*["']?(?<settingName>\w+)|(?<variableName>[\w.]+)\s*$)/
+
+// the rest of a line that joins the parts of an address, as in "https://" + token + "@gems.acme.example"
+const RUBY_JOINED_ADDRESS_PATTERN = /(?<=:\/\/)["'][ \t]*(?:\+|<<)[^\r\n]*/g
 
 // the tables of Composer that hold the credential of each host
 const COMPOSER_HOST_TABLES = [
@@ -196,6 +214,7 @@ const PACKAGE_FILE_KINDS: PackageFileKind[] = [
 		isPackageFile: (filePath, fileText) => DOTNET_FILE_PATTERN.test(filePath) || isNugetConfig(filePath, fileText),
 		maskCredentials: maskNuGetCredentials,
 	},
+	{ isPackageFile: isBundlerFile, maskCredentials: maskBundlerCredentials },
 	{ isPackageFile: isJvmPackageFile, maskCredentials: maskJvmCredentials },
 	{
 		isPackageFile: isComposerFile,
@@ -213,7 +232,8 @@ export function readPackageText(filePath: string, fileText: string): PackageText
 	if (packageFileKind) {
 		const packageText = packageFileKind.maskCredentials?.(filePath, fileText) ?? fileText
 		const { hostTablePattern } = packageFileKind
-		return { packageText, isBuildScript: isGradleScript(filePath), ...(hostTablePattern && { hostTablePattern }) }
+		const isBuildScript = isGradleScript(filePath) || isRubyPath(filePath)
+		return { packageText, isBuildScript, ...(hostTablePattern && { hostTablePattern }) }
 	}
 
 	// an application's own properties can name a package server too
@@ -227,6 +247,10 @@ function isNugetConfig(filePath: string, fileText: string): boolean {
 	return (
 		NUGET_CONFIG_PATH_PATTERN.test(filePath) || (/\.config$/i.test(filePath) && NUGET_SECTION_PATTERN.test(fileText))
 	)
+}
+
+function isBundlerFile(filePath: string, fileText: string): boolean {
+	return BUNDLER_FILE_PATTERN.test(filePath) || (isRubyPath(filePath) && BUNDLER_LINE_PATTERN.test(fileText))
 }
 
 function isJvmPackageFile(filePath: string, fileText: string): boolean {
@@ -289,6 +313,25 @@ function maskCargoCredentials(filePath: string, fileText: string): string {
 					`${settingStart}${maskSourceSecret(credentialText)}`,
 			)
 		: fileText
+}
+
+// mask the credentials in the code of a list of gems or a task. a lock holds one only in an address
+function maskBundlerCredentials(filePath: string, fileText: string): string {
+	if (isGemLock(filePath)) {
+		return fileText
+	}
+
+	// write each value that the code puts into an address with no quotes, as in https://#{GEM_TOKEN}@host, so that the
+	// address is read up to its end
+	const textWithReferences = fileText
+		.replace(RUBY_ADDRESS_PATTERN, (addressText) =>
+			addressText.replace(RUBY_VALUE_PATTERN, (_rubyValue, rubyCode: string) => {
+				const { settingName, variableName } = RUBY_SETTING_PATTERN.exec(rubyCode)?.groups ?? {}
+				return `#{${settingName ?? variableName ?? "value"}}`
+			}),
+		)
+		.replace(RUBY_JOINED_ADDRESS_PATTERN, `${HIDDEN_CREDENTIAL}"`)
+	return redactSecretValues(textWithReferences, findSecretValues(textWithReferences, filePath))
 }
 
 // mask the passwords and api keys of a NuGet config, and those that a project file gives a command or a property

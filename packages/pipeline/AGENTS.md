@@ -436,8 +436,9 @@ it; it imports `@carlnotes/models`, `@carlnotes/emails`, `@carlnotes/db`, `@carl
   the cover of a Topic's show or of a podcast episode, `podcastCoverBands.ts` draws the show cover's two text bands
   and picks each band's tone from the picture under it, and `podcastEpisodeCover.ts` draws a podcast episode's own
   cover and loads the image under it. `fixtures/` holds the sample image their tests and the api's preview test read,
-  the Maven Central releases that `inspections/mavenCentralTestFixtures.ts` serves and the Packagist lists that
-  `inspections/phpPackageTestFixtures.ts` serves.
+  the Maven Central releases that `inspections/mavenCentralTestFixtures.ts` serves, the Packagist lists that
+  `inspections/phpPackageTestFixtures.ts` serves and the RubyGems.org lists that
+  `inspections/rubyPackageTestFixtures.ts` serves.
 - `meanVectors.ts` saves the vectors that rank related topics, related podcast episodes, and the podcast episode search,
   each the mean of the current model's resource embeddings behind it, computed in SQL: a Topic's after every Scan ends,
   succeeded, stopped, or failed, after a save that changes its visibility, and after a rating, from its kept Findings,
@@ -658,8 +659,9 @@ access withdraws both windows. `dashboardRebuild.ts` purges the cached copies an
 The source reader in `crates/source-reader/` parses an Inspection's files once. `inspections/sourceReader.ts` writes its
 request and the files to the standard input of `inspections/inspectionMapChild.ts`, which starts the binary on its own
 input and output, so the child holds neither the files nor the result. `SOURCE_READER_PATH` names another binary.
-Every stream starts with the selection's resolver manifests, each `Cargo.toml`, `composer.json` and .NET project file
-among them, and the PHP files that Composer loads for every request, which `inspections/composerLoadedFiles.ts` lists.
+Every stream starts with the selection's resolver manifests, each `Cargo.toml`, `composer.json`, .NET project file,
+`Gemfile` and gemspec among them, and the PHP files that Composer loads for every request, which
+`inspections/composerLoadedFiles.ts` lists.
 `toSourceReaderResult` restores a record for each use of a package call that the binary grouped.
 `inspections/inspectionSourceReader.ts` runs one batch under its limits and output budget, and
 `inspections/readerTreeMemory.ts` samples its process tree's memory. `inspections/readAvailableSource.ts` reads every
@@ -699,13 +701,19 @@ about twice the message's bytes of memory. The child puts every list back before
 `runSecurityStaticChecks` in `inspections/securityStaticChecks.ts` adds every file's secret-shaped values, shown only
 redacted, to the sinks that the source reader found called with a value that is not constant.
 `inspections/secretValues.ts` finds those values and redacts them in every text a Security finding, its guidance, its
-title and the field notes store. `inspections/namedSettings.ts` lists the settings of a text for it, each a name with
-its value. It reads a value after its name, with or without brackets around the name or a type between them, in each
-language's string forms, as in Rust's `API_KEY: &str = "…"`, and searches each value for a setting inside it. It also
-reads a password in a call that is named after it, after its quoted name, after an arrow, in a pair such as
+title and the field notes store. It knows the keys of each provider by their form. `inspections/namedSecrets.ts` finds
+the secrets that a name marks and leaves out the placeholders, and `inspections/connectionPasswords.ts` finds the
+passwords in connection addresses. `inspections/namedSettings.ts` lists the settings of a text for them, each a name
+with its value. It reads a value after its name, with or without brackets around the name or a type between them, in
+each language's string forms, as in Rust's `API_KEY: &str = "…"`, and searches each value for a setting inside it. It
+also reads a password in a call that is named after it, after its quoted name, after an arrow, in a pair such as
 `password=…` and as the default of a placeholder, in any language. A value keeps its backslashes, because a view hides
-only the text that the file holds. The verifier accepts a `hardcodedSecret` finding only if `secretValues.ts` finds a
-value in its lines, so a language that Carl reads needs its declaration forms in `namedSettings.ts`.
+only the text that the file holds. `inspections/commandSettings.ts` holds the forms of a command, such as `mysql -p…`,
+and `inspections/translationPaths.ts` names the files whose texts are translations. `inspections/literalRanges.ts` says
+for source code whether a setting stands inside a literal or a comment, where a value with no quotes is text and no name
+of a variable. The verifier accepts a `hardcodedSecret` finding only if `secretValues.ts` finds a value in its lines, so
+a language that Carl reads needs its declaration forms in `namedSettings.ts` or in a module of its own, such as
+`inspections/rubySettings.ts`.
 `inspections/redactInspectionModelFiles.ts` returns the files as a model may read them. In every kind's view a package
 file holds no credential, and in a private repository it holds a placeholder for each private server and path. A
 Security or Performance view also masks each secret value of the snapshot. Every line keeps its number. The
@@ -789,21 +797,24 @@ memory as a map, so a path outside it reads nothing, and `toInspectionTool` make
 For Tech Stack, `inspections/pinnedPackageChangeRead.ts` reads metadata for the authorized commit.
 `inspections/packageLockfiles.ts` indexes the pinned locks once per read. `inspections/packageDependencies.ts` combines
 workspace declarations from `inspections/npmDependencies.ts`, `inspections/goDependencies.ts`,
-`inspections/pythonDependencies.ts`, `inspections/rustDependencies.ts`, `inspections/phpDependencies.ts` and
-`inspections/dotnetDependencies.ts`. `inspections/packageCallSites.ts` binds them to source calls. PHP's are bound by
-`inspections/phpCallSites.ts` and C#'s by `inspections/dotnetCallSites.ts`.
+`inspections/pythonDependencies.ts`, `inspections/rustDependencies.ts`, `inspections/phpDependencies.ts`,
+`inspections/dotnetDependencies.ts` and `inspections/rubyDependencies.ts`. `inspections/packageCallSites.ts` binds them
+to source calls. PHP's are bound by `inspections/phpCallSites.ts`, C#'s by `inspections/dotnetCallSites.ts` and Ruby's
+by `inspections/rubyCallSites.ts`.
 `inspections/packageCallSites.test.ts` covers imports, aliases and incomplete source reads.
 `inspections/npmRegistry.ts` reads npm version metadata. `inspections/packageReleaseEvidence.ts` matches it to public
-releases through `inspections/packageUpstreamEvidence.ts`, which reads a package's GitHub releases and changelog across
-ecosystems. Packages of one repository share its reads. If GitHub refuses a repository for the request rate, no other
-repository of the same ecosystem is read for a minute. `inspections/packageReleaseNaming.ts` decides how the
-repository's tags and changelog headings name the package's versions, by the rule of its ecosystem.
+releases through `inspections/packageUpstreamEvidence.ts`, which reads a package's GitHub releases across ecosystems,
+and `inspections/packageChangelog.ts`, which adds the versions that its changelog lists. Packages of one repository
+share its reads. If GitHub refuses a repository for the request rate, no other repository of the same ecosystem is read
+for a minute. `inspections/packageReleaseNaming.ts` decides how the repository's tags and changelog headings name the
+package's versions, by the rule of its ecosystem.
 `inspections/packageReleaseSupport.ts` checks compatibility and maintenance. `inspections/packageRegistryFetch.ts` reads
-a document from npm, the Go module proxy, PyPI, crates.io, Maven Central, Packagist or nuget.org with retries and an
-entity tag cache, and follows no redirect. `inspections/packageCoverage.ts` explains missing registry or release
-evidence, and its `createRegistryLookup` ends the lookups of a Go, Python, Rust, PHP or .NET registry that stays down.
-`inspections/registryPackageChanges.ts` looks each package of crates.io, Packagist and nuget.org up once, and
-`inspections/registryRequestPace.ts` paces the requests to the first two across every worker process.
+a document from npm, the Go module proxy, PyPI, crates.io, Maven Central, Packagist, nuget.org or RubyGems.org with
+retries and an entity tag cache, and follows no redirect. `inspections/packageCoverage.ts` explains missing registry or
+release evidence, and its `createRegistryLookup` ends the lookups of a Go, Python, Rust, PHP, .NET or Ruby registry that
+stays down. `inspections/registryPackageChanges.ts` looks each package of crates.io, Packagist, nuget.org and
+RubyGems.org up once, and `inspections/registryRequestPace.ts` paces the requests to all of them but nuget.org across
+every worker process.
 `inspections/setNewestEntry.ts` keeps a cache within its number of entries.
 For Go, `inspections/goDependencies.ts` reads the direct requires from the source reader's manifest facts and `go.sum`.
 `inspections/goModuleProxy.ts` requests the Go module proxy, `inspections/goModuleEvidence.ts` builds a module's release
@@ -811,8 +822,9 @@ evidence from it and `inspections/goPackageChanges.ts` looks each module up once
 repository's unproven module names from leaving it. `inspections/goModules.ts` reads Go file names and module paths.
 `inspections/packageVersions.ts` names the version rules of every ecosystem, and parses and orders the versions of npm
 packages, Go modules, crates and Rust itself. `inspections/packageManifestPaths.ts` finds a file’s workspace and its
-npm, Go, Python, Cargo, Maven, Gradle, Composer or .NET declarations. `inspections/dotnetManifestPaths.ts` names the
-build files of .NET and finds the project of a C# file, and `inspections/folderChain.ts` lists the folders above a file.
+npm, Go, Python, Cargo, Maven, Gradle, Composer, .NET or Bundler declarations. `inspections/dotnetManifestPaths.ts`
+names the build files of .NET and finds the project of a C# file, `inspections/rubyFilePaths.ts` names the files of a
+Ruby project, and `inspections/folderChain.ts` lists the folders above a file.
 `inspections/pythonProjects.ts` and `inspections/pythonDependencies.ts` join Python declarations to the workspace pins
 that `inspections/pythonLockfiles.ts` reads from uv, Poetry and Pipenv. `inspections/parseRepositoryToml.ts` parses the
 TOML files of a repository for Python and Rust, and refuses one that would hold the worker.
@@ -847,6 +859,9 @@ inspections guide's [Composer packages](inspections/AGENTS.md#composer-packages)
 For C#, `inspections/dotnetDependencies.ts` reads the packages that each project ships at the versions that the project
 files and `packages.lock.json` decide, and `inspections/nugetRegistry.ts` requests nuget.org. The inspections guide's
 [NuGet packages](inspections/AGENTS.md#nuget-packages) names every file and rule.
+For Ruby, `inspections/rubyDependencies.ts` reads the gems that each `Gemfile` and gemspec declares at the versions that
+`inspections/gemfileLock.ts` reads from `Gemfile.lock`, and `inspections/rubyGemsRegistry.ts` requests RubyGems.org. The
+inspections guide's [RubyGems packages](inspections/AGENTS.md#rubygems-packages) names every file and rule.
 `inspections/packageChangeCandidates.ts` matches release evidence to workspace calls, `inspections/packageChangeText.ts` writes what each change says, and `inspections/packageReleaseNotes.ts` splits a release note into the clauses it matches. `inspections/groupPackageChanges.ts` combines the same change of several workspaces. `inspections/npmPackageChanges.ts` looks each npm package up once, and `inspections/packageChangeFinder.ts` saves the verified list. `inspections/verifyPackageChanges.ts` keeps one Inspection Finding per fingerprint and saves each action’s verified fix separately in the encrypted inspection. `inspections/rankPackageFeatureAdoptions.ts` scores at most 20 adoptions on the existing inspection alias.
 Its worker cache retains only numeric scores and a digest. Refresh access, release evidence and Takeaway versions before reuse.
 `inspections/repositoryJournal.ts` publishes an inspection read's Takeaways and saves a reader's vote, each under the
@@ -959,11 +974,12 @@ the visuals of `topicVideo/inspectionVisuals.ts`, read once from the snapshot an
 
 Use `--runs 3` for medians or `--scaled` for the first tree limit. `scripts/inspectionReaderBenchmark.ts` counts
 prepared bytes and lines and builds the synthetic copies. If the copies would pass the archive's 200,000 entries, it
-repeats the body of each Python, Rust, Java, Kotlin, PHP and C# file inside the file, up to 16 times. A Java, Kotlin,
-PHP or C# file keeps its imports once. A Python `__init__.py`, a Rust crate root, a `mod.rs` and a Rust file that
-declares a module in another file stay as written. So does a PHP file that opens with code and ends with HTML, or the
-reverse. If the last copy holds a file of one Cargo crate, the benchmark finishes every crate. It also finishes the last
-copy of a Maven, Gradle, Composer or .NET project. So each copy resolves its own imports and path dependencies.
+repeats the body of each Python, Rust, Java, Kotlin, PHP, C# and Ruby file inside the file, up to 16 times. A Java,
+Kotlin, PHP or C# file keeps its imports once. A Python `__init__.py`, a Rust crate root, a `mod.rs` and a Rust file
+that declares a module in another file stay as written. So does a PHP file that opens with code and ends with HTML, or
+the reverse, a `Gemfile`, a gemspec and a Ruby file with data after `__END__`. If the last copy holds a file of one
+Cargo crate, the benchmark finishes every crate. It also finishes the last copy of a Maven, Gradle, Composer, .NET or
+Bundler project. So each copy resolves its own imports and path dependencies.
 
 `--static-checks` measures the static check child of the kind, `--snapshot-child` measures `inspectionSnapshotChild.ts` on a packed copy of the files and then lets go of the texts it packed, so each slot's files are the only copies, and `--slots 2` runs two reads at once. `scripts/inspectionReadSlots.ts` holds in each slot what a finding pass holds before its first model call, and `scripts/slotChildMeasurements.ts` measures the child processes that a slot starts. Each run after a size's first also loads the first run's read evidence through its column once the source is read, as a later Inspection loads the last read, and every run packs and encrypts its own evidence at the end. `priorMapFiles` counts the files of the map it loaded, and a map that `decodeReadEvidence` rejects fails the run. `storedMapBytes` and `storedMapCalls` are the packed size and the call count of the map that a run stores.
 

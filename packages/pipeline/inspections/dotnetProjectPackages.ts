@@ -1,6 +1,6 @@
 // work out the packages of a .NET project for each of its target frameworks, in the order in which MSBuild reads the
 // build files: every property first and then every package item
-import type { DotnetBuildFile } from "@carlnotes/contracts/sourceReader"
+import type { DotnetBuildFile } from "@carlnotes/contracts/sourceReaderManifests"
 import {
 	addPossibleTexts,
 	type BuildFileLine,

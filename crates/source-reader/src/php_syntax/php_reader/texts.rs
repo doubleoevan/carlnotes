@@ -3,9 +3,9 @@
 use tree_sitter::Node;
 
 use super::{ChildReading, PhpReader};
-use crate::php_syntax::fact_builder::texts::TextPart;
-use crate::php_syntax::facts::FactId;
 use crate::php_syntax::node_kinds::PhpKind;
+use crate::untyped_languages::fact_builder::texts::TextPart;
+use crate::untyped_languages::facts::FactId;
 
 impl<'source, 'tree> PhpReader<'source, 'tree> {
     /// Returns the value of a text in single quotes or of a block of text with no variable.
@@ -24,9 +24,6 @@ impl<'source, 'tree> PhpReader<'source, 'tree> {
     /// Returns the value of a text that can hold variables.
     pub(super) fn read_mixed_text(&mut self, child_readings: &[ChildReading<'tree>]) -> FactId {
         let text_parts = self.list_text_parts(child_readings);
-        if text_parts.is_empty() {
-            return self.fact_builder.add_text("");
-        }
         self.fact_builder.join_text_parts(&text_parts)
     }
 

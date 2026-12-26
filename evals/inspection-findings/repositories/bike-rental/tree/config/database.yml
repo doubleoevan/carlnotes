@@ -1,0 +1,15 @@
+default: &default
+  adapter: postgresql
+  max_connections: <%= ENV.fetch("DATABASE_CONNECTIONS", 10) %>
+
+development:
+  <<: *default
+  database: bike_rental_development
+
+test:
+  <<: *default
+  database: bike_rental_test
+
+production:
+  <<: *default
+  url: <%= ENV["DATABASE_URL"] %>

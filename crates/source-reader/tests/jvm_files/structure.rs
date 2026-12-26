@@ -146,13 +146,13 @@ fn gives_a_gradle_build_script_an_entry_with_nothing_in_it() {
             // expect no symbol and no edge in the map entry
             let file_reading = find_reading(&read_result, path);
             let source_file = &file_reading.source_file;
-            assert!(source_file.symbols.is_empty(), "{inspection_kind} {path}");
+            assert_eq!(source_file.symbols.iter().count(), 0, "{inspection_kind} {path}");
             assert!(source_file.references.is_empty() && source_file.unresolved.is_empty());
             assert!(source_file.resolved_packages.is_empty() && source_file.calls.is_empty());
 
             // expect no candidate and no package use
             assert!(file_reading.candidates.is_empty(), "{inspection_kind} {path}");
-            assert!(file_reading.call_sites.package_call_sites.is_empty());
+            assert_eq!(file_reading.call_sites.package_call_sites.iter().count(), 0);
         }
     }
 }

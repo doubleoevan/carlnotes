@@ -83,7 +83,7 @@ fn shadows_trusted_html_only_during_the_each_branch() {
     // Keep the inner and outer items unsafe and restore the trusted constant in the empty branch.
     assert_eq!(
         checks,
-        ["rawHtml:4", "rawHtml:5", "rawHtml:6", "rawHtml:11", "rawHtml:13"]
+        [4, 5, 6, 11, 13].map(|line| format!("rawHtml:{line} template output that is not escaped"))
     );
 }
 
@@ -242,7 +242,40 @@ fn verifies_raw_html_sinks_and_store_controls() {
             "<script>const rows = $state.raw([]);\nconst clean = $derived(DOMPurify.sanitize(note))</script>\n{@html clean}\n{@html note}",
         )],
     );
-    assert_eq!(list_checks(&read_result, path), ["rawHtml:4"]);
+    assert_eq!(
+        list_checks(&read_result, path),
+        ["rawHtml:4 template output that is not escaped"]
+    );
+}
+
+#[test]
+fn every_added_security_check_says_which_operation_it_found() {
+    let route_path = "server/api/orders.ts";
+    let read_result = read_files(
+        "security",
+        &[
+            NUXT_PACKAGE,
+            (
+                "Note.vue",
+                "<script setup>\nroot.insertAdjacentHTML('beforeend', note)\n</script>\n<template><p v-html=\"note\"/></template>",
+            ),
+            (
+                route_path,
+                "export default defineEventHandler(async event => {\nconst { host, name } = getQuery(event)\ndb.prepare(`select * from orders where name = '${name}'`)\nreturn $fetch(host)\n})",
+            ),
+        ],
+    );
+    assert_eq!(
+        list_checks(&read_result, "Note.vue"),
+        [
+            "rawHtml:2 insertAdjacentHTML",
+            "rawHtml:4 template output that is not escaped"
+        ]
+    );
+    assert_eq!(
+        list_checks(&read_result, route_path),
+        ["rawQuery:3 prepare", "requestUrl:4 $fetch"]
+    );
 }
 
 #[test]

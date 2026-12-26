@@ -8,6 +8,7 @@ use crate::read_result::build_files::gradle_build_rows::GradleBuild;
 use crate::read_result::build_files::gradle_settings_rows::GradleSettings;
 use crate::read_result::build_files::gradle_version_catalog_rows::GradleVersionCatalog;
 use crate::read_result::build_files::maven_pom_rows::MavenPom;
+use crate::read_result::gem_manifest::GemManifest;
 
 /// Holds one manifest's declarations with their lines.
 #[derive(Debug, Serialize)]
@@ -86,6 +87,8 @@ pub enum PackageManifest {
     },
     /// Holds a `composer.json`. The larger rows are in a box, so a manifest stays small for every other file.
     Composer(Box<ComposerManifest>),
+    /// Holds a `Gemfile`, a `gems.rb` or a gemspec.
+    Bundler(Box<GemManifest>),
     /// Holds a `.csproj`, a file that projects import or a `packages.config`.
     DotnetBuildFile(Box<DotnetBuildFile>),
     /// Holds a `.sln` or a `.slnx`.

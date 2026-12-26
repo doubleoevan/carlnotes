@@ -5,13 +5,13 @@ use tree_sitter::Node;
 use super::declarations::is_name_kind;
 use super::texts::to_unquoted_text;
 use super::{ChildReading, OpenNode, PhpReader};
-use crate::php_syntax::facts::{
-    CONSTANT_EXPRESSION, FactId, MAXIMUM_LIST_VALUES, NO_FACT, PhpExpression, TRUE_TEXT, UNKNOWN_EXPRESSION,
-};
 use crate::php_syntax::node_kinds::{PHP_FIELDS, PhpKind, to_field};
 use crate::php_syntax::written_names::NameKind;
 use crate::read_result::to_line_number;
 use crate::syntax_tree::to_line;
+use crate::untyped_languages::facts::{
+    CONSTANT_EXPRESSION, Expression, FactId, MAXIMUM_LIST_VALUES, NO_FACT, TRUE_TEXT, UNKNOWN_EXPRESSION,
+};
 
 /// Lists the variables that hold values of the request.
 const REQUEST_VARIABLES: [&str; 6] = ["_GET", "_POST", "_REQUEST", "_COOKIE", "_FILES", "_SERVER"];
@@ -39,9 +39,6 @@ const SERVER_KEYS: [&str; 10] = [
 /// Names the item of `pathinfo` that holds the folder of a path.
 const FOLDER_KEY: &str = "dirname";
 
-/// Limits the values of one choice.
-const MAXIMUM_CHOICES: usize = 8;
-
 /// Lists the casts that keep the value as it is. Any other cast gives a number or a truth value.
 const VALUE_CASTS: [&str; 4] = ["string", "binary", "array", "object"];
 
@@ -61,7 +58,7 @@ impl<'source, 'tree> PhpReader<'source, 'tree> {
             // keep a short number, because it can count folders, as in `dirname(__DIR__, 2)`
             PhpKind::Number if self.node_text(child_reading.node).len() == 1 => {
                 let name_id = self.fact_builder.intern(self.node_text(child_reading.node));
-                self.fact_builder.share_expression(PhpExpression::Text(name_id))
+                self.fact_builder.share_expression(Expression::Text(name_id))
             }
             PhpKind::Number | PhpKind::Constant => CONSTANT_EXPRESSION,
             // return no value for a node that holds a list
@@ -87,7 +84,7 @@ impl<'source, 'tree> PhpReader<'source, 'tree> {
             return UNKNOWN_EXPRESSION;
         }
         if variable_name == "this" {
-            return self.fact_builder.share_expression(PhpExpression::OwnObject(type_id));
+            return self.fact_builder.share_expression(Expression::OwnObject(type_id));
         }
 
         // return one shared value for every place that reads the request
@@ -98,7 +95,7 @@ impl<'source, 'tree> PhpReader<'source, 'tree> {
                 request_line.get_or_insert(to_line_number(to_line(variable_node)));
             }
             let has_server_keys = SERVER_VARIABLES.contains(&variable_name);
-            let request_value = PhpExpression::RequestValue { has_server_keys };
+            let request_value = Expression::RequestValue { has_server_keys };
             return self.fact_builder.share_expression(request_value);
         }
 
@@ -120,12 +117,12 @@ impl<'source, 'tree> PhpReader<'source, 'tree> {
         // compare the names of PHP in upper case, because PHP ignores their letter case
         let constant_name = self.node_text(name_node);
         let name_expression = match constant_name.to_ascii_uppercase().as_str() {
-            "__DIR__" => PhpExpression::OwnFolder,
-            "__FILE__" => PhpExpression::OwnPath,
-            "__CLASS__" => PhpExpression::OwnClass(self.current_type()),
+            "__DIR__" => Expression::OwnFolder,
+            "__FILE__" => Expression::OwnPath,
+            "__CLASS__" => Expression::OwnClass(self.current_type()),
             _ => {
                 let name_ids = self.resolve_name(NameKind::Constant, constant_name);
-                PhpExpression::ConstantName {
+                Expression::ConstantName {
                     constant_name: name_ids.name_id,
                     namespace_name: name_ids.namespace_id,
                 }
@@ -144,14 +141,14 @@ impl<'source, 'tree> PhpReader<'source, 'tree> {
         let class_name = self.node_text(child_reading.node);
         let is_class_word = |class_word: &str| class_name.eq_ignore_ascii_case(class_word);
         let class_expression = if is_class_word("self") || is_class_word("static") {
-            PhpExpression::OwnClass(self.current_type())
+            Expression::OwnClass(self.current_type())
         } else if is_class_word("parent") {
-            PhpExpression::ParentClass(self.current_type())
+            Expression::ParentClass(self.current_type())
         } else {
             // link the file to the class of any other name
             let class_id = self.intern_class(class_name);
             self.fact_builder.add_class_name(class_id);
-            PhpExpression::ClassName(class_id)
+            Expression::ClassName(class_id)
         };
         self.fact_builder.share_expression(class_expression)
     }
@@ -172,7 +169,7 @@ impl<'source, 'tree> PhpReader<'source, 'tree> {
                     .iter()
                     .map(|child_reading| self.child_value(child_reading))
                     .collect();
-                self.add_choice(&choice_values)
+                self.fact_builder.add_choice(&choice_values)
             }
 
             // choose between the arms of a `match`
@@ -181,7 +178,7 @@ impl<'source, 'tree> PhpReader<'source, 'tree> {
                     .iter()
                     .map(|child_reading| self.child_value(child_reading))
                     .collect();
-                self.add_choice(&choice_values)
+                self.fact_builder.add_choice(&choice_values)
             }
 
             // take the choice between the arms as the value of the `match`
@@ -195,7 +192,7 @@ impl<'source, 'tree> PhpReader<'source, 'tree> {
                 let list_value = child_readings
                     .last()
                     .map_or(UNKNOWN_EXPRESSION, |child_reading| self.child_value(child_reading));
-                self.fact_builder.share_expression(PhpExpression::Spread(list_value))
+                self.fact_builder.share_expression(Expression::Spread(list_value))
             }
             PhpKind::Subscript => self.read_subscript(child_readings),
             PhpKind::ClassConstant => self.read_class_constant(child_readings),
@@ -244,68 +241,6 @@ impl<'source, 'tree> PhpReader<'source, 'tree> {
         }
     }
 
-    /// Returns one value for several that the code chooses from. A choice inside a choice adds its own values. Past the
-    /// limit, a value that can change takes the place of one that the code writes itself.
-    pub(super) fn add_choice(&mut self, choice_values: &[FactId]) -> FactId {
-        let mut known_choices: Vec<FactId> = Vec::new();
-        for choice_value in choice_values {
-            // keep each value once
-            for inner_choice in self.fact_builder.file_facts.list_choices(choice_value) {
-                if known_choices.contains(inner_choice) {
-                    continue;
-                }
-
-                // add the value while there are few choices
-                if known_choices.len() < MAXIMUM_CHOICES {
-                    known_choices.push(*inner_choice);
-                    continue;
-                }
-
-                // look for a written value only if the new one is none
-                let file_facts = &self.fact_builder.file_facts;
-                let is_written_value = |choice_value: &FactId| file_facts.expression(*choice_value).is_written();
-                let mut changeable_choices = known_choices.iter_mut();
-                let written_choice = changeable_choices.rfind(|choice_value| is_written_value(choice_value));
-
-                // replace a written value with one that can change: the unknown value or a value of the request
-                if let Some(written_choice) = written_choice.filter(|_| !is_written_value(inner_choice)) {
-                    *written_choice = *inner_choice;
-                }
-            }
-        }
-
-        // return a single value as it is
-        if let [only_choice] = known_choices[..] {
-            return only_choice;
-        }
-        let choice_list = self.fact_builder.file_facts.add_list(&known_choices);
-        self.fact_builder.add_expression(PhpExpression::Choice(choice_list))
-    }
-
-    /// Returns a part of a value. A part of an unknown value is unknown too.
-    pub(super) fn add_value_part(&mut self, part_expression: PhpExpression, whole_value: FactId) -> FactId {
-        if whole_value == UNKNOWN_EXPRESSION {
-            return UNKNOWN_EXPRESSION;
-        }
-        self.fact_builder.add_expression(part_expression)
-    }
-
-    /// Returns an array from its keys and values. If every item is unknown, one of them stands for all.
-    pub(super) fn add_array(&mut self, array_items: &[FactId]) -> FactId {
-        // keep only the first key and value of an array with no known item
-        let has_known_item = array_items.iter().any(|item_value| *item_value != UNKNOWN_EXPRESSION);
-        let first_item = array_items.get(..2).unwrap_or_default();
-        let kept_items = if has_known_item {
-            array_items
-        } else {
-            first_item
-        };
-
-        // keep the items as a list, and let the array hold its index
-        let item_list = self.fact_builder.file_facts.add_list(kept_items);
-        self.fact_builder.add_expression(PhpExpression::Array(item_list))
-    }
-
     /// Returns the value of an array. An array past the limit ends with a value that can change.
     fn read_array(&mut self, child_readings: &[ChildReading<'tree>]) -> FactId {
         let mut array_items = Vec::new();
@@ -323,7 +258,7 @@ impl<'source, 'tree> PhpReader<'source, 'tree> {
             // add the key and the value. an item with no key has the unknown value as its key
             array_items.extend([item_child.key, item_child.value]);
         }
-        self.add_array(&array_items)
+        self.fact_builder.add_array(&array_items)
     }
 
     /// Returns the key and the value of an array's item.
@@ -348,7 +283,7 @@ impl<'source, 'tree> PhpReader<'source, 'tree> {
             [label_child, value_child] if label_child.kind == PhpKind::Name => {
                 let argument_name = self.fact_builder.intern(self.node_text(label_child.node));
                 let argument_value = self.child_value(value_child);
-                self.fact_builder.add_expression(PhpExpression::NamedArgument {
+                self.fact_builder.add_expression(Expression::NamedArgument {
                     argument_name,
                     argument_value,
                 })
@@ -369,7 +304,7 @@ impl<'source, 'tree> PhpReader<'source, 'tree> {
         // take each uploaded file of a loop as the list of files, because it has the same keys
         let file_facts = &self.fact_builder.file_facts;
         let request_value = match file_facts.expression(list_value) {
-            PhpExpression::ItemOf(request_value) => request_value,
+            Expression::ItemOf(request_value) => request_value,
             _ => list_value,
         };
 
@@ -383,12 +318,12 @@ impl<'source, 'tree> PhpReader<'source, 'tree> {
         }
 
         // return the request value for every other part, because a visitor sends it
-        if matches!(file_facts.expression(list_value), PhpExpression::RequestValue { .. }) {
+        if matches!(file_facts.expression(list_value), Expression::RequestValue { .. }) {
             return list_value;
         }
 
         // read `pathinfo($path)['dirname']` as the folder of the path
-        if let PhpExpression::FunctionCall {
+        if let Expression::FunctionCall {
             function_name,
             argument_list,
             ..
@@ -428,7 +363,7 @@ impl<'source, 'tree> PhpReader<'source, 'tree> {
             return class_value;
         }
         let constant_name = self.fact_builder.intern(constant_name);
-        self.fact_builder.share_expression(PhpExpression::ClassConstant {
+        self.fact_builder.share_expression(Expression::ClassConstant {
             class_value,
             constant_name,
         })

@@ -3,11 +3,12 @@
 import { expect, test } from "bun:test"
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import { expandPerformanceReadPaths, expandSecurityReadPaths } from "./inspectionReadDependencies"
-import { type StoredInspectionMap, toStoredInspectionMap } from "./inspectionRepositoryMap"
 import {
 	findStoredFile,
 	listPathsSelectedForChange,
+	listPerformancePathsOfChange,
 	listSelectedPaths,
+	readPreviousTestMap,
 	readTestMap,
 	readTestSource,
 	selectFilesOfKind,
@@ -182,20 +183,8 @@ function toQueuedJobText(className: string): string {
 	return `namespace App\\Jobs;\nuse Illuminate\\Contracts\\Queue\\ShouldQueue;\nclass ${className} implements ShouldQueue {\n    public function handle(): void {}\n}`
 }
 
-// the map of the last read, which saw another text of the changed file
-function toPreviousMap(changedPath: string): StoredInspectionMap {
-	const previousFileText = `${ROUTE_LIST_FILES.get(changedPath)}// old\n`
-	return toStoredInspectionMap(readTestMap(new Map(ROUTE_LIST_FILES).set(changedPath, previousFileText)))
-}
-
 test("a Performance read of a changed controller adds no job of another controller in the routes file", () => {
-	const sourceRead = readTestSource(ROUTE_LIST_FILES)
-	const listAddedPaths = (changedPath: string): string[] | undefined =>
-		expandPerformanceReadPaths(ROUTE_LIST_FILES, sourceRead, toPreviousMap(changedPath), {
-			paths: [changedPath],
-			removed: [],
-			remainingBytes: 5000,
-		})?.sort()
+	const listAddedPaths = (changedPath: string): string[] => listPerformancePathsOfChange(ROUTE_LIST_FILES, changedPath)
 	expect(listAddedPaths(MAIL_PATHS[0])).toEqual([...MAIL_PATHS, MIDDLEWARE_PATH, ROUTES_PATH].sort())
 
 	// expect every job behind the routes file and its middleware
@@ -208,7 +197,8 @@ test("a Security read of a changed controller adds the middleware of its route a
 	const repositoryMap = readTestMap(ROUTE_LIST_FILES)
 	const listAddedPaths = (changedPath: string): string[] | undefined => {
 		const selectedPaths = [...new Set([changedPath, ROUTES_PATH])]
-		return expandSecurityReadPaths(repositoryMap, selectedPaths, 5000, toPreviousMap(changedPath))?.sort()
+		const previousMap = readPreviousTestMap(ROUTE_LIST_FILES, changedPath)
+		return expandSecurityReadPaths(repositoryMap, selectedPaths, 5000, previousMap)?.sort()
 	}
 	expect(listAddedPaths(MAIL_PATHS[0])).toEqual([...MAIL_PATHS, MIDDLEWARE_PATH, ROUTES_PATH].sort())
 

@@ -1,4 +1,5 @@
-// Fetch a public package document from npm, the Go module proxy, PyPI, crates.io, Maven Central, Packagist or NuGet.
+// Fetch a public package document from npm, the Go module proxy, PyPI, crates.io, Maven Central, Packagist, NuGet or
+// RubyGems.org.
 import { isTransientDependency, retryOperation, throwIfTransientResponse } from "@carlnotes/server/inspectionRetry"
 import { fetchPublicUrl, readBoundedBody } from "@carlnotes/server/publicFetch"
 import { setNewestEntry } from "./setNewestEntry"

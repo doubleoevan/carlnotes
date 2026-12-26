@@ -1,9 +1,12 @@
 //! Reads files through the library the way the binary reads a snapshot, for the suites of the languages whose files the
 //! reader links to each other.
 
+use std::mem;
+
 use serde_json::json;
 use source_reader::file_reading::FileReading;
 use source_reader::import_resolver::is_resolver_manifest;
+use source_reader::packed_readings::PackedReadings;
 use source_reader::read_request::ReadRequest;
 use source_reader::read_result::{ReadResult, SourceCall};
 use source_reader::rules::RULES_VERSION;
@@ -19,6 +22,17 @@ pub fn read_part(
     selected_paths: &[&str],
     declaration_paths: &[&str],
 ) -> ReadResult {
+    read_on_threads(2, inspection_kind, source_files, selected_paths, declaration_paths)
+}
+
+/// Reads the files of a request on a number of threads.
+pub fn read_on_threads(
+    thread_count: usize,
+    inspection_kind: &str,
+    source_files: &[(&str, &str)],
+    selected_paths: &[&str],
+    declaration_paths: &[&str],
+) -> ReadResult {
     let read_request = json!({
         "version": 1,
         "rulesVersion": RULES_VERSION,
@@ -26,7 +40,7 @@ pub fn read_part(
         "snapshotPath": "-",
         "paths": selected_paths,
         "declarationPaths": declaration_paths,
-        "limits": { "timeMs": 60_000, "memoryBytes": 805_306_368_u64, "threads": 2 },
+        "limits": { "timeMs": 60_000, "memoryBytes": 805_306_368_u64, "threads": thread_count },
     });
     let read_request = ReadRequest::parse(&read_request.to_string()).unwrap();
 
@@ -37,7 +51,23 @@ pub fn read_part(
         .iter()
         .flat_map(|(path, source_text)| to_snapshot_frame(path, source_text))
         .collect();
-    read_snapshot(&read_request, stream_bytes.as_slice()).unwrap()
+    let mut read_result = read_snapshot(&read_request, stream_bytes.as_slice()).unwrap();
+
+    // unpack the readings, so that a test finds every file in one list
+    let PackedReadings {
+        reading_list: readings,
+        shared_texts,
+    } = mem::take(&mut read_result.packed_readings);
+    let unpacked_readings = readings
+        .iter()
+        .map(|packed_reading| Box::new(packed_reading.unpack(&shared_texts.lock_names())));
+    read_result.file_readings.extend(unpacked_readings);
+
+    // put them between the readings that no link packed
+    read_result
+        .file_readings
+        .sort_by(|first_reading, second_reading| first_reading.source_file.path.cmp(&second_reading.source_file.path));
+    read_result
 }
 
 /// Reads the files of a request that lists no file of another part.

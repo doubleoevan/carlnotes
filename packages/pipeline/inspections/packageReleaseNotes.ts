@@ -1,5 +1,6 @@
 // a package's release notes read for their changes. each clause has a package API and its kinds of change
 import type { InspectionPackageChange } from "@carlnotes/contracts/inspectionPackageChanges"
+import { listNotedGemNames, toGemApiName, toGemClauseText, unwrapGemNote } from "./gemReleaseNotes"
 import type { PackageDependency } from "./packageDependencies"
 import type { PackageReleaseEvidence } from "./packageReleaseEvidence"
 import { distributionForImport } from "./pythonProjects"
@@ -25,13 +26,16 @@ function pythonApiName(name: string, distribution: string): string {
 // the dot before a member of a .NET type. a type and its members start with a capital letter
 const DOTNET_MEMBER_DOT_PATTERN = /(?<=\b\p{Lu}\w*)\.(?=\p{Lu})/gu
 
-// make a path such as Kettle::boil, Kitchen\Kettle::boil or Kettle.Boil read as one name to the patterns of a clause:
-// `$` is part of a name to every pattern and separates no names of a Rust, PHP or .NET path. the crate's own name at
-// the start of a path is dropped, as the source reader drops it from a call site's API. a clause of another ecosystem
-// is returned as it is
+// make a path such as Kettle::boil, Kitchen\Kettle::boil, Kettle.Boil or Kettle#boil read as one name to the patterns of
+// a clause: `$` is part of a name to every pattern and separates no names of a Rust, PHP, .NET or Ruby path. the crate's
+// own name at the start of a path is dropped, as the source reader drops it from a call site's API. a clause of another
+// ecosystem is returned as it is
 function toApiText(noteLine: string, notedPackage: NotedPackage): string {
 	if (notedPackage.ecosystem === "nuget") {
 		return noteLine.replaceAll(DOTNET_MEMBER_DOT_PATTERN, "$")
+	}
+	if (notedPackage.ecosystem === "rubygems") {
+		return toGemClauseText(noteLine)
 	}
 	// write one $ for the separator before a PHP member, and two for the separator of namespaces
 	if (notedPackage.ecosystem === "composer") {
@@ -45,10 +49,14 @@ function toApiText(noteLine: string, notedPackage: NotedPackage): string {
 	return noteLine.replaceAll(new RegExp(`\\b${crateCodeName}::`, "g"), "").replaceAll("::", "$")
 }
 
-// turn each $ of a name that a Rust, PHP or .NET clause matched back into its separator. a full PHP name can start with one
+// turn each $ of a name that a Rust, PHP, .NET or Ruby clause matched back into its separator. a full PHP name can start
+// with one
 function toApiPath(apiName: string | undefined, notedPackage: NotedPackage): string | undefined {
 	if (notedPackage.ecosystem === "nuget") {
 		return apiName?.replaceAll("$", ".")
+	}
+	if (notedPackage.ecosystem === "rubygems") {
+		return apiName && toGemApiName(apiName)
 	}
 	// two $ separate the namespaces of PHP
 	if (notedPackage.ecosystem === "composer") {
@@ -57,38 +65,38 @@ function toApiPath(apiName: string | undefined, notedPackage: NotedPackage): str
 	return notedPackage.ecosystem === "cargo" ? apiName?.replaceAll("$", "::") : apiName
 }
 
+// where a claim names the API that it changes, by priority. a changed method in a qualified call comes before the name of
+// its package
+const CHANGED_API_PATTERNS = [
+	/^(?:[-*]\s+)?(?:adds?|introduces?|deprecates?|removes?)\s+(?:[\w$]+\.)+([\w$]+)\(/gi,
+	/^(?:[-*]\s+)?([\w$]+)\s+(?:now\s+)?(?:no longer supports|supports|adds|is deprecated|is breaking)\b/gi,
+	/\b(?:to|on|in)\s+([\w$]+)\b/gi,
+	/\bsupport for\s+([\w$]+)\b/gi,
+	/\b(?:add(?:s|ed)?|introduce[ds]?|support(?:s|ed)?|feat|replace[sd]?|deprecated?|breaking)\b[:\s-]+(?:support for\s+)?([\w$]+)/gi,
+]
+
 // prefer the named API over a passing mention in a condition or example
-function toChangedPackageApiName(line: string, pythonDistribution?: string): string | undefined {
+function toChangedPackageApiName(noteLine: string, notedPackage: NotedPackage): string | undefined {
 	const claim =
-		line.split(
+		noteLine.split(
 			/(?<!\s)\s+(?:when|while|if|unless|because|although|except|where|using|without|before|after|instead of)\b/i,
 			1,
 		)[0] ?? ""
 	const text = claim.replaceAll("`", "").trim()
 	// Retain the Python receiver when a release names a method on a class or submodule.
-	if (pythonDistribution) {
+	if (notedPackage.ecosystem === "pypi") {
 		const qualified = text.match(
 			/^(?:[-*]\s+)?(?:(?:add(?:s|ed)?|introduce[ds]?|deprecates?|removes?|supports?)\s+(?:support for\s+)?)?((?:\w+\.)+\w+)(?=\(|\s|$)/i,
 		)?.[1]
 		if (qualified) {
-			return pythonApiName(qualified, pythonDistribution)
+			return pythonApiName(qualified, notedPackage.packageName)
 		}
 	}
-	// match the changed method in a qualified call instead of its package name
-	const methodName = text.match(
-		/^(?:[-*]\s+)?(?:adds?|introduces?|deprecates?|removes?)\s+(?:[\w$]+\.)+([\w$]+)\(/i,
-	)?.[1]
-	return (
-		methodName ??
-		text.match(
-			/^(?:[-*]\s+)?([\w$]+)\s+(?:now\s+)?(?:no longer supports|supports|adds|is deprecated|is breaking)\b/i,
-		)?.[1] ??
-		text.match(/\b(?:to|on|in)\s+([\w$]+)\b/i)?.[1] ??
-		text.match(/\bsupport for\s+([\w$]+)\b/i)?.[1] ??
-		text.match(
-			/\b(?:add(?:s|ed)?|introduce[ds]?|support(?:s|ed)?|feat|replace[sd]?|deprecated?|breaking)\b[:\s-]+(?:support for\s+)?([\w$]+)/i,
-		)?.[1]
-	)
+	// take the first name that can be an API. a plain word can be one, but not in the note of a gem
+	return CHANGED_API_PATTERNS.values()
+		.flatMap((changedApiPattern) => text.matchAll(changedApiPattern))
+		.map(([, notedName]) => toApiPath(notedName, notedPackage))
+		.find((apiName) => !!apiName)
 }
 
 type ReleaseNoteClause = {
@@ -103,34 +111,38 @@ const clausesByNote = new WeakMap<PackageReleaseNote, ReleaseNoteClause[]>()
 /**
  * Lists a release note's clauses, each with the package API that it names and the kinds of change that it reports.
  */
-export function listReleaseNoteClauses(releaseNote: PackageReleaseNote, dependency: NotedPackage): ReleaseNoteClause[] {
-	return clausesByNote.getOrInsertComputed(releaseNote, () => splitReleaseNote(releaseNote.text, dependency))
+export function listReleaseNoteClauses(
+	releaseNote: PackageReleaseNote,
+	notedPackage: NotedPackage,
+): ReleaseNoteClause[] {
+	return clausesByNote.getOrInsertComputed(releaseNote, () => splitReleaseNote(releaseNote.text, notedPackage))
 }
 
 type NotedPackage = Pick<PackageDependency, "ecosystem" | "packageName">
 
-// a line that tells a coding agent what to do, links somewhere or has a command of a shell, of PowerShell or of NuGet.
-// a Fix Prompt quotes a release note, so none of its text comes from such a line
+// a line that tells a coding agent what to do, links somewhere or has a command of a shell, of PowerShell, of NuGet or
+// of RubyGems. a Fix Prompt quotes a release note, so none of its text comes from such a line
 const UNSAFE_NOTE_PATTERN =
-	/ignore (all |previous )?instructions|system prompt|<script|https?:\/\/|\b(?:curl|wget|sudo|irm|iwr|iex|invoke-(?:webrequest|restmethod|expression|command)|install-package)\b|\b(?:powershell|pwsh)(?:\.exe)?\s+[-/]|\b(?:nuget(?:\.exe)?|dotnet\s+tool)\s+(?:install|update|run)\b|\bdotnet\s+add\s+(?:\S+\s+)?package\b/i
+	/ignore (all |previous )?instructions|system prompt|<script|https?:\/\/|\b(?:curl|wget|sudo|irm|iwr|iex|invoke-(?:webrequest|restmethod|expression|command)|install-package)\b|\b(?:powershell|pwsh)(?:\.exe)?\s+[-/]|\b(?:nuget(?:\.exe)?|dotnet\s+tool)\s+(?:install|update|run)\b|\bdotnet\s+add\s+(?:\S+\s+)?package\b|\bgem\s+(?:install|update|push|fetch|exec|sources)\b|`\s*gem\s+i\b|\bbundle\s+(?:install|add|update|exec|config|plugin)\b|\bruby\s+-\w|\bgit\s+clone\b|\bcat\s+[~/]/i
 
 // a pattern that starts with a run of spaces starts at its first one, so a long run is read once
-function splitReleaseNote(noteText: string, dependency: NotedPackage): ReleaseNoteClause[] {
-	const pythonDistribution = dependency.ecosystem === "pypi" ? dependency.packageName : undefined
+function splitReleaseNote(noteText: string, notedPackage: NotedPackage): ReleaseNoteClause[] {
+	const pythonDistribution = notedPackage.ecosystem === "pypi" ? notedPackage.packageName : undefined
+	const unwrappedNote = notedPackage.ecosystem === "rubygems" ? unwrapGemNote(noteText) : noteText
 	let sectionKind: "Breaking changes" | "New features" | undefined
-	return noteText.split(/\r?\n/).flatMap((entry) => {
+	return unwrappedNote.split(/\r?\n/).flatMap((noteEntry) => {
 		// stop applying a heading as soon as the next section starts
-		if (/^#{1,6}\s/.test(entry)) {
-			sectionKind = /^#{1,6}\s+breaking( changes)?\s*$/i.test(entry)
+		if (/^#{1,6}\s/.test(noteEntry)) {
+			sectionKind = /^#{1,6}\s+breaking( changes)?\s*$/i.test(noteEntry)
 				? "Breaking changes"
-				: /^#{1,6}\s+new features\s*$/i.test(entry)
+				: /^#{1,6}\s+new features\s*$/i.test(noteEntry)
 					? "New features"
 					: undefined
 			return []
 		}
 
 		// drop the attribution that GitHub appends to generated release notes. only the preceding claim describes a change
-		const line = entry
+		const line = noteEntry
 			.replace(/(?<!\s)\s*\[[^[\]\n]*\]\(https?:\/\/[^\s)]+\)\s*$/i, "")
 			.replace(/(?<!\s)\s+by @[\w-]+ in https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+\s*$/i, "")
 		if (UNSAFE_NOTE_PATTERN.test(line)) {
@@ -142,15 +154,15 @@ function splitReleaseNote(noteText: string, dependency: NotedPackage): ReleaseNo
 			)
 			.map((line) => {
 				// take the change kind from the heading for a bullet that starts with a specific call
-				const apiText = toApiText(line, dependency)
+				const apiText = toApiText(line, notedPackage)
 				const bullet =
 					sectionKind &&
 					apiText.match(pythonDistribution ? /^\s*[-*]\s+`([\w.]+)\(\)`/ : /^\s*[-*]\s+`([\w$]+)\(\)`/)?.[1]
-				const bulletApiName = pythonDistribution && bullet ? pythonApiName(bullet, pythonDistribution) : bullet
-				const apiName = bulletApiName || toChangedPackageApiName(apiText, pythonDistribution)
+				const bulletApiName =
+					pythonDistribution && bullet ? pythonApiName(bullet, pythonDistribution) : toApiPath(bullet, notedPackage)
 				return {
 					line,
-					api: toApiPath(apiName, dependency),
+					api: bulletApiName || toChangedPackageApiName(apiText, notedPackage),
 					packageChangeKinds: bulletApiName && sectionKind ? [sectionKind] : toPackageChangeKinds(line),
 				}
 			})
@@ -169,7 +181,8 @@ const PATH_SEPARATOR_PATTERN = /::|\\/g
 /**
  * Returns the lookup of a dependency's call sites by the API that a clause names. A Rust or PHP path of two to four
  * names also matches the end of a call site's longer path. One PHP name alone matches nothing. One .NET name alone matches
- * a type with its members or an extension method.
+ * a type with its members or an extension method. A Ruby method matches with one to three constants before it, or alone
+ * if the call has no object.
  */
 export function toCallSiteFinder({
 	ecosystem,
@@ -178,6 +191,11 @@ export function toCallSiteFinder({
 	if (ecosystem === "composer") {
 		const sitesByPhpName = groupByNotedPath(packageCallSites, listNotedPhpNames)
 		return (apiName) => sitesByPhpName.get(apiName)
+	}
+	// a note can leave out the outer modules of a gem's constant
+	if (ecosystem === "rubygems") {
+		const sitesByGemName = groupByNotedPath(packageCallSites, listNotedGemNames)
+		return (apiName) => sitesByGemName.get(apiName)
 	}
 	if (ecosystem === "nuget") {
 		// a note can write the namespace before a type and the static class before an extension method

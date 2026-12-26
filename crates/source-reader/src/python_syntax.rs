@@ -115,7 +115,11 @@ pub fn read_python(
     }
     // Freeze job ownership before dropping duplicate references.
     if let Some(dispatch) = reader.dispatch {
-        reader.reading.source_file.job_handlers = dispatch.handlers();
+        let job_handlers = dispatch.handlers();
+        if !job_handlers.is_empty() {
+            let jobs_by_key = &mut reader.reading.source_file.jobs_by_key;
+            jobs_by_key.get_or_insert_default().job_handlers = job_handlers;
+        }
     }
     // Set the final line counts and stable order of edges. Merge syntax signals with independent file signals.
     reader.reading.finish_walk(&reader.call_counts);

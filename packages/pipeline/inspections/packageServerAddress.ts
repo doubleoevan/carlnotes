@@ -6,14 +6,15 @@ import { HIDDEN_CREDENTIAL, type ServerPlaceholders } from "./serverPlaceholders
 // the text that takes the place of an address that can't be taken apart safely
 export const ADDRESS_MASK = "[redacted URL]"
 
-// a reference to a property or an environment variable, as in ${nexus.host}, $(NuGetHost), %NEXUS_HOST% and $nexusHost.
-// a name after a dollar sign is read as a whole, so a long one is read in linear time
-const VARIABLE_REFERENCE_PATTERN = String.raw`\$\{[^{}\s]*\}|\$\([^()\s]*\)|%\w+%|\$[a-z_]\w*(?!\w)`
+// a reference to a property or an environment variable, as in ${nexus.host}, #{GEM_HOST}, $(NuGetHost), %NEXUS_HOST%
+// and $nexusHost. a name after a dollar sign is read as a whole, so a long one is read in linear time
+const RUBY_REFERENCE_PATTERN = String.raw`#\{[^{}\s]*\}`
+const VARIABLE_REFERENCE_PATTERN = String.raw`\$\{[^{}\s]*\}|${RUBY_REFERENCE_PATTERN}|\$\([^()\s]*\)|%\w+%|\$[a-z_]\w*(?!\w)`
 
 // the parts of an address that starts with a scheme, two slashes, two or four backslashes or its host
 const HOST_PATTERN = String.raw`\[[\da-f:.]+\]|(?:${VARIABLE_REFERENCE_PATTERN}|[\p{L}\p{N}._-])*`
 const ADDRESS_PARTS_PATTERN = new RegExp(
-	String.raw`^(?:(?:[a-z\d+.-]+:)?\/\/|(?:\\\\){1,2})?(?:(?<credential>[^/?#\\]*)@)?(?<host>${HOST_PATTERN})(?<port>(?::(?:\d+|${VARIABLE_REFERENCE_PATTERN}))?)(?:(?<pathStart>[/:]|\\{1,2})(?<path>[^?#]*))?(?:\?(?<query>[^#]*))?(?:#(?<fragment>.*))?$`,
+	String.raw`^(?:(?:[a-z\d+.-]+:)?\/\/|(?:\\\\){1,2})?(?:(?<credential>(?:${RUBY_REFERENCE_PATTERN}|[^/?#\\])*)@)?(?<host>${HOST_PATTERN})(?<port>(?::(?:\d+|${VARIABLE_REFERENCE_PATTERN}))?)(?:(?<pathStart>[/:]|\\{1,2})(?<path>(?:${RUBY_REFERENCE_PATTERN}|[^?#])*))?(?:\?(?<query>(?:${RUBY_REFERENCE_PATTERN}|[^#])*))?(?:#(?<fragment>.*))?$`,
 	"iu",
 )
 
@@ -57,12 +58,15 @@ const PUBLIC_LOCATIONS = [
 	// NuGet and MSBuild
 	...["api.nuget.org", "data.nuget.org", "www.nuget.org", "nuget.org", "licenses.nuget.org"],
 	...["schemas.microsoft.com", "learn.microsoft.com", "docs.microsoft.com", "aka.ms", "go.microsoft.com"],
+	// RubyGems and Bundler
+	...["rubygems.org", "index.rubygems.org", "www.rubygems.org", "bundler.io"],
 ]
 
 // the public hosts that also serve private projects. in a private repository they keep their name and hide the path
 const HOSTS_WITH_PRIVATE_PROJECTS = new Set([
 	...["github.com", "www.github.com", "api.github.com", "codeload.github.com", "raw.githubusercontent.com"],
-	...["npm.pkg.github.com", "maven.pkg.github.com", "nuget.pkg.github.com", "ghcr.io", "gitlab.com", "bitbucket.org"],
+	...["npm.pkg.github.com", "maven.pkg.github.com", "nuget.pkg.github.com", "rubygems.pkg.github.com", "ghcr.io"],
+	...["gitlab.com", "bitbucket.org", "gem.coop"],
 	...[
 		"dev.azure.com",
 		"ssh.dev.azure.com",
@@ -84,7 +88,7 @@ const LOCAL_HOST_PATTERN =
 
 // a text of references and separators alone. a reference with a default value can hold a real name, so its colon rules
 // it out
-const VARIABLE_REFERENCES_ONLY_PATTERN = /^(?:\$\{[^{}\s:]*\}|\$\([^()\s:]*\)|%\w+%|\$[a-z_]\w*|[./:-])*$/i
+const VARIABLE_REFERENCES_ONLY_PATTERN = /^(?:[$#]\{[^{}\s:]*\}|\$\([^()\s:]*\)|%\w+%|\$[a-z_]\w*|[./:-])*$/i
 
 // a part of a query or a fragment, and the name of one whose value is a credential
 const ADDRESS_PARAMETER_PATTERN = /[^&;]+/g

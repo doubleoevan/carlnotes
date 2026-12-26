@@ -1,7 +1,7 @@
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import type { InspectionSubject, performanceControlSubjects } from "@carlnotes/contracts/inspections"
-import { isGuideCandidate } from "./inspectableFiles"
 import { isReadmePath } from "./inspectionFileRules"
+import { isGuideCandidate } from "./inspectionKindFiles"
 
 // the Security pre-pass's checks: a sink called with a value that is not constant, or a secret-shaped value
 type SecurityCheckName =
@@ -160,6 +160,10 @@ const phpWorkerRegistration =
 const csharpWorkerRegistration =
 	/\.(?:Add(?:Consumer(?:s(?:FromNamespaceContaining)?)?|HangfireServer|HostedService|HostedTemporalWorker|Quartz(?:HostedService)?)|ReceiveEndpoint|ScheduleJobs?|UseHangfireServer)[<(]|\b(?:_?r|R|IR)ecurringJobs?(?:Manager)?\.AddOrUpdate[<(]|\bnew\s+(?:BackgroundJobServer|TemporalWorker)\(|\[(?:Blob|CosmosDB|EventGrid|EventHub|Kafka|Queue|RabbitMQ|ServiceBus|Sql|Timer)Trigger\b/
 
+// the Ruby classes, modules and calls that the same rule finds
+const rubyWorkerRegistration =
+	/\bclass\s+[\w:]+\s*<\s*(?:::)?(?:(?:\w+::)*ApplicationJob|ActiveJob::Base|Karafka::BaseConsumer|Que::Job)\b|\binclude[\s(]+(?:::)?(?:Shoryuken::Worker|Sidekiq::(?:IterableJob|Job|Worker)|Sneakers::Worker|SuckerPunch::Job)\b|\bRufus::Scheduler\b.*\.(?:at|cron|every|in|interval|repeat|schedule\w*)[ (]|\bSidekiq::Cron::Job\.(?:create|load_from_\w+)|^\s*every[ (].*(?:\bdo\b|\{)/
+
 /**
  * Checks whether a line registers a worker or a queue outside quoted strings and comments.
  */
@@ -171,6 +175,7 @@ export function isWorkerQueueLine(line: string): boolean {
 		jvmWorkerRegistration,
 		phpWorkerRegistration,
 		csharpWorkerRegistration,
+		rubyWorkerRegistration,
 	].some((workerPattern) => workerPattern.test(codeLine))
 }
 
@@ -185,11 +190,12 @@ const deploymentFile =
 const dotnetCodePath = /\.(?:cs|cshtml|csproj|razor)$/i
 
 // Config and operational helpers can change an invocation even without a source import. A C# file named Provider does
-// not count, because in C# any helper that supplies a value has that name.
+// not count, because in C# any helper that supplies a value has that name, and neither does a job of Sidekiq named
+// Worker.
 const modelControlPath =
-	/(?:budget|retry|gateway|timeout|checkpoint|litellm|proxy|provider(?![^/]*\.cs$)|reservation|cutoff|concurrency|limiter|resilience|models?Client|modelCall|worker)[^/]*\.(?:jsonc?|ya?ml|toml|properties|[cm]?[jt]sx?|vue|svelte|py|rb|go|rs|java|kts?|php|cs|sh)$/i
+	/(?:budget|retry|gateway|timeout|checkpoint|litellm|proxy|provider(?![^/]*\.cs$)|reservation|cutoff|concurrency|limiter|resilience|models?Client|modelCall|worker(?![^/]*\.rb$))[^/]*\.(?:jsonc?|ya?ml|toml|properties|[cm]?[jt]sx?|vue|svelte|py|rb|go|rs|java|kts?|php|cs|sh)$/i
 const workerControlPath =
-	/(?:deploy|release|worker|queue|demand|autoscal|gauge|capacity|kubernetes|northflank|k8s|alert|drain|rollout).*\.(?:jsonc?|ya?ml|toml|properties|[cm]?[jt]sx?|vue|svelte|py|rb|go|rs|java|kts?|php|cs|sh)$|(?:^|\/)config\/horizon\.php$/i
+	/(?:deploy|release|worker|queue|demand|autoscal|gauge|capacity|kubernetes|northflank|k8s|alert|drain|rollout).*\.(?:jsonc?|ya?ml|toml|properties|[cm]?[jt]sx?|vue|svelte|py|rb|go|rs|java|kts?|php|cs|sh)$|(?:^|\/)config\/(?:horizon\.php|(?:initializers\/)?(?:puma|recurring|resque|schedule|sidekiq)[^/]*\.(?:rb|ya?ml))$/i
 
 /**
  * Checks for external settings that can affect a model call or worker without a source import.

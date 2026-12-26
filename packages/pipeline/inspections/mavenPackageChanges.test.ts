@@ -2,7 +2,7 @@
 import { afterEach, expect, test } from "bun:test"
 import { toInspectionReportCard } from "./inspectionReportCard"
 import { restoreMavenCentral, stubMavenCentral } from "./mavenCentralTestFixtures"
-import { files as npmFiles } from "./packageChangeTestFixtures"
+import { files as npmFiles, npmLockRow } from "./packageChangeTestFixtures"
 import { readPackageReport } from "./packageReportTestFixtures"
 
 const AS_OF = new Date("2026-12-20T00:00:00Z")
@@ -251,8 +251,7 @@ test("a new major version of a parent is a review at its declaration and never a
 
 test("Maven Central that stays down is asked once and leaves the npm change with its Fix Prompt", async () => {
 	const snapshotFiles = new Map([...mavenFiles, ...npmFiles, ["boot/pom.xml", bootPom]])
-	const npmLock = JSON.stringify({ packages: { "node_modules/pages": { version: "1.0.0" } } })
-	const packageMetadata: [string, string][] = [["package-lock.json", npmLock]]
+	const packageMetadata = [npmLockRow]
 	startMavenCentral()
 	const mixedReport = await readPackageReport({ snapshotFiles, packageMetadata, asOf: AS_OF })
 	expect(new Set(mixedReport.packageChanges.map((packageChange) => packageChange.ecosystem ?? "npm"))).toEqual(

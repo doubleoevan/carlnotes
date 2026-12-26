@@ -333,6 +333,15 @@ foreach ($ids as $id) {
     $log->info("Delete file from import $id");
 }
 $connection->getAll('SELECT * FROM orders');
+$text = 'SELECT * FROM orders';
+if ($city) {
+    $text .= ' WHERE city = ' . $city;
+}
+$text .= ' ORDER BY id';
+$connection->query($text);
+foreach ($ids as $id) {
+    $connection->query($text);
+}
 "#;
     assert_eq!(
         list_page_checks(page_text),
@@ -342,6 +351,7 @@ $connection->getAll('SELECT * FROM orders');
             "loopQuery:11 PHP query",
             "loopQuery:13 PHP run_query",
             "unboundedRead:16 PHP getAll",
+            "loopQuery:24 PHP query",
         ]
     );
 }

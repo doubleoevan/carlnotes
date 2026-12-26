@@ -1,0 +1,10 @@
+<% provide :title, "Bikes" %>
+
+<% @bikes.each do |bike| %>
+  <article>
+    <h2><%= bike.name %></h2>
+    <p>At <%= bike.station.name %></p>
+  </article>
+<% end %>
+
+<%= link_to "More bikes", bikes_path(after_id: @bikes.last.id) if @bikes.any? %>

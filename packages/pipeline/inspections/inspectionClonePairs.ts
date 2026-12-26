@@ -18,6 +18,9 @@ const USING_DIRECTIVE_PATTERN = /^[ \t]*(?:global[ \t]+)?using[ \t]+(?:static[ \
 // writes one with a backslash
 const USE_STATEMENT_PATTERN = /^[ \t]*use\s[\w\s\\,{}]*(?:;|$)/gm
 
+// a line of Ruby that loads one file or one gem by its written name
+const REQUIRE_LINE_PATTERN = /^[ \t]*require(?:_relative)?[ \t(]+(["'])[^"'\n]*\1[ \t);]*$/gm
+
 type CloneSpan = { path: string; line: number; endLine: number }
 type ClonePair = { left: CloneSpan; right: CloneSpan }
 export type InspectionClones = { pairs: ClonePair[]; complete: boolean }
@@ -33,13 +36,16 @@ export function readLeadingComments(fileText: string): string {
 
 /**
  * Returns the text that the search compares, with each line at its number. It leaves out the comments before the first
- * code, which mostly hold a license, and the imports of C# and PHP. The classes of one application import the same names
- * in the same order and share no logic.
+ * code, which mostly hold a license, and the imports of C#, PHP and Ruby. The classes of one application import the same
+ * names in the same order and share no logic.
  */
 export function toComparedText(fileText: string): string {
 	const leadingComments = readLeadingComments(fileText)
 	const codeText = fileText.slice(leadingComments.length)
-	return keepLineBreaks(leadingComments) + withoutPhpImports(codeText.replace(USING_DIRECTIVE_PATTERN, ""))
+	const textWithoutImports = withoutPhpImports(
+		codeText.replace(USING_DIRECTIVE_PATTERN, "").replace(REQUIRE_LINE_PATTERN, ""),
+	)
+	return keepLineBreaks(leadingComments) + textWithoutImports
 }
 
 /**

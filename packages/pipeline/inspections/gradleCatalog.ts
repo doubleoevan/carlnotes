@@ -1,5 +1,5 @@
 // index a build's version catalog by the names that a build file gives to its entries
-import type { SourceReaderPackageManifest } from "@carlnotes/contracts/sourceReader"
+import type { SourceReaderPackageManifest } from "@carlnotes/contracts/sourceReaderManifests"
 import type { DeclarationLine, ModelProperties } from "./mavenPomModel"
 import type { MavenArtifact } from "./mavenRegistry"
 

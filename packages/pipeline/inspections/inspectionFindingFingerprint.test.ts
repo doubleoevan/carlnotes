@@ -57,6 +57,17 @@ describe("the fingerprint and the match", () => {
 		},
 	)
 
+	// match every way in which Ruby writes one method
+	test.each(["Billing::InvoiceTotals#total", "InvoiceTotals.total", "InvoiceTotals::total", "#total", "total"])(
+		"matches a report under the Ruby name %s to the stored row",
+		(symbolName) => {
+			const storedFinding = toIdentity("InvoiceTotals#total")
+			expect(
+				matchStoredInspectionFindings({ storedFindings: [storedFinding], reports: [toIdentity(symbolName)] }),
+			).toEqual([storedFinding])
+		},
+	)
+
 	// two classes' methods of one name are two findings, because neither name is the end of the other
 	test("keeps two classes' methods of one name apart", () => {
 		const storedFinding = toIdentity("OrderViewSet.get_queryset")

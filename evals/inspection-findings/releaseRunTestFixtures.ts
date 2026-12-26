@@ -8,7 +8,7 @@ import type { FixtureReport } from "./evaluateInspectionFixture"
 import { createEvalSpendRecord } from "./inspectionEvalSpend"
 import type { runSuite } from "./inspectionReleaseSuite"
 import { runReleasePlan } from "./pythonRelease"
-import { priceReleasePlan, type ReleasePlanName, type ReleaseSuite } from "./releasePlans"
+import { priceReleasePlan, RELEASE_PLAN_NAMES, type ReleasePlanName, type ReleaseSuite } from "./releasePlans"
 
 // the hold that the stub suite takes for its one call, in cents
 export const STUB_HOLD_CENTS = 50
@@ -18,6 +18,7 @@ export const RUST_SUITE_KEYS = ["full/parcel-tracker", "full/tech-stack-rust", "
 export const JVM_SUITE_KEYS = ["full/order-fulfillment", "full/tech-stack-jvm", "incremental/order-fulfillment"]
 export const PHP_SUITE_KEYS = ["full/recipe-marketplace", "full/tech-stack-php", "incremental/recipe-marketplace"]
 export const CSHARP_SUITE_KEYS = ["full/clinic-scheduling", "full/tech-stack-dotnet", "incremental/clinic-scheduling"]
+export const RUBY_SUITE_KEYS = ["full/bike-rental", "full/tech-stack-ruby", "incremental/bike-rental"]
 
 // the files of one release run, all in a temporary folder
 type ReleaseRunPaths = { spendRecordPath: string; priceHistoryPath: string; progressPath: string }
@@ -76,14 +77,15 @@ export async function createReleaseRunPaths(suiteDollars: Record<string, number>
 	const priceHistoryPath = join(temporaryFolder, "prices.sqlite")
 	// Settle a few two cent charges, so that each suite's own recorded cost decides its estimate.
 	addSettledCharges(priceHistoryPath, "price", 3, 0.02)
-	const rustPlan = await priceReleasePlan("rust-release", priceHistoryPath)
-	const jvmPlan = await priceReleasePlan("jvm-release", priceHistoryPath)
-	const phpPlan = await priceReleasePlan("php-release", priceHistoryPath)
-	const csharpPlan = await priceReleasePlan("csharp-release", priceHistoryPath)
-	const finishedReports = [...rustPlan, ...jvmPlan, ...phpPlan, ...csharpPlan].map((pricedSuite) => [
-		pricedSuite.key,
-		toFinishedReport({ ...pricedSuite, estimate: suiteDollars[pricedSuite.key] ?? 1 }),
-	])
+	const releasePlans = await Promise.all(
+		RELEASE_PLAN_NAMES.map((planName) => priceReleasePlan(planName, priceHistoryPath)),
+	)
+	const finishedReports = releasePlans
+		.flat()
+		.map((pricedSuite) => [
+			pricedSuite.key,
+			toFinishedReport({ ...pricedSuite, estimate: suiteDollars[pricedSuite.key] ?? 1 }),
+		])
 	await Bun.write(`${priceHistoryPath}.json`, JSON.stringify({ results: Object.fromEntries(finishedReports) }))
 	return { spendRecordPath, priceHistoryPath, progressPath: `${spendRecordPath}.json` }
 }

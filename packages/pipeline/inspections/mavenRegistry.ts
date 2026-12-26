@@ -1,5 +1,5 @@
 // read a package's version list, its POM files and its Java requirement from Maven Central
-import type { MavenPom } from "@carlnotes/contracts/sourceReader"
+import type { MavenPom } from "@carlnotes/contracts/sourceReaderManifests"
 import { XMLParser } from "fast-xml-parser"
 import { z } from "zod"
 import { isRequestLimit, PackageRegistryError, readRegistryDocument } from "./packageRegistryFetch"

@@ -462,7 +462,8 @@ pub fn link_framework_files(readings: &mut [Box<FileReading>]) {
         file.references.sort_unstable();
         file.references.dedup();
         file.calls.sort_by_key(|call| call.line);
-        reading.call_sites.package_call_sites.sort_by_key(|site| site.line);
+        let open_call_sites = &mut reading.call_sites.package_call_sites.unpacked_rows;
+        open_call_sites.sort_by_key(|call_site| call_site.line);
         reading.call_sites.limit_calls(&file.path);
     }
 }

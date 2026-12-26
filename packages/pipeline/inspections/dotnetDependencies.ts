@@ -1,14 +1,14 @@
 // read the packages of each .NET project at the version that NuGet installs, with the line that decides the version
 import { posix } from "node:path"
 import { MANIFEST_PARSE_FAILURE_REASON, type PackageCoverageGap } from "@carlnotes/contracts/inspectionPackageChanges"
-import type { DotnetBuildFile, SourceReaderPackageManifest } from "@carlnotes/contracts/sourceReader"
+import type { DotnetBuildFile, SourceReaderPackageManifest } from "@carlnotes/contracts/sourceReaderManifests"
 import { appendItems } from "./appendItems"
 import { toDotnetFramework } from "./dotnetFrameworks"
 import { isDotnetProject, isUnreadDotnetManifest, toDotnetLockPath } from "./dotnetManifestPaths"
 import { evaluateDotnetProject, type FrameworkPackages, type ProjectPackage } from "./dotnetProjectPackages"
 import type { BuildFileLine } from "./dotnetProjectProperties"
 import { createDotnetWorkspaceReader, type DotnetWorkspace } from "./dotnetWorkspaces"
-import { listFolderChain } from "./folderChain"
+import { listFoldersAbove } from "./folderChain"
 import { isCsharpPath, isDotnetTest } from "./inspectionFileRules"
 import { findLockedFramework, type LockedFramework, readNugetLock } from "./nugetLock"
 import { createOtherSourceCheck, type OtherSourceCheck } from "./nugetSourceMapping"
@@ -153,9 +153,8 @@ function listUnreadManifestGaps(
 	}
 
 	// list the folders with C# code in them or below them
-	const csharpFolders = new Set(
-		[...snapshotFiles.keys()].filter(isCsharpPath).flatMap((filePath) => listFolderChain(posix.dirname(filePath))),
-	)
+	const csharpPaths = [...snapshotFiles.keys()].filter(isCsharpPath)
+	const csharpFolders = listFoldersAbove(csharpPaths.map((filePath) => posix.dirname(filePath)))
 
 	// the package file of another tool counts in such a folder. Unity keeps its file one folder down
 	const otherGaps = otherManifestPaths

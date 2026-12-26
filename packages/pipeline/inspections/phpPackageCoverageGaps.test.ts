@@ -1,6 +1,6 @@
 // check the gaps that a Packagist outage, a missing package, an unexpected reply and a missing version leave
 import { afterEach, expect, test } from "bun:test"
-import { files as npmFiles } from "./packageChangeTestFixtures"
+import { files as npmFiles, npmLockRow } from "./packageChangeTestFixtures"
 import { PackageRegistryError } from "./packageRegistryFetch"
 import {
 	GUZZLE_LOCK_ENTRY,
@@ -63,10 +63,7 @@ test("a Packagist outage costs one package's retries, leaves one reason and stil
 		unfinishedSubjects,
 	} = await readPhpPackageReport({
 		snapshotFiles: new Map([...npmFiles, ...shopFiles]),
-		packageMetadata: [
-			["composer.lock", shopLock],
-			["package-lock.json", JSON.stringify({ packages: { "node_modules/pages": { version: "1.0.0" } } })],
-		],
+		packageMetadata: [["composer.lock", shopLock], npmLockRow],
 	})
 
 	// expect the npm package to keep its change and its Fix Prompt, and the report to be graded on it

@@ -23,6 +23,7 @@
 	"include": [
 		"**/*.ts",
 		"fixtures/*.json",
+		"inspections/gemDependencies.json",
 		"inspections/javaPackageArtifacts.json",
 		"inspections/nugetPackageVersions.json"
 	]

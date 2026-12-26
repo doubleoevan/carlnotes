@@ -6,11 +6,12 @@ use super::declarations::is_name_kind;
 use super::{ChildReading, PhpReader};
 use crate::leading_comments::LeadingComments;
 use crate::php_syntax::doc_comments::{DocAnnotation, find_annotation_value, read_doc_tags, to_first_annotation_text};
-use crate::php_syntax::facts::{AttributeTarget, EMPTY_LIST, FactId, NO_FACT, PhpAttribute, PhpExpression};
 use crate::php_syntax::node_kinds::PhpKind;
-use crate::php_syntax::written_names::{NAME_SEPARATOR, to_last_part};
+use crate::php_syntax::written_names::NAME_SEPARATOR;
 use crate::read_result::to_line_number;
 use crate::syntax_tree::to_line;
+use crate::untyped_languages::facts::{AttributeFact, AttributeTarget, EMPTY_LIST, Expression, FactId, NO_FACT};
+use crate::untyped_languages::name_words::to_last_part;
 
 /// Lists the attributes and the annotations that a check or a link reads, by the last part of their names.
 const READ_ATTRIBUTES: [&str; 13] = [
@@ -65,7 +66,7 @@ impl<'source, 'tree> PhpReader<'source, 'tree> {
             let arguments_child = child_readings
                 .iter()
                 .find(|child_reading| child_reading.kind == PhpKind::Arguments);
-            self.fact_builder.file_facts.attributes.push(PhpAttribute {
+            self.fact_builder.file_facts.attributes.push(AttributeFact {
                 class_name,
                 argument_list: arguments_child.map_or(EMPTY_LIST, |child_reading| child_reading.value),
                 target: attribute_target,
@@ -105,7 +106,7 @@ impl<'source, 'tree> PhpReader<'source, 'tree> {
             if let Some(value_text) = find_annotation_value(doc_annotation.argument_text, value_name) {
                 let annotation_value = self.read_annotation_value(value_text);
                 let value_name = self.fact_builder.intern(value_name);
-                argument_values.push(self.fact_builder.add_expression(PhpExpression::NamedArgument {
+                argument_values.push(self.fact_builder.add_expression(Expression::NamedArgument {
                     argument_name: value_name,
                     argument_value: annotation_value,
                 }));
@@ -113,13 +114,13 @@ impl<'source, 'tree> PhpReader<'source, 'tree> {
         }
 
         // write down the annotation as an attribute
-        let php_attribute = PhpAttribute {
+        let attribute_fact = AttributeFact {
             class_name: self.intern_class(doc_annotation.name),
             argument_list: self.fact_builder.file_facts.add_list(&argument_values),
             target: attribute_target,
             line: to_line_number(comment_line + doc_annotation.earlier_line_count),
         };
-        self.fact_builder.file_facts.attributes.push(php_attribute);
+        self.fact_builder.file_facts.attributes.push(attribute_fact);
     }
 
     /// Reads a value of an annotation. Doctrine takes a short class name from the entity's own namespace.
@@ -145,6 +146,6 @@ impl<'source, 'tree> PhpReader<'source, 'tree> {
         };
 
         // name the class as `Item::class` does
-        self.fact_builder.share_expression(PhpExpression::ClassName(class_name))
+        self.fact_builder.share_expression(Expression::ClassName(class_name))
     }
 }

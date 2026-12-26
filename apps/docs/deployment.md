@@ -144,28 +144,32 @@ built and published by CI:
    `SOURCE_READER_PATH` only to run another build. The inspections worker runs the binary with `--version` at its start
    and stops if the binary is missing or its rules version differs from the code's.
 
-C# support adds about 14 seconds to a release build of the reader and 430 MiB to its peak memory. Both crates were
-measured on 2026-12-25, side by side with four jobs each: `main`'s crate with PHP support, and the same crate with C#.
-Each value is from one run.
+Ruby support adds about 41 seconds to the reader's tests and 23 seconds to a release build for linux/amd64. Both crates
+were measured on 2026-12-25, side by side with four jobs each: `main`'s crate with C#, Vue and Svelte, and the same
+crate with Ruby. Each value is from one run.
 
-| Measure | With PHP | With C# |
+| Measure | With C#, Vue and Svelte | With Ruby |
 | --- | ---: | ---: |
-| `cargo test --locked` from a clean build directory | 63.9 s, 1,043 MiB peak | 85.8 s, 1,282 MiB peak |
-| `cargo build --release --locked` from a clean build directory | 72.8 s, 1,299 MiB peak | 86.8 s, 1,725 MiB peak |
-| Both commands with the dependencies built | 100.8 s | 128.1 s |
-| A release build in a linux/amd64 container on the same Mac, four cores and 7 GB | 116 s, 1.87 GB peak | 139 s, 2.38 GB peak |
-| Release binary on macOS | 21.0 MB | 46.7 MB |
-| The reader's own peak memory at 345 MB of this repository's files | 100 MB | 106 MB |
+| `cargo test --locked` from a clean build directory | 124.7 s, 1,348 MiB peak | 165.7 s, 1,552 MiB peak |
+| `cargo build --release --locked` from a clean build directory | 116.5 s, 1,728 MiB peak | 111.7 s, 1,866 MiB peak |
+| Both commands with the dependencies built | 156.8 s | 186.2 s |
+| A release build in a linux/amd64 container on the same Mac, four cores and 7 GB | 151 s, 2.61 GB peak | 174 s, 2.84 GB peak |
+| Release binary on macOS | 47.2 MB | 51.0 MB |
+| The reader's own peak memory at 345 MB of this repository's files | 165 MB | 153 MB |
 
-The binary takes 48.6 MB for linux/amd64, 25.9 MB more than before. 18.6 MB of that are the packed tables of the NuGet
-packages, which only a Tech Stack read opens. The first two rows give the largest process, and the container row the
-whole container. The container compiled the crates that the Mac already held, so its time leaves out the downloads of
-the Dockerfile's fallback compile.
+The binary takes 53.1 MB for linux/amd64, 3.9 MB more than before. The packed tables of the NuGet packages, which only
+a Tech Stack read opens, are 18.6 MB of it. The first two rows give the largest process, and the container row the whole
+container. The container compiled the crates that the Mac already held, so its time leaves out the downloads of the
+Dockerfile's fallback compile.
 
-The first three rows are from an 18-core laptop. CI's `source-reader` job took 4 minutes and 42 seconds for PHP, 212
-seconds of them for both commands. With C# the clean builds take 26% longer on the laptop, so the job needs about six
-minutes. Its limit is 30 minutes and its runner has 7 GB. The first push that changes the crate is the proof, so read
-the job's duration in that run.
+The Ruby grammar comes from its Git repository at a pinned commit, because the released version writes past a buffer.
+The first build on a machine downloads 320 MB of history, which takes about three minutes. CI keeps it in the cache of
+the `source-reader` job. The fallback compile in the Dockerfile downloads it each time.
+
+The first three rows are from an 18-core laptop. CI's `source-reader` job took 9 minutes and 46 seconds for the crate
+with C#, Vue and Svelte, 527 seconds of them for both commands. With Ruby the clean builds take 15% longer on the
+laptop, so the job needs about 11 minutes, and about three more on its first run. Its limit is 30 minutes and its runner
+has 7 GB. The first push that changes the crate is the proof, so read the job's duration in that run.
 
 A reader change reaches production in one push: CI publishes the new tag before it starts the release, and the release
 builds the `worker` image that pulls it. Because the tag is a hash of the crate's files, a Dockerfile that builds a
@@ -892,6 +896,8 @@ filled in by hand.
      key and no plan. More worker replicas do not make the lookups of Composer packages faster.
    - nuget.org: it publishes no limit for reads, so no slot paces the lookups of .NET packages. An Inspection stops
      asking after three packages in a row that nuget.org limits, and its report names the rest as not checked.
+   - RubyGems.org: five requests a second, shared by every inspection. It allows ten and has no key and no plan. More
+     worker replicas do not make the lookups of gems faster.
    - Exa and Firecrawl: the plan's monthly searches and scrapes. A spent Firecrawl credit warns once an hour as
      `firecrawl-credit-spent`, and until it is topped up every new page is scored on its snippet and read again by
      the next Scan that finds it.
@@ -1122,11 +1128,11 @@ child, the reader child with the source reader, the static check children and th
 the container's `/tmp`, sampled five times a second, peaked at 12 KB, because the archive and the snapshot stream move
 over pipes and the tree stays in memory. So the measured peak is 0, two slots give 4.3 GB, and the service gets 5 GB.
 
-The memory stays at 8 GB. With two slots at the limit, the container peaked at 4,231 MB of its 8,590 MB in the
-highest of 60 runs, 49.3%, counting 450 MB for the idle worker, and each process of a read stayed under half of its
-768 MiB limit. The size limit is the largest size that keeps every one of those under half, so a higher
-`INSPECTION_CONCURRENCY` needs a new measurement with `bun run benchmark:inspection-reader --scaled --slots <count>`
-and not only more memory. Less memory needs a lower limit for the same reason.
+The memory stays at 8 GB. With two slots at the limit, the container peaked at 4,231 MB of its 8,590 MB in the highest
+of 60 runs, 49.3%, counting 450 MB for the idle worker, and each process of a read stayed under half of its 768 MiB
+limit. The size limit is the largest size that keeps every one of those under half, so a higher `INSPECTION_CONCURRENCY`
+needs a new measurement with `bun run benchmark:inspection-reader --scaled --slots <count>` and not only more memory.
+Less memory needs a lower limit for the same reason.
 
 A large Inspection also costs memory on `temporal-worker` and storage in the database. The comparison and the fallback
 publication on `inspection-writes` read the stored selection back and hold it while they compare: up to about 0.35 GB
@@ -1137,8 +1143,8 @@ apart from them, 1 fallback publication at once, so a fallback never waits behin
 lower `COMPARISON_CONCURRENCY` in `apps/worker/workflows/runInspectionActivities.ts` or give the service more
 memory. Each Inspection stores its selection as encrypted pages in `inspection_steps`, about 1.33 times its size, so
 about 460 MB at the limit. Its read evidence at the limit is under 30 MB for TypeScript, about 27 MB for C#, about
-32 MB for PHP and about 42 MB for Java and Kotlin, in the Inspection's row and again in the repository's. The
-[measurement record](telemetry-coverage.md#comparing-readers) has all four.
+32 MB for PHP, about 42 MB for Java and Kotlin and about 43 MB for Ruby, in the Inspection's row and again in the
+repository's. The [measurement record](telemetry-coverage.md#comparing-readers) has all five.
 
 An Inspection's podcast episode records as a child workflow on `inspections`, and its activities run on the podcast
 episode queues: its script and publish on `episode-recordings`, a scheduled Inspection's chapters on

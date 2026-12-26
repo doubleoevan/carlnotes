@@ -1,7 +1,7 @@
 // Decode static declarations without importing Python or invoking a package manager.
 import { posix } from "node:path"
 import type { PackageCoverageGap } from "@carlnotes/contracts/inspectionPackageChanges"
-import type { SourceReaderPackageManifest } from "@carlnotes/contracts/sourceReader"
+import type { SourceReaderPackageManifest } from "@carlnotes/contracts/sourceReaderManifests"
 import { z } from "zod"
 import { parseRepositoryToml } from "./parseRepositoryToml"
 

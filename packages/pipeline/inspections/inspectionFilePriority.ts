@@ -12,6 +12,7 @@ import {
 } from "./inspectionFileRules"
 import { isRulebookPath } from "./inspectionRulebook"
 import type { RepositoryTreeEntry } from "./repositoryReader"
+import { isRubyTest } from "./rubyFilePaths"
 
 // the whole files that fit the limit, their total size, and the paths that did not fit
 type InspectionFileSelection = { files: RepositoryTreeEntry[]; inspectableBytes: number; omittedPaths: string[] }
@@ -49,7 +50,7 @@ function selectionPriority(path: string): number {
 	if (isRulebookPath(path) || isProjectManifest(path) || isDotnetBuildFile(path)) {
 		return 0
 	}
-	// Rank generated and documentation files last. A source root's package or a PHP namespace is no such folder.
+	// Rank generated and documentation files last. A source root's package or a namespace is no such folder.
 	const sourceRootPath = toSourceRootPath(path)
 	if (/(^|\/)(generated|gen|dist)\/|\.(generated|gen|pb)\./i.test(sourceRootPath)) {
 		return 6
@@ -63,8 +64,8 @@ function selectionPriority(path: string): number {
 
 // Keep applicability independent of a manifest's or rulebook's sorting priority.
 function supportGroup(filePath: string): number {
-	// Read a package below a Java or Kotlin source root and a PHP or .NET namespace as production code and never as a
-	// category.
+	// Read a package below a Java or Kotlin source root and a PHP, .NET or Ruby namespace as production code and never as
+	// a category.
 	const sourceRootPath = toSourceRootPath(filePath)
 	if (/(^|\/)(examples?|samples?|demos?)\//i.test(sourceRootPath)) {
 		return 4
@@ -75,7 +76,7 @@ function supportGroup(filePath: string): number {
 	// Keep unit and integration tests behind production code.
 	const isLanguageTest =
 		isDotnetTest(filePath) ||
-		[isPythonTest, isRustTest, isJvmTest, isPhpTest].some((isTestPath) => isTestPath(sourceRootPath))
+		[isPythonTest, isRustTest, isJvmTest, isPhpTest, isRubyTest].some((isTestPath) => isTestPath(sourceRootPath))
 	// Count a story as a test, except a page below a route folder that is named stories.
 	if (
 		isLanguageTest ||

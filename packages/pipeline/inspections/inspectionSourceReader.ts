@@ -33,8 +33,8 @@ import {
 // the minimum limit on a read's result text. a small selection's map entries can be longer than its files
 const MINIMUM_OUTPUT_LIMIT_BYTES = 16 * 1024 * 1024
 
-// a Java and Kotlin fixture of short files returns 1.4 bytes of result text for each byte of its Tech Stack read
-const OUTPUT_BYTES_PER_SOURCE_BYTE = 2
+// the Rails fixture of short files returns 2.5 bytes of result text for each byte of its Tech Stack read
+const OUTPUT_BYTES_PER_SOURCE_BYTE = 4
 
 // the result text that the rest of a read may return across all its batches
 export type OutputBudget = { remainingBytes: number }

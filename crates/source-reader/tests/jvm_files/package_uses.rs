@@ -163,7 +163,8 @@ fn groups_the_repeated_uses_of_one_file() {
         &calls_text.repeat(4),
     );
     let read_result = read_files("upgrades", &[(PARSER_PATH, &repeated_text)]);
-    let call_sites = &find_reading(&read_result, PARSER_PATH).call_sites.package_call_sites;
+    let parser_reading = find_reading(&read_result, PARSER_PATH);
+    let call_sites: Vec<_> = parser_reading.call_sites.package_call_sites.iter().collect();
     let grouped_uses: Vec<_> = call_sites
         .iter()
         .map(|call_site| (&*call_site.api, call_site.line, call_site.additional_lines.as_slice()))

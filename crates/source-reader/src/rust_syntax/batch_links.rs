@@ -242,7 +242,7 @@ fn name_renamed_calls(file_reading: &mut FileReading, batch_links: &BatchLinks<'
 fn drop_test_facts(file_reading: &mut FileReading) {
     // drop the candidates and the package uses
     file_reading.candidates.clear();
-    file_reading.call_sites.package_call_sites.clear();
+    file_reading.call_sites.package_call_sites.unpacked_rows.clear();
 
     // drop the imports and the calls
     let source_file = &mut file_reading.source_file;

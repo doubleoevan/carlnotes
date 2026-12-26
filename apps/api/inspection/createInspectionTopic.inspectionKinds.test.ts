@@ -276,6 +276,34 @@ test("a .NET project previews and starts, and C# source with no project file is 
 	expect(inspectionRefusal).toMatchObject({ refusal: "unsupportedStack" })
 })
 
+test("a Bundler project previews and starts, and Ruby source with no Gemfile or gemspec is refused", async () => {
+	// a project with its lock and its installed gems, which do not count
+	const inspectionRequest = { inspectionKind: "upgrades" }
+	for (const gemManifestPath of ["Gemfile", "gems.rb", "acme-billing.gemspec"]) {
+		stubbedInspectionTopicCreate.tree = [
+			{ path: gemManifestPath, size: 100 },
+			{ path: "Gemfile.lock", size: 90_000 },
+			{ path: "app/models/rental.rb", size: 200 },
+			{ path: "vendor/bundle/ruby/3.4.0/gems/rack-3.2.4/lib/rack.rb", size: 7_000 },
+		]
+		const [responseStatus, inspectionPreview] = await postInspectionTopic(
+			"/inspection-topics/preview",
+			inspectionRequest,
+		)
+		expect(responseStatus).toBe(200)
+		expect(inspectionPreview).toMatchObject({ inspectableBytes: 300 })
+		expect((await postInspectionTopic("/inspection-topics", inspectionRequest))[0]).toBe(200)
+	}
+
+	// Ruby source with a lock and no Gemfile or gemspec declares no packages
+	stubbedInspectionTopicCreate.tree = [
+		{ path: "Gemfile.lock", size: 90_000 },
+		{ path: "app/models/rental.rb", size: 200 },
+	]
+	const [, inspectionRefusal] = await postInspectionTopic("/inspection-topics/preview", inspectionRequest)
+	expect(inspectionRefusal).toMatchObject({ refusal: "unsupportedStack" })
+})
+
 test("a repository with npm workspaces and a Go module starts one Inspection of both", async () => {
 	// the Go module is outside every npm workspace. the module belongs to the rest of the repository
 	stubbedInspectionTopicCreate.tree = [

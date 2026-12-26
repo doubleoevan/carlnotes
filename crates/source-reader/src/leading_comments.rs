@@ -13,6 +13,8 @@ pub struct LeadingComments {
     line_range: Option<(usize, usize)>,
     /// Holds where the last of the comments starts and ends in the file.
     last_comment: Range<usize>,
+    /// Holds where the first of the comments starts in the file.
+    first_comment_offset: usize,
 }
 
 impl LeadingComments {
@@ -27,7 +29,10 @@ impl LeadingComments {
         // go on with the comment before this one or start again after a blank line
         let first_line = match self.line_range {
             Some((first_line, last_line)) if comment_line <= last_line + 1 => first_line,
-            _ => comment_line,
+            _ => {
+                self.first_comment_offset = comment_node.start_byte();
+                comment_line
+            }
         };
         self.line_range = Some((first_line, to_end_line(comment_node)));
         self.last_comment = comment_node.byte_range();
@@ -41,6 +46,19 @@ impl LeadingComments {
         } else {
             ""
         }
+    }
+
+    /// Returns the text of all comments that lead a node, or no text.
+    pub fn to_comment_text<'source>(&self, declaration_node: Node<'_>, source_text: &'source str) -> &'source str {
+        let has_comment = self
+            .line_range
+            .is_some_and(|(_, last_line)| to_line(declaration_node) <= last_line + 1);
+
+        // return the text from the first comment to the last one
+        source_text
+            .get(self.first_comment_offset..self.last_comment.end)
+            .filter(|_| has_comment)
+            .unwrap_or_default()
     }
 
     /// Returns the line where the last comment starts.

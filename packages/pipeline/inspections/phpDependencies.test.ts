@@ -1,6 +1,7 @@
 // check which packages a composer.json and its lock give Tech Stack, at which version and with which gaps
 import { expect, test } from "bun:test"
 import { MANIFEST_PARSE_FAILURE_REASON } from "@carlnotes/contracts/inspectionPackageChanges"
+import { ROW_LIMIT_REASON } from "./packageCoverage"
 import { toComposerLock, toComposerManifest, toPackageCommit } from "./phpPackageTestFixtures"
 import { toRowLabels } from "./rustPackageTestFixtures"
 import { readTestDependencies } from "./sourceReadTestFixtures"
@@ -326,5 +327,23 @@ test("a lock of 400 packages gives each of 400 requirements its row, and one lon
 			filePath: "composer.json",
 			packageCoverageReason: "Couldn’t read the versions that this requirement allows.",
 		},
+	])
+})
+
+test("the locks past the limit of a repository are gaps, and the projects before them keep their rows", () => {
+	// 31 locks of nearly 2 MB
+	const composerLock = toComposerLock({
+		packages: [GUZZLE_PACKAGE],
+		lockFields: { _readme: "x".repeat(1_980_000) },
+	})
+	const projectFiles = Array.from({ length: 31 }, (_, projectIndex): [string, string][] => [
+		[`apps/${projectIndex}/composer.json`, toComposerManifest({ "guzzlehttp/guzzle": "^7.8" })],
+		[`apps/${projectIndex}/composer.lock`, composerLock],
+	])
+	const { dependencies: phpDependencies, packageCoverageGaps } = readTestDependencies(new Map(projectFiles.flat()))
+	expect(phpDependencies).toHaveLength(30)
+	expect(packageCoverageGaps).toMatchObject([
+		{ filePath: expect.stringContaining("composer.lock"), packageCoverageReason: ROW_LIMIT_REASON },
+		{ packageName: "guzzlehttp/guzzle" },
 	])
 })

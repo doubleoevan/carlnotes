@@ -9,6 +9,7 @@ import {
 	isJvmSourcePath,
 	isRustPath,
 } from "@carlnotes/pipeline/inspections/packageManifestPaths"
+import { isGemManifest, isRubyPath } from "@carlnotes/pipeline/inspections/rubyFilePaths"
 import { ReaderLimitError } from "@carlnotes/pipeline/inspections/sourceReader"
 
 const BYTES_PER_MB = 1_000_000
@@ -61,8 +62,12 @@ const RUST_DECLARING_PATH = /(?:^|\/)(?:src\/(?:lib|main)\.rs|src\/bin\/[^/]+\.r
 // a declaration of a module that another file holds, which any other Rust file may make too
 const RUST_MODULE_DECLARATION = /^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+[\w#]+\s*;/m
 
-// check whether a module's body can be repeated in its file. a Python initializer, a Rust file that declares modules
-// and a PHP file that opens with code and ends with HTML, or the reverse, stay as written
+// the line that ends the code of a Ruby file. the text below it is data
+const RUBY_DATA_LINE = /^__END__\r?$/m
+
+// check whether a module's body can be repeated in its file. a Python initializer, a Rust file that declares modules, a
+// Ruby file that declares gems or holds data and a PHP file that opens with code and ends with HTML, or the reverse,
+// stay as written
 function isRepeatableModule(filePath: string, sourceText: string): boolean {
 	if (filePath.endsWith(".py")) {
 		return !filePath.endsWith("__init__.py")
@@ -72,6 +77,11 @@ function isRepeatableModule(filePath: string, sourceText: string): boolean {
 	if (isPhpPath(filePath)) {
 		const isPhpTagOpen = sourceText.lastIndexOf("<?") > sourceText.lastIndexOf("?>")
 		return PHP_OPENING_TAG.test(sourceText) === isPhpTagOpen
+	}
+
+	// repeat Ruby code whole, because a file can open a class again
+	if (isRubyPath(filePath)) {
+		return !isGemManifest(filePath) && !RUBY_DATA_LINE.test(sourceText)
 	}
 
 	// repeat a Rust file that declares no module, and every Java, Kotlin and C# file below its header
@@ -98,8 +108,8 @@ const PHP_FILE_HEADER =
 const CSHARP_FILE_HEADER =
 	/^\uFEFF?(?:(?:\s|\/\/.*\n|#.*\n|\/\*(?:[^*]|\*(?!\/))*\*\/)*(?:extern\s+alias\s+\w+|(?:global\s+)?using\s+(?:static\s+)?[\w.:@]+(?:<[^;]*>)?\s*(?:=[^;]*)?|namespace\s+[\w.@]+\s*);.*\n)*/
 
-// split a Java, Kotlin, PHP or C# file below its header, which a file holds once above its types. a Python or Rust
-// module and an HTML page repeat whole
+// split a Java, Kotlin, PHP or C# file below its header, which a file holds once above its types. a Python, Rust or
+// Ruby module and an HTML page repeat whole
 function splitModule(path: string, sourceText: string): { fileHeader: string; fileBody: string } {
 	const [, headerPattern] = FILE_HEADERS.find(([isLanguagePath]) => isLanguagePath(path)) ?? []
 	const fileHeader = headerPattern?.exec(sourceText)?.[0] ?? ""
@@ -145,7 +155,7 @@ const FILE_HEADERS: [isLanguagePath: (path: string) => boolean, headerPattern: R
 	[isCsharpPath, CSHARP_FILE_HEADER],
 ]
 
-// Keep tiny Python, Rust, Java, Kotlin, PHP and C# projects inside the archive's entry limit at 345 MB.
+// Keep tiny Python, Rust, Java, Kotlin, PHP, C# and Ruby projects inside the archive's entry limit at 345 MB.
 // Repeat complete module bodies within one file so the grammar still parses every operation.
 function scaledModules(files: SnapshotFiles, targetBytes: number): SnapshotFiles {
 	const { inspectableBytes } = measureSnapshotSize(files)
@@ -213,13 +223,13 @@ export function scaleSnapshot(snapshotFiles: SnapshotFiles, targetBytes: number,
 		scaledFiles.set(`copy-${copyIndex}/${sourceFile.path}`, sourceFile.sourceText)
 	}
 
-	// finish the last copy of a Maven, Gradle, Composer or .NET project. a module can need the files of another one
+	// finish the last copy of a Maven, Gradle, Composer, .NET or Bundler project. a module can need the files of another
+	// one
 	const mustFinishLastCopy = sourceFiles.some(
 		(sourceFile) =>
-			isJvmManifest(sourceFile.path) ||
-			isComposerManifest(sourceFile.path) ||
-			isDotnetProject(sourceFile.path) ||
-			/\.(vue|svelte)$/.test(sourceFile.path),
+			[isJvmManifest, isComposerManifest, isDotnetProject, isGemManifest].some((isManifest) =>
+				isManifest(sourceFile.path),
+			) || /\.(vue|svelte)$/.test(sourceFile.path),
 	)
 
 	// add complete copies in input order until the target is reached

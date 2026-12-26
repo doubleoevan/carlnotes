@@ -13,9 +13,9 @@ import {
 	isPerformanceControlSubject,
 	toInspectionFindingSubject,
 } from "@carlnotes/contracts/inspections"
-import { isGuideCandidate } from "./inspectableFiles"
 import type { InspectionFindingChanges } from "./inspectionFindingChanges"
 import { toFileLines } from "./inspectionFindingFingerprint"
+import { isGuideCandidate } from "./inspectionKindFiles"
 import { isRulebookPath } from "./inspectionRulebook"
 
 // each severity's penalty points, what a finding on the hot path costs against the same finding off it, and what a

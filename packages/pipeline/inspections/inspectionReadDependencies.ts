@@ -10,8 +10,8 @@ import {
 import type { InspectionSourceRead } from "./inspectionSourceRead"
 import { isPerformanceControlPath, SETTINGS_PATH_PATTERN } from "./inspectionStaticChecks"
 import { collectPerformanceCandidates, isWorkerDispatch } from "./performanceCandidates"
-import { listFollowedReferences } from "./phpRouteList"
 import { findHandlerPathsToSkip, securityJobPaths } from "./pythonJobDispatch"
+import { listFollowedReferences } from "./routeLists"
 
 /**
  * Adds the files that each selected file imports, such as the middleware a calling route applies, so an incremental

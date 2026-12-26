@@ -94,6 +94,19 @@ const CSHARP_SERVICE_TEXT = [
 	"",
 ].join("\n")
 
+const RUBY_SERVICE_TEXT = [
+	"class OrderService",
+	"\tdef list_orders",
+	'\t\tOrder.find_by_sql("select id from orders")',
+	"\tend",
+	"",
+	"\tdef close_orders(orders)",
+	"\t\tCloseOrders.perform_later(orders)",
+	"\tend",
+	"end",
+	"",
+].join("\n")
+
 // the last read's files with the class before the next commit changes its query. one large file keeps the change small
 const CATALOG_PATH = "src/catalog.ts"
 function toLastReadFiles(servicePath: string, serviceText: string, jobFile: [string, string]): Map<string, string> {
@@ -108,6 +121,7 @@ function toLastReadFiles(servicePath: string, serviceText: string, jobFile: [str
 const JAVA_SERVICE_PATH = "src/main/java/com/acme/orders/OrderService.java"
 const PHP_SERVICE_PATH = "app/Services/OrderService.php"
 const CSHARP_SERVICE_PATH = "src/Orders/OrderService.cs"
+const RUBY_SERVICE_PATH = "app/services/order_service.rb"
 const LATER_LANGUAGES = [
 	...["vue", "svelte"].map((extension) => {
 		// Change the query but keep the limits of the previous selection.
@@ -151,6 +165,16 @@ const LATER_LANGUAGES = [
 			"namespace Acme.Billing;\n\npublic class InvoiceJob\n{\n}\n",
 		]),
 		lineBasedLanguages: ["csharp"],
+	},
+	{
+		languageName: "Ruby",
+		servicePath: RUBY_SERVICE_PATH,
+		serviceText: RUBY_SERVICE_TEXT,
+		lastReadFiles: toLastReadFiles(RUBY_SERVICE_PATH, RUBY_SERVICE_TEXT, [
+			"app/jobs/invoice_job.rb",
+			"class InvoiceJob\nend\n",
+		]),
+		lineBasedLanguages: ["ruby"],
 	},
 ]
 type LaterLanguage = (typeof LATER_LANGUAGES)[number]

@@ -93,8 +93,9 @@ pub fn add_tag_call_sites(
         })
     });
 
-    call_sites.package_call_sites.extend(tag_call_sites);
-    call_sites.package_call_sites.sort_by_key(|call_site| call_site.line);
+    let open_call_sites = &mut call_sites.package_call_sites.unpacked_rows;
+    open_call_sites.extend(tag_call_sites);
+    open_call_sites.sort_by_key(|call_site| call_site.line);
 }
 
 /// Holds a package's name and the path that a specifier takes inside the package.
@@ -158,7 +159,7 @@ mod tests {
         call_sites.limit_calls("src/read.tsx");
 
         // check that the last call is dropped and that its package is marked incomplete
-        assert_eq!(call_sites.package_call_sites.len(), MAXIMUM_CALLS);
+        assert_eq!(call_sites.package_call_sites.unpacked_rows.len(), MAXIMUM_CALLS);
         assert_eq!(call_sites.incomplete_packages.len(), 1);
     }
 
@@ -166,6 +167,7 @@ mod tests {
     fn to_calls(source_text: &str) -> Vec<(String, String, usize)> {
         read_call_sites(source_text)
             .package_call_sites
+            .unpacked_rows
             .into_iter()
             .map(|call_site| {
                 (
@@ -277,7 +279,9 @@ mod tests {
                 ("lib", "Client", 7),
             ],
         );
-        let call_sites = read_call_sites("import { page } from \"@org/lib/client/next\"\npage()").package_call_sites;
+        let call_sites = read_call_sites("import { page } from \"@org/lib/client/next\"\npage()")
+            .package_call_sites
+            .unpacked_rows;
         assert_eq!(call_sites[0].package_name, "@org/lib");
         assert_eq!(call_sites[0].subpath.as_deref(), Some("client/next"));
     }
@@ -300,7 +304,9 @@ mod tests {
 
     #[test]
     fn counts_every_call_on_a_line() {
-        let call_sites = read_call_sites("import { page } from \"pages\"\npage(other())\npage()").package_call_sites;
+        let call_sites = read_call_sites("import { page } from \"pages\"\npage(other())\npage()")
+            .package_call_sites
+            .unpacked_rows;
         assert_eq!(
             call_sites
                 .iter()
@@ -330,8 +336,11 @@ mod tests {
             let call_sites = read_call_sites(&source_text);
 
             // the call is listed whether or not the platform's fetch can replace the call
-            assert_eq!(call_sites.package_call_sites.len(), 1, "{use_text}");
-            assert_eq!(call_sites.package_call_sites[0].simple_fetch, is_simple, "{use_text}");
+            assert_eq!(call_sites.package_call_sites.unpacked_rows.len(), 1, "{use_text}");
+            assert_eq!(
+                call_sites.package_call_sites.unpacked_rows[0].simple_fetch, is_simple,
+                "{use_text}"
+            );
             assert!(call_sites.incomplete_packages.is_empty(), "{use_text}");
         }
     }

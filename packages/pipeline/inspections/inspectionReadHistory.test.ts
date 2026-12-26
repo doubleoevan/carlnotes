@@ -176,7 +176,7 @@ test("a recheck compares a usable baseline and treats an outdated or unreadable 
 // the languages that a read under the current policy lists, and the languages that a read parsed before Python
 const CURRENT_SYNTAX_LANGUAGES = [
 	...["typescript", "tsx", "javascript", "go", "python", "rust", "java", "kotlin"],
-	...["php", "csharp", "vue", "svelte"],
+	...["php", "csharp", "vue", "svelte", "ruby"],
 ]
 const BASE_SYNTAX_LANGUAGES = ["typescript", "tsx", "javascript", "go"]
 
@@ -190,6 +190,8 @@ const LATER_LANGUAGE_PATHS = [
 	"app/Order.php",
 	"modules/shop/shop.module",
 	"src/VisitService.cs",
+	"app/models/order.rb",
+	"Rakefile",
 ]
 
 // the languages of the current list that joined before a language
@@ -321,6 +323,32 @@ test.each([
 		// a page, a window and a project file are read as text before and after C# support
 		textPaths: ["Pages/Index.cshtml", "Shared/Visits.razor", "MainWindow.xaml", "src/Clinic.csproj", "app.css"],
 	},
+	{
+		languageName: "Ruby",
+		syntaxLanguage: "ruby",
+		// a class, a task, a manifest, the templates that are Ruby code and a page of Arbre
+		syntaxPaths: [
+			"app/models/order.rb",
+			"lib/tasks/orders.rake",
+			"Rakefile",
+			"Gemfile",
+			"fleet.gemspec",
+			"config.ru",
+			"app/views/orders/index.json.jbuilder",
+			"app/views/feed.xml.builder",
+			"app/views/admin/_order.arb",
+		],
+		// a template with its code in marks is read as lines, and other tools use three of Ruby's endings
+		textPaths: [
+			"app/views/orders/index.html.erb",
+			"app/views/show.html.haml",
+			"views/index.slim",
+			"Gemfile.lock",
+			"lib/l10n/app_en.arb",
+			"public/index.html.ru",
+			"Dockerfile.builder",
+		],
+	},
 ])(
 	"a $languageName path needs a baseline unless the evidence lists $languageName, and a path of another type never does",
 	({ syntaxLanguage, syntaxPaths, textPaths }) => {
@@ -364,6 +392,7 @@ test.each([
 	{ path: "src/VisitService.cs", language: "csharp" },
 	{ path: "src/Order.vue", language: "vue" },
 	{ path: "routes/+page.svelte", language: "svelte" },
+	{ path: "app/models/order.rb", language: "ruby" },
 ])(
 	"a line-based $language baseline supplies no shortcut for rechecks, and a baseline that lists $language compares again",
 	async (laterLanguageFile) => {

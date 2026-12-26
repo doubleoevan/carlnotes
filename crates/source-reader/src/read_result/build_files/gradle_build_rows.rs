@@ -1,5 +1,5 @@
 //! Holds the rows of a `build.gradle` or a `build.gradle.kts` as the file writes them.
-//! `packages/contracts/sourceReader.ts` defines the same shapes.
+//! `packages/contracts/sourceReaderManifests.ts` defines the same shapes.
 
 use serde::Serialize;
 

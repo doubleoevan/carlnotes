@@ -20,7 +20,7 @@ ast-grep-language = { version = "=0.51.4", default-features = false, features = 
 ] }
 toml = { version = "0.9", default-features = false, features = ["parse", "serde", "std"] }
 quick-xml = { version = "=0.43.0", default-features = false }
-# opens the packed tables of NuGet packages
+# opens the packed tables of NuGet packages, and halves the facts that only the code of a PHP or a Ruby file uses
 miniz_oxide = { version = "=0.9.1", default-features = false, features = ["with-alloc"] }
 # mimalloc gives the parser its memory. parser_allocator.rs says why
 libmimalloc-sys = { version = "=0.1.49", features = ["extended"] }
@@ -33,6 +33,12 @@ tree-sitter = "=0.27.3"
 # ast-grep ships an older C# grammar, and two versions of one grammar cannot be linked together
 tree-sitter-c-sharp = "=0.25.0"
 tree-sitter-php = "=0.25.2"
+
+# the released grammar keeps the length of a heredoc's word in one byte, so a word of over 255 letters ends the whole
+# process. this commit fixes it
+[dependencies.tree-sitter-ruby]
+git = "https://github.com/tree-sitter/tree-sitter-ruby"
+rev = "ad907a69da0c8a4f7a943a7fe012712208da6dee"
 
 # macOS reports a process's peak memory only through getrusage. on Linux the source reader reads /proc
 [target.'cfg(target_os = "macos")'.dependencies]

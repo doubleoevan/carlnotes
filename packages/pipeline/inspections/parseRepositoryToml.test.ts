@@ -1,7 +1,7 @@
 // check that a repository's TOML files parse, and that a file with too many keys in a table is refused before the parse
 // and leaves the gap of a file that does not parse
 import { expect, spyOn, test } from "bun:test"
-import { files as npmFiles } from "./packageChangeTestFixtures"
+import { files as npmFiles, npmLockRow } from "./packageChangeTestFixtures"
 import { parseRepositoryToml } from "./parseRepositoryToml"
 import { SLOW_TOML_TABLE } from "./repositoryReaderTestFixtures"
 import { toCargoManifest } from "./rustPackageTestFixtures"
@@ -148,9 +148,8 @@ test("a file with too many keys leaves what a file that does not parse leaves, b
 
 	// read an npm package beside a project's files, and return the report's rows and the reasons it gives for one file
 	const readReport = (filePath: string, projectFiles: [string, string][]): { rows: string[]; reasons: string[] } => {
-		const npmLock = JSON.stringify({ packages: { "node_modules/pages": { version: "1.0.0" } } })
 		const { dependencies, packageCoverageGaps } = readTestDependencies(
-			new Map([...npmFiles, ["package-lock.json", npmLock], ...projectFiles]),
+			new Map([...npmFiles, npmLockRow, ...projectFiles]),
 		)
 		const rows = dependencies.map(({ packageName, installedPackageVersion, rustVersion }) => {
 			const packageLabel = `${packageName}@${installedPackageVersion}`

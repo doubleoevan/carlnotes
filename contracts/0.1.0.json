@@ -16801,7 +16801,8 @@
 											"cargo",
 											"maven",
 											"composer",
-											"nuget"
+											"nuget",
+											"rubygems"
 										]
 									},
 									"packageName": {
@@ -17191,7 +17192,8 @@
 										"cargo",
 										"maven",
 										"composer",
-										"nuget"
+										"nuget",
+										"rubygems"
 									]
 								},
 								"packageName": {
@@ -17520,7 +17522,8 @@
 												"cargo",
 												"maven",
 												"composer",
-												"nuget"
+												"nuget",
+												"rubygems"
 											]
 										},
 										"packageName": {
@@ -18057,7 +18060,8 @@
 												"cargo",
 												"maven",
 												"composer",
-												"nuget"
+												"nuget",
+												"rubygems"
 											]
 										},
 										"packageName": {
@@ -19174,7 +19178,8 @@
 											"cargo",
 											"maven",
 											"composer",
-											"nuget"
+											"nuget",
+											"rubygems"
 										]
 									},
 									"packageName": {
@@ -19642,7 +19647,8 @@
 											"cargo",
 											"maven",
 											"composer",
-											"nuget"
+											"nuget",
+											"rubygems"
 										]
 									},
 									"packageName": {
@@ -20136,7 +20142,8 @@
 											"cargo",
 											"maven",
 											"composer",
-											"nuget"
+											"nuget",
+											"rubygems"
 										]
 									},
 									"packageName": {
@@ -20604,7 +20611,8 @@
 											"cargo",
 											"maven",
 											"composer",
-											"nuget"
+											"nuget",
+											"rubygems"
 										]
 									},
 									"packageName": {

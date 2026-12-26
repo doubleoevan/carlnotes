@@ -20,10 +20,32 @@ const exclusions: [string, RegExp][] = [
 	["docs", /(^|\/)(docs?|documentation)\/.*\.(?:mdx?|rst|txt|adoc)$/i],
 ]
 
-// a Java or Kotlin source root, which is src, then a source set, then the language's folder
-const SOURCE_ROOT_PATTERN = /(^|\/)src\/[^/]+\/(?:java|kotlin)\//
-// the folders of generated source and of Gradle's cache. the folder rules still read these names below a source root
-const GENERATED_FOLDER_PATTERN = /^(?:__generated__|generated(?:-(?:test-)?sources)?|\.gradle)$/i
+// the files of Ruby code and the templates with Ruby in them
+const RUBY_FILE_PATTERN = /\.(?:rb|rake|erb|haml|slim|jbuilder|rabl|arb|builder|prawn)$/i
+
+// the source roots whose folders are packages or namespaces. rootPattern matches a path up to the end of its root.
+// categoryPattern matches the folders below the root that the folder rules still read
+const SOURCE_ROOT_RULES: { filePattern?: RegExp; rootPattern: RegExp; categoryPattern: RegExp }[] = [
+	// a Java or Kotlin source root is src, then a source set, then the language's folder. the folders of generated source
+	// and of Gradle's cache keep their rule
+	{
+		rootPattern: /(?:^|\/)src\/[^/]+\/(?:java|kotlin)\//,
+		categoryPattern: /^(?:__generated__|generated(?:-(?:test-)?sources)?|\.gradle)$/i,
+	},
+	// Rails loads classes and templates from each folder of app
+	{
+		filePattern: RUBY_FILE_PATTERN,
+		rootPattern: /(?:^|\/)app\/[^/]+\//,
+		categoryPattern: /^(?:__generated__|generated|(?:__)?(?:fixtures?|snapshots?)(?:__)?|tests?|specs?)$/i,
+	},
+	// a gem has its code in lib, beside a copy of another gem at times
+	{
+		filePattern: RUBY_FILE_PATTERN,
+		rootPattern: /(?:^|\/)lib\//,
+		categoryPattern:
+			/^(?:__generated__|generated|(?:__)?(?:fixtures?|snapshots?)(?:__)?|tests?|specs?|vendor(?:ed)?)$/i,
+	},
+]
 
 // the files of .NET: C# code, pages and windows, and the files that build and set up a project
 const DOTNET_PATH_PATTERN =
@@ -78,21 +100,25 @@ export function isDotnetPath(filePath: string): boolean {
 }
 
 /**
- * Returns a path as the folder rules read it, without the package folders below a Java or Kotlin source root and
- * without the namespace folders of a PHP or .NET file.
+ * Returns a path as the folder rules read it, without the package folders below a source root of Java, Kotlin or Ruby
+ * and without the namespace folders of a PHP or .NET file.
  */
 export function toSourceRootPath(path: string): string {
-	const sourceRootMatch = SOURCE_ROOT_PATTERN.exec(path)
-	if (!sourceRootMatch) {
-		return withoutNamespaceFolders(path)
+	for (const { filePattern, rootPattern, categoryPattern } of SOURCE_ROOT_RULES) {
+		const sourceRootMatch = filePattern?.test(path) === false ? null : rootPattern.exec(path)
+		if (!sourceRootMatch) {
+			continue
+		}
+
+		// split the package folders from the file name below the source root
+		const sourceRootEnd = sourceRootMatch.index + sourceRootMatch[0].length
+		const packageFolderNames = path.slice(sourceRootEnd).split("/")
+		const fileName = packageFolderNames.pop() ?? ""
+		// keep a folder that holds no written source of the app
+		const keptFolderNames = packageFolderNames.filter((folderName) => categoryPattern.test(folderName))
+		return path.slice(0, sourceRootEnd) + [...keptFolderNames, fileName].join("/")
 	}
-	// split the package folders from the file name below the source root
-	const sourceRootEnd = sourceRootMatch.index + sourceRootMatch[0].length
-	const packageFolderNames = path.slice(sourceRootEnd).split("/")
-	const fileName = packageFolderNames.pop() ?? ""
-	// keep a generated folder because it holds no written source
-	const generatedFolderNames = packageFolderNames.filter((folderName) => GENERATED_FOLDER_PATTERN.test(folderName))
-	return path.slice(0, sourceRootEnd) + [...generatedFolderNames, fileName].join("/")
+	return withoutNamespaceFolders(path)
 }
 
 /**
@@ -104,7 +130,7 @@ export function inspectionPathExclusion(path: string): string | undefined {
 }
 
 // where a package is published. the ecosystem decides the package's manifest, registry and commands
-export const packageEcosystems = ["npm", "go", "pypi", "cargo", "maven", "composer", "nuget"] as const
+export const packageEcosystems = ["npm", "go", "pypi", "cargo", "maven", "composer", "nuget", "rubygems"] as const
 export type PackageEcosystem = (typeof packageEcosystems)[number]
 
 // the manifest that declares a package of each ecosystem and the start of each package's page on the registry's site.
@@ -117,6 +143,7 @@ const ECOSYSTEM_MANIFEST_NAMES = {
 	maven: "pom.xml",
 	composer: "composer.json",
 	nuget: "Directory.Packages.props",
+	rubygems: "Gemfile",
 } as const
 export const PACKAGE_PAGE_URL_PREFIXES = {
 	npm: "https://www.npmjs.com/package/",
@@ -126,6 +153,7 @@ export const PACKAGE_PAGE_URL_PREFIXES = {
 	maven: "https://central.sonatype.com/artifact/",
 	composer: "https://packagist.org/packages/",
 	nuget: "https://www.nuget.org/packages/",
+	rubygems: "https://rubygems.org/gems/",
 } as const
 
 /**
@@ -180,8 +208,8 @@ export const inspectionPackageChange = z.object({
 	packageVersionPublishedAt: z.string(),
 	declaringWorkspacePaths: z.array(z.string()),
 	declarationPath: z.string().optional(),
-	// the first line of the declaration that decides the version. set for a Composer, Maven or NuGet package. the
-	// version of a Maven or NuGet package can come from a declaration that names no package
+	// the first line of the declaration that decides the version. set for a Composer, Maven, NuGet or RubyGems package.
+	// the version of a Maven or NuGet package can come from a declaration that names no package
 	declarationLine: z.number().optional(),
 	packageCallSites: z.array(packageCallSite),
 	packageChangeKinds: z.array(z.enum(packageChangeKinds)),

@@ -109,7 +109,7 @@ fn counts_the_wildcards_of_a_pattern() {
             ("src/Domain/Domain.csproj", "<Project />"),
             ("src/Api/Api.csproj", project_text.as_str()),
         ];
-        let referenced_projects = list_with_steps(&project_files, 1_000, |project_reader, read_budget| {
+        let referenced_projects = list_with_steps(&project_files, 20, |project_reader, read_budget| {
             project_reader.list_referenced_projects(read_budget)
         });
         assert_eq!(referenced_projects, expected_paths, "{wildcard_count}");

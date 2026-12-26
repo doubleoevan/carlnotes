@@ -8,7 +8,7 @@ import { readInspectionRankIdentity } from "@carlnotes/models/inspectionModelAli
 import { isRetryableHttpStatus, OversizedBodyError } from "@carlnotes/server/publicFetch"
 import { and, eq, isNull } from "drizzle-orm"
 import { isDotnetProject, isUnreadDotnetManifest, toDotnetLockPath } from "./dotnetManifestPaths"
-import { listFolderChain } from "./folderChain"
+import { listFoldersAbove } from "./folderChain"
 import { sharedExclusion } from "./inspectionFileRules"
 import type { InspectionCommit, PinnedInspectionRow } from "./inspectionStages"
 import { inspectionRepositoryReader } from "./installedRepositoryReader"
@@ -34,6 +34,7 @@ import {
 	type RepositoryReader,
 	type RepositoryTreeEntry,
 } from "./repositoryReader"
+import { createGemMetadataCheck, isGemLock, isGemManifest } from "./rubyFilePaths"
 
 /**
  * Reads bounded lock metadata directly into the finder, outside workflow history.
@@ -141,8 +142,7 @@ export async function pinnedPackageChangeRead({
  * Lists the package manifests over the file size limit in the folders of the selected files and above them.
  */
 export function listOversizedManifestsAbove(pathsInSnapshot: string[], treeEntries: RepositoryTreeEntry[]): string[] {
-	const fileFolders = new Set(pathsInSnapshot.map((path) => posix.dirname(path)))
-	const foldersInSnapshot = new Set([...fileFolders].flatMap(listFolderChain))
+	const foldersInSnapshot = listFoldersAbove(pathsInSnapshot.map((filePath) => posix.dirname(filePath)))
 	return [...oversizedPackageManifests(treeEntries)].filter((path) => foldersInSnapshot.has(posix.dirname(path)))
 }
 
@@ -194,9 +194,12 @@ export async function readPackageMetadata(
 		}
 	}
 
-	// add an unread composer.lock as an empty text, so its project takes no version from a lock in a folder above
+	// add an unread lock of Composer or Bundler as an empty text, so its project takes no version from a lock in a folder
+	// above
 	const unreadPaths = packageMetadataGaps.flatMap(({ filePath }) => filePath ?? [])
-	for (const unreadPath of unreadPaths.filter((path) => posix.basename(path) === "composer.lock")) {
+	for (const unreadPath of unreadPaths.filter(
+		(filePath) => posix.basename(filePath) === "composer.lock" || isGemLock(filePath),
+	)) {
 		metadata.set(unreadPath, "")
 	}
 	return metadata
@@ -303,10 +306,13 @@ export function selectPackageMetadata(
 	const projects = pythonManifestPathsByProject(manifestPaths)
 	const names = new Set([...manifestPaths].map((path) => posix.basename(path)))
 	const manifestNames = Object.keys(METADATA_FILE_NAMES).filter((name) => names.has(name))
-	// the folders of the Gradle scripts read, the lock of each .NET project read, and the root manifests that the first
-	// pass has decided
-	const gradleFolders = new Set(readPaths.filter(isGradleScript).map((path) => posix.dirname(path)))
+	// the folders of the Gradle scripts read, the lock of each .NET project read, the lock and the version files of each
+	// Ruby project read, and the root manifests that the first pass has decided
+	const gradleFolders = new Set<string | undefined>(
+		readPaths.filter(isGradleScript).map((gradlePath) => posix.dirname(gradlePath)),
+	)
 	const dotnetLockPaths = new Set(readPaths.filter(isDotnetProject).map(toDotnetLockPath))
+	const isGemMetadata = createGemMetadataCheck(readPaths.filter(isGemManifest))
 	const inheritedPaths = new Set(rootManifestPaths)
 
 	// a metadata file beside a picked workspace's manifest, within the limits
@@ -318,19 +324,16 @@ export function selectPackageMetadata(
 		const directory = posix.dirname(path)
 		const isPythonLock = pythonLockfileNames.includes(posix.basename(path)) && projects.has(directory)
 		const manifestName = manifestNames.find((name) => METADATA_FILE_NAMES[name]?.includes(posix.basename(path)))
-		// a Gradle lock, properties file or version catalog belongs to the build script of its folder
-		const gradleFolder = gradleMetadataFolder(path)
-		const isGradleMetadata = gradleFolder !== undefined && gradleFolders.has(gradleFolder)
 
-		// skip a file already read and a file outside the picked workspaces
-		if (
-			!isPythonLock &&
-			!isGradleMetadata &&
-			!dotnetLockPaths.has(path) &&
-			!hasLocalManifest(manifestPaths, directory, manifestName)
-		) {
+		// a Gradle lock, properties file or version catalog belongs to the build script of its folder
+		const isGradleMetadata = gradleFolders.has(gradleMetadataFolder(path))
+
+		// skip a file outside the picked workspaces
+		const isListedMetadata = isPythonLock || isGradleMetadata || dotnetLockPaths.has(path) || isGemMetadata(path)
+		if (!isListedMetadata && !hasLocalManifest(manifestPaths, directory, manifestName)) {
 			continue
 		}
+
 		// GitHub returns each file in a separate request.
 		if (size >= 2_000_000 || size > remaining) {
 			packageMetadataGaps.push({

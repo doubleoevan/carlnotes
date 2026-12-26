@@ -1,7 +1,7 @@
 //! Writes and reads the numbers of a file's packed facts. A number takes as few bytes as it needs. A line is kept as
 //! its distance from the line before it, and true and false values share the bits of one number.
 
-use crate::name_table::FactId;
+use crate::name_table::{FactId, NO_FACT};
 
 /// Writes numbers in as few bytes as each needs.
 #[derive(Default)]
@@ -54,7 +54,7 @@ impl FactWriter {
     }
 
     /// Writes a list as its length and its items.
-    pub fn write_list<Item>(&mut self, list_items: &[Item], write_item: impl Fn(&mut Self, &Item)) {
+    pub fn write_list<Item>(&mut self, list_items: &[Item], mut write_item: impl FnMut(&mut Self, &Item)) {
         self.write_count(list_items.len());
         self.previous_line = 0;
         for list_item in list_items {
@@ -94,6 +94,9 @@ pub struct FactReader<'bytes> {
     packed_bytes: &'bytes [u8],
     /// Holds the last read line.
     pub previous_line: u32,
+    /// Lists the shared index of each name that the facts have used so far. A fact refers to a name by its index in
+    /// this list.
+    name_ids: Vec<FactId>,
 }
 
 impl<'bytes> FactReader<'bytes> {
@@ -102,6 +105,20 @@ impl<'bytes> FactReader<'bytes> {
         Self {
             packed_bytes,
             previous_line: 0,
+            name_ids: Vec::new(),
+        }
+    }
+
+    /// Returns the bytes that are still unread.
+    pub fn unread_bytes(&self) -> &'bytes [u8] {
+        self.packed_bytes
+    }
+
+    /// Goes on with other bytes, whose facts use the same names.
+    pub fn continue_with(self, packed_bytes: &[u8]) -> FactReader<'_> {
+        FactReader {
+            name_ids: self.name_ids,
+            ..FactReader::new(packed_bytes)
         }
     }
 
@@ -127,6 +144,31 @@ impl<'bytes> FactReader<'bytes> {
     /// Reads a place in a list or a name.
     pub fn read_id(&mut self) -> FactId {
         self.read_number().wrapping_sub(1)
+    }
+
+    /// Reads the shared indexes of the names that the next facts use for the first time.
+    pub fn read_new_names(&mut self) {
+        let name_count = self.read_count();
+        self.name_ids.reserve_exact(name_count);
+        for _ in 0..name_count {
+            let name_id = self.read_id();
+            self.name_ids.push(name_id);
+        }
+    }
+
+    /// Reads a name by its index among the names of the file's facts, and returns its shared index.
+    pub fn read_name(&mut self) -> FactId {
+        let written_name_index = self.read_id();
+        self.name_ids
+            .get(written_name_index as usize)
+            .copied()
+            .unwrap_or(NO_FACT)
+    }
+
+    /// Reads a list of names.
+    pub fn read_names(&mut self) -> Vec<FactId> {
+        let name_count = self.read_count();
+        (0..name_count).map(|_| self.read_name()).collect()
     }
 
     /// Reads an expression's id.
@@ -156,6 +198,14 @@ impl<'bytes> FactReader<'bytes> {
         usize::try_from(self.read_number())
             .unwrap_or(usize::MAX)
             .min(self.packed_bytes.len())
+    }
+
+    /// Reads bytes as they are, or fewer at the end.
+    pub fn read_bytes(&mut self, byte_count: usize) -> &'bytes [u8] {
+        let byte_count = byte_count.min(self.packed_bytes.len());
+        let (read_bytes, unread_bytes) = self.packed_bytes.split_at(byte_count);
+        self.packed_bytes = unread_bytes;
+        read_bytes
     }
 
     /// Reads a list from its length and its items.

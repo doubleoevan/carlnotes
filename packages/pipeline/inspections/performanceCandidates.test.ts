@@ -164,3 +164,47 @@ test("a request waits for the service that its controller calls and not for one 
 		candidatesBySubject.get("capacityAndDeploys")?.map((performanceCandidate) => performanceCandidate.entry),
 	).toEqual(["app/Jobs/SendReceipt.php"])
 })
+
+test("a request waits for a Ruby job that it runs itself and not for one that it puts on a queue", () => {
+	// the action calls a service, runs TotalJob at once and puts the other jobs on a queue
+	const toServiceClass = (className: string): string =>
+		`class ${className}\n  def call\n    Faraday.get("https://api.example.com")\n  end\nend\n`
+	const snapshotFiles = new Map([
+		["config/routes.rb", 'Rails.application.routes.draw do\n  post "/rentals", to: "rentals#create"\nend\n'],
+		[
+			"app/controllers/rentals_controller.rb",
+			`class RentalsController < ActionController::Base
+  def create
+    LoadRates.new.call
+    TotalJob.perform_now
+    ImportJob.perform_later
+    ExportWorker.perform_async
+    Resque.enqueue(ArchiveJob)
+  end
+end
+`,
+		],
+		["app/jobs/total_job.rb", "class TotalJob < ApplicationJob\n  def perform = WriteTotals.new.call\nend\n"],
+		["app/jobs/import_job.rb", "class ImportJob < ApplicationJob\n  def perform = ImportRentals.new.call\nend\n"],
+		[
+			"app/workers/export_worker.rb",
+			"class ExportWorker\n  include Sidekiq::Job\n  def perform = ExportRentals.new.call\nend\n",
+		],
+		[
+			"app/jobs/archive_job.rb",
+			"class ArchiveJob\n  @queue = :low\n  def self.perform = ArchiveRentals.new.call\nend\n",
+		],
+		["app/services/load_rates.rb", toServiceClass("LoadRates")],
+		["app/services/write_totals.rb", toServiceClass("WriteTotals")],
+		["app/services/import_rentals.rb", toServiceClass("ImportRentals")],
+		["app/services/export_rentals.rb", toServiceClass("ExportRentals")],
+		["app/services/archive_rentals.rb", toServiceClass("ArchiveRentals")],
+	])
+
+	// each blocking call names its file and the file whose route reaches it
+	const requestEntry = "app/controllers/rentals_controller.rb"
+	expect(runTestPerformanceChecks(snapshotFiles).get("hotPathIo")).toMatchObject([
+		{ path: "app/services/load_rates.rb", line: 3, entry: requestEntry },
+		{ path: "app/services/write_totals.rb", line: 3, entry: requestEntry },
+	])
+})

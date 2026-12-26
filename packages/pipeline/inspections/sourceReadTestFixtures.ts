@@ -18,6 +18,7 @@ import { toInspectableFiles } from "./inspectableFiles"
 import { createCloneFinder, type InspectionClones, toCloneSearchOrder } from "./inspectionClonePairs"
 import type { SnapshotEvidence } from "./inspectionGuidanceEvidence"
 import { decideInspectionRead } from "./inspectionReadDecision"
+import { expandPerformanceReadPaths } from "./inspectionReadDependencies"
 import { INSPECTION_READ_RULES, type InspectionReadEvidence } from "./inspectionReadHistory"
 import {
 	type InspectionRepositoryMap,
@@ -34,6 +35,7 @@ import { collectPerformanceCandidates } from "./performanceCandidates"
 import type { PinnedInspectionRow } from "./pinnedInspection"
 import { runQualityStaticChecks, toQualityStaticChecksInput } from "./qualityStaticChecks"
 import { EMPTY_ARCHITECTURE } from "./readInspectionArchitecture"
+import { isRubyPath } from "./rubyFilePaths"
 import { runSecurityStaticChecks } from "./securityStaticChecks"
 import { toSnapshotFrame } from "./snapshotStream"
 import {
@@ -206,11 +208,35 @@ export function listSelectedPaths({ previousFiles, currentFiles }: ListSelectedP
  * Returns the paths that an incremental read selects if one source file has a new comment, in path order.
  */
 export function listPathsSelectedForChange(snapshotFiles: Map<string, string>, changedPath: string): string[] {
-	const changedText = `${snapshotFiles.get(changedPath)}// changed\n`
-	return listSelectedPaths({
-		previousFiles: snapshotFiles,
-		currentFiles: new Map(snapshotFiles).set(changedPath, changedText),
-	})
+	return listSelectedPaths({ previousFiles: snapshotFiles, currentFiles: addComment(snapshotFiles, changedPath) })
+}
+
+/**
+ * Returns the paths that a widened Performance read of one changed source file holds, in path order.
+ */
+export function listPerformancePathsOfChange(snapshotFiles: Map<string, string>, changedPath: string): string[] {
+	const readDecision = { paths: [changedPath], removed: [], remainingBytes: 5000 }
+	const previousMap = readPreviousTestMap(snapshotFiles, changedPath)
+	const expandedPaths = expandPerformanceReadPaths(
+		snapshotFiles,
+		readTestSource(snapshotFiles),
+		previousMap,
+		readDecision,
+	)
+	return expandedPaths?.sort() ?? []
+}
+
+/**
+ * Returns the map of a last read that saw another text of one source file.
+ */
+export function readPreviousTestMap(snapshotFiles: Map<string, string>, changedPath: string): StoredInspectionMap {
+	return toStoredInspectionMap(readTestMap(addComment(snapshotFiles, changedPath)))
+}
+
+// the files with a comment at the end of one source file
+function addComment(snapshotFiles: Map<string, string>, changedPath: string): Map<string, string> {
+	const commentSign = isRubyPath(changedPath) ? "#" : "//"
+	return new Map(snapshotFiles).set(changedPath, `${snapshotFiles.get(changedPath)}${commentSign} changed\n`)
 }
 
 /**

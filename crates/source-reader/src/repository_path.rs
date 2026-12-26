@@ -46,6 +46,16 @@ pub fn strip_folder<'path>(path: &'path str, folder: &str) -> Option<&'path str>
     path.strip_prefix(folder)?.strip_prefix('/')
 }
 
+/// Finds the folder around the first place where a part of a path starts, such as `engines/fleet/` for the part `app/`
+/// of `engines/fleet/app/models/bike.rb`.
+pub fn find_outer_folder<'file_path>(file_path: &'file_path str, path_part: &str) -> Option<&'file_path str> {
+    // look at the start of the path and after each folder
+    let folder_ends = file_path.match_indices('/').map(|(sign_offset, _)| sign_offset + 1);
+    let mut folder_starts = std::iter::once(0).chain(folder_ends);
+    let part_start = folder_starts.find(|part_start| file_path[*part_start..].starts_with(path_part))?;
+    Some(&file_path[..part_start])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -74,5 +84,15 @@ mod tests {
         assert_eq!(strip_folder("apps/api/index.ts", "apps/api"), Some("index.ts"));
         assert_eq!(strip_folder("apps/api-gateway/index.ts", "apps/api"), None);
         assert_eq!(strip_folder("index.ts", ""), Some("index.ts"));
+    }
+
+    #[test]
+    fn finds_the_folder_around_a_part_of_a_path() {
+        assert_eq!(
+            find_outer_folder("engines/fleet/app/models/bike.rb", "app/"),
+            Some("engines/fleet/")
+        );
+        assert_eq!(find_outer_folder("app/models/bike.rb", "app/"), Some(""));
+        assert_eq!(find_outer_folder("lib/myapp/bike.rb", "app/"), None);
     }
 }

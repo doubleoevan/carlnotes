@@ -1,6 +1,6 @@
 // Resolve direct Python dependencies only from the pinned workspace's own declarations and locks.
 import type { PackageCoverageGap } from "@carlnotes/contracts/inspectionPackageChanges"
-import type { SourceReaderPackageManifest } from "@carlnotes/contracts/sourceReader"
+import type { SourceReaderPackageManifest } from "@carlnotes/contracts/sourceReaderManifests"
 import type { PackageDependency } from "./packageDependencies"
 import { pythonManifestPathsByProject } from "./packageManifestPaths"
 import { collectPythonPins, type PythonPin } from "./pythonLockfiles"

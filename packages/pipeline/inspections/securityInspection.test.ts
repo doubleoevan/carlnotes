@@ -41,6 +41,7 @@ const SNAPSHOT_FILES = new Map([
 	["api/server.ts", 'export const corsOptions = { origin: "*", credentials: true }'],
 	["api/validate.ts", "export function isEmail(text) {\n  return /^(a+)+$/.test(text)\n}"],
 	["config/application.properties", "spring.datasource.username=orders\nspring.datasource.password=Tr0ub4dor"],
+	["api/seeds.ts", 'export function createLibraryAdmin() {\n  return { name: "Reader", password: "Library" }\n}'],
 ])
 
 // a report of the route's query, which reaches it from a public request past one control
@@ -210,6 +211,10 @@ test("a committed credential needs a value in its lines and a symbol name that i
 		"no credential value",
 	)
 	expect(toRefusalReason({ ...KEY_REPORT, symbolName: KEY_MARKER })).toContain("never the value")
+
+	// a password that is a word can be a part of the function's name
+	const seedReport = { ...KEY_REPORT, filePath: "api/seeds.ts", symbolName: "createLibraryAdmin" }
+	expect(toVerifiedFinding(seedReport).symbolName).toBe("createLibraryAdmin")
 
 	// a value that counts only in a properties file is still a credential, and no stored text keeps it
 	const settingReport = {

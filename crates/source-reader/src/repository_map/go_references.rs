@@ -84,9 +84,10 @@ impl<'readings> GoPackages<'readings> {
 
             // index the names declared at the package's level. a method is reached through its type
             let declaring_files_by_name = go_folder.declarations.entry(package_name).or_default();
-            for symbol in &file_reading.source_file.symbols {
-                if symbol.container.is_none() {
-                    declaring_files_by_name.entry(&symbol.name).or_default().push(file_path);
+            for source_symbol in &file_reading.source_file.symbols.unpacked_rows {
+                if source_symbol.container.is_none() {
+                    let declaring_files = declaring_files_by_name.entry(&source_symbol.name).or_default();
+                    declaring_files.push(file_path);
                 }
             }
         }

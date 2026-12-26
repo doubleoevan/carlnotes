@@ -4,3 +4,7 @@ ui-tests/baselines/**/*.png filter=lfs diff=lfs merge=lfs -text
 # the NuGet package tables that `bun run nuget:package-tables` writes. a diff of them says only that they changed
 crates/source-reader/data/nuget-package-tables.bin binary linguist-generated
 packages/pipeline/inspections/nugetPackageVersions.json -diff linguist-generated
+
+# the lists of public gems that `bun run gem:contents` writes, one gem on each line
+crates/source-reader/data/gem-contents.json linguist-generated
+packages/pipeline/inspections/gemDependencies.json linguist-generated

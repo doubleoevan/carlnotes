@@ -18,6 +18,7 @@ import {
 	REPOSITORY_MODULE_MANIFEST_PATHS,
 } from "./repositoryModules"
 import type { RepositoryName, RepositoryReader, RepositoryTreeEntry } from "./repositoryReader"
+import { isGemManifest } from "./rubyFilePaths"
 
 // a repository at a commit, the reader that reads it, and the picked module paths, or null for the whole repository
 type MeasureRepositoryOptions = {
@@ -148,7 +149,11 @@ function stackSelection(
 	const hasRootManifest =
 		["package.json", "go.mod", "Cargo.toml", "composer.json"].some((manifestName) => manifests.has(manifestName)) ||
 		projects.get(".")?.some((manifestName) => manifests.has(manifestName)) ||
-		[...manifests].some((path) => !path.includes("/") && (isJvmManifest(path) || isDotnetProject(path)))
+		[...manifests].some(
+			(manifestPath) =>
+				!manifestPath.includes("/") &&
+				[isJvmManifest, isDotnetProject, isGemManifest].some((isManifest) => isManifest(manifestPath)),
+		)
 	// list the workspaces whose source no readable manifest governs
 	const unsupportedWorkspaces = [...other]
 		.filter((path) => !supported.has(path) && !(path === "." && hasRootManifest && !memberFolders.size))

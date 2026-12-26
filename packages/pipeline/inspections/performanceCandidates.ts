@@ -10,6 +10,7 @@ import {
 	takeCandidatesInTurns,
 	toFileCheckName,
 } from "./inspectionStaticChecks"
+import { isRubyPath } from "./rubyFilePaths"
 import { countCandidates } from "./staticCheckCounts"
 
 /**
@@ -132,18 +133,23 @@ function keepRequestCandidates(
 	})
 }
 
-// check whether a candidate is the class of a queued job in PHP. its observation names the queue type that the class
-// implements
-function isQueuedJob(sourceCandidate: SourceReaderCandidate): boolean {
+// check whether a candidate is the class of a queued job in PHP or Ruby. its observation names the queue type that a PHP
+// class implements and that a Ruby class extends or includes. a job of Resque has a queue and a method instead
+function isQueuedJob({ checkName, path, checkObservation = "" }: SourceReaderCandidate): boolean {
+	if (checkName !== "workerQueue") {
+		return false
+	}
+
+	// match the words that each language's reader writes
 	return (
-		sourceCandidate.checkName === "workerQueue" &&
-		isPhpPath(sourceCandidate.path) &&
-		!!sourceCandidate.checkObservation?.includes(" implements ")
+		(isPhpPath(path) && checkObservation.includes(" implements ")) ||
+		(isRubyPath(path) && / < |@queue\b/.test(checkObservation))
 	)
 }
 
 // each file that a request reaches and the route file that the file is reached from. a request never waits for a job
-// that it puts on a queue, so the job and the code that only the job uses are not reached
+// that it puts on a queue, so the job and the code that only the job uses are not reached. a request waits for a job
+// that it runs itself, which the map shows as a call of the job's perform method
 function toRequestRoots(
 	repositoryMap: InspectionRepositoryMap,
 	queuedJobPaths: ReadonlySet<string>,
@@ -159,8 +165,13 @@ function toRequestRoots(
 
 	// a file that a reached file references is reached from the same root
 	for (const [reachedPath, requestRoot] of requestRoots) {
-		for (const referencedPath of filesByPath.get(reachedPath)?.references ?? []) {
-			if (!requestRoots.has(referencedPath) && !queuedJobPaths.has(referencedPath)) {
+		const { references = [], calls = [] } = filesByPath.get(reachedPath) ?? {}
+		const jobPathsRunAtOnce = new Set(calls.filter(({ name }) => name === "perform").map(({ path }) => path))
+
+		// leave out a job that the file only puts on its queue
+		for (const referencedPath of references) {
+			const isQueuedJob = queuedJobPaths.has(referencedPath) && !jobPathsRunAtOnce.has(referencedPath)
+			if (!requestRoots.has(referencedPath) && !isQueuedJob) {
 				requestRoots.set(referencedPath, requestRoot)
 			}
 		}

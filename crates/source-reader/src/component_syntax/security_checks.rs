@@ -7,8 +7,11 @@ use crate::read_result::SourceCandidate;
 use crate::script_syntax::script_scopes::ScriptScopes;
 use crate::static_checks::changing_value::{is_built_text, is_changing_value};
 use crate::syntax_tree::to_text;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use tree_sitter::Node;
+
+/// Says what a template does with `v-html`, `{@html}` or an `innerHTML` binding.
+const RAW_HTML_OUTPUT: &str = "template output that is not escaped";
 
 /// Limit framework rules to the code of the matching project.
 pub fn path_is_framework_script(path: &str, resolver: &ImportResolver) -> bool {
@@ -125,7 +128,7 @@ pub fn check_security(reading: &mut FileReading, component: Option<&ComponentScr
     let mut safe_bindings = HashSet::new();
     let mut known_sql_choices = HashSet::new();
     let mut suppressed_checks = HashSet::new();
-    let mut additional_checks = HashSet::new();
+    let mut additional_checks = BTreeMap::new();
     let mut unsafe_checks = HashSet::new();
 
     // Inspect calls and assignments by their parsed operands.
@@ -198,7 +201,7 @@ pub fn check_security(reading: &mut FileReading, component: Option<&ComponentScr
             }
             "insertAdjacentHTML" if arguments.named_child(1).is_some_and(|value| !is_safe_html(value, code)) => {
                 // Keep one raw HTML observation per line.
-                additional_checks.insert((line, "rawHtml"));
+                additional_checks.insert((line, "rawHtml"), method);
             }
             "prepare" | "exec" if is_server && is_built_text(first) && is_changing_value(first) => {
                 let container = list_ancestors(tree_walk.open_nodes())
@@ -224,14 +227,14 @@ pub fn check_security(reading: &mut FileReading, component: Option<&ComponentScr
                         "select" | "insert" | "delete" | "update" | "with" | "alter" | "create"
                     )
                 }) {
-                    additional_checks.insert((line, "rawQuery"));
+                    additional_checks.insert((line, "rawQuery"), method);
                 }
             }
             "fetch" | "$fetch" if is_changing_value(first) => {
                 if !is_server && has_known_origin(first, code) {
                     suppressed_checks.insert((line, "requestUrl"));
                 } else if method == "$fetch" && is_server {
-                    additional_checks.insert((line, "requestUrl"));
+                    additional_checks.insert((line, "requestUrl"), method);
                 } else {
                     // Preserve the request destination as evidence.
                     unsafe_checks.insert((line, "requestUrl"));
@@ -263,7 +266,7 @@ pub fn check_security(reading: &mut FileReading, component: Option<&ComponentScr
                 && !is_safe_html(expression, code)
             {
                 // Point raw HTML findings to the expression line.
-                additional_checks.insert((expression.start_position().row + 1, "rawHtml"));
+                additional_checks.insert((expression.start_position().row + 1, "rawHtml"), RAW_HTML_OUTPUT);
             }
         }
     }
@@ -272,9 +275,7 @@ pub fn check_security(reading: &mut FileReading, component: Option<&ComponentScr
         let key = (candidate.line, &*candidate.check_name);
         !suppressed_checks.contains(&key) || unsafe_checks.contains(&key)
     });
-    let mut sites: Vec<_> = additional_checks.into_iter().collect();
-    sites.sort_unstable();
-    for (line, check) in sites {
+    for ((line, check), operation_text) in additional_checks {
         // Route the operation to its existing Security subject.
         let subject = if check == "requestUrl" {
             "inputHandling"
@@ -286,7 +287,7 @@ pub fn check_security(reading: &mut FileReading, component: Option<&ComponentScr
             line,
             check_name: check.into(),
             subject: subject.into(),
-            check_observation: None,
+            check_observation: Some(operation_text.into()),
             query_location: None,
             has_request_data: false,
         });

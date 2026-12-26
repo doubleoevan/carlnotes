@@ -61,7 +61,8 @@ pub fn parse_source(
         .parse_with_options(&mut read_chunk, None, Some(parse_options))
         .ok_or(UnreadReason::ParseTimeLimit)?;
 
-    // C# has no name in ast-grep. no ast-grep rule reads a C# file, so any name works here
+    // C# and Ruby have grammars of their own. no ast-grep rule reads their files, so any language of ast-grep works
+    // here
     Ok(AstGrep::doc(StrDoc {
         src: source_text.to_owned(),
         lang: language.to_ast_grep_language().unwrap_or(SupportLang::Java),

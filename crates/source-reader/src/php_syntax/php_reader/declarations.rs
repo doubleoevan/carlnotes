@@ -7,15 +7,16 @@ use super::{ChildReading, OpenFunction, OpenType, PhpReader};
 use crate::leading_comments::LeadingComments;
 use crate::php_syntax::declared_types::{join_types, read_type};
 use crate::php_syntax::doc_comments::read_doc_tags;
-use crate::php_syntax::facts::{
-    AttributeTarget, CONSTANT_EXPRESSION, DeclaredType, FactId, NO_FACT, PhpConstant, PhpExpression, PhpFunction,
-    PhpImport, PhpProperty, PhpType, PhpTypeKind, UNKNOWN_EXPRESSION, to_fact_id,
-};
 use crate::php_syntax::node_kinds::{PHP_FIELDS, PhpKind, to_field};
 use crate::php_syntax::symbols::to_symbol;
-use crate::php_syntax::written_names::{NameKind, TABLE_CLASS_END, to_last_part};
+use crate::php_syntax::written_names::{NameKind, TABLE_CLASS_END};
 use crate::read_result::{SymbolKind, to_line_number};
 use crate::syntax_tree::to_line;
+use crate::untyped_languages::facts::{
+    AttributeTarget, CONSTANT_EXPRESSION, ConstantFact, DeclaredType, Expression, FactId, FunctionFact, ImportFact,
+    NO_FACT, PropertyFact, TypeFact, TypeKind, UNKNOWN_EXPRESSION, to_fact_id,
+};
+use crate::untyped_languages::name_words::to_last_part;
 
 /// Limits the parents, the interfaces and the traits that a type keeps. The search for a member can visit all of them.
 const MAXIMUM_ANCESTORS: usize = 64;
@@ -39,12 +40,12 @@ impl<'source, 'tree> PhpReader<'source, 'tree> {
     /// Reads the names that a `use` statement imports.
     pub(super) fn read_imports(&mut self, imports_node: Node<'tree>) {
         for written_import in self.written_names.add_imports(imports_node, self.source_text) {
-            let php_import = PhpImport {
+            let import_fact = ImportFact {
                 full_name: self.fact_builder.intern(written_import.full_name),
                 local_name: self.fact_builder.intern(written_import.local_name),
                 is_function_or_constant: written_import.name_kind != NameKind::Class,
             };
-            self.fact_builder.file_facts.imports.push(php_import);
+            self.fact_builder.file_facts.imports.push(import_fact);
         }
         self.full_names.clear();
     }
@@ -83,10 +84,10 @@ impl<'source, 'tree> PhpReader<'source, 'tree> {
         leading_comments: &LeadingComments,
     ) {
         let (symbol_kind, type_kind) = match node_kind {
-            PhpKind::Interface => (SymbolKind::Interface, PhpTypeKind::Interface),
-            PhpKind::Trait => (SymbolKind::Trait, PhpTypeKind::Trait),
-            PhpKind::Enum => (SymbolKind::Enum, PhpTypeKind::Enum),
-            _ => (SymbolKind::Class, PhpTypeKind::Class),
+            PhpKind::Interface => (SymbolKind::Interface, TypeKind::Interface),
+            PhpKind::Trait => (SymbolKind::Trait, TypeKind::Trait),
+            PhpKind::Enum => (SymbolKind::Enum, TypeKind::Enum),
+            _ => (SymbolKind::Class, TypeKind::Class),
         };
         let type_name = to_field(type_node, PHP_FIELDS.name).map(|name_node| self.node_text(name_node));
         let type_line = if node_kind == PhpKind::AnonymousClass {
@@ -98,14 +99,14 @@ impl<'source, 'tree> PhpReader<'source, 'tree> {
         // write down the type with its full name
         let full_name = type_name.map(|type_name| self.written_names.to_declared_name(type_name));
         let type_id = to_fact_id(self.fact_builder.file_facts.types.len());
-        let php_type = PhpType {
+        let type_fact = TypeFact {
             name: full_name.map_or(NO_FACT, |full_name| self.fact_builder.intern(full_name)),
             kind: type_kind,
             line: type_line,
             ancestor_names: Vec::new(),
             can_write_any_property: false,
         };
-        self.fact_builder.file_facts.types.push(php_type);
+        self.fact_builder.file_facts.types.push(type_fact);
         self.open_types.push(OpenType {
             name: type_name,
             type_id,
@@ -135,7 +136,7 @@ impl<'source, 'tree> PhpReader<'source, 'tree> {
             return UNKNOWN_EXPRESSION;
         };
         self.fact_builder
-            .share_expression(PhpExpression::OwnObject(open_type.type_id))
+            .share_expression(Expression::OwnObject(open_type.type_id))
     }
 
     /// Adds the parents, the interfaces or the traits of the type around the walk's position, each one once.
@@ -161,18 +162,18 @@ impl<'source, 'tree> PhpReader<'source, 'tree> {
 
         // find the type that the names belong to
         let type_id = self.current_type() as usize;
-        let Some(php_type) = self.fact_builder.file_facts.types.get_mut(type_id) else {
+        let Some(type_fact) = self.fact_builder.file_facts.types.get_mut(type_id) else {
             return;
         };
 
         // add the names that the type does not have yet. the traits come first, because PHP looks for a method in them
         // before the parent
-        ancestor_names.retain(|class_name| !php_type.ancestor_names.contains(class_name));
-        let insertion_index = php_type.ancestor_names.len() * usize::from(node_kind != PhpKind::UsedTraits);
-        php_type
+        ancestor_names.retain(|class_name| !type_fact.ancestor_names.contains(class_name));
+        let insertion_index = type_fact.ancestor_names.len() * usize::from(node_kind != PhpKind::UsedTraits);
+        type_fact
             .ancestor_names
             .splice(insertion_index..insertion_index, ancestor_names);
-        php_type.ancestor_names.truncate(MAXIMUM_ANCESTORS);
+        type_fact.ancestor_names.truncate(MAXIMUM_ANCESTORS);
     }
 
     /// Enters a function or a method. No loop and no variable of the code around it goes on inside.
@@ -196,7 +197,7 @@ impl<'source, 'tree> PhpReader<'source, 'tree> {
         let is_route_action = node_kind == PhpKind::Method && self.is_route_action(function_node);
         self.add_symbol(function_node, symbol_kind, leading_comments);
         let function_id = to_fact_id(self.fact_builder.file_facts.functions.len());
-        self.fact_builder.file_facts.functions.push(PhpFunction {
+        self.fact_builder.file_facts.functions.push(FunctionFact {
             name: function_name,
             owner: owner_type,
             return_type: DeclaredType::NONE,
@@ -250,12 +251,12 @@ impl<'source, 'tree> PhpReader<'source, 'tree> {
         // join the written type with the one of the comment
         let written_type = self.read_written_type(child_readings);
         let function_index = open_function.function_id as usize;
-        if let Some(php_function) = self.fact_builder.file_facts.functions.get_mut(function_index) {
-            php_function.return_type = join_types(written_type, php_function.return_type);
+        if let Some(function_fact) = self.fact_builder.file_facts.functions.get_mut(function_index) {
+            function_fact.return_type = join_types(written_type, function_fact.return_type);
 
             // return the query of a local scope that returns nothing, because it can change the query
-            if php_function.returned_values.is_empty() {
-                php_function.returned_values.extend(scope_query);
+            if function_fact.returned_values.is_empty() {
+                function_fact.returned_values.extend(scope_query);
             }
         }
     }
@@ -312,7 +313,7 @@ impl<'source, 'tree> PhpReader<'source, 'tree> {
         is_writable_outside: bool,
     ) {
         let property_name_id = self.fact_builder.intern(property_name);
-        let property_index = self.fact_builder.add_property(PhpProperty {
+        let property_index = self.fact_builder.add_property(PropertyFact {
             name: property_name_id,
             owner: self.current_type(),
             declared_type,
@@ -322,12 +323,13 @@ impl<'source, 'tree> PhpReader<'source, 'tree> {
             has_added_items: false,
             is_set_on_other_object: false,
             is_writable_outside,
+            has_checked_value: false,
         });
 
         // give the attributes before the property its index
         let last_attributes = self.fact_builder.file_facts.attributes.iter_mut().rev();
-        for php_attribute in last_attributes.take_while(|php_attribute| php_attribute.target == NEXT_PROPERTY) {
-            php_attribute.target = AttributeTarget::Property(property_index);
+        for attribute_fact in last_attributes.take_while(|attribute_fact| attribute_fact.target == NEXT_PROPERTY) {
+            attribute_fact.target = AttributeTarget::Property(property_index);
         }
     }
 
@@ -356,8 +358,8 @@ impl<'source, 'tree> PhpReader<'source, 'tree> {
         } else {
             self.last_value(child_readings, name_index + 1)
         };
-        let php_constants = &mut self.fact_builder.file_facts.constants;
-        php_constants.push(PhpConstant {
+        let constant_facts = &mut self.fact_builder.file_facts.constants;
+        constant_facts.push(ConstantFact {
             name: constant_name,
             owner: owner_type,
             value: constant_value,
@@ -393,23 +395,6 @@ impl<'source, 'tree> PhpReader<'source, 'tree> {
     /// Returns the full name of a class that the code writes.
     pub(super) fn intern_class(&mut self, class_name: &'source str) -> FactId {
         self.resolve_name(NameKind::Class, class_name).name_id
-    }
-
-    /// Joins a declared type with a value. The value says more if the link can type it.
-    pub(super) fn join_declared_type(&mut self, declared_type: DeclaredType, given_value: FactId) -> FactId {
-        if declared_type.is_none() {
-            return given_value;
-        }
-        if declared_type.is_number {
-            return CONSTANT_EXPRESSION;
-        }
-
-        // keep both if the value is known
-        let typed_value = self.fact_builder.share_expression(PhpExpression::Typed(declared_type));
-        if given_value == UNKNOWN_EXPRESSION {
-            return typed_value;
-        }
-        self.add_choice(&[typed_value, given_value])
     }
 }
 

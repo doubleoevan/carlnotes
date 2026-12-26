@@ -1,0 +1,2 @@
+# template_names.rs finds the Ruby calls that render a template, so this list is empty
+templateCalls: []

@@ -1,7 +1,7 @@
 // Quality's Cleanup candidates for dependencies.
 // Find unreferenced direct dependencies in JavaScript, Go, Python and Rust projects.
 import { posix } from "node:path"
-import type { SourceReaderPackageManifest } from "@carlnotes/contracts/sourceReader"
+import type { SourceReaderPackageManifest } from "@carlnotes/contracts/sourceReaderManifests"
 import { createMemoryCollection } from "@carlnotes/server/memoryCollection"
 import { findGoModule, isGoPath } from "./goModules"
 import type { InspectionRepositoryMap } from "./inspectionRepositoryMap"

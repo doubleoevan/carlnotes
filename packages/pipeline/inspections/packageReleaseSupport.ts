@@ -7,6 +7,7 @@ import type { PackageDependency } from "./packageDependencies"
 import type { PackageReleaseEvidence } from "./packageReleaseEvidence"
 import { compareGoVersions, compareRustVersions, isPseudoVersion, toVersionRules } from "./packageVersions"
 import { satisfiesPython } from "./pythonVersions"
+import { satisfiesGemRequirements } from "./rubyGemVersions"
 
 /**
  * Checks whether a release supports the repository's minimum runtime and installed peer versions.
@@ -232,6 +233,11 @@ function supportsDotnetFrameworks(
 	)
 }
 
+// a gem's release names the Ruby versions that it allows. a project or a release that names none excludes nothing
+function supportsRubyVersion({ rubyVersion }: PackageDependency, rubyRequirements: string[] = []): boolean {
+	return !rubyVersion || satisfiesGemRequirements(rubyVersion, rubyRequirements) === true
+}
+
 type ReleaseEngines = PackageReleaseEvidence["packageMetadataByVersion"][string]["engines"]
 
 // the runtime rule of every ecosystem but npm
@@ -244,6 +250,8 @@ const RUNTIME_RULES: Partial<
 	maven: (packageDependency, releaseEngines) => supportsJavaRelease(packageDependency, releaseEngines?.java),
 	composer: (packageDependency, releaseEngines) => supportsPhpVersion(packageDependency, releaseEngines?.php),
 	nuget: (packageDependency, releaseEngines) => supportsDotnetFrameworks(packageDependency, releaseEngines?.dotnet),
+	rubygems: (packageDependency, releaseEngines) =>
+		supportsRubyVersion(packageDependency, releaseEngines?.ruby?.versionRequirements),
 }
 
 function supportsRuntime(dependency: PackageDependency, engines: ReleaseEngines): boolean {

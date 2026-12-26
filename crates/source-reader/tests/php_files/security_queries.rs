@@ -272,6 +272,26 @@ shop_query("update orders set seen = 1 where name = '$name'");
 }
 
 #[test]
+fn follows_a_text_that_grows_behind_a_branch() {
+    // set the connection in another file, so only the text says that the call reaches a database
+    let page_text = r#"<?php
+$text = 'select * from orders where paid = 1';
+if ($_GET['name']) {
+    $text .= " and name = '" . $_GET['name'] . "'";
+}
+$text .= ' order by id';
+$connection->query($text);
+$fixed_text = 'select * from orders where paid = 1';
+if ($_GET['name']) {
+    $fixed_text .= ' and name is not null';
+}
+$fixed_text .= ' order by id';
+$connection->query($fixed_text);
+"#;
+    assert_eq!(list_security_checks(page_text), ["rawQuery:7 PHP query"]);
+}
+
+#[test]
 fn finds_a_table_that_a_visitor_chooses() {
     let page_text = r#"<?php
 use Illuminate\Http\Request;

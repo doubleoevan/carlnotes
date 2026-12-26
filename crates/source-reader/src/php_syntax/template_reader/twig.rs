@@ -1,7 +1,8 @@
 //! Reads the loops and the variables of a Twig template.
 
-use super::{TemplateReader, find_text_end, split_loop_variables, to_leading_name, to_limited_code};
-use crate::php_syntax::facts::{FactId, UNKNOWN_EXPRESSION};
+use super::{TemplateReader, split_loop_variables, to_leading_name, to_limited_code};
+use crate::untyped_languages::facts::{FactId, UNKNOWN_EXPRESSION};
+use crate::untyped_languages::template_text::find_text_end;
 
 /// Lists the characters that can stand between the start of a tag and its first word.
 const SPACE_MARKS: [char; 6] = ['-', '~', ' ', '\t', '\r', '\n'];

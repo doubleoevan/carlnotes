@@ -757,10 +757,10 @@ The existing guide SHALL describe the files each graded subject reads, scanner r
 
 ### Requirement: The Health Code Inspection page lists language support
 
-The guide SHALL list TypeScript, JavaScript, Go, Python, Rust, Java, Kotlin, PHP, C#, Vue and Svelte as fully supported and SHALL say
-that every other inspectable language is read-only. It SHALL say in customer language what each level covers: symbols
-and imports, static checks, verification by symbol and Tech Stack. It SHALL name the limits of Java and Kotlin support,
-of PHP and C# support, and of Vue and Svelte support.
+The guide SHALL list TypeScript, JavaScript, Go, Python, Rust, Java, Kotlin, PHP, C#, Vue, Svelte and Ruby as fully
+supported and SHALL say that every other inspectable language is read-only. It SHALL say in customer language what each
+level covers: symbols and imports, static checks, verification by symbol and Tech Stack. It SHALL name the limits of
+Java and Kotlin support, of PHP and C# support, of Vue and Svelte support and of Ruby support.
 
 #### Scenario: A reader has a Go service
 
@@ -843,6 +843,23 @@ of PHP and C# support, and of Vue and Svelte support.
 - **THEN** give examples of Nuxt auto-imports, SvelteKit routes and `$lib`, and static aliases
 - **AND** explain that Carl keeps unresolvable uses in scope without guessing their targets, runs no project
   configuration and reads only a damaged block as text while checking the rest as code
+
+#### Scenario: A reader has a Rails application
+
+- **WHEN** a reader checks whether Ruby is supported
+- **THEN** the page lists Ruby with full support and says Tech Stack reads the Gemfile, its lock and gemspecs and checks
+  RubyGems.org
+
+#### Scenario: A reader wants the limits of Ruby support
+
+- **WHEN** a reader looks for what Ruby support leaves out
+- **THEN** the page says a Topic whose earlier Inspection read Ruby as plain text gets one full read
+- **AND** it says ERB, Haml and Slim templates are read as code with the action that renders them
+- **AND** it says a method that Ruby only makes while it runs is not followed, and names `method_missing` as the example
+- **AND** it says the local checks look for no unused code, no unused gem and no import cycle
+- **AND** it says a Gemfile is read and never run, and that a gem outside the reviewed list gets no feature
+  recommendation
+- **AND** it says that with no `Gemfile.lock` only a requirement of one exact version is checked
 
 ### Requirement: Docs pages state the current inspection size limit
 

@@ -46,7 +46,7 @@ const ADDRESS_START_PATTERN = [
 	SCHEME_PATTERN,
 	// an ssh address as in git@host:path. another user needs a full host name, because a lockfile writes kit@npm:^1.0
 	// and kit@1.2.3: too
-	String.raw`(?<![\w.-])(?=git${AT_SIGN_PATTERN}[\w.-]+${COLON_PATTERN}[^\s"'<>:/]{1,200}\/|[\w.-]+${AT_SIGN_PATTERN}(?!v?\d+\.\d)[\w-]+\.[\w.-]+${COLON_PATTERN}[\w~$@])`,
+	String.raw`(?<![\w.-])(?=git${AT_SIGN_PATTERN}[\w.-]+${COLON_PATTERN}[^\s"'<>:/]{1,200}\/|[\w.-]+${AT_SIGN_PATTERN}(?!v?\d+\.\d)[\w-]+\.[\w.-]+${COLON_PATTERN}(?:[\w~$@]|#\{))`,
 	// a Windows network folder as in \\server\packages, or the same with each backslash escaped
 	String.raw`(?<=^|["'\s>;=,(]|file:)(?:\\\\(?=[\w.-]+\\[\w$.-])|\\{4}(?=[\w.-]+\\\\[\w$.-]))`,
 	// an address with no scheme as Yarn writes one, in quotes or as a setting's name, and as npm config set takes one

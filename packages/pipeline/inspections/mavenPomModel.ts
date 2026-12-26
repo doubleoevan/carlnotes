@@ -1,5 +1,5 @@
 // merge a POM with its parents, nearest first, and resolve the properties of the merged model
-import type { MavenPom } from "@carlnotes/contracts/sourceReader"
+import type { MavenPom } from "@carlnotes/contracts/sourceReaderManifests"
 import { isPublishedPom, type MavenArtifact, toMavenPackageName } from "./mavenRegistry"
 
 // how many properties one text resolves through, one inside another

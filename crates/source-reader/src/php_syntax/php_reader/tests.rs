@@ -1,18 +1,31 @@
+//! Reads PHP sources and compares their symbols and facts. Other tests read a source's facts with it.
+
 mod request_values;
 
 use super::*;
 use crate::language::SyntaxLanguage;
-use crate::php_syntax::described_facts::read_facts;
-use crate::php_syntax::facts::PhpExpression;
 use crate::syntax_tree::{PARSE_TIME_LIMIT, parse_source, to_tree};
+use crate::untyped_languages::described_facts::DescribedFacts;
+use crate::untyped_languages::facts::Expression;
+
+/// Reads a source's facts.
+pub fn read_facts(source_text: &str) -> DescribedFacts {
+    let php_reading = read_php_source(source_text);
+    DescribedFacts::new(php_reading.file_facts, php_reading.name_texts)
+}
+
+/// Reads a source.
+fn read_php_source(source_text: &str) -> PhpReading<'_> {
+    let syntax_root = parse_source(source_text, SyntaxLanguage::Php, PARSE_TIME_LIMIT)
+        .ok()
+        .unwrap();
+    read_php(to_tree(&syntax_root).root_node(), source_text, true)
+}
 
 /// Lists a source's symbols as one line each, with the kind, the container, the name, the range and whether it is
 /// private.
 fn list_symbol_lines(source_text: &str) -> Vec<String> {
-    let syntax_root = parse_source(source_text, SyntaxLanguage::Php, PARSE_TIME_LIMIT)
-        .ok()
-        .unwrap();
-    let source_symbols = read_php(to_tree(&syntax_root).root_node(), source_text, true).symbols;
+    let source_symbols = read_php_source(source_text).symbols;
     source_symbols.iter().map(SourceSymbol::describe_symbol).collect()
 }
 
@@ -282,9 +295,9 @@ fn keeps_a_limited_number_of_bytes_as_names_and_as_queries() {
         "<?php\n$query = \"{query_text}\";\n{}",
         "run($query . $order);\n".repeat(1000)
     );
-    let php_expressions = read_facts(&source_text).file_facts.expressions;
-    let is_query = |php_expression: &&PhpExpression| matches!(php_expression, PhpExpression::Query { .. });
-    assert_eq!(php_expressions.iter().filter(is_query).count(), 521);
+    let file_expressions = read_facts(&source_text).file_facts.expressions;
+    let is_query = |file_expression: &&Expression| matches!(file_expression, Expression::Query { .. });
+    assert_eq!(file_expressions.iter().filter(is_query).count(), 521);
 }
 
 #[test]

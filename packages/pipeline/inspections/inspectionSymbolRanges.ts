@@ -14,10 +14,11 @@ export function readSymbolRanges({ mapFile, symbolName }: ReadSymbolRangesOption
 		return []
 	}
 
-	// find the declarations of the last name segment and prefer those inside the container that the report names
+	// find the declarations of the last name segment and prefer those inside the container that the report names. a Ruby
+	// container can have its modules in front, as Admin::ReportsController has
 	const namedSymbols = mapFile.symbols.filter(({ name }) => holdsSymbolName({ text: name, symbolName }))
 	const qualifiedSymbols = namedSymbols.filter(
-		({ name, container }) => container !== undefined && container === toQualifier(symbolName, name),
+		({ name, container }) => container !== undefined && container.split("::").at(-1) === toQualifier(symbolName, name),
 	)
 	return (qualifiedSymbols.length ? qualifiedSymbols : namedSymbols).map(({ startLine, line, endLine }) => ({
 		startLine: startLine ?? line,

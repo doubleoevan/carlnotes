@@ -78,6 +78,12 @@ export const TECH_STACK_FIXTURES = {
 		maximumExtraCount: 0,
 		toExpectedFix: joinFixLines,
 	},
+	"tech-stack-ruby": {
+		digest: "c84c8aa08adf25560287d21210bc4afdd0448fe63b9cd68e575c714dd774910d",
+		minimumFoundCount: 2,
+		maximumExtraCount: 0,
+		toExpectedFix: joinFixLines,
+	},
 	"tech-stack": {
 		digest: "08725a53a0e3dcc3d13989c3724c99c6f80899313f1b41c7eac00f79deaefda7",
 		minimumFoundCount: 9,
@@ -425,6 +431,7 @@ async function findTechStackFindings({
 			}),
 			loadPackagistEvidence: loadFrozenEvidence,
 			loadNugetEvidence: loadFrozenEvidence,
+			loadGemEvidence: loadFrozenEvidence,
 			save,
 		},
 	})

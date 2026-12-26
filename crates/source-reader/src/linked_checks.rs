@@ -5,6 +5,7 @@
 
 use std::collections::HashSet;
 use std::hash::BuildHasherDefault;
+use std::sync::Arc;
 
 use serde::Deserialize;
 
@@ -62,6 +63,8 @@ pub struct FoundCandidate<'rules> {
     pub query_location: Option<(&'rules str, u32)>,
     /// Says whether the value that the check found holds request data.
     pub has_request_data: bool,
+    /// Names the function that passes the rows of the operation if the file gets them from other code.
+    pub sender_name: Option<Arc<str>>,
 }
 
 impl<'rules> FoundCandidate<'rules> {
@@ -75,6 +78,7 @@ impl<'rules> FoundCandidate<'rules> {
             operation_text,
             query_location: None,
             has_request_data: false,
+            sender_name: None,
         }
     }
 }
@@ -85,7 +89,7 @@ pub fn cut_observation(observation_text: &mut String) {
 }
 
 /// Names a type, its operations and the chains of calls between a value of the type and an operation.
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct TypeOperations {
     /// Holds the type's full name.
@@ -104,7 +108,7 @@ pub struct TypeOperations {
 }
 
 /// Holds the calls that can stand between a value and an operation.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 enum CallChain {
     /// Allows any number of calls.
     Any,
@@ -113,7 +117,7 @@ enum CallChain {
 }
 
 /// Holds the operations of one listed type.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct TypeOperation {
     /// Names the type by its full name.
     type_name: FactId,
@@ -124,7 +128,7 @@ struct TypeOperation {
 }
 
 /// Holds the operations of one rule list.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct OperationList {
     /// Lists each type with its operations.
     type_operations: Vec<TypeOperation>,

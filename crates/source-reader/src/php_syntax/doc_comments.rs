@@ -1,15 +1,13 @@
 //! Reads the tags of a PHP doc comment that give a type or stand for an attribute.
 
 use crate::php_syntax::declared_types::count_open_brackets;
+use crate::untyped_languages::MAXIMUM_TAGS;
 
 /// Lists the tags that give a returned value its type, the common one first. A tool's own tag is more exact.
 const RETURN_TAGS: [&str; 3] = ["return", "phpstan-return", "psalm-return"];
 
 /// Lists the tags that give a parameter its type, the common one first.
 const PARAMETER_TAGS: [&str; 3] = ["param", "phpstan-param", "psalm-param"];
-
-/// Limits the tags of one comment.
-const MAXIMUM_TAGS: usize = 64;
 
 /// Holds an annotation, which is an attribute that a comment writes.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

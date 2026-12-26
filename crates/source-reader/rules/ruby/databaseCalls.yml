@@ -1,0 +1,166 @@
+# names the Ruby calls that run a database query for the repository map of every inspection kind. the methods of a model,
+# of a query and of its rows are in repositoryMap.yml
+
+# a call whose name holds one of these words runs the query that it gets as a text, no matter what its object is
+queryCallWords: [exec, find_by_sql, count_by_sql, query, select, sql, statement, insert, update, delete, run]
+# a call whose name holds one of these words gets the query ready, and a later call runs it
+preparingCallWords: [prepare]
+# a call of one of these runs a database query. a chain names the calls between the value and the operation
+databaseOperations:
+  - type: ActiveRecord::Base
+    operations: &connectionStatements
+      - delete
+      - exec_delete
+      - exec_insert
+      - exec_query
+      - exec_update
+      - execute
+      - insert
+      - select_all
+      - select_one
+      - select_rows
+      - select_value
+      - select_values
+      - update
+    chains: [connection, lease_connection]
+  - { type: ActiveRecord::ConnectionAdapters::AbstractAdapter, operations: *connectionStatements }
+  - type: PG::Connection
+    operations:
+      - async_exec
+      - async_exec_params
+      - async_exec_prepared
+      - copy_data
+      - exec
+      - exec_params
+      - exec_prepared
+      - query
+      - send_query
+      - send_query_params
+      - send_query_prepared
+      - sync_exec
+      - sync_exec_params
+      - sync_exec_prepared
+  - { type: Mysql2::Client, operations: [query] }
+  - { type: Mysql2::Statement, operations: [execute] }
+  - { type: Trilogy, operations: [query] }
+  - type: SQLite3::Database
+    operations: [execute, execute2, execute_batch, execute_batch2, get_first_row, get_first_value, query]
+  - { type: SQLite3::Statement, operations: [each, execute, "execute!"] }
+  - { type: Sequel::Database, operations: [execute, execute_ddl, execute_dui, execute_insert, fetch, run] }
+  # `all` reads the rows with Sequel. it only starts a query with ActiveRecord and Mongoid
+  - { type: Sequel::Database, operations: [all], chains: ["*"] }
+  - { type: Sequel::Model, operations: [all], chains: ["*"] }
+  - type: Mongo::Collection
+    operations:
+      - aggregate
+      - bulk_write
+      - count
+      - count_documents
+      - delete_many
+      - delete_one
+      - distinct
+      - estimated_document_count
+      - find
+      - find_one_and_delete
+      - find_one_and_replace
+      - find_one_and_update
+      - insert_many
+      - insert_one
+      - replace_one
+      - update_many
+      - update_one
+  # each of these changes one row at once
+  - type: Mongoid::Document
+    operations: [add_to_set, bit, inc, mul, pop, pull, pull_all, push, rename, set, set_max, set_min, unset]
+  # each call is one request to the server. the block of `pipelined` and of `multi` gets another object, which sends its
+  # calls together
+  - type: Redis
+    operations:
+      - call
+      - decr
+      - decrby
+      - del
+      - eval
+      - evalsha
+      - exists
+      - "exists?"
+      - expire
+      - expireat
+      - get
+      - getdel
+      - getex
+      - getset
+      - hdel
+      - hexists
+      - hget
+      - hgetall
+      - hincrby
+      - hkeys
+      - hlen
+      - hmget
+      - hmset
+      - hset
+      - hsetnx
+      - hvals
+      - incr
+      - incrby
+      - keys
+      - lindex
+      - llen
+      - lpop
+      - lpush
+      - lrange
+      - lrem
+      - ltrim
+      - mapped_hmget
+      - mapped_hmset
+      - mapped_mget
+      - mapped_mset
+      - mget
+      - mset
+      - persist
+      - pexpire
+      - pfadd
+      - pfcount
+      - psetex
+      - pttl
+      - publish
+      - rename
+      - rpop
+      - rpoplpush
+      - rpush
+      - sadd
+      - "sadd?"
+      - scard
+      - set
+      - setex
+      - setnx
+      - sismember
+      - smembers
+      - smismember
+      - spop
+      - srem
+      - "srem?"
+      - strlen
+      - ttl
+      - type
+      - unlink
+      - xadd
+      - xlen
+      - xrange
+      - zadd
+      - zcard
+      - zcount
+      - zincrby
+      - zrange
+      - zrangebyscore
+      - zrank
+      - zrem
+      - zremrangebyscore
+      - zrevrange
+      - zrevrank
+      - zscore
+
+# the code of a class that extends one of these changes the tables of a database once. it gets no candidate, because a
+# migration that has run cannot be changed. the paths of migrations, seeds and factories are in file_roles.rs
+databaseSetupTypes: [ActiveRecord::Migration, Mongoid::Migration]

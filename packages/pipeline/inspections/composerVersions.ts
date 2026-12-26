@@ -1,5 +1,7 @@
 // order the versions of Composer packages and read their constraints by Composer's rules
 
+import { OPERATOR_CHECKS, type VersionOperator } from "./versionOperators"
+
 // one to four numbers. a date such as 20240101 is one number
 const VERSION_NUMBERS_PATTERN = "v?(?<versionNumbers>\\d{1,15}(?:\\.\\d{1,15}){0,3})"
 
@@ -39,16 +41,6 @@ const STABILITY_FLAG_PATTERN = /@(stable|rc|beta|alpha|dev)$/i
 // a wildcard with up to three numbers before it, such as 1.2.* and x
 const VERSION_WILDCARD_PATTERN = /^(?:v?(\d{1,15}(?:\.\d{1,15}){0,2})\.)?[x*](?:\.[x*])*$/i
 
-// whether a version fits a bound, by the difference between the version and the bound
-const OPERATOR_CHECKS = {
-	"=": (partDifference: number) => partDifference === 0,
-	"!=": (partDifference: number) => partDifference !== 0,
-	"<": (partDifference: number) => partDifference < 0,
-	"<=": (partDifference: number) => partDifference <= 0,
-	">": (partDifference: number) => partDifference > 0,
-	">=": (partDifference: number) => partDifference >= 0,
-}
-
 type ComposerVersion = {
 	versionText: string
 	versionNumbers: number[]
@@ -58,7 +50,7 @@ type ComposerVersion = {
 
 // one limit that a constraint sets
 type VersionBound = {
-	operator: keyof typeof OPERATOR_CHECKS
+	versionOperator: VersionOperator
 	versionParts: number[]
 	versionText: string
 }
@@ -104,7 +96,7 @@ export function satisfiesComposerConstraint(composerVersion: string, versionCons
 	const versionParts = toVersionParts(parsedVersion)
 	return constraintChoices.some((versionBounds) =>
 		versionBounds.every((versionBound) =>
-			OPERATOR_CHECKS[versionBound.operator](compareVersionParts(versionParts, versionBound.versionParts)),
+			OPERATOR_CHECKS[versionBound.versionOperator](compareVersionParts(versionParts, versionBound.versionParts)),
 		),
 	)
 }
@@ -120,7 +112,9 @@ export function toLowestComposerVersion(versionConstraint: string): string | und
 		const [lowerBound] = versionBounds
 			.filter(
 				(versionBound) =>
-					versionBound.operator === ">=" || versionBound.operator === ">" || versionBound.operator === "=",
+					versionBound.versionOperator === ">=" ||
+					versionBound.versionOperator === ">" ||
+					versionBound.versionOperator === "=",
 			)
 			.sort((firstBound, secondBound) => compareVersionParts(secondBound.versionParts, firstBound.versionParts))
 		if (!lowerBound) {
@@ -142,7 +136,7 @@ export function toExactComposerVersion(versionConstraint: string): string | unde
 	// return no exact version for a constraint with a choice of versions
 	const [versionBounds = []] = versionConstraint.includes("|") ? [] : (readConstraintChoices(versionConstraint) ?? [])
 	const [versionBound, ...otherBounds] = versionBounds
-	return versionBound?.operator === "=" && !otherBounds.length ? versionBound.versionText : undefined
+	return versionBound?.versionOperator === "=" && !otherBounds.length ? versionBound.versionText : undefined
 }
 
 /**
@@ -283,7 +277,7 @@ function toOperatorBounds(
 		return toNumberRange(parsedVersion, Math.max(1, versionNumbers.length - 1))
 	}
 	if (constraintOperator === "=" || constraintOperator === "==") {
-		return [{ operator: "=", versionParts: toVersionParts(parsedVersion), versionText }]
+		return [{ versionOperator: "=", versionParts: toVersionParts(parsedVersion), versionText }]
 	}
 
 	// leave the pre-releases of 2.0 out of `<2.0`, and let `>=2.0` have them. a flag such as @beta moves the limit
@@ -293,7 +287,7 @@ function toOperatorBounds(
 	const missingStability = hasPrereleaseFlag ? STABILITY_NAMES.indexOf(stabilityFlag) : defaultStability
 	return [
 		{
-			operator: constraintOperator === "<>" ? "!=" : (constraintOperator as VersionBound["operator"]),
+			versionOperator: constraintOperator === "<>" ? "!=" : (constraintOperator as VersionBound["versionOperator"]),
 			versionParts: toVersionParts(parsedVersion, missingStability),
 			versionText,
 		},
@@ -312,7 +306,7 @@ function readHyphenRange(lowVersionText: string, highVersionText: string): Versi
 		toLowerBound(lowVersion),
 		isHighVersionPartial
 			? toUpperBound(highVersion, highVersion.versionNumbers.length)
-			: { operator: "<=", versionParts: toVersionParts(highVersion), versionText: highVersionText },
+			: { versionOperator: "<=", versionParts: toVersionParts(highVersion), versionText: highVersionText },
 	]
 }
 
@@ -323,7 +317,7 @@ function toNumberRange(parsedVersion: ComposerVersion, keptNumberCount: number):
 
 function toLowerBound(parsedVersion: ComposerVersion): VersionBound {
 	return {
-		operator: ">=",
+		versionOperator: ">=",
 		versionParts: toVersionParts(parsedVersion, DEVELOPMENT_STABILITY),
 		versionText: parsedVersion.versionText,
 	}
@@ -335,5 +329,5 @@ function toUpperBound({ versionNumbers }: ComposerVersion, keptNumberCount: numb
 	nextVersionNumbers[keptNumberCount - 1] = (nextVersionNumbers[keptNumberCount - 1] ?? 0) + 1
 	const versionText = nextVersionNumbers.join(".")
 	const nextVersion = { versionText, versionNumbers: nextVersionNumbers, stabilityParts: [] }
-	return { operator: "<", versionParts: toVersionParts(nextVersion, DEVELOPMENT_STABILITY), versionText }
+	return { versionOperator: "<", versionParts: toVersionParts(nextVersion, DEVELOPMENT_STABILITY), versionText }
 }

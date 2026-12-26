@@ -1,16 +1,13 @@
 import { expect, test } from "bun:test"
 import { packageChangeCandidates } from "./packageChangeCandidates"
-import { files, source } from "./packageChangeTestFixtures"
+import { files, npmLockRow, source } from "./packageChangeTestFixtures"
 import { readDependencies } from "./packageDependencies"
 import { KETTLE_CALL, toCargoManifest } from "./rustPackageTestFixtures"
 import { readTestDependencies, readTestSource, runSourceReader } from "./sourceReadTestFixtures"
 
 test("the resolved binding survives aliases and literal CommonJS imports but never follows a local shadow", () => {
 	// the same spelling in a block, catch, destructuring or computed member cannot identify the imported API
-	const project = new Map(files).set(
-		"package-lock.json",
-		JSON.stringify({ packages: { "node_modules/pages": { version: "1.0.0" } } }),
-	)
+	const project = new Map([...files, npmLockRow])
 	project.set(
 		"src/export.ts",
 		[
@@ -190,8 +187,7 @@ test("a library Request object cannot establish native fetch compatibility", () 
 })
 
 test("aliases inside functions can refer to a later require declaration", () => {
-	const project = new Map(files)
-	project.set("package-lock.json", JSON.stringify({ packages: { "node_modules/pages": { version: "1.0.0" } } }))
+	const project = new Map([...files, npmLockRow])
 	project.set("src/export.ts", 'function run() { const local = pages; local.page() }\nconst pages = require("pages")')
 	expect(readTestDependencies(project).dependencies[0]?.packageCallSites[0]?.api).toBe("page")
 })

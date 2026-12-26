@@ -32,7 +32,7 @@ test("only selected Python files require a syntax-capable baseline, even with ze
 	expect(pythonSyntaxPlan.decision.mode).toBe("incremental")
 })
 
-// a Rust, a PHP and a C# file with no imports or calls, each with paths of its language that no read selects
+// a Rust, a PHP, a C# and a Ruby file with no imports or calls, each with paths of its language that no read selects
 const LATER_LANGUAGES = [
 	{
 		languageName: "Rust",
@@ -48,6 +48,11 @@ const LATER_LANGUAGES = [
 		languageName: "C#",
 		laterLanguageFile: ["src/Support/Price.cs", "namespace Acme.Support;\n\npublic class Price\n{\n}\n"] as const,
 		unselectedPaths: ["src/Forms/Main.Designer.cs", "src/obj/Debug/net10.0/Clinic.AssemblyInfo.cs"],
+	},
+	{
+		languageName: "Ruby",
+		laterLanguageFile: ["app/support/price.rb", "class Price\nend\n"] as const,
+		unselectedPaths: ["vendor/bundle/ruby/3.4.0/gems/rack-3.1.0/lib/rack.rb", "spec/models/price_spec.rb"],
 	},
 ]
 
@@ -85,7 +90,7 @@ test.each(LATER_LANGUAGES)(
 	},
 )
 
-test("a read staged under an older policy makes the next read of a Python, Rust, PHP or C# selection full with reason baseline", async () => {
+test("a read staged under an older policy makes the next read of a later language's selection full with reason baseline", async () => {
 	// the last read's evidence as a pass that started under an older policy key staged it
 	const lastRead = {
 		...toLastRead(),
@@ -151,27 +156,23 @@ test.each(LATER_LANGUAGES)(
 	},
 )
 
-test("a selection whose only PHP is a Blade template keeps its line-based baseline", async () => {
-	const templateFile = ["resources/views/orders/index.blade.php", "<ul>{{ $orders }}</ul>\n"] as const
-	const inspectionReadPlan = await planAgainstBaseline({
-		readEvidence: toLastRead(new Map([...LAST_READ_FILES, templateFile])),
-		snapshotFiles: new Map([...NEXT_COMMIT_FILES, templateFile]),
-	})
-	expect(inspectionReadPlan.decision).toMatchObject({ mode: "incremental", reasons: [] })
-	expect(inspectionReadPlan.isBaselineUnusable).toBe(false)
-	expect(inspectionReadPlan.map.version).toBe(2)
-})
-
-test("a selection whose only .NET source is a page keeps its line-based baseline", async () => {
-	const pageFile = ["src/Pages/Index.cshtml", "@page\n<h1>Visits</h1>\n"] as const
-	const inspectionReadPlan = await planAgainstBaseline({
-		readEvidence: toLastRead(new Map([...LAST_READ_FILES, pageFile])),
-		snapshotFiles: new Map([...NEXT_COMMIT_FILES, pageFile]),
-	})
-	expect(inspectionReadPlan.decision).toMatchObject({ mode: "incremental", reasons: [] })
-	expect(inspectionReadPlan.isBaselineUnusable).toBe(false)
-	expect(inspectionReadPlan.map.version).toBe(2)
-})
+test.each([
+	["a Blade template of PHP", "resources/views/orders/index.blade.php", "<ul>{{ $orders }}</ul>\n"],
+	["a page of .NET", "src/Pages/Index.cshtml", "@page\n<h1>Visits</h1>\n"],
+	["an ERB template of Ruby", "app/views/orders/index.html.erb", "<h1><%= order.number %></h1>\n"],
+])(
+	"a selection whose only file of a later language is %s keeps its line-based baseline",
+	async (_name, templatePath, templateText) => {
+		const templateFile = [templatePath, templateText] as const
+		const inspectionReadPlan = await planAgainstBaseline({
+			readEvidence: toLastRead(new Map([...LAST_READ_FILES, templateFile])),
+			snapshotFiles: new Map([...NEXT_COMMIT_FILES, templateFile]),
+		})
+		expect(inspectionReadPlan.decision).toMatchObject({ mode: "incremental", reasons: [] })
+		expect(inspectionReadPlan.isBaselineUnusable).toBe(false)
+		expect(inspectionReadPlan.map.version).toBe(2)
+	},
+)
 
 test.each(LATER_LANGUAGES)(
 	"a $languageName file added to a repository later is a changed file of an incremental read",

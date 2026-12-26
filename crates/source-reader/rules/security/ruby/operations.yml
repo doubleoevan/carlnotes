@@ -1,0 +1,654 @@
+# names the operations of the Ruby Security checks. `security/ruby/changingValues.yml` says which values can change. the
+# head of `security/php/operations.yml` explains the fields and most of the values of `unsafeValue`. Ruby adds these:
+#   statement        a value that can change, alone or as the first item of a list, which binds its later items
+#   queryText        the same, but only a text that the code builds or that the request gives. a hash binds its values
+#   listedQueryText  such a text only as the first item of a list
+#   builtPath        a path that the request or a row names, or one that the code builds if a part after its folder can
+#                    change
+# `methods` count on any object. `readsObject` checks the object of the call and no argument, and `readsBlock` what the block
+# of the call returns. a call with `isOnlyArgument` counts only with a single argument, one with `neededOption` only if the
+# option is there and not `true`, and one with `belowRelease` only in an older release of the package
+# `readsLaterArguments` checks the arguments after the named one too. a method whose name ends with `?` returns true or
+# false. `unsafeOptionValues` lists the values of `safeOption` that leave a call unsafe
+# a call with `isClassCall` counts only on the class itself. a call with `pageOutput: escaped` counts only in a framework
+# that escapes each value, and one with `pageOutput: raw` only in a framework that shows each value as it is
+# the reader writes a value that a pattern has checked as the argument of a function. a `plain name` holds letters, digits,
+# `-` and `_`, and a `plain text` dots too. both can name any method and any class, and a text with dots any host
+checks:
+  # a shell runs the text. several words start a program with no shell, so the reader writes them as a list. of `sh -c`
+  # the reader keeps the text alone
+  - checkName: shellCommand
+    subject: injection
+    safeNameWords: ["?"]
+    escapingCalls:
+      functions: [plain name, plain text]
+      methods: [shellescape, shelljoin]
+      operations:
+        - { type: Shellwords, operations: [escape, join, shellescape, shelljoin] }
+    checkedArguments:
+      - argumentIndex: 0
+        unsafeValue: command
+        functions: ["`", exec, getpty, spawn, system]
+        operations:
+          - { type: IO, operations: [popen] }
+          - type: Open3
+            operations:
+              - capture2
+              - capture2e
+              - capture3
+              - pipeline
+              - pipeline_r
+              - pipeline_rw
+              - pipeline_start
+              - pipeline_w
+              - popen2
+              - popen2e
+              - popen3
+          - { type: PTY, operations: [getpty, spawn] }
+          - { type: Process, operations: [exec, spawn] }
+          - { type: Mixlib::ShellOut, isConstructed: true }
+          # the shell of another machine
+          - { type: Net::SSH, operations: &remoteCommands [exec, "exec!"], chains: ["*"] }
+          - { type: Net::SSH::Connection::Channel, operations: *remoteCommands }
+          - { type: Net::SSH::Connection::Session, operations: *remoteCommands, chains: ["*"] }
+      - argumentIndex: 0
+        unsafeValue: command
+        isOnlyArgument: true
+        functions: [sh]
+        operations:
+          - { type: TTY::Command, operations: [run, "run!", start, test] }
+      # a text such as `-l :name` gets its values later, and each one is escaped
+      - argumentIndex: 1
+        operations:
+          - { type: Cocaine::CommandLine, isConstructed: true }
+          - { type: Terrapin::CommandLine, isConstructed: true }
+      # `open` runs a text that starts with `|`
+      - { argumentIndex: 0, unsafeValue: storedHost, functions: [open] }
+
+  # a text that the code runs as Ruby or as a template, and one that builds any object
+  - checkName: dynamicCode
+    subject: injection
+    safeNameWords: ["?"]
+    escapingCalls:
+      operations:
+        - { type: Marshal, operations: [dump] }
+    checkedArguments:
+      # most of these texts hold names that the code gives a class macro, so only a value of the request or of a row counts
+      - { argumentIndex: 0, unsafeValue: stored, methods: [class_eval, module_eval] }
+      - argumentIndex: 0
+        functions: [eval]
+        methods: [eval, instance_eval]
+        operations:
+          - { type: ERB, isConstructed: true }
+          - { type: Erubi::Engine, isConstructed: true }
+          - { type: JSON, operations: [load, restore, unsafe_load] }
+          - { type: Marshal, operations: [load, restore] }
+          - { type: Oj, operations: [object_load] }
+          - { type: Psych, operations: &unsafeLoads [load_stream, unsafe_load, unsafe_load_stream] }
+          - { type: YAML, operations: *unsafeLoads }
+      - { labels: [inline], functions: [render, render_to_string] }
+      - argumentIndex: 0
+        safeOption: mode
+        unsafeOptionValues: [object]
+        operations: [{ type: Oj, operations: [load] }]
+      # from Ruby 3.1 on, `load` builds only plain values
+      - argumentIndex: 0
+        safeOption: permitted_classes
+        belowRelease: { package: ruby, release: [3, 1] }
+        operations:
+          - { type: Psych, operations: [load] }
+          - { type: YAML, operations: [load] }
+
+      # a name that the request gives. it runs any method or builds any class
+      - { readsObject: true, unsafeValue: request, methods: [constantize, safe_constantize] }
+      - argumentIndex: 0
+        unsafeValue: request
+        functions: [__send__, method, public_method, public_send, send, try, "try!"]
+        methods:
+          - __send__
+          - const_get
+          - method
+          - public_method
+          - public_send
+          - qualified_const_get
+          - send
+          - try
+          - "try!"
+        operations:
+          - { type: ActiveSupport::Inflector, operations: [constantize, safe_constantize] }
+      # the block returns the text of the template
+      - readsBlock: true
+        unsafeValue: request
+        operations:
+          - { type: Haml::Template, isConstructed: true }
+          - { type: Slim::Template, isConstructed: true }
+          - { type: Tilt::ERBTemplate, isConstructed: true }
+          - { type: Tilt::ErubiTemplate, isConstructed: true }
+      - { argumentIndex: 0, unsafeValue: request, functions: [load, require, require_dependency, require_relative] }
+
+  # only the text of a query counts. the values after it are bound
+  - checkName: rawQuery
+    subject: injection
+    safeNameWords: ["?"]
+    shouldReadQueryTexts: true
+    escapingCalls:
+      functions: [plain name, plain text]
+      methods:
+        - escape
+        - escape_bytea
+        - escape_identifier
+        - escape_literal
+        - escape_string
+        - literal
+        - quote
+        - quote_column_name
+        - quote_ident
+        - quote_identifier
+        - quote_string
+        - quote_table_name
+        - quoted_date
+        - sanitize_sql
+        - sanitize_sql_array
+        - sanitize_sql_for_assignment
+        - sanitize_sql_for_conditions
+        - sanitize_sql_for_order
+        - sanitize_sql_hash_for_assignment
+    # these escape a value for a pattern, a shell or an address
+    otherEscapingCalls:
+      operations:
+        - { type: Addressable::URI, operations: &otherEscapes [escape] }
+        - { type: CGI, operations: *otherEscapes }
+        - { type: Rack::Utils, operations: *otherEscapes }
+        - { type: Regexp, operations: [escape, quote] }
+        - { type: Shellwords, operations: *otherEscapes }
+        - { type: URI, operations: *otherEscapes }
+    checkedArguments:
+      - argumentIndex: 0
+        unsafeValue: statement
+        operations:
+          - type: ActiveRecord::Base
+            operations: &connectionStatements
+              - delete
+              - exec_delete
+              - exec_insert
+              - exec_insert_all
+              - exec_query
+              - exec_update
+              - execute
+              - insert
+              - select_all
+              - select_one
+              - select_rows
+              - select_value
+              - select_values
+              - update
+            chains: [connection, lease_connection]
+          - { type: ActiveRecord::ConnectionAdapters::AbstractAdapter, operations: *connectionStatements }
+          - { type: Arel, operations: [sql] }
+          - { type: Arel::Nodes::SqlLiteral, isConstructed: true }
+          - type: PG::Connection
+            operations:
+              - async_exec
+              - async_exec_params
+              - exec
+              - exec_params
+              - query
+              - send_query
+              - send_query_params
+              - sync_exec
+              - sync_exec_params
+          - { type: Mysql2::Client, operations: [prepare, query] }
+          - { type: Trilogy, operations: [query] }
+          - type: SQLite3::Database
+            operations:
+              - execute
+              - execute2
+              - execute_batch
+              - execute_batch2
+              - get_first_row
+              - get_first_value
+              - prepare
+              - query
+          - { type: Sequel, operations: [lit] }
+          - type: Sequel::Database
+            operations: &sequelStatements
+              - "[]"
+              - execute
+              - execute_ddl
+              - execute_dui
+              - execute_insert
+              - fetch
+              - run
+              - with_sql
+          # the usual name of the constant that holds the database
+          - { type: DB, operations: *sequelStatements }
+        methods: [count_by_sql, exec_query, find_by_sql, with_sql]
+      - { argumentIndex: 1, unsafeValue: statement, operations: [{ type: PG::Connection, operations: [prepare] }] }
+      # these take a text as a part of the query, and a hash or a list binds its values
+      - argumentIndex: 0
+        unsafeValue: queryText
+        methods:
+          - delete_by
+          - destroy_by
+          - find_by
+          - "find_by!"
+          - find_or_create_by
+          - "find_or_create_by!"
+          - find_or_initialize_by
+          - find_sole_by
+          - having
+          - rewhere
+          - update_all
+          - where
+        queryMethods:
+          - async_average
+          - async_count
+          - async_maximum
+          - async_minimum
+          - async_sum
+          - average
+          - count
+          - delete_by
+          - destroy_by
+          - find_by
+          - "find_by!"
+          - find_or_create_by
+          - "find_or_create_by!"
+          - find_or_initialize_by
+          - find_sole_by
+          - from
+          - having
+          - lock
+          - maximum
+          - minimum
+          - not
+          - rewhere
+          - sum
+          - update_all
+          - where
+      - argumentIndex: 0
+        readsLaterArguments: true
+        unsafeValue: queryText
+        methods: [joins]
+        queryMethods: [group, joins, regroup, reselect, select]
+      # MongoDB runs the text of `$where` as code
+      - { labels: [$where], unsafeValue: changing, queryMethods: [where] }
+      - { argumentIndex: 1, unsafeValue: queryText, queryMethods: [calculate] }
+      - { argumentIndex: 0, unsafeValue: listedQueryText, queryMethods: ["exists?"] }
+      # from version 6.1 on, ActiveRecord refuses a text here that names no column
+      - argumentIndex: 0
+        readsLaterArguments: true
+        unsafeValue: queryText
+        belowRelease: { package: activerecord, release: [6, 1] }
+        queryMethods: [order, pick, pluck, reorder]
+
+  # a value that a page shows as html. the reader writes down what a template prints and what a route returns as functions
+  - checkName: rawHtml
+    subject: injection
+    safeNameWords: ["?"]
+    escapingCalls:
+      functions:
+        # Rails
+        - atom_feed
+        - button
+        - button_to
+        - cache
+        - capture
+        - check_box
+        - checkbox
+        - class_names
+        - content_for
+        - content_tag
+        - csrf_meta_tags
+        - cycle
+        - distance_of_time_in_words
+        - distance_of_time_in_words_to_now
+        - dom_class
+        - dom_id
+        - escape_javascript
+        - escape_once
+        - field_id
+        - field_name
+        - fields
+        - fields_for
+        - form_for
+        - form_with
+        - grouped_collection_select
+        - grouped_options_for_select
+        - h
+        - highlight
+        - html_escape
+        - html_escape_once
+        - j
+        - json_escape
+        - label
+        - link_to
+        - link_to_if
+        - link_to_unless
+        - link_to_unless_current
+        - mail_to
+        - option_groups_from_collection_for_select
+        - options_for_select
+        - options_from_collection_for_select
+        - phone_to
+        - plain name
+        - plain text
+        - provide
+        - radio_button
+        - render
+        - render_to_string
+        - safe_join
+        - sanitize
+        - sanitize_css
+        - select
+        - simple_format
+        - sms_to
+        - strip_tags
+        - submit
+        - tag
+        - text_area
+        - textarea
+        - time_ago_in_words
+        - time_zone_options_for_select
+        - to_sentence
+        - token_list
+        - truncate
+        - turbo_stream_from
+        - url_for
+        - weekday_options_for_select
+        - yield
+        # gems that write a form or the links to the other pages of a list
+        - link_to_next_page
+        - link_to_previous_page
+        - page_entries_info
+        - paginate
+        - simple_fields_for
+        - simple_form_for
+        - will_paginate
+        # Sinatra and Roda
+        - csrf_tag
+        - erb
+        - escape_html
+        - haml
+        - partial
+        - slim
+        - to
+        - uri
+        - url
+      functionStarts: [collection_, number_, pagy]
+      functionEnds: [_field, _path, _select, _tag, _url]
+      methods: [info_tag, input_nav_js, limit_tag_js, series_nav, series_nav_js, to_json]
+      operations:
+        - { type: ERB::Util, operations: [h, html_escape, html_escape_once, json_escape, url_encode] }
+        - { type: CGI, operations: [escape, escapeHTML, escape_html] }
+        - { type: Rack::Utils, operations: [escape, escape_html, escape_path] }
+        - { type: Loofah, operations: ["scrub!"], chains: ["*"] }
+        - { type: Loofah, operations: [scrub_fragment, scrub_html5_fragment] }
+        - { type: Rails::HTML4::FullSanitizer, operations: &cleaned [sanitize] }
+        - { type: Rails::HTML4::SafeListSanitizer, operations: *cleaned }
+        - { type: Rails::HTML5::FullSanitizer, operations: *cleaned }
+        - { type: Rails::HTML5::SafeListSanitizer, operations: *cleaned }
+        - { type: Rails::HTML::FullSanitizer, operations: *cleaned }
+        - { type: Rails::HTML::SafeListSanitizer, operations: *cleaned }
+        - { type: Rails::Html::FullSanitizer, operations: *cleaned }
+        - { type: Rails::Html::SafeListSanitizer, operations: *cleaned }
+        - { type: Redcarpet::Render::Safe, operations: [render] }
+        - { type: Sanitize, operations: [clean, document, fragment] }
+      types: [ActionView::Helpers::TagHelper::TagBuilder]
+    checkedArguments:
+      # Rails escapes every value that the code does not mark as safe
+      - argumentIndex: 0
+        pageOutput: escaped
+        functions: [javascript_tag, marked template output, raw, unsafe_raw]
+        methods: [safe_concat]
+        operations:
+          - { type: ActionView::OutputBuffer, isConstructed: true }
+          - { type: ActiveSupport::SafeBuffer, isConstructed: true }
+      - { readsObject: true, pageOutput: escaped, methods: [html_safe] }
+      - { argumentIndex: 0, pageOutput: escaped, neededOption: sanitize, functions: [highlight, simple_format] }
+      - { argumentIndex: 0, pageOutput: escaped, neededOption: escape, functions: [truncate] }
+      - { argumentIndex: 1, pageOutput: escaped, neededOption: escape, functions: [content_tag] }
+      - labels: [body]
+        pageOutput: escaped
+        neededOption: content_type
+        typeOption: content_type
+        functions: &pageRenders [render, render_to_string]
+      - labels: [text]
+        pageOutput: escaped
+        belowRelease: { package: actionpack, release: [5, 1] }
+        functions: *pageRenders
+      # Sinatra and Roda show a value as it is
+      - { argumentIndex: 0, pageOutput: raw, functions: [template output] }
+      - { argumentIndex: 0, unsafeValue: stored, pageOutput: raw, functions: [body, halt, route text] }
+      - { argumentIndex: 1, unsafeValue: stored, pageOutput: raw, functions: [halt] }
+      - { argumentIndex: 2, unsafeValue: stored, pageOutput: raw, functions: [halt] }
+      # a Rack app with no framework shows a value as it is too
+      - { argumentIndex: 0, unsafeValue: stored, functions: [Rack response] }
+
+  # a path that can change. `..` in it leaves the folder that the code names
+  - checkName: fileSystemPath
+    subject: inputHandling
+    safeNameWords: ["?"]
+    escapingCalls:
+      functions: [plain name, plain text]
+      # the server chose the path of an open file and of an upload. `sanitized` replaces the slashes in the name of an upload
+      methods: [path, sanitized, tempfile, to_path]
+      operations:
+        - { type: File, operations: [basename, extname] }
+        # the name of a file that the server has can hold no `..`
+        - { type: Dir, operations: ["[]", children, each_child, entries, foreach, glob, mktmpdir, tmpdir] }
+    checkedArguments:
+      - argumentIndex: 0
+        unsafeValue: builtPath
+        functions: [open, send_file]
+        operations:
+          - type: File
+            operations:
+              - binread
+              - binwrite
+              - delete
+              - foreach
+              - link
+              - new
+              - open
+              - read
+              - readlines
+              - rename
+              - symlink
+              - truncate
+              - unlink
+              - write
+          - { type: File, isConstructed: true }
+          - { type: IO, operations: [binread, binwrite, copy_stream, foreach, read, readlines, sysopen, write] }
+          - type: Pathname
+            operations:
+              - binread
+              - binwrite
+              - children
+              - delete
+              - each_child
+              - each_line
+              - entries
+              - glob
+              - mkdir
+              - mkpath
+              - open
+              - read
+              - readlines
+              - rename
+              - rmdir
+              - rmtree
+              - unlink
+              - write
+          - type: Dir
+            operations:
+              - "[]"
+              - children
+              - delete
+              - each_child
+              - entries
+              - foreach
+              - glob
+              - mkdir
+              - new
+              - open
+              - rmdir
+              - unlink
+          - type: FileUtils
+            operations:
+              - copy
+              - copy_entry
+              - copy_file
+              - cp
+              - cp_r
+              - install
+              - ln
+              - ln_s
+              - ln_sf
+              - makedirs
+              - mkdir
+              - mkdir_p
+              - mkpath
+              - move
+              - mv
+              - remove
+              - remove_dir
+              - remove_entry
+              - remove_entry_secure
+              - remove_file
+              - rm
+              - rm_f
+              - rm_r
+              - rm_rf
+              - rmdir
+              - rmtree
+              - touch
+          - { type: CSV, operations: [foreach, open, read, readlines, table] }
+          - { type: JSON, operations: [load_file, "load_file!"] }
+          - { type: Psych, operations: &loadedFiles [load_file, parse_file, safe_load_file, unsafe_load_file] }
+          - { type: YAML, operations: *loadedFiles }
+          - { type: Zip::File, operations: [open] }
+      # the second path of a copy or a move
+      - argumentIndex: 1
+        unsafeValue: builtPath
+        operations:
+          - { type: File, operations: [link, rename, symlink] }
+          - type: FileUtils
+            operations: [copy, copy_entry, copy_file, cp, cp_r, install, ln, ln_s, ln_sf, move, mv]
+          - { type: IO, operations: [copy_stream] }
+          # the pattern and the new name of `folder.glob(pattern)` and `file.rename(name)`
+          - { type: Pathname, operations: [glob, rename] }
+      - { labels: [file], unsafeValue: builtPath, functions: [render, render_to_string] }
+      - { labels: [base], unsafeValue: builtPath, operations: [{ type: Dir, operations: [children, entries, glob] }] }
+
+  # an address whose host can change. the server that asks for it also reaches the network around it
+  - checkName: requestUrl
+    subject: inputHandling
+    safeNameWords: ["?"]
+    escapingCalls:
+      # a check of the host alone leaves the rest of the address open, so it helps here and nowhere else
+      functions: [address with a known host, plain name]
+      # the path of an open file or of another address
+      methods: [path, tempfile, to_path]
+      # the address of a route of the application
+      functionEnds: [_url]
+    checkedArguments:
+      # each of these gets a whole address
+      - argumentIndex: 0
+        labels: [uri, url]
+        unsafeValue: host
+        isClassCall: true
+        operations:
+          - type: Net::HTTP
+            operations: [delete, get, get_print, get_response, head, patch, post, post_form, put]
+          - { type: Faraday, operations: &webRequests [delete, get, head, options, patch, post, put] }
+          - { type: HTTParty, operations: *webRequests }
+          - { type: RestClient, operations: *webRequests }
+          - { type: RestClient::Request, operations: [execute], isConstructed: true }
+          - { type: Typhoeus, operations: *webRequests }
+          - { type: Typhoeus::Request, operations: *webRequests, isConstructed: true }
+          - { type: Excon, operations: *webRequests }
+          - { type: HTTP, operations: *webRequests, chains: ["*"] }
+          - { type: HTTPX, operations: *webRequests, chains: ["*"] }
+          - { type: Curl, operations: *webRequests }
+          - type: Curl::Easy
+            operations: [http_delete, http_get, http_head, http_patch, http_post, http_put, perform]
+            isConstructed: true
+          - { type: EM::HttpRequest, isConstructed: true }
+          - { type: EventMachine::HttpRequest, isConstructed: true }
+          - { type: Down, operations: [download, open] }
+          - type: HTTPClient
+            operations:
+              &plainRequests [delete, get, get_async, get_content, head, patch, post, post_async, post_content, put]
+          - { type: OpenURI, operations: [open_uri] }
+          - { type: URI, operations: [open] }
+          # the size or the kind of a picture that a server has
+          - { type: FastImage, operations: ["animated?", size, type], isConstructed: true }
+      # the name of the request's method stands before the address
+      - argumentIndex: 1
+        labels: [uri, url]
+        unsafeValue: host
+        isClassCall: true
+        operations:
+          - { type: HTTParty::Request, isConstructed: true }
+          - { type: HTTP, operations: [request], chains: ["*"] }
+          - { type: HTTPX, operations: [request], chains: ["*"] }
+          - { type: Curl, operations: [http] }
+      # an object gets a path on its own server most of the time, but a whole address wins over that server
+      - argumentIndex: 0
+        labels: [uri, url]
+        unsafeValue: storedHost
+        operations:
+          - { type: Faraday, operations: &faradayRequests [delete, get, head, patch, post, put, url], chains: ["*"] }
+          - { type: Faraday::Connection, operations: *faradayRequests, chains: ["*"] }
+          - { type: HTTParty, operations: *webRequests }
+          - { type: HTTP::Client, operations: *webRequests, chains: ["*"] }
+          - { type: HTTP::Session, operations: *webRequests, chains: ["*"] }
+          - { type: HTTPX::Session, operations: *webRequests, chains: ["*"] }
+          - { type: Async::HTTP::Internet, operations: *webRequests }
+          - { type: Net::HTTP::Persistent, operations: [request] }
+          - { type: HTTPClient, operations: *plainRequests }
+          - { type: Mechanize, operations: [delete, download, get, head, post, put] }
+          - type: Patron::Session
+            operations: [delete, get, get_file, get_stream, head, patch, post, post_file, post_multipart, put, put_file]
+      - argumentIndex: 1
+        labels: [uri, url]
+        unsafeValue: storedHost
+        operations:
+          - { type: Faraday, operations: [run_request] }
+          - { type: Faraday::Connection, operations: [run_request] }
+          - { type: HTTP::Client, operations: [request], chains: ["*"] }
+          - { type: HTTP::Session, operations: [request], chains: ["*"] }
+          - { type: HTTPX::Session, operations: [request], chains: ["*"] }
+          - { type: Async::HTTP::Internet, operations: [call] }
+          - { type: Patron::Session, operations: [request] }
+      # each of these also takes the path of a file or a page of the application
+      - argumentIndex: 0
+        unsafeValue: storedHost
+        operations:
+          - { type: Grover, isConstructed: true }
+          - { type: MiniMagick::Image, operations: [open] }
+          - { type: PDFKit, isConstructed: true }
+          - { type: WickedPdf, operations: [pdf_from_url] }
+      # the server itself is a setting most of the time
+      - argumentIndex: 0
+        labels: [address, base_url, host, hostname, origin, url]
+        unsafeValue: storedHost
+        operations:
+          - { type: Net::HTTP, operations: [start], isConstructed: true }
+          - { type: Faraday, isConstructed: true }
+          - { type: Faraday::Connection, isConstructed: true }
+          - { type: RestClient::Resource, isConstructed: true }
+          - { type: Excon, isConstructed: true }
+          - { type: HTTP, operations: [base_uri, persistent], chains: ["*"] }
+          - { type: HTTPX, operations: [with], chains: ["*"] }
+          - { type: Patron::Session, isConstructed: true }
+          - { type: Net::FTP, operations: [open], isConstructed: true }
+          - { type: Net::IMAP, isConstructed: true }
+          - { type: Net::SFTP, operations: [start] }
+          - { type: Net::SMTP, operations: [start], isConstructed: true }
+          - { type: Net::SSH, operations: [start] }
+          - { type: Socket, operations: [tcp] }
+          - { type: TCPSocket, operations: [open], isConstructed: true }
+      # a client whose server the code sets after it creates the client
+      - { readsObject: true, unsafeValue: storedHost, operations: [{ type: Faraday, operations: *faradayRequests }] }

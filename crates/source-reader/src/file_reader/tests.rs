@@ -27,8 +27,9 @@ fn reads_python_bindings_and_limits_method_ranges() {
         "from items import fetch as load\nclass Shop:\n    @cached\n    async def list(self):\n        return load()\n\ndef helper(load):\n    return load()\n",
     );
     assert_eq!(to_call_names(&file), ["fetch src/items.py:5"]);
-    assert_eq!(file.source_file.symbols[1].start_line.map(u32::from), Some(3));
-    assert_eq!(file.source_file.symbols[1].end_line, 5);
+    let class_method = &file.source_file.symbols.unpacked_rows[1];
+    assert_eq!(class_method.start_line.map(u32::from), Some(3));
+    assert_eq!(class_method.end_line, 5);
 }
 
 #[test]
@@ -42,12 +43,12 @@ fn reads_a_script() {
     assert_eq!((source_file.lines, &*source_file.language), (9, "typescript"));
     assert_eq!(source_file.references, ["src/money.ts", "src/store.ts"]);
     assert_eq!(source_file.unresolved, ["./other", "hono"]);
-    assert_eq!(source_file.symbols.len(), 1);
+    assert_eq!(source_file.symbols.iter().count(), 1);
     assert_eq!(
         to_call_names(&file_reading),
         ["findOrders src/store.ts:5", "format src/money.ts:6"]
     );
-    assert_eq!(file_reading.call_sites.package_call_sites.len(), 1);
+    assert_eq!(file_reading.call_sites.package_call_sites.iter().count(), 1);
 }
 
 #[test]
@@ -68,7 +69,10 @@ fn reads_a_blade_template_as_lines() {
     // expect no symbols, no calls and no signals of the map
     assert_eq!(&*template_file.language, "blade");
     assert_eq!(to_file_language(template_path).support, LanguageSupport::Lines);
-    assert_eq!((template_file.symbols.len(), template_file.calls.len()), (0, 0));
+    assert_eq!(
+        (template_file.symbols.iter().count(), template_file.calls.len()),
+        (0, 0)
+    );
     assert!(template_file.routes.is_empty() && template_file.jobs.is_empty() && template_file.queries.is_empty());
 }
 
@@ -81,7 +85,11 @@ fn reads_a_drupal_module_as_php() {
         to_file_language(module_path).support,
         LanguageSupport::Syntax(SyntaxLanguage::Php)
     ));
-    assert_eq!(module_file.symbols[0].describe_symbol(), "Function shop_theme 3-3-3");
+    let module_symbols = module_file.symbols.iter();
+    let module_symbols: Vec<String> = module_symbols
+        .map(|source_symbol| source_symbol.describe_symbol())
+        .collect();
+    assert_eq!(module_symbols, ["Function shop_theme 3-3-3"]);
 }
 
 #[test]
@@ -103,7 +111,7 @@ fn reads_a_php_file_as_syntax() {
         "<?php\nclass OrderController\n{\n    public function index() { return Cache::get('orders'); }\n}\n";
     let source_file = read_file(&["app/Http/Controllers/OrderController.php"], source_text).source_file;
     assert_eq!((source_file.lines, &*source_file.language), (6, "php"));
-    assert_eq!(source_file.symbols.len(), 2);
+    assert_eq!(source_file.symbols.iter().count(), 2);
     assert!(source_file.routes.is_empty());
 }
 
@@ -114,6 +122,6 @@ fn reads_a_file_without_a_grammar() {
         "local store = require('./store')\nfunction run()\nend",
     );
     assert_eq!(file_reading.source_file.language, "lua");
-    assert_eq!(file_reading.source_file.symbols[0].name, "run");
+    assert_eq!(file_reading.source_file.symbols.unpacked_rows[0].name, "run");
     assert_eq!(file_reading.source_file.unresolved, ["./store"]);
 }

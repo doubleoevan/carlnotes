@@ -55,9 +55,10 @@ test("every inspectable extension has a map entry and a language", () => {
 	expect(languagesByPath.get("src/file.java")).toBe("java")
 	expect(languagesByPath.get("src/file.kt")).toBe("kotlin")
 	expect(languagesByPath.get("src/file.kts")).toBe("kotlin")
+	expect(languagesByPath.get("src/file.rb")).toBe("ruby")
 
 	// one extension with no grammar
-	expect(languagesByPath.get("src/file.rb")).toBe("ruby")
+	expect(languagesByPath.get("src/file.swift")).toBe("swift")
 })
 
 test("a batch's stream starts with every manifest of the selection", () => {

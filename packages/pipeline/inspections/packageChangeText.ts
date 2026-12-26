@@ -59,7 +59,14 @@ export function describeNextMajor(
 }
 
 // what each registry's site puts between a package's page and one of its versions
-const VERSION_URL_SEPARATORS = { npm: "/v/", go: "@", pypi: "/", cargo: "/", nuget: "/" } as const
+const VERSION_URL_SEPARATORS = {
+	npm: "/v/",
+	go: "@",
+	pypi: "/",
+	cargo: "/",
+	nuget: "/",
+	rubygems: "/versions/",
+} as const
 
 /**
  * Describes an installed release that its author deprecated, took back or moved to another artifact.

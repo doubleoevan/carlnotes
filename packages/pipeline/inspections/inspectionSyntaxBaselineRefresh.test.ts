@@ -1,5 +1,5 @@
 // the read that refreshes a baseline from before a language's support. the first read after the support of Java and
-// Kotlin, of PHP or of C# is full with reason baseline at the preview and at the read, and a partial refresh keeps the
+// Kotlin, PHP, C# or Ruby is full with reason baseline at the preview and at the read, and a partial refresh keeps the
 // earlier baseline. a Topic with no selected Java or Kotlin keeps its baseline, a lone Gradle Kotlin build script counts
 // as Kotlin, and a Kotlin file added after a complete read is read as a changed file. every read runs on the fixture
 // binary, which maps each file as lines
@@ -85,17 +85,23 @@ const LATER_LANGUAGES = [
 		] as const,
 		lineBasedLanguages: ["csharp"],
 	},
+	{
+		languageName: "Ruby",
+		changedFile: ["app/services/order_service.rb", "class OrderService\nend\n"] as const,
+		unchangedFile: ["app/jobs/invoice_job.rb", "class InvoiceJob\n  SERVICE = OrderService\nend\n"] as const,
+		lineBasedLanguages: ["ruby"],
+	},
 ]
 type LaterLanguage = (typeof LATER_LANGUAGES)[number]
 
-// the files of the last read, and those of the next commit, which adds a comment to the class
+// the files of the last read, and those of the next commit, which adds an empty line after the class
 function toCommitFiles({ changedFile, unchangedFile }: LaterLanguage): {
 	lastReadFiles: Map<string, string>
 	nextCommitFiles: Map<string, string>
 } {
 	const lastReadFiles = new Map([...TYPESCRIPT_FILES, changedFile, unchangedFile])
 	const [changedPath, changedText] = changedFile
-	const nextCommitFiles = new Map(lastReadFiles).set(changedPath, `${changedText}// changed\n`)
+	const nextCommitFiles = new Map(lastReadFiles).set(changedPath, `${changedText}\n`)
 	return { lastReadFiles, nextCommitFiles }
 }
 
@@ -153,13 +159,16 @@ test.each(LATER_LANGUAGES)(
 	},
 )
 
-test("one unchanged Java, Kotlin or C# file with no imports or calls is enough for the full read", async () => {
+test("one unchanged Java, Kotlin, C# or Ruby file with no imports or calls is enough for the full read", async () => {
 	useFixtureBinary()
 	for (const { emptyFilePath, lineBasedLanguages } of [
 		{ emptyFilePath: "src/main/java/com/acme/Marker.java", lineBasedLanguages: ["java", "kotlin"] },
 		{ emptyFilePath: "src/main/kotlin/com/acme/Marker.kt", lineBasedLanguages: ["java", "kotlin"] },
 		{ emptyFilePath: "scripts/seed.main.kts", lineBasedLanguages: ["java", "kotlin"] },
 		{ emptyFilePath: "src/Marker.cs", lineBasedLanguages: ["csharp"] },
+		{ emptyFilePath: "lib/marker.rb", lineBasedLanguages: ["ruby"] },
+		{ emptyFilePath: "Rakefile", lineBasedLanguages: ["ruby"] },
+		{ emptyFilePath: "app/views/orders/index.json.jbuilder", lineBasedLanguages: ["ruby"] },
 	]) {
 		// the last read held the empty file too, and the next commit changes a TypeScript file alone
 		const lastReadFiles = new Map([...TYPESCRIPT_FILES, [emptyFilePath, ""]])

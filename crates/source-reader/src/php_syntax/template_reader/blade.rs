@@ -4,8 +4,9 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
-use super::{TemplateReader, find_closing_bracket, split_loop_variables, to_leading_name, to_limited_code};
-use crate::php_syntax::facts::UNKNOWN_EXPRESSION;
+use super::{TemplateReader, split_loop_variables, to_leading_name, to_limited_code};
+use crate::untyped_languages::facts::UNKNOWN_EXPRESSION;
+use crate::untyped_languages::template_text::find_closing_bracket;
 
 /// Ends a comment.
 const COMMENT_END: &str = "--}}";
@@ -58,7 +59,7 @@ impl<'source> TemplateReader<'source> {
     /// around the loop reads the list once.
     fn read_blade_loop(&mut self, blade_marks: &Regex, loop_head_start: usize) -> usize {
         let loop_head_text = to_limited_code(&self.source_text[loop_head_start..]);
-        let Some(loop_head_length) = find_closing_bracket(loop_head_text, 0) else {
+        let Some(loop_head_length) = find_closing_bracket(loop_head_text, '(') else {
             self.open_loop(UNKNOWN_EXPRESSION, None, None);
             return loop_head_start;
         };

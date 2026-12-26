@@ -4,11 +4,12 @@ import type {
 	PackageCoverageGap,
 	PackageEcosystem,
 } from "@carlnotes/contracts/inspectionPackageChanges"
-import type { SourceReaderPackageManifest } from "@carlnotes/contracts/sourceReader"
+import type { SourceReaderPackageManifest } from "@carlnotes/contracts/sourceReaderManifests"
 import { closedInspectionPass } from "@carlnotes/db/inspectionDispatchLimits"
 import { reportErrorName } from "@carlnotes/server/monitoring"
 import { appendItems } from "./appendItems"
 import { isMsbuildFile } from "./dotnetManifestPaths"
+import { createRubyGemsRegistry, type GemEvidenceReader } from "./gemReleaseEvidence"
 import type { GoModuleEvidenceReader } from "./goModuleEvidence"
 import { loadGoModuleChanges } from "./goPackageChanges"
 import { groupPackageChanges } from "./groupPackageChanges"
@@ -53,6 +54,7 @@ export type PackageChangeRead = {
 	loadRustEvidence?: RustEvidenceReader
 	loadPackagistEvidence?: PackagistEvidenceReader
 	loadNugetEvidence?: NugetEvidenceReader
+	loadGemEvidence?: GemEvidenceReader
 	// a Maven or Gradle build needs published POMs to decide its versions before any release is read
 	mavenCentralReader?: MavenCentralReader
 	loadMavenEvidence?: MavenEvidenceReader
@@ -71,6 +73,7 @@ const UNVERIFIED_ACTION_REASONS: Partial<Record<PackageEcosystem, string>> = {
 	maven: "Couldn’t verify the line that declares this package or its call site.",
 	composer: "Couldn’t verify the line that requires this package or its call site.",
 	nuget: "Couldn’t verify the line that decides this package’s version or its call site.",
+	rubygems: "Couldn’t verify the line that declares this package or its call site.",
 }
 
 /**
@@ -110,7 +113,13 @@ export async function findPackageChangeFindings(
 	)
 	appendItems(packageChanges, pythonPackageChanges.changes)
 	let hasRegistryEvidence = pythonPackageChanges.hasEvidence
-	for (const createPackageRegistry of [createCratesIoRegistry, createPackagistRegistry, createNugetRegistry]) {
+	const packageRegistries = [
+		createCratesIoRegistry,
+		createPackagistRegistry,
+		createNugetRegistry,
+		createRubyGemsRegistry,
+	]
+	for (const createPackageRegistry of packageRegistries) {
 		const registryPackageChanges = await loadRegistryPackageChanges({
 			packageRegistry: createPackageRegistry(packageChangeRead, signal),
 			dependencies,
@@ -138,7 +147,7 @@ export async function findPackageChangeFindings(
 		packageCoverageGaps.push({ packageCoverageReason: "No direct registry dependencies could be checked." })
 	}
 
-	// Keep an exhausted Python, Rust, Composer, NuGet or Maven lookup ungraded through publication and recovery.
+	// Keep an exhausted Python, Rust, Composer, NuGet, RubyGems or Maven lookup ungraded through publication and recovery.
 	const isStackHealthUngraded = isUngradedStack({
 		dependencies: allDependencies,
 		hasUnknownPackages: mavenPackageChanges.hasUnknownPackages,
@@ -186,7 +195,7 @@ export async function findPackageChangeFindings(
 		snapshotFiles: packageFiles,
 		packageManifests,
 	})
-	// Publish a Python, Rust, Composer, NuGet or Maven action only with verified Fix Prompt evidence.
+	// Publish a Python, Rust, Composer, NuGet, RubyGems or Maven action only with verified Fix Prompt evidence.
 	const publishablePackageChanges = orderedPackageChanges.filter((row) => {
 		const unverifiedReason = row.ecosystem && UNVERIFIED_ACTION_REASONS[row.ecosystem]
 		if (!unverifiedReason || row.inspectionFindingFingerprint) {
@@ -221,7 +230,7 @@ type IsUngradedStackOptions = {
 	dependencies: PackageDependency[]
 	// A Maven or Gradle build file left a package or its version unknown.
 	hasUnknownPackages: boolean
-	// PyPI, crates.io, Packagist, NuGet or Maven Central listed the version of at least one package.
+	// PyPI, crates.io, Packagist, NuGet, RubyGems.org or Maven Central listed the version of at least one package.
 	hasRegistryEvidence: boolean
 }
 

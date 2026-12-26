@@ -50,6 +50,13 @@ test("a Maven change names its group and artifact, links its page and can be dec
 	expect(toEcosystemManifestName("maven")).toBe("pom.xml")
 })
 
+test("a gem links its page on RubyGems.org and names the Gemfile as its manifest", () => {
+	const gemPackageChange = { ...storedPackageChange, ecosystem: "rubygems", packageName: "faraday-net_http" }
+	expect(inspectionPackageChange.parse(gemPackageChange)).toMatchObject(gemPackageChange)
+	expect(toPackagePageUrl("rubygems", gemPackageChange.packageName)).toBe("https://rubygems.org/gems/faraday-net_http")
+	expect(toEcosystemManifestName("rubygems")).toBe("Gemfile")
+})
+
 test("a path below a Java or Kotlin source root keeps its source root, a generated package and its file name", () => {
 	// drop the package folders, whatever source set and language the source root names
 	expect(toSourceRootPath("services/api/src/main/java/com/acme/adapter/out/persistence/OrderJpaAdapter.java")).toBe(
@@ -119,6 +126,34 @@ test("a .NET path reads a namespace folder as nothing and keeps the category in 
 	expect(keptPaths.map(toSourceRootPath)).toEqual(keptPaths)
 	// read the settings that projects import from a build folder
 	expect(toSourceRootPath("build/Shared.props")).toBe("Shared.props")
+})
+
+test("a Ruby path drops the namespaces below app and lib and keeps the folders in front of them", () => {
+	// drop the folders of a namespace, whatever they are named
+	expect(toSourceRootPath("app/models/ci/build/finish.rb")).toBe("app/models/finish.rb")
+	expect(toSourceRootPath("app/views/docs/show.html.erb")).toBe("app/views/show.html.erb")
+	expect(toSourceRootPath("gems/fleet/lib/fleet/target/plan.rb")).toBe("gems/fleet/lib/plan.rb")
+
+	// keep generated code, fixtures, a copy of a gem, the folders in front of app and lib and a file of another language
+	const keptPaths = [
+		"app/graphql/__generated__/schema.rb",
+		"lib/generated/rental_pb.rb",
+		"lib/fixtures/rental.rb",
+		"lib/__snapshots__/rental.rb",
+		"app/models/__snapshots__/rental.rb",
+		"lib/vendor/tar.rb",
+		"examples/shop/app/models/rental.rb",
+		"build/lib/plan.rb",
+		"app/javascript/build/plan.ts",
+	]
+	expect(keptPaths.map(toSourceRootPath)).toEqual(keptPaths)
+
+	// keep a stored finding below a namespace, and drop one in an example or in a copy of a gem
+	expect(inspectionPathExclusion("app/models/ci/build/finish.rb")).toBeUndefined()
+	expect(inspectionPathExclusion("app/models/vendor/payout.rb")).toBeUndefined()
+	expect(inspectionPathExclusion("examples/shop/app/models/rental.rb")).toBe("examples")
+	expect(inspectionPathExclusion("lib/vendor/tar.rb")).toBe("generated")
+	expect(inspectionPathExclusion("build/lib/plan.rb")).toBe("generated")
 })
 
 test("the path filter leaves out .NET build output and generated files, and keeps namespaces named like categories", () => {

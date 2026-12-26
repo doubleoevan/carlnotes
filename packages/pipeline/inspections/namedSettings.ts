@@ -1,8 +1,13 @@
 // the settings of a text, each with its name and its value: literals under a name, credentials in calls and in pairs, and
-// setting lines. fileTypeSettings.ts reads the settings that only one file type writes, and secretValues.ts decides
-// which of them are secrets
+// setting lines. commandSettings.ts, fileTypeSettings.ts and rubySettings.ts read the forms of a command, of one file
+// type and of Ruby, and namedSecrets.ts decides which settings are secrets
+import { findCommandSettings } from "./commandSettings"
 import { findFileSettings, toNamedSettings } from "./fileTypeSettings"
 import { isCsharpPath, isPhpPath } from "./inspectionFileRules"
+import { createLiteralRangeReader } from "./literalRanges"
+import { isRubyPath, isRubyTemplate } from "./rubyFilePaths"
+import { findRubySettings } from "./rubySettings"
+import { isTranslationPath } from "./translationPaths"
 
 export type NamedSetting = {
 	settingName: string
@@ -14,7 +19,7 @@ export type NamedSetting = {
 }
 
 // the words of a name whose value is a secret. a CancellationToken of .NET stops work and is no secret
-export const SECRET_NAME_PATTERN = /key|(?<!cancellation)token|secret|passw(?:or)?d|passphrase|pwd|credential/i
+export const SECRET_NAME_PATTERN = /key|(?<!cancellation)token|secret|passw(?:or)?d|passphrase|pwd|credential|pepper/i
 
 // a string literal of six characters or more. String::from(…), Some(…), C#'s Encoding.UTF8.GetBytes(…) and a type for
 // secrets, as in SecretString::new(…), leave its text as it is, and so does a sign before its quote, as in Rust's *b"…"
@@ -36,7 +41,7 @@ const PATH_OR_REGEX_PATTERN = /^[a-z]:\\|^[\w .:{}-]+(?:\\[\w .:{}-]+){2,}$|\\[w
 // fallback follows, as in getenv("API_KEY") ?: "…". a property of C# can have its accessors before the sign, as in
 // ApiKey { get; set; } = "…"
 const ASSIGNMENT_PATTERN =
-	/(?:\\*["']\]?)?\s*(?:(?:\{(?:get|set|init|private|protected|internal|[\s;]){1,40}\}\s*)?:?=|:|(?:\?\?|\|\|)=?|\)\s*\.unwrap_or(?:_else)?\((?:\|\w*\|)?|(?<=["'])\)\s*(?:\?\?|\|\||\?:|or\b|\{))/
+	/(?:\\*["']\]?)?(?:\.presence)?\s*(?:(?:\{(?:get|set|init|private|protected|internal|[\s;]){1,40}\}\s*)?:?=|:|(?:\?\?|\|\|)=?|\)\s*\.unwrap_or(?:_else)?\((?:\|\w*\|)?|(?<=["'])\)(?:\.presence)?\s*(?:\?\?|\|\||\?:|or\b|\{))/
 
 // the same text with the type of a string or of bytes in it, or with Python's Final. Rust needs a type on every
 // constant, as in API_KEY: &'static str = "…", and Go writes apiKey string = "…"
@@ -50,9 +55,10 @@ const ASSIGNED_LITERAL_PATTERN = new RegExp(
 	"g",
 )
 
-// the last word of a name that says its value is a credential. key alone is no such word, because most keys are public
+// the last word of a name that says its value is a credential, or Rails' secret_key_base. key alone is no such word,
+// because most keys are public
 const CREDENTIAL_WORD_PATTERN =
-	/(?:passw(?:or)?d|passphrase|pwd|secret|token|(?:access|account|api|auth|encryption|jwt|private|secret|signing|subscription)[-_]?key)/
+	/(?:passw(?:or)?d|passphrase|pwd|secret|token|(?:access|account|api|auth|encryption|jwt|master|private|secret|signing|subscription)[-_]?key(?:_base)?)/
 
 // an argument of a call with the comma after it. it starts at a sign, so the spaces around it belong to one part of a
 // pattern and a long run of them is read once
@@ -104,6 +110,10 @@ const KEY_ARGUMENT_PATTERN = new RegExp(
 	"g",
 )
 
+// a password under the short name pass after its user, as in auth: { user: "app", pass: "…" }
+const SHORT_NAME_PATTERN =
+	/\bpass["']?\s*(?::|=>)\s*(["'`])([^\s"'`]{6,200})\1(?<=\buser(?:_?[nN]ame)?["']?\s*(?::|=>)[^{}]{1,420})/g
+
 // the text before a credential's last word that can hold the rest of its name and the start of a call
 const NAME_START_LENGTH = 120
 const FIRST_ARGUMENT_START_PATTERN = /\(\s*["'][\w.:-]*$/
@@ -125,21 +135,29 @@ const PLACEHOLDER_DEFAULT_PATTERN = /\$\{(?:[\w.-]*[.-])?(\w+):[-=]?([^\s"'${}?+
 // a property or a constant of a PHP class, as in $user->password, $this->config?->token and self::TOKEN
 const PHP_MEMBER_PATTERN = /^(?:\$\w+|\\?\w+(?:\\\w+)*(?=::))(?:(?:\??->|::)\$?\w+)+$/
 
-// the name of an XML setting, as in <add key="PageSize" value="20"> and <Style x:Key="PageTitle">, which is no key
-const SETTING_NAME_PATTERN = /\b(?:x:|resource)key=(?:"[^"]*"|'[^']*')|\bkey=(?:"[^"]*"|'[^']*')(?=\s+value=)/gi
+// the name of an XML setting, as in <add key="PageSize" value="20"> and <Style x:Key="PageTitle">, and the expression
+// that tells the rows of a page apart, as in Vue's :key="'row-' + row.id" and Blazor's @key="row.Id". none is a key
+const SETTING_NAME_PATTERN =
+	/(?:\b(?:x:|resource)|(?<=\s|v-bind|x-bind)[:@])key=(?:"[^"]*"|'[^']*')|\bkey=(?:"[^"]*"|'[^']*')(?=\s+value=)/gi
 
 // an unquoted value alone on its line under an environment-style name, as a .env file or a YAML setting writes it. a
 // double colon sets nothing, as in the Rust path Token::RecursivePrefix
 const SETTING_LINE_PATTERN =
 	/^[ \t]*(?:export[ \t]+)?([A-Z][A-Z0-9_]*)[ \t]*(?:=|:(?!:))[ \t]*["']?([^\s"'#,;()]{6,})["']?(?:[ \t]+#.*)?[ \t]*$/gim
-// skip standalone comments and close each here document at its own delimiter
-const embeddedTextPattern =
-	/(?<![^\n])[ \t]*(?:\/\/|#(?=\s))[^\r\n]*|`(?:\\[\s\S]|[^`\\])*(?:`|$)|"""[\s\S]*?(?:"""|$)|'''[\s\S]*?(?:'''|$)|"(?:\\[\s\S]|[^"\\])*(?:"|$)|'(?:\\[\s\S]|[^'\\])*(?:'|$)|<<[-~]?[ \t]*["']?(\w+)["']?[ \t]*\r?\n[\s\S]*?(?:(?<=\n)[ \t]*\1[ \t]*;?(?=\r?\n|$)|$)/g
-const sourceReferencePattern = /^(?:[A-Za-z_$][\w$]*(?:\.[\w$]+)*!?(?:<[\w$.<>[\]|]+>)?|[\w$]+(?:\[\])+)$/
+// a setting line whose value starts with a quote. a quote in the comment after the value doesn't count
+const QUOTED_SETTING_PATTERN = /^[^=:]*[=:][ \t]*["']/
+// a setting line of code that gives a password as a number
+const NUMBER_PASSWORD_PATTERN = /passw(?:or)?d[ \t]*=[ \t]*\d{6,}/i
+// a value that names something in source code, as in settings.token, include_str! and string[]
+const sourceReferencePattern = /^(?:[A-Za-z_$][\w$]*(?:\.[\w$]+)*!?(?:<(?:[\w$.<>[\]|]+>|\{))?|[\w$]+(?:\[\])+)$/
 
 // the endings of source files. PHP has a few more, which isPhpPath knows
 const SOURCE_PATH_PATTERN =
 	/\.(?:[cm]?[jt]sx?|py|rb|go|rs|java|kts?|gradle|groovy|scala|swift|dart|exs?|php|cs|c|cc|cpp|h|hpp|astro|vue|svelte)$/i
+
+// a value that no translated text looks like: 16 characters or more with a digit, and no space or escaped letter. the
+// texts that Crowdin writes to show a translation in its place start with crwdns
+const KEY_IN_TRANSLATION_PATTERN = /^(?=\D*\d)(?!crwdns\d)[!-[\]-~]{16,}$/
 
 /**
  * Returns the settings of a text in the forms that any file can write, and in the form of the file's own type. A setting
@@ -153,14 +171,26 @@ export function findNamedSettings(searchedText: string, filePath = ""): NamedSet
 	const possibleCredentials: NamedSetting[] = [
 		...findCredentialSettings(searchedText, filePath),
 		...toNamedSettings(searchedText.matchAll(PLACEHOLDER_DEFAULT_PATTERN)),
+		...Array.from(searchedText.matchAll(SHORT_NAME_PATTERN), ([, , settingValue = ""]) => ({
+			settingName: "password",
+			settingValue,
+			isCredentialPlace: true,
+		})),
+		...findCommandSettings(searchedText),
 		...findFileSettings(searchedText, filePath),
 	]
-	return [
+	const namedSettings = [
 		...(hasSecretName ? findAssignedLiterals(searchedText.replace(SETTING_NAME_PATTERN, "")) : []),
 		...findKeyArguments(searchedText),
+		...(isRubyPath(filePath) || isRubyTemplate(filePath) ? findRubySettings(searchedText) : []),
 		...possibleCredentials.filter(isCredentialShaped),
 		...(hasSecretName ? findSettingLines(searchedText, filePath) : []),
 	]
+
+	// a translation has a text for people under a name such as password. only a key can be a secret there
+	return isTranslationPath(filePath)
+		? namedSettings.filter(({ settingValue }) => KEY_IN_TRANSLATION_PATTERN.test(settingValue))
+		: namedSettings
 }
 
 // whether a value is no word, message, choice of rules such as required|min:8 or second name. the digits of an escaped
@@ -260,7 +290,7 @@ export function findOpenQuote(searchedText: string, textOffset: number): string 
 // the credentials in calls, after quoted names and arrows, and in pairs
 function findCredentialSettings(searchedText: string, filePath: string): NamedSetting[] {
 	const isSourceFile = isSourcePath(filePath)
-	const isInsideLiteral = createLiteralRangeReader(searchedText)
+	const isInsideLiteral = createLiteralRangeReader(searchedText, filePath)
 	return Array.from(searchedText.matchAll(CREDENTIAL_SETTING_PATTERN)).flatMap(
 		({ groups = {}, index }): NamedSetting[] => {
 			// add the start of the name to its last word
@@ -320,11 +350,17 @@ function isCredentialLiteral(credentialLiteral: CredentialLiteralOptions): boole
 
 // the complete setting lines of a text
 function findSettingLines(searchedText: string, filePath: string): NamedSetting[] {
-	const isInsideLiteral = createLiteralRangeReader(searchedText)
+	const isInsideLiteral = createLiteralRangeReader(searchedText, filePath)
 	const lineMatches = Array.from(searchedText.matchAll(SETTING_LINE_PATTERN)).filter((lineMatch) => {
 		const [settingLine, , settingValue = ""] = lineMatch
-		const isQuoted = /["']/.test(settingLine)
+		const isQuoted = QUOTED_SETTING_PATTERN.test(settingLine)
 		if (isPhpPath(filePath) && !isQuoted && PHP_MEMBER_PATTERN.test(settingValue)) {
+			return false
+		}
+		// a line of Ruby has no semicolon at its end, so it looks like a setting line. a value with no quote is code there,
+		// as in token = params[:token], or a number
+		const isRubyCode = isRubyPath(filePath) && !isQuoted && !NUMBER_PASSWORD_PATTERN.test(settingLine)
+		if (isRubyCode && !isInsideLiteral(lineMatch.index)) {
 			return false
 		}
 		// keep bare source references outside embedded configuration readable
@@ -340,25 +376,9 @@ function findSettingLines(searchedText: string, filePath: string): NamedSetting[
 	return toNamedSettings(lineMatches)
 }
 
-// whether a file's unquoted values can be names of variables
-function isSourcePath(filePath: string): boolean {
+/**
+ * Checks whether a file holds code, whose unquoted values can be names of variables.
+ */
+export function isSourcePath(filePath: string): boolean {
 	return SOURCE_PATH_PATTERN.test(filePath) || isPhpPath(filePath)
-}
-
-// a reader that says whether an offset is inside a literal or a comment. the offsets must rise from call to call, so
-// the reader advances through the literal ranges once
-function createLiteralRangeReader(searchedText: string): (textOffset: number) => boolean {
-	const embeddedText = searchedText.matchAll(embeddedTextPattern)
-	let currentLiteral: RegExpExecArray | undefined
-	return (textOffset) => {
-		// skip each literal that ends before the offset. after the last one nothing is inside a literal
-		while (!currentLiteral || currentLiteral.index + currentLiteral[0].length <= textOffset) {
-			currentLiteral = embeddedText.next().value
-			if (!currentLiteral) {
-				return false
-			}
-		}
-		// distinguish a later literal from the one containing the setting
-		return currentLiteral.index <= textOffset
-	}
 }

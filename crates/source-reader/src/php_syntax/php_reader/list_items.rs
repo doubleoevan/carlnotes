@@ -3,8 +3,8 @@
 use tree_sitter::Node;
 
 use super::PhpReader;
-use crate::php_syntax::facts::{CONSTANT_EXPRESSION, EMPTY_LIST, FactId, PhpExpression, UNKNOWN_EXPRESSION};
 use crate::php_syntax::node_kinds::{PhpKind, to_php_kind};
+use crate::untyped_languages::facts::{CONSTANT_EXPRESSION, EMPTY_LIST, Expression, FactId, UNKNOWN_EXPRESSION};
 
 /// Limits the values of an array that statements add to one by one. A longer one becomes a part of a new array.
 const MAXIMUM_ADDED_VALUES: usize = 64;
@@ -86,7 +86,7 @@ impl<'tree> PhpReader<'_, 'tree> {
         // let the list grow, because code that runs again adds an item each time. an item with a key of its own
         // replaces the last one
         if item_key == UNKNOWN_EXPRESSION && can_run_again {
-            return self.fact_builder.add_expression(PhpExpression::AppendedList {
+            return self.fact_builder.add_expression(Expression::AppendedList {
                 earlier_list: known_list,
                 added_item: item_value,
             });
@@ -95,13 +95,13 @@ impl<'tree> PhpReader<'_, 'tree> {
         // go on with the items of a known array. any other list and a long array become a part of a new array
         let file_facts = &self.fact_builder.file_facts;
         let mut array_items = match file_facts.expression(known_list) {
-            PhpExpression::Array(item_list) if file_facts.list_values(item_list).len() < MAXIMUM_ADDED_VALUES => {
+            Expression::Array(item_list) if file_facts.list_values(item_list).len() < MAXIMUM_ADDED_VALUES => {
                 file_facts.list_values(item_list).to_vec()
             }
 
             // start the new array with every item of the earlier list
             _ => {
-                let earlier_items = self.fact_builder.share_expression(PhpExpression::Spread(known_list));
+                let earlier_items = self.fact_builder.share_expression(Expression::Spread(known_list));
                 vec![UNKNOWN_EXPRESSION, earlier_items]
             }
         };
@@ -111,7 +111,7 @@ impl<'tree> PhpReader<'_, 'tree> {
             ItemIndex::Known(item_index) => array_items[item_index] = item_value,
             ItemIndex::Missing | ItemIndex::Unknown => array_items.extend([item_key, item_value]),
         }
-        self.add_array(&array_items)
+        self.fact_builder.add_array(&array_items)
     }
 
     /// Returns what a list holds under a key.
@@ -119,8 +119,10 @@ impl<'tree> PhpReader<'_, 'tree> {
         match self.list_known_items(list_value, item_key) {
             // return an empty list for a key that the code never writes
             Some(known_items) if known_items.is_empty() => self.add_empty_list(),
-            Some(known_items) => self.add_choice(&known_items),
-            None => self.add_value_part(PhpExpression::Element(list_value), list_value),
+            Some(known_items) => self.fact_builder.add_choice(&known_items),
+            None => self
+                .fact_builder
+                .add_value_part(Expression::Element(list_value), list_value),
         }
     }
 
@@ -130,7 +132,7 @@ impl<'tree> PhpReader<'_, 'tree> {
         let file_facts = &self.fact_builder.file_facts;
         let mut known_items = Vec::new();
         for possible_list in file_facts.list_choices(&list_value) {
-            let PhpExpression::Array(item_list) = file_facts.expression(*possible_list) else {
+            let Expression::Array(item_list) = file_facts.expression(*possible_list) else {
                 return None;
             };
             let array_items = file_facts.list_values(item_list);
@@ -145,12 +147,8 @@ impl<'tree> PhpReader<'_, 'tree> {
 
     /// Finds the item of a key in an array's list, which has a key before each value. The last item of the key counts.
     fn find_item_index(&self, array_items: &[FactId], item_key: FactId) -> ItemIndex {
-        let is_text = |key_value: FactId| {
-            matches!(
-                self.fact_builder.file_facts.expression(key_value),
-                PhpExpression::Text(_)
-            )
-        };
+        let is_text =
+            |key_value: FactId| matches!(self.fact_builder.file_facts.expression(key_value), Expression::Text(_));
         if !is_text(item_key) {
             return ItemIndex::Unknown;
         }
@@ -172,13 +170,13 @@ impl<'tree> PhpReader<'_, 'tree> {
 
     /// Returns the value of a list with no items.
     fn add_empty_list(&mut self) -> FactId {
-        self.fact_builder.share_expression(PhpExpression::Array(EMPTY_LIST))
+        self.fact_builder.share_expression(Expression::Array(EMPTY_LIST))
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use crate::php_syntax::described_facts::read_facts;
+    use crate::php_syntax::php_reader::tests::read_facts;
 
     #[test]
     fn puts_an_item_into_the_list_that_holds_it() {

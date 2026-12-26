@@ -502,6 +502,27 @@ with reason `baseline`, or `first` for a Topic never inspected. An unreadable ba
 - **WHEN** an otherwise compatible Topic has no C# source, or has C# only in generated files or below `bin/` and `obj/`
 - **THEN** releasing C# support alone causes no full read and the existing map version remains usable
 
+#### Scenario: A line-based Ruby baseline
+
+- **GIVEN** an inspected Topic with a valid version 2 baseline whose read took Ruby files as lines
+- **WHEN** its selected snapshot includes a Ruby file such as `rental.rb`, `Rakefile` or `index.json.jbuilder`, even one
+  with no imports or calls
+- **THEN** both preview and execution choose full with reason `baseline`, retaining any other applicable reasons
+- **AND** the earlier baseline supplies no shortcut for rechecks
+- **AND** the map version stays 2
+
+#### Scenario: A partial Ruby refresh
+
+- **WHEN** the refresh is partial
+- **THEN** the last complete baseline stays in place and the next read with Ruby source is full again
+- **AND** after a complete refresh an unchanged Ruby file with zero calls can support incremental planning
+
+#### Scenario: No selected Ruby
+
+- **WHEN** an otherwise compatible Topic has no Ruby source, has Ruby only under excluded paths or holds only `.erb`
+  templates of another tool
+- **THEN** releasing Ruby support alone causes no full read and the existing map version remains usable
+
 ### Requirement: A pinned incremental read keeps going without its baseline
 
 Each attempt that plans an incremental read SHALL pin its selection before its first finding step. A read pinned as
@@ -588,7 +609,8 @@ the Python marker.
 #### Scenario: A read under the current policy
 
 - **WHEN** a read completes under the current policy key
-- **THEN** its evidence lists TypeScript, TSX, JavaScript, Go, Python, Rust, Java, Kotlin, PHP, C#, Vue and Svelte
+- **THEN** its evidence lists TypeScript, TSX, JavaScript, Go, Python, Rust, Java, Kotlin, PHP, C#, Vue, Svelte and
+  Ruby
 - **AND** it has no separate Python marker
 
 #### Scenario: Evidence from before the list
@@ -601,7 +623,8 @@ the Python marker.
 
 - **WHEN** a pass whose files were read under an older policy key completes after the release
 - **THEN** its evidence lists TypeScript, TSX, JavaScript and Go alone
-- **AND** the next read of a selection with Python, Rust, Java, Kotlin, PHP, C#, Vue or Svelte source is full with reason `baseline`
+- **AND** the next read of a selection with Python, Rust, Java, Kotlin, PHP, C#, Vue, Svelte or Ruby source is full
+  with reason `baseline`
 
 #### Scenario: A Rust file added to a repository later
 
@@ -632,6 +655,12 @@ the Python marker.
 - **GIVEN** a TypeScript Topic with a complete current-policy baseline listing Vue and Svelte but no component
 - **WHEN** a small change adds its first component
 - **THEN** the component counts as a changed file and syntax support alone does not force a full read
+
+#### Scenario: A Ruby file added to a repository later
+
+- **GIVEN** a TypeScript Topic whose last read completed under the current policy and held no Ruby file
+- **WHEN** a commit adds the first Ruby file
+- **THEN** the next read can be incremental and reads the Ruby file as a changed file
 
 ### Requirement: Rust operations keep their files in a subject's scope
 
@@ -1026,3 +1055,99 @@ specific unproven caller.
 - **THEN** retain both original call lines in the live map and store the re-export call once as a name and path
 - **AND** store no lines, local calls, direct calls, template text or calls whose names no file exports
 - **AND** the same rule applies to a component tag imported through a script index
+
+### Requirement: Incremental reads follow Ruby edges
+
+An incremental read SHALL follow the constants, `require` paths, mixins, template references and calls of Ruby files in
+both maps, under the existing limits. A mixed-in module, `delegate`, Forwardable and an alias SHALL count as re-exports,
+so a change behind them selects the callers.
+
+#### Scenario: A changed class brings in its callers
+
+- **GIVEN** `rentals_controller.rb` calls `RentalTotals.new(rental).total`, and `config/routes.rb` names the controller
+- **WHEN** only `app/services/rental_totals.rb` changes
+- **THEN** the incremental read selects `rental_totals.rb`, `rentals_controller.rb` and, as the caller of a direct
+  caller, `config/routes.rb`
+- **AND** a file of the same folder that references none of the three, and that none of them references, is not
+  selected for that change
+
+#### Scenario: A constant with no require
+
+- **GIVEN** no file writes a `require` for `RentalTotals`, because Rails loads it by its path
+- **WHEN** only `rental_totals.rb` changes
+- **THEN** each file that uses the constant counts as a file that imports it
+
+#### Scenario: A changed concern
+
+- **GIVEN** `invoice_job.rb` calls `mark_paid` on a `Rental`, and only the concern `Payable`, which `Rental` includes,
+  declares `mark_paid`
+- **WHEN** only `payable.rb` changes
+- **THEN** the incremental read selects `invoice_job.rb` and `rental.rb`
+
+#### Scenario: A changed class behind a delegation
+
+- **GIVEN** `customer.rb` declares the method `email`, `rental.rb` writes `delegate :email, to: :customer`, and a
+  mailer calls `rental.email`
+- **WHEN** only `customer.rb` changes
+- **THEN** the incremental read selects `customer.rb`, `rental.rb` and the mailer
+
+#### Scenario: A deleted or renamed class
+
+- **GIVEN** an unchanged Ruby file used a class at the last complete read
+- **WHEN** the class or its file is deleted or renamed
+- **THEN** the incremental read selects the unchanged file from the previous map's references and calls
+
+#### Scenario: The template of a changed controller
+
+- **GIVEN** the action `index` of `RentalsController` renders `rentals/index.html.erb` by its name
+- **WHEN** only the controller changes
+- **THEN** the incremental read selects the template with the controller
+
+#### Scenario: Two controllers in one routes file
+
+- **GIVEN** `config/routes.rb` names two controllers, and each of them starts a job of its own
+- **WHEN** only the first controller changes
+- **THEN** the incremental Performance read adds the job of the first controller and not the job of the second
+- **AND** a change of `config/routes.rb` adds both controllers
+
+#### Scenario: A method that only runs through metaprogramming
+
+- **GIVEN** a file calls a method that `method_missing` answers
+- **WHEN** the class with `method_missing` changes
+- **THEN** no call selects that file, and it stays in the selection of the next full read
+
+#### Scenario: A caller in a test folder
+
+- **GIVEN** `spec/services/rental_totals_spec.rb` calls a changed class
+- **WHEN** a Performance read widens
+- **THEN** it does not select the spec
+
+### Requirement: Ruby keeps the compact read baseline
+
+A completed Ruby read SHALL store its references and only the calls that every language stores: each call through a
+re-export, once per file, as a name and a path. For Ruby files those are the calls through a delegation or an alias
+alone, because a call of a mixed-in method names the module's own file. A version change during a paid read SHALL
+preserve the pinned work and the existing lost-baseline behavior.
+
+#### Scenario: Direct calls
+
+- **WHEN** a file calls a method of a class it names and a method of a parent class
+- **THEN** the stored file keeps both references and stores neither call
+
+#### Scenario: A call through a delegation
+
+- **WHEN** a file calls `rental.email` twice, and `rental.rb` delegates `email` to its customer
+- **THEN** the stored file holds `email` and the path of `rental.rb` once, with no line
+
+#### Scenario: A call of a concern's method
+
+- **WHEN** a file calls `mark_paid` on a rental, and a concern declares it
+- **THEN** the stored file references the files of the concern and of `Rental` and stores no call
+
+#### Scenario: An older incremental pass resumes
+
+- **WHEN** an interrupted incremental pass has pinned its selection and its baseline read Ruby as lines
+- **THEN** finish on the pinned selection, record the baseline gap, preserve completed charges and publish without
+  replacing the baseline
+- **AND** if no attempt pinned a selection, re-plan a full read with reason `baseline` and continue without closing
+  early

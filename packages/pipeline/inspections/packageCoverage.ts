@@ -48,6 +48,11 @@ const REGISTRY_NAMES: Record<PackageEcosystem, RegistryNames> = {
 		metadataName: "NuGet metadata",
 		toStatusReason: (status) => toRegistryStatusReason("NuGet", status),
 	},
+	rubygems: {
+		registryName: "RubyGems.org",
+		metadataName: "RubyGems.org metadata",
+		toStatusReason: (responseStatus) => toRegistryStatusReason("RubyGems.org", responseStatus),
+	},
 }
 
 /** Why a repository's packages are not complete if its build files hold more rows than one Inspection reads. */
@@ -199,7 +204,7 @@ export function packageRegistryFailureReason(error: unknown, ecosystem: PackageE
 	return `Couldn’t read the package metadata from ${registryName}.`
 }
 
-// explain a failed request to Maven Central, Packagist or NuGet. each of them refuses a request after too many others
+// explain a failed request to a registry that refuses a request after too many others, as Packagist does
 function toRegistryStatusReason(registryName: string, status: number): string {
 	// name no page for a package that the registry does not publish
 	if (status === 404) {

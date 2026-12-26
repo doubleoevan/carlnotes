@@ -8,10 +8,13 @@ use crate::csharp_syntax::declaration_scanner::scan_declarations;
 use crate::csharp_syntax::name_roles::NameRoles;
 use crate::csharp_syntax::page_types::PageTypes;
 use crate::csharp_syntax::rule_files::CSharpRuleFiles;
-use crate::file_reading::FileReading;
+use crate::file_reading::{FileReading, LinkGroup};
 use crate::import_resolver::dotnet_projects::DotnetProjects;
 use crate::language::PageLanguage;
 use crate::name_table::SharedNames;
+use crate::packed_numbers::FactWriter;
+use crate::packed_readings::PackedReadings;
+use crate::packed_rows::RowList;
 use crate::read_request::InspectionKind;
 use crate::repository_map::typed_references::{LinkedPlatform, TypedLinkInput, add_typed_references};
 use crate::rules::RuleError;
@@ -61,18 +64,18 @@ impl CSharpFileReader {
 
         // fill the file's map entry and pack the facts that the link reads once every file is read
         let source_file = &mut file_reading.source_file;
-        source_file.symbols = csharp_reading.symbols;
+        source_file.symbols = RowList::pack(&csharp_reading.symbols);
         source_file.routes = csharp_reading.map_lines.routes;
         source_file.jobs = csharp_reading.map_lines.jobs;
         source_file.queries = csharp_reading.map_lines.queries;
-        file_reading.csharp_facts = Some(pack_facts(&csharp_reading.file_facts));
+        file_reading.keep_packed_facts(LinkGroup::CSharp, pack_facts(&csharp_reading.file_facts));
     }
 
     /// Keeps the names of the types and the extension methods of a file that belongs to another part of a split read.
     pub fn read_declarations(&self, source_text: &str, file_reading: &mut FileReading) {
         let setting_names = self.rule_files.list_setting_names();
         let file_facts = scan_declarations(source_text, self.to_reader_input(), &setting_names);
-        file_reading.csharp_facts = Some(pack_facts(&file_facts));
+        file_reading.keep_packed_facts(LinkGroup::CSharp, pack_facts(&file_facts));
     }
 
     /// Keeps the types that a page names. The link connects the page with the files that declare them.
@@ -80,7 +83,9 @@ impl CSharpFileReader {
         let type_names = self
             .page_types
             .list_names(page_language, source_text, self.to_reader_input());
-        file_reading.page_type_names = Some(type_names);
+        let mut fact_writer = FactWriter::default();
+        fact_writer.write_ids(&type_names);
+        file_reading.keep_packed_facts(LinkGroup::CSharpPage, fact_writer.packed_bytes.into_boxed_slice());
     }
 
     /// Links the files to each other once every file is read. Returns the indexes of the readings whose link failed, in
@@ -89,7 +94,7 @@ impl CSharpFileReader {
         &self,
         request_paths: &[String],
         dotnet_projects: &DotnetProjects,
-        file_readings: &mut [Box<FileReading>],
+        packed_readings: &mut PackedReadings,
     ) -> Vec<usize> {
         let link_input = TypedLinkInput {
             request_paths,
@@ -101,6 +106,6 @@ impl CSharpFileReader {
             workspace_builds: &dotnet_projects.workspace_builds,
             should_read_packages: self.inspection_kind == InspectionKind::Upgrades,
         };
-        add_typed_references(link_input, file_readings)
+        add_typed_references(link_input, packed_readings)
     }
 }

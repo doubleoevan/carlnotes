@@ -49,6 +49,9 @@ test.each([
 	["Orders.kt", 'mapOf("password" to "Tr0ub4dor")'],
 	["build.gradle", "credentials { password 'Tr0ub4dor' }"],
 	["schema.sql", "CREATE USER orders WITH PASSWORD 'Tr0ub4dor';"],
+	// the short name of a password beside its user
+	["app.ts", 'createTransport({ auth: { user: "orders", pass: "Tr0ub4dor" } })'],
+	["app.rb", 'connect(:username => "orders", :pass => "Tr0ub4dor")'],
 	// a pair inside a connection string, and a pair of a settings file
 	["app.go", 'sql.Open("postgres", "host=db user=orders password=Tr0ub4dor dbname=orders")'],
 	["app.cs", 'new SqlConnection("Server=db;User Id=orders;Password=Tr0ub4dor;")'],
@@ -160,6 +163,37 @@ test.each([
 })
 
 test.each([
+	// a line of Ruby ends with no sign, so a value with no quote is code. an apostrophe in a comment opens no text
+	["app/models/reader.rb", "  token = params[:reset_token2]\n"],
+	["app/models/reader.rb", "  password = params[:password2]\n"],
+	["app/models/reader.rb", "find_card # don't wait\n  token = params[:card_token2]\n"],
+	["app/models/reader.rb", "JWT.decode(token, Rails.application.credentials.signing_key2)"],
+	["app/models/reader.rb", 'head :gone unless params[:key] == "library:readers:active"'],
+	["app/models/reader.rb", '  key = Reader.config.session_options[:key2] # "library"\n'],
+	["app/models/reader.rb", '# Bearer credentials.\nheader = "Bearer credentials."'],
+	// the code between two texts, and a page and a controller about passwords
+	["test/login_test.rb", 'fill_in "Password:", with: "#{reader.password}"'],
+	["app/views/login.html.erb", '<% password_button_type = "submit" %>'],
+	["config/routes.rb", 'get "/keys", key: "/v3/service_credentials/parameters"'],
+	["config/routes.rb", 'devise_for :readers, controllers: { passwords: "readers/passwords" }'],
+	["config/routes.rb", 'get "forgot", password: "passwords#new"'],
+	// a text in another language under a secret's name
+	["config/locales/de.yml", "de:\n  password: Passwort"],
+	["config/locales/fr.yml", 'fr:\n  no_token: "Vous ne pouvez pas ouvrir cette page"'],
+	["src/locales/ja.ts", 'export default { password: "8文字以上のパスワードを入力してください" }'],
+	["lang/de/auth.php", "return ['password' => 'Kennwort2'];"],
+	["language/de-DE/users.ini", 'USERS_PASSWORD="Kennwort2"'],
+	["res/values-de/strings.xml", '<string name="password">Kennwort2</string>'],
+])("leaves the code or the translation in %s out: %s", (filePath, settingText) => {
+	expect(findSecretValues(settingText, filePath)).toEqual([])
+})
+
+test("finds a key in a folder of translations", () => {
+	const settingText = 'const MAPS_API_KEY = "a8Fq2LpX9vRtZ3mWkQ7c"'
+	expect(findSecretValues(settingText, "src/i18n/maps.ts")).toEqual(["a8Fq2LpX9vRtZ3mWkQ7c"])
+})
+
+test.each([
 	// texts that the code fills in, names of things in code, and the settings of a configuration
 	["src/Keys.cs", 'var cacheKey = $"visits:{clinicId}:{day}:2026-page";'],
 	["src/Keys.cs", 'mailbox.SetPassword($"{prefix}abc123");'],
@@ -257,7 +291,8 @@ test.each([
 	["long.ts", `"${"password=a1b2c3&".repeat(12_000)}"`],
 	["long.ts", `"${"password=a1b2c3".repeat(13_000)}`],
 	["long.yml", `\${a.b-c:`.repeat(25_000)],
-	["long.rb", "password => ".repeat(17_000)],
+	["long.rb", "a # b ".repeat(33_000)],
+	["long.rb", "redis://:".repeat(22_000)],
 	["long.php", `'key' =>${" ".repeat(200_000)}x`],
 	["long.php", `$salts['salt'${" ".repeat(100_000)}]${" ".repeat(100_000)}x`],
 	["long.php", `'key' => env('APP_KEY'${" ".repeat(200_000)}x`],

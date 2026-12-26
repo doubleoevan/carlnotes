@@ -321,6 +321,23 @@ test("a Security still of a committed key shows only the redacted key", async ()
 	}).lines
 	expect(pomLines.slice(1, 3)).toEqual(["<db.password>••••</db.password>", "<mail.password>••••</mail.password>"])
 
+	// a password that is a word is redacted as a whole word, and a longer name that holds it stays
+	const plainWordLines = toInspectionSourceLines({
+		fileText: 'const libraryLogin = {\n  name: "library",\n  password: "library",\n}\nopen(library_page)',
+		startLine: 1,
+		endLine: 5,
+		focusSourceLine: 3,
+		inspectionKind: "security",
+		findingType: "hardcodedSecret",
+	}).lines
+	expect(plainWordLines).toEqual([
+		"const libraryLogin = {",
+		'  name: "••••",',
+		'  password: "••••",',
+		"}",
+		"open(library_page)",
+	])
+
 	// a key block across lines is redacted on each of its lines, so the line numbers stay
 	const keyBlockLines = toInspectionSourceLines({
 		fileText: [

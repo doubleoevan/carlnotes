@@ -1,5 +1,5 @@
 // read the release notes that a NuGet package has in its own metadata: the changelog that they link and their text
-import { parseGitHubRepositoryUrl, toHttpsRepositoryUrl } from "./githubRepositoryUrl"
+import { toGitHubRepositoryLabel, toHttpsRepositoryUrl } from "./githubRepositoryUrl"
 import type { NugetSpecification } from "./nugetSpecification"
 import { compareNugetVersions, isNugetVersion } from "./nugetVersions"
 import type { UpstreamChangelog } from "./packageUpstreamEvidence"
@@ -46,14 +46,14 @@ export function findNugetSource({
 		.map(toHttpsRepositoryUrl)
 
 	// take the first address on GitHub, or the first address of all if none is on GitHub
-	const sourceUrl = listedUrls.find((listedUrl) => toRepositoryLabel(listedUrl)) ?? listedUrls[0]
+	const sourceUrl = listedUrls.find((listedUrl) => toGitHubRepositoryLabel(listedUrl)) ?? listedUrls[0]
 	if (!sourceUrl) {
 		return undefined
 	}
 
 	// a changelog of another repository can be another package's
 	const isOwnChangelog =
-		!!linkedChangelog && toRepositoryLabel(linkedChangelog.repositoryUrl) === toRepositoryLabel(sourceUrl)
+		!!linkedChangelog && toGitHubRepositoryLabel(linkedChangelog.repositoryUrl) === toGitHubRepositoryLabel(sourceUrl)
 	return { repositoryUrl: sourceUrl, changelog: isOwnChangelog ? linkedChangelog.changelog : undefined }
 }
 
@@ -122,14 +122,4 @@ function findLinkedChangelog(
 		}
 	}
 	return undefined
-}
-
-// the owner and the name of a repository on GitHub, or undefined for any other address
-function toRepositoryLabel(repositoryUrl: string): string | undefined {
-	try {
-		const { githubOwner, githubName } = parseGitHubRepositoryUrl(repositoryUrl)
-		return `${githubOwner}/${githubName}`.toLowerCase()
-	} catch {
-		return undefined
-	}
 }

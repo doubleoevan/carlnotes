@@ -3,20 +3,28 @@
 
 pub mod build_files;
 mod candidates;
+pub mod gem_manifest;
+mod listed_parts;
+mod package_call_sites;
 mod package_manifests;
+mod row_packing;
 
-use std::collections::HashMap;
 use std::num::NonZeroU32;
 
 use serde::ser::SerializeStruct;
 use serde::{Serialize, Serializer};
 
 pub use candidates::{QueryLocation, SourceCandidate, remove_repeated_candidates};
+use listed_parts::{ListedReadingPart, ReadingPart};
+pub use package_call_sites::{PackageCallSite, PackageCallSiteOptions, PackageEcosystem, to_calls_on_line};
 pub use package_manifests::{
     ComposerManifest, ComposerRequirement, GoReplace, GoRequire, PackageDependencyDeclaration, PackageManifest,
 };
 
+use crate::content_hash::ContentHash;
 use crate::file_reading::FileReading;
+use crate::packed_readings::PackedReadings;
+use crate::packed_rows::RowList;
 use crate::read_request::CONTRACT_VERSION;
 use crate::rules::RULES_VERSION;
 use crate::shared_text::{SharedText, TextPool};
@@ -24,9 +32,11 @@ use crate::shared_text::{SharedText, TextPool};
 /// Holds everything that one read found.
 #[derive(Debug, Default)]
 pub struct ReadResult {
-    /// Lists what each file had, in path order. A reading sits in its own allocation, so sorting the list and
-    /// joining the threads' lists move pointers.
+    /// Lists the readings that are not packed, in path order. A reading sits in its own allocation, so sorting the list
+    /// and joining the threads' lists move pointers.
     pub file_readings: Vec<Box<FileReading>>,
+    /// Lists the packed readings, in path order. Each file with facts for the link has one.
+    pub packed_readings: PackedReadings,
     /// Lists the packages whose calls in a file cannot all be listed.
     pub incomplete_packages: Vec<IncompletePackage>,
     /// Lists the files that could not be read.
@@ -38,60 +48,54 @@ pub struct ReadResult {
 /// Writes the contract's lists straight from the files' readings. Each entry stays in memory once.
 impl Serialize for ReadResult {
     fn serialize<Output: Serializer>(&self, serializer: Output) -> Result<Output::Ok, Output::Error> {
+        let to_list = |reading_part| ListedReadingPart {
+            read_result: self,
+            reading_part,
+        };
+
         // write the versions, then each file's parts in path order
-        let file_readings = &self.file_readings;
         let mut read_result_fields = serializer.serialize_struct("ReadResult", 9)?;
         read_result_fields.serialize_field("version", &CONTRACT_VERSION)?;
         read_result_fields.serialize_field("rulesVersion", &RULES_VERSION)?;
-        read_result_fields.serialize_field(
-            "files",
-            &ListedItems(|| file_readings.iter().map(|file_reading| &file_reading.source_file)),
-        )?;
-        read_result_fields.serialize_field(
-            "candidates",
-            &ListedItems(|| file_readings.iter().flat_map(|file_reading| &file_reading.candidates)),
-        )?;
-        read_result_fields.serialize_field(
-            "packageCallSites",
-            &ListedItems(|| {
-                file_readings
-                    .iter()
-                    .flat_map(|file_reading| &file_reading.call_sites.package_call_sites)
-            }),
-        )?;
+        read_result_fields.serialize_field("files", &to_list(ReadingPart::SourceFile))?;
+        read_result_fields.serialize_field("candidates", &to_list(ReadingPart::Candidates))?;
+        read_result_fields.serialize_field("packageCallSites", &to_list(ReadingPart::PackageCallSites))?;
 
         // write what the read found across files
         read_result_fields.serialize_field("incompletePackages", &self.incomplete_packages)?;
-        read_result_fields.serialize_field(
-            "packageManifests",
-            &ListedItems(|| {
-                file_readings
-                    .iter()
-                    .filter_map(|file_reading| file_reading.package_manifest.as_ref())
-            }),
-        )?;
+        read_result_fields.serialize_field("packageManifests", &to_list(ReadingPart::PackageManifest))?;
         read_result_fields.serialize_field("unreadPaths", &self.unread_paths)?;
         read_result_fields.serialize_field("peakResidentBytes", &self.peak_resident_bytes)?;
         read_result_fields.end()
     }
 }
 
-/// Writes what a function lists as one list.
-struct ListedItems<ListItems>(ListItems);
+/// Holds the jobs that a file starts or handles by a key.
+#[derive(Clone, Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct JobsByKey {
+    /// Record static registrations for the current selection only.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub job_handlers: Vec<JobHandler>,
+    /// Record submitted job key hashes for the current selection only.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub submitted_jobs: Vec<String>,
+}
 
-impl<ListItems, Items> Serialize for ListedItems<ListItems>
-where
-    ListItems: Fn() -> Items,
-    Items: Iterator,
-    Items::Item: Serialize,
-{
-    fn serialize<Output: Serializer>(&self, serializer: Output) -> Result<Output::Ok, Output::Error> {
-        serializer.collect_seq((self.0)())
-    }
+/// Holds what a file sets for the queues, the retries and the deploys of the whole repository.
+#[derive(Clone, Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SharedControls {
+    /// Lists a hash of each queue name that a queue depth check watches.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub watched_queues: Option<Vec<String>>,
+    /// Lists the Performance subjects that a settings file controls.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub performance_controls: Option<Vec<String>>,
 }
 
 /// Link a literal job key to its selected Python module.
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 pub struct JobHandler {
     /// Keep only the digest of the queue key.
     pub key: String,
@@ -108,7 +112,7 @@ pub struct SourceFile {
     /// Holds the repository path.
     pub path: String,
     /// Holds the content's SHA-256 digest.
-    pub hash: String,
+    pub hash: ContentHash,
     /// Counts the content's bytes.
     pub bytes: usize,
     /// Counts the content's lines.
@@ -116,7 +120,7 @@ pub struct SourceFile {
     /// Names the file's language.
     pub language: SharedText,
     /// Lists the declared symbols in line order.
-    pub symbols: Vec<SourceSymbol>,
+    pub symbols: RowList<SourceSymbol>,
     /// Lists the selected files that this file imports.
     pub references: Vec<SharedText>,
     /// Lists the imports that resolve to nothing known.
@@ -130,24 +134,18 @@ pub struct SourceFile {
     pub has_unknown_package_use: bool,
     /// Lists calls to symbols that other selected files declare.
     pub calls: Vec<SourceCall>,
-    /// Record static registrations for the current selection only.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub job_handlers: Vec<JobHandler>,
-    /// Record submitted job key hashes for the current selection only.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub submitted_jobs: Vec<String>,
+    /// Holds the jobs that the file starts or handles by a key. Few files have one, so the lists stand apart.
+    #[serde(flatten)]
+    pub jobs_by_key: Option<Box<JobsByKey>>,
     /// Lists the lines that register a route.
     pub routes: Vec<usize>,
     /// Lists the lines that schedule or start a job.
     pub jobs: Vec<usize>,
     /// Lists the lines that run a query.
     pub queries: Vec<usize>,
-    /// Lists a hash of each queue name that a queue depth check watches.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub watched_queues: Option<Vec<String>>,
-    /// Lists the Performance subjects that a settings file controls.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub performance_controls: Option<Vec<String>>,
+    /// Holds what the file sets for the whole repository. Few files set anything.
+    #[serde(flatten)]
+    pub shared_controls: Option<Box<SharedControls>>,
 }
 
 impl SourceFile {
@@ -155,10 +153,10 @@ impl SourceFile {
     pub fn share_texts(&mut self, text_pool: &mut TextPool) {
         // share the language that every file names
         text_pool.share(&mut self.language);
-        self.symbols.shrink_to_fit();
+        self.symbols.unpacked_rows.shrink_to_fit();
 
         // share the symbols' names. the members of a type repeat its name, and many types declare the same methods
-        for source_symbol in &mut self.symbols {
+        for source_symbol in &mut self.symbols.unpacked_rows {
             text_pool.share(&mut source_symbol.name);
             if let Some(container_name) = &mut source_symbol.container {
                 text_pool.share(container_name);
@@ -270,6 +268,8 @@ pub enum SymbolKind {
     Trait,
     /// Marks a Rust `impl` block.
     Impl,
+    /// Marks a Ruby module.
+    Module,
 }
 
 /// Holds one call to a symbol that another selected file declares.
@@ -281,111 +281,6 @@ pub struct SourceCall {
     pub path: SharedText,
     /// Holds the call's line.
     pub line: usize,
-}
-
-/// Names the package registry that an import belongs to.
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum PackageEcosystem {
-    /// Marks an npm package.
-    Npm,
-    /// Marks a Go module.
-    Go,
-    /// A Python distribution imported by its module name.
-    Pypi,
-    /// Marks a crate that a `Cargo.toml` declares.
-    Cargo,
-    /// Marks a Maven artifact that a Java or Kotlin file uses by a package name.
-    Maven,
-    /// Marks a Composer package that a PHP file uses by a class or a function.
-    Composer,
-    /// Marks a NuGet package that a C# file uses by a type or an extension method.
-    #[serde(rename = "nuget")]
-    NuGet,
-}
-
-/// Holds one use of an imported package.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PackageCallSite {
-    /// Names the registry.
-    pub ecosystem: PackageEcosystem,
-    /// Names the package or a Go import's whole path.
-    pub package_name: SharedText,
-    /// Holds the imported path inside the package.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub subpath: Option<SharedText>,
-    /// Holds the repository path of the call.
-    pub file_path: SharedText,
-    /// Holds the local name that the call goes through.
-    pub symbol_name: SharedText,
-    /// Holds the line of the local name.
-    pub line: usize,
-    /// Names the package's own api.
-    pub api: SharedText,
-    /// Marks a fetch call that the platform's own fetch can replace.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub simple_fetch: bool,
-    /// Counts the calls that start on the same line.
-    pub calls_on_line: usize,
-    /// Retain the original offset and line of every additional use in the file.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub additional_lines: Vec<(usize, usize)>,
-}
-
-/// Holds what every use of an imported package names.
-pub struct PackageCallSiteOptions<'text> {
-    /// Names the registry.
-    pub ecosystem: PackageEcosystem,
-    /// Names the package or a Go import's whole path.
-    pub package_name: &'text str,
-    /// Holds the repository path of the call.
-    pub file_path: &'text str,
-    /// Holds the local name that the call goes through.
-    pub symbol_name: &'text str,
-    /// Holds the line of the local name.
-    pub line: usize,
-    /// Names the package's own api.
-    pub api: &'text str,
-}
-
-/// Counts the calls that start on a line. A line missing from the call counts holds one call.
-pub fn to_calls_on_line(call_counts: &HashMap<usize, usize>, line: usize) -> usize {
-    call_counts.get(&line).copied().unwrap_or(1)
-}
-
-impl PackageCallSite {
-    /// Returns one use of a package with no subpath, as the only call on its line.
-    pub fn new(options: &PackageCallSiteOptions<'_>) -> Self {
-        Self {
-            // name the package and the file that uses it
-            ecosystem: options.ecosystem,
-            package_name: options.package_name.into(),
-            subpath: None,
-            file_path: options.file_path.into(),
-            symbol_name: options.symbol_name.into(),
-            // use the api once on the line
-            line: options.line,
-            api: options.api.into(),
-            simple_fetch: false,
-            calls_on_line: 1,
-            additional_lines: Vec::new(),
-        }
-    }
-
-    /// Shares the call site's texts, which other call sites mostly repeat.
-    pub fn share_texts(&mut self, text_pool: &mut TextPool) {
-        // share every text of the call site
-        let texts = [
-            &mut self.package_name,
-            &mut self.file_path,
-            &mut self.symbol_name,
-            &mut self.api,
-        ];
-        for text in texts.into_iter().chain(&mut self.subpath) {
-            text_pool.share(text);
-        }
-    }
 }
 
 /// Names a package whose calls in one file cannot all be listed.

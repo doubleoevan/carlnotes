@@ -1,6 +1,6 @@
 //! Holds the rows of the .NET build files as the files write them: a project file, a file that projects import, a
 //! `packages.config` and a solution.
-//! `packages/contracts/sourceReader.ts` defines the same shapes.
+//! `packages/contracts/sourceReaderManifests.ts` defines the same shapes.
 
 use serde::Serialize;
 

@@ -1,6 +1,6 @@
 // the paths of .NET's projects and build files, the project that a C# file belongs to, and the build files that it reads
 import { posix } from "node:path"
-import { listFolderChain } from "./folderChain"
+import { findNearestFile, listFoldersAbove } from "./folderChain"
 import { isCsharpPath } from "./inspectionFileRules"
 
 /**
@@ -47,9 +47,6 @@ export function isDotnetManifest(path: string): boolean {
 	return /(?:^|\/)(?:[^/]+\.(?:csproj|slnx?)|global\.json|directory\.[^/]+\.props)$/i.test(path)
 }
 
-// the project file of each folder, listed once for each set of paths. a set keeps its projects after its first lookup
-const dotnetProjectsByPaths = new WeakMap<object, Map<string, string>>()
-
 /**
  * Finds the .NET project that a file belongs to in the file's own folder or the nearest folder above. The first project
  * file by name counts if a folder holds several.
@@ -58,15 +55,7 @@ export function findDotnetProjectPath(
 	filePath: string,
 	paths: ReadonlySet<string> | ReadonlyMap<string, string>,
 ): string | undefined {
-	// list the projects in reverse order, so the first one of a folder is the one that stays
-	const projectsByFolder = dotnetProjectsByPaths.getOrInsertComputed(paths, () => {
-		const projectPaths = [...paths.keys()].filter(isDotnetProject).sort().reverse()
-		return new Map(projectPaths.map((projectPath) => [posix.dirname(projectPath), projectPath]))
-	})
-
-	// take the nearest folder that holds one
-	const projectFolder = listFolderChain(posix.dirname(filePath)).find((folder) => projectsByFolder.has(folder))
-	return projectFolder === undefined ? undefined : projectsByFolder.get(projectFolder)
+	return findNearestFile(filePath, paths, isDotnetProject)
 }
 
 /**
@@ -84,7 +73,7 @@ export function listDotnetCandidates(selectedPaths: string[], buildFilePaths: Re
 	const projectPaths = new Set(
 		[...csharpFolders].map((csharpFolder) => findDotnetProjectPath(posix.join(csharpFolder, "any.cs"), buildFilePaths)),
 	)
-	const ancestorFolders = new Set([...csharpFolders].flatMap(listFolderChain))
+	const ancestorFolders = listFoldersAbove(csharpFolders)
 
 	// keep the files that the projects can read
 	return [...buildFilePaths].filter((path) => {

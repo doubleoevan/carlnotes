@@ -13,7 +13,8 @@ export type StubRepository = {
 }
 
 type StubPackageRegistry = {
-	registryHost: string
+	// the registry's host, or each host of a registry that has several
+	registryHost: string | string[]
 	// what the registry returns for a path below its host
 	toRegistryResponse: (requestPath: string) => Response
 	repositories?: Record<string, StubRepository>
@@ -57,7 +58,7 @@ export function stubPackageRegistry({
 		}
 
 		// each host returns what the test described
-		return requestUrl.host === registryHost
+		return [registryHost].flat().includes(requestUrl.host)
 			? toRegistryResponse(requestUrl.pathname.slice(1))
 			: toGitHubResponse(repositories, requestUrl)
 	})

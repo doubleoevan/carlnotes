@@ -1,7 +1,7 @@
 // read the modules that each go.mod requires at the versions that go.sum confirms
 import { posix } from "node:path"
 import { MANIFEST_PARSE_FAILURE_REASON, type PackageCoverageGap } from "@carlnotes/contracts/inspectionPackageChanges"
-import type { SourceReaderPackageManifest } from "@carlnotes/contracts/sourceReader"
+import type { SourceReaderPackageManifest } from "@carlnotes/contracts/sourceReaderManifests"
 import { listFolderChain } from "./folderChain"
 import type { PackageDependency } from "./packageDependencies"
 import { compareGoVersions } from "./packageVersions"

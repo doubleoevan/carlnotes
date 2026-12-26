@@ -1,0 +1,51 @@
+# names the Ruby code that runs outside a request for the repository map of every inspection kind: commands, the workers of
+# a queue and schedules. the Performance checks also report the workers and the schedules
+
+# the code of a class that is or extends one of these runs outside a request
+backgroundTypes:
+  - ActionMailbox::Base
+  - ApplicationMailbox
+  - Dry::CLI::Command
+  - Rails::Generators::Base
+  - Rails::Generators::NamedBase
+  - Thor
+  - Thor::Group
+# a class that extends or includes one of these runs on a queue, and its code runs outside a request. Active Job stands
+# for GoodJob and Solid Queue too, because their jobs are its jobs
+workerTypes:
+  - ActiveJob::Base
+  - ApplicationJob
+  - Karafka::BaseConsumer
+  - Que::Job
+  - Shoryuken::Worker
+  - Sidekiq::IterableJob
+  - Sidekiq::Job
+  - Sidekiq::Worker
+  - Sneakers::Worker
+  - SuckerPunch::Job
+# a class whose body sets `@queue` and declares `self.perform` is a job of Resque, and the reader gives it the first of
+# these names. a method that the second one names runs in a job of Delayed Job
+workerAttributes: ["@queue with self.perform", handle_asynchronously]
+# a call of one of these registers a schedule
+workerOperations:
+  - { type: Clockwork, operations: [every] }
+  - type: Rufus::Scheduler
+    operations:
+      - at
+      - cron
+      - every
+      - in
+      - interval
+      - repeat
+      - schedule
+      - schedule_at
+      - schedule_cron
+      - schedule_every
+      - schedule_in
+      - schedule_interval
+    chains: ["", s, singleton]
+  - type: Sidekiq::Cron::Job
+    operations: [create, load_from_array, "load_from_array!", load_from_hash, "load_from_hash!"]
+  - { type: SolidQueue, operations: [schedule_recurring_task] }
+# so does a call of this function, of whenever or of Clockwork
+workerFunctions: [every]

@@ -72,8 +72,10 @@ as written. The list SHALL be one for every ecosystem. A public host that also s
 #### Scenario: Public registries
 
 - **WHEN** package files name npm, PyPI, crates.io, Maven Central, Gradle's hosts, `api.nuget.org`,
-  `repo.packagist.org`, `packages.drupal.org` and the schema addresses of Maven and MSBuild
+  `repo.packagist.org`, `packages.drupal.org`, `rubygems.org`, `index.rubygems.org`, `gem.coop` and the schema addresses
+  of Maven and MSBuild
 - **THEN** each address stays as written
+- **AND** the password in `https://user:password@rubygems.org` is masked as a secret
 
 #### Scenario: Private packages on a public host
 
@@ -230,9 +232,9 @@ name SHALL stay.
 
 ### Requirement: The package files of every ecosystem are covered
 
-The placeholders SHALL cover the package files of npm, Python, Cargo, Maven, Gradle, Ivy, Composer and .NET. A file
-whose name doesn't settle its format SHALL be recognized by its content. A new ecosystem SHALL need only its files and
-its public hosts.
+The placeholders SHALL cover the package files of npm, Python, Cargo, Maven, Gradle, Ivy, Composer, .NET and Bundler. A
+file whose name doesn't settle its format SHALL be recognized by its content. A new ecosystem SHALL need only its files
+and its public hosts.
 
 #### Scenario: Files of each ecosystem
 
@@ -263,6 +265,20 @@ its public hosts.
 
 - **WHEN** a class, a workflow or a Dockerfile holds the address of a private service
 - **THEN** it reaches the model as written, because these placeholders cover package files alone
+
+#### Scenario: Bundler's files
+
+- **WHEN** a private repository's `Gemfile`, `gems.rb`, `Gemfile.lock`, `gems.locked` or gemspec holds
+  `source "https://user:token@gems.acme.example/private"`, `remote: https://gems.acme.example/private/` or
+  `git "https://git.acme.example/fleet.git"`
+- **THEN** no model reads the host, the path or the token
+- **AND** the same holds for a `Rakefile`, and for a Ruby file with a line that declares a gem or a gem server
+- **AND** `source "https://rubygems.org"` stays as written
+
+#### Scenario: Ruby code in an address
+
+- **WHEN** a private repository's Gemfile holds `source "https://#{ENV["GEM_TOKEN"]}@gems.acme.example"`
+- **THEN** a model reads that the variable `GEM_TOKEN` is part of the address, and it does not read the host
 
 ### Requirement: One server has one placeholder in every step
 

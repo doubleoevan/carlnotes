@@ -110,8 +110,9 @@ safeWebFormsOutput: '^(?:[^<]|\b(?:CommandArgument|DataSource|Enabled|Visible)\s
 # a file that deploys a service, and the lines that replace a running service
 deploymentPath: '(?i)(?:^|/)(?:[\w.-]+\.Dockerfile|(?:Dockerfile|Jenkinsfile|Procfile)(?:\.[\w.-]+)?|(?:docker-)?compose[\w.-]*\.ya?ml|fly\.toml|render\.ya?ml|\.gitlab-ci\.ya?ml|.*\.tf(?:\.json)?|.*(?:deploy|release|northflank|k8s|kubernetes|workflows)/?.*)$'
 # a file of a namespace, whose folders repeat the namespace. a PHP script that deploys has no capital letter in its
-# path, and C# code, a page with C# in it and the file of a C# project deploy nothing
-namespacePath: '(?:^|/)[A-Z][^/]*(?:/.*)?\.(?i:php|phtml)$|(?i:\.(?:cs|cshtml|csproj|razor)$)'
+# path, and C# code, a page with C# in it and the file of a C# project deploy nothing. the folders below `app` and `lib`
+# repeat the modules of Ruby code, as in `app/services/release/publish.rb`
+namespacePath: '(?:^|/)[A-Z][^/]*(?:/.*)?\.(?i:php|phtml)$|(?i:\.(?:cs|cshtml|csproj|razor)$)|(?:^|/)(?:app|lib)/.*\.(?:rb|erb|haml|slim|jbuilder)$'
 # one of these words is in each deployment line of a file whose path names no deployment. a comment can stand between
 # `kind` and its colon, so the `/` or the `<` that opens the comment counts too
 deploymentWord: '(?i)kubectl|helm|flyctl|aws|docker|northflank|kind\s*[:/<]'

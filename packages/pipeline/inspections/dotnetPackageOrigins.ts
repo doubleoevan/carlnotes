@@ -1,7 +1,7 @@
 // find the declared package that a used name comes from. the project, or a project that it references, declares the
 // package that ships the name or a package that brings that package in
 import { posix } from "node:path"
-import type { SourceReaderPackageManifest } from "@carlnotes/contracts/sourceReader"
+import type { SourceReaderPackageManifest } from "@carlnotes/contracts/sourceReaderManifests"
 import { appendItems } from "./appendItems"
 import type { DotnetDependencies } from "./dotnetDependencies"
 import type { LockedFramework } from "./nugetLock"

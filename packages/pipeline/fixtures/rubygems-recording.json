@@ -1,0 +1,41 @@
+{
+	"info/faraday": "---\n2.0.0.alpha.pre.4 multipart-post:< 3&>= 1.2,ruby2_keywords:>= 0.0.4|checksum:30b7da66fa3f349ce6b3c805508502bf6a4df59ac430d1d77563a7d83d21a6ea,ruby:>= 2.6,rubygems:> 1.3.1,created_at:2021-12-15T15:23:29Z\n2.0.0 ruby2_keywords:>= 0.0.4|checksum:ae07de19659ee3b8c2bb0df2af6cc2ae7e53e60e262ec65a1b0ba5ee074bb9c3,ruby:>= 2.6,created_at:2022-01-04T08:50:42Z\n2.9.0 faraday-net_http:< 3.2&>= 2.0|checksum:1aa114507006eed6779a726b932d5cc12f5f6053984a19a3403539306b0e0be3,ruby:>= 3.0,created_at:2024-01-09T10:58:48Z\n2.16.0.beta1 faraday-net_http:< 3.6&>= 2.0,json:>= 0,logger:>= 0|checksum:830e83d7b408bb8f42a3c0f98161c6ef3491de7a93a811d93b105eeb31b2e3dc,ruby:>= 3.0,created_at:2026-11-26T17:31:24Z\n2.16.0 faraday-net_http:< 3.6&>= 2.0,json:>= 0,logger:>= 0|checksum:61129eff2d33a61d95d659de0abc553f53a9b9cca876495498a8b1ed711666a6,ruby:>= 3.0,created_at:2026-12-09T10:55:26Z\n2.17.0 faraday-net_http:< 3.6&>= 2.0,json:>= 0,logger:>= 0|checksum:03133b59bf91442cc161eca7300b5c923024d2f67100b651baf584ce3d6c081d,ruby:>= 3.0,created_at:2026-12-21T20:04:38Z\n",
+	"info/nokogiri": "---\n1.18.10-java racc:~> 1.4|checksum:cd431a09c45d84a2f870ba0b7e8f571199b3727d530f2b4888a73639f76510b5,ruby:>= 3.1.0,created_at:2025-09-15T01:53:37Z\n1.18.10-x86_64-linux-gnu racc:~> 1.4|checksum:ff5ba26ba2dbce5c04b9ea200777fd225061d7a3930548806f31db907e500f72,ruby:< 3.5.dev&>= 3.1,rubygems:>= 3.3.22,created_at:2025-09-15T01:53:50Z\n1.18.10 mini_portile2:~> 2.8.2,racc:~> 1.4|checksum:d5cc0731008aa3b3a87b361203ea3d19b2069628cb55e46ac7d84a0445e69cc1,ruby:>= 3.1.0,created_at:2025-09-15T01:53:57Z\n1.19.8-java racc:~> 1.4|checksum:5a8ea634d0a65727a972742fac4ffac690faceb0dad255ae39745807ed9e6e41,ruby:>= 3.2,created_at:2026-12-24T03:12:39Z\n1.19.8-x86_64-linux-gnu racc:~> 1.4|checksum:de01c1f90c5e195ef496cd1095a01cc509dd2a4c98ad59cbb444b51d05b73e2d,ruby:< 4.1.dev&>= 3.2,rubygems:>= 3.3.22,created_at:2026-12-24T03:12:46Z\n1.19.8 mini_portile2:~> 2.8.2,racc:~> 1.4|checksum:b0ad8493e2cadfa57aa0491661e163290e1620666d696b3ef046e1cf8e9c3f00,ruby:>= 3.2,created_at:2026-12-24T03:12:50Z\n",
+	"info/rails": "---\n0.9.1 actionmailer:>= 0.5.0,actionpack:>= 1.0.1,activerecord:>= 1.2.0,rake:>= 0.4.11|checksum:e4fdddacb663ec8b7d3a01e6db74edbcd61e503c674ab2f222e78f91fb7daa01,ruby:> 0.0.0,created_at:2009-07-25T18:01:56Z\n8.0.0 actioncable:= 8.0.0,actionmailbox:= 8.0.0,actionmailer:= 8.0.0,actionpack:= 8.0.0,actiontext:= 8.0.0,actionview:= 8.0.0,activejob:= 8.0.0,activemodel:= 8.0.0,activerecord:= 8.0.0,activestorage:= 8.0.0,activesupport:= 8.0.0,bundler:>= 1.15.0,railties:= 8.0.0|checksum:402dd94e82e1ff85c1c18a360894ec59dfe196335c310571c5faee89f4b321a4,ruby:>= 3.2.0,rubygems:>= 1.8.11,created_at:2024-11-07T22:30:42Z\n8.1.0.rc1 actioncable:= 8.1.0.rc1,actionmailbox:= 8.1.0.rc1,actionmailer:= 8.1.0.rc1,actionpack:= 8.1.0.rc1,actiontext:= 8.1.0.rc1,actionview:= 8.1.0.rc1,activejob:= 8.1.0.rc1,activemodel:= 8.1.0.rc1,activerecord:= 8.1.0.rc1,activestorage:= 8.1.0.rc1,activesupport:= 8.1.0.rc1,bundler:>= 1.15.0,railties:= 8.1.0.rc1|checksum:086451f3f72f7a6fc99c5c3b72018c76ecdad68d16a163e9b0cad304b6fe9a5f,ruby:>= 3.2.0,rubygems:>= 1.8.11,created_at:2025-10-15T00:52:14Z\n8.1.4.1 actioncable:= 8.1.4.1,actionmailbox:= 8.1.4.1,actionmailer:= 8.1.4.1,actionpack:= 8.1.4.1,actiontext:= 8.1.4.1,actionview:= 8.1.4.1,activejob:= 8.1.4.1,activemodel:= 8.1.4.1,activerecord:= 8.1.4.1,activestorage:= 8.1.4.1,activesupport:= 8.1.4.1,bundler:>= 1.15.0,railties:= 8.1.4.1|checksum:365c3a0ad2713bd6e60628e5e826622d4ca8dee60b5a7e560e9b20844e9650bc,ruby:>= 3.2.0,rubygems:>= 1.8.11,created_at:2026-11-04T02:47:52Z\n",
+	"api/v2/rubygems/faraday/versions/2.17.0.json": {
+		"name": "faraday",
+		"version": "2.17.0",
+		"platform": "ruby",
+		"sha": "03133b59bf91442cc161eca7300b5c923024d2f67100b651baf584ce3d6c081d",
+		"homepage_uri": "https://lostisland.github.io/faraday",
+		"source_code_uri": "https://github.com/lostisland/faraday",
+		"changelog_uri": "https://github.com/lostisland/faraday/releases/tag/v2.17.0",
+		"wiki_uri": null,
+		"ruby_version": ">= 3.0",
+		"prerelease": false
+	},
+	"api/v2/rubygems/nokogiri/versions/1.19.8.json": {
+		"name": "nokogiri",
+		"version": "1.19.8",
+		"platform": "ruby",
+		"sha": "b0ad8493e2cadfa57aa0491661e163290e1620666d696b3ef046e1cf8e9c3f00",
+		"homepage_uri": "https://nokogiri.org",
+		"source_code_uri": "https://github.com/sparklemotion/nokogiri",
+		"changelog_uri": "https://nokogiri.org/CHANGELOG.html",
+		"wiki_uri": null,
+		"ruby_version": ">= 3.2",
+		"prerelease": false
+	},
+	"api/v2/rubygems/rails/versions/8.1.4.1.json": {
+		"name": "rails",
+		"version": "8.1.4.1",
+		"platform": "ruby",
+		"sha": "365c3a0ad2713bd6e60628e5e826622d4ca8dee60b5a7e560e9b20844e9650bc",
+		"homepage_uri": "https://rubyonrails.org",
+		"source_code_uri": "https://github.com/rails/rails/tree/v8.1.4.1",
+		"changelog_uri": "https://github.com/rails/rails/releases/tag/v8.1.4.1",
+		"wiki_uri": null,
+		"ruby_version": ">= 3.2.0",
+		"prerelease": false
+	}
+}

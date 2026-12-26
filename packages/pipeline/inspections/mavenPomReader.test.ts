@@ -1,7 +1,7 @@
 // check when a POM of the repository is a parent or a BOM, how many published POMs one build reads, and that a
 // repository whose build files inherit too many rows still ends with a report
 import { afterEach, expect, test } from "bun:test"
-import type { SourceReaderPackageManifest } from "@carlnotes/contracts/sourceReader"
+import type { SourceReaderPackageManifest } from "@carlnotes/contracts/sourceReaderManifests"
 import { readGradleDependencies } from "./gradleDependencies"
 import { createMavenCentralReader } from "./mavenCentralReader"
 import { restoreMavenCentral, type StubPom, stubMavenCentral } from "./mavenCentralTestFixtures"

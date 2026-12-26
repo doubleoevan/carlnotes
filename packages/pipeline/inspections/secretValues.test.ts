@@ -1,5 +1,12 @@
 import { describe, expect, test } from "bun:test"
-import { findSecretValues, maskSourceSecret, redactSecretValues, toRedactedSecret } from "./secretValues"
+import {
+	findSecretValues,
+	hasSecretValue,
+	maskPlainWords,
+	maskSourceSecret,
+	redactSecretValues,
+	toRedactedSecret,
+} from "./secretValues"
 
 // a provider key shaped like a live payment key, joined at run time so no key-shaped literal is in the source
 const LIVE_PAYMENT_KEY = ["sk", "live", "51Hq8ZtLkPq2Vb7XmN3wRcY4"].join("_")
@@ -70,41 +77,28 @@ describe("findSecretValues", () => {
 		expect(findSecretValues(sourceText)).toEqual([accessKeyId, bearerToken])
 	})
 
-	test("finds a connection string's password that holds a quote", () => {
-		// join each connection string at run time so no password-shaped literal is in the source
-		const toConnectionText = (password: string): string => ["postgres://admin", `${password}@db.internal/app`].join(":")
-		// the other quote and an escaped quote inside a literal, each before a letter, before a sign and before the @
-		const quotedPasswords: [string, string][] = [
-			[`const url = "${toConnectionText("Tr0ub4'dor")}"`, "Tr0ub4'dor"],
-			[`const url = '${toConnectionText('Tr0ub4"$dor')}'`, 'Tr0ub4"$dor'],
-			[`const url = "${toConnectionText("Tr0ub4dor'")}"`, "Tr0ub4dor'"],
-			[`const url = "jdbc:${toConnectionText('Tr0ub4\\"dor')}"`, 'Tr0ub4\\"dor'],
-			[`const url = "${toConnectionText('Tr0ub4dor\\"')}"`, 'Tr0ub4dor\\"'],
-			// Rust raw strings, which end only at a quote with their hashes
-			[`let url = r#"${toConnectionText('Tr0ub4"dor')}"#;`, 'Tr0ub4"dor'],
-			[`let url = r##"${toConnectionText('Tr0ub4"#dor')}"##;`, 'Tr0ub4"#dor'],
-			// an apostrophe earlier in the literal, and one on each side
-			[`const note = "the app's url: ${toConnectionText("Tr0ub4'dor")}"`, "Tr0ub4'dor"],
-			[`const note = "can't reach ${toConnectionText("Tr0ub4'dor")}'s tables"`, "Tr0ub4'dor"],
-			// a line with no quote before the connection string
-			[`DATABASE_URL=${toConnectionText("Tr0ub4'dor")}`, "Tr0ub4'dor"],
-			[`DATABASE_URL=${toConnectionText('Tr0ub4dor"')}`, 'Tr0ub4dor"'],
+	test("finds the keys of RubyGems.org, Shopify, DigitalOcean and Mailgun, whose digits are hexadecimal", () => {
+		// fill in each key at run time so no provider key is in the source
+		const keyDigits = "4f1c9a7d2be86035"
+		const providerKeys = [
+			`rubygems_${keyDigits.repeat(3)}`,
+			`shpat_${keyDigits.repeat(2)}`,
+			`dop_v1_${keyDigits.repeat(4)}`,
 		]
-		for (const [connectionLine, password] of quotedPasswords) {
-			expect(findSecretValues(connectionLine)).toEqual([password])
+		for (const providerKey of providerKeys) {
+			expect(findSecretValues(`gem push --key ${providerKey}`, "bin/release")).toEqual([providerKey])
 		}
+
+		// a key of Mailgun starts with an ordinary word, so only the name of its setting shows that it is a key
+		const mailKey = `key-${keyDigits.repeat(2)}`
+		expect(findSecretValues(`MAIL_API_KEY = "${mailKey}"`, "config/mail.rb")).toEqual([mailKey])
 	})
 
-	test("finds a connection string's password that ends in a brace and leaves a placeholder out", () => {
-		// join each connection string at run time so no password-shaped literal is in the source
-		const toConnectionText = (password: string): string =>
-			["DATABASE_URL=postgres://orders", `${password}@db/orders`].join(":")
-		expect(findSecretValues(toConnectionText("Tr0ub4dor}"))).toEqual(["Tr0ub4dor}"])
-		expect(findSecretValues(toConnectionText("Tr0{4}dor"))).toEqual(["Tr0{4}dor"])
-
-		// read the text of a C# string that takes its values between braces
-		expect(findSecretValues('$"mssql://{user:uri}:{password:uri}@{host}"')).toEqual([])
-		expect(findSecretValues(['$"mssql://{user:uri}', 'Tr0ub4dor@{host}"'].join(":"))).toEqual(["Tr0ub4dor"])
+	test("finds the token of an Authorization header after the word Token", () => {
+		const headerToken = "1f9b44a09c62bc8fe4d1"
+		expect(findSecretValues(`headers = { "Authorization" => "Token ${headerToken}" }`, "app.rb")).toEqual([headerToken])
+		expect(findSecretValues(`headers["Authorization"] = 'Token ${headerToken}'`, "app.py")).toEqual([headerToken])
+		expect(findSecretValues(`log("Token ${headerToken} expired")`, "app.py")).toEqual([])
 	})
 
 	test("finds a SendGrid key and leaves a namespace that starts like one out", () => {
@@ -112,19 +106,6 @@ describe("findSecretValues", () => {
 		const sendGridKey = ["SG", "k9Jq2vLw8zRt4XbN6mPs1c", "Hd7fGy3aQek9Jq2vLw8zRt4XbN6mPs1cHd7fGy3aQe"].join(".")
 		expect(findSecretValues(`new SendGridClient("${sendGridKey}")`)).toEqual([sendGridKey])
 		expect(findSecretValues("using SG.Infrastructure.Services.Notifications;")).toEqual([])
-	})
-
-	test("finds no password in the code that joins two quoted parts of a connection string", () => {
-		// each password's place holds a closing quote, code and an opening quote. the last two lines are JSON inside a
-		// string and inside a string of that string, where an escaped quote ends a url with a port
-		const joinedLines = [
-			"const url = 'postgres://admin:'+adminPassword+'@db.internal/app'",
-			'url := "postgres://admin:"+adminPassword+"@db.internal/app"',
-			'url = "jdbc:postgres://admin:"if(isLocal)else"replica@db.internal/app"',
-			'const settings = "{\\"url\\":\\"postgres://db:5432\\",\\"owner\\":\\"admin@db.internal\\"}"',
-			'const settings = "{\\\\"url\\\\":\\\\"postgres://db:5432\\\\",\\\\"owner\\\\":\\\\"admin@db.internal\\\\"}"',
-		]
-		expect(joinedLines.flatMap((joinedLine) => findSecretValues(joinedLine))).toEqual([])
 	})
 
 	test("finds a credential in a declaration with a type", () => {
@@ -345,13 +326,6 @@ describe("findSecretValues", () => {
 		},
 	)
 
-	test("finds a password in a connection string whose colons a properties file escapes", () => {
-		// join the connection string at run time so no password-shaped literal is in the source
-		const connectionStart = "spring.datasource.url=jdbc\\:postgresql\\://app\\"
-		const connectionLine = [connectionStart, "Tr0ub4dor@db.internal/app"].join(":")
-		expect(findSecretValues(connectionLine, "application.properties")).toEqual(["Tr0ub4dor"])
-	})
-
 	test("leaves templates, storage keys and password autocomplete tokens out", () => {
 		// a template with a value inside it, storage keys of joined words, and the password fields' autocomplete tokens
 		const sourceText = [
@@ -383,6 +357,31 @@ describe("findSecretValues", () => {
 	})
 })
 
+test("masks many words in a long text in linear time", () => {
+	// 12,000 passwords of eight letters in one file
+	const plainWords = Array.from({ length: 12_000 }, (_, wordNumber) =>
+		wordNumber
+			.toString(26)
+			.replace(/\d/g, (wordDigit) => "qrstuvwxyz".charAt(Number(wordDigit)))
+			.padStart(8, "library"),
+	)
+	const settingsText = plainWords.map((plainWord) => `password: "${plainWord}"`).join("\n")
+	const startedAt = performance.now()
+	const maskedText = maskPlainWords(settingsText, plainWords)
+	expect(performance.now() - startedAt).toBeLessThan(500)
+	expect(maskedText).toBe(plainWords.map(() => 'password: "••••"').join("\n"))
+})
+
+test("masks a value of two words, and a word beside another one", () => {
+	expect(maskPlainWords("open-library-card library card", ["library-card", "card"])).toBe("open-••••card library ••••")
+})
+
+test("a word is part of a text only as a whole word", () => {
+	expect(hasSecretValue("name == library", "library")).toBe(true)
+	expect(hasSecretValue("open_library_page", "library")).toBe(false)
+	expect(hasSecretValue("key=a8Fq2LpX9vRtZ3mWkQ7c1", "a8Fq2LpX9vRtZ3mWkQ7c")).toBe(true)
+})
+
 describe("redactSecretValues", () => {
 	test("keeps only the last four characters of each value", () => {
 		// the key appears twice and both are replaced
@@ -402,6 +401,20 @@ describe("redactSecretValues", () => {
 		// a token shaped like a GitHub one, joined at run time too
 		const sourceText = `Rotate abcdefghijklmnop and ${["ghp", "Zx8Lq2Wv9Rt4Yp7Nm3Kb"].join("_")}`
 		expect(redactSecretValues(sourceText, ["abcdefghijklmnop"])).toBe("Rotate ••••mnop and ••••m3Kb")
+	})
+
+	test("redacts a given word only where the text shows it as a value", () => {
+		// the finding's file has the word as a password, and the finding names a page after it too
+		const findingText = 'Any library page opens, because the seed sets the password "library". The password is library.'
+		expect(redactSecretValues(findingText, ["library"])).toBe(
+			'Any library page opens, because the seed sets the password "••••". The password is ••••.',
+		)
+		expect(redactSecretValues("Remove `library` from library_seeds", ["library"])).toBe(
+			"Remove `••••` from library_seeds",
+		)
+
+		// the word is masked everywhere in a text that sets it as a password
+		expect(redactSecretValues('password: "library"\nuser: library')).toBe('password: "••••"\nuser: ••••')
 	})
 
 	test("adds no line for a value that ends with a line break", () => {

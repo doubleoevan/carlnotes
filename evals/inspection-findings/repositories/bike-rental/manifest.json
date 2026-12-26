@@ -1,0 +1,11 @@
+{
+	"githubRepositoryId": 910081,
+	"githubOwner": "carlnotes-fixtures",
+	"githubName": "bike-rental",
+	"defaultBranch": "main",
+	"homepage": null,
+	"description": "Customers rent bikes at the stations of 30 cities, on Rails",
+	"commitSha": "983d8e65fb0423dd1e5085b37b68202479a2d3df5956601e240d9c298f46e9f1",
+	"releases": [],
+	"contextPages": []
+}

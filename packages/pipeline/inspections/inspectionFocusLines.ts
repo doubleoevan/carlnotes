@@ -1,12 +1,16 @@
 // which lines of a file the focus line of an Inspection Finding can be
 import { COMPONENT_PATH_PATTERN } from "./componentFiles"
 import { isCsharpPath, isPhpPath } from "./inspectionFileRules"
+import { isRubyPath, isRubyTemplate } from "./rubyFilePaths"
 
 // how much of a cited line the patterns below read. a line made to be slow can be as long as its file
 const MAX_CITED_LINE_LENGTH = 2000
 
 // a text in quotes, which can hold a brace or the start of a comment
 const QUOTED_TEXT_PATTERN = /'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"/g
+
+// the Ruby code between two marks of an ERB template
+const ERB_TAG_PATTERN = /<%(?!%).*?(?:%>|$)/g
 
 /**
  * Returns the trimmed text of a line by its number, cut to a length that the patterns read quickly.
@@ -26,13 +30,22 @@ export function isActionableLine(focusLineText: string, filePath: string): boole
 	) {
 		return false
 	}
-	// Keep the existing language-specific declaration filters.
+	// read a line of PHP and of C# by the rules of its language
 	if (isPhpPath(filePath)) {
 		return isActionablePhpLine(focusLineText)
 	}
 	if (isCsharpPath(filePath)) {
 		return isActionableCsharpLine(focusLineText)
 	}
+
+	// read a line of Ruby, and the code between the marks of a template
+	if (isRubyPath(filePath)) {
+		return isActionableRubyLine(focusLineText)
+	}
+	if (isRubyTemplate(filePath)) {
+		return isActionableTemplateLine(focusLineText)
+	}
+
 	// match a declaration with its modifiers up to the start of its body
 	const functionDeclarationPattern =
 		/^(?:(?:export|default|async|public|private|static)\s+)*(?:function|def|func|fn)\s+\w+\s*\([^)]*\)\s*(?:[:{;]|$)\s*$/
@@ -105,4 +118,48 @@ function isActionableCsharpLine(focusLineText: string): boolean {
 		!/^[{}()[\],;]+$/.test(codeText) &&
 		!/^(?:#|\*)/.test(codeText)
 	)
+}
+
+// reject a Ruby line that holds nothing but a comment, delimiters, a word that opens or closes a block, or a declaration
+// with no code of its body. a class that names its parent is code, because the parent can make it a job
+function isActionableRubyLine(focusLineText: string): boolean {
+	// read each text in quotes as an empty one, and leave out a comment after the code and an `end` on the same line
+	const lineWithoutTexts = focusLineText.trim().replace(QUOTED_TEXT_PATTERN, "''")
+	const codeText = lineWithoutTexts
+		.replace(/(?:^|\s)#(?!\{).*$/, "")
+		.replace(/\s*;\s*end$/, "")
+		.trim()
+
+	// match a method up to its body, where a parameter can have a default value, and a module or a class with no parent
+	const methodDeclarationPattern =
+		/^(?:\w+\s+)?def\s+(?:\w+\.)?(?:\w+(?!\w)[?!=]?|[^\w\s(]+)\s*(?:\((?:[^()]|\([^()]*\))*\)?|[^=;(]*)$/
+	const typeDeclarationPattern = /^(?:(?:class|module)\s+[\w:]+|class\s*<<\s*\w+)$/
+
+	// match an attribute, the import of a file and a line of words that hold no code
+	const nameDeclarationPattern = /^(?:attr_(?:accessor|reader|writer)\b.*|require(?:_relative)?[ (]*''\)?)$/
+	const blockWordPattern =
+		/^(?:(?:begin|do|else|end|ensure|module_function|private|protected|public|rescue|then)\b|[{}()[\],;|\s])*$/
+	return (
+		!/^(?:=(?:begin|end)|__END__)\b/.test(codeText) &&
+		![methodDeclarationPattern, typeDeclarationPattern, nameDeclarationPattern, blockWordPattern].some(
+			(declarationPattern) => declarationPattern.test(codeText),
+		)
+	)
+}
+
+// reject a line of a template if its Ruby code is only a comment or a word that closes a block and no element opens
+// beside it. reject a line that only ends a tag too. a line of markup with no Ruby code counts, as on a page of another
+// language
+function isActionableTemplateLine(focusLineText: string): boolean {
+	const erbTags = focusLineText.match(ERB_TAG_PATTERN)
+	if (erbTags) {
+		return (
+			/<[a-z]/i.test(focusLineText.replaceAll(ERB_TAG_PATTERN, "")) ||
+			erbTags.some((erbTag) => isActionableRubyLine(erbTag.replace(/^<%[-=]*|-?%>$/g, "")))
+		)
+	}
+
+	// read the code after the sign that starts a line of Haml or Slim. a slash starts a comment there
+	const [, codeText] = focusLineText.match(/^[-=~&!]+(?!%>)(.*)$/) ?? []
+	return codeText === undefined ? !/^(?:\/|-?%>|$)/.test(focusLineText) : isActionableRubyLine(codeText)
 }

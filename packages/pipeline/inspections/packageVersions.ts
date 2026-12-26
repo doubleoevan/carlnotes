@@ -6,6 +6,7 @@ import { compareComposerVersions, isStableComposerVersion } from "./composerVers
 import { compareMavenVersions, isStableMavenVersion } from "./mavenVersions"
 import { compareNugetVersions, isStableNugetVersion } from "./nugetVersions"
 import { comparePythonVersions, isStablePythonVersion } from "./pythonVersions"
+import { compareGemVersions, isStableGemVersion } from "./rubyGemVersions"
 
 // how an ecosystem orders its versions and tells a release from a pre-release
 type VersionRules = {
@@ -21,6 +22,7 @@ const VERSION_RULES: Record<PackageEcosystem, VersionRules> = {
 	maven: { compareVersions: compareMavenVersions, isStableVersion: isStableMavenVersion },
 	composer: { compareVersions: compareComposerVersions, isStableVersion: isStableComposerVersion },
 	nuget: { compareVersions: compareNugetVersions, isStableVersion: isStableNugetVersion },
+	rubygems: { compareVersions: compareGemVersions, isStableVersion: isStableGemVersion },
 }
 
 // a release with no prerelease: 1.2.3 on npm, and v1.2.3 or v2.0.0+incompatible for a Go module

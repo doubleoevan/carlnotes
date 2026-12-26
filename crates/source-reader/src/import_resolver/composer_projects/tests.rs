@@ -25,7 +25,7 @@ impl TestSelection {
 
     /// Finds the files of a class that a file names.
     fn find_class(&self, from_path: &str, class_name: &str) -> ClassPaths {
-        let project_id = self.composer_projects.find_project(from_path);
+        let project_id = self.composer_projects.linked_projects.find_project(from_path);
         self.composer_projects.find_class(project_id, class_name, |class_path| {
             self.paths.iter().any(|selected_path| selected_path == class_path)
         })
@@ -268,11 +268,17 @@ fn takes_the_nearest_composer_file_above_a_file() {
     );
     let composer_projects = &test_selection.composer_projects;
     assert_eq!(
-        composer_projects.project_folder(composer_projects.find_project("app/Post.php")),
+        composer_projects
+            .linked_projects
+            .root_folder(composer_projects.linked_projects.find_project("app/Post.php")),
         ""
     );
     assert_eq!(
-        composer_projects.project_folder(composer_projects.find_project("modules/blog/src/Post.php")),
+        composer_projects.linked_projects.root_folder(
+            composer_projects
+                .linked_projects
+                .find_project("modules/blog/src/Post.php")
+        ),
         "modules/blog"
     );
     test_selection.assert_classes("app/Http/Home.php", &[("App\\Post", "app/Post.php")]);
@@ -400,7 +406,7 @@ fn reads_a_limited_number_of_requirements() {
 
         // expect `orders` only if the search reads the last requirement before its limit
         let composer_projects = ComposerProjects::read(&composer_files);
-        let seen_projects = composer_projects.list_seen_projects(0);
+        let seen_projects = composer_projects.linked_projects.list_seen_projects(0);
         assert_eq!(
             seen_projects.len(),
             project_count - 1 + usize::from(is_last_requirement_read)
@@ -471,5 +477,8 @@ fn survives_hostile_files() {
         ],
         &[],
     );
-    assert_eq!(cyclic_selection.composer_projects.list_seen_projects(0), [1]);
+    assert_eq!(
+        cyclic_selection.composer_projects.linked_projects.list_seen_projects(0),
+        [1]
+    );
 }

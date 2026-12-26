@@ -1,5 +1,5 @@
-//! Counts the work and the memory that the .NET build files of a snapshot can take together. A limit for each file
-//! alone leaves the sum of thousands of files open.
+//! Counts the work and the memory that the manifests and the settings of a snapshot can take together. A limit for each
+//! file alone leaves the sum of thousands of files open.
 
 /// Counts the bytes of a text that take one step.
 pub const TEXT_BYTES_OF_STEP: usize = 64;

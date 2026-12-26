@@ -1,0 +1,147 @@
+{
+	"modulePaths": null,
+	"plantedFindings": [
+		{
+			"filePath": "app/services/rental_report.rb",
+			"symbolName": "RentalReport.build_rental_rows",
+			"findingType": "nPlusOneQuery",
+			"fixEffort": "small",
+			"fingerprint": "2715ff246948615e833842763284832489a3a42d1363a04825112901be0632a4"
+		},
+		{
+			"filePath": "app/services/station_board.rb",
+			"symbolName": "StationBoard.build_bike_rows",
+			"findingType": "nPlusOneQuery",
+			"fixEffort": "small",
+			"fingerprint": "020f65073fac661d841f801e84f69d6c468febafb6ac6af9e75c5385c387ac68"
+		},
+		{
+			"filePath": "app/services/station_board.rb",
+			"symbolName": "StationBoard.build_repair_rows",
+			"findingType": "nPlusOneQuery",
+			"fixEffort": "medium",
+			"fingerprint": "c73eaa88917dc43d164365afdcf614531ede83c36eb6f430ecfd7bca8f3e8a74",
+			"otherIssueSymbols": [
+				{
+					"filePath": "app/models/station.rb",
+					"symbolName": "Station.count_open_repairs"
+				}
+			]
+		},
+		{
+			"filePath": "app/blueprints/rental_blueprint.rb",
+			"symbolName": "RentalBlueprint",
+			"findingType": "nPlusOneQuery",
+			"fixEffort": "small",
+			"fingerprint": "5a1fa81aabbb9c378813b3c8aae2e4447965c0eb4aaedcdbd391428132821bde",
+			"otherIssueSymbols": [
+				{
+					"filePath": "app/controllers/api/rentals_controller.rb",
+					"symbolName": "RentalsController.index"
+				}
+			]
+		},
+		{
+			"filePath": "app/views/bikes/index.html.erb",
+			"symbolName": "<module>",
+			"findingType": "nPlusOneQuery",
+			"fixEffort": "small",
+			"fingerprint": "f1ab376d39af963368586d0bb6e36e57f60a579c2171d445539e6f4f6ec76501",
+			"otherIssueSymbols": [
+				{
+					"filePath": "app/controllers/bikes_controller.rb",
+					"symbolName": "BikesController.index"
+				}
+			]
+		},
+		{
+			"filePath": "app/models/concerns/rateable.rb",
+			"symbolName": "Rateable.count_stars",
+			"findingType": "unboundedQuery",
+			"fixEffort": "small",
+			"fingerprint": "2e4ff40ce2a8154787c0760bec07082e773dc72161af01faadcc4069fc4f5d91",
+			"otherIssueSymbols": [
+				{
+					"filePath": "app/controllers/tours_controller.rb",
+					"symbolName": "ToursController.index"
+				}
+			]
+		},
+		{
+			"filePath": "app/services/invoice_export.rb",
+			"symbolName": "InvoiceExport.write_paid_invoices",
+			"findingType": "unboundedQuery",
+			"fixEffort": "medium",
+			"fingerprint": "b3844b561cebc1924dd14c4e1d35a81393b74d435a780f2439796d318bad2456",
+			"otherIssueSymbols": [
+				{
+					"filePath": "app/controllers/exports_controller.rb",
+					"symbolName": "ExportsController.invoices"
+				}
+			]
+		},
+		{
+			"filePath": "app/services/vendor/part_prices.rb",
+			"symbolName": "Vendor::PartPrices.refresh_vendors",
+			"findingType": "unboundedFanOut",
+			"fixEffort": "small",
+			"fingerprint": "7be71dfd6ddac3d60a5422b386a53ca470807bf6be67bf9fa846a79f573cb9e0"
+		},
+		{
+			"filePath": "app/controllers/rentals_controller.rb",
+			"symbolName": "RentalsController.finish",
+			"findingType": "synchronousIoOnHotPath",
+			"fixEffort": "small",
+			"fingerprint": "6a16cac84fe5cd71cb94e6e20597850d74cdf7527106a8ea3da66ca71bfff0ca"
+		},
+		{
+			"filePath": "app/controllers/weather_controller.rb",
+			"symbolName": "WeatherController.show",
+			"findingType": "synchronousIoOnHotPath",
+			"fixEffort": "small",
+			"fingerprint": "17ea0173f163d6a69f2f58419d01a8d7fde519d38aa79c169b8baf019bd3ccbc"
+		}
+	],
+	"cleanSymbols": [
+		{
+			"filePath": "app/services/rental_report.rb",
+			"symbolName": "RentalReport.build_return_rows"
+		},
+		{
+			"filePath": "app/services/station_board.rb",
+			"symbolName": "StationBoard.build_dock_rows"
+		},
+		{
+			"filePath": "app/blueprints/bike_blueprint.rb",
+			"symbolName": "BikeBlueprint"
+		},
+		{
+			"filePath": "app/views/rentals/index.html.erb",
+			"symbolName": "<module>"
+		},
+		{
+			"filePath": "app/models/concerns/rateable.rb",
+			"symbolName": "Rateable.list_latest_ratings"
+		},
+		{
+			"filePath": "app/services/invoice_export.rb",
+			"symbolName": "InvoiceExport.write_paid_page"
+		},
+		{
+			"filePath": "app/services/invoice_export.rb",
+			"symbolName": "InvoiceExport.write_archive"
+		},
+		{
+			"filePath": "app/services/vendor/part_prices.rb",
+			"symbolName": "Vendor::PartPrices.refresh_main_vendors"
+		},
+		{
+			"filePath": "app/jobs/notify_workshop_job.rb",
+			"symbolName": "NotifyWorkshopJob.perform"
+		},
+		{
+			"filePath": "app/controllers/weather_controller.rb",
+			"symbolName": "WeatherController.preview"
+		}
+	]
+}

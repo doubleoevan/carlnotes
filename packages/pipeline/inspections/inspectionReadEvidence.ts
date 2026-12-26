@@ -7,7 +7,7 @@ import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
 import { readInspectionAliasIdentity } from "@carlnotes/models/inspectionModelAliases"
 import { providerContext } from "@carlnotes/server/inspectionInventory"
 import { eq, sql } from "drizzle-orm"
-import { isAdditionalPolicyPath } from "./inspectableFiles"
+import { isAdditionalPolicyPath } from "./inspectionKindFiles"
 import { decideInspectionRead } from "./inspectionReadDecision"
 import { expandPerformanceReadPaths, expandSecurityReadPaths } from "./inspectionReadDependencies"
 import {

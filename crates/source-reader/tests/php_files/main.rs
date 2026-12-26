@@ -4,6 +4,8 @@
 mod projects;
 #[path = "../common/file_reads.rs"]
 mod support;
+#[path = "../common/thread_reads.rs"]
+mod thread_reads;
 #[path = "../common/timed_reads.rs"]
 mod timed_reads;
 
@@ -11,6 +13,7 @@ mod timed_reads;
 mod autoload;
 mod facades;
 mod includes;
+mod linking_threads;
 mod names;
 mod typing;
 

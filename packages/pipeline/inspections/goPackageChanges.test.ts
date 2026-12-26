@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test"
 import { type StubGoModule, stubGoModuleProxy, toGoSum } from "./goModuleTestFixtures"
-import { files as npmFiles } from "./packageChangeTestFixtures"
+import { files as npmFiles, npmLockRow } from "./packageChangeTestFixtures"
 import { readPackageReport } from "./packageReportTestFixtures"
 
 const AS_OF = new Date("2026-12-01")
@@ -136,9 +136,7 @@ test("a retracted release that no file calls cites its line in go.mod", async ()
 
 test("one report holds both ecosystems, and a proxy that stays down costs only the Go modules", async () => {
 	const snapshotFiles = new Map([...goFiles, ...npmFiles])
-	const metadata: [string, string][] = [
-		["package-lock.json", JSON.stringify({ packages: { "node_modules/pages": { version: "1.0.0" } } })],
-	]
+	const metadata = [npmLockRow]
 	const goModuleProxyStub = stubGoModuleProxy({ modules, repositories })
 	const mixedReport = await readReport({ snapshotFiles, metadata })
 	goModuleProxyStub.restoreFetch()

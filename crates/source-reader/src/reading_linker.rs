@@ -1,14 +1,17 @@
-//! Link framework calls and cross-file PHP, C#, Java and Kotlin references after parsing.
+//! Link framework calls and cross-file PHP, Ruby, C#, Java and Kotlin references after parsing.
 
 use crate::csharp_syntax::csharp_file_reader::CSharpFileReader;
 use crate::file_reading::FileReading;
 use crate::import_resolver::composer_projects::ComposerProjects;
 use crate::import_resolver::dotnet_projects::DotnetProjects;
+use crate::import_resolver::ruby_projects::RubyProjects;
 use crate::import_resolver::workspace_builds::WorkspaceBuilds;
 use crate::jvm_syntax::rule_files::JvmRuleFiles;
 use crate::name_table::SharedNames;
+use crate::packed_readings::PackedReadings;
 use crate::php_syntax::php_file_reader::PhpFileReader;
 use crate::repository_map::typed_references::{LinkedPlatform, TypedLinkInput, add_typed_references};
+use crate::ruby_syntax::ruby_file_reader::RubyFileReader;
 
 /// Holds what the links read. The rest of the file reader is dropped first to free its memory, because a link holds
 /// the declarations of every file.
@@ -17,6 +20,10 @@ pub struct ReadingLinker {
     pub php_file_reader: PhpFileReader,
     /// Holds the Composer projects.
     pub composer_projects: ComposerProjects,
+    /// Holds what the Ruby files and their templates share.
+    pub ruby_file_reader: RubyFileReader,
+    /// Holds the Ruby projects.
+    pub ruby_projects: RubyProjects,
     /// Holds what the C# files share.
     pub csharp_file_reader: CSharpFileReader,
     /// Holds the .NET projects with their usings.
@@ -32,20 +39,38 @@ pub struct ReadingLinker {
 }
 
 impl ReadingLinker {
-    /// Links the component, PHP, C# and JVM files. Returns the indexes of the readings whose link failed.
-    pub fn link_readings(self, request_paths: &[String], file_readings: &mut [Box<FileReading>]) -> Vec<usize> {
+    /// Links the component files, whose readings are not packed, and then the PHP, Ruby, C# and JVM files, whose
+    /// readings are. The PHP and the Ruby files are linked on several threads. Returns the indexes of the packed
+    /// readings whose link failed.
+    pub fn link_readings(
+        self,
+        request_paths: &[String],
+        thread_count: usize,
+        file_readings: &mut [Box<FileReading>],
+        packed_readings: &mut PackedReadings,
+    ) -> Vec<usize> {
         crate::component_syntax::framework_links::link_framework_files(file_readings);
         crate::component_syntax::page_requests::link_requests(file_readings);
         let mut failed_indexes =
             self.php_file_reader
-                .add_references(request_paths, &self.composer_projects, file_readings);
+                .add_references(request_paths, &self.composer_projects, thread_count, packed_readings);
 
-        // free the memory of the PHP link before the next link starts
+        // free the memory of the PHP link before the Ruby link starts
         drop(self.php_file_reader);
         drop(self.composer_projects);
+
+        // link the Ruby files, and free the memory of their link too
+        let failed_ruby_indexes =
+            self.ruby_file_reader
+                .add_references(request_paths, &self.ruby_projects, thread_count, packed_readings);
+        failed_indexes.extend(failed_ruby_indexes);
+        drop(self.ruby_file_reader);
+        drop(self.ruby_projects);
+
+        // link the C# files
         let failed_csharp_indexes =
             self.csharp_file_reader
-                .add_references(request_paths, &self.dotnet_projects, file_readings);
+                .add_references(request_paths, &self.dotnet_projects, packed_readings);
         failed_indexes.extend(failed_csharp_indexes);
 
         // link the Java and Kotlin files last
@@ -58,7 +83,7 @@ impl ReadingLinker {
             workspace_builds: &self.jvm_workspace_builds,
             should_read_packages: self.should_read_packages,
         };
-        failed_indexes.extend(add_typed_references(jvm_link, file_readings));
+        failed_indexes.extend(add_typed_references(jvm_link, packed_readings));
         failed_indexes
     }
 }

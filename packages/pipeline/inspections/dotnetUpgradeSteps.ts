@@ -2,15 +2,14 @@
 // the release needs at a later version and the commands to run
 import type { InspectionPackageChange } from "@carlnotes/contracts/inspectionPackageChanges"
 import { toDotnetFramework } from "./dotnetFrameworks"
-import { toCodeLabel, toFolderLabel } from "./fixPromptLabels"
+import { toCodeLabel, toFolderLabel, toListLabel } from "./fixPromptLabels"
 import { findNugetDependencyGroup, type NugetDependencyGroup } from "./nugetDependencyGroups"
 import { compareNugetVersions, toLowestNugetVersion } from "./nugetVersions"
 import type { PackageDependency } from "./packageDependencies"
 
-// how many lines or packages one step names, and how long a list of them gets. a hundred projects of a solution can
-// declare one package, and a Fix Prompt has 1,000 characters. a package that has to move with the release lists fewer
-// lines, because a search for its name finds the rest
-const MAX_LISTED_ITEMS = 5
+// how long a list of lines or packages gets. a hundred projects of a solution can declare one package, and a Fix Prompt
+// has 1,000 characters. a package that has to move with the release lists fewer lines, because a search for its name
+// finds the rest
 const MAX_NEEDED_PACKAGE_LINES = 2
 const MAX_LINE_LIST_LENGTH = 240
 const MAX_PACKAGE_LIST_LENGTH = 400
@@ -57,28 +56,6 @@ const PACKAGES_CONFIG_LINE_PATTERN = /(?:^`|\/)packages\.config:\d+`$/i
 
 function toLineLabel({ declarationPath, declarationLine }: PackageDependency): string {
 	return toCodeLabel(`${declarationPath}:${declarationLine}`)
-}
-
-type ListLabelOptions = { maxItems?: number; maxLength?: number }
-
-// name the first items of a list and how many more there are. the first item always stands there
-function toListLabel(
-	itemLabels: string[],
-	{ maxItems = MAX_LISTED_ITEMS, maxLength = Number.POSITIVE_INFINITY }: ListLabelOptions = {},
-): string {
-	let listLength = 0
-	const listedLabels = itemLabels.slice(0, maxItems).filter((itemLabel, itemIndex) => {
-		listLength += itemLabel.length
-		return itemIndex === 0 || listLength <= maxLength
-	})
-
-	// count the items that have no room
-	const otherItemCount = itemLabels.length - listedLabels.length
-	if (otherItemCount > 0) {
-		return `${listedLabels.join(", ")} and ${otherItemCount} more`
-	}
-	const lastLabel = listedLabels.pop()
-	return listedLabels.length ? `${listedLabels.join(", ")} and ${lastLabel}` : `${lastLabel}`
 }
 
 // the line of a property or of a central file can set the version of several projects. a project that keeps the older

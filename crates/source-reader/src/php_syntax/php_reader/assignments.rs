@@ -3,10 +3,10 @@
 use tree_sitter::Node;
 
 use super::{ChildReading, OpenNode, PhpReader};
-use crate::php_syntax::facts::{CONSTANT_EXPRESSION, FactId, NO_FACT, PhpExpression, UNKNOWN_EXPRESSION};
 use crate::php_syntax::node_kinds::{PHP_FIELDS, PhpKind, to_field, to_php_kind};
 use crate::php_syntax::written_names::is_method_name;
 use crate::syntax_tree::{SyntaxWalk, WalkStep, list_syntax_children};
+use crate::untyped_languages::facts::{CONSTANT_EXPRESSION, Expression, FactId, NO_FACT, UNKNOWN_EXPRESSION};
 
 /// Lists the methods that return what a request holds, as a list with a name for each value.
 const REQUEST_LIST_METHODS: [&str; 9] = [
@@ -92,7 +92,7 @@ impl<'source, 'tree> PhpReader<'source, 'tree> {
             // choose between both sides. the right one counts only if the left one has no value
             "??" => {
                 let choice_values = [self.child_value(left_child), self.child_value(right_child)];
-                Some(self.add_choice(&choice_values))
+                Some(self.fact_builder.add_choice(&choice_values))
             }
             "+" => Some(self.read_sum(left_child, right_child)),
 
@@ -105,13 +105,16 @@ impl<'source, 'tree> PhpReader<'source, 'tree> {
                 let has_number = read_operands.iter().any(|(operand_kind, operand_value)| {
                     let is_flag = matches!(
                         file_facts.expression(*operand_value),
-                        PhpExpression::Constant
-                            | PhpExpression::ConstantName { .. }
-                            | PhpExpression::ClassConstant { .. }
+                        Expression::Constant | Expression::ConstantName { .. } | Expression::ClassConstant { .. }
                     );
                     *operand_kind == PhpKind::Number || is_flag
                 });
-                (!has_number).then(|| self.add_choice(&read_operands.map(|(_, operand_value)| operand_value)))
+
+                // choose between both sides if none is a number
+                (!has_number).then(|| {
+                    self.fact_builder
+                        .add_choice(&read_operands.map(|(_, operand_value)| operand_value))
+                })
             }
             _ => None,
         }
@@ -123,7 +126,7 @@ impl<'source, 'tree> PhpReader<'source, 'tree> {
         let is_array = |operand_value: &FactId| {
             matches!(
                 self.fact_builder.file_facts.expression(*operand_value),
-                PhpExpression::Array(_)
+                Expression::Array(_)
             )
         };
 
@@ -144,14 +147,15 @@ impl<'source, 'tree> PhpReader<'source, 'tree> {
 
         // spread both lists into a new one
         let [left_items, right_items] =
-            operand_values.map(|list_value| self.fact_builder.share_expression(PhpExpression::Spread(list_value)));
-        self.add_array(&[UNKNOWN_EXPRESSION, left_items, UNKNOWN_EXPRESSION, right_items])
+            operand_values.map(|list_value| self.fact_builder.share_expression(Expression::Spread(list_value)));
+        self.fact_builder
+            .add_array(&[UNKNOWN_EXPRESSION, left_items, UNKNOWN_EXPRESSION, right_items])
     }
 
     /// Says whether a value is a call such as `$request->all()`.
     fn returns_request_list(&self, list_value: FactId) -> bool {
         match self.fact_builder.file_facts.expression(list_value) {
-            PhpExpression::Call { method_name, .. } => {
+            Expression::Call { method_name, .. } => {
                 is_method_name(self.fact_builder.name_text(method_name), &REQUEST_LIST_METHODS)
             }
             _ => false,
@@ -193,7 +197,11 @@ impl<'source, 'tree> PhpReader<'source, 'tree> {
 
     /// Gives every part of a list such as `[$first, [$this->second]]` one value of the assigned list.
     fn assign_pattern(&mut self, pattern_node: Node<'tree>, assigned_list: FactId) {
-        let element_value = self.add_value_part(PhpExpression::Element(assigned_list), assigned_list);
+        let element_value = self
+            .fact_builder
+            .add_value_part(Expression::Element(assigned_list), assigned_list);
+
+        // go through each part of the pattern
         let mut syntax_walk = SyntaxWalk::new(pattern_node);
         while let Some(walk_step) = syntax_walk.next() {
             let WalkStep::Enter(syntax_node) = walk_step else {
@@ -215,7 +223,7 @@ impl<'source, 'tree> PhpReader<'source, 'tree> {
     /// Gives a variable its value.
     fn assign_variable(&mut self, variable_name: &'source str, assigned_value: FactId) {
         let doc_comment_type = self.scoped_variables.doc_comment_type(variable_name);
-        let variable_value = self.join_declared_type(doc_comment_type, assigned_value);
+        let variable_value = self.fact_builder.join_declared_type(doc_comment_type, assigned_value);
         self.scoped_variables.set_variable(variable_name, variable_value);
     }
 
@@ -270,10 +278,10 @@ impl<'source, 'tree> PhpReader<'source, 'tree> {
         // leave out a fixed value, because no visitor can choose it
         let is_fixed_value = matches!(
             self.fact_builder.file_facts.expression(given_value),
-            PhpExpression::Constant
-                | PhpExpression::Text(_)
-                | PhpExpression::ConstantName { .. }
-                | PhpExpression::ClassConstant { .. }
+            Expression::Constant
+                | Expression::Text(_)
+                | Expression::ConstantName { .. }
+                | Expression::ClassConstant { .. }
         );
         if is_fixed_value {
             return;
@@ -285,31 +293,6 @@ impl<'source, 'tree> PhpReader<'source, 'tree> {
             let owner_type = self.current_type();
             self.fact_builder.mark_set_on_other_object(owner_type, property_name);
         }
-    }
-
-    /// Closes the innermost block. The block may not have run, so each variable that it assigned holds its value from
-    /// before the block or its last value in it.
-    pub(super) fn close_block(&mut self) {
-        for (variable_name, last_value) in self.scoped_variables.close_block() {
-            self.join_last_value(variable_name, last_value);
-        }
-    }
-
-    /// Gives a variable the value from before some code or the last one in it, because the code may not have run.
-    pub(super) fn join_last_value(&mut self, variable_name: &'source str, last_value: FactId) {
-        let earlier_value = self.scoped_variables.find_variable(variable_name).unwrap_or(last_value);
-        let is_appended_list = matches!(
-            self.fact_builder.file_facts.expression(last_value),
-            PhpExpression::AppendedList { earlier_list, .. } if earlier_list == earlier_value
-        );
-
-        // keep both values. a list that the code adds to already holds the list from before the code
-        let variable_value = if is_appended_list {
-            last_value
-        } else {
-            self.add_choice(&[earlier_value, last_value])
-        };
-        self.scoped_variables.set_variable(variable_name, variable_value);
     }
 
     /// Reads what the call of a function leaves in the variable or the property that it gets by reference.
@@ -347,14 +330,18 @@ impl<'source, 'tree> PhpReader<'source, 'tree> {
         let earlier_value = is_variable
             .then(|| self.scoped_variables.find_variable(self.to_variable_name(target_node)))
             .flatten();
-        let written_value = self.add_choice(&[earlier_value.unwrap_or(UNKNOWN_EXPRESSION), UNKNOWN_EXPRESSION]);
+
+        // keep the earlier value as one of two
+        let written_value = self
+            .fact_builder
+            .add_choice(&[earlier_value.unwrap_or(UNKNOWN_EXPRESSION), UNKNOWN_EXPRESSION]);
         self.assign_value(target_node, written_value);
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use crate::php_syntax::described_facts::read_facts;
+    use crate::php_syntax::php_reader::tests::read_facts;
 
     #[test]
     fn follows_every_way_to_change_a_list() {

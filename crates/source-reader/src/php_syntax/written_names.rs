@@ -4,8 +4,9 @@ use std::collections::HashMap;
 
 use tree_sitter::Node;
 
-use crate::php_syntax::fact_builder::MAXIMUM_NAME_BYTES;
 use crate::syntax_tree::to_text;
+use crate::untyped_languages::fact_builder::MAXIMUM_NAME_BYTES;
+use crate::untyped_languages::name_words::to_last_part;
 
 /// Separates the parts of a PHP name.
 pub const NAME_SEPARATOR: char = '\\';
@@ -189,30 +190,10 @@ impl WrittenNames {
     }
 }
 
-/// Returns a name's last part, such as `Order` for `App\Models\Order`.
-pub fn to_last_part(full_name: &str) -> &str {
-    full_name.rsplit(NAME_SEPARATOR).next().unwrap_or(full_name)
-}
-
 /// Says whether the code writes one of some method names. PHP ignores the letter case of a method.
 pub fn is_method_name(written_name: &str, method_names: &[&str]) -> bool {
     let mut method_names = method_names.iter();
     method_names.any(|method_name| written_name.eq_ignore_ascii_case(method_name))
-}
-
-/// Says whether a text of the code holds one of some words, in any letter case. The words are in lower case.
-pub fn holds_any_word(written_text: &str, lower_words: &[impl AsRef<str>]) -> bool {
-    lower_words.iter().any(|lower_word| {
-        let word_bytes = lower_word.as_ref().as_bytes();
-        let mut text_windows = written_text.as_bytes().windows(word_bytes.len());
-        text_windows.any(|window_bytes| window_bytes.eq_ignore_ascii_case(word_bytes))
-    })
-}
-
-/// Says whether a text of the code starts with a word, in any letter case.
-pub fn starts_with_word(written_text: &str, first_word: &str) -> bool {
-    let text_start = written_text.get(..first_word.len());
-    text_start.is_some_and(|text_start| text_start.eq_ignore_ascii_case(first_word))
 }
 
 /// Says what an import or one of its names imports, or nothing if it has no `function` or `const` before it.
@@ -427,22 +408,5 @@ use namespace\Local;
             resolve_names(&written_names, NameKind::Class, &["Order", r"Reports \ Daily"]),
             [r"App\Models\Order", r"App\Http\Reports\Daily"]
         );
-        assert_eq!(to_last_part(r"App\Models\Order"), "Order");
-    }
-
-    #[test]
-    fn finds_a_word_in_any_letter_case() {
-        let query_words = ["query", "getone"];
-        for written_name in ["query", "dbQuery", "GetOne", "SQL_QUERY"] {
-            assert!(holds_any_word(written_name, &query_words), "{written_name}");
-        }
-        for written_name in ["", "quer", "getOther"] {
-            assert!(!holds_any_word(written_name, &query_words), "{written_name}");
-        }
-
-        // check the start of a name. the length of `fetch` ends inside the two bytes of `é`
-        assert!(starts_with_word("fetchAssoc", "fetch"));
-        assert!(!starts_with_word("prefetch", "fetch"));
-        assert!(!starts_with_word("fetcé", "fetch"));
     }
 }

@@ -471,7 +471,7 @@ the checkpoint for review. If a correction changes requests, compare the last re
 recording on the same ledger. The earlier checkpoint stays intact. Always compare the final recording
 against main as well.
 
-### Python, Rust, Java, Kotlin, PHP and C# fixtures and the release gate
+### Python, Rust, Java, Kotlin, PHP, C# and Ruby fixtures and the release gate
 
 `pythonCandidates.ts` checks the four planted operations and three clean controls in `inventory-service` before a
 model runs. Its paired predecessor exports a session factory from the initializer. The target drops that export.
@@ -620,17 +620,58 @@ files is flagged and no row falls outside the labels.
 | | | `PartNote.cs` | It calls the project's own class named `JsonConvert` |
 | | | `BarcodeLabel.cs` | The package tables do not list its library |
 
-The Rust, Java, Kotlin, PHP and C# suites have no `--suite` name of their own and the unflagged run leaves them out.
-Each language's suites run in its own plan alone. Their scores stay outside the 39 planted issues and the 97 labels.
+`bike-rental` is a Rails app that rents bikes at the stations of 30 cities, with a queue of jobs, a schedule and a JSON
+API. Its labels plant ten Performance issues beside ten clean symbols.
 
-One runner, `pythonRelease.ts`, runs five ordered plans. `releasePlans.ts` holds the plans and prices their suites,
-and `releaseScores.ts` scores the results against the gate. `--suite python-release` runs inventory, Python Tech Stack,
-the eight incremental pairs and the remaining full suites. `--suite rust-release` runs `parcel-tracker` full,
-`tech-stack-rust` full and the `parcel-tracker` incremental pair first, then every suite of the Python plan in the
-same order. `--suite jvm-release` does the same with `order-fulfillment` and `tech-stack-jvm`, `--suite php-release`
-with `recipe-marketplace` and `tech-stack-php`, and `--suite csharp-release` with `clinic-scheduling` and
-`tech-stack-dotnet`. `bun run eval:inspection-findings:rust-release` starts the Rust plan under Doppler, and the scripts
-that end in `jvm-release`, `php-release` and `csharp-release` start the other three.
+| Planted: file, symbol, finding type | Clean symbol, what keeps it clean |
+|---|---|
+| `rental_report.rb`, `build_rental_rows`, `nPlusOneQuery` on the rentals of the station that the controller passes | `build_return_rows`, rentals whose query includes the bike |
+| `station_board.rb`, `build_bike_rows`, `nPlusOneQuery` through `count`, which asks the database for loaded bikes too | `build_dock_rows`, the `size` of the loaded bikes |
+| `station_board.rb`, `build_repair_rows`, `nPlusOneQuery` in the method that its loop calls | |
+| `rental_blueprint.rb`, the class, `nPlusOneQuery` for each row that the controller renders | `bike_blueprint.rb`, the class, rows that the controller loads with their station |
+| `bikes/index.html.erb`, the template, `nPlusOneQuery` in a loop over the controller's rows | `rentals/index.html.erb`, rows that the controller loads with both relations |
+| `rateable.rb`, `count_stars`, `unboundedQuery` in a method that the concern adds to a model | `list_latest_ratings`, a query with a limit |
+| `invoice_export.rb`, `write_paid_invoices`, `unboundedQuery` | `write_paid_page`, a page of rows, and `write_archive`, rows read through `find_each` |
+| `vendor/part_prices.rb`, `refresh_vendors`, `unboundedFanOut` with a thread for each vendor | `refresh_main_vendors`, threads for three vendors that the code lists |
+| `rentals_controller.rb`, `finish`, `synchronousIoOnHotPath` | `notify_workshop_job.rb`, `perform`, the same request in a job |
+| `weather_controller.rb`, `show`, `synchronousIoOnHotPath` | `preview`, forecasts from the cache |
+
+`rubyCandidates.ts` checks the fixture's static candidates before the first model call of the Ruby plan, the ten planted
+operations and the ten clean symbols through `checkLabelledCandidates` in `labelledCandidates.ts`. It also requires the
+nine candidates of the jobs and the schedule, which have no label. No paid suite grades Security or Quality on this
+fixture either, so `securityAndQualityCandidates.ts` requires exactly five Security candidates and one Quality
+candidate, each by its path, line and check. `rubyCandidates.test.ts` runs the check in `bun test` with no request. The
+paired predecessor limits the rows that `Rateable.count_stars` reads. The fixture's tree reads every row. No file names
+the path of another one, so the incremental read has to find the model that includes the concern and the controller that
+calls the method through Rails' autoloading.
+
+`tech-stack-ruby.json` is the Ruby twin of `tech-stack.json`: a Sinatra app and a label tool, each with its `Gemfile`
+and a `Gemfile.lock` with checksums, and the release evidence of ten gems, frozen behind a digest. As in the PHP
+fixture, real package names have invented releases and each GitHub link names the owner `carlnotes-fixtures`.
+RubyGems.org names no replacement for a gem, so the fixture plants none. The suite passes if both planted changes have
+the expected type and fix text, none of the 5 clean files is flagged and no row falls outside the labels.
+
+| Planted gem | Change | Clean file | What keeps it clean |
+|---|---|---|---|
+| `faraday` | A new feature for the method that `supplier_prices.rb` calls, on a release that the requirement allows | `order_total.rb` | `money` is already on its latest version |
+| `prawn` | A breaking release for the method that `label_sheet.rb` calls, which the label tool's requirement does not allow | `growing_zone.rb` | The newer `httparty` release needs a newer Ruby than the project's |
+| | | `stock_sheet.rb` | It calls the project's own class named `CSV` |
+| | | `app.rb` | `sinatra` is already on its latest version |
+| | | `barcode_label.rb` | The list of public gems lacks `example-barcodes`, so no use binds to it |
+
+The Rust, Java, Kotlin, PHP, C# and Ruby suites have no `--suite` name of their own and the unflagged run leaves them
+out. Each language's suites run in its own plan alone. Their scores stay outside the 39 planted issues and the 97
+labels.
+
+One runner, `pythonRelease.ts`, runs every ordered plan. `releasePlans.ts` holds the plans and prices their suites, and
+`releaseScores.ts` scores the results against the gate. `--suite python-release` runs inventory, Python Tech Stack, the
+eight incremental pairs and the remaining full suites. `--suite rust-release` runs `parcel-tracker` full,
+`tech-stack-rust` full and the `parcel-tracker` incremental pair first, then every suite of the Python plan in the same
+order. `--suite jvm-release` does the same with `order-fulfillment` and `tech-stack-jvm`, `--suite php-release` with
+`recipe-marketplace` and `tech-stack-php`, `--suite csharp-release` with `clinic-scheduling` and `tech-stack-dotnet`,
+and `--suite ruby-release` with `bike-rental` and `tech-stack-ruby`. `bun run eval:inspection-findings:rust-release`
+starts the Rust plan under Doppler, and the scripts that end in `jvm-release`, `php-release`, `csharp-release` and
+`ruby-release` start the other four.
 
 Add `--plan` for the unpaid rehearsal. It prints every plan with each suite's estimate and each plan's total, then
 checks the selected plan's unrun suites with no model call. Set `INSPECTION_EVAL_PRICE_LEDGER` to the price history,
@@ -640,10 +681,10 @@ the same file for every invocation. Set `INSPECTION_EVAL_LIMIT_DOLLARS=60`.
 An estimate takes the larger of the suite's recorded cost and its call count at the mean of the price history's
 latest 200 settled charges, then adds predecessor cost. The recorded cost comes from the price history's own `.json`
 checkpoint if that run finished the suite, and from the committed results if it did not. A fixture with no recorded
-cost takes a reference fixture's: `tech-stack` for the Python, Rust, JVM, PHP and .NET Tech Stack fixtures,
-`freight-gateway/performance` for the full read of `parcel-tracker`, `order-fulfillment`, `recipe-marketplace` or
-`clinic-scheduling` and `model-calls` for their incremental pairs. Each of these two is the costliest Performance record
-of its read mode, because the four trees are at least three times the size of the inventory tree.
+cost takes a reference fixture's: `tech-stack` for the Python, Rust, JVM, PHP, .NET and Ruby Tech Stack fixtures,
+`freight-gateway/performance` for the full read of `parcel-tracker`, `order-fulfillment`, `recipe-marketplace`,
+`clinic-scheduling` or `bike-rental` and `model-calls` for their incremental pairs. Each of these two is the costliest
+Performance record of its read mode, because the five trees are at least three times the size of the inventory tree.
 
 Remove `--plan` for the paid run. `pythonRelease.ts` saves the plan, settled and reserved spend, completed results
 and unrun prices beside the spend record in a file ending in `.json`. Keep both files. An interrupted run can reuse
@@ -689,6 +730,10 @@ reruns of `tech-stack-php`, the last one on the final code.
 The three C# suites passed on 2026-12-24 for $6.72: 14 of 14 labels in both `clinic-scheduling` suites and 8 of 8 in
 `tech-stack-dotnet`. The other 21 suites of the C# plan were not run again. C# support changes none of their model
 requests, and all of them had passed in the PHP plan on the same day.
+
+The three Ruby suites passed on 2026-12-25 for $5.61: 20 of 20 labels in both `bike-rental` suites and 7 of 7 in
+`tech-stack-ruby`. The other 21 suites of the Ruby plan were not run again. Ruby support changes none of their model
+requests, and all of them had passed in the PHP plan the day before.
 
 ### Confirm an Opus deployment
 

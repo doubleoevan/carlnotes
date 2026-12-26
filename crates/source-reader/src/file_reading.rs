@@ -8,7 +8,30 @@ use crate::read_result::{PackageManifest, SourceCandidate, SourceFile, to_calls_
 use crate::repository_map::go_file_names::GoFileNames;
 use crate::rust_syntax::file_links::RustLinks;
 use crate::shared_text::TextPool;
-use crate::typed_languages::facts::FactId;
+
+/// Names the files that one link connects to each other once every file is read.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LinkGroup {
+    /// Marks the Java and Kotlin files.
+    Jvm,
+    /// Marks the PHP files and their templates.
+    Php,
+    /// Marks the C# files.
+    CSharp,
+    /// Marks the pages that name C# types. Their facts are the names.
+    CSharpPage,
+    /// Marks the Ruby files and their templates.
+    Ruby,
+}
+
+/// Holds what links a file to other files once every file is read.
+#[derive(Debug)]
+pub struct LinkFacts {
+    /// Says which link reads the facts.
+    pub link_group: LinkGroup,
+    /// Holds the facts in one run of bytes.
+    pub packed_facts: Box<[u8]>,
+}
 
 /// Holds what one file says.
 #[derive(Debug, Default)]
@@ -27,19 +50,13 @@ pub struct FileReading {
     pub go_names: Option<Box<GoFileNames>>,
     /// Holds what links a Rust file to the other files of its batch.
     pub rust_links: Option<Box<RustLinks>>,
-    /// Holds a Java or Kotlin file's packed facts. The facts link the file to other files once every file is read.
-    pub jvm_facts: Option<Box<[u8]>>,
-    /// Holds the packed facts of a PHP file or a template, which link the file the same way.
-    pub php_facts: Option<Box<[u8]>>,
-    /// Holds a C# file's packed facts, which link the file the same way.
-    pub csharp_facts: Option<Box<[u8]>>,
-    /// Lists the names of the C# types that a page names, or nothing for any other file.
-    pub page_type_names: Option<Box<[FactId]>>,
+    /// Holds what links a Java, Kotlin, PHP, C# or Ruby file, a template or a page to other files.
+    pub link_facts: Option<LinkFacts>,
     /// Marks a file of another part of a split read. The link takes its declared names and the read returns nothing of
     /// it.
     pub has_declared_names_only: bool,
     /// Holds the file's own declarations if it is a manifest.
-    pub package_manifest: Option<Box<PackageManifest>>,
+    pub package_manifest: Option<Arc<PackageManifest>>,
 }
 
 /// Holds an operation that a rule of the Python or the Rust walker matched.
@@ -57,6 +74,14 @@ pub struct OperationCandidateOptions<'text> {
 }
 
 impl FileReading {
+    /// Keeps what links the file to other files.
+    pub fn keep_packed_facts(&mut self, link_group: LinkGroup, packed_facts: Box<[u8]>) {
+        self.link_facts = Some(LinkFacts {
+            link_group,
+            packed_facts,
+        });
+    }
+
     /// Lists a candidate for an operation of the walked file, and the operation's line as the signal of its subject.
     pub fn add_operation_candidate(&mut self, options: &OperationCandidateOptions<'_>) {
         match options.subject {
@@ -80,7 +105,7 @@ impl FileReading {
 
     /// Ends the walk of a file: counts the calls on each call site's line and puts the file's lists in order.
     pub fn finish_walk(&mut self, call_counts: &HashMap<usize, usize>) {
-        for call_site in &mut self.call_sites.package_call_sites {
+        for call_site in &mut self.call_sites.package_call_sites.unpacked_rows {
             call_site.calls_on_line = to_calls_on_line(call_counts, call_site.line);
         }
 
@@ -122,8 +147,9 @@ impl FileReading {
         }
 
         // share the texts of the file's package call sites
-        self.call_sites.package_call_sites.shrink_to_fit();
-        for package_call_site in &mut self.call_sites.package_call_sites {
+        let open_call_sites = &mut self.call_sites.package_call_sites.unpacked_rows;
+        open_call_sites.shrink_to_fit();
+        for package_call_site in open_call_sites {
             package_call_site.share_texts(text_pool);
         }
 

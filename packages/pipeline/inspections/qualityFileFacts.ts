@@ -13,6 +13,7 @@ import type { InspectionSourceRead } from "./inspectionSourceRead"
 import { SCRIPT_PATH_PATTERN } from "./inspectionStaticChecks"
 import { packageLockfileNames } from "./packageLockfiles"
 import { isJvmPath, isPythonPackageFile, isRustPath } from "./packageManifestPaths"
+import { isRubyPath } from "./rubyFilePaths"
 import { isTraceableRustPackage, type RustPackageMaps, readRustPackageFacts } from "./rustPackageFacts"
 import type { SnapshotFileSource } from "./snapshotStream"
 
@@ -131,11 +132,11 @@ function recordComponentLoader(
 }
 
 /**
- * Checks whether a path names a Java, Kotlin, PHP or C# file. These languages load a class by its name, so a framework
- * can use a class that no selected file imports.
+ * Checks whether a path names a Java, Kotlin, PHP, C# or Ruby file. These languages load a class by its name, so a
+ * framework can use a class that no selected file imports.
  */
 export function isLoadedByClassName(filePath: string): boolean {
-	return isJvmPath(filePath) || isPhpPath(filePath) || isCsharpPath(filePath)
+	return [isJvmPath, isPhpPath, isCsharpPath, isRubyPath].some((isLanguagePath) => isLanguagePath(filePath))
 }
 
 /**
@@ -200,8 +201,8 @@ export async function readQualityFileFacts({
 			fileFacts.packageFiles.set(filePath, fileText)
 		}
 
-		// add the facts of a source file. a file outside the map is not a source file. a Java, Kotlin, PHP or C# file adds
-		// none, because the map cannot see what loads a class. their `require` loads no JavaScript or TypeScript file
+		// add the facts of a source file. a file outside the map is not a source file. a Java, Kotlin, PHP, C# or Ruby file
+		// adds none, because the map cannot see what loads a class. their `require` loads no JavaScript or TypeScript file
 		const mapFile = mapFilesByPath.get(filePath)
 		if (mapFile && !isLoadedByClassName(filePath)) {
 			addSourceFacts({ fileFacts, mapFile, fileText, rustPathsByExportName })

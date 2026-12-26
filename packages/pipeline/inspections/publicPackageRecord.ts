@@ -9,7 +9,7 @@ type LockedPackageVersion = {
 	packageName: string
 	packageVersion: string
 	// what a lock writes beside the version: the checksum of a crate file or the commit of a Composer package. NuGet's list
-	// has no hash, so every version of it has the same mark
+	// has no hash and a Gemfile.lock can have none, so every version of theirs has the same mark
 	lockedHash: string
 }
 

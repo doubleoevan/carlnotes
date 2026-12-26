@@ -2,6 +2,7 @@
 // the checks add the secret-shaped values in any file. each call and value is an InspectionFindingCandidate
 import type { InspectionSubject } from "@carlnotes/contracts/inspections"
 import type { SourceReaderCandidate } from "@carlnotes/contracts/sourceReader"
+import { isInspectionSupportPath } from "./inspectionFilePriority"
 import {
 	type InspectionFindingCandidate,
 	MAX_PROMPT_CANDIDATES,
@@ -62,9 +63,11 @@ function pickSubjectCandidates(
 		return subjectCandidates
 	}
 
-	// put a value straight from a request first in each check, and then the first candidate of each file
+	// put production code before tests, fixtures and examples, then a value straight from a request, and then the first
+	// candidate of each file
 	const rankedCandidates = takeCandidatesInTurns(subjectCandidates, toFileCheckName).sort(
 		(firstCandidate, secondCandidate) =>
+			Number(isInspectionSupportPath(firstCandidate.path)) - Number(isInspectionSupportPath(secondCandidate.path)) ||
 			Number(!firstCandidate.hasRequestData) - Number(!secondCandidate.hasRequestData),
 	)
 

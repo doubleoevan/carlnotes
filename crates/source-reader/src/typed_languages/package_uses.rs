@@ -110,7 +110,7 @@ fn to_package_use<'link>(
     Some(PackageUse {
         imported_name: imported_text.into(),
         bound_name,
-        api_name,
+        api_name: api_name.into(),
         line: operation_fact.line,
         calls_on_line: file_calls
             .counts_by_line

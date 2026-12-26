@@ -2,6 +2,7 @@ import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { stubInspectModel, toStubTextTurn } from "@carlnotes/pipeline/inspections/inspectionModelTestStub"
 import { UNKNOWN_CLASSES_REASON } from "@carlnotes/pipeline/inspections/phpDependencies"
 import { EMPTY_ARCHITECTURE } from "@carlnotes/pipeline/inspections/readInspectionArchitecture"
+import { UNLISTED_GEM_REASON } from "@carlnotes/pipeline/inspections/rubyDependencies"
 import { UNVERIFIED_CRATE_REASON } from "@carlnotes/pipeline/inspections/rustDependencies"
 import * as inspectionEvalSpend from "./inspectionEvalSpend"
 import { runTechStackEval, TECH_STACK_FIXTURES, type TechStackFixtureName } from "./techStackEval"
@@ -55,6 +56,7 @@ test.each<[TechStackFixtureName, number, number]>([
 	["tech-stack-jvm", 3, 5],
 	["tech-stack-php", 3, 5],
 	["tech-stack-dotnet", 3, 5],
+	["tech-stack-ruby", 2, 5],
 ])("the %s fixture scores every label with no request", async (fixtureName, plantedCount, cleanCount) => {
 	refuseRankingAlone()
 	const { report } = await readOffline(fixtureName)
@@ -152,6 +154,22 @@ test("the .NET fixture reports its three actions in order, two in the depot and 
 		["mailer/DeliveryNotice.cs", "reviewPackageChange", 11, "SmtpClient.ConnectAsync"],
 	])
 	expect(report.packageCoverageGaps).toEqual([])
+})
+
+test("the Ruby fixture reports its two actions in order, one in the app and one in the label project", async () => {
+	refuseRankingAlone()
+	const { report: techStackReport, result: techStackResult } = await readOffline("tech-stack-ruby")
+
+	// each action cites the call that it changes
+	expect(listReportedActions(techStackResult)).toEqual([
+		["lib/seed_desk/supplier_prices.rb", "adoptPackageFeature", 6, "Faraday.get"],
+		["labels/lib/label_sheet.rb", "reviewPackageChange", 5, "Prawn::Document.generate"],
+	])
+
+	// the list of public gems has no example-barcodes, so nothing tells which code uses it
+	expect(techStackReport.packageCoverageGaps).toEqual([
+		{ packageName: "example-barcodes", filePath: "labels/Gemfile", packageCoverageReason: UNLISTED_GEM_REASON },
+	])
 })
 
 test("a fixture whose digest differs from the pinned digest is refused before any model call", async () => {

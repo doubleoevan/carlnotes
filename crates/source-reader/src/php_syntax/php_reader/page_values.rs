@@ -4,7 +4,7 @@
 use tree_sitter::Node;
 
 use super::{ChildReading, PhpReader};
-use crate::php_syntax::facts::{FactId, PhpExpression, UNKNOWN_EXPRESSION};
+use crate::untyped_languages::facts::{Expression, FactId, UNKNOWN_EXPRESSION};
 
 /// Lists the functions that take the tags out of a text and keep its quotes.
 const TAG_FUNCTIONS: [&str; 4] = ["strip_tags", "wp_kses", "wp_kses_data", "wp_kses_post"];
@@ -110,7 +110,7 @@ impl<'tree> PhpReader<'_, 'tree> {
         let is_call = |choice_value: &FactId| {
             matches!(
                 self.fact_builder.file_facts.expression(*choice_value),
-                PhpExpression::FunctionCall { .. }
+                Expression::FunctionCall { .. }
             )
         };
         if !choice_values.iter().any(is_call) {
@@ -128,13 +128,13 @@ impl<'tree> PhpReader<'_, 'tree> {
         if page_choices == known_choices {
             return printed_value;
         }
-        self.add_choice(&page_choices)
+        self.fact_builder.add_choice(&page_choices)
     }
 
     /// Returns a value that is no choice as it counts at the place of a node in a page.
     fn read_page_choice(&mut self, printed_value: FactId, printed_node: Node<'tree>) -> FactId {
         let file_facts = &self.fact_builder.file_facts;
-        let PhpExpression::FunctionCall {
+        let Expression::FunctionCall {
             function_name,
             argument_list,
             ..
@@ -277,7 +277,7 @@ fn sends_content_type(text_before: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use crate::php_syntax::described_facts::read_facts;
+    use crate::php_syntax::php_reader::tests::read_facts;
 
     /// Returns the first printed value of a page that holds request data.
     fn read_printed_value(page_text: &str) -> String {

@@ -187,12 +187,12 @@ impl BuildFiles {
     }
 
     /// Finds the project files that a pattern stands for, such as `src/Orders/*/*.csproj`.
-    pub fn list_matching_projects(&self, path_pattern: &str) -> Vec<&str> {
-        let Some(path_regex) = compile_glob(&path_pattern.to_lowercase()) else {
+    pub fn list_matching_projects(&self, path_pattern: &str, read_budget: &mut ReadBudget) -> Vec<&str> {
+        let Some(glob_pattern) = compile_glob(&path_pattern.to_lowercase()) else {
             return Vec::new();
         };
         self.list_project_paths()
-            .filter(|project_path| path_regex.is_match(&project_path.to_lowercase()))
+            .filter(|project_path| glob_pattern.is_match(&project_path.to_lowercase(), read_budget))
             .collect()
     }
 

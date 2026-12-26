@@ -1,6 +1,7 @@
 import { inspectionPathExclusion, isDotnetPath, toSourceRootPath } from "@carlnotes/contracts/inspectionPackageChanges"
 import { INSPECTABLE_FILE_SIZE_LIMIT_BYTES } from "@carlnotes/contracts/inspections"
 import type { RepositoryTreeEntry } from "./repositoryReader"
+import { isGemManifest, isRubyPath, isRubyTest } from "./rubyFilePaths"
 
 // Match the reader’s supported source and configuration formats.
 const sourceExtensions = new Set([
@@ -15,7 +16,17 @@ const sourceExtensions = new Set([
 	"py",
 	"go",
 	"rs",
+	// Ruby code and the templates with Ruby in them
 	"rb",
+	"rake",
+	"gemspec",
+	"erb",
+	"haml",
+	"slim",
+	"jbuilder",
+	"rabl",
+	"prawn",
+	// other languages
 	"java",
 	"kt",
 	"kts",
@@ -70,11 +81,15 @@ const sourceExtensions = new Set([
 ])
 
 /**
- * Checks whether a path names a source file by its extension.
+ * Checks whether a path names a source file by its extension, or by the name of a file with Ruby code.
  */
 export function isInspectableSource(filePath: string): boolean {
 	const fileExtension = filePath.slice(filePath.lastIndexOf(".") + 1).toLowerCase()
-	return (fileExtension !== filePath && sourceExtensions.has(fileExtension)) || /\.(?:sql|pl|r)$/i.test(filePath)
+	return (
+		(fileExtension !== filePath && sourceExtensions.has(fileExtension)) ||
+		/\.(?:sql|pl|r)$/i.test(filePath) ||
+		isRubyPath(filePath)
+	)
 }
 
 /**
@@ -179,6 +194,7 @@ const LOCKFILE_NAMES = new Set([
 	"Pipfile.lock",
 	"uv.lock",
 	"Gemfile.lock",
+	"gems.locked",
 	"composer.lock",
 	"pubspec.lock",
 	"mix.lock",
@@ -218,7 +234,7 @@ export function toSplitPath(filePath: string): SplitPath {
 }
 
 export function isExcludedByFolder({ folderNames, fileName }: SplitPath, shouldIncludeTests: boolean): boolean {
-	// Read the folders of the path without the packages of Java or Kotlin and the namespaces of PHP and .NET.
+	// Read the folders of the path without the packages of Java or Kotlin and the namespaces of PHP, .NET and Ruby.
 	const sourceRootPath = toSourceRootPath([...folderNames, fileName].join("/"))
 	const sourceRootFolderPath = sourceRootPath.slice(0, sourceRootPath.lastIndexOf("/") + 1)
 	const sourceRootFolderNames = sourceRootFolderPath.split("/").slice(0, -1)
@@ -294,7 +310,7 @@ export function isExcludedByName({ folderPath, fileName }: SplitPath, shouldIncl
 	const isTestByName =
 		isPythonTest(fileName) ||
 		isJvmTest(fileName) ||
-		[isRustTest, isPhpTest, isDotnetTest].some((isTest) => isTest(filePath))
+		[isRustTest, isPhpTest, isDotnetTest, isRubyTest].some((isTest) => isTest(filePath))
 	if (!shouldIncludeTests && isTestByName) {
 		return true
 	}
@@ -305,7 +321,13 @@ export function isExcludedByName({ folderPath, fileName }: SplitPath, shouldIncl
 	)
 }
 
-export function hasInspectableExtension(fileName: string): boolean {
+/**
+ * Checks whether an Inspection reads a file by its extension, or by the name of a file with Ruby code.
+ */
+export function hasInspectableName({ folderPath, fileName }: SplitPath): boolean {
+	if (isRubyPath(`${folderPath}/${fileName}`)) {
+		return true
+	}
 	// Ignore a leading dot when finding the extension.
 	const extensionStart = fileName.lastIndexOf(".")
 	if (extensionStart <= 0) {
@@ -347,7 +369,10 @@ export function isReadmePath(path: string): boolean {
 
 // Keep the same manifest names for scope selection and priority.
 export function isProjectManifest(path: string): boolean {
-	return /(^|\/)(package\.json|pnpm-workspace\.yaml|go\.work|go\.mod|pom\.xml|Cargo\.toml|pyproject\.toml|Gemfile|composer\.json|(build|settings)\.gradle(\.kts)?|[^/]+\.csproj)$/.test(
-		path,
+	return (
+		isGemManifest(path) ||
+		/(^|\/)(package\.json|pnpm-workspace\.yaml|go\.work|go\.mod|pom\.xml|Cargo\.toml|pyproject\.toml|composer\.json|(build|settings)\.gradle(\.kts)?|[^/]+\.csproj)$/.test(
+			path,
+		)
 	)
 }

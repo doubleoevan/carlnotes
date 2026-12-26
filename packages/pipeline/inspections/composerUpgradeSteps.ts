@@ -4,6 +4,7 @@ import type { InspectionPackageChange } from "@carlnotes/contracts/inspectionPac
 import { satisfiesComposerConstraint, toCaretConstraint, toExactComposerVersion } from "./composerVersions"
 import { toCodeLabel, toFolderLabel } from "./fixPromptLabels"
 import type { PackageDependency } from "./packageDependencies"
+import { toRuntimeVersionNote } from "./runtimeVersionNote"
 
 /**
  * Returns the steps that move a package to the version or the replacement of a change.
@@ -111,25 +112,17 @@ function toInstallFolder(packageDependency: PackageDependency): string {
 	return packageDependency.buildRootFolder ?? packageDependency.workspace
 }
 
-// a release can need a newer PHP than the project is known to run on
 function toPhpVersionNote(
 	packageChange: InspectionPackageChange,
 	{ phpVersion, readReleaseEngines }: PackageDependency,
 ): string {
 	const releaseVersion = packageChange.replacementPackageVersion ?? packageChange.targetPackageVersion
-	if (!releaseVersion) {
-		return ""
-	}
-
-	// say that the release's own requirement is unknown
-	const requiredPhpVersions = readReleaseEngines?.(packageChange)?.php
-	if (!requiredPhpVersions) {
-		const projectPhpNote = phpVersion ? `Confirm that it runs on PHP ${phpVersion}.` : "This project names none either."
-		return `${releaseVersion} names no PHP version. ${projectPhpNote}`
-	}
-
-	// expect a known pair to fit, because a release that does not allow the project's PHP version is no candidate
-	return phpVersion
-		? ""
-		: `${releaseVersion} needs PHP ${toCodeLabel(requiredPhpVersions)}, and this project names no PHP version.`
+	return releaseVersion
+		? toRuntimeVersionNote({
+				runtimeName: "PHP",
+				releaseVersion,
+				releaseRequirement: readReleaseEngines?.(packageChange)?.php,
+				projectVersion: phpVersion,
+			})
+		: ""
 }

@@ -1,7 +1,7 @@
 // read the properties of a .NET project as one target framework sees them, in the order in which MSBuild reads the build
 // files, and put their values into conditions and texts
 import { posix } from "node:path"
-import type { DotnetBuildFile } from "@carlnotes/contracts/sourceReader"
+import type { DotnetBuildFile } from "@carlnotes/contracts/sourceReaderManifests"
 import { toDotnetFramework } from "./dotnetFrameworks"
 import { evaluateMsbuildCondition } from "./msbuildConditions"
 import { expandMsbuildText } from "./msbuildExpressions"

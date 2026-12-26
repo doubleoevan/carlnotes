@@ -16,12 +16,6 @@ const MAXIMUM_BUILD_FILES: usize = 64;
 /// are built for every project of a snapshot together. A public repository with 539 projects takes an eighth of it.
 pub(super) const MAXIMUM_READ_STEPS: usize = 1_000_000;
 
-/// Counts the steps that it takes to compile the pattern of a project reference.
-const PROJECT_PATTERN_STEPS: usize = 32;
-
-/// Counts the steps that each `*` and `?` of such a pattern adds.
-const WILDCARD_STEPS: usize = 8;
-
 /// Names the function that finds a file in the folders above. A build file uses the function to import the next build
 /// file above it.
 const FILE_ABOVE_FUNCTION: &str = "GetPathOfFileAbove(";
@@ -201,11 +195,9 @@ impl<'files> ProjectReader<'files> {
     /// such as `..\Domain\*.csproj`. A path that leads to no selected project finds none.
     fn find_projects(&self, item_path: &str, read_budget: &mut ReadBudget) -> Vec<&'files str> {
         if item_path.contains('*') {
-            // the pattern looks at the path of every project
-            let wildcard_count = item_path.matches(['*', '?']).count();
-            let step_count = PROJECT_PATTERN_STEPS + WILDCARD_STEPS * wildcard_count + self.build_files.count_files();
-            return if read_budget.spend_steps(step_count) {
-                self.build_files.list_matching_projects(item_path)
+            // look for the projects among all build files
+            return if read_budget.spend_steps(self.build_files.count_files()) {
+                self.build_files.list_matching_projects(item_path, read_budget)
             } else {
                 Vec::new()
             };

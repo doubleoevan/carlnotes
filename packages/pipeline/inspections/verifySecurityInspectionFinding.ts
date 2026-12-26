@@ -15,7 +15,8 @@ import {
 	type SecurityFindingReport,
 	toCitedSites,
 } from "./inspectionFindingReports"
-import { findFileSecretValues, findSecretValues, redactSecretValues } from "./secretValues"
+import { isPlainWordSecret } from "./namedSecrets"
+import { findFileSecretValues, findSecretValues, hasSecretValue, redactSecretValues } from "./secretValues"
 import type { InspectionFindingVerification } from "./verifyInspectionFinding"
 
 // the subjects whose weakness starts at an untrusted source or a route, which a Security report cites first
@@ -90,7 +91,7 @@ export function verifySecurityInspectionFinding(
 		.slice(startLine - 1, endLine)
 		.join("\n")
 	const hasCredential =
-		secretValues.some((secretValue) => linesText.includes(secretValue)) || findSecretValues(linesText).length > 0
+		secretValues.some((secretValue) => hasSecretValue(linesText, secretValue)) || findSecretValues(linesText).length > 0
 
 	// refuse a report of a committed credential whose lines hold none
 	if (findingType === "hardcodedSecret" && !hasCredential) {
@@ -98,8 +99,8 @@ export function verifySecurityInspectionFinding(
 		return { status: "refused", reason: refusalReason }
 	}
 
-	// name the variable and never the value
-	if (secretValues.some((secretValue) => symbolName.includes(secretValue))) {
+	// name the variable and never the value. a password such as admin is a word that a name can have too
+	if (secretValues.some((secretValue) => !isPlainWordSecret(secretValue) && symbolName.includes(secretValue))) {
 		return { status: "refused", reason: "Name the variable or the function as symbolName, never the value" }
 	}
 

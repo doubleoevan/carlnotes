@@ -18,6 +18,7 @@ import { writeInspectionFieldNotesBlock } from "./inspectionFieldNotes"
 import { isReadmePath } from "./inspectionFileRules"
 import { redactInspectionModelFiles } from "./redactInspectionModelFiles"
 import type { RepositoryTreeEntry } from "./repositoryReader"
+import { isRubyManifest } from "./rubyFilePaths"
 import { sendSchemaLockedInspectionCall } from "./schemaLockedInspectionCall"
 import { findSecretValues, redactSecretValues } from "./secretValues"
 import type { VerifiedInspectionFinding } from "./verifyInspectionFinding"
@@ -27,7 +28,8 @@ const MAX_TREE_ENTRIES = 5000
 const MAX_MANIFEST_FILES = 40
 const MAX_MANIFEST_CHARACTERS = 4000
 
-// the manifests that name a repository's packages and dependencies. a .NET project file has the name of its project
+// the manifests that name a repository's packages and dependencies. a .NET project file and a gemspec have a name of
+// their own
 const MANIFEST_FILE_NAMES = new Set([
 	"package.json",
 	"pnpm-workspace.yaml",
@@ -36,7 +38,6 @@ const MANIFEST_FILE_NAMES = new Set([
 	"Cargo.toml",
 	"pyproject.toml",
 	"requirements.txt",
-	"Gemfile",
 	"pom.xml",
 	"build.gradle",
 	"build.gradle.kts",
@@ -238,7 +239,9 @@ function toManifestText(snapshotFiles: Map<string, string>): string {
 	// the manifest and README paths, root first
 	const manifestPaths = [...snapshotFiles.keys()]
 		.filter(
-			(path) => MANIFEST_FILE_NAMES.has(path.split("/").at(-1) ?? "") || isDotnetManifest(path) || isReadmePath(path),
+			(filePath) =>
+				MANIFEST_FILE_NAMES.has(filePath.split("/").at(-1) ?? "") ||
+				[isDotnetManifest, isRubyManifest, isReadmePath].some((isManifest) => isManifest(filePath)),
 		)
 		.toSorted((a, b) => a.split("/").length - b.split("/").length || a.localeCompare(b))
 		.slice(0, MAX_MANIFEST_FILES)

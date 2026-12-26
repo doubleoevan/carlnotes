@@ -297,21 +297,24 @@ on the second Wednesday at 9:00 AM PT" that the apps, the emails, and the tools'
 stored evidence. `inspectionPathExclusion` names the rule that excludes a path from selection and from stored findings
 and package evidence. It reads the path through `toSourceRootPath`: below `src/<set>/java/` or `src/<set>/kotlin/` a
 folder is a package, so only the folders through the source root, a `generated` or `__generated__` package and the file
-name reach the folder rules. In the path of a PHP or .NET file a folder that starts with a capital letter is part of a
-namespace, so it reaches no folder rule unless `NAMESPACE_FOLDER_RULES` finds a category in its name, such as PHP's
-`Tests` or the last word of `Clinic.Samples`.
-A path with no source root and no namespace folder keeps every folder rule. `inspectionKinds.ts` defines the
-inspection kinds, finding types, subjects, and each kind's limits and default estimate cents, and
-`inspectionEstimates.ts` the size limits, the reservation and start cents, each model's short- and long-context cost
-ratios from recorded cache and output usage, the default estimate on Claude Opus 5.6, and `toInspectionEstimateCents`, the estimate from comparable complete reads or the
-kind's cost per eligible megabyte. `inspections.ts` exports them alongside the request and response schemas.
+name reach the folder rules. For a Ruby file `lib/` and `app/<folder>/` are source roots, and below them the names of
+tests, fixtures and snapshots reach the folder rules too. Below `lib/` the name `vendor` does as well. In the path of a
+PHP or .NET file a folder that starts with a capital letter is part of a namespace, so it reaches no folder rule unless
+`NAMESPACE_FOLDER_RULES` finds a category in its name, such as PHP's `Tests` or the last word of `Clinic.Samples`. A
+path with no source root and no namespace folder keeps every folder rule. `inspectionKinds.ts` defines the inspection
+kinds, finding types, subjects, and each kind's limits and default estimate cents, and `inspectionEstimates.ts` the size
+limits, the reservation and start cents, each model's short- and long-context cost ratios from recorded cache and output
+usage, the default estimate on Claude Opus 5.6, and `toInspectionEstimateCents`, the estimate from comparable complete
+reads or the kind's cost per eligible megabyte. `inspections.ts` exports them alongside the request and response
+schemas.
 
 ## Telemetry
 
 `telemetryPrivacy.ts` shapes reports and event properties. `publicHostname.ts` validates public hostnames. Update the visit and event contracts together.
 
 `sourceReader.ts` defines the request, the result and the exit codes of the source reader, the Rust binary in
-`crates/source-reader/`, and `SOURCE_READER_RULES_VERSION`, which both sides must share.
+`crates/source-reader/`, and `SOURCE_READER_RULES_VERSION`, which both sides must share. `sourceReaderManifests.ts`
+defines the rows that the result holds for each package manifest and build file.
 
 `inspectionMeasurements.ts` names the reader observations and timed Inspection steps used by storage, the benchmark and the admin console.
 

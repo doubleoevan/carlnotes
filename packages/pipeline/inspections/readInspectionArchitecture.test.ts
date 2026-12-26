@@ -144,6 +144,32 @@ test.each(inspectionKinds)(
 	},
 )
 
+test.each(inspectionKinds)(
+	"the %s read sees the Gemfile and the Rakefile of a Rails application",
+	async (inspectionKind) => {
+		const snapshotFiles = new Map([
+			["Gemfile", 'gem "rails", "~> 8.0"'],
+			["Rakefile", "Rails.application.load_tasks"],
+			["engines/fleet/fleet.gemspec", 'spec.add_dependency "faraday"'],
+			["config/puma.rb", "threads 3, 3"],
+		])
+		const { prompt } = await buildArchitectureReadPrompt({
+			inspectionKind,
+			treeEntries: Array.from(snapshotFiles.keys(), (path) => ({ path, size: 40 })),
+			snapshotFiles,
+			repository: PUBLIC_REPOSITORY,
+			findings: [],
+			riskPlaces: [],
+		})
+
+		// expect the text of each manifest, and no text of a settings file
+		expect(prompt).toContain('Gemfile:\ngem "rails", "~> 8.0"')
+		expect(prompt).toContain("Rakefile:\nRails.application.load_tasks")
+		expect(prompt).toContain('engines/fleet/fleet.gemspec:\nspec.add_dependency "faraday"')
+		expect(prompt).not.toContain("threads 3, 3")
+	},
+)
+
 test("another kind's read stores its texts as returned", async () => {
 	const { architecture } = await readArchitectureEchoingToken("quality")
 	expect(architecture.components[0]?.role).toBe(`Serves orders with ${README_TOKEN}`)

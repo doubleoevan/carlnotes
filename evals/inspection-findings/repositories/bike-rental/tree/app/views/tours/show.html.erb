@@ -1,0 +1,6 @@
+<% provide :title, @tour.title %>
+
+<h1><%= @tour.title %></h1>
+<p>Starts at <%= @tour.station.name %></p>
+
+<section><%= raw @tour.notes %></section>

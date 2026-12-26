@@ -1,13 +1,9 @@
 // decide which of a repository's release tags name the versions of one NuGet package
 import { runWithConcurrency } from "@carlnotes/server/concurrency"
 import { compareNugetVersions, isNugetVersion, isStableNugetVersion, toNormalizedNugetVersion } from "./nugetVersions"
+import { isPlainVersionTag, isRepositoryOfPackage, isTagOfPackage } from "./packageTagNames"
 import { toVersionTag, type VersionTag } from "./packageVersions"
 import type { RepositoryName, RepositoryReader, RepositoryRelease } from "./repositoryReader"
-
-// what a tag can put between a package's name and a version of the package, as in Serilog.Sinks.Email/v5.0.0
-const NAME_SEPARATOR_PATTERN = /[-._/@]?v?$/i
-// the start of a tag that names a version alone, as in v8.9.1
-const PLAIN_TAG_PATTERN = /^v?$/i
 
 // how many tags are compared with the commit of their version, and how many of them at once. Aspire released 37 stable
 // versions in 13 months
@@ -68,8 +64,7 @@ export async function readNugetReleaseTags(tagsOptions: NugetReleaseTagsOptions)
 	// a repository that names its tags after its packages leaves nothing to compare
 	const isNamedRepository = isRepositoryOfPackage(repositoryName, packageName)
 	const namedTags = versionTags.filter(
-		({ tagPrefix }) =>
-			isNameOfPackage(tagPrefix, packageName) || (isNamedRepository && PLAIN_TAG_PATTERN.test(tagPrefix)),
+		(versionTag) => isTagOfPackage(versionTag, packageName) || (isNamedRepository && isPlainVersionTag(versionTag)),
 	)
 	const { builtTags, hasFailedRead } = namedTags.length
 		? { builtTags: [], hasFailedRead: false }
@@ -82,22 +77,6 @@ export async function readNugetReleaseTags(tagsOptions: NugetReleaseTagsOptions)
 		isNamedRepository,
 		hasFailedRead,
 	}
-}
-
-function isNameOfPackage(tagPrefix: string, packageName: string): boolean {
-	return tagPrefix.replace(NAME_SEPARATOR_PATTERN, "").toLowerCase() === packageName.toLowerCase()
-}
-
-// the package Serilog.AspNetCore is at serilog/serilog-aspnetcore, and Ardalis.Result is at ardalis/Result
-function isRepositoryOfPackage({ githubOwner, githubName }: RepositoryName, packageName: string): boolean {
-	const plainPackageName = toPlainName(packageName)
-	return [githubName, githubOwner + githubName].some(
-		(repositoryName) => toPlainName(repositoryName) === plainPackageName,
-	)
-}
-
-function toPlainName(writtenName: string): string {
-	return writtenName.toLowerCase().replaceAll(/[^a-z\d]/g, "")
 }
 
 // compare the commit of each later tag with the commit that the version was built from

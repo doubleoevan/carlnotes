@@ -1,4 +1,5 @@
 import { type InspectionPackageChange, toPackagePageUrl } from "@carlnotes/contracts/inspectionPackageChanges"
+import type { NeededGem } from "./gemfileLock"
 import { createGitHubRepositoryReader } from "./githubRepositoryReader"
 import { toHttpsRepositoryUrl } from "./githubRepositoryUrl"
 import { type NpmPackageMetadata, readNpmMetadata } from "./npmRegistry"
@@ -19,6 +20,8 @@ type PackageVersionMetadata = Omit<NpmPackageMetadata["versions"][string], "engi
 		php?: string
 		// the target frameworks of a NuGet release, with the packages that it needs for each
 		dotnet?: NugetDependencyGroup[]
+		// the requirements of a gem's release for Ruby, with the gems that it needs
+		ruby?: { versionRequirements: string[]; neededGems: NeededGem[] }
 	}
 	// the author took this release back. the rest of the package stays supported
 	isRetracted?: boolean
@@ -30,7 +33,7 @@ type PackageVersionMetadata = Omit<NpmPackageMetadata["versions"][string], "engi
 
 export type PackageReleaseEvidence = {
 	// the ecosystem whose version rules order the releases. an npm package and a Go module share one set of rules
-	ecosystem?: "pypi" | "maven" | "composer" | "nuget"
+	ecosystem?: "pypi" | "maven" | "composer" | "nuget" | "rubygems"
 	// describe release history and coverage
 	packageRepositoryUrl?: string
 	latestStablePackageVersion: string

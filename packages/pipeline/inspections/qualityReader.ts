@@ -1,3 +1,4 @@
+import { createMemoryCollection } from "@carlnotes/server/memoryCollection"
 import { reportErrorName } from "@carlnotes/server/monitoring"
 import type { IncrementalCloneRequest } from "./incrementalClonePaths"
 import { readInspectionRulebook } from "./inspectionRulebook"
@@ -38,10 +39,15 @@ async function readQualityCheckResult(
 		return { inspectionFindingCandidates: [], hasCompleteDuplicatePairs: true }
 	}
 
+	// build the request and collect what the build let go of. a large tree leaves hundreds of megabytes
+	const collectMemory = createMemoryCollection()
+	const staticChecksInput = toQualityStaticChecksInput(files, sourceRead)
+	collectMemory()
+
 	// the checks in their child process
 	const qualityCheckResult = await readStaticChecksInChildProcess<QualityCheckResult, QualityStaticChecksRequest>({
 		childScriptUrl: new URL("./qualityReaderChild.ts", import.meta.url),
-		...toQualityStaticChecksInput(files, sourceRead),
+		...staticChecksInput,
 		readerName: "Quality",
 	})
 	validateInspectionFindingCandidates(files, qualityCheckResult.inspectionFindingCandidates)

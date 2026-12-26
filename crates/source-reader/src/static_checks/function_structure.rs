@@ -13,7 +13,7 @@ use crate::static_checks::ParsedFile;
 use crate::syntax_tree::{SyntaxWalk, WalkStep, to_end_line, to_line, to_tree};
 
 /// Names the rule folder of each language that has the check.
-const RULE_FOLDERS: [(SyntaxLanguage, &str); 10] = [
+const RULE_FOLDERS: [(SyntaxLanguage, &str); 11] = [
     (SyntaxLanguage::TypeScript, "typescript"),
     (SyntaxLanguage::Tsx, "typescript"),
     (SyntaxLanguage::JavaScript, "typescript"),
@@ -24,7 +24,11 @@ const RULE_FOLDERS: [(SyntaxLanguage, &str); 10] = [
     (SyntaxLanguage::Kotlin, "kotlin"),
     (SyntaxLanguage::Php, "php"),
     (SyntaxLanguage::CSharp, "csharp"),
+    (SyntaxLanguage::Ruby, "ruby"),
 ];
+
+/// Holds the fewest bytes that a statement adds around the statement inside it, as `if(a)` does.
+const SHORTEST_STATEMENT_BYTES: usize = 5;
 
 /// Holds the rule of one language as its file writes it.
 #[derive(Debug, Deserialize)]
@@ -38,6 +42,10 @@ struct FunctionStructureRule {
     line_limit: usize,
     /// Holds the nesting level that is a candidate.
     nesting_limit: usize,
+    /// Says that only the statements inside a function count as nested. A Ruby file that lists routes nests its blocks
+    /// outside every function.
+    #[serde(default)]
+    nests_only_in_functions: bool,
     /// Lists the syntax that is a function.
     functions: Vec<NamedSyntax>,
     /// Lists the statements that nest what is inside them.
@@ -69,6 +77,17 @@ enum SyntaxRole {
     Function,
     /// Marks a statement that nests what is inside it.
     NestedStatement,
+}
+
+/// Holds a node whose children the walk reads.
+#[derive(Clone, Copy)]
+struct OpenNode<'tree> {
+    /// Holds the node.
+    node: Node<'tree>,
+    /// Counts the nested statements around the children.
+    nesting_depth: usize,
+    /// Says whether a function holds the children.
+    is_in_function: bool,
 }
 
 /// Holds one language's rule with its syntax by the numbers that the grammar gives the kinds. The check looks at every
@@ -152,20 +171,31 @@ impl LanguageStructure {
     /// Lists the long functions and deeply nested statements of a tree.
     fn list_candidates(&self, path: &str, root_node: Node<'_>) -> Vec<SourceCandidate> {
         let mut candidates = Vec::new();
-        let mut open_nodes: Vec<(Node<'_>, usize)> = Vec::new();
+        let mut open_nodes: Vec<OpenNode<'_>> = Vec::new();
 
         // keep the depth of each open node
-        for walk_step in SyntaxWalk::new(root_node) {
+        let mut syntax_walk = SyntaxWalk::new(root_node);
+        while let Some(walk_step) = syntax_walk.next() {
             let WalkStep::Enter(node) = walk_step else {
                 open_nodes.pop();
                 continue;
             };
-            let parent_node = open_nodes.last().map(|(parent_node, _)| *parent_node);
-            let parent_depth = open_nodes.last().map_or(0, |(_, nesting_depth)| *nesting_depth);
 
-            // skip a node with no role, as most nodes are
+            // start at the depth of the node around this one
+            let outer_node = open_nodes.last().copied();
+            let parent_node = outer_node.map(|outer_node| outer_node.node);
+            let mut open_node = OpenNode {
+                node,
+                nesting_depth: outer_node.map_or(0, |outer_node| outer_node.nesting_depth),
+                is_in_function: outer_node.is_some_and(|outer_node| outer_node.is_in_function),
+            };
+
+            // skip a node with no role, as most nodes are. skip its parts too if the node is too short for a candidate
             let Some(syntax_role) = self.syntax_roles.get(usize::from(node.kind_id())).copied().flatten() else {
-                open_nodes.push((node, parent_depth));
+                match self.can_hold_candidate(&open_node) {
+                    true => open_nodes.push(open_node),
+                    false => syntax_walk.skip_node(),
+                }
                 continue;
             };
 
@@ -173,13 +203,16 @@ impl LanguageStructure {
             let chain_parent = self.chain_parents.get(&node.kind_id()).copied();
             let parent_kind = parent_node.map(|parent_node| parent_node.kind_id());
             let continues_chain = chain_parent.is_some() && chain_parent == parent_kind;
-            let is_nested_statement = syntax_role == SyntaxRole::NestedStatement && !continues_chain;
-            let nesting_depth = parent_depth + usize::from(is_nested_statement);
+            let counts_nested_statements = open_node.is_in_function || !self.rule.nests_only_in_functions;
+            let is_nested_statement =
+                syntax_role == SyntaxRole::NestedStatement && !continues_chain && counts_nested_statements;
+            open_node.nesting_depth += usize::from(is_nested_statement);
+            open_node.is_in_function |= syntax_role == SyntaxRole::Function;
 
             // count the lines of a function and the nested statements around a statement
             let is_long_function =
                 syntax_role == SyntaxRole::Function && to_end_line(node) - to_line(node) + 1 > self.rule.line_limit;
-            let is_deeply_nested = is_nested_statement && nesting_depth == self.rule.nesting_limit;
+            let is_deeply_nested = is_nested_statement && open_node.nesting_depth == self.rule.nesting_limit;
             if is_long_function || is_deeply_nested {
                 candidates.push(SourceCandidate {
                     path: path.into(),
@@ -191,9 +224,20 @@ impl LanguageStructure {
                     has_request_data: false,
                 });
             }
-            open_nodes.push((node, nesting_depth));
+            open_nodes.push(open_node);
         }
         candidates
+    }
+
+    /// Says whether a node is long enough for the statements that are missing up to the nesting limit, or for a function
+    /// past the line limit.
+    fn can_hold_candidate(&self, open_node: &OpenNode<'_>) -> bool {
+        let missing_levels = self.rule.nesting_limit.saturating_sub(open_node.nesting_depth);
+        let shortest_candidate = match missing_levels {
+            0 => self.rule.line_limit,
+            _ => (missing_levels * SHORTEST_STATEMENT_BYTES).min(self.rule.line_limit),
+        };
+        open_node.node.byte_range().len() >= shortest_candidate
     }
 
     /// Names a node by the first entry that fits it.

@@ -11,9 +11,12 @@ use std::thread;
 
 use thiserror::Error;
 
+use crate::content_hash::ContentHash;
 use crate::file_reader::FileReader;
 use crate::file_reading::FileReading;
 use crate::import_resolver::{ImportResolver, is_resolver_manifest};
+use crate::name_table::SharedNames;
+use crate::packed_readings::{PackedReading, PackedReadings};
 use crate::read_request::ReadRequest;
 use crate::read_result::{ReadResult, UnreadPath, UnreadReason};
 use crate::repository_map::go_references::add_go_references;
@@ -25,7 +28,7 @@ use crate::snapshot_stream::{SnapshotFile, SnapshotFrame, SnapshotStream, Snapsh
 
 /// Sets the stack of a thread to the usual size of the main thread's stack. A spawned thread gets 2 MiB by default, and
 /// the deepest TOML file that the parser accepts takes more than half of that.
-const THREAD_STACK_BYTES: usize = 8 * 1024 * 1024;
+pub const THREAD_STACK_BYTES: usize = 8 * 1024 * 1024;
 
 /// Says why a whole read failed.
 #[derive(Debug, Error)]
@@ -46,6 +49,8 @@ pub enum SnapshotReadError {
 struct ThreadReadings {
     /// Lists the files that the thread read.
     file_readings: Vec<Box<FileReading>>,
+    /// Lists the files that the thread read and packed for their link.
+    packed_readings: Vec<PackedReading>,
     /// Lists the files that the thread could not read.
     unread_paths: Vec<UnreadPath>,
 }
@@ -93,12 +98,18 @@ pub fn read_snapshot(read_request: &ReadRequest, snapshot_input: impl Read) -> R
     let file_receiver = Arc::new(Mutex::new(file_receiver));
 
     // start the threads. a thread ends once the sender is gone and the channel is empty
+    let packed_readings = PackedReadings::default();
     let thread_readings = thread::scope(|scope| {
         let start_thread = |_| {
             let file_receiver = Arc::clone(&file_receiver);
             let file_reader = &file_reader;
+            let shared_texts = &packed_readings.shared_texts;
+
+            // read on a stack of the main thread's size
             let thread_builder = thread::Builder::new().stack_size(THREAD_STACK_BYTES);
-            thread_builder.spawn_scoped(scope, move || read_waiting_files(file_reader, &file_receiver))
+            thread_builder.spawn_scoped(scope, move || {
+                read_waiting_files(file_reader, shared_texts, &file_receiver)
+            })
         };
         let reading_threads: Vec<_> = (0..thread_count).map(start_thread).collect();
 
@@ -123,7 +134,13 @@ pub fn read_snapshot(read_request: &ReadRequest, snapshot_input: impl Read) -> R
         let linking_thread = thread::Builder::new()
             .stack_size(THREAD_STACK_BYTES)
             .spawn_scoped(scope, || {
-                to_read_result(file_reader, request_paths, thread_readings, unread_paths)
+                to_read_result(
+                    file_reader,
+                    request_paths,
+                    thread_readings,
+                    packed_readings,
+                    unread_paths,
+                )
             });
 
         // wait for the result. a thread that never started or that panicked is lost
@@ -163,11 +180,15 @@ fn send_files(
     Ok(None)
 }
 
-/// Reads files until none is left.
-fn read_waiting_files(file_reader: &FileReader, file_receiver: &Mutex<Receiver<SnapshotFile>>) -> ThreadReadings {
+/// Reads files until none is left. The packed readings of every thread share their texts.
+fn read_waiting_files(
+    file_reader: &FileReader,
+    shared_texts: &SharedNames,
+    file_receiver: &Mutex<Receiver<SnapshotFile>>,
+) -> ThreadReadings {
     let mut thread_readings = ThreadReadings::default();
     let mut text_pool = TextPool::default();
-    let mut component_indexes = HashMap::<String, usize>::new();
+    let mut component_indexes = HashMap::<ContentHash, usize>::new();
     loop {
         // take the next waiting file. the lock is held only while this thread waits for the file
         let waiting_file = file_receiver.lock().unwrap_or_else(PoisonError::into_inner).recv();
@@ -182,16 +203,21 @@ fn read_waiting_files(file_reader: &FileReader, file_receiver: &Mutex<Receiver<S
         // read the file and count a panic as a parse failure of that file alone
         let caught_reading = panic::catch_unwind(AssertUnwindSafe(|| file_reader.read(path.clone(), &source_text)));
         match caught_reading.unwrap_or(Err(UnreadReason::ParseFailure)) {
+            // pack a file that waits for its link
+            Ok(file_reading) if file_reading.link_facts.is_some() => {
+                let packed_reading = PackedReading::pack(file_reading, &mut shared_texts.lock_names());
+                thread_readings.packed_readings.push(packed_reading);
+            }
             Ok(mut file_reading) => {
                 file_reading.share_texts(&mut text_pool);
                 // Use the content hash only to locate a possible match, then compare the actual facts.
                 if file_reading.framework_links.is_some() || file_reading.page_requests.is_some() {
-                    let hash = &file_reading.source_file.hash;
-                    if let Some(&index) = component_indexes.get(hash) {
-                        file_reading.share_component_facts(&thread_readings.file_readings[index]);
+                    let content_hash = file_reading.source_file.hash;
+                    if let Some(&component_index) = component_indexes.get(&content_hash) {
+                        file_reading.share_component_facts(&thread_readings.file_readings[component_index]);
                     } else if component_indexes.len() < 1024 {
                         // Bound the index independently of the number of distinct files.
-                        component_indexes.insert(hash.clone(), thread_readings.file_readings.len());
+                        component_indexes.insert(content_hash, thread_readings.file_readings.len());
                     }
                 }
                 thread_readings.file_readings.push(Box::new(file_reading));
@@ -214,41 +240,55 @@ fn to_read_result(
     file_reader: FileReader,
     request_paths: &[String],
     all_thread_readings: Vec<ThreadReadings>,
+    mut packed_readings: PackedReadings,
     mut unread_paths: Vec<UnreadPath>,
 ) -> ReadResult {
-    // count the readings so that the list of readings is allocated once
-    let file_count = all_thread_readings
-        .iter()
-        .map(|thread_readings| thread_readings.file_readings.len())
-        .sum();
+    // link the files on as many threads as read them
+    let thread_count = all_thread_readings.len();
 
-    // gather every thread's readings into one list. a file of another part of a split read is reported by that part
-    let mut file_readings = Vec::with_capacity(file_count);
+    // gather every thread's readings. a file of another part of a split read is reported by that part
+    let mut file_readings = Vec::new();
     for thread_readings in all_thread_readings {
         file_readings.extend(thread_readings.file_readings);
+        packed_readings.reading_list.extend(thread_readings.packed_readings);
         let is_own_path = |unread_path: &UnreadPath| !file_reader.declaration_paths.contains(&unread_path.path);
         unread_paths.extend(thread_readings.unread_paths.into_iter().filter(is_own_path));
     }
 
     // sort the readings by path. link each Go file to the files that declare its names
     file_readings.sort_by(|first, second| first.source_file.path.cmp(&second.source_file.path));
+    packed_readings
+        .reading_list
+        .sort_by(|first_reading, second_reading| first_reading.file_path().cmp(second_reading.file_path()));
     add_go_references(&mut file_readings);
     link_rust_files(&mut file_readings);
 
-    // link the PHP, C#, Java and Kotlin files. a file whose link failed counts as a file that could not be parsed
+    // link the PHP, Ruby, C#, Java and Kotlin files. a file whose link failed counts as a file that could not be parsed
     let reading_linker = file_reader.into_reading_linker();
-    let failed_indexes = reading_linker.link_readings(request_paths, &mut file_readings);
-    unread_paths.extend(remove_failed_readings(&mut file_readings, failed_indexes));
+    let failed_indexes =
+        reading_linker.link_readings(request_paths, thread_count, &mut file_readings, &mut packed_readings);
+    unread_paths.extend(remove_failed_readings(
+        &mut packed_readings.reading_list,
+        failed_indexes,
+    ));
     unread_paths.sort_by(|first, second| first.path.cmp(&second.path));
+
+    // drop the files of another part of a split read
     file_readings.retain(|file_reading| !file_reading.has_declared_names_only);
+    let is_own_reading = |packed_reading: &PackedReading| !packed_reading.has_declared_names_only();
+    packed_readings.reading_list.retain(is_own_reading);
 
     // gather each file's incomplete packages once and in order
     let mut incomplete_packages = BTreeSet::new();
     for file_reading in &mut file_readings {
         incomplete_packages.append(&mut file_reading.call_sites.incomplete_packages);
     }
+    for packed_reading in &mut packed_readings.reading_list {
+        incomplete_packages.append(&mut packed_reading.take_incomplete_packages());
+    }
     ReadResult {
         file_readings,
+        packed_readings,
         incomplete_packages: incomplete_packages.into_iter().collect(),
         unread_paths,
         peak_resident_bytes: 0,

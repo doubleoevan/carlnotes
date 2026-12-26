@@ -1224,6 +1224,25 @@
   `listFolderChain` and `isBelowFolder` in `packages/pipeline/inspections/packageManifestPaths.ts` (now in
   `folderChain.ts`), and `groupPackageChanges` in `packages/pipeline/inspections/packageChangeCandidates.ts` (now in
   `groupPackageChanges.ts`)
+- `declared_names.rs`, `described_facts.rs`, `fact_builder.rs`, `facts.rs`, `file_links.rs`, `known_values.rs`,
+  `link_index.rs`, `linked_rules.rs`, `loaded_relations.rs`, `name_roles.rs`, `packed_facts.rs`, `passed_rows.rs`,
+  `performance_checks.rs`, `registered_workers.rs`, `resolved_values.rs`, `rule_files.rs`, `security_checks.rs`,
+  `used_operations.rs`, `value_types.rs` and `value_typing.rs` in `crates/source-reader/src/php_syntax/`, each with its
+  folder (now in `crates/source-reader/src/untyped_languages/`, which Ruby shares), `file_links/request_lines.rs`,
+  `link_index/declared_attributes.rs` and `link_index/named_classes.rs` in `php_syntax/` (now in
+  `php_syntax/php_language/`), `performance_checks/database_checks.rs` in `php_syntax/` (now `loop_queries.rs` and
+  `unlimited_reads.rs` in `untyped_languages/performance_checks/`), and `repository_map/php_references.rs` with
+  `add_php_references` and `PhpLinkInput` (now `repository_map/untyped_references.rs` with `add_untyped_references` and
+  `UntypedLinkInput`)
+- `PhpFileFacts`, `PhpImport`, `PhpType`, `PhpTypeKind`, `PhpAttribute`, `PhpFunction`, `PhpProperty`, `PhpConstant`,
+  `PhpContext`, `PhpOperation` and `PhpExpression` in the source reader (now `FileFacts`, `ImportFact`, `TypeFact`,
+  `TypeKind`, `AttributeFact`, `FunctionFact`, `PropertyFact`, `ConstantFact`, `ContextFact`, `OperationFact` and
+  `Expression` in `untyped_languages/facts.rs`), `pack_php_facts` and `unpack_php_facts` (now `pack_file_facts` and
+  `unpack_file_facts` in `untyped_languages/packed_facts.rs`), `LinkIndex.lower_name` and `LinkIndex.find_lower_name`
+  (now `name_key` and `find_name_key` in `untyped_languages/link_index/names.rs`), and `PhpRuleFiles` (now `RuleFiles`
+  in `untyped_languages/rule_files.rs`)
+- `packages/pipeline/inspections/phpRouteList.ts` (now `routeLists.ts`), and `hasInspectableExtension` in
+  `packages/pipeline/inspections/inspectionFileRules.ts` (now `hasInspectableName` in the same module)
 - `api/topic/saveTopic.ts` (now `api/topic/createTopic.ts` and `api/topic/updateTopic.ts`); `loadAdminInspectionContext`
   and `loadAdminInspections` in `api/adminInspectionWeeks.ts` (now with `loadAdminInspectionsPage` in
   `api/adminInspections.ts`); `loadAdminUsers` and
@@ -1248,3 +1267,16 @@
   `succeededCostsCents` and `toProjectedSubjectBytes` in `packages/contracts/inspectionEstimates.ts`), and `toEstimate`
   in `packages/contracts/inspectionSchedule.test.ts` (now `toTestInspectionEstimateCents` in
   `packages/contracts/inspectionEstimates.test.ts`)
+- `isPlaceholder`, `isNamedSecret`, `isNameInCode`, `isAboutPasswords`, `toEntropyBits`, `PLACEHOLDER_PATTERN` and
+  `PHP_VARIABLE_PATTERN` in `packages/pipeline/inspections/secretValues.ts` (now `namedSecrets.ts`),
+  `toConnectionPassword` in `secretValues.ts` (now `findConnectionPasswords` in `connectionPasswords.ts`), and
+  `createLiteralRangeReader` in `namedSettings.ts` (now `literalRanges.ts`), and `JOINED_NAME_SETTING_PATTERN` in
+  `fileTypeSettings.ts` (now `PROPERTY_PATTERN` and `YAML_SETTING_PATTERN`)
+- `isInspectableFile`, `skipReason`, `isAdditionalPolicyPath` and `isGuideCandidate` in
+  `packages/pipeline/inspections/inspectableFiles.ts` (now in `inspectionKindFiles.ts`, where `skipReason` is
+  `findSkipReason`), `addChangelog` and `readPublishedChangelog` in `packageUpstreamEvidence.ts` (now
+  `packageChangelog.ts`), and `sourceReaderPackageManifest`, `SourceReaderPackageManifest`, `DotnetBuildFile`,
+  `GradleBuild` and `MavenPom` in `packages/contracts/sourceReader.ts` (now `sourceReaderManifests.ts`)
+- `ListedItems` and `PackageCallSite` in `crates/source-reader/src/read_result.rs` (now `ListedPart` in
+  `read_result/listed_parts.rs`, and `read_result/package_call_sites.rs`), and `read_script`, `read_package_manifest`
+  and `read_jvm_build_file` in `file_reader.rs` (now `file_reader/script_files.rs` and `file_reader/manifest_files.rs`)

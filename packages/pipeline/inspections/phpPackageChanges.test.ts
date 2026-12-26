@@ -1,6 +1,6 @@
 // check what Tech Stack reports for the packages of a Composer project: the changes and their Fix Prompts
 import { afterEach, expect, test } from "bun:test"
-import { files as npmFiles } from "./packageChangeTestFixtures"
+import { files as npmFiles, npmLockRow } from "./packageChangeTestFixtures"
 import {
 	FAKER_RELEASES,
 	GUZZLE_LOCK_ENTRY,
@@ -301,10 +301,7 @@ test("a PHP package and an npm package keep their own rows in one report", async
 			["backend/composer.json", toComposerManifest({ "guzzlehttp/guzzle": "^7.8", php: "^8.2" })],
 			["backend/src/Prices.php", PRICES_FILE_TEXT],
 		]),
-		packageMetadata: [
-			["backend/composer.lock", toComposerLock({ packages: [GUZZLE_LOCK_ENTRY] })],
-			["package-lock.json", JSON.stringify({ packages: { "node_modules/pages": { version: "1.0.0" } } })],
-		],
+		packageMetadata: [["backend/composer.lock", toComposerLock({ packages: [GUZZLE_LOCK_ENTRY] })], npmLockRow],
 	})
 	const packageChangeLabels = packageChanges.map(
 		({ ecosystem: packageEcosystem = "npm", packageName }) => `${packageEcosystem} ${packageName}`,

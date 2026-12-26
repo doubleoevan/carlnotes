@@ -135,6 +135,7 @@ impl CalledMethods {
             file_id,
             line: call_line,
             method_id,
+            ..LoopCall::default()
         });
     }
 
@@ -177,6 +178,8 @@ impl CalledMethods {
                 MethodKey::Member { owner_id, .. } => Some(link_index.type_path(*owner_id)),
                 MethodKey::Local { file_id, .. } => Some(link_index.path(*file_id)),
             },
+            // no query of a C# method depends on the relations of its object
+            |_, _| false,
         );
         for (file_id, found_candidates) in found_candidates {
             file_findings.entry(file_id).or_default().found_candidates = found_candidates;

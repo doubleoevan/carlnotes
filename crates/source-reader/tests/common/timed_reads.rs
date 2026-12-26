@@ -12,11 +12,17 @@ const TIME_LIMIT: Duration = Duration::from_secs(10);
 
 /// Reads files for one inspection kind. The read has to end in time and to read every file.
 pub fn read_in_time(inspection_kind: &str, source_files: &[(&str, &str)]) -> ReadResult {
+    let read_result = read_part_in_time(inspection_kind, source_files);
+    assert!(read_result.unread_paths.is_empty());
+    read_result
+}
+
+/// Reads files for one inspection kind. The read has to end in time and can leave a file unread.
+pub fn read_part_in_time(inspection_kind: &str, source_files: &[(&str, &str)]) -> ReadResult {
     let started_at = Instant::now();
     let read_result = read_files(inspection_kind, source_files);
     let read_time = started_at.elapsed();
     assert!(read_time < TIME_LIMIT, "{read_time:?}");
-    assert!(read_result.unread_paths.is_empty());
     read_result
 }
 

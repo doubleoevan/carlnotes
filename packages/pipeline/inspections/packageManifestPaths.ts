@@ -2,13 +2,14 @@
 import { posix } from "node:path"
 import { INSPECTABLE_FILE_SIZE_LIMIT_BYTES } from "@carlnotes/contracts/inspections"
 import { findDotnetProjectPath, isDotnetBuildFile, isDotnetProject, listDotnetCandidates } from "./dotnetManifestPaths"
-import { listFolderChain } from "./folderChain"
+import { findNearestFile, listFolderChain, listFoldersAbove, listProjectFolders } from "./folderChain"
 import { isGoPath } from "./goModules"
 import { isCsharpPath, isPhpPath, sharedExclusion } from "./inspectionFileRules"
 import type { RepositoryTreeEntry } from "./repositoryReader"
+import { isGemManifest, isRubySourcePath, listGemManifestPaths } from "./rubyFilePaths"
 
 // pom.xml names the build file of a Maven module or a Gradle project, whose own file is one of three. a .NET project
-// file has the name of its project
+// file has the name of its project. Gemfile names each file that declares gems, a gemspec among them
 type PackageManifestName =
 	| "package.json"
 	| "go.mod"
@@ -17,6 +18,7 @@ type PackageManifestName =
 	| "pom.xml"
 	| "composer.json"
 	| "*.csproj"
+	| "Gemfile"
 
 export const pythonLockfileNames = ["uv.lock", "poetry.lock", "Pipfile.lock"]
 
@@ -146,10 +148,12 @@ export function findPythonManifestPaths(path: string, projects: ReadonlyMap<stri
  * Checks whether a path names a manifest that Tech Stack reads packages from.
  */
 export function isPackageManifestPath(path: string): boolean {
+	// a language with several manifests or with free names for them has a check of its own
 	return (
 		isPythonManifest(path) ||
 		isJvmManifest(path) ||
 		isDotnetProject(path) ||
+		isGemManifest(path) ||
 		/(?:^|\/)(?:package\.json|go\.mod|Cargo\.toml|composer\.json)$/.test(path)
 	)
 }
@@ -180,8 +184,8 @@ export function isComposerManifest(filePath: string): boolean {
  * between them is a workspace member. A root package.json or go.mod governs no member.
  */
 export function isInheritedManifest(filePath: string): boolean {
-	return [isPythonManifest, isCargoManifest, isJvmBuildFile, isComposerManifest, isDotnetBuildFile].some((isManifest) =>
-		isManifest(filePath),
+	return [isPythonManifest, isCargoManifest, isJvmBuildFile, isComposerManifest, isDotnetBuildFile, isGemManifest].some(
+		(isManifest) => isManifest(filePath),
 	)
 }
 
@@ -210,6 +214,10 @@ export function toPackageManifestName(filePath: string): PackageManifestName | u
 	if (isCsharpPath(filePath)) {
 		return "*.csproj"
 	}
+	// Return the Gemfile for Ruby code. A gemspec, a template and the code below fastlane have none.
+	if (isRubySourcePath(filePath)) {
+		return "Gemfile"
+	}
 	return isGoPath(filePath) ? "go.mod" : undefined
 }
 
@@ -225,13 +233,18 @@ export function findPackageManifestPath(
 		return findPythonManifestPaths(filePath, projects)[0]
 	}
 
-	// a .NET project file has a name of its own
+	// leave out a file whose language has no manifest
 	const manifestName = toPackageManifestName(filePath)
 	if (!manifestName) {
 		return undefined
 	}
+
+	// a .NET project file and a gemspec have a name of their own
 	if (manifestName === "*.csproj") {
 		return findDotnetProjectPath(filePath, manifestPaths)
+	}
+	if (manifestName === "Gemfile") {
+		return findNearestFile(filePath, manifestPaths, isGemManifest)
 	}
 
 	// use the nearest folder with a manifest of the file's language if any folder has that manifest
@@ -275,10 +288,8 @@ function toSingleManifestName(filePath: string): PackageManifestName {
 
 // a Cargo member inherits from its workspace root, which can be the Cargo.toml of any folder above the member
 function listCargoRootCandidates(selectedPaths: string[]): string[] {
-	const rustFolders = new Set(selectedPaths.filter(isRustPath).map((selectedPath) => posix.dirname(selectedPath)))
-	return [...rustFolders].flatMap((rustFolder) =>
-		listFolderChain(rustFolder).map((folder) => posix.join(folder, "Cargo.toml")),
-	)
+	const rustFolders = selectedPaths.filter(isRustPath).map((selectedPath) => posix.dirname(selectedPath))
+	return [...listFoldersAbove(rustFolders)].map((outerFolder) => posix.join(outerFolder, "Cargo.toml"))
 }
 
 /**
@@ -289,17 +300,12 @@ export function listComposerManifestPaths(
 	fileFolder: string,
 	filePaths: ReadonlySet<string> | ReadonlyMap<string, string>,
 ): string[] {
-	const projectFolders = listFolderChain(fileFolder).filter((projectFolder) =>
-		filePaths.has(posix.join(projectFolder, "composer.json")),
-	)
-
-	// return the nearest composer.json alone if no folder above has a lock
-	const lockedFolderIndex = projectFolders.findIndex((projectFolder) =>
-		filePaths.has(posix.join(projectFolder, "composer.lock")),
-	)
-	return projectFolders
-		.slice(0, Math.max(lockedFolderIndex, 0) + 1)
-		.map((projectFolder) => posix.join(projectFolder, "composer.json"))
+	const projectFolders = listProjectFolders({
+		fileFolder,
+		hasManifest: (projectFolder) => filePaths.has(posix.join(projectFolder, "composer.json")),
+		hasLock: (projectFolder) => filePaths.has(posix.join(projectFolder, "composer.lock")),
+	})
+	return projectFolders.map((projectFolder) => posix.join(projectFolder, "composer.json"))
 }
 
 // a PHP file reads the composer.json files of its project, which can sit above a picked folder
@@ -329,6 +335,10 @@ export function findRootManifestPaths(selectedPaths: string[], treeEntries: Repo
 		...listCargoRootCandidates(selectedPaths),
 		...listComposerCandidates(selectedPaths, treeEntries),
 		...listDotnetCandidates(selectedPaths, manifestPaths),
+		...listGemManifestPaths(
+			selectedPaths,
+			treeEntries.map((treeEntry) => treeEntry.path),
+		),
 	])
 	const projects = pythonManifestPathsByProject(manifestPaths)
 	const rootDeclarations = projects.get(".")

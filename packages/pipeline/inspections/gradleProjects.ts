@@ -1,7 +1,7 @@
 // join a Gradle project's build file with the blocks of the root build file that apply to it, the version catalog and
 // the Gradle properties
 import { posix } from "node:path"
-import type { GradleBuild, SourceReaderPackageManifest } from "@carlnotes/contracts/sourceReader"
+import type { GradleBuild, SourceReaderPackageManifest } from "@carlnotes/contracts/sourceReaderManifests"
 import { listFolderChain } from "./folderChain"
 import { type GradleCatalog, toCatalogVersion, toGradleCatalog } from "./gradleCatalog"
 import type { DeclarationLine, ModelProperties, PropertyModel } from "./mavenPomModel"

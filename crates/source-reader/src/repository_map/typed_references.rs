@@ -17,13 +17,15 @@ use crate::csharp_syntax::performance_checks::{CSharpFindings, find_lazy_entitie
 use crate::csharp_syntax::project_names::ProjectNames;
 use crate::csharp_syntax::rule_files::CSharpRuleFiles;
 use crate::csharp_syntax::security_checks::list_csharp_security_candidates;
-use crate::file_reading::FileReading;
+use crate::file_reading::{FileReading, LinkFacts, LinkGroup};
 use crate::import_resolver::dotnet_projects::DotnetProjects;
 use crate::import_resolver::workspace_builds::WorkspaceBuilds;
 use crate::jvm_syntax::rule_files::JvmRuleFiles;
 use crate::jvm_syntax::selected_files::SelectedFiles;
 use crate::language::SyntaxLanguage;
-use crate::name_table::NameTable;
+use crate::name_table::{NameTable, SharedNames};
+use crate::packed_numbers::FactReader;
+use crate::packed_readings::{PackedReading, PackedReadings};
 use crate::read_result::{PackageEcosystem, SourceCall};
 use crate::repository_map::linked_results::{add_candidates, add_edges, add_package_uses, list_linked_readings};
 use crate::shared_text::{SharedText, TextPool};
@@ -82,11 +84,11 @@ pub enum LinkedPlatform<'read> {
 }
 
 impl<'read> LinkedPlatform<'read> {
-    /// Returns the facts that a file's reading holds for the platform.
-    fn to_packed_facts(self, file_reading: &mut FileReading) -> &mut Option<Box<[u8]>> {
+    /// Says which readings hold the facts of the platform's files.
+    fn link_group(self) -> LinkGroup {
         match self {
-            Self::Jvm { .. } => &mut file_reading.jvm_facts,
-            Self::Dotnet { .. } => &mut file_reading.csharp_facts,
+            Self::Jvm { .. } => LinkGroup::Jvm,
+            Self::Dotnet { .. } => LinkGroup::CSharp,
         }
     }
 
@@ -143,7 +145,7 @@ impl<'read> LinkedPlatform<'read> {
 
 /// Adds the references, the calls, the candidates and the package uses of each file of a platform. The readings are in
 /// path order. Returns the indexes of the readings whose link failed, in rising order.
-pub fn add_typed_references(link_input: TypedLinkInput<'_>, file_readings: &mut [Box<FileReading>]) -> Vec<usize> {
+pub fn add_typed_references(link_input: TypedLinkInput<'_>, packed_readings: &mut PackedReadings) -> Vec<usize> {
     let TypedLinkInput {
         request_paths,
         name_table,
@@ -151,29 +153,28 @@ pub fn add_typed_references(link_input: TypedLinkInput<'_>, file_readings: &mut 
         workspace_builds,
         should_read_packages,
     } = link_input;
-    let linked_readings = list_linked_readings(request_paths, file_readings, |file_reading| {
-        linked_platform.to_packed_facts(file_reading)
-    });
+    let PackedReadings {
+        reading_list: readings,
+        shared_texts,
+    } = packed_readings;
+    let linked_readings = list_linked_readings(request_paths, readings, linked_platform.link_group());
     if linked_readings.is_empty() {
         return Vec::new();
     }
 
     // unpack only the declarations of a reading's facts for the index
-    let read_declarations = |file_readings: &mut [Box<FileReading>], reading_index: usize| {
-        let packed_facts = file_readings
-            .get_mut(reading_index)
-            .and_then(|file_reading| linked_platform.to_packed_facts(file_reading).as_deref());
+    let read_declarations = |reading_index: usize| {
+        let link_facts = readings
+            .get(reading_index)
+            .and_then(|packed_reading| packed_reading.link_facts.as_ref());
+        let packed_facts = link_facts.map(|link_facts| &*link_facts.packed_facts);
         unpack_facts(packed_facts.unwrap_or_default(), FactScope::Declarations)
     };
 
     // index the files of the read. the id of a file follows the path order
     let mut link_index = linked_platform.start_index(request_paths, name_table, workspace_builds, should_read_packages);
     for (reading_index, file_path) in &linked_readings {
-        link_index.add_file(
-            file_path,
-            *reading_index,
-            &read_declarations(file_readings, *reading_index),
-        );
+        link_index.add_file(file_path, *reading_index, &read_declarations(*reading_index));
     }
 
     // settle what each alias names before a declaration uses an alias
@@ -182,22 +183,14 @@ pub fn add_typed_references(link_input: TypedLinkInput<'_>, file_readings: &mut 
             .linked_file(file_id)
             .is_some_and(|linked_file| linked_file.has_type_aliases)
         {
-            add_aliased_types(
-                &mut link_index,
-                file_id,
-                &read_declarations(file_readings, *reading_index),
-            );
+            add_aliased_types(&mut link_index, file_id, &read_declarations(*reading_index));
         }
     }
 
     // add the declarations of each file once every alias is settled
     link_index.project_types.reserve_members();
     for (file_id, (reading_index, _)) in (0..).zip(&linked_readings) {
-        add_declarations(
-            &mut link_index,
-            file_id,
-            &read_declarations(file_readings, *reading_index),
-        );
+        add_declarations(&mut link_index, file_id, &read_declarations(*reading_index));
     }
 
     // find the entities whose relations load late, once every declaration is known
@@ -211,33 +204,35 @@ pub fn add_typed_references(link_input: TypedLinkInput<'_>, file_readings: &mut 
     // link one file at a time. the entries of many files name one path or one operation
     let mut text_pool = TextPool::default();
     if matches!(linked_platform, LinkedPlatform::Dotnet { .. }) {
-        add_page_references(&link_index, file_readings, &mut text_pool);
+        add_page_references(&link_index, readings, shared_texts, &mut text_pool);
     }
     let mut called_methods = CalledMethods::default();
     let mut failed_indexes = Vec::new();
     for (file_id, (reading_index, _)) in (0..).zip(&linked_readings) {
         // pass over a file of another part of a split read, which has no links of its own
-        let Some(file_reading) = file_readings
+        let Some(packed_reading) = readings
             .get_mut(*reading_index)
-            .filter(|file_reading| !file_reading.has_declared_names_only)
+            .filter(|packed_reading| !packed_reading.has_declared_names_only())
         else {
             continue;
         };
 
         // take the file's facts out of its reading, so they are gone before the next file's facts are read
-        let Some(packed_facts) = linked_platform.to_packed_facts(file_reading).take() else {
+        let Some(link_facts) = packed_reading.link_facts.take() else {
             continue;
         };
 
         // unpack all of the file's facts and link the file
         let caught_link = panic::catch_unwind(AssertUnwindSafe(|| {
-            let file_facts = unpack_facts(&packed_facts, FactScope::Everything);
+            let file_facts = unpack_facts(&link_facts.packed_facts, FactScope::Everything);
             let file_typing = FileTyping::new(FileScope::new(&link_index, file_id, &file_facts));
             let mut shared_read_state = SharedReadState {
                 called_methods: &mut called_methods,
                 text_pool: &mut text_pool,
             };
-            link_reading(file_typing, should_read_packages, file_reading, &mut shared_read_state);
+            packed_reading.change_reading(shared_texts, |file_reading| {
+                link_reading(file_typing, should_read_packages, file_reading, &mut shared_read_state);
+            });
         }));
 
         // count a panic as a failure of that file alone
@@ -252,9 +247,13 @@ pub fn add_typed_references(link_input: TypedLinkInput<'_>, file_readings: &mut 
         for (file_id, csharp_findings) in called_methods.list_findings(&link_index, check_name) {
             // add the findings to the reading of their file
             let linked_reading = linked_readings.get(file_id as usize);
-            let file_reading = linked_reading.and_then(|(reading_index, _)| file_readings.get_mut(*reading_index));
-            if let Some(file_reading) = file_reading {
-                add_csharp_findings(file_reading, &csharp_findings, &mut text_pool);
+            let packed_reading = linked_reading.and_then(|(reading_index, _)| readings.get_mut(*reading_index));
+
+            // open the reading once for all of its findings
+            if let Some(packed_reading) = packed_reading {
+                packed_reading.change_reading(shared_texts, |file_reading| {
+                    add_csharp_findings(file_reading, &csharp_findings, &mut text_pool);
+                });
             }
         }
     }
@@ -263,22 +262,37 @@ pub fn add_typed_references(link_input: TypedLinkInput<'_>, file_readings: &mut 
 }
 
 /// Writes the C# files that each page names into the page's map entry. A page has no calls.
-fn add_page_references(link_index: &LinkIndex<'_>, file_readings: &mut [Box<FileReading>], text_pool: &mut TextPool) {
-    let mut page_readings = file_readings
+fn add_page_references(
+    link_index: &LinkIndex<'_>,
+    readings: &mut [PackedReading],
+    shared_texts: &SharedNames,
+    text_pool: &mut TextPool,
+) {
+    // take the names that each page keeps for its link
+    let is_page = |link_facts: &mut LinkFacts| link_facts.link_group == LinkGroup::CSharpPage;
+    let mut page_readings = readings
         .iter_mut()
-        .filter(|file_reading| file_reading.page_type_names.is_some())
+        .filter_map(|packed_reading| Some((packed_reading.link_facts.take_if(is_page)?, packed_reading)))
         .peekable();
+
+    // skip the sort for a read with no page
     if page_readings.peek().is_none() {
         return;
     }
 
     // the declared types are sorted once for all pages
     let page_links = PageLinks::new(link_index);
-    for page_reading in page_readings {
-        let type_names = page_reading.page_type_names.take().unwrap_or_default();
-        let source_file = &mut page_reading.source_file;
-        let referenced_paths = page_links.list_referenced_files(&source_file.path, &type_names);
-        add_edges(source_file, &referenced_paths, &BTreeSet::new(), &[], text_pool);
+
+    // add the files of the types that each page names
+    for (link_facts, page_reading) in page_readings {
+        let type_names = FactReader::new(&link_facts.packed_facts).read_ids();
+
+        // write their paths into the map entry of the page
+        page_reading.change_reading(shared_texts, |file_reading| {
+            let source_file = &mut file_reading.source_file;
+            let referenced_paths = page_links.list_referenced_files(&source_file.path, &type_names);
+            add_edges(source_file, &referenced_paths, &BTreeSet::new(), &[], text_pool);
+        });
     }
 }
 
@@ -338,7 +352,13 @@ fn link_reading(
         &found_candidates,
         shared_read_state.text_pool,
     );
-    add_package_uses(file_reading, package_ecosystem, &link_index.name_table, &package_uses);
+    add_package_uses(
+        file_reading,
+        package_ecosystem,
+        &link_index.name_table,
+        shared_read_state.text_pool,
+        &package_uses,
+    );
 }
 
 /// Writes the lines that run a query and the candidates of the C# Performance checks into a file's reading.

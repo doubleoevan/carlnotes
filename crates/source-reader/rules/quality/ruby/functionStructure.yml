@@ -1,0 +1,22 @@
+# finds a method over the line limit and a statement at the nesting limit. a candidate names the syntax that matched.
+# a `do` block nests what it holds, as a loop does. a block in braces is a part of an expression and nests nothing. both
+# count toward the lines of the method around them. the blocks that no method holds describe routes, tables, tasks and
+# examples, so a statement nests only in a method
+checkName: functionStructure
+subject: structure
+lineLimit: 80
+nestingLimit: 4
+nestsOnlyInFunctions: true
+functions:
+  - { kind: method, name: MethodDefinition }
+  - { kind: singleton_method, name: ClassMethodDefinition }
+nestedStatements:
+  - { kind: if, name: IfStatement }
+  - { kind: unless, name: UnlessStatement }
+  - { kind: while, name: WhileStatement }
+  - { kind: until, name: UntilStatement }
+  - { kind: for, name: ForStatement }
+  - { kind: case, name: CaseStatement }
+  - { kind: case_match, name: CaseStatement }
+  - { kind: begin, name: BeginStatement }
+  - { kind: do_block, name: Block }

@@ -83,6 +83,18 @@ safeCalls:
     - tempnam
     - wp_tempnam
     - wp_upload_dir
+  # the methods that return the text of a query or the name of one of its entities. another call runs that text with the
+  # bound values. `createNamedParameter` binds its value and returns the name of its place, and `literal` quotes its value
+  methods:
+    - createNamedParameter
+    - createPositionalParameter
+    - getDQL
+    - getRootAlias
+    - getRootAliases
+    - getSQL
+    - literal
+    - toRawSql
+    - toSql
   operations:
     - { type: Illuminate\Support\Str, operations: [orderedUuid, random, slug, ulid, uuid, uuid7] }
     - { type: Ramsey\Uuid\Uuid, operations: [uuid1, uuid4, uuid6, uuid7] }
@@ -100,18 +112,6 @@ safeCalls:
     - { type: Symfony\Bundle\FrameworkBundle\Controller\AbstractController, operations: [getParameter] }
     - { type: Symfony\Component\DependencyInjection\ParameterBag\ParameterBagInterface, operations: [get] }
     - { type: Symfony\Component\DependencyInjection\ParameterBag\ContainerBagInterface, operations: [get] }
-# the methods that return the text of a query or the name of one of its entities. another call runs that text with the
-# bound values. `createNamedParameter` binds its value and returns the name of its place, and `literal` quotes its value
-safeQueryMethods:
-  - createNamedParameter
-  - createPositionalParameter
-  - getDQL
-  - getRootAlias
-  - getRootAliases
-  - getSQL
-  - literal
-  - toRawSql
-  - toSql
 # the methods that return a builder of conditions. `$query->expr()->eq('post.id', $id)` writes both arguments into the
 # text of the condition, so the condition can change if one of them can
 conditionBuilders: [expr]

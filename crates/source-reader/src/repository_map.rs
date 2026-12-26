@@ -12,5 +12,10 @@ pub mod file_imports;
 pub mod go_file_names;
 pub mod go_references;
 pub mod linked_results;
-pub mod php_references;
 pub mod typed_references;
+pub mod untyped_references;
+
+// the steps of linking PHP and Ruby files
+mod file_linker;
+mod linking_threads;
+mod waiting_rows;

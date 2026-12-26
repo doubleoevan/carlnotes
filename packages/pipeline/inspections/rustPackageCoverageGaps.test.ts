@@ -1,6 +1,6 @@
 // check the gaps that a crates.io outage, a missing crate, an unexpected reply and a missing version leave in a report
 import { afterEach, beforeEach, expect, test } from "bun:test"
-import { files as npmFiles } from "./packageChangeTestFixtures"
+import { files as npmFiles, npmLockRow } from "./packageChangeTestFixtures"
 import {
 	endRustRegistryTest,
 	readRustPackageReport,
@@ -29,10 +29,7 @@ test("a crates.io outage costs one crate's retries, leaves one reason and still 
 		toCratesIoPackage("kettle", "1.2.3"),
 		toCratesIoPackage("pages", "1.0.0"),
 	])
-	const packageMetadata: [string, string][] = [
-		["rust/Cargo.lock", cargoLock],
-		["package-lock.json", JSON.stringify({ packages: { "node_modules/pages": { version: "1.0.0" } } })],
-	]
+	const packageMetadata: [string, string][] = [["rust/Cargo.lock", cargoLock], npmLockRow]
 
 	// crates.io stays down past its retries
 	const cratesIoRequests = stubCratesIo(() => new Response("unavailable", { status: 503 }))

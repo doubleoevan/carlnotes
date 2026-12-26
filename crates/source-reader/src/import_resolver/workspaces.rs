@@ -2,13 +2,13 @@
 
 use std::collections::HashMap;
 
-use regex::Regex;
 use serde::Deserialize;
 
-use crate::import_resolver::glob_pattern::compile_glob;
+use crate::import_resolver::glob_pattern::{GlobPattern, compile_glob};
 use crate::import_resolver::selected_paths::SelectedPaths;
 use crate::package_call_sites::script_call_sites::{SpecifierPackage, to_specifier_package};
 use crate::package_manifests::package_json::PackageJson;
+use crate::package_manifests::read_budget::ReadBudget;
 use crate::repository_path::{join_path, strip_folder, to_file_name, to_folder, to_folder_chain};
 
 /// Names the folders that may hold a package's source beside the built files that its manifest names.
@@ -17,24 +17,34 @@ const SOURCE_FOLDERS: [&str; 3] = ["", "src", "lib"];
 /// Limits the globs that one manifest's workspaces declare.
 const MAXIMUM_WORKSPACE_GLOBS: usize = 256;
 
+/// Limits the steps that the globs of a selection take to read the folders of its packages. 9,000 packages below a root
+/// with four globs take a twentieth of it.
+const MAXIMUM_GLOB_STEPS: usize = 2_000_000;
+
 /// Holds every `package.json` of the selection.
 #[derive(Default)]
 pub struct Workspaces {
     /// Holds each manifest by its folder.
     manifests_by_folder: HashMap<String, PackageJson>,
-    /// Lists the folders of each package name.
-    folders_by_name: HashMap<String, Vec<String>>,
-    /// Holds the globs of each folder that declares workspaces.
-    globs_by_folder: HashMap<String, WorkspaceGlobs>,
+    /// Lists the packages of each name.
+    packages_by_name: HashMap<String, Vec<NamedPackage>>,
+}
+
+/// Holds one of the packages that share a name.
+struct NamedPackage {
+    /// Holds the folder of the package.
+    folder: String,
+    /// Lists the folders above the package that name it as a workspace. Each one is the length of its path.
+    root_lengths: Vec<usize>,
 }
 
 /// Holds the globs that name a root's workspaces.
 #[derive(Default)]
 struct WorkspaceGlobs {
     /// Holds the globs that add folders.
-    included_globs: Vec<Regex>,
+    included_globs: Vec<GlobPattern>,
     /// Holds the globs that take folders away.
-    excluded_globs: Vec<Regex>,
+    excluded_globs: Vec<GlobPattern>,
 }
 
 /// Holds a `pnpm-workspace.yaml`.
@@ -48,54 +58,34 @@ struct PnpmWorkspace {
 impl Workspaces {
     /// Reads the manifests of a selection.
     pub fn read(manifest_texts: &[(String, String)]) -> Self {
-        // add the manifests in any order. a package's manifest can come before its workspace root's manifest
-        let mut workspaces = Self::default();
+        // read every manifest first. a package's manifest can come before its workspace root's manifest
+        let mut manifests_by_folder = HashMap::new();
+        let mut globs_by_folder = HashMap::new();
         for (manifest_path, manifest_text) in manifest_texts {
             let manifest_folder = to_folder(manifest_path);
+
+            // keep the globs of each workspace root by its folder
             match to_file_name(manifest_path) {
-                "package.json" => workspaces.add_manifest(manifest_folder, manifest_text),
+                "package.json" => {
+                    if let Some(package_manifest) = PackageJson::parse(manifest_text) {
+                        add_globs(&mut globs_by_folder, manifest_folder, &package_manifest.workspace_globs);
+                        manifests_by_folder.insert(manifest_folder.to_owned(), package_manifest);
+                    }
+                }
                 // pnpm lists its workspaces in a file of their own
                 "pnpm-workspace.yaml" => {
                     let globs = ast_grep_config::from_str::<PnpmWorkspace>(manifest_text)
                         .map(|pnpm_workspace| pnpm_workspace.packages)
                         .unwrap_or_default();
                     // the globs of `pnpm-workspace.yaml` mean the same as the globs of a manifest
-                    workspaces.add_globs(manifest_folder, &globs);
+                    add_globs(&mut globs_by_folder, manifest_folder, &globs);
                 }
                 _ => {}
             }
         }
-        workspaces
-    }
-
-    /// Adds one `package.json`.
-    fn add_manifest(&mut self, manifest_folder: &str, manifest_text: &str) {
-        let Some(manifest) = PackageJson::parse(manifest_text) else {
-            return;
-        };
-        self.add_globs(manifest_folder, &manifest.workspace_globs);
-
-        // a repository can hold two packages of one name
-        if let Some(package_name) = &manifest.name {
-            self.folders_by_name
-                .entry(package_name.clone())
-                .or_default()
-                .push(manifest_folder.to_owned());
-        }
-        self.manifests_by_folder.insert(manifest_folder.to_owned(), manifest);
-    }
-
-    /// Adds the globs that a folder declares.
-    fn add_globs(&mut self, folder: &str, globs: &[String]) {
-        if globs.is_empty() {
-            return;
-        }
-        let workspace_globs = self.globs_by_folder.entry(folder.to_owned()).or_default();
-        for glob in globs.iter().take(MAXIMUM_WORKSPACE_GLOBS) {
-            match glob.strip_prefix('!') {
-                Some(excluded_glob) => workspace_globs.excluded_globs.extend(compile_glob(excluded_glob)),
-                None => workspace_globs.included_globs.extend(compile_glob(glob)),
-            }
+        Self {
+            packages_by_name: list_named_packages(manifest_texts, &manifests_by_folder, &globs_by_folder),
+            manifests_by_folder,
         }
     }
 
@@ -114,21 +104,19 @@ impl Workspaces {
 
     /// Finds the folder of the importer's own package or of a package that shares a workspace root with the importer.
     pub fn find_package_folder(&self, importer_folder: &str, package_name: &str) -> Option<&str> {
-        let package_folders = self.folders_by_name.get(package_name)?;
+        let named_packages = self.packages_by_name.get(package_name)?;
         to_folder_chain(importer_folder).find_map(|root_folder| {
-            let workspace_globs = self.globs_by_folder.get(root_folder);
-            // a root reaches itself and what its globs match
-            package_folders
-                .iter()
-                .find(|package_folder| {
-                    let is_own_package = package_folder.as_str() == root_folder;
-                    // a glob is relative to its root
-                    is_own_package
-                        || workspace_globs.is_some_and(|globs| {
-                            strip_folder(package_folder, root_folder).is_some_and(|folder| globs.is_match(folder))
-                        })
-                })
-                .map(String::as_str)
+            // a root reaches itself and its workspaces
+            let mut reachable_packages = named_packages.iter().filter(|named_package| {
+                let is_workspace = named_package.root_lengths.contains(&root_folder.len());
+                named_package.folder == root_folder
+                    || is_workspace && strip_folder(&named_package.folder, root_folder).is_some()
+            });
+
+            // take the first one in the order of the manifests
+            reachable_packages
+                .next()
+                .map(|named_package| named_package.folder.as_str())
         })
     }
 
@@ -188,11 +176,73 @@ impl Workspaces {
 }
 
 impl WorkspaceGlobs {
-    /// Says whether a folder below the root is one of its workspaces.
-    fn is_match(&self, folder: &str) -> bool {
-        self.included_globs.iter().any(|glob| glob.is_match(folder))
-            && !self.excluded_globs.iter().any(|glob| glob.is_match(folder))
+    /// Says whether a folder below the root is one of its workspaces. A folder counts only if the budget lasts for the
+    /// globs that leave it out as well.
+    fn is_match(&self, inner_folder: &str, read_budget: &mut ReadBudget) -> bool {
+        let mut matches_any_glob = |glob_patterns: &[GlobPattern]| {
+            glob_patterns
+                .iter()
+                .any(|glob_pattern| glob_pattern.is_match(inner_folder, read_budget))
+        };
+
+        // leave out a folder that an excluded glob matches
+        let is_workspace = matches_any_glob(&self.included_globs) && !matches_any_glob(&self.excluded_globs);
+        is_workspace && !read_budget.is_used_up()
     }
+}
+
+/// Adds the globs that a folder declares.
+fn add_globs(globs_by_folder: &mut HashMap<String, WorkspaceGlobs>, manifest_folder: &str, glob_texts: &[String]) {
+    if glob_texts.is_empty() {
+        return;
+    }
+    let workspace_globs = globs_by_folder.entry(manifest_folder.to_owned()).or_default();
+    for glob_text in glob_texts.iter().take(MAXIMUM_WORKSPACE_GLOBS) {
+        match glob_text.strip_prefix('!') {
+            Some(excluded_glob) => workspace_globs.excluded_globs.extend(compile_glob(excluded_glob)),
+            None => workspace_globs.included_globs.extend(compile_glob(glob_text)),
+        }
+    }
+}
+
+/// Lists the packages of each name with the roots that they are a workspace of. A repository can hold two packages of
+/// one name.
+fn list_named_packages(
+    manifest_texts: &[(String, String)],
+    manifests_by_folder: &HashMap<String, PackageJson>,
+    globs_by_folder: &HashMap<String, WorkspaceGlobs>,
+) -> HashMap<String, Vec<NamedPackage>> {
+    let mut packages_by_name: HashMap<String, Vec<NamedPackage>> = HashMap::new();
+    let mut read_budget = ReadBudget::new(MAXIMUM_GLOB_STEPS);
+    for (manifest_path, _) in manifest_texts {
+        // take each package once, in the order of the manifests
+        let package_folder = to_folder(manifest_path);
+        let package_manifest = manifests_by_folder.get(package_folder);
+        let is_manifest = to_file_name(manifest_path) == "package.json";
+
+        // leave out a file that names no package
+        let Some(package_name) = package_manifest
+            .and_then(|package_manifest| package_manifest.name.clone())
+            .filter(|_| is_manifest)
+        else {
+            continue;
+        };
+
+        // compare the folder with the globs of each folder above it. a glob is relative to its root
+        let root_folders = to_folder_chain(package_folder).filter(|root_folder| {
+            let workspace_globs = globs_by_folder.get(*root_folder);
+            let inner_folder = strip_folder(package_folder, root_folder);
+            workspace_globs
+                .zip(inner_folder)
+                .is_some_and(|(workspace_globs, inner_folder)| workspace_globs.is_match(inner_folder, &mut read_budget))
+        });
+        let named_package = NamedPackage {
+            root_lengths: root_folders.map(str::len).collect(),
+            folder: package_folder.to_owned(),
+        };
+        packages_by_name.entry(package_name).or_default().push(named_package);
+    }
+    packages_by_name
 }
 
 /// Lists the files that an import can stand for inside a package, in the order that the search tries them.

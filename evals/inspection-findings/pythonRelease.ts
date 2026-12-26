@@ -22,12 +22,14 @@ import {
 	type ReleasePlanName,
 	type ReleaseSuite,
 	type ReleaseSuiteResult,
+	RUBY_SUITES,
 	RUST_SUITES,
 	readCheckpoint,
 	readMeanReceiptDollars,
 	toSuiteKey,
 } from "./releasePlans"
 import { failedSuites, passesFixture, passesTechStackChecks, type ReadModeScore, scoreReadMode } from "./releaseScores"
+import { checkBikeCandidates } from "./rubyCandidates"
 import { checkParcelCandidates } from "./rustCandidates"
 
 type ReleaseGateProgress = ReturnType<typeof evaluationSpend> & {
@@ -64,7 +66,7 @@ export async function saveReleaseProgress(
 	const languageSuiteKeys = [...GO_FIXTURE_NAMES, "tech-stack-go", "tech-stack-python"].map((fixtureName) =>
 		toSuiteKey(fixtureName, "full"),
 	)
-	const planSuiteKeys = [...RUST_SUITES, ...JVM_SUITES, ...PHP_SUITES, ...CSHARP_SUITES]
+	const planSuiteKeys = [...RUST_SUITES, ...JVM_SUITES, ...PHP_SUITES, ...CSHARP_SUITES, ...RUBY_SUITES]
 		.map(([fixtureName, readMode]) => toSuiteKey(fixtureName, readMode))
 		.filter((suiteKey) => releasePlan.some((releaseSuite) => releaseSuite.key === suiteKey))
 	const independentSuites = [...languageSuiteKeys, ...planSuiteKeys].map((suiteKey) => {
@@ -252,6 +254,7 @@ async function checkPlanCandidates(planName: ReleasePlanName): Promise<void> {
 		"csharp-release": { fixtureName: "clinic-scheduling", checkCandidates: checkClinicCandidates },
 		// the component plan has its own runner, which checks its fixtures
 		"component-release": undefined,
+		"ruby-release": { fixtureName: "bike-rental", checkCandidates: checkBikeCandidates },
 	}[planName]
 	await languageCheck?.checkCandidates(await loadNamedFixture(languageCheck.fixtureName))
 	// Every plan reads the inventory fixture.

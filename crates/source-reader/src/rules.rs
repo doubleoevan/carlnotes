@@ -7,7 +7,7 @@ use thiserror::Error;
 use crate::read_request::InspectionKind;
 
 /// Names the version of the embedded static check rules. `packages/contracts/sourceReader.ts` pins the same version.
-pub const RULES_VERSION: u32 = 7;
+pub const RULES_VERSION: u32 = 8;
 
 /// Holds one embedded rule file.
 #[derive(Clone, Copy, Debug)]
@@ -61,18 +61,29 @@ const RULE_FILES: &[RuleFile] = embed_rules![
     "php/requestCode.yml",
     "php/backgroundCode.yml",
     "php/platformNames.yml",
+    "ruby/repositoryMap.yml",
+    "ruby/databaseCalls.yml",
+    "ruby/libraryTypes.yml",
+    "ruby/templates.yml",
+    "ruby/requestCode.yml",
+    "ruby/backgroundCode.yml",
+    "ruby/platformNames.yml",
     "performance/jvm/operations.yml",
     "performance/kotlin/operations.yml",
     "performance/php/operations.yml",
+    "performance/ruby/operations.yml",
     "security/jvm/operations.yml",
     "security/php/operations.yml",
     "security/php/changingValues.yml",
+    "security/ruby/operations.yml",
+    "security/ruby/changingValues.yml",
     "security/text/rawHtml.yml",
     "quality/csharp/functionStructure.yml",
     "quality/go/functionStructure.yml",
     "quality/java/functionStructure.yml",
     "quality/kotlin/functionStructure.yml",
     "quality/php/functionStructure.yml",
+    "quality/ruby/functionStructure.yml",
     "quality/python/functionStructure.yml",
     "security/python/operations.yml",
     "performance/python/operations.yml",
@@ -153,7 +164,7 @@ mod tests {
     use super::*;
 
     /// Pins the rule files of the current rules version.
-    const RULES_DIGEST: &str = "602297786a2774ada083ce8dd2c6be28a27b11bc5e1d84eeef75b0360c280c6b";
+    const RULES_DIGEST: &str = "cc86c0bb67a613d559ff1f8f75f8a5eca376f2e2c04e3f5f4de2a16c7982b1d0";
 
     /// Lists the files on disk below a folder of `rules/`.
     fn list_files_on_disk(folder: &Path) -> Vec<String> {

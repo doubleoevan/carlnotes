@@ -11,6 +11,7 @@ import { type InspectionFindingCandidate, MAX_SUBJECT_CANDIDATES, SCRIPT_PATH_PA
 import { isJvmPath, isJvmSourcePath, isRustPath } from "./packageManifestPaths"
 import { isLoadedByClassName, readQualityFileFacts } from "./qualityFileFacts"
 import { collectQualityInspectionFindingCandidates } from "./qualityInspectionFindingCandidates"
+import { isGemManifest, isRubyPath } from "./rubyFilePaths"
 import type { SnapshotFile, SnapshotFileSource } from "./snapshotStream"
 
 type ReportInspectionFindingCandidate = (
@@ -47,6 +48,11 @@ function hasNoExportLimit(filePath: string): boolean {
 
 // the file's own public declarations. a member of a class is left out, and so is a function of a PHP file
 function listPublicDeclarations(mapFile: InspectionRepositoryMapFile): typeof mapFile.symbols {
+	if (isRubyPath(mapFile.path)) {
+		return listRubyTypes(mapFile)
+	}
+
+	// a component, a hook or a class has a name of its own shape in the other languages
 	const isPhpFile = isPhpPath(mapFile.path)
 	return mapFile.symbols.filter(
 		(fileSymbol) =>
@@ -56,11 +62,28 @@ function listPublicDeclarations(mapFile: InspectionRepositoryMapFile): typeof ma
 	)
 }
 
+// the classes and modules of a Ruby file at its top level or in its modules. a module with no method of its own is a
+// namespace, and a class with no body, such as an error, is no reason to split a file
+function listRubyTypes({ symbols }: InspectionRepositoryMapFile): typeof symbols {
+	const moduleNames = new Set(symbols.filter((fileSymbol) => fileSymbol.kind === "module").map(({ name }) => name))
+	const methodOwners = new Set(symbols.filter(({ kind }) => kind === "method").map(({ container }) => container))
+	return symbols.filter(({ name, kind, container, line, endLine }) => {
+		const isCountedSymbol = kind === "module" ? methodOwners.has(name) : kind === "class" && endLine - line > 1
+		return isCountedSymbol && (!container || moduleNames.has(container))
+	})
+}
+
+// how many public declarations a file of the request has. the request lists no other symbol of a file that is loaded by
+// class name
+function countPublicDeclarations(mapFile: InspectionRepositoryMapFile): number {
+	return (isLoadedByClassName(mapFile.path) ? mapFile.symbols : listPublicDeclarations(mapFile)).length
+}
+
 // the symbols of a file that a check reads
 function importableSymbols(file: InspectionRepositoryMapFile): typeof file.symbols {
-	// list only what the checks count, the public declarations of a PHP file and of a long Java, Kotlin or C# file
+	// list only what the checks count, the public declarations of a file that has a limit for them or too many lines
 	if (isLoadedByClassName(file.path)) {
-		return isPhpPath(file.path) || file.lines > LONG_FILE_LINES ? listPublicDeclarations(file) : []
+		return !hasNoExportLimit(file.path) || file.lines > LONG_FILE_LINES ? listPublicDeclarations(file) : []
 	}
 	const exported = file.symbols.filter((symbol) => symbol.exported && symbol.kind !== "method")
 	if (!file.path.endsWith(".py")) {
@@ -82,14 +105,18 @@ export function toQualityStaticChecksInput(
 	files: Map<string, string>,
 	sourceRead: InspectionSourceRead,
 ): { request: QualityStaticChecksRequest; files: SnapshotFile[] } {
-	// keep the map entries of the script, Python, Go, Rust, Java, Kotlin, PHP and C# files alone. the checks read the
-	// imports between these files. a Gradle build script is a manifest, so its entry is left out
+	// keep the map entries of the script, Python, Go, Rust, Java, Kotlin, PHP, C# and Ruby files alone. the checks read
+	// the imports between these files. a Gradle build script, a Gemfile and a gemspec are manifests, so their entries are
+	// left out
 	const mappedSourceFiles = new Map(
 		[...files].filter(
 			([filePath]) =>
 				SCRIPT_PATH_PATTERN.test(filePath) ||
 				filePath.endsWith(".py") ||
-				[isGoPath, isRustPath, isJvmSourcePath, isPhpPath, isCsharpPath].some((isSourcePath) => isSourcePath(filePath)),
+				[isGoPath, isRustPath, isJvmSourcePath, isPhpPath, isCsharpPath].some((isSourcePath) =>
+					isSourcePath(filePath),
+				) ||
+				(isRubyPath(filePath) && !isGemManifest(filePath)),
 		),
 	)
 	const { files: mapFiles, ...mapFields } = limitInspectionMap(sourceRead.map, mappedSourceFiles)
@@ -107,8 +134,8 @@ export function toQualityStaticChecksInput(
 		routes: EMPTY_LIST,
 		jobs: EMPTY_LIST,
 		queries: EMPTY_LIST,
-		// drop the imports that a Java, Kotlin, PHP or C# file resolves to no selected file. the dependency checks compare
-		// imports with npm, Go and Python declarations, and an import of these languages names none of those packages
+		// drop the imports that a Java, Kotlin, PHP, C# or Ruby file resolves to no selected file. the dependency checks
+		// compare imports with npm, Go and Python declarations, and an import of these languages names none of those packages
 		unresolved: isLoadedByClassName(mapFile.path) ? EMPTY_LIST : shareEmptyList(mapFile.unresolved),
 		resolvedPackages: isLoadedByClassName(mapFile.path) ? EMPTY_LIST : shareEmptyList(mapFile.resolvedPackages ?? []),
 	}))
@@ -246,15 +273,15 @@ export async function runQualityStaticChecks(
 	for (const mapFile of repositoryMap.files) {
 		// count the file's own public declarations
 		const path = mapFile.path
-		const declaredSymbols = listPublicDeclarations(mapFile)
+		const declarationCount = countPublicDeclarations(mapFile)
 		const sourceLineCount = countCodeLines(fileFacts.scriptLineCountsByPath, path, mapFile.lines)
-		if (sourceLineCount > LONG_FILE_LINES || (declaredSymbols.length >= 3 && !hasNoExportLimit(path))) {
+		if (sourceLineCount > LONG_FILE_LINES || (declarationCount >= 3 && !hasNoExportLimit(path))) {
 			reportInspectionFindingCandidate(
 				"structure",
 				path,
 				1,
 				"fileStructure",
-				`${sourceLineCount} lines, ${declaredSymbols.length} public declarations`,
+				`${sourceLineCount} lines, ${declarationCount} public declarations`,
 			)
 		}
 

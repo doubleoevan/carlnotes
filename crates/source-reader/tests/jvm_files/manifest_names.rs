@@ -7,8 +7,9 @@ use std::path::Path;
 use regex::Regex;
 use source_reader::import_resolver::is_resolver_manifest;
 
-/// Names each resolver manifest of both lists and file names close to them that neither list holds.
-const FILE_NAMES: [&str; 53] = [
+/// Names each resolver manifest of both lists and file names close to them that neither list holds. The files that
+/// declare gems have a check of their own on both sides, because a class can be in a file named `gems.rb`.
+const FILE_NAMES: [&str; 62] = [
     "package.json",
     "pnpm-workspace.yaml",
     "auto-imports.d.ts",
@@ -34,6 +35,9 @@ const FILE_NAMES: [&str; 53] = [
     "Clinic.sln",
     "Clinic.slnx",
     "packages.config",
+    "config/application.rb",
+    "config/initializers/zeitwerk.rb",
+    "config/initializers/01_autoload_paths.rb",
     "Clinic.slnf",
     "Clinic.Rules.fsproj",
     "vite.config.ts",
@@ -62,6 +66,12 @@ const FILE_NAMES: [&str; 53] = [
     "setup.py",
     "Cargo.lock",
     "OrderService.java",
+    "Gemfile.lock",
+    "Rakefile",
+    "config/puma.rb",
+    "config/initializers/mail.rb",
+    "myconfig/application.rb",
+    "myconfig/initializers/zeitwerk.rb",
 ];
 
 /// Read one of the two patterns that decide which files lead the stream.
@@ -93,5 +103,5 @@ fn names_the_same_resolver_manifests_as_the_pipeline() {
     }
 
     // fail if the lists stop naming the manifests. two lists that name nothing also agree
-    assert_eq!(manifest_count, 34);
+    assert_eq!(manifest_count, 37);
 }

@@ -129,6 +129,20 @@ test("the line and path checks agree with the source reader's rules", () => {
 		],
 		["Jobs.cs", "// services.AddHostedService<OrderWorker>();"],
 		["Jobs.cs", 'string Text = ".AddHostedService<OrderWorker>()";'],
+		["jobs.rb", "class ReceiptJob < ApplicationJob; end"],
+		["jobs.rb", "class ReceiptJob < ::ActiveJob::Base; end"],
+		["jobs.rb", "class ReceiptJob; include Sidekiq::Job; end"],
+		["jobs.rb", "class ReceiptJob; include(Sidekiq::Job); end"],
+		["jobs.rb", "class OrdersConsumer < Karafka::BaseConsumer; end"],
+		["jobs.rb", 'Sidekiq::Cron::Job.create(name: "rates", cron: "0 * * * *")'],
+		["jobs.rb", 'Rufus::Scheduler.singleton.every("3h") { close }'],
+		["jobs.rb", 'Rufus::Scheduler.singleton.every "3h" do close end'],
+		["jobs.rb", 'every(1.day, at: "4:30 am") { close }'],
+		["jobs.rb", "class Receipt < ApplicationRecord; end"],
+		["jobs.rb", "class Receipt; include Enumerable; end"],
+		["jobs.rb", "orders.every { |order| order }"],
+		["jobs.rb", "# class ReceiptJob < ApplicationJob"],
+		["jobs.rb", 'text = "include Sidekiq::Job"'],
 	] as const
 	// give each file what its language needs: the package clause of Go, and the import behind a Java, PHP or C# name
 	const fileStarts = new Map([

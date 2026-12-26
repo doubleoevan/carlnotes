@@ -1,0 +1,65 @@
+# names the Ruby code that handles requests for the repository map of every inspection kind: the calls that register a
+# route and the classes whose methods run while a request waits
+
+# a call of one of these registers a route in the body of a class of Sinatra, Grape or Roda
+routeOperations:
+  - type: Sinatra::Base
+    operations: &sinatraRoutes [get, post, put, patch, delete, options, head, link, unlink]
+  - type: Sinatra::Application
+    operations: *sinatraRoutes
+  - type: Grape::API
+    operations: [get, post, put, patch, delete, options, head, route, mount]
+  - type: Grape::API::Instance
+    operations: [get, post, put, patch, delete, options, head, route, mount]
+  - type: Roda::RodaRequest
+    operations: [on, is, root, get, post, put, patch, delete, options, head]
+# a call of one of these registers a route in the route file of Rails or Hanami and in a script of Sinatra
+routeFunctions:
+  - delete
+  - devise_for
+  - get
+  - head
+  - match
+  - mount
+  - options
+  - patch
+  - post
+  - put
+  - resource
+  - resources
+  - root
+# a class that extends one of these handles requests, or its methods run while one waits. so does a class whose parent
+# comes from a gem and has a name that ends in `Controller`
+controllerTypes:
+  # Rails
+  - ActionCable::Channel::Base
+  - ActionCable::Connection::Base
+  - ActionController::API
+  - ActionController::Base
+  - ActionController::Metal
+  - ApplicationCable::Channel
+  - ApplicationCable::Connection
+  - ApplicationController
+  # other frameworks
+  - Grape::API
+  - Grape::API::Instance
+  - Hanami::Action
+  - Roda
+  - Sinatra::Application
+  - Sinatra::Base
+  # GraphQL and components of a page
+  - GraphQL::Schema::Interface
+  - GraphQL::Schema::Mutation
+  - GraphQL::Schema::Object
+  - GraphQL::Schema::RelayClassicMutation
+  - GraphQL::Schema::Resolver
+  - Phlex::HTML
+  - ViewComponent::Base
+# an object of one of these holds what the visitor sent
+requestTypes:
+  - ActionController::Parameters
+  - ActionDispatch::Cookies::CookieJar
+  - ActionDispatch::Request
+  - Mail::Message
+  - Rack::Request
+  - Roda::RodaRequest

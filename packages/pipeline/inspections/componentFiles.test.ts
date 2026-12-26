@@ -17,8 +17,9 @@ import { toStoredInspectionFinding } from "./inspectionRecheckTestFixtures"
 import { toStoredInspectionMap } from "./inspectionRepositoryMap"
 import { inspectionSubjectPaths } from "./inspectionScopes"
 import { readSourceBatch } from "./inspectionSourceReader"
+import { validateInspectionFindingCandidates } from "./inspectionStaticChecks"
 import { readAvailableSource } from "./readAvailableSource"
-import { listTestQualityLeads, readTestMap, readTestSource } from "./sourceReadTestFixtures"
+import { listTestQualityLeads, readTestMap, readTestSource, runTestSecurityChecks } from "./sourceReadTestFixtures"
 import { verifyInspectionFinding } from "./verifyInspectionFinding"
 import { REPORT } from "./verifyInspectionFindingTestFixtures"
 
@@ -93,6 +94,27 @@ test("a row request outside the subject scope stays out of the observation too",
 	})
 	expect(task).toContain("loopQuery")
 	expect(task).not.toContain("private/Row.vue")
+})
+
+test("a component that prints raw HTML keeps every Security candidate of its repository", async () => {
+	const componentFiles = new Map([
+		["package.json", '{"dependencies":{"nuxt":"4.4.2","svelte":"5.40.0"}}'],
+		["pages/Note.vue", '<script setup>const note = useNote()</script>\n<template><p v-html="note" /></template>'],
+		["src/Note.svelte", "<script>let { note } = $props()</script>\n{@html note}"],
+		[
+			"server/api/orders.ts",
+			"export default defineEventHandler(async (event) => {\n\tconst { host } = getQuery(event)\n\treturn $fetch(host)\n})",
+		],
+	])
+	const securityCandidates = await runTestSecurityChecks(componentFiles)
+
+	// run the check of the app, which drops the whole scan if one candidate does not say what it found
+	validateInspectionFindingCandidates(componentFiles, securityCandidates)
+	expect(securityCandidates.map(({ path, line, checkObservation }) => `${path}:${line} ${checkObservation}`)).toEqual([
+		"pages/Note.vue:2 template output that is not escaped",
+		"src/Note.svelte:2 template output that is not escaped",
+		"server/api/orders.ts:3 $fetch",
+	])
 })
 
 test("repeated markup alone neither duplicates code nor lengthens the script", async () => {

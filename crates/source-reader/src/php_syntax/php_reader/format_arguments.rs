@@ -6,8 +6,8 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use super::{ChildReading, PhpReader};
-use crate::php_syntax::facts::{CONSTANT_EXPRESSION, FactId, PhpExpression};
 use crate::php_syntax::node_kinds::{PhpKind, to_php_kind};
+use crate::untyped_languages::facts::{CONSTANT_EXPRESSION, Expression, FactId};
 
 /// Names the functions that write values into a format.
 pub(super) const FORMATTING_FUNCTIONS: [&str; 2] = ["printf", "sprintf"];
@@ -42,7 +42,7 @@ impl<'tree> PhpReader<'_, 'tree> {
         let file_facts = &self.fact_builder.file_facts;
         let mut argument_values = file_facts.list_values(argument_list).to_vec();
         let is_spread_argument =
-            |argument_value: &FactId| matches!(file_facts.expression(*argument_value), PhpExpression::Spread(_));
+            |argument_value: &FactId| matches!(file_facts.expression(*argument_value), Expression::Spread(_));
         if argument_values.iter().any(is_spread_argument) {
             return argument_list;
         }

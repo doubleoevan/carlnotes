@@ -41,7 +41,7 @@ pub fn list_csharp_package_uses<'link>(file_typing: &mut FileTyping<'link, '_>) 
     let to_package_use = |operation_line: u32, used_member: UsedPackageMember<'link>| PackageUse {
         imported_name: used_member.package_names,
         bound_name: used_member.bound_name,
-        api_name: used_member.api_name,
+        api_name: used_member.api_name.into(),
         line: operation_line,
         calls_on_line: counts_by_line.get(&operation_line).copied().unwrap_or(1),
     };

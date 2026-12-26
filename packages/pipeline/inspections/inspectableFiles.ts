@@ -6,39 +6,22 @@ import {
 	INSPECTION_SIZE_LIMIT_BYTES,
 	ROOT_MODULE_PATH,
 } from "@carlnotes/contracts/inspections"
-import { COMPONENT_SETTINGS_PATTERN } from "./componentFiles"
-import { isDotnetBuildFile } from "./dotnetManifestPaths"
-import { isBuildOutput, isLinkedDesignerFile } from "./dotnetTreeRules"
-import { isInspectionSupportPath, selectInspectionFiles } from "./inspectionFilePriority"
-import {
-	hasInspectableExtension,
-	isExcludedByFolder,
-	isExcludedByName,
-	isProjectManifest,
-	isReadmePath,
-	type SplitPath,
-	sharedExclusion,
-	toFileSizeLimitBytes,
-	toSplitPath,
-} from "./inspectionFileRules"
+import { isLinkedDesignerFile } from "./dotnetTreeRules"
+import { selectInspectionFiles } from "./inspectionFilePriority"
+import { toFileSizeLimitBytes } from "./inspectionFileRules"
+import { findSkipReason, isInspectableFile } from "./inspectionKindFiles"
 import { isRulebookPath, rulebookScope } from "./inspectionRulebook"
-import { packageLockfileNames } from "./packageLockfiles"
 import {
 	findRootManifestPaths,
 	isInheritedManifest,
-	isJvmBuildFile,
 	isPythonConstraints,
-	isPythonDeclarationFile,
 	isPythonManifest,
-	isPythonPackageFile,
-	toPackageManifestName,
 } from "./packageManifestPaths"
-import { isExcludedByPhpTree, isFrameworkOutput } from "./phpTreeRules"
 import type { RepositoryTreeEntry } from "./repositoryReader"
 import { type RepositoryTreeRules, toRepositoryTreeRules } from "./repositoryTreeRules"
 
 // Change only the affected snapshot keys when an inspection kind changes its file selection.
-export const INSPECTABLE_FILE_RULES_VERSION = { performance: 11, security: 11, quality: 11, upgrades: 14 } as const
+export const INSPECTABLE_FILE_RULES_VERSION = { performance: 12, security: 12, quality: 12, upgrades: 15 } as const
 
 export { INSPECTABLE_FILE_SIZE_LIMIT_BYTES }
 
@@ -95,7 +78,7 @@ export function toInspectableFiles(options: ToInspectableFilesOptions): Inspecta
 			return false
 		}
 		// Count only paths in the owner's selected modules.
-		const reason = skipReason({ treeEntry, modulePaths, treeRules }, options.inspectionKind)
+		const reason = findSkipReason({ treeEntry, modulePaths, treeRules }, options.inspectionKind)
 		if (reason) {
 			skipCounts[reason] = (skipCounts[reason] ?? 0) + 1
 			return false
@@ -144,7 +127,7 @@ function selectDesignerFiles(
 		// check the path of a written C# file in the same folder
 		const treeEntry = { ...treeMarks, path: path.replace(/\.designer\.cs$/i, ".cs"), size: 0 }
 		const fileOptions = { treeEntry, modulePaths, treeRules }
-		return !skipReason(fileOptions, inspectionKind) && isInspectableFile(fileOptions, inspectionKind)
+		return !findSkipReason(fileOptions, inspectionKind) && isInspectableFile(fileOptions, inspectionKind)
 	})
 	return selectInspectionFiles(designerFiles, DESIGNER_FILES_LIMIT_BYTES).files
 }
@@ -164,7 +147,7 @@ function inheritedDeclarations(
 		.filter(
 			(treeEntry) =>
 				isPicked(treeEntry.path) &&
-				!skipReason({ treeEntry, modulePaths, treeRules }, "upgrades") &&
+				!findSkipReason({ treeEntry, modulePaths, treeRules }, "upgrades") &&
 				isInspectableFile({ treeEntry, modulePaths, treeRules }, "upgrades"),
 		)
 		.map((treeEntry) => treeEntry.path)
@@ -183,190 +166,6 @@ function inheritedDeclarations(
 	}
 	// Count declarations and constraints once.
 	return new Set(manifests)
-}
-
-// Exclude non-evidence before the byte limit, file map and each area.
-function shouldSkipTestCode(kind: InspectionKind, { path, isTestProject }: RepositoryTreeEntry): boolean {
-	const shouldSkipTests = kind === "performance" || (kind === "upgrades" && !isManifestEvidence(path))
-	return shouldSkipTests && (isTestProject || isInspectionSupportPath(path))
-}
-function skipReason(
-	{ treeEntry, modulePaths, treeRules }: IsInspectableFileOptions,
-	kind: InspectionKind | undefined,
-): string | undefined {
-	if (!kind) {
-		return
-	}
-	// Match repository-wide groups before kind-specific exceptions.
-	const path = treeEntry.path
-	const reason = repositoryExclusion(treeEntry, treeRules)
-	if (reason) {
-		return reason
-	}
-	// Keep only governing Quality rules from agent directories.
-	if (/(^|\/)\.agents\//.test(path) && !(kind === "quality" && isRulebookPath(path))) {
-		return "editor"
-	}
-	// Read test-only dependencies from their manifest and tool configuration.
-	if (shouldSkipTestCode(kind, treeEntry)) {
-		return "tests"
-	}
-	// Admit dependency declarations before treating requirements as documentation.
-	if ((kind === "upgrades" || kind === "quality") && isPythonDeclarationFile(path)) {
-		return
-	}
-	// Keep governing Quality documents and selected root guides.
-	if (
-		isGuideCandidate(path) &&
-		!(kind === "quality" && isRulebookPath(path)) &&
-		!isRootReadme({ splitPath: toSplitPath(path), modulePaths })
-	) {
-		return "docs"
-	}
-	// Exclude even the root guide for Security.
-	if (kind === "security" && isGuideCandidate(path)) {
-		return "docs"
-	}
-	return
-}
-
-// find the group of a file that no kind reads, by its own path or by the files beside its folders
-function repositoryExclusion(treeEntry: RepositoryTreeEntry, treeRules: RepositoryTreeRules): string | undefined {
-	const isGeneratedOutput = isFrameworkOutput(treeEntry.path, treeRules) || isBuildOutput(treeEntry.path, treeRules)
-	return sharedExclusion(treeEntry) ?? (isGeneratedOutput ? "generated" : undefined)
-}
-
-function isManifestEvidence(path: string): boolean {
-	const name = toSplitPath(path).fileName
-	if (isPythonPackageFile(path) || isJvmBuildFile(path) || isDotnetBuildFile(path)) {
-		return true
-	}
-	// Keep existing package and test configuration evidence.
-	return (
-		COMPONENT_SETTINGS_PATTERN.test(name) ||
-		isProjectManifest(name) ||
-		packageLockfileNames.includes(name) ||
-		/^(go\.sum|go\.work\.sum|\.nvmrc|\.bun-version|(?:vitest|jest|playwright|cypress)\.config\.[cm]?[jt]s)$/.test(name)
-	)
-}
-// Accept only tooling, manifests and production call sites.
-function isStackFile(split: SplitPath, path: string): boolean {
-	const metadata = isManifestEvidence(path)
-	if (isExcludedByFolder(split, metadata)) {
-		return false
-	}
-	// Retain dependency metadata even for test-only packages.
-	if (metadata) {
-		return true
-	}
-	// Keep executable call sites and project configuration only.
-	if (isExcludedByName(split, false)) {
-		return false
-	}
-	return (
-		!!toPackageManifestName(path) ||
-		/^(?:tsconfig(?:\..+)?\.json|biome\.jsonc?|\.?(?:eslint|prettier|babel)rc(?:\.json)?|bunfig\.toml)$/.test(
-			split.fileName,
-		)
-	)
-}
-
-// one file, the picked module paths and the path rules of the whole tree
-type IsInspectableFileOptions = {
-	treeEntry: RepositoryTreeEntry
-	modulePaths: string[] | null
-	treeRules: RepositoryTreeRules
-}
-
-function isKindFile(
-	{ treeEntry, modulePaths }: Omit<IsInspectableFileOptions, "treeRules">,
-	inspectionKind?: InspectionKind,
-): boolean {
-	const splitPath = toSplitPath(treeEntry.path)
-	const isQualityInspection = inspectionKind === "quality"
-	// Keep the Performance additions behind the same module and size checks.
-	if (inspectionKind === "performance") {
-		return isPerformanceFile(splitPath, modulePaths)
-	}
-
-	// Admit safe settings as data, with only the documented templates of environment files.
-	if (inspectionKind === "security") {
-		return isEnvironmentTemplate(splitPath.fileName) || isPerformanceFile(splitPath, modulePaths)
-	}
-	// Admit inert Knip settings only for Quality.
-	if (isQualityInspection && /^knip\.jsonc?$/.test(splitPath.fileName)) {
-		return true
-	}
-
-	// Include README files at repository and selected module roots.
-	return (
-		(isQualityInspection &&
-			(isPythonDeclarationFile(treeEntry.path) ||
-				// Retain rulebooks and recognized configuration files.
-				isRulebookPath(treeEntry.path) ||
-				/^(?:Dockerfile|Makefile|Procfile|Jenkinsfile)(?:\.|$)/.test(splitPath.fileName))) ||
-		hasInspectableExtension(splitPath.fileName) ||
-		isRootReadme({ splitPath, modulePaths })
-	)
-}
-
-/**
- * Checks whether the earlier selection rules left out an admitted file.
- */
-export function isAdditionalPolicyPath(
-	filePath: string,
-	inspectionKind: InspectionKind,
-	modulePaths: string[] | null,
-): boolean {
-	const splitPath = toSplitPath(filePath)
-	if (inspectionKind === "quality") {
-		return /^knip\.jsonc$/.test(splitPath.fileName)
-	}
-	if (inspectionKind !== "security") {
-		return false
-	}
-	// Compare with the old Security eligibility rule on this already admitted file.
-	return (
-		isExcludedByFolder(splitPath, false) ||
-		isExcludedByName(splitPath, false) ||
-		!(hasInspectableExtension(splitPath.fileName) || isRootReadme({ splitPath, modulePaths }))
-	)
-}
-
-// check one file against every rule but the module rule, by its path, its size and the path rules of its tree
-function isInspectableFile(
-	{ treeEntry, modulePaths, treeRules }: IsInspectableFileOptions,
-	inspectionKind?: InspectionKind,
-): boolean {
-	// leave out a file over the size limit and a file that its neighbors exclude
-	const { path, size } = treeEntry
-	const isExcludedByTree = isBuildOutput(path, treeRules) || isExcludedByPhpTree(path, treeRules)
-	if (size > INSPECTABLE_FILE_SIZE_LIMIT_BYTES || isExcludedByTree) {
-		return false
-	}
-
-	// leave out private state and local environment files, such as the .env.local.php that Symfony writes
-	const splitPath = toSplitPath(treeEntry.path)
-	if (isPrivateConfiguration(splitPath, true)) {
-		return false
-	}
-
-	// leave out a file by its folders, then by its name
-	const isQualityInspection = inspectionKind === "quality"
-	// decide whether to include test files
-	if (inspectionKind === "upgrades") {
-		return isStackFile(splitPath, treeEntry.path)
-	}
-	const shouldIncludeTests = isQualityInspection || inspectionKind === "security"
-	// apply folder exclusions
-	if (isExcludedByFolder(splitPath, shouldIncludeTests)) {
-		return false
-	}
-	if (isExcludedByName(splitPath, shouldIncludeTests)) {
-		return false
-	}
-
-	return isKindFile({ treeEntry, modulePaths }, inspectionKind)
 }
 
 // a check of whether a path is in a picked module: every path is if none is picked
@@ -412,48 +211,7 @@ export function toFileModulePath({
 	return topLevelFolderEnd === -1 ? ROOT_MODULE_PATH : path.slice(0, topLevelFolderEnd)
 }
 
-// one split path and the picked module paths
-type IsRootReadmeOptions = { splitPath: SplitPath; modulePaths: string[] | null }
-
-// check for a README at the repository's root or at a picked module's root
-function isRootReadme({ splitPath, modulePaths }: IsRootReadmeOptions): boolean {
-	// check the name, then the folder
-	if (!isReadmePath(splitPath.fileName)) {
-		return false
-	}
-	return splitPath.folderPath === "." || (modulePaths?.includes(splitPath.folderPath) ?? false)
-}
-
 // sum the blob sizes of a tree listing
 function sumSizes(treeEntries: RepositoryTreeEntry[]): number {
 	return treeEntries.reduce((totalBytes, treeEntry) => totalBytes + treeEntry.size, 0)
-}
-
-// Count possible linked text conservatively before the archive supplies its contents.
-export function isGuideCandidate(path: string): boolean {
-	return /\.(?:md|mdx|txt|rst)$/i.test(path)
-}
-function isEnvironmentTemplate(fileName: string): boolean {
-	return /^\.env\.(example|sample|template|dist)$/i.test(fileName)
-}
-// Reject provider state before checking guide extensions.
-function isPrivateConfiguration({ folderNames, fileName }: SplitPath, allowTemplate = false): boolean {
-	return (
-		folderNames.some((folderName) => folderName.toLowerCase() === ".terraform") ||
-		/(?:^|\.)tf(?:state|vars|plan)(?:\.|$)/i.test(fileName) ||
-		(/^\.env(?:\.|$)/i.test(fileName) && !(allowTemplate && isEnvironmentTemplate(fileName)))
-	)
-}
-
-function isPerformanceFile(splitPath: SplitPath, modulePaths: string[] | null): boolean {
-	const { fileName } = splitPath
-	if (isPrivateConfiguration(splitPath)) {
-		return false
-	}
-	// match supported filenames and extensions
-	return (
-		/^(?:(?:Dockerfile|Procfile|Jenkinsfile)(?:\.[\w.-]+)?|[\w.-]+\.Dockerfile|.+\.tf)$/i.test(fileName) ||
-		hasInspectableExtension(fileName) ||
-		isRootReadme({ splitPath, modulePaths })
-	)
 }

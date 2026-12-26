@@ -190,12 +190,8 @@ fn links_a_page_to_the_types_of_the_read_alone() {
     );
 
     // a page has no symbols
-    assert!(
-        find_reading(&read_result, "Pages/Index.cshtml")
-            .source_file
-            .symbols
-            .is_empty()
-    );
+    let page_symbols = &find_reading(&read_result, "Pages/Index.cshtml").source_file.symbols;
+    assert_eq!(page_symbols.iter().count(), 0);
 
     // a page has no calls, and a type of a package is not missing
     assert!(list_calls(&read_result, "Pages/Index.cshtml").is_empty());

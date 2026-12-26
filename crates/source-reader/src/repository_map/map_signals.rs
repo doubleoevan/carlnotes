@@ -6,7 +6,7 @@ use regex::Regex;
 
 use crate::content_hash::to_content_hash;
 use crate::language::to_file_language;
-use crate::read_result::SourceFile;
+use crate::read_result::{SharedControls, SourceFile};
 use crate::rules::RuleError;
 use crate::text_rules::text_patterns::TextPatterns;
 
@@ -104,8 +104,8 @@ impl MapSignals {
             "go" => Some(&self.go_patterns),
             "rust" => Some(&self.rust_patterns),
             "java" | "kotlin" => Some(&self.jvm_patterns),
-            // the walk of a PHP or C# file lists its lines, and a template starts no work
-            "php" | "blade" | "twig" | "csharp" => None,
+            // the walk of a C# file and the link of PHP and Ruby files list their lines, and a template starts no work
+            "php" | "blade" | "twig" | "csharp" | "ruby" | "erb" | "haml" | "slim" => None,
             _ => Some(&self.line_patterns),
         };
 
@@ -117,8 +117,12 @@ impl MapSignals {
         }
 
         // list the watched queues and the Performance controls of a file in any language
-        source_file.watched_queues = self.queue_patterns.list_watched_queues(source_text);
-        source_file.performance_controls = self.control_patterns.list_controls(&source_file.path, source_text);
+        let shared_controls = SharedControls {
+            watched_queues: self.queue_patterns.list_watched_queues(source_text),
+            performance_controls: self.control_patterns.list_controls(&source_file.path, source_text),
+        };
+        let has_controls = shared_controls.watched_queues.is_some() || shared_controls.performance_controls.is_some();
+        source_file.shared_controls = has_controls.then(|| Box::new(shared_controls));
     }
 }
 
@@ -232,8 +236,7 @@ mod tests {
         assert_eq!(source_file.routes, [1]);
         assert_eq!(source_file.jobs, [3]);
         assert_eq!(source_file.queries, [4, 5]);
-        assert_eq!(source_file.watched_queues, None);
-        assert_eq!(source_file.performance_controls, None);
+        assert!(source_file.shared_controls.is_none());
     }
 
     #[test]
@@ -325,7 +328,7 @@ mod tests {
         );
         let mut queue_hashes = vec![to_content_hash("orders"), to_content_hash("refunds")];
         queue_hashes.sort();
-        assert_eq!(source_file.watched_queues, Some(queue_hashes));
+        assert_eq!(source_file.shared_controls.unwrap().watched_queues, Some(queue_hashes));
 
         // check that a list past the limit names no watched queue
         let long_list = format!(
@@ -333,7 +336,10 @@ mod tests {
             "1,".repeat(5000)
         );
         assert_eq!(
-            read_signals("src/queues.ts", &long_list).watched_queues,
+            read_signals("src/queues.ts", &long_list)
+                .shared_controls
+                .unwrap()
+                .watched_queues,
             Some(Vec::new())
         );
     }
@@ -349,7 +355,8 @@ mod tests {
             ("settings/app.yml", "name: orders", &[]),
             ("docs/worker.yml", "replicas: 2", &[]),
         ] {
-            let performance_controls = read_signals(path, source_text).performance_controls.unwrap();
+            let shared_controls = read_signals(path, source_text).shared_controls.unwrap();
+            let performance_controls = shared_controls.performance_controls.unwrap();
             assert_eq!(performance_controls, controls, "{path}: {source_text}");
         }
     }

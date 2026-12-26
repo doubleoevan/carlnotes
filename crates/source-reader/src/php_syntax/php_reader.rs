@@ -31,16 +31,15 @@ use std::collections::HashMap;
 use tree_sitter::Node;
 
 use crate::leading_comments::LeadingComments;
-use crate::php_syntax::fact_builder::FactBuilder;
-use crate::php_syntax::fact_builder::variables::ScopedVariables;
-use crate::php_syntax::facts::{DeclaredType, FactId, NO_FACT, PhpFileFacts, UNKNOWN_EXPRESSION};
 use crate::php_syntax::node_kinds::{PhpKind, to_php_kind};
 use crate::php_syntax::php_reader::loading_calls::LoadingCall;
 use crate::php_syntax::php_reader::page_values::PageTags;
-pub use crate::php_syntax::php_reader::statements::MAXIMUM_RETURNED_VALUES;
 use crate::php_syntax::written_names::{NameKind, WrittenNames};
 use crate::read_result::SourceSymbol;
 use crate::syntax_tree::{SyntaxWalk, WalkStep, to_end_line, to_line, to_text};
+use crate::untyped_languages::fact_builder::FactBuilder;
+use crate::untyped_languages::fact_builder::variables::ScopedVariables;
+use crate::untyped_languages::facts::{DeclaredType, FactId, FileFacts, NO_FACT, UNKNOWN_EXPRESSION};
 
 /// Holds what one walk of a PHP file found.
 #[derive(Debug)]
@@ -48,7 +47,7 @@ pub struct PhpReading<'source> {
     /// Lists the file's symbols in line order.
     pub symbols: Vec<SourceSymbol>,
     /// Holds what the file declares and does.
-    pub file_facts: PhpFileFacts,
+    pub file_facts: FileFacts,
     /// Lists the names of the facts by their indexes.
     pub name_texts: Vec<Cow<'source, str>>,
 }
@@ -338,7 +337,7 @@ impl<'source, 'tree> PhpReader<'source, 'tree> {
         // close the contexts and the blocks that the node opened, and go on after it
         self.fact_builder.current_context = open_node.outer_context;
         while self.scoped_variables.open_block_count() > open_node.outer_block_count {
-            self.close_block();
+            self.scoped_variables.close_block(&mut self.fact_builder);
         }
         self.leading_comments = LeadingComments::default();
         self.previous_end_line = to_end_line(syntax_node);
@@ -446,4 +445,4 @@ fn is_name_or_literal_kind(node_kind: PhpKind) -> bool {
 }
 
 #[cfg(test)]
-mod tests;
+pub mod tests;

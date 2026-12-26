@@ -87,6 +87,19 @@ test("a longer list starts with request data and the first candidate of each fil
 	expect(subjectTask).toContain(`"inspectionFindingCandidates":${promptCandidates},`)
 })
 
+test("a longer list puts production code before tests, even if the tests read request data", async () => {
+	const testCalls = toSinkCalls("tests/reader_search.py", "rawQuery", MAX_PROMPT_CANDIDATES)
+	const sourceCandidates = [
+		...testCalls.map((testCall): SourceReaderCandidate => ({ ...testCall, hasRequestData: true })),
+		...toSinkCalls("library/reader_search.py", "rawQuery", 2),
+	]
+	expect(listCandidates(await keepSinkCalls(sourceCandidates)).slice(0, 3)).toEqual([
+		"library/reader_search.py:1 rawQuery",
+		"library/reader_search.py:2 rawQuery",
+		"tests/reader_search.py:1 rawQuery",
+	])
+})
+
 test("files full of secret-shaped values hide no other file's secret", async () => {
 	const passwordLine = "DB_PASSWORD=Tr0ub4dor\n"
 	const snapshotFiles = new Map([

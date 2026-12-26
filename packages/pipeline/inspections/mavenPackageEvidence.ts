@@ -1,6 +1,6 @@
 // build the release evidence of a Maven package from Maven Central and the package's GitHub repository
 import { toPackagePageUrl } from "@carlnotes/contracts/inspectionPackageChanges"
-import type { MavenPom } from "@carlnotes/contracts/sourceReader"
+import type { MavenPom } from "@carlnotes/contracts/sourceReaderManifests"
 import { runWithConcurrency } from "@carlnotes/server/concurrency"
 import { createGitHubRepositoryReader } from "./githubRepositoryReader"
 import type { MavenCentralReader } from "./mavenCentralReader"

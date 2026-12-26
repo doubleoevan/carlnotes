@@ -1,5 +1,5 @@
 //! Holds the rows of a `pom.xml` as the file writes them.
-//! `packages/contracts/sourceReader.ts` defines the same shapes.
+//! `packages/contracts/sourceReaderManifests.ts` defines the same shapes.
 
 use serde::Serialize;
 

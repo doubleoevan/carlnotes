@@ -57,6 +57,11 @@ const predecessorEdits: Record<string, [string, string, string]> = {
 		".OrderBy(invoice => invoice.Id)\n            .ToListAsync(",
 		".OrderBy(invoice => invoice.Id)\n            .Take(PageRows)\n            .ToListAsync(",
 	],
+	"bike-rental": [
+		"app/models/concerns/rateable.rb",
+		"Rating.where(rateable_type: name).each {",
+		"Rating.where(rateable_type: name).order(id: :desc).limit(500).each {",
+	],
 }
 
 /**

@@ -18,6 +18,7 @@ import { INSPECTION_SCANNER_VERSIONS, INSPECTION_SCOPE_VERSION, inspectionPolicy
 import type { InspectionSourceRead } from "./inspectionSourceRead"
 import type { PinnedInspectionRow } from "./inspectionStages"
 import type { InspectionArchitecture } from "./readInspectionArchitecture"
+import { RUBY_PATH_PATTERN } from "./rubyFilePaths"
 
 export type InspectionReadEvidence = {
 	// the languages that the read's reader parsed as syntax, including a language with no file in the snapshot.
@@ -79,6 +80,7 @@ const LATER_SYNTAX_LANGUAGE_PATH_PATTERNS: Record<string, RegExp> = {
 	csharp: /\.cs$/i,
 	vue: /\.vue$/i,
 	svelte: /\.svelte$/i,
+	ruby: RUBY_PATH_PATTERN,
 }
 
 // the base list of languages, which every reader of map version 2 parsed as syntax

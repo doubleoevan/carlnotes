@@ -18,6 +18,7 @@ export const RELEASE_PLAN_NAMES = [
 	"jvm-release",
 	"php-release",
 	"csharp-release",
+	"ruby-release",
 	"component-release",
 ] as const
 export type ReleasePlanName = (typeof RELEASE_PLAN_NAMES)[number]
@@ -56,9 +57,14 @@ export const CSHARP_SUITES: typeof RUST_SUITES = [
 	["tech-stack-dotnet", "full"],
 	["clinic-scheduling", "incremental"],
 ]
+export const RUBY_SUITES: typeof RUST_SUITES = [
+	["bike-rental", "full"],
+	["tech-stack-ruby", "full"],
+	["bike-rental", "incremental"],
+]
 // the fixture whose recorded cost prices a newer suite until the newer suite has a recorded cost of its own, by the
-// newer suite's key. the trees of the parcel, order, recipe and clinic fixtures are at least three times the inventory
-// fixture's, so each of their suites takes the costliest Performance record of its read mode
+// newer suite's key. the trees of the parcel, order, recipe, clinic and bike fixtures are at least three times the
+// inventory fixture's, so each of their suites takes the costliest Performance record of its read mode
 export const PRICE_REFERENCE_NAMES: Record<string, string> = {
 	"full/event-tickets": "freight-gateway/performance",
 	"full/library-loans": "freight-gateway/performance",
@@ -68,6 +74,7 @@ export const PRICE_REFERENCE_NAMES: Record<string, string> = {
 	"full/tech-stack-jvm": "tech-stack",
 	"full/tech-stack-php": "tech-stack",
 	"full/tech-stack-dotnet": "tech-stack",
+	"full/tech-stack-ruby": "tech-stack",
 	"full/parcel-tracker": "freight-gateway/performance",
 	"incremental/parcel-tracker": "model-calls",
 	"full/order-fulfillment": "freight-gateway/performance",
@@ -76,6 +83,8 @@ export const PRICE_REFERENCE_NAMES: Record<string, string> = {
 	"incremental/recipe-marketplace": "model-calls",
 	"full/clinic-scheduling": "freight-gateway/performance",
 	"incremental/clinic-scheduling": "model-calls",
+	"full/bike-rental": "freight-gateway/performance",
+	"incremental/bike-rental": "model-calls",
 }
 // how many of the latest settled charges give the mean price of one call
 export const RECENT_CHARGE_COUNT = 200
@@ -118,6 +127,7 @@ export function priceSuites(
 		"php-release": PHP_SUITES,
 		"csharp-release": CSHARP_SUITES,
 		"component-release": COMPONENT_SUITES,
+		"ruby-release": RUBY_SUITES,
 	}[planName]
 	// Give Python the next three reads and reserve the original release bars for their original fixtures.
 	return [

@@ -1,7 +1,7 @@
 // read the packages that each composer.json requires at the versions that composer.lock installs
 import { posix } from "node:path"
 import { MANIFEST_PARSE_FAILURE_REASON, type PackageCoverageGap } from "@carlnotes/contracts/inspectionPackageChanges"
-import type { SourceReaderPackageManifest } from "@carlnotes/contracts/sourceReader"
+import type { SourceReaderPackageManifest } from "@carlnotes/contracts/sourceReaderManifests"
 import {
 	type ComposerLock,
 	findInstalledPackage,
@@ -11,8 +11,10 @@ import {
 } from "./composerLock"
 import { toLowestComposerVersion } from "./composerVersions"
 import { toWorkspacePackageKey } from "./packageCallSites"
+import { ROW_LIMIT_REASON } from "./packageCoverage"
 import type { PackageDependency } from "./packageDependencies"
 import { isComposerManifest, listComposerManifestPaths } from "./packageManifestPaths"
+import { spendSteps, type WorkBudget } from "./workBudget"
 
 type ComposerManifest = Extract<SourceReaderPackageManifest, { manifestKind: "composer" }>
 
@@ -42,6 +44,10 @@ const TEST_RUNNER_COMMANDS = [
 ]
 
 const INVALID_NAME_REASON = "Packagist can’t list a package with this name."
+
+// how many characters the locks of one snapshot can have together, which take a second and 300 MB at most. the lock of a
+// large app has 1,000,000
+const MAX_LOCK_CHARACTERS = 60_000_000
 
 /**
  * Why the uses of a package are unknown: no class name prefix belongs to this package alone.
@@ -73,6 +79,19 @@ export function readPhpDependencies({ snapshotFiles, packageManifests }: ReadPhp
 		}
 	}
 
+	// limit the text of the locks together
+	const lockBudget: WorkBudget = { remainingSteps: MAX_LOCK_CHARACTERS }
+	const readInstallLock = (installFolder: string): ComposerLock | undefined => {
+		// leave a gap for a lock past the limit
+		const lockPath = posix.join(installFolder, "composer.lock")
+		const lockText = snapshotFiles.get(lockPath)
+		if (lockText && !spendSteps(lockBudget, lockText.length)) {
+			phpDependencies.packageCoverageGaps.push({ filePath: lockPath, packageCoverageReason: ROW_LIMIT_REASON })
+			return undefined
+		}
+		return readComposerLock(snapshotFiles, lockPath, phpDependencies.packageCoverageGaps)
+	}
+
 	// read each project against the lock that installs its packages. a lock is read once for the projects that share it
 	for (const composerManifest of composerManifestsByPath.values()) {
 		const manifestPaths = listComposerManifestPaths(posix.dirname(composerManifest.path), snapshotFiles)
@@ -82,13 +101,7 @@ export function readPhpDependencies({ snapshotFiles, packageManifests }: ReadPhp
 			composerManifest,
 			installManifest: composerManifestsByPath.get(installManifestPath) ?? composerManifest,
 			installFolder,
-			composerLock: phpDependencies.composerLocksByFolder.getOrInsertComputed(installFolder, () =>
-				readComposerLock(
-					snapshotFiles,
-					posix.join(installFolder, "composer.lock"),
-					phpDependencies.packageCoverageGaps,
-				),
-			),
+			composerLock: phpDependencies.composerLocksByFolder.getOrInsertComputed(installFolder, readInstallLock),
 			localPackageNames,
 		})
 	}

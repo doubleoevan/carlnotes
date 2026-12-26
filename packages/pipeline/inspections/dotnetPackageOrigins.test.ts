@@ -1,7 +1,7 @@
 // check which declared package has a C# use for each target framework of a lock, and that crafted projects and locks
 // end the search soon
 import { expect, test } from "bun:test"
-import type { DotnetBuildFile } from "@carlnotes/contracts/sourceReader"
+import type { DotnetBuildFile } from "@carlnotes/contracts/sourceReaderManifests"
 import { toNugetLockText } from "./dotnetPackageTestFixtures"
 import { type PackageDependency, readDependencies } from "./packageDependencies"
 import { readTestSource } from "./sourceReadTestFixtures"

@@ -13,7 +13,7 @@ import {
 	stubNuget,
 	toNugetRequests,
 } from "./nugetPackageTestFixtures"
-import { files as npmFiles } from "./packageChangeTestFixtures"
+import { files as npmFiles, npmLockRow } from "./packageChangeTestFixtures"
 
 afterEach(restoreNuget)
 
@@ -70,9 +70,7 @@ test("an outage costs one package's retries, leaves one reason and still ends wi
 		unfinishedSubjects,
 	} = await readDotnetPackageReport({
 		snapshotFiles: new Map([...npmFiles, ...toShopFiles(["Acme.Kettle", "Acme.Lid"])]),
-		packageMetadata: [
-			["package-lock.json", JSON.stringify({ packages: { "node_modules/pages": { version: "1.0.0" } } })],
-		],
+		packageMetadata: [npmLockRow],
 	})
 
 	// the npm package keeps its change and its Fix Prompt, and the report is graded on it

@@ -6,13 +6,13 @@ import { z } from "zod"
 import { parseGitHubRepositoryUrl } from "./githubRepositoryUrl"
 import type { RootArtifactReads } from "./mavenReleaseTags"
 import type { TagCommitCache } from "./nugetReleaseTags"
+import { addChangelog, limitVersionNotes } from "./packageChangelog"
 import type { PackageReleaseEvidence } from "./packageReleaseEvidence"
-import { isPublished, type ReleaseNaming, toReleaseNaming } from "./packageReleaseNaming"
+import { isPublished, toReleaseNaming } from "./packageReleaseNaming"
 import { toVersionRules } from "./packageVersions"
 import { parseRepositoryToml } from "./parseRepositoryToml"
 import { distributionName } from "./pythonProjects"
 import {
-	isRepositoryPath,
 	type RepositoryName,
 	RepositoryReadError,
 	type RepositoryReader,
@@ -31,8 +31,10 @@ export type PackageUpstream = {
 	repositoryUrl: string
 	// the package's folder if its repository holds more than one package
 	directory?: string
-	// the changelog that a NuGet package links as its release notes
+	// the changelog that a NuGet package links as its release notes, or the one that a gem links
 	changelog?: UpstreamChangelog
+	// the tag that the latest release of a gem links
+	linkedTagName?: string
 	// the lowest version of a crate, a Maven package or a NuGet package that the inspected repository uses. only the tags
 	// of later versions are checked
 	earliestInstalledVersion?: string
@@ -109,7 +111,7 @@ export function createUpstreamEvidenceReader(
 	}
 }
 
-type UpstreamReadOptions = {
+export type UpstreamReadOptions = {
 	releaseEvidence: PackageReleaseEvidence
 	upstream: PackageUpstream
 	reader: RepositoryReader
@@ -335,7 +337,7 @@ async function addReleaseEvidence({
 		releaseEvidence.changes.push({
 			version: packageVersion,
 			publishedAt,
-			text: body.slice(0, 12000),
+			text: limitVersionNotes(body, releaseEvidence),
 			url: `${repositoryUrl}/releases/tag/${encodeURIComponent(tag)}`,
 		})
 	}
@@ -351,88 +353,4 @@ async function addReleaseEvidence({
 	// order the releases with the same comparison that selected the latest version
 	const { compareVersions } = toVersionRules(releaseEvidence.ecosystem)
 	releaseEvidence.changes.sort((first, second) => compareVersions(first.version, second.version))
-}
-
-async function addChangelog({
-	releaseEvidence,
-	upstream,
-	reader,
-	repository,
-	repositoryUrl,
-	releaseNaming,
-	seenVersions,
-}: UpstreamReadOptions & {
-	repositoryUrl: string
-	releaseNaming: ReleaseNaming
-	seenVersions: Set<string>
-}): Promise<void> {
-	// read nothing if the latest version is not a published stable version or the folder leaves the repository
-	if (!reader.readChangelog || !isPublished(releaseEvidence, releaseEvidence.latestStablePackageVersion)) {
-		return
-	}
-	const changelogDirectory = releaseNaming.changelogDirectory ?? upstream.directory
-	const path = upstream.changelog?.path ?? (changelogDirectory ? `${changelogDirectory}/CHANGELOG.md` : "CHANGELOG.md")
-	if (!isRepositoryPath(path)) {
-		return
-	}
-
-	// read the changelog as it was published with the latest release
-	const publishedCommitSha =
-		releaseEvidence.packageMetadataByVersion[releaseEvidence.latestStablePackageVersion]?.gitHead
-	const latestTagName = releaseNaming.latestTagName
-	const changelog = await readPublishedChangelog({ reader, repository, path, publishedCommitSha, latestTagName })
-	if (!changelog) {
-		return
-	}
-	// let the version rules and the published index decide which headings of these packages qualify
-	const isAnyVersionForm = ["pypi", "maven", "composer", "nuget"].includes(releaseEvidence.ecosystem ?? "")
-	const headingPattern = isAnyVersionForm ? /^#{1,3}\s+(?=\[?v?\d)/m : /^#{1,3}\s+(?=\[?v?\d+\.\d+\.\d+)/m
-	const versionPattern = isAnyVersionForm ? /^\[?v?(\d[^\]\s]*)(?:\]|\s|$)/ : /^\[?v?(\d+\.\d+\.\d+)(?:\]|\s|$)/
-	for (const section of changelog.text.slice(0, 300000).split(headingPattern)) {
-		const headingVersionText = section.match(versionPattern)?.[1]
-		const packageVersion = headingVersionText && releaseNaming.toHeadingVersion(headingVersionText)
-		// skip missing or ineligible versions
-		if (!packageVersion || !isPublished(releaseEvidence, packageVersion) || seenVersions.has(packageVersion)) {
-			continue
-		}
-		// record changes for the accepted version
-		seenVersions.add(packageVersion)
-		releaseEvidence.changes.push({
-			version: packageVersion,
-			publishedAt: changelog.committedAt,
-			text: section.slice(0, 12000),
-			url: `${repositoryUrl}/blob/${encodeURIComponent(changelog.commitOrTag)}/${path}`,
-		})
-	}
-}
-
-type PublishedChangelog = NonNullable<Awaited<ReturnType<NonNullable<RepositoryReader["readChangelog"]>>>>
-
-async function readPublishedChangelog({
-	reader,
-	repository,
-	path,
-	publishedCommitSha,
-	latestTagName,
-}: {
-	reader: RepositoryReader
-	repository: RepositoryName
-	path: string
-	publishedCommitSha?: string | null
-	latestTagName: string
-}): Promise<(PublishedChangelog & { commitOrTag: string }) | null> {
-	// prefer the published commit. a package can share its repository's release tags
-	if (publishedCommitSha && /^[a-f0-9]{40}$/i.test(publishedCommitSha)) {
-		const commitChangelog = await reader.readChangelog?.(repository, publishedCommitSha, path).catch(() => undefined)
-		if (commitChangelog) {
-			return { ...commitChangelog, commitOrTag: publishedCommitSha }
-		}
-	}
-
-	// a published commit can be missing from the upstream repository. keep the release tag as a fallback
-	if (!latestTagName) {
-		return null
-	}
-	const tagChangelog = await reader.readChangelog?.(repository, latestTagName, path)
-	return tagChangelog ? { ...tagChangelog, commitOrTag: latestTagName } : null
 }

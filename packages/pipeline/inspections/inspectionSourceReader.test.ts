@@ -277,16 +277,16 @@ async function helperState(helperProcessId: number): Promise<string> {
 	}
 }
 
-test("a selection may return twice its text and never more than the size limit", () => {
+test("a selection may return four times its text and never more than the size limit", () => {
 	// repeat one file's text, so that the selection takes no more memory than the file
 	const fileText = "a".repeat(1_000_000)
 	const toSelection = (fileCount: number): Map<string, string> =>
 		new Map(Array.from({ length: fileCount }, (_, i) => [`src/file-${i}.ts`, fileText]))
 
-	// a small selection has the minimum, and a selection over half the size limit has the size limit
+	// a small selection has the minimum, and a selection over a quarter of the size limit has the size limit
 	expect(toOutputBudget(toSelection(1)).remainingBytes).toBe(16 * 1024 * 1024)
-	expect(toOutputBudget(toSelection(40)).remainingBytes).toBe(80_000_000)
-	expect(toOutputBudget(toSelection(173)).remainingBytes).toBe(INSPECTION_SIZE_LIMIT_BYTES)
+	expect(toOutputBudget(toSelection(20)).remainingBytes).toBe(80_000_000)
+	expect(toOutputBudget(toSelection(87)).remainingBytes).toBe(INSPECTION_SIZE_LIMIT_BYTES)
 	expect(toOutputBudget(toSelection(345)).remainingBytes).toBe(INSPECTION_SIZE_LIMIT_BYTES)
 })
 

@@ -1,7 +1,8 @@
 // bind each call that the source reader found to the dependency that its nearest package manifest declares
 import { posix } from "node:path"
 import type { PackageEcosystem } from "@carlnotes/contracts/inspectionPackageChanges"
-import type { SourceReaderPackageCallSite, SourceReaderPackageManifest } from "@carlnotes/contracts/sourceReader"
+import type { SourceReaderPackageCallSite } from "@carlnotes/contracts/sourceReader"
+import type { SourceReaderPackageManifest } from "@carlnotes/contracts/sourceReaderManifests"
 import { findGoModule, isGoPath } from "./goModules"
 import type { InspectionSourceRead } from "./inspectionSourceRead"
 import type { PackageDependency } from "./packageDependencies"
@@ -29,14 +30,15 @@ type BindPackageCallSitesOptions = {
 }
 
 // the ecosystems with a module of their own for their package uses, such as dotnetCallSites.ts for NuGet
-const SEPARATELY_BOUND_ECOSYSTEMS: PackageEcosystem[] = ["maven", "composer", "nuget"]
+const SEPARATELY_BOUND_ECOSYSTEMS: PackageEcosystem[] = ["maven", "composer", "nuget", "rubygems"]
 
 // the ecosystems whose packages have the ecosystem at the start of their key
-const PREFIXED_ECOSYSTEMS: (PackageEcosystem | undefined)[] = ["pypi", "cargo", "composer", "nuget"]
+const PREFIXED_ECOSYSTEMS: (PackageEcosystem | undefined)[] = ["pypi", "cargo", "composer", "nuget", "rubygems"]
 
 /**
- * Returns the key of a workspace's dependency. The key of a crate, a Composer or NuGet package or a Python distribution
- * starts with its ecosystem, so it stays apart from an npm package or a Go module of the same name in the same folder.
+ * Returns the key of a workspace's dependency. The key of a crate, a gem, a Composer or NuGet package or a Python
+ * distribution starts with its ecosystem, so it stays apart from an npm package or a Go module of the same name in the
+ * same folder.
  */
 export function toWorkspacePackageKey({
 	ecosystem,

@@ -22,6 +22,41 @@ test.each([
 	expect(findSecretValues(settingText, "notes.txt")).toEqual([])
 })
 
+test.each([
+	// a symbol of Ruby as the name, an entry of a list, and each sign that a value with no quotes can hold
+	["config/sidekiq.yml", ":password: Tr0ub4dor", "Tr0ub4dor"],
+	["config/database.yml", "  - password: Tr0ub4dor", "Tr0ub4dor"],
+	["config/database.yml", "  password: Tr0ub#4dor # the reader's", "Tr0ub#4dor"],
+	["config/database.yaml", "  password: Tr0(ub);4,dor", "Tr0(ub);4,dor"],
+	// a variable with its value on the next line or in an object
+	["render.yaml", "- key: DB_PASSWORD\n  value: Tr0ub4dor\n", "Tr0ub4dor"],
+	["deploy/library.yml", '- name: "DB_PASSWORD"\n  value: "Tr0ub4dor"\n', "Tr0ub4dor"],
+	["app.json", '{ "DB_PASSWORD": { "description": "the reader\'s", "value": "Tr0ub4dor" } }', "Tr0ub4dor"],
+	["library.parameters.json", '{ "adminPassword": { "value": "Tr0ub4dor" } }', "Tr0ub4dor"],
+])("finds the password in %s: %s", (filePath, settingText, expectedPassword) => {
+	expect(findSecretValues(settingText, filePath)).toEqual([expectedPassword])
+})
+
+test.each([
+	"  password: ENC(nrmZtkF7T0kjG)",
+	`  password: \${DB_PASSWORD_2}`,
+	`  password: \${{ secrets.DB_PASSWORD_2 }}`,
+	'  password: "{{ vault_password_2 }}"',
+	'  password: <%= ENV["DB_PASSWORD_2"] %>',
+	"  password: !vault |2",
+	`- name: DB_PASSWORD\n  value: \${DB_PASSWORD_2}\n`,
+	"- name: DB_PASSWORD\n  valueFrom: library2\n",
+	"- name: DB_PASSWORD\n  value: ENC(nrmZtkF7T0kjG)\n",
+	'- name: DB_PASSWORD\n  value: "ENC(nrmZtkF7T0kjG)" # the main database\n',
+])("leaves out a reference and an encrypted value: %s", (settingText) => {
+	expect(findSecretValues(settingText, "config/library.yml")).toEqual([])
+})
+
+test("leaves out an encrypted value of a variable in a JSON file", () => {
+	const variableText = '{ "adminPassword": { "value": "ENC(nrmZtkF7T0kjG)" } }'
+	expect(findSecretValues(variableText, "library.parameters.json")).toEqual([])
+})
+
 test("finds a password with brackets in an XML setting and leaves out a reference and an encrypted value", () => {
 	const readValue = (settingValue: string): string[] =>
 		findSecretValues(`<add key="SmtpPassword" value="${settingValue}" />`, "src/web.config")
@@ -49,5 +84,23 @@ test.each([
 ])("reads the attributes of a crafted element in linear time: %s", (_, craftedText) => {
 	const startedAt = performance.now()
 	findSecretValues(craftedText, "long.config")
+	expect(performance.now() - startedAt).toBeLessThan(500)
+})
+
+test.each([
+	["long.yml", "a.b-".repeat(50_000)],
+	["long.yml", `password: ${"a".repeat(200_000)} x`],
+	["long.yml", `password: abc123${" ".repeat(200_000)}x`],
+	["long.yml", `password: ${"a(".repeat(100_000)}`],
+	["long.yml", "name: a.b\n".repeat(20_000)],
+	["long.yml", `name: password${" ".repeat(200_000)}x`],
+	["long.yml", `name: password\nvalue: ${"a".repeat(200_000)} x`],
+	["long.json", '"a":{'.repeat(40_000)],
+	["long.json", `"password":{${" ".repeat(200_000)}x`],
+	["long.json", `"password":{${'"a":"b",'.repeat(25_000)}`],
+	["long.json", `"${"a.".repeat(100_000)}`],
+])("reads the settings of a crafted file in linear time: %s", (filePath, craftedText) => {
+	const startedAt = performance.now()
+	findSecretValues(craftedText, filePath)
 	expect(performance.now() - startedAt).toBeLessThan(500)
 })

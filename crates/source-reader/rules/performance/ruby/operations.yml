@@ -1,0 +1,349 @@
+# names the types, the operations and the methods of the Ruby Performance checks. `ruby/repositoryMap.yml` names the
+# queries, the rows and their relations, because the map of every kind reads them.
+# a type counts only through its constant or through what a call of a library returns, never by a name alone.
+# an entry of operations names a type and the operations on a value or on the name of that type. its chains list the
+# calls that can stand between the value and the operation. an entry with no chains allows none, and "*" allows any
+# number of calls. `isConstructed` counts a new object of the type as an operation
+
+# the block of one of these calls runs on its own, after or beside the code around it
+backgroundOperations:
+  - { type: Thread, operations: [fork, start], isConstructed: true }
+  - { type: Fiber, operations: [schedule] }
+  - { type: Ractor, operations: [], isConstructed: true }
+  - { type: Concurrent::Future, operations: [execute] }
+  - { type: Concurrent::Promise, operations: [execute] }
+  - { type: Concurrent::Promises, operations: [future, future_on] }
+  - { type: Concurrent::CachedThreadPool, operations: &pooledTasks ["<<", post] }
+  - { type: Concurrent::FixedThreadPool, operations: *pooledTasks }
+  - { type: Concurrent::ThreadPoolExecutor, operations: *pooledTasks }
+backgroundFunctions: [fork]
+
+loopQuery:
+  checkName: loopQuery
+  subject: databaseQueries
+  keyMembers: []
+  missingRelationMethods: []
+  # after a call of one of these, the code knows whether the row brings the relation
+  relationCheckMethods: ["loaded?"]
+  # the block of one of these calls runs only if its result is not stored yet, and the block of a batch loader runs once
+  # for the keys of many objects. so a loop around the call runs no query for each element
+  storingMethods: [batch, cache, "cache!", cache_if, "cache_if!", "cache_root!", cache_unless, fetch, fetch_multi]
+  storingFunctions: [cache, cache_if, cache_unless]
+  batchFunctions: []
+  # each of these returns a list that is no longer than its object, so a list that the code writes stays a short one
+  keptLengthMethods:
+    - collect
+    - compact
+    - compact_blank
+    - each
+    - each_entry
+    - each_key
+    - each_pair
+    - each_slice
+    - each_value
+    - each_with_index
+    - each_with_object
+    - entries
+    - except
+    - filter
+    - filter_map
+    - first
+    - freeze
+    - index_with
+    - invert
+    - keys
+    - last
+    - lazy
+    - map
+    - reject
+    - reverse
+    - reverse_each
+    - select
+    - shuffle
+    - slice
+    - sort
+    - sort_by
+    - take
+    - times
+    - to_a
+    - to_h
+    - uniq
+    - values
+    - with_index
+    - with_object
+    - without
+
+databaseRead:
+  checkName: unboundedRead
+  subject: databaseQueries
+  # the calls that run the text of a query and return every row
+  rowsOperations:
+    - async_exec
+    - exec
+    - exec_params
+    - exec_query
+    - execute
+    - find_by_sql
+    - query
+    - select_all
+    - select_rows
+    - select_values
+  rowsFunctions: []
+  tableReadMethods: []
+  rowLimits: []
+  textQueries: []
+  # each of these writes every row of a query that it gets, as `render json: Rental.all` does
+  argumentReaders: [json, present, render, render_to_string, respond_with]
+  # a query after one of these finds no row, as `Rental.none` does
+  emptyQueries: [none]
+
+blockingRequest:
+  checkName: blockingRequest
+  subject: hotPathIo
+  # a call of one of these waits for the response of another server. `options` is left out, because most clients return
+  # their settings from a method of this name
+  blockingOperations:
+    # Ruby itself
+    - type: Net::HTTP
+      operations:
+        - delete
+        - get
+        - get2
+        - get_print
+        - get_response
+        - head
+        - patch
+        - post
+        - post2
+        - post_form
+        - put
+        - request
+        - request_get
+        - request_head
+        - request_post
+        - request_put
+        - send_request
+      chains: ["", start]
+    - { type: Net::HTTP::Persistent, operations: [request] }
+    - { type: OpenURI, operations: [open_uri] }
+    - { type: URI, operations: [open] }
+    # a server for files, mail or commands
+    - { type: Net::FTP, operations: [open] }
+    - { type: Net::IMAP, isConstructed: true }
+    - { type: Net::SFTP, operations: [start] }
+    - { type: Net::SMTP, operations: [start], chains: ["", new] }
+    - { type: Net::SSH, operations: [start] }
+    # the web clients of gems
+    - { type: Faraday, operations: &faradayRequests [delete, get, head, patch, post, put, run_request] }
+    - { type: Faraday::Connection, operations: *faradayRequests }
+    - { type: HTTParty, operations: &webRequests [delete, get, head, patch, post, put] }
+    - { type: HTTParty::Request, operations: [perform] }
+    - { type: RestClient, operations: *webRequests }
+    - { type: RestClient::Request, operations: [execute] }
+    - { type: RestClient::Resource, operations: *webRequests }
+    - { type: Typhoeus, operations: *webRequests }
+    - { type: Typhoeus::Hydra, operations: [run], chains: ["", hydra] }
+    - { type: Typhoeus::Request, operations: [delete, get, head, patch, post, put, run] }
+    - type: Excon
+      operations: &exconRequests [batch_requests, delete, get, head, patch, post, put, request, requests]
+    - { type: Excon::Connection, operations: *exconRequests }
+    - type: HTTP
+      operations: &chainedRequests [delete, get, head, patch, post, put, request]
+      chains: ["*"]
+    - { type: HTTP::Client, operations: *chainedRequests, chains: ["*"] }
+    - { type: HTTP::Session, operations: *chainedRequests, chains: ["*"] }
+    - { type: HTTPX, operations: *chainedRequests, chains: ["*"] }
+    - { type: HTTPX::Session, operations: *chainedRequests, chains: ["*"] }
+    - { type: Curl, operations: [delete, get, head, http, patch, post, put] }
+    - { type: Curl::Easy, operations: [http_delete, http_get, http_post, http_put, perform] }
+    - type: Patron::Session
+      operations: [delete, get, get_file, head, patch, post, post_file, put, put_file, request]
+    - { type: Down, operations: [download, open] }
+    - type: HTTPClient
+      operations: [delete, get, get_content, head, patch, post, post_content, put, request]
+    - { type: Mechanize, operations: [delete, download, get, head, post, put] }
+    - { type: Async::HTTP::Internet, operations: [call, delete, get, head, patch, post, put] }
+    # AWS
+    - type: Aws::S3::Client
+      operations:
+        - copy_object
+        - delete_object
+        - delete_objects
+        - get_object
+        - head_object
+        - list_objects
+        - list_objects_v2
+        - put_object
+    - type: Aws::S3::Resource
+      operations: &storedObjects
+        - copy_from
+        - copy_to
+        - delete
+        - download_file
+        - exists?
+        - get
+        - head
+        - move_to
+        - put
+        - upload_file
+        - upload_stream
+      chains: ["*"]
+    - { type: Aws::S3::Bucket, operations: *storedObjects, chains: ["*"] }
+    - { type: Aws::S3::Object, operations: *storedObjects }
+    - { type: Aws::S3::TransferManager, operations: [download_file, upload_file, upload_stream] }
+    - { type: Aws::SQS::Client, operations: [delete_message, receive_message, send_message, send_message_batch] }
+    - { type: Aws::SQS::Queue, operations: [receive_messages, send_message, send_messages] }
+    - { type: Aws::SNS::Client, operations: [publish, publish_batch] }
+    - { type: Aws::SNS::Topic, operations: [publish] }
+    - type: Aws::SES::Client
+      operations: [send_bulk_templated_email, send_email, send_raw_email, send_templated_email]
+    - { type: Aws::SESV2::Client, operations: [send_bulk_email, send_email] }
+    - { type: Aws::Lambda::Client, operations: [invoke, invoke_with_response_stream] }
+    - { type: Aws::SecretsManager::Client, operations: [batch_get_secret_value, get_secret_value] }
+    - { type: Aws::SSM::Client, operations: [get_parameter, get_parameters, get_parameters_by_path] }
+    # Google Cloud
+    - { type: Google::Cloud::Bigquery, operations: [insert, load, query], chains: ["*"] }
+    - { type: Google::Cloud::PubSub, operations: [publish], chains: ["*"] }
+    - { type: Google::Cloud::Storage, operations: [create_file, download, files], chains: ["*"] }
+    # a mail that the code sends at once
+    - { type: ActionMailer::Base, operations: &sentMails [deliver_now, "deliver_now!"], chains: ["*"] }
+    - { type: ApplicationMailer, operations: *sentMails, chains: ["*"] }
+  asyncMethods: []
+  blockingFunctions: [sleep]
+  addressFunctions: [open]
+
+fanOut:
+  checkName: unboundedRead
+  subject: concurrencyAndJobs
+  poolOperations: []
+  sendOperations: []
+  collectingMethods: []
+  # the argument of this name gives a task to a pool that limits what runs together
+  limitName: executor
+  startOperations: []
+  startFunctions: []
+  # a list after one of these calls has a limited length, and `count.times` repeats its block as often as the code says
+  limitingMethods: [each_slice, first, in_groups_of, limit, sample, take, times]
+  limitingFunctions: []
+  # a call of one of these starts one task beside the code around it, so a loop starts one for each element
+  taskOperations:
+    - { type: Thread, operations: [fork, start], isConstructed: true }
+    - { type: Fiber, operations: [schedule] }
+    - { type: Ractor, isConstructed: true }
+    - { type: Process, operations: [fork] }
+    - { type: Concurrent::CachedThreadPool, operations: *pooledTasks }
+    - { type: Concurrent::Future, operations: [execute] }
+    - { type: Concurrent::Promise, operations: [execute] }
+    - { type: Concurrent::Promises, operations: [future] }
+    - { type: Async, operations: [async], chains: ["*"] }
+    - { type: Async::Barrier, operations: [async] }
+    - { type: Async::Reactor, operations: [async], chains: ["*"] }
+    - { type: Async::Task, operations: [async], chains: ["", current] }
+    - { type: Sync, operations: [async], chains: ["*"] }
+  taskFunctions: [Async, fork]
+  # a function that uses one of these limits how many tasks run together
+  taskLimits:
+    - { type: Async::Semaphore, operations: [acquire, async], isConstructed: true }
+    - { type: Concurrent::Semaphore, operations: [acquire, try_acquire], isConstructed: true }
+    - { type: SizedQueue, operations: ["<<", enq, push], isConstructed: true }
+    - { type: Thread::SizedQueue, operations: ["<<", enq, push], isConstructed: true }
+  # a call of one of these on a new task waits for it, so the loop runs one task after another
+  waitingMethods: [join, value, "value!", wait, "wait!"]
+
+modelCall:
+  checkName: modelCall
+  subject: aiCalls
+  # a call of one of these asks a model
+  operations:
+    # the client of OpenAI and the one of its community, which share a name
+    - type: OpenAI::Client
+      operations: [create, create_streaming, stream, stream_raw]
+      chains:
+        - audio.speech
+        - audio.transcriptions
+        - audio.translations
+        - chat.completions
+        - completions
+        - embeddings
+        - moderations
+        - responses
+    - type: OpenAI::Client
+      operations: [create_variation, edit, edit_stream_raw, generate, generate_stream_raw, variations]
+      chains: [images]
+    - { type: OpenAI::Client, operations: [create, create_thread_and_run], chains: [runs] }
+    # Anthropic, with its clients for other clouds
+    - type: Anthropic::Client
+      operations: &anthropicRequests [create, stream, stream_raw, tool_runner]
+      chains: &anthropicMessages [messages, beta.messages]
+    - { type: Anthropic::AWSClient, operations: *anthropicRequests, chains: *anthropicMessages }
+    - { type: Anthropic::BedrockClient, operations: *anthropicRequests, chains: *anthropicMessages }
+    - { type: Anthropic::BedrockMantleClient, operations: *anthropicRequests, chains: *anthropicMessages }
+    - { type: Anthropic::FoundryClient, operations: *anthropicRequests, chains: *anthropicMessages }
+    - { type: Anthropic::GoogleCloudClient, operations: *anthropicRequests, chains: *anthropicMessages }
+    - { type: Anthropic::VertexClient, operations: *anthropicRequests, chains: *anthropicMessages }
+    # RubyLLM. a chat can be an object of the library, a row of the project or an agent of the project
+    - type: RubyLLM
+      operations:
+        - animate
+        - ask
+        - complete
+        - compose
+        - embed
+        - generate
+        - judge
+        - moderate
+        - ocr
+        - paint
+        - rerank
+        - research
+        - say
+        - speak
+        - transcribe
+      chains: ["*"]
+    - { type: RubyLLM::Agent, operations: &chatRequests [ask, complete, generate, say], chains: ["*"] }
+    - { type: RubyLLM::Chat, operations: *chatRequests, chains: ["*"] }
+    - { type: RubyLLM::ActiveRecord::ChatMethods, operations: *chatRequests, chains: ["*"] }
+    # the AWS Bedrock runtime
+    - type: Aws::BedrockRuntime::Client
+      operations: [converse, converse_stream, invoke_model, invoke_model_with_response_stream]
+    - type: Aws::BedrockAgentRuntime::Client
+      operations: [invoke_agent, invoke_inline_agent, retrieve_and_generate, retrieve_and_generate_stream]
+    # Langchain.rb
+    - { type: Langchain::LLM::AI21, operations: &langchainRequests [chat, complete, embed, summarize] }
+    - { type: Langchain::LLM::Anthropic, operations: *langchainRequests }
+    - { type: Langchain::LLM::AwsBedrock, operations: *langchainRequests }
+    - { type: Langchain::LLM::Azure, operations: *langchainRequests }
+    - { type: Langchain::LLM::Base, operations: *langchainRequests }
+    - { type: Langchain::LLM::Cohere, operations: *langchainRequests }
+    - { type: Langchain::LLM::GoogleGemini, operations: *langchainRequests }
+    - { type: Langchain::LLM::GoogleVertexAI, operations: *langchainRequests }
+    - { type: Langchain::LLM::HuggingFace, operations: *langchainRequests }
+    - { type: Langchain::LLM::LlamaCpp, operations: *langchainRequests }
+    - { type: Langchain::LLM::MistralAI, operations: *langchainRequests }
+    - { type: Langchain::LLM::Ollama, operations: *langchainRequests }
+    - { type: Langchain::LLM::OpenAI, operations: *langchainRequests }
+    - { type: Langchain::LLM::Replicate, operations: *langchainRequests }
+    - type: Langchain::Assistant
+      operations: [add_message_and_run, "add_message_and_run!", run, "run!"]
+    # the clients of Gemini, Raix and OmniAI
+    - type: Gemini
+      operations: [embed_content, generate_content, predict, stream_generate_content]
+    - { type: Raix::ChatCompletion, operations: [chat_completion, complete_conversation] }
+    - { type: Raix::Predicate, operations: [ask] }
+    - { type: Raix::PromptDeclarations, operations: [chat_completion] }
+    - { type: OmniAI, operations: &omniRequests [chat, embed, speak, transcribe], chains: ["", client] }
+    - { type: OmniAI::Anthropic::Client, operations: *omniRequests }
+    - { type: OmniAI::DeepSeek::Client, operations: *omniRequests }
+    - { type: OmniAI::Google::Client, operations: *omniRequests }
+    - { type: OmniAI::Llama::Client, operations: *omniRequests }
+    - { type: OmniAI::Mistral::Client, operations: *omniRequests }
+    - { type: OmniAI::OpenAI::Client, operations: *omniRequests }
+  # a call of one of these asks a model only if it has an argument. `client.chat` alone returns a part of the client
+  argumentOperations:
+    - { type: OpenAI::Client, operations: [chat, completions, embeddings, moderations] }
+    - { type: OpenAI::Client, operations: [speech, transcribe, translate], chains: [audio] }
+    - { type: Anthropic::Client, operations: [complete, messages] }
+
+workerQueue:
+  checkName: workerQueue
+  subject: capacityAndDeploys

@@ -233,9 +233,15 @@ function toSha256Hex(text: string): string {
 	return new Bun.CryptoHasher("sha256").update(text).digest("hex")
 }
 
+// a symbol name's segments. a separator at the start of a name, as in `#total`, has no segment in front
+function toSymbolSegments(symbolName: string): string[] {
+	const [firstSegment = "", ...otherSegments] = symbolName.split(SYMBOL_SEGMENT_SEPARATOR)
+	return firstSegment || !otherSegments.length ? [firstSegment, ...otherSegments] : otherSegments
+}
+
 // a symbol name's last segment, as `listOrders` of `OrderService.listOrders`
 function toSymbolLastSegment(symbolName: string): string {
-	return symbolName.split(SYMBOL_SEGMENT_SEPARATOR).at(-1) ?? symbolName
+	return toSymbolSegments(symbolName).at(-1) ?? symbolName
 }
 
 // check that two findings name one file and finding type and share the last segment of their symbol names
@@ -253,10 +259,10 @@ function isSameSymbolGroup(
 // check that the shorter name's segments are the last segments of the longer name
 function isNameEndOfOther(symbolName: string, otherSymbolName: string): boolean {
 	// order the two names by their segment counts
-	const segments = symbolName.split(SYMBOL_SEGMENT_SEPARATOR)
-	const otherSegments = otherSymbolName.split(SYMBOL_SEGMENT_SEPARATOR)
+	const symbolSegments = toSymbolSegments(symbolName)
+	const otherSegments = toSymbolSegments(otherSymbolName)
 	const [shorterSegments, longerSegments] =
-		segments.length <= otherSegments.length ? [segments, otherSegments] : [otherSegments, segments]
+		symbolSegments.length <= otherSegments.length ? [symbolSegments, otherSegments] : [otherSegments, symbolSegments]
 
 	// compare the shorter name with the end of the longer one
 	const offset = longerSegments.length - shorterSegments.length

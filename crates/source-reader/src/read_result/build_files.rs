@@ -1,5 +1,5 @@
 //! Holds the rows of .NET, Maven and Gradle build files as the files write them. Each kind of build file has a module.
-//! `packages/contracts/sourceReader.ts` defines the same shapes.
+//! `packages/contracts/sourceReaderManifests.ts` defines the same shapes.
 
 pub mod dotnet_build_file_rows;
 pub mod gradle_build_rows;

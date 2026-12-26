@@ -6,9 +6,12 @@ fn finds_one_direct_owner_or_one_dependency_and_keeps_lines() {
     let manifest = r#"{"dependencies":{"nuxt":"4","element-plus":"2","heyui":"1","@ownego/polaris-vue":"1"}}"#;
     let code = "<script setup>\nimport {ElMessage} from 'element-plus';\nElMessage('ok')\n</script>\n<template>\n<el-button/>\n<RouterLink/>\n<Button/>\n</template>";
     let read_result = read_files("upgrades", &[("package.json", manifest), ("src/Page.vue", code)]);
-    let sites = &find_reading(&read_result, "src/Page.vue").call_sites.package_call_sites;
+    let call_sites = &find_reading(&read_result, "src/Page.vue")
+        .call_sites
+        .package_call_sites
+        .unpacked_rows;
     // Check spelling and the original operation lines.
-    let names: Vec<_> = sites
+    let names: Vec<_> = call_sites
         .iter()
         .map(|site| (&*site.package_name, &*site.api, site.line))
         .collect();
@@ -56,6 +59,7 @@ fn prefers_the_local_declaration_and_registration_to_a_library() {
         find_reading(&read_result, "src/Page.vue")
             .call_sites
             .package_call_sites
+            .unpacked_rows
             .is_empty()
     );
 }

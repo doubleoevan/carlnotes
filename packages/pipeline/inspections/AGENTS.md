@@ -16,18 +16,19 @@
 ## Scope, cost and Stop
 
 - Lower the cost by reading less. Keep every finding type covered. If a scope loses a finding, restore that subject’s whole eligible selection. Run the affected suites and keep the version 19 gate at 39/39 planted issues and 97/97 labels.
-- Share the groups in `inspectableFiles.ts`. Apply shared exclusions and Git attributes before measurement and snapshots. Reserve tests for Quality and the Security secret scan. Keep test-only package manifests and configuration for Tech Stack. Keep the per-kind snapshot identity independent of the coverage a previous complete read proves. Read only additions to a compatible baseline. Changing the model requires a new full baseline.
+- Share the groups in `inspectionKindFiles.ts`. Apply shared exclusions and Git attributes before measurement and snapshots. Reserve tests for Quality and the Security secret scan. Keep test-only package manifests and configuration for Tech Stack. Keep the per-kind snapshot identity independent of the coverage a previous complete read proves. Read only additions to a compatible baseline. Changing the model requires a new full baseline.
 - `inspectionScopes.ts` owns the versioned subject paths. `inspectionSubjectPatterns.ts` holds the words and the
   libraries that say which subject a file's code belongs to. Its `rustOperationPatternsBySubject`,
-  `jvmOperationPatternsBySubject`, `phpOperationPatternsBySubject` and `csharpOperationPatternsBySubject` name what only
-  Rust, only Java and Kotlin, only PHP, or only C# calls an operation. `findScreenLibraryPattern` returns the libraries
-  that draw a page or a screen in Rust, Go, Python, Java, Kotlin, PHP and C#. They decide whether a file of these
-  languages is frontend code, because a folder named `web` or `client` usually holds server code. A template, a Razor or
-  WebForms page and a XAML window count by their own ending, a C# file by the page that it stands behind, an Android
-  layout file by its `res/layout` folder, and `hasInlinePage` finds a whole page that a file holds as text. It asks for
-  a script or a page folder, because an HTML email holds the same markup. In a PHP file a tag that follows a block of
-  code is enough. Settings, schemas and scripts in a page folder count only beside frontend code. So do a mail or error
-  template of any language and the page files of a new Laravel project (`isProjectFileWithoutScreen`).
+  `jvmOperationPatternsBySubject`, `phpOperationPatternsBySubject`, `csharpOperationPatternsBySubject` and
+  `rubyOperationPatternsBySubject` name what only Rust, only Java and Kotlin, only PHP, only C#, or only Ruby calls an
+  operation. `findScreenLibraryPattern` returns the libraries that draw a page or a screen in Rust, Go, Python, Java,
+  Kotlin, PHP, C# and Ruby. They decide whether a file of these languages is frontend code, because a folder named `web`
+  or `client` usually holds server code. A template, a Razor or WebForms page and a XAML window count by their own
+  ending, a C# file by the page that it stands behind, an Android layout file by its `res/layout` folder, and
+  `hasInlinePage` finds a whole page that a file holds as text. It asks for a script or a page folder, because an HTML
+  email holds the same markup. In a PHP file a tag that follows a block of code is enough. Settings, schemas and scripts
+  in a page folder count only beside frontend code. So do a mail or error template of any language and the page files of
+  a new Laravel or Rails project (`isProjectFileWithoutScreen`).
   `inspectionAgentReadiness.ts` counts distinct manifest targets and repository roots for both scope selection and the
   layout. Use those paths for the prompt, tools, evidence verification, continuation and recovery. Empty scopes receive
   no grade or Budget share. Keep scanner inputs as inert text in the isolated reader. Never load repository configs,
@@ -60,10 +61,11 @@
   `inspectionReadHistory.ts` counts a baseline as missing if a selected path is of a language that the list lacks.
   `planInspectionRead` and `unchangedInspectionEvidence` both call it, so the preview, the read and the rechecks agree.
   Its table names the extensions of each language that gained syntax support after map version 2: `.py`, `.rs`, `.java`,
-  `.kt`, `.kts`, the PHP and Drupal endings of `PHP_PATH_PATTERN`, `.cs`, `.vue` and `.svelte`. A lone `build.gradle.kts` therefore
-  counts as Kotlin, and a Blade or Twig template or a Razor page as no language. Evidence stored before the list reads
-  as TypeScript, TSX, JavaScript and Go, and as Python too if it holds `hasPythonSyntax`. A pass that started under an
-  earlier policy key stores those four alone, so its Topic's next read with a later language is full.
+  `.kt`, `.kts`, the PHP and Drupal endings of `PHP_PATH_PATTERN`, `.cs`, `.vue`, `.svelte`, and the endings and names
+  of `RUBY_PATH_PATTERN`. A lone `build.gradle.kts` therefore counts as Kotlin, and a Blade, Twig, ERB, Haml or Slim
+  template or a Razor page as no language. Evidence stored before the list reads as TypeScript, TSX, JavaScript and Go,
+  and as Python too if it holds `hasPythonSyntax`. A pass that started under an earlier policy key stores those four
+  alone, so its Topic's next read with a later language is full.
 - Bump `SOURCE_READER_RULES_VERSION` when changing a rule of the source reader. Bump the corresponding scanner version
   when changing credential recognition, reachability and dependencies, cycle and boundary rules, or clone matching.
   `qualityInspectionFindingCandidates.ts` uses the map, manifests, rulebook and literal Knip JSON or JSONC.
@@ -83,10 +85,12 @@
 `inspectionCandidates.ts` groups the scanner leads for the quote and the finding pass. A prompt lists the first 100
 leads of a subject (`MAX_PROMPT_CANDIDATES`). Up to 100 leads keep the source reader's order. Above it
 `performanceCandidates.ts` puts the files that a request reaches first, then queries in loops, then the first lead of
-each file. `securityStaticChecks.ts` puts a value straight from the request first (`hasRequestData`), then the first
-lead of each file, and lets the checks take turns. Both use `takeCandidatesInTurns`. A `blockingRequest` counts only in
-a file that a request reaches: one with `routes` in the map, or one that such a file references. The path of a request
-ends at a queued job of PHP, because no visitor waits for the job.
+each file. `securityStaticChecks.ts` puts production code first, then a value straight from the request
+(`hasRequestData`), then the first lead of each file, and lets the checks take turns. Both use `takeCandidatesInTurns`.
+A `blockingRequest` counts only in a file that a request reaches: one with `routes` in the map, or one that such a file
+references. The path of a request ends at a queued job of PHP or Ruby, because no visitor waits for the job. A Ruby job
+that the request runs at once, as `perform_now` does, has a call of its `perform` in the map, and the path goes on
+through it.
 
 `inspectionFileRules.ts` classifies paths. Its `isRustTest` matches a Rust file under a `benches/` folder, a `tests.rs`
 module file and a file named with a `_test` or `_tests` suffix. `test.rs` is production code. `readInspectionTree.ts`
@@ -99,8 +103,8 @@ and producers. `inspectionReadBinding.ts` saves the model binding and an increme
 `inspectionReadHistory.ts` saves coverage and the baseline. Its read evidence lists the `syntaxLanguages` that the
 read's reader parsed as syntax. The list replaced the Python marker `hasPythonSyntax`, which a read never writes.
 Evidence stored before the list has the base languages, and Python too if it has the marker. `needsSyntaxBaseline`
-checks whether a selected path, such as a `.py`, `.rs`, `.java`, `.kt`, `.php` or `.cs` file, is of a language that the
-list lacks. The plan then makes a full read with reason `baseline`.
+checks whether a selected path, such as a `.py`, `.rs`, `.java`, `.kt`, `.php`, `.cs` or `.rb` file, is of a language
+that the list lacks. The plan then makes a full read with reason `baseline`.
 `inspectionRollout.ts` recognizes rollout commands as text.
 
 `inspectionReadDecision.ts` chooses the read mode and widens an incremental read with the neighbors that
@@ -177,13 +181,14 @@ The source reader parses the repository's `Cargo.toml` files. `rustDependencies.
 parses the toolchain files itself, and `cargoLock.ts` parses `Cargo.lock`. `rustPackageFacts.ts` gives the Quality
 checks and the Tech Stack dependency read each Cargo package's root files, the crates that its files name and what
 stayed unknown. `rustRegistry.ts` reads crates.io, and `rustReleaseTags.ts` decides which release tags name a crate's
-versions. crates.io, Packagist and nuget.org share two modules. `registryPackageChanges.ts` finds the changes with one
-lookup for each package, and `publicPackageRecord.ts` holds the packages that a registry proved public. For a private
-repository the lookup asks that record right before each request. crates.io takes one request a second and Packagist ten
-at once, so `registryRequestPace.ts` gives each of their requests a turn in the Redis slot that every worker process
-shares. nuget.org names no limit and has no slot. One Inspection looks up at most `MAX_CHECKED_PACKAGES` packages of a
-registry. With crates.io and Packagist every other Inspection waits for the same slot. A stopped Inspection looks up no
-further package. A later registry with one document for each package adds a `PackageRegistry` and no loop of its own.
+versions. crates.io, Packagist, nuget.org and RubyGems.org share two modules. `registryPackageChanges.ts` finds the
+changes with one lookup for each package, and `publicPackageRecord.ts` holds the packages that a registry proved public.
+For a private repository the lookup asks that record right before each request. crates.io takes one request a second,
+Packagist ten at once and RubyGems.org ten a second, so `registryRequestPace.ts` gives each of their requests a turn in
+the Redis slot that every worker process shares. nuget.org names no limit and has no slot. One Inspection looks up at
+most `MAX_CHECKED_PACKAGES` packages of a registry. If the registry has a slot, every other Inspection waits for it. A
+stopped Inspection looks up no further package. A later registry with one document for each package adds a
+`PackageRegistry` and no loop of its own.
 
 Every registry adds its changes with `addPackageChanges` in `packageChangeList.ts`, which limits how many one Inspection
 keeps, and `listReportedChanges` there limits what the report lists. Add a list of any length with `appendItems`,
@@ -222,11 +227,12 @@ selected Gradle script, within the metadata size limit. `stackSelection` in `mea
 Kotlin source below a readable build file.
 
 `jvmSelection.test.ts` covers the selection for all four kinds. `repositoryTreeTestFixtures.ts` builds and measures the
-trees of the selection tests for Java, Kotlin, PHP and .NET.
+trees of the selection tests for Java, Kotlin, PHP, .NET and Ruby.
 
 `FILE_SETTING_PATTERNS` in `fileTypeSettings.ts` holds the forms in which only one type of file holds a password or a
-key: dotted and dashed names in properties and YAML files, and XML elements, attributes and named properties. Pass the
-file's path to every `findSecretValues` call that searches a whole file. A password in a call, an argument, an arrow or
+key: dotted and dashed names in properties and YAML files, a variable's name beside its value in YAML and JSON, and XML
+elements, attributes and named properties. Pass the file's path to every `findSecretValues` call that searches a whole
+file. A password in a call, an argument, an arrow or
 a pair counts in every language, and `namedSettings.ts` holds those forms. It needs a digit there, because a field's
 name or a translated text can take its place.
 
@@ -235,7 +241,7 @@ Kotlin files. An operation that a static check finds needs no name there.
 
 `jvmReadEdges.test.ts` covers the imports and calls of Java and Kotlin in both maps.
 `inspectionSyntaxBaselineRefresh.test.ts` covers the first read after an older baseline and
-`inspectionSyntaxBaselineResume.test.ts` a resumed pass, for Java, Kotlin, PHP, C#, Vue and Svelte.
+`inspectionSyntaxBaselineResume.test.ts` a resumed pass, for Java, Kotlin, PHP, C#, Ruby, Vue and Svelte.
 `jvmStructure.test.ts` and `jvmCleanup.test.ts` cover the Quality leads through `jvmQualityTestFixtures.ts`.
 
 ### Vue and Svelte selection
@@ -287,9 +293,9 @@ autoload rule leads from a function to its file. `phpReadEdges.test.ts` covers t
 maps.
 
 A PHP controller, listener, component or page script has a line under `routes` in the map even if no route names it. A
-queued listener and a console command have none. Laravel's `routes/web.php` names every controller, so `phpRouteList.ts`
-keeps an incremental read from following it. If only controllers or templates led the read to an unchanged route list,
-the read takes the list's middleware and none of its other controllers.
+queued listener and a console command have none. Laravel's `routes/web.php` names every controller, so `routeLists.ts`
+keeps an incremental read from following it. If only controllers, templates or another route file led the read to an
+unchanged route list, the read takes the list's middleware and none of its other controllers.
 
 PHP loads a class by its name, so `isLoadedByClassName` keeps it out of every claim that a file, a class or a package
 is unused and out of the import cycle check. A PHP file gets a `fileStructure` lead from more than 400 lines or from
@@ -343,6 +349,51 @@ and PHP's `use` lines, and keeps each line's number.
 designer files, `csharpInspectionScopes.test.ts` the scopes, `csharpReadEdges.test.ts` what an incremental read follows,
 `csharpSplitReads.test.ts` the links between the batches of a split read and `csharpQualityChecks.test.ts` the Quality
 leads.
+
+### Ruby selection
+
+`rubyFilePaths.ts` names the files of a Ruby project. `isRubyPath` matches what the source reader parses as Ruby and
+matches the same files as `is_ruby_file` in the crate. An ERB, Haml or Slim template (`isRubyTemplate`) has its queries
+and raw output checked, but it has no symbols and no place in `syntaxLanguages`.
+
+| Name | Counts as Ruby |
+| --- | --- |
+| `.rb`, `.rake`, `.gemspec`, `.jbuilder`, `.rabl`, `.prawn`, `Gemfile`, `Rakefile`, `Capfile` | Always |
+| `.arb` | Below a `views` folder or as `.html.arb`, because Flutter keeps translations in `.arb` |
+| `.ru` | With one dot in the name, because `index.html.ru` is a page in Russian |
+| `.builder` | Unless the file is named `Dockerfile.builder` |
+| `gems.rb` as a manifest | Not below `lib/` or `app/<folder>/`, where it holds a class `Gems` |
+
+Below `lib/` and `app/<folder>/` a folder is part of a namespace, so `app/models/ci/build/` is production source. The
+names of tests, generated code, fixtures and snapshots stay categories in both, and `vendor` does below `lib/`. The
+rows are in `SOURCE_ROOT_RULES` of `packages/contracts/inspectionPackageChanges.ts`.
+
+| Left out | Only if |
+| --- | --- |
+| `tmp/`, `log/`, `public/assets/`, `public/packs/` and `public/packs-test/` | A Gemfile or a gemspec with Ruby code is beside the folder (`rubyTreeRules.ts`) |
+| `db/schema.rb` and `db/structure.sql` | The kind is not Performance, which reads them as evidence about indexes |
+| `config/master.key`, keys and `*.yml.enc` files of Rails' credentials, `.bundle/config` | Always |
+
+`isRubyTest` matches a Ruby file in a `spec`, `specs`, `test` or `tests` folder, the steps and support code of Cucumber,
+and a name that ends in `_spec.rb` or `_test.rb`. `isRubySourcePath` matches the code that a Gemfile or a gemspec
+governs. A `Rakefile` and the folder `fastlane/` are none of it, because the repository of a phone app has both.
+
+**Requests.** A Rails controller, a channel, a Hanami action and a Rack middleware have a line under `routes` in the
+map. `config/routes.rb` names every controller, so `routeLists.ts` treats it as it treats Laravel's list. It keeps the
+constraints of a Rails route, as it keeps the middleware of a Laravel route.
+
+**Quality.** Rails loads a class by its name and calls methods by symbols, so `isLoadedByClassName` keeps Ruby out of
+the claims about unused code and import cycles. `listRubyTypes` in `qualityStaticChecks.ts` counts no module that only
+holds other declarations. `toComparedText` in `inspectionClonePairs.ts` drops the `require` lines.
+
+**Secrets.** `rubySettings.ts` holds the forms that only Ruby has, such as `JWT.encode(payload, "…")` and `%q(…)`.
+Start a pattern there at a rare sign, because the search reads every file of a snapshot, and in Ruby almost any word
+with a space after it can be a call. A value of one or two words is masked in its own file alone, in every language
+(`isPlainWordSecret`).
+
+`rubySelection.test.ts` covers the selection for all four kinds, `rubyInspectionScopes.test.ts` the scopes,
+`rubyReadEdges.test.ts` what an incremental read follows, `rubyFindingLocations.test.ts` the lines that a finding can
+cite and `rubyQualityChecks.test.ts` the Quality leads.
 
 ### Maven and Gradle packages
 
@@ -483,6 +534,55 @@ the project that the Tech Stack tests share. `nugetPackageChanges.test.ts` cover
 `parseXmlDocument` in `xmlDocument.ts` parses the documents of Maven Central and nuget.org and refuses one with a
 document type, because an entity can expand without limit.
 
+### RubyGems packages
+
+The source reader returns the rows of each `Gemfile`, `gems.rb` and gemspec, because each of them is Ruby code. It also
+returns the uses of constants, `require` paths and class body methods that a known gem declares. Tech Stack parses
+`Gemfile.lock` itself.
+
+**The version.** `rubyProjects.ts` joins the `Gemfile` of a folder, the gemspecs beside it and the lock that installs
+them, and gives an engine the lock of the application that loads it. `rubyDependencies.ts` returns a row for each
+declared gem with one installed version and a gap for each other one. A gem from `git`, from another server or from a
+folder outside the repository gets a gap and no lookup, and so does a locked version that the requirement does not
+allow. A gem whose gemspec the repository holds is its own code and gets neither. `https://gem.coop` counts as
+RubyGems.org, because it copies every public gem. With no lock only a requirement of one exact version names a release.
+`gemfileLock.ts` reads a lock in one pass. The locks of one snapshot share `MAX_LOCK_CHARACTERS`, and the lines of its
+projects share `MAX_DECLARED_ROWS`, because a repository can hold hundreds of large locks. `projectRubyVersion.ts` finds
+the project's Ruby. No kind reads `.bundle/config`, which holds credentials.
+
+**The call sites.** The reader names every gem that lists the used name, and `rubyCallSites.ts` binds the use to one gem
+that the project declares. `rubyGemOrigins.ts` chooses it: the used gem itself, the only declared gem that requires it
+in one exact version, the only one that brings it in, then `rails`. A use that fits none stays unbound and marks nothing
+as incomplete, because RubyGems.org names no replacement that a missed use could rule out. A gem that Ruby ships, such
+as `json`, counts only if the project declares it. Never bind a use by a similar name.
+
+**The lists.** `bun run gem:contents` writes both: `gem-contents.json` of the crate, with the names that tell the gems
+apart, and `gemDependencies.json`, with the gems that each one brings in. `gemDependencies.ts` reads the second one.
+`bun run gem:contents <gem>` adds a gem. A listed name stays while its gem still writes it. The script proposes no
+method, so add one by hand after you read the gem's source.
+
+**RubyGems.org.** `rubyGemsRegistry.ts` is the only caller. It reads the list of a gem's releases, and what the newest
+one links. `gemReleaseEvidence.ts` builds the evidence. For a private repository a gem passes the public check if
+`gemDependencies.json` lists it, or if RubyGems.org returned its installed version in this process for a public
+repository. A request holds a gem's name and version, and never a credential or an address of the build.
+
+**The releases.** `rubyGemVersions.ts` orders versions and reads requirements by the rules of RubyGems.
+`gemReleaseLinks.ts` finds the repository that a release links, and `gemReleaseTags.ts` decides which of its tags name
+the gem's versions. `gemChangelogHeadings.ts` finds the versions of a changelog in Markdown, RDoc or underlined text,
+and `gemReleaseNotes.ts` reads the Ruby names of a note. A release that needs a later Ruby is dropped.
+`gemReleaseBlockers.ts` finds the lines and the locked gems that rule a release out, and `bundlerUpgradeSteps.ts` writes
+the steps of a Fix Prompt. Try a changed command with Bundler itself first, because `bundle update` exits with 0 even if
+another gem holds the release back.
+
+**The shared rules.** `versionOperators.ts` checks a version against a bound for Composer and RubyGems.
+`packageTagNames.ts` says which package a tag or a repository names, for NuGet and RubyGems. `runtimeVersionNote.ts`
+writes what a Fix Prompt does not know about the project's PHP or Ruby.
+
+**The tests.** `rubyPackageTestFixtures.ts` writes a `Gemfile` and its lock, stubs RubyGems.org and GitHub, and returns
+the saved report of one finder run. `packages/pipeline/fixtures/rubygems-recording.json` holds real lists cut to a few
+releases. `rubyPackageChanges.test.ts` covers the report, `rubyPackagePrivacy.test.ts` what never leaves the worker and
+`rubyPackageCoverageGaps.test.ts` an outage.
+
 ## Private package servers
 
 No model reads the name of a private package server from a package file. It reads a placeholder, and a person who may
@@ -567,12 +667,13 @@ pass, its deadlines and inherited spend, and `restartInspection.ts` renews the r
 `writeInspectionComparison.ts` writes changes and report status inside the publication transaction.
 
 `inspectableFiles.ts` applies the kind’s selection as a pure function over a tree listing and the picked module paths,
-and returns the inspectable files, their total size, the omitted paths and the tree size. It uses the same path
-exclusions as stored package evidence and applies Git attributes before measuring. Include only the kind’s relevant
-production code, manifests, configuration, rulebooks and tests. `inspectionFilePriority.ts` puts manifests, rules,
-runtime paths and relevant tests in that order, sorts by UTF-8 path order inside a group and keeps the files that fit
-the size limit. A file selection change raises the affected kind’s entry in `INSPECTABLE_FILE_RULES_VERSION`.
-Performance, Security and Quality are at 11 and Tech Stack at 14.
+and returns the inspectable files, their total size, the omitted paths and the tree size. `inspectionKindFiles.ts` holds
+the rules for one file: which kinds read it, and the reason if one skips it. The selection uses the same path exclusions
+as stored package evidence and applies Git attributes before measuring. Include only the kind’s relevant production
+code, manifests, configuration, rulebooks and tests. `inspectionFilePriority.ts` puts manifests, rules, runtime paths
+and relevant tests in that order, sorts by UTF-8 path order inside a group and keeps the files that fit the size limit.
+A file selection change raises the affected kind’s entry in `INSPECTABLE_FILE_RULES_VERSION`. Performance, Security and
+Quality are at 12 and Tech Stack at 15.
 Performance and Tech Stack leave out the files that a language's test rule matches, such as `isRustTest`, and Quality
 and Security keep them behind production code. For Tech Stack a picked Cargo member also reads the `Cargo.toml` of each
 folder above it, because any of them can be its workspace root, and a picked .NET project every MSBuild settings file of

@@ -2,7 +2,7 @@
 // package without one gets one coverage gap
 import { posix } from "node:path"
 import type { PackageCoverageGap } from "@carlnotes/contracts/inspectionPackageChanges"
-import type { SourceReaderPackageManifest } from "@carlnotes/contracts/sourceReader"
+import type { SourceReaderPackageManifest } from "@carlnotes/contracts/sourceReaderManifests"
 import type { MavenCentralReader } from "./mavenCentralReader"
 import { INEXACT_VERSION_REASON, type VersionDecision } from "./mavenPomVersions"
 import { type GapLocation, toDeclarationGap } from "./packageCoverage"

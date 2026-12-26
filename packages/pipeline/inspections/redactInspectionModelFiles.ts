@@ -3,8 +3,9 @@
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import { createMemoryCollection } from "@carlnotes/server/memoryCollection"
 import { type PackageRepository, toModelPackageTexts } from "./dependencyAddresses"
+import { isPlainWordSecret } from "./namedSecrets"
 import { readPackageText } from "./packageServerFiles"
-import { findFileSecretValues, maskSourceSecret } from "./secretValues"
+import { findSecretValues, maskPlainWords, maskSourceSecret, sortLongestFirst } from "./secretValues"
 
 // a snapshot's package files as a model may read them, and the real name of each placeholder in them
 type ModelPackageFiles = { packageFiles: ReadonlyMap<string, string>; realNames: ReadonlyMap<string, string> }
@@ -46,11 +47,19 @@ export function redactInspectionModelFiles({
 	}
 
 	// mask copies even if a different file is the only one that names the credential
-	const secretValues = [...new Set(findFileSecretValues(snapshotFiles, snapshotFiles.keys()))].sort(
-		(firstSecret, secondSecret) => secondSecret.length - firstSecret.length,
-	)
+	const { credentialValues, plainWordsByPath } = readSecretValues(snapshotFiles)
 	const maskedFiles = new Map(toPackageFileView({ selectionFiles, snapshotFiles, repository: packageRepository }))
-	maskKnownValues(maskedFiles, secretValues)
+	maskKnownValues(maskedFiles, credentialValues)
+
+	// then mask the words of each file in that file alone
+	for (const [filePath, plainWords] of plainWordsByPath) {
+		const fileText = maskedFiles.get(filePath)
+		if (fileText) {
+			maskedFiles.set(filePath, maskPlainWords(fileText, plainWords))
+		}
+	}
+
+	// share the view of a whole snapshot
 	if (snapshotFiles === selectionFiles) {
 		cachedViews.set(repositoryKey, maskedFiles)
 	}
@@ -116,6 +125,35 @@ function readModelPackageFiles(
 // a public repository's view keeps addresses that a private one replaces, and each repository has its own placeholders
 function toRepositoryKey(packageRepository: PackageRepository): string {
 	return `${packageRepository.githubRepositoryId}:${packageRepository.visibility}`
+}
+
+// the secret values of a snapshot that are no words, longest first, and the words by the file that sets each one. a
+// word such as admin is a password in one file and an ordinary name in the others
+type SnapshotSecretValues = { credentialValues: string[]; plainWordsByPath: Map<string, string[]> }
+
+function readSecretValues(snapshotFiles: ReadonlyMap<string, string>): SnapshotSecretValues {
+	const collectMemory = createMemoryCollection()
+	const credentialValues = new Set<string>()
+	const plainWordsByPath = new Map<string, string[]>()
+	for (const [filePath, fileText] of snapshotFiles) {
+		// split the values of a file
+		const secretValues = findSecretValues(fileText, filePath)
+		const plainWords = secretValues.filter(isPlainWordSecret)
+		if (plainWords.length) {
+			plainWordsByPath.set(filePath, plainWords)
+		}
+
+		// the credentials of every file go into one set
+		for (const secretValue of secretValues) {
+			if (!isPlainWordSecret(secretValue)) {
+				credentialValues.add(secretValue)
+			}
+		}
+
+		// collect garbage after each file's search
+		collectMemory()
+	}
+	return { credentialValues: sortLongestFirst([...credentialValues]), plainWordsByPath }
 }
 
 function maskKnownValues(maskedFiles: Map<string, string>, secretValues: string[]): void {

@@ -1,7 +1,7 @@
 //! Reads the functions whose value the reader knows: a value of the request, a number or the text that they get.
 
 use super::PhpReader;
-use crate::php_syntax::facts::{CONSTANT_EXPRESSION, FactId, PhpExpression};
+use crate::untyped_languages::facts::{CONSTANT_EXPRESSION, Expression, FactId};
 
 /// Names the file that holds the body of the request.
 const REQUEST_BODY: &str = "php://input";
@@ -83,7 +83,7 @@ impl PhpReader<'_, '_> {
             }
             _ => false,
         };
-        let request_value = PhpExpression::RequestValue { has_server_keys: false };
+        let request_value = Expression::RequestValue { has_server_keys: false };
         is_request_value.then(|| self.fact_builder.share_expression(request_value))
     }
 
@@ -111,7 +111,7 @@ impl PhpReader<'_, '_> {
             if known_items.is_empty() {
                 return None;
             }
-            default_value = self.add_choice(&known_items);
+            default_value = self.fact_builder.add_choice(&known_items);
         }
         Some(default_value)
     }
@@ -124,7 +124,7 @@ impl PhpReader<'_, '_> {
             .list_choices(&array_value)
             .iter()
             .filter_map(|choice_value| match file_facts.expression(*choice_value) {
-                PhpExpression::RequestValue { has_server_keys } => Some(has_server_keys),
+                Expression::RequestValue { has_server_keys } => Some(has_server_keys),
                 _ => None,
             })
             .peekable();
@@ -162,7 +162,7 @@ impl PhpReader<'_, '_> {
         let file_facts = &self.fact_builder.file_facts;
         let argument_value = file_facts.list_values(argument_list).get(argument_index)?;
         match file_facts.expression(*argument_value) {
-            PhpExpression::Text(text_id) => Some(self.fact_builder.name_text(text_id)),
+            Expression::Text(text_id) => Some(self.fact_builder.name_text(text_id)),
             _ => None,
         }
     }
@@ -172,7 +172,7 @@ impl PhpReader<'_, '_> {
         let file_facts = &self.fact_builder.file_facts;
         let argument_value = file_facts.list_values(argument_list).get(argument_index)?;
         match file_facts.expression(*argument_value) {
-            PhpExpression::ConstantName { constant_name, .. } => Some(self.fact_builder.name_text(constant_name)),
+            Expression::ConstantName { constant_name, .. } => Some(self.fact_builder.name_text(constant_name)),
             _ => None,
         }
     }

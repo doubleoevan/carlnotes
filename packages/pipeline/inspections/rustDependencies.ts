@@ -1,7 +1,7 @@
 // read the crates that each Cargo.toml declares at the versions that Cargo.lock resolves
 import { posix } from "node:path"
 import { MANIFEST_PARSE_FAILURE_REASON, type PackageCoverageGap } from "@carlnotes/contracts/inspectionPackageChanges"
-import type { SourceReaderPackageManifest } from "@carlnotes/contracts/sourceReader"
+import type { SourceReaderPackageManifest } from "@carlnotes/contracts/sourceReaderManifests"
 import {
 	type CargoLock,
 	type CargoLockPackage,

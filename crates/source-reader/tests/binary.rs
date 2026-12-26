@@ -49,6 +49,40 @@ fn reads_a_stream_that_follows_the_request() {
 }
 
 #[test]
+fn lists_the_files_of_every_language_in_path_order() {
+    let source_files = [
+        ("src/rental.rb", "class Rental\nend\n"),
+        ("src/zones.ts", "export const zones = []"),
+        ("src/Kettle.java", "class Kettle {}"),
+        ("src/load.ts", "export function load() {}"),
+        ("src/pay.php", "<?php\nfunction pay() {}\n"),
+    ];
+    let stream_bytes: Vec<u8> = source_files
+        .iter()
+        .flat_map(|(file_path, source_text)| to_snapshot_frame(file_path, source_text))
+        .collect();
+    let stream_path = write_stream("languages", &stream_bytes);
+
+    // expect the files that a link completes between the other ones
+    let selected_paths = source_files.map(|(file_path, _)| file_path);
+    let read_result = to_read_result_json(&run_reader(&to_request(&stream_path, &selected_paths)));
+    let source_files = read_result["files"].as_array().unwrap().iter();
+    let read_paths: Vec<&str> = source_files
+        .filter_map(|source_file| source_file["path"].as_str())
+        .collect();
+    assert_eq!(
+        read_paths,
+        [
+            "src/Kettle.java",
+            "src/load.ts",
+            "src/pay.php",
+            "src/rental.rb",
+            "src/zones.ts"
+        ]
+    );
+}
+
+#[test]
 fn ends_at_its_time_and_memory_limits() {
     let source_text = "export function load(path) { return [path, path.length] }\n".repeat(20_000);
     let stream_path = write_stream("limits", &to_snapshot_frame("index.ts", &source_text));
@@ -183,6 +217,30 @@ fn ends_every_hostile_file_read_or_named_unread() {
             ),
         ),
         ("composer.json", "{\"autoload\":".repeat(50_000)),
+        (
+            "nested.rb",
+            format!("{}{}", "if ready\n".repeat(20_000), "end\n".repeat(20_000)),
+        ),
+        ("chain.rb", format!("last = first{}\n", ".next()".repeat(50_000))),
+        (
+            "blocks.rb",
+            format!("run = {}1{}\n", "-> { ".repeat(20_000), " }".repeat(20_000)),
+        ),
+        (
+            "texts.rb",
+            format!("name = {}a{}\n", "\"#{".repeat(20_000), "}\"".repeat(20_000)),
+        ),
+        ("heredocs.rb", "note = <<~TEXT\n#{\n".repeat(20_000)),
+        ("operators.rb", format!("total = 1{}\n", " + 1".repeat(250_000))),
+        (
+            "nested.html.erb",
+            format!(
+                "{}{}",
+                "<% rows.each do |row| %>\n".repeat(20_000),
+                "<% end %>\n".repeat(20_000)
+            ),
+        ),
+        ("Gemfile", "group :test do\n".repeat(50_000)),
     ];
     let mut stream_bytes = Vec::new();
     for (path, source_text) in &hostile_files {

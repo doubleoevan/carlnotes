@@ -1,8 +1,9 @@
 import { posix } from "node:path"
 import { MAX_FINDING_FIX_CHARS } from "@carlnotes/contracts/inspectionFindings"
-import type { InspectionPackageChange } from "@carlnotes/contracts/inspectionPackageChanges"
+import type { InspectionPackageChange, PackageEcosystem } from "@carlnotes/contracts/inspectionPackageChanges"
 import { toEcosystemManifestName } from "@carlnotes/contracts/inspectionPackageChanges"
-import type { SourceReaderPackageManifest } from "@carlnotes/contracts/sourceReader"
+import type { SourceReaderPackageManifest } from "@carlnotes/contracts/sourceReaderManifests"
+import { toBundlerUpgradeSteps } from "./bundlerUpgradeSteps"
 import { toComposerUpgradeSteps } from "./composerUpgradeSteps"
 import { toDotnetUpgradeSteps } from "./dotnetUpgradeSteps"
 import { toCodeLabel, toFolderLabel } from "./fixPromptLabels"
@@ -140,7 +141,7 @@ function isPackageDeclarationChange(row: InspectionPackageChange): boolean {
 }
 
 // a package can appear under overrides or resolutions too. the source reader leaves overrides and resolutions out.
-// a package that two groups declare has no single line to cite
+// a package that two groups declare has no single line to cite. a gem's dependency names its line itself
 function findDependencyLine(
 	packageManifests: SourceReaderPackageManifest[],
 	filePath: string,
@@ -148,7 +149,9 @@ function findDependencyLine(
 ): number | undefined {
 	const packageManifest = packageManifests.find(({ path }) => path === filePath)
 	const manifestRequires = packageManifest && "requires" in packageManifest ? packageManifest.requires : []
-	const dependencyDeclarations = manifestRequires.filter(({ packageName }) => packageName === declaredPackageName)
+	const dependencyDeclarations = manifestRequires.filter(
+		(packageRequire) => "packageName" in packageRequire && packageRequire.packageName === declaredPackageName,
+	)
 	return dependencyDeclarations.length === 1 ? dependencyDeclarations[0]?.line : undefined
 }
 
@@ -251,22 +254,23 @@ const RUNTIME_LABELS: Partial<Record<NonNullable<InspectionPackageChange["ecosys
 	maven: "Java release",
 	composer: "PHP version",
 	nuget: "target frameworks",
+	rubygems: "Ruby version",
 }
 
-// the steps of an ecosystem that has its own file of steps, or undefined for any other ecosystem
+// the ecosystems with a file of steps of their own
+const UPGRADE_STEPS: Partial<Record<PackageEcosystem, typeof toMavenUpgradeSteps>> = {
+	composer: toComposerUpgradeSteps,
+	maven: toMavenUpgradeSteps,
+	nuget: toDotnetUpgradeSteps,
+	rubygems: toBundlerUpgradeSteps,
+}
+
+// the steps of an ecosystem, or undefined if it has no file of its own
 function toUpgradeSteps(
 	packageChange: InspectionPackageChange,
 	packageDependency: PackageDependency,
 ): string | undefined {
-	if (packageChange.ecosystem === "maven") {
-		return toMavenUpgradeSteps(packageChange, packageDependency)
-	}
-	if (packageChange.ecosystem === "nuget") {
-		return toDotnetUpgradeSteps(packageChange, packageDependency)
-	}
-
-	// Composer has steps of its own and the other registries need none
-	return packageChange.ecosystem === "composer" ? toComposerUpgradeSteps(packageChange, packageDependency) : undefined
+	return packageChange.ecosystem && UPGRADE_STEPS[packageChange.ecosystem]?.(packageChange, packageDependency)
 }
 
 // name the module path of the version. a new major version changes the module path and every import of the module

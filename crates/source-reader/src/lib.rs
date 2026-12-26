@@ -24,22 +24,29 @@ pub mod reading_linker;
 pub mod leading_comments;
 pub mod name_table;
 pub mod packed_numbers;
+pub mod packed_readings;
+pub mod packed_rows;
 pub mod repository_path;
 pub mod syntax_tree;
 pub mod type_ref;
 
 // the syntax of each language
-pub mod component_syntax;
 pub mod csharp_syntax;
 pub mod go_syntax;
 pub mod jvm_syntax;
 pub mod php_syntax;
 pub mod python_syntax;
+pub mod ruby_syntax;
 pub mod rust_syntax;
 pub mod script_syntax;
 
+// the components of Vue and Svelte, whose scripts are read as script syntax
+pub mod component_syntax;
+
 // what links the files of Java, Kotlin and C#
 pub mod typed_languages;
+// what links the files of PHP and Ruby
+pub mod untyped_languages;
 
 // Follow dispatch keys between files.
 mod job_dispatch;

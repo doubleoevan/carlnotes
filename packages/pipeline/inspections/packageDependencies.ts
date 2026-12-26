@@ -17,6 +17,9 @@ import type { PackageReplacementReview } from "./packageReplacementReviews"
 import { bindPhpCallSites } from "./phpCallSites"
 import { readPhpDependencies } from "./phpDependencies"
 import { readPythonDependencies } from "./pythonDependencies"
+import { bindRubyCallSites } from "./rubyCallSites"
+import { readRubyDependencies } from "./rubyDependencies"
+import type { RubyProjectGroup } from "./rubyProjects"
 import { readRustDependencies } from "./rustDependencies"
 import { countCandidates } from "./staticCheckCounts"
 
@@ -42,14 +45,14 @@ export type PackageDependency = {
 	hasPythonLock?: boolean
 	// the Rust version that a Cargo package promises to build on, or undefined if the project names none
 	rustVersion?: string
-	// returns the runtimes that the new version of one of the workspace's own changes supports. set for a crate and for a
-	// Composer, NuGet or Maven package
+	// returns the runtimes that the new version of one of the workspace's own changes supports. set for a crate, a gem and
+	// a Composer, NuGet or Maven package
 	readReleaseEngines?: ReleaseEnginesReader
 	declarationPath?: string
 	declarationLine?: number
 	// each line that declares the crate at this version. an inherited declaration is cited in the workspace root
 	cargoDeclarations?: { filePath: string; line: number; requirement?: string }[]
-	// the sha256 that Cargo.lock records for the crate file of the installed version
+	// the sha256 that Cargo.lock or Gemfile.lock records for the file of the installed version
 	lockChecksum?: string
 
 	// describe a Composer package by its requirement and by the commit that composer.lock records for the release
@@ -57,6 +60,11 @@ export type PackageDependency = {
 	lockCommit?: string
 	// the lowest PHP version that the project runs on, or undefined if the project names none
 	phpVersion?: string
+
+	// the Ruby projects that share the lock of a gem. their lines and the lock show what holds a release back
+	rubyProjectGroup?: RubyProjectGroup
+	// the Ruby version that the project names, or undefined if it names none
+	rubyVersion?: string
 
 	// describe the .NET project of a NuGet package. targetFrameworks are the frameworks that use the package at this
 	// version, and sdkVersion is the SDK that global.json names. a solution that pins every version hides a package that
@@ -78,7 +86,7 @@ export type PackageDependency = {
 	// record the Java release that the workspace builds for
 	javaRelease?: number
 	hasGradleLock?: boolean
-	// the folder that a Maven, Gradle, Composer or dotnet command runs in, if it is not the workspace
+	// the folder that a Maven, Gradle, Composer, dotnet or Bundler command runs in, if it is not the workspace
 	buildRootFolder?: string
 
 	// record the runtime and the checks of the workspace
@@ -145,6 +153,18 @@ export function readDependencies(
 	appendItems(packageCoverageGaps, dotnetDependencies.packageCoverageGaps)
 	for (const [dependencyKey, dependency] of dotnetDependencies.dependencies) {
 		dependencies.set(dependencyKey, dependency)
+	}
+	collectMemory()
+
+	// add the gems with the uses that their constants, paths and methods bind
+	const rubyDependencies = readRubyDependencies({
+		snapshotFiles: files,
+		packageManifests: packageUsage.packageManifests,
+	})
+	bindRubyCallSites({ snapshotFiles: files, packageUsage, rubyDependencies })
+	appendItems(packageCoverageGaps, rubyDependencies.packageCoverageGaps)
+	for (const [dependencyKey, rubyDependency] of rubyDependencies.dependenciesByPackageKey) {
+		dependencies.set(dependencyKey, rubyDependency)
 	}
 	collectMemory()
 

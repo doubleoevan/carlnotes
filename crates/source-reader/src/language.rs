@@ -4,7 +4,10 @@ use ast_grep_language::{LanguageExt, SupportLang};
 use tree_sitter::Language;
 
 use crate::component_syntax::component_script::ComponentFramework;
-use crate::repository_path::to_file_name;
+use crate::repository_path::{to_file_name, to_folder};
+
+/// Lists the names of the files that hold Ruby code and have no ending, in lower case.
+const RUBY_FILE_NAMES: [&str; 3] = ["gemfile", "rakefile", "capfile"];
 
 /// Says how the source reader reads a language.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -57,11 +60,13 @@ pub enum SyntaxLanguage {
     Php,
     /// Reads `.cs`.
     CSharp,
+    /// Reads `.rb`, the other endings of Ruby code, such as `.rake`, and files such as `Gemfile`.
+    Ruby,
 }
 
 impl SyntaxLanguage {
-    /// Returns the language in ast-grep, which the ast-grep rules need. C# has none, because the crate has its own C#
-    /// grammar.
+    /// Returns the language in ast-grep, which the ast-grep rules need. C# and Ruby have none, because the crate has
+    /// grammars of its own for them.
     pub fn to_ast_grep_language(self) -> Option<SupportLang> {
         match self {
             Self::TypeScript => Some(SupportLang::TypeScript),
@@ -73,7 +78,7 @@ impl SyntaxLanguage {
             Self::Java => Some(SupportLang::Java),
             Self::Kotlin => Some(SupportLang::Kotlin),
             Self::Php => Some(SupportLang::Php),
-            Self::CSharp => None,
+            Self::CSharp | Self::Ruby => None,
         }
     }
 
@@ -82,6 +87,7 @@ impl SyntaxLanguage {
     pub fn to_parser_language(self) -> Language {
         match (self, self.to_ast_grep_language()) {
             (Self::Php, _) => tree_sitter_php::LANGUAGE_PHP.into(),
+            (Self::Ruby, _) => tree_sitter_ruby::LANGUAGE.into(),
             (_, Some(grammar)) => grammar.get_ts_language(),
             (_, None) => tree_sitter_c_sharp::LANGUAGE.into(),
         }
@@ -136,6 +142,7 @@ pub fn to_file_language(path: &str) -> FileLanguage {
             Some(("php", SyntaxLanguage::Php))
         }
         "cs" => Some(("csharp", SyntaxLanguage::CSharp)),
+        _ if is_ruby_file(path, &file_name, extension) => Some(("ruby", SyntaxLanguage::Ruby)),
         _ => None,
     };
     if let Some((language_name, language)) = syntax_language {
@@ -171,11 +178,29 @@ pub fn to_file_language(path: &str) -> FileLanguage {
     }
 }
 
+/// Says by a file's name whether it holds Ruby code. A template that prints text around its code holds none.
+fn is_ruby_file(file_path: &str, file_name: &str, file_extension: &str) -> bool {
+    match file_extension {
+        "rb" | "rake" | "gemspec" | "jbuilder" | "rabl" | "prawn" => true,
+        // read `config.ru`, and leave a page in Russian such as `index.html.ru` out
+        "ru" => file_name.matches('.').count() == 1,
+        // read a page of Arbre, and leave the translations of a Flutter app such as `app_en.arb` out
+        "arb" => {
+            file_name.ends_with(".html.arb")
+                || to_folder(file_path)
+                    .split('/')
+                    .any(|folder_name| folder_name == "views")
+        }
+        // read `feed.atom.builder`, and leave `Dockerfile.builder` out
+        "builder" => !file_name.starts_with("dockerfile"),
+        _ => RUBY_FILE_NAMES.contains(&file_name),
+    }
+}
+
 /// Names a language that the source reader has no grammar for.
 fn to_line_language_name(file_name: &str, extension: &str) -> &'static str {
     match extension {
         // programming languages
-        "rb" => "ruby",
         "scala" => "scala",
         "swift" => "swift",
         "m" | "mm" => "objective-c",
@@ -196,6 +221,9 @@ fn to_line_language_name(file_name: &str, extension: &str) -> &'static str {
         "svelte" => "svelte",
         "astro" => "astro",
         "twig" => "twig",
+        "erb" => "erb",
+        "haml" => "haml",
+        "slim" => "slim",
         "html" => "html",
         "css" => "css",
         "scss" => "scss",
@@ -245,6 +273,20 @@ mod tests {
             ("modules/shop/shop.install", SyntaxLanguage::Php),
             ("themes/shop/shop.theme", SyntaxLanguage::Php),
             ("src/Clinic.Api/Program.cs", SyntaxLanguage::CSharp),
+            ("app/models/rental.rb", SyntaxLanguage::Ruby),
+            ("lib/tasks/rentals.rake", SyntaxLanguage::Ruby),
+            ("fleet.gemspec", SyntaxLanguage::Ruby),
+            ("config.ru", SyntaxLanguage::Ruby),
+            ("app/views/rentals/index.json.jbuilder", SyntaxLanguage::Ruby),
+            ("app/views/rentals/index.rabl", SyntaxLanguage::Ruby),
+            ("app/views/admin/rentals/_form.html.arb", SyntaxLanguage::Ruby),
+            ("app/views/admin/rentals/_row.arb", SyntaxLanguage::Ruby),
+            ("app/views/rentals/feed.atom.builder", SyntaxLanguage::Ruby),
+            ("app/views/rentals/invoice.pdf.prawn", SyntaxLanguage::Ruby),
+            ("Gemfile", SyntaxLanguage::Ruby),
+            ("gems.rb", SyntaxLanguage::Ruby),
+            ("engines/billing/Rakefile", SyntaxLanguage::Ruby),
+            ("Capfile", SyntaxLanguage::Ruby),
         ] {
             assert_eq!(
                 to_file_language(path).support,
@@ -280,14 +322,20 @@ mod tests {
     #[test]
     fn names_a_file_with_no_grammar() {
         for (path, name) in [
-            ("jobs/worker.rb", "ruby"),
+            ("jobs/worker.lua", "lua"),
             ("deploy/Dockerfile", "dockerfile"),
             ("api.Dockerfile", "dockerfile"),
+            ("Dockerfile.builder", "dockerfile"),
             ("Procfile", "procfile"),
             ("go.mod", "go-module"),
             ("resources/views/orders/Index.Blade.php", "blade"),
             ("templates/order/index.html.twig", "twig"),
             ("src/Api/Api.csproj", "xml"),
+            ("app/views/rentals/index.html.erb", "erb"),
+            ("app/views/rentals/show.html.haml", "haml"),
+            ("app/views/rentals/edit.html.slim", "slim"),
+            ("public/index.html.ru", "text"),
+            ("lib/l10n/app_en.arb", "text"),
             ("LICENSE", "text"),
         ] {
             let file_language = to_file_language(path);

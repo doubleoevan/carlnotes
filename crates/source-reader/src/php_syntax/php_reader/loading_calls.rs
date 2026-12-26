@@ -5,14 +5,14 @@ use std::collections::{BTreeSet, HashMap};
 use std::slice;
 
 use super::PhpReader;
-use crate::php_syntax::fact_builder::MAXIMUM_NAME_BYTES;
-use crate::php_syntax::facts::{FactId, NO_FACT, PhpExpression};
-use crate::php_syntax::loaded_relations::{
+use crate::php_syntax::php_language::PHP_LANGUAGE_DATA;
+use crate::php_syntax::written_names::is_method_name;
+use crate::untyped_languages::fact_builder::MAXIMUM_NAME_BYTES;
+use crate::untyped_languages::facts::{Expression, FactId, NO_FACT};
+use crate::untyped_languages::loaded_relations::{
     ALL_RELATIONS, LOADED_RELATIONS_PROPERTY, LOADING_METHODS, to_all_relations_below, to_parent_relation,
     to_relation_path,
 };
-use crate::php_syntax::passed_rows::ROW_PROPERTY;
-use crate::php_syntax::written_names::is_method_name;
 
 /// Names the method that loads relations with a query. A view takes its data with a method of the same name.
 const QUERY_METHOD: &str = "with";
@@ -81,13 +81,16 @@ impl<'source> PhpReader<'source, '_> {
         // `$this->resource`
         let file_facts = &self.fact_builder.file_facts;
         let (owner_object, is_row) = match file_facts.expression(object_value) {
-            PhpExpression::Property {
+            Expression::Property {
                 object_value,
                 property_name,
-            } => (object_value, self.fact_builder.name_text(property_name) == ROW_PROPERTY),
+            } => (
+                object_value,
+                self.fact_builder.name_text(property_name) == PHP_LANGUAGE_DATA.row_property,
+            ),
             _ => (object_value, true),
         };
-        let is_own_object = matches!(file_facts.expression(owner_object), PhpExpression::OwnObject(_));
+        let is_own_object = matches!(file_facts.expression(owner_object), Expression::OwnObject(_));
         let is_api_resource = self
             .open_types
             .last()
@@ -108,10 +111,10 @@ impl<'source> PhpReader<'source, '_> {
         }
 
         // find the lists such as `protected $with = ['customer'];`, which load the relation with every row
-        let php_properties = self.fact_builder.file_facts.properties.iter();
-        let loaded_lists: Vec<FactId> = php_properties
-            .filter(|php_property| self.fact_builder.name_text(php_property.name) == LOADED_RELATIONS_PROPERTY)
-            .map(|php_property| php_property.default_value)
+        let property_facts = self.fact_builder.file_facts.properties.iter();
+        let loaded_lists: Vec<FactId> = property_facts
+            .filter(|property_fact| self.fact_builder.name_text(property_fact.name) == LOADED_RELATIONS_PROPERTY)
+            .map(|property_fact| property_fact.default_value)
             .collect();
 
         // stop if the file loads nothing, as most files do
@@ -182,27 +185,32 @@ impl<'source> PhpReader<'source, '_> {
     /// Finds what the constants, the properties and the methods of the file's types hold.
     fn list_member_values(&self) -> MemberValues {
         let file_facts = &self.fact_builder.file_facts;
-        let php_constants = file_facts.constants.iter();
-        let constant_values = php_constants.map(|php_constant| {
+        let constant_facts = file_facts.constants.iter();
+        let constant_values = constant_facts.map(|constant_fact| {
             (
-                php_constant.owner,
-                php_constant.name,
-                slice::from_ref(&php_constant.value),
+                constant_fact.owner,
+                constant_fact.name,
+                slice::from_ref(&constant_fact.value),
             )
         });
-        let php_properties = file_facts.properties.iter();
-        let property_values = php_properties.map(|php_property| {
+        let property_facts = file_facts.properties.iter();
+        let property_values = property_facts.map(|property_fact| {
             (
-                php_property.owner,
-                php_property.name,
-                slice::from_ref(&php_property.default_value),
+                property_fact.owner,
+                property_fact.name,
+                slice::from_ref(&property_fact.default_value),
             )
         });
 
         // add the names that a method returns
-        let php_functions = file_facts.functions.iter();
-        let returned_values = php_functions
-            .map(|php_function| (php_function.owner, php_function.name, &php_function.returned_values[..]));
+        let function_facts = file_facts.functions.iter();
+        let returned_values = function_facts.map(|function_fact| {
+            (
+                function_fact.owner,
+                function_fact.name,
+                &function_fact.returned_values[..],
+            )
+        });
 
         // keep a few values for each member
         let mut member_values = MemberValues::new();
@@ -226,7 +234,7 @@ impl<'source> PhpReader<'source, '_> {
         // follow `chaperone()` back to the class around the call
         if is_method_name(loading_call.method_name, &PARENT_METHODS) && argument_values.is_empty() {
             let outer_type = file_facts.types.get(loading_call.outer_type as usize);
-            let class_name = outer_type.map(|php_type| self.fact_builder.name_text(php_type.name));
+            let class_name = outer_type.map(|type_fact| self.fact_builder.name_text(type_fact.name));
             return Some(class_name.map(to_parent_relation).into_iter().collect());
         }
 
@@ -235,7 +243,7 @@ impl<'source> PhpReader<'source, '_> {
             && argument_values.get(1).is_some_and(|second_value| {
                 !matches!(
                     file_facts.expression(*second_value),
-                    PhpExpression::Text(_) | PhpExpression::Closure(_) | PhpExpression::Array(_)
+                    Expression::Text(_) | Expression::Closure(_) | Expression::Array(_)
                 )
             });
         if is_view_data {
@@ -255,13 +263,13 @@ impl<'source> PhpReader<'source, '_> {
 
         // read each value and then the ones that it holds. they keep the relation around them
         while let Some((name_value, outer_path)) = waiting_values.pop() {
-            if let PhpExpression::Text(text_id) = file_facts.expression(name_value) {
+            if let Expression::Text(text_id) = file_facts.expression(name_value) {
                 relation_names.insert(self.join_relation_path(&outer_path, text_id)?);
                 continue;
             }
 
             // search what a value stands for if it is no array
-            let PhpExpression::Array(item_list) = file_facts.expression(name_value) else {
+            let Expression::Array(item_list) = file_facts.expression(name_value) else {
                 let inner_values = self.list_inner_values(name_value, member_values);
                 remaining_values = remaining_values.checked_sub(inner_values.len())?;
                 let inner_values = inner_values.into_iter();
@@ -273,7 +281,7 @@ impl<'source> PhpReader<'source, '_> {
             let (item_pairs, _) = file_facts.list_values(item_list).as_chunks::<2>();
             remaining_values = remaining_values.checked_sub(item_pairs.len())?;
             for [item_key, item_value] in item_pairs {
-                let PhpExpression::Text(key_text) = file_facts.expression(*item_key) else {
+                let Expression::Text(key_text) = file_facts.expression(*item_key) else {
                     waiting_values.push((*item_value, outer_path.clone()));
                     continue;
                 };
@@ -281,8 +289,8 @@ impl<'source> PhpReader<'source, '_> {
                 // go on with the relations of the relation
                 let relation_path = self.join_relation_path(&outer_path, key_text)?;
                 match file_facts.expression(*item_value) {
-                    PhpExpression::Array(_) => waiting_values.push((*item_value, format!("{relation_path}."))),
-                    PhpExpression::Closure(_) => {}
+                    Expression::Array(_) => waiting_values.push((*item_value, format!("{relation_path}."))),
+                    Expression::Closure(_) => {}
                     _ => continue,
                 }
                 relation_names.insert(relation_path);
@@ -301,13 +309,13 @@ impl<'source> PhpReader<'source, '_> {
     fn list_inner_values(&self, name_value: FactId, member_values: &MemberValues) -> Vec<FactId> {
         let file_facts = &self.fact_builder.file_facts;
         let (object_value, member_name) = match file_facts.expression(name_value) {
-            PhpExpression::NamedArgument {
+            Expression::NamedArgument {
                 argument_value: inner_value,
                 ..
             }
-            | PhpExpression::Spread(inner_value) => return vec![inner_value],
-            PhpExpression::Choice(value_list) => return file_facts.list_values(value_list).to_vec(),
-            PhpExpression::FunctionCall {
+            | Expression::Spread(inner_value) => return vec![inner_value],
+            Expression::Choice(value_list) => return file_facts.list_values(value_list).to_vec(),
+            Expression::FunctionCall {
                 function_name: member_name,
                 argument_list,
                 ..
@@ -320,15 +328,15 @@ impl<'source> PhpReader<'source, '_> {
             }
 
             // find the member that `self::RELATIONS`, `$this->relations` or `$this->relations()` stands for
-            PhpExpression::ClassConstant {
+            Expression::ClassConstant {
                 class_value: object_value,
                 constant_name: member_name,
             }
-            | PhpExpression::Property {
+            | Expression::Property {
                 object_value,
                 property_name: member_name,
             }
-            | PhpExpression::Call {
+            | Expression::Call {
                 object_value,
                 method_name: member_name,
                 ..
@@ -337,8 +345,7 @@ impl<'source> PhpReader<'source, '_> {
         };
 
         // look the member up in the class around the code, because only that class is read here
-        let (PhpExpression::OwnObject(type_id) | PhpExpression::OwnClass(type_id)) =
-            file_facts.expression(object_value)
+        let (Expression::OwnObject(type_id) | Expression::OwnClass(type_id)) = file_facts.expression(object_value)
         else {
             return Vec::new();
         };
@@ -353,7 +360,7 @@ fn to_known_names(relation_names: Option<BTreeSet<String>>) -> BTreeSet<String> 
 
 #[cfg(test)]
 mod tests {
-    use crate::php_syntax::described_facts::read_facts;
+    use crate::php_syntax::php_reader::tests::read_facts;
 
     #[test]
     fn lists_the_relations_that_each_call_names() {

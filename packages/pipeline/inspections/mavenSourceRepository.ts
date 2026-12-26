@@ -1,5 +1,5 @@
 // find the source repository and the release tag that a published POM names
-import type { MavenPom } from "@carlnotes/contracts/sourceReader"
+import type { MavenPom } from "@carlnotes/contracts/sourceReaderManifests"
 import type { MavenCentralReader } from "./mavenCentralReader"
 import { mergeMavenLineage, resolveModelText } from "./mavenPomModel"
 import { MAX_POM_LEVELS } from "./mavenPomReader"

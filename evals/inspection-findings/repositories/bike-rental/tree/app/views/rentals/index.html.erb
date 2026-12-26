@@ -1,0 +1,12 @@
+<% provide :title, "Your rentals" %>
+
+<table>
+  <% @rentals.each do |rental| %>
+    <tr>
+      <td><%= rental.id %></td>
+      <td><%= rental.bike.name %> from <%= rental.station.name %></td>
+      <td><%= format_cents(rental.total_cents) %></td>
+      <td><%= rental.status %></td>
+    </tr>
+  <% end %>
+</table>

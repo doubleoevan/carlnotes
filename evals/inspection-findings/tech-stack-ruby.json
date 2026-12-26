@@ -1,0 +1,459 @@
+{
+	"files": {
+		"Gemfile": "source \"https://rubygems.org\"\n\nruby file: \".ruby-version\"\n\ngem \"csv\", \"~> 3.3\"\ngem \"faraday\", \"~> 2.12\"\ngem \"httparty\", \"~> 0.22\"\ngem \"money\", \"~> 6.19\"\ngem \"sinatra\", \"~> 4.1\"\n\ngroup :test do\n  gem \"minitest\", \"~> 5.26\"\n  gem \"rake\", \"~> 13.3\"\nend\n",
+		"Rakefile": "require \"minitest/test_task\"\n\nMinitest::TestTask.create\n",
+		"app.rb": "require \"sinatra/base\"\nrequire_relative \"lib/seed_desk/growing_zone\"\nrequire_relative \"lib/seed_desk/order_total\"\nrequire_relative \"lib/seed_desk/stock_sheet\"\nrequire_relative \"lib/seed_desk/supplier_prices\"\n\nmodule SeedDesk\n  class App < Sinatra::Base\n    get \"/prices\" do\n      SupplierPrices.new.load_prices(\"https://prices.example.com/seeds.json\")\n    end\n\n    get \"/totals/:cents/:packets\" do\n      OrderTotal.new.to_text(params[:cents].to_i, params[:packets].to_i)\n    end\n\n    get \"/zones/:postcode\" do\n      GrowingZone.new.find_zone(params[:postcode].to_i)\n    end\n\n    get \"/stock.csv\" do\n      StockSheet.new.to_text([[\"basil\", 40], [\"dill\", 12]])\n    end\n  end\nend\n",
+		"lib/seed_desk/supplier_prices.rb": "require \"faraday\"\n\nmodule SeedDesk\n  class SupplierPrices\n    def load_prices(supplier_url)\n      Faraday.get(supplier_url).body\n    end\n  end\nend\n",
+		"lib/seed_desk/order_total.rb": "require \"money\"\n\nmodule SeedDesk\n  class OrderTotal\n    def to_text(packet_cents, packet_count)\n      (Money.new(packet_cents, \"EUR\") * packet_count).format\n    end\n  end\nend\n",
+		"lib/seed_desk/growing_zone.rb": "require \"httparty\"\n\nmodule SeedDesk\n  class GrowingZone\n    def find_zone(postcode)\n      HTTParty.get(\"https://zones.example.com/#{postcode}\").body\n    end\n  end\nend\n",
+		"lib/seed_desk/csv.rb": "module SeedDesk\n  class CSV\n    def self.generate(rows)\n      rows.map { |row| row.join(\";\") }.join(\"\\n\")\n    end\n  end\nend\n",
+		"lib/seed_desk/stock_sheet.rb": "require_relative \"csv\"\n\nmodule SeedDesk\n  class StockSheet\n    def to_text(stock_rows)\n      CSV.generate(stock_rows)\n    end\n  end\nend\n",
+		"labels/Gemfile": "source \"https://rubygems.org\"\n\ngem \"example-barcodes\", \"~> 1.0\"\ngem \"prawn\", \"~> 2.5\"\n\ngroup :test do\n  gem \"rspec\", \"~> 3.13\"\nend\n",
+		"labels/lib/label_sheet.rb": "require \"prawn\"\n\nclass LabelSheet\n  def write(path, seed_names)\n    Prawn::Document.generate(path) do |sheet|\n      seed_names.each { |seed_name| sheet.text(seed_name) }\n    end\n  end\nend\n",
+		"labels/lib/barcode_label.rb": "require \"example/barcodes\"\n\nclass BarcodeLabel\n  def draw(seed_number)\n    Example::Barcodes.write(seed_number)\n  end\nend\n"
+	},
+	"metadata": {
+		".ruby-version": "3.3.6\n",
+		"Gemfile.lock": "GEM\n  remote: https://rubygems.org/\n  specs:\n    base64 (0.3.0)\n    bigdecimal (4.1.4)\n    concurrent-ruby (1.3.8)\n    csv (3.3.2)\n    faraday (2.12.2)\n      faraday-net_http (>= 2.0, < 3.5)\n      json\n      logger\n    faraday-net_http (3.4.4)\n      net-http (~> 0.5)\n    httparty (0.22.0)\n      csv\n      mini_mime (>= 1.0.0)\n      multi_xml (>= 0.5.2)\n    i18n (1.15.2)\n      concurrent-ruby (~> 1.0)\n    json (3.3.2)\n    logger (1.7.0)\n    mini_mime (1.1.5)\n    minitest (5.26.2)\n    money (6.19.0)\n      i18n (>= 0.6.4, <= 2)\n    multi_xml (0.9.1)\n      bigdecimal (>= 3.1, < 5)\n    mustermann (3.1.1)\n    net-http (0.11.1)\n      net-protocol (>= 0.3.0)\n      uri (>= 0.11.1)\n    net-protocol (0.4.0)\n      timeout\n    rack (3.2.9)\n    rack-protection (4.1.1)\n      base64 (>= 0.1.0)\n      logger (>= 1.6.0)\n      rack (>= 3.0.0, < 4)\n    rack-session (2.1.2)\n      base64 (>= 0.1.0)\n      rack (>= 3.0.0)\n    rake (13.3.1)\n    sinatra (4.1.1)\n      logger (>= 1.6.0)\n      mustermann (~> 3.0)\n      rack (>= 3.0.0, < 4)\n      rack-protection (= 4.1.1)\n      rack-session (>= 2.0.0, < 3)\n      tilt (~> 2.0)\n    tilt (2.10.0)\n    timeout (0.6.1)\n    uri (1.1.4)\n\nPLATFORMS\n  ruby\n  x86_64-linux\n\nDEPENDENCIES\n  csv (~> 3.3)\n  faraday (~> 2.12)\n  httparty (~> 0.22)\n  minitest (~> 5.26)\n  money (~> 6.19)\n  rake (~> 13.3)\n  sinatra (~> 4.1)\n\nCHECKSUMS\n  base64 (0.3.0) sha256=27337aeabad6ffae05c265c450490628ef3ebd4b67be58257393227588f5a97b\n  bigdecimal (4.1.4) sha256=786b23cdc1f7d300c68400d618781cf8c812a5eceb657e7792774569a8cae593\n  concurrent-ruby (1.3.8) sha256=b2f1be836e968ccc78ccfce277ea79c72a88633f22306782c16ff23fb415d1e1\n  csv (3.3.2) sha256=6ff0c135e65e485d1864dde6c1703b60d34cc9e19bed8452834a0b28a519bd4e\n  faraday (2.12.2) sha256=157339c25c7b8bcb739f5cf1207cb0cefe8fa1c65027266bcbc34c90c84b9ad6\n  faraday-net_http (3.4.4) sha256=0e78af151747ed1b00f33e25973b4bc220d7f16c00c39676817c8b12331eb588\n  httparty (0.22.0) sha256=78652a5c9471cf0093d3b2083c2295c9c8f12b44c65112f1846af2b71430fa6c\n  i18n (1.15.2) sha256=00f9eb62412fe593b2a65a97daa75300d37abb8f7202ec748e94b6d46a9dd1b5\n  json (3.3.2) sha256=c0bb984ea82012f44b89384d10769b0898030c1068acc5f1cd1b4f2d7ff17759\n  logger (1.7.0) sha256=196edec7cc44b66cfb40f9755ce11b392f21f7967696af15d274dde7edff0203\n  mini_mime (1.1.5) sha256=8681b7e2e4215f2a159f9400b5816d85e9d8c6c6b491e96a12797e798f8bccef\n  minitest (5.26.2) sha256=f021118a6185b9ba9f5af71f2ba103ad770c75afde9f2ab8da512677c550cde3\n  money (6.19.0) sha256=ec936fa1e42f2783719241ed9fd52725d0efa628f928feea1eb5c37d5de7daf3\n  multi_xml (0.9.1) sha256=7ce766b59c17241ed62976caeae1fae9b2431b263398c35396239a68c4a64e57\n  mustermann (3.1.1) sha256=4c6170c7234d5499c345562ba7c7dfe73e1754286dcc1abb053064d66a127198\n  net-http (0.11.1) sha256=2d9b4c8547220c22943efa35447b324a8f84151a98a15159ff62f608981aac48\n  net-protocol (0.4.0) sha256=f9f90c8c6f64794a45160bf422177a336db12809de3beeeaa26b88fcd2e8c853\n  rack (3.2.9) sha256=8235c1d08f0c461bedcff4413bbeba888173e5b09e1332ae951c98f0ee460dcc\n  rack-protection (4.1.1) sha256=51a254a5d574a7f0ca4f0672025ce2a5ef7c8c3bd09c431349d683e825d7d16a\n  rack-session (2.1.2) sha256=595434f8c0c3473ae7d7ac56ecda6cc6dfd9d37c0b2b5255330aa1576967ffe8\n  rake (13.3.1) sha256=8c9e89d09f66a26a01264e7e3480ec0607f0c497a861ef16063604b1b08eb19c\n  sinatra (4.1.1) sha256=4e997b859aa1b5d2e624f85d5b0fd0f0b3abc0da44daa6cbdf10f7c0da9f4d00\n  tilt (2.10.0) sha256=b8c832e193e7e1c70a05d1c7154702499982d383c510c89d53127be468bba4f7\n  timeout (0.6.1) sha256=78f57368a7e7bbadec56971f78a3f5ecbcfb59b7fcbb0a3ed6ddc08a5094accb\n  uri (1.1.4) sha256=06e7fcaad4d0798128e6e083cd41f73fcfcc2e287b69bbcdabd8a61b01dc5099\n\nRUBY VERSION\n  ruby 3.3.6\n\nBUNDLED WITH\n  4.0.23\n",
+		"labels/Gemfile.lock": "GEM\n  remote: https://rubygems.org/\n  specs:\n    bigdecimal (3.3.1)\n    diff-lcs (1.6.2)\n    example-barcodes (1.0.0)\n    matrix (0.4.3)\n    pdf-core (0.10.0)\n    prawn (2.5.0)\n      matrix (~> 0.4)\n      pdf-core (~> 0.10.0)\n      ttfunk (~> 1.8)\n    rspec (3.13.0)\n      rspec-core (~> 3.13.0)\n      rspec-expectations (~> 3.13.0)\n      rspec-mocks (~> 3.13.0)\n    rspec-core (3.13.7)\n      rspec-support (~> 3.13.0)\n    rspec-expectations (3.13.6)\n      diff-lcs (>= 1.2.0, < 2.0)\n      rspec-support (~> 3.13.0)\n    rspec-mocks (3.13.9)\n      diff-lcs (>= 1.2.0, < 2.0)\n      rspec-support (~> 3.13.0)\n    rspec-support (3.13.8)\n    ttfunk (1.8.0)\n      bigdecimal (~> 3.1)\n\nPLATFORMS\n  ruby\n  x86_64-linux\n\nDEPENDENCIES\n  example-barcodes (~> 1.0)\n  prawn (~> 2.5)\n  rspec (~> 3.13)\n\nCHECKSUMS\n  bigdecimal (3.3.1) sha256=eaa01e228be54c4f9f53bf3cc34fe3d5e845c31963e7fcc5bedb05a4e7d52218\n  diff-lcs (1.6.2) sha256=9ae0d2cba7d4df3075fe8cd8602a8604993efc0dfa934cff568969efb1909962\n  example-barcodes (1.0.0) sha256=5b1f0a3c9d7e42688c1b6f2e90a4d3757e8c2b1a6f5d4e3c0b9a88776655443f\n  matrix (0.4.3) sha256=a0d5ab7ddcc1973ff690ab361b67f359acbb16958d1dc072b8b956a286564c5b\n  pdf-core (0.10.0) sha256=0a5d101e2063c01e3f941e1ee47cbb97f1adfc1395b58372f4f65f1300f3ce91\n  prawn (2.5.0) sha256=f4e20e3b4f30bf5b9ae37dad15eb421831594553aa930b2391b0fa0a99c43cb6\n  rspec (3.13.0) sha256=d490914ac1d5a5a64a0e1400c1d54ddd2a501324d703b8cfe83f458337bab993\n  rspec-core (3.13.7) sha256=c64ff16d9788119805cbc6a3f4b6d87cc22417c2d25976a3330de136896b5469\n  rspec-expectations (3.13.6) sha256=bf538ca6d367ff5b0d85a87fdb5c0c6038f2cd1308a0eeba07476caa02d22f35\n  rspec-mocks (3.13.9) sha256=ea5c7ff3054a6098ca6039aacef80aec69d5a8a3ef80be8fc88337359b672a30\n  rspec-support (3.13.8) sha256=e4160030309b7e3e9d9863dfe720a35dfcc577162f5402cd68fc8c5258a0ffd6\n  ttfunk (1.8.0) sha256=a7cbc7e489cc46e979dde04d34b5b9e4f5c8f1ee5fc6b1a7be39b829919d20ca\n\nBUNDLED WITH\n  4.0.23\n"
+	},
+	"sources": {
+		"csv": {
+			"ecosystem": "rubygems",
+			"url": "https://rubygems.org/gems/csv",
+			"packageRepositoryUrl": "https://github.com/carlnotes-fixtures/csv",
+			"latest": "3.4.0",
+			"versions": {
+				"3.3.2": {
+					"engines": {
+						"ruby": {
+							"versionRequirements": [">= 2.5.0"],
+							"neededGems": []
+						}
+					}
+				},
+				"3.4.0": {
+					"engines": {
+						"ruby": {
+							"versionRequirements": [">= 2.5.0"],
+							"neededGems": []
+						}
+					}
+				}
+			},
+			"dates": {
+				"3.3.2": "2026-08-11T00:00:00Z",
+				"3.4.0": "2026-11-05T00:00:00Z"
+			},
+			"changes": [
+				{
+					"version": "3.4.0",
+					"text": "## New features\n- `CSV.generate` now supports a row limit.",
+					"url": "https://github.com/carlnotes-fixtures/csv/releases/tag/v3.4.0"
+				}
+			],
+			"archived": false
+		},
+		"faraday": {
+			"ecosystem": "rubygems",
+			"url": "https://rubygems.org/gems/faraday",
+			"packageRepositoryUrl": "https://github.com/carlnotes-fixtures/faraday",
+			"latest": "2.13.0",
+			"versions": {
+				"2.12.2": {
+					"engines": {
+						"ruby": {
+							"versionRequirements": [">= 3.0"],
+							"neededGems": [
+								{
+									"gemName": "faraday-net_http",
+									"versionRequirements": [">= 2.0", "< 3.5"]
+								},
+								{
+									"gemName": "json",
+									"versionRequirements": []
+								},
+								{
+									"gemName": "logger",
+									"versionRequirements": []
+								}
+							]
+						}
+					}
+				},
+				"2.13.0": {
+					"engines": {
+						"ruby": {
+							"versionRequirements": [">= 3.0"],
+							"neededGems": [
+								{
+									"gemName": "faraday-net_http",
+									"versionRequirements": [">= 2.0", "< 3.5"]
+								},
+								{
+									"gemName": "json",
+									"versionRequirements": []
+								},
+								{
+									"gemName": "logger",
+									"versionRequirements": []
+								}
+							]
+						}
+					}
+				}
+			},
+			"dates": {
+				"2.12.2": "2026-08-11T00:00:00Z",
+				"2.13.0": "2026-11-05T00:00:00Z"
+			},
+			"changes": [
+				{
+					"version": "2.13.0",
+					"text": "## New features\n- `Faraday.get` now supports a deadline.",
+					"url": "https://github.com/carlnotes-fixtures/faraday/releases/tag/v2.13.0"
+				}
+			],
+			"archived": false
+		},
+		"httparty": {
+			"ecosystem": "rubygems",
+			"url": "https://rubygems.org/gems/httparty",
+			"packageRepositoryUrl": "https://github.com/carlnotes-fixtures/httparty",
+			"latest": "0.23.0",
+			"versions": {
+				"0.22.0": {
+					"engines": {
+						"ruby": {
+							"versionRequirements": [">= 2.3.0"],
+							"neededGems": [
+								{
+									"gemName": "csv",
+									"versionRequirements": []
+								},
+								{
+									"gemName": "mini_mime",
+									"versionRequirements": [">= 1.0.0"]
+								},
+								{
+									"gemName": "multi_xml",
+									"versionRequirements": [">= 0.5.2"]
+								}
+							]
+						}
+					}
+				},
+				"0.23.0": {
+					"engines": {
+						"ruby": {
+							"versionRequirements": [">= 3.4.0"],
+							"neededGems": [
+								{
+									"gemName": "csv",
+									"versionRequirements": []
+								},
+								{
+									"gemName": "mini_mime",
+									"versionRequirements": [">= 1.0.0"]
+								},
+								{
+									"gemName": "multi_xml",
+									"versionRequirements": [">= 0.5.2"]
+								}
+							]
+						}
+					}
+				}
+			},
+			"dates": {
+				"0.22.0": "2026-08-11T00:00:00Z",
+				"0.23.0": "2026-11-05T00:00:00Z"
+			},
+			"changes": [
+				{
+					"version": "0.23.0",
+					"text": "## New features\n- `HTTParty.get` now supports a deadline.",
+					"url": "https://github.com/carlnotes-fixtures/httparty/releases/tag/v0.23.0"
+				}
+			],
+			"archived": false
+		},
+		"money": {
+			"ecosystem": "rubygems",
+			"url": "https://rubygems.org/gems/money",
+			"packageRepositoryUrl": "https://github.com/carlnotes-fixtures/money",
+			"latest": "6.19.0",
+			"versions": {
+				"6.19.0": {
+					"engines": {
+						"ruby": {
+							"versionRequirements": [">= 3.1"],
+							"neededGems": [
+								{
+									"gemName": "i18n",
+									"versionRequirements": [">= 0.6.4", "<= 2"]
+								}
+							]
+						}
+					}
+				}
+			},
+			"dates": {
+				"6.19.0": "2026-08-11T00:00:00Z"
+			},
+			"changes": [
+				{
+					"version": "6.19.0",
+					"text": "## New features\n- `Money.new` now supports a rounding mode.",
+					"url": "https://github.com/carlnotes-fixtures/money/releases/tag/v6.19.0"
+				}
+			],
+			"archived": false
+		},
+		"sinatra": {
+			"ecosystem": "rubygems",
+			"url": "https://rubygems.org/gems/sinatra",
+			"packageRepositoryUrl": "https://github.com/carlnotes-fixtures/sinatra",
+			"latest": "4.1.1",
+			"versions": {
+				"4.1.1": {
+					"engines": {
+						"ruby": {
+							"versionRequirements": [">= 2.7.8"],
+							"neededGems": [
+								{
+									"gemName": "logger",
+									"versionRequirements": [">= 1.6.0"]
+								},
+								{
+									"gemName": "mustermann",
+									"versionRequirements": ["~> 3.0"]
+								},
+								{
+									"gemName": "rack",
+									"versionRequirements": [">= 3.0.0", "< 4"]
+								},
+								{
+									"gemName": "rack-protection",
+									"versionRequirements": ["= 4.1.1"]
+								},
+								{
+									"gemName": "rack-session",
+									"versionRequirements": [">= 2.0.0", "< 3"]
+								},
+								{
+									"gemName": "tilt",
+									"versionRequirements": ["~> 2.0"]
+								}
+							]
+						}
+					}
+				}
+			},
+			"dates": {
+				"4.1.1": "2026-08-11T00:00:00Z"
+			},
+			"changes": [],
+			"archived": false
+		},
+		"minitest": {
+			"ecosystem": "rubygems",
+			"url": "https://rubygems.org/gems/minitest",
+			"packageRepositoryUrl": "https://github.com/carlnotes-fixtures/minitest",
+			"latest": "5.26.2",
+			"versions": {
+				"5.26.2": {
+					"engines": {
+						"ruby": {
+							"versionRequirements": [">= 3.1"],
+							"neededGems": []
+						}
+					}
+				}
+			},
+			"dates": {
+				"5.26.2": "2026-08-11T00:00:00Z"
+			},
+			"changes": [],
+			"archived": false
+		},
+		"rake": {
+			"ecosystem": "rubygems",
+			"url": "https://rubygems.org/gems/rake",
+			"packageRepositoryUrl": "https://github.com/carlnotes-fixtures/rake",
+			"latest": "13.3.1",
+			"versions": {
+				"13.3.1": {
+					"engines": {
+						"ruby": {
+							"versionRequirements": [">= 2.3"],
+							"neededGems": []
+						}
+					}
+				}
+			},
+			"dates": {
+				"13.3.1": "2026-08-11T00:00:00Z"
+			},
+			"changes": [],
+			"archived": false
+		},
+		"example-barcodes": {
+			"ecosystem": "rubygems",
+			"url": "https://rubygems.org/gems/example-barcodes",
+			"packageRepositoryUrl": "https://github.com/carlnotes-fixtures/example-barcodes",
+			"latest": "1.1.0",
+			"versions": {
+				"1.0.0": {
+					"engines": {
+						"ruby": {
+							"versionRequirements": [">= 3.1"],
+							"neededGems": []
+						}
+					}
+				},
+				"1.1.0": {
+					"engines": {
+						"ruby": {
+							"versionRequirements": [">= 3.1"],
+							"neededGems": []
+						}
+					}
+				}
+			},
+			"dates": {
+				"1.0.0": "2026-08-11T00:00:00Z",
+				"1.1.0": "2026-11-05T00:00:00Z"
+			},
+			"changes": [
+				{
+					"version": "1.1.0",
+					"text": "## New features\n- `Example::Barcodes.write` now supports streaming.",
+					"url": "https://github.com/carlnotes-fixtures/example-barcodes/releases/tag/v1.1.0"
+				}
+			],
+			"archived": false
+		},
+		"prawn": {
+			"ecosystem": "rubygems",
+			"url": "https://rubygems.org/gems/prawn",
+			"packageRepositoryUrl": "https://github.com/carlnotes-fixtures/prawn",
+			"latest": "3.0.0",
+			"versions": {
+				"2.5.0": {
+					"engines": {
+						"ruby": {
+							"versionRequirements": [">= 2.7"],
+							"neededGems": [
+								{
+									"gemName": "matrix",
+									"versionRequirements": ["~> 0.4"]
+								},
+								{
+									"gemName": "pdf-core",
+									"versionRequirements": ["~> 0.10.0"]
+								},
+								{
+									"gemName": "ttfunk",
+									"versionRequirements": ["~> 1.8"]
+								}
+							]
+						}
+					}
+				},
+				"3.0.0": {
+					"engines": {
+						"ruby": {
+							"versionRequirements": [">= 3.2"],
+							"neededGems": [
+								{
+									"gemName": "matrix",
+									"versionRequirements": ["~> 0.4"]
+								},
+								{
+									"gemName": "pdf-core",
+									"versionRequirements": ["~> 0.10.0"]
+								},
+								{
+									"gemName": "ttfunk",
+									"versionRequirements": ["~> 1.8"]
+								}
+							]
+						}
+					}
+				}
+			},
+			"dates": {
+				"2.5.0": "2026-08-11T00:00:00Z",
+				"3.0.0": "2026-11-05T00:00:00Z"
+			},
+			"changes": [
+				{
+					"version": "3.0.0",
+					"text": "Breaking: `Prawn::Document.generate` now refuses a path outside the working folder.",
+					"url": "https://github.com/carlnotes-fixtures/prawn/releases/tag/v3.0.0"
+				}
+			],
+			"archived": false
+		},
+		"rspec": {
+			"ecosystem": "rubygems",
+			"url": "https://rubygems.org/gems/rspec",
+			"packageRepositoryUrl": "https://github.com/carlnotes-fixtures/rspec",
+			"latest": "3.13.0",
+			"versions": {
+				"3.13.0": {
+					"engines": {
+						"ruby": {
+							"versionRequirements": [">= 0"],
+							"neededGems": [
+								{
+									"gemName": "rspec-core",
+									"versionRequirements": ["~> 3.13.0"]
+								},
+								{
+									"gemName": "rspec-expectations",
+									"versionRequirements": ["~> 3.13.0"]
+								},
+								{
+									"gemName": "rspec-mocks",
+									"versionRequirements": ["~> 3.13.0"]
+								}
+							]
+						}
+					}
+				}
+			},
+			"dates": {
+				"3.13.0": "2026-08-11T00:00:00Z"
+			},
+			"changes": [],
+			"archived": false
+		}
+	},
+	"planted": ["lib/seed_desk/supplier_prices.rb", "labels/lib/label_sheet.rb"],
+	"clean": [
+		"app.rb",
+		"lib/seed_desk/order_total.rb",
+		"lib/seed_desk/growing_zone.rb",
+		"lib/seed_desk/stock_sheet.rb",
+		"labels/lib/barcode_label.rb"
+	],
+	"expected": {
+		"lib/seed_desk/supplier_prices.rb": [
+			"adopt",
+			"Move faraday to 2.13.0",
+			"- `Faraday.get` now supports a deadline.",
+			"https://github.com/carlnotes-fixtures/faraday/releases/tag/v2.13.0",
+			"The requirement at `Gemfile:6` allows 2.13.0. In the repository root, run `bundle update faraday --conservative`, `bundle check` and `bundle exec rake test`. Check that Gemfile.lock shows faraday 2.13.0, because Bundler also succeeds with an older version. Read its other changes too, because a gem can go down to an older release.",
+			"lib/seed_desk/supplier_prices.rb:6"
+		],
+		"labels/lib/label_sheet.rb": [
+			"review",
+			"Check prawn 3.0.0 for compatibility with the affected uses. Plan the necessary changes before upgrading.",
+			"https://github.com/carlnotes-fixtures/prawn/releases/tag/v3.0.0",
+			"Set the requirement at `labels/Gemfile:4` to `~> 3.0`. In `labels`, run `bundle update prawn --conservative`, `bundle check` and `bundle exec rspec`. Check that Gemfile.lock shows prawn 3.0.0, because Bundler also succeeds with an older version. Read its other changes too, because a gem can go down to an older release.",
+			"labels/lib/label_sheet.rb:5"
+		]
+	}
+}

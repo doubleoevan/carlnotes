@@ -1,6 +1,6 @@
 //! Resolves each import against the selected files.
 //! Follows relative paths, workspace packages, `tsconfig` aliases, Go modules, Cargo packages, the Maven and Gradle
-//! builds, the autoload rules of Composer and the projects of .NET.
+//! builds, the autoload rules of Composer, the projects of .NET and the projects of Ruby.
 
 // read the modules, the builds and the autoload rules of the languages with manifests of their own
 pub mod cargo_packages;
@@ -8,7 +8,11 @@ pub mod composer_projects;
 pub mod dotnet_projects;
 pub mod go_modules;
 pub mod jvm_workspaces;
+pub mod ruby_projects;
 pub mod rust_modules;
+
+// hold the projects and the builds of several languages, and find which of them a file sees
+pub mod linked_projects;
 pub mod workspace_builds;
 
 // resolve the paths, the aliases and the workspaces of a script
@@ -30,6 +34,7 @@ use crate::import_resolver::jvm_workspaces::list_jvm_workspaces;
 use crate::import_resolver::node_builtins::is_platform_module;
 use crate::import_resolver::nuxt_components::NuxtComponents;
 use crate::import_resolver::path_aliases::PathAliases;
+use crate::import_resolver::ruby_projects::{RubyProjects, is_ruby_project_file};
 use crate::import_resolver::selected_paths::SelectedPaths;
 use crate::import_resolver::workspace_builds::WorkspaceBuilds;
 use crate::import_resolver::workspaces::Workspaces;
@@ -74,6 +79,8 @@ pub struct ImportResolver {
     pub jvm_workspace_builds: WorkspaceBuilds,
     /// Holds the Composer projects with their autoload rules.
     pub composer_projects: ComposerProjects,
+    /// Holds the Ruby projects with their gems.
+    pub ruby_projects: RubyProjects,
 }
 
 impl ImportResolver {
@@ -101,6 +108,7 @@ impl ImportResolver {
             dotnet_projects: DotnetProjects::read(manifest_texts),
             jvm_workspace_builds: WorkspaceBuilds::new(&list_jvm_workspaces(manifest_texts)),
             composer_projects: ComposerProjects::read(manifest_texts),
+            ruby_projects: RubyProjects::read(paths, manifest_texts),
             selected_paths,
             workspaces,
         }
@@ -214,6 +222,7 @@ pub fn is_resolver_manifest(path: &str) -> bool {
     ) || is_typescript_settings(file_name)
         || is_dotnet_manifest(file_name)
         || is_bundler_settings(file_name)
+        || is_ruby_project_file(path)
 }
 
 /// Says whether a file holds TypeScript's path aliases.

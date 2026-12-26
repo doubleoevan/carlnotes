@@ -1,7 +1,8 @@
 //! Reads the types that PHP code and its doc comments write, such as `?Order`, `Order[]` and `Collection<int, Order>`.
 
-use crate::php_syntax::facts::{DeclaredType, FactId, NO_FACT};
-use crate::php_syntax::written_names::to_last_part;
+use crate::untyped_languages::MAXIMUM_TYPE_DEPTH;
+use crate::untyped_languages::facts::{DeclaredType, FactId, NO_FACT};
+use crate::untyped_languages::name_words::to_last_part;
 
 /// Lists the types that hold a number or a truth value.
 const NUMBER_TYPES: [&str; 12] = [
@@ -30,9 +31,6 @@ const OWN_TYPES: [&str; 3] = ["self", "static", "$this"];
 
 /// Lists the starts of Eloquent's relation classes. The first type in their brackets is the related model.
 const RELATION_STARTS: [&str; 4] = ["Has", "Belongs", "Morph", "Relation"];
-
-/// Limits the types inside a type that the reader follows, such as a list of lists.
-const MAXIMUM_TYPE_DEPTH: usize = 4;
 
 /// Turns a class name that the type writes into the index of its full name.
 type ToClassId<'call, 'source> = &'call mut dyn FnMut(&'source str) -> FactId;

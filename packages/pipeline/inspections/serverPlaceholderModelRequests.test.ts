@@ -46,7 +46,7 @@ afterEach(() => {
 	mock.restore()
 })
 
-// the feed as two package files write it, so that two steps can read another selection of the same repository
+// the feed as three package files write it, so that two steps can read another selection of the same repository
 const { writtenAddress, placeholderAddress, serverNames } = PRIVATE_FEED
 const NUGET_FILES = new Map([
 	[
@@ -58,6 +58,7 @@ const NUGET_FILES = new Map([
 const MAVEN_FILES = new Map([
 	["pom.xml", `<project><repositories><repository><url>${writtenAddress}</url></repository></repositories></project>`],
 ])
+const BUNDLER_FILES = new Map([["Gemfile", `source "${writtenAddress}"\n\ngem "acme-lid"\n`]])
 
 // stub the model with a function that returns each turn, and return the list that its requests are added to
 function stubModelTurns(toModelTurn: (request: Record<string, unknown>) => unknown): string[] {
@@ -107,18 +108,21 @@ async function sendFinderRequests(): Promise<string[]> {
 	return modelRequests
 }
 
-// draw the architecture of a repository that names the feed in another package file
+// draw the architecture of a repository that names the feed in two other package files
 async function sendArchitectureRequests(): Promise<string[]> {
 	const modelRequests = stubModelTurns(() => toStubTextTurn(ARCHITECTURE_TEXT))
 	await readInspectionArchitecture({
 		inspectionKind: "performance",
 		treeEntries: [],
-		snapshotFiles: MAVEN_FILES,
+		snapshotFiles: new Map([...MAVEN_FILES, ...BUNDLER_FILES]),
 		repository: PRIVATE_REPOSITORY,
 		findings: [FEED_FINDING],
 		riskPlaces: FEED_ARCHITECTURE.riskPlaces,
 		limitCents: 100,
 	})
+
+	// expect both files in the request
+	expect(modelRequests.at(-1)).toMatch(/acme-lid.*<url>/)
 	return modelRequests
 }
 

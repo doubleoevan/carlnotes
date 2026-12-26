@@ -36,6 +36,19 @@ export function parseGitHubRepositoryUrl(url: string): RepositoryName {
 }
 
 /**
+ * Returns the owner and the name of the repository that a url on github.com names, in lower case. Returns undefined for
+ * any other url.
+ */
+export function toGitHubRepositoryLabel(repositoryUrl: string): string | undefined {
+	try {
+		const { githubOwner, githubName } = parseGitHubRepositoryUrl(repositoryUrl)
+		return `${githubOwner}/${githubName}`.toLowerCase()
+	} catch {
+		return undefined
+	}
+}
+
+/**
  * Returns the web address of a repository whose package lists it with a git prefix, scheme or suffix or with no
  * encryption.
  */

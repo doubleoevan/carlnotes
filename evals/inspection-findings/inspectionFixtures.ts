@@ -62,6 +62,8 @@ const REFUSED_HOSTS = [
 	"repo.packagist.org",
 	"api.nuget.org",
 	"www.nuget.org",
+	"rubygems.org",
+	"index.rubygems.org",
 	"github.com",
 	"api.github.com",
 	"codeload.github.com",

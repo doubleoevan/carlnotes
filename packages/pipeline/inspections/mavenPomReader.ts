@@ -1,7 +1,7 @@
 // read the parents and the BOMs of one build from the repository if it holds them, else from Maven Central
 import { posix } from "node:path"
 import { setImmediate as waitForOtherJobs } from "node:timers/promises"
-import type { MavenPom, SourceReaderPackageManifest } from "@carlnotes/contracts/sourceReader"
+import type { MavenPom, SourceReaderPackageManifest } from "@carlnotes/contracts/sourceReaderManifests"
 import type { MavenCentralRead, MavenCentralReader } from "./mavenCentralReader"
 import { type MavenModel, type ModelProperties, mergeMavenLineage } from "./mavenPomModel"
 import { isPublishedPom, type MavenArtifact, type MavenCoordinate, toMavenPackageName } from "./mavenRegistry"
