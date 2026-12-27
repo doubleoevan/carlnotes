@@ -136,9 +136,10 @@ export function toTopicInspectionScheduleLabel(
 ): string | null {
 	const frequency = topic.inspectionRepository?.frequency
 	return toInspectionScheduleLabel({
+		// set the inspection's frequency and week after the Topic's own, which are a scan's
+		...toDeviceTimeZoneTopicSchedule(topic, toInspectionScheduledSlotFrequency(frequency)),
 		frequency,
 		inspectionKind,
 		scheduledWeekOfMonth: topic.inspectionRepository?.scheduledWeekOfMonth,
-		...toDeviceTimeZoneTopicSchedule(topic, toInspectionScheduledSlotFrequency(frequency)),
 	})
 }

@@ -1,10 +1,14 @@
 // the inspection schedule field's tests: the Clipboard's schedule line and the week and weekday choices
 import { describe, expect, test } from "bun:test"
+import type { InspectionFrequency } from "@carlnotes/contracts/plans"
+import { toTestTopicResponse } from "@carlnotes/contracts/topicFeedTestFixtures"
 import {
 	INSPECTION_FREQUENCY_OPTIONS,
 	toInspectionFrequencyOptions,
 	toInspectionScheduleLabel,
+	toTopicInspectionScheduleLabel,
 } from "./inspectionScheduleField"
+import { INSPECTION_STORY_REPOSITORY } from "./inspectionTopicPageStories"
 import { DAY_OF_WEEK_OPTIONS, WEEK_OF_MONTH_OPTIONS } from "./topicSchedule"
 
 describe("inspection schedule field", () => {
@@ -49,6 +53,27 @@ describe("inspection schedule field", () => {
 				scheduledTime: "09:00",
 			}),
 		).toBe("Monthly on the last Friday at 9:00 AM UTC")
+	})
+
+	test("an inspection Topic's line reads its inspection's frequency and week, not its scan's", () => {
+		// a whole Topic, whose own frequency and week are a scan's defaults
+		const toTopicLabel = (frequency: InspectionFrequency): string | null =>
+			toTopicInspectionScheduleLabel(
+				toTestTopicResponse({
+					frequency: "daily",
+					scheduledWeekOfMonth: "first",
+					scheduledTime: "20:00",
+					scheduledDayOfWeek: "thursday",
+					scheduledTimeZone: "America/Los_Angeles",
+					inspectionRepository: { ...INSPECTION_STORY_REPOSITORY, frequency, scheduledWeekOfMonth: "last" },
+				}),
+				"upgrades",
+			)
+
+		// each frequency in its own words
+		expect(toTopicLabel("weekly")).toBe("Weekly on Thursday at 8:00 PM PT")
+		expect(toTopicLabel("monthly")).toBe("Monthly on the last Thursday at 8:00 PM PT")
+		expect(toTopicLabel("push")).toBe("On push to the default branch")
 	})
 
 	test("On push shows where the GitHub App is installed or already picked", () => {
