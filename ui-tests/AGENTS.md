@@ -42,7 +42,7 @@ Selection was checked by hand with `bun run visual:select -- --base <commit>^ --
   summary.
 - `capture/` — the web capture step, `bun run visual:web`. `webImageCaptures.ts` builds the component browser and
   captures the selected stories on four capture pages at once, or `UI_TESTS_CAPTURE_CONCURRENCY` pages, for at most 30
-  minutes locally. CI sets `UI_TESTS_CAPTURE_MINUTES` to 45 for the full catalog. Any image capture left when time
+  minutes locally. CI sets `UI_TESTS_CAPTURE_MINUTES` to 70 for the full catalog. Any image capture left when time
   runs out is an error. `webImageCaptures.ts` then writes the image capture manifest and the platform's report
   that `compareImageCaptures.ts` builds.
   `capturePage.ts` opens one story at a size and a theme, waits for Storybook to finish it, and takes images until two
@@ -82,6 +82,8 @@ each image capture:
 - `Math.random` is seeded
 - reduced motion is on, and animations are settled before an image is taken
 - Chromium repaints whole areas instead of only the changed parts, so edge pixels do not depend on frame timing
+- the page never hears of the moment that Chromium shrinks the viewport to one pixel for an image taller than the
+  viewport, so a calendar or a chart that measures itself keeps its layout
 - audio and video stay at the frame the story starts or seeks to during image capture
 - `window.__uiTestsCaptureMode` is set, and the recent updates video stories that read it stay paused on their first
   frame

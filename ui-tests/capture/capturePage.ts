@@ -7,7 +7,13 @@ import { FIXTURE_DATE } from "@carlnotes/core/lib/storyFixtures"
 import type { BrowserContext, Page, Route } from "playwright-core"
 import { isMatchingImage } from "../compare/compareImageCaptures"
 import { type AccessibilityResult, FONTS_FOLDER } from "../imageCaptures"
-import { installStoryEventHooks, RANDOM_SEED, type StoryGlobals, seedRandomness } from "./capturePageScripts"
+import {
+	ignoreScreenshotResize,
+	installStoryEventHooks,
+	RANDOM_SEED,
+	type StoryGlobals,
+	seedRandomness,
+} from "./capturePageScripts"
 
 /** One story to capture, in one theme at one named size. */
 export type StoryCapture = { storyId: string; theme: "light" | "dark"; sizeName: string; width: number; height: number }
@@ -57,6 +63,8 @@ export async function prepareCaptureContext(context: BrowserContext, serverOrigi
 	// seed randomness and gather Storybook's story events in every document that the context opens
 	await context.addInitScript(seedRandomness, RANDOM_SEED)
 	await context.addInitScript(installStoryEventHooks)
+	// hold the layout while Chromium takes an image taller than the viewport
+	await context.addInitScript(ignoreScreenshotResize)
 	// tell the stories that the page is captured
 	await context.addInitScript(() => {
 		window.__uiTestsCaptureMode = true

@@ -1,6 +1,6 @@
 // the scripts that a capture page runs before any of the component browser's own: Storybook's story events gathered
-// into one render result, the render check, the clip measure, and seeded randomness. each function runs inside the
-// page, so it reads nothing from this module
+// into one render result, the render check, the clip measure, seeded randomness, and the layout held through a full-page
+// image. each function runs inside the page, so it reads nothing from this module
 import type { AccessibilityResult } from "../imageCaptures"
 
 /** What Storybook's events say about a story: an error with its text, or finished with its accessibility result. */
@@ -51,6 +51,39 @@ export function seedRandomness(seed: number): void {
 		mixedState = (mixedState + Math.imul(mixedState ^ (mixedState >>> 7), 61 | mixedState)) ^ mixedState
 		return ((mixedState ^ (mixedState >>> 14)) >>> 0) / 4294967296
 	}
+}
+
+/**
+ * Hides from the page the moment that Chromium shrinks the viewport to one pixel for an image taller than the viewport.
+ * A calendar or a chart that measures itself would redraw at that width, and a slow machine's image would show it.
+ */
+export function ignoreScreenshotResize(): void {
+	// an event at the one-pixel size stops at this listener, which every page listener comes after
+	const isScreenshotResize = (): boolean => window.innerWidth <= 1
+	const stopScreenshotEvent = (event: Event): void => {
+		if (isScreenshotResize()) {
+			event.stopImmediatePropagation()
+		}
+	}
+	window.addEventListener("resize", stopScreenshotEvent)
+
+	// each media query list gets the listener before the page can add its own
+	const matchMedia = window.matchMedia.bind(window)
+	window.matchMedia = (query) => {
+		const mediaQueryList = matchMedia(query)
+		mediaQueryList.addEventListener("change", stopScreenshotEvent)
+		return mediaQueryList
+	}
+
+	// a resize observer skips its callback at the one-pixel size, and reports the real size right after it
+	window.ResizeObserver = new Proxy(window.ResizeObserver, {
+		construct: (ResizeObserverClass, [onResize]: [ResizeObserverCallback]) =>
+			new ResizeObserverClass((entries, resizeObserver) => {
+				if (!isScreenshotResize()) {
+					onResize(entries, resizeObserver)
+				}
+			}),
+	})
 }
 
 /**
