@@ -81,6 +81,24 @@ export const Saved: Story = {
 	args: { mcpViewTopicResult: { status: "saved", topicId: "topic-home-espresso", afterTopicDraft: TOPIC_DRAFT } },
 }
 
+// a saved edit of an inspection topic, which shows how often it runs and leaves out what only a scan topic has
+export const InspectionSaved: Story = {
+	args: {
+		mcpViewTopicResult: {
+			status: "saved",
+			topicId: "topic-espresso-timer",
+			afterTopicDraft: {
+				...EMPTY_TOPIC_DRAFT,
+				name: "espresso-timer Performance inspection",
+				tags: ["coffee"],
+				frequency: "push",
+				isInspection: true,
+				isPodcastEnabled: true,
+			},
+		},
+	},
+}
+
 // a set_topic_image save, which shows the new image above the topic
 export const ImageSaved: Story = {
 	args: {

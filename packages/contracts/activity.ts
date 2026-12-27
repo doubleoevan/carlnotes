@@ -2,7 +2,7 @@
 
 import { z } from "zod"
 import { chatMention } from "./chat"
-import { frequencies, scanStatuses, visibilities } from "./enums"
+import { frequencies, scanStatuses, scheduledInspectionFrequencies, type TopicFrequency, visibilities } from "./enums"
 import { inviteRow } from "./invites"
 import { tableQuery } from "./pagination"
 import { monthlyBudgetCutoff } from "./plans"
@@ -35,8 +35,10 @@ export const ownerTopic = z.object({
 	name: z.string(),
 	// who may see the topic, shown with the same icon the topic page's info card uses
 	visibility: z.enum(visibilities),
-	// the topic scan schedule: daily, weekdays, or weekly
+	// how often a scan topic runs
 	frequency: z.enum(frequencies),
+	// how often an inspection topic runs. absent for a scan topic, and from an api older than the field
+	inspectionFrequency: z.enum(scheduledInspectionFrequencies).optional(),
 	// the month-to-date figures and dates the row renders
 	monthScanCount: z.number(),
 	// what the month's scans found and kept in all, absent from an api older than the fields
@@ -66,6 +68,13 @@ export const ownerTopic = z.object({
 })
 
 export type OwnerTopic = z.infer<typeof ownerTopic>
+
+/**
+ * Returns how often an owned topic runs, by its inspections if it is an inspection topic.
+ */
+export function toOwnerTopicFrequency(topic: OwnerTopic): TopicFrequency {
+	return topic.inspectionFrequency ?? topic.frequency
+}
 
 // one row of the Activity page's subscriptions table, kept until manually deleted
 const subscriptionRow = z.object({

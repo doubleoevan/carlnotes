@@ -1,12 +1,15 @@
 // the topic list reads shared Sources alone, a visitor reads the popular section of the topics page in its order, and
 // a topic's similar topics are the ones its page shows the caller
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
-import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
+import { restoreConnectionPool, stubConnectionPool, toNamedRow } from "@carlnotes/db/connectionPoolStub"
 import * as feeds from "../topic/feeds"
 import * as relatedTopics from "../topic/relatedTopics"
 import * as results from "./results"
 import { USER, VISITOR } from "./toolTestFixtures"
 import { listSimilarTopics, listTopicSectionTopics, listTopics } from "./topicResults"
+
+// the read of how often inspection topics run. the list's own filter names the table in a subquery
+const INSPECTION_FREQUENCIES_FROM_CLAUSE = 'from "topic_repositories" inner join "users"'
 
 // put the connection pool and the spies back after each test
 afterEach(() => {
@@ -14,13 +17,26 @@ afterEach(() => {
 	mock.restore()
 })
 
-// a topic's row as the list reads it, and no sources for any topic
-function stubTopicRows(topicIds: string[]): void {
-	stubConnectionPool((query) =>
-		query.text.includes('from "sources"')
-			? []
-			: topicIds.map((topicId) => [topicId, `Topic ${topicId}`, "Prompt", "public", "daily", 3, null]),
-	)
+// a topic's row as the list reads it, no sources for any topic, and the repository of the inspection topic a test names,
+// which its owner's plan inspects each month
+function stubTopicRows(topicIds: string[], inspectionTopicId?: string): void {
+	stubConnectionPool(({ text }) => {
+		if (text.includes('from "sources"')) {
+			return []
+		}
+		// the inspection topic's repository
+		if (text.includes(INSPECTION_FREQUENCIES_FROM_CLAUSE)) {
+			const inspectionRepositoryRow = {
+				topic_id: inspectionTopicId,
+				inspection_kind: "performance",
+				plan: "enterprise",
+			}
+			return inspectionTopicId ? [toNamedRow(text, inspectionRepositoryRow)] : []
+		}
+
+		// each topic's row
+		return topicIds.map((topicId) => [topicId, `Topic ${topicId}`, "Prompt", "public", "daily", 3, null])
+	})
 }
 
 test("a listed topic's Sources leave out personal Sources", async () => {
@@ -29,7 +45,10 @@ test("a listed topic's Sources leave out personal Sources", async () => {
 		if (query.text.includes('from "sources"')) {
 			return [["source-1", "topic-1", "rss", { url: "https://example.test/feed" }]]
 		}
-		return [["topic-1", "Topic", "Prompt", "public", "daily", 3]]
+		// no inspection topic, and the one topic's row
+		return query.text.includes(INSPECTION_FREQUENCIES_FROM_CLAUSE)
+			? []
+			: [["topic-1", "Topic", "Prompt", "public", "daily", 3]]
 	})
 	const page = await listTopics({ kind: "visitor", clientName: "test" }, null, null)
 
@@ -38,6 +57,26 @@ test("a listed topic's Sources leave out personal Sources", async () => {
 	expect(sourcesQuery?.text).toContain('"sources"."kind" not in')
 	expect(sourcesQuery?.values).toEqual(expect.arrayContaining(["ai_agent", "email"]))
 	expect(page.items[0]?.sources.map((source) => source.sourceId)).toEqual(["source-1"])
+})
+
+test("an inspection topic is listed with how often its inspections run", async () => {
+	// a scan topic and an inspection topic, whose rows in the topics table hold the same frequency
+	stubTopicRows(["scan-topic", "inspection-topic"], "inspection-topic")
+	const page = await listTopics(USER, null, null)
+	expect(page.items.map(({ topicId, frequency }) => [topicId, frequency])).toEqual([
+		["scan-topic", "daily"],
+		["inspection-topic", "monthly"],
+	])
+
+	// a server bound to the inspection topic lists it alone, at the same frequency
+	spyOn(results, "loadVisibleTopic").mockResolvedValue({
+		id: "inspection-topic",
+		name: "Timer inspection",
+		prompt: "Prompt",
+		frequency: "daily",
+	} as never)
+	const boundPage = await listTopics(USER, "inspection-topic", null)
+	expect(boundPage.items.map(({ frequency }) => frequency)).toEqual(["monthly"])
 })
 
 test("a visitor reads the popular section of the topics page in its order", async () => {

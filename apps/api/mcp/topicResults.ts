@@ -10,6 +10,7 @@ import { teamTopics } from "@carlnotes/db/schema/teamTopics"
 import { sources, subscriptions, topics } from "@carlnotes/db/schema/topics"
 import { appUrl } from "@carlnotes/server/appUrl"
 import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm"
+import { loadInspectionFrequencies } from "../inspection/inspectionFrequencies"
 import { toTopicSourceLabel } from "../tool/topicSourceTools"
 import { loadTopicSectionIds } from "../topic/feeds"
 import { toTopicAccessFilter } from "../topic/permissions"
@@ -70,8 +71,7 @@ export async function listTopics(
 		if (!boundTopic) {
 			return { items: [], nextCursor: null }
 		}
-		const sourcesByTopic = await loadReadyTopicSourcesByTopic([boundTopic.id])
-		return { items: [toMcpTopic(boundTopic, sourcesByTopic.get(boundTopic.id) ?? [])], nextCursor: null }
+		return { items: await toMcpTopics([boundTopic]), nextCursor: null }
 	}
 
 	// Page the distinct IDs before reading prompts. Public topics are capped before deduplication.
@@ -187,9 +187,7 @@ async function toMcpTopicPage(topicRows: McpTopicRow[], cursor: string | null): 
 
 // a window of topics, each with its ready sources, packed into one page
 async function toMcpTopicWindowPage(windowRows: McpTopicRow[], offset: number): Promise<McpPage<McpTopic>> {
-	const sourcesByTopic = await loadReadyTopicSourcesByTopic(windowRows.map((topicRow) => topicRow.id))
-	const mcpTopics = windowRows.map((topicRow) => toMcpTopic(topicRow, sourcesByTopic.get(topicRow.id) ?? []))
-	return packPageFromWindow(mcpTopics, { offset })
+	return packPageFromWindow(await toMcpTopics(windowRows), { offset })
 }
 
 // Keep ownership, subscriptions and the two team paths in their original priority order.
@@ -246,19 +244,27 @@ type McpTopicRow = Pick<
 	"id" | "name" | "prompt" | "visibility" | "frequency" | "subscriberCount" | "imageHash"
 >
 
-// shape a topic for the list, with its prompt clipped to a preview, its image at absolute urls, and its ready sources
-function toMcpTopic(topicRow: McpTopicRow, topicSources: McpTopic["sources"]): McpTopic {
-	const image = toTopicImageUrlsOrNull(topicRow.id, topicRow.imageHash)
-	return {
-		topicId: topicRow.id,
-		name: topicRow.name,
-		prompt: toPromptPreview(topicRow.prompt),
-		visibility: topicRow.visibility,
-		frequency: topicRow.frequency,
-		subscriberCount: topicRow.subscriberCount,
-		image: image && toAbsoluteTopicImageUrls(image, appUrl()),
-		sources: topicSources,
-	}
+// shape topics for the list, each with its prompt clipped to a preview, its image at absolute urls, its ready sources,
+// and how often it runs, by its inspections if it is an inspection topic
+async function toMcpTopics(topicRows: McpTopicRow[]): Promise<McpTopic[]> {
+	const topicIds = topicRows.map((topicRow) => topicRow.id)
+	const [sourcesByTopic, inspectionFrequencyByTopic] = await Promise.all([
+		loadReadyTopicSourcesByTopic(topicIds),
+		loadInspectionFrequencies(topicIds),
+	])
+	return topicRows.map((topicRow) => {
+		const image = toTopicImageUrlsOrNull(topicRow.id, topicRow.imageHash)
+		return {
+			topicId: topicRow.id,
+			name: topicRow.name,
+			prompt: toPromptPreview(topicRow.prompt),
+			visibility: topicRow.visibility,
+			frequency: inspectionFrequencyByTopic.get(topicRow.id) ?? topicRow.frequency,
+			subscriberCount: topicRow.subscriberCount,
+			image: image && toAbsoluteTopicImageUrls(image, appUrl()),
+			sources: sourcesByTopic.get(topicRow.id) ?? [],
+		}
+	})
 }
 
 // the prompt clipped to its preview, ending in an ellipsis when it was clipped

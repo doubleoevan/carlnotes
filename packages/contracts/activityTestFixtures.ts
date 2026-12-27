@@ -147,6 +147,16 @@ export const TEST_OWNER_TOPICS: OwnerTopic[] = [
 	},
 ]
 
+// the same two topics as inspection topics, one inspected each month and one on each push. an inspection topic keeps the
+// default daily frequency, which nothing reads
+export const TEST_INSPECTION_OWNER_TOPICS: OwnerTopic[] = TEST_OWNER_TOPICS.map((ownerTopic, i) => ({
+	...ownerTopic,
+	id: `${ownerTopic.id}-inspection`,
+	name: `${ownerTopic.name} inspection`,
+	frequency: "daily",
+	inspectionFrequency: i === 0 ? "monthly" : "push",
+}))
+
 // a person's own profile topics: theirs, and last a team topic that another member owns, whose row shows no owner's
 // controls and names its team
 export const TEST_OWN_PROFILE_TOPICS: OwnerTopic[] = TEST_OWNER_TOPICS.map((ownerTopic, i) =>

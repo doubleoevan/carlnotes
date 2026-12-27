@@ -90,6 +90,9 @@ test("toScheduleSentence names the day for weekly, the week and the day for mont
 		}),
 	).toBe("Monthly on the second Wednesday at 9:00 AM PT")
 
+	// a start on each push has no time
+	expect(toScheduleSentence({ ...schedule, frequency: "push" })).toBe("On push")
+
 	// an unknown frequency, day or week is left out of the label, and no time zone names none
 	expect(toScheduleSentence({ ...schedule, frequency: "unknown", scheduledTimeZone: undefined })).toBe(
 		"Scheduled at 9:00 AM",

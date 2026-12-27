@@ -409,7 +409,9 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   starts the Inspection. A refusal returns its reason: 403 for the plan and the limits, 409 for a duplicate, 422 for the
   repository and its size, 402 for the budget refusals, and 503 as paused for an admin's pause. A manual start on a
   Topic with no Inspection Repository reads as a 404, returns 409 for a paused repository or an unchanged commit, and returns
-  an Inspection under way as already under way. `inspectionTopicNames.ts` resolves default private titles from authorized repository metadata. `inspectionTopicPage.ts` adds an inspection Topic's fields to its page:
+  an Inspection under way as already under way. `inspectionTopicNames.ts` resolves default private titles from authorized repository metadata.
+  `inspectionFrequencies.ts` returns how often each inspection Topic runs, for the lists that show a frequency for every
+  Topic: `list_topics` and the activity rows. `inspectionTopicPage.ts` adds an inspection Topic's fields to its page:
   the inspection kind, the repository line with the last Inspection's commit and status and the saved module paths, null
   for the whole repository, the pause reason and the failure reason for an editor alone, the Inspection log of
   `inspectionLog.ts` (the newest 20 Inspections with their count, each failed one's reason for an editor alone, and each

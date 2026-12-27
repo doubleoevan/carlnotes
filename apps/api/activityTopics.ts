@@ -1,6 +1,7 @@
 // the activity rows for a set of topics: each topic's month scans, counts, chat mentions, and latest podcast episode
 import type { OwnerTopic } from "@carlnotes/contracts/activity"
 import type { ChatMention } from "@carlnotes/contracts/chat"
+import type { InspectionFrequency } from "@carlnotes/contracts/plans"
 import type { PodcastEpisodeSummary } from "@carlnotes/contracts/podcast"
 import { db } from "@carlnotes/db"
 import { topicEmailSends } from "@carlnotes/db/schema/topicEmailSends"
@@ -16,6 +17,7 @@ import {
 	toCents,
 } from "./activityScans"
 import { loadTopicChatMentions } from "./chat/mentions"
+import { loadInspectionFrequencies } from "./inspection/inspectionFrequencies"
 import { loadLatestPodcastEpisodeSummaries } from "./podcast/latestPodcastEpisodes"
 import { startOfUtcMonth } from "./topic/quotas"
 import { isActiveNonOwnerTopicSubscription } from "./topic/subscriberCounts"
@@ -73,27 +75,30 @@ export async function loadTopics({
 		return []
 	}
 
-	// the topic rows themselves with their owner and owning team, and their scans' totals and newest scans this month
+	// the topic rows themselves with their owner and owning team, their scans' totals and newest scans this month, and
+	// how often each inspection topic runs
 	const monthStart = startOfUtcMonth(new Date())
-	const [topicRowsWithoutOwners, topicOwners, scanTotalsByTopic, scanRows] = await Promise.all([
-		db
-			.select({
-				id: topics.id,
-				ownerId: topics.ownerId,
-				name: topics.name,
-				visibility: topics.visibility,
-				imageHash: topics.imageHash,
-				frequency: topics.frequency,
-				createdAt: topics.createdAt,
-				updatedAt: topics.updatedAt,
-				monthCostDollars: toTopicCostSince(topics.id, monthStart),
-			})
-			.from(topics)
-			.where(inArray(topics.id, topicIds)),
-		loadTopicOwners(topicIds, signedInUserId),
-		loadMonthScanTotals(topicIds),
-		loadNewestMonthScans(topicIds),
-	])
+	const [topicRowsWithoutOwners, topicOwners, scanTotalsByTopic, scanRows, inspectionFrequencyByTopic] =
+		await Promise.all([
+			db
+				.select({
+					id: topics.id,
+					ownerId: topics.ownerId,
+					name: topics.name,
+					visibility: topics.visibility,
+					imageHash: topics.imageHash,
+					frequency: topics.frequency,
+					createdAt: topics.createdAt,
+					updatedAt: topics.updatedAt,
+					monthCostDollars: toTopicCostSince(topics.id, monthStart),
+				})
+				.from(topics)
+				.where(inArray(topics.id, topicIds)),
+			loadTopicOwners(topicIds, signedInUserId),
+			loadMonthScanTotals(topicIds),
+			loadNewestMonthScans(topicIds),
+			loadInspectionFrequencies(topicIds),
+		])
 	const topicRows = topicRowsWithoutOwners.flatMap((topicRow) => {
 		const topicOwner = topicOwners.get(topicRow.id)
 		return topicOwner ? [{ ...topicRow, ...topicOwner }] : []
@@ -127,6 +132,7 @@ export async function loadTopics({
 		topicRows,
 		scanRows,
 		scanTotalsByTopic,
+		inspectionFrequencyByTopic,
 		subscriberCountByTopic: new Map(
 			subscriberRows.map((subscriberRow) => [subscriberRow.topicId, subscriberRow.count]),
 		),
@@ -147,6 +153,7 @@ type ToActivityTopicsOptions = {
 	scanTotalsByTopic: Map<string, MonthScanTotals>
 	subscriberCountByTopic: Map<string, number>
 	// the maps that a caller may leave out, each read as empty
+	inspectionFrequencyByTopic?: Map<string, InspectionFrequency>
 	emailEnabledByTopic?: Map<string, boolean>
 	emailCountByTopic?: Map<string, number>
 	mentionByTopic?: Map<string, ChatMention[]>
@@ -158,6 +165,7 @@ export function toActivityTopics({
 	scanRows,
 	scanTotalsByTopic,
 	subscriberCountByTopic,
+	inspectionFrequencyByTopic = new Map(),
 	emailEnabledByTopic = new Map(),
 	emailCountByTopic = new Map(),
 	mentionByTopic = new Map(),
@@ -176,6 +184,7 @@ export function toActivityTopics({
 			name: topic.name,
 			visibility: topic.visibility,
 			frequency: topic.frequency,
+			inspectionFrequency: inspectionFrequencyByTopic.get(topic.id),
 			// the month figures and dates the row's columns render
 			monthScanCount: scanTotals?.scanCount ?? 0,
 			monthFoundCount: scanTotals?.foundCount ?? 0,

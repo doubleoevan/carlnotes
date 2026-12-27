@@ -57,15 +57,15 @@ function TopicEditMcpView({
 	const [shownTopicMcpViewResult, setShownTopicMcpViewResult] = useState(mcpViewTopicResult)
 	const [isSaving, setIsSaving] = useState(false)
 	const [editedDraft, setEditedDraft] = useState(() => {
+		// only a new topic's preview is edited here
+		if (mcpViewTopicResult.status !== "createConfirmRequired") {
+			return null
+		}
 		const draft = mcpViewTopicResult.afterTopicDraft
-		return draft
-			? {
-					...draft,
-					sources: draft.sources.filter(
-						(source) => !DEFAULT_SOURCES.some((option) => option.key === source.sourceOption),
-					),
-				}
-			: null
+		return {
+			...draft,
+			sources: draft.sources.filter((source) => !DEFAULT_SOURCES.some((option) => option.key === source.sourceOption)),
+		}
 	})
 	const [saveRejection, setSaveRejection] = useState<string | null>(null)
 

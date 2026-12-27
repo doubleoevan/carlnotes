@@ -207,6 +207,9 @@ export const paidPlans = plans.filter((plan): plan is PaidPlanValue => plan !== 
 export const scheduledInspectionFrequencies = ["monthly", "weekly", "push"] as const
 export type ScheduledInspectionFrequency = (typeof scheduledInspectionFrequencies)[number]
 
+// how often any Topic runs: a scan Topic's frequency, or an inspection Topic's
+export type TopicFrequency = Frequency | ScheduledInspectionFrequency
+
 // the platform model selected when an inspection Topic is created
 export const inspectionModels = ["anthropicStandard", "anthropicPremium", "openaiPremium", "openaiStandard"] as const
 export type ReleasedInspectionModel = (typeof inspectionModels)[number]

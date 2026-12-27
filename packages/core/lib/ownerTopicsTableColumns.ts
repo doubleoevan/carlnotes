@@ -1,5 +1,6 @@
-import type { OwnerTopic } from "@carlnotes/contracts/activity"
-import { frequencies, isDailyFrequency } from "@carlnotes/contracts/enums"
+import { type OwnerTopic, toOwnerTopicFrequency } from "@carlnotes/contracts/activity"
+import { type Frequency, frequencies, isDailyFrequency } from "@carlnotes/contracts/enums"
+import { toFrequencyLabel } from "@carlnotes/contracts/scheduleLabels"
 import { toCountLabel } from "@carlnotes/contracts/text"
 import type { ReactNode } from "react"
 import type { TableColumn } from "../components/DataTable"
@@ -15,7 +16,8 @@ export const ownerTopicSortValues = {
 	created: (topic: OwnerTopic) => topic.createdAt,
 	updated: (topic: OwnerTopic) => topic.updatedAt,
 	visibility: (topic: OwnerTopic) => topic.visibility,
-	schedule: (topic: OwnerTopic) => frequencies.indexOf(topic.frequency),
+	// push is not in the list, so its -1 sorts it before daily
+	schedule: (topic: OwnerTopic) => frequencies.indexOf(toOwnerTopicFrequency(topic) as Frequency),
 	emailed: (topic: OwnerTopic) => topic.monthEmailCount,
 	cost: (topic: OwnerTopic) => topic.monthCostCents,
 	emails: (topic: OwnerTopic) => (topic.isEmailEnabled ? 1 : 0),
@@ -87,8 +89,8 @@ export function toOwnerTopicsTableColumns({
 			label: "Schedule",
 			width: 112,
 			tooltip: "How often Carl brews",
-			render: (topic) => renderText(topic.frequency.charAt(0).toUpperCase() + topic.frequency.slice(1)),
-			footer: renderText(`${topics.filter((topic) => isDailyFrequency(topic.frequency)).length} daily`),
+			render: (topic) => renderText(toFrequencyLabel(toOwnerTopicFrequency(topic))),
+			footer: renderText(`${topics.filter((topic) => isDailyFrequency(toOwnerTopicFrequency(topic))).length} daily`),
 		},
 		{
 			key: "emails",

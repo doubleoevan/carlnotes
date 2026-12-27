@@ -98,6 +98,33 @@ test("a table argument reads that table's page, and the totals count every row",
 	})
 })
 
+test("an owned inspection topic is listed with how often its inspections run", async () => {
+	// a scan topic, and an inspection topic whose own frequency is an unused default
+	const ownerTopics = [
+		{ id: "topic-1", name: "Espresso", frequency: "weekly" },
+		{ id: "topic-2", name: "Timer inspection", frequency: "daily", inspectionFrequency: "monthly" },
+	]
+	spyOn(activity, "loadActivity").mockResolvedValue({
+		topics: ownerTopics,
+		subscriptions: [],
+		invites: [],
+	} as unknown as ActivityResponse)
+	spyOn(activity, "loadInvitedTopicSubscriptions").mockResolvedValue([])
+	spyOn(teamsPage, "loadTeamsPage").mockResolvedValue({
+		receivedInvites: [],
+		sentInvites: [],
+	} as unknown as TeamsPageResponse)
+	spyOn(mcpViewData, "loadMcpViewSession").mockResolvedValue(null)
+	expect((await toToolHandler("read_activity")({})).structuredContent).toMatchObject({
+		ownedTopics: {
+			items: [
+				{ id: "topic-1", frequency: "weekly" },
+				{ id: "topic-2", frequency: "monthly" },
+			],
+		},
+	})
+})
+
 test("a visitor is asked to connect an account", async () => {
 	expect(toResultText(await toToolHandler("read_activity", VISITOR)({}))).toBe(CONNECT_ACCOUNT_TEXT)
 })

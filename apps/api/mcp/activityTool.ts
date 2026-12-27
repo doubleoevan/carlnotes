@@ -1,6 +1,6 @@
 // read_activity: the caller's own activity, the topics they own and follow, and the topic and team invites they
 // received, each with the id respond_to_invite takes, and sent, with what people wrote fenced as untrusted
-import type { ActivityResponse } from "@carlnotes/contracts/activity"
+import { type ActivityResponse, toOwnerTopicFrequency } from "@carlnotes/contracts/activity"
 import { tableQuery } from "@carlnotes/contracts/pagination"
 import { toTeamPath, toTopicPath } from "@carlnotes/contracts/seo"
 import { SITE_URL } from "@carlnotes/contracts/site"
@@ -138,7 +138,7 @@ function toMcpActivity({ activity, topicInvites, teamsPage }: ToMcpActivityOptio
 				id: ownerTopic.id,
 				name: toFencedText(ownerTopic.name),
 				visibility: ownerTopic.visibility,
-				frequency: ownerTopic.frequency,
+				frequency: toOwnerTopicFrequency(ownerTopic),
 				// this month's scans and cost, and who follows
 				monthScanCount: ownerTopic.monthScanCount,
 				monthCostCents: ownerTopic.monthCostCents,

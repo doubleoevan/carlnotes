@@ -1,24 +1,27 @@
 // activity tests for the payload assembly, the pending invitations an unverified address never matches, and the 404 a
 // non-admin gets for another user's activity
-import { afterEach, expect, test } from "bun:test"
+import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import type { PodcastEpisodeSummary } from "@carlnotes/contracts/podcast"
 import {
 	FREE_USER_ACCESS_ROW,
 	restoreConnectionPool,
 	type SentQuery,
 	stubConnectionPool,
+	toNamedRow,
 } from "@carlnotes/db/connectionPoolStub"
 import { activityRoute, loadActivity, loadInvitedTopicSubscriptions, toSubscriptionRows } from "./activity"
 import { toCents } from "./activityScans"
-import { toActivityTopics } from "./activityTopics"
+import { loadTopics, toActivityTopics } from "./activityTopics"
 import { toSignedInApp } from "./testSession"
+import * as topicOwners from "./topic/topicOwners"
 
 // the owner every owned topic row names
 const OWNER = { userId: "owner-1", username: "owner", avatarSource: "generated", avatarVersion: null }
 
-// put the connection pool's own query back after each test
+// put the connection pool's own query and the spies back after each test
 afterEach(() => {
 	restoreConnectionPool()
+	mock.restore()
 })
 
 // scans.cost is a numeric dollars string, converted once for every spend figure on the page
@@ -113,6 +116,32 @@ test("toActivityTopics groups the newest scans per topic and shows the month's t
 	expect(quiet?.monthScanCount).toBe(0)
 	expect(quiet?.monthCostCents).toBe(0)
 	expect(quiet?.scans).toEqual([])
+})
+
+// the topics table's own frequency is an unused default for an inspection topic
+test("loadTopics reads how often an inspection topic's inspections run, and nothing more for a scan topic", async () => {
+	const topicIds = ["scan-topic", "inspection-topic"]
+	spyOn(topicOwners, "loadTopicOwners").mockResolvedValue(
+		new Map(topicIds.map((topicId) => [topicId, { owner: OWNER, team: null }])),
+	)
+	stubConnectionPool(({ text }) => {
+		// the inspection topic's repository, which its owner's plan inspects each month
+		if (text.includes('from "topic_repositories"')) {
+			return [toNamedRow(text, { topic_id: "inspection-topic", inspection_kind: "performance", plan: "enterprise" })]
+		}
+		// both topics' rows, and nothing for every other query
+		const topicRow = {
+			frequency: "daily",
+			created_at: "2026-07-01 00:00:00+00",
+			updated_at: "2026-07-01 00:00:00+00",
+		}
+		return text.includes('"image_hash"') ? topicIds.map((id) => toNamedRow(text, { ...topicRow, id })) : []
+	})
+	const ownerTopics = await loadTopics({ topicIds, signedInUserId: "owner-1" })
+	expect(ownerTopics.map(({ id, inspectionFrequency }) => [id, inspectionFrequency])).toEqual([
+		["scan-topic", undefined],
+		["inspection-topic", "monthly"],
+	])
 })
 
 // a subscription row for one topic, or the pending invitation that stands in for one

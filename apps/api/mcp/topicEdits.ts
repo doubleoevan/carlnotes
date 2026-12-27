@@ -3,8 +3,12 @@
 
 import { isSecurityVisibilityRefused, SECURITY_VISIBILITY_REFUSAL } from "@carlnotes/contracts/inspections"
 import type { ChatToolCall } from "@carlnotes/contracts/payloads"
-import { type EditableTopicFields, toEditableTopicDraft } from "@carlnotes/contracts/topicEdits"
-import type { ProposeTopicEditPayload, TopicDraft } from "@carlnotes/contracts/topicPayloads"
+import {
+	type EditableTopicFields,
+	type ExistingTopicDraft,
+	toEditableTopicDraft,
+} from "@carlnotes/contracts/topicEdits"
+import type { ProposeTopicEditPayload } from "@carlnotes/contracts/topicPayloads"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { trackEvent } from "@carlnotes/server/analytics"
 import type { AnalyticsProperties } from "../currentUser"
@@ -25,8 +29,8 @@ type EditTopicResultTopic = {
 	topicId: string
 	name: string
 	topicSources: { id: string; sourceKind: string; summary: string }[]
-	beforeTopicDraft: TopicDraft
-	afterTopicDraft: TopicDraft
+	beforeTopicDraft: ExistingTopicDraft
+	afterTopicDraft: ExistingTopicDraft
 }
 
 // a saved edit: each save's line for the toast, each rejection, and what each save returned
@@ -156,15 +160,20 @@ export async function editTopic({
  * Returns a topic page's fields in the shape the topic MCP view previews an edit over.
  */
 export function toEditableTopicFields(topicPage: TopicResponse): EditableTopicFields {
+	// an inspection topic's repository holds how often it runs and in which week of the month
+	const { inspectionRepository } = topicPage
 	return {
 		name: topicPage.name,
 		prompt: topicPage.prompt,
 		visibility: topicPage.visibility,
 		team: topicPage.team,
 		tags: topicPage.tags,
-		frequency: topicPage.frequency,
+		frequency: inspectionRepository?.frequency ?? topicPage.frequency,
+		isInspection: !!topicPage.inspectionKind,
 		scheduledTime: topicPage.scheduledTime,
 		scheduledDayOfWeek: topicPage.scheduledDayOfWeek,
+		scheduledWeekOfMonth: inspectionRepository?.scheduledWeekOfMonth ?? topicPage.scheduledWeekOfMonth,
+		scheduledTimeZone: topicPage.scheduledTimeZone,
 		maxTopicFindings: topicPage.maxTopicFindings,
 		podcast: topicPage.podcast,
 		sources: topicPage.sources.map(({ id, sourceKind, summary }) => ({ id, sourceKind, summary })),
@@ -174,7 +183,7 @@ export function toEditableTopicFields(topicPage: TopicResponse): EditableTopicFi
 }
 
 // the topic's id, name, and sources from its page as it stood, its fields before, and the fields after
-function toEditTopicResultTopic(topicPage: TopicResponse, afterTopicDraft: TopicDraft): EditTopicResultTopic {
+function toEditTopicResultTopic(topicPage: TopicResponse, afterTopicDraft: ExistingTopicDraft): EditTopicResultTopic {
 	const editableTopicFields = toEditableTopicFields(topicPage)
 	return {
 		topicId: topicPage.id,

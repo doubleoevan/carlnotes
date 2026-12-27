@@ -1,23 +1,24 @@
 // the schedule's words: a clock time, an instant's clock time, a time with its time zone, the schedule sentence, a
 // calendar Topic's schedule sentence, and a capitalized word
-import { type Frequency, UNKNOWN_CASE, type UnknownCase, type WeekOfMonth } from "./enums"
+import { type TopicFrequency, UNKNOWN_CASE, type UnknownCase, type WeekOfMonth } from "./enums"
 import type { ScanCalendarTopic } from "./scanCalendar"
 import { toClockTimeParts, toTimeZoneLabel } from "./time"
 import type { TopicDetails } from "./topics"
 
 // each frequency's name in copy
-const FREQUENCY_LABELS: Record<Frequency, string> = {
+const FREQUENCY_LABELS: Record<TopicFrequency, string> = {
 	daily: "Daily",
 	weekdays: "Weekdays",
 	weekly: "Weekly",
 	biweekly: "Every 2 weeks",
 	monthly: "Monthly",
+	push: "On push",
 }
 
 /**
- * Returns a frequency's name in copy: "Daily", "Weekdays", "Weekly", "Every 2 weeks", or "Monthly".
+ * Returns a frequency's name in copy: "Daily", "Weekdays", "Weekly", "Every 2 weeks", "Monthly", or "On push".
  */
-export function toFrequencyLabel(frequency: Frequency): string {
+export function toFrequencyLabel(frequency: TopicFrequency): string {
 	return FREQUENCY_LABELS[frequency]
 }
 
@@ -48,7 +49,7 @@ export function toScheduledTimeWithTimeZoneLabel(scheduledTime: string, schedule
 /**
  * Returns the schedule sentence for a topic's frequency, time, day, week of the month, and time zone: "Daily at 9:00 AM
  * PT", "Weekly on Monday at 9:00 AM UTC", "Every 2 weeks on Monday at 9:00 AM PT", "Monthly on the second Wednesday at
- * 9:00 AM PT".
+ * 9:00 AM PT", or "On push" for an inspection Topic that starts on each push.
  */
 export function toScheduleSentence({
 	frequency,
@@ -57,12 +58,16 @@ export function toScheduleSentence({
 	scheduledWeekOfMonth = "first",
 	scheduledTimeZone,
 }: {
-	frequency: TopicDetails["frequency"]
+	frequency: TopicFrequency | UnknownCase
 	scheduledTime: string
 	scheduledDayOfWeek: TopicDetails["scheduledDayOfWeek"]
 	scheduledWeekOfMonth?: WeekOfMonth | UnknownCase
 	scheduledTimeZone?: string
 }): string {
+	// a start on each push has no time
+	if (frequency === "push") {
+		return PUSH_SCHEDULE_SENTENCE
+	}
 	const time = toScheduledTimeWithTimeZoneLabel(scheduledTime, scheduledTimeZone)
 	// an unknown frequency names the time alone
 	if (frequency === UNKNOWN_CASE) {
@@ -87,7 +92,7 @@ export function toScheduleSentence({
 }
 
 // the schedule sentence of an inspection Topic that starts on each push
-export const PUSH_SCHEDULE_SENTENCE = "On push"
+export const PUSH_SCHEDULE_SENTENCE = FREQUENCY_LABELS.push
 
 /**
  * Returns a calendar Topic's schedule sentence: "Daily at 9:00 AM PT", or "On push" for an inspection Topic with no
@@ -99,7 +104,7 @@ export function toScanCalendarScheduleSentence(
 		"slotFrequency" | "scheduledTime" | "scheduledDayOfWeek" | "scheduledWeekOfMonth" | "scheduledTimeZone"
 	>,
 ): string {
-	return topic.slotFrequency ? toScheduleSentence({ ...topic, frequency: topic.slotFrequency }) : PUSH_SCHEDULE_SENTENCE
+	return toScheduleSentence({ ...topic, frequency: topic.slotFrequency ?? "push" })
 }
 
 /**

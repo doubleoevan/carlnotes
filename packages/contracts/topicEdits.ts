@@ -1,5 +1,5 @@
 // a topic's fields in the topic card's shape, and an edit previewed over them
-import { toKnownDayOfWeek, toKnownFrequency, toKnownWeekOfMonth } from "./enums"
+import { type TopicFrequency, toKnownDayOfWeek, toKnownFrequency, toKnownWeekOfMonth, type UnknownCase } from "./enums"
 import { CUSTOM_SOURCE_OPTIONS, DEFAULT_SOURCES } from "./sources"
 import type { ProposeTopicEditPayload, TopicDraft } from "./topicPayloads"
 import type { TopicResponse } from "./topics"
@@ -12,7 +12,6 @@ export type EditableTopicFields = Pick<
 	| "visibility"
 	| "team"
 	| "tags"
-	| "frequency"
 	// the schedule reads as the time of day, the day a weekly, biweekly or monthly scan runs, the week of a monthly
 	// one, and the time zone the schedule is read in
 	| "scheduledTime"
@@ -25,10 +24,16 @@ export type EditableTopicFields = Pick<
 	| "inviteEmails"
 	// each Source as its option key and summary, and each invite as its email
 > & {
+	// how often the topic runs, by its inspections if it is an inspection topic
+	frequency: TopicFrequency | UnknownCase
+	isInspection?: boolean
 	// narrow each source and invitation to its editable fields
 	sources: Pick<TopicResponse["sources"][number], "id" | "sourceKind" | "summary">[]
 	invites: Pick<TopicResponse["invites"][number], "email">[]
 }
+
+// the draft of a topic that exists, which may be an inspection topic that runs on each push
+export type ExistingTopicDraft = Omit<TopicDraft, "frequency"> & { frequency: TopicFrequency; isInspection?: boolean }
 
 /**
  * A topic's fields in the card's shape, with each source as its option key and summary, the team it is on,
@@ -38,7 +43,7 @@ export type EditableTopicFields = Pick<
 export function toEditableTopicDraft(
 	topic: EditableTopicFields,
 	proposedTopicEdit?: ProposeTopicEditPayload | null,
-): TopicDraft {
+): ExistingTopicDraft {
 	// drop the sources the proposal would remove, then add the ones it would add
 	const removedSourceIds = new Set(proposedTopicEdit?.removeSourceIds ?? [])
 	const keptSources = topic.sources
@@ -56,6 +61,7 @@ export function toEditableTopicDraft(
 		team: topic.team ? { teamId: topic.team.teamId, name: topic.team.name } : null,
 		tags: proposedTopicEdit?.tags ?? topic.tags,
 		...toEditableTopicSchedule(topic, proposedTopicEdit),
+		isInspection: topic.isInspection,
 		maxTopicFindings: proposedTopicEdit?.maxTopicFindings ?? topic.maxTopicFindings,
 		// the podcast setting as proposed or as saved, absent for a topic with no podcast
 		isPodcastEnabled: topic.podcast ? (proposedTopicEdit?.isPodcastEnabled ?? topic.podcast.isEnabled) : undefined,
@@ -67,11 +73,12 @@ function toEditableTopicSchedule(
 	topic: EditableTopicFields,
 	proposedTopicEdit?: ProposeTopicEditPayload | null,
 ): Pick<
-	TopicDraft,
+	ExistingTopicDraft,
 	"frequency" | "scheduledTime" | "scheduledDayOfWeek" | "scheduledWeekOfMonth" | "scheduledTimeZone"
 > {
+	const savedFrequency = topic.frequency === "push" ? topic.frequency : toKnownFrequency(topic.frequency)
 	return {
-		frequency: proposedTopicEdit?.frequency ?? toKnownFrequency(topic.frequency),
+		frequency: proposedTopicEdit?.frequency ?? savedFrequency,
 		scheduledTime: proposedTopicEdit?.scheduledTime ?? topic.scheduledTime,
 		scheduledDayOfWeek: proposedTopicEdit?.scheduledDayOfWeek ?? toKnownDayOfWeek(topic.scheduledDayOfWeek),
 		scheduledWeekOfMonth: proposedTopicEdit?.scheduledWeekOfMonth ?? toKnownWeekOfMonth(topic.scheduledWeekOfMonth),

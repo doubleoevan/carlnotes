@@ -1,6 +1,9 @@
 import { fetchTopicPage } from "@carlnotes/client/topicClient"
-import { type EditableTopicFields, toEditableTopicDraft } from "@carlnotes/contracts/topicEdits"
-import type { TopicDraft } from "@carlnotes/contracts/topicPayloads"
+import {
+	type EditableTopicFields,
+	type ExistingTopicDraft,
+	toEditableTopicDraft,
+} from "@carlnotes/contracts/topicEdits"
 import { useEffect, useMemo, useState } from "react"
 import {
 	toCurrentChatGuard,
@@ -19,7 +22,7 @@ type TopicReadResult = {
 }
 
 // the topic draft that the card shows, and whether the card shows carl's proposal instead of the saved topic
-export type EditableTopicDraft = { topicDraft: TopicDraft; isTopicEditProposed: boolean }
+export type EditableTopicDraft = { topicDraft: ExistingTopicDraft; isTopicEditProposed: boolean }
 
 /**
  * Returns the editable Topic draft with its proposed changes.

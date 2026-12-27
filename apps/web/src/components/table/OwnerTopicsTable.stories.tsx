@@ -2,7 +2,11 @@
 // month, subscribers, schedule, emails, and cost
 import { fetchAdminTopicSubscribers } from "@carlnotes/client/billingClient"
 import { fetchScanNote } from "@carlnotes/client/topicClient"
-import { TEST_OWN_PROFILE_TOPICS } from "@carlnotes/contracts/activityTestFixtures"
+import {
+	TEST_INSPECTION_OWNER_TOPICS,
+	TEST_OWN_PROFILE_TOPICS,
+	TEST_OWNER_TOPICS,
+} from "@carlnotes/contracts/activityTestFixtures"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
 import { expect, fn, mocked } from "storybook/test"
 import { TOPIC_SUBSCRIBER_PAGE_FIXTURE } from "../../../.storybook/fixtures/adminUsers"
@@ -35,6 +39,11 @@ type Story = StoryObj<typeof meta>
 
 // three owned topics with their totals line, one with a podcast episode's play button beside its name
 export const Default: Story = {}
+
+// two scan topics, then two inspection topics, whose Schedule shows how often their inspections run
+export const WithInspections: Story = {
+	args: { topics: [...TEST_OWNER_TOPICS, ...TEST_INSPECTION_OWNER_TOPICS] },
+}
 
 // the user's own profile: each row names its team or owner, and a team topic another member owns shows no owner's
 // controls

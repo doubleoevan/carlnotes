@@ -164,6 +164,38 @@ test("the result shows the topic before and after, and names each save", async (
 	expect(editTopicResult.savedLines).toEqual(["Carl saved the topic's settings."])
 })
 
+test("an edit shows a topic's week of the month and time zone, and how often an inspection topic runs", async () => {
+	// a scan topic that runs on the third Wednesday of each month in New York
+	topicPage = {
+		...TOPIC_PAGE,
+		frequency: "monthly",
+		scheduledWeekOfMonth: "third",
+		scheduledTimeZone: "America/New_York",
+	}
+	const scanSchedule = { frequency: "monthly", scheduledWeekOfMonth: "third", scheduledTimeZone: "America/New_York" }
+	expect(await editTopic(toEditTopicOptions({ name: "Agents at work" }))).toMatchObject({
+		beforeTopicDraft: { ...scanSchedule, isInspection: false },
+		afterTopicDraft: { ...scanSchedule, isInspection: false },
+	})
+
+	// an inspection topic runs by its repository's schedule, and its own frequency is an unused default
+	for (const inspectionSchedule of [
+		{ frequency: "monthly" as const, scheduledWeekOfMonth: "second" as const },
+		{ frequency: "push" as const, scheduledWeekOfMonth: "first" as const },
+	]) {
+		topicPage = {
+			...TOPIC_PAGE,
+			frequency: "daily",
+			inspectionKind: "performance",
+			inspectionRepository: inspectionSchedule,
+		} as unknown as TopicResponse
+		expect(await editTopic(toEditTopicOptions({ name: "Agents inspection" }))).toMatchObject({
+			beforeTopicDraft: { ...inspectionSchedule, isInspection: true },
+			afterTopicDraft: { ...inspectionSchedule, isInspection: true },
+		})
+	}
+})
+
 test("a rejected save is named beside the saves that went through", async () => {
 	// a daily frequency the plan cannot hold, beside a new prompt
 	updateTopicFieldsSpy.mockResolvedValue({ status: "dailyFrequency", limit: 1 })

@@ -16,6 +16,7 @@ import type { BillingState, ProfileIdentity } from "./profiles"
 import type { FindingSearchTopic, SearchRequest, SearchResultsPage, SearchRow } from "./search"
 import type { Comment, CommentThreadResponse, ReactionSummary } from "./social"
 import type { TeamPageResponse } from "./teams"
+import type { ExistingTopicDraft } from "./topicEdits"
 import type { TopicImageUrls } from "./topicImages"
 import type { TopicMemory } from "./topicMemories"
 import type { TopicDraft } from "./topicPayloads"
@@ -204,7 +205,7 @@ export type McpViewTopicResult =
 	| {
 			status: "saved" | "created"
 			topicId: string
-			afterTopicDraft: TopicDraft | null
+			afterTopicDraft: ExistingTopicDraft | null
 			// the image set_topic_image saved, which a regenerate leaves null while it renders
 			image?: TopicImageUrls | null
 	  }
@@ -212,7 +213,7 @@ export type McpViewTopicResult =
 	| {
 			status: "confirmRequired"
 			topicId: string
-			afterTopicDraft: TopicDraft
+			afterTopicDraft: ExistingTopicDraft
 			// each change that needs the user's agreement, in words, such as "removes reddit r/agents"
 			topicEditChanges: string[]
 			confirmation: string

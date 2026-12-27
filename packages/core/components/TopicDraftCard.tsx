@@ -1,12 +1,13 @@
 import { toScheduleSentence } from "@carlnotes/contracts/scheduleLabels"
 import { DEFAULT_SOURCES } from "@carlnotes/contracts/sources"
-import type { TopicDraft } from "@carlnotes/contracts/topicPayloads"
+import type { ExistingTopicDraft } from "@carlnotes/contracts/topicEdits"
 import type { ComponentType, ReactNode } from "react"
 
 type Container = ComponentType<{ children: ReactNode }>
 export type TopicDraftFile = { name: string; size: number; lastModified: number }
 export type TopicDraftCardProps = {
-	topicDraft: TopicDraft
+	// the draft of a new topic or of one that exists
+	topicDraft: ExistingTopicDraft
 	topicId?: string | null
 	isTopicEditProposed?: boolean
 	isCarlReplying?: boolean
@@ -16,7 +17,7 @@ export type TopicDraftCardProps = {
 }
 export type TopicDraftCardElements = {
 	Frame: ComponentType<{ children: ReactNode; heading: string }>
-	Scroll: ComponentType<{ children: ReactNode; topicDraft: TopicDraft }>
+	Scroll: ComponentType<{ children: ReactNode; topicDraft: ExistingTopicDraft }>
 	HeadingRow: Container
 	Heading: Container
 	Dismiss: ComponentType<{ onDismiss: () => void }>
@@ -83,14 +84,7 @@ export function TopicDraftCard({
 							<Field label="Frequency" fieldText={topicScheduleLabel}>
 								{topicScheduleLabel}
 							</Field>
-							<Field label="Max findings" fieldText={String(topicDraft.maxTopicFindings)}>
-								{topicDraft.maxTopicFindings} findings per brew
-							</Field>
-							{topicDraft.isPodcastEnabled !== undefined && (
-								<Field label="Podcast" fieldText={String(topicDraft.isPodcastEnabled)}>
-									{topicDraft.isPodcastEnabled ? "Coffee Break episode after every brew" : "Off"}
-								</Field>
-							)}
+							{!topicDraft.isInspection && <ScanTopicSettings topicDraft={topicDraft} Field={Field} />}
 							<Field label="Visibility" fieldText={topicDraft.visibility}>
 								{VISIBILITY_LABELS[topicDraft.visibility]}
 							</Field>
@@ -104,10 +98,12 @@ export function TopicDraftCard({
 									<List items={topicDraft.inviteEmails} />
 								</Field>
 							)}
-							{/* sources and files */}
-							<Field label="Sources" fieldText={topicSourceLines.join(", ")}>
-								<List items={topicSourceLines} isNumbered />
-							</Field>
+							{/* sources, which an inspection topic has none of, and files */}
+							{!topicDraft.isInspection && (
+								<Field label="Sources" fieldText={topicSourceLines.join(", ")}>
+									<List items={topicSourceLines} isNumbered />
+								</Field>
+							)}
 							{attachmentFiles.length > 0 && (
 								<Field label="Files">
 									<Files files={attachmentFiles} onRemove={onRemoveAttachmentFile} />
@@ -121,12 +117,35 @@ export function TopicDraftCard({
 	)
 }
 
+// the settings of a scan topic alone: its findings limit and its podcast switch. an inspection topic's podcast is always
+// on
+function ScanTopicSettings({
+	topicDraft,
+	Field,
+}: {
+	topicDraft: ExistingTopicDraft
+	Field: TopicDraftCardElements["Field"]
+}) {
+	return (
+		<>
+			<Field label="Max findings" fieldText={String(topicDraft.maxTopicFindings)}>
+				{topicDraft.maxTopicFindings} findings per brew
+			</Field>
+			{topicDraft.isPodcastEnabled !== undefined && (
+				<Field label="Podcast" fieldText={String(topicDraft.isPodcastEnabled)}>
+					{topicDraft.isPodcastEnabled ? "Coffee Break episode after every brew" : "Off"}
+				</Field>
+			)}
+		</>
+	)
+}
+
 // one line per source the topic would read, with the built-in sources a new topic's create will add
 function toTopicSourceLines({
 	topicDraft,
 	isNewTopicDraft,
 }: {
-	topicDraft: TopicDraft
+	topicDraft: ExistingTopicDraft
 	isNewTopicDraft: boolean
 }): string[] {
 	const defaultSourceLabels = new Map<string, string>(
