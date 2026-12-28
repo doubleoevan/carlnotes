@@ -9,7 +9,7 @@ import { profileResponse } from "./profilePage"
 import { profileQuery } from "./profiles"
 import { topicCardsPageQuery } from "./routeShapes"
 import { topicPostResponse } from "./topicPosts"
-import { topicGateResponse, topicResponse } from "./topics"
+import { topicAccessResponse, topicGateResponse, topicResponse } from "./topics"
 import { topicUpdatesResponse } from "./topicUpdates"
 
 // a profile's page read: the head, the profile, the first page of the week's news, null if the news read failed, and
@@ -45,6 +45,7 @@ export const topicPageRead = z.object({
 	head: pageHead,
 	topic: topicResponse.nullable(),
 	topicGate: topicGateResponse.nullable(),
+	inspectionRecovery: topicAccessResponse.shape.inspectionRecovery,
 	isTopicWidgetShown: z.boolean().optional(),
 })
 

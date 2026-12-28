@@ -5,7 +5,7 @@ import {
 	authorizedRepositoryColumns,
 	protectedModules,
 	protectedRepository,
-	reconnectPrivateRepositories,
+	reconnectInspectionRepositories,
 } from "@carlnotes/db/inspectionMetadata"
 import {
 	githubRepositoryGrants,
@@ -197,7 +197,7 @@ test("private claims stay private and a concurrent vote or a fresh digest cannot
 		// read the stored pause around each transaction
 		const readPaused = async (): Promise<typeof inspectionRepositories.$inferSelect | undefined> =>
 			(await db.select().from(inspectionRepositories).where(eq(inspectionRepositories.topicId, topicId)))[0]
-		await db.transaction((tx) => reconnectPrivateRepositories(tx, ownerId, [123]))
+		await db.transaction((tx) => reconnectInspectionRepositories(tx, ownerId, [123]))
 		expect((await readPaused())?.githubGrantId).toBeNull()
 		// change the pause reason
 		await db
@@ -205,13 +205,13 @@ test("private claims stay private and a concurrent vote or a fresh digest cannot
 			.set({ pauseReason: "unavailable", pausedAt: new Date() })
 			.where(eq(inspectionRepositories.topicId, topicId))
 		// check recovery against the new reason
-		await db.transaction((tx) => reconnectPrivateRepositories(tx, ownerId, [456]))
+		await db.transaction((tx) => reconnectInspectionRepositories(tx, ownerId, [456]))
 		expect((await readPaused())?.githubGrantId).toBeNull()
-		await db.transaction((tx) => reconnectPrivateRepositories(tx, ownerId, [123]))
+		await db.transaction((tx) => reconnectInspectionRepositories(tx, ownerId, [123]))
 		expect(await readPaused()).toMatchObject({
 			githubGrantId: grant?.id,
 			repositoryVisibility: "private",
-			pauseReason: "unavailable",
+			pauseReason: null,
 			githubOwner: "selected",
 			githubName: "repository",
 		})

@@ -1,3 +1,4 @@
+import { toInspectionRepositoryGrantFilter } from "@carlnotes/db/topicViewAccess"
 // one page of the topic feed's own or followed section, with the section's tags and the topics the chat picker names
 
 import type { CardsPagePosition } from "@carlnotes/contracts/cardPages"
@@ -53,7 +54,7 @@ export async function loadUserTopicSection({
 		db
 			.selectDistinct({ tag: sql<string>`unnest(${topics.tags})` })
 			.from(topics)
-			.where(sectionFilter),
+			.where(and(sectionFilter, toInspectionRepositoryGrantFilter())),
 		db
 			.select({
 				id: topics.id,

@@ -9,8 +9,8 @@ A README can show a public inspection’s current score and link readers back to
 
 The site SHALL serve a flat SVG at `/badge/<topicId>.svg` with the orange login mug and white inspection kind on dark
 gray on the left, the overall report percentage on the right, and `Cache-Control: max-age=300`, for a Topic of any
-visibility while its repository grant is valid. The badge SHALL use the report card’s formatting and color rules. The
-badge SHALL never say that a report is partial: it shows the score alone, or the open issue count if no area is graded.
+visibility while the App has access or the repository remains public. The badge SHALL follow the report card’s
+formatting and colors. It SHALL show only the score, or the open issue count if no area is graded, with no partial label.
 
 #### Scenario: Public inspection with a score
 - **WHEN** a reader requests a performance, quality, upgrades or security badge after a successful inspection
@@ -27,8 +27,13 @@ badge SHALL never say that a report is partial: it shows the score alone, or the
 - **THEN** the badge shows `pending` in gray
 
 #### Scenario: Unavailable badge
-- **WHEN** the Topic is missing, its repository grant is revoked, or it is outside the four supported kinds
+- **WHEN** the Topic is missing, its repository is inaccessible, or it is outside the four supported kinds
 - **THEN** the response is identical to a missing Topic’s response
+
+#### Scenario: Public repository loses its installation
+
+- **WHEN** a public repository moves, awaits public verification or loses the App by choice
+- **THEN** the existing badge still returns the same result for every Topic visibility
 
 #### Scenario: A partial report with a score
 - **WHEN** the latest report finished five of seven areas with a score of 91%

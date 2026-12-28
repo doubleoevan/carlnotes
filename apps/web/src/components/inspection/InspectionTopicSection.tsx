@@ -141,6 +141,7 @@ export const INSPECTION_REPOSITORY_ACTIONS_ELEMENTS: InspectionRepositoryActions
 			{label}
 		</Button>
 	),
+	connectGithub: NEW_INSPECTION_DIALOG_ELEMENTS.connectGithub,
 	Line: NEW_INSPECTION_DIALOG_ELEMENTS.Line,
 }
 

@@ -1,6 +1,7 @@
 import { authClient } from "@carlnotes/client/authClient"
 import { sendTopicHomeOrder, sendTopicSubscription, type TopicGate } from "@carlnotes/client/topicClient"
 import { isAdminRole } from "@carlnotes/contracts/enums"
+import { InspectionRecovery } from "@carlnotes/core/components/InspectionRecovery"
 import { InspectionRepositoryLine } from "@carlnotes/core/components/InspectionRepositoryLine"
 import { PodcastEpisodeRemovalProvider } from "@carlnotes/core/components/PodcastEpisodeRemovalProvider"
 import { useInspectionStatusPoll } from "@carlnotes/core/hooks/useInspectionStatusPoll"
@@ -23,7 +24,10 @@ import { toast } from "sonner"
 import { CoffeeLoading } from "@/components/branding/CoffeeLoading"
 import { INSPECTION_REPOSITORY_LINE_ELEMENTS } from "@/components/inspection/InspectionRepositoryLine"
 import { InspectionStartButton } from "@/components/inspection/InspectionStartButton"
-import { InspectionTopicSection } from "@/components/inspection/InspectionTopicSection"
+import {
+	INSPECTION_REPOSITORY_ACTIONS_ELEMENTS,
+	InspectionTopicSection,
+} from "@/components/inspection/InspectionTopicSection"
 import { PodcastEpisodePlayer } from "@/components/podcast/PodcastEpisodePlayer"
 import { TopicVideoSection } from "@/components/podcast/TopicVideoSection"
 import { toSignupNavigation } from "@/components/session/signupPrompts"
@@ -264,6 +268,7 @@ export function TopicPage() {
 			{/* the loading skeleton or line, the not-found or not visible line, or the hydrating topic sections */}
 			{!topic && (
 				<TopicPagePlaceholder
+					onReload={handleSaveTopic}
 					isLoading={topic === undefined}
 					topicGate={topicGate}
 					isSignedIn={Boolean(session)}
@@ -381,12 +386,14 @@ export function TopicPage() {
 // what shows in place of the topic. an inspection Topic's page loads under the loading line, because the skeleton
 // draws a scan Topic's cards
 function TopicPagePlaceholder({
+	onReload,
 	isLoading,
 	topicGate,
 	isSignedIn,
 	topicId,
 	topicSlug,
 }: {
+	onReload: () => Promise<void>
 	isLoading: boolean
 	topicGate: TopicGate | null
 	isSignedIn: boolean
@@ -399,6 +406,21 @@ function TopicPagePlaceholder({
 	if (!topicGate) {
 		return <p className="text-muted-foreground mt-6 text-sm">{TOPIC_NOT_FOUND_LINE}</p>
 	}
+	if (topicGate?.inspectionRecovery) {
+		return (
+			<section className="flex flex-col gap-3 py-4">
+				<h1 className="font-semibold text-lg">{topicGate.topicName}</h1>
+				<InspectionRecovery
+					key={topicId}
+					topicId={topicId}
+					{...topicGate.inspectionRecovery}
+					onReload={onReload}
+					elements={INSPECTION_REPOSITORY_ACTIONS_ELEMENTS}
+				/>
+			</section>
+		)
+	}
+
 	// the page's skeleton behind the notice, titled with an invite topic's name
 	return (
 		<>

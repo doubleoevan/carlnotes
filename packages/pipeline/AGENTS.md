@@ -935,8 +935,11 @@ repository by GitHub's id and returns `unavailable` for not found or not public 
 `readInspectionRepositoryPauseReason` measures what fits and can clear a historical size pause.
 `pauseInspectionRepository` sets the pause only on a row not already paused for that reason, so one pause sends one notice
 through `sendInspectionRepositoryNotice`, which the schedule's budget notice shares, under a key that names the pause. At `unavailable` it makes the Topic
-private through `refreshChangedTopic` and deletes the repository's snapshots. `checkInspectionRepositoryPause` is Check
-again: it clears a pause that no longer holds and sets the one that holds now.
+private through `refreshChangedTopic`. A private grant loss removes the affected Topic's snapshots. Confirmed
+repository privacy changes clear the entire repository prefix. `inspections/checkInspectionRepositoryPause.ts` runs Check again, restores saved visibility for public repositories
+and skips missed schedule slots. `inspections/revokedRepositories.ts` checks previously public repositories by GitHub ID
+without the App. It follows transfers and stops new work when the owner removes access. It skips the public check
+for repositories stored as private and for signed events that confirm deletion or a switch to private.
 `inspections/repositoryReaderTestFixtures.ts` holds the repository fixtures the inspection tests share.
 Only a repository public at the Inspection and still public at delivery gets a detailed email.
 `toRestrictedInspectionEmailProps` keeps the selected titles, Topic link and the episode's cover, title and link.

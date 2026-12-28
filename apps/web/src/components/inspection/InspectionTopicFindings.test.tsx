@@ -5,6 +5,7 @@ import {
 	InspectionReadmeBadge,
 	type InspectionReadmeBadgeElements,
 } from "@carlnotes/core/components/InspectionReadmeBadge"
+import { InspectionRecovery } from "@carlnotes/core/components/InspectionRecovery"
 import {
 	INSPECTION_REPORT_CARD_STORY_READS,
 	INSPECTION_REPORT_CARD_STORY_TOPIC,
@@ -13,7 +14,11 @@ import { createMemoryHistory, createRootRoute, createRouter, RouterContextProvid
 import { act } from "react"
 import { renderWithRouter } from "@/components/chat/renderWithRouter"
 import { renderTestHook, waitForHook } from "@/lib/hookTestHarness"
-import { INSPECTION_README_BADGE_ELEMENTS, InspectionTopicFindings } from "./InspectionTopicSection"
+import {
+	INSPECTION_README_BADGE_ELEMENTS,
+	INSPECTION_REPOSITORY_ACTIONS_ELEMENTS,
+	InspectionTopicFindings,
+} from "./InspectionTopicSection"
 
 // The same feed row must work before and after the visibility observer runs.
 const INSPECTION_FEED_TOPIC = {
@@ -120,5 +125,76 @@ test("a mounted badge replaces pending with the refreshed report and stays visib
 		)
 	} finally {
 		await view.close()
+	}
+})
+
+test("the recovery controls explain an access change without mounting a report", async () => {
+	for (const [recoveryReason, expectedMessage] of [
+		["moved", "repository moved"],
+		["removed", "access was removed"],
+		["lost", "private repository"],
+		["private", "became private"],
+		["deleted", "was deleted"],
+		["unavailable", "couldn’t find"],
+	] as const) {
+		const recoveryHtml = await renderWithRouter(
+			<InspectionRecovery
+				topicId="fixture"
+				elements={INSPECTION_REPOSITORY_ACTIONS_ELEMENTS}
+				reason={recoveryReason}
+				canCheck={recoveryReason === "unavailable"}
+			/>,
+		)
+		expect(recoveryHtml).toContain(expectedMessage)
+		expect(recoveryHtml).toContain("Connect GitHub")
+		expect(recoveryHtml.includes("Check again")).toBe(recoveryReason === "unavailable")
+		expect(recoveryHtml).not.toContain("Report")
+	}
+})
+
+test("Connect GitHub invokes the adapter while Check again reloads the recovered page", async () => {
+	let hasRequestedConnection = false
+	let hasReloadedTopic = false
+	const requestUrls: string[] = []
+	const originalFetch = globalThis.fetch
+	configureApiClient({ apiBaseUrl: "", showError: () => {} })
+	globalThis.fetch = (async (input: RequestInfo | URL) => {
+		requestUrls.push(String(input))
+		return Response.json({ pauseReason: null })
+	}) as typeof fetch
+	try {
+		const recoveryElements = {
+			...INSPECTION_REPOSITORY_ACTIONS_ELEMENTS,
+			connectGithub: async (): Promise<void> => {
+				hasRequestedConnection = true
+			},
+		}
+		const recoveryView = await renderTestHook(
+			() => null,
+			() => (
+				<InspectionRecovery
+					topicId="fixture"
+					reason="unavailable"
+					canCheck
+					elements={recoveryElements}
+					onReload={() => {
+						hasReloadedTopic = true
+					}}
+				/>
+			),
+		)
+		try {
+			const recoveryButtons = recoveryView.container.querySelectorAll("button")
+			expect(recoveryButtons).toHaveLength(2)
+			await act(async () => recoveryButtons[0]?.click())
+			expect(hasRequestedConnection).toBeTruthy()
+			await act(async () => recoveryButtons[1]?.click())
+			await waitForHook(() => hasReloadedTopic)
+			expect(requestUrls).toEqual(["/api/topics/fixture/repository/check"])
+		} finally {
+			await recoveryView.close()
+		}
+	} finally {
+		globalThis.fetch = originalFetch
 	}
 })

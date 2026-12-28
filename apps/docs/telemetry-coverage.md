@@ -517,7 +517,7 @@ This is one table for the feature author and reviewer. Its first four groups com
 | `PATCH /api/home-order` | +`home_order_changed` | API | section, applied count |
 | `PATCH /api/topics/:id/home-order` | +`topic_home_order_changed` | API | position |
 | `POST /api/github-app/connect` | +`github_app_connection_started` | API | outcome |
-| `POST /api/webhooks/github-app` | +`github_app_webhook_processed` | API | kind, count |
+| `POST /api/webhooks/github-app` | +`github_app_webhook_processed` | API | kind, count after the delivery commits. The sweep reports failed access checks and notices under `inspection` with a Topic id. Web and mobile reuse Connect GitHub and Check again. No repository names or paths enter events. |
 | `POST /api/inspection-provider` | +`inspection_provider_changed` | API | operation |
 | `POST /api/topics/:id/inspection-findings/:findingId/dismiss` | +`inspection_finding_dismissed` | API | kind, reason |
 | `POST /api/topics/:id/inspection-findings/:findingId/mark-fixed` | +`inspection_finding_marked_fixed` | API | kind |
@@ -747,7 +747,7 @@ This is one table for the feature author and reviewer. Its first four groups com
 | Temporal `previewInspectionReadWorkflow` | +`workflow_finished` | Workflow • estimate a large selection's read in an inspections slot | activity queue wait and duration |
 | scan-sweep • `*/15 * * * *` UTC | +`scheduled_job_finished` | Cron | started, skipped, failed |
 | Sweep • leases, spend cutoffs, queue checks, undispatched Scans, Reaper, pending Sources, scheduled Scans, Personal sources recovery | +`sweep_stage_finished` | Stage | dispatched, reaped, recovered, skipped |
-| Sweep • grant revocations, inventory refresh, resume, schedule Inspections and expire stored objects | +`sweep_stage_finished` +`inspection_requested` | Stage | started, unchanged, paused, expired |
+| Sweep • verify lost public grants by id, retry failed reads, resume, schedule Inspections and expire stored objects | +`sweep_stage_finished` +`inspection_requested` | Stage | started, unchanged, paused, expired |
 | Sweep • viewer and daily counts, expired sessions, expired recent updates video recordings, object deletions, Unchecked Images | +`sweep_stage_finished` | Stage | rows, retries, failures |
 | Sweep • report reminders, notifications emails, Dashboard builds, daily spend check and Firecrawl credit check | +`sweep_stage_finished` | Stage | eligible, accepted, refused |
 | reset-monthly-budgets • `5 0 * * *` UTC | +`scheduled_job_finished` | Cron | users reset, failures |

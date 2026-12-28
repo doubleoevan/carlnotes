@@ -1,5 +1,6 @@
-import { and, eq, inArray, isNotNull, isNull, ne, notExists, or, type SQL } from "drizzle-orm"
+import { and, eq, inArray, isNotNull, isNull, ne, not, notExists, or, type SQL } from "drizzle-orm"
 import { db } from "./index"
+import { toClosedRepositoryFilter } from "./inspectionMetadata"
 import { toConvertedPersonalSourcesFilter } from "./personalSourcesAuthority"
 import { loadUserAccess } from "./quotas"
 import { githubRepositoryGrants, inspectionRepositories } from "./schema/inspections"
@@ -13,7 +14,7 @@ export async function isInspectionAccessRevoked(topic: GatedTopic): Promise<bool
 	return !!unavailable
 }
 
-// Both the single read and the batched read reject missing or revoked grants.
+// Apply the same repository rules to direct reads, lists and scores.
 // biome-ignore lint/nursery/useExplicitReturnType: the caller composes this Drizzle subquery with notExists.
 function revokedInspectionQuery(topic?: GatedTopic) {
 	const grant = githubRepositoryGrants
@@ -33,7 +34,7 @@ function revokedInspectionQuery(topic?: GatedTopic) {
 			and(
 				eq(repository.topicId, topic?.id ?? topics.id),
 				or(
-					and(isNotNull(repository.githubGrantId), or(isNull(grant.id), isNotNull(grant.revokedAt))),
+					toClosedRepositoryFilter(),
 					and(
 						ne(repository.repositoryVisibility, "public"),
 						or(
@@ -53,6 +54,32 @@ function revokedInspectionQuery(topic?: GatedTopic) {
 /** Checks the repository grant independently of who may open the Topic. */
 export function toInspectionRepositoryGrantFilter(): SQL {
 	return notExists(revokedInspectionQuery())
+}
+
+/**
+ * Include recovery links only in the owner's own list, never in ordinary content queries.
+ */
+export function toTopicListingFilter(userId: string, isAdmin = false): SQL | undefined {
+	return or(toReadableTopicFilter(userId, isAdmin), and(eq(topics.ownerId, userId), isNotNull(topics.inspectionKind)))
+}
+
+/**
+ * Returns the Topic IDs whose owner cards must omit private content.
+ */
+export async function loadClosedInspectionTopicIds(
+	topicRows: Pick<typeof topics.$inferSelect, "id" | "inspectionKind">[],
+): Promise<Set<string>> {
+	// Check only the Inspections on this page.
+	const inspectionTopicIds = topicRows.filter((topicRow) => topicRow.inspectionKind).map((topicRow) => topicRow.id)
+	if (!inspectionTopicIds.length) {
+		return new Set()
+	}
+	// Find all closed Topics in one query.
+	const closedTopics = await db
+		.select({ id: topics.id })
+		.from(topics)
+		.where(and(inArray(topics.id, inspectionTopicIds), not(toInspectionRepositoryGrantFilter())))
+	return new Set(closedTopics.map((topicRow) => topicRow.id))
 }
 
 // Keep the current grant and private-source rules in the same query as the returned content.

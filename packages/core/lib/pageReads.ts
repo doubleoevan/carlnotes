@@ -12,6 +12,12 @@ export function toTopicPageResult(topicPageRead: TopicPageRead | null): TopicPag
 	if (topicPageRead?.topic) {
 		return { status: "visible", topic: topicPageRead.topic }
 	}
+	if (topicPageRead?.inspectionRecovery) {
+		return {
+			status: "gated",
+			topicGate: { topicName: topicPageRead.head.title, inspectionRecovery: topicPageRead.inspectionRecovery },
+		}
+	}
 	return toGatedOrMissing(topicPageRead?.topicGate ?? null)
 }
 
@@ -54,5 +60,10 @@ export function toSavedTopicCounts({
 function toGatedOrMissing(
 	topicGate: TopicGateResponse | null,
 ): { status: "gated"; topicGate: TopicGate } | { status: "missing" } {
-	return topicGate ? { status: "gated", topicGate: { topicName: topicGate.topicName } } : { status: "missing" }
+	return topicGate
+		? {
+				status: "gated",
+				topicGate: { topicName: topicGate.topicName },
+			}
+		: { status: "missing" }
 }

@@ -10,7 +10,8 @@ import type { TopicPostCard } from "@carlnotes/contracts/topicPosts"
 import { db } from "@carlnotes/db"
 import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
 import { topics } from "@carlnotes/db/schema/topics"
-import { eq, inArray } from "drizzle-orm"
+import { loadClosedInspectionTopicIds, toInspectionRepositoryGrantFilter } from "@carlnotes/db/topicViewAccess"
+import { and, eq, inArray } from "drizzle-orm"
 import { loadLatestPodcastEpisodeRowTopics, loadLatestPodcastEpisodeSummaries } from "../podcast/latestPodcastEpisodes"
 import {
 	type PodcastEpisodeRow,
@@ -37,6 +38,7 @@ export type PodcastEpisodeCardRow = {
 // what the topic cards read beside their rows: each topic's owner and team, the reactions, and each topic's latest
 // podcast episode that the user may listen to
 type TopicCardReads = {
+	closedTopicIds: Set<string>
 	topicOwners: Map<string, TopicOwner>
 	reactionSummaryByTarget: Map<string, ReactionSummary>
 	latestPodcastEpisodeByTopicId: Map<string, PodcastEpisodeSummary>
@@ -51,13 +53,20 @@ export async function toTopicCards(topicRows: TopicCardRow[], userId: string | n
 	}
 
 	// each topic's owner, team, reactions, and latest podcast episode the user may listen to, read together
-	const topicIds = topicRows.map((topicRow) => topicRow.id)
+	const closedTopicIds = await loadClosedInspectionTopicIds(topicRows)
+	const readableTopicRows = topicRows.filter((topicRow) => !closedTopicIds.has(topicRow.id))
+	const topicIds = readableTopicRows.map((topicRow) => topicRow.id)
 	const [topicOwners, reactionSummaryByTarget, latestPodcastEpisodeByTopicId] = await Promise.all([
 		loadTopicOwners(topicIds, userId),
 		loadReactionSummaries({ userId, targets: topicIds.map(toTopicTarget) }),
-		loadLatestPodcastEpisodeSummaries(topicRows, userId),
+		loadLatestPodcastEpisodeSummaries(readableTopicRows, userId),
 	])
-	return toTopicCardList(topicRows, { topicOwners, reactionSummaryByTarget, latestPodcastEpisodeByTopicId })
+	return toTopicCardList(topicRows, {
+		closedTopicIds,
+		topicOwners,
+		reactionSummaryByTarget,
+		latestPodcastEpisodeByTopicId,
+	})
 }
 
 /**
@@ -72,7 +81,11 @@ async function loadTopicCardRows(topicIds: string[]): Promise<TopicCardRow[]> {
 	if (topicIds.length === 0) {
 		return []
 	}
-	const topicRows = await db.select().from(topics).where(inArray(topics.id, topicIds))
+	// Recheck cached home ids against current repository access.
+	const topicRows = await db
+		.select()
+		.from(topics)
+		.where(and(inArray(topics.id, topicIds), toInspectionRepositoryGrantFilter()))
 	const topicRowById = new Map(topicRows.map((topicRow) => [topicRow.id, topicRow]))
 	return topicIds.flatMap((topicId) => topicRowById.get(topicId) ?? [])
 }
@@ -80,7 +93,7 @@ async function loadTopicCardRows(topicIds: string[]): Promise<TopicCardRow[]> {
 // the topics' cards in the rows' order, from what the cards read beside their rows
 function toTopicCardList(
 	topicRows: TopicCardRow[],
-	{ topicOwners, reactionSummaryByTarget, latestPodcastEpisodeByTopicId }: TopicCardReads,
+	{ closedTopicIds, topicOwners, reactionSummaryByTarget, latestPodcastEpisodeByTopicId }: TopicCardReads,
 ): TopicCard[] {
 	return topicRows.map((topicRow) => {
 		const reactionSummary = reactionSummaryByTarget.get(toSocialTargetKey(toTopicTarget(topicRow.id)))
@@ -88,8 +101,8 @@ function toTopicCardList(
 			id: topicRow.id,
 			name: topicRow.name,
 			path: toTopicPath(topicRow),
-			image: toTopicImageUrlsOrNull(topicRow.id, topicRow.imageHash),
-			tags: topicRow.tags,
+			image: closedTopicIds.has(topicRow.id) ? null : toTopicImageUrlsOrNull(topicRow.id, topicRow.imageHash),
+			tags: closedTopicIds.has(topicRow.id) ? [] : topicRow.tags,
 			inspectionKind: topicRow.inspectionKind,
 			owner: topicOwners.get(topicRow.id)?.owner ?? null,
 			teamLink: topicOwners.get(topicRow.id)?.team ?? null,
@@ -199,8 +212,11 @@ export async function loadHomeCards({
 	topicPostIds,
 	userId,
 }: LoadHomeCardsOptions): Promise<HomeCards> {
-	// the cards' rows, the topics' owners, and every card's reactions, which the ids already name, read together
-	const topicIds = [...new Set([...homeTopicIds, ...yourTopicRows.map((topicRow) => topicRow.id)])]
+	// Exclude a closed Topic even when a stale home id also names the owner's recovery card.
+	const closedTopicIds = await loadClosedInspectionTopicIds(yourTopicRows)
+	const readableTopicRows = yourTopicRows.filter((topicRow) => !closedTopicIds.has(topicRow.id))
+	const readableHomeTopicIds = homeTopicIds.filter((topicId) => !closedTopicIds.has(topicId))
+	const topicIds = [...new Set([...readableHomeTopicIds, ...readableTopicRows.map((topicRow) => topicRow.id)])]
 	const reactionTargets = [
 		...topicIds.map(toTopicTarget),
 		...podcastEpisodeIds.map((id) => ({ kind: "podcastEpisode" as const, id })),
@@ -208,7 +224,7 @@ export async function loadHomeCards({
 	]
 	const [homeTopicRows, podcastEpisodeCardRows, topicPostCardRows, topicOwners, reactionSummaryByTarget] =
 		await Promise.all([
-			loadTopicCardRows(homeTopicIds),
+			loadTopicCardRows(readableHomeTopicIds),
 			loadPodcastEpisodeCardRows(podcastEpisodeIds),
 			loadTopicPostCardRowsById(topicPostIds),
 			loadTopicOwners(topicIds, userId),
@@ -218,7 +234,7 @@ export async function loadHomeCards({
 	// each topic's latest podcast episode that the user may listen to, then one read of every podcast episode's chapter
 	// count and film, the latest ones first
 	const latestPodcastEpisodeRowTopics = await loadLatestPodcastEpisodeRowTopics(
-		[...homeTopicRows, ...yourTopicRows],
+		[...homeTopicRows, ...readableTopicRows],
 		userId,
 	)
 	const podcastEpisodeSummaries = await loadPodcastEpisodeSummaries([
@@ -234,7 +250,7 @@ export async function loadHomeCards({
 	)
 
 	// every card from its row and what the cards read
-	const topicCardReads = { topicOwners, reactionSummaryByTarget, latestPodcastEpisodeByTopicId }
+	const topicCardReads = { closedTopicIds, topicOwners, reactionSummaryByTarget, latestPodcastEpisodeByTopicId }
 	return {
 		homeTopics: toTopicCardList(homeTopicRows, topicCardReads),
 		yourTopicCards: toTopicCardList(yourTopicRows, topicCardReads),

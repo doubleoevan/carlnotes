@@ -1437,6 +1437,7 @@ nothing else.
 - **WHEN** the repository is transferred from `acme` to `globex`
 - **THEN** the Inspection Repository's GitHub owner is `globex`, and its Topic, its Inspection Findings, and its schedule
   are as they were
+- **AND** preserve visibility, reports, badges and snapshots. Use the plan schedule while push access is missing
 
 #### Scenario: A create from an old name
 
@@ -1479,8 +1480,7 @@ size-related pause. Notify the owner once per pause. A Fix Prompt SHALL never se
 ### Requirement: A private repository and a deleted one are both unavailable
 
 This requirement and its scenarios apply to the public URL path. A private repository and a deleted one both return not found to the reader's token. So the one pause reason
-`unavailable` SHALL cover both, and no pause reason SHALL be `private` or `deleted`. Customer copy for `unavailable`
-SHALL say that the repository "is private or was deleted".
+`unavailable` SHALL cover both, and no pause reason SHALL be `private` or `deleted`. Customer copy SHALL use the confirmed reason when available. Only a 404 without a confirmed cause may name both possibilities.
 
 #### Scenario: The repository is made private
 
@@ -1494,12 +1494,12 @@ SHALL say that the repository "is private or was deleted".
 
 #### Scenario: The copy names both
 
-- **WHEN** the Topic's page or the pause notice says why an Inspection Repository is paused as `unavailable`
+- **WHEN** the Topic's page or the pause notice has only a 404 and no confirmed cause
 - **THEN** it says that the repository "is private or was deleted"
 
 ### Requirement: An unavailable pause makes the Topic private and deletes the repository's snapshots
 
-At an `unavailable` pause the code is no longer public. So the Topic's visibility SHALL be set to private, a visibility
+An unavailable pause SHALL remember the prior visibility and set the Topic private, a visibility
 change SHALL be refused while that pause lasts, and that repository's snapshots SHALL be deleted. An `archived` or an
 `oversized` pause SHALL change neither.
 
@@ -1525,7 +1525,13 @@ change SHALL be refused while that pause lasts, and that repository's snapshots 
 
 - **GIVEN** a Topic that an `unavailable` pause made private
 - **WHEN** "Check again" clears the pause
-- **THEN** the Topic stays private until its owner changes the visibility, which is no longer refused
+- **THEN** restore the remembered visibility if the repository is public, never make a Security Topic public and keep a Topic private if there is no saved visibility
+
+#### Scenario: Owner recovery
+
+- **WHEN** a private repository loses its grant
+- **THEN** list the Topic for its owner and show only the name, reason and Connect GitHub on its page
+- **AND** deny all content reads, badges and other readers, including previous members
 
 ### Requirement: An Inspection whose pin finds a pause ends failed with nothing spent
 
@@ -1552,7 +1558,7 @@ a failure reason that names the pause. If the sweep's own commit read sets the p
 
 A paused Inspection Repository SHALL never be scheduled, and a manual start SHALL be refused as paused while it is paused.
 Neither SHALL read the repository, write an `inspections` row, or charge anything. A Fix Prompt of one of its
-findings SHALL still show, because it reads no repository.
+findings SHALL still show only if the repository is readable.
 
 #### Scenario: A paused Inspection Repository is not scheduled
 
@@ -1568,7 +1574,7 @@ findings SHALL still show, because it reads no repository.
 
 #### Scenario: A Fix Prompt while paused
 
-- **GIVEN** an Inspection Repository paused with the reason `unavailable`
+- **GIVEN** an Inspection Repository paused with a still public repository
 - **WHEN** a member opens the Fix Prompt of one of its `open` findings
 - **THEN** the Fix Prompt shows, and GitHub is asked nothing
 
@@ -1580,7 +1586,8 @@ Check again SHALL let editors clear a resolved pause. Re-evaluate existing overs
 
 - **GIVEN** an Inspection Repository paused as `unavailable` whose repository is public again
 - **WHEN** an editor asks to "Check again"
-- **THEN** the pause is cleared, and the Topic is scheduled again by the 30 day rule
+- **THEN** clear the pause and use the first eligible scheduled time strictly after recovery
+- **AND** skip missed slots and retain a separate owner schedule pause on both Check again and reconnect
 
 #### Scenario: The reason still holds
 
@@ -1790,8 +1797,8 @@ SHALL tell a user that a pause is on.
 The page SHALL offer an "Inspect" button at its top right, in both apps, to a user who passes `inspection:start`. A
 press SHALL start a manual Inspection with the saved workspaces, with no dialog. While an Inspection runs the button's
 place SHALL read "Carl is Inspecting…", with a pause icon, "Stop this inspection", for that user. No MCP tool SHALL
-start an Inspection of an existing Topic. For a paused Inspection Repository the page SHALL say why to editors, with "Check
-again".
+start an Inspection of an existing Topic. The page SHALL explain the pause and offer Check again if readable
+or Connect GitHub if access was lost.
 
 #### Scenario: A user who passes the gate sees Inspect
 
@@ -1819,7 +1826,7 @@ again".
 
 - **GIVEN** an Inspection Repository paused as `unavailable`
 - **WHEN** an editor opens the page
-- **THEN** it says that the repository "is private or was deleted" and offers "Check again"
+- **THEN** it names the known reason and offers the permitted recovery action
 
 #### Scenario: A refused manual start says why
 
@@ -3600,8 +3607,8 @@ admin. A request to save On push for such an owner SHALL save the weekly or mont
 
 #### Scenario: A saved push loses the GitHub App
 
-- **GIVEN** a Tech Stack Topic saved On push whose GitHub App installation is removed
-- **THEN** it runs weekly on its scheduled day and time
+- **GIVEN** a Tech Stack Topic saved On push whose public repository moves outside the installation
+- **THEN** it runs on the weekly or monthly schedule the owner’s current plan allows until the owner reconnects
 
 ### Requirement: A push starts at most one Inspection a Topic a day
 

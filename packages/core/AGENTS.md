@@ -560,7 +560,8 @@ live widget from each app's `Preview` element over a Theme row over the HTML, Em
 `InspectionRepositoryLine`, the "Health Code Inspection" label over GitHub's icon from each app's `HostIcon`, the
 repository, the count of its picked workspaces, and its commit, in three parts that wrap from the left one at a time,
 which the headers and the info popup show over the byline and reactions, the podcast episode header at its own commit
-and workspaces, `InspectionRepositoryActions` under it with Check again and the pause and failure lines, and
+and workspaces, `InspectionRepositoryActions` under it with Check again and the pause and failure lines,
+`InspectionRecovery` for the owner's Connect GitHub action and the reason access changed, and
 `InspectionFindingsList`, the findings with the status menu's Filter button and the counts beside it, ten rows to a
 numbered page with each app's `Pagination` under the card as the Inspection log's, Mark fixed, Dismiss, Restore, and the
 app's Fix Prompt panel. Its copy says issue where the code says finding. `InspectionFindingInfo` is a finding's popup,

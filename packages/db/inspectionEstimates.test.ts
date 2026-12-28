@@ -17,8 +17,8 @@ beforeEach(() => {
 create table billing_subscriptions(user_id text,inspection_payer text);
  insert into users(id,plan) values ('owner','enterprise');
  create table topic_repositories (topic_id text, owner_id text, inspection_kind text, inspectable_bytes integer,
-			paused_at text, inspection_model text default 'anthropicPremium', scheduled_frequency text, scheduled_week_of_month text,github_grant_id text, github_repository_id integer default 1, repository_priority integer);
-		create table topics (id text, scheduled_time text, scheduled_day_of_week text, scheduled_time_zone text default 'UTC');
+			paused_at text, inspection_model text default 'anthropicPremium', scheduled_frequency text, scheduled_week_of_month text,github_grant_id text, github_repository_id integer default 1, repository_priority integer, access_change text, schedule_resumed_at text);
+		create table topics (id text, scheduled_time text, scheduled_day_of_week text, scheduled_time_zone text default 'UTC', schedule_paused_at text);
 		create table schedule_changes (topic_id text, kind text, scheduled_slot_date text, moved_to text);
 		create table inspections (id text, topic_id text, trigger text, status text, started_at text, cost numeric,
 			inspectable_bytes integer,read_mode text default 'full',inspection_kind text default 'performance',customer_model_cents integer default 0, resumed_from text,

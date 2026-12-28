@@ -11,6 +11,7 @@ import { PLANS } from "@carlnotes/contracts/plans"
 import { defaultInspectionModel } from "@carlnotes/server/inspectionSettings"
 import { and, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm"
 import { type DbHandle, db } from "./index"
+import { isInspectionBlocked } from "./inspectionMetadata"
 import { loadScheduleChanges } from "./scheduleChanges"
 import { billingSubscriptions } from "./schema/billing"
 import { inspectionModelCalls, inspectionRepositories, inspections } from "./schema/inspections"
@@ -97,6 +98,9 @@ export async function loadScheduledInspectionCentsLeft(userId: string, now: Date
 			inspectionPayer: billingSubscriptions.inspectionPayer,
 			githubGrantId: inspectionRepositories.githubGrantId,
 			scheduledFrequency: inspectionRepositories.scheduledFrequency,
+			accessChange: inspectionRepositories.accessChange,
+			scheduleResumedAt: inspectionRepositories.scheduleResumedAt,
+			schedulePausedAt: topics.schedulePausedAt,
 		})
 		.from(inspectionRepositories)
 		.innerJoin(users, eq(users.id, inspectionRepositories.ownerId))
@@ -108,8 +112,10 @@ export async function loadScheduledInspectionCentsLeft(userId: string, now: Date
 	// including paused ones, and set aside funds only for the same active choices the sweep admits.
 	const repositories = [...new Map(ownedTopics.map(({ id, priority }) => [id, { id, priority, name: "" }])).values()]
 	const estimatedTopics = ownedTopics.filter(
-		({ pausedAt, role, plan, id }) =>
-			!pausedAt && (role === "admin" || isActiveRepository({ repositories, limit: PLANS[plan].repositoryLimit }, id)),
+		(row) =>
+			!row.schedulePausedAt &&
+			!isInspectionBlocked(row) &&
+			(row.role === "admin" || isActiveRepository({ repositories, limit: PLANS[row.plan].repositoryLimit }, row.id)),
 	)
 	if (estimatedTopics.length === 0) {
 		return 0
@@ -123,6 +129,7 @@ export async function loadScheduledInspectionCentsLeft(userId: string, now: Date
 		const scheduledInspectionCount = toScheduledInspectionCount({
 			inspectionKind: estimatedTopic.inspectionKind,
 			schedule: estimatedTopic,
+			scheduleResumedAt: estimatedTopic.scheduleResumedAt,
 			scheduleChanges: scheduleChangesByTopicId.get(estimatedTopic.topicId) ?? [],
 			plan: estimatedTopic.plan,
 			hasInstallation: !!estimatedTopic.githubGrantId,

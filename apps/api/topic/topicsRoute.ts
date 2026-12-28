@@ -196,7 +196,7 @@ export const topicsRoute = new Hono<AppEnv>()
 			areInvitesDeferred: Boolean(paged),
 		})
 		// the initial page read and subsequent polls have the same attachment access
-		if (hasAttachmentContext(topicPageRead?.topic)) {
+		if (topicPageRead?.inspectionRecovery || hasAttachmentContext(topicPageRead?.topic)) {
 			context.header("Cache-Control", PRIVATE_NO_STORE_CACHE_CONTROL)
 		}
 		return topicPageRead ? context.json(topicPageRead) : context.json({ error: "not found" }, 404)
@@ -321,7 +321,10 @@ export const topicsRoute = new Hono<AppEnv>()
 
 // respond 403 with the gate of an invite topic, or 404 for a private or missing topic
 async function toHiddenTopicResponse(context: Context<AppEnv>, topicId: string): Promise<Response> {
-	const topicGateResponse = await loadTopicGateResponse(topicId)
+	const topicGateResponse = await loadTopicGateResponse(topicId, currentUser(context))
+	if (topicGateResponse?.inspectionRecovery) {
+		context.header("Cache-Control", PRIVATE_NO_STORE_CACHE_CONTROL)
+	}
 	return topicGateResponse ? context.json(topicGateResponse, 403) : context.json({ error: "not found" }, 404)
 }
 

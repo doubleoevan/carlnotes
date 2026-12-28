@@ -1,6 +1,4 @@
-// the inspection notice: one email to an inspection Topic's owner that its repository was paused as archived, as
-// unavailable, or as over the size limit, or that a scheduled Health Code Inspection was skipped for budget. it names
-// the repository, links the Topic's page, and has no unsubscribe link
+// Explain GitHub access changes, pauses and skipped Inspections to the owner.
 
 import type { InspectionProviderPause } from "@carlnotes/contracts/inspectionProviders"
 import {
@@ -13,11 +11,11 @@ import { render } from "@react-email/render"
 import type { CSSProperties, ReactElement } from "react"
 import { bodyLargeText, EmailFooter, EmailIntro, EmailShell, LinkOrText, summaryLink } from "./emailShell"
 
-// what a notice reports: an archived or an unavailable repository, picked modules or a whole repository over the size
-// limit with its measured size, or a scheduled Health Code Inspection skipped for the owner's monthly budget
+// Keep size and provider details specific to the notice that needs them.
 export type InspectionNotice =
 	| { noticeKind: Exclude<InspectionPauseReason, "oversized"> }
 	| { noticeKind: "oversized"; hasModulePaths: boolean; inspectableBytes: number }
+	| { noticeKind: "moved" | "removed" | "lost" | "private" | "deleted" }
 	| { noticeKind: "budgetSkipped" }
 	| { noticeKind: "fullRead" }
 	| { noticeKind: "providerPaused"; reason: InspectionProviderPause; platform?: boolean }
@@ -48,7 +46,7 @@ export default function InspectionNoticeEmail(props: InspectionNoticeEmailProps)
 
 			{/* no unsubscribe link. this email reports on a Topic the owner runs */}
 			<EmailFooter>
-				{props.notice.noticeKind === "providerPaused"
+				{["providerPaused", "lost", "private", "deleted", "removed"].includes(props.notice.noticeKind)
 					? "You're receiving this because you own this Health Code Inspection on CarlNotes."
 					: `You're receiving this because you own the Health Code Inspection of ${toRepositoryName(props)} on CarlNotes.`}
 			</EmailFooter>
@@ -79,10 +77,16 @@ export function renderInspectionNoticeEmailText(props: InspectionNoticeEmailProp
 }
 
 /**
- * Returns the notice's subject, which names Health Code Inspection and the repository as `owner/name`.
+ * Name public repositories only when the notice needs their identity.
  */
 export function toInspectionNoticeSubject(props: InspectionNoticeEmailProps): string {
 	const repositoryName = toRepositoryName(props)
+	if (props.notice.noticeKind === "moved") {
+		return "Reconnect GitHub to start Inspections on push"
+	}
+	if (["removed", "lost", "private", "deleted"].includes(props.notice.noticeKind)) {
+		return "Health Code Inspections paused"
+	}
 	if (props.notice.noticeKind === "providerPaused") {
 		return "Health Code paused your inspection"
 	}
@@ -96,6 +100,9 @@ export function toInspectionNoticeSubject(props: InspectionNoticeEmailProps): st
 
 // the heading over the body
 function toHeading(notice: InspectionNotice): string {
+	if (notice.noticeKind === "moved") {
+		return "Your repository moved"
+	}
 	if (notice.noticeKind === "providerPaused") {
 		return notice.platform ? "Carl is waiting for the model provider" : "Check your model connection"
 	}
@@ -115,6 +122,16 @@ function toNoticeText(props: InspectionNoticeEmailProps): string {
 				return "Carl saved the report so far and will retry automatically. You don’t need to change anything."
 			}
 			return `${providerPauseText[notice.reason]} Carl saved your progress. Check your connection in Account to resume with your own model.`
+		case "moved":
+			return `${repositoryName} moved on GitHub. Choose Connect GitHub to start Inspections on push again. Until then, Carl uses your plan’s schedule unless you paused it.`
+		case "removed":
+			return "GitHub App access was removed. Carl won’t start new Inspections until you choose Connect GitHub. Your existing reports are still available."
+		case "lost":
+			return "GitHub App access was removed from this private repository. Choose Connect GitHub to restore access."
+		case "private":
+			return "The repository became private. Carl made the Topic private and paused Inspections. Choose Connect GitHub to restore access."
+		case "deleted":
+			return "GitHub reported that the repository was deleted. Carl made the Topic private and paused Inspections."
 		case "archived":
 			return `${repositoryName} was archived on GitHub, so Carl paused its Health Code Inspections. Once the repository is unarchived, open the Health Code Inspection and choose Check again.`
 		case "unavailable":

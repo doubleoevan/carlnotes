@@ -1723,6 +1723,13 @@
       "when": 1798175108326,
       "tag": "0245_pin_inspection_reader_and_default_opus",
       "breakpoints": true
+    },
+    {
+      "idx": 246,
+      "version": "7",
+      "when": 1798428989210,
+      "tag": "0246_preserve_inspection_access",
+      "breakpoints": true
     }
   ]
 }

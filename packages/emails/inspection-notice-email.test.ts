@@ -165,3 +165,28 @@ test("a notice is sent under its delivery id, on the shared slot, with no unsubs
 	expect(requestBody.subject).toBe("Health Code Inspection paused for acme/shop")
 	expect(requestBody.headers).toBeUndefined()
 })
+
+test("repository notices name the confirmed cause and distinguish a move from a pause", async () => {
+	for (const [noticeKind, expectedReason] of [
+		["moved", "moved on GitHub"],
+		["removed", "access was removed"],
+		["private", "became private"],
+		["deleted", "was deleted"],
+		["lost", "private repository"],
+	] as const) {
+		// Inspect both versions without contacting a mail service.
+		const noticeProps = toNoticeProps({ noticeKind })
+		const noticeText = await renderInspectionNoticeEmailText(noticeProps)
+		expect(noticeText).toContain(expectedReason)
+		expect(await renderInspectionNoticeEmail(noticeProps)).toContain(expectedReason)
+		expect(noticeText).not.toContain("is private or was deleted")
+
+		// Preserve public details only for a move.
+		if (noticeKind === "moved") {
+			expect(toInspectionNoticeSubject(noticeProps)).not.toContain("paused")
+			expect(noticeText).toContain("Connect GitHub")
+		} else {
+			expect(noticeText + toInspectionNoticeSubject(noticeProps)).not.toContain("acme/shop")
+		}
+	}
+})

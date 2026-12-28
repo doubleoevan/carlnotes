@@ -22,7 +22,7 @@ Inspection's email; it imports
     paths and code. The public email shows the counts and up to five findings. Each finding links to its Fix
     Prompt when available, with a permalink as the fallback. Both versions include an unsubscribe link.
     `@carlnotes/pipeline/inspections/inspectionEmailContent` prepares the content.
-  - `inspection-notice-email.tsx` tells the owner about repository pauses, a provider interruption, a refused
+  - `inspection-notice-email.tsx` tells the owner when a move needs Connect GitHub to resume push starts, when access was removed, when a repository became private or was deleted, about other pauses, a provider interruption, a refused
     spending reservation or a switch to a full read. A provider notice keeps the repository name out of the
     subject. `sendInspectionNoticeEmail` sends each notice under a stable delivery ID, independent of the
     Subscription's email setting.

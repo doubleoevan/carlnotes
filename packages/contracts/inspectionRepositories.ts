@@ -21,6 +21,7 @@ export const inspectionReadFields = {
 	isProviderPaused: z.boolean().optional(),
 }
 export const inspectionRepositoryLine = z.object({
+	accessChange: z.enum(["moved", "removed"]).optional(),
 	isVisibilityLocked: z.boolean().optional(),
 	isPrivateRepository: z.boolean().optional(),
 	...inspectionReadFields,

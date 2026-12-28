@@ -12,7 +12,8 @@ import {
 import { db } from "@carlnotes/db"
 import { authorizedRepositoryColumns } from "@carlnotes/db/inspectionMetadata"
 import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
-import { checkInspectionRepositoryPause } from "@carlnotes/pipeline/inspections/inspectionRepositoryPause"
+import { checkInspectionRepositoryPause } from "@carlnotes/pipeline/inspections/checkInspectionRepositoryPause"
+import { createGitHubRepositoryReader } from "@carlnotes/pipeline/inspections/githubRepositoryReader"
 import { inspectionRepositoryReader } from "@carlnotes/pipeline/inspections/installedRepositoryReader"
 import { defaultInspectionModel } from "@carlnotes/server/inspectionSettings"
 import { reportError } from "@carlnotes/server/monitoring"
@@ -23,6 +24,7 @@ import { isAllowed } from "../authorization"
 import { type AppEnv, currentUser } from "../currentUser"
 import { toolCallerRateLimiter } from "../rateLimit"
 import { loadViewableTopic } from "../topic/accessibleFindings"
+import { loadTopicGateResponse } from "../topic/helpers"
 import {
 	type InspectionRepositoryModulesRefused,
 	type PickedInspectionRepository,
@@ -105,16 +107,21 @@ export const inspectionRepositoryRoute = new Hono<AppEnv>()
 		},
 	)
 	.post("/topics/:id/repository/check", toolCallerRateLimiter, async (context) => {
-		// the editor's Inspection Repository, or the response that turns the request away
-		const editable = await loadEditableInspectionRepository(context)
-		if (editable instanceof Response) {
-			return editable
+		// Permit a public recheck from the owner's recovery page without opening the report.
+		const topicId = context.req.param("id")
+		const editableRepository = await loadEditableInspectionRepository(context)
+		const topicGate =
+			editableRepository instanceof Response ? await loadTopicGateResponse(topicId, currentUser(context)) : null
+		if (editableRepository instanceof Response && !topicGate?.inspectionRecovery?.canCheck) {
+			return editableRepository
 		}
 
-		// the check, which clears a pause that no longer holds
-		const { topicId } = editable
+		// Keep private origins on the installed reader.
 		const pauseReason = await readGitHub(context, topicId, async () =>
-			checkInspectionRepositoryPause({ topicId, reader: await inspectionRepositoryReader(editable.topicId) }),
+			checkInspectionRepositoryPause({
+				topicId,
+				reader: topicGate ? createGitHubRepositoryReader() : await inspectionRepositoryReader(topicId),
+			}),
 		)
 		if (pauseReason instanceof Response) {
 			return pauseReason

@@ -172,6 +172,7 @@ async function admitScheduledInspection(
 		...(quote ? { quote } : {}),
 		topicId,
 		trigger: "scheduled",
+		scheduleResumedAt: inspectionRepository.scheduleResumedAt ?? null,
 		startedByUserId: null,
 		reader: selectedReader,
 	})

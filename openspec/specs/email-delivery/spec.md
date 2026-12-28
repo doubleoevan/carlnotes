@@ -222,7 +222,17 @@ inspection email for it.
 
 ### Requirement: Three notices to an inspection Topic's owner share one template
 
-Send owner-only inspection notices through the shared template. Explain archived or unavailable repositories, an unreadable archive, or a scheduled budget skip. For legacy oversized notices offer to inspect what fits. An eligible selection exceeding the size limit alone SHALL NOT trigger a pause notice.
+Send owner-only inspection notices through the shared template. Explain transfers, removed access, archived or unavailable repositories, an unreadable archive, or a scheduled budget skip. For legacy oversized notices offer to inspect what fits. An eligible selection exceeding the size limit alone SHALL NOT trigger a pause notice.
+
+#### Scenario: A move affects push scheduling
+
+- **WHEN** a public move takes an On push Topic outside its installation
+- **THEN** send one notice explaining Connect GitHub and the plan schedule, never a pause notice
+
+#### Scenario: A known loss
+
+- **WHEN** the owner removes access, makes the repository private or deletes it
+- **THEN** name the confirmed reason without sharing private details. Mention both private and deleted only when GitHub returns a 404 without saying which happened.
 
 #### Scenario: An archived repository's notice names the reason
 
@@ -276,13 +286,13 @@ Send owner-only inspection notices through the shared template. Explain archived
 
 ### Requirement: An inspection notice names the repository, links the Topic's page, and has no unsubscribe link
 
-Each inspection notice SHALL name the repository and link the Topic's page. It SHALL have no unsubscribe link and no
+Each inspection notice SHALL name a public repository or use a generic label for private code and link the Topic's page. It SHALL have no unsubscribe link and no
 `List-Unsubscribe` header. It SHALL be sent to the owner whether the owner's Subscription has the Topic's email on or
-off, because it reports that the Topic's inspections have stopped or were skipped.
+off, because it reports that the Topic's inspections have changed, stopped or were skipped.
 
 #### Scenario: A notice names the repository and links the Topic's page
 
-- **WHEN** the owner reads any of the three notices
+- **WHEN** the owner reads a public repository notice
 - **THEN** it names the repository as `owner/name`, and its one link opens the inspection Topic's page
 
 #### Scenario: A notice has no unsubscribe link

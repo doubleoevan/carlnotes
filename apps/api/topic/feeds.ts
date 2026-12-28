@@ -1,4 +1,8 @@
-import { toReadableTopicFilter } from "@carlnotes/db/topicViewAccess"
+import {
+	loadClosedInspectionTopicIds,
+	toReadableTopicFilter,
+	toTopicListingFilter,
+} from "@carlnotes/db/topicViewAccess"
 // the topic feed logic for the homepage route. it batches every topic's data in one pass and builds each feed in memory
 
 import type { TopicFinding } from "@carlnotes/contracts/findings"
@@ -139,7 +143,7 @@ function toUserTopicSectionFilter(userId: string, section: "yours" | "subscribed
 		section === "yours"
 			? eq(topics.ownerId, userId)
 			: and(ne(topics.ownerId, userId), inArray(topics.id, activeSubscriptionTopicIdQuery(userId)))
-	return and(membership, toReadableTopicFilter(userId))
+	return and(membership, section === "yours" ? toTopicListingFilter(userId) : toReadableTopicFilter(userId))
 }
 
 /**
@@ -179,17 +183,21 @@ export async function buildTopicFeeds(
 	// fetch every loaded topic's feed data in one batch keyed by topic id, then build each feed in memory
 	const { topicRows: ownersTopics, ...ownedPage } = ownedSection
 	const { topicRows: subscribedTopics, ...subscribedPage } = subscribedSection
-	const combinedTopics = [...ownersTopics, ...subscribedTopics, ...homeTopics, ...popularTopics]
+	const closedTopicIds = await loadClosedInspectionTopicIds(ownersTopics)
+	const readableOwnerTopics = ownersTopics.filter((topic) => !closedTopicIds.has(topic.id))
+	const combinedTopics = [...readableOwnerTopics, ...subscribedTopics, ...homeTopics, ...popularTopics]
 	const [topicFeedData, privateNames] = await Promise.all([
 		traceRequestStage("topic_feed.data", () => loadTopicFeedData(combinedTopics, userId)),
-		loadPrivateInspectionNames(ownersTopics),
+		loadPrivateInspectionNames(readableOwnerTopics),
 	])
 
 	// build each section's feeds from the batched data
 	const toTopicFeeds = (sectionTopics: (typeof topics.$inferSelect)[]): TopicFeed[] =>
 		sectionTopics.map((topic) => {
-			const feed = buildTopicFeed(topic, userId, includeConsumedResources, topicFeedData)
-			return { ...feed, name: privateNames.get(topic.id) ?? feed.name }
+			// Hide private fields and related content on the owner's recovery card.
+			const feedTopic = closedTopicIds.has(topic.id) ? { ...topic, prompt: "", tags: [], imageHash: null } : topic
+			const topicFeed = buildTopicFeed(feedTopic, userId, includeConsumedResources, topicFeedData)
+			return { ...topicFeed, name: privateNames.get(topic.id) ?? topicFeed.name }
 		})
 	const [ownerTopicFeeds, subscribedTopicFeeds, homeTopicFeeds, popularTopicFeeds] = traceRequestStage(
 		"topic_feed.assemble",

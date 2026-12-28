@@ -12,43 +12,82 @@ import { isGitHubAppDelivery } from "@carlnotes/server/githubApp"
 import { and, eq, inArray, isNotNull, isNull, notInArray, sql } from "drizzle-orm"
 import { z } from "zod"
 import type { AppContext } from "../currentUser"
+import { clearHomeCaches } from "../topic/homeOrder"
 
 const identity = z.object({ id: z.number().int().positive() })
-const eventData = z.object({
+const githubAppEventSchema = z.object({
 	action: z.string().optional(),
-	installation: identity,
+	installation: identity.extend({ suspended_at: z.string().nullish() }),
 	repository: identity.extend({ default_branch: z.string().optional() }).optional(),
-	repositories_removed: z.array(identity).optional(),
+	repositories_removed: z.array(identity).max(50000).optional(),
 	ref: z.string().optional(),
 	deleted: z.boolean().optional(),
 })
-type Delivery = z.infer<typeof eventData>
+type GitHubAppDelivery = z.infer<typeof githubAppEventSchema>
+
+function toRepositoryAccessChange(
+	githubEventName: string,
+	action?: string,
+): "private" | "deleted" | "checking" | "checkingArchive" {
+	if (githubEventName === "repository") {
+		if (action === "privatized") {
+			return "private"
+		}
+		if (action === "deleted") {
+			return "deleted"
+		}
+		// Verify that an archive remains public before retaining the report.
+		if (action === "archived") {
+			return "checkingArchive"
+		}
+	}
+	return "checking"
+}
+
+// Ignore suspensions from before reconnect. GitHub reports time in whole seconds.
+function toGrantSuspensionFilter(
+	githubEventName: string,
+	webhookDelivery: GitHubAppDelivery,
+): ReturnType<typeof sql> | undefined {
+	const suspendedAt = webhookDelivery.installation.suspended_at
+	if (githubEventName !== "installation" || webhookDelivery.action !== "suspend" || !suspendedAt) {
+		return undefined
+	}
+	// Treat an invalid timestamp as an undated loss.
+	const suspendedAtMs = Date.parse(suspendedAt)
+	return Number.isFinite(suspendedAtMs)
+		? sql`${grants.updatedAt} < ${new Date(suspendedAtMs + 1000).toISOString()}::timestamptz`
+		: undefined
+}
 
 // Installation availability is restored only by an authenticated reconnect.
-function removedIds(event: string, data: Delivery): number[] | null {
-	if (event === "installation" && (data.action === "suspend" || data.action === "deleted")) {
+function toRemovedRepositoryIds(githubEventName: string, webhookDelivery: GitHubAppDelivery): number[] | null {
+	if (
+		githubEventName === "installation" &&
+		(webhookDelivery.action === "suspend" || webhookDelivery.action === "deleted")
+	) {
 		return null
 	}
 
 	// select repositories removed from the installation
-	if (event === "installation_repositories" && data.action === "removed") {
-		return (data.repositories_removed ?? []).map((repository) => repository.id)
+	if (githubEventName === "installation_repositories" && webhookDelivery.action === "removed") {
+		return [...new Set((webhookDelivery.repositories_removed ?? []).map((repository) => repository.id))]
 	}
 
 	// handle loss of repository access
 	if (
-		event === "repository" &&
-		data.repository &&
-		["archived", "deleted", "privatized", "transferred"].includes(data.action ?? "")
+		githubEventName === "repository" &&
+		webhookDelivery.repository &&
+		["archived", "deleted", "privatized", "transferred"].includes(webhookDelivery.action ?? "")
 	) {
-		return [data.repository.id]
+		return [webhookDelivery.repository.id]
 	}
 
 	// ignore events that leave repository access intact
 	return []
 }
 
-/** Verify raw bytes, fence the installations, then run idempotent cache cleanup before acknowledging. */
+/** Verifies the signature and disables affected grants before clearing cached lists. */
 export async function githubAppWebhook(webhookContext: AppContext): Promise<Response> {
 	const webhookBodyBytes = new Uint8Array(await webhookContext.req.arrayBuffer())
 	if (!isGitHubAppDelivery(webhookBodyBytes, webhookContext.req.header("x-hub-signature-256") ?? "")) {
@@ -66,7 +105,9 @@ export async function githubAppWebhook(webhookContext: AppContext): Promise<Resp
 	}
 
 	// validate the signed payload before touching grants
-	const deliveryParseResult = eventData.safeParse(await new Response(webhookBodyBytes).json().catch(() => null))
+	const deliveryParseResult = githubAppEventSchema.safeParse(
+		await new Response(webhookBodyBytes).json().catch(() => null),
+	)
 	if (!deliveryParseResult.success) {
 		return webhookContext.json({ error: "Invalid event" }, 400)
 	}
@@ -81,13 +122,15 @@ export async function githubAppWebhook(webhookContext: AppContext): Promise<Resp
 	}
 
 	// skip events that leave repository access unchanged
-	const removedRepositoryIds = removedIds(githubEventName, webhookDelivery)
+	const removedRepositoryIds = toRemovedRepositoryIds(githubEventName, webhookDelivery)
 	if (removedRepositoryIds?.length === 0) {
 		return webhookContext.json({ ok: true })
 	}
 
 	// claim revocations and schedule cleanup in one transaction
-	const isDeliveryProcessed = await db.transaction(async (transaction) => {
+	const accessChange = toRepositoryAccessChange(githubEventName, webhookDelivery.action)
+	const isPrivacyLossConfirmed = accessChange === "private" || accessChange === "deleted"
+	const isDeliveryClaimed = await db.transaction(async (transaction) => {
 		const [claimedDelivery] = await transaction
 			.insert(githubAppDeliveries)
 			.values({ id: deliveryId })
@@ -98,15 +141,16 @@ export async function githubAppWebhook(webhookContext: AppContext): Promise<Resp
 			return
 		}
 
-		// restrict revocation to the affected grants
+		// Disable access through the installation before queuing cleanup.
 		const revokedGrants = await transaction
 			.update(grants)
 			.set({ revokedAt: new Date() })
 			.where(
 				and(
 					eq(grants.installationId, webhookDelivery.installation.id),
+					toGrantSuspensionFilter(githubEventName, webhookDelivery),
 					removedRepositoryIds ? inArray(grants.githubRepositoryId, removedRepositoryIds) : undefined,
-					isNull(grants.revokedAt),
+					isPrivacyLossConfirmed ? undefined : isNull(grants.revokedAt),
 				),
 			)
 			.returning({ id: grants.id })
@@ -114,18 +158,24 @@ export async function githubAppWebhook(webhookContext: AppContext): Promise<Resp
 			transaction,
 			revokedGrants.map((revokedGrant) => revokedGrant.id),
 			deliveryId,
+			accessChange,
 		)
 		return true
 	})
 
+	// Invalidate visitor lists before acknowledging a signed privacy change.
+	if (isPrivacyLossConfirmed) {
+		await clearHomeCaches()
+	}
+
 	// count only newly claimed deliveries after the transaction commits
-	if (isDeliveryProcessed) {
+	if (isDeliveryClaimed) {
 		trackBotEvent("github_app_webhook_processed", "webhook", { entryPoint: "webhook", kind: "installation" })
 	}
 	return webhookContext.json({ ok: true })
 }
 
-async function queuePush(deliveryId: string, webhookDelivery: Delivery): Promise<boolean> {
+async function queuePush(deliveryId: string, webhookDelivery: GitHubAppDelivery): Promise<boolean> {
 	// ignore deletions and pushes outside the default branch
 	const repository = webhookDelivery.repository
 	if (

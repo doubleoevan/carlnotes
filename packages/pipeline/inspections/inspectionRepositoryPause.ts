@@ -1,12 +1,9 @@
 import type { InspectionKind } from "@carlnotes/contracts/enums"
-// an Inspection Repository's pause: the pause reason a read of its repository finds, the pause a read sets with the one notice
-// to the owner, the clear, an editor's Check again, and the owner's notices. at an `unavailable` pause the code is no
-// longer public, so the Topic turns private and the repository's snapshots are deleted
+// Keep visibility, snapshot cleanup and the owner's notice consistent with the verified cause.
 import type { InspectionPauseReason } from "@carlnotes/contracts/inspections"
 import { toTopicPath } from "@carlnotes/contracts/seo"
 import { type DbTransaction, db } from "@carlnotes/db"
-import { authorizedRepositoryColumns } from "@carlnotes/db/inspectionMetadata"
-import { toInspectionSnapshotKeyPrefix } from "@carlnotes/db/inspectionObjectKeys"
+import { toInspectionSnapshotKeyPrefix, toInspectionTopicSnapshotKeyPrefix } from "@carlnotes/db/inspectionObjectKeys"
 import { githubRepositoryGrants, inspectionRepositories } from "@carlnotes/db/schema/inspections"
 import { topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
@@ -16,7 +13,7 @@ import type { InspectionNotice } from "@carlnotes/emails/inspection-notice-email
 import { sendInspectionNoticeEmail } from "@carlnotes/emails/inspectionNoticeEmail"
 import { appUrl } from "@carlnotes/server/appUrl"
 import { reportError } from "@carlnotes/server/monitoring"
-import { and, eq, isNotNull, isNull, ne, or } from "drizzle-orm"
+import { and, eq, isNotNull, isNull, ne, or, sql } from "drizzle-orm"
 import { refreshChangedTopic } from "../topicIndexing"
 import { measureRepository, type RepositoryMeasure } from "./measureRepository"
 import { type RepositoryMetadata, RepositoryReadError, type RepositoryReader } from "./repositoryReader"
@@ -38,12 +35,14 @@ export type InspectionRepositoryPauseRead =
 	| { pauseReason: InspectionPauseReason; inspectableBytes?: number }
 	| { pauseReason: null; repository: RepositoryMetadata; commitSha: string; measure: RepositoryMeasure }
 
-// an editor's Check again: the Topic and the reader that reads its repository
-type CheckInspectionRepositoryPauseOptions = { topicId: string; reader: RepositoryReader }
-
 // a pause to set: the Topic, its reason, and, if a measure found it, the measured size
 export type PauseInspectionRepositoryOptions = {
-	revokedGrant?: { id: string; generation: number }
+	accessLoss?: "lost" | "private" | "deleted" | "unavailable"
+	revokedGrant?: {
+		id: string
+		generation: number
+		accessChange: typeof inspectionRepositories.$inferSelect.accessChange
+	}
 	checkedPause?: { pauseReason: InspectionPauseReason; pausedAt: Date | null }
 	topicId: string
 	pauseReason: InspectionPauseReason
@@ -110,21 +109,17 @@ export async function pauseInspectionRepository({
 	pauseReason,
 	inspectableBytes,
 	checkedPause,
+	accessLoss,
 	revokedGrant,
 }: PauseInspectionRepositoryOptions): Promise<boolean> {
 	// Lock in the same order as an edit. A pause and the loss of public access commit together.
 	const pausedAt = new Date()
-	const pendingPush = pauseReason === "unavailable" ? { firstPushAt: null, latestPushAt: null } : {}
+	const pauseUpdates = toRepositoryPauseUpdates(pauseReason, revokedGrant, accessLoss)
 	const { pausedInspectionRepository, previousTopic, releasedOrders, repositoryId } = await db.transaction(
 		async (transaction) => {
-			// lock the current topic before pausing
-			const [previousTopic] = await transaction
-				.select({ name: topics.name, visibility: topics.visibility, ownerId: topics.ownerId, teamId: topics.teamId })
-				.from(topics)
-				.where(eq(topics.id, topicId))
-				.for("no key update")
-			// verify the repository still matches
-			if (!(await matchesRepositoryPause(transaction, { topicId, pauseReason, checkedPause, revokedGrant }))) {
+			// Lock the grant, Topic and pause in reconnect order.
+			const previousTopic = await lockPauseTopic(transaction, { topicId, pauseReason, revokedGrant, checkedPause })
+			if (!previousTopic) {
 				return { pausedInspectionRepository: undefined }
 			}
 			// save the pause
@@ -134,7 +129,12 @@ export async function pauseInspectionRepository({
 					pausedAt,
 					pauseReason,
 					...(inspectableBytes === undefined ? {} : { inspectableBytes }),
-					...pendingPush,
+					...pauseUpdates,
+					...(pauseReason === "unavailable"
+						? {
+								visibilityBeforePause: sql`coalesce(${inspectionRepositories.visibilityBeforePause}, ${previousTopic.visibility})`,
+							}
+						: {}),
 				})
 				.where(
 					and(
@@ -150,7 +150,15 @@ export async function pauseInspectionRepository({
 					inspectableBytes: inspectionRepositories.inspectableBytes,
 				})
 
-			if (pauseReason !== "unavailable" || !previousTopic) {
+			// Update the reason or detach an archived grant without sending a second pause notice.
+			if (!pausedInspectionRepository && revokedGrant) {
+				await transaction
+					.update(inspectionRepositories)
+					.set(pauseUpdates)
+					.where(eq(inspectionRepositories.topicId, topicId))
+			}
+			// Preserve visibility and snapshots for other pause reasons.
+			if (pauseReason !== "unavailable") {
 				return { pausedInspectionRepository }
 			}
 
@@ -184,7 +192,7 @@ export async function pauseInspectionRepository({
 						shouldPurgePublicCopies: true,
 						...releasedOrders,
 					}),
-					deleteRepositorySnapshots(repositoryId),
+					deleteRepositorySnapshots(repositoryId, accessLoss === "lost" ? topicId : undefined),
 				])
 			: Promise.resolve()
 	if (!pausedInspectionRepository) {
@@ -193,93 +201,53 @@ export async function pauseInspectionRepository({
 	}
 
 	// the owner's one notice for this pause
-	const notice: InspectionNotice =
-		pauseReason === "oversized"
-			? {
-					noticeKind: "oversized",
-					hasModulePaths: pausedInspectionRepository.modulePaths !== null,
-					inspectableBytes: pausedInspectionRepository.inspectableBytes,
-				}
-			: { noticeKind: pauseReason }
+	const notice = toRepositoryPauseNotice(pauseReason, accessLoss, pausedInspectionRepository)
 	const deliveryId = `${topicId}/${crypto.randomUUID()}`
-	const results = await Promise.allSettled([
+	await Promise.all([
 		cleanup,
 		sendInspectionRepositoryNotice({ ...pausedInspectionRepository, topicId, deliveryId, notice }),
 	])
-	for (const result of results) {
-		if (result.status === "rejected") {
-			throw result.reason
-		}
-	}
 	return true
 }
 
-/**
- * An editor's Check again. Reads a paused Inspection Repository's repository as the pin does, clears the pause if no reason
- * holds, and pauses it again if another reason now holds. Returns the pause reason that remains, or null. A Topic
- * Repository that is not paused is not read.
- */
-export async function checkInspectionRepositoryPause({
-	topicId,
-	reader,
-}: CheckInspectionRepositoryPauseOptions): Promise<InspectionPauseReason | null> {
-	// the Inspection Repository and its pause
-	const [inspectionRepository] = await db
-		.select({
-			githubRepositoryId: inspectionRepositories.githubRepositoryId,
-			modulePaths: authorizedRepositoryColumns.modulePaths,
-			pauseReason: inspectionRepositories.pauseReason,
-			pausedAt: inspectionRepositories.pausedAt,
-			inspectionKind: inspectionRepositories.inspectionKind,
-		})
-		.from(inspectionRepositories)
-		.where(eq(inspectionRepositories.topicId, topicId))
-	if (!inspectionRepository?.pauseReason) {
-		return null
+function toRepositoryPauseUpdates(
+	pauseReason: InspectionPauseReason,
+	revokedGrant: PauseInspectionRepositoryOptions["revokedGrant"],
+	accessLoss: PauseInspectionRepositoryOptions["accessLoss"],
+): Partial<typeof inspectionRepositories.$inferInsert> {
+	if (!revokedGrant && pauseReason !== "unavailable") {
+		return {}
 	}
-
-	// the read, then the clear, or the pause for the reason that holds now
-	const pauseRead = await readInspectionRepositoryPauseReason({ reader, ...inspectionRepository })
-	if (pauseRead.pauseReason === null) {
-		// Clear only the pause we checked. GitHub may have changed again while the read was in flight.
-		const [cleared] = await db
-			.update(inspectionRepositories)
-			.set({ pausedAt: null, pauseReason: null, nextInspectionCheckAt: new Date() })
-			.where(
-				and(
-					eq(inspectionRepositories.topicId, topicId),
-					eq(inspectionRepositories.pauseReason, inspectionRepository.pauseReason),
-					inspectionRepository.pausedAt
-						? eq(inspectionRepositories.pausedAt, inspectionRepository.pausedAt)
-						: isNull(inspectionRepositories.pausedAt),
-				),
-			)
-			.returning({ topicId: inspectionRepositories.topicId })
-		// finish when the pause clears
-		if (cleared) {
-			return null
-		}
-	} else {
-		// apply the checked reason
-		const checkedPause = { pauseReason: inspectionRepository.pauseReason, pausedAt: inspectionRepository.pausedAt }
-		if (await pauseInspectionRepository({ topicId, ...pauseRead, checkedPause })) {
-			return pauseRead.pauseReason
-		}
+	return {
+		firstPushAt: null,
+		latestPushAt: null,
+		...(pauseReason === "unavailable" ? { accessChange: accessLoss ?? "unavailable" } : {}),
+		...(revokedGrant && pauseReason === "archived" ? { githubGrantId: null, accessChange: "recovered" } : {}),
 	}
+}
 
-	// Tell the editor which pause still applies after a concurrent change.
-	const [current] = await db
-		.select({ pauseReason: inspectionRepositories.pauseReason })
-		.from(inspectionRepositories)
-		.where(eq(inspectionRepositories.topicId, topicId))
-	return current?.pauseReason ?? null
+function toRepositoryPauseNotice(
+	pauseReason: InspectionPauseReason,
+	accessLoss: PauseInspectionRepositoryOptions["accessLoss"],
+	pausedInspectionRepository: { modulePaths: string[] | null; inspectableBytes: number },
+): InspectionNotice {
+	return pauseReason === "oversized"
+		? {
+				noticeKind: "oversized",
+				hasModulePaths: pausedInspectionRepository.modulePaths !== null,
+				inspectableBytes: pausedInspectionRepository.inspectableBytes,
+			}
+		: { noticeKind: accessLoss ?? pauseReason }
 }
 
 /**
- * Deletes every snapshot of a repository. Each key is recorded as pending first, so a failed delete is tried again.
+ * Limit private grant cleanup to this Topic and retry any failed object deletions.
  */
-async function deleteRepositorySnapshots(githubRepositoryId: number): Promise<void> {
-	const snapshotKeys = await listStoredObjectKeys(toInspectionSnapshotKeyPrefix(githubRepositoryId))
+async function deleteRepositorySnapshots(githubRepositoryId: number, privateTopicId?: string): Promise<void> {
+	const snapshotKeyPrefix = privateTopicId
+		? toInspectionTopicSnapshotKeyPrefix(githubRepositoryId, privateTopicId)
+		: toInspectionSnapshotKeyPrefix(githubRepositoryId)
+	const snapshotKeys = await listStoredObjectKeys(snapshotKeyPrefix)
 	await recordPendingObjectDeletions({ handle: db, objectKeys: snapshotKeys })
 	await deleteStoredObjects(snapshotKeys)
 }
@@ -294,8 +262,7 @@ type InspectionRepositoryNoticeOptions = {
 }
 
 /**
- * Sends the owner an inspection notice under a delivery id that names what it reports, a pause or a month's skipped
- * scheduled Inspection, so a retry sends no second copy and the next one sends its own.
+ * Give the owner one notice per change or budget skip using a stable delivery id.
  */
 export async function sendInspectionRepositoryNotice({
 	topicId,
@@ -324,10 +291,39 @@ export async function sendInspectionRepositoryNotice({
 		notice,
 	})
 
-	// A failed notice is reported once. The transaction already recorded this month's notification.
+	// Keep the delivery queued for a transient failure on a public access change.
+	if (sendResult.outcome === "retryable" && (notice.noticeKind === "moved" || notice.noticeKind === "removed")) {
+		throw new Error("Retry the GitHub access notice")
+	}
+	// Report other failures once.
 	if (sendResult.outcome !== "accepted") {
 		reportError(new Error(`the inspection notice was not sent: ${sendResult.outcome}`), "inspection", { topicId })
 	}
+}
+
+async function lockPauseTopic(
+	transaction: DbTransaction,
+	pauseOptions: PauseInspectionRepositoryOptions,
+): Promise<Pick<typeof topics.$inferSelect, "name" | "visibility" | "ownerId" | "teamId"> | undefined> {
+	if (pauseOptions.revokedGrant) {
+		// Serialize with grant replacement before locking the Topic or its repository.
+		await transaction
+			.select({ id: githubRepositoryGrants.id })
+			.from(githubRepositoryGrants)
+			.where(eq(githubRepositoryGrants.id, pauseOptions.revokedGrant.id))
+			.for("update")
+	}
+	// Recheck the reason under the Topic lock before changing visibility.
+	const [previousTopic] = await transaction
+		.select({ name: topics.name, visibility: topics.visibility, ownerId: topics.ownerId, teamId: topics.teamId })
+		.from(topics)
+		.where(eq(topics.id, pauseOptions.topicId))
+		.for("no key update")
+	// Reject a stale result from Check again.
+	if (!(await matchesRepositoryPause(transaction, pauseOptions))) {
+		return undefined
+	}
+	return previousTopic
 }
 
 async function matchesRepositoryPause(
@@ -337,7 +333,7 @@ async function matchesRepositoryPause(
 	// A delayed GitHub result must not replace a newer pause or undo a successful recovery.
 	// A queued delivery can outlive reconnect. Lock the exact revoked generation before changing visibility.
 	if (revokedGrant) {
-		const [current] = await transaction
+		const [matchingGrant] = await transaction
 			.select({ id: githubRepositoryGrants.id })
 			.from(githubRepositoryGrants)
 			.innerJoin(inspectionRepositories, eq(inspectionRepositories.githubGrantId, githubRepositoryGrants.id))
@@ -346,26 +342,29 @@ async function matchesRepositoryPause(
 					eq(inspectionRepositories.topicId, topicId),
 					eq(githubRepositoryGrants.id, revokedGrant.id),
 					eq(githubRepositoryGrants.generation, revokedGrant.generation),
+					revokedGrant.accessChange === null
+						? isNull(inspectionRepositories.accessChange)
+						: eq(inspectionRepositories.accessChange, revokedGrant.accessChange),
 					isNotNull(githubRepositoryGrants.revokedAt),
 				),
 			)
-			.for("update")
+			.for("update", { of: inspectionRepositories })
 		// require the current record
-		if (!current) {
+		if (!matchingGrant) {
 			return false
 		}
 	}
 	if (checkedPause) {
 		// lock the pause before comparing it
-		const [current] = await transaction
+		const [currentPause] = await transaction
 			.select({ pauseReason: inspectionRepositories.pauseReason, pausedAt: inspectionRepositories.pausedAt })
 			.from(inspectionRepositories)
 			.where(eq(inspectionRepositories.topicId, topicId))
 			.for("no key update")
 		// verify the reason and timestamp
 		if (
-			current?.pauseReason !== checkedPause.pauseReason ||
-			current.pausedAt?.getTime() !== checkedPause.pausedAt?.getTime()
+			currentPause?.pauseReason !== checkedPause.pauseReason ||
+			currentPause.pausedAt?.getTime() !== checkedPause.pausedAt?.getTime()
 		) {
 			// reject a pause that changed during the check
 			return false

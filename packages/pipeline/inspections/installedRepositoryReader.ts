@@ -22,7 +22,7 @@ async function readGrant(
 		.from(grants)
 		.where(and(eq(grants.id, grantId), eq(grants.ownerId, ownerId), isNull(grants.revokedAt)))
 	if (!grant?.githubUserId) {
-		throw new RepositoryReadError("notFound", "Repository access unavailable")
+		throw new RepositoryReadError("failed", "Repository access unavailable")
 	}
 	return { ...grant, githubUserId: grant.githubUserId }
 }
@@ -35,14 +35,14 @@ export async function createInstalledReader(ownerId: string, grantId: string): P
 		isInstalled: true,
 		fetchUrl: async (url, init) => {
 			// compare the live grant with the reader’s grant
-			const current = await readGrant(ownerId, grantId)
+			const currentGrant = await readGrant(ownerId, grantId)
 			if (
-				current.repositoryId !== repositoryId ||
-				current.installationId !== installationId ||
-				current.generation !== generation
+				currentGrant.repositoryId !== repositoryId ||
+				currentGrant.installationId !== installationId ||
+				currentGrant.generation !== generation
 			) {
 				// reject a changed grant
-				throw new RepositoryReadError("notFound", "Repository access changed")
+				throw new RepositoryReadError("failed", "Repository access changed")
 			}
 			// remove any supplied authorization
 			const headers = new Headers(init.headers)
@@ -56,25 +56,8 @@ export async function createInstalledReader(ownerId: string, grantId: string): P
 								throw error
 							}
 							// A failed token refresh cannot revoke a newer OAuth connection.
-							await db.transaction(async (tx) => {
-								const revoked = await tx
-									.update(grants)
-									.set({ revokedAt: new Date() })
-									.where(
-										and(
-											eq(grants.id, grantId),
-											eq(grants.ownerId, ownerId),
-											eq(grants.generation, generation),
-											isNull(grants.revokedAt),
-										),
-									)
-									.returning({ id: grants.id })
-								await queueRevokedRepositories(
-									tx,
-									revoked.map((row) => row.id),
-								)
-							})
-							throw new RepositoryReadError("notFound", "Repository access unavailable")
+							await revokeRepositoryGrant()
+							throw new RepositoryReadError("failed", "Repository access unavailable")
 						},
 					)
 				}
@@ -83,15 +66,60 @@ export async function createInstalledReader(ownerId: string, grantId: string): P
 			return fetchPublicUrl(url, { ...init, headers, redirect: "manual" })
 		},
 	})
-	return { ...reader, installedRepositoryId: repositoryId }
+	// An installed 404 can mean the repository moved out of this installation.
+	return {
+		...reader,
+		installedRepositoryId: repositoryId,
+		readRepositoryById: async (githubRepositoryId) => {
+			try {
+				return await reader.readRepositoryById(githubRepositoryId)
+			} catch (error) {
+				// Treat only a missing repository on this grant as a possible transfer.
+				if (
+					githubRepositoryId !== repositoryId ||
+					!(error instanceof RepositoryReadError) ||
+					error.failure !== "notFound"
+				) {
+					throw error
+				}
+				// Let the sweep check whether a public repository still exists.
+				await revokeRepositoryGrant()
+				throw new RepositoryReadError("failed", "Repository access changed")
+			}
+		},
+	}
+
+	async function revokeRepositoryGrant(): Promise<void> {
+		await db.transaction(async (transaction) => {
+			const revokedGrants = await transaction
+				.update(grants)
+				.set({ revokedAt: new Date() })
+				.where(
+					and(
+						eq(grants.id, grantId),
+						eq(grants.ownerId, ownerId),
+						eq(grants.generation, generation),
+						isNull(grants.revokedAt),
+					),
+				)
+				.returning({ id: grants.id })
+			await queueRevokedRepositories(
+				transaction,
+				revokedGrants.map((revokedGrant) => revokedGrant.id),
+			)
+		})
+	}
 }
 
 /** An installation alone cannot authorize a public Topic to start reading private code. */
-export function checkedRepositoryVisibility(origin: string, current: RepositoryMetadata): RepositoryMetadata {
-	if (origin === "public" && current.visibility !== "public") {
+export function checkedRepositoryVisibility(
+	storedVisibility: string,
+	githubRepository: RepositoryMetadata,
+): RepositoryMetadata {
+	if (storedVisibility === "public" && githubRepository.visibility !== "public") {
 		throw new RepositoryReadError("notFound", "Reconnect the private repository")
 	}
-	return origin === "public" ? current : { ...current, visibility: origin }
+	return storedVisibility === "public" ? githubRepository : { ...githubRepository, visibility: storedVisibility }
 }
 
 /** Resolve private reads from the stored grant. Loss of access never falls back to the public token. */

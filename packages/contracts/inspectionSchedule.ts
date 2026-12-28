@@ -46,6 +46,7 @@ export type InspectionScheduleOptions = {
 	schedule: InspectionSchedule
 
 	// the moves and skips of its Scheduled Slots, none if it has none
+	scheduleResumedAt?: Date | null
 	scheduleChanges?: ScheduledSlotChange[]
 	inspectionHistory: ScheduledInspectionHistoryRow[]
 	now: Date
@@ -112,6 +113,31 @@ function toScheduledSlotSchedule(
 
 /** Returns the next scheduled start in UTC, including one retry after a failed scheduled inspection. */
 export function toNextScheduledInspectionAt(options: Omit<InspectionScheduleOptions, "now">): Date {
+	// Discard missed starts and retries without inventing a successful Inspection.
+	const scheduleResumedAt = options.scheduleResumedAt
+	if (
+		scheduleResumedAt &&
+		!options.inspectionHistory.some(
+			(inspection) => inspection.trigger === "scheduled" && inspection.startedAt > scheduleResumedAt,
+		)
+	) {
+		const inspectionFrequency = effectiveInspectionFrequency(options)
+		if (inspectionFrequency === "weekly" || inspectionFrequency === "monthly") {
+			return new Date(
+				toNextScheduledMs(
+					scheduleResumedAt.getTime(),
+					inspectionFrequency,
+					options.schedule,
+					options.scheduleChanges ?? [],
+				),
+			)
+		}
+	}
+
+	return toNextScheduledInspectionFromHistory(options)
+}
+
+function toNextScheduledInspectionFromHistory(options: Omit<InspectionScheduleOptions, "now">): Date {
 	// a Topic with no Inspection is due at once
 	const { inspectionKind, schedule, inspectionHistory } = options
 	const [latestInspection, previousInspection] = inspectionHistory

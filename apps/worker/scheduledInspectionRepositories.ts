@@ -51,6 +51,7 @@ type ScheduledInspectionRepositoryColumns = Pick<
 // an Inspection Repository the schedule reads, its Topic's schedule, and its Inspections newest first
 export type ScheduledInspectionRepository = ScheduledInspectionRepositoryColumns &
 	InspectionSchedule & {
+		scheduleResumedAt?: Date | null
 		isPush: boolean
 		hasReadBaseline: boolean
 		storedNextInspectionCheckAt: string | null
@@ -162,6 +163,7 @@ function loadInspectionRepositoryPage(now: Date, dueTopicIds: string[]): Promise
 			hasReadBaseline: sql<boolean>`${inspectionRepositories.readBaseline} is not null`,
 			// as text, because a Date drops the microseconds that a later comparison needs
 			storedNextInspectionCheckAt: sql<string | null>`${inspectionRepositories.nextInspectionCheckAt}::text`,
+			scheduleResumedAt: inspectionRepositories.scheduleResumedAt,
 		})
 		.from(inspectionRepositories)
 		.innerJoin(users, eq(users.id, inspectionRepositories.ownerId))
@@ -169,6 +171,7 @@ function loadInspectionRepositoryPage(now: Date, dueTopicIds: string[]): Promise
 		.where(
 			and(
 				isNull(inspectionRepositories.pausedAt),
+				sql`(${inspectionRepositories.accessChange} is null or ${inspectionRepositories.accessChange} in ('moved', 'recovered'))`,
 				isNull(topics.schedulePausedAt),
 				toOpenAccountFilter(),
 				toInspectionCheckDueFilter(now),
@@ -270,6 +273,7 @@ function toNextInspectionCheckAt({
 	const { scheduledTime, scheduledDayOfWeek, scheduledFrequency, scheduledWeekOfMonth } = inspectionRepository
 	const scheduledTimeZone = inspectionRepository.scheduledTimeZone ?? UTC_TIME_ZONE
 	const scheduleOptions = {
+		scheduleResumedAt: inspectionRepository.scheduleResumedAt,
 		plan,
 		isOwnerAdmin: isAdminRole(ownerRole),
 		hasInstallation: !!githubGrantId,

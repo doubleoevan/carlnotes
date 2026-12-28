@@ -5,6 +5,7 @@ import { type Frequency, isAdminRole } from "@carlnotes/contracts/enums"
 import { type InspectionScheduleOptions, toInspectionScanSchedule } from "@carlnotes/contracts/inspectionSchedule"
 import { type ScanSchedule, type ScheduledSlotChange, toScanSchedule } from "@carlnotes/contracts/scanSchedule"
 import { db } from "@carlnotes/db"
+import { isInspectionBlocked } from "@carlnotes/db/inspectionMetadata"
 import { loadScheduleChanges } from "@carlnotes/db/scheduleChanges"
 import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
 import { topics } from "@carlnotes/db/schema/topics"
@@ -15,7 +16,7 @@ import { eq, type SQL } from "drizzle-orm"
 // paused, and whether its repository is
 type InspectionScheduledSlotSchedule = Pick<
 	InspectionScheduleOptions,
-	"plan" | "isOwnerAdmin" | "hasInstallation" | "inspectionKind" | "schedule"
+	"plan" | "isOwnerAdmin" | "hasInstallation" | "scheduleResumedAt" | "inspectionKind" | "schedule"
 > & {
 	isPaused: boolean
 	isRepositoryPaused: boolean
@@ -60,6 +61,8 @@ export async function loadTopicScheduledSlotSchedules(
 			inspectionWeekOfMonth: inspectionRepositories.scheduledWeekOfMonth,
 			githubGrantId: inspectionRepositories.githubGrantId,
 			pausedAt: inspectionRepositories.pausedAt,
+			accessChange: inspectionRepositories.accessChange,
+			scheduleResumedAt: inspectionRepositories.scheduleResumedAt,
 		})
 		.from(topics)
 		.innerJoin(users, eq(users.id, topics.ownerId))
@@ -89,18 +92,25 @@ export async function loadTopicScheduledSlotSchedules(
 			plan: row.plan,
 			isOwnerAdmin: isAdminRole(row.ownerRole),
 			hasInstallation: !!row.githubGrantId,
+			scheduleResumedAt: row.scheduleResumedAt,
 			inspectionKind: topic.inspectionKind,
 			schedule: {
 				...topic,
 				scheduledFrequency: row.scheduledFrequency,
 				scheduledWeekOfMonth: row.inspectionWeekOfMonth ?? topic.scheduledWeekOfMonth,
 			},
-			isPaused: row.pausedAt !== null || isSchedulePaused,
-			isRepositoryPaused: row.pausedAt !== null,
+			isPaused: isInspectionBlocked(row) || isSchedulePaused,
+			isRepositoryPaused: isInspectionBlocked(row),
 		}
 		const scheduledSlotSchedule = toInspectionScanSchedule({
 			...inspectionScheduledSlotSchedule,
-			schedule: { ...inspectionScheduledSlotSchedule.schedule, scheduleSetAt: topic.scheduleSetAt },
+			schedule: {
+				...inspectionScheduledSlotSchedule.schedule,
+				scheduleSetAt:
+					row.scheduleResumedAt && row.scheduleResumedAt > topic.scheduleSetAt
+						? row.scheduleResumedAt
+						: topic.scheduleSetAt,
+			},
 		})
 		const scanSchedule = inspectionScheduledSlotSchedule.isPaused ? null : scheduledSlotSchedule
 		return {

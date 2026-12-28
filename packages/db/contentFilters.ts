@@ -18,6 +18,7 @@ import {
 	sql,
 } from "drizzle-orm"
 import { db } from "./index"
+import { toClosedRepositoryFilter } from "./inspectionMetadata"
 import { githubRepositoryGrants, inspectionRepositories } from "./schema/inspections"
 import { reports } from "./schema/reports"
 import { scans } from "./schema/scans"
@@ -44,14 +45,7 @@ export function toDiscoverableRepositoryFilter(): SQL {
 				),
 			)
 			.where(
-				and(
-					eq(repo.topicId, topics.id),
-					or(
-						sql`${repo.repositoryVisibility} <> 'public'`,
-						sql`${repo.pauseReason} = 'unavailable'`,
-						and(isNotNull(repo.githubGrantId), or(isNull(grant.id), isNotNull(grant.revokedAt))),
-					),
-				),
+				and(eq(repo.topicId, topics.id), or(sql`${repo.repositoryVisibility} <> 'public'`, toClosedRepositoryFilter())),
 			),
 	)
 }

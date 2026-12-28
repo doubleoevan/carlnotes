@@ -1,6 +1,7 @@
 // a topic's page read: the head with the page, served to visitors from one copy per topic
 import type { TopicPageRead } from "@carlnotes/contracts/pageReads"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
+import { isInspectionAccessRevoked } from "@carlnotes/db/topicViewAccess"
 import { readVisitorPage, toVisitorTopicPageKey } from "@carlnotes/db/visitorPageCaches"
 import { traceRequestStage } from "@carlnotes/server/monitoringTracing"
 import { loadTopicPageHead, toTopicPageHeadFromRows } from "../share/pageHead"
@@ -39,6 +40,10 @@ export async function readTopicPageRead({
 
 	// the copy holds the first page. a first page that holds every Topic Post is also the last page of a later read
 	const topic = cached?.topic
+	if (topic?.inspectionKind && (await isInspectionAccessRevoked(topic))) {
+		return null
+	}
+	// Serve the cached page only after rechecking access.
 	if (!cached || !topic?.topicPosts || topic.topicPostsPage?.page === topicPostsPage) {
 		return cached
 	}
@@ -125,8 +130,41 @@ async function buildTopicPageRead({
 	}
 
 	// a topic the user may not open, or no topic
+	const topicGate = await loadTopicGateResponse(topicId, userId)
+	if (topicGate?.inspectionRecovery) {
+		const recoveryTitle = topicGate.topicName ?? "Inspection"
+		const recoveryPageHead = {
+			title: recoveryTitle,
+			cardTitle: recoveryTitle,
+			description: "",
+			canonicalUrl: null,
+			cardUrl: "",
+			imageUrl: "",
+			feedUrl: null,
+			isIndexed: false,
+			jsonLd: null,
+		}
+		return {
+			head: recoveryPageHead,
+			topic: null,
+			topicGate: null,
+			inspectionRecovery: topicGate.inspectionRecovery,
+			isTopicWidgetShown: false,
+		}
+	}
+	// Never fall through to an old public preview for closed access.
+	if (await isInspectionAccessRevoked({ id: topicId, visibility: "private" })) {
+		return null
+	}
 	const head = await loadTopicPageHead(topicId)
-	return head ? { head, topic: null, topicGate: await loadTopicGateResponse(topicId), isTopicWidgetShown: false } : null
+	return head
+		? {
+				head,
+				topic: null,
+				topicGate: topicGate ? { ...topicGate, gatedVisibility: "invite" } : null,
+				isTopicWidgetShown: false,
+			}
+		: null
 }
 
 // read whether the topic's owner is under an admin block, from the request's memoized read of the topic with its owner

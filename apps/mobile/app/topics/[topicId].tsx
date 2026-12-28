@@ -1,6 +1,7 @@
 import { authClient } from "@carlnotes/client/authClient"
 import { fetchTopicPageRead } from "@carlnotes/client/pageReadClient"
 import { type FetchTopicPageOptions, fetchTopicPage, type TopicPageResult } from "@carlnotes/client/topicClient"
+import { InspectionRecovery } from "@carlnotes/core/components/InspectionRecovery"
 import { useNow } from "@carlnotes/core/hooks/useNow"
 import { toTopicPostsPageOptions } from "@carlnotes/core/lib/cardSections"
 import { isInspectionTopic } from "@carlnotes/core/lib/inspectionTopicPage"
@@ -15,6 +16,7 @@ import { useFocusEffect, useLocalSearchParams } from "expo-router"
 import { useCallback, useEffect, useMemo } from "react"
 import { ScrollView, Text, View } from "react-native"
 import { ClassNameSafeAreaView } from "@/components/common/ClassNameSafeAreaView"
+import { INSPECTION_REPOSITORY_ACTIONS_ELEMENTS } from "@/components/inspection/InspectionTopicSection"
 import { Footer } from "@/components/layout/Footer"
 import { Header } from "@/components/layout/Header"
 import { SearchBar } from "@/components/search/SearchBar"
@@ -94,6 +96,20 @@ export default function TopicScreen() {
 		const polledTopicPage = await fetchTopicPage(topicId, { isPoll })
 		queryClient.setQueryData<TopicPageResult>(topicPageKey, (topicPage) =>
 			toPolledTopicPageResult(topicPage, polledTopicPage),
+		)
+	}
+	if (page?.status === "gated" && page.topicGate.inspectionRecovery) {
+		return (
+			<ClassNameSafeAreaView className="w-full max-w-3xl flex-1 self-center gap-3 bg-background p-4">
+				<Text className="font-semibold text-lg text-foreground">{page.topicGate.topicName}</Text>
+				<InspectionRecovery
+					key={topicId}
+					topicId={topicId}
+					{...page.topicGate.inspectionRecovery}
+					onReload={handleRefresh}
+					elements={INSPECTION_REPOSITORY_ACTIONS_ELEMENTS}
+				/>
+			</ClassNameSafeAreaView>
 		)
 	}
 	return (

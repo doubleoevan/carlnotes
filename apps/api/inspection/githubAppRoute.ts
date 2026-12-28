@@ -2,7 +2,9 @@ import { createHash } from "node:crypto"
 import { db } from "@carlnotes/db"
 import { replaceGitHubRepositoryGrants } from "@carlnotes/db/inspectionMetadata"
 import { githubRepositoryGrants as grants, githubSetupStates as states } from "@carlnotes/db/schema/inspections"
+import { refreshChangedTopic } from "@carlnotes/pipeline/topicIndexing"
 import { trackEvent } from "@carlnotes/server/analytics"
+import { runWithConcurrency } from "@carlnotes/server/concurrency"
 import {
 	GitHubAppConfigurationError,
 	githubSetupState,
@@ -11,6 +13,7 @@ import {
 	verifyGitHubAppIdentity,
 } from "@carlnotes/server/githubApp"
 import { isSameSignature } from "@carlnotes/server/hmac"
+import { reportErrorName } from "@carlnotes/server/monitoring"
 import { and, eq, gt, isNull, lt } from "drizzle-orm"
 import { Hono } from "hono"
 import { type AppContext, type AppEnv, currentSessionId, currentUser } from "../currentUser"
@@ -82,8 +85,23 @@ async function connectRepositories(
 	state: string,
 	code: string,
 ): Promise<void> {
+	// Save the verified selection before refreshing any public copies.
 	const { githubUserId, authorizedRepositories } = await listAuthorizedRepositories(state, code, installationId)
-	await replaceGitHubRepositoryGrants(ownerId, installationId, authorizedRepositories, githubUserId)
+	const restoredTopics = await replaceGitHubRepositoryGrants(
+		ownerId,
+		installationId,
+		authorizedRepositories,
+		githubUserId,
+	)
+
+	// Keep a failed refresh from invalidating the completed connection or skipping other Topics.
+	await runWithConcurrency(restoredTopics, 4, async (topicChange) => {
+		try {
+			await refreshChangedTopic(topicChange)
+		} catch (error) {
+			reportErrorName(error, "inspection", { topicId: topicChange.savedTopic.id, step: "refreshChangedTopic" })
+		}
+	})
 }
 
 // A signed-in owner can connect GitHub before choosing a plan. The webhook has its own signature.

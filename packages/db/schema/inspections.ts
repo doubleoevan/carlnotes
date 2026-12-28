@@ -61,6 +61,7 @@ import {
 	timestamps,
 	toCiphertextCheckSql,
 	toJsonCiphertextCheckSql,
+	visibility,
 	weekOfMonth,
 } from "./columns"
 import { topics } from "./topics"
@@ -255,6 +256,22 @@ export const inspectionRepositories = pgTable(
 		// when and why the Inspection Repository was paused, both null if it is not
 		pausedAt: timestamp("paused_at", { withTimezone: true }),
 		pauseReason: inspectionPauseReason("pause_reason"),
+		// Separate losing the App from losing public access to the repository.
+		accessChange: text("access_change", {
+			enum: [
+				"checking",
+				"checkingArchive",
+				"moved",
+				"recovered",
+				"removed",
+				"lost",
+				"private",
+				"deleted",
+				"unavailable",
+			],
+		}),
+		visibilityBeforePause: visibility("visibility_before_pause"),
+		scheduleResumedAt: timestamp("schedule_resumed_at", { withTimezone: true }),
 		...timestamps(),
 	},
 	// one inspection Topic for each owner, repository, and inspection kind, and a pause that holds both of its columns

@@ -4,17 +4,19 @@ import { toAvatarKeyVersion } from "@carlnotes/contracts/avatars"
 import { isDailyFrequency } from "@carlnotes/contracts/enums"
 import type { Invite } from "@carlnotes/contracts/invites"
 import type { ProfileIdentity } from "@carlnotes/contracts/profiles"
-import type { TopicGateResponse, TopicResponse, TopicScan } from "@carlnotes/contracts/topics"
+import type { TopicAccessResponse, TopicGateResponse, TopicResponse, TopicScan } from "@carlnotes/contracts/topics"
 import { db } from "@carlnotes/db"
 import { toDiscoverableRepositoryFilter } from "@carlnotes/db/contentFilters"
 import { dailyTopicIdsWithinLimit } from "@carlnotes/db/dailyTopicLimits"
 import { isMonthlyBudgetCutoffPassed } from "@carlnotes/db/monthlyBudgetCutoffs"
 import { dailyScanLimit } from "@carlnotes/db/quotas"
+import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
 import { teamMembers, teams } from "@carlnotes/db/schema/teams"
 import { teamTopics } from "@carlnotes/db/schema/teamTopics"
 import { topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
-import { and, eq, inArray, or, sql } from "drizzle-orm"
+import { toInspectionRepositoryGrantFilter } from "@carlnotes/db/topicViewAccess"
+import { and, eq, inArray, not, or, sql } from "drizzle-orm"
 import { isAllowed, isMonthlySpendExhausted } from "../authorization"
 import { withAvatarVersion } from "../avatars"
 import { loadPendingTopicInvites } from "../invite/invites"
@@ -24,7 +26,53 @@ import { scansRemaining } from "./quotas"
 /**
  * Loads the gate response of an invite topic, or null for a public, private, or missing topic.
  */
-export async function loadTopicGateResponse(topicId: string): Promise<TopicGateResponse | null> {
+export function loadTopicGateResponse(topicId: string): Promise<TopicGateResponse | null>
+export function loadTopicGateResponse(topicId: string, userId: string | null): Promise<TopicAccessResponse | null>
+export async function loadTopicGateResponse(
+	topicId: string,
+	userId?: string | null,
+): Promise<TopicAccessResponse | null> {
+	if (userId) {
+		// Read only the Topic name and the details needed for recovery.
+		const [closedRepository] = await db
+			.select({
+				topicName: topics.name,
+				repositoryVisibility: inspectionRepositories.repositoryVisibility,
+				accessChange: inspectionRepositories.accessChange,
+				pauseReason: inspectionRepositories.pauseReason,
+			})
+			.from(topics)
+			.innerJoin(inspectionRepositories, eq(inspectionRepositories.topicId, topics.id))
+			.where(
+				and(
+					eq(topics.id, topicId),
+					eq(topics.ownerId, userId),
+					eq(inspectionRepositories.ownerId, userId),
+					not(toInspectionRepositoryGrantFilter()),
+				),
+			)
+		if (closedRepository) {
+			// Use the confirmed reason when GitHub supplied one.
+			const { accessChange, repositoryVisibility, pauseReason } = closedRepository
+			const recoveryReason =
+				accessChange === "private" || accessChange === "deleted"
+					? accessChange
+					: repositoryVisibility === "public"
+						? "unavailable"
+						: "lost"
+			// Allow Check again only for a previously public repository.
+			return {
+				error: "forbidden",
+				gatedVisibility: "inspection",
+				topicName: closedRepository.topicName,
+				inspectionRecovery: {
+					reason: recoveryReason,
+					canCheck: repositoryVisibility === "public" && pauseReason === "unavailable",
+				},
+			}
+		}
+	}
+
 	// The invitation gate includes the title, which may identify a private repository.
 	const [topic] = await db
 		.select({ visibility: topics.visibility, name: topics.name })

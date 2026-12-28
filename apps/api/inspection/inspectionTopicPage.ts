@@ -85,6 +85,7 @@ export async function loadInspectionTopicPageFields(
 		inspectionKind: topic.inspectionKind,
 		inspectionRepository: inspectionRepository && {
 			...inspectionRepository,
+			accessChange: toOwnerRepositoryAccessChange(topic.ownerId, userId, inspectionRepository),
 			canScheduleWeekly: canEdit ? inspectionRepository.canScheduleWeekly : undefined,
 			canStartOnPush: canEdit ? inspectionRepository.canStartOnPush : undefined,
 			isPrivateRepository: canEdit ? inspectionRepository.isPrivateRepository : undefined,
@@ -94,7 +95,9 @@ export async function loadInspectionTopicPageFields(
 			failureReason: canEdit ? inspectionRepository.failureReason : null,
 		},
 		...inspectionPermissions,
-		...(canStartInspection === undefined ? {} : { canStartInspection }),
+		...(canStartInspection === undefined
+			? {}
+			: { canStartInspection: canStartInspection && inspectionRepository?.accessChange !== "removed" }),
 		...(inspectionCounts ? { inspectionCounts } : {}),
 	}
 }
@@ -157,6 +160,7 @@ async function loadInspectionRepositoryLine(topicId: string): Promise<Inspection
 				repositoryVisibility: inspectionRepositories.repositoryVisibility,
 				legacyPublicInspection: inspectionRepositories.legacyPublicInspection,
 				scheduledFrequency: inspectionRepositories.scheduledFrequency,
+				accessChange: inspectionRepositories.accessChange,
 			})
 			.from(inspectionRepositories)
 			.innerJoin(users, eq(users.id, inspectionRepositories.ownerId))
@@ -188,13 +192,14 @@ async function loadInspectionRepositoryLine(topicId: string): Promise<Inspection
 	const isOwnerAdmin = isAdminRole(ownerRole)
 	return {
 		...line,
+		accessChange: line.accessChange === "moved" || line.accessChange === "removed" ? line.accessChange : undefined,
 		// Retired public runs were paused with the old unavailable marker. Their repositories may still be public.
 		pauseReason: legacyPublicInspection && line.pauseReason === "unavailable" ? "unknown" : line.pauseReason,
 		isPrivateRepository: repositoryVisibility !== "public",
 		isVisibilityLocked: line.pauseReason === "unavailable",
 		frequency: inspectionOwnerFrequency(plan, kind, !!grant, scheduledFrequency, isOwnerAdmin),
 		canScheduleWeekly: canScheduleWeeklyInspections(plan, kind, !!grant),
-		canStartOnPush: canStartInspectionsOnPush(plan, !!grant, isOwnerAdmin),
+		canStartOnPush: !line.accessChange && canStartInspectionsOnPush(plan, !!grant, isOwnerAdmin),
 		readMode: lastInspection?.readMode,
 		baseCommitSha: lastInspection?.baseCommitSha,
 		readReasons: lastInspection?.readReasons,
@@ -210,4 +215,12 @@ async function loadInspectionRepositoryLine(topicId: string): Promise<Inspection
 				: undefined,
 		failureReason: lastInspection?.status === "failed" ? lastInspection.failureReason : null,
 	}
+}
+
+function toOwnerRepositoryAccessChange(
+	ownerId: string,
+	userId: string | null,
+	inspectionRepository: InspectionRepositoryLineData,
+): InspectionRepositoryLineData["accessChange"] {
+	return userId === ownerId ? inspectionRepository.accessChange : undefined
 }

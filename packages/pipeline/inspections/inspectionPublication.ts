@@ -19,12 +19,12 @@ import {
 	INSPECTION_RECORDING_PAUSE_WAIT_MS,
 	MAX_TOPIC_VIDEO_RENDER_MS,
 } from "../stageTimeouts"
+import { checkInspectionRepositoryPause } from "./checkInspectionRepositoryPause"
 import { compareInspectionFindings } from "./compareInspectionFindings"
 import { readInspectionCommitPages } from "./inspectionCommitPages"
 import { readInspectionProgress } from "./inspectionProgress"
 import { applyStoppedTitles, toInspectionGaps, unfinishedInspectionSubjects } from "./inspectionReportCoverage"
 import { recoverInspectionReportMedia, resumeInspectionReportMedia } from "./inspectionReportMedia"
-import { checkInspectionRepositoryPause } from "./inspectionRepositoryPause"
 import { endFailedInspection, pendingMediaCleanup, writeInspectionStage } from "./inspectionStages"
 import { countPartialReadLines } from "./inspectionSubjectUsage"
 import { inspectionRepositoryReader } from "./installedRepositoryReader"

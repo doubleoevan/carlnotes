@@ -979,29 +979,30 @@ why. An issue's text stays on its own line, so it can't add a step, a heading, o
 
 ## A paused repo
 
-Carl pauses inspections when he cannot access the repository.
+If a public repository moves, Carl follows its GitHub id. Your reports, issues, snapshots, badge and sharing
+settings stay in place. If you chose **On push**, Carl emails you once and uses your plan’s regular schedule.
+Choose **Connect GitHub** and select the repository under its new owner to restore push starts.
 
-- The repo was archived on GitHub.
-- The GitHub App lost access, or the owner deleted the repo. If a public repo becomes private, inspections pause
-  only if Carl loses access. GitHub can give the same response in both cases, so the topic may say the repo
-  “is private or was deleted.”
+If you remove a public repository from the installation, suspend the App or uninstall it, Carl stops new
+inspections. Existing results stay available. Choose **Connect GitHub** to resume. If GitHub cannot confirm
+public access, Carl retries during the next sweep.
 
-The owner gets one email. While the pause lasts, no scheduled inspection starts and **Inspect** is refused. The topic's
-page says why to the topic's owner and the members of its team. Its podcast episodes, issues, and fix prompts stay as
-they were.
+If GitHub reports that a repository became private or was deleted, Carl makes the topic private, removes
+saved snapshots and hides its badge. GitHub sometimes gives the same missing-repository response for both.
+Open **Your topics** to see the reason. When the repository is public again, choose **Check again**.
+For an archived repository, unarchive it first. Check again also clears an old size pause when the selected
+workspaces fit.
 
-If Carl loses access, the topic stays private during the pause. After you restore access, you can choose **private** or **invite** for an inspection that has read private code. For a public repo that has never shared private code, the owner can change visibility again.
-
-For a previous size pause, choose **Check again**. Choosing workspaces is optional.
-
-**Check again** on the topic's page reads the repo and clears the pause if its reason no longer holds. The topic's
-owner and the members of its team can press it. For example, unarchive the repo on GitHub, then press **Check again**.
+For a public repository, recovery restores the previous sharing setting. If Carl didn’t record it, the topic
+stays private until you choose a setting. Security topics can’t be public. Carl skips missed starts and keeps
+a schedule you paused on hold.
 
 ## Private repositories
 
-Carl uses the GitHub App’s read access to get the selected files at one commit. If you remove the repository from
-the installation, suspend the app or uninstall it, inspections pause. Restore access in GitHub and reconnect the
-repository. Choose **Check again** on the topic to resume. If a public repository turns private, connect it with the GitHub App first. An inspection that reads private code can’t become public even if the repository later goes public.
+Carl uses the GitHub App’s read access to get the selected files at one commit. When that access ends, only
+the owner can open the recovery page. It shows the topic name, the reason and **Connect GitHub**. Restore
+access on GitHub and select the repository again in CarlNotes. An inspection that has read private code
+can’t become public even if the repository later goes public.
 
 An inspection sends relevant code, file names and context to the model providers it uses. If CarlNotes pays
 for a GPT inspection, OpenAI receives code for the initial read and Anthropic receives the cited code and context

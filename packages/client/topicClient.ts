@@ -18,13 +18,14 @@ import {
 	relatedTopicsResponse,
 	type SuggestSourcesResponse,
 	suggestSourcesResponse,
+	type TopicAccessResponse,
 	type TopicFeedQuery,
 	type TopicFeedResponse,
 	type TopicResponse,
 	type TopicScansPage,
+	topicAccessResponse,
 	topicCreateResponse,
 	topicFeedResponse,
-	topicGateResponse,
 	topicResponse,
 	topicScansPage,
 } from "@carlnotes/contracts/topics"
@@ -111,8 +112,8 @@ export async function fetchAddableTopics(excludeTeamId?: string): Promise<Addabl
 	return (await readApiResponse(addableTopicsResponse, response)).topics
 }
 
-// the gate in front of an invite topic, with the topic's name, or null for a name that is not text
-export type TopicGate = { topicName: string | null }
+// Carry the invitation title or the owner's limited Inspection recovery instructions.
+export type TopicGate = Pick<TopicAccessResponse, "topicName" | "inspectionRecovery">
 
 // what asking for a topic page got: the topic, the gate in front of it, or no such topic at all
 export type TopicPageResult =
@@ -213,11 +214,11 @@ export async function fetchRelatedTopics(topicId: string): Promise<RelatedTopics
  */
 export async function readTopicGate(response: { json: () => Promise<unknown> }): Promise<TopicGate | null> {
 	// check the body against the gate's contract instead of trusting it
-	const topicGateResult = topicGateResponse.safeParse(await response.json().catch(() => null))
+	const topicGateResult = topicAccessResponse.safeParse(await response.json().catch(() => null))
 	if (!topicGateResult.success) {
 		return null
 	}
-	return { topicName: topicGateResult.data.topicName }
+	return { topicName: topicGateResult.data.topicName, inspectionRecovery: topicGateResult.data.inspectionRecovery }
 }
 
 /**

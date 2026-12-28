@@ -150,7 +150,7 @@ test("205 subscribers are sent in batches of 100, 100, and 5", async () => {
 test("a reader who leaves before delivery does not prevent the remaining reader from getting the email", async () => {
 	const { recordedWrites } = stubDatabase([
 		{ sqlPattern: /from "inspections"/, rows: [SUCCEEDED_ROW] },
-		{ sqlPattern: /from "subscriptions".*"subscriber_user_id" in /, rows: toSubscriberRows(1) },
+		{ sqlPattern: /from "subscriptions".*"subscriber_user_id" in /s, rows: toSubscriberRows(1) },
 		{ sqlPattern: /from "subscriptions"/, rows: toSubscriberRows(2) },
 	])
 	const addresses = stubResend()

@@ -446,7 +446,12 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   returns 409, and a Comment on an inspection Topic shares nothing with its podcast. `inspectionTopicShown.smoke.ts`
   (`bun run smoke:inspection-topic-shown`) checks against the dev database that a public inspection Topic is withheld
   from every public list until its first podcast episode publishes, and that a podcast episode never shows a Topic that
-  runs Scans. `githubApp.smoke.ts` checks the development GitHub App, one-use setup, OAuth redirects and signed push delivery against isolated local storage. `repositoryJournal.smoke.ts` checks private access, reconnects and ratings. `inspectionModelCalls.smoke.ts` checks charge reconciliation and owner limits. `storageEncryption.smoke.ts` runs only against isolated Postgres, Redis and the temporary S3 service in
+  runs Scans. `inspection/githubAppWebhook.ts` disables revoked grants and queues a public check. A signed event
+  that says GitHub deleted the repository or made it private blocks access immediately. The owner's list
+  keeps a link to the recovery page. The page
+  exposes only the Topic name and recovery actions while access is closed. `inspection/repositoryAccess.integration.test.ts`
+  checks signed deliveries and recovery against isolated PostgreSQL with `inspection/repositoryAccessFixtures.ts`.
+  `githubApp.smoke.ts` checks the development GitHub App, one-use setup, OAuth redirects and signed push delivery against isolated local storage. `repositoryJournal.smoke.ts` checks private access, reconnects and ratings. `inspectionModelCalls.smoke.ts` checks charge reconciliation and owner limits. `storageEncryption.smoke.ts` runs only against isolated Postgres, Redis and the temporary S3 service in
   `storageCanary.ts`. `storageCanaryColumns.ts` tests rejected plaintext writes directly in Postgres.
   The chat room, file and Inspection fixtures check access, rotation and deletion. See the deployment guide
   for the two releases. `topic/topicsRoute.ts` keeps decrypted attachment text out of Redis and marks those pages

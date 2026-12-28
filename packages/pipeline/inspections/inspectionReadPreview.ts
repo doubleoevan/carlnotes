@@ -8,7 +8,7 @@ import type { InspectionReadPreviewInput } from "@carlnotes/contracts/inspection
 import type { PendingWait } from "@carlnotes/contracts/pendingWork"
 import { db } from "@carlnotes/db"
 import { loadInspectionEstimateCents } from "@carlnotes/db/inspectionEstimates"
-import { authorizedRepositoryColumns } from "@carlnotes/db/inspectionMetadata"
+import { authorizedRepositoryColumns, isInspectionBlocked } from "@carlnotes/db/inspectionMetadata"
 import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
 import { createConcurrencyLimiter } from "@carlnotes/server/concurrency"
 import { defaultInspectionModel } from "@carlnotes/server/inspectionSettings"
@@ -217,7 +217,7 @@ async function loadPreviewRepository(
 		.from(inspectionRepositories)
 		.where(eq(inspectionRepositories.topicId, topicId))
 	// reject missing or paused repositories and unauthorized full reads
-	if (!row || row.pausedAt || (ownerFull && row.ownerId !== userId)) {
+	if (!row || isInspectionBlocked(row) || (ownerFull && row.ownerId !== userId)) {
 		return null
 	}
 	const { inspectionKind, inspectionModel, githubRepositoryId, modulePaths, ownerId, inspectedCommitSha } = row

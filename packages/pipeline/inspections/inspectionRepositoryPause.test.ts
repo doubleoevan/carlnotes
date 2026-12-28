@@ -8,11 +8,8 @@ import * as store from "@carlnotes/db/store"
 import * as topicFeaturedOrders from "@carlnotes/db/topicFeaturedOrders"
 import * as inspectionNoticeEmail from "@carlnotes/emails/inspectionNoticeEmail"
 import * as topicIndexing from "../topicIndexing"
-import {
-	checkInspectionRepositoryPause,
-	pauseInspectionRepository,
-	readRepositoryOrPauseReason,
-} from "./inspectionRepositoryPause"
+import { checkInspectionRepositoryPause } from "./checkInspectionRepositoryPause"
+import { pauseInspectionRepository, readRepositoryOrPauseReason } from "./inspectionRepositoryPause"
 import { checkedRepositoryVisibility } from "./installedRepositoryReader"
 import { type RepositoryMetadata, RepositoryReadError, type RepositoryReader } from "./repositoryReader"
 import { SHOP_REPOSITORY } from "./repositoryReaderTestFixtures"

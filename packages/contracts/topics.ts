@@ -335,15 +335,24 @@ export const topicScansPage = toCardsListPage("scans", topicScan)
 
 export type TopicScansPage = z.infer<typeof topicScansPage>
 
-// the 403 that a topic page or a podcast episode page responds with to someone who may not see an invite topic, naming
-// the topic
-export const topicGateResponse = z.object({
+// Limit access responses to an invitation title or the owner’s recovery instructions.
+export const topicAccessResponse = z.object({
 	error: z.literal("forbidden"),
-	gatedVisibility: z.literal("invite"),
+	gatedVisibility: z.enum(["invite", "inspection"]),
+	inspectionRecovery: z
+		.object({
+			reason: z.enum(["lost", "private", "deleted", "unavailable"]),
+			canCheck: z.boolean(),
+		})
+		.optional(),
 	topicName: z.string().nullable().catch(null),
 })
 
+export const topicGateResponse = topicAccessResponse
+	.pick({ error: true, topicName: true })
+	.extend({ gatedVisibility: z.literal("invite") })
 export type TopicGateResponse = z.infer<typeof topicGateResponse>
+export type TopicAccessResponse = z.infer<typeof topicAccessResponse>
 
 // a source in the update payload
 export const updateTopicSource = z.union([

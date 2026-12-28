@@ -97,14 +97,14 @@ test("private and invite badges stay public while their pages stay gated and a r
 		create table topics (id text, inspection_kind text, visibility text);
 		create table inspections (id text, topic_id text, status text,report_card text);
 		create table topic_personal_source_contexts (topic_id text, public_outputs_version int);
-		create table topic_repositories (topic_id text, owner_id text, github_repository_id int, github_grant_id text, repository_visibility text);
+		create table topic_repositories (topic_id text, owner_id text, github_repository_id int, github_grant_id text, repository_visibility text, pause_reason text, access_change text);
 		create table github_repository_grants (id text, owner_id text, github_repository_id int, revoked_at text);
 	`)
 
 	// the private topic, its repository, and the repository's grant
 	fixtures.exec(`
 		insert into topics values ('topic', 'performance', 'private');
-		insert into topic_repositories values ('topic', 'owner', 1, 'grant', 'private');
+		insert into topic_repositories values ('topic', 'owner', 1, 'grant', 'private', null, null);
 		insert into github_repository_grants values ('grant', 'owner', 1, null);
 	`)
 

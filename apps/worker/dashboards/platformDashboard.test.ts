@@ -26,7 +26,7 @@ function fixture() {
 	// seed the dashboard with public and restricted content and traffic
 	db.exec(`
  CREATE TABLE topics(id text primary key,name text, visibility text,team_id text);
- CREATE TABLE topic_repositories(topic_id text primary key,owner_id text,github_repository_id int,github_grant_id text,repository_visibility text,pause_reason text);
+ CREATE TABLE topic_repositories(topic_id text primary key,owner_id text,github_repository_id int,github_grant_id text,repository_visibility text,pause_reason text,access_change text);
  CREATE TABLE github_repository_grants(id text primary key,owner_id text,github_repository_id int,revoked_at text);
  CREATE TABLE teams(id text primary key,is_public int);
  CREATE TABLE team_topics(topic_id text,team_id text);
@@ -40,7 +40,7 @@ function fixture() {
  INSERT INTO teams VALUES('public',1),('private',0);
  INSERT INTO topics VALUES('b','Coffee','public','public'),('a','Coffee','public',null),('secret','Hidden','public','private'),('invite','Invite','invite','public'),('private','Private','private',null);
  INSERT INTO topics VALUES('repo','Private repo','public',null),('revoked','Revoked repo','public',null);
- INSERT INTO topic_repositories VALUES('repo','owner',1,null,'private',null),('revoked','owner',2,'grant','public',null);
+ INSERT INTO topic_repositories VALUES('repo','owner',1,null,'private',null,null),('revoked','owner',2,'grant','public',null,null);
  INSERT INTO github_repository_grants VALUES('grant','owner',2,'2026-11-09');
  INSERT INTO team_topics VALUES('secret','public'),('a','public');
  INSERT INTO resources VALUES('r','A finding');

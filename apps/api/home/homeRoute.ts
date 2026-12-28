@@ -11,7 +11,7 @@ import type { TopicFeedKind } from "@carlnotes/contracts/topics"
 import { db } from "@carlnotes/db"
 import { loadUserAccess } from "@carlnotes/db/quotas"
 import { topics } from "@carlnotes/db/schema/topics"
-import { toReadableTopicFilter } from "@carlnotes/db/topicViewAccess"
+import { toTopicListingFilter } from "@carlnotes/db/topicViewAccess"
 import { readVisitorPage, toVisitorHomePageKey } from "@carlnotes/db/visitorPageCaches"
 import { traceRequestStage } from "@carlnotes/server/monitoringTracing"
 import { zValidator } from "@hono/zod-validator"
@@ -202,7 +202,7 @@ async function loadYourTopicRowsPage(
 	const { isAdmin } = await loadUserAccess(userId)
 	const isOwned = eq(topics.ownerId, userId)
 	const yourTopicsFilter = and(
-		toReadableTopicFilter(userId, isAdmin),
+		toTopicListingFilter(userId, isAdmin),
 		toEitherTopicFilter({
 			topicFilter: isOwned,
 			otherTopicFilter: and(

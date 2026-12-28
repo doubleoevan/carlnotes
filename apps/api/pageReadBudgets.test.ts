@@ -110,7 +110,7 @@ function toSignedInHomeRows(sentQuery: SentQuery): unknown[] {
 
 	// the home topic's row, and the user's own topic and how many there are
 	const topicFields = { visibility: "public", isPodcastEnabled: true, createdAt: FIXTURE_DATE } as const
-	if (text.includes('from "topics" where "topics"."id" in ($1)') && sentQuery.values.includes("topic-2")) {
+	if (text.includes('from "topics" where ("topics"."id" in ($1)') && sentQuery.values.includes("topic-2")) {
 		return [toTableRow(topics, { id: "topic-2", ownerId: "owner-2", name: "Espresso", ...topicFields })]
 	}
 	if (text.includes('order by "topics"."owner_id" = $')) {

@@ -3,10 +3,12 @@ import type { InspectionRepositoryLineData } from "@carlnotes/contracts/inspecti
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { type ComponentType, type ReactNode, useState } from "react"
 import { REPOSITORY_ACTIONS_COPY, toFailureLine, toPauseLine } from "../lib/inspectionRepositoryActions"
+import { InspectionRecovery } from "./InspectionRecovery"
 import type { NewInspectionDialogElements } from "./NewInspectionDialog"
 
 // each app's row of buttons, and its buttons and lines
 export type InspectionRepositoryActionsElements = {
+	connectGithub?: () => Promise<void>
 	Inline: ComponentType<{ children: ReactNode }>
 	Button: NewInspectionDialogElements["Button"]
 	Line: NewInspectionDialogElements["Line"]
@@ -59,10 +61,15 @@ export function InspectionRepositoryActions({
 	}
 
 	// the page read gives the pause and the failure to the Topic's editors alone
-	const { pauseReason, inspectionStatus } = topic.inspectionRepository
+	const { pauseReason, inspectionStatus, accessChange } = topic.inspectionRepository
 	const failureReason = inspectionStatus === "failed" && !pauseReason ? topic.inspectionRepository.failureReason : null
 	return (
 		<>
+			{/* Explain a change to GitHub access without hiding public results. */}
+			{accessChange && (
+				<InspectionRecovery key={topic.id} topicId={topic.id} reason={accessChange} elements={elements} />
+			)}
+
 			{/* the pause or the failure, then the line Check again left */}
 			{pauseReason && <Line tone="error" text={toPauseLine(pauseReason)} />}
 			{failureReason && <Line tone="muted" text={toFailureLine(failureReason)} />}

@@ -1,4 +1,4 @@
-import { and, eq, getTableColumns, inArray, isNull, type SQL, sql } from "drizzle-orm"
+import { and, eq, getTableColumns, inArray, isNotNull, isNull, or, type SQL, sql } from "drizzle-orm"
 import { type DbHandle, db } from "./index"
 import {
 	githubAppDeliveries,
@@ -68,6 +68,35 @@ export const authorizedRepositoryColumns = {
 export const pinnedModulePaths = pathColumn(inspections)
 
 /**
+ * Block new work independently of permission to read existing results.
+ */
+export function isInspectionBlocked(
+	repository: Pick<typeof inspectionRepositories.$inferSelect, "pausedAt" | "accessChange">,
+): boolean {
+	return (
+		!!repository.pausedAt ||
+		(!!repository.accessChange && repository.accessChange !== "moved" && repository.accessChange !== "recovered")
+	)
+}
+
+/**
+ * Keep the public result readable during verification and after a deliberate disconnection.
+ */
+export function toClosedRepositoryFilter(): SQL {
+	const repository = inspectionRepositories
+	return sql`(${repository.pauseReason} = 'unavailable'
+		or ${repository.accessChange} in ('lost', 'private', 'deleted', 'unavailable')
+		or (${repository.githubGrantId} is not null and (${grants.id} is null or
+			(${grants.revokedAt} is not null and (${repository.repositoryVisibility} <> 'public'
+			or coalesce(${repository.accessChange}, '') not in ('checking', 'checkingArchive', 'removed'))))))`
+}
+
+type RestoredInspectionTopic = {
+	previousTopic: Pick<typeof topics.$inferSelect, "name" | "visibility" | "ownerId" | "teamId">
+	savedTopic: Pick<typeof topics.$inferSelect, "id" | "name" | "visibility">
+}
+
+/**
  * Replaces one installation's repository grants after GitHub verifies the signed-in user's repository access.
  */
 export async function replaceGitHubRepositoryGrants(
@@ -75,10 +104,10 @@ export async function replaceGitHubRepositoryGrants(
 	installationId: number,
 	repositories: readonly { id: number; full_name: string; private: boolean }[],
 	githubUserId?: number,
-): Promise<void> {
+): Promise<RestoredInspectionTopic[]> {
 	// A repository can shift between pages during enumeration. Write each immutable ID once.
-	const selected = new Map(repositories.map((repository) => [repository.id, repository]))
-	const rows = Array.from(selected.values(), (repository) => ({
+	const repositoriesById = new Map(repositories.map((repository) => [repository.id, repository]))
+	const grantRows = Array.from(repositoriesById.values(), (repository) => ({
 		ownerId,
 		installationId,
 		githubUserId,
@@ -86,10 +115,10 @@ export async function replaceGitHubRepositoryGrants(
 		fullName: repository.full_name,
 		isPrivate: repository.private,
 	}))
-	await db.transaction(async (tx) => {
+	return db.transaction(async (transaction) => {
 		// Serialize simultaneous returns for this owner, including the first connection with no existing grants.
-		await tx.select({ id: users.id }).from(users).where(eq(users.id, ownerId)).for("update")
-		const priorGrants = await tx
+		await transaction.select({ id: users.id }).from(users).where(eq(users.id, ownerId)).for("update")
+		const priorGrants = await transaction
 			.update(grants)
 			.set({ revokedAt: new Date() })
 			.where(and(eq(grants.ownerId, ownerId), eq(grants.installationId, installationId), isNull(grants.revokedAt)))
@@ -97,10 +126,10 @@ export async function replaceGitHubRepositoryGrants(
 
 		// Keep parameter counts bounded. Reuse the encrypted insert value and preserve each grant's existing ID.
 		const batchSize = 500
-		for (let start = 0; start < rows.length; start += batchSize) {
-			await tx
+		for (let batchStart = 0; batchStart < grantRows.length; batchStart += batchSize) {
+			await transaction
 				.insert(grants)
-				.values(rows.slice(start, start + batchSize))
+				.values(grantRows.slice(batchStart, batchStart + batchSize))
 				.onConflictDoUpdate({
 					target: [grants.ownerId, grants.githubRepositoryId],
 					set: {
@@ -114,37 +143,60 @@ export async function replaceGitHubRepositoryGrants(
 				})
 		}
 
-		// Check again still verifies the live repository before resuming a paused Topic.
 		// A refreshed selection can omit a repository even when no webhook was received.
 		await queueRevokedRepositories(
-			tx,
-			priorGrants.filter((row) => !selected.has(row.repositoryId)).map((row) => row.id),
+			transaction,
+			priorGrants
+				.filter((priorGrant) => !repositoriesById.has(priorGrant.repositoryId))
+				.map((priorGrant) => priorGrant.id),
 		)
-		const privateIds = rows.filter((row) => row.isPrivate).map((row) => row.githubRepositoryId)
-		await reconnectPrivateRepositories(tx, ownerId, privateIds)
+		return reconnectInspectionRepositories(transaction, ownerId, [...repositoriesById.keys()])
 	})
 }
 
 /**
- * Recovers a repository URL that went private through an explicit connection. Never converts a live or shared Topic.
+ * Returns the prior Topic visibility after confirming the repository is public.
  */
-export async function reconnectPrivateRepositories(
-	handle: DbHandle,
+export function toRestoredTopicVisibility(
+	repository: Pick<typeof inspectionRepositories.$inferSelect, "inspectionKind" | "visibilityBeforePause">,
+): typeof topics.$inferSelect.visibility | null {
+	const visibilityBeforePause = repository.visibilityBeforePause
+	return visibilityBeforePause === "public" && repository.inspectionKind === "security"
+		? "private"
+		: visibilityBeforePause
+}
+
+/**
+ * Reattach only this owner's verified repositories, including a public transfer with no remaining grant.
+ */
+export async function reconnectInspectionRepositories(
+	database: DbHandle,
 	ownerId: string,
-	selected: number[],
-): Promise<void> {
-	if (!selected.length) {
-		return
+	selectedRepositoryIds: number[],
+): Promise<RestoredInspectionTopic[]> {
+	if (!selectedRepositoryIds.length) {
+		return []
 	}
-	// GitHub has already verified the installation for this owner. Use immutable IDs, never display names.
-	const paused = await handle
+
+	// Lock each Topic with its repository before changing access.
+	const matchingRepositories = await database
 		.select({
 			topicId: inspectionRepositories.topicId,
 			grantId: grants.id,
-			githubOwner: inspectionRepositories.githubOwner,
-			githubName: inspectionRepositories.githubName,
-			defaultBranch: inspectionRepositories.defaultBranch,
-			modulePaths: inspectionRepositories.modulePaths,
+			fullName: grants.fullName,
+			isPrivate: grants.isPrivate,
+			githubOwner: authorizedRepositoryColumns.githubOwner,
+			githubName: authorizedRepositoryColumns.githubName,
+			defaultBranch: authorizedRepositoryColumns.defaultBranch,
+			modulePaths: authorizedRepositoryColumns.modulePaths,
+			topicName: topics.name,
+			teamId: topics.teamId,
+			topicVisibility: topics.visibility,
+			repositoryVisibility: inspectionRepositories.repositoryVisibility,
+			inspectionKind: inspectionRepositories.inspectionKind,
+			visibilityBeforePause: inspectionRepositories.visibilityBeforePause,
+			pauseReason: inspectionRepositories.pauseReason,
+			accessChange: inspectionRepositories.accessChange,
 		})
 		.from(inspectionRepositories)
 		.innerJoin(topics, eq(topics.id, inspectionRepositories.topicId))
@@ -159,55 +211,164 @@ export async function reconnectPrivateRepositories(
 			and(
 				eq(inspectionRepositories.ownerId, ownerId),
 				eq(topics.ownerId, ownerId),
-				eq(topics.visibility, "private"),
-				eq(inspectionRepositories.pauseReason, "unavailable"),
-				eq(inspectionRepositories.repositoryVisibility, "public"),
-				inArray(grants.githubRepositoryId, selected),
-				eq(grants.isPrivate, true),
+				eq(inspectionRepositories.legacyPublicInspection, false),
+				or(
+					isNotNull(inspectionRepositories.githubGrantId),
+					inArray(inspectionRepositories.accessChange, ["moved", "recovered"]),
+					eq(inspectionRepositories.pauseReason, "unavailable"),
+				),
+				inArray(grants.githubRepositoryId, selectedRepositoryIds),
 				isNull(grants.revokedAt),
 			),
 		)
 		.for("no key update", { of: [topics, inspectionRepositories] })
-	for (const { topicId, grantId, githubOwner, githubName, defaultBranch, modulePaths } of paused) {
-		await handle
+
+	// Reconnect each matching Inspection kind in the same transaction.
+	const repositoriesToMakePrivate = matchingRepositories.filter(
+		(repository) =>
+			repository.isPrivate && repository.repositoryVisibility === "public" && repository.pauseReason !== "unavailable",
+	)
+	const blockedGrantIds = [...new Set(repositoriesToMakePrivate.map((repository) => repository.grantId))]
+	if (blockedGrantIds.length) {
+		// Do not reopen a public Topic while privacy cleanup is still pending.
+		await database.update(grants).set({ revokedAt: new Date() }).where(inArray(grants.id, blockedGrantIds))
+		await queueRevokedRepositories(database, blockedGrantIds, undefined, "private")
+	}
+	// Collect changes for cache and search refreshes after the transaction commits.
+	const restoredTopics: RestoredInspectionTopic[] = []
+	for (const repository of matchingRepositories) {
+		if (blockedGrantIds.includes(repository.grantId) || !canReconnectRepository(repository)) {
+			continue
+		}
+		await reconnectRepository(repository)
+	}
+	return restoredTopics
+
+	function canReconnectRepository(repository: (typeof matchingRepositories)[number]): boolean {
+		// Keep private code out of shared Topics.
+		if (
+			repository.isPrivate &&
+			repository.repositoryVisibility === "public" &&
+			repository.topicVisibility !== "private"
+		) {
+			return false
+		}
+		// Skip unchanged selections so they keep their existing schedule.
+		return (
+			!!repository.accessChange ||
+			repository.pauseReason === "unavailable" ||
+			repository.fullName !== `${repository.githubOwner}/${repository.githubName}`
+		)
+	}
+
+	async function reconnectRepository(repository: (typeof matchingRepositories)[number]): Promise<void> {
+		// Preserve pauses for size or archiving.
+		const isRepositoryUnavailable = repository.pauseReason === "unavailable"
+
+		// Keep private repository details encrypted even if GitHub now lists the repository as public.
+		const { githubOwner, githubName } = parseVerifiedRepositoryName(repository.fullName)
+		const repositoryVisibility = repository.isPrivate ? "private" : repository.repositoryVisibility
+		const shouldSkipMissedStarts = isRepositoryUnavailable || !!repository.accessChange
+		// Clear any delivery window that belongs to the old installation.
+		const reconnectedAt = new Date()
+		await database
 			.update(inspectionRepositories)
 			.set({
-				githubGrantId: grantId,
-				repositoryVisibility: "private",
-				...protectedRepository({ githubOwner, githubName, defaultBranch }, "private"),
-				...protectedModules(modulePaths, "private"),
-				firstPushAt: null,
-				latestPushAt: null,
-				nextInspectionCheckAt: new Date(),
+				githubGrantId: repository.grantId,
+				repositoryVisibility,
+				accessChange: null,
+				...protectedRepository(
+					{ githubOwner, githubName, defaultBranch: repository.defaultBranch },
+					repositoryVisibility,
+				),
+				...protectedModules(repository.modulePaths, repositoryVisibility),
+				...(isRepositoryUnavailable ? { pauseReason: null, pausedAt: null, visibilityBeforePause: null } : {}),
+				...(shouldSkipMissedStarts
+					? {
+							firstPushAt: null,
+							latestPushAt: null,
+							scheduleResumedAt: reconnectedAt,
+							nextInspectionCheckAt: reconnectedAt,
+							commitCheckedAt: null,
+						}
+					: {}),
 			})
-			.where(eq(inspectionRepositories.topicId, topicId))
+			.where(eq(inspectionRepositories.topicId, repository.topicId))
+
+		// Keep older Topics private if the pause saved no sharing setting.
+		const restoredTopicVisibility =
+			isRepositoryUnavailable && repositoryVisibility === "public" ? toRestoredTopicVisibility(repository) : null
+		if (restoredTopicVisibility && restoredTopicVisibility !== repository.topicVisibility) {
+			await database
+				.update(topics)
+				.set({ visibility: restoredTopicVisibility })
+				.where(eq(topics.id, repository.topicId))
+			// Keep both visibility settings for the cache refresh after commit.
+			restoredTopics.push({
+				previousTopic: {
+					name: repository.topicName,
+					visibility: repository.topicVisibility,
+					ownerId,
+					teamId: repository.teamId,
+				},
+				savedTopic: { id: repository.topicId, name: repository.topicName, visibility: restoredTopicVisibility },
+			})
+		}
 	}
+}
+
+function parseVerifiedRepositoryName(fullName: string): { githubOwner: string; githubName: string } {
+	const [githubOwner, githubName] = fullName.split("/")
+	if (!githubOwner || !githubName) {
+		throw new Error("Invalid verified repository name")
+	}
+	return { githubOwner, githubName }
 }
 
 // Persist work with the revocation. A sweep can finish it after a timeout or a worker restart.
 export async function queueRevokedRepositories(
-	handle: DbHandle,
+	database: DbHandle,
 	grantIds: string[],
 	deliveryId?: string,
+	accessChange: "private" | "deleted" | "checking" | "checkingArchive" = "checking",
 ): Promise<void> {
 	// skip empty grant lists
 	if (!grantIds.length) {
 		return
 	}
-	// find repositories belonging to these grants
-	const rows = await handle
-		.select({ id: inspectionRepositories.topicId })
-		.from(inspectionRepositories)
-		.where(inArray(inspectionRepositories.githubGrantId, grantIds))
-	if (!rows.length) {
+	// Block private content immediately. Check public access only for repositories stored as public.
+	const isPrivacyLossConfirmed = accessChange === "private" || accessChange === "deleted"
+	const affectedTopics = await database
+		.update(inspectionRepositories)
+		.set({
+			githubGrantId: grants.id,
+			accessChange: isPrivacyLossConfirmed
+				? accessChange
+				: sql`case when ${inspectionRepositories.repositoryVisibility} = 'public'
+				then ${accessChange}::text else 'lost' end`,
+		})
+		.from(grants)
+		.where(
+			and(
+				inArray(grants.id, grantIds),
+				eq(grants.ownerId, inspectionRepositories.ownerId),
+				eq(grants.githubRepositoryId, inspectionRepositories.githubRepositoryId),
+				or(
+					eq(inspectionRepositories.githubGrantId, grants.id),
+					isPrivacyLossConfirmed ? inArray(inspectionRepositories.accessChange, ["moved", "recovered"]) : undefined,
+				),
+			),
+		)
+		.returning({ id: inspectionRepositories.topicId })
+	if (!affectedTopics.length) {
 		return
 	}
 	// collect affected topics
-	const cleanupTopicIds = rows.map((row) => row.id)
+	const cleanupTopicIds = affectedTopics.map((topic) => topic.id)
 	if (deliveryId) {
 		// update the recorded delivery
-		await handle.update(githubAppDeliveries).set({ cleanupTopicIds }).where(eq(githubAppDeliveries.id, deliveryId))
+		await database.update(githubAppDeliveries).set({ cleanupTopicIds }).where(eq(githubAppDeliveries.id, deliveryId))
 	} else {
-		await handle.insert(githubAppDeliveries).values({ id: crypto.randomUUID(), cleanupTopicIds })
+		await database.insert(githubAppDeliveries).values({ id: crypto.randomUUID(), cleanupTopicIds })
 	}
 }

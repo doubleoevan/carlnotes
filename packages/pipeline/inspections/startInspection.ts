@@ -6,7 +6,12 @@ import { type DbHandle, db } from "@carlnotes/db"
 import { hasInspectionPlan } from "@carlnotes/db/authorization"
 import { loadInspectionEstimateCents } from "@carlnotes/db/inspectionEstimates"
 import { loadInspectionBillingPin, loadInspectionPayer } from "@carlnotes/db/inspectionExecution"
-import { authorizedRepositoryColumns, pinnedModulePaths, protectedModules } from "@carlnotes/db/inspectionMetadata"
+import {
+	authorizedRepositoryColumns,
+	isInspectionBlocked,
+	pinnedModulePaths,
+	protectedModules,
+} from "@carlnotes/db/inspectionMetadata"
 import { inspectionRepositories, inspections } from "@carlnotes/db/schema/inspections"
 import { defaultInspectionModel } from "@carlnotes/server/inspectionSettings"
 import { and, desc, eq, sql } from "drizzle-orm"
@@ -79,6 +84,7 @@ export type RunningInspectionRow = {
 
 // a start of an existing inspection Topic by an editor or by the sweep, and the reader the unchanged check reads with
 type StartInspectionOptions = {
+	scheduleResumedAt?: Date | null
 	quote?: InspectionReadQuote
 	topicId: string
 	trigger: Exclude<InspectionTrigger, "creation">
@@ -96,6 +102,7 @@ export async function startInspection({
 	startedByUserId,
 	quote,
 	reader,
+	scheduleResumedAt,
 }: StartInspectionOptions): Promise<InspectionStartResult | { status: "previewRequired" }> {
 	// the Inspection Repository and the Topic's estimate
 	const [inspectionRepository] = await db
@@ -124,7 +131,7 @@ export async function startInspection({
 		trigger,
 		inspectionKind: inspectionRepository.inspectionKind,
 		estimateCents,
-		isRepositoryPaused: inspectionRepository.pausedAt !== null,
+		isRepositoryPaused: isInspectionBlocked(inspectionRepository),
 		loadIsUnchanged: async () =>
 			!quote?.ownerFull &&
 			isUnchangedCommit({ inspectionRepository, reader: reader ?? (await inspectionRepositoryReader(topicId)) }),
@@ -136,25 +143,30 @@ export async function startInspection({
 	// the running row, or the Inspection that another start put under way a moment before
 	const insertedInspection = await db.transaction(async (transaction) => {
 		// Serialize admission with a repository pause after the earlier network and eligibility checks.
-		const [current] = await transaction
+		const [lockedRepository] = await transaction
 			.select(authorizedRepositoryColumns)
 			.from(inspectionRepositories)
 			.where(eq(inspectionRepositories.topicId, topicId))
 			.for("no key update")
 		// Require a new preview if the model changed or a manual start skipped a baseline quote.
-		if (quote ? quote.inspectionModel !== current?.inspectionModel : trigger === "manual" && current?.hasReadBaseline) {
+		if (
+			quote
+				? quote.inspectionModel !== lockedRepository?.inspectionModel
+				: trigger === "manual" && lockedRepository?.hasReadBaseline
+		) {
 			return "previewRequired" as const
 		}
 		// recheck the locked repository and owner
 		if (
-			!current ||
-			current.pausedAt !== null ||
-			current.ownerId !== inspectionRepository.ownerId ||
-			current.inspectionModel !== inspectionRepository.inspectionModel ||
+			!lockedRepository ||
+			isInspectionBlocked(lockedRepository) ||
+			(trigger === "scheduled" && lockedRepository.scheduleResumedAt?.getTime() !== scheduleResumedAt?.getTime()) ||
+			lockedRepository.ownerId !== inspectionRepository.ownerId ||
+			lockedRepository.inspectionModel !== inspectionRepository.inspectionModel ||
 			// validate the quote and current inspection settings
 			(quote &&
-				(!matchesReadQuote(current, quote, startedByUserId) ||
-					!(await matchesInspectionPayer(current, quote, transaction))))
+				(!matchesReadQuote(lockedRepository, quote, startedByUserId) ||
+					!(await matchesInspectionPayer(lockedRepository, quote, transaction))))
 		) {
 			return null
 		}
@@ -168,8 +180,8 @@ export async function startInspection({
 				startedByUserId,
 				repositoryVisibility: inspectionRepository.repositoryVisibility,
 				githubOwner: inspectionRepository.githubOwner,
-				modulePaths: current.modulePaths,
-				pinnedInspectionModel: current.inspectionModel,
+				modulePaths: lockedRepository.modulePaths,
+				pinnedInspectionModel: lockedRepository.inspectionModel,
 				readEstimateCents: estimateCents,
 				...quotedFields(quote),
 			},

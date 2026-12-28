@@ -22,6 +22,33 @@ const SCHEDULE: InspectionSchedule = {
 	scheduledWeekOfMonth: "first",
 }
 
+test("recovery skips missed calendar starts and retries, even without history", () => {
+	// Resume exactly at a weekly slot and respect a subsequent skip.
+	const resumedSchedule = {
+		plan: "enterpriseGrowth" as const,
+		inspectionKind: "performance" as const,
+		schedule: { ...SCHEDULE, scheduledFrequency: "push" as const },
+		hasInstallation: false,
+		scheduleResumedAt: new Date("2026-12-14T09:00:00Z"),
+		inspectionHistory: [],
+	}
+	expect(toNextScheduledInspectionAt(resumedSchedule).toISOString()).toBe("2026-12-21T09:00:00.000Z")
+	const skippedSlots: ScheduledSlotChange[] = [{ kind: "skip", scheduledSlotDate: "2026-12-21", movedTo: null }]
+	expect(toNextScheduledInspectionAt({ ...resumedSchedule, scheduleChanges: skippedSlots }).toISOString()).toBe(
+		"2026-12-28T09:00:00.000Z",
+	)
+
+	// Discard a failed run from before a monthly pause.
+	const inspectionHistory = [toHistoryRow("scheduled", "failed", "2026-12-07T09:00:00Z")]
+	expect(
+		toNextScheduledInspectionAt({
+			...resumedSchedule,
+			inspectionHistory,
+			schedule: { ...SCHEDULE, scheduledFrequency: "monthly" },
+		}).toISOString(),
+	).toBe("2027-01-04T09:00:00.000Z")
+})
+
 // an Inspection of the history, started at a UTC date
 function toHistoryRow(
 	trigger: ScheduledInspectionHistoryRow["trigger"],
