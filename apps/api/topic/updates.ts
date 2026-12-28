@@ -10,12 +10,13 @@ import {
 	type UpdatesMinutes,
 } from "@carlnotes/contracts/updates"
 import { db, isFindingShown } from "@carlnotes/db"
-import { toActivatedScanFilter, toTopicRoleFilter } from "@carlnotes/db/contentFilters"
+import { toActivatedScanFilter } from "@carlnotes/db/contentFilters"
 import { toConvertedPersonalSourcesFilter } from "@carlnotes/db/personalSourcesAuthority"
 import { bookmarks, consumptions, findings, resources, scans } from "@carlnotes/db/schema/scans"
 import { topics } from "@carlnotes/db/schema/topics"
+import { toReadableTopicFilter } from "@carlnotes/db/topicViewAccess"
 import { trackEvent } from "@carlnotes/server/analytics"
-import { and, desc, eq, inArray, isNull, max, ne, not, or, sql } from "drizzle-orm"
+import { and, desc, eq, inArray, isNull, max, not, type SQL, sql } from "drizzle-orm"
 import type { AnalyticsProperties } from "../currentUser"
 import { attachTopicFindingFaviconPaths } from "../favicons"
 import { MCP_PAGE_MAX_CHARS, packPage } from "../mcp/results"
@@ -34,6 +35,7 @@ import {
 	USER_FINDING_COLUMNS,
 } from "./findings"
 import { toReadingMinutes } from "./readingMinutes"
+import type { RecapFinding } from "./recapCache"
 import { loadUpdatesRecap } from "./updatesRecap"
 
 // the most unread Findings that one list ranks
@@ -140,15 +142,19 @@ export async function buildUpdates({
 
 /**
  * Reads the day's recap across the user's Topics and marks no Finding read. The recap is the one a list across
- * Topics shows, written from the unread Findings the default list would hold. A stored recap returns with no Findings
- * read. A user with no unread Finding keeps the recap the day already stored, and no model call runs for them.
+ * Topics shows. A budget denial can return an older recap after a separate access check on the original Findings.
  */
 export function readUpdatesRecap(userId: string): Promise<string | null> {
-	return loadUpdatesRecap({ userId, topicId: null, loadUpdatesFindings: () => loadDefaultUpdatesFindings(userId) })
+	return loadUpdatesRecap({
+		userId,
+		topicId: null,
+		loadUpdatesFindings: () => loadDefaultUpdatesFindings(userId),
+		readPreviousFindings: (findingIds) => loadPreviousRecapFindings(userId, findingIds),
+	})
 }
 
 /**
- * Returns the recap a person's home shows today, for an admin on the person's profile. If the day has none yet, it is
+ * Returns only today's recap for an admin on a person's profile. If the day has none yet, it is
  * written on the person's budget and stored for the person's home, and no Finding is marked read. A person who owns a
  * private Topic whose Personal sources text is not converted gets null, because the recap may be written from that
  * Topic's Findings.
@@ -161,7 +167,14 @@ export async function readProfileUpdatesRecap(profileUserId: string): Promise<st
 			and(eq(topics.ownerId, profileUserId), eq(topics.visibility, "private"), not(toConvertedPersonalSourcesFilter())),
 		)
 		.limit(1)
-	return unconvertedTopic ? null : readUpdatesRecap(profileUserId)
+	// limit admin reads to the current day's recap.
+	return unconvertedTopic
+		? null
+		: loadUpdatesRecap({
+				userId: profileUserId,
+				topicId: null,
+				loadUpdatesFindings: () => loadDefaultUpdatesFindings(profileUserId),
+			})
 }
 
 // the unread Findings that the default list across the user's Topics would hold, ranked and inside its reading budget
@@ -208,20 +221,39 @@ async function loadUpdatesTopics(
 	}
 }
 
+// require both an active subscription and permission to read the Topic's content.
+function toSubscribedTopicFilter(userId: string): SQL | undefined {
+	return and(inArray(findings.topicId, activeSubscriptionTopicIdQuery(userId)), toReadableTopicFilter(userId))
+}
+
+// check all original Findings together, including ones the reader has since marked read.
+async function loadPreviousRecapFindings(userId: string, findingIds: string[]): Promise<RecapFinding[]> {
+	return db
+		.select({
+			findingId: findings.id,
+			topicId: findings.topicId,
+			topicName: topics.name,
+			title: resources.title,
+		})
+		.from(findings)
+		.innerJoin(resources, eq(findings.resourceId, resources.id))
+		.innerJoin(scans, eq(findings.scanId, scans.id))
+		.innerJoin(topics, eq(findings.topicId, topics.id))
+		.where(
+			and(
+				inArray(findings.id, findingIds),
+				isFindingShown,
+				toActivatedScanFilter(userId),
+				toSubscribedTopicFilter(userId),
+			),
+		)
+}
+
 // the user's unread Findings by score, on one Topic or across the Topics they subscribe to, under the Feed's visibility
 // rules
 async function loadUnreadFindingRows(userId: string, topicId: string | null): Promise<UnreadFindingRow[]> {
-	// a scoped read already passed the Topic's read check. a subscribed Topic can turn private on its subscribers, and a
-	// private Topic another user owns stays out until its generated text is converted
-	const topicFilter = topicId
-		? eq(findings.topicId, topicId)
-		: and(
-				inArray(findings.topicId, activeSubscriptionTopicIdQuery(userId)),
-				or(
-					ne(topics.visibility, "private"),
-					and(toTopicRoleFilter(userId), or(eq(topics.ownerId, userId), toConvertedPersonalSourcesFilter())),
-				),
-			)
+	// reuse the access check already made for a single Topic.
+	const topicFilter = topicId ? eq(findings.topicId, topicId) : toSubscribedTopicFilter(userId)
 
 	// join each unread Finding with its resource, scan, and Topic. a left join finds the consumptions to leave out
 	return (

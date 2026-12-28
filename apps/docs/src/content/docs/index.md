@@ -13,6 +13,10 @@ topics with their images](../../assets/screenshots/home-topic-feed.png)
 
 Carl keeps only what's relevant to your prompt. He filters out everything else.
 
+If you run out of AI budget, **Brews News** on Home and your Café can still show your last AI recap with the date
+Carl wrote it. On your Café, the recap matches the period you picked. You can see it for up to 31 days while you
+still have access to the same news. Reading it uses no extra AI budget.
+
 ## Topic
 
 A topic is a subject you give Carl to research. It has a title, a prompt in your own words, and an optional list of

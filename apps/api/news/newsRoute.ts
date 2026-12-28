@@ -1,19 +1,25 @@
 // the routes that read the news: the signed-in user's own, and a profile's as anyone may read it
 
 import { HOME_VIEWER_HEADER, toHomeViewerKey } from "@carlnotes/contracts/pageReadRequests"
-import { DAY_MS, toUtcDay } from "@carlnotes/contracts/time"
-import { profileTopicUpdatesQuery, topicUpdatesQuery, topicUpdatesRecapQuery } from "@carlnotes/contracts/topicUpdates"
+import { toUtcDay } from "@carlnotes/contracts/time"
+import {
+	profileTopicUpdatesQuery,
+	type TopicUpdatesResponse,
+	topicUpdatesQuery,
+	topicUpdatesRecapQuery,
+} from "@carlnotes/contracts/topicUpdates"
 import { db } from "@carlnotes/db"
-import { cacheJson } from "@carlnotes/db/redis"
 import { users } from "@carlnotes/db/schema/users"
+import { loadClosedInspectionTopicIds } from "@carlnotes/db/topicViewAccess"
 import { zValidator } from "@hono/zod-validator"
 import { eq } from "drizzle-orm"
 import { Hono } from "hono"
 import { type AppEnv, currentProfileAudienceUser, currentUser } from "../currentUser"
 import { PRIVATE_NO_STORE_CACHE_CONTROL } from "../edgeCache"
 import { socialReadRateLimiter, toolCallerRateLimiter } from "../rateLimit"
+import { loadCachedRecap } from "../topic/recapCache"
 import { writeRecapWithinBudget } from "../topic/updatesRecap"
-import { readTopicUpdates } from "./readTopicUpdates"
+import { type ReadTopicUpdatesOptions, readTopicUpdates } from "./readTopicUpdates"
 import { readCachedTopicUpdates } from "./topicUpdatesCaches"
 
 // what a read with a cursor of another window, or with text that is no cursor, returns
@@ -75,18 +81,19 @@ export const newsRoute = new Hono<AppEnv>()
 		const target = place === "profile" ? { profileUserId: targetId } : { teamId: targetId }
 		context.header("Cache-Control", PRIVATE_NO_STORE_CACHE_CONTROL)
 
-		// Resolve visibility and blocks before consulting any stored note.
-		const page = await readTopicUpdates({ ...target, userId: readerUserId, window, page: 1 })
-		if (!page) {
+		// resolve visibility and blocks before consulting any stored note.
+		const firstPage = { ...target, userId: readerUserId, window, page: 1 }
+		const recapPage = await readRecapPage(firstPage)
+		if (!recapPage) {
 			return context.notFound()
 		}
 		// return early for an empty window
-		if (!page.newsEvents.length) {
+		if (!recapPage.newsEvents.length) {
 			return context.json({ recap: null })
 		}
 		// collect topic names and news event titles
-		const topicNames = page.newsEvents.map((event) => event.topicName)
-		const newsEventTitles = page.newsEvents.flatMap((event) => event.title ?? [])
+		const topicNames = recapPage.newsEvents.map((event) => event.topicName)
+		const newsEventTitles = recapPage.newsEvents.flatMap((event) => event.title ?? [])
 
 		// Keep the original field in the cache signature so a rename cannot charge twice for the same visible subjects.
 		const payerUserId = currentUser(context)
@@ -102,10 +109,21 @@ export const newsRoute = new Hono<AppEnv>()
 				]),
 			)
 			.digest("hex")
-		const recap = await cacheJson({
+		// keep history separate for each period on the signed-in reader's own Café.
+		const isOwnProfile =
+			place === "profile" && audience === "user" && readerUserId === targetId && payerUserId === targetId
+		const recap = await loadCachedRecap({
 			key: `topic-updates-recap:${toUtcDay(new Date())}:${signature}`,
-			ttlMs: (value: string | null) => (value ? DAY_MS : 60_000),
-			load: () => writeRecapWithinBudget(payerUserId, { topicNames, subjectTitles: newsEventTitles }),
+			currentSources: recapPage.newsEvents,
+			historyKey: isOwnProfile ? `previous-profile-recap:${targetId}:${window}` : undefined,
+			load: async () => ({
+				text: await writeRecapWithinBudget(payerUserId, { topicNames, subjectTitles: newsEventTitles }),
+				sources: recapPage.newsEvents,
+				cursor: recapPage.cursor,
+			}),
+			// reopen the original time range under current permissions.
+			readSources: async ({ cursor }) =>
+				cursor ? (await readRecapPage({ ...firstPage, cursor }))?.newsEvents : undefined,
 		})
 		return context.json({ recap })
 	})
@@ -126,3 +144,21 @@ export const newsRoute = new Hono<AppEnv>()
 			return result ? context.json(result) : context.json({ error: "Team updates unavailable." }, 404)
 		},
 	)
+
+// exclude closed Inspections even when an earlier episode still appears in the owner's news.
+async function readRecapPage(options: ReadTopicUpdatesOptions): Promise<TopicUpdatesResponse | null> {
+	const recapPage = await readTopicUpdates(options)
+	if (!recapPage) {
+		return null
+	}
+	// check all Inspection grants together before using any current or earlier recap.
+	const closedTopicIds = await loadClosedInspectionTopicIds(
+		recapPage.newsEvents.map(({ topicId, topicInspectionKind }) => ({
+			id: topicId,
+			inspectionKind: topicInspectionKind ?? null,
+		})),
+	)
+	return closedTopicIds.size
+		? { ...recapPage, newsEvents: recapPage.newsEvents.filter((event) => !closedTopicIds.has(event.topicId)) }
+		: recapPage
+}

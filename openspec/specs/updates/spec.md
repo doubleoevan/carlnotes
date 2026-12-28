@@ -187,15 +187,7 @@ more link, so a host without UI gets the whole list.
 
 ### Requirement: The home reads the day's recap without building a list
 
-A signed-in user's home, and the news on their own profile page, SHALL read the day's recap on its own: the recap a
-list would show, from the same cache, prompt, wait, and budget rule, with no Finding marked read. A user with no
-unread Finding SHALL keep the recap the day already stored, and no model call SHALL run for them. A read that ends with
-no recap, because nothing is unread, the budget is spent, or the call failed, SHALL store that under the recap's own
-key for 60 seconds, so a reload inside the minute repeats no unread read, no reservation, and no model call, and a list
-built inside that minute shows no recap. A recap that a slower call stores SHALL replace it. A missing recap SHALL
-leave the card with its news alone. `GET /api/updates/recap` SHALL return it as `recap`, and
-`GET /api/updates/opener` SHALL return the same recap as `opener` for the 0.1.0 mobile app until that release retires.
-Customer copy SHALL call it the AI recap.
+Home SHALL share the daily AI recap with the unscoped list without marking a Finding read. A budget denial SHALL allow a dated, authorized earlier recap on Home. Empty reads and failed calls SHALL keep the one-minute retry delay. A late success SHALL replace a miss. The current and legacy routes SHALL return the same text as `recap` and `opener` respectively.
 
 #### Scenario: The 0.1.0 app reads the recap under its first route
 
@@ -217,10 +209,21 @@ Customer copy SHALL call it the AI recap.
 - **WHEN** a user's home showed the day's recap and the user then reads every Finding
 - **THEN** the home still shows that recap for the rest of the day, and no model call runs
 
+#### Scenario: The monthly budget is spent
+
+- **WHEN** the reservation or the model service denies the budget and the last successful recap is at most 31 days old
+- **THEN** Home shows that recap with its original UTC date only if all its source Findings are still authorized and unchanged
+- **AND** no extra model call runs, no new spending is allowed and the dated text never becomes today’s recap
+
 #### Scenario: A spent budget shows the news alone
 
-- **WHEN** the recap's reservation is rejected
-- **THEN** the home's card shows the news with nothing in the recap's place
+- **WHEN** the reader loses access to a source, the recap expires or no recap has been saved
+- **THEN** a rejected budget leaves the news visible without a recap
+
+#### Scenario: A fresh recap becomes possible
+
+- **WHEN** the budget becomes available and the minute’s marker expires
+- **THEN** the next eligible read writes a fresh recap and replaces the earlier one
 
 #### Scenario: An empty read is remembered for a minute
 

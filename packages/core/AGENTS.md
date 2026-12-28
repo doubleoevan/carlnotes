@@ -87,6 +87,8 @@ the in-place section fixtures. Personal sources stay outside the fetched Source 
   loads, `useTopicUpdates.ts`, one page of Topic updates for Home, a profile or a Team, and `useTopicUpdatesList.ts`,
   the list's window, page and open state. A change of profile, Team, session or audience reopens the first page.
   `useUpdatesRecap.ts` reads the signed-in user's daily Home recap and the selected window's recap on a profile or Team.
+  Both queries discard inactive text, reserve space on recheck and hide the note on error. Home and Café can receive a date
+  with the earlier text when the budget runs out.
   `useServerPagedCards.ts`, a card section the server pages six cards at a time: the page read's page, a page read
   ahead once a reader points at or touches its page button, and the page shown kept until the page asked for loads,
   which the home's Your topics and new sections and a topic's, a profile's, and a team's Topic Posts share. A section

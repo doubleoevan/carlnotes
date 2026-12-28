@@ -576,10 +576,11 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   keeps backticks, with its commit line and the model table, and a refusal for a member of a team the Topic is only
   shared into), `signedConfirmations.ts` (the keyed confirmation over a purpose, a subject, and an expiry that
   `create_topic`, `edit_topic`, and `create_inspection` share), `updatesTool.ts` (`read_updates`, the one reader of the
-  updates list; `topic/updatesRoute.ts` is `GET /api/updates/recap`, the day's recap alone for the signed-in home, which
-  marks no Finding read, `topic/updatesRecap.ts` stores the day's recap and, for a read that ends with no recap, a null
-  marker under the recap's own key for 60 seconds that a recap a slower call stores replaces, and `GET
-  /api/profiles/:userId/recap`, the recap a person's home shows, for an admin), `topicContextTool.ts`
+  updates list), `topic/updatesRoute.ts` (`GET /api/updates/recap` reads the signed-in Home recap without marking
+  Findings read. Admins can read today's recap at `GET /api/profiles/:userId/recap`), `topic/updatesRecap.ts`
+  (reserves the reader's budget), `topic/recapCache.ts` (keeps successful text and a 60-second marker for misses.
+  Only a budget denial can show an older recap. Home rechecks its original Findings first. Lists and admin reads
+  never show dated text), `topicContextTool.ts`
   (`read_topic_context`), `topicContextResults.ts` (the Findings and excerpts it returns), `uiResources.ts` (the MCP
   Apps view resources, each html written from the bundle `build:ui` makes in `apps/web/dist/mcp-views`, with the
   dashboard MCP view's own script and the script every other MCP view shares, every stored bundle's version read back
@@ -1141,6 +1142,8 @@ pauses its own Redis container while revoking membership.
 The signed-in home, profile and Team each expose a `topic-updates` route. In `news/`, `recentUpdatesVideoRoute.ts` checks the signed window for a Play press, job status, chapter starts, captions and private media. A pending response carries the job status. Once playback is available, the response includes the chapters and their recording credits up to the ten-minute cut. The API and recording worker share the authorized chapter selection in `packages/db/recentUpdatesVideo.ts`.
 
 The profile and Team note at `GET /api/topic-updates/recap` reads the visible first page of the selected window before reusing a note for its reader and subjects.
+Home and each period on a reader's own Café retain their last successful recap for up to 31 days. On budget denial,
+the Café rechecks the original page under current permissions. Only unchanged sources qualify for a dated recap.
 
 `dashboard/platformDashboardRoute.ts` serves `/api/platform-dashboard/:window/page` and `/api/platform-dashboard/:window/:selection`. Both read the public snapshot for Week or Day. The page read returns the AI summary, head, and Topics series together. `edgeCache.ts` tags both public paths and their reads by window.
 `team/userTeams.ts` creates the default Team for a new account.

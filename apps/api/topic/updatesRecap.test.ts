@@ -1,16 +1,27 @@
 // the updates recap: the daily cache, a scoped recap, a rejected reservation, a failed call, a slow call, and the
 // minute's marker of a read with no recap
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
+import { DAY_MS, toUtcDay } from "@carlnotes/contracts/time"
 import type { UpdatesFinding } from "@carlnotes/contracts/updates"
+import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import * as redis from "@carlnotes/db/redis"
+import { restoreRedisClient, stubRedisClient } from "@carlnotes/db/redisClientStub"
 import * as litellm from "@carlnotes/models/litellm"
 import * as spendReservations from "@carlnotes/models/spendReservations"
 import * as updatesRecapWriter from "@carlnotes/pipeline/updatesRecap"
 import * as monitoring from "@carlnotes/server/monitoring"
+import { RECAP_BUDGET_DENIED } from "./recapCache"
+import { readUpdatesRecap } from "./updates"
 import { loadUpdatesRecap } from "./updatesRecap"
 
 // the Findings a recap is written from
-const UPDATES_FINDINGS = [{ topicName: "Espresso", title: "Dialing in" }] as UpdatesFinding[]
+const originalFinding = {
+	findingId: "finding-1",
+	topicId: "topic-1",
+	topicName: "Espresso",
+	title: "Dialing in",
+} as UpdatesFinding
+const UPDATES_FINDINGS = [originalFinding]
 
 // the stored recaps by key, which the stubbed cache reads and writes as the real one does, and each marker's lifetime
 const storedRecaps = new Map<string, string | null>()
@@ -22,8 +33,10 @@ let releaseSpy: ReturnType<typeof mock>
 
 // stub the cache, the budget, the key, and the writer
 beforeEach(() => {
+	stubRedisClient()
 	storedRecaps.clear()
 	markerTtlMsByKey.clear()
+	// Separate daily cache hits from the saved history in the Redis stub.
 	spyOn(redis, "cacheJson").mockImplementation(async ({ key, load, isStorable }) => {
 		const storedRecap = storedRecaps.get(key)
 		if (storedRecap !== undefined) {
@@ -52,6 +65,8 @@ beforeEach(() => {
 
 // put the spies back after each test
 afterEach(() => {
+	restoreConnectionPool()
+	restoreRedisClient()
 	mock.restore()
 })
 
@@ -124,7 +139,7 @@ test("a rejected reservation returns no recap, runs no model call, and stores th
 	})
 	expect(recap).toBeNull()
 	expect(writeSpy).not.toHaveBeenCalled()
-	expect([...storedRecaps.values()]).toEqual([null])
+	expect([...storedRecaps.values()]).toEqual([RECAP_BUDGET_DENIED])
 	expect([...markerTtlMsByKey.values()]).toEqual([60_000])
 })
 
@@ -182,6 +197,7 @@ test("a budget the key's own limit rejects returns no recap and is not reported"
 	})
 	expect(recap).toBeNull()
 	expect(reportErrorSpy).not.toHaveBeenCalled()
+	expect([...storedRecaps.values()]).toEqual([RECAP_BUDGET_DENIED])
 })
 
 test("a failed key read returns no recap", async () => {
@@ -255,4 +271,101 @@ test("a recap that a slower call stores replaces the marker", async () => {
 	finishWrite("Carl's slow line.")
 	expect(await slowRecap).toBe("Carl's slow line.")
 	expect(await loadUpdatesRecap(options)).toBe("Carl's slow line.")
+})
+
+// expire the daily key but retain a successful write at its original time.
+const homeOptions = { userId: "user-1", topicId: null, loadUpdatesFindings: async () => UPDATES_FINDINGS }
+async function savePreviousRecap(daysAgo = 1): Promise<string> {
+	const writtenAt = Date.now() - daysAgo * DAY_MS
+	const writeClock = spyOn(Date, "now").mockReturnValue(writtenAt)
+	await loadUpdatesRecap(homeOptions)
+	// move back to today with no daily hit.
+	writeClock.mockRestore()
+	storedRecaps.clear()
+	return `AI recap from ${toUtcDay(new Date(writtenAt))} · Carl's line.`
+}
+
+test("Home checks the original Findings on every denial without another reservation, model call or consumption", async () => {
+	const previousRecap = await savePreviousRecap()
+	const reserveSpend = spyOn(spendReservations, "reserveUserSpend").mockResolvedValue("rejected")
+	const readPreviousFindings = mock(async () => UPDATES_FINDINGS)
+	const recapOptions = {
+		...homeOptions,
+		readPreviousFindings,
+		loadUpdatesFindings: async () => [{ ...originalFinding, findingId: "new" }],
+	}
+	expect(await loadUpdatesRecap(recapOptions)).toBe(previousRecap)
+	expect(readPreviousFindings).toHaveBeenCalledWith(["finding-1"])
+
+	// reuse the minute's budget marker but recheck the saved inputs through the real Home reader.
+	const recapQueries = stubConnectionPool(() => [["finding-1", "topic-1", "Espresso", "Dialing in"]])
+	expect(await readUpdatesRecap(homeOptions.userId)).toBe(previousRecap)
+	expect(recapQueries).toHaveLength(1)
+	expect(recapQueries[0]?.text).toContain('"subscriptions"')
+	expect(recapQueries[0]?.text).toContain('"github_repository_grants"')
+	expect(recapQueries[0]?.text).not.toContain('"consumptions"')
+	expect(recapQueries[0]?.values).toContain("finding-1")
+
+	// lose access, edit a title, or encounter a read failure while the same marker is still present.
+	readPreviousFindings.mockResolvedValueOnce([]).mockResolvedValueOnce([{ ...originalFinding, title: "Edited" }])
+	expect(await loadUpdatesRecap(recapOptions)).toBeNull()
+	expect(await loadUpdatesRecap(recapOptions)).toBeNull()
+	const reportError = spyOn(monitoring, "reportError").mockImplementation(() => {})
+	readPreviousFindings.mockRejectedValueOnce(new Error("cannot check access"))
+	expect(await loadUpdatesRecap(recapOptions)).toBeNull()
+	expect(reportError).toHaveBeenCalledTimes(1)
+
+	// count only yesterday's paid write and release.
+	expect(reserveSpend).toHaveBeenCalledTimes(2)
+	expect(writeSpy).toHaveBeenCalledTimes(1)
+	expect(releaseSpy).toHaveBeenCalledTimes(1)
+	expect([...markerTtlMsByKey.values()]).toEqual([60_000])
+})
+
+test("a model budget denial releases the reservation and a later funded read replaces the dated line", async () => {
+	const previousRecap = await savePreviousRecap()
+	const recapOptions = { ...homeOptions, readPreviousFindings: async () => UPDATES_FINDINGS }
+	writeSpy.mockRejectedValueOnce(
+		Object.assign(new Error("rejected"), {
+			statusCode: 429,
+			responseBody: '{"error":{"type":"budget_exceeded"}}',
+		}),
+	)
+	expect(await loadUpdatesRecap(recapOptions)).toBe(previousRecap)
+	expect(releaseSpy).toHaveBeenCalledTimes(2)
+
+	// once the marker expires, store a fresh success for the next budget denial.
+	storedRecaps.clear()
+	writeSpy.mockResolvedValueOnce("A new line.")
+	expect(await loadUpdatesRecap(recapOptions)).toBe("A new line.")
+	storedRecaps.clear()
+	spyOn(spendReservations, "reserveUserSpend").mockResolvedValue("rejected")
+	expect(await loadUpdatesRecap(recapOptions)).toEndWith(" · A new line.")
+	expect(writeSpy).toHaveBeenCalledTimes(3)
+})
+
+test("other accounts, scoped lists, admin and list reads, empty results and ordinary errors cannot replay Home history", async () => {
+	await savePreviousRecap()
+	const recapOptions = { ...homeOptions, readPreviousFindings: async () => UPDATES_FINDINGS }
+	spyOn(monitoring, "reportError").mockImplementation(() => {})
+	writeSpy.mockRejectedValueOnce(new Error("model unavailable"))
+	expect(await loadUpdatesRecap(recapOptions)).toBeNull()
+	storedRecaps.clear()
+	expect(await loadUpdatesRecap({ ...recapOptions, loadUpdatesFindings: async () => [] })).toBeNull()
+
+	// restrict the dated text to the authorized Home request.
+	storedRecaps.clear()
+	spyOn(spendReservations, "reserveUserSpend").mockResolvedValue("rejected")
+	expect(await loadUpdatesRecap({ ...recapOptions, userId: "other" })).toBeNull()
+	expect(await loadUpdatesRecap({ ...recapOptions, topicId: "topic-1" })).toBeNull()
+	expect(await loadUpdatesRecap(homeOptions)).toBeNull()
+	expect(await loadUpdatesRecap(recapOptions)).toEndWith(" · Carl's line.")
+})
+
+test("a budget denial cannot extend the 31-day history", async () => {
+	await savePreviousRecap(31)
+	spyOn(spendReservations, "reserveUserSpend").mockResolvedValue("rejected")
+	const readPreviousFindings = mock(async () => UPDATES_FINDINGS)
+	expect(await loadUpdatesRecap({ ...homeOptions, readPreviousFindings })).toBeNull()
+	expect(readPreviousFindings).not.toHaveBeenCalled()
 })

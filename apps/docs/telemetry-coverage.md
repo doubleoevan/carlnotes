@@ -390,6 +390,13 @@ Peaks were 25,133,056, 24,707,072 and 24,576,000 bytes. All three returned 9 fil
 With `--runs 3` the same 3,140 bytes, 9 files and 89 lines gave a median of 11 ms and 25,001,984 peak bytes. The default scaled run completed 25,000,007 bytes, using 448,839,680 peak bytes in 568 ms. The next step stopped at 50,000,413 input bytes, 839,942,144 peak bytes and 1,024 ms. A time or memory limit is sampled, so an observed peak can be higher than the limit.
 These readings are a comparison point on this machine. Repeat them before drawing a performance conclusion.
 
+## Brews News recaps
+
+Home and Café reads keep the `updates_recap_requested` event, API request count, duration, sampled query spans and
+operation logs. Reusing a dated recap adds no model call or model trace. A budget denial is an expected outcome.
+If checking an earlier recap's sources fails, report the error under `updates` and omit the recap. Keep the text,
+titles, cursor and source digest out of event properties, spans and logs.
+
 ## Coverage inventory
 
 This is one table for the feature author and reviewer. Its first four groups come from `apps/web/src/routes`, `apps/mobile/app`, the Hono registrations and `apps/api/mcp`. Cross-checking those sources gives 30 TanStack route files, 28 production Expo screens, 179 explicit POST/PUT/PATCH/DELETE registrations and 53 tool names. Auth dispatch, state-changing GETs, Hono HTML, 30 Starlight pages, deliveries and jobs appear separately. Count each concrete pattern in a grouped row. Ignore layouts, redirects without rendering, dev Storybook, test helpers, polls as a user action and static file variants. An automatic read inherits API measurements but never fakes a product view.

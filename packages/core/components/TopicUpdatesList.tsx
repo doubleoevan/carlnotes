@@ -92,7 +92,7 @@ type TopicUpdatesListProps = {
 	teamId?: string
 	userId: string | null
 	sessionCacheKey?: string
-	// carl's line for the day, which shows above the rows
+	// show the recap above the rows and reserve its space during a Home recheck.
 	recap?: string | null
 	// the audience used for profile reads
 	audience?: ProfileAudience
@@ -243,7 +243,10 @@ function TopicUpdatesNote({
 	if (note) {
 		return <Recap shouldReserveSpace={needsNote}>{note}</Recap>
 	}
-	return needsNote && !hasFailed && (!page || (page.total > 0 && query.isPending)) ? <RecapSkeleton /> : null
+	// keep room for a Home note while its sources are being checked again.
+	const isRecheckingHome = place === "home" && usesPageRead && userId !== null && recap === undefined
+	const isLoadingNote = needsNote && (!page || (page.total > 0 && query.isPending))
+	return !hasFailed && (isRecheckingHome || isLoadingNote) ? <RecapSkeleton /> : null
 }
 
 /** The loading and loaded cards place their title, play action and periods in the same header. */

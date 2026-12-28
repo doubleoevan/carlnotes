@@ -1,12 +1,15 @@
 // the news routes: a session for the user's own news, the window and the cursor, a profile's news for anyone, the
 // visitor audience, a visitor's cached first page, a person's own cached first page and its clear, and the read limit
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
+import { DAY_MS, toUtcDay } from "@carlnotes/contracts/time"
 import type { TopicUpdatesResponse } from "@carlnotes/contracts/topicUpdates"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import * as redis from "@carlnotes/db/redis"
 import { restoreRedisClient, stubRedisClient } from "@carlnotes/db/redisClientStub"
 import * as redisRateLimits from "@carlnotes/db/redisRateLimits"
+import * as topicViewAccess from "@carlnotes/db/topicViewAccess"
 import { toSignedInApp } from "../testSession"
+import { RECAP_BUDGET_DENIED } from "../topic/recapCache"
 import * as recap from "../topic/updatesRecap"
 import { newsRoute } from "./newsRoute"
 import * as news from "./readTopicUpdates"
@@ -208,7 +211,7 @@ test("a Team, home and profile expose the same window-wide recent updates video 
 	const app = toSignedInApp(newsRoute, "person")
 	// check the response on each route
 	for (const path of ["/home/topic-updates", "/profiles/person/topic-updates", "/teams/team/topic-updates"]) {
-		const response = await app.request(path + "?window=hour")
+		const response = await app.request(`${path}?window=hour`)
 		expect(response.status).toBe(200)
 		expect(await response.json()).toEqual(result)
 	}
@@ -254,3 +257,93 @@ test.each(["profile", "team"] as const)(
 		expect(write).toHaveBeenCalledTimes(3)
 	},
 )
+
+test("only the owner's Café replays the original period with current permissions and its original date", async () => {
+	const readerApp = toSignedInApp(newsRoute, "person")
+	const recapPath = "/topic-updates/recap?place=profile&targetId=person&window=week"
+	const writeRecap = spyOn(recap, "writeRecapWithinBudget")
+		.mockResolvedValueOnce("Earlier news.")
+		.mockResolvedValue(RECAP_BUDGET_DENIED)
+	const newsEvent = {
+		id: "original",
+		topicId: "coffee",
+		topicName: "Coffee",
+		title: "Roasting",
+	} as TopicUpdatesResponse["newsEvents"][number]
+	const originalPage = { ...NEWS_RESULT, newsEvents: [newsEvent], cursor: "yesterday" }
+	const readPage = spyOn(news, "readTopicUpdates").mockResolvedValue(originalPage)
+
+	// save a recap and change the visible first page.
+	const yesterday = Date.now() - DAY_MS
+	const writeClock = spyOn(Date, "now").mockReturnValue(yesterday)
+	expect(await (await readerApp.request(recapPath)).json()).toEqual({ recap: "Earlier news." })
+	writeClock.mockRestore()
+	const currentPage = { ...NEWS_RESULT, newsEvents: [{ ...newsEvent, id: "new", title: "Grinding" }] }
+	readPage.mockImplementation(async ({ cursor }) => (cursor === originalPage.cursor ? originalPage : currentPage))
+
+	// reread the original page as the same reader after the current subjects change.
+	expect(await (await readerApp.request(recapPath)).json()).toEqual({
+		recap: `AI recap from ${toUtcDay(new Date(yesterday))} · Earlier news.`,
+	})
+	expect(readPage).toHaveBeenLastCalledWith({
+		profileUserId: "person",
+		userId: "person",
+		window: "week",
+		page: 1,
+		cursor: "yesterday",
+	})
+	readPage.mockImplementation(async ({ cursor }) => (cursor ? null : currentPage))
+	expect(await (await readerApp.request(recapPath)).json()).toEqual({ recap: null })
+	readPage.mockResolvedValue(currentPage)
+	expect(await (await readerApp.request(recapPath)).json()).toEqual({ recap: null })
+	expect(writeRecap).toHaveBeenCalledTimes(2)
+
+	// keep other readers, audiences, periods and Teams separate even if they see the original rows.
+	readPage.mockImplementation(async ({ cursor }) => (cursor ? originalPage : currentPage))
+	expect(await (await readerApp.request(recapPath.replace("week", "day"))).json()).toEqual({ recap: null })
+	expect(await (await readerApp.request(recapPath.replace("profile", "team"))).json()).toEqual({ recap: null })
+	expect(await (await readerApp.request(`${recapPath}&audience=visitor`)).json()).toEqual({ recap: null })
+	expect(await (await toSignedInApp(newsRoute, "other").request(recapPath)).json()).toEqual({ recap: null })
+	expect(await (await newsRoute.request(recapPath)).json()).toEqual({ recap: null })
+})
+
+test("Café checks closed Inspections on both pages and reads an unchanged page only once", async () => {
+	const storedValues = stubRedisClient()
+	const readerApp = toSignedInApp(newsRoute, "owner")
+	const recapPath = "/topic-updates/recap?place=profile&targetId=owner&window=day"
+	const newsEvent = {
+		id: "episode:one",
+		topicId: "repo",
+		topicInspectionKind: "quality",
+		topicName: "Code",
+		title: "Report",
+	} as TopicUpdatesResponse["newsEvents"][number]
+	const originalPage = { ...NEWS_RESULT, newsEvents: [newsEvent], cursor: "original" }
+	const readPage = spyOn(news, "readTopicUpdates").mockResolvedValue(originalPage)
+	const loadClosedTopicIds = spyOn(topicViewAccess, "loadClosedInspectionTopicIds").mockResolvedValue(new Set<string>())
+
+	// keep yesterday's note after the daily key expires.
+	const writeRecap = spyOn(recap, "writeRecapWithinBudget")
+		.mockResolvedValueOnce("Good news.")
+		.mockResolvedValue(RECAP_BUDGET_DENIED)
+	expect(await (await readerApp.request(recapPath)).json()).toEqual({ recap: "Good news." })
+	// expire the current day without clearing the retained text.
+	for (const key of storedValues.keys()) {
+		if (key.includes("topic-updates-recap:")) {
+			storedValues.delete(key)
+		}
+	}
+	// reuse today's access check for an unchanged page.
+	readPage.mockClear()
+	expect(await (await readerApp.request(recapPath)).json()).toEqual({ recap: expect.stringContaining(" · Good news.") })
+	expect(readPage).toHaveBeenCalledTimes(1)
+	expect(loadClosedTopicIds).toHaveBeenCalledWith([{ id: "repo", inspectionKind: "quality" }])
+
+	// close the grant while the same episode remains visible in the news.
+	loadClosedTopicIds.mockResolvedValue(new Set(["repo"]))
+	expect(await (await readerApp.request(recapPath)).json()).toEqual({ recap: null })
+	const currentPage = { ...NEWS_RESULT, newsEvents: [{ ...newsEvent, topicId: "other", title: "Different" }] }
+	readPage.mockImplementation(async ({ cursor }) => (cursor ? originalPage : currentPage))
+	expect(await (await readerApp.request(recapPath)).json()).toEqual({ recap: null })
+	expect(writeRecap).toHaveBeenCalledTimes(3)
+})
