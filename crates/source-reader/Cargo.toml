@@ -28,10 +28,10 @@ regex = "=1.13.2"
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
 sha2 = "=0.11.3"
-thiserror = "=2.0.21"
+thiserror = "=2.0.24"
 tree-sitter = "=0.27.3"
 # ast-grep ships an older C# grammar, and two versions of one grammar cannot be linked together
-tree-sitter-c-sharp = "=0.25.0"
+tree-sitter-c-sharp = "=0.25.1"
 tree-sitter-php = "=0.25.2"
 
 # the released grammar keeps the length of a heredoc's word in one byte, so a word of over 255 letters ends the whole
