@@ -68,7 +68,7 @@ export async function loadCarlNotesFixture(): Promise<InspectionFixture> {
 		// Fixture hashes describe exported bytes. Keep the Git commit separate in the result.
 		const manifest = {
 			githubRepositoryId: 910008,
-			githubOwner: "doubleoevan",
+			githubOwner: "carlnotes",
 			githubName: "carlnotes",
 			defaultBranch: "main",
 			homepage: null,

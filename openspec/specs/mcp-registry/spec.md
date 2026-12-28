@@ -12,7 +12,7 @@ The repository SHALL contain root `server.json` naming `com.carlnotes/carlnotes`
 #### Scenario: A registry client reads the manifest
 
 - **WHEN** a client reads `server.json`
-- **THEN** it finds the production remote, the `com.carlnotes` namespace, version `1.0.0`, and repository `https://github.com/doubleoevan/carlnotes`
+- **THEN** it finds the production remote, the `com.carlnotes` namespace, version `1.0.2`, and repository `https://github.com/carlnotes/carlnotes`
 - **AND** no placeholder, access token, client secret, or local install command appears
 
 #### Scenario: The manifest describes the common endpoint

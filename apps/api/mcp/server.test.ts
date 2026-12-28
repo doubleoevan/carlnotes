@@ -118,6 +118,10 @@ test.each(["/mcp", "/mcp/t/topic-1"])("a client connecting to %s reads the serve
 	const client = new Client({ name: "server-test", version: "1.0.0" })
 	await client.connect(transport)
 
+	// check that both routes report the version in the registry manifest
+	const manifest = await Bun.file("server.json").json()
+	expect(client.getServerVersion()?.version).toBe(manifest.version)
+
 	// the instructions name the app and fence off untrusted text, and they ask for nothing unprompted
 	expect(client.getInstructions()).toBe(SERVER_INSTRUCTIONS)
 	expect(SERVER_INSTRUCTIONS).toContain("Carl is the CarlNotes app")

@@ -904,7 +904,7 @@ An optional setting SHALL independently control simulated transient failures for
 ### Requirement: The runtime image includes the source reader binary
 
 The Dockerfile's `source-reader` stage SHALL work out the crate's tag from the same files CI hashes, pull
-`ghcr.io/doubleoevan/carlnotes/source-reader` at that tag, check the layer's sha256 against the manifest and run the
+`ghcr.io/carlnotes/carlnotes/source-reader` at that tag, check the layer's sha256 against the manifest and run the
 binary for the crate's version. If the image is missing, has no build for the build's architecture, cannot be read
 within a minute or fails a check, the stage SHALL compile the binary from the locked crate with the toolchain that
 `rust-toolchain.toml` pins. The `web` and `worker` targets SHALL copy only the binary to the path the setting defaults
@@ -964,7 +964,7 @@ inspection service.
 ### Requirement: CI publishes the source reader binary by the hash of its crate
 
 On a push to main, CI SHALL publish an image that holds only the source reader's binary to
-`ghcr.io/doubleoevan/carlnotes/source-reader`, built in release mode for linux/amd64 on a glibc no newer than the
+`ghcr.io/carlnotes/carlnotes/source-reader`, built in release mode for linux/amd64 on a glibc no newer than the
 runtime image's, after the crate's tests pass and the binary runs in the runtime image's base. The tag SHALL be a
 sha256 of the path and bytes of every file in `crates/source-reader/` but cargo's output. The job SHALL build only if
 GHCR lacks the tag, and SHALL pass if it skips.

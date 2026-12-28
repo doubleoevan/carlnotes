@@ -28,7 +28,7 @@ import { toResultWithViewableImagesSigned } from "./viewableImageSignatures"
 
 // the name and version the mcpServer reports on initialize, the version that server.json lists
 const SERVER_NAME = "carlnotes"
-const SERVER_VERSION = "1.0.1"
+const SERVER_VERSION = "1.0.2"
 
 // the instructions a client reads at connect
 export const SERVER_INSTRUCTIONS =

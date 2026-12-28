@@ -1,10 +1,12 @@
 // the release notes rules that hold without a database: the summary split, the webhook's signature check,
 // and what a GitHub release object becomes as a row
 import { expect, test } from "bun:test"
+import { readFile } from "node:fs/promises"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import { toHmacDigest } from "@carlnotes/server/hmac"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
 import { isSignedByGitHub, releasesRoute, toReleaseSummary, toReleaseUpsert } from "./releases"
+import { toPreviewBody } from "./releases.preview"
 
 // the header GitHub signs with, and the signature it would send for a body
 const SIGNATURE_HEADER = "x-hub-signature-256"
@@ -18,10 +20,23 @@ const PUBLISHED_RELEASE = {
 	name: "v0.4.0 — The topic feed",
 	body: "The summary.\n\n<!-- more -->\n\n<details>the list</details>",
 	created_at: "2026-07-21T00:00:00Z",
-	html_url: "https://github.com/doubleoevan/carlnotes/releases/tag/v0.4.0",
+	html_url: "https://github.com/carlnotes/carlnotes/releases/tag/v0.4.0",
 	prerelease: false,
 	draft: false,
 }
+
+test("a preview inlines the same image at both repository addresses", async () => {
+	// include both owners and a link to an unrelated repository
+	const imagePath = "apps/docs/src/assets/screenshots/hot-takes-podcast-count.png"
+	const currentImage = `https://raw.githubusercontent.com/carlnotes/carlnotes/main/${imagePath}`
+	const previousImage = `https://raw.githubusercontent.com/doubleoevan/carlnotes/main/${imagePath}`
+	const unrelatedImage = `https://raw.githubusercontent.com/other/carlnotes/main/${imagePath}`
+
+	// check the exact Markdown around each inlined image
+	const preview = await toPreviewBody(`![new](${currentImage}) ![old](${previousImage}) ![other](${unrelatedImage})`)
+	const imageUrl = `data:image/png;base64,${await readFile(imagePath, "base64")}`
+	expect(preview).toBe(`![new](${imageUrl}) ![old](${imageUrl}) ![other](${unrelatedImage})`)
+})
 
 // the index shows what leads a body, never the generated list folded under the sentinel
 test("the summary is what sits above the sentinel", () => {
@@ -37,6 +52,7 @@ test("a body with no sentinel is its own summary", () => {
 test("a published release becomes a row", () => {
 	const row = toReleaseUpsert(PUBLISHED_RELEASE)
 	expect(row?.tag).toBe("v0.4.0")
+	expect(row?.htmlUrl).toBe(PUBLISHED_RELEASE.html_url)
 	expect(row?.isPrerelease).toBe(false)
 	expect(row?.releasedAt).toEqual(new Date("2026-07-21T00:00:00Z"))
 })

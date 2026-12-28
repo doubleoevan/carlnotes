@@ -49,7 +49,7 @@ An absolute URL serves the release, `/releases`, and a later release email from 
 Today that URL is the raw file in this repository, which is where the docs screenshots already live:
 
 ```
-https://raw.githubusercontent.com/doubleoevan/carlnotes/main/apps/docs/src/assets/screenshots/<name>.png
+https://raw.githubusercontent.com/carlnotes/carlnotes/main/apps/docs/src/assets/screenshots/<name>.png
 ```
 
 It reads from `main`, so an image referenced before its branch merges resolves once it lands. Move
@@ -64,8 +64,8 @@ Before the release exists on GitHub, read it as the pages will render it:
 bun run releases:preview v1.2.0 "v1.2.0 — What it is"
 ```
 
-It stores the body from `release-notes/v1.2.0.local.md` in the dev database under that tag, with every
-image the body names inlined from this repository, since the raw URL only resolves once the branch merges.
+The preview stores `release-notes/v1.2.0.local.md` in the dev database under that tag. It inlines PNGs
+from the local checkout, including images that older releases link to under the previous GitHub owner.
 Open `http://localhost:3000/releases/v1.2.0` and `http://localhost:3000/releases`. Publishing the real
 release later replaces the row by tag.
 

@@ -2,11 +2,11 @@
 // it seeds the releases published before the webhook existed, and re-running it repairs what a missed delivery dropped,
 // so it is the recovery step when /releases is behind GitHub
 
+import { GITHUB_REPOSITORY } from "@carlnotes/contracts/site"
 import { connectionPool } from "@carlnotes/db"
 import { saveRelease, toReleaseUpsert } from "./releases"
 
-// the repository the releases are read from, and the api that lists them
-const GITHUB_REPOSITORY = "doubleoevan/carlnotes"
+// the repository's GitHub releases endpoint
 const GITHUB_RELEASES_URL = `https://api.github.com/repos/${GITHUB_REPOSITORY}/releases?per_page=100`
 
 /**

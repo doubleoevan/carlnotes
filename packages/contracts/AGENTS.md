@@ -152,8 +152,9 @@ line for it and the blocking update notice's words, `APP_UPDATE_COPY` and `toApp
 the store urls: the Play listing from the package name, and the App Store record once `APP_STORE_ID` is set, the docs
 "Get the app" page before. `appLinkPaths.ts` is the one list of web paths the app opens as app links, with the builders
 for `apple-app-site-association`, `assetlinks.json`, and the Android intent filters.
-`site.ts` holds `SITE_HOST` and `SITE_URL`, the site's production host and origin, and imports nothing, since the
-app's config loads it under Node, which resolves no extensionless relative import.
+`site.ts` holds the site's production host and origin and the GitHub repository that release notes, structured data
+and the footer share. It imports nothing because the app's config loads it under Node, which resolves no
+extensionless relative import.
 `tolerantReads.ts` is the app's tolerant parse: `displayEnum(values)` declares a response enum that only drives display
 by adding `UNKNOWN_CASE` from `enums.ts` to its values, so the inferred type includes it on both apps, and
 `toTolerantResponseSchema` walks a contract and rebuilds it so a malformed list or record entry is dropped and counted

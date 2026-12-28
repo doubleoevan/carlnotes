@@ -9,7 +9,7 @@
 # same sha256, checks its layer's digest, and runs it for its version. a missing image, an image with no build for this
 # architecture, or a failed check compiles the crate here instead
 FROM oven/bun:1.4.4@sha256:1d22548f177f4ff38e0c15baa3c2c46c6c2060ba2d1bc573bb4720b407548f1d AS source-reader
-ARG SOURCE_READER_IMAGE=ghcr.io/doubleoevan/carlnotes/source-reader
+ARG SOURCE_READER_IMAGE=ghcr.io/carlnotes/carlnotes/source-reader
 WORKDIR /app
 COPY scripts/sourceReaderImage.ts scripts/compile-source-reader.sh ./scripts/
 COPY crates/source-reader ./crates/source-reader

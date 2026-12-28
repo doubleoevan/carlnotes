@@ -3,7 +3,7 @@ import { plans } from "./enums"
 import { PLAN_NAMES, PLANS } from "./plans"
 import { isPublishedPodcastEpisode, type PodcastEpisodeFormat } from "./podcast"
 import { FILM_ANCHOR_ID, PODCAST_ANCHOR_ID } from "./podcastEpisodes"
-import { SITE_HOST } from "./site"
+import { GITHUB_REPOSITORY_URL, SITE_HOST } from "./site"
 import { toPlainText } from "./spokenText"
 import { toOneLineText } from "./text"
 import { type PageYoutubeVideo, toYoutubeEmbedUrl } from "./youtube"
@@ -23,7 +23,7 @@ const ORGANIZATION_PROFILES = [
 	// Reddit
 	"https://www.reddit.com/user/notesofcarl/",
 	// GitHub
-	"https://github.com/doubleoevan/carlnotes",
+	GITHUB_REPOSITORY_URL,
 	// not live yet. add each url once the account exists
 	// YouTube
 	// Instagram

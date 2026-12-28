@@ -71,7 +71,7 @@ test("the show's repository name drops the owner and reads its punctuation and h
 	// the name with no owner, and with its dots, underscores, dashes, and humps read as spaces
 	const toSpokenName = (repositoryName: string): string =>
 		toShowNameValues("performance", repositoryName).spokenRepositoryName
-	expect(toSpokenName("doubleoevan/carlnotes")).toBe("carlnotes")
+	expect(toSpokenName("carlnotes/carlnotes")).toBe("carlnotes")
 	expect(toSpokenName("vercel/next.js")).toBe("next js")
 	expect(toSpokenName("acme/order_service-v2")).toBe("order service v2")
 	expect(toSpokenName("acme/orderServiceApi")).toBe("order Service Api")

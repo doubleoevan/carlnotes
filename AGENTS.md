@@ -82,7 +82,7 @@ Beside them at the root:
   Inspection: the repository map, the static check candidates, and the package call sites.
   `packages/pipeline/inspections/sourceReader.ts` runs it in the reader child, and `packages/contracts/sourceReader.ts`
   defines its request and result. CI's `source-reader` job builds and tests it on linux/amd64, and its
-  `publish-source-reader` job publishes an image of the binary alone to `ghcr.io/doubleoevan/carlnotes/source-reader`,
+  `publish-source-reader` job publishes an image of the binary alone to `ghcr.io/carlnotes/carlnotes/source-reader`,
   tagged with the sha256 of the crate's files from `scripts/sourceReaderImage.ts`. The Dockerfile pulls the binary by
   the same tag and compiles the crate with `scripts/compile-source-reader.sh` only if the pull fails. No Northflank
   build compiles Rust.

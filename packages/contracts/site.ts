@@ -4,6 +4,10 @@
 export const SITE_HOST = "carlnotes.com"
 export const SITE_URL = `https://${SITE_HOST}`
 
+// the source repository for release notes and public links
+export const GITHUB_REPOSITORY = "carlnotes/carlnotes"
+export const GITHUB_REPOSITORY_URL = `https://github.com/${GITHUB_REPOSITORY}`
+
 // The legal links and Enterprise plan cards share this hosted page.
 export const TRUST_LINK = { label: "Trust", href: "/trust" } as const
 

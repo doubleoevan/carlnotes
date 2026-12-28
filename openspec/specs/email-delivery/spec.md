@@ -380,7 +380,7 @@ Every report email SHALL link the Topic. Include episode cover, title and page l
 
 #### Scenario: The heading names the inspection kind and the repository
 
-- **GIVEN** a Performance Inspection of the public repository `doubleoevan/carlnotes`
+- **GIVEN** a Performance Inspection of the public repository `carlnotes/carlnotes`
 - **WHEN** its email is built
 - **THEN** its heading reads "Health Code Performance Inspection of Carlnotes", and its subject starts with the same
   words

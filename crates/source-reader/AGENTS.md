@@ -392,7 +392,7 @@ reads in `src/file_reader/tests.rs`.
 No Northflank build compiles this crate.
 
 - CI's `source-reader` job builds it. On a push to `main` it asks GHCR for
-  `ghcr.io/doubleoevan/carlnotes/source-reader:<tag>`. A missing tag runs the tests, builds the release binary for
+  `ghcr.io/carlnotes/carlnotes/source-reader:<tag>`. A missing tag runs the tests, builds the release binary for
   linux/amd64 on Ubuntu 24.04, runs it in the runtime's base image, and hands it to the `publish-source-reader` job,
   which publishes an image that holds only `/source-reader`. Only that job, which runs none of this crate's code,
   can write a tag. A tag that exists skips the build. A pull request builds and tests a change to this folder and

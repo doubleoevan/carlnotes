@@ -2,30 +2,33 @@
 // as it will before the release exists on GitHub. a later publish of the tag replaces the row
 
 import { readFile } from "node:fs/promises"
+import { GITHUB_REPOSITORY, GITHUB_REPOSITORY_URL } from "@carlnotes/contracts/site"
 import { connectionPool } from "@carlnotes/db"
 import { saveRelease } from "./releases"
 
-// the raw GitHub prefix the release convention writes image urls with, and the repository path each one names
-const RAW_IMAGE_PREFIX = "https://raw.githubusercontent.com/doubleoevan/carlnotes/main/"
-const RAW_IMAGE_PATTERN = /https:\/\/raw\.githubusercontent\.com\/doubleoevan\/carlnotes\/main\/([^\s)]+\.png)/g
+// older release bodies still name the repository's previous owner
+const RAW_IMAGE_PREFIXES = [
+	`https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/main/`,
+	"https://raw.githubusercontent.com/doubleoevan/carlnotes/main/",
+]
+const RAW_IMAGE_PATTERN = new RegExp(`(?:${RAW_IMAGE_PREFIXES.map(RegExp.escape).join("|")})([^\\s)]+\\.png)`, "g")
 
 /**
- * Inlines every repository image in the releaseBody as a data url, so the preview shows images the push has not published.
+ * Inlines repository images in a release preview before the files reach GitHub.
  */
-async function toPreviewBody(releaseBody: string): Promise<string> {
-	// each image path once, read from the repository root
-	const imagePaths = new Set(
-		[...releaseBody.matchAll(RAW_IMAGE_PATTERN)].flatMap((imageMatch) => (imageMatch[1] ? [imageMatch[1]] : [])),
-	)
-	let previewBody = releaseBody
-	for (const imagePath of imagePaths) {
+export async function toPreviewBody(releaseBody: string): Promise<string> {
+	// read each image once, even when both addresses name it
+	const imageUrls = new Map<string, string>()
+	for (const [, imagePath] of releaseBody.matchAll(RAW_IMAGE_PATTERN)) {
+		if (!imagePath || imageUrls.has(imagePath)) {
+			continue
+		}
 		const imageBytes = await readFile(imagePath)
-		previewBody = previewBody.replaceAll(
-			`${RAW_IMAGE_PREFIX}${imagePath}`,
-			`data:image/png;base64,${imageBytes.toString("base64")}`,
-		)
+		imageUrls.set(imagePath, `data:image/png;base64,${imageBytes.toString("base64")}`)
 	}
-	return previewBody
+
+	// replace only the matched image urls in the local preview
+	return releaseBody.replace(RAW_IMAGE_PATTERN, (url, imagePath: string) => imageUrls.get(imagePath) ?? url)
 }
 
 // store the preview row under the tag and say where to read it
@@ -44,7 +47,7 @@ if (import.meta.main) {
 			name,
 			body: await toPreviewBody(releaseBody),
 			releasedAt: new Date(),
-			htmlUrl: `https://github.com/doubleoevan/carlnotes/releases/tag/${tag}`,
+			htmlUrl: `${GITHUB_REPOSITORY_URL}/releases/tag/${tag}`,
 			isPrerelease: false,
 		})
 		console.log(

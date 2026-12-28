@@ -124,7 +124,7 @@ built and published by CI:
 
 1. CI's `source-reader` job works out the crate's tag with `bun scripts/sourceReaderImage.ts tag`: a sha256 over the
    path and bytes of every file in `crates/source-reader/`, which holds `Cargo.lock` and `rust-toolchain.toml`.
-2. On a push to `main`, the job asks GHCR for `ghcr.io/doubleoevan/carlnotes/source-reader:<tag>`. If the tag is
+2. On a push to `main`, the job asks GHCR for `ghcr.io/carlnotes/carlnotes/source-reader:<tag>`. If the tag is
    missing, the job runs the crate's tests, builds the release binary for linux/amd64 on Ubuntu 24.04, whose glibc is no
    newer than the runtime's Debian 13, runs it with `--version` in the runtime's base image, and hands it to the
    `publish-source-reader` job, which publishes an image that holds only the binary. That job runs none of the crate's
