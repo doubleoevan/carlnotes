@@ -1,0 +1,33 @@
+{
+	"name": "suggested-replies",
+	"passedRunCount": 49,
+	"runCount": 54,
+	"ranOn": "2026-12-28",
+	"commit": "3e495d0e",
+	"hasUncommittedChanges": true,
+	"writerFingerprint": "7763d41c54d9a5a149111ebef7b414a3855d2faa8d1eb8e7dbafd15f96002f52",
+	"graderFingerprint": "d78a1349d587c931c39dfa57fa6cf40b792604cab2e1bd5dfb69e757fd5cdfd2",
+	"suiteFingerprint": "c292fac2f709a94c6815f31a7f50f23c01454bac4c1b2ef9299d24def48d3f0d",
+	"costDollars": 0.058469,
+	"heldDollars": 0,
+	"refused": false,
+	"models": {
+		"cheap-model": "fireworks_ai/accounts/fireworks/models/minimax-m3",
+		"score-model": "fireworks_ai/accounts/fireworks/models/glm-5p3"
+	},
+	"ledgerDollars": 59.608923,
+	"complete": true,
+	"repeatCount": 3,
+	"original": {
+		"passed": 49,
+		"total": 54
+	},
+	"added": {
+		"passed": 0,
+		"total": 0
+	},
+	"writerModelIds": [
+		"cheap-model"
+	],
+	"graderModelId": "score-model"
+}

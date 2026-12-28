@@ -11,7 +11,12 @@ import { fetchPromptTemplate } from "@carlnotes/models/prompts/fetch"
 import { loadPromptFragment } from "@carlnotes/models/prompts/fragment"
 import { stripFrontmatter, writePrompt } from "@carlnotes/models/prompts/write"
 import { generateDashboardAiSummaries } from "./dashboardAiSummary"
-import { toDashboardPlaceNames, toDashboardRankedItems } from "./dashboardAiSummaryFacts"
+import {
+	claimsDashboardReads,
+	NO_DASHBOARD_RANKING,
+	toDashboardPlaceNames,
+	toDashboardRankedItems,
+} from "./dashboardAiSummaryFacts"
 
 type PlatformDashboardSeries = Partial<Record<PlatformDashboardSelection, DashboardSeries>>
 type PlatformDashboardFacts = ReturnType<typeof toPlatformDashboardFacts>
@@ -27,11 +32,14 @@ export function toPlatformDashboardFacts(
 	// keep places with their own selection when two rankings share a title
 	const charts = platformDashboardSelections.map((selection) => {
 		const chart = series[selection] ?? null
+		const rankedItems = toDashboardRankedItems(selection, chart, 1)
+		const hasActivity = chart?.bars.some(({ count }) => count > 0) ?? false
 		return {
 			selection,
-			rankedItems: toDashboardRankedItems(selection, chart, 1),
+			rankedItems,
+			hasActivity,
 			places: toDashboardPlaceNames(chart).slice(0, 2),
-			hasActivity: Boolean(chart?.bars.length),
+			...(!hasActivity && { ranking: NO_DASHBOARD_RANKING }),
 		}
 	})
 
@@ -112,9 +120,15 @@ export async function writePlatformDashboardAiSummaries(
 		finding: "",
 		topicPost: "",
 	}
-	for (const { selection, rankedItems } of facts.charts) {
-		// match generated text to each selection
-		const aiSummary = generatedAiSummaries[selection]
+	for (const { selection, rankedItems, hasActivity } of facts.charts) {
+		// leave an active chart with no usable title to the count-only page fallback
+		if (hasActivity && !rankedItems.length) {
+			continue
+		}
+		// keep the one quiet sentence requested for a missing ranking, without later guesses
+		const note = generatedAiSummaries[selection]
+		const quiet = !hasActivity && note?.match(/^[^.!?]*\bquiet\b[^.!?]*[.!?]/i)?.[0]
+		const aiSummary = quiet || note
 		if (aiSummary && isPlatformDashboardAiSummaryValid(aiSummary, rankedItems, totalBySelection[selection] ?? "")) {
 			// keep summaries that pass validation
 			acceptedAiSummaries[selection] = aiSummary
@@ -143,6 +157,15 @@ function isPlatformDashboardAiSummaryValid(
 
 	// each title comes from one chart with its own unit
 	if (/\b(?:every|all|both|multiple) (?:\w+ )?(?:charts?|rankings?|lists?|categor(?:y|ies))\b/i.test(prose)) {
+		return false
+	}
+
+	// keep an unranked category from implying no activity
+	if (!rankedItems.length && /\b(?:reads?|(?:no|zero|0) (?:visitors?|plays?))\b/i.test(prose)) {
+		return false
+	}
+	// reject offers and unsupported claims about reads outside the supplied titles
+	if (claimsDashboardReads(prose) || /\b(?:plans?|prices?|pricing|upgrades?)\b/i.test(prose)) {
 		return false
 	}
 

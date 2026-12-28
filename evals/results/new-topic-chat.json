@@ -1,12 +1,35 @@
 {
 	"name": "new-topic-chat",
-	"passedRunCount": 3,
-	"runCount": 9,
-	"ranOn": "2026-11-20",
-	"commit": "2c229c8d",
+	"passedRunCount": 27,
+	"runCount": 27,
+	"ranOn": "2026-12-28",
+	"commit": "3e495d0e",
 	"hasUncommittedChanges": true,
+	"writerFingerprint": "443245263c5e155b5e37b79e4c74d3299f26b2c999af2ebfde4832f1b5b072b2",
+	"graderFingerprint": "13724c2f2c34f37484f5ec2ab13e4e2b1ed0a63e741e97018a8499df9bbf2118",
+	"suiteFingerprint": "35dd9f9a426304e0a334eaea492fac71379bff95fcee11238929758fdb6fb300",
+	"costDollars": 0.643812,
+	"heldDollars": 0,
+	"refused": false,
+	"models": {
+		"chat-model": "fireworks_ai/accounts/fireworks/models/kimi-k3",
+		"score-model": "fireworks_ai/accounts/fireworks/models/glm-5p3",
+		"cheap-model": "fireworks_ai/accounts/fireworks/models/minimax-m3"
+	},
+	"ledgerDollars": 54.127924,
+	"complete": true,
+	"repeatCount": 3,
+	"original": {
+		"passed": 27,
+		"total": 27
+	},
+	"added": {
+		"passed": 0,
+		"total": 0
+	},
 	"writerModelIds": [
-		"chat-model"
+		"chat-model",
+		"cheap-model"
 	],
 	"graderModelId": "score-model"
 }

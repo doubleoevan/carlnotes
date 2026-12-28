@@ -1,10 +1,31 @@
 {
 	"name": "topic-post-discussion",
-	"passedRunCount": 28,
-	"runCount": 30,
-	"ranOn": "2026-12-12",
-	"commit": "d38bc63e",
+	"passedRunCount": 16,
+	"runCount": 18,
+	"ranOn": "2026-12-28",
+	"commit": "3e495d0e",
 	"hasUncommittedChanges": true,
+	"writerFingerprint": "a96c7cf067d76886fdcd3b31cbf4bd6250fdb746b7e4360f2da26409940a9bc4",
+	"graderFingerprint": "f542399ebd771af32d0d021903bc26e17fcae010b9ee1f2eea1601f4f248cca6",
+	"suiteFingerprint": "0c8dece7ed2f914cff4e33cedc6add6f026d685636baed421302bf63894b3bca",
+	"costDollars": 0.608369,
+	"heldDollars": 0,
+	"refused": false,
+	"models": {
+		"score-model": "fireworks_ai/accounts/fireworks/models/glm-5p3",
+		"chat-model": "fireworks_ai/accounts/fireworks/models/kimi-k3"
+	},
+	"ledgerDollars": 58.532649,
+	"complete": true,
+	"repeatCount": 3,
+	"original": {
+		"passed": 16,
+		"total": 18
+	},
+	"added": {
+		"passed": 0,
+		"total": 0
+	},
 	"writerModelIds": [
 		"score-model"
 	],

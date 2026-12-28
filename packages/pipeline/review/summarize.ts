@@ -12,7 +12,7 @@ import { type Budget, charge } from "@carlnotes/models/scanBudget"
 import { reportError } from "@carlnotes/server/monitoring"
 import { generateText } from "ai"
 import type { TopicContext } from "./topicContext"
-import type { KeptFinding, ReviewOutcome } from "./track"
+import { countFilteredResources, type KeptFinding, type ReviewOutcome } from "./track"
 
 // how many kept findings the report lists in full before it just counts the rest
 const MAX_TOPIC_SCAN_REPORT_FINDINGS = 20
@@ -149,10 +149,14 @@ function toKeptFindingsBlock(keptFindings: KeptFinding[]): string {
 
 // counts the filtered resources by reason, and shows the failed total. the deferred count stays out.
 function toFilteredResourcesReport(reviewOutcome: ReviewOutcome): string {
+	// Give the writer the recorded totals before the list is truncated. Exclude failed and deferred pages.
+	const kept = reviewOutcome.keptFindings.length
+	const filtered = countFilteredResources(reviewOutcome)
+	const totals = `${kept} kept, ${filtered} filtered, ${kept + filtered} total`
 	const filterReasonLines = Object.entries(reviewOutcome.filteredCounts).map(
 		([filterReason, filteredCount]) => `- ${filterReason}: ${filteredCount}`,
 	)
-	return [...filterReasonLines, `- failed during review: ${reviewOutcome.failedCount}`].join("\n")
+	return [totals, ...filterReasonLines, `- failed during review: ${reviewOutcome.failedCount}`].join("\n")
 }
 
 // lists each Source with its kind, how it ended, any fallback it used, and why it failed

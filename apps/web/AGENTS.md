@@ -1,5 +1,7 @@
 # apps/web/
 
+`src/evalReview/` is the local phone review. `build:review` uses `vite.review.config.ts` to bundle Nightshift into `logs/review/` for `bun run eval:labels serve`. It adds no app route or telemetry.
+
 `mcpViews/TopicSuggestionsMcpView.tsx` renders every editable Topic in five-row cursor pages, checkboxes, a live
 selected list using `TagPill`, results-only loading, and explicit multi-Topic sending. `TopicSuggestionsSearch.tsx`
 reuses site autocomplete rows; `useTopicAutocomplete.ts` debounces name-only host calls. Both footer actions use the

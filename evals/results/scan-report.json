@@ -1,10 +1,31 @@
 {
 	"name": "scan-report",
-	"passedRunCount": 4,
-	"runCount": 4,
-	"ranOn": "2026-10-20",
-	"commit": "4c85de75",
+	"passedRunCount": 13,
+	"runCount": 18,
+	"ranOn": "2026-12-28",
+	"commit": "3e495d0e",
 	"hasUncommittedChanges": true,
+	"writerFingerprint": "96471e8ddca88c32f2af310cad31303ca3e2e64b287c03c411ad0c9c43d5a409",
+	"graderFingerprint": "4a409e77a6ec212b44aabb04f098948a6570216c7a17c9ae0aae924ed11ff704",
+	"suiteFingerprint": "72f31a4f6c7ce6c9b22f084352291c51f77c77088508d01100f1c179651b015b",
+	"costDollars": 0.374048,
+	"heldDollars": 0,
+	"refused": false,
+	"models": {
+		"cheap-model": "fireworks_ai/accounts/fireworks/models/minimax-m3",
+		"chat-model": "fireworks_ai/accounts/fireworks/models/kimi-k3"
+	},
+	"ledgerDollars": 59.278555,
+	"complete": true,
+	"repeatCount": 3,
+	"original": {
+		"passed": 10,
+		"total": 12
+	},
+	"added": {
+		"passed": 3,
+		"total": 6
+	},
 	"writerModelIds": [
 		"cheap-model"
 	],

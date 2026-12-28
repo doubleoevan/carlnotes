@@ -24,6 +24,7 @@ await runEval({
 	grader: listedGradersProvider,
 	gatePassRate: 1,
 	defaultAssertions: [],
+	originalCaseCount: 48,
 	testCases: GRADER_CALIBRATION_CASES.map(toTestCase),
 	toCaseLine,
 })

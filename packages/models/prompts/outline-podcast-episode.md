@@ -1,9 +1,9 @@
 ---
 title: Podcast episode outline
-version: 5
+version: 6
 model tier: premium
 description: Plans one Coffee Break podcast episode. Writes its title and description, groups the findings into ordered segments, and gives each chapter a length.
-updated: 2026-11-15
+updated: 2026-12-28
 ---
 
 {{currentDayBlock}}
@@ -67,6 +67,8 @@ Findings:
 {{findingsBlock}}
 
 {{topicMemoryBlock}}
+
+Count the findings, then check the chapter list against them one by one. Give each its own chapter even if several fit into one segment. Restore any missing chapter before returning the outline.
 
 Now do the task above: plan this episode from these findings alone. One chapter for each finding number, each used once,
 one segment if there are three findings or fewer, 1 to 8 minutes a chapter set by how much its finding has to say, close

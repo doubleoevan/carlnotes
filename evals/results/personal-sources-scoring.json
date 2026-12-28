@@ -1,12 +1,32 @@
 {
 	"name": "personal-sources-scoring",
-	"passedRunCount": 3,
-	"runCount": 3,
-	"ranOn": "2026-11-03",
-	"commit": "47355aec",
+	"passedRunCount": 12,
+	"runCount": 12,
+	"ranOn": "2026-12-28",
+	"commit": "8e5bbef1",
 	"hasUncommittedChanges": true,
+	"writerFingerprint": "2e93715162ce4bcaabc88a0480e5bd5ef3df49019056fc640713b30e32803c56",
+	"graderFingerprint": "c5797445f555ab2cc87a8156df01c4995e1a823bda17e129f3d81c09ccfab736",
+	"suiteFingerprint": "d1e8cdc602000f10b4b8f7a0573f1cc6f0dbb77c1767e849f7f4f949e5e9ca9b",
+	"costDollars": 0.02419,
+	"heldDollars": 0,
+	"refused": false,
+	"models": {
+		"score-model": "fireworks_ai/accounts/fireworks/models/glm-5p3"
+	},
+	"ledgerDollars": 24.086368,
+	"complete": true,
+	"repeatCount": 3,
+	"original": {
+		"passed": 9,
+		"total": 9
+	},
+	"added": {
+		"passed": 3,
+		"total": 3
+	},
 	"writerModelIds": [
 		"score-model"
 	],
-	"graderModelId": "score-model"
+	"graderModelId": "code"
 }

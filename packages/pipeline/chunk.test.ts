@@ -26,3 +26,11 @@ test("chunk never exceeds the max-chunks bound and still covers the document", (
 	expect(chunks.length).toBe(4)
 	expect(chunks.join("")).toBe(text)
 })
+
+test("keep a record number and its text together when both parts still fit", () => {
+	// share a line break without losing a separator or exceeding the limit
+	const text = "oak\nash\nwillow"
+	expect(chunk(text, 2, 10)).toEqual(["oak\n", "ash\nwillow"])
+	expect(chunk("one\ntwo\nthree", 2, 7).join("")).toBe("one\ntwo\nthree")
+	expect(chunk("long line without a break", 3, 9).every((part) => part.length <= 9)).toBe(true)
+})

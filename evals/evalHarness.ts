@@ -1,9 +1,13 @@
 // the code that the promptfoo evals share, such as runEval and its report, the gate, the rubric grader, and the tool
 // call recorder
-import { appendFileSync, readdirSync } from "node:fs"
-import { join } from "node:path"
+import { appendFileSync } from "node:fs"
+import { readGitState, saveEvalResult } from "./evalResults"
+
+export { readGitState, saveEvalResult } from "./evalResults"
+
 import { parseArgs } from "node:util"
-import { generateText, type LanguageModel, type ModelMessage, type Tool } from "ai"
+import { LOW_REASONING_PROVIDER_OPTIONS } from "@carlnotes/models/models"
+import { generateText, type LanguageModel, type ModelMessage, Output, type Tool } from "ai"
 import {
 	type ApiProvider,
 	type Assertion,
@@ -12,7 +16,10 @@ import {
 	type ProviderResponse,
 	type TestCase,
 } from "promptfoo"
+import { z } from "zod"
+import { compareInputs, type Fingerprints, fingerprints, modelRoutes } from "./evalFingerprint"
 import { toPercentLabel } from "./evalLabels"
+import { currentMeasurement } from "./evalSpend"
 
 // turn the prompt registry off as soon as an eval imports the harness, before any case builds a prompt.
 // every eval measures the bundled templates in git
@@ -43,35 +50,6 @@ const REPEAT_COUNT = Number(evalFlags.repeat)
 // reject a repeat count that is not a whole number of 1 or more, before any run rewrites the badge
 if (!Number.isInteger(REPEAT_COUNT) || REPEAT_COUNT < 1) {
 	throw new Error(`--repeat must be a whole number of 1 or more, not ${evalFlags.repeat}`)
-}
-
-// the folder that holds each eval's latest pass count and the badge file that the README shows. the folder is committed
-const RESULTS_DIRECTORY = join(import.meta.dir, "results")
-const BADGE_FILE_NAME = "badge.json"
-
-// one eval's saved pass count, with the commit and the models that the eval measured
-type SavedEvalResult = {
-	name: string
-	// a run is one case run once
-	passedRunCount: number
-	runCount: number
-	ranOn: string
-	commit: string
-	hasUncommittedChanges: boolean
-	writerModelIds: string[]
-	graderModelId: string
-	// what a ranking eval reports beside its pass count
-	attachmentScoreWeight?: number
-	minimumSuggestedRelevance?: number
-	minimumFiledRelevance?: number
-	formulaReports?: unknown[]
-	minimumRelevanceLines?: string[]
-	// what an inspection eval reports beside its pass count, with each inspection kind's own result
-	costDollars?: number
-	isBarMet?: boolean
-	suites?: unknown[]
-	fixtureReports?: unknown[]
-	inspectionRead?: unknown
 }
 
 // an eval's pass rate, its 95% interval, and whether the rate clears the eval's gate
@@ -120,20 +98,30 @@ export type RunEvalOptions = {
 	gatePassRate: number | null
 	defaultAssertions: Assertion[]
 	testCases: TestCase[]
+	originalCaseCount?: number
 	// the line printed under each run's description, such as the output's length and the run's cost
 	toCaseLine: (output: string, evaluateResult: EvaluateResult) => string
 	// a line printed once after the report, for a number measured across every run
 	toSummaryLine?: (evaluateResults: EvaluateResult[]) => string
 }
 
+function toVerdict(complete: boolean, groupMiss: boolean, gate: GateResult): string {
+	if (!complete) {
+		return "incomplete"
+	}
+	return groupMiss && !gate.isBelowGate ? "group below gate" : gate.gateText
+}
+
 /**
- * Runs every case four at a time, saves and prints the results, and sets a failing exit code below the eval's gate.
+ * Runs every case, saves and prints the results, and sets a failing exit code below the eval's gate.
  */
 export async function runEval(runEvalOptions: RunEvalOptions): Promise<void> {
 	// turn promptfoo's own usage telemetry off
 	Bun.env.PROMPTFOO_DISABLE_TELEMETRY = "true"
 
 	// run every case with nothing saved to promptfoo's own database
+	const { writerAliases, identity, before } = verifyBindings(runEvalOptions)
+	// run the complete test matrix
 	const evalRecord = await evaluate(
 		{
 			description: runEvalOptions.description,
@@ -148,7 +136,11 @@ export async function runEval(runEvalOptions: RunEvalOptions): Promise<void> {
 			tests: runEvalOptions.testCases,
 			writeLatestResults: false,
 		},
-		{ cache: false, maxConcurrency: 4, repeat: REPEAT_COUNT },
+		{
+			cache: false,
+			maxConcurrency: runEvalOptions.name === "suggested-replies" || runEvalOptions.name === "text-moderation" ? 1 : 4,
+			repeat: REPEAT_COUNT,
+		},
 	)
 
 	// save the full results for reading an output after a check fails. logs/ is gitignored
@@ -165,6 +157,27 @@ export async function runEval(runEvalOptions: RunEvalOptions): Promise<void> {
 		gatePassRate: runEvalOptions.gatePassRate,
 	})
 
+	// guard against edits during the run, errors and missing repeats
+	const spend = currentMeasurement()?.report()
+	const complete =
+		compareInputs(before, identity()) === "current" &&
+		!spend?.refused &&
+		errorCount === 0 &&
+		runCount === runEvalOptions.testCases.length * REPEAT_COUNT &&
+		runCount > 0
+	// promptfoo assigns consecutive test indices to repeats of the same fixture
+	const originalSize = runEvalOptions.originalCaseCount ?? runEvalOptions.testCases.length
+	const counts = (original: boolean): { passed: number; total: number } => {
+		const rows = evaluateSummary.results.filter((row) => row.testIdx < originalSize * REPEAT_COUNT === original)
+		return { passed: rows.filter((row) => row.success).length, total: rows.length }
+	}
+	// credit only deliveries whose first attempts passed every check
+	const firstDraftPassed = evaluateSummary.results.filter(
+		(row) => row.success && row.response?.metadata?.firstDraftAccepted === true,
+	).length
+	if (runEvalOptions.name === "podcast-episode-script") {
+		console.log("First drafts", firstDraftPassed, "of", runCount, toPercentLabel(firstDraftPassed / runCount))
+	}
 	// save the pass count for the README badge, with the commit and the models. CI saves nothing
 	if (!Bun.env.CI) {
 		await saveEvalResult({
@@ -173,11 +186,24 @@ export async function runEval(runEvalOptions: RunEvalOptions): Promise<void> {
 			runCount,
 			ranOn: new Date().toISOString().slice(0, 10),
 			...readGitState(),
-			writerModelIds: runEvalOptions.writerModels.map(toModelId),
+			...before,
+			...spend,
+			complete,
+			errorCount,
+			repeatCount: REPEAT_COUNT,
+			original: counts(true),
+			added: counts(false),
+			firstDraftPassed: runEvalOptions.name === "podcast-episode-script" ? firstDraftPassed : undefined,
+			writerModelIds: writerAliases,
 			graderModelId: runEvalOptions.grader.id(),
 		})
 	}
 
+	const groupMiss = [counts(true), counts(false)].some(
+		(group) => group.total > 0 && group.passed / group.total < (runEvalOptions.gatePassRate ?? 0),
+	)
+	// distinguish a broken measurement and a failed group from the pooled percentage
+	const verdict = toVerdict(complete, groupMiss, gateResult)
 	// print the report
 	printReport(evaluateSummary.results, runEvalOptions.toCaseLine)
 	if (REPEAT_COUNT > 1) {
@@ -187,12 +213,12 @@ export async function runEval(runEvalOptions: RunEvalOptions): Promise<void> {
 		console.log(`\n${runEvalOptions.toSummaryLine(evaluateSummary.results)}`)
 	}
 	console.log(
-		`\n${successCount} passed, ${failureCount} failed, ${errorCount} broke.`,
+		`\n${successCount} passed, ${failureCount} failed checks, ${errorCount} call errors.`,
 		`grading used ${tokenUsage.assertions?.total} tokens`,
 	)
 	console.log(
 		`pass rate ${toPercentLabel(gateResult.passRate)}`,
-		`(95% interval ${toPercentLabel(gateResult.intervalLow)} to ${toPercentLabel(gateResult.intervalHigh)}), ${gateResult.gateText}`,
+		`(95% interval ${toPercentLabel(gateResult.intervalLow)} to ${toPercentLabel(gateResult.intervalHigh)}), ${verdict}`,
 	)
 	console.log(`full results: ${resultsPath}`)
 
@@ -203,10 +229,11 @@ export async function runEval(runEvalOptions: RunEvalOptions): Promise<void> {
 		const passedText = `${successCount} of ${runCount}`
 		appendFileSync(
 			jobSummaryPath,
-			`| ${runEvalOptions.name} | ${passedText} | ${toPercentLabel(gateResult.passRate)} | ${intervalText} | ${gateResult.gateText} |\n`,
+			`| ${runEvalOptions.name} | ${passedText} | ${toPercentLabel(gateResult.passRate)} | ${intervalText} | ${verdict} |\n`,
 		)
 	}
-	process.exitCode = gateResult.isBelowGate ? 1 : 0
+
+	process.exitCode = !complete || gateResult.isBelowGate || groupMiss ? 1 : 0
 }
 
 /**
@@ -230,6 +257,9 @@ export function toRubricAssertions({
 	return caseRubrics.map(({ metric, rubric }) => ({
 		type: "llm-rubric",
 		metric,
+		// prevent promptfoo parsing literal null as an absent answer
+		transform:
+			'output == null ? (() => {throw Error("Missing answer")})() : "Answer text (verbatim):\\n" + String(output)',
 		value: `${outputShapeRubric} ${rubric.trim()}\n\n${materialText}`,
 	}))
 }
@@ -287,72 +317,22 @@ export function toGateResult({ passedRunCount, runCount, gatePassRate }: ToGateR
 	return { passRate, ...intervalBounds, gateText, isBelowGate }
 }
 
-/**
- * Saves one eval's result, then rebuilds the badge from every eval's saved result.
- */
-export async function saveEvalResult(savedEvalResult: SavedEvalResult): Promise<void> {
-	await Bun.write(
-		join(RESULTS_DIRECTORY, `${savedEvalResult.name}.json`),
-		`${JSON.stringify(savedEvalResult, null, "\t")}\n`,
-	)
-
-	// Keep diagnostic and comparison arms outside the badge's count.
-	if (savedEvalResult.name.includes("/")) {
-		return
-	}
-	// add up the runs of every eval that has a saved result
-	const resultFileNames = readdirSync(RESULTS_DIRECTORY).filter(
-		(fileName) => fileName.endsWith(".json") && fileName !== BADGE_FILE_NAME,
-	)
-	const savedEvalResults = await Promise.all(
-		resultFileNames.map((fileName) => Bun.file(join(RESULTS_DIRECTORY, fileName)).json() as Promise<SavedEvalResult>),
-	)
-	const passedRunCount = savedEvalResults.reduce((sum, savedResult) => sum + savedResult.passedRunCount, 0)
-	const runCount = savedEvalResults.reduce((sum, savedResult) => sum + savedResult.runCount, 0)
-
-	// write the badge in the shields.io endpoint format
-	const passRate = runCount > 0 ? passedRunCount / runCount : 0
-	const badgeColor = toBadgeColor(passRate)
-	const badge = {
-		schemaVersion: 1,
-		label: "evals",
-		message: `${passedRunCount}/${runCount} passing`,
-		color: badgeColor,
-	}
-	await Bun.write(join(RESULTS_DIRECTORY, BADGE_FILE_NAME), `${JSON.stringify(badge, null, "\t")}\n`)
-}
-
-/**
- * Reads the short commit that the eval measured, and whether the working tree had changes beyond the commit.
- */
-export function readGitState(): { commit: string; hasUncommittedChanges: boolean } {
-	const commit = Bun.spawnSync(["git", "rev-parse", "--short", "HEAD"]).stdout.toString().trim()
-	const gitStatusText = Bun.spawnSync(["git", "status", "--porcelain"]).stdout.toString().trim()
-	return { commit, hasUncommittedChanges: gitStatusText !== "" }
-}
-
 // a model's id, which names its LiteLLM alias
 function toModelId(model: LanguageModel): string {
 	return typeof model === "string" ? model : model.modelId
 }
 
-// pick the badge's color for a pass rate. green if every run passed, yellow from 80 percent, and red below 80 percent
-function toBadgeColor(passRate: number): string {
-	if (passRate === 1) {
-		return "brightgreen"
-	}
-	return passRate >= 0.8 ? "yellow" : "red"
-}
-
 // grade one rubric. promptfoo sends its grading prompt as a JSON list of chat messages, the first a system message
 async function gradeRubric(model: LanguageModel, gradingPrompt: string): Promise<ProviderResponse> {
-	const { text, usage } = await generateText({
+	const { output, usage } = await generateText({
+		output: Output.object({ schema: z.object({ reason: z.string(), pass: z.boolean() }) }),
+		providerOptions: LOW_REASONING_PROVIDER_OPTIONS,
 		model,
 		messages: JSON.parse(gradingPrompt) as ModelMessage[],
 		allowSystemInMessages: true,
 	})
 	const tokenUsage = { total: usage.totalTokens, prompt: usage.inputTokens, completion: usage.outputTokens }
-	return { output: text, tokenUsage }
+	return { output: JSON.stringify({ ...output, score: output.pass ? 1 : 0 }), tokenUsage }
 }
 
 // print each run of each case with its case line, then one line for each check
@@ -366,7 +346,7 @@ function printReport(
 		// print only the error for a run whose provider broke. that run has no output and no checks
 		const output = evaluateResult.response?.output
 		if (typeof output !== "string") {
-			console.log(`      broke: ${evaluateResult.error}`)
+			console.log(`      Call failed — ${evaluateResult.error}`)
 			continue
 		}
 		console.log(`      ${toCaseLine(output, evaluateResult)}`)
@@ -391,4 +371,36 @@ function printPassRates(evaluateResults: EvaluateResult[]): void {
 		const passedRunCount = caseEvaluateResults.filter((evaluateResult) => evaluateResult.success).length
 		console.log(`      ${passedRunCount} of ${caseEvaluateResults.length}  ${caseDescription}`)
 	}
+}
+
+// reject accidental grading in deterministic suites
+export const codeOnly: ApiProvider = {
+	id: () => "code",
+	callApi: async () => ({ error: "No model grader configured" }),
+}
+
+function verifyBindings(runEvalOptions: RunEvalOptions): {
+	writerAliases: string[]
+	identity: () => Fingerprints
+	before: Fingerprints
+} {
+	const writerAliases = runEvalOptions.writerModels.map(toModelId)
+	const price = currentMeasurement()?.prices
+	const grader = runEvalOptions.grader.id()
+	const routes = modelRoutes()
+	const route = (alias: string): string => price?.get(alias)?.model ?? routes.get(alias)?.model ?? alias
+	// verify served model identities before a billable request
+	for (const alias of [...writerAliases, ...grader.split(", ")]) {
+		if (price && alias !== "code" && (!price.has(alias) || price.get(alias)?.model !== routes.get(alias)?.model)) {
+			throw Error(`Unverified deployment: ${alias}`)
+		}
+	}
+	// capture the dirty tree and prevent self grading
+	const identity = (): Fingerprints => fingerprints(runEvalOptions.name, writerAliases, grader)
+	const before = identity()
+	if (writerAliases.some((alias) => grader.split(", ").some((id) => route(alias) === route(id)))) {
+		throw Error("The grader and writer must be independent")
+	}
+
+	return { writerAliases, identity, before }
 }

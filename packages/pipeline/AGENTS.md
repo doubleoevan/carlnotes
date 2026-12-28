@@ -126,7 +126,7 @@ it; it imports `@carlnotes/models`, `@carlnotes/emails`, `@carlnotes/db`, `@carl
   file's read ends alone. The api's
   chat attachments and the worker's Topic attachments both extract through it. `attachTestFixtures.ts` builds the
   files that the pipeline, api, and worker tests share. `chunk.ts` splits a long document's text into bounded chunks
-  for parallel summarization.
+  for parallel summarization. Prefer nearby line breaks so identifiers and their records stay together.
 - `ingest/` — one ingester per Source kind: `rss.ts`, `youtube.ts`, `reddit.ts`, `x.ts`, `bluesky.ts`, `podcast.ts`,
   `url.ts`, and `search.ts`, over `feed.ts` for the feeds that need no key and `normalize.ts` for the url, title, and
   kind a Resource gets before it is stored, and `toLimitedSnippet`, which cuts a snippet to `MAX_SNIPPET_CHARS`, 8,000.
@@ -652,7 +652,7 @@ complete sets and preserves the film's render version.
 `podcast/recentUpdatesVideoRecording.ts` claims and records the Carl and Vienna intro and outro for a recent updates video. It saves the paid result and its spend together before mixing the short theme and uploading the private recording.
 
 `platformDashboardAiSummary.ts` selects counts, gains, ranked titles and audience places for the platform Dashboard.
-`dashboardAiSummaryFacts.ts` keeps each selection's ranked titles and places together. The snapshot stores the AI summaries by selection. The API returns only the requested AI summary. A plain-text AI summary belongs to the default selection. The worker can reuse an earlier AI summary at the same access level while its ranking and places match. It retries a transient failure once and checks the daily allowance again for a subject Dashboard.
+`dashboardAiSummaryFacts.ts` keeps each selection's ranked titles and places together and distinguishes a missing ranking from a measured zero. The snapshot stores the AI summaries by selection. The API returns only the requested AI summary. A plain-text AI summary belongs to the default selection. The worker can reuse an earlier AI summary at the same access level while its ranking and places match. It retries a transient failure once and checks the daily allowance again for a subject Dashboard.
 Both writers share the model call in `dashboardAiSummary.ts`. Only personal and Team Dashboards draw from its daily allowances. The transaction that removes public
 access withdraws both windows. `dashboardRebuild.ts` purges the cached copies and signals a coalesced rebuild.
 `dashboardWorkflowClient.ts` starts the nightly and signaled Dashboard workflows. `podcast/podcastEpisodeChapterRows.ts` builds the chapter rows for a published episode.
@@ -988,3 +988,6 @@ Bundler project. So each copy resolves its own imports and path dependencies.
 `--static-checks` measures the static check child of the kind, `--snapshot-child` measures `inspectionSnapshotChild.ts` on a packed copy of the files and then lets go of the texts it packed, so each slot's files are the only copies, and `--slots 2` runs two reads at once. `scripts/inspectionReadSlots.ts` holds in each slot what a finding pass holds before its first model call, and `scripts/slotChildMeasurements.ts` measures the child processes that a slot starts. Each run after a size's first also loads the first run's read evidence through its column once the source is read, as a later Inspection loads the last read, and every run packs and encrypts its own evidence at the end. `priorMapFiles` counts the files of the map it loaded, and a map that `decodeReadEvidence` rejects fails the run. `storedMapBytes` and `storedMapCalls` are the packed size and the call count of the map that a run stores.
 
 `inspections/pinnedInspection.ts` loads the pinned repository row, snapshot and checkpoint for the Inspection activities. `inspectionStages.ts` owns transitions and reservations.
+
+`ingest/selectTopicMemorySearchQuery.ts` shares `chooseTopicMemoryLead` with the isolated Memory search eval.
+The episode script eval uses the pipeline's own checked drafting and repair loop before checking the listener's script.

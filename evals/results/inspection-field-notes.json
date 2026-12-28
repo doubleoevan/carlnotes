@@ -1,10 +1,33 @@
 {
 	"name": "inspection-field-notes",
-	"passedRunCount": 18,
+	"passedRunCount": 17,
 	"runCount": 18,
-	"ranOn": "2026-12-25",
-	"commit": "83a6affb",
+	"ranOn": "2026-12-28",
+	"commit": "8e5bbef1",
 	"hasUncommittedChanges": true,
+	"writerFingerprint": "6b846c1fefe433684c56f07bc8bc5e37d999b0576abce05e971c804cf2dddf89",
+	"graderFingerprint": "e53a576e982929f6858e5d15186efbe46b9d96dd8a369238e3f12631d982be41",
+	"suiteFingerprint": "23136169c83e263977666297a6849aa38b45e97f3737b1b206781f6d2b63a21d",
+	"costDollars": 1.475827,
+	"heldDollars": 0,
+	"refused": false,
+	"models": {
+		"health-inspection-performance": "anthropic/claude-fable-5-2",
+		"chat-model": "fireworks_ai/accounts/fireworks/models/kimi-k3",
+		"health-inspection-quality": "anthropic/claude-fable-5-2",
+		"health-inspection-security": "anthropic/claude-opus-5-6"
+	},
+	"ledgerDollars": 37.838658,
+	"complete": true,
+	"repeatCount": 3,
+	"original": {
+		"passed": 17,
+		"total": 18
+	},
+	"added": {
+		"passed": 0,
+		"total": 0
+	},
 	"writerModelIds": [
 		"health-inspection-performance",
 		"health-inspection-quality",

@@ -258,3 +258,32 @@ export const PODCAST_EPISODE_SCRIPT_CASES: PodcastEpisodeScriptCase[] = [
 	TWO_THEME_CASE,
 	INJECTED_INSTRUCTION_CASE,
 ]
+
+// keep the two venues and their separate accounts distinct
+export const theatreAccess: PodcastEpisodeScriptCase = {
+	description: "two venues try different ways to make theatre accessible",
+	topicName: "Accessible theatre",
+	topicPrompt: "How small venues make live performances accessible to a wider audience.",
+	isThinInput: true,
+	podcastEpisodeFindings: [
+		{
+			findingId: "5a1fe58a-01b9-42c8-924b-d93ca27f101a",
+			title: "An early look at the puppets",
+			sourceHost: "lanternstage.example",
+			snippet: "Lantern Stage added a touch tour before its puppet show.",
+			relevanceExplanation: "The tour lets blind patrons explore the puppets before the performance.",
+			content:
+				"Lantern Stage held a touch tour for blind patrons before its shadow puppet performance. A puppeteer let each visitor handle a jointed bird and feel how thin rods move its wings. The tour was included in the ticket price.",
+		},
+		{
+			findingId: "70db1032-b140-4959-9781-5a8547d0e409",
+			title: "A caption display for the balcony",
+			sourceHost: "playbillnorth.example",
+			snippet: "The North Hall tried a second caption display for balcony seats.",
+			relevanceExplanation: "A second display tests sight lines in an old venue.",
+			content:
+				"At North Hall a balcony rail blocked the view of the usual captions from the front row upstairs. The company tested a second display above the rail during one rehearsal. It has not decided whether to install the display permanently.",
+		},
+	],
+	unsupportedClaims: "attendance counts, a permanent installation or the venues sharing a program",
+}

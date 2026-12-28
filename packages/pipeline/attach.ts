@@ -30,6 +30,7 @@ import { isHostRejection, toFetchableUrl } from "@carlnotes/server/publicFetch"
 import { generateText } from "ai"
 import { and, desc, eq, isNotNull } from "drizzle-orm"
 import { AttachmentBudgetSpentError, AttachmentValidationError, isSupportedAttachmentType } from "./attachContentType"
+import { MAX_LINE_SHIFT } from "./chunk"
 import { type FetchResult, fetchContent } from "./scrape"
 import { startAttachmentWorkflow } from "./temporalClient"
 
@@ -207,16 +208,20 @@ export async function buildContextPrompt(text: string): Promise<BuiltPrompt> {
 	// fetch the registry version first, then limit the document length to bound the token spend
 	const { template, name, registryPrompt } = await fetchPromptTemplate("attach-context")
 
-	// a clipped document marks its cut
+	// mark the boundary of a clipped document
 	const prompt = writePrompt(template, { document: toCutExtract(text, "document") })
 	return { prompt, name, registryPrompt }
 }
 
 // a text cut at the longest extract a model reads, with the cut marked by what the text is and how long it runs
 function toCutExtract(text: string, noun: string): string {
-	return text.length > MAX_EXTRACT_CHARS
-		? `${text.slice(0, MAX_EXTRACT_CHARS)}\n\n[The ${noun} is cut here. It runs ${text.length.toLocaleString("en-US")} characters and only the first ${MAX_EXTRACT_CHARS.toLocaleString("en-US")} are included.]`
-		: text
+	if (text.length <= MAX_EXTRACT_CHARS) {
+		return text
+	}
+	// skip a partial row only at a nearby break and report the actual retained length
+	const lineEnd = text.lastIndexOf("\n", MAX_EXTRACT_CHARS - 1) + 1
+	const end = noun === "document" && lineEnd >= MAX_EXTRACT_CHARS - MAX_LINE_SHIFT ? lineEnd : MAX_EXTRACT_CHARS
+	return `${text.slice(0, end)}\n\n[The ${noun} is cut here. It runs ${text.length.toLocaleString("en-US")} characters and only the first ${end.toLocaleString("en-US")} are included.]`
 }
 
 // generate a context string from any attachment's text with the cheap model, billed to the given key

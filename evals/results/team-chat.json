@@ -1,10 +1,31 @@
 {
 	"name": "team-chat",
-	"passedRunCount": 7,
+	"passedRunCount": 12,
 	"runCount": 12,
-	"ranOn": "2026-10-20",
-	"commit": "4c85de75",
+	"ranOn": "2026-12-28",
+	"commit": "3e495d0e",
 	"hasUncommittedChanges": true,
+	"writerFingerprint": "da5b3340e3a7e255366be84842f407836e2484be0bcf86632f859f5939896dcb",
+	"graderFingerprint": "cd751610fe751988426afc5879110c884c709b15b5c51776bc58069508fc0f09",
+	"suiteFingerprint": "2a2282671f3797e859567ba8bf8acd0423f0c9b72e570e734313ce813c47c145",
+	"costDollars": 0.2177,
+	"heldDollars": 0,
+	"refused": false,
+	"models": {
+		"chat-model": "fireworks_ai/accounts/fireworks/models/kimi-k3",
+		"score-model": "fireworks_ai/accounts/fireworks/models/glm-5p3"
+	},
+	"ledgerDollars": 58.380977,
+	"complete": true,
+	"repeatCount": 3,
+	"original": {
+		"passed": 12,
+		"total": 12
+	},
+	"added": {
+		"passed": 0,
+		"total": 0
+	},
 	"writerModelIds": [
 		"chat-model"
 	],

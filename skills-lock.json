@@ -21,6 +21,13 @@
       "source": "doubleoevan/skills",
       "sourceType": "github"
     },
+    "eval-audit": {
+      "commit": "80d5f7b0127c7572ed9e9339937adbfd7240ffeb",
+      "computedHash": "0c434322783f198e95320f9997c17582bb7d31a12703b7fe260c20529ab7a95a",
+      "skillPath": "skills/eval-audit/SKILL.md",
+      "source": "ai-evals-course/evals-skills",
+      "sourceType": "github"
+    },
     "git-discipline": {
       "commit": "92f9b99d99e154ae9892a73f908ba25778fa2d18",
       "computedHash": "c452c2d2d2d057a80c975a270fef7b2e6365d7f6cf0b07c9d289bbe62891bc08",
@@ -56,11 +63,25 @@
       "source": "DietrichGebert/ponytail",
       "sourceType": "github"
     },
+    "ponytail-review": {
+      "commit": "c01848810e995f356b91dfcf5d1d24fa8c5dda67",
+      "computedHash": "d3129d8175cfd80911ffae9c0ee8685688a679dbe5c02428fc2bbce6de8e900d",
+      "skillPath": "skills/ponytail-review/SKILL.md",
+      "source": "DietrichGebert/ponytail",
+      "sourceType": "github"
+    },
     "rust-best-practices": {
       "commit": "7bb6475737811c4e20d6cee177d582b091ad44e0",
       "computedHash": "7e12e68aa50152eb7ba9ea1f88ca5380c846ea0175f8ab6788bb79b7faf12ca0",
       "skillPath": "skills/rust-best-practices/SKILL.md",
       "source": "apollographql/skills",
+      "sourceType": "github"
+    },
+    "validate-evaluator": {
+      "commit": "80d5f7b0127c7572ed9e9339937adbfd7240ffeb",
+      "computedHash": "b91c80127ea44c6859e904ee6018f8af9ae2e49a23af21b8839d0ca3a5200dc3",
+      "skillPath": "skills/validate-evaluator/SKILL.md",
+      "source": "ai-evals-course/evals-skills",
       "sourceType": "github"
     },
     "vercel-react-best-practices": {
@@ -77,11 +98,25 @@
       "source": "vercel-labs/agent-skills",
       "sourceType": "github"
     },
+    "write-code-eval": {
+      "commit": "80d5f7b0127c7572ed9e9339937adbfd7240ffeb",
+      "computedHash": "38ccc106a974669da57fe4fbee5ff2be973307d3fa078dc83f421e2e2c2c56b6",
+      "skillPath": "skills/write-code-eval/SKILL.md",
+      "source": "ai-evals-course/evals-skills",
+      "sourceType": "github"
+    },
     "write-docs": {
       "commit": "92f9b99d99e154ae9892a73f908ba25778fa2d18",
       "computedHash": "08dcace57753334e9d87d34757a75ccbc6d37d980261c11dcdf0bdd87aecd446",
       "skillPath": "skills/write-docs/SKILL.md",
       "source": "doubleoevan/skills",
+      "sourceType": "github"
+    },
+    "write-judge-prompt": {
+      "commit": "80d5f7b0127c7572ed9e9339937adbfd7240ffeb",
+      "computedHash": "83cf85000586f333fae2e68511a2571ada06ee53c337e235f23dadfb6d1405b7",
+      "skillPath": "skills/write-judge-prompt/SKILL.md",
+      "source": "ai-evals-course/evals-skills",
       "sourceType": "github"
     }
   },

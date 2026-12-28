@@ -17,5 +17,5 @@ export const FAITHFUL_RUBRIC = [
 	"What the reply reports as coming from the post or from a Comment is what the post or the Comment says.",
 	"Fail the output if it attributes a fact, a number, or a view to the post or to a commenter that the material below does not hold.",
 	"Never fail the output for Carl's own view or outside knowledge that the reply marks as his own.",
-	"Carl also reads the topic's findings and sources, which are not shown below, so never fail the output for a fact it gives about the topic and does not attribute to the post or to a commenter.",
+	"Carl also reads the topic's findings and sources, included in topicContext, so never fail the output for a fact it gives about the topic and does not attribute to the post or to a commenter.",
 ].join(" ")

@@ -226,3 +226,6 @@ Topic Post discussion use topic-post-discussion-instructions. Keep source values
 The fixture-only aliases in `evals/inspection-findings/inspectionModelCandidates.yaml` use `GEMINI_API_KEY`,
 `INSPECTION_XAI_API_KEY` and `FIREWORKS_API_KEY`. A legacy recording can retry inside its activity
 only when its writer has a dedicated fallback on that provider.
+
+Register templates and fragments in `evals/promptCoverage.ts`. The offline check runs before paid work.
+`moderation.ts` shares `requestModerationVerdict` with the text-moderation suite. The application owns caching.

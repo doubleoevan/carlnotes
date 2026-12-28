@@ -11,6 +11,7 @@ import {
 	toDashboardAiSummaryLines,
 	writeDashboardAiSummaries,
 } from "./dashboardAiSummary"
+import { claimsDashboardReads } from "./dashboardAiSummaryFacts"
 
 afterEach(() => {
 	restoreRedisClient()
@@ -134,6 +135,8 @@ test("a podcast page counts plays, and a page with no pins names no place", asyn
 	expect(prompt).toContain("- Film plays in the last year: 7")
 	expect(prompt).toContain("- Plays in the last 30 days: 0")
 	expect(prompt).toContain("- none known")
+	expect(prompt).toContain("No ranked item. The category is quiet.")
+	expect(prompt).toContain("no visitor, read or play count")
 })
 
 test("a Dashboard past its own daily allowance gets no AI summary, and another Dashboard still does", async () => {
@@ -210,6 +213,8 @@ test("a single structured model response preserves the correct field for every p
 	)
 	expect(await writeDashboardAiSummaries({ summary, charts })).toEqual(notes)
 	expect(model.doGenerateCalls).toHaveLength(1)
+	expect(model.doGenerateCalls[0]?.providerOptions?.openai?.reasoningEffort).toBe("none")
+	expect(model.doGenerateCalls[0]?.maxOutputTokens).toBe(4096)
 	expect(JSON.stringify(model.doGenerateCalls[0]?.responseFormat)).toContain("topicPost")
 })
 
@@ -243,3 +248,32 @@ test.each([
 		expect(takeRetryAllowance).toHaveBeenCalledTimes(name === "TimeoutError" ? 1 : 0)
 	},
 )
+
+test("visitor counts do not establish reads", () => {
+	// distinguish visitor facts from inferred read counts
+	for (const text of [
+		"No one read the page.",
+		"I counted 47 reads.",
+		"Nobody read it.",
+		"The post was read 8 times.",
+	]) {
+		expect(claimsDashboardReads(text)).toBe(true)
+	}
+	expect(claimsDashboardReads("I saw 47 visitors and 8 plays.")).toBe(false)
+})
+
+test("a positive ranking with an oversized title keeps the count without leaking the title", () => {
+	// use the page's count-only fallback for unreadable titles
+	const series = toHostileSeries()
+	series.bars = [{ itemId: "long", title: "a".repeat(121), count: 500, path: "/long" }]
+	const summary = {
+		dashboardKind: "topicDashboard",
+		topicCount: 1,
+		findingCount: 1,
+		topicPostCount: 0,
+		viewerCount: 500,
+	} as const
+	expect(toDashboardAiSummaryLines({ series, summary }).rankedFacts).toEqual([
+		"Over the last year, the highest count among topics was 500 visitors.",
+	])
+})

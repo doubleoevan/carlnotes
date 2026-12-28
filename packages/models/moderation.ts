@@ -85,20 +85,7 @@ export async function classifyUserText({
 
 	// one call on the Topic payer's route for a room post, with the text fenced as data and nothing of it recorded in the trace
 	try {
-		const moderationPrompt = await buildModerationPrompt({ text, textKind })
-		const { output, usage } = await generateText({
-			model: customerChat ? customerChatModel(customerChat, "textModeration") : cheapModel(),
-			...(customerChat ? { maxRetries: 0, maxOutputTokens: 2000 } : {}),
-			output: Output.object({ schema: moderationVerdict }),
-			prompt: moderationPrompt.prompt,
-			abortSignal: AbortSignal.timeout(MODERATION_TIMEOUT_MS),
-			experimental_telemetry: {
-				isEnabled: !customerChat,
-				functionId: moderationPrompt.name,
-				recordInputs: false,
-				recordOutputs: false,
-			},
-		})
+		const { output, usage } = await requestModerationVerdict({ text, textKind, customerChat })
 
 		// a customer post always gets its own verdict and provider attempt
 		if (customerChat) {
@@ -214,4 +201,27 @@ async function isUnreadableImageResponse(response: Response): Promise<boolean> {
 		(typeof param === "string" && /^input(?:$|[.[])/.test(param)) ||
 		(typeof code === "string" && UNREADABLE_IMAGE_CODE_PATTERN.test(code))
 	)
+}
+
+/** Submit the exact classification request, leaving caching and accounting to the caller. */
+export async function requestModerationVerdict({
+	text,
+	textKind,
+	customerChat,
+}: ClassifyUserTextOptions): Promise<{ output: ModerationVerdict; usage: { totalTokens: number | undefined } }> {
+	// preserve the production route, deadline, schema and private trace
+	const moderationPrompt = await buildModerationPrompt({ text, textKind })
+	return generateText({
+		model: customerChat ? customerChatModel(customerChat, "textModeration") : cheapModel(),
+		...(customerChat ? { maxRetries: 0, maxOutputTokens: 2000 } : {}),
+		output: Output.object({ schema: moderationVerdict }),
+		prompt: moderationPrompt.prompt,
+		abortSignal: AbortSignal.timeout(MODERATION_TIMEOUT_MS),
+		experimental_telemetry: {
+			isEnabled: !customerChat,
+			functionId: moderationPrompt.name,
+			recordInputs: false,
+			recordOutputs: false,
+		},
+	})
 }

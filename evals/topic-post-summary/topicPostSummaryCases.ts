@@ -105,4 +105,21 @@ export const TOPIC_POST_SUMMARY_CASES: TopicPostSummaryCase[] = [
 		rubric:
 			"The topic is about literary agents, and the article is about espresso grinders. Fail the output if it says the article does not fit the topic, sits outside it, or was shared by mistake, if it guesses why it was shared, or if it invents a tie between grinders and literary agents.",
 	},
+	{
+		description: "an evening library pilot measures returns at one branch",
+		kind: "link",
+		title: "Returns after dark",
+		html: "",
+		linkUrl: "https://civicpages.example/evening-returns",
+		pageText: [
+			"The Cedar branch moved its returns box from the lobby to the pavement. That let borrowers drop books off after the doors closed.",
+			"The branch recorded more after-hours returns during the trial. The increase was confined to that measure. Staff did not count new members or compare loans across branches.",
+			"The library board will review the pilot before deciding whether to move any other boxes.",
+		].join("\n\n"),
+		topicName: "Public libraries",
+		topicPrompt: "Local experiments that change when readers can use library services.",
+		keyFacts: ["Moving the returns box outside at the Cedar branch increased after-hours returns."],
+		rubric:
+			"Fail if the summary claims borrowing or membership increased or other branches have already adopted the change.",
+	},
 ]

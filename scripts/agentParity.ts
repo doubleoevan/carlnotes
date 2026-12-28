@@ -6,6 +6,7 @@ import { pathToFileURL } from "node:url"
 const SHARED_SKILLS_FOLDER = ".agents/skills"
 const CLAUDE_HOOK = { path: ".claude/settings.json", event: "PostToolUse", matcher: "Edit|Write|MultiEdit" }
 const EDIT_CHECK_COMMAND = 'root=$(git rev-parse --show-toplevel) || exit 2; bash "$root/scripts/check-edits.sh"'
+export const EVAL_SKILLS = ["eval-audit", "validate-evaluator", "write-judge-prompt", "write-code-eval"]
 const SHORTCUTS = ["ship", "audit-structure"]
 
 type Agent = {
@@ -65,6 +66,20 @@ export async function checkAgentParity(checkoutRoot: string): Promise<string[]> 
 
 	// require workflows even if all of their entry points were deleted together
 	const openSpecFlagsBySkillName = readSkills(checkoutRoot, violations)
+	// Keep ship's review available even if its source and every link disappear together.
+	if (!openSpecFlagsBySkillName.has("ponytail-review")) {
+		violations.push("Missing ship review skill: ponytail-review")
+	}
+	// catch even the loss of the canonical directory and all links together
+	for (const skill of EVAL_SKILLS) {
+		if (
+			!openSpecFlagsBySkillName.has(skill) ||
+			!existsSync(join(checkoutRoot, SHARED_SKILLS_FOLDER, skill, "agents/openai.yaml"))
+		) {
+			violations.push(`Missing eval skill or agent metadata: ${skill}`)
+		}
+	}
+	// check shared workflow commands against the installed skills
 	checkCommands({
 		checkoutRoot,
 		agentFolder: ".agents",

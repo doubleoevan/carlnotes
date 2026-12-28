@@ -83,6 +83,7 @@ test("buildScanReportPrompt grounds the report prompt in the scan's data", async
 	expect(reportPrompt).toContain("July 21, 2026")
 	expect(reportPrompt).toContain("https://a.com/1")
 	expect(reportPrompt).toContain("agent news")
+	expect(reportPrompt).toContain("1 kept, 8 filtered, 9 total")
 	expect(reportPrompt).toContain("duplicate content: 2")
 	expect(reportPrompt).toContain("rss: ok")
 

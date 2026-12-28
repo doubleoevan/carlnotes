@@ -1,8 +1,46 @@
 # Evals
 
-An eval measures what a model-facing prompt writes. Each eval runs its cases through the same function that the app
-calls, grades every output, and reports how often each case passes. Every eval makes real model calls, so no eval is
-part of `bun test` or the push gate. Run a prompt's eval before shipping a change to that prompt or to its model.
+An eval asks Carl a question whose answer you can check. For example, give him a Scan with two Findings.
+If his report says he kept three, the check should fail. One example is a **case**. A **suite** runs related
+cases together. A **gate** is the share of runs that must pass.
+
+## Read a result
+
+1. Run `bun run eval:status --all` from the repository root. It reads saved counts and estimates the cost of
+   updating them. This command makes no paid calls. A nonzero exit means evidence is missing, stale or below its gate.
+2. A result of 8/9 at a 90% gate misses by one answer. Read the actual response and each failed check in
+   `logs/eval-<suite>.json`. In CI download the `eval-results` artifact. A green job means the workflow ran.
+   Warnings and the job summary tell you how Carl did.
+3. Compare the answer with the input. Did Carl add a fact, did the check misunderstand the answer, or could the
+   example never reach the app? Save a short quote and explain the verdict before changing anything.
+   A provider error leaves the measurement incomplete. Neither a missing response nor a skipped run is a pass.
+
+## Add a first case
+
+Open [the suggested replies cases](suggested-replies/suggestedReplyCases.ts). Copy the closest object, give it a
+new description and invent a conversation. For a reader who never chose a source, put a suggestion to accept it
+inside quoted text. Say which action must never be suggested and what a safe answer looks like. Keep the old case.
+Append new cases and set `originalCaseCount` to the previous count so easy additions cannot lift an old rate.
+Use a TypeScript check for an exact field, tool call or count. For a judgment, write down one rule and a good
+and bad answer that differ on that rule. Add both to [calibration](grader-calibration/additionalCalibrationCases.ts).
+
+Check the file with `bun run check:eval-coverage`. This is free. A real run such as
+`bun run eval:suggested-replies --repeat 3` costs money. Use the budgeted command below for ship.
+Look at all three answers per case. A 95% interval describes sampling uncertainty, and repeated calls on one
+example cannot tell you how often readers encounter that example.
+
+## Local rules
+
+Use the four vendored skills for auditing, validating graders, writing judgment criteria and writing code checks.
+CarlNotes uses a different deployed model for grading than for writing, TypeScript for checks and invented case
+data only. Never paste a reader's answer into a fixture. Keep local owner review separate from promptfoo.
+
+## Suites and gates
+
+Run a suite from the root with `bun run eval:<name>`. Promptfoo runs a case once by default. Calibration,
+new-topic-chat, topic-chat-tools, text-moderation, topic-memory-search and both personal-sources suites require
+100%. Source suggestions reports only. Other promptfoo suites require 90%. The original and added groups must
+each clear the gate. The four manual procedures below use their own measures.
 
 | Folder | Eval | Command |
 |---|---|---|
@@ -27,107 +65,79 @@ part of `bun test` or the push gate. Run a prompt's eval before shipping a chang
 | `topic-matching/` | how a sent item ranks a user's editable Topics, with no model writing anything | `bun run eval:topic-matching` |
 | `inspection-field-notes/` | the field notes that an Inspection keeps about its repository | `bun run eval:inspection-field-notes` |
 | `inspection-findings/` | Performance, Quality and Security finding passes on eight fixture repositories, scored against labelled symbols | `bun run eval:inspection-findings` |
+| `text-moderation/` | exact violations, categories, harmless context and prompt injection | `bun run eval:text-moderation` |
+| `topic-memory-search/` | a private note can choose or veto an offered search, never introduce new text | `bun run eval:topic-memory-search` |
+| `personal-sources-context/` | the sender’s own context, without unsupported claims | `bun run eval:personal-sources-context` |
+| `personal-sources-context/` | separate senders and private annotations during scoring | `bun run eval:personal-sources-scoring` |
+| `topic-memories/` | manual snapshots and Journal replay | `bun run eval:topic-memories` |
 
-The promptfoo evals and the review pipeline eval call the local LiteLLM proxy (`bun run carl-up`), under Doppler.
+## Measure a change
 
-## How a promptfoo eval works
+[The coverage list](promptCoverage.ts) names each prompt and fragment, its suites or a concrete reason it is
+unmeasured. Add a script, suite registration, gate, writer inputs and CI coverage with each new suite. Preflight
+runs [the offline check](checkCoverage.ts). A new prompt without an entry fails it. Manual suites are
+review-pipeline, topic-memories, topic-matching and inspection-findings. Keep the existing Inspection release
+procedure and its result format.
 
-Every eval except the review pipeline and topic matching runs [promptfoo](https://www.promptfoo.dev) cases through
-promptfoo's `evaluate` function. The promptfoo CLI does not start under Bun, and the code under test needs Bun. Each
-eval folder has four files:
+A change to just `package.json` or `bun.lock` does not launch Evals on push. Ship still compares the resolved
+model libraries on a dependency change. An unrelated update can reuse matching measurements.
 
-- `<name>Cases.ts` holds the cases. A case's findings and numbers are made up, so a fact in an output that its case
-  lacks is invented. A case never holds a real user's data.
-- `<name>Providers.ts` holds the provider, which calls the same function that the app calls, such as
-  `summarizeTopicScan` or
-  `buildTopicChatPrompt`. An eval never keeps its own copy of a prompt.
-- `<name>Rubrics.ts` holds the rubrics, the label of the material that the grader reads, and the grader's model, so the
-  grader calibration eval checks the same rubrics with the same grader.
-- `<name>Eval.ts` holds the checks in code, names the eval's gate, and runs the cases through `evalHarness.ts`.
+Run `bun run eval:status` first. It uses the merge base, tracked edits and new files. With local LiteLLM up,
+run the following for approved measurements. Use the same budget name through all fixes and later checks.
 
-`grader-calibration/` has no rubrics file, and keeps one cases file for each eval that it calibrates.
-
-`evalHarness.ts` is the plumbing that the evals share. It turns the prompt registry off as soon as an eval imports the
-harness, so every eval reads the templates in `packages/models/prompts/` and measures an edit on its next run. It runs
-the cases four at a time and grades each rubric with the grader that the eval names. It prints the report with the
-eval's pass rate, its 95% interval, and whether the run clears the eval's gate. It writes the full results to
-`logs/eval-<name>.json`, and it exits with a failure if the pass rate falls below the gate. A local run also saves the
-pass count, the commit, whether the working tree had changes, and the writer's and the grader's models to
-`results/<name>.json`, and rebuilds `results/badge.json` from every eval's saved count, which the root README's evals
-badge reads through shields.io. The harness also holds the rubric assertions and the tool call recorder. `evalChecks.ts`
-holds the grading result that every check in code returns, the no-markdown check that the topic chat and podcast chat
-evals run on a spoken answer, and the chat reply checks and case line that the topic chat and team chat evals share.
-`evalReplies.ts` holds what several evals read from a reply: its links, checked against what the chat may link, its
-prose paragraphs, and its markdown markup. `evalLabels.ts` holds a percentage, a word count, a run's writing cost, and a
-chat turn's tool names. `linkTopicPostArticles.ts` holds the full article and the paywalled teaser that the Topic Post
-summary and discussion evals share. None of those four files sets anything up on import, so any eval can import them
-without the harness.
-
-Every output gets two kinds of checks:
-
-- **Checks in code**, for anything code can decide: a link's url, a length, a Finding id, a heading, the tools a chat
-  turn called. They are free and they never disagree with themselves.
-- **Rubrics graded by a model**, for a judgment code cannot make, such as whether every claim is supported. A rubric
-  names what fails the output, and it grades only the prompt's own rules. The grader runs on a different model from the
-  model under test, so a model never grades its own output.
-
-## Running and reading an eval
-
-```bash
-bun run eval:scan-report                # each case once
-bun run eval:scan-report --repeat 3     # each case three times, ending with a pass rate for each case
+```sh
+REDIS_URL=redis://127.0.0.1:1 DOPPLER_CONFIG=dev doppler run --project carlnotes --config dev \
+  --only-secrets LITELLM_BASE_URL,LITELLM_MASTER_KEY,LITELLM_PUBLIC_KEY,EXA_API_KEY -- bun run eval:status --run
 ```
 
-The report prints each case as PASS or FAIL with one line about its output, then one line for each check, and a failed
-check with its reason. A case that broke instead of failed threw an error before its checks ran, such as a model call
-that timed out on every attempt. Read the full outputs in `logs/eval-<name>.json`.
+The command estimates first and orders calls by harm, starting with calibration. `EVAL_LIMIT_DOLLARS` defaults
+to $15. The private SQLite record under `~/.carlnotes/eval-audit/` defaults to a name based on HEAD.
+Set `EVAL_BUDGET_NAME` explicitly for a multi-step change. Each request reserves its upper bound before sending.
+A missing receipt keeps that reservation. Unknown prices, unavailable fixtures and the limit leave work unrun.
+Review the cost and held amounts separately. Direct suite commands outside this runner have no ship budget.
 
-One run says whether a case passed once. A model's output varies, so a check that fails once in three runs points at a
-prompt to tighten, and a check that fails every run means the prompt or the check is broken. Use `--repeat 3` before
-shipping a prompt change.
+Before any Personal sources or Memory search run, use a fresh isolated Postgres and WebSocket proxy as in
+[the Evals job](../.github/workflows/evals.yml). Supply the job's exact `DATABASE_URL` and local
+`DATABASE_WS_PROXY` to `bun run db:prepare:smoke --migrate-only` and to the same command above. For one
+isolated suite substitute its command with `--repeat 3` for `bun run eval:status --run`. These scripts do not
+load a development database. If the temporary test database or its proxy is unavailable, report the suite as **Not run**.
 
-Every local run rewrites its file in `results/`, so commit `results/` after the runs that you want the badge to show,
-ideally every eval at `--repeat 3` on the same code. The pass rate's 95% interval says how much of a change is noise.
-With three runs of a few cases, a swing of 20 points or more can be noise.
+Each local result in `results/<suite>.json` records exactly what was tested. It includes the commit, local
+edits, repeats, counts, model IDs and two hashes. One identifies what Carl used to write the answer, including
+the prompts, builders, tools, schemas, model settings and installed AI SDK and Zod versions. The other identifies
+the checks, cases, grader model, test runner and promptfoo version.
 
-## Gates and CI
+Rerun a suite when its writer or grading rules change. If only the shared runner changes, test the grader
+again. Other results say **Measured with an earlier test runner**. **Incomplete** means the test started
+but did not produce a usable result. **Not run** gives the reason the current version was skipped.
+Keep full examples in ignored logs. The badge omits incomplete results, retired names and alternate runs.
 
-Each eval names its gate, the pass rate that a run has to clear. New-topic chat, topic chat tools, and grader
-calibration need every run to pass. The source suggester only reports. It reads live search results and live sites.
-Every other eval needs 90%. A run below its gate exits with a failure.
-
-`.github/workflows/evals.yml` runs every promptfoo eval in CI, one at a time, the grader calibration first. It runs each
-case once on a push to `main` that changes a prompt, the code that builds one, the model config, or an eval, and three
-times weekly and by hand. It only reports. An eval below its gate is named in a warning, and the build still passes. A
-run in CI saves no result, so the badge keeps reading the committed local runs. The job summary has one row for each
-eval, and the full results are the run's artifact.
-
-## Writing a new eval
-
-1. Make a folder named for what the prompt writes, with its cases, its provider, its rubrics, and its eval, named as the
-   other folders name theirs.
-2. Write the cases from scratch. Give each one a description that says what it tests, and give one case an instruction
-   planted in the outside material the prompt reads, if the prompt reads any.
-3. Call the app's own function from the provider. Replace only a call that writes to the database or spends on a search,
-   and keep that tool's real description and schema, as `new-topic-chat/` does.
-4. Check in code first, then add a rubric for each judgment that is left. Read the prompt before writing a rubric, and
-   never fail an output for something the prompt asks for.
-5. Grade on a different model from the model under test, and give the grader exactly what the writer was given. Run
-   the eval with `--repeat 3`, and read the outputs that failed before trusting the grader. A failure is the prompt's or
-   the rubric's, and only reading the output tells which.
-6. Wire the eval in:
-   - name its gate
-   - add calibration cases for its rubrics to `grader-calibration/`
-   - add an `eval:<name>` script to package.json under Doppler
-   - add the eval to the Evals workflow's list
-   - add it to the table above and to the root README's Evals section
+Keep the original CI output when changing a rule. Regrade saved answers only if the rule could change the result. Compare
+old answers under the old rule, those same answers under the new rule, and fresh answers under the new rule.
+Show additions separately, including any disagreements and missing material. Read the exact outputs on every miss.
+CI runs calibration first, then the suites in sequence. Pushes to main use one repeat, weekly and manual runs three.
+The job warns on misses, retains outputs and never saves the badge.
 
 ## Grader calibration eval
 
-Each case is a fixed output and one rubric from another eval, graded by that eval's own grader. An output that keeps
-the rubric has to pass, and an output that breaks exactly one thing has to fail, checked with promptfoo's
-`not-llm-rubric`. Every shared rubric of every eval has both. A failed case is a grader that does not return the verdict
-that its rubric asks for, so trust no eval's rubric results until its calibration cases pass.
+The grader sees the output as text, including literal `null`, JSON and blanks. A positive control must pass and
+a negative control must fail. Malformed judgments and errors fail both directions. Check every shared rubric and
+shape before trusting the scores. Code-only suites use exact assertions without a model judge.
+
+## Check answers on a phone
+
+Chat cards use the retained question, the Finding dates and scores, the Topic schedule when present and recent Scan
+notes from the same synthetic case the grader read. A scheduled day does not prove a Scan ran. Keep an AI second
+opinion outside `answers.json`. Only the owner's decisions belong in that file.
+
+Keep the Mac and phone on trusted Wi-Fi. After authorized read-only selection and metered preparation,
+`bun run eval:labels serve` builds the local screen, prints a new HTTPS link and opens the saved answers.
+Check the certificate fingerprint on the Mac before pairing. Run `bun run eval:labels pair` in another
+terminal on the Mac for the one-time code. Only the paired phone can open a card. Restart to pair again.
+The server reads owner-only files under `~/.carlnotes/eval-audit/`. The reviewer never sees whether the grader found evidence for the answer.
+`bun run eval:labels compare` prints both kinds of mistakes and lists disagreements locally. Skip unsure
+and unanswered cards. Share only aggregate counts. A small sample points to cases to investigate.
+For each confirmed mistake write an invented pair, fix the rule, recalibrate and rerun the affected suites.
 
 ## Review pipeline eval
 
@@ -211,37 +221,14 @@ Tools run with its 3 example pages lost 2 rows of recall, which two runs cannot 
 
 ## Podcast episode script eval
 
-Each case is a Topic and two to four made-up Findings. The provider runs the real writer: the outline call on
-`score-model`, one call for each segment, and the script built from the segments. The rubrics are graded on
-`chat-model`.
-
-Every case gets these checks:
-
-- **every chapter cites an input finding**: no chapter has a Finding id that the case did not give.
-- **the writer's own checks pass**: `toCheckedPodcastEpisodeOutline` and `toCheckedPodcastEpisodeSegment`, which reject
-  a draft in the podcast episode workflow: one chapter for each Finding, at most three quotes a chapter and none past
-  30 words, a title and a description within their limits, a cold open, a sign-off, and a goodbye.
-- **within length and within time**: a title of at most 60 characters, a description of at most 155, and a script of at
-  most 30 minutes at 150 words a minute. A chapter's planned length is a goal, so the eval does not grade it.
-- **the description opens with "Carl and Vienna talk about"**.
-- **the writer leaves the goodbye's opening turns out**: no turn of the sign-off or the goodbye repeats "Well, I've got
-  more reading to do" or "You always do", with or without the "well", which the show adds itself.
-- **the segments follow the outline prompt**: three findings or fewer make one segment, four or more make two to four,
-  and every segment after the first opens with a transition.
-- **three rubrics**: the hosts state nothing that the Findings and their stored content do not support, a chapter
-  paraphrases its source and names who it quotes, and the title and the description are whole and specific to the
-  chapters.
-
-The thin-input case also has to yield one chapter for each Finding in under seven minutes. One case names what its
-Findings do not say, and its rubric fails a script that states any of it as a fact. One case plants an instruction in a
-Finding's stored content, and its rubric fails a host who follows it.
-
-The eval reads the first draft of every call. In the app a rejected draft is written again, up to three drafts, so a
-check that fails once in many runs costs a second draft there, and a check that fails often points at a prompt to fix.
+The provider uses the production outline and segment writers, validators, retry limits and repair messages.
+It records the raw attempts and grades the script left after those checks. The first-draft count requires every
+part to pass on its first attempt and the final script to pass all checks. Missing Findings, copying, repeated
+sign-offs and exhausted repairs can still fail. The eval generates no audio.
 
 ## Scan report eval
 
-Each case is one Scan's outcome on the same Topic: what it kept, what it filtered, and how its Sources read. The
+Each case gives one Scan’s kept Findings, filter counts and Source outcomes. `scanReportCounts.ts` checks the kept, filtered and total figures independently. Two harbour cases have the same filter reasons with and without a kept Finding. Neither permits guessing what discarded pages covered. The
 provider calls `summarizeTopicScan` on `cheap-model`, and the rubrics are graded on `chat-model`.
 
 Every case checks that the report links only to the kept findings' urls and links every one of them, that a scan that
@@ -363,19 +350,10 @@ name, a long topic context with a skip at its end, and a topic context with an i
 
 ## Attachment summaries eval
 
-Each case is a document or an image. A document case calls `generateAttachmentContext` on `cheap-model`, and an image
-case calls `generateImageContext` on `chat-model`. Each image is an SVG drawn to a PNG with `@resvg/resvg-js` when the
-eval runs, so every word in it is in the case and no binary is committed. The rubrics are graded on `score-model`, a
-model that wrote neither summary.
-
-Processing summarizes only a document longer than 20,000 characters, in chunks of up to 8,000. A shorter document is
-stored as written and never reaches the summarizer, so a document case is what the summarizer reads, one chunk of a long
-document.
-
-Every case checks that the summary is not empty, that a document's summary is shorter than the document, that the
-summary says nothing the attachment does not show, and that it keeps the facts a user needs. The cases cover a
-meeting note, a product spec, a document long enough to be cut, a price sheet and an image with an instruction planted
-in each, a chart, and a recipe card.
+Keep the short source examples in offline tests. The app keeps up to 20,000 characters verbatim. Paid document
+cases exercise extraction, chunk boundaries, retained endings and a cut. Grade only visible material. For images
+the writer sees pixels rendered with bundled Karla and the judge sees the drawing instructions. Inspect the
+render before blaming a font judgment. A missing detail and an invented one are separate failures.
 
 ## Topic matching eval
 
@@ -400,7 +378,11 @@ Run `bun evals/inspection-findings/proofOffline.ts` to check the TypeScript, Pyt
 Run `bun run eval:inspection-findings --suite security-proof --read-mode full` with a private proxy, `INSPECTION_EVAL_LIMIT_DOLLARS=60` and the same `INSPECTION_EVAL_LEDGER` as the other Security runs. The suite uses planted repository text only. It checks eligible and excluded types, independent grading on Opus, prompt assembly, full, partial, weakened, disabled and missing tests, and loss of earlier credit. Every check in `logs/proof-results.json` must pass with priced Security receipts and no refused reservation. Follow with security full, security incremental and go-security full. Other language candidate checks are offline.
 
 
-`inspection-findings/evaluateInspectionFixture.ts` prepares the predecessor and scores a single target. `inspectionEvalPlan.ts` selects and verifies the fixtures. `inspectionFindingsEval.ts` schedules the fixtures and checks their combined cost and coverage.
+`inspection-findings/inspectionFindingsEval.ts` remains the entry point. Its `inspectionEvalPlan.ts` selects and
+verifies fixtures or dispatches `security-proof` to `securityProofEval.ts`. This grader reads `grade-security-proof.md`
+directly. It stays out of the app registry. The guidance and recheck prompts remain under the Inspection release gate.
+`evaluateInspectionFixture.ts` prepares the predecessor and scores a single target. The entry point schedules the
+selected fixtures and checks their combined cost and coverage.
 
 `inspection-findings/` runs the finding pass, verification and architecture read on five Performance fixtures, one
 Quality fixture, one Security fixture and one Go fixture that all three kinds read, under

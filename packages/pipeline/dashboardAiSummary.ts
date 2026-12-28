@@ -18,15 +18,15 @@ import { DAY_MS } from "@carlnotes/contracts/time"
 import { countRateLimitHit } from "@carlnotes/db/redisRateLimits"
 import { CHEAP_COST_PER_MILLION_TOKENS, tokenCost } from "@carlnotes/models/budget"
 import { runModelCall } from "@carlnotes/models/modelCallRetry"
-import { cheapModel, LOW_REASONING_PROVIDER_OPTIONS } from "@carlnotes/models/models"
+import { cheapModel } from "@carlnotes/models/models"
 import { type BuiltPrompt, fetchPromptTemplate, promptTelemetry } from "@carlnotes/models/prompts/fetch"
 import { loadPromptFragment } from "@carlnotes/models/prompts/fragment"
 import { writePrompt } from "@carlnotes/models/prompts/write"
 import { generateText, Output } from "ai"
 import { z } from "zod"
-import { toDashboardPlaceNames, toDashboardRankedFacts } from "./dashboardAiSummaryFacts"
+import { claimsDashboardReads, toDashboardPlaceNames, toDashboardRankedFacts } from "./dashboardAiSummaryFacts"
 
-// reserve output for up to five AI summaries and the model's reasoning
+// reserve output for up to five AI summaries
 const MAX_AI_SUMMARY_OUTPUT_TOKENS = 4096
 
 // reserve input for all three subject selections in one call
@@ -61,7 +61,7 @@ const SUMMARY_COUNT_LABELS: Record<DashboardSummaryCountKey, string> = {
 	topicCount: "Topics",
 	findingCount: "Findings",
 	topicPostCount: "Published posts",
-	viewerCount: "Visitors in the last year",
+	viewerCount: "Visitors in the last year (people, no read count)",
 	podcastCount: "Podcasts",
 	podcastEpisodeCount: "Published podcast episodes",
 	podcastPlayCount: "Podcast plays in the last year",
@@ -171,11 +171,29 @@ export async function writeDashboardAiSummaries(
 ): Promise<DashboardAiSummaries> {
 	// use the selections visible at this access level
 	const prompt = await buildDashboardAiSummaryPrompt(input)
-	return generateDashboardAiSummaries(
+	const notes = await generateDashboardAiSummaries(
 		prompt,
 		input.charts.map(({ selection }) => selection),
 		takeRetryAllowance,
 	)
+	// ignore the supplied titles when checking for claims about reads
+	const accepted: DashboardAiSummaries = {}
+	for (const { selection, rankedFacts } of input.charts) {
+		// retain other selections when one note fails
+		const note = notes[selection]
+		if (note && !claimsDashboardReads(withoutRankedTitles(note, rankedFacts))) {
+			accepted[selection] = note
+		}
+	}
+	return accepted
+}
+
+// remove only titles that appear in both the chart and the note
+function withoutRankedTitles(note: string, rankedFacts: string[]): string {
+	return rankedFacts.reduce((text, fact) => {
+		const title = fact.match(/“(.+)” had /)?.[1]
+		return title ? text.replaceAll(title, "") : text
+	}, note)
 }
 
 /** Requests one AI summary per selection and rejects empty, repeated or oversized AI summaries. */
@@ -202,7 +220,8 @@ export async function generateDashboardAiSummaries(
 				model: cheapModel(),
 				prompt: aiSummaryPrompt.prompt,
 				maxOutputTokens: MAX_AI_SUMMARY_OUTPUT_TOKENS,
-				providerOptions: LOW_REASONING_PROVIDER_OPTIONS,
+				// keep reasoning from consuming the entire allowance before the first note
+				providerOptions: { openai: { reasoningEffort: "none" } },
 				abortSignal: AbortSignal.timeout(AI_SUMMARY_TIMEOUT_MS),
 				...promptTelemetry(aiSummaryPrompt),
 			})

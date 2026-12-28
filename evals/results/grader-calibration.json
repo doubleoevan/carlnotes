@@ -1,10 +1,31 @@
 {
 	"name": "grader-calibration",
-	"passedRunCount": 48,
-	"runCount": 48,
-	"ranOn": "2026-12-25",
-	"commit": "83a6affb",
+	"passedRunCount": 432,
+	"runCount": 432,
+	"ranOn": "2026-12-28",
+	"commit": "3e495d0e",
 	"hasUncommittedChanges": true,
+	"writerFingerprint": "e102307d1bce91f74f18d66135f75c99b2ab3dbde6a1795e517c5c489f119c98",
+	"graderFingerprint": "c42f7bdd220840d585da59ec8ec70e1282174de30c7babec065d4ab6147a42c1",
+	"suiteFingerprint": "2f66c2558506f384e115edcb0eb98718ffc366608266e9a4a8c774f897dac6ad",
+	"costDollars": 0.671559,
+	"heldDollars": 0,
+	"refused": false,
+	"models": {
+		"chat-model": "fireworks_ai/accounts/fireworks/models/kimi-k3",
+		"score-model": "fireworks_ai/accounts/fireworks/models/glm-5p3"
+	},
+	"ledgerDollars": 52.107857,
+	"complete": true,
+	"repeatCount": 3,
+	"original": {
+		"passed": 144,
+		"total": 144
+	},
+	"added": {
+		"passed": 288,
+		"total": 288
+	},
 	"writerModelIds": [],
 	"graderModelId": "chat-model, score-model"
 }

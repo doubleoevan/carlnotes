@@ -6,6 +6,7 @@
 	"scripts": {
 		"dev": "vite",
 		"build": "vite build && vite build --mode documents && bun run build:mcp-views",
+		"build:review": "vite build --config vite.review.config.ts",
 		"build:mcp-views": "vite build --config vite.mcpViews.config.ts && vite build --config vite.mcpViews.config.ts --mode dashboard",
 		"dev:storybook": "storybook dev -p 6006 --no-open --host 0.0.0.0",
 		"build:storybook": "storybook build --output-dir dist/nightshift"

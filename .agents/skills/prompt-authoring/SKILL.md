@@ -7,6 +7,12 @@ description: Conventions for CarlNotes model-facing prompts. Use when adding or 
 
 Every model-facing prompt lives as one versioned markdown file under `packages/models/prompts/`, never as an inline string literal. Git history is the audit trail.
 
+## Measurement
+
+Use `eval-audit`, `validate-evaluator`, `write-judge-prompt`, `write-code-eval` with the [local rules](../../../evals/README.md#local-rules).
+Register each template or fragment in `evals/promptCoverage.ts`. Run `bun run check:eval-coverage` and `bun run eval:status`.
+For production wording, record the actual failed answer and the old and new versions. Fix one demonstrated cause per edit.
+
 ## File layout
 - One `.md` per prompt, named verb-first for what it does: `summarize-resource.md`, `summarize-topic-scan.md`, `search-topic.md`, `attach-context.md`.
 - YAML frontmatter with exactly five keys: `title`, `version`, `model tier`, `description`, `updated`.

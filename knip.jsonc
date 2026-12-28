@@ -51,8 +51,9 @@
 				"scripts/rotate-encryption-keys.ts",
 				// the eval:* scripts and smoke:eval
 				"evals/attachment-summaries/attachmentSummariesEval.ts",
-				"evals/personal-sources-context/personalSourcesContextEval.ts",
-				"evals/personal-sources-context/personalSourcesScoringEval.ts",
+				"evals/text-moderation/textModerationEval.ts",
+				// eval:status preloads the spend meter in each suite process
+				"evals/evalMeter.ts",
 				"evals/updates-recap/updatesRecapEval.ts",
 				"evals/dashboard-ai-summary/dashboardAiSummaryEval.ts",
 				"evals/topic-post-summary/topicPostSummaryEval.ts",

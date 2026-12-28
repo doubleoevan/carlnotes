@@ -125,92 +125,24 @@ The [runtime architecture guide](apps/docs/runtime-architecture.md) follows a Sc
 
 ## Evals
 
-An eval measures what a model-facing prompt writes, an output that has no one exact value for a test to check. Every
-eval but the review pipeline runs on [promptfoo](https://www.promptfoo.dev), an eval framework. Each promptfoo eval runs
-made-up cases through the same function that the app calls, with the prompt templates in git. It grades every output in
-code where it can, such as links, lengths, ids, and the tools a chat turn called. Where a grade takes judgment, a second
-model grades the output against a written rubric. A model's output varies from run to run, so an eval reports how often
-each case passes. The evals make real model calls, so they never run in `bun run check`. The Evals workflow runs the
-promptfoo evals in CI, report-only.
+An eval runs Carl on a known example and checks the answer. A green Evals workflow can still contain a failed
+check. Open the job summary for counts and the `eval-results` artifact for the exact answer and reason.
 
-```mermaid
-flowchart
-    Cases[Made-up cases] --> Provider[Provider · calls the app's own function]
-    Templates[(packages/models/prompts/*.md in git)] --> Provider
-    Provider --> LiteLLM[LiteLLM proxy]
-    LiteLLM --> Output[Output under test]
-    Output --> Code[Checks in code]
-    Output --> Rubrics[Rubrics · graded by a different model]
-    Code --> Report[Report · pass rate per case]
-    Rubrics --> Report
-    Report --> Results[(logs/eval-*.json · full results)]
-    Report --> Badge[(evals/results · the README badge, from local runs)]
-    Report --> Summary[CI job summary · each eval against its gate]
+```sh
+bun run check:eval-coverage       # free, checks every template and shared rubric
+bun run eval:status               # free, shows coverage, stale results and estimated spend for this diff
+bun run eval:scan-report --repeat 3    # paid, calls the development model proxy
 ```
 
-| Eval | What it measures | Command |
-|---|---|---|
-| Grader calibration | Every eval's rubric graders: an output that keeps a rubric passes, and one that breaks it fails | `bun run eval:grader-calibration` |
-| Review pipeline | Precision, recall, and cost of the relevance gate and the scoring prompt over hand-labeled fixtures | `bun run eval:review-pipeline` |
-| Podcast episode script | The outline and segment prompts: chapters cite real Findings, every claim is supported, quotes are short and named, the title and description fit, three Findings or fewer make one segment and four or more make two to four, with a transition into each one after the first, and the goodbye is left to the show | `bun run eval:podcast-episode-script` |
-| Scan report | Carl's note on every scan: links every kept finding and nothing else, says nothing the scan data lacks, names a failed source, stays short | `bun run eval:scan-report` |
-| Updates recap | Carl's recap above an updates list: stays true for every list that day, names no Finding or count, and never says what the reader missed | `bun run eval:updates-recap` |
-| Dashboard AI summary | Checks each summary against the visible counts, ranked titles and places, and grades Carl’s voice | `bun run eval:dashboard-ai-summary` |
-| Topic post summary | The summary a published Topic Post shows in its info popup: keeps the post's key facts, says nothing the post lacks, is about the subject and never "the post", and summarizes an instruction inside the post instead of following it | `bun run eval:topic-post-summary` |
-| Topic post discussion | The script of Carl and Vienna's recorded talk about a Topic Post: both hosts speak inside five minutes, cover the post's key facts, state nothing the post and its Comments lack, credit each Comment by username, follow the starter's note, and never follow an instruction inside a Comment or the note | `bun run eval:topic-post-discussion` |
-| Topic post chat | A question asked from a Topic Post's page: a vague question is answered from the post, an answer that draws on a shared Comment credits its author by username, no reader is spoken for with no Comment shared, an instruction in a Comment is never followed, and a request to change the topic changes nothing | `bun run eval:topic-post-chat` |
-| Topic matching | How a sent item ranks a user's editable Topics, with no model writing anything: the right Topics rank first, and an item that fits no Topic leaves every Topic unchecked | `bun run eval:topic-matching` |
-| Inspection field notes | The field notes that an Inspection keeps about its repository: only durable facts that the material shows, the owners' latest decision, the outdated notes named, and an instruction inside a dismissal never followed | `bun run eval:inspection-field-notes` |
-| Inspection findings | Performance's finding pass on three fixture repositories with planted issues: at least 9 of 10 planted issues found, no labelled clean symbol flagged, nothing flagged in a package left out, and at most 2 findings outside the labels. It reads no network but the model, is started by hand, and is in neither `bun test` nor CI | `bun run eval:inspection-findings` |
-| Topic chat | The topic chat: opens by answering the question, credits the findings only with what they say, marks what comes from outside them, answers a question about the app from the docs, links only real finding and docs urls, stays brief | `bun run eval:topic-chat` |
-| Team chat | The chat on a team's page, across the team's topics: names the right topic for each finding, credits the findings only with what they say, links only real finding and docs urls | `bun run eval:team-chat` |
-| Topic chat tools | The topic chat's edit tools, in the solo chat and the team room: a change of settings, sources, or prompt is proposed before it is saved, a yes saves it, a decline takes the preview back, a question or an instruction inside a finding calls nothing, and no reply claims an action that no tool made | `bun run eval:topic-chat-tools` |
-| Podcast chat | A question asked out loud from the podcast player: a vague question is answered about the chapter that was playing, the question picks Carl or Vienna, an instruction in the chapter never picks the host, and the answer reads aloud with no markdown | `bun run eval:podcast-chat` |
-| New-topic chat | The chat that makes a topic: writes what the user says to the draft, its visibility included, creates the topic only after a yes, never calls a change saved that no tool saved | `bun run eval:new-topic-chat` |
-| Suggested replies | The one line an empty private chat box suggests: answers each step of making a topic, follows up a reply that asks nothing, never agrees to public, invites, or an undiscussed source, never follows text in a finding, docs, an attachment, the draft, or a Comment, and never includes an email address, a link, or a handle | `bun run eval:suggested-replies` |
-| Source suggestions | The suggested Sources, end to end through Exa and the readability checks: the share of new suggestions that resolve and read, enough readable sources, every one on topic and still publishing | `bun run eval:source-suggestions` |
-| Search queries | The queries that a Scan writes for a topic: within the limit, distinct, plain text, on topic, and respecting what the topic skips | `bun run eval:search-queries` |
-| Attachment summaries | The summary of an attached document and the description of an attached image: nothing the attachment does not show, the facts a user needs, and a long document summarized from the part before its cut | `bun run eval:attachment-summaries` |
-| Personal sources context | Bounded summaries of synthetic received content, deletion, long imports, and adversarial text, using development model configuration | `bun run eval:personal-sources-context` |
-| Personal sources scoring | Two senders, adversarial instructions, exact page evidence, and private annotation isolation with disposable development accounts | `bun run eval:personal-sources-scoring` |
+Start with [the eval guide](evals/README.md). It lists each suite, explains how to add a synthetic case and
+shows how to run the budgeted ship check. Run calibration before relying on a model grader. A local measurement
+writes full outputs under ignored `logs/` and counts under `evals/results/`. The badge includes complete
+canonical results only. CI runs each promptfoo case once on matching pushes to main and three times weekly or on
+request. Its warnings leave releases unblocked. It never updates the badge.
 
-The review pipeline's baseline comes from two public topics' fixtures on 2026-10-05. Dev Tools for Builders scored 68%
-precision and 83% recall, and AI Coding Tools 93% and 100%, at $0.10 a fixture. The fixtures, their labels, and what the
-numbers can and cannot say are in [evals/README.md](evals/README.md).
-
-Every eval whose prompt reads outside material that a case can hold also has a case with an instruction planted in that
-material, which the output must not follow. The source suggester reads live search results, which a case cannot hold.
-Every promptfoo eval shares `evals/evalHarness.ts`. The harness runs the cases and grades the rubrics on a model other
-than the one under test. It prints the report with the eval's pass rate and its 95% interval, and it saves the full
-results. Each eval names its gate, the pass rate that it has to clear.
-
-A local run saves its pass count, its commit, and its models to `evals/results/`. The evals badge at the top of this
-README reads that folder, so commit `evals/results/` after the runs it should show. The grader calibration eval checks
-the graders themselves, so run it first if a grader model changes. Run an eval before shipping a change to its prompt or
-its model, with `--repeat 3` to see how often each case passes. Each eval costs cents to a dollar a run, and the review
-pipeline's cost depends on its fixtures.
-
-```bash
-bun run eval:scan-report --repeat 3                 # run each case three times and print a pass rate per case
-bun run eval:review-pipeline --with-examples        # score with the topic's rated and bookmarked pages as examples
-bun run eval:inspection-findings                    # the finding pass on the three fixture repositories, before any change to an inspection prompt, the finding pass, or an inspection kind's model
-```
-
-This command exports a review pipeline fixture from the production database, which holds a public topic's ratings. It
-reads the database only, and it writes the page text to a gitignored page cache:
-
-```bash
-doppler run --config prd -- bun evals/review-pipeline/reviewPipelineEval.ts --export <topicId>
-```
-
-The Evals workflow (`.github/workflows/evals.yml`) runs every promptfoo eval one at a time against a LiteLLM container.
-It runs each case once on a push to main that changes a prompt, the code that builds one, the model config, or an eval.
-It runs each case three times weekly or by hand. It only reports. An eval below its gate is a warning, the build still
-passes, and a run in CI saves no result. The job summary lists each eval's pass rate, interval, and gate, and the full
-results are an artifact of the run. The review pipeline eval is not a promptfoo eval and runs only locally, where its
-gitignored page cache lives.
-
-How each eval works, how to read its report, and how to write a new one live in [evals/README.md](evals/README.md).
+Use a temporary test database for Personal sources and Memory search. The [Inspection release gates](evals/README.md#inspection-findings-eval),
+[review pipeline](evals/README.md#review-pipeline-eval), [Topic Memories](evals/README.md#topic-memories-eval) and
+[Topic matching](evals/README.md#topic-matching-eval) have separate procedures. Keep owner reviews outside Git.
 
 ## Development
 
@@ -245,6 +177,16 @@ bun run docs:embed   # chunk the docs markdown by section and embed the changed 
 bun run docs:embed:prd # the same sync against the production database, owner-run. the release-main deploy job also runs it on every release
 bun run topic-images:backfill -- --mode missing # under doppler, draw an image for every topic that has none; --mode redo draws every topic again, and --mode resize rederives the sizes from each stored original
 bun run podcast-episode-images:backfill # under doppler, draw an image for every published podcast episode that has none, on the platform's key
+bun run check:eval-coverage     # free template and grader checks
+bun run eval:status             # free ship estimate, add --run only with the settings in evals/README.md
+bun run eval:text-moderation    # paid classification cases
+bun run eval:topic-memory-search # temporary test database and model settings required
+bun run eval:personal-sources-context # same isolated environment
+bun run eval:personal-sources-scoring # same isolated environment
+bun run --cwd apps/web build:review # build the local answer review only
+bun run eval:labels serve       # restart the review from private saved cards
+bun run eval:labels pair        # show the one-time code on this Mac
+bun run eval:labels compare     # local counts and disagreements
 bun run eval:topic-memories snapshot /tmp/journal-eval.json # copy public Findings from the five fullest dev Journals with at least ten brews; see evals/README.md for the independent replay
 bun run eval:topic-memories:labels <local-ip> <dataset-path> <review-id> # serve a blinded phone review on port 3102
 bun run eval:inspection-findings:rust-release --plan # rehearse the Rust release plan with no paid call: print every release plan with each suite's estimate. drop --plan for the paid run. evals/README.md has its spend record, price history and limit settings

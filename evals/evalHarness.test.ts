@@ -1,5 +1,8 @@
+import { toPercentLabel } from "./evalLabels"
 // eval harness tests: the gate and its interval, and the rubric assertions
+
 import { expect, test } from "bun:test"
+import { evaluate } from "promptfoo"
 import { toGateResult, toRubricAssertions } from "./evalHarness"
 
 test("an eval below its gate is named below it, and a report-only eval never is", () => {
@@ -11,6 +14,7 @@ test("an eval below its gate is named below it, and a report-only eval never is"
 	expect(belowGateResult.intervalHigh).toBeGreaterThan(belowGateResult.passRate)
 
 	// every run passed, so the rate clears a full gate and the interval stays inside 0 to 1
+	expect(toPercentLabel(395 / 396)).toBe("<100%")
 	const fullGateResult = toGateResult({ passedRunCount: 12, runCount: 12, gatePassRate: 1 })
 	expect(fullGateResult.isBelowGate).toBe(false)
 	expect(fullGateResult.intervalHigh).toBe(1)
@@ -32,6 +36,52 @@ test("a rubric assertion puts the output's shape before the rubric and the write
 	expect(rubricAssertion).toEqual({
 		type: "llm-rubric",
 		metric: "stays short",
+		transform: expect.any(String),
 		value: 'The output is a reply. Fail a long reply.\n\nThe question:\n{\n  "question": "Which grinder?"\n}',
 	})
 })
+
+test("rubrics receive exact strings and reject an invalid negative grade", async () => {
+	// exercise the real assertion path without a provider account
+	Bun.env.PROMPTFOO_DISABLE_TELEMETRY = "true"
+	const raw = ["null", "false", "42", '"quoted"', "[1,null]", '{"x":[null]}', "   ", "plain"]
+	const messages: string[] = []
+	const [assertion] = toRubricAssertions({
+		outputShapeRubric: "Reply.",
+		caseRubrics: [{ metric: "truth", rubric: "Check." }],
+		materialLabel: "Context",
+		material: {},
+	})
+	if (!assertion) {
+		throw Error("Missing assertion")
+	}
+	const grader = {
+		id: () => "fake",
+		callApi: async (prompt: string) => {
+			messages.push(JSON.parse(prompt).at(-1).content)
+			return {
+				output: prompt.includes("unparseable") ? "oops" : JSON.stringify({ reason: "ok", score: 1, pass: true }),
+			}
+		},
+	}
+	// keep the negated example separate from affirmative controls
+	const result = await evaluate(
+		{
+			prompts: ["example"],
+			providers: [{ id: () => "fixture", callApi: async (_prompt, ctx) => ({ output: String(ctx?.vars?.answer) }) }],
+			defaultTest: { options: { provider: grader } },
+			tests: [
+				...raw.map((answer) => ({ vars: { answer }, assert: [assertion] })),
+				{ vars: { answer: "unparseable" }, assert: [{ ...assertion, type: "not-llm-rubric" }] },
+			],
+			writeLatestResults: false,
+		},
+		{ cache: false },
+	)
+	const summary = await result.toEvaluateSummary()
+	for (const answer of raw) {
+		expect(messages.some((text) => text.includes(`Answer text (verbatim):\n${answer}`))).toBe(true)
+	}
+	expect(summary.stats.successes).toBe(raw.length)
+	expect(summary.results.at(-1)?.success).toBe(false)
+}, 15000)

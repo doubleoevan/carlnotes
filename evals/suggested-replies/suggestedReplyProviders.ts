@@ -1,7 +1,7 @@
 // the suggested reply eval's promptfoo provider: the real prompt and call settings, returning the model's own line before
 // the code's filter
 
-import { CHAT_COST_PER_MILLION_TOKENS, tokenCost } from "@carlnotes/models/budget"
+import { CHEAP_COST_PER_MILLION_TOKENS, tokenCost } from "@carlnotes/models/budget"
 import { cheapModel } from "@carlnotes/models/models"
 import { buildSuggestedReplyPrompt, toSuggestedReplyCallSettings } from "@carlnotes/pipeline/chat/suggestedReply"
 import { generateText } from "ai"
@@ -36,6 +36,6 @@ async function writeCaseSuggestedReply(
 	})
 	return {
 		output: output.suggestedReply ?? NULL_SUGGESTED_REPLY,
-		cost: tokenCost(usage.totalTokens ?? 0, CHAT_COST_PER_MILLION_TOKENS),
+		cost: tokenCost(usage.totalTokens ?? 0, CHEAP_COST_PER_MILLION_TOKENS),
 	}
 }

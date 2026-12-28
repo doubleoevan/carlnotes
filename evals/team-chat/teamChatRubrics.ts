@@ -19,6 +19,7 @@ export const SUPPORT_RUBRIC = toChatSupportRubric("team")
 
 // the rubric that fails a reply for crediting a finding to the wrong topic, or for leaving a finding's topic unnamed
 export const FINDING_TOPIC_RUBRIC = [
+	"Match each cited URL or title to its own entry in the supplied findings. In your reason, compare that entry’s topicName with the topic credited in the reply. A repeated label in the reply is no evidence of the source label.",
 	"Every finding the reply cites belongs to the topic that its topicName names.",
 	"Fail the output if it says a finding came from a different topic, or if the team holds more than one topic and the reply cites a finding without naming that finding's topic.",
 	"Naming a topic once over a group of its findings names it for each of them. Pass the output if it cites no finding.",

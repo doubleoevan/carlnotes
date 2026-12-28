@@ -120,7 +120,9 @@ Beside them at the root:
   its GHSA id, package or crate, reason, and review date. `bun run check:advisories` reads it in CI's `advisories` job.
 - `patches/` — the dependency patches `bun install` applies, named in the root package.json's `patchedDependencies`.
 - `evals/` — the evals that measure the model-facing prompts, their graders, and the review pipeline, one folder each,
-  the Security proof fixtures and their offline runner `proofOffline.ts` under `inspection-findings/`, the inspection findings eval under `inspection-findings/` with its fixture repositories, including `model-calls`,
+  the inspection findings eval under `inspection-findings/` with `inspectionFindingsEval.ts` as the entry and
+  `inspectionEvalPlan.ts` for selection. `securityProofEval.ts` runs the Security proof suite. `proofOffline.ts`
+  checks its fixtures offline. The fixture repositories include `model-calls`,
   `worker-deploys`, the Python `inventory-service` and `tech-stack-python.json` fixtures, the Rust `parcel-tracker` and
   `tech-stack-rust.json` fixtures, the Java and Kotlin `order-fulfillment` and `tech-stack-jvm.json` fixtures, the PHP
   `recipe-marketplace` and `tech-stack-php.json` fixtures, the C# `clinic-scheduling` and `tech-stack-dotnet.json`
@@ -133,7 +135,13 @@ Beside them at the root:
   in `inspectionReliability.ts`, the guidance gate in
   `decisionRelease.ts`, the fresh Opus gate in `opusRelease.ts`, a pinned `--dogfood-carlnotes` check and model and
   read-mode comparisons in `evals/results/scoped-reads/`.
-  The promptfoo evals share `evalHarness.ts`. Evals make real model calls, so none runs in `bun test`.
+  The promptfoo evals share `evalHarness.ts` and `evalResults.ts`. Register templates in `promptCoverage.ts`
+  and dependencies in `evalFingerprint.ts`. `bun run check:eval-coverage` runs `checkCoverage.ts` offline.
+  `bun run eval:status` estimates changes. Its paid `--run` uses `evalMeter.ts` and `evalSpend.ts`.
+  `text-moderation/` and `topic-memory-search/` check safety and privacy. The latter and both suites under
+  `personal-sources-context/` require isolated fixtures. `evalPrivate.ts` guards the destination and private files.
+  `bun run eval:labels` starts `labels/review.ts`. The Nightshift page under `apps/web/src/evalReview/` builds with
+  `build:review` and `vite.review.config.ts`. See [the eval guide](evals/README.md). Paid runs stay out of `bun test`.
   The Evals workflow runs the promptfoo evals in CI, report-only.
 - `contracts/` — the frozen api contracts: `<app-version>.json`, every route the mobile app reaches at that version as
   standalone JSON Schema, written by `bun run contract:freeze`, and `releases.json`, the app versions submitted,
@@ -173,8 +181,9 @@ Generated or archived paths that burn context:
   describes them
 - `ui-tests/output/` — a UI test run's image captures, diffs, and reports
 - `openspec/changes/archive/` — archived OpenSpec changes
-- `.agents/skills/{ai-sdk,vercel-react-best-practices,web-design-guidelines,impeccable,ponytail}/` — vendored skills,
+- `.agents/skills/{ai-sdk,vercel-react-best-practices,web-design-guidelines,impeccable,ponytail,ponytail-review}/` — vendored skills,
   loaded on demand
+- `.agents/skills/{eval-audit,validate-evaluator,write-judge-prompt,write-code-eval}/` — vendored eval skills, loaded on demand
 - `.agents/skills/{ast-grep,openai-codex-rust-patterns,rust-best-practices}/` — vendored Rust skills, loaded on demand
 - `bun.lock`, `skills-lock.json` — lockfiles
 - `node_modules/`
@@ -314,7 +323,8 @@ Rules agents and reviewers must honor, source copies at `.agents/skills/`:
   app's code says "user"
 - code-style, jsx-conventions, git-discipline: shared readability and git rules
 - write-docs: clear, persuasive prose for READMEs, design docs, proposals, PR descriptions, and release notes
-- vendored guidance: vercel-react-best-practices, web-design-guidelines, ai-sdk, impeccable, ponytail
+- vendored guidance: vercel-react-best-practices, web-design-guidelines, ai-sdk, impeccable, ponytail, ponytail-review
+- vendored eval guidance: `eval-audit`, `validate-evaluator`, `write-judge-prompt`, `write-code-eval`. Follow [local eval rules](evals/README.md#local-rules).
 - vendored Rust guidance: ast-grep for the source reader's YAML rules, openai-codex-rust-patterns and
   rust-best-practices for the crate. Where one disagrees with code-style on comments or naming, code-style wins.
 - generated OpenSpec planning: openspec-new-change, openspec-propose, openspec-ff-change,

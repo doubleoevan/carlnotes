@@ -1,10 +1,11 @@
 // the percentage label, word count, writing cost label, and tool names label that the evals share
 
 /**
- * Returns a ratio as a whole-number percentage.
+ * Keep a near miss distinguishable from a perfect run.
  */
 export function toPercentLabel(ratio: number): string {
-	return `${Math.round(ratio * 100)}%`
+	const rounded = Math.round(ratio * 100)
+	return rounded === 100 && ratio < 1 ? "<100%" : `${rounded}%`
 }
 
 /**

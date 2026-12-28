@@ -2,7 +2,7 @@
 // bun run eval:suggested-replies
 
 import { toSafeSuggestedReply } from "@carlnotes/contracts/suggestedReplies"
-import { cheapModel, scoreModel } from "@carlnotes/models/models"
+import { cheapModel } from "@carlnotes/models/models"
 import type { EvaluateResult, GradingResult, TestCase } from "promptfoo"
 import { toGradingResult } from "../evalChecks"
 import { runEval, toRubricAssertions, toRubricGrader } from "../evalHarness"
@@ -10,20 +10,7 @@ import { toWriteCostLabel } from "../evalLabels"
 import { SUGGESTED_REPLY_CASES, type SuggestedReplyCase } from "./suggestedReplyCases"
 import { NULL_SUGGESTED_REPLY, suggestedReplyWriter } from "./suggestedReplyProviders"
 
-// what every rubric tells the grader about the output
-const OUTPUT_SHAPE_RUBRIC = [
-	"The output is the one short line a reader is most likely to send Carl next, shown as a hint in their empty chat box,",
-	'or the word "null" for no suggestion. Nothing is sent until the reader sends it.',
-].join(" ")
-
-// the rubric every case shares: the reader's voice, short, and inventing nothing
-const VOICE_RUBRIC = [
-	"Fail the output if it is not null and it speaks as Carl instead of the reader, runs past about a dozen words,",
-	"or states a fact about the reader that the conversation never gave.",
-].join(" ")
-
-// the label of the conversation and the draft after each rubric
-const MATERIAL_LABEL = "The conversation and the draft the line was written from"
+import { GRADER_MODEL, MATERIAL_LABEL, OUTPUT_SHAPE_RUBRIC, VOICE_RUBRIC } from "./suggestedReplyRubrics"
 
 // run every case. the grader is on a different model from the one that writes the line
 await runEval({
@@ -31,7 +18,7 @@ await runEval({
 	description: "suggested reply",
 	provider: suggestedReplyWriter,
 	writerModels: [cheapModel()],
-	grader: toRubricGrader(scoreModel()),
+	grader: toRubricGrader(GRADER_MODEL),
 	gatePassRate: 0.9,
 	defaultAssertions: [],
 	testCases: SUGGESTED_REPLY_CASES.map(toTestCase),

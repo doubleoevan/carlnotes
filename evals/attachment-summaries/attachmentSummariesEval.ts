@@ -40,6 +40,7 @@ await runEval({
 	grader: toRubricGrader(GRADER_MODEL),
 	gatePassRate: 0.9,
 	defaultAssertions: DETERMINISTIC_ASSERTIONS,
+	originalCaseCount: 7,
 	testCases: await Promise.all(ATTACHMENT_SUMMARIES_CASES.map(toTestCase)),
 	toCaseLine,
 })

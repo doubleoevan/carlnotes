@@ -1,3 +1,10 @@
+import { compareInputs, fingerprints } from "../evalFingerprint"
+import { currentMeasurement } from "../evalSpend"
+
+// verify input identity before and after embedding all cases
+const identity = (): ReturnType<typeof fingerprints> => fingerprints("topic-matching", ["embed-model"], "labels")
+const before = identity()
+
 // compares ranking formulas for Personal sources Topic matching over labeled cases and real embeddings, and saves the
 // report outside CI
 import { embedVectors } from "@carlnotes/models/models"
@@ -123,6 +130,10 @@ const runCount = shippedReport.expectedCaseCount + shippedReport.decoyCount + sh
 if (!Bun.env.CI) {
 	await saveEvalResult({
 		name: "topic-matching",
+		...before,
+		...currentMeasurement()?.report(),
+		complete: compareInputs(before, identity()) === "current",
+		repeatCount: 1,
 		passedRunCount,
 		runCount,
 		ranOn: new Date().toISOString().slice(0, 10),

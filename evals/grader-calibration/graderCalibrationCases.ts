@@ -1,6 +1,7 @@
 // the grader calibration eval's cases, each a shared rubric of one eval and a made-up output whose verdict is known.
 // this file joins each calibrated eval's own cases file into the list that the eval runs
 import type { LanguageModel } from "ai"
+import { additionalCalibrationCases } from "./additionalCalibrationCases"
 import { ATTACHMENT_SUMMARIES_RUBRIC_CALIBRATIONS } from "./graderCalibrationAttachmentSummariesCases"
 import { INSPECTION_FIELD_NOTES_RUBRIC_CALIBRATIONS } from "./graderCalibrationInspectionFieldNotesCases"
 import { NEW_TOPIC_CHAT_RUBRIC_CALIBRATIONS } from "./graderCalibrationNewTopicChatCases"
@@ -59,6 +60,7 @@ const RUBRIC_CALIBRATIONS: RubricCalibration[] = [
 	...TEAM_CHAT_RUBRIC_CALIBRATIONS,
 	...UPDATES_RECAP_RUBRIC_CALIBRATIONS,
 	...INSPECTION_FIELD_NOTES_RUBRIC_CALIBRATIONS,
+	...additionalCalibrationCases,
 ]
 
 // every case that the eval runs. each rubric's passing output, then its failing output

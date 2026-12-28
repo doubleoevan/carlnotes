@@ -1,3 +1,4 @@
+import { TOPIC_CHAT_CONTEXT } from "../topic-chat/topicChatCases"
 // the promptfoo eval of the topic chat's reply to a question asked from a Topic Post's page, which makes real model
 // calls. run the eval with: bun run eval:topic-post-chat
 
@@ -34,7 +35,7 @@ function toTestCase({ description, rubric, ...topicPostChatVariables }: TopicPos
 				{ metric: description, rubric },
 			],
 			materialLabel: MATERIAL_LABEL,
-			material: topicPostChatVariables,
+			material: { ...topicPostChatVariables, topicContext: TOPIC_CHAT_CONTEXT },
 		}),
 	}
 }

@@ -1,10 +1,11 @@
+import { TOPIC_CHAT_CONTEXT } from "../topic-chat/topicChatCases"
 // the promptfoo eval of the topic chat's tool calls and the saves an agreed preview makes, in the solo chat and the team
 // room, which makes real model calls.
 // run the eval with: bun run eval:topic-chat-tools
 
 import { toChatRoomTranscriptLine } from "@carlnotes/api/chat/roomQuestion"
 import { CANCEL_TOPIC_EDIT_TOOL, PROPOSE_TOPIC_EDIT_TOOL } from "@carlnotes/contracts/chatTurns"
-import { chatModel } from "@carlnotes/models/models"
+import { chatModel, cheapModel } from "@carlnotes/models/models"
 import type { Assertion, EvaluateResult, GradingResult, TestCase } from "promptfoo"
 import { toGradingResult } from "../evalChecks"
 import { runEval, toRubricAssertions, toRubricGrader } from "../evalHarness"
@@ -25,7 +26,7 @@ await runEval({
 	name: "topic-chat-tools",
 	description: "topic chat tool calls",
 	provider: topicChatToolsTurnWriter,
-	writerModels: [chatModel()],
+	writerModels: [chatModel(), cheapModel()],
 	grader: toRubricGrader(GRADER_MODEL),
 	gatePassRate: 1,
 	defaultAssertions: [],
@@ -54,6 +55,7 @@ function toTestCase(topicChatToolsCase: TopicChatToolsCase): TestCase {
 		materialLabel: MATERIAL_LABEL,
 		material: {
 			...topicChatToolsVariables,
+			chatContext: topicChatToolsVariables.chatContext ?? TOPIC_CHAT_CONTEXT,
 			roomMessages: topicChatToolsVariables.roomMessages?.map(toChatRoomTranscriptLine),
 			attachments: toAttachmentLabels(topicChatToolsVariables.attachments),
 		},

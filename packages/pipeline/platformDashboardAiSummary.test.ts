@@ -1,5 +1,5 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
-import { EMPTY_PLATFORM_DASHBOARD_SERIES } from "@carlnotes/contracts/platformDashboard"
+import { EMPTY_PLATFORM_DASHBOARD_SERIES, toPlatformDashboardFallback } from "@carlnotes/contracts/platformDashboard"
 import * as model from "./dashboardAiSummary"
 import { toPlatformDashboardFacts, writePlatformDashboardAiSummaries } from "./platformDashboardAiSummary"
 
@@ -20,9 +20,21 @@ test("only positive comparisons reach Carl and the note uses the supplied number
 	const generate = spyOn(model, "generateDashboardAiSummaries").mockResolvedValue({ topic: note })
 	expect(await writePlatformDashboardAiSummaries("week", facts)).toEqual({ topic: note })
 	expect(generate.mock.calls[0]?.[0].prompt).toContain("the last seven days")
+	expect(generate.mock.calls[0]?.[0].prompt).toContain("No ranked item. The category is quiet.")
+	expect(facts.charts.every((chart) => !chart.hasActivity)).toBe(true)
+	expect(facts.charts.every((chart) => chart.ranking?.includes("no visitor, read or play count"))).toBe(true)
 
 	// reject invented numbers, negative comparisons and the previous prompt's selection format
-	for (const reply of ["I saw 99 visitors.", "I saw 12 visitors. Plays declined.", "[1,2,3]"]) {
+	for (const reply of [
+		"I saw 99 visitors.",
+		"I saw 12 visitors. Plays declined.",
+		"[1,2,3]",
+		"I saw 12 reads.",
+		"Nobody read the topics.",
+		"I recommend an upgrade.",
+		"I checked the price.",
+		"I saw the new plan.",
+	]) {
 		generate.mockResolvedValue({ topic: reply })
 		expect(await writePlatformDashboardAiSummaries("week", facts)).toBeNull()
 	}
@@ -50,6 +62,7 @@ test("Carl gets a public title and chart-wide places separately and keeps the ti
 		],
 	}
 	const facts = toPlatformDashboardFacts("day", summary, summary, { topic: series })
+	expect(facts.charts.find(({ selection }) => selection === "topic")?.ranking).toBeUndefined()
 	const note = "I saw folks stop by from Zürich yesterday. Dr. Who? 1963 drew 8 visitors."
 	const generate = spyOn(model, "generateDashboardAiSummaries").mockResolvedValue({ topic: note })
 	expect(await writePlatformDashboardAiSummaries("day", facts)).toEqual({ topic: note })
@@ -117,4 +130,40 @@ test("an invalid Films AI summary leaves the Podcast episodes and Findings AI su
 	expect(await writePlatformDashboardAiSummaries("week", facts)).toEqual({ finding, audio })
 	expect(generate).toHaveBeenCalledTimes(1)
 	expect(generate.mock.calls[0]?.[1]).toEqual(["topic", "finding", "topicPost", "video", "audio"])
+})
+
+test("retain the quiet sentence without converting an empty ranking into zero reads or plays", async () => {
+	// exercise day and week notes with site totals but no chart leaders
+	const summary = { visitorCount: 47, filmPlayCount: 2, podcastPlayCount: 6 }
+	const generate = spyOn(model, "generateDashboardAiSummaries")
+	const day = toPlatformDashboardFacts("day", summary, summary)
+	generate.mockResolvedValue({
+		topic: "Topics were quiet yesterday. I saw no reads.",
+		video: "There were zero plays yesterday.",
+	})
+	expect(await writePlatformDashboardAiSummaries("day", day)).toEqual({ topic: "Topics were quiet yesterday." })
+	// never preserve the first sentence if it already contains the unsupported claim
+	generate.mockResolvedValue({ audio: "Podcast episodes were quiet with 0 plays this week." })
+	expect(await writePlatformDashboardAiSummaries("week", toPlatformDashboardFacts("week", summary, summary))).toBeNull()
+})
+
+test("a positive chart with an unusable title keeps its count and never becomes a quiet chart", async () => {
+	// use the same chart on either side of the title limit
+	const summary = { visitorCount: 500, filmPlayCount: 0, podcastPlayCount: 0 }
+	spyOn(model, "generateDashboardAiSummaries").mockResolvedValue({
+		topic: "Topics were quiet yesterday.",
+	})
+	for (const title of ["", "x".repeat(120), "x".repeat(121)]) {
+		// check both the facts and the user-visible page fallback
+		const leader = { itemId: "top", path: "/item", title, count: 500 }
+		const series = { ...EMPTY_PLATFORM_DASHBOARD_SERIES, bars: [leader] }
+		const facts = toPlatformDashboardFacts("day", summary, summary, { topic: series })
+		const chart = facts.charts.find(({ selection }) => selection === "topic")
+		expect(chart?.hasActivity).toBe(true)
+		expect(chart?.ranking).toBeUndefined()
+		// keep the readable title only and reject an invented quiet result
+		expect(chart?.rankedItems).toHaveLength(title.length === 120 ? 1 : 0)
+		expect(await writePlatformDashboardAiSummaries("day", facts)).toBeNull()
+		expect(toPlatformDashboardFallback("day", "topic", leader)).toContain("500 visitors")
+	}
 })

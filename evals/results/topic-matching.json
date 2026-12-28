@@ -1,9 +1,21 @@
 {
 	"name": "topic-matching",
+	"writerFingerprint": "c4742a31c31905fd9c3e774c19151c33355b24d69cb70c2105cdb49d394bba32",
+	"graderFingerprint": "d09e7ad4cb55359dab5b055a7ecc970cab1cbbe53bea385402ce1ae17d103d5d",
+	"suiteFingerprint": "dbd03331fe4ba0a73494faafb17343046ac32dc850c41083041b48dae67e499f",
+	"costDollars": 0.000841,
+	"heldDollars": 0,
+	"refused": false,
+	"models": {
+		"embed-model": "fireworks_ai/accounts/fireworks/models/qwen3-embedding-8b"
+	},
+	"ledgerDollars": 48.869114,
+	"complete": true,
+	"repeatCount": 1,
 	"passedRunCount": 25,
 	"runCount": 25,
-	"ranOn": "2026-11-06",
-	"commit": "14a06ba2",
+	"ranOn": "2026-12-28",
+	"commit": "8e5bbef1",
 	"hasUncommittedChanges": true,
 	"writerModelIds": [
 		"embed-model"
@@ -21,8 +33,8 @@
 			"decoyCount": 5,
 			"suggestedTopicCount": 13,
 			"filedTopicCount": 6,
-			"lowestExpectedScore": 0.3856817805921802,
-			"bestNoMatchScore": 0.4053645912600762,
+			"lowestExpectedScore": 0.3853307383679676,
+			"bestNoMatchScore": 0.4030689160819622,
 			"noMatchCaseCount": 5,
 			"missedCaseLabels": [
 				"observed: CarlNotes development chat ranked nachonacho",
@@ -37,8 +49,8 @@
 			"decoyCount": 5,
 			"suggestedTopicCount": 11,
 			"filedTopicCount": 5,
-			"lowestExpectedScore": 0.34455806148862245,
-			"bestNoMatchScore": 0.388368167865998,
+			"lowestExpectedScore": 0.34529034429531125,
+			"bestNoMatchScore": 0.38578255518573246,
 			"noMatchCaseCount": 5,
 			"missedCaseLabels": [
 				"attachment clarifies: vague project ranked nachonacho",
@@ -53,8 +65,8 @@
 			"decoyCount": 5,
 			"suggestedTopicCount": 12,
 			"filedTopicCount": 5,
-			"lowestExpectedScore": 0.3998804102812846,
-			"bestNoMatchScore": 0.3948998513751019,
+			"lowestExpectedScore": 0.4013077333148161,
+			"bestNoMatchScore": 0.39269924854228494,
 			"noMatchCaseCount": 5,
 			"missedCaseLabels": [
 				"attachment clarifies: vague project ranked nachonacho"
@@ -68,8 +80,8 @@
 			"decoyCount": 5,
 			"suggestedTopicCount": 12,
 			"filedTopicCount": 5,
-			"lowestExpectedScore": 0.3998804102812846,
-			"bestNoMatchScore": 0.3975125247787435,
+			"lowestExpectedScore": 0.4013077333148161,
+			"bestNoMatchScore": 0.3954659258849059,
 			"noMatchCaseCount": 5,
 			"missedCaseLabels": [
 				"attachment clarifies: vague project ranked nachonacho"
@@ -83,8 +95,8 @@
 			"decoyCount": 5,
 			"suggestedTopicCount": 14,
 			"filedTopicCount": 5,
-			"lowestExpectedScore": 0.3998804102812846,
-			"bestNoMatchScore": 0.4014315348842058,
+			"lowestExpectedScore": 0.4013077333148161,
+			"bestNoMatchScore": 0.3996159418988374,
 			"noMatchCaseCount": 5,
 			"missedCaseLabels": []
 		},
@@ -96,8 +108,8 @@
 			"decoyCount": 5,
 			"suggestedTopicCount": 14,
 			"filedTopicCount": 6,
-			"lowestExpectedScore": 0.3998804102812846,
-			"bestNoMatchScore": 0.40535054498966816,
+			"lowestExpectedScore": 0.4013077333148161,
+			"bestNoMatchScore": 0.40376595791276887,
 			"noMatchCaseCount": 5,
 			"missedCaseLabels": [
 				"observed: CarlNotes development chat ranked nachonacho"
@@ -111,8 +123,8 @@
 			"decoyCount": 5,
 			"suggestedTopicCount": 14,
 			"filedTopicCount": 7,
-			"lowestExpectedScore": 0.3998804102812846,
-			"bestNoMatchScore": 0.40796321839330973,
+			"lowestExpectedScore": 0.4013077333148161,
+			"bestNoMatchScore": 0.40653263525538985,
 			"noMatchCaseCount": 5,
 			"missedCaseLabels": [
 				"observed: CarlNotes development chat ranked nachonacho"

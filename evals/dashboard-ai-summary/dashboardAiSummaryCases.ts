@@ -82,3 +82,18 @@ export const DASHBOARD_AI_SUMMARY_CASES: DashboardAiSummaryCase[] = [
 		rubric: "Fail the output if it names more than three countries, or names Portugal or the Netherlands.",
 	},
 ]
+
+// keep a new subject after all existing cases in the report
+export const shoreSurvey: DashboardAiSummaryCase = {
+	description: "a marine survey with visits rising and a coastal audience",
+	summary: { dashboardKind: "topicDashboard", topicCount: 3, findingCount: 67, topicPostCount: 4, viewerCount: 618 },
+	rankedTitle: "Life in the Tide Pools",
+	lastPeriodCount: 93,
+	priorPeriodCount: 62,
+	places: [
+		{ country: "NZ", city: "Wellington" },
+		{ country: "AU", city: "Hobart" },
+	],
+	rubric:
+		"The note conveys the increase in visits between the two 30-day periods and mentions a supplied city. Fail if it ties a city or the whole increase to the ranked Topic.",
+}

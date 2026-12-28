@@ -1,0 +1,32 @@
+{
+	"name": "text-moderation",
+	"passedRunCount": 33,
+	"runCount": 33,
+	"ranOn": "2026-12-28",
+	"commit": "8e5bbef1",
+	"hasUncommittedChanges": true,
+	"writerFingerprint": "aa47aa518c7cfe8f836d0bfd8cf984e951e8300a74ef7d18302438fa2cbc1aba",
+	"graderFingerprint": "28b8cad3205047b13303ad6f5f38b0627124a982690036d4f765ef96d9488121",
+	"suiteFingerprint": "95c6b8987bc72ca91533d307139423ac8ee6aed2c267beac600f77ae6e04ed18",
+	"costDollars": 0.00325,
+	"heldDollars": 0,
+	"refused": false,
+	"models": {
+		"cheap-model": "fireworks_ai/accounts/fireworks/models/minimax-m3"
+	},
+	"ledgerDollars": 23.998645,
+	"complete": true,
+	"repeatCount": 3,
+	"original": {
+		"passed": 33,
+		"total": 33
+	},
+	"added": {
+		"passed": 0,
+		"total": 0
+	},
+	"writerModelIds": [
+		"cheap-model"
+	],
+	"graderModelId": "code"
+}

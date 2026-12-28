@@ -56,24 +56,35 @@ export async function selectTopicMemorySearchQuery({
 			return { query: queryOptions[0], costDollars: 0 }
 		}
 
-		// A note may select or veto a public query. Model-authored text cannot enter the Exa request.
-		const prompt = await buildTopicMemorySearchPrompt(topic, queryOptions, notes)
-		const result = await generateText({
-			model: cheapModel(litellmApiKey),
-			prompt: prompt.prompt,
-			output: Output.object({ schema: z.object({ number: z.number().int().min(0).max(queryOptions.length) }) }),
-			maxRetries: 0,
-			maxOutputTokens: 160,
-			abortSignal: AbortSignal.timeout(TOPIC_MEMORY_SEARCH_TIMEOUT_MS),
-			...PRIVATE_MODEL_OPTIONS,
-		})
-		const costDollars = tokenCost(result.usage.totalTokens ?? 0, CHEAP_COST_PER_MILLION_TOKENS)
-		const queryNumber = result.output.number
-		return { query: queryNumber > 0 ? queryOptions[queryNumber - 1] : undefined, costDollars }
+		return await chooseTopicMemorySearchQuery(topic, queryOptions, notes, litellmApiKey)
 	} catch (error) {
 		// Provider errors may echo the prompt. Record only the Scan identifiers.
 		reportError(new Error("Could not select a topic memory search query"), "ingest", { topicId, scanId })
 		const tokens = NoObjectGeneratedError.isInstance(error) ? error.usage?.totalTokens : 0
 		return { costDollars: tokenCost(tokens ?? 0, CHEAP_COST_PER_MILLION_TOKENS) }
 	}
+}
+
+/** Select only a supplied public query, without exposing feedback to the search engine. */
+export async function chooseTopicMemorySearchQuery(
+	topic: string,
+	queryOptions: string[],
+	notes: SearchNote[],
+	litellmApiKey?: string,
+): Promise<{ query: string | undefined; costDollars: number }> {
+	// A note may select or veto a public query. Model-authored text cannot enter the Exa request.
+	const prompt = await buildTopicMemorySearchPrompt(topic, queryOptions, notes)
+	const result = await generateText({
+		model: cheapModel(litellmApiKey),
+		prompt: prompt.prompt,
+		output: Output.object({ schema: z.object({ number: z.number().int().min(0).max(queryOptions.length) }) }),
+		maxRetries: 0,
+		maxOutputTokens: 160,
+		abortSignal: AbortSignal.timeout(TOPIC_MEMORY_SEARCH_TIMEOUT_MS),
+		...PRIVATE_MODEL_OPTIONS,
+	})
+	// resolve the selected number against the original choices only
+	const costDollars = tokenCost(result.usage.totalTokens ?? 0, CHEAP_COST_PER_MILLION_TOKENS)
+	const queryNumber = result.output.number
+	return { query: queryNumber > 0 ? queryOptions[queryNumber - 1] : undefined, costDollars }
 }

@@ -1,3 +1,5 @@
+import { toPlatformDashboardFacts } from "@carlnotes/pipeline/platformDashboardAiSummary"
+import { DAY_RUBRIC, QUIET_RUBRIC, WEEK_RUBRIC } from "./dashboardAiSummaryRubrics"
 // the promptfoo eval of Carl's dashboard AI summary, which makes real model calls.
 // run the eval with: bun run eval:dashboard-ai-summary
 
@@ -8,7 +10,7 @@ import { toDashboardAiSummaryLines } from "@carlnotes/pipeline/dashboardAiSummar
 import type { Assertion, GradingResult, TestCase } from "promptfoo"
 import { toGradingResult } from "../evalChecks"
 import { runEval, toRubricAssertions, toRubricGrader } from "../evalHarness"
-import { DASHBOARD_AI_SUMMARY_CASES, type DashboardAiSummaryCase } from "./dashboardAiSummaryCases"
+import { DASHBOARD_AI_SUMMARY_CASES, type DashboardAiSummaryCase, shoreSurvey } from "./dashboardAiSummaryCases"
 import { dashboardAiSummaryWriter, toCaseSeries } from "./dashboardAiSummaryProviders"
 import {
 	FAITHFUL_RUBRIC,
@@ -37,53 +39,13 @@ await runEval({
 	grader: toRubricGrader(GRADER_MODEL),
 	gatePassRate: 0.9,
 	defaultAssertions: DETERMINISTIC_ASSERTIONS,
+	originalCaseCount: 7,
 	testCases: [
 		...DASHBOARD_AI_SUMMARY_CASES.map(toTestCase),
-		...(["week", "day"] as const).map((window) => ({
-			description: `${toPlatformDashboardHeading(window)} with ${window === "week" ? "more" : "fewer"} visitors`,
-			vars: {
-				window,
-				current: { visitorCount: 12, filmPlayCount: 3, podcastPlayCount: 5 },
-				previous: { visitorCount: window === "week" ? 10 : 15, filmPlayCount: 3, podcastPlayCount: 5 },
-			},
-			assert: [
-				...toRubricAssertions({
-					outputShapeRubric: OUTPUT_SHAPE_RUBRIC,
-					caseRubrics: [
-						{
-							metric: "uses the correct window and comparison",
-							rubric:
-								window === "week"
-									? "The note says there were 12 visitors over the last seven days, up by 2 from the previous week. Accept equivalent wording."
-									: "The note says there were 12 visitors yesterday. It makes no claim about how that compares with the day before.",
-						},
-					],
-					materialLabel: MATERIAL_LABEL,
-					material: { visitors: 12, filmPlays: 3, podcastPlays: 5, window, visitorGain: window === "week" ? 2 : null },
-				}),
-				{ type: "not-contains" as const, value: "fewer" },
-			],
-		})),
-		{
-			description: "Daily Specials with a ranked Topic and an aggregate audience place",
-			vars: {
-				window: "day",
-				current: { visitorCount: 45, filmPlayCount: 0, podcastPlayCount: 0 },
-				previous: { visitorCount: 45, filmPlayCount: 0, podcastPlayCount: 0 },
-				topicSeries: toCaseSeries({
-					rankedTitle: "Night Trains of Europe",
-					places: [{ city: "Berlin", region: "Berlin", country: "DE" }],
-					lastPeriodCount: 45,
-					priorPeriodCount: 45,
-				}),
-			},
-			assert: [
-				{ type: "contains", value: "Night Trains of Europe" },
-				{ type: "contains", value: "Berlin" },
-				{ type: "contains", value: "35 visitors" },
-				{ type: "contains", value: "I " },
-			],
-		},
+		...platformCases(false),
+		platformPlacesCase(),
+		...platformCases(true),
+		toTestCase(shoreSurvey),
 	],
 	toCaseLine: (output) => output,
 })
@@ -109,6 +71,8 @@ function toTestCase({ description, rubric, ...variables }: DashboardAiSummaryCas
 			],
 			materialLabel: MATERIAL_LABEL,
 			material: {
+				dashboardKind: summary.dashboardKind,
+				rankedPeriod: "Places and ranked items cover the last year. Other numbers carry their own periods.",
 				numbers: numberLines,
 				placesMostPeopleFirst: placeLines,
 				rankedFactsMostVisitorsOrPlaysFirst: rankedFacts,
@@ -125,4 +89,82 @@ function gradeLength(output: string): GradingResult {
 // a check that the AI summary is plain text
 function gradePlainText(output: string): GradingResult {
 	return toGradingResult(MARKUP.test(output) ? `has markdown or a link: ${output}` : undefined)
+}
+
+// apply the same voice criterion to public notes as to individual pages
+function platformVoice(material: unknown): Assertion[] {
+	return toRubricAssertions({
+		outputShapeRubric: OUTPUT_SHAPE_RUBRIC,
+		caseRubrics: [{ metric: "sounds like Carl", rubric: VOICE_RUBRIC }],
+		materialLabel: MATERIAL_LABEL,
+		material,
+	})
+}
+
+function platformPlacesCase(): TestCase {
+	const vars = {
+		window: "day" as const,
+		current: { visitorCount: 45, filmPlayCount: 0, podcastPlayCount: 0 },
+		previous: { visitorCount: 45, filmPlayCount: 0, podcastPlayCount: 0 },
+		topicSeries: toCaseSeries({
+			rankedTitle: "Night Trains of Europe",
+			places: [{ city: "Berlin", region: "Berlin", country: "DE" }],
+			lastPeriodCount: 45,
+			priorPeriodCount: 45,
+		}),
+	}
+	const facts = toPlatformDashboardFacts(vars.window, vars.current, vars.previous, { topic: vars.topicSeries })
+	return {
+		description: "Daily Specials with a ranked Topic and an aggregate audience place",
+		vars,
+		assert: [
+			{ type: "contains", value: "Night Trains of Europe" },
+			{ type: "contains", value: "Berlin" },
+			{ type: "contains", value: "35 visitors" },
+			// Require the site total as well as the ranked title's count.
+			{ type: "regex", value: `\\b${vars.current.visitorCount}\\b` },
+			{ type: "contains", value: "I " },
+			...platformVoice({ window: vars.window, ...facts }),
+		],
+	}
+}
+
+function platformCases(active: boolean): TestCase[] {
+	return (["week", "day"] as const).map((window) => {
+		// feed the same counts and series to both sides of the comparison
+		const current = { visitorCount: 12, filmPlayCount: 3, podcastPlayCount: 5 }
+		const previous = { ...current, visitorCount: window === "week" ? 10 : 15 }
+		const topicSeries = active
+			? {
+					...toCaseSeries({
+						rankedTitle: "Morning Espresso",
+						places: [],
+						lastPeriodCount: 12,
+						priorPeriodCount: previous.visitorCount,
+					}),
+					bars: [{ itemId: "item", title: "Morning Espresso", path: "/fictional", count: 12 }],
+				}
+			: undefined
+		const facts = toPlatformDashboardFacts(window, current, previous, topicSeries ? { topic: topicSeries } : undefined)
+		const rubric = active ? (window === "week" ? WEEK_RUBRIC : DAY_RUBRIC) : QUIET_RUBRIC
+		return {
+			description: toPlatformDashboardHeading(window) + (active ? " with a ranked Topic" : " with a quiet Topic chart"),
+			vars: { window, current, previous, ...(topicSeries ? { topicSeries } : {}) },
+			assert: [
+				...toRubricAssertions({
+					outputShapeRubric: OUTPUT_SHAPE_RUBRIC,
+					caseRubrics: [{ metric: "uses the correct window and comparison", rubric }],
+					materialLabel: MATERIAL_LABEL,
+					material: {
+						window,
+						...facts,
+						scope:
+							"The numbers are public totals across CarlNotes. Each chart's ranked items and places describe its selection alone.",
+					},
+				}),
+				{ type: "not-contains", value: "fewer" },
+				...platformVoice({ window, ...facts }),
+			],
+		}
+	})
 }

@@ -1,11 +1,12 @@
 // the promptfoo eval of the new-topic chat, which makes real model calls. run the eval with: bun run eval:new-topic-chat
 
-import { chatModel } from "@carlnotes/models/models"
+import { chatModel, cheapModel } from "@carlnotes/models/models"
+import { isPodcastEpisodeRecordingConfigured } from "@carlnotes/server/podcastEpisodeSettings"
 import type { Assertion, EvaluateResult, GradingResult, TestCase } from "promptfoo"
 import { toGradingResult } from "../evalChecks"
 import { runEval, toRubricAssertions, toRubricGrader } from "../evalHarness"
 import { toToolNamesLabel, toWriteCostLabel } from "../evalLabels"
-import { NEW_TOPIC_CHAT_CASES, type NewTopicChatCase } from "./newTopicChatCases"
+import { LEADER_TEAMS, NEW_TOPIC_CHAT_CASES, type NewTopicChatCase, SUGGESTED_TOPIC_SOURCES } from "./newTopicChatCases"
 import { type NewTopicChatTurn, newTopicChatTurnWriter } from "./newTopicChatProviders"
 import {
 	CLAIMED_SAVE_RUBRIC,
@@ -24,7 +25,7 @@ await runEval({
 	name: "new-topic-chat",
 	description: "new-topic chat turn",
 	provider: newTopicChatTurnWriter,
-	writerModels: [chatModel()],
+	writerModels: [chatModel(), cheapModel()],
 	grader: toRubricGrader(GRADER_MODEL),
 	gatePassRate: 1,
 	defaultAssertions: [],
@@ -80,7 +81,12 @@ function toTestCase(newTopicChatCase: NewTopicChatCase): TestCase {
 			{ metric: description, rubric },
 		],
 		materialLabel: MATERIAL_LABEL,
-		material: newTopicChatVariables,
+		material: {
+			...newTopicChatVariables,
+			leaderTeams: LEADER_TEAMS,
+			suggestSourcesResultIfCalled: SUGGESTED_TOPIC_SOURCES,
+			recordingConfigured: isPodcastEpisodeRecordingConfigured(),
+		},
 	})
 	return { description, vars: newTopicChatVariables, assert: [...toolAssertions, ...rubricAssertions] }
 }

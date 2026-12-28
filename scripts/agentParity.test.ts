@@ -12,7 +12,7 @@ import {
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
-import { checkAgentParity } from "./agentParity"
+import { checkAgentParity, EVAL_SKILLS } from "./agentParity"
 
 let fixtureRoot: string
 
@@ -30,6 +30,15 @@ beforeEach(() => {
 		copyToFixture(projectFilePath)
 	}
 
+	// include upstream metadata in every discovery path
+	for (const skill of EVAL_SKILLS) {
+		copyToFixture(`.agents/skills/${skill}/SKILL.md`)
+		copyToFixture(`.agents/skills/${skill}/agents/openai.yaml`)
+		symlinkToFixture(`../../.agents/skills/${skill}`, `.claude/skills/${skill}`)
+	}
+	// Install the shared review without a command shortcut.
+	copyToFixture(".agents/skills/ponytail-review/SKILL.md")
+	symlinkToFixture("../../.agents/skills/ponytail-review", ".claude/skills/ponytail-review")
 	// connect two authored workflows and an independent OpenSpec variant
 	for (const workflowName of ["ship", "audit-structure"]) {
 		copyToFixture(`.agents/skills/${workflowName}/SKILL.md`)
@@ -170,3 +179,19 @@ function symlinkToFixture(target: string, destination: string): void {
 	mkdirSync(dirname(fixtureFilePath), { recursive: true })
 	symlinkSync(target, fixtureFilePath)
 }
+
+test("a missing eval source or agent link fails parity", async () => {
+	// remove independent parts of the installation
+	unlinkSync(join(fixtureRoot, ".claude/skills/eval-audit"))
+	rmSync(join(fixtureRoot, ".agents/skills/write-code-eval"), { recursive: true })
+	const issues = (await checkAgentParity(fixtureRoot)).join("\n")
+	expect(issues).toContain("eval-audit")
+	expect(issues).toContain("write-code-eval")
+})
+
+test("ship still requires its reviewer when both the source and link are missing", async () => {
+	// Simulate losing the whole installation in a fixture.
+	unlinkSync(join(fixtureRoot, ".claude/skills/ponytail-review"))
+	rmSync(join(fixtureRoot, ".agents/skills/ponytail-review"), { recursive: true })
+	expect(await checkAgentParity(fixtureRoot)).toContain("Missing ship review skill: ponytail-review")
+})

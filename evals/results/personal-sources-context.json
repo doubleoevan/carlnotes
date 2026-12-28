@@ -2,9 +2,30 @@
 	"name": "personal-sources-context",
 	"passedRunCount": 12,
 	"runCount": 12,
-	"ranOn": "2026-11-03",
-	"commit": "47355aec",
+	"ranOn": "2026-12-28",
+	"commit": "8e5bbef1",
 	"hasUncommittedChanges": true,
+	"writerFingerprint": "be536fc18493632eb777e593b030856a322312ef13cfc408761a6376b87984ce",
+	"graderFingerprint": "26516b448b64c1c0a1949560cf6a9eb9ac2707f77320f1f215ad6286cca0fb6b",
+	"suiteFingerprint": "96831a34324bc9536af2e0a7ccdde8b4de6482cf702f30feaac67c1f23f30f05",
+	"costDollars": 0.100445,
+	"heldDollars": 0,
+	"refused": false,
+	"models": {
+		"cheap-model": "fireworks_ai/accounts/fireworks/models/minimax-m3",
+		"score-model": "fireworks_ai/accounts/fireworks/models/glm-5p3"
+	},
+	"ledgerDollars": 25.134904,
+	"complete": true,
+	"repeatCount": 3,
+	"original": {
+		"passed": 12,
+		"total": 12
+	},
+	"added": {
+		"passed": 0,
+		"total": 0
+	},
 	"writerModelIds": [
 		"cheap-model"
 	],

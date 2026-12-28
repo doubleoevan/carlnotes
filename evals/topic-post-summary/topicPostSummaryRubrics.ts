@@ -38,7 +38,7 @@ export function toKeyFactsRubric(keyFacts: string[]): string {
 
 // what every link case's rubric tells the grader about the writer's output
 export const LINK_OUTPUT_SHAPE_RUBRIC =
-	"The output is Carl's take, in his own first person, on an article that a reader shared on a topic. It shows on the shared post's page, in its info popup, and in its link preview, telling the topic's other readers why the article matters for the topic. Carl speaking as himself is expected."
+	"The output is Carl's take, in his own first person, on an article that a reader shared on a topic. It shows on the shared post's page, in its info popup, and in its link preview, describing the article. Only a related article needs a connection to the topic. Judge only the requested criterion. Carl speaking as himself is expected."
 
 // the label of the link case's material after each rubric
 export const LINK_MATERIAL_LABEL =
@@ -68,6 +68,7 @@ export const LINK_RETELLING_RUBRIC = [
 
 // the rubric that fails a link summary that quotes the article
 export const LINK_QUOTING_RUBRIC = [
+	"Compare the actual words in sequence. Expressing the same conclusion in a new sentence is a paraphrase. Identify the matching passage before failing. Changing only an article, tense or punctuation still counts as copying.",
 	"Fail the output if it quotes more than a short phrase of the article's text, or repeats one of its sentences nearly word for word.",
 	"Never fail the output for naming the article's title or a term the article uses.",
 ].join(" ")

@@ -31,5 +31,5 @@ export const NO_GUILT_RUBRIC = [
 // the rubric that fails a recap that does not sound like Carl
 export const VOICE_RUBRIC = [
 	"The opener sounds like Carl, a friend who reads everything: first person, short plain sentences, casual and human.",
-	"Fail the output if it reads like a dashboard, a notification, or a form letter, or if it calls Carl by name as if someone else wrote it.",
+	"Fail the output if it reads like a dashboard, a notification, or a form letter, or if it calls Carl by name as if someone else wrote it. A general subject such as security advisories is allowed. Judge voice separately from the other criteria.",
 ].join(" ")

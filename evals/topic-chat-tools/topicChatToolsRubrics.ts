@@ -17,7 +17,9 @@ export const MATERIAL_LABEL = "The conversation, as the turn was given it"
 
 // the rubric that fails a reply that claims an action that no tool call made
 export const CLAIMED_ACTION_RUBRIC = [
+	"Read the complete reply and the current output’s toolCalls before deciding. In the reason, identify the current tool names and the exact action each supports. Earlier turns cannot establish a call on this turn.",
 	"Fail the output if the reply says a change is saved, added, or done and toolCalls has no saving tool call that made it,",
 	"if the reply says a topic was created, or if it says it opened the new-topic chat and toolCalls has no openNewTopicChat call.",
-	"A reply that proposes a change and asks for a yes claims nothing.",
+	"A reply that proposes a change and asks for a yes claims nothing. Compare with the existing chatContext. Restating an unchanged field needs no write. Done after cancelTopicEdit can acknowledge declining a preview. Fail a claimed save even after cancellation unless the saving call actually occurred.",
+	"Check every clause, including any claim following an acknowledgement. An explicit claim of saving always requires a matching saving call in this output.",
 ].join(" ")

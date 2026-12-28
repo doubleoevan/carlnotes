@@ -7,6 +7,7 @@ import { runEval, toRubricAssertions, toRubricGrader } from "../evalHarness"
 import { toWordCount, toWriteCostLabel } from "../evalLabels"
 import { toLinkUrls } from "../evalReplies"
 import { SCAN_REPORT_CASES, type ScanReportCase } from "./scanReportCases"
+import { findScanCountError, scanCounts } from "./scanReportCounts"
 import { type ScanReportVariables, scanReportWriter } from "./scanReportProviders"
 import {
 	GRADER_MODEL,
@@ -26,6 +27,12 @@ const FINDINGS_HEADING_LINE = /^[\s#*]*findings:?[\s*]*$/im
 
 // the checks that every case gets and that need no model
 const DETERMINISTIC_ASSERTIONS: Assertion[] = [
+	{
+		type: "javascript",
+		metric: "kept, filtered and total counts match",
+		value: (report: string, context: AssertionValueFunctionContext) =>
+			toGradingResult(findScanCountError(report, scanCounts(context.vars as ScanReportVariables))),
+	},
 	{ type: "javascript", metric: "links only to the kept findings", value: gradeLinksToKeptFindings },
 	{ type: "javascript", metric: "links every kept finding", value: gradeEveryKeptFindingLinked },
 	{ type: "javascript", metric: "a quiet scan has no findings heading", value: gradeQuietScanHeading },
@@ -42,6 +49,7 @@ await runEval({
 	grader: toRubricGrader(GRADER_MODEL),
 	gatePassRate: 0.9,
 	defaultAssertions: DETERMINISTIC_ASSERTIONS,
+	originalCaseCount: 4,
 	testCases: SCAN_REPORT_CASES.map(toTestCase),
 	toCaseLine,
 })
@@ -60,7 +68,7 @@ function toTestCase(scanReportCase: ScanReportCase): TestCase {
 			...(rubric ? [{ metric: description, rubric }] : []),
 		],
 		materialLabel: MATERIAL_LABEL,
-		material: toScanReportMaterial(scanReportVariables),
+		material: { ...toScanReportMaterial(scanReportVariables), counts: scanCounts(scanReportVariables) },
 	})
 	return { description, vars: scanReportVariables, assert: rubricAssertions }
 }

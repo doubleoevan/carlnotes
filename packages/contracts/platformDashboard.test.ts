@@ -63,7 +63,7 @@ test("each public fallback names only the selected category and its unit", () =>
 		expect(toPlatformDashboardFallback("week", selection, leadingBar)).toBe(
 			`Over the last seven days, “Coffee” topped the list of ${category} with 1 ${unit}.`,
 		)
-		expect(toPlatformDashboardFallback("day", selection)).toBe(`Yesterday, there were no ${unit}s for ${category}.`)
+		expect(toPlatformDashboardFallback("day", selection)).toBe(`Yesterday, ${category} were quiet.`)
 	}
 })
 
@@ -75,5 +75,5 @@ test("the shared labels match the public picker and Both describes both playback
 		"Films",
 		"Podcast episodes",
 	])
-	expect(toDashboardFallback("both")).toBe("Over the last year, there were no plays for podcast episodes and films.")
+	expect(toDashboardFallback("both")).toBe("Over the last year, podcast episodes and films were quiet.")
 })

@@ -4,11 +4,16 @@ import { FULL_PODCAST_EPISODE_MINUTES } from "@carlnotes/contracts/podcastEpisod
 import {
 	generatePodcastEpisodeOutline,
 	generatePodcastEpisodeSegment,
+	writeCheckedScriptDraft,
 } from "@carlnotes/pipeline/podcast/generatePodcastEpisodeScript"
-import type { PodcastEpisodeOutline } from "@carlnotes/pipeline/podcast/podcastEpisodeOutline"
+import {
+	type PodcastEpisodeOutline,
+	toCheckedPodcastEpisodeOutline,
+} from "@carlnotes/pipeline/podcast/podcastEpisodeOutline"
 import {
 	type PodcastEpisodeFinding,
 	RejectedScriptError,
+	toCheckedPodcastEpisodeSegment,
 	toPodcastEpisodeScript,
 } from "@carlnotes/pipeline/podcast/podcastEpisodeScript"
 import type { ApiProvider, CallApiContextParams, ProviderResponse } from "promptfoo"
@@ -16,6 +21,7 @@ import type { ApiProvider, CallApiContextParams, ProviderResponse } from "prompt
 // the variables that a case gives the writer. the Topic's name and prompt, and the Findings
 export type PodcastEpisodeScriptVariables = {
 	topicName: string
+	topicMemoryPrompt?: string
 	topicPrompt: string
 	podcastEpisodeFindings: PodcastEpisodeFinding[]
 }
@@ -29,41 +35,69 @@ export const podcastEpisodeScriptWriter: ApiProvider = {
 	callApi: writeCasePodcastEpisode,
 }
 
-// write one case's podcast episode with one unchecked draft of the outline call and of each segment call.
-// the writer builds its own prompts from the case's variables, so the prompt that promptfoo rendered is not read
+// keep recording, billing and database reads outside this fixture
 async function writeCasePodcastEpisode(
 	_renderedPrompt: string,
 	context?: CallApiContextParams,
 ): Promise<ProviderResponse> {
-	const podcastEpisodeScriptVariables = context?.vars as PodcastEpisodeScriptVariables
+	return draftEpisode(context?.vars as PodcastEpisodeScriptVariables)
+}
 
-	// write a full episode's outline, then every segment against the outline
-	const scriptCallOptions = { ...podcastEpisodeScriptVariables, maxMinutes: FULL_PODCAST_EPISODE_MINUTES }
-	const outlineCallResult = await generatePodcastEpisodeOutline(scriptCallOptions)
-	const outline = outlineCallResult.scriptDraft
-	const segmentCallResults = await Promise.all(
-		outline.segments.map((_, segmentIndex) =>
-			generatePodcastEpisodeSegment({ ...scriptCallOptions, outline, segmentIndex }),
-		),
-	)
-	const segments = segmentCallResults.map((segmentCallResult) => segmentCallResult.scriptDraft)
-
-	// add up what the calls cost, and build the script from the segments
-	const costDollars = [outlineCallResult, ...segmentCallResults].reduce(
-		(sum, scriptCallResult) => sum + scriptCallResult.costDollars,
-		0,
-	)
+export async function draftEpisode(
+	variables: PodcastEpisodeScriptVariables,
+	writeOutline = generatePodcastEpisodeOutline,
+	writeSegment = generatePodcastEpisodeSegment,
+): Promise<ProviderResponse> {
+	const maxMinutes = FULL_PODCAST_EPISODE_MINUTES
+	const inputs = { ...variables, maxMinutes }
+	const findingIds = variables.podcastEpisodeFindings.map((f) => f.findingId)
+	const drafts: unknown[] = []
+	let costDollars = 0
 	try {
-		const writtenPodcastEpisode: WrittenPodcastEpisode = {
-			outline,
-			podcastEpisodeScript: toPodcastEpisodeScript(segments),
+		// apply the same rejection feedback and final repair as the production outline
+		const outline = await writeCheckedScriptDraft(async ({ rejectionReason, isLastScriptDraft }) => {
+			const { scriptDraft, costDollars: cost } = await writeOutline({ ...inputs, rejectionReason })
+			costDollars += cost
+			drafts.push({ rejectionReason, scriptDraft })
+			return toCheckedPodcastEpisodeOutline({ outline: scriptDraft, findingIds, maxMinutes, isLastScriptDraft })
+		})
+
+		// keep raw drafts beside the listener's chapters for first-attempt and repeated closing checks
+		const segments = []
+		const rawSegments: Awaited<ReturnType<typeof writeSegment>>["scriptDraft"][] = []
+		for (const segmentIndex of outline.segments.keys()) {
+			const checked = await writeCheckedScriptDraft(async ({ rejectionReason, isLastScriptDraft }) => {
+				const { scriptDraft, costDollars: cost } = await writeSegment({
+					...inputs,
+					outline,
+					segmentIndex,
+					rejectionReason,
+				})
+				costDollars += cost
+				drafts.push({ rejectionReason, scriptDraft })
+				rawSegments[segmentIndex] = scriptDraft
+				return toCheckedPodcastEpisodeSegment({
+					segment: scriptDraft,
+					outline,
+					segmentIndex,
+					isLastScriptDraft,
+					segmentSharedComments: { usernames: [], hasClosingSharedComments: false },
+				})
+			})
+			segments.push(checked)
 		}
-		return { output: JSON.stringify(writtenPodcastEpisode), metadata: { segments }, cost: costDollars }
+		// assemble only the checked segments
+		const result: WrittenPodcastEpisode = { outline, podcastEpisodeScript: toPodcastEpisodeScript(segments) }
+		const firstDraftAccepted = drafts.length === 1 + segments.length
+		return {
+			output: JSON.stringify(result),
+			metadata: { segments, rawSegments, drafts, firstDraftAccepted },
+			cost: costDollars,
+		}
 	} catch (error) {
-		// a script that cannot be built is the case's error, returned with the outline and the segments that were written
 		if (!(error instanceof RejectedScriptError)) {
 			throw error
 		}
-		return { error: error.message, metadata: { outline, segments }, cost: costDollars }
+		return { error: error.message, metadata: { drafts, firstDraftAccepted: false }, cost: costDollars }
 	}
 }

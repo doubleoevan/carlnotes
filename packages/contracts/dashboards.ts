@@ -142,12 +142,12 @@ export function toDashboardFallback(
 	leader?: DashboardBar,
 	period = "Over the last year",
 ): string {
-	// use the selected category's unit even when its ranking is empty
+	// distinguish an empty ranking from a measured count
 	const category =
 		selection === "both" ? "podcast episodes and films" : DASHBOARD_SELECTION_LABELS[selection].toLowerCase()
 	const metric = toDashboardPlayFormat(selection) ? "play" : "visitor"
 	if (!leader || leader.count <= 0) {
-		return `${period}, there were no ${metric}s for ${category}.`
+		return `${period}, ${category} were quiet.`
 	}
 
 	// omit a title that exceeds the same length limit as the prompt

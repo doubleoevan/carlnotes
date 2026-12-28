@@ -7,6 +7,9 @@ bash scripts/check-edits.sh --all
 # require working hooks, skills and workflows for each supported agent
 bun scripts/check-agent-parity.ts
 
+# check prompt ownership and rubric calibration offline
+bun run check:eval-coverage
+
 # lint and format check
 bunx biome check .
 

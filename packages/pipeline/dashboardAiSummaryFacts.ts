@@ -4,9 +4,20 @@ import {
 	type DashboardPin,
 	type DashboardSeries,
 	toDashboardAiSummaryTitle,
+	toDashboardFallback,
 	toDashboardPlayFormat,
 } from "@carlnotes/contracts/dashboards"
 import { toCountLabel } from "@carlnotes/contracts/text"
+
+export const NO_DASHBOARD_RANKING =
+	"No ranked item. The category is quiet. A missing ranking gives no visitor, read or play count."
+
+// reject read counts that the visitor and play charts cannot establish
+export function claimsDashboardReads(prose: string): boolean {
+	return /\b(?:(?:nobody|no one|(?:no|zero|[\d,]+) people) read|(?:no|zero|\d+) reads?|read [\d,]+ times)\b/i.test(
+		prose,
+	)
+}
 
 const MAX_AI_SUMMARY_PLACES = 3
 const itemLabels = {
@@ -24,9 +35,14 @@ export function toDashboardRankedFacts(
 	series: DashboardSeries | null,
 	limit = 2,
 ): string[] {
-	return toDashboardRankedItems(selection, series, limit).map(
-		({ label, title, count }) => `${label} “${title}” had ${count}.`,
-	)
+	// distinguish a missing ranking from a measured zero
+	const items = toDashboardRankedItems(selection, series, limit)
+	if (!items.length) {
+		// keep the count if a long or blank title cannot appear in the note
+		const leader = series?.bars.find(({ count }) => count > 0)
+		return [leader ? toDashboardFallback(selection, leader) : NO_DASHBOARD_RANKING]
+	}
+	return items.map(({ label, title, count }) => `${label} “${title}” had ${count}.`)
 }
 
 /** Keeps each public title paired with the count and unit shown in its chart. */

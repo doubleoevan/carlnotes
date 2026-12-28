@@ -3,6 +3,7 @@
 
 import { scoreModel } from "@carlnotes/models/models"
 import { buildContextPrompt } from "@carlnotes/pipeline/attach"
+import { toExtractedAttachment } from "@carlnotes/pipeline/attachExtraction"
 import type { AttachmentSummariesVariables } from "./attachmentSummariesProviders"
 
 // the kinds of attachment that the writers summarize: document, image
@@ -56,6 +57,7 @@ export async function toAttachmentSummariesMaterial(
 	}
 
 	// a document's writer was given the prompt that includes the document, cut where the app cuts a long document
-	const contextPrompt = await buildContextPrompt(attachmentSummariesVariables.documentText)
-	return contextPrompt.prompt
+	const { chunks } = toExtractedAttachment(attachmentSummariesVariables.documentText)
+	const prompts = await Promise.all(chunks.map((part) => buildContextPrompt(part)))
+	return prompts.map((result) => result.prompt).join("\n\n")
 }

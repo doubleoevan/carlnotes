@@ -835,3 +835,11 @@ The existing report and Fix Prompt actions carry their usual client events. A fa
 The web and mobile apps poll an inspection estimate and a link Topic Post's publish. Only the request that returns the
 estimate or the publish outcome sends its event, and a 202 sends none. A later page or another order of an Activity,
 admin or rank dialog table adds no client event, and its server read keeps the request's own trace and logs.
+
+## Local eval review
+
+The phone review runs outside the app. Pairing, saving, correcting, comparing and restarting send no PostHog
+event, error report or trace. The screen reports a failed load or save locally. Keep answers, notes, grades and
+model spending records on the Mac. CI retains synthetic eval outputs. Local release evidence includes counts,
+model names, a record of exactly what was tested, failed calls and measured costs. The Dashboard supplies
+a missing ranking separately from any measured zero. The existing model traces cover these calls.
