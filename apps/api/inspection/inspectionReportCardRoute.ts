@@ -8,7 +8,7 @@ import { type AppEnv, currentUser } from "../currentUser"
 import { PRIVATE_NO_STORE_CACHE_CONTROL } from "../edgeCache"
 import { loadViewableTopic } from "../topic/accessibleFindings"
 import { readInspectionPackageCoverage } from "./inspectionPackageChanges"
-import { readInspectionCoverage, readLatestInspectionReport } from "./inspectionReportCardRead"
+import { readInspectionCoverage, readLatestInspectionReport, visibleReportCard } from "./inspectionReportCardRead"
 
 // the route. a Topic the caller may not view, or one that runs Scans, reads as not found, and the response holds the
 // reader's own access, so no cache shares it
@@ -51,6 +51,10 @@ export const inspectionReportCardRoute = new Hono<AppEnv>().get(
 			canFixAll,
 			...packageCoverage,
 			...(latestReport?.coverage ? { coverage: latestReport.coverage } : {}),
+		}
+		// Keep aggregate proof evidence private even on an anonymous view.
+		if (reportCardResponse.reportCard) {
+			reportCardResponse.reportCard = visibleReportCard(reportCardResponse.reportCard, !!userId)
 		}
 		return context.json(reportCardResponse)
 	},

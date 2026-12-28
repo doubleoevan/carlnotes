@@ -12,6 +12,10 @@ They cannot tell whether a person completed a particular action.
 - Visitor and worker events disable person processing. Keep only approved identifiers, kinds, outcomes, public hostnames, counts and durations. Drop text, paths, prompts, code, symbols, private names, credentials, addresses and SDK request context. Never add a query, even for debugging. See [deployment settings](deployment.md#checking-telemetry).
 - Use `operation.count` for volume by outcome and `operation.duration` for latency in milliseconds. Use trace fields to explain a slow sample. The structured server log has the fixed body `operation`. PostHog owns web vitals. The default trace fraction is 0.1. Inspection workflows force sampling. A missing key disables its sender.
 
+## Security proof tests
+
+On web and mobile, open a fixed issue, read its Fix Prompt, copy each format and export a group. Verify the existing Inspection visit and action events once per action. A mark adds no action. Check allowed, missing and refused API and MCP responses. Neither a read nor a copy creates a model receipt. Verify recheck and guidance spans, provider errors, elapsed time and spend against the Inspection spend records. Keep source, paths, sentences, test names and diagnostics out of PostHog, logs and error reports. Local checks record operation.count and operation.duration under security_proof_all, security_proof_some, security_proof_none or security_proof_unjudged. Only the private report carries the count of fixes with full coverage.
+
 ## Partial Inspection reports
 
 The shared web and mobile estimate, Inspect, stop, Report and Inspection log controls retain their visit events. Track a stop independently from the server outcome. The worker emits `inspection_started`, then `inspection_succeeded` at publication or `inspection_failed` for an empty failure. Stopping after spend publishes a partial report. Recording, rendering and `email_delivery` keep separate outcomes. Opening an ungraded report counts as a report view.

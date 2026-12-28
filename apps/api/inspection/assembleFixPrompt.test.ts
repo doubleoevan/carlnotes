@@ -326,3 +326,51 @@ test("an AI guardrails or Worker reliability issue measures its verified cost in
 		}
 	}
 })
+
+test("a mixed export and both formats preserve each expected behavior and test form", () => {
+	const expectedBehavior = {
+		sentence: "Only editors can save",
+		cases: [
+			{ inputClass: "Readers", outcome: "refuse" as const, expectedResult: "The record stays unchanged" },
+			{ inputClass: "Editors", outcome: "keep" as const, expectedResult: "The edit is saved" },
+		],
+	}
+	const finding = { ...INJECTION_OPTIONS.finding, expectedBehavior, testForm: "testCases" as const }
+	const first = { ...INJECTION_OPTIONS, finding }
+	const second = {
+		...first,
+		finding: {
+			...finding,
+			filePath: "edit.go",
+			testForm: "propertyBased" as const,
+			expectedBehavior: { ...expectedBehavior, sentence: "Only authors can edit" },
+		},
+	}
+	const exported = assembleFixPromptExport({
+		findings: [first, second, SECRET_OPTIONS],
+		shape: "testFirst",
+		hasSharedInspectionFindings: false,
+	})
+	// Keep the shared steps in order and every case next to its issue.
+	for (const text of [...assembleFixPrompt(first).map((row) => row.text), exported]) {
+		expect(text).toContain(expectedBehavior.sentence)
+		expect(text).toContain("one test case")
+		expect(text).toContain("Refuse: Readers Expected: The record stays unchanged")
+		expect(text).toContain("Keep: Editors Expected: The edit is saved")
+		expect(text.indexOf("name the proof test")).toBeGreaterThan(text.indexOf("1. "))
+		expect(text.indexOf("3. ")).toBeGreaterThan(text.indexOf("name the proof test"))
+	}
+	// Retain the old test step for an incomplete pair as well as for legacy issues.
+	const incomplete = assembleFixPromptExport({
+		findings: [second, { ...first, finding: { ...finding, testForm: undefined } }],
+		shape: "testFirst",
+		hasSharedInspectionFindings: false,
+	})
+	expect(incomplete).toContain("For locations without expected behavior")
+	expect(incomplete).not.toContain(expectedBehavior.sentence)
+	// Retain the original rotation step beside the Go corpus.
+	expect(exported).toContain("Only authors can edit")
+	expect(exported).toContain("plain go test")
+	expect(exported).toContain("seed inputs")
+	expect(exported).toContain(HARDCODED_SECRET_ROTATION_LINE)
+})

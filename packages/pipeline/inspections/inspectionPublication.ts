@@ -140,6 +140,7 @@ export async function publishRecoveredInspection({
 		snapshotFiles: commit?.snapshotFiles ?? new Map(),
 		treePaths: new Set(commit?.treeEntries.map((file) => file.path)),
 		recheckResults: progress?.rechecks?.results ?? {},
+		securityProofUpdates: progress?.securityProofUpdates,
 	})
 	return "published"
 }

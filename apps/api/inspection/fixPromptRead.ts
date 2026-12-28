@@ -125,7 +125,19 @@ export async function readFixPrompt({
 	const commitSubject = promptFinding.finding.lastSeenCommitSubject ?? null
 	return {
 		outcome: "returned",
-		fixPrompt: { commitSha: promptFinding.finding.lastSeenCommitSha, commitSubject, formats, modelLines },
+		fixPrompt: {
+			...(promptFinding.finding.expectedBehavior
+				? {
+						expectedBehavior: promptFinding.finding.expectedBehavior,
+						testForm: promptFinding.finding.testForm,
+						proofTest: promptFinding.finding.proofTest,
+					}
+				: {}),
+			commitSha: promptFinding.finding.lastSeenCommitSha,
+			commitSubject,
+			formats,
+			modelLines,
+		},
 	}
 }
 

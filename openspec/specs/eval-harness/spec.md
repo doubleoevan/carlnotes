@@ -715,8 +715,7 @@ excluded hits and at most two unlabelled reports, each classified by a person be
 ### Requirement: The Security suite checks its model and its redaction
 
 The Security suite SHALL assert that every Security call it makes names a Security alias that resolves to Claude Opus,
-and that no finding or architecture read it stores holds the fixture's planted secret value. The suite's run makes no
-titles, guidance or Fix Prompts, so unit tests check those texts for the same marker.
+and that no finding or architecture read it stores holds the fixture's planted secret value. The suite SHALL check its guidance and any rechecks for the same marker. Unit tests SHALL cover titles and Fix Prompts.
 
 #### Scenario: A planted secret
 

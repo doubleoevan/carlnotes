@@ -11,6 +11,7 @@ import {
 	type InspectionSubject,
 	toInspectionFindingSubject,
 } from "@carlnotes/contracts/inspections"
+import type { SecurityProof } from "@carlnotes/contracts/securityProof"
 import { type DbTransaction, db } from "@carlnotes/db"
 import { inspectionFindings, inspections } from "@carlnotes/db/schema/inspections"
 import { topics } from "@carlnotes/db/schema/topics"
@@ -51,6 +52,7 @@ export type CompareInspectionFindingsOptions = {
 	inspectionId: string
 	reports: VerifiedInspectionFinding[]
 	recheckResults: Record<string, InspectionRecheckResult>
+	securityProofUpdates?: Record<string, SecurityProof>
 	snapshotFiles: Map<string, string>
 	treePaths: Set<string>
 }
@@ -143,6 +145,7 @@ export async function compareInspectionFindings(
 				symbolLinesHash: inspectionFindings.symbolLinesHash,
 				isNotInspected: inspectionFindings.isNotInspected,
 				privateServerPlaceholders: inspectionFindings.privateServerPlaceholders,
+				securityProof: inspectionFindings.securityProof,
 				// and the fields the report card grades
 				subject: inspectionFindings.subject,
 				severity: inspectionFindings.severity,
@@ -176,7 +179,7 @@ export async function compareInspectionFindings(
 		await applyFindingChanges(transaction, inspectionId, topicId, commitSha, changes, inspectionKind !== "upgrades")
 		// the counts and the report card, with findings_written_at, which a second call finds
 		const inspectedLineCount = options.readLines ?? countInspectedLines(options.snapshotFiles, inspectionKind)
-		const reportCard = gradeInspection({
+		const reportCard: StoredInspectionReportCard = gradeInspection({
 			isPartial: isPartialReport,
 			usage: writtenRow?.usage,
 			gaps,
@@ -192,6 +195,7 @@ export async function compareInspectionFindings(
 			inspectedLineCount,
 			fixedCount: changes.counts.fixedCount,
 		})
+		countProofTests(inspectionKind, reportCard, changes)
 		await transaction
 			.update(inspections)
 			.set({
@@ -437,4 +441,17 @@ function isInspectionIncomplete(
 					inspectionRow?.budget ||
 					inspectionRow?.readReasons?.includes("incomplete"))),
 	)
+}
+
+// Count only transitions that this report confirmed.
+function countProofTests(
+	inspectionKind: string,
+	reportCard: StoredInspectionReportCard,
+	changes: ReturnType<typeof toInspectionFindingChanges>,
+): void {
+	if (inspectionKind === "security") {
+		reportCard.fixedWithProofTestCount = changes.updates.filter(
+			({ fields }) => fields.status === "fixed" && fields.securityProof?.behavior?.proofTest?.coverage === "all",
+		).length
+	}
 }

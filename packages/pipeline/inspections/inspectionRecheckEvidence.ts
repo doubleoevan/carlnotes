@@ -9,8 +9,8 @@ import { currentGuidanceEvidence, type SnapshotEvidence } from "./inspectionGuid
 import type { RecheckableInspectionFinding } from "./recheckInspectionFindings"
 
 // Limit how much neighboring code a Security recheck can request.
-const MAX_RECHECK_NEIGHBOR_FILES = 4
-const MAX_RECHECK_NEIGHBOR_LINES = 200
+export const MAX_RECHECK_NEIGHBOR_FILES = 4
+export const MAX_RECHECK_NEIGHBOR_LINES = 200
 
 // Include changed callers that can introduce a new guard around the cited symbol.
 export function toRecheckSymbolLines({

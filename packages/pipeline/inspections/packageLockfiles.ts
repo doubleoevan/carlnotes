@@ -103,16 +103,7 @@ export function readPackageLockfiles(files: Map<string, string>): {
 				Object.entries(npmLock.dependencies).map(([name, pin]) => [posix.join("node_modules", name), pin]),
 			))
 	const bun = parseLock<BunLock>(files.get("bun.lock"), (text) => Bun.JSONC.parse(text) as BunLock)?.packages
-	const pnpm = parseLock<PnpmLock>(files.get("pnpm-lock.yaml"), (text) => {
-		// In a multi-document lock, the project importers belong to the last document.
-		const documents = Bun.YAML.parse(text)
-		const lock = (Array.isArray(documents) ? documents.at(-1) : documents) as PnpmLock
-		// A dedicated pnpm lock stores its root importer directly on the document.
-		if (!lock.importers && (lock.dependencies || lock.devDependencies || lock.optionalDependencies)) {
-			return { ...lock, importers: { ".": lock } }
-		}
-		return lock
-	})
+	const pnpm = parseLock<PnpmLock>(files.get("pnpm-lock.yaml"), parsePnpmLock)
 	const yarn = yarnVersions(files.get("yarn.lock") ?? "")
 
 	// A failed read is different from a repository without a lockfile.
@@ -250,4 +241,16 @@ function bunVersion(
 		installedPackageVersion,
 		hasPublicPackageArchive: hasPublicTarball(name, installedPackageVersion, entry?.[1]),
 	}
+}
+
+/** Normalize both monorepo and dedicated locks to explicit importers. */
+export function parsePnpmLock(text: string): PnpmLock {
+	// In a multi-document lock, the project importers belong to the last document.
+	const documents = Bun.YAML.parse(text)
+	const lock = (Array.isArray(documents) ? documents.at(-1) : documents) as PnpmLock
+	// A dedicated pnpm lock stores its root importer directly on the document.
+	if (!lock.importers && (lock.dependencies || lock.devDependencies || lock.optionalDependencies)) {
+		return { ...lock, importers: { ".": lock } }
+	}
+	return lock
 }

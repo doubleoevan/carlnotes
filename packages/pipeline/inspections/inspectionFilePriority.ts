@@ -91,6 +91,13 @@ function supportGroup(filePath: string): number {
 	return 1
 }
 
+export function isInspectionTestPath(filePath: string): boolean {
+	return (
+		supportGroup(filePath) === 2 &&
+		!/(?:[._-]stor(?:y|ies)\.|(?:^|\/)(?:__stories__|stories)\/)/i.test(toSourceRootPath(filePath))
+	)
+}
+
 export function isInspectionSupportPath(filePath: string): boolean {
 	return supportGroup(filePath) !== 1
 }

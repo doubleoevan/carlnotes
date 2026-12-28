@@ -171,14 +171,18 @@ test("a Security report card stays inside its Topic, and a visitor and an outsid
 	const securitySubjects = INSPECTION_KINDS.security.subjects
 	const securityCard = {
 		...toStoredReportCard(91),
+		fixedCount: 2,
+		fixedWithProofTestCount: 1,
 		subjects: securitySubjects.map((inspectionSubject) => ({ subject: inspectionSubject, score: 91, severityCounts })),
 	}
+	// Verify the count survives the authorized read with the same grade.
 	gradedInspectionRows = [[securityCard, 12_000, "2026-12-05 12:00:00+00", "inspection-91"]]
 	const [status, body] = await readReportCard("member-1")
 	expect(status).toBe(200)
 	const { reportCard, canFixAll } = inspectionReportCardResponse.parse(body)
 	expect(canFixAll).toBe(true)
 	expect(reportCard?.subjects.map(({ subject }) => subject)).toEqual([...securitySubjects])
+	expect(reportCard?.fixedWithProofTestCount).toBe(1)
 })
 
 test("ungraded subjects survive the report read and do not change the previous score or gate", async () => {

@@ -22,7 +22,7 @@ import { readInspectionFindings } from "../inspection/inspectionFindingsRead"
 import { type InspectionFindingAction, updateInspectionFinding } from "../inspection/inspectionFindingUpdates"
 import { readInspectionPackageChanges } from "../inspection/inspectionPackageChanges"
 import { registerCreateInspectionTool } from "./createInspectionTool"
-import { callReadFixPrompt, MISSING_INSPECTION_FINDING_TEXT } from "./fixPromptResults"
+import { callReadFixPrompt, fencedProof, MISSING_INSPECTION_FINDING_TEXT } from "./fixPromptResults"
 import { registerReadInspectionReportCardTool } from "./inspectionReportCardTool"
 import { registerReadInspectionUpgradesTool } from "./inspectionUpgradesTool"
 import {
@@ -92,7 +92,7 @@ function registerReadInspectionFindingsTool({ mcpServer, toolCaller, routeTopicI
 		"read_inspection_findings",
 		{
 			title: "Read inspection findings",
-			description: `Read the findings of a CarlNotes Health Code Inspection topic, with the most severe open issues first by default. Use recent for the issues most recently seen first and subject to filter the results. Use aiCalls for ${INSPECTION_SUBJECT_NAMES.aiCalls} or capacityAndDeploys for ${INSPECTION_SUBJECT_NAMES.capacityAndDeploys}. Each finding includes its inspectionFindingId, title, file, symbol, lines, mechanism, fix, impact, status, dismissal reason, note, and GitHub permalink, with the latest inspection's counts of new, fixed, still open, and reopened. A page holds up to ${INSPECTION_FINDINGS_PAGE_SIZE} whole findings. Pass its nextCursor for the next. statuses narrows the page. Use it when the user asks Carl or CarlNotes what did the inspection find, or what Carl found in their repository.`,
+			description: `Read the findings of a CarlNotes Health Code Inspection topic, with the most severe open issues first by default. Use recent for the issues most recently seen first and subject to filter the results. Use aiCalls for ${INSPECTION_SUBJECT_NAMES.aiCalls} or capacityAndDeploys for ${INSPECTION_SUBJECT_NAMES.capacityAndDeploys}. Security fixes can include expectedBehavior, testForm and proofTest coverage with zero-based missingCaseIndexes. Each finding includes its inspectionFindingId, title, file, symbol, lines, mechanism, fix, impact, status, dismissal reason, note, and GitHub permalink, with the latest inspection's counts of new, fixed, still open, and reopened. A page holds up to ${INSPECTION_FINDINGS_PAGE_SIZE} whole findings. Pass its nextCursor for the next. statuses narrows the page. Use it when the user asks Carl or CarlNotes what did the inspection find, or what Carl found in their repository.`,
 			inputSchema: {
 				topic_id: topicIdArgument,
 				subject: z.enum(inspectionSubjects).optional(),
@@ -124,7 +124,14 @@ function registerReadInspectionFindingsTool({ mcpServer, toolCaller, routeTopicI
 			}
 
 			// one page, or a cursor that does not parse
-			const findingsPage = await readInspectionFindingsPage({ topicId: topic.id, statuses, cursor, subject, sort })
+			const findingsPage = await readInspectionFindingsPage({
+				includeSecurityProof: toolCaller.kind === "user" && topic.inspectionKind === "security",
+				topicId: topic.id,
+				statuses,
+				cursor,
+				subject,
+				sort,
+			})
 			if (!findingsPage) {
 				return toTextResult("That cursor is not one read_inspection_findings returned.", true)
 			}
@@ -144,7 +151,7 @@ function registerReadFixPromptTool(
 			title: isPackageChange ? "Read a package change fix prompt" : "Read a fix prompt",
 			description: isPackageChange
 				? "Return Carl's copyable fix prompt for a published Tech Stack action from a CarlNotes Health Code Inspection. Use its inspectionFindingId and packageChangeActionId from read_inspection_upgrades as inspection_finding_id and package_change_action_id. A migration asks the coding agent to write an OpenSpec plan and wait for approval before editing code. Choose agentPrompt or githubIssue. Reading the prompt is free."
-				: "Return Carl's copyable fix prompt for a CarlNotes Health Code Inspection finding. The prompt asks the coding agent to check the current code before acting. Choose agentPrompt or githubIssue. Reading the prompt is free.",
+				: "Return Carl's copyable fix prompt for a CarlNotes Health Code Inspection finding. The prompt asks the coding agent to check the current code before acting. Security results include available expectedBehavior, testForm and proofTest. Choose agentPrompt or githubIssue. Reading the prompt is free.",
 			inputSchema: {
 				inspection_finding_id: inspectionFindingIdArgument,
 				...(isPackageChange
@@ -221,7 +228,7 @@ function registerInspectionFindingStatusTools(registerToolsOptions: RegisterTool
 		"mark_inspection_finding_fixed",
 		{
 			title: "Mark a finding fixed",
-			description: `Mark a CarlNotes Health Code Inspection finding fixed. It stays fixed unverified until Carl's next inspection confirms it or reopens it. ${RESTORE_LINE} Use it when the user tells Carl or CarlNotes to mark this fixed, or that they fixed a finding.`,
+			description: `Mark a CarlNotes Health Code Inspection finding fixed. It stays fixed unverified until Carl's next inspection confirms it or reopens it. Security results can include expectedBehavior and testForm. ${RESTORE_LINE} Use it when the user tells Carl or CarlNotes to mark this fixed, or that they fixed a finding.`,
 			inputSchema: { inspection_finding_id: inspectionFindingIdArgument },
 			annotations: { title: "Mark a finding fixed", ...annotations },
 		},
@@ -237,7 +244,7 @@ function registerInspectionFindingStatusTools(registerToolsOptions: RegisterTool
 		"dismiss_inspection_finding",
 		{
 			title: "Dismiss a finding",
-			description: `Dismiss a CarlNotes Health Code Inspection finding with a dismissal reason, wontFix or falsePositive, so Carl's list shows it as dismissed. ${RESTORE_LINE} Use it when the user tells Carl or CarlNotes a finding is won't fix, or that it is a false positive.`,
+			description: `Dismiss a CarlNotes Health Code Inspection finding with a dismissal reason, wontFix or falsePositive, so Carl's list shows it as dismissed. Security results can include expectedBehavior and testForm. ${RESTORE_LINE} Use it when the user tells Carl or CarlNotes a finding is won't fix, or that it is a false positive.`,
 			inputSchema: {
 				inspection_finding_id: inspectionFindingIdArgument,
 				dismissal_reason: z.enum(inspectionDismissalReasons).describe("Why the finding is dismissed."),
@@ -337,6 +344,7 @@ async function loadInspectionFindingTopicId(
 // one page of the findings read as the whole findings that fit the result's size limit, up to the read's 50, with the
 // read's own cursor after the last one returned, or null for a cursor that does not parse
 async function readInspectionFindingsPage(findingsRequest: {
+	includeSecurityProof: boolean
 	topicId: string
 	subject?: InspectionSubject
 	sort?: "rank" | "recent"
@@ -386,6 +394,7 @@ function toMcpInspectionFinding(
 	return {
 		inspectionFindingId: id,
 		...inspectionFinding,
+		...fencedProof(inspectionFinding, toFencedText),
 		title: title ? toFencedText(title) : null,
 		filePath: toFencedText(filePath),
 		symbolName: toFencedText(symbolName),

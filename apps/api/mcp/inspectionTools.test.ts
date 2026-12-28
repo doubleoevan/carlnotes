@@ -335,11 +335,19 @@ test("read_inspection_report_card reads the report card with Fix all for a membe
 	const visitorResult = await callTool("read_inspection_report_card", { topic_id: "topic-1" }, VISITOR)
 	expect(toStructured(visitorResult)).toEqual({ reportCard, canFixAll: false })
 
+	// Keep the historical count out of visitor results even on a viewable Topic.
+	const counted = { ...reportCard, fixedWithProofTestCount: 1 }
+	readSpy.mockResolvedValueOnce(counted).mockResolvedValueOnce(counted)
+	const readCard = (caller: typeof ENTERPRISE_USER | typeof VISITOR): ReturnType<typeof callTool> =>
+		callTool("read_inspection_report_card", { topic_id: "topic-1" }, caller)
+	expect(toStructured(await readCard(ENTERPRISE_USER))).toEqual({ reportCard: counted, canFixAll: true })
+	expect(toStructured(await readCard(VISITOR))).toEqual({ reportCard, canFixAll: false })
+
 	// a topic with no inspection reads nothing, and an inspection topic with no report card yet says so
 	expect(toResultText(await callTool("read_inspection_report_card", { topic_id: "topic-2" }))).toBe(
 		NO_INSPECTION_REPORT_CARD_TEXT,
 	)
-	expect(readSpy).toHaveBeenCalledTimes(2)
+	expect(readSpy).toHaveBeenCalledTimes(4)
 	// A repository path cannot close the tool's untrusted-data fence.
 	readSpy.mockResolvedValueOnce({ ...reportCard, score: null, isPartial: true })
 	spyOn(inspectionReportCardRead, "readInspectionCoverage").mockResolvedValueOnce({
@@ -418,4 +426,52 @@ test("edit_topic refuses to make a Security Topic public without asking to confi
 	expect(mixedResult.isError).toBe(true)
 	expect(toResultText(mixedResult)).toBe(SECURITY_VISIBILITY_REFUSAL)
 	expect(sentQueries.filter(({ text }) => !text.startsWith("select"))).toEqual([])
+})
+
+test("the tool fences all repository prose nested in expected behavior", async () => {
+	const expectedBehavior = {
+		sentence: "Only editors can save",
+		cases: [
+			{ inputClass: "Readers", outcome: "refuse" as const, expectedResult: "Save is refused" },
+			{ inputClass: "Editors", outcome: "keep" as const, expectedResult: "Saved" },
+		],
+	}
+	const finding = {
+		...toFinding(0),
+		expectedBehavior,
+		testForm: "testCases" as const,
+		proofTest: { coverage: "some" as const, missingCaseIndexes: [0] },
+	}
+	spyOn(inspectionFindingsRead, "readInspectionFindings").mockResolvedValue({
+		findings: [finding],
+		nextCursor: null,
+		findingCount: 1,
+		counts: null,
+	})
+	const page = await callTool("read_inspection_findings", {}, USER, "topic-1")
+	// Verify both successful updates use the same nested fences as the page.
+	const update = spyOn(inspectionFindingUpdates, "updateInspectionFinding")
+	const { proofTest: _coverage, ...issue } = finding
+	update.mockResolvedValueOnce({ status: "updated", finding: { ...issue, status: "fixedUnverified" } })
+	update.mockResolvedValueOnce({ status: "updated", finding: { ...issue, status: "dismissed" } })
+	const marked = await callTool("mark_inspection_finding_fixed", { inspection_finding_id: "finding-1" })
+	const dismissed = await callTool("dismiss_inspection_finding", {
+		inspection_finding_id: "finding-1",
+		dismissal_reason: "falsePositive",
+	})
+	for (const response of [marked, dismissed]) {
+		// Keep case descriptions fenced after a status change.
+		for (const encoded of [toResultText(response), JSON.stringify(toStructured(response))]) {
+			expect(encoded).toContain("testCases")
+			expect(encoded).toMatch(/untrusted-data-[^>]+>\\nOnly editors can save/)
+			expect(encoded).not.toContain("missingCaseIndexes")
+		}
+	}
+	// Confirm the text and structured representations agree.
+	for (const result of [toResultText(page), JSON.stringify(toStructured(page))]) {
+		expect(result).toContain("missingCaseIndexes")
+		expect(result).toContain("testCases")
+		expect(result).toMatch(/untrusted-data-[^>]+>\\nOnly editors can save/)
+		expect(result).toMatch(/untrusted-data-[^>]+>\\nReaders/)
+	}
 })

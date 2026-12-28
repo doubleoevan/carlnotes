@@ -15,6 +15,7 @@ import {
 	INSPECTION_STORY_PAUSED_REPOSITORY,
 	INSPECTION_STORY_REPOSITORY,
 	INSPECTION_STORY_RUNNING_REPOSITORY,
+	SECURITY_PROOF_STORY,
 	STORY_PACKAGE_COVERAGE_GAPS,
 	toStoryFindingsState,
 	useInspectionIssueFiltersStory,
@@ -133,6 +134,12 @@ export const QualitySort: Story = {
 		await userEvent.keyboard("{Escape}")
 		await checkIssuePopup(canvasElement, "Two checkout paths calculate different totals", "Duplication")
 	},
+}
+
+// Compare a fixed issue with full coverage to one with a missing case.
+export const ProofTests: Story = {
+	args: { findingsState: SECURITY_PROOF_STORY },
+	render: (args) => <InspectionTopicSectionExample {...args} inspectionKind="security" />,
 }
 
 // the Security list filters by its own subjects with the same menu, and has its README badge

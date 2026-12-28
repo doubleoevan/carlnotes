@@ -199,6 +199,46 @@ async function sendRecheckRequests(): Promise<string[]> {
 	return modelRequests
 }
 
+// Review a changed test using only the private server placeholders in the stored finding.
+async function sendProofRequests(): Promise<string[]> {
+	const modelRequests = stubModelTurns(() => toStubTextTurn('{"assertions":null}'))
+	const path = "feed.test.ts"
+	const snapshotFiles = new Map([...NUGET_FILES, [path, "test('addresses', () => {})"] as const])
+	const finding = toStoredInspectionFinding("finding-1", {
+		...FEED_REPORT,
+		status: "fixed",
+		findingType: "missingAuthorization",
+		securityProof: {
+			promptVersion: 4,
+			digest: "previous",
+			behavior: {
+				expectedBehavior: {
+					sentence: "Only editors can change addresses",
+					cases: [
+						{ inputClass: "Readers", outcome: "refuse", expectedResult: "Addresses stay the same" },
+						{ inputClass: "Editors", outcome: "keep", expectedResult: "The change is saved" },
+					],
+				},
+				testForm: "testCases",
+				creditedTests: [
+					{ path, label: "addresses", labelOffset: 0, digest: "prior", startLine: 1, endLine: 1, caseIndexes: [0, 1] },
+				],
+			},
+		},
+	})
+	// Exercise the same production entry as ordinary guidance.
+	await prepareInspectionGuidance({
+		reservedCents: 53000,
+		inspectionKind: "security",
+		snapshotFiles,
+		repository: PRIVATE_REPOSITORY,
+		treeEntries: [],
+		storedFindings: [finding],
+		checkpointStore: await toTestCheckpointStore({ pass: toFreshInspectionFindingPass(100) }),
+	})
+	return modelRequests
+}
+
 // title the finding from its stored row
 async function sendTitleRequests(): Promise<string[]> {
 	stubFeedFindingRows()
@@ -350,7 +390,8 @@ async function sendChatRequests(
 const PLACEHOLDER_SENDERS_BY_FILE: Record<string, () => Promise<string[]>> = {
 	"inspections/inspectionFindingTurn.ts": sendFinderRequests,
 	"inspections/readInspectionArchitecture.ts": sendArchitectureRequests,
-	"inspections/inspectionGuidance.ts": sendGuidanceRequests,
+	"inspections/judgeInspectionGuidance.ts": sendGuidanceRequests,
+	"inspections/refreshProofTests.ts": sendProofRequests,
 	"inspections/inspectionRecheckModel.ts": sendRecheckRequests,
 	"inspections/writeInspectionFindingTitles.ts": sendTitleRequests,
 	"inspections/rankInspectionFindings.ts": sendRankRequests,

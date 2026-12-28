@@ -37,7 +37,10 @@ const MIN_FENCE_LENGTH = 3
 type FixPromptStep = { title: string; text: string }
 
 // the finding's fields a Fix Prompt reads: its type, what goes wrong, its fix, and its impact, then where the code is
-type FixPromptFinding = Pick<InspectionFinding, "findingType" | "title" | "mechanism" | "fix" | "impact"> &
+type FixPromptFinding = Pick<
+	InspectionFinding,
+	"findingType" | "title" | "mechanism" | "fix" | "impact" | "expectedBehavior" | "testForm"
+> &
 	Pick<InspectionFinding, "filePath" | "symbolName" | "startLine" | "endLine" | "permalink" | "lastSeenCommitSha">
 
 // the finding, its fix sketch or null, and the shape of its inspection kind's steps
@@ -54,6 +57,7 @@ export type AssembledFixPrompt = { format: FixPromptFormat; text: string; rule?:
 // the parts every format renders: whether its GitHub issue opens with the private tracking line, the commit line, and
 // the finding's own words
 type FixPromptParts = {
+	behaviorFields: string[]
 	isTrackedPrivately: boolean
 	commitLine: string
 	title: string | null
@@ -151,6 +155,7 @@ const FORMAT_SECTIONS: Record<FixPromptFormat, (parts: FixPromptParts) => string
 			`${parts.impactLabel}, in [${parts.codeLabel}](${parts.permalink})`,
 		].join("\n\n"),
 		`## The fix\n\n${toParagraphText(parts.fix)}`,
+		...parts.behaviorFields,
 		`## Steps, in this order\n\n${parts.steps.map(({ title, text }, i) => `### ${i + 1}. ${title}\n\n- [ ] ${text}`).join("\n\n")}`,
 	],
 }
@@ -244,7 +249,10 @@ export function toPerformanceMeasurement(findingType: FixPromptFinding["findingT
  * Returns the parts every format renders, with the steps of the kind's shape.
  */
 export function toFixPromptParts({ finding, fixGuidance, fixSketch, shape }: AssembleFixPromptOptions): FixPromptParts {
+	const behaviorFields = shape === "testFirst" ? proofFields(finding) : []
+	const steps = toFixPromptSteps({ shape, fixGuidance, findingType: finding.findingType })
 	return {
+		behaviorFields,
 		isTrackedPrivately: shape === "testFirst",
 		commitLine: `Commit: ${toFixPromptFieldText(finding.lastSeenCommitSha)}, where an inspection last saw this issue`,
 		title: finding.title ? toFixPromptFieldText(finding.title) : null,
@@ -253,7 +261,7 @@ export function toFixPromptParts({ finding, fixGuidance, fixSketch, shape }: Ass
 		impactLabel: INSPECTION_FINDING_IMPACT_LABELS[finding.impact],
 		codeLabel: toFixPromptFieldText(toCodeLabel(finding)),
 		permalink: toLineRangePermalink(finding),
-		steps: toFixPromptSteps({ shape, fixGuidance, findingType: finding.findingType }),
+		steps: behaviorFields.length ? proofSteps(steps, false) : steps,
 		sketchBlock: fixSketch ? toSketchBlock({ fixSketch, filePath: finding.filePath }) : null,
 	}
 }
@@ -334,6 +342,7 @@ export function toAgentPromptFieldList(parts: FixPromptParts): string {
 		`Impact: ${parts.impactLabel}`,
 		`What goes wrong: ${parts.mechanism}`,
 		`The fix: ${parts.fix}`,
+		...parts.behaviorFields,
 	]
 		.map((fieldLine) => `- ${fieldLine}`)
 		.join("\n")
@@ -362,4 +371,42 @@ function toSketchBlock({ fixSketch, filePath }: { fixSketch: string; filePath: s
 	// the label, then the sketch inside the fence
 	const language = toCodeBlockLanguage(filePath.split(".").at(-1) ?? "") ?? ""
 	return `A sketch of the fix at the issue's commit, quoted from the inspection:\n${fence}${language}\n${fixSketch}\n${fence}`
+}
+
+// Keep each location's cases beside its fix, even when several locations share steps.
+function proofFields(finding: FixPromptFinding): string[] {
+	const { expectedBehavior, testForm } = finding
+	if (!expectedBehavior || !testForm) {
+		return []
+	}
+	// Ask Go to exercise the corpus under the ordinary test command.
+	const instruction =
+		testForm === "testCases"
+			? "Write one test case for each input class."
+			: finding.filePath.endsWith(".go")
+				? "Write a Go fuzz test with seed inputs for every test case. Confirm plain go test fails before the fix and passes after it."
+				: "Write a property-based test generating random inputs for every class with the package’s declared library."
+	return [
+		`Expected behavior: ${toFixPromptFieldText(expectedBehavior.sentence)}`,
+		...expectedBehavior.cases.map(
+			(row) =>
+				(row.outcome === "refuse" ? "Refuse" : "Keep") +
+				": " +
+				toFixPromptFieldText(row.inputClass) +
+				" Expected: " +
+				toFixPromptFieldText(row.expectedResult),
+		),
+		`Test form: ${instruction}`,
+	]
+}
+
+/** Keep the original check, rotation, fix, verification and report steps intact. */
+export function proofSteps(steps: FixPromptStep[], mixed: boolean): FixPromptStep[] {
+	const text =
+		"For each expected behavior, name the proof test with its exact sentence (use a display label or adjacent comment if needed). Follow its test form and assert every case against the real behavior. Confirm the test fails on the current code for that reason before editing it. Keep the same assertions and confirm they pass after the fix."
+	return steps.map((step, index) =>
+		index === 1
+			? { ...step, text: mixed ? `${text} For locations without expected behavior: ${step.text}` : text }
+			: step,
+	)
 }

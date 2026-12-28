@@ -97,6 +97,7 @@ export const ENCRYPTED_TYPE_COLUMNS: PgColumn[] = [
 	inspections.privateModulePaths,
 	inspectionFindings.qualityEvidence,
 	inspectionFindings.privateServerPlaceholders,
+	inspectionFindings.securityProof,
 	inspectionFindings.fixGuidance,
 	inspectionFindings.evidenceDigest,
 	inspectionFindings.filePath,

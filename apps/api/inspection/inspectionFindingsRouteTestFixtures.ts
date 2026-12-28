@@ -26,6 +26,7 @@ import { inspectionFindingsRoute } from "./inspectionFindingsRoute"
 
 // a stored finding as the fake table holds it
 type StoredFinding = {
+	securityProof?: import("@carlnotes/contracts/securityProof").SecurityProof
 	id: string
 	status: InspectionFindingStatus
 	impact: InspectionFindingImpact
@@ -105,6 +106,7 @@ function toFindingRow(finding: StoredFinding, readerId: string | null): unknown[
 		...[id, "nPlusOneQuery", "databaseQueries", toStoredText("src/orders.ts"), toStoredText("OrderService.listOrders")],
 		...[startLine, endLine, focusLine],
 		...[toStoredText(finding.mechanism), toStoredText(finding.fix)],
+		toStoredJson(finding.securityProof ?? null),
 		...[impact, status, issueDismissalReason],
 		...[
 			null,

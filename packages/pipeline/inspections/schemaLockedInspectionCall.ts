@@ -43,6 +43,7 @@ export type SchemaLockedInspectionCallResult<Output> = {
 	outputIssues: { path: PropertyKey[]; message: string }[]
 	stopReason: Anthropic.Beta.BetaMessage["stop_reason"]
 	unavailableReason?: string
+	providerFailed?: boolean
 	dollars: number
 }
 
@@ -141,6 +142,7 @@ async function requestStructuredOutput<Output>(
 	)
 	// only a failed model request can leave an optional check without a response
 	let unavailableReason: string | undefined
+	let providerFailed = false
 	const message = await (canSkipFailedInspectionRequest
 		? request.catch((error) => {
 				// Give cancellation precedence over any provider pause.
@@ -158,12 +160,23 @@ async function requestStructuredOutput<Output>(
 				if (pauseOnOutage && isUnavailableProvider(error)) {
 					throw new InspectionOutage()
 				}
+				// Keep deterministic prompt rejections out of provider retries.
+				providerFailed =
+					isUnavailableProvider(error) ||
+					(error instanceof Error && "status" in error && typeof error.status === "number" && error.status >= 500)
 				return skipFailedInspectionRequest(error, signal)
 			})
 		: request)
 	// Charge only a request that returned a provider response.
 	if (!message) {
-		return { output: null, outputIssues: [], stopReason: null, dollars: 0, unavailableReason }
+		return {
+			output: null,
+			outputIssues: [],
+			stopReason: null,
+			dollars: 0,
+			unavailableReason,
+			...(providerFailed ? { providerFailed } : {}),
+		}
 	}
 	const dollars = completedInspectionCostDollars(inspectModelCost(message.usage, prices))
 	// Account for a misrouted call without consuming its judgment.

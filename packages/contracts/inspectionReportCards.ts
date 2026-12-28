@@ -42,6 +42,7 @@ export const storedInspectionReportCard = z.object({
 	coverageLabel: z.string().optional(),
 	severityCounts: inspectionSeverityCounts,
 	fixedCount: findingCount,
+	fixedWithProofTestCount: findingCount.optional(),
 	dismissedCount: findingCount,
 	subjects: z.array(storedSubjectGrade),
 	ungradedSubjects: z

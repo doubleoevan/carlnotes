@@ -77,6 +77,8 @@
 				"evals/topic-matching/topicMatchingEval.ts",
 				"evals/topic-chat-tools/topicChatToolsEval.ts",
 				"evals/inspection-findings/pairedReadsEval.ts",
+				// Run locally against authored fixtures before the paid Security suite.
+				"evals/inspection-findings/proofOffline.ts",
 				"evals/inspection-findings/inspectionFindingsEval.ts"
 			]
 		},

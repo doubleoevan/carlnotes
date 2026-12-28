@@ -4,7 +4,11 @@
 import { INSPECTION_LOG_TITLE, INSPECTION_SUBJECT_NAMES } from "@carlnotes/contracts/inspections"
 import { toUntrustedFence } from "@carlnotes/models/prompts/write"
 import { isAllowed } from "../authorization"
-import { readInspectionCoverage, readInspectionReportCard } from "../inspection/inspectionReportCardRead"
+import {
+	readInspectionCoverage,
+	readInspectionReportCard,
+	visibleReportCard,
+} from "../inspection/inspectionReportCardRead"
 import { loadVisibleTopic, toToolTopicId } from "./results"
 import { type RegisterToolsOptions, toJsonResult, toPageResult, topicIdArgument, toTextResult } from "./toolShapes"
 
@@ -24,7 +28,7 @@ export function registerReadInspectionReportCardTool({
 		"read_inspection_report_card",
 		{
 			title: "Read an inspection report card",
-			description: `Read the report card of a CarlNotes Health Code Inspection topic: its score (null when no area finished, so show the issue count and coverage instead) as a percent from 0 to 100 with two decimals, scoreChange, the percentage points it rose or fell since the immediately preceding report when coverage matches, its open issues by severity, fixedCount, the issues it confirmed fixed, dismissedCount, the issues dismissed, and each subject's score and open issues. Display ungradedSubjects in subject order. Show Incomplete for incomplete and Not inspected for noEvidence. Leave out the score, count, link and Fix action for these areas. A noEvidence reason means the selected files have no model call candidate for ${INSPECTION_SUBJECT_NAMES.aiCalls} or no worker, queue or release candidate for ${INSPECTION_SUBJECT_NAMES.capacityAndDeploys}. Show the partial score and coverageLabel with the coverage details. Use area display names. See the topic's ${INSPECTION_LOG_TITLE} for inspection history. Use ${INSPECTION_SUBJECT_NAMES.aiCalls} and ${INSPECTION_SUBJECT_NAMES.capacityAndDeploys} for aiCalls and capacityAndDeploys. Health Code weighs verified open issues by severity and adjusts for the number of lines inspected. Reopened issues and issues in frequently used code count more. canFixAll says whether the caller may export the issues as one fix prompt. Use it when the user asks Carl or CarlNotes for a repository's score, grade, or report card, or how healthy its code is.`,
+			description: `Read the report card of a CarlNotes Health Code Inspection topic: its score (null when no area finished, so show the issue count and coverage instead) as a percent from 0 to 100 with two decimals, scoreChange, the percentage points it rose or fell since the immediately preceding report when coverage matches, its open issues by severity, fixedCount, the issues it confirmed fixed, fixedWithProofTestCount for Security fixes whose proof test covers every case, dismissedCount, the issues dismissed, and each subject's score and open issues. Display ungradedSubjects in subject order. Show Incomplete for incomplete and Not inspected for noEvidence. Leave out the score, count, link and Fix action for these areas. A noEvidence reason means the selected files have no model call candidate for ${INSPECTION_SUBJECT_NAMES.aiCalls} or no worker, queue or release candidate for ${INSPECTION_SUBJECT_NAMES.capacityAndDeploys}. Show the partial score and coverageLabel with the coverage details. Use area display names. See the topic's ${INSPECTION_LOG_TITLE} for inspection history. Use ${INSPECTION_SUBJECT_NAMES.aiCalls} and ${INSPECTION_SUBJECT_NAMES.capacityAndDeploys} for aiCalls and capacityAndDeploys. Health Code weighs verified open issues by severity and adjusts for the number of lines inspected. Reopened issues and issues in frequently used code count more. canFixAll says whether the caller may export the issues as one fix prompt. Use it when the user asks Carl or CarlNotes for a repository's score, grade, or report card, or how healthy its code is.`,
 			inputSchema: { topic_id: topicIdArgument },
 			annotations: { title: "Read an inspection report card", readOnlyHint: true },
 		},
@@ -59,7 +63,11 @@ export function registerReadInspectionReportCardTool({
 				reason,
 				item: coverageItem ? fence(coverageItem) : undefined,
 			}))
-			return toJsonResult({ reportCard, canFixAll, coverage: coverage && { ...coverage, lines } })
+			return toJsonResult({
+				reportCard: visibleReportCard(reportCard, toolCaller.kind === "user"),
+				canFixAll,
+				coverage: coverage && { ...coverage, lines },
+			})
 		},
 	)
 }

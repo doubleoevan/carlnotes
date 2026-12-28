@@ -1,5 +1,6 @@
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import type { InspectionFindingSeverity, InspectionFindingUsage } from "@carlnotes/contracts/inspectionFindings"
+import type { SecurityProof } from "@carlnotes/contracts/securityProof"
 import { db } from "@carlnotes/db"
 import { toInspectionCheckpointKey } from "@carlnotes/db/inspectionObjectKeys"
 import { inspections } from "@carlnotes/db/schema/inspections"
@@ -83,6 +84,7 @@ export type InspectionFindingPassCheckpoint = {
 export type InspectionRecheckResult = {
 	mechanismStatus: "present" | "absent"
 	fixGuidance?: string | null
+	securityProof?: SecurityProof | null
 	evidenceDigest?: string | null
 	// the real name of each server placeholder in the new guidance. absent if it holds none
 	privateServerPlaceholders?: ServerNames | null
@@ -106,6 +108,7 @@ export type InspectionCheckpoint = {
 	inspectionUpdate?: { commitCount: number | null; areas: string[] }
 	inspectionId?: string
 	guidanceDollars?: number
+	securityProofUpdates?: Record<string, SecurityProof>
 	// Keep rejected and superseded private rows out of the next recovery.
 	excludedFindingFingerprints?: string[]
 	isGuidanceIncomplete?: boolean

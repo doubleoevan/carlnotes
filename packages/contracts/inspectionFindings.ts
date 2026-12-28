@@ -8,6 +8,7 @@ import { type InspectionModel, ratings } from "./enums"
 import { inspectionFindingTypes, inspectionSubjects } from "./inspectionKinds"
 import { inspectionPackageChange, packageChangeKinds } from "./inspectionPackageChanges"
 import { inspectionSubjectDisplay } from "./inspections"
+import { securityProofFields } from "./securityProof"
 import { displayEnum } from "./tolerantReads"
 
 // the symbol name of top-level code that no function encloses
@@ -174,6 +175,7 @@ const inspectionFinding = z.object({
 	focusLine: z.number().int().positive(),
 	mechanism: z.string().max(MAX_FINDING_MECHANISM_CHARS),
 	fix: z.string().max(MAX_FINDING_FIX_CHARS),
+	...securityProofFields,
 	impact: z.enum(inspectionFindingImpacts),
 	status: z.enum(inspectionFindingStatuses),
 	issueDismissalReason: z.enum(inspectionDismissalReasons).nullable(),

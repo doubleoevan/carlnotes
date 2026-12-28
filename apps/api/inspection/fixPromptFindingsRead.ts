@@ -98,7 +98,7 @@ export async function readFixPromptFindings({
 		fixFieldRows.map((fixFieldRow) => [fixFieldRow.id, restoreFindingServerNames(fixFieldRow)]),
 	)
 	return findingRows.map((findingRow) => ({
-		finding: toInspectionFinding(findingRow, findingContext),
+		finding: toInspectionFinding(findingRow, findingContext, true),
 		fixSketch: fixFieldsById.get(findingRow.id)?.fixSketch ?? null,
 		fixGuidance: fixFieldsById.get(findingRow.id)?.fixGuidance,
 		fixEffort: fixFieldsById.get(findingRow.id)?.fixEffort ?? null,

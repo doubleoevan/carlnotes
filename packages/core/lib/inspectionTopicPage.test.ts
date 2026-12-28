@@ -19,6 +19,7 @@ import {
 	toInspectionFindingCodeLabel,
 	toInspectionFindingCountsLine,
 	toInspectionFindingLocation,
+	toInspectionFindingMetadataTexts,
 	toInspectionFindingStatusFiltersLabel,
 	toInspectionIssueHeading,
 	toInspectionPopupMetadata,
@@ -224,6 +225,9 @@ test("the popup places the issue type after impact for older and current inspect
 		impact: "medium",
 		findingType: "nPlusOneQuery",
 	} as const
+	expect(toInspectionPopupMetadata({ ...issue, status: "fixed", proofTest: { coverage: "all" } })).toContain(
+		"Proof test covers every case",
+	)
 	expect(toInspectionPopupMetadata(issue)).toEqual(["Open", "New", "Medium", "Database queries"])
 	expect(toInspectionPopupMetadata({ ...issue, subject: "frontendRenderingAndBundle" }).at(-1)).toBe(
 		"Frontend rendering and bundle",
@@ -243,4 +247,21 @@ test("the Inspection log title, incomplete checks and Binder entries have distin
 	// Keep Binder entries distinct from the customer-facing log title.
 	expect(toInspectionBinderCopy(false).itemName).toBe("inspection note")
 	expect(toInspectionBinderCopy(true).itemsName).toBe("inspection notes")
+})
+
+test("shared row and popup mark only fixed issues with full credit", () => {
+	const fixed = { status: "fixed" as const, isNew: false, isUnverified: false, isNotInspected: false }
+	const all = { coverage: "all" as const }
+	expect(toInspectionFindingMetadataTexts({ ...fixed, proofTest: all })).toContain("Proof test covers every case")
+	expect(toInspectionFindingMetadataTexts({ ...fixed, status: "open", proofTest: all })).not.toContain(
+		"Proof test covers every case",
+	)
+	// Leave partial and unjudged states silent.
+	for (const proofTest of [
+		{ coverage: "none" as const },
+		{ coverage: "some" as const, missingCaseIndexes: [1] },
+		undefined,
+	]) {
+		expect(toInspectionFindingMetadataTexts({ ...fixed, proofTest })).toEqual(toInspectionFindingMetadataTexts(fixed))
+	}
 })

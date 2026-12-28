@@ -120,7 +120,7 @@ Beside them at the root:
   its GHSA id, package or crate, reason, and review date. `bun run check:advisories` reads it in CI's `advisories` job.
 - `patches/` — the dependency patches `bun install` applies, named in the root package.json's `patchedDependencies`.
 - `evals/` — the evals that measure the model-facing prompts, their graders, and the review pipeline, one folder each,
-  the inspection findings eval under `inspection-findings/` with its fixture repositories, including `model-calls`,
+  the Security proof fixtures and their offline runner `proofOffline.ts` under `inspection-findings/`, the inspection findings eval under `inspection-findings/` with its fixture repositories, including `model-calls`,
   `worker-deploys`, the Python `inventory-service` and `tech-stack-python.json` fixtures, the Rust `parcel-tracker` and
   `tech-stack-rust.json` fixtures, the Java and Kotlin `order-fulfillment` and `tech-stack-jvm.json` fixtures, the PHP
   `recipe-marketplace` and `tech-stack-php.json` fixtures, the C# `clinic-scheduling` and `tech-stack-dotnet.json`

@@ -68,6 +68,7 @@ const findingColumns = {
 	focusLine: inspectionFindings.focusLine,
 	mechanism: inspectionFindings.mechanism,
 	fix: inspectionFindings.fix,
+	securityProof: inspectionFindings.securityProof,
 	impact: inspectionFindings.impact,
 	status: inspectionFindings.status,
 	issueDismissalReason: inspectionFindings.issueDismissalReason,
@@ -116,6 +117,7 @@ export type InspectionFindingRow = Omit<
 	| "fingerprint"
 	| "fixSketch"
 	| "fixGuidance"
+	| "securityProof"
 	| "evidenceDigest"
 	| "fixEffort"
 	// and the score's fields, which only the report card reads
@@ -131,6 +133,7 @@ export type InspectionFindingRow = Omit<
 	| "createdAt"
 	| "updatedAt"
 > & {
+	securityProof?: (typeof inspectionFindings.$inferSelect)["securityProof"]
 	qualityEvidence?: (typeof inspectionFindings.$inferSelect)["qualityEvidence"]
 	privateServerPlaceholders?: ServerNames | null
 	// the joined commit subject, the cursor's epoch, and the reader's rating
@@ -275,6 +278,7 @@ export async function readFindingContext(topicId: string): Promise<FindingContex
 export function toInspectionFinding(
 	findingRow: InspectionFindingRow,
 	{ repository, latestInspectionId }: FindingContext,
+	includeSecurityProof: boolean,
 ): InspectionFinding {
 	// a finding always belongs to an inspection Topic, whose repository its permalink names
 	if (!repository) {
@@ -283,6 +287,7 @@ export function toInspectionFinding(
 	const {
 		firstInspectionId,
 		qualityEvidence,
+		securityProof,
 		lastSeenEpoch: _lastSeenEpoch,
 		severityRank: _severityRank,
 		lastSeenAt,
@@ -296,6 +301,15 @@ export function toInspectionFinding(
 	})
 	return {
 		...finding,
+		...(includeSecurityProof && securityProof?.behavior
+			? {
+					expectedBehavior: securityProof.behavior.expectedBehavior,
+					testForm: securityProof.behavior.testForm,
+					...(finding.status === "fixed" && securityProof.behavior.proofTest
+						? { proofTest: securityProof.behavior.proofTest }
+						: {}),
+				}
+			: {}),
 		// a real name can be longer than its placeholder, so keep each text inside the length that the apps accept
 		title: finding.title && toClippedText(finding.title, MAX_FINDING_TITLE_CHARS),
 		mechanism: toClippedText(finding.mechanism, MAX_FINDING_MECHANISM_CHARS),

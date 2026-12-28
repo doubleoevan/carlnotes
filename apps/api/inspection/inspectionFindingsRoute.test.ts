@@ -426,3 +426,46 @@ test("issue types combine with status before counting and sorting the page", asy
 	const [invalid] = await readFindings("member-1", "?page=1&issueTypes=databaseQueries,unknown")
 	expect(invalid).toBe(400)
 })
+
+test("only a Topic reader receives the public fields of a private proof", async () => {
+	const sentence = "Only editors can save"
+	const securityProof = {
+		digest: "private digest",
+		promptVersion: 4,
+		behavior: {
+			testForm: "testCases" as const,
+			expectedBehavior: {
+				sentence,
+				cases: [
+					{ inputClass: "Readers", outcome: "refuse" as const, expectedResult: "Save is refused" },
+					{ inputClass: "Editors", outcome: "keep" as const, expectedResult: "Saved" },
+				],
+			},
+			proofTest: { coverage: "all" as const },
+			creditedTests: [
+				{
+					path: "hidden.test.ts",
+					label: "roles",
+					labelOffset: 0,
+					digest: "private",
+					startLine: 1,
+					endLine: 5,
+					caseIndexes: [0, 1],
+				},
+			],
+		},
+	}
+	fakeTables.storedFindings.push(toStoredFinding("proof", { status: "fixed", securityProof }))
+	// Check the list and the single read after the Topic gate.
+	for (const userId of ["owner-1", "member-1", "shared-1"]) {
+		const [, body] = await readFinding(userId, "proof")
+		expect(body.finding?.expectedBehavior?.sentence).toBe(sentence)
+		expect(body.finding?.proofTest?.coverage).toBe("all")
+		const [, page] = await readFindings(userId)
+		expect(page.findings[0]?.testForm).toBe("testCases")
+		expect(JSON.stringify([page, body])).not.toMatch(/private digest|hidden.test.ts|creditedTests|promptVersion/)
+	}
+	// A visitor and a revoked reader see no proof.
+	expect(JSON.stringify(await readFinding(null, "proof"))).not.toContain(sentence)
+	expect((await readFinding("other-user-1", "proof"))[0]).toBe(404)
+})

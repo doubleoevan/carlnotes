@@ -196,6 +196,18 @@ const SECURITY_FILTER_FINDINGS = [
 	},
 ] satisfies InspectionFinding[]
 
+// Pair a credited fix with a partial one so both clients exercise the silent state.
+export const SECURITY_PROOF_STORY = toStoryFindingsState({
+	findings: SECURITY_FILTER_FINDINGS.map((issue, index) => ({
+		...issue,
+		status: "fixed",
+		isNew: false,
+		proofTest: index ? { coverage: "all" } : { coverage: "some", missingCaseIndexes: [1] },
+	})),
+	counts: { newCount: 0, fixedCount: 2, stillOpenCount: 0, reopenedCount: 0 },
+	pageCount: 1,
+})
+
 // each kind's story list
 const FILTER_STORY_FINDINGS = {
 	performance: INSPECTION_STORY_FINDINGS,

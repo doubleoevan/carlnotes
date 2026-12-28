@@ -64,6 +64,7 @@ export function toOverallLine(reportCard: InspectionReportCard): string {
 		[
 			openCount && `${openCount}\u00a0open`,
 			fixedCount && `${fixedCount}\u00a0fixed`,
+			reportCard.fixedWithProofTestCount && `${reportCard.fixedWithProofTestCount}\u00a0with proof tests`,
 			dismissedCount && `${dismissedCount}\u00a0dismissed`,
 		]
 			.filter(Boolean)

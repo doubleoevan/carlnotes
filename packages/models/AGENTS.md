@@ -191,7 +191,7 @@ Security has its own defensive prompts, none of which repeats a secret value or 
 `prompts/inspection-security-findings.md` is its finding pass, with the cited path, reach and controls each report
 needs, `inspection-security-task.md` its task line, and `read-security-subject.md` its subject read with the pre-pass
 candidates fenced. `prepare-security-guidance.md` confirms a report and writes test-first guidance, and
-`inspection-security-recheck.md` rechecks a stored finding. Its titles and field notes come from the prompts every kind
+`inspection-security-recheck.md` rechecks a stored finding. Guidance v4 accepts a public-safe expected behavior or null. Security recheck v3 reads numbered masked test evidence separately and cites assertions only on absence or in a proof-only call. Keep both decisions on Opus for either payer. The eval-only grade-security-proof.md checks public wording, grounding and both directions of the fixture policy. Its titles and field notes come from the prompts every kind
 shares. `inspection-security-conduct.md` is the fragment that keeps a secret value and an exploit out of the finding
 pass, the titles and the field notes, and `loadSecurityConductBlock` in `fragment.ts` returns it for a Security
 inspection and an empty block for every other kind. `packages/pipeline/inspections/` builds them.

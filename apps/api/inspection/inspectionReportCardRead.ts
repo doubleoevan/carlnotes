@@ -170,3 +170,12 @@ function toInspectionCoveragePage(inspectionId: string, gaps: InspectionGap[], o
 	}
 	return { id: inspectionId, lines, offset, total }
 }
+
+/** Keep the proof count out of every anonymous response. */
+export function visibleReportCard(reportCard: InspectionReportCard, isSignedIn: boolean): InspectionReportCard {
+	if (isSignedIn) {
+		return reportCard
+	}
+	const { fixedWithProofTestCount: _privateCount, ...publicFields } = reportCard
+	return publicFields
+}

@@ -395,7 +395,12 @@ private annotations, caps model spend per case, and removes its accounts and tem
 
 ## Inspection findings eval
 
-`inspection-findings/evaluateInspectionFixture.ts` prepares the predecessor and scores a single target. `inspectionFindingsEval.ts` schedules the fixtures and checks their combined cost and coverage.
+Run `bun evals/inspection-findings/proofOffline.ts` to check the TypeScript, Python and Go examples in temporary folders. Each authored test must fail on the weak implementation, pass on the fix and fail again when all requests are refused. Go uses the installed toolchain or the cached Go image with networking disabled.
+
+Run `bun run eval:inspection-findings --suite security-proof --read-mode full` with a private proxy, `INSPECTION_EVAL_LIMIT_DOLLARS=60` and the same `INSPECTION_EVAL_LEDGER` as the other Security runs. The suite uses planted repository text only. It checks eligible and excluded types, independent grading on Opus, prompt assembly, full, partial, weakened, disabled and missing tests, and loss of earlier credit. Every check in `logs/proof-results.json` must pass with priced Security receipts and no refused reservation. Follow with security full, security incremental and go-security full. Other language candidate checks are offline.
+
+
+`inspection-findings/evaluateInspectionFixture.ts` prepares the predecessor and scores a single target. `inspectionEvalPlan.ts` selects and verifies the fixtures. `inspectionFindingsEval.ts` schedules the fixtures and checks their combined cost and coverage.
 
 `inspection-findings/` runs the finding pass, verification and architecture read on five Performance fixtures, one
 Quality fixture, one Security fixture and one Go fixture that all three kinds read, under

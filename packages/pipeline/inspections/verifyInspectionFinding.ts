@@ -11,6 +11,7 @@ import {
 	type InspectionSubject,
 	isPerformanceControlSubject,
 } from "@carlnotes/contracts/inspections"
+import type { SecurityProof } from "@carlnotes/contracts/securityProof"
 import type { SourceReaderCandidate } from "@carlnotes/contracts/sourceReader"
 import { COMPONENT_PATH_PATTERN, listSnapshotFindingTypes } from "./componentFiles"
 import type { InspectionDecision } from "./inspectionDecisions"
@@ -67,6 +68,7 @@ export type VerifiedInspectionFinding = Omit<InspectionFindingReport, "findingTy
 	subject: InspectionSubject
 	fixSketch: string | null
 	fixGuidance?: string | null
+	securityProof?: SecurityProof | null
 	evidenceDigest?: string | null
 	// the real name of each server placeholder in the finding's text. absent if the text holds none
 	privateServerPlaceholders?: ServerNames | null

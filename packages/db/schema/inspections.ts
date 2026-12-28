@@ -11,6 +11,7 @@ import {
 	inspectionSubjects,
 	inspectionTriggers,
 } from "@carlnotes/contracts/inspections"
+import type { SecurityProof } from "@carlnotes/contracts/securityProof"
 
 // the Inspection tables: each inspection Topic's Inspection Repository, its Inspections, its Inspection
 // Findings with each reader's thumbs on them, its field notes with each rater's thumbs on them, and the Inspection
@@ -436,6 +437,7 @@ export const inspectionFindings = pgTable(
 		fix: encryptedText("fix").notNull(),
 		fixSketch: encryptedText("fix_sketch"),
 		fixGuidance: encryptedText("fix_guidance"),
+		securityProof: encryptedJson("security_proof").$type<SecurityProof>(),
 		evidenceDigest: encryptedText("evidence_digest"),
 		impact: inspectionFindingImpact("impact").notNull(),
 		// how much work its fix takes, null for a finding that no report has judged yet
@@ -504,6 +506,7 @@ export const inspectionFindings = pgTable(
 				table.note,
 			),
 		),
+		check("inspection_findings_proof_ciphertext", toJsonCiphertextCheckSql(table.securityProof)),
 		check("inspection_findings_placeholders_ciphertext", toJsonCiphertextCheckSql(table.privateServerPlaceholders)),
 	],
 )

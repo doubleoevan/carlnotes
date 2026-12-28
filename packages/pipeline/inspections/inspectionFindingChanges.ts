@@ -1,12 +1,14 @@
 // the comparison's table as a pure function: from a Topic's stored findings read under the lock, the pass's reports,
 // and the rechecks' results, the rows to insert, the rows to update, the Inspection Finding Events, and the four
 // counts. it reads no database, so each cell of the table is tested without one
+
 import type {
 	InspectionFindingCounts,
 	InspectionFindingEventKind,
 	InspectionFindingStatus,
 } from "@carlnotes/contracts/inspectionFindings"
 import type { InspectionFindingType } from "@carlnotes/contracts/inspections"
+import type { SecurityProof } from "@carlnotes/contracts/securityProof"
 import type { InspectionRecheckResult } from "./inspectionCheckpoint"
 import { matchStoredInspectionFindings, readSymbolLines, toSymbolLinesHash } from "./inspectionFindingFingerprint"
 import { mergeInspectionEvidence } from "./mergeInspectionEvidence"
@@ -19,6 +21,7 @@ const SHORT_SHA_LENGTH = 7
 // a stored finding as the comparison reads it under the lock
 export type StoredInspectionFinding = {
 	firstInspectionId?: string | null
+	securityProof?: SecurityProof | null
 	id: string
 	fingerprint: string
 	status: InspectionFindingStatus
@@ -48,6 +51,7 @@ export type InspectionFindingChangesOptions = {
 	// the pass's reports, the rechecks' results by stored finding id, and the commit's snapshot and tree
 	reports: VerifiedInspectionFinding[]
 	recheckResults: Record<string, InspectionRecheckResult>
+	securityProofUpdates?: Record<string, SecurityProof>
 	snapshotFiles: Map<string, string>
 	treePaths: Set<string>
 }
@@ -210,7 +214,11 @@ function applyReport({
 	const seenFields = { ...reportFields, symbolLinesHash, isNotInspected: false, isLastSeen: true }
 	if (storedFinding.status === "dismissed") {
 		if (storedFinding.symbolLinesHash !== symbolLinesHash) {
-			changes.updates.push({ id: storedFinding.id, fields: seenFields })
+			changes.updates.push({
+				id: storedFinding.id,
+				// Never attach the prior expectation to refreshed guidance or enrich a dismissed issue.
+				fields: { ...seenFields, securityProof: null },
+			})
 		}
 		return
 	}
@@ -235,6 +243,17 @@ function applyReport({
 	reopen({ options, changes, storedFinding, fields: seenFields })
 }
 
+function applyProofUpdate(
+	options: InspectionFindingChangesOptions,
+	storedFinding: StoredInspectionFinding,
+	changes: InspectionFindingChanges,
+): void {
+	// Only the matching revision can receive a test-only update.
+	const updatedProof = options.securityProofUpdates?.[storedFinding.id]
+	if (storedFinding.status === "fixed" && updatedProof && updatedProof.digest === storedFinding.securityProof?.digest) {
+		changes.updates.push({ id: storedFinding.id, fields: { securityProof: updatedProof } })
+	}
+}
 // one stored finding that was not reported: a file outside the snapshot is marked not inspected, and a recheck result
 // changes an open, reopened, or fixed unverified finding, where a present result rewrites its severity and hot path
 // flag
@@ -254,6 +273,7 @@ function applyUnreported({
 		changes.updates.push({ id: storedFinding.id, fields: { isNotInspected } })
 	}
 
+	applyProofUpdate(options, storedFinding, changes)
 	// A partial selection establishes file coverage independently of the recheck.
 	if (options.preserveUnjudged && !recheckResults[storedFinding.id]) {
 		return
@@ -268,7 +288,13 @@ function applyUnreported({
 	// an absent result from a whole read sets fixed
 	const recheckResult = recheckResults[storedFinding.id]
 	if (recheckResult?.mechanismStatus === "absent" && !recheckResult.isCut) {
-		changes.updates.push({ id: storedFinding.id, fields: { status: "fixed" } })
+		changes.updates.push({
+			id: storedFinding.id,
+			fields: {
+				status: "fixed",
+				...(recheckResult.securityProof ? { securityProof: recheckResult.securityProof } : {}),
+			},
+		})
 		changes.events.push({ findingId: storedFinding.id, kind: "confirmedFixed", reason: null })
 		changes.counts.fixedCount += 1
 		return
@@ -302,7 +328,14 @@ function toCheckedFields(
 	return {
 		severity,
 		isOnHotPath,
-		...(evidenceDigest ? { fixGuidance, evidenceDigest, ...toServerNameFields(storedFinding, recheckResult) } : {}),
+		...(evidenceDigest
+			? {
+					fixGuidance,
+					evidenceDigest,
+					securityProof: recheckResult?.securityProof,
+					...toServerNameFields(storedFinding, recheckResult),
+				}
+			: {}),
 	}
 }
 
@@ -338,7 +371,15 @@ function reopen({
 			: `marked fixed on ${marks?.markedFixedAt?.toISOString().slice(0, 10) ?? "an earlier day"}, still present at ${commitSha}`
 
 	// the reopened row, its event, and its count
-	changes.updates.push({ id: storedFinding.id, fields: { ...fields, status: "reopened", note } })
+	changes.updates.push({
+		id: storedFinding.id,
+		fields: {
+			...fields,
+			...(storedFinding.securityProof && !fields.securityProof ? { securityProof: null } : {}),
+			status: "reopened",
+			note,
+		},
+	})
 	changes.events.push({ findingId: storedFinding.id, kind: "reopened", reason: note })
 	changes.counts.reopenedCount += 1
 }

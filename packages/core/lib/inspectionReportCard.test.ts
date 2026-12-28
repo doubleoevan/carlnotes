@@ -47,3 +47,9 @@ test("only a subject this release knows reads back", () => {
 	expect(toInspectionSubject("dropTables")).toBeUndefined()
 	expect(toInspectionSubject(null)).toBeUndefined()
 })
+
+test("only a positive proof count changes the report line", () => {
+	const { reportCard } = INSPECTION_REPORT_CARD_STORY_READS.member
+	expect(toOverallLine({ ...reportCard, fixedWithProofTestCount: 0 })).toBe(toOverallLine(reportCard))
+	expect(toOverallLine({ ...reportCard, fixedWithProofTestCount: 2 })).toContain("2\u00a0with proof tests")
+})

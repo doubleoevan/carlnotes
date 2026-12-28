@@ -5,6 +5,7 @@ import { z } from "zod"
 import { type InspectionKind, inspectionKinds } from "./enums"
 import { inspectionFindingsQuery, inspectionFixEfforts } from "./inspectionFindings"
 import { INSPECTION_KINDS, type InspectionKindConstants } from "./inspections"
+import { securityProofFields } from "./securityProof"
 import { displayEnum } from "./tolerantReads"
 
 // the formats code builds from one finding, the first being the default
@@ -135,6 +136,7 @@ export type FixPromptModelRecommendationPayload = z.infer<typeof fixPromptModelR
 // a Fix Prompt as the read returns it: the commit where its finding was last seen with the first line of that commit's
 // message, null if GitHub did not return it, each format's text, and the model lines read now
 export const fixPromptResponse = z.object({
+	...securityProofFields,
 	commitSha: z.string(),
 	commitSubject: z.string().nullable(),
 	formats: z.array(

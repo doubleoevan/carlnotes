@@ -244,10 +244,11 @@ export function toInspectionFindingTitle(finding: Pick<InspectionFinding, "title
  * first reported it, then Not inspected if that Inspection left its file out.
  */
 export function toInspectionFindingMetadataTexts(
-	finding: Pick<InspectionFinding, "status" | "isNew" | "isUnverified" | "isNotInspected">,
+	finding: Pick<InspectionFinding, "status" | "isNew" | "isUnverified" | "isNotInspected" | "proofTest">,
 ): string[] {
 	return [
 		toInspectionFindingStatusLabel(finding.status),
+		...(finding.status === "fixed" && finding.proofTest?.coverage === "all" ? ["Proof test covers every case"] : []),
 		...(finding.isNew ? [NEW_FINDING_LABEL] : []),
 		...(finding.isUnverified ? ["Unverified"] : []),
 		...(finding.isNotInspected ? [NOT_INSPECTED_LABEL] : []),
@@ -289,6 +290,7 @@ export function toInspectionPopupMetadata(
 		| "relatedSubjects"
 		| "findingType"
 		| "packageChange"
+		| "proofTest"
 	>,
 ): string[] {
 	// Old reads have only a finding type. Use the stored subject when the inspector specified one.

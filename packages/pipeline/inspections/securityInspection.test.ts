@@ -432,7 +432,11 @@ test("the Security kind writes its own finding and recheck prompts and fences th
 	})
 	expect(recheckPrompt.name).toBe("inspection-security-recheck")
 	const untrustedFences = toUntrustedFences(recheckPrompt.prompt)
-	expect(untrustedFences.map(({ value }) => value.split("\n")[0])).toEqual(["file: api/billing.ts", symbolLines.text])
+	expect(untrustedFences.map(({ value }) => value.split("\n")[0])).toEqual([
+		"file: api/billing.ts",
+		symbolLines.text,
+		"null",
+	])
 	expect(new Set(untrustedFences.map(({ nonce }) => nonce)).size).toBe(1)
 })
 

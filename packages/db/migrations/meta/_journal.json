@@ -1730,6 +1730,13 @@
       "when": 1798428989210,
       "tag": "0246_preserve_inspection_access",
       "breakpoints": true
+    },
+    {
+      "idx": 247,
+      "version": "7",
+      "when": 1798478365342,
+      "tag": "0247_security_proof",
+      "breakpoints": true
     }
   ]
 }

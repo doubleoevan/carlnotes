@@ -1,14 +1,16 @@
 // Recheck previously reported findings at the pinned commit. Local evidence can prove an absence.
 // Skip files outside the snapshot and keep unresolved findings open. Save each paid result with its cost.
+
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import type { InspectionFindingSeverity, InspectionFindingStatus } from "@carlnotes/contracts/inspectionFindings"
 import { inspectionPathExclusion } from "@carlnotes/contracts/inspectionPackageChanges"
 import type { InspectionFindingType } from "@carlnotes/contracts/inspections"
+import type { SecurityProof, TestForm } from "@carlnotes/contracts/securityProof"
 import { db } from "@carlnotes/db"
 import { inspectionFindings } from "@carlnotes/db/schema/inspections"
 import { withInspectionBatch } from "@carlnotes/models/inspectionModelCalls"
 import { runWithConcurrency } from "@carlnotes/server/concurrency"
-import { and, eq, inArray } from "drizzle-orm"
+import { and, eq, inArray, isNotNull, or } from "drizzle-orm"
 import type { PackageRepository } from "./dependencyAddresses"
 import type {
 	InspectionCheckpoint,
@@ -35,6 +37,7 @@ const RECHECKED_STATUSES = new Set<InspectionFindingStatus>(["fixedUnverified", 
 export type RecheckableInspectionFinding = {
 	id: string
 	fixGuidance?: string | null
+	securityProof?: SecurityProof | null
 	evidenceDigest?: string | null
 	fingerprint: string
 	status: InspectionFindingStatus
@@ -53,6 +56,8 @@ export type RecheckableInspectionFinding = {
 
 // what the rechecks read: the commit's snapshot and tree, the Topic's stored findings, and the checkpoint
 export type RecheckInspectionFindingsOptions = {
+	testForm?: (filePath: string) => TestForm
+	readProofMetadata?: (paths: string[]) => Promise<Map<string, string>>
 	unchangedFiles?: ReadonlySet<string>
 	signal?: AbortSignal
 	// the Inspection that a degraded read of the snapshot is recorded on
@@ -96,6 +101,7 @@ export async function recheckInspectionFindings({
 	// the stored findings to recheck, fixed unverified ones first, with no result stored by an earlier attempt
 	const reports = checkpoint.pass.findings
 	const recheckedFindings = toRecheckedFindings({ storedFindings, reports, results: rechecks.results, unchangedFiles })
+	const testProjects = new Set(treeEntries.filter((row) => row.isTestProject).map((row) => row.path))
 	const treePaths = new Set(treeEntries.map((treeEntry) => treeEntry.path))
 	let hasUnsavedResult = false
 	if (!recheckedFindings.length) {
@@ -160,6 +166,7 @@ export async function recheckInspectionFindings({
 
 					// Isolate a failed recheck to one finding.
 					const modelRecheck = await sendModelRecheck({
+						testProjects,
 						checkpointStore,
 						inspectionKind,
 						inspectionFinding,
@@ -201,7 +208,7 @@ export async function recheckInspectionFindings({
 }
 
 /**
- * Returns a Topic's stored findings in a status a recheck can change, oldest first.
+ * Returns a Topic's stored findings in a recheckable status and fixed Security findings with encrypted evidence.
  */
 export async function loadRecheckableInspectionFindings(
 	topicId: string,
@@ -222,11 +229,22 @@ export async function loadRecheckableInspectionFindings(
 			mechanism: inspectionFindings.mechanism,
 			severity: inspectionFindings.severity,
 			isOnHotPath: inspectionFindings.isOnHotPath,
+			securityProof: inspectionFindings.securityProof,
 			fixGuidance: inspectionFindings.fixGuidance,
 			evidenceDigest: inspectionFindings.evidenceDigest,
 		})
 		.from(inspectionFindings)
-		.where(and(eq(inspectionFindings.topicId, topicId), inArray(inspectionFindings.status, [...RECHECKED_STATUSES])))
+		.where(
+			and(
+				eq(inspectionFindings.topicId, topicId),
+				or(
+					inArray(inspectionFindings.status, [...RECHECKED_STATUSES]),
+					inspectionKind === "security"
+						? and(eq(inspectionFindings.status, "fixed"), isNotNull(inspectionFindings.securityProof))
+						: undefined,
+				),
+			),
+		)
 		.orderBy(inspectionFindings.createdAt)
 	return inspectionKind === "upgrades"
 		? storedFindings.filter((row) => !inspectionPathExclusion(row.filePath))

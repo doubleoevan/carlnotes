@@ -616,6 +616,12 @@ for those tests and the api's, and `packageRepositoryTestFixtures.ts` a private 
 Composer. The placeholders cover package files alone. An address in code, a workflow or a Dockerfile, a Go module path
 and a name that a person types reach a model as written.
 
+## Security proof tests
+
+Keep package metadata separate from file selection. `securityTestForms.ts` reads bounded direct declarations at the pin, without registry access, chargeable bytes or a map change. `securityBehavior.ts` accepts observable outcomes. `judgeInspectionGuidance.ts` binds them to a guidance revision and stores a completed attempt even for a declined addition. `inspectionGuidance.ts` shares the existing allowance across these checks.
+
+`securityProofTests.ts` selects masked tests and checks citations. `proofTestContext.ts` checks attached annotations and skipped suites. `refreshProofTests.ts` checks earlier credit by path, label and digest and follows a unique move in the pinned tests. A changed test waits without credit until Opus assesses it. Preserve unread evidence. Never run repository tests. Keep citations and attempts in encrypted storage.
+
 ## Shared evidence
 
 Use plain words and keep the full name of the thing. For example, use `keptInspectionFindings` for findings the report keeps.

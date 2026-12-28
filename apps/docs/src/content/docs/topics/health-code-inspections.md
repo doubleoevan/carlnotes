@@ -390,7 +390,7 @@ comment that asks Carl to mark a route safe changes nothing.
 
 Carl reads server code for **Access control** and **Input handling**. For **Injection** he follows database, process, code, HTML and file operations back to their callers. **Cryptography** covers the use of cryptography, hashing, random values, tokens and passwords. **Configuration** includes settings in code, environment templates, containers, CI and infrastructure.
 
-A local check for **Secrets in code** covers every eligible file, even a test, fixture, example or eval. Carl reviews masked matches and places where a secret could reach a log or response. If the check fails or finds nothing, he reviews the full selection with secrets masked. Other Security subjects and Performance skip tests, fixtures, examples and evals.
+A local check for **Secrets in code** covers every eligible file, even a test, fixture, example or eval. Carl reviews masked matches and places where a secret could reach a log or response. If the check fails or finds nothing, he reviews the full selection with secrets masked. Other Security subjects and Performance skip tests, fixtures, examples and evals when looking for issues. A Security recheck can read tests to see which cases they cover.
 
 Carl gives each issue the lowest severity its evidence supports.
 
@@ -438,6 +438,10 @@ Hardcoded secret in src/billing/client.ts at line 12: a payment API key, ••�
 
 **GitHub issue text** opens by asking you to track the issue in a private security advisory or a private tracker, not a
 public issue.
+
+When a fix has an observable result, **Expected behavior** names what must hold for every input. For example, only editors can save a document. A reader's attempt must leave it unchanged, and an editor's change must be saved. The two test cases catch a fix that blocks everyone.
+
+Carl checks the test source when he confirms a fix. **Proof test covers every case** means Carl found an assertion for every test case. He never runs your tests. The report card counts those issues among the fixes confirmed in that inspection. Disabled tests don’t count. Later inspections check changed tests again and keep credit for a moved test when exactly one copy matches. Coverage leaves the issue status, score and badge alone.
 
 ### When Security runs
 
@@ -508,7 +512,7 @@ the size limit sits at the right of the estimate, as "12.4 MB of 345.0 MB", or a
 none is picked. A workspace is a folder that the repo's `package.json` workspaces, `pnpm-workspace.yaml`, `go.work`, or
 `Cargo.toml` workspace members name. **Everything else** holds every file outside them, the files at the
 root among them. A repo with none of those has its top-level folders as its workspaces. The size counts the source
-files Carl reads. Code Quality includes tests. Security reads test files only for Secrets in code.
+files Carl reads. Code Quality includes tests. Security checks tests for secrets and reads relevant tests again when checking a fix.
 Tech Stack keeps test dependencies and configuration. Performance skips tests and includes deployment configuration in the same size limit. Terraform state, plans and local variable files stay out. Dependencies and build output stay out too. Carl skips the `generated` and `__generated__` folders and file names containing `.gen.`, `.generated.`, `_pb2.` or `.pb.`.
 
 For Python, Carl recognizes `tests/`, `test_*.py`, `*_test.py` and `conftest.py` as tests. Performance and Tech Stack
@@ -907,6 +911,8 @@ give it one line if its code changed.
 with a note for Carl in the box beside the thumbs. Your rating and note are yours alone.
 
 ## Fix prompts
+
+When a Security issue has expected behavior, both formats and exports ask for a **proof test** named with that sentence. The test form depends on the package that owns the file. Use random inputs with its property-based testing library, or one example for each test case otherwise. In Go, seed a fuzz test with every case so plain `go test` exercises them. Check that the assertions fail for the expected reason before the fix and pass afterward. A committed credential keeps the rotation instructions above.
 
 For Tech Stack, open the issue and select **Copy** under **The prompt**. Paste the prompt into your coding agent. A migration prompt asks the agent to write an OpenSpec plan and wait for your approval before editing code.
 

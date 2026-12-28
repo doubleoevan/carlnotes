@@ -58,6 +58,7 @@ const RANKED_STATUSES: InspectionFindingStatus[] = ["reopened", "open"]
 // numbered page counted from 1, and the page size, fewer for read_inspection_findings's page that fits fewer
 type ReadInspectionFindingsOptions = InspectionFindingsFilter & {
 	includePackageChanges?: boolean
+	includeSecurityProof?: boolean
 	userId: string | null
 	// the page after a cursor or the numbered page, and its size
 	sort?: "rank" | "recent"
@@ -74,6 +75,7 @@ type ReadInspectionFindingsOptions = InspectionFindingsFilter & {
  */
 export async function readInspectionFindings({
 	includePackageChanges,
+	includeSecurityProof,
 	issueTypes,
 	topicId,
 	userId,
@@ -144,7 +146,9 @@ export async function readInspectionFindings({
 	const lastRow = findingRows.length > pageSize ? pageRows.at(-1) : undefined
 	return {
 		filterCounts,
-		findings: pageRows.map((findingRow) => toInspectionFinding(findingRow, findingContext)),
+		findings: pageRows.map((findingRow) =>
+			toInspectionFinding(findingRow, findingContext, includeSecurityProof ?? !!userId),
+		),
 		nextCursor: lastRow ? toJsonCursor({ ...toCursor(lastRow), scope: filterKey, sort }) : null,
 		findingCount: findingCountRow?.findingCount ?? 0,
 		counts: findingContext.counts,
@@ -236,7 +240,7 @@ export async function readInspectionFindingsById({
 	// each finding as the page read returns it. a dependency finding has the package change that the Issues table and a
 	// podcast chapter's popup show
 	return findingRows.map((findingRow) => {
-		const inspectionFinding = toInspectionFinding(findingRow, findingContext)
+		const inspectionFinding = toInspectionFinding(findingRow, findingContext, !!userId)
 		if (isStackHealthRow(findingRow)) {
 			inspectionFinding.packageChange = packageChanges.find(
 				(packageChange) => packageChange.inspectionFindingId === inspectionFinding.id,

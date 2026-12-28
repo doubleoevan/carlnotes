@@ -1,10 +1,16 @@
 // Request a model judgment for an earlier Inspection Finding at the pinned commit.
+
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import { inspectionFindingSeverities } from "@carlnotes/contracts/inspectionFindings"
 import { INSPECTION_KIND_NAMES } from "@carlnotes/contracts/inspections"
+import type { ExpectedBehavior } from "@carlnotes/contracts/securityProof"
 import { withFindingDecision } from "@carlnotes/models/inspectionDecisionModel"
 import { type BuiltPrompt, fetchPromptTemplate } from "@carlnotes/models/prompts/fetch"
-import { loadPerformanceControlsBlock, loadPromptFragment } from "@carlnotes/models/prompts/fragment"
+import {
+	loadPerformanceControlsBlock,
+	loadPromptFragment,
+	loadSecurityConductBlock,
+} from "@carlnotes/models/prompts/fragment"
 import { writePrompt } from "@carlnotes/models/prompts/write"
 import { reportError } from "@carlnotes/server/monitoring"
 import { z } from "zod"
@@ -17,6 +23,7 @@ import type { RecheckableInspectionFinding, RecheckInspectionFindingsOptions } f
 import { redactInspectionModelFiles } from "./redactInspectionModelFiles"
 import { sendSchemaLockedInspectionCall } from "./schemaLockedInspectionCall"
 import { findFileSecretValues, redactSecretValues } from "./secretValues"
+import { assertionOutput, assessProof, type ProofCandidate, proofCandidates } from "./securityProofTests"
 import { limitedSeverity } from "./verifyInspectionFinding"
 
 const recheckOutput = z.strictObject({
@@ -26,15 +33,21 @@ const recheckOutput = z.strictObject({
 	isOnHotPath: z.boolean(),
 })
 
+const securityOutput = recheckOutput.extend({ assertions: assertionOutput })
 type SendModelRecheckOptions = Pick<
 	RecheckInspectionFindingsOptions,
 	"inspectionKind" | "litellmApiKey" | "unchangedFiles" | "signal" | "checkpointStore" | "repository"
-> & { inspectionFinding: RecheckableInspectionFinding; snapshotEvidence: SnapshotEvidence }
+> & {
+	testProjects?: ReadonlySet<string>
+	inspectionFinding: RecheckableInspectionFinding
+	snapshotEvidence: SnapshotEvidence
+}
 
 /**
  * Requests a model judgment for a finding that local evidence could not resolve.
  */
 export async function sendModelRecheck({
+	testProjects,
 	checkpointStore,
 	inspectionKind,
 	inspectionFinding,
@@ -65,7 +78,18 @@ export async function sendModelRecheck({
 		inspectionKind,
 		unchangedFiles,
 	})
+	// Keep the candidate window independent of the production evidence.
+	const behavior = inspectionKind === "security" ? inspectionFinding.securityProof?.behavior : undefined
+	const candidates = behavior
+		? proofCandidates(
+				{ ...snapshotEvidence, snapshotFiles: safeFiles },
+				inspectionFinding.filePath,
+				behavior.expectedBehavior.sentence,
+				testProjects,
+			)
+		: []
 	const { prompt } = await buildInspectionFindingRecheckPrompt({
+		proof: behavior ? { expectedBehavior: behavior.expectedBehavior, candidates } : undefined,
 		inspectionKind,
 		finding: inspectionFinding,
 		symbolLines,
@@ -82,7 +106,7 @@ export async function sendModelRecheck({
 			inspectionKind,
 			litellmApiKey,
 			prompt,
-			outputSchema: recheckOutput,
+			outputSchema: behavior ? securityOutput : recheckOutput,
 			signal,
 		}),
 	)
@@ -136,6 +160,17 @@ export async function sendModelRecheck({
 		dollars,
 		decision,
 		result: toModelRecheckResult({
+			securityProof:
+				behavior && inspectionFinding.securityProof && recheckOutputFields.mechanismStatus === "absent"
+					? {
+							...inspectionFinding.securityProof,
+							behavior: assessProof(
+								behavior,
+								candidates,
+								assertionOutput.parse("assertions" in recheckOutputFields ? recheckOutputFields.assertions : null),
+							),
+						}
+					: undefined,
 			inspectionKind,
 			finding: inspectionFinding,
 			output: recheckOutputFields,
@@ -145,6 +180,7 @@ export async function sendModelRecheck({
 }
 
 function toModelRecheckResult({
+	securityProof,
 	inspectionKind,
 	finding: inspectionFinding,
 	output: modelRecheckOutput,
@@ -152,6 +188,7 @@ function toModelRecheckResult({
 }: {
 	inspectionKind: InspectionKind
 	finding: RecheckableInspectionFinding
+	securityProof?: RecheckableInspectionFinding["securityProof"]
 	output: z.infer<typeof recheckOutput>
 	symbolLines: SymbolLines
 }): InspectionRecheckResult | undefined {
@@ -162,6 +199,7 @@ function toModelRecheckResult({
 	const findingLines = { filePath: inspectionFinding.filePath, linesText: symbolLines.text }
 	return {
 		mechanismStatus: modelRecheckOutput.mechanismStatus,
+		...(securityProof ? { securityProof } : {}),
 		severity: limitedSeverity(inspectionKind, inspectionFinding.findingType, modelRecheckOutput.severity, findingLines),
 		isOnHotPath: modelRecheckOutput.isOnHotPath && (inspectionKind !== "security" || inspectionFinding.isOnHotPath),
 		isCut: symbolLines.isCut,
@@ -172,11 +210,13 @@ function toModelRecheckResult({
  * Builds a recheck's prompt, with the stored finding and the symbol's current lines fenced.
  */
 export async function buildInspectionFindingRecheckPrompt({
+	proof,
 	inspectionKind,
 	finding: inspectionFinding,
 	symbolLines,
 }: {
 	inspectionKind: InspectionKind
+	proof?: { expectedBehavior: ExpectedBehavior; candidates: ProofCandidate[]; proofOnly?: boolean }
 	finding: Pick<
 		RecheckableInspectionFinding,
 		"filePath" | "symbolName" | "findingType" | "mechanism" | "severity" | "isOnHotPath"
@@ -199,15 +239,34 @@ export async function buildInspectionFindingRecheckPrompt({
 		performanceControlsBlock,
 		performanceSeverityBlock,
 		recheckEvidenceBlock,
+		securityConductBlock,
 	] = await Promise.all([
 		fetchPromptTemplate(inspectionKind === "security" ? "inspection-security-recheck" : "inspection-finding-recheck"),
 		loadPromptFragment("inspection-hot-path"),
 		loadPerformanceControlsBlock(inspectionKind),
 		inspectionKind === "security" ? "" : loadPromptFragment("inspection-performance-severity"),
 		loadPromptFragment("inspection-recheck-evidence"),
+		loadSecurityConductBlock(inspectionKind),
 	])
-	const untrustedValues = { finding: findingText.join("\n"), symbolLines: symbolLines.text || "none" }
+	const untrustedValues = {
+		proofEvidence: JSON.stringify(
+			proof
+				? {
+						...proof,
+						candidates: proof.candidates.map(({ path, startLine, lines }, candidateIndex) => ({
+							candidateIndex,
+							path,
+							startLine,
+							lines: lines.map((text, index) => [startLine + index, text]),
+						})),
+					}
+				: null,
+		),
+		finding: findingText.join("\n"),
+		symbolLines: symbolLines.text || "none",
+	}
 	const prompt = writePrompt(template, untrustedValues, {
+		securityConductBlock,
 		inspectionHotPathBlock,
 		performanceControlsBlock,
 		performanceSeverityBlock,

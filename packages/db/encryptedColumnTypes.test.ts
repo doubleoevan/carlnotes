@@ -6,7 +6,7 @@ import { restoreConnectionPool, stubConnectionPool, toStoredJson, toStoredText }
 import { db } from "./index"
 import { chatAttachments, chatRoomAttachments, chatRoomSummaries } from "./schema/chat"
 import { packReadEvidence, unpackReadEvidence } from "./schema/columns"
-import { inspectionFieldNotes, inspections } from "./schema/inspections"
+import { inspectionFieldNotes, inspectionFindings, inspections } from "./schema/inspections"
 import { podcastEpisodes } from "./schema/podcast"
 import { attachments } from "./schema/topics"
 
@@ -141,4 +141,19 @@ test("chat room summaries and attachment columns require authenticated text even
 	} finally {
 		Bun.env.ENCRYPTION_KEYS = originalEncryptionKeys
 	}
+})
+
+test("Security proof attempts round-trip under the active key and legacy null stays null", async () => {
+	const securityProof = { digest: "private digest", promptVersion: 4 }
+	const sent = stubConnectionPool()
+	await db.update(inspectionFindings).set({ securityProof }).where(eq(inspectionFindings.id, "finding"))
+	const ciphertext = JSON.parse(String(sent[0]?.values[0]))
+	expect(ciphertext.startsWith("enc2:test:")).toBeTrue()
+	expect(ciphertext).not.toContain(securityProof.digest)
+	// Simulate an encrypted row beside a legacy finding.
+	stubConnectionPool(() => [[ciphertext], [null]])
+	expect(await db.select({ securityProof: inspectionFindings.securityProof }).from(inspectionFindings)).toEqual([
+		{ securityProof },
+		{ securityProof: null },
+	])
 })

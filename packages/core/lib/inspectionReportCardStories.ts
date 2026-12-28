@@ -131,7 +131,7 @@ const STORY_REPORT_CARDS = {
 	performance: STORY_REPORT_CARD,
 	quality: CODE_QUALITY_STORY_REPORT_CARD,
 	upgrades: TECH_STACK_STORY_REPORT_CARD,
-	security: toKindStoryReportCard("security"),
+	security: { ...toKindStoryReportCard("security"), fixedWithProofTestCount: 1 },
 }
 
 /** Pair the inspection story with its report and export scope. */

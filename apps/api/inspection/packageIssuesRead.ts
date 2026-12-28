@@ -152,7 +152,7 @@ export async function readPackageIssues({
 			repository: findingContext.repository,
 		},
 		inspectionPackageChanges,
-		findings: inspectionFindingRows.map((row) => toInspectionFinding(row, findingContext)),
+		findings: inspectionFindingRows.map((row) => toInspectionFinding(row, findingContext, false)),
 		findingCount: findingIssueCount + unlinkedIssueCount,
 		nextCursor: null,
 		counts: findingContext.counts,

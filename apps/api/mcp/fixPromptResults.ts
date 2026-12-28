@@ -1,6 +1,7 @@
 // read_fix_prompt's call: the read the web's Fix Prompt popup makes, which code assembles from the finding's stored
 // fields and which writes and charges nothing. the Fix Prompt is fenced with its backticks kept
 import {
+	type FixPrompt,
 	type FixPromptFormat,
 	toFixPromptCommitLine,
 	toFixPromptModelTableLines,
@@ -46,6 +47,7 @@ export async function callReadFixPrompt({ readOptions, format }: ReadFixPromptCa
 	].join("\n")
 	return toStatusResult(text, {
 		status: "ready",
+		...fencedProof(readResult.fixPrompt, (text) => fenceRepositoryText(text, crypto.randomUUID())),
 		...(selectedFormat?.rule && selectedFormat.sweep
 			? {
 					rule: fenceRepositoryText(selectedFormat.rule, crypto.randomUUID()),
@@ -59,4 +61,26 @@ export async function callReadFixPrompt({ readOptions, format }: ReadFixPromptCa
 		modelLines,
 		notice: REPOSITORY_TEXT_NOTICE,
 	})
+}
+
+// Fence nested prose in structured results as well as the assembled prompt.
+export function fencedProof(
+	{ expectedBehavior, testForm, proofTest }: Pick<FixPrompt, "expectedBehavior" | "testForm" | "proofTest">,
+	fence: (value: string) => string,
+): Pick<FixPrompt, "expectedBehavior" | "testForm" | "proofTest"> {
+	if (!expectedBehavior) {
+		return {}
+	}
+	return {
+		expectedBehavior: {
+			sentence: fence(expectedBehavior.sentence),
+			cases: expectedBehavior.cases.map((row) => ({
+				...row,
+				inputClass: fence(row.inputClass),
+				expectedResult: fence(row.expectedResult),
+			})),
+		},
+		testForm,
+		...(proofTest ? { proofTest } : {}),
+	}
 }

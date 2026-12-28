@@ -5,6 +5,7 @@ import { MODULE_SYMBOL_NAME } from "@carlnotes/contracts/inspectionFindings"
 import type { FixPromptShape } from "@carlnotes/contracts/inspections"
 import {
 	type AssembleFixPromptOptions,
+	proofSteps,
 	SHAPE_STEPS,
 	toAgentPromptFieldList,
 	toFixPromptFieldText,
@@ -58,9 +59,16 @@ export function assembleFixPromptExport({
 	const taskNoun = hasSharedInspectionFindings ? "action" : "issue"
 	const headingNoun = hasSharedInspectionFindings ? "Action" : "Issue"
 	const fixCountText = fixGroups.length === 1 ? `the ${taskNoun}` : `the ${fixGroups.length} ${taskNoun}s`
+	const hasProof = shape === "testFirst" && findings.some(({ finding }) => finding.expectedBehavior && finding.testForm)
+	const steps = hasProof
+		? proofSteps(
+				SHAPE_STEPS[shape],
+				findings.some(({ finding }) => !finding.expectedBehavior || !finding.testForm),
+			)
+		: SHAPE_STEPS[shape]
 	const opening = [
 		`Fix ${fixCountText} below that an inspection found, one at a time, in the order given. Keep a task list of ${fixCountText}, and work each one to the end in this one run. Take these steps for each ${taskNoun}, and if a step says to stop, go on to the next ${taskNoun}:`,
-		toStepList(SHAPE_STEPS[shape]),
+		toStepList(steps),
 	].join("\n")
 
 	// each fix group under its numbered heading, which names its first finding in place of the fields' Issue line, then

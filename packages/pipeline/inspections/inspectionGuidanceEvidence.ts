@@ -130,6 +130,7 @@ export type InspectionGuidanceInput = Pick<
 	| "mechanism"
 	| "qualityEvidence"
 	| "fixGuidance"
+	| "securityProof"
 	| "evidenceDigest"
 >
 

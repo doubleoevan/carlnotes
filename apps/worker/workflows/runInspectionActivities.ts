@@ -237,6 +237,8 @@ export async function recheckInspectionFindingsActivity({
 
 	// the rechecks, heartbeating between calls
 	const recheckOptions = {
+		readProofMetadata: async (paths: string[]) =>
+			(await inspectionRepositoryReader(pinned.topicId)).readFiles(pinned.repository, pinned.commitSha, paths),
 		pinnedInspection: pinned,
 		repository: pinned.repository,
 		inspectionKind: pinned.inspectionKind,
@@ -334,6 +336,7 @@ async function compareInspectionFindingsOnce({
 			checkpoint.pass.unfinishedSubjects ??
 			(checkpoint.pass.ending?.status === "finished" ? [] : [...performanceControlSubjects]),
 		recheckResults: checkpoint.rechecks?.results ?? {},
+		securityProofUpdates: checkpoint.securityProofUpdates,
 		snapshotFiles,
 		treePaths: new Set(treeEntries.map((treeEntry) => treeEntry.path)),
 	})
