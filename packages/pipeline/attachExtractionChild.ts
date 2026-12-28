@@ -2,6 +2,7 @@
 // file under a memory watchdog, and replies with what a chat or a Topic keeps of the file's text
 import { toBaseContentType, XLSX_TYPE } from "@carlnotes/contracts/attachmentTypes"
 import { CHAT_ATTACHMENT_TEXT_CHARS, clipAttachmentText } from "@carlnotes/contracts/chat"
+import { endWithParentOnly } from "@carlnotes/server/childProcessRequest"
 import { AttachmentValidationError, isTableFileType } from "./attachContentType"
 import {
 	type AttachmentExtractionReply,
@@ -20,7 +21,7 @@ process.on("message", async (request: AttachmentExtractionRequest) => {
 })
 
 // a process whose starter is gone has nobody to reply to
-process.on("disconnect", () => process.exit(0))
+endWithParentOnly()
 
 // tell the process that started this one that its request can be sent
 sendReply({ status: "ready" })

@@ -92,7 +92,8 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   listening and waits for the requests in progress and the background work they started (`backgroundWork.ts`: a link's
   page screen, a report's email, and the edge purge retries they deferred) up to `API_DRAIN_LIMIT_MS` (120 seconds)
   before it closes them, and telemetry, analytics, and monitoring flush before the pool closes, for up to 10 seconds.
-  `drain.test.ts` starts `drainTestServer.ts` as a process of its own, because a drain is once for a process. After
+  A repeated SIGTERM changes nothing. `drain.test.ts` starts `drainTestServer.ts` as a process of its own, because a
+  drain is once for a process. After
   them, `appVersionGate.ts` runs on every `/api` path ahead of the session lookup: a request whose platform header is
   `ios` or `android` and whose app version is below that platform's minimum is rejected with 426 and the minimum and the
   store url, and every other request passes. The minimums live in `mobileMinimumVersions.ts`: one row per platform in
@@ -528,7 +529,8 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   `chat/roomPosts.ts` is the one chat room post the room routes and `post_to_team_room` share: the Terms, the room's
   access, moderation, and the post. `chat/roomReads.ts` is the one page of a room's messages both read.
 - `mcp/` — the mcp server on `@modelcontextprotocol/server`: `server.ts` (the `/mcp` and `/mcp/t/:topicId` routes and
-  the web-standard transport), `origins.ts` (exact Origin validation on both transports, before caller resolution and
+  the web-standard transport. A request that is not a POST gets 405, so no client holds an idle event stream that a
+  drain would wait for), `origins.ts` (exact Origin validation on both transports, before caller resolution and
   limits in `index.ts`, allowing an absent header, production, and the configured app origin), `tools.ts` (the reads,
   the site search, and the per-user writes it registers, with their schemas and annotations), `feedbackTools.ts`
   (`rate_finding`, `read_finding_rating_note`, `bookmark_finding`, `send_finding_feedback`, and `follow_topic`),

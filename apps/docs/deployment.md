@@ -843,7 +843,10 @@ filled in by hand.
    needs a grace period of 150 seconds, which also covers the flush's 10 seconds. A drain ends as soon as its last
    request does, so a quiet replica stops in seconds. A chat reply that streams past the limit is cut. To let a longer
    reply finish across a deploy, raise the service's grace period and `API_DRAIN_LIMIT_MS` together, and to stop sooner,
-   lower both. Record each value in the Services table below.
+   lower both. Record each value in the Services table below. One stop can send a server several SIGTERMs, because a
+   container's runtime can signal every process and `doppler run` forwards its own copy. Each server acts on the first
+   and logs the others. After a deploy, an old copy's log ends with `draining: done` or with its Workers' `STOPPED`, and
+   exit code 255 means that the stop killed it.
 7. **Give the film service its two slots and its autoscaling.** **Owner:** in Northflank, on `temporal-films`: set
    `TOPIC_VIDEO_CONCURRENCY=2` in the service's own environment, raise its disk from 2 GB to 4 GB, and turn on
    autoscaling from 1 to 4 replicas on the custom metric `carlnotes_film_demand` at a target of 2, read from

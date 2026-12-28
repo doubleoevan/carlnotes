@@ -1,7 +1,7 @@
 // podcast episode film activities: the row written once a render is queued, the render, the rebuild, and the failure
 // mark. they run in the worker process, not the sandbox. the render and the rebuild heartbeat on an interval and stop
-// once Temporal cancels the attempt. the activity names must not change, because a workflow under way replays them by
-// name
+// once Temporal cancels the attempt, and the render stops with its worker too. the activity names must not change,
+// because a workflow under way replays them by name
 
 import { WORKER_SHUTDOWN_FAILURE_TYPE } from "@carlnotes/contracts/scanFailure"
 import { TOPIC_VIDEO_BACKFILL_TASK_QUEUE, type TopicVideoRenderVersion } from "@carlnotes/contracts/topicVideoWork"
@@ -14,6 +14,7 @@ import {
 import { isPodcastEpisodePublished, saveQueuedTopicVideoRendering } from "@carlnotes/pipeline/topicVideo/topicVideoRows"
 import { ApplicationFailure, Context } from "@temporalio/activity"
 import { runWithHeartbeat } from "../activityHeartbeat"
+import { workerStopSignal } from "../temporalWorkers"
 
 /**
  * Writes a film's row as rendering once its render is queued, so the film shows as rendering while it waits for a film
@@ -35,10 +36,10 @@ export type RenderTopicVideoActivityInput = {
 }
 
 /**
- * Renders a podcast episode's film, heartbeating every 30 seconds, and stops the render once the attempt is cancelled
- * or its podcast episode is removed. A later attempt of a version 4 render, and a render started again, reuse what an
- * earlier run stored. An attempt that the worker's shutdown cut short fails with the worker shutdown type and its
- * attempt number, if its workflow schedules it again.
+ * Renders a podcast episode's film, heartbeating every 30 seconds, and stops the render once the attempt is cancelled,
+ * its worker is told to stop, or its podcast episode is removed. A later attempt of a version 4 render, and a render
+ * started again, reuse what an earlier run stored. An attempt that the worker's shutdown cut short fails with the
+ * worker shutdown type and its attempt number, if its workflow schedules it again.
  */
 export async function renderTopicPodcastEpisodeVideoActivity({
 	podcastEpisodeId,
@@ -61,11 +62,12 @@ export async function renderTopicPodcastEpisodeVideoActivity({
 		}
 	}
 
-	// render under a signal that aborts once Temporal cancels the attempt or the podcast episode is removed
+	// render under a signal that aborts once Temporal cancels the attempt, the worker is told to stop, or the podcast
+	// episode is removed
 	try {
 		return await runWithHeartbeat(
 			(cancellationSignal) => {
-				const signal = AbortSignal.any([cancellationSignal, removal.signal])
+				const signal = AbortSignal.any([cancellationSignal, workerStopSignal(), removal.signal])
 				return renderTopicVideo({
 					podcastEpisodeId,
 					isPlatformBilled,
@@ -79,7 +81,8 @@ export async function renderTopicPodcastEpisodeVideoActivity({
 		)
 	} catch (error) {
 		// a shutdown is no fault of the render, so the workflow schedules the render again and counts no attempt for it
-		if (isShutdownRescheduled && activityContext.cancellationDetails?.workerShutdown) {
+		const isWorkerStopping = workerStopSignal().aborted || activityContext.cancellationDetails?.workerShutdown
+		if (isShutdownRescheduled && isWorkerStopping) {
 			throw ApplicationFailure.create({
 				message: "the worker shut down during the render",
 				type: WORKER_SHUTDOWN_FAILURE_TYPE,

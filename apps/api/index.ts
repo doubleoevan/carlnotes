@@ -31,7 +31,7 @@ import { FRAME_SOURCE_DIRECTIVE, toContentSecurityPolicy } from "./contentSecuri
 import type { AppEnv } from "./currentUser"
 import { documentsRoute } from "./documents"
 import { documentVisits, redirectClickIdUrl, toSameSitePath } from "./documentVisits"
-import { drain, isDraining, readDrainSettings, rememberListeningServer } from "./drain"
+import { drainOnStopSignal, isDraining, rememberListeningServer } from "./drain"
 import {
 	IMMUTABLE_CACHE_CONTROL,
 	NO_STORE_CACHE_CONTROL,
@@ -359,10 +359,7 @@ async function flushProcess(): Promise<void> {
 if (import.meta.main) {
 	// Report the replica's gauges each minute and drain requests and background work on deploy.
 	startRuntimeGauges({ processName, readPoolGauges, readExtraGauges: readApiExtraGauges })
-	process.once("SIGTERM", () => {
-		const drainOptions = { ...readDrainSettings(), waitForBackgroundWork }
-		void drain({ ...drainOptions, flush: flushProcess }).finally(() => process.exit(0))
-	})
+	drainOnStopSignal({ waitForBackgroundWork, flush: flushProcess })
 }
 
 // the server Bun passes with each request, as far as the entry reads it

@@ -13,7 +13,8 @@ import {
 } from "./workerDemand"
 import type { WorkerQueueGroup } from "./workerQueueGroup"
 
-// put the port setting and the spies back after each test
+// put the port setting and the spies back after each test. the tests' ports are below 32768, because Linux gives the
+// ports from there up to outgoing connections, and one of those can already have a test's port
 const restoreEnvSettings = saveEnvSettings(["WORKER_METRICS_PORT"])
 afterEach(() => {
 	restoreEnvSettings()
@@ -100,7 +101,7 @@ test("an inspection replica serves inspection demand alone, and a main worker se
 
 test("the gauges are served at /metrics, and a queue that cannot be read gives the scrape no number", async () => {
 	// a film replica on a port of its own, whose queue read fails on the second scrape
-	Bun.env.WORKER_METRICS_PORT = "39464"
+	Bun.env.WORKER_METRICS_PORT = "19464"
 	spyOn(console, "error").mockImplementation(() => {})
 	let isQueueReadable = true
 	const stopServing = serveDemandGauges(
@@ -119,14 +120,14 @@ test("the gauges are served at /metrics, and a queue that cannot be read gives t
 
 	// the scrape reads the gauge, any other path is not found, and a failed read is a 503
 	try {
-		const scrape = await fetch("http://localhost:39464/metrics")
+		const scrape = await fetch("http://localhost:19464/metrics")
 		expect(scrape.headers.get("content-type")).toStartWith("text/plain")
 		expect(await scrape.text()).toContain("carlnotes_film_demand 1\n")
-		expect((await fetch("http://localhost:39464/")).status).toBe(404)
+		expect((await fetch("http://localhost:19464/")).status).toBe(404)
 
 		// Temporal goes away
 		isQueueReadable = false
-		expect((await fetch("http://localhost:39464/metrics")).status).toBe(503)
+		expect((await fetch("http://localhost:19464/metrics")).status).toBe(503)
 	} finally {
 		stopServing()
 	}
@@ -134,7 +135,7 @@ test("the gauges are served at /metrics, and a queue that cannot be read gives t
 
 test("scrapes within the cache time share one read of Temporal", async () => {
 	// a main replica on a port of its own that counts its queue reads
-	Bun.env.WORKER_METRICS_PORT = "39465"
+	Bun.env.WORKER_METRICS_PORT = "19465"
 	let queueReadCount = 0
 	const stopServing = serveDemandGauges({
 		queueGroup: "main",
@@ -147,7 +148,7 @@ test("scrapes within the cache time share one read of Temporal", async () => {
 
 	// three scrapes at once read each scan queue once
 	try {
-		const scrapes = await Promise.all([1, 2, 3].map(() => fetch("http://localhost:39465/metrics")))
+		const scrapes = await Promise.all([1, 2, 3].map(() => fetch("http://localhost:19465/metrics")))
 		expect(scrapes.map((scrape) => scrape.status)).toEqual([200, 200, 200])
 		expect(queueReadCount).toBe(2)
 	} finally {
@@ -163,14 +164,14 @@ test("an inspection replica serves its hash and commit, and a main worker answer
 		backlogCount: 0,
 		oldestBacklogAgeMs: null,
 	})
-	Bun.env.WORKER_METRICS_PORT = "39466"
+	Bun.env.WORKER_METRICS_PORT = "19466"
 	const stopInspectionServer = serveDemandGauges({
 		queueGroup: "inspections",
 		readInFlightCount: () => 0,
 		readTaskQueue: readIdleTaskQueue,
 		inspectionWorkerVersion: { hash: "a1b2", commit: "c3d4" },
 	})
-	Bun.env.WORKER_METRICS_PORT = "39467"
+	Bun.env.WORKER_METRICS_PORT = "19467"
 	const stopMainServer = serveDemandGauges({
 		queueGroup: "main",
 		readInFlightCount: () => 0,
@@ -179,9 +180,9 @@ test("an inspection replica serves its hash and commit, and a main worker answer
 
 	// the inspection replica serves both, and the main replica has no hash to serve
 	try {
-		const hashResponse = await fetch(`http://localhost:39466${INSPECTION_WORKER_HASH_PATH}`)
+		const hashResponse = await fetch(`http://localhost:19466${INSPECTION_WORKER_HASH_PATH}`)
 		expect(await hashResponse.json()).toEqual({ hash: "a1b2", commit: "c3d4" })
-		expect((await fetch(`http://localhost:39467${INSPECTION_WORKER_HASH_PATH}`)).status).toBe(404)
+		expect((await fetch(`http://localhost:19467${INSPECTION_WORKER_HASH_PATH}`)).status).toBe(404)
 	} finally {
 		// both servers stopped
 		stopInspectionServer()
@@ -191,7 +192,7 @@ test("an inspection replica serves its hash and commit, and a main worker answer
 
 // two workers on one machine, as in development, cannot both take the port
 test("a port that is already taken is reported, and the worker runs on without its gauges", () => {
-	Bun.env.WORKER_METRICS_PORT = "39465"
+	Bun.env.WORKER_METRICS_PORT = "19465"
 	spyOn(console, "error").mockImplementation(() => {})
 	const reportErrorSpy = spyOn(monitoring, "reportError").mockImplementation(() => {})
 	const readDemandGaugesOptions = { queueGroup: "main" as const, readInFlightCount: () => 0 }

@@ -1,6 +1,6 @@
 // the tool call tracker reports each call's outcome: ok, rejected for a result flagged as an error, and failed for a
-// thrown error whose text stays out of the result, the mcp route rejects a batch, and the client name route reads a
-// client id that is a url
+// thrown error whose text stays out of the result, the mcp route rejects a batch and opens no event stream, and the
+// client name route reads a client id that is a url
 import { expect, spyOn, test } from "bun:test"
 import * as analytics from "@carlnotes/server/analytics"
 import * as monitoring from "@carlnotes/server/monitoring"
@@ -76,6 +76,12 @@ test("a request holding a JSON-RPC batch is rejected before any tool runs", asyn
 	})
 	expect(response.status).toBe(400)
 	expect(await response.json()).toMatchObject({ jsonrpc: "2.0", id: null, error: { code: -32600 } })
+})
+
+test.each(["/mcp", "/mcp/t/topic-1"])("a GET on %s opens no event stream", async (path) => {
+	const response = await mcpRoute.request(path, { headers: { accept: "text/event-stream" } })
+	expect([response.status, response.headers.get("allow")]).toEqual([405, "POST"])
+	expect(await response.json()).toMatchObject({ jsonrpc: "2.0", id: null, error: { code: -32000 } })
 })
 
 test("the client name route reads an encoded url client id whole", async () => {

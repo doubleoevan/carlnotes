@@ -191,7 +191,6 @@ async function readArchiveInChildProcess(
 			stdin: archiveStream,
 			env: toChildProcessEnvironment(temporaryFolder, []),
 			timeLimitMs: SNAPSHOT_TIME_LIMIT_MS,
-			killSignal: "SIGKILL",
 			readOutput: (childOutput) => {
 				filesRead = keepSelectedFiles({ output: childOutput, filePaths, files })
 			},

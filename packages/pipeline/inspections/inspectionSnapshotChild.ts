@@ -1,5 +1,6 @@
 // the child process that reads the repository archive of one request from its standard input under a memory watchdog.
 // the child writes each complete file to its standard output as the file is read and holds one file at a time
+import { endWithParentOnly } from "@carlnotes/server/childProcessRequest"
 import { startMemoryCollection, startMemoryWatchdog } from "../childProcessMemory"
 import { ArchiveTooLargeError, readArchiveFiles } from "./inspectionArchive"
 import type { SnapshotArchiveReply, SnapshotArchiveRequest } from "./prepareInspectionSnapshot"
@@ -11,7 +12,7 @@ process.on("message", async (request: SnapshotArchiveRequest) => {
 })
 
 // a process whose starter is gone has nobody to reply to
-process.on("disconnect", () => process.exit(0))
+endWithParentOnly()
 
 // tell the process that started this one that its request can be sent
 sendReply({ status: "ready" })

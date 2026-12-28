@@ -1,7 +1,11 @@
 // the static checks' child process. one Bun child reads the pinned files from its standard input one at a time
 // and returns its checks' result. the child has no checkout or project configuration and runs no repository code
 import { tmpdir } from "node:os"
-import { runChildProcessRequest, toChildProcessEnvironment } from "@carlnotes/server/childProcessRequest"
+import {
+	endWithParentOnly,
+	runChildProcessRequest,
+	toChildProcessEnvironment,
+} from "@carlnotes/server/childProcessRequest"
 import { createMemoryCollection } from "@carlnotes/server/memoryCollection"
 import { startMemoryWatchdog } from "../childProcessMemory"
 import { readSnapshotStream, type SnapshotFile, toSnapshotStream } from "./snapshotStream"
@@ -47,7 +51,6 @@ export function readStaticChecksInChildProcess<Result, Request>({
 		stdin: toSnapshotStream(files),
 		env: toChildProcessEnvironment(tmpdir(), []),
 		timeLimitMs: READER_TIME_LIMIT_MS,
-		killSignal: "SIGKILL",
 		toResult: (readerResult: Result) => readerResult,
 		toTimeLimitError: () => new Error(`${readerName} reader timed out`),
 		toExitError: () => new Error(`${readerName} reader stopped`),
@@ -84,7 +87,7 @@ export function serveStaticChecksInChildProcess<Result, Request>(
 	})
 
 	// end with the parent
-	process.on("disconnect", () => process.exit(0))
+	endWithParentOnly()
 	process.send?.({ status: "ready" })
 }
 

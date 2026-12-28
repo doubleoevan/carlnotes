@@ -11,7 +11,7 @@ import { runWithRetries } from "@carlnotes/server/retry"
 import { startRuntimeGauges } from "@carlnotes/server/runtimeGauges"
 import { NativeConnection, type Worker } from "@temporalio/worker"
 import { readInspectionWorkerHash } from "./inspectionWorkerHash"
-import { type CreateWorkerOptions, createWorker, readTopicVideoStartup } from "./temporalWorkers"
+import { type CreateWorkerOptions, createWorker, listenForStopSignals, readTopicVideoStartup } from "./temporalWorkers"
 import { type InspectionWorkerVersion, serveDemandGauges } from "./workerDemand"
 import { readWorkerExtraGauges } from "./workerGauges"
 import { readWorkerQueueGroup, type WorkerQueueGroup } from "./workerQueueGroup"
@@ -97,7 +97,8 @@ async function run(): Promise<void> {
 		startTopicVideoBackfill()
 	}
 
-	// run every worker until the first one stops
+	// run every worker until the first one stops, and let a stop signal that arrives again change nothing
+	listenForStopSignals()
 	const runningWorkers = workers.map((worker) => worker.run())
 	try {
 		await Promise.race(runningWorkers)

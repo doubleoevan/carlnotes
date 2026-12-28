@@ -162,6 +162,31 @@ export function createWorker(
 	})
 }
 
+// aborts at this process's first SIGTERM
+const workerStop = new AbortController()
+
+/**
+ * Returns the signal that aborts once this process is told to stop, for an activity that cannot finish then. A
+ * container's runtime can send SIGTERM to every process, which ends the ffmpeg and the browser of a film's render.
+ */
+export function workerStopSignal(): AbortSignal {
+	return workerStop.signal
+}
+
+/**
+ * Aborts workerStopSignal at the first SIGTERM, and keeps a repeated one from ending the process while its activities
+ * finish. The SDK shuts the Workers down at the first one and then stops listening. The signal arrives again if it
+ * reaches every process, because `doppler run` forwards its own copy, and a SIGTERM that nothing listens for ends the
+ * process at once. Call it once the Workers exist: before that nothing shuts them down, so a stop has to end the
+ * process.
+ */
+export function listenForStopSignals(): void {
+	process.on("SIGTERM", () => {
+		console.info("temporal worker: got SIGTERM and is stopping")
+		workerStop.abort(new Error("the worker is stopping"))
+	})
+}
+
 // what a replica starts for films: whether a Worker polls the film queue, and whether the film backfill starts, with a
 // Worker on the backfill's own queue
 type TopicVideoStartup = {

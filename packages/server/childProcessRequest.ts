@@ -1,6 +1,6 @@
 // one request sent to a Bun child process of its own, which says it is ready, replies once, and is stopped. the child
-// process's script sends { status: "ready" } over ipc, then reads the request and sends its reply. a large request can
-// be sent in parts, each part in a message of its own after the request
+// process's script calls endWithParentOnly and sends { status: "ready" } over ipc, then reads the request and sends its
+// reply. a large request can be sent in parts, each part in a message of its own after the request
 
 // the reply that a child process sends before its request
 type ReadyReply = { status: "ready" }
@@ -8,14 +8,13 @@ type ReadyReply = { status: "ready" }
 // a child process's script, what it is sent, and the limits and errors of its run
 type RunChildProcessRequestOptions<Request, Reply, Result> = {
 	// the script, its request, the parts that follow the request if any, the bytes its standard input reads if any, its
-	// environment, how long it may run, and the signal that stops it
+	// environment, and how long it may run
 	scriptPath: string
 	request: Request
 	requestParts?: Iterable<unknown>
 	stdin?: ReadableStream<Uint8Array>
 	env: Record<string, string>
 	timeLimitMs: number
-	killSignal?: NodeJS.Signals
 
 	// what a reply settles with, the errors of the time limit and the exit, and a step after the spawn
 	toResult: (reply: Reply) => Result
@@ -54,7 +53,7 @@ export function runChildProcessRequest<Request, Reply, Result>(
 			isSettled = true
 			clearTimeout(timeLimitTimer)
 			runOptions.beforeStop?.(childProcess)
-			childProcess.kill(runOptions.killSignal)
+			childProcess.kill("SIGKILL")
 			settlePromise()
 		}
 
@@ -121,6 +120,15 @@ export function runChildProcessRequest<Request, Reply, Result>(
 			settle(() => reject(toExitError({ exitCode, signalCode: childProcess.signalCode }))),
 		)
 	})
+}
+
+/**
+ * Makes this child process end with its parent and at no SIGTERM. A container's runtime can send its stop signal to
+ * every process, and the parent, which finishes its work first, still waits for this process's reply.
+ */
+export function endWithParentOnly(): void {
+	process.on("disconnect", () => process.exit(0))
+	process.on("SIGTERM", () => {})
 }
 
 // whether a child process's message says it is ready for its request

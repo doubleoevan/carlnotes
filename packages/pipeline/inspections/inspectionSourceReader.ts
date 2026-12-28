@@ -216,7 +216,6 @@ async function readBatchStream(
 			stdin: toSnapshotStream(new Map([...streamFiles, ...declarationFiles]), toRequestLine(readerRequest)),
 			env: toChildProcessEnvironment(tmpdir(), []),
 			timeLimitMs,
-			killSignal: "SIGKILL",
 			silent: true,
 			separateProcessGroup: true,
 			beforeStop,

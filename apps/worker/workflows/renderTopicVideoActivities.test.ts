@@ -1,6 +1,6 @@
 // film activity tests, with the render and the rebuild stubbed: each heartbeats every 30 seconds while it runs, clears
 // that interval once it ends or fails, and passes the attempt's cancellation signal down. a render also stops once its
-// podcast episode is removed, and says so if the worker's shutdown cut its attempt short
+// podcast episode is removed or its worker is told to stop, and says so if the worker's shutdown cut its attempt short
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
 import * as topicVideoRebuilds from "@carlnotes/pipeline/topicVideo/rebuildTopicVideo"
 import * as topicVideoRenders from "@carlnotes/pipeline/topicVideo/renderTopicVideo"
@@ -9,6 +9,7 @@ import * as topicVideoRows from "@carlnotes/pipeline/topicVideo/topicVideoRows"
 import type { ApplicationFailure } from "@temporalio/activity"
 import { MockActivityEnvironment } from "@temporalio/testing"
 import { DefaultLogger } from "@temporalio/worker"
+import * as temporalWorkers from "../temporalWorkers"
 import {
 	markTopicPodcastEpisodeVideoFailedActivity,
 	rebuildTopicPodcastEpisodeVideoActivity,
@@ -89,39 +90,52 @@ test("a render whose podcast episode was removed stops at its next heartbeat", a
 	expect(isPublishedSpy).toHaveBeenCalledWith("episode-1")
 })
 
-// a deploy shuts the worker down in the middle of a render that runs for many minutes
-test("an attempt that the worker's shutdown cut short fails with the shutdown type and its attempt number", async () => {
-	// a render that the shutdown's cancellation stops, as an aborted encode does
-	const activityEnvironment = new MockActivityEnvironment({ attempt: 2 }, { logger: new DefaultLogger("ERROR") })
-	spyOn(topicVideoRenders, "renderTopicVideo").mockImplementation(async ({ signal }) => {
-		activityEnvironment.cancel("WORKER_SHUTDOWN", { workerShutdown: true } as Parameters<
-			typeof activityEnvironment.cancel
-		>[1])
-		signal?.throwIfAborted()
-		return { outcome: "skipped", reason: "ready" }
-	})
+// a deploy shuts the worker down in the middle of a render that runs for many minutes. the worker's stop signal comes
+// first, and Temporal's cancellation at the end of the shutdown grace
+test.each(["the worker's stop signal", "Temporal's cancellation"])(
+	"an attempt that %s cut short fails with the shutdown type and its attempt number",
+	async (shutdown) => {
+		// a render that the shutdown stops, as an aborted encode does
+		const activityEnvironment = new MockActivityEnvironment({ attempt: 2 }, { logger: new DefaultLogger("ERROR") })
+		const workerStop = new AbortController()
+		spyOn(temporalWorkers, "workerStopSignal").mockReturnValue(workerStop.signal)
+		spyOn(topicVideoRenders, "renderTopicVideo").mockImplementation(async ({ signal }) => {
+			// shut the worker down in the way that this case names
+			if (shutdown === "the worker's stop signal") {
+				workerStop.abort()
+			} else {
+				activityEnvironment.cancel("WORKER_SHUTDOWN", { workerShutdown: true } as Parameters<
+					typeof activityEnvironment.cancel
+				>[1])
+			}
 
-	// a workflow that schedules the render again gets a failure that Temporal does not retry, with the attempt it was
-	const runRender = (isShutdownRescheduled: boolean): Promise<ApplicationFailure> =>
-		activityEnvironment
-			.run(renderTopicPodcastEpisodeVideoActivity, { podcastEpisodeId: "episode-1", isShutdownRescheduled })
-			.then(
-				() => {
-					throw new Error("the render did not fail")
-				},
-				(error: ApplicationFailure) => error,
-			)
-	const shutdownFailure = await runRender(true)
-	expect([shutdownFailure.type, shutdownFailure.nonRetryable, shutdownFailure.details]).toEqual([
-		"WorkerShutdown",
-		true,
-		[2],
-	])
+			// the render stops because its signal has aborted
+			signal?.throwIfAborted()
+			return { outcome: "skipped", reason: "ready" }
+		})
 
-	// a render from before the workflow scheduled it again keeps its cancellation, which Temporal counts and retries
-	const cancellation = await runRender(false)
-	expect(cancellation.type).not.toBe("WorkerShutdown")
-})
+		// a workflow that schedules the render again gets a failure that Temporal does not retry, with the attempt it was
+		const runRender = (isShutdownRescheduled: boolean): Promise<ApplicationFailure> =>
+			activityEnvironment
+				.run(renderTopicPodcastEpisodeVideoActivity, { podcastEpisodeId: "episode-1", isShutdownRescheduled })
+				.then(
+					() => {
+						throw new Error("the render did not fail")
+					},
+					(error: ApplicationFailure) => error,
+				)
+		const shutdownFailure = await runRender(true)
+		expect([shutdownFailure.type, shutdownFailure.nonRetryable, shutdownFailure.details]).toEqual([
+			"WorkerShutdown",
+			true,
+			[2],
+		])
+
+		// a render from before the workflow scheduled it again keeps its cancellation, which Temporal counts and retries
+		const cancellation = await runRender(false)
+		expect(cancellation.type).not.toBe("WorkerShutdown")
+	},
+)
 
 test("a rebuild that fails clears its heartbeat interval", async () => {
 	// a rebuild that throws, and the signal it was given

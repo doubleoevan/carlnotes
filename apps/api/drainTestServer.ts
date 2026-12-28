@@ -1,9 +1,8 @@
 // a small server that drains as the api's entry does, which drain.test.ts starts as a process of its own: the
-// readiness check, a slow route, an event stream, and the SIGTERM handler, with background work and a flush that each
-// print a line
+// readiness check, a slow route, and an event stream, with background work and a flush that each print a line
 import { Hono } from "hono"
 import { streamSSE } from "hono/streaming"
-import { drain, endStreamOnDrain, isDraining, readDrainSettings, rememberListeningServer } from "./drain"
+import { drainOnStopSignal, endStreamOnDrain, isDraining, rememberListeningServer } from "./drain"
 
 // the background work the requests started
 const backgroundWork = new Set<Promise<void>>()
@@ -37,10 +36,9 @@ const server = new Hono()
 	)
 
 // drain on SIGTERM as the api's entry does, waiting for the background work the requests started, then exit
-process.once("SIGTERM", () => {
-	const waitForBackgroundWork = (): Promise<unknown> => Promise.all(backgroundWork)
-	const flush = async (): Promise<void> => console.log("flushed")
-	void drain({ ...readDrainSettings(), waitForBackgroundWork, flush }).finally(() => process.exit(0))
+drainOnStopSignal({
+	waitForBackgroundWork: () => Promise.all(backgroundWork),
+	flush: async () => console.log("flushed"),
 })
 
 // the server Bun passes with each request, as far as the drain reads it

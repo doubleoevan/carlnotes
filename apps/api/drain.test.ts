@@ -1,6 +1,6 @@
 // the drain in a process of its own, because a drain is once for a process: at SIGTERM readiness fails, a request in
-// flight finishes, an event stream ends so its client reconnects, the flush runs, and the process exits. a request
-// still in progress at the drain limit is closed
+// flight finishes, an event stream ends so its client reconnects, the flush runs, and the process exits. a repeated
+// SIGTERM changes none of that, and a request still in progress at the drain limit is closed
 import { afterEach, expect, test } from "bun:test"
 
 // the server processes the tests started, each stopped after its test
@@ -85,6 +85,24 @@ test("at SIGTERM readiness fails, a request in progress and background work fini
 	expect(output.indexOf("background work done")).toBeLessThan(output.indexOf("flushed"))
 	expect(output.indexOf("flushed")).toBeLessThan(output.indexOf("draining: done"))
 	expect(await fetch(`${origin}/ready`).catch(() => "refused")).toBe("refused")
+}, 20_000)
+
+test("a repeated SIGTERM neither ends the drain nor cuts the request in progress", async () => {
+	// a request of 600 ms, and a second stop signal once the drain has started
+	const { serverProcess, origin } = await startDrainTestServer({ routingGraceMs: 100, drainLimitMs: 10_000 })
+	const whenSlowResponse = fetch(`${origin}/slow?ms=600`)
+	await Bun.sleep(100)
+	serverProcess.kill("SIGTERM")
+	await Bun.sleep(50)
+	serverProcess.kill("SIGTERM")
+
+	// the request finishes, and the process still waits for its background work, flushes, and exits cleanly
+	const slowResponse = await whenSlowResponse
+	expect([slowResponse.status, await slowResponse.text()]).toEqual([200, "finished"])
+	expect(await serverProcess.exited).toBe(0)
+	const output = await new Response(serverProcess.stdout).text()
+	expect(output).toContain("background work done")
+	expect(output).toContain("draining: done")
 }, 20_000)
 
 test("a request still in progress at the drain limit is closed, and the process still flushes and exits", async () => {

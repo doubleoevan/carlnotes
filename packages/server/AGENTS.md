@@ -88,8 +88,10 @@ documents and the worker's docs embed read, and `sourceFileTestFixtures.ts` list
 for the tests that scan them.
 
 `childProcessRequest.ts` sends one request to a Bun child process of its own and stops it once it replies, passes its
-time limit, or exits: `runChildProcessRequest` runs the attachment extraction and the card element draw in the
-pipeline. A caller can pass `requestParts`, which follow the request as messages of their own.
+time limit, or exits: `runChildProcessRequest` runs the attachment extraction, the card element draw, and an
+Inspection's readers in the pipeline. A caller can pass `requestParts`, which follow the request as messages of their
+own. Each child's script calls `endWithParentOnly`: it exits once its parent is gone, and a SIGTERM that a container's
+runtime sends to every process leaves it to reply. The parent stops it with SIGKILL.
 `toChildProcessEnvironment` builds a child process's environment from its temporary folder and the settings it names,
 for the attachment extraction and a film's offline capture.
 

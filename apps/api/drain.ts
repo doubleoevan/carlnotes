@@ -62,10 +62,26 @@ export function endStreamOnDrain(endStream: () => void): () => void {
 }
 
 /**
- * Returns the drain's two waits: API_DRAIN_ROUTING_GRACE_MS, 5 seconds in production and none elsewhere, where no
- * platform routes to the process, and API_DRAIN_LIMIT_MS, 120 seconds.
+ * Drains the replica at the first SIGTERM, then exits. The signal arrives again if a container's runtime sends it to
+ * every process, because `doppler run` forwards its own copy. The listener stays for the repeat, because a SIGTERM that
+ * nothing listens for ends the process at once.
  */
-export function readDrainSettings(): Pick<DrainOptions, "routingGraceMs" | "drainLimitMs"> {
+export function drainOnStopSignal(drainWork: Pick<DrainOptions, "waitForBackgroundWork" | "flush">): void {
+	process.on("SIGTERM", () => {
+		// a repeat changes nothing, because the drain already runs
+		if (isDrainStarted) {
+			console.log("draining: ignored a repeated SIGTERM")
+			return
+		}
+
+		// drain once, and exit even if the drain throws an error
+		void drain({ ...readDrainSettings(), ...drainWork }).finally(() => process.exit(0))
+	})
+}
+
+// the drain's two waits: API_DRAIN_ROUTING_GRACE_MS, 5 seconds in production and none elsewhere, where no platform
+// routes to the process, and API_DRAIN_LIMIT_MS, 120 seconds
+function readDrainSettings(): Pick<DrainOptions, "routingGraceMs" | "drainLimitMs"> {
 	const defaultRoutingGraceMs = Bun.env.NODE_ENV === "production" ? DEFAULT_ROUTING_GRACE_MS : 0
 	return {
 		routingGraceMs: toWholeNumber(Bun.env.API_DRAIN_ROUTING_GRACE_MS, defaultRoutingGraceMs),
@@ -73,21 +89,9 @@ export function readDrainSettings(): Pick<DrainOptions, "routingGraceMs" | "drai
 	}
 }
 
-/**
- * Drains the replica once: fails readiness, waits out the routing grace, ends the event streams, stops listening and
- * waits for the requests in progress and their background work up to the drain limit, closes any requests that are left,
- * and runs the flush.
- */
-export async function drain({
-	routingGraceMs,
-	drainLimitMs,
-	waitForBackgroundWork,
-	flush,
-}: DrainOptions): Promise<void> {
-	if (isDrainStarted) {
-		return
-	}
-
+// fail readiness, wait out the routing grace, end the event streams, stop listening and wait for the requests in
+// progress and their background work up to the drain limit, close any requests that are left, and run the flush
+async function drain({ routingGraceMs, drainLimitMs, waitForBackgroundWork, flush }: DrainOptions): Promise<void> {
 	// readiness fails from here, and the replica keeps responding while the platform takes it out of its routes
 	isDrainStarted = true
 	console.log(`draining: readiness fails, and the server stops listening in ${routingGraceMs} ms`)

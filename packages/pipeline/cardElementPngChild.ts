@@ -1,5 +1,6 @@
 // the child process that draws one card element to a png for its parent, which cardElementPngProcess.ts starts. the
 // draw's memory goes back to the system when the process exits, which a thread's memory does not
+import { endWithParentOnly } from "@carlnotes/server/childProcessRequest"
 import { toCardElementPng } from "./cardElementPng"
 
 // what the parent sends: the element and the size, as toCardElementPng takes them
@@ -15,4 +16,5 @@ process.on("message", async (drawRequest: DrawRequest) => {
 })
 
 // the fonts are read, so the parent may send its element
+endWithParentOnly()
 process.send?.({ status: "ready" })

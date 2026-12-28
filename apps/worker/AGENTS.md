@@ -27,8 +27,11 @@ on `INSPECTION_CONCURRENCY` slots (2 by default, read through `@carlnotes/server
 anything but a whole number above zero). `inspectionWorkers.ts` checks the source reader's binary and its rules version
 first, so a replica that could read no file never polls. An inspection replica computes its inspection worker hash
 through `inspectionWorkerHash.ts` before it polls and logs it in its startup line. A failure that stops it is reported
-in the `startup` stage before its Workers poll and in `worker` after, and the process exits once the report sends. It
-starts only as the process's entry, so a test imports it without starting a worker), `schedule.ts` (the sweep, `bun run
+in the `startup` stage before its Workers poll and in `worker` after, and the process exits once the report sends. A
+SIGTERM shuts the Workers down and gives a running activity two minutes to finish. `listenForStopSignals` in
+`temporalWorkers.ts` keeps a repeated one from ending the process, and aborts `workerStopSignal` at the first one for an
+activity that cannot finish then. It starts only as the process's entry, so a test imports it without starting a
+worker), `schedule.ts` (the sweep, `bun run
 schedule`, or `bun run dev:worker` on a minute's interval: it reads the daily spend cutoffs once through
 `@carlnotes/db/dailySpendCutoffs`, starts as many scheduled scans as the backlog allows through
 `scheduledTopicScans.ts`, each at its Scheduled Slot, a daily topic past its owner's daily scans cutoff once a week, and
@@ -280,7 +283,9 @@ job, `migrate`, `docs-sync`, or `edge-purge`, is reported in the `job` stage).
   `@carlnotes/pipeline/topicVideo/`. An attempt that the worker's shutdown cut short fails with the `WorkerShutdown`
   type and its attempt number, and the workflow schedules the render again with the attempts it had left, at most 20
   times, behind the `topic-video-shutdown-reschedule` patch, through `runThroughShutdowns` in
-  `workflows/shutdownReschedule.ts`, which an Inspection's finding pass shares. The activity's heartbeat also reads
+  `workflows/shutdownReschedule.ts`, which an Inspection's finding pass shares. A render stops at its worker's SIGTERM
+  and takes none of the two minutes, because the signal can end its ffmpeg and its browser too, and a picture whose clip
+  fails is left still. The activity's heartbeat also reads
   whether the podcast episode is still published, and a render whose podcast episode was removed stops and ends as
   skipped. A cancelled render marks a first render failed in a scope that the cancellation cannot stop, behind the
   `settle-cancelled-film` patch, and leaves a ready film's row as it is. The activity draws the film's own 16:9 image

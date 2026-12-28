@@ -120,7 +120,8 @@ it; it imports `@carlnotes/models`, `@carlnotes/emails`, `@carlnotes/db`, `@carl
   memory limit, two at a time, one per sender, with the waiting files taken in turn by sender. Of the parent's
   environment a child gets `MAX_CHUNKS` and `CHUNK_CHARS` alone, and its temporary files go to a folder of its own,
   removed with it. Its child runs through `runChildProcessRequest` in `@carlnotes/server/childProcessRequest`, as the
-  card element draw's does. `attachExtractionChild.ts` is the child's entry, and
+  card element draw's does. `childProcessScripts.test.ts` starts each child's script and checks how it ends: at no
+  SIGTERM, and with its parent. `attachExtractionChild.ts` is the child's entry, and
   `childProcessMemory.ts` starts `childProcessMemoryWatchdog.ts`, the thread that ends a child past the limit, so one
   file's read ends alone. The api's
   chat attachments and the worker's Topic attachments both extract through it. `attachTestFixtures.ts` builds the

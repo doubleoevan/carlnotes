@@ -265,7 +265,6 @@ async function readInChildProcess({ request, deadline }: WaitingExtraction): Pro
 			request,
 			env: toChildProcessEnvironment(temporaryFolder, CHILD_PROCESS_SETTING_NAMES),
 			timeLimitMs: deadline - performance.now(),
-			killSignal: "SIGKILL",
 			toResult: (reply: Exclude<AttachmentExtractionReply, { status: "ready" }>) => {
 				if (reply.status !== "extracted") {
 					throw toReplyError(reply)

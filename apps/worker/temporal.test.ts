@@ -1,5 +1,6 @@
 // what the worker starts: the Worker on the film queue and the film backfill at each film setting, the task queues
-// each queue group polls, and how many activities the Workers on some queues have in progress
+// each queue group polls, and how many activities the Workers on some queues have in progress. a stop signal that
+// arrives twice leaves the process to finish
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test"
 import {
 	INSPECTION_READ_PREVIEW_TASK_QUEUE,
@@ -158,3 +159,34 @@ test("Inspection activity failures hide provider text before reaching the SDK lo
 		createWorkerSpy.mockRestore()
 	}
 })
+
+// the SDK listens for SIGTERM until the first one, so this runs in a process of its own
+test("a repeated SIGTERM does not end a worker process whose activities still run", async () => {
+	// a process with the SDK's listeners and the worker's own. its work ends half a second after the stop aborts the
+	// signal that the activities read, and then it exits with 0. without a stop it exits with 1
+	const workerScript = `
+		import { Runtime } from "@temporalio/worker"
+		import { listenForStopSignals, workerStopSignal } from "./temporalWorkers"
+		Runtime.instance()
+		listenForStopSignals()
+		workerStopSignal().addEventListener("abort", () => setTimeout(() => process.exit(0), 500))
+		setTimeout(() => process.exit(1), 15_000)
+		console.log("work started")
+	`
+	const workerProcess = Bun.spawn([process.execPath, "-e", workerScript], {
+		cwd: import.meta.dir,
+		stdout: "pipe",
+		stderr: "ignore",
+	})
+
+	// send a second stop signal once the SDK has taken the first and stopped listening
+	const outputReader = workerProcess.stdout.getReader()
+	const startOutput = new TextDecoder().decode((await outputReader.read()).value)
+	expect(startOutput).toContain("work started")
+	workerProcess.kill("SIGTERM")
+	await Bun.sleep(50)
+	workerProcess.kill("SIGTERM")
+
+	// the work finishes, and the process exits by itself
+	expect(await workerProcess.exited).toBe(0)
+}, 20_000)

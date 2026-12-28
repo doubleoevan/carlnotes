@@ -1,6 +1,7 @@
 // the reader child runs the source reader on its own standard input and output and sends back how the binary ended.
 // the parent streams in the request and the snapshot and reads the result. this process holds no file or result
 import { SOURCE_READER_EXIT_CODES } from "@carlnotes/contracts/sourceReader"
+import { endWithParentOnly } from "@carlnotes/server/childProcessRequest"
 import type { SourceReaderReply } from "./sourceReader"
 
 // the binary that the parent asks this process to start
@@ -10,7 +11,7 @@ export type InspectionMapChildRequest = { binaryPath: string }
 process.once("message", async (childRequest: InspectionMapChildRequest) => {
 	process.send?.(await runSourceReader(childRequest))
 })
-process.on("disconnect", () => process.exit(0))
+endWithParentOnly()
 process.send?.({ status: "ready" })
 
 // the binary reads this process's standard input and writes this process's standard output itself

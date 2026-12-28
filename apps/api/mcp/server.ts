@@ -37,6 +37,9 @@ export const SERVER_INSTRUCTIONS =
 // the text that says why a batch is rejected
 const BATCH_REJECTED_TEXT = "Send one JSON-RPC message in each request."
 
+// the JSON-RPC error that a request with another method than POST gets, as the MCP SDK's own stateless handler sends it
+const METHOD_NOT_ALLOWED_ERROR = { code: -32000, message: "Method not allowed." }
+
 // what a client reads if a tool throws an error, in place of the error's own text
 const TOOL_FAILED_TEXT = "CarlNotes could not finish this request. Try again in a minute."
 
@@ -92,6 +95,12 @@ async function handleMcpRequest(mcpRequestContext: Context<AppEnv>, routeTopicId
 	}
 }
 async function serveMcpRequest(mcpRequestContext: Context<AppEnv>, routeTopicId: string | null): Promise<Response> {
+	// a GET asks for an event stream, and a stateless server never has anything to send on one. a stream that stays open
+	// would hold a draining replica to its limit
+	if (mcpRequestContext.req.method !== "POST") {
+		return mcpRequestContext.json({ jsonrpc: "2.0", id: null, error: METHOD_NOT_ALLOWED_ERROR }, 405, { Allow: "POST" })
+	}
+
 	// the rate limit counts requests, so a request holds one JSON-RPC message
 	if (await isJsonRpcBatch(mcpRequestContext.req.raw)) {
 		const batchRequestError = { code: ProtocolErrorCode.InvalidRequest, message: BATCH_REJECTED_TEXT }
@@ -123,10 +132,6 @@ async function serveMcpRequest(mcpRequestContext: Context<AppEnv>, routeTopicId:
 
 // whether a POST's body is a JSON array. a body that does not parse is no batch
 async function isJsonRpcBatch(request: Request): Promise<boolean> {
-	if (request.method !== "POST") {
-		return false
-	}
-
 	// the clone leaves the body for the transport
 	const requestBody = await request
 		.clone()
