@@ -1,7 +1,7 @@
 ---
 title: Dashboard AI summary
 version: 6
-model tier: cheap
+model tier: premium
 description: Writes one AI summary per Dashboard selection using its visible counts, ranked titles and places.
 updated: 2026-12-07
 ---

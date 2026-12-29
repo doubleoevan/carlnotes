@@ -1,32 +1,33 @@
 {
 	"name": "podcast-episode-script",
-	"passedRunCount": 19,
-	"runCount": 21,
-	"ranOn": "2026-12-28",
-	"commit": "3e495d0e",
+	"passedRunCount": 5,
+	"runCount": 7,
+	"ranOn": "2026-12-29",
+	"commit": "101657be",
 	"hasUncommittedChanges": true,
-	"writerFingerprint": "db24e876fddf7122ecc49bec18d4468a4669a948bbb6e99d9ef7e4a46c998c29",
-	"graderFingerprint": "5f8f21529076cca7c7039c35de34b84a48ddfcad1c8f2d346324626f6cd1c8ea",
-	"suiteFingerprint": "a0793df436f94f5c844291a5473845e94ddf8b6b50822fea61b422e67fe3fe8a",
-	"costDollars": 1.147569,
+	"writerFingerprint": "e5f418beb4726483e155abb327e71445671a3ea2e49b9a678eb38ab040240c5b",
+	"graderFingerprint": "81f7d678b0586f201942d9c43aad6eed12d6915cd78409d260caffed66fe97ea",
+	"suiteFingerprint": "8ae09d6d0a2d9756c4a8087132fd2dcfaf49e4ee4be632a735bacefbf5d3f9b9",
+	"costDollars": 0.443752,
 	"heldDollars": 0,
 	"refused": false,
 	"models": {
 		"score-model": "fireworks_ai/accounts/fireworks/models/glm-5p3",
 		"chat-model": "fireworks_ai/accounts/fireworks/models/kimi-k3"
 	},
-	"ledgerDollars": 57.92428,
-	"complete": true,
-	"repeatCount": 3,
+	"ledgerDollars": 7.392928,
+	"complete": false,
+	"errorCount": 1,
+	"repeatCount": 1,
 	"original": {
-		"passed": 14,
-		"total": 15
+		"passed": 3,
+		"total": 5
 	},
 	"added": {
-		"passed": 5,
-		"total": 6
+		"passed": 2,
+		"total": 2
 	},
-	"firstDraftPassed": 19,
+	"firstDraftPassed": 0,
 	"writerModelIds": [
 		"score-model"
 	],

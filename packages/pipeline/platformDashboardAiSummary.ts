@@ -1,5 +1,9 @@
 // Carl's note draws from the same completed public windows as the platform Dashboard.
-import { DASHBOARD_AI_SUMMARY_MAX_CHARS, type DashboardSeries } from "@carlnotes/contracts/dashboards"
+import {
+	DASHBOARD_AI_SUMMARY_MAX_CHARS,
+	type DashboardAiSummaries,
+	type DashboardSeries,
+} from "@carlnotes/contracts/dashboards"
 import {
 	type PlatformDashboardSelection,
 	type PlatformDashboardSummary,
@@ -7,6 +11,7 @@ import {
 	platformDashboardSelections,
 } from "@carlnotes/contracts/platformDashboard"
 import { toCountLabel } from "@carlnotes/contracts/text"
+import type { SettleDashboardCost } from "@carlnotes/db/dashboardAiSummaryBudget"
 import { fetchPromptTemplate } from "@carlnotes/models/prompts/fetch"
 import { loadPromptFragment } from "@carlnotes/models/prompts/fragment"
 import { stripFrontmatter, writePrompt } from "@carlnotes/models/prompts/write"
@@ -22,7 +27,9 @@ type PlatformDashboardSeries = Partial<Record<PlatformDashboardSelection, Dashbo
 type PlatformDashboardFacts = ReturnType<typeof toPlatformDashboardFacts>
 export type PlatformDashboardPrompt = Awaited<ReturnType<typeof loadPlatformDashboardPrompt>>
 
-/** Keeps public chart leaders and audience locations separate from the platform totals and gains. */
+/**
+ * Keeps public chart leaders and audience locations separate from the platform totals and gains.
+ */
 export function toPlatformDashboardFacts(
 	window: PlatformDashboardWindow,
 	current: PlatformDashboardSummary,
@@ -59,7 +66,9 @@ export function toPlatformDashboardFacts(
 	return { numbers, charts }
 }
 
-/** Identifies the effective wording, including Carl's shared voice, before any random data fences are added. */
+/**
+ * Identifies the effective wording, including Carl's shared voice, before any random data fences are added.
+ */
 export async function loadPlatformDashboardPrompt() {
 	// use the same identity for matching bundled and registry copies
 	const [dashboardPrompt, carlWrittenVoiceBlock, summaryNamesBlock] = await Promise.all([
@@ -80,37 +89,63 @@ export async function loadPlatformDashboardPrompt() {
 	}
 }
 
-/** Writes one AI summary for each public selection in the window. */
+/**
+ * Identifies public charts that can display a generated AI summary.
+ */
+export function canWritePlatformDashboardAiSummary(chart: PlatformDashboardFacts["charts"][number]): boolean {
+	return !chart.hasActivity || chart.rankedItems.length > 0
+}
+
+/**
+ * Writes one AI summary for each eligible public selection in the window.
+ */
 export async function writePlatformDashboardAiSummaries(
 	window: PlatformDashboardWindow,
 	facts: PlatformDashboardFacts,
 	dashboardPrompt?: PlatformDashboardPrompt,
+	takeAttemptAllowance?: () => Promise<SettleDashboardCost | null>,
 ): Promise<Partial<Record<PlatformDashboardSelection, string>> | null> {
+	// leave active charts without a usable title to the count-only fallback
+	const charts = facts.charts.filter(canWritePlatformDashboardAiSummary)
+	if (!charts.length) {
+		return null
+	}
+	const selections = charts.map(({ selection }) => selection)
 	// fence everything that contains a title or location
 	const { template, registryPrompt, carlWrittenVoiceBlock, summaryNamesBlock } =
 		dashboardPrompt ?? (await loadPlatformDashboardPrompt())
 	const prompt = writePrompt(
 		template,
-		{ chartsBlock: JSON.stringify(facts.charts) },
+		{ chartsBlock: JSON.stringify(charts) },
 		{
 			window: window === "week" ? "the last seven days" : "yesterday",
 			maxChars: String(DASHBOARD_AI_SUMMARY_MAX_CHARS),
-			selections: facts.charts.map(({ selection }) => selection).join(", "),
+			selections: selections.join(", "),
 			numbersBlock: facts.numbers.join("\n"),
 			carlWrittenVoiceBlock,
 			summaryNamesBlock,
 		},
 	)
 
-	// request all five AI summaries together
-	const generatedAiSummaries = await generateDashboardAiSummaries(
+	// request only the notes the page can display
+	const aiSummaries = await generateDashboardAiSummaries(
 		{
 			name: "write-platform-dashboard-ai-summary",
 			prompt,
 			registryPrompt,
 		},
-		facts.charts.map(({ selection }) => selection),
+		selections,
+		(batch) => toPlatformDashboardAiSummaries({ numbers: facts.numbers, charts }, batch),
+		takeAttemptAllowance,
 	)
+	return Object.keys(aiSummaries).length ? aiSummaries : null
+}
+
+// apply public chart checks before a retry is spent
+function toPlatformDashboardAiSummaries(
+	facts: PlatformDashboardFacts,
+	generatedAiSummaries: DashboardAiSummaries,
+): DashboardAiSummaries {
 	const acceptedAiSummaries: Partial<Record<PlatformDashboardSelection, string>> = {}
 	// allow the site-wide visitor total only for Topics
 	const totalBySelection = {
@@ -121,10 +156,6 @@ export async function writePlatformDashboardAiSummaries(
 		topicPost: "",
 	}
 	for (const { selection, rankedItems, hasActivity } of facts.charts) {
-		// leave an active chart with no usable title to the count-only page fallback
-		if (hasActivity && !rankedItems.length) {
-			continue
-		}
 		// keep the one quiet sentence requested for a missing ranking, without later guesses
 		const note = generatedAiSummaries[selection]
 		const quiet = !hasActivity && note?.match(/^[^.!?]*\bquiet\b[^.!?]*[.!?]/i)?.[0]
@@ -134,7 +165,7 @@ export async function writePlatformDashboardAiSummaries(
 			acceptedAiSummaries[selection] = aiSummary
 		}
 	}
-	return Object.keys(acceptedAiSummaries).length ? acceptedAiSummaries : null
+	return acceptedAiSummaries
 }
 
 // check the leading title and the numbers outside it

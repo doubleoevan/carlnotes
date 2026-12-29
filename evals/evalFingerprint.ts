@@ -23,6 +23,8 @@ const inputs: Record<string, string[]> = {
 		"packages/server/podcastEpisodeSettings.ts",
 	],
 	"topic-chat-tools": [
+		"chat/topicEditReply.ts",
+		"packages/contracts/chatTurns.ts",
 		"apps/api/chat/roomQuestion.ts",
 		"apps/api/tool/topicEditSaves.ts",
 		"apps/api/tool/topicTools.ts",
@@ -57,7 +59,11 @@ const inputs: Record<string, string[]> = {
 	"topic-post-summary": ["topicPosts/summarizeTopicPost.ts", "packages/contracts/topicPosts.ts"],
 	"topic-post-discussion": ["topicPosts/topicPostDiscussionScript.ts", "packages/contracts/topicPosts.ts"],
 	"podcast-episode-script": ["podcast/*Script*.ts", "podcast/podcastEpisode*.ts", "packages/contracts/podcast*.ts"],
-	"dashboard-ai-summary": ["*ashboard*Summary*.ts", "packages/contracts/*ashboard*.ts"],
+	"dashboard-ai-summary": [
+		"*ashboard*Summary*.ts",
+		"packages/contracts/*ashboard*.ts",
+		"packages/models/modelCallRetry.ts",
+	],
 	"attachment-summaries": [
 		"attach*.ts",
 		"chunk.ts",
@@ -118,6 +124,10 @@ export function suiteInputs(name: string): { writer: string[]; checks: string[];
 	// include the actual shared rubric modules in calibration
 	if (name === calibration) {
 		checks.push(...expand(["evals/*/*Rubrics.ts"]))
+	}
+	// track the shared deployment name as a grading input
+	if (name === "dashboard-ai-summary" || name === calibration) {
+		checks.push("packages/models/inspectionModelAliases.ts")
 	}
 	if (name.startsWith("topic-post-")) {
 		checks.push("evals/linkTopicPostArticles.ts")

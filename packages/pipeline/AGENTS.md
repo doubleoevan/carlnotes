@@ -173,7 +173,7 @@ it; it imports `@carlnotes/models`, `@carlnotes/emails`, `@carlnotes/db`, `@carl
   a new one sends no page back. Every scoring call, public and private, the embedding batch, the
   query embedding, and the scan report go through `runModelCall` in `@carlnotes/models/modelCallRetry`, which waits out
   a rate limit, a 5xx, or a timeout until the Budget's `modelCallWaitDeadlineAt` and fails a spent budget or a rejection
-  at once. `chat/` — Carl's streamed chat replies (`index.ts` streams a reply, `podcastReply.ts` streams a podcast
+  at once. `chat/` — Carl's streamed chat replies (`index.ts` streams a reply, `topicEditReply.ts` checks edit claims against current settings and saved edits before speech and storage, `podcastReply.ts` streams a podcast
   question's reply as one structured call whose speaker, `host` or `cohost`, comes before the answer, `chatMessages.ts`
   shapes a conversation into the model messages a turn sends, `chatPrompts.ts` builds each chat's system prompt from its
   template, `podcastEpisodeQuestionPrompt.ts` the topic chat prompt's blocks for a question asked from the podcast
@@ -204,9 +204,11 @@ it; it imports `@carlnotes/models`, `@carlnotes/emails`, `@carlnotes/db`, `@carl
   Findings that the email shows, with their count. A subscriber's first
   topic scan email in a UTC month links their Topic Dashboard, and the accepted batch stamps the month in
   `users.dashboard_link_month`, so their later emails that month leave the line out.
-- `dashboardAiSummary.ts` writes one AI summary per Dashboard selection in a single call per access level, from the
+- `dashboardAiSummary.ts` writes one AI summary per Dashboard selection in one batch per access level, from the
   summary counts, the last 30 days against the 30 before, ranked titles and aggregate audience places visible at
-  that access level. `dashboardShareImage.ts` draws a public Dashboard's share image: its bar chart through ECharts' server-side
+  that access level. A missing or invalid field can retry once. Each call reserves its maximum cost and settles
+  against the proxy receipt or token counts. `dashboardAiSummaryBudget.test.ts` covers shared reservations and
+  losing the Redis balance. `dashboardShareImage.ts` draws a public Dashboard's share image: its bar chart through ECharts' server-side
   svg renderer in the Nightshift chart theme, rasterized by resvg at 1200 by 630. `dashboardRebuild.ts` rebuilds the
   Dashboards a change touches, and `dashboardWorkflowClient.ts` starts each rebuild. A change that takes an item out of view
   (a topic's visibility, team, or deletion, a deleted Topic Post, a removed podcast episode) deletes the Dashboards'
@@ -252,7 +254,7 @@ it; it imports `@carlnotes/models`, `@carlnotes/emails`, `@carlnotes/db`, `@carl
   before the outline drafts when a Finding names the product or a distinctive feature. The checked outline
   carries the excerpts to segment drafts without another search. `podcastEpisodeOutline.ts` holds the outline's shape and checks each outline draft, and
   `podcastEpisodeScript.ts` holds the segments' shape, checks each segment draft, and builds the script, with
-  `podcastEpisodeScriptFixtures.ts` for their tests. `inspectionSpeech.ts` reserves one paid dispatch per Inspection clip and keeps its encrypted audio with the charge until upload succeeds.
+  `podcastEpisodeScriptFixtures.ts` for their tests. `podcastEpisodeChapterChecks.ts` counts quotations and checks unquoted runs against the text and snippet of the Finding’s Resource. `podcastEpisodeRecording.ts` keeps the recorded chapters and applies audio times. `inspectionSpeech.ts` reserves one paid dispatch per Inspection clip and keeps its encrypted audio with the charge until upload succeeds.
   The sweep settles buffered paid responses even after an episode closes. A stale media close retains a private cleanup step until its hold and episode are both settled.
   Use `podcastMediaSettings.ts` for the recording pause and the version of a new film. `savePodcastEpisode.ts` writes
   the publication and swaps a staged recording under the episode lock.
@@ -652,8 +654,7 @@ complete sets and preserves the film's render version.
 `podcast/recentUpdatesVideoRecording.ts` claims and records the Carl and Vienna intro and outro for a recent updates video. It saves the paid result and its spend together before mixing the short theme and uploading the private recording.
 
 `platformDashboardAiSummary.ts` selects counts, gains, ranked titles and audience places for the platform Dashboard.
-`dashboardAiSummaryFacts.ts` keeps each selection's ranked titles and places together and distinguishes a missing ranking from a measured zero. The snapshot stores the AI summaries by selection. The API returns only the requested AI summary. A plain-text AI summary belongs to the default selection. The worker can reuse an earlier AI summary at the same access level while its ranking and places match. It retries a transient failure once and checks the daily allowance again for a subject Dashboard.
-Both writers share the model call in `dashboardAiSummary.ts`. Only personal and Team Dashboards draw from its daily allowances. The transaction that removes public
+`dashboardAiSummaryFacts.ts` keeps each selection's ranked titles and places together and distinguishes a missing ranking from a measured zero. The snapshot stores the AI summaries by selection. The API returns only the requested AI summary. A plain-text AI summary belongs to the default selection. The worker can reuse an earlier AI summary at the same access level while its ranking and places match. `dashboardAiSummary.ts` calls `scoreModel()` and can retry a transient failure or a missing note once. Topic, Podcast and Team Dashboards share the $2 UTC day cap with the platform Dashboard’s Week and Day windows, including retries. Each subject also has a six-attempt limit. The transaction that removes public
 access withdraws both windows. `dashboardRebuild.ts` purges the cached copies and signals a coalesced rebuild.
 `dashboardWorkflowClient.ts` starts the nightly and signaled Dashboard workflows. `podcast/podcastEpisodeChapterRows.ts` builds the chapter rows for a published episode.
 

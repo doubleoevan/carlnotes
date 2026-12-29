@@ -122,8 +122,13 @@ async function writeDashboardAiSummariesActivity({
 	lastDay,
 }: WriteDashboardAiSummariesActivityInput): Promise<number> {
 	let writtenCount = 0
+	let isSharedBudgetUnavailable = false
 	const writtenPublicSummaries: DashboardSubject[] = []
+	// stop loading snapshots while the shared budget is unavailable
 	for (const changedSummary of changedSummaries) {
+		if (isSharedBudgetUnavailable) {
+			break
+		}
 		try {
 			// verify the requested day still exists before taking either allowance
 			const aiSummaryInput = await loadDashboardAiSummaryInput(changedSummary, lastDay)
@@ -131,20 +136,17 @@ async function writeDashboardAiSummariesActivity({
 				continue
 			}
 
-			// skip a Dashboard past its own allowance, and stop once the platform's is spent
-			const aiSummaryAllowance = await takeDashboardAiSummaryAllowance(lastDay, changedSummary)
-			if (aiSummaryAllowance === "platformLimitReached") {
-				break
-			}
-			if (aiSummaryAllowance === "dashboardLimitReached") {
+			// skip only this subject when it reaches its own attempt limit
+			const generatedAiSummaries = await writeDashboardAiSummaries(aiSummaryInput, async () => {
+				const aiSummaryAllowance = await takeDashboardAiSummaryAllowance(changedSummary)
+				isSharedBudgetUnavailable = aiSummaryAllowance === "sharedBudgetUnavailable"
+				return typeof aiSummaryAllowance === "function" ? aiSummaryAllowance : null
+			})
+			if (!Object.keys(generatedAiSummaries).length) {
 				continue
 			}
 
-			// keep an in-flight AI summary from overwriting a replacement snapshot or a newer day
-			const generatedAiSummaries = await writeDashboardAiSummaries(
-				aiSummaryInput,
-				async () => (await takeDashboardAiSummaryAllowance(lastDay, changedSummary)) === "taken",
-			)
+			// keep an in-flight note from replacing a newer snapshot
 			const writtenSummaries = await db
 				.update(dashboardSnapshots)
 				.set({

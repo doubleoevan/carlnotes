@@ -10,6 +10,7 @@ import {
 import type { PodcastEpisodeScript } from "@carlnotes/contracts/podcast"
 import { toTranscriptText } from "@carlnotes/contracts/podcastEpisodes"
 import { z } from "zod"
+import { toChapterRejection, toWordCount } from "./podcastEpisodeChapterChecks"
 import type { PodcastEpisodeOutline } from "./podcastEpisodeOutline"
 
 // how many words the hosts speak in a minute
@@ -20,15 +21,6 @@ const MAX_SPEECH_CALL_MINUTES = 8
 
 // the most characters that a chapter's title may have. a longer title is cut
 export const MAX_CHAPTER_TITLE_CHARS = 80
-
-// the fewest and the most words in a quote, and the most quotes in a chapter.
-// shorter quoted text, such as a title or a single word, is not counted as a quote
-const MIN_QUOTE_WORDS = 6
-const MAX_QUOTE_WORDS = 30
-const MAX_CHAPTER_QUOTES = 3
-
-// the text inside straight or curly double quotation marks
-const QUOTED_TEXT_PATTERN = /["“]([^"“”]+)["”]/g
 
 // the turns that open every Podcast Episode's goodbye, after the last segment's sign-off
 export const GOODBYE_OPENING_TURNS: PodcastEpisodeTurn[] = [
@@ -84,6 +76,7 @@ type SegmentSharedComments = { usernames: string[]; hasClosingSharedComments: bo
 // a segment draft to check, the outline, the segment's index, its shared comments, and whether it is the call's last
 // draft
 export type ToCheckedPodcastEpisodeSegmentOptions = {
+	podcastEpisodeFindings: PodcastEpisodeFinding[]
 	segment: PodcastEpisodeSegment
 	outline: PodcastEpisodeOutline
 	segmentIndex: number
@@ -97,33 +90,72 @@ const NO_SEGMENT_SHARED_COMMENTS: SegmentSharedComments = { usernames: [], hasCl
 /**
  * Returns the checked segment, or the repaired last draft, and throws a RejectedScriptError if an earlier draft fails.
  */
-export function toCheckedPodcastEpisodeSegment({
-	segment,
-	outline,
-	segmentIndex,
-	segmentSharedComments = NO_SEGMENT_SHARED_COMMENTS,
-	isLastScriptDraft = false,
-}: ToCheckedPodcastEpisodeSegmentOptions): PodcastEpisodeSegment {
-	// cut each chapter title past its limit
-	const chapters = segment.chapters.map((chapter) => ({
-		...chapter,
-		title: toClippedText(chapter.title, MAX_CHAPTER_TITLE_CHARS),
-	}))
-	const limitedSegment = { ...segment, chapters }
+export function toCheckedPodcastEpisodeSegment(options: ToCheckedPodcastEpisodeSegmentOptions): PodcastEpisodeSegment {
+	return createPodcastEpisodeSegmentCheck()(options)
+}
+
+/**
+ * Checks drafts and retains valid chapters for this segment’s final repair.
+ */
+export function createPodcastEpisodeSegmentCheck(): (
+	options: ToCheckedPodcastEpisodeSegmentOptions,
+) => PodcastEpisodeSegment {
+	const previousChaptersByFindingId = new Map<string, ScanChapterScript>()
+	return (options) => checkSegmentDraft(options, previousChaptersByFindingId)
+}
+
+function checkSegmentDraft(
+	{
+		podcastEpisodeFindings,
+		segment,
+		outline,
+		segmentIndex,
+		segmentSharedComments = NO_SEGMENT_SHARED_COMMENTS,
+		isLastScriptDraft = false,
+	}: ToCheckedPodcastEpisodeSegmentOptions,
+	previousChaptersByFindingId: Map<string, ScanChapterScript>,
+): PodcastEpisodeSegment {
+	// tell the next draft about every copied chapter together
+	const chapterRejections: string[] = []
+	const findingsById = new Map(podcastEpisodeFindings.map((finding) => [finding.findingId, finding]))
+	const chapters = segment.chapters.flatMap((chapter) => {
+		// bound the title before including it in feedback for a retry
+		const chapterWithClippedTitle = { ...chapter, title: toClippedText(chapter.title, MAX_CHAPTER_TITLE_CHARS) }
+		const finding = findingsById.get(chapter.findingId)
+		const chapterRejection = toChapterRejection(chapterWithClippedTitle, finding)
+		// collect the failures without quoting source passages
+		if (chapterRejection) {
+			chapterRejections.push(chapterRejection)
+			// prefer an earlier clean version of this Finding over dropping it from the recording
+			const previousChapter =
+				isLastScriptDraft && finding ? previousChaptersByFindingId.get(chapter.findingId) : undefined
+			return previousChapter && !toChapterRejection(previousChapter, finding) ? [previousChapter] : []
+		}
+		// keep a usable draft only until this segment finishes
+		if (finding && chapter.turns.length && !isLastScriptDraft) {
+			previousChaptersByFindingId.set(chapter.findingId, chapterWithClippedTitle)
+		}
+		return [chapterWithClippedTitle]
+	})
+	// keep the other chapters on the final attempt
+	if (chapterRejections.length && !isLastScriptDraft) {
+		throw new RejectedScriptError(chapterRejections.join("\n"))
+	}
+	const checkedSegmentDraft = { ...segment, chapters }
 	const outlinedFindingIds = outline.segments[segmentIndex]?.chapters.map((chapter) => chapter.findingId) ?? []
 
 	// repair the last draft, and reject an earlier draft that fails a check
 	if (isLastScriptDraft) {
-		return toRepairedPodcastEpisodeSegment(limitedSegment, outlinedFindingIds, segmentSharedComments)
+		return toRepairedPodcastEpisodeSegment(checkedSegmentDraft, outlinedFindingIds, segmentSharedComments)
 	}
 	checkPodcastEpisodeSegment({
-		segment: limitedSegment,
+		segment: checkedSegmentDraft,
 		outlinedFindingIds,
 		isFirstSegment: segmentIndex === 0,
 		isLastSegment: segmentIndex === outline.segments.length - 1,
 	})
-	checkSegmentSharedComments(limitedSegment, segmentSharedComments)
-	return limitedSegment
+	checkSegmentSharedComments(checkedSegmentDraft, segmentSharedComments)
+	return checkedSegmentDraft
 }
 
 /**
@@ -270,68 +302,6 @@ function toSpeechCallTurns(turns: PodcastEpisodeTurn[]): PodcastEpisodeTurn[][] 
 	return speechCallTurns
 }
 
-/**
- * Returns the script without each chapter whose audio was not recorded and without the turns recorded with it.
- */
-export function toRecordedPodcastEpisodeScript(
-	podcastEpisodeScript: PodcastEpisodeScript,
-	recordedChapterPositions: number[],
-): PodcastEpisodeScript {
-	// keep each recorded chapter, and a segment's transition only if the segment's first chapter was recorded.
-	// the count of the chapters before a segment is the position of the segment's first chapter
-	const isChapterRecorded = (position: number): boolean => recordedChapterPositions.includes(position)
-	let chapterCount = 0
-	const recordedSegments = podcastEpisodeScript.segments.map((segment) => {
-		const recordedSegment = {
-			transition: isChapterRecorded(chapterCount) ? segment.transition : [],
-			chapters: segment.chapters.filter((_, i) => isChapterRecorded(chapterCount + i)),
-		}
-		chapterCount += segment.chapters.length
-		return recordedSegment
-	})
-
-	// keep the cold open only if the first chapter was recorded, and the sign-off only if the last chapter was recorded
-	const lastPosition = chapterCount - 1
-	return {
-		coldOpen: isChapterRecorded(0) ? podcastEpisodeScript.coldOpen : [],
-		segments: recordedSegments.filter((segment) => segment.chapters.length > 0),
-		signOff: isChapterRecorded(lastPosition) ? podcastEpisodeScript.signOff : [],
-	}
-}
-
-// where one part starts and ends in the audio
-type PartTime = { startSeconds: number; endSeconds: number }
-
-/**
- * Returns the script with each inspection chapter's parts given their times in the audio, in the chapters' order. A
- * script with no part times is returned as it is.
- */
-export function toTimedPartsScript(
-	podcastEpisodeScript: PodcastEpisodeScript,
-	partTimes: PartTime[][] | undefined,
-): PodcastEpisodeScript {
-	// a Scan's encode times no part
-	if (!partTimes) {
-		return podcastEpisodeScript
-	}
-
-	// each chapter's parts in order with their times, counting the chapters before each segment
-	let chapterCount = 0
-	const segments = podcastEpisodeScript.segments.map((segment) => {
-		const chapters = segment.chapters.map((chapter, i) => {
-			// a chapter with no parts is left as it is
-			const chapterPartTimes = partTimes[chapterCount + i] ?? []
-			const parts = chapter.parts?.map((part, partIndex) => ({ ...part, ...chapterPartTimes[partIndex] }))
-			return parts ? { ...chapter, parts } : chapter
-		})
-
-		// the next segment's chapters count from after this one's
-		chapterCount += segment.chapters.length
-		return { ...segment, chapters }
-	})
-	return { ...podcastEpisodeScript, segments }
-}
-
 // a segment draft to check, the Findings that the outline gave it, and whether it opens or closes the Podcast Episode
 type CheckPodcastEpisodeSegmentOptions = {
 	segment: PodcastEpisodeSegment
@@ -340,7 +310,7 @@ type CheckPodcastEpisodeSegmentOptions = {
 	isLastSegment: boolean
 }
 
-// throw a RejectedScriptError if the chapters do not match the outlined Findings one for one, a chapter quotes too much,
+// throw a RejectedScriptError if the chapters do not match the outlined Findings one for one,
 // the first segment has no cold open, or the last has no sign-off, no goodbye, or a repeated goodbye opening turn
 function checkPodcastEpisodeSegment({
 	segment,
@@ -361,17 +331,6 @@ function checkPodcastEpisodeSegment({
 		new Set(writtenFindingIds).size === writtenFindingIds.length
 	if (!isEveryFindingWrittenOnce) {
 		throw new RejectedScriptError("the segment does not have one chapter for each of its findings")
-	}
-
-	// reject a chapter that quotes too much, with its quote count and its longest quote's word count
-	const overQuotedChapter = segment.chapters.find((chapter) => !isQuotedWithinLimit(chapter.turns))
-	if (overQuotedChapter) {
-		const quoteWordCounts = toQuoteWordCounts(overQuotedChapter.turns)
-		const quoteCountText = `quotes: ${quoteWordCounts.length}, longest quote: ${Math.max(...quoteWordCounts)} words`
-		const quoteLimitText = `a chapter may have ${MAX_CHAPTER_QUOTES} quotes of up to ${MAX_QUOTE_WORDS} words`
-		throw new RejectedScriptError(
-			`the chapter "${overQuotedChapter.title}" quotes its source too much. ${quoteCountText}. ${quoteLimitText}`,
-		)
 	}
 
 	// reject a first segment with no cold open
@@ -437,20 +396,19 @@ export function isUsernameSpoken(spokenText: string, username: string): boolean 
 	return spokenText.toLowerCase().split(USERNAME_BREAK_PATTERN).includes(username.toLowerCase())
 }
 
-// repair the last segment draft. leave out each chapter of an unknown or repeated Finding, each chapter that quotes too
-// much, each sign-off or goodbye turn that repeats a goodbye opening turn, and closing turns with no shared comment
+// keep each planned chapter once and remove repeated goodbye openings or unsupported closing turns
 function toRepairedPodcastEpisodeSegment(
 	segment: PodcastEpisodeSegment,
 	outlinedFindingIds: string[],
 	{ hasClosingSharedComments }: SegmentSharedComments,
 ): PodcastEpisodeSegment {
-	// keep each chapter of a new outlined Finding, if the chapter stays within the quote limits
+	// keep each chapter of a new outlined Finding
 	const writtenFindingIds = new Set<string>()
 	const chapters = segment.chapters.filter((chapter) => {
 		const isNewOutlinedFinding =
 			outlinedFindingIds.includes(chapter.findingId) && !writtenFindingIds.has(chapter.findingId)
 		writtenFindingIds.add(chapter.findingId)
-		return isNewOutlinedFinding && isQuotedWithinLimit(chapter.turns)
+		return isNewOutlinedFinding
 	})
 
 	// return the segment with its kept chapters, even if no chapter is kept, and its other closing turns
@@ -481,24 +439,4 @@ export function toClippedText(text: string, maxChars: number): string {
 function toTurnMinutes(turns: PodcastEpisodeTurn[]): number {
 	const spokenText = turns.map((turn) => toTranscriptText(turn.text)).join(" ")
 	return toWordCount(spokenText) / WORDS_PER_MINUTE
-}
-
-// whether the turns stay within a chapter's quote limits
-function isQuotedWithinLimit(turns: PodcastEpisodeTurn[]): boolean {
-	const quoteWordCounts = toQuoteWordCounts(turns)
-	const isEveryQuoteShort = quoteWordCounts.every((wordCount) => wordCount <= MAX_QUOTE_WORDS)
-	return quoteWordCounts.length <= MAX_CHAPTER_QUOTES && isEveryQuoteShort
-}
-
-// the word count of each quote in the turns
-function toQuoteWordCounts(turns: PodcastEpisodeTurn[]): number[] {
-	const quotedTextWordCounts = turns
-		.flatMap((turn) => [...turn.text.matchAll(QUOTED_TEXT_PATTERN)])
-		.map((quotedMatch) => toWordCount(quotedMatch[1] ?? ""))
-	return quotedTextWordCounts.filter((wordCount) => wordCount >= MIN_QUOTE_WORDS)
-}
-
-// how many words a text has
-function toWordCount(text: string): number {
-	return text.split(/\s+/).filter(Boolean).length
 }

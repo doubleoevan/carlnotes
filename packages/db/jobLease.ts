@@ -1,5 +1,6 @@
 // a job lease for a job that must not overlap itself, as a row that the run renews while its task runs
-import { and, eq, gt, lte, type SQL, sql } from "drizzle-orm"
+import { DAY_MS } from "@carlnotes/contracts/time"
+import { and, eq, gt, lt, lte, type SQL, sql } from "drizzle-orm"
 import { db } from "./index"
 import { jobLeases } from "./schema/jobLeases"
 
@@ -121,10 +122,24 @@ function toLeaseEnd(leaseMs: number): SQL {
 }
 
 // insert the job's row, or take it over only if its lease has expired. true if this run now holds the lease
-async function takeJobLease(jobName: string, holderId: string, leaseMs: number): Promise<boolean> {
+function takeJobLease(jobName: string, holderId: string, leaseMs: number): Promise<boolean> {
+	return claimJobLease(jobName, holderId, toLeaseEnd(leaseMs), lte(jobLeases.expiresAt, sql`now()`))
+}
+
+/**
+ * Claims a daily job once, including across cache losses and late retries for an older UTC day.
+ */
+export function claimDailyJob(jobName: string, utcDay: string): Promise<boolean> {
+	// keep one row per job and advance its ISO date only
+	const expiresAt = new Date(Date.parse(utcDay) + DAY_MS)
+	return claimJobLease(jobName, utcDay, expiresAt, lt(jobLeases.holderId, utcDay))
+}
+
+async function claimJobLease(jobName: string, holderId: string, expiresAt: Date | SQL, where: SQL): Promise<boolean> {
+	// let only the winning insert or takeover start the job
 	const takenLeases = await db
 		.insert(jobLeases)
-		.values({ name: jobName, holderId, takenAt: sql`now()`, expiresAt: toLeaseEnd(leaseMs) })
+		.values({ name: jobName, holderId, takenAt: sql`now()`, expiresAt })
 		.onConflictDoUpdate({
 			target: jobLeases.name,
 			set: {
@@ -132,7 +147,7 @@ async function takeJobLease(jobName: string, holderId: string, leaseMs: number):
 				takenAt: sql`excluded.taken_at`,
 				expiresAt: sql`excluded.expires_at`,
 			},
-			where: lte(jobLeases.expiresAt, sql`now()`),
+			where,
 		})
 		.returning({ holderId: jobLeases.holderId })
 	return takenLeases.length > 0

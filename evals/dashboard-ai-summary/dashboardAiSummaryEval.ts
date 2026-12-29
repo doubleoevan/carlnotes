@@ -5,7 +5,7 @@ import { DAY_RUBRIC, QUIET_RUBRIC, WEEK_RUBRIC } from "./dashboardAiSummaryRubri
 
 import { DASHBOARD_AI_SUMMARY_MAX_CHARS } from "@carlnotes/contracts/dashboards"
 import { toPlatformDashboardHeading } from "@carlnotes/contracts/platformDashboard"
-import { cheapModel } from "@carlnotes/models/models"
+import { scoreModel } from "@carlnotes/models/models"
 import { toDashboardAiSummaryLines } from "@carlnotes/pipeline/dashboardAiSummary"
 import type { Assertion, GradingResult, TestCase } from "promptfoo"
 import { toGradingResult } from "../evalChecks"
@@ -30,12 +30,12 @@ const DETERMINISTIC_ASSERTIONS: Assertion[] = [
 	{ type: "javascript", metric: "no markdown or link", value: gradePlainText },
 ]
 
-// run every case. the grader is on a different model from the model that writes the AI summary
+// check the original and added cases separately
 await runEval({
 	name: "dashboard-ai-summary",
 	description: "dashboard AI summary",
 	provider: dashboardAiSummaryWriter,
-	writerModels: [cheapModel()],
+	writerModels: [scoreModel()],
 	grader: toRubricGrader(GRADER_MODEL),
 	gatePassRate: 0.9,
 	defaultAssertions: DETERMINISTIC_ASSERTIONS,

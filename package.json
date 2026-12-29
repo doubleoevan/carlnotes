@@ -212,6 +212,7 @@
 		"engine.io@6": "6.6.13",
 		"exceljs>unzipper": "0.12.5",
 		"mongoose@9": "9.12.2",
+		"node-forge": "1.5.0",
 		"ws@7": "7.5.14",
 		"ws@8": "8.23.1"
 	},

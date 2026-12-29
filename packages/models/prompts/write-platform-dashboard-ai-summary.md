@@ -1,7 +1,7 @@
 ---
 title: Weekly and Daily Specials AI summary
 version: 6
-model tier: cheap
+model tier: premium
 description: Carl tells readers what stood out across CarlNotes in a completed day or week, using public chart leaders, audience locations and counts.
 updated: 2026-12-07
 ---

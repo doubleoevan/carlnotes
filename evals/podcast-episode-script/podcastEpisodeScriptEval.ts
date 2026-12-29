@@ -164,7 +164,12 @@ function gradeWriterChecks(writerOutput: string, context: AssertionValueFunction
 			maxMinutes: FULL_PODCAST_EPISODE_MINUTES,
 		})
 		for (const [segmentIndex, segment] of segments.entries()) {
-			toCheckedPodcastEpisodeSegment({ segment, outline, segmentIndex })
+			toCheckedPodcastEpisodeSegment({
+				segment,
+				outline,
+				segmentIndex,
+				podcastEpisodeFindings: (context.vars as PodcastEpisodeScriptVariables).podcastEpisodeFindings,
+			})
 		}
 	} catch (error) {
 		// any other error is a broken eval

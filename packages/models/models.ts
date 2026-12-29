@@ -16,6 +16,7 @@ import { type EmbeddingModel, embed, embedMany, type LanguageModel } from "ai"
 import { customerChatFetch } from "./inspectionChat"
 import {
 	assertSecurityInspectionModel,
+	HAIKU_MODEL_ALIAS,
 	INSPECTION_MODEL_BASE_ALIASES,
 	type InspectionModelRole,
 	SECURITY_CHAT_ALIAS,
@@ -299,6 +300,13 @@ type ChatModelOptions = { litellmApiKey?: string; inspectionKind?: InspectionKin
  */
 export function chatModel({ litellmApiKey, inspectionKind }: ChatModelOptions = {}): LanguageModel {
 	return createModelProxyClient(litellmApiKey).chat(inspectionKind === "security" ? SECURITY_CHAT_ALIAS : "chat-model")
+}
+
+/**
+ * Returns the existing Haiku deployment for grading outputs written by other models.
+ */
+export function haikuModel(): LanguageModel {
+	return createModelProxyClient().chat(HAIKU_MODEL_ALIAS)
 }
 
 /**

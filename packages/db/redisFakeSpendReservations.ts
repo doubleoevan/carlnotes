@@ -13,6 +13,10 @@ export function runFakeSpendReservationCommand(
 	command: string,
 	commandArguments: string[],
 ): unknown {
+	// share Dashboard spending between the scheduled workflow and rebuilds
+	if (command === "EVAL" && commandArguments[0]?.includes("platformFinished")) {
+		return runDashboardBudget(storedValueByKey, commandArguments)
+	}
 	// the reserve script removes the expired members, then adds the new one if the open ones are below the remaining
 	// budget
 	const [script = "", , scriptKey = "", now = "0", remainingDollars = "0", expiresAt = "0", newMember = ""] =
@@ -65,4 +69,81 @@ export function runFakeSpendReservationCommand(
 function readScoredMembers(storedValueByKey: Map<string, string>, key: string): ScoredMember[] {
 	const storedValue = storedValueByKey.get(key)
 	return storedValue ? (JSON.parse(storedValue) as ScoredMember[]) : []
+}
+
+// mirror the atomic reservation and single-use refund for both Redis fakes
+function runDashboardBudget(storedValues: Map<string, string>, commandArguments: string[]): number {
+	const [
+		,
+		,
+		budgetKey = "",
+		budgetAction,
+		reservationId = "",
+		amountMicrodollars = "0",
+		dailyLimitMicrodollars = "0",
+		subjectKey = "",
+		subjectAttemptLimit = "0",
+	] = commandArguments
+	// require the once-a-day initializer after a cache miss
+	if (!storedValues.has(budgetKey) && commandArguments[10] !== "initialize") {
+		return -2
+	}
+	const dashboardBudget: Record<string, number> = JSON.parse(storedValues.get(budgetKey) ?? "{}")
+	const totalMicrodollars = dashboardBudget.microdollars ?? 0
+	// handle reservations apart from refunds and the scheduled build
+	if (budgetAction === "reserve") {
+		const reservationReply = reserveDashboardCost(
+			dashboardBudget,
+			subjectKey,
+			totalMicrodollars,
+			Number(amountMicrodollars),
+			Number(dailyLimitMicrodollars),
+			Number(subjectAttemptLimit),
+		)
+		if (reservationReply !== 1) {
+			return reservationReply
+		}
+		dashboardBudget[reservationId] = Number(amountMicrodollars)
+	} else if (budgetAction === "settle") {
+		// refund the unused amount only once
+		const reservedMicrodollars = dashboardBudget[reservationId]
+		if (!reservedMicrodollars) {
+			return 0
+		}
+		dashboardBudget.microdollars = totalMicrodollars - reservedMicrodollars + Number(amountMicrodollars)
+		delete dashboardBudget[reservationId]
+	} else {
+		// open the shared budget after the public notes
+		dashboardBudget.platformFinished = 1
+	}
+	// write back only successful operations
+	storedValues.set(budgetKey, JSON.stringify(dashboardBudget))
+	return 1
+}
+
+// keep denied reservations out of both totals
+function reserveDashboardCost(
+	dashboardBudget: Record<string, number>,
+	subjectKey: string,
+	totalMicrodollars: number,
+	amountMicrodollars: number,
+	dailyLimitMicrodollars: number,
+	subjectAttemptLimit: number,
+): number {
+	if (
+		totalMicrodollars + amountMicrodollars > dailyLimitMicrodollars ||
+		(subjectKey && !dashboardBudget.platformFinished)
+	) {
+		return 0
+	}
+	// distinguish one subject's limit from the shared spending cap
+	if (subjectKey && (dashboardBudget[subjectKey] ?? 0) >= subjectAttemptLimit) {
+		return -1
+	}
+	// count both the request and the reserved amount
+	if (subjectKey) {
+		dashboardBudget[subjectKey] = (dashboardBudget[subjectKey] ?? 0) + 1
+	}
+	dashboardBudget.microdollars = totalMicrodollars + amountMicrodollars
+	return 1
 }

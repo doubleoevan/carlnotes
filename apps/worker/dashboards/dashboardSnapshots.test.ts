@@ -273,7 +273,7 @@ test.each([true, false])("an AI summary is saved only to the snapshot used as in
 test("a queued AI summary for a superseded day leaves the daily allowance intact", async () => {
 	// the requested day no longer has a snapshot, so a stale task skips before it charges the allowance
 	stubRedisClient()
-	const takeAllowance = spyOn(dashboardAiSummary, "takeDashboardAiSummaryAllowance").mockResolvedValue("taken")
+	const takeAllowance = spyOn(dashboardAiSummary, "takeDashboardAiSummaryAllowance").mockResolvedValue(async () => {})
 	const sentQueries = stubConnectionPool()
 	expect(
 		await writeDashboardAiSummariesActivity({

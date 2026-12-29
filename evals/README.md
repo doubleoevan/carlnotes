@@ -34,6 +34,9 @@ example cannot tell you how often readers encounter that example.
 Use the four vendored skills for auditing, validating graders, writing judgment criteria and writing code checks.
 CarlNotes uses a different deployed model for grading than for writing, TypeScript for checks and invented case
 data only. Never paste a reader's answer into a fixture. Keep local owner review separate from promptfoo.
+Dashboard summaries use `score-model` for writing and Claude Haiku for grading. The same grader checks saved
+outputs from the cheap, score and chat writers independently.
+A regrade is separate from a fresh writer run. Both the original and added cases still need 90%.
 
 ## Suites and gates
 

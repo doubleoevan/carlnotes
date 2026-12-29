@@ -1,9 +1,11 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
+import { DAY_MS, toLastCompletedUtcDay } from "@carlnotes/contracts/time"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
-import { restoreRedisClient, stubRedisClient } from "@carlnotes/db/redisClientStub"
+import { restoreRedisClient, stubRedisClient, stubUnreachableRedisClient } from "@carlnotes/db/redisClientStub"
 import { toVisitorPlatformDashboardPageKey } from "@carlnotes/db/visitorPageCaches"
 import * as edge from "@carlnotes/server/edgePurge"
 import * as monitoring from "@carlnotes/server/monitoring"
+import { takeDashboardAiSummaryAllowance, takePlatformAiSummaryAllowance } from "./dashboardAiSummary"
 import { rebuildPlatformDashboard } from "./dashboardRebuild"
 import * as dashboardWorkflows from "./dashboardWorkflowClient"
 import * as writer from "./platformDashboardAiSummary"
@@ -76,4 +78,57 @@ test("the sweep starts a distinct platform build when the prompt changes on the 
 	await dashboardWorkflows.startPlatformDashboardWorkflow("2026-12-03", true)
 	expect(start.mock.calls[2]?.[0].workflowId).not.toBe(start.mock.calls[0]?.[0].workflowId)
 	expect(start.mock.calls[2]?.[0].args).toEqual([{ lastDay: "2026-12-03", nightly: true, prompt: changed }])
+})
+
+test("the public build gets the first calls even if a subject rebuild races the nightly sweep", async () => {
+	// keep every subject out until Temporal confirms the public windows have finished
+	stubRedisClient()
+	stubConnectionPool(() => [["claimed"]])
+	const lastDay = toLastCompletedUtcDay()
+	spyOn(Date, "now").mockReturnValue(Date.parse(lastDay) + DAY_MS)
+	const dashboardSubject = { dashboardKind: "topicDashboard", subjectId: "waiting" } as const
+	const startWorkflow = spyOn(temporal, "startWorkflowOnce").mockResolvedValue()
+	// defer the subject workflow during the first sweep
+	const readPlatformStatus = spyOn(temporal, "readWorkflowStatus")
+		.mockResolvedValueOnce("RUNNING")
+		.mockResolvedValue("COMPLETED")
+	await dashboardWorkflows.startDashboardSnapshotsWorkflow(lastDay)
+	expect(startWorkflow.mock.calls.map(([args]) => args.workflow)).toEqual(["buildPlatformDashboardWorkflow"])
+	expect(readPlatformStatus).toHaveBeenCalledWith(startWorkflow.mock.calls[0]?.[0].workflowId)
+	// reserve public notes while the scheduled workflow is running
+	expect(await takeDashboardAiSummaryAllowance(dashboardSubject)).toBe("sharedBudgetUnavailable")
+	expect(await takePlatformAiSummaryAllowance()).toBeFunction()
+	await dashboardWorkflows.startDashboardSnapshotsWorkflow(lastDay)
+	expect(startWorkflow.mock.calls.at(-1)?.[0].workflow).toBe("buildDashboardSnapshotsWorkflow")
+	expect(await takeDashboardAiSummaryAllowance(dashboardSubject)).toBeFunction()
+})
+
+test("a stalled platform build cannot block snapshots or grant early subject spending", async () => {
+	// let the daily grace period expire before the sweep
+	stubRedisClient()
+	const startWorkflow = spyOn(temporal, "startWorkflowOnce").mockResolvedValue()
+	spyOn(temporal, "readWorkflowStatus").mockResolvedValue("RUNNING")
+	await dashboardWorkflows.startDashboardSnapshotsWorkflow("2024-08-07")
+	expect(startWorkflow.mock.calls.at(-1)?.[0].workflow).toBe("buildDashboardSnapshotsWorkflow")
+	expect(await takeDashboardAiSummaryAllowance({ dashboardKind: "teamDashboard", subjectId: "blocked" })).toBe(
+		"sharedBudgetUnavailable",
+	)
+})
+
+test("retry opening the budget before consuming the day's only scheduled subject build", async () => {
+	// keep a transient interruption from skipping all the nightly summaries
+	const lastDay = toLastCompletedUtcDay()
+	spyOn(Date, "now").mockReturnValue(Date.parse(lastDay) + DAY_MS)
+	const startWorkflow = spyOn(temporal, "startWorkflowOnce").mockResolvedValue()
+	spyOn(temporal, "readWorkflowStatus").mockResolvedValue("COMPLETED")
+	stubUnreachableRedisClient()
+	spyOn(console, "error").mockImplementation(() => {})
+	await dashboardWorkflows.startDashboardSnapshotsWorkflow(lastDay)
+	expect(startWorkflow).toHaveBeenCalledTimes(1)
+	// recover the store on the next sweep
+	restoreRedisClient()
+	stubRedisClient()
+	stubConnectionPool(() => [["claimed"]])
+	await dashboardWorkflows.startDashboardSnapshotsWorkflow(lastDay)
+	expect(startWorkflow.mock.calls.at(-1)?.[0].workflow).toBe("buildDashboardSnapshotsWorkflow")
 })

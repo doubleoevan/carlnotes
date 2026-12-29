@@ -15,12 +15,15 @@ export function inspectionOpusFallbackAlias(effort: InspectionModelAttempt["effo
 	return `inspection-opus-5-5-${effort}`
 }
 
+// share the Haiku route between Inspection Finding titles and Dashboard grading
+export const HAIKU_MODEL_ALIAS = "health-inspection-finding-titles"
+
 // Performance and Tech Stack share the original Fable routes.
 const sharedInspectionAliases = {
 	fullRead: "health-inspection-performance-full",
 	incrementalRead: "health-inspection-performance-incremental",
 	inspection: "health-inspection-performance",
-	inspectionFindingTitles: "health-inspection-finding-titles",
+	inspectionFindingTitles: HAIKU_MODEL_ALIAS,
 }
 const INSPECTION_KIND_ALIASES: Record<InspectionKind, Record<InspectionModelRole, string>> = {
 	performance: sharedInspectionAliases,
@@ -29,7 +32,7 @@ const INSPECTION_KIND_ALIASES: Record<InspectionKind, Record<InspectionModelRole
 		fullRead: "health-inspection-quality-full",
 		incrementalRead: "health-inspection-quality-incremental",
 		inspection: "health-inspection-quality",
-		inspectionFindingTitles: "health-inspection-finding-titles",
+		inspectionFindingTitles: HAIKU_MODEL_ALIAS,
 	},
 	// Security calls Claude Opus alone, titles included, on aliases of its own
 	security: {

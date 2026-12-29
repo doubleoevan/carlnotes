@@ -26,10 +26,10 @@ import { loadPodcastEpisodeDocs } from "./podcastEpisodeDocs"
 import type { SelectedPodcastEpisodeFinding } from "./podcastEpisodeFindings"
 import { type PodcastEpisodeOutline, toCheckedPodcastEpisodeOutline } from "./podcastEpisodeOutline"
 import {
+	createPodcastEpisodeSegmentCheck,
 	type PodcastEpisodeFinding,
 	type PodcastEpisodeSegment,
 	toChapterTurns,
-	toCheckedPodcastEpisodeSegment,
 	toPodcastEpisodeScript,
 } from "./podcastEpisodeScript"
 import {
@@ -132,6 +132,7 @@ export async function writePodcastEpisodeSegment({
 		...scriptCallOptions,
 		plannedFindings: scriptCallOptions.plannedFindings.filter(({ findingId }) => chapterFindingIds.has(findingId)),
 	})
+	const checkSegment = createPodcastEpisodeSegmentCheck()
 	return writeCheckedScriptDraft(async ({ rejectionReason, isLastScriptDraft }) => {
 		// write one draft of the segment, with why the draft before it was rejected
 		await assertPodcastPersonalSourcesConverted({ topicId: scriptCallOptions.topicId })
@@ -149,8 +150,9 @@ export async function writePodcastEpisodeSegment({
 
 		// check the draft, and report how many chapters the last draft left out
 		await assertPodcastPersonalSourcesConverted({ topicId: scriptCallOptions.topicId })
-		const checkedSegment = toCheckedPodcastEpisodeSegment({
+		const checkedSegment = checkSegment({
 			segment: segmentDraft,
+			podcastEpisodeFindings: scriptInput.podcastEpisodeFindings,
 			outline,
 			segmentIndex,
 			segmentSharedComments: toSegmentSharedComments({ ...scriptInput, outline, segmentIndex }),

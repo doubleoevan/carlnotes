@@ -843,3 +843,13 @@ event, error report or trace. The screen reports a failed load or save locally. 
 model spending records on the Mac. CI retains synthetic eval outputs. Local release evidence includes counts,
 model names, a record of exactly what was tested, failed calls and measured costs. The Dashboard supplies
 a missing ranking separately from any measured zero. The existing model traces cover these calls.
+
+## Dashboard summaries, Topic edits and podcast scripts
+
+Every attempt to write a Dashboard AI summary draws from the same daily allowance, including retries after empty replies.
+The public build goes first. Each reservation settles on a receipt or measured input and output tokens, even for invalid replies.
+Losing the Redis balance after initialization stops spending until the next UTC day.
+Workflow counts and model traces cover Topic, Podcast, Team and platform Dashboards. Topic chat checks a
+first-person edit claim against the current turn’s save results, earlier saves and visible settings before streaming or storage. Podcast drafts use the
+existing retry and skipped-chapter counts. These checks add no PostHog events or client requests.
+Keep replies, matched passages, tool inputs and refusal text out of logs and error reports.

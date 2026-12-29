@@ -367,6 +367,9 @@ and `@carlnotes/contracts`, with `drizzle-orm` and `@neondatabase/serverless`.
   `redisFakeDailyCounts.ts` holds its scripts for the Redis test fake.
 - `dailyCountPlaces.ts` — the place of a daily count row: `toPlaceKey` names a place by a hash of its values, or
   `unknown` for no place, and `toPlaceColumns` and `toDailyCountPlace` turn a place into a row's place columns and back.
+- `dashboardAiSummaryBudget.ts` reserves and settles the UTC day’s shared Dashboard spending in Redis. `claimDailyJob` in
+  `jobLease.ts` lets one worker initialize a UTC day. Losing the hash blocks paid notes for the rest of that day.
+  The public build finishes before subject requests may spend. `redisFakeSpendReservations.ts` mirrors those operations in tests.
 - `dashboardSnapshotRows.ts` — deletes whole Dashboards' snapshots, which a rebuild, a closed account, and a deleted
   team share, since a snapshot's subject has no foreign key. Each delete first starts a new snapshot generation in
   Postgres, and a build that read the old generation before it loaded the daily counts writes nothing. A publication's

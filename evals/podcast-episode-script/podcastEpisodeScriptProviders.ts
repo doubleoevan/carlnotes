@@ -11,9 +11,9 @@ import {
 	toCheckedPodcastEpisodeOutline,
 } from "@carlnotes/pipeline/podcast/podcastEpisodeOutline"
 import {
+	createPodcastEpisodeSegmentCheck,
 	type PodcastEpisodeFinding,
 	RejectedScriptError,
-	toCheckedPodcastEpisodeSegment,
 	toPodcastEpisodeScript,
 } from "@carlnotes/pipeline/podcast/podcastEpisodeScript"
 import type { ApiProvider, CallApiContextParams, ProviderResponse } from "promptfoo"
@@ -66,31 +66,33 @@ export async function draftEpisode(
 		const segments = []
 		const rawSegments: Awaited<ReturnType<typeof writeSegment>>["scriptDraft"][] = []
 		for (const segmentIndex of outline.segments.keys()) {
-			const checked = await writeCheckedScriptDraft(async ({ rejectionReason, isLastScriptDraft }) => {
-				const { scriptDraft, costDollars: cost } = await writeSegment({
+			const checkSegmentDraft = createPodcastEpisodeSegmentCheck()
+			const checkedSegment = await writeCheckedScriptDraft(async ({ rejectionReason, isLastScriptDraft }) => {
+				const { scriptDraft, costDollars: segmentCostDollars } = await writeSegment({
 					...inputs,
 					outline,
 					segmentIndex,
 					rejectionReason,
 				})
-				costDollars += cost
+				costDollars += segmentCostDollars
 				drafts.push({ rejectionReason, scriptDraft })
 				rawSegments[segmentIndex] = scriptDraft
-				return toCheckedPodcastEpisodeSegment({
+				return checkSegmentDraft({
 					segment: scriptDraft,
+					podcastEpisodeFindings: variables.podcastEpisodeFindings,
 					outline,
 					segmentIndex,
 					isLastScriptDraft,
 					segmentSharedComments: { usernames: [], hasClosingSharedComments: false },
 				})
 			})
-			segments.push(checked)
+			segments.push(checkedSegment)
 		}
 		// assemble only the checked segments
-		const result: WrittenPodcastEpisode = { outline, podcastEpisodeScript: toPodcastEpisodeScript(segments) }
+		const writtenEpisode: WrittenPodcastEpisode = { outline, podcastEpisodeScript: toPodcastEpisodeScript(segments) }
 		const firstDraftAccepted = drafts.length === 1 + segments.length
 		return {
-			output: JSON.stringify(result),
+			output: JSON.stringify(writtenEpisode),
 			metadata: { segments, rawSegments, drafts, firstDraftAccepted },
 			cost: costDollars,
 		}

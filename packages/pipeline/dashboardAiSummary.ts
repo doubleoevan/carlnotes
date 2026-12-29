@@ -14,34 +14,37 @@ import {
 	toDefaultDashboardSelection,
 } from "@carlnotes/contracts/dashboards"
 import { toOneLineText } from "@carlnotes/contracts/text"
-import { DAY_MS } from "@carlnotes/contracts/time"
-import { countRateLimitHit } from "@carlnotes/db/redisRateLimits"
-import { CHEAP_COST_PER_MILLION_TOKENS, tokenCost } from "@carlnotes/models/budget"
-import { runModelCall } from "@carlnotes/models/modelCallRetry"
-import { cheapModel } from "@carlnotes/models/models"
+import {
+	type DashboardAiSummaryAllowance,
+	reserveDashboardAiSummary,
+	type SettleDashboardCost,
+} from "@carlnotes/db/dashboardAiSummaryBudget"
+import { premiumModelCost } from "@carlnotes/models/budget"
+import { IncompleteModelOutputError, runModelCall } from "@carlnotes/models/modelCallRetry"
+import { LOW_REASONING_PROVIDER_OPTIONS, scoreModel } from "@carlnotes/models/models"
 import { type BuiltPrompt, fetchPromptTemplate, promptTelemetry } from "@carlnotes/models/prompts/fetch"
 import { loadPromptFragment } from "@carlnotes/models/prompts/fragment"
 import { writePrompt } from "@carlnotes/models/prompts/write"
-import { generateText, Output } from "ai"
+import { generateText, NoObjectGeneratedError, NoOutputGeneratedError, Output } from "ai"
 import { z } from "zod"
 import { claimsDashboardReads, toDashboardPlaceNames, toDashboardRankedFacts } from "./dashboardAiSummaryFacts"
 
 // reserve output for up to five AI summaries
-const MAX_AI_SUMMARY_OUTPUT_TOKENS = 4096
+const MAX_AI_SUMMARY_OUTPUT_TOKENS = 8192
 
-// reserve input for all three subject selections in one call
-const MAX_AI_SUMMARY_INPUT_TOKENS = 4096
-const MAX_AI_SUMMARY_DOLLARS = tokenCost(
-	MAX_AI_SUMMARY_INPUT_TOKENS + MAX_AI_SUMMARY_OUTPUT_TOKENS,
-	CHEAP_COST_PER_MILLION_TOKENS,
-)
+// bound input by UTF-8 bytes and leave room for the response schema and message framing
+const MAX_AI_SUMMARY_INPUT_TOKENS = 8192
+const AI_SUMMARY_FRAMING_TOKENS = 1024
 
-// the most the AI summaries may cost in one UTC day on the platform's key, and the calls that allows
-const PLATFORM_AI_SUMMARY_DAILY_DOLLARS = 2
-const PLATFORM_AI_SUMMARY_DAILY_LIMIT = Math.floor(PLATFORM_AI_SUMMARY_DAILY_DOLLARS / MAX_AI_SUMMARY_DOLLARS)
-
-// the daily model attempt limit per Dashboard, shared by both access levels and their retries
-const DASHBOARD_AI_SUMMARY_DAILY_LIMIT = 6
+// hold the maximum until the model reports its actual cost
+const AI_SUMMARY_BUDGET = {
+	maxDollars: premiumModelCost({
+		inputTokens: MAX_AI_SUMMARY_INPUT_TOKENS,
+		outputTokens: MAX_AI_SUMMARY_OUTPUT_TOKENS,
+	}),
+	dailyDollars: 2,
+	subjectAttempts: 6,
+}
 
 // the timeout for one attempt to generate a set of AI summaries
 const AI_SUMMARY_TIMEOUT_MS = 30_000
@@ -81,9 +84,6 @@ export type DashboardAiSummaryInput = {
 	summary: DashboardSummary
 	charts: DashboardAiSummaryLines[]
 }
-
-// the allowance result for one model attempt
-type DashboardAiSummaryAllowance = "taken" | "dashboardLimitReached" | "platformLimitReached"
 
 /**
  * Builds the AI summary prompt from the counts, ranked titles and places visible at this access level.
@@ -138,113 +138,178 @@ export function toDashboardAiSummaryLines({
 }
 
 /**
- * Charges one model attempt to the Dashboard's daily allowance, then to the platform's. A Dashboard past its own
- * allowance never spends the platform's.
+ * Reserves each attempt against the shared UTC budget and the subject limit across both access levels.
  */
-export async function takeDashboardAiSummaryAllowance(
-	day: string,
-	{ dashboardKind, subjectId }: DashboardSubject,
-): Promise<DashboardAiSummaryAllowance> {
-	// the Dashboard's own allowance
-	const isWithinDashboardLimit = await countRateLimitHit({
-		key: `dashboard-paragraphs:${day}:${dashboardKind}:${subjectId}`,
-		rateLimitWindowMs: DAY_MS,
-		limit: DASHBOARD_AI_SUMMARY_DAILY_LIMIT,
-	})
-	if (!isWithinDashboardLimit) {
-		return "dashboardLimitReached"
-	}
-
-	// the platform's allowance on its key
-	const isWithinPlatformLimit = await countRateLimitHit({
-		key: `dashboard-paragraphs:${day}`,
-		rateLimitWindowMs: DAY_MS,
-		limit: PLATFORM_AI_SUMMARY_DAILY_LIMIT,
-	})
-	return isWithinPlatformLimit ? "taken" : "platformLimitReached"
+export function takeDashboardAiSummaryAllowance(subject: DashboardSubject): Promise<DashboardAiSummaryAllowance> {
+	return reserveDashboardAiSummary({ ...AI_SUMMARY_BUDGET, subject })
 }
 
-/** Writes all AI summaries for one access level in a single request. */
+/**
+ * Reserves each public request against the shared UTC budget.
+ */
+export async function takePlatformAiSummaryAllowance(): Promise<SettleDashboardCost | null> {
+	const platformAllowance = await reserveDashboardAiSummary(AI_SUMMARY_BUDGET)
+	return typeof platformAllowance === "function" ? platformAllowance : null
+}
+
+/**
+ * Writes the AI summaries for one access level, with one retry for missing results.
+ */
 export async function writeDashboardAiSummaries(
 	input: DashboardAiSummaryInput,
-	takeRetryAllowance?: () => Promise<boolean>,
+	takeAttemptAllowance?: () => Promise<SettleDashboardCost | null>,
 ): Promise<DashboardAiSummaries> {
 	// use the selections visible at this access level
 	const prompt = await buildDashboardAiSummaryPrompt(input)
-	const notes = await generateDashboardAiSummaries(
+	return generateDashboardAiSummaries(
 		prompt,
 		input.charts.map(({ selection }) => selection),
-		takeRetryAllowance,
+		(aiSummaries) => toSubjectDashboardAiSummaries(input, aiSummaries),
+		takeAttemptAllowance,
 	)
+}
+
+function toSubjectDashboardAiSummaries(
+	input: DashboardAiSummaryInput,
+	aiSummaries: DashboardAiSummaries,
+): DashboardAiSummaries {
 	// ignore the supplied titles when checking for claims about reads
-	const accepted: DashboardAiSummaries = {}
+	const acceptedAiSummaries: DashboardAiSummaries = {}
 	for (const { selection, rankedFacts } of input.charts) {
-		// retain other selections when one note fails
-		const note = notes[selection]
-		if (note && !claimsDashboardReads(withoutRankedTitles(note, rankedFacts))) {
-			accepted[selection] = note
+		// retain other selections when one AI summary fails
+		const aiSummary = aiSummaries[selection]
+		if (aiSummary && !claimsDashboardReads(withoutRankedTitles(aiSummary, rankedFacts))) {
+			acceptedAiSummaries[selection] = aiSummary
 		}
 	}
-	return accepted
+	return acceptedAiSummaries
 }
 
-// remove only titles that appear in both the chart and the note
-function withoutRankedTitles(note: string, rankedFacts: string[]): string {
-	return rankedFacts.reduce((text, fact) => {
-		const title = fact.match(/“(.+)” had /)?.[1]
-		return title ? text.replaceAll(title, "") : text
-	}, note)
+// remove only titles that appear in both the chart and the AI summary
+function withoutRankedTitles(aiSummary: string, rankedFacts: string[]): string {
+	return rankedFacts.reduce((text, rankedFact) => {
+		const rankedTitle = rankedFact.match(/“(.+)” had /)?.[1]
+		return rankedTitle ? text.replaceAll(rankedTitle, "") : text
+	}, aiSummary)
 }
 
-/** Requests one AI summary per selection and rejects empty, repeated or oversized AI summaries. */
+// bill a response with measured usage even when its structured output fails
+async function settleDashboardUsage(
+	settleRequestCost: SettleDashboardCost | undefined,
+	modelResponse: { headers?: Record<string, string> } | undefined,
+	tokenUsage: { inputTokens?: number; outputTokens?: number } | undefined,
+): Promise<void> {
+	if (!settleRequestCost) {
+		return
+	}
+	// keep the full hold unless the receipt or both token counts are available
+	const billedDollars = Number(modelResponse?.headers?.["x-litellm-response-cost"])
+	if (Number.isFinite(billedDollars) && billedDollars > 0) {
+		await settleRequestCost(billedDollars)
+	} else if (tokenUsage?.inputTokens !== undefined && tokenUsage.outputTokens !== undefined) {
+		await settleRequestCost(premiumModelCost(tokenUsage))
+	}
+}
+
+/**
+ * Keeps each usable AI summary across a batch and its retry.
+ */
 export async function generateDashboardAiSummaries(
 	aiSummaryPrompt: BuiltPrompt,
 	selections: DashboardChartSelection[],
-	takeRetryAllowance?: () => Promise<boolean>,
+	validateSummaries: (aiSummaries: DashboardAiSummaries) => DashboardAiSummaries,
+	takeAttemptAllowance?: () => Promise<SettleDashboardCost | null>,
 ): Promise<DashboardAiSummaries> {
+	// leave an oversized batch to the page fallback before spending any tokens
+	if (Buffer.byteLength(aiSummaryPrompt.prompt) + AI_SUMMARY_FRAMING_TOKENS > MAX_AI_SUMMARY_INPUT_TOKENS) {
+		throw new Error("Dashboard AI summary input exceeds its allowance")
+	}
 	// key the response by selection so field order cannot change an AI summary's meaning
 	const aiSummaryFields = Object.fromEntries(selections.map((selection) => [selection, z.string()]))
-	const { output } = await runModelCall({
+	const retainedAiSummaries: DashboardAiSummaries = {}
+	return runModelCall({
 		label: "dashboardAiSummary",
 		isPrivate: true,
 		attempts: 2,
 		waitDeadlineAt: Date.now() + AI_SUMMARY_TIMEOUT_MS + 5_000,
 		runAttempt: async (attempt) => {
-			// check the daily allowance again before a paid retry
-			if (attempt > 1 && takeRetryAllowance && !(await takeRetryAllowance())) {
-				throw new Error("Dashboard AI summary retry allowance exhausted")
+			// reserve each request only after checking the prompt size
+			const settleRequestCost = await takeAttemptAllowance?.()
+			if (settleRequestCost === null) {
+				return retainedAiSummaries
 			}
-			return generateText({
+			const generatedSummaries = await generateText({
+				providerOptions: LOW_REASONING_PROVIDER_OPTIONS,
 				maxRetries: 0,
 				output: Output.object({ schema: z.object(aiSummaryFields) }),
-				model: cheapModel(),
+				model: scoreModel(),
 				prompt: aiSummaryPrompt.prompt,
 				maxOutputTokens: MAX_AI_SUMMARY_OUTPUT_TOKENS,
-				// keep reasoning from consuming the entire allowance before the first note
-				providerOptions: { openai: { reasoningEffort: "none" } },
 				abortSignal: AbortSignal.timeout(AI_SUMMARY_TIMEOUT_MS),
 				...promptTelemetry(aiSummaryPrompt),
 			})
+				.catch(async (error: unknown) => {
+					// account for a schema failure even when the SDK rejects before returning a result
+					if (NoObjectGeneratedError.isInstance(error)) {
+						await settleDashboardUsage(settleRequestCost, error.response, error.usage)
+					}
+					throw error
+				})
+				.then(async (modelResult) => {
+					// charge the reply before accessing a field that can fail validation
+					await settleDashboardUsage(settleRequestCost, modelResult.response, modelResult.usage)
+					return modelResult.output
+				})
+				.catch((error: unknown) => {
+					// retry an empty response under a new reservation
+					if (NoOutputGeneratedError.isInstance(error)) {
+						throw new IncompleteModelOutputError("Empty dashboard AI summaries")
+					}
+					throw error
+				})
+			// keep each valid selection while another may need a retry
+			const aiSummaries = validateSummaries(toCheckedDashboardSummaries(generatedSummaries, selections))
+			for (const selection of selections) {
+				const aiSummary = aiSummaries[selection]
+				if (aiSummary && !retainedAiSummaries[selection] && !Object.values(retainedAiSummaries).includes(aiSummary)) {
+					retainedAiSummaries[selection] = aiSummary
+				}
+			}
+			// give a partial batch one chance to fill in missing fields
+			if (
+				!Object.keys(retainedAiSummaries).length ||
+				(attempt === 1 && selections.some((selection) => !retainedAiSummaries[selection]))
+			) {
+				throw new IncompleteModelOutputError("Missing dashboard AI summary")
+			}
+			return retainedAiSummaries
 		},
+	}).catch((error: unknown) => {
+		if (Object.keys(retainedAiSummaries).length) {
+			return retainedAiSummaries
+		}
+		throw error
 	})
+}
 
+// validate each paid response before deciding whether to retry
+function toCheckedDashboardSummaries(
+	generatedSummaries: Record<string, string>,
+	selections: DashboardChartSelection[],
+): DashboardAiSummaries {
 	// preserve valid AI summaries when a different field fails validation
 	const aiSummaries: DashboardAiSummaries = {}
 	for (const selection of selections) {
 		// check each summary for length and duplication
-		const aiSummary = toOneLineText(output[selection] ?? "")
+		const aiSummary = toOneLineText(generatedSummaries[selection] ?? "")
 		if (
 			aiSummary &&
 			aiSummary.length <= DASHBOARD_AI_SUMMARY_MAX_CHARS &&
 			!Object.values(aiSummaries).includes(aiSummary)
 		) {
-			// retain the accepted selection
+			// keep this selection
 			aiSummaries[selection] = aiSummary
 		}
-	}
-	// reject an empty set of summaries
-	if (!Object.keys(aiSummaries).length) {
-		throw new Error("Empty dashboard AI summaries")
 	}
 	return aiSummaries
 }

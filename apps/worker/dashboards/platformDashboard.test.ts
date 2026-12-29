@@ -163,7 +163,7 @@ test("a nightly build retries a withdrawal that overtakes its reads without purg
 	expect(rebuild.purgePlatformDashboardWindows).not.toHaveBeenCalled()
 })
 
-test("platform notes bypass user allowances and still require a matching generation after the model responds", async () => {
+test("platform notes share the daily budget, skip subject limits and require a matching generation", async () => {
 	const job = {
 		window: "week" as const,
 		day,
@@ -177,13 +177,26 @@ test("platform notes bypass user allowances and still require a matching generat
 	}
 	// watch purges, allowances and summary writes
 	const purge = spyOn(rebuild, "purgePlatformDashboardWindows").mockResolvedValue()
-	const allowance = spyOn(aiSummary, "takeDashboardAiSummaryAllowance").mockResolvedValue("platformLimitReached")
-	const write = spyOn(writer, "writePlatformDashboardAiSummaries").mockResolvedValue({ topic: "The public total." })
+	const takePlatformAllowance = spyOn(aiSummary, "takePlatformAiSummaryAllowance")
+		.mockResolvedValueOnce(async () => {})
+		.mockResolvedValue(null)
+	const takeSubjectAllowance = spyOn(aiSummary, "takeDashboardAiSummaryAllowance").mockResolvedValue(
+		"sharedBudgetUnavailable",
+	)
+	const writePlatformSummaries = spyOn(writer, "writePlatformDashboardAiSummaries").mockImplementation(
+		async (_window, _facts, _prompt, takeAttemptAllowance) =>
+			(await takeAttemptAllowance?.()) ? { topic: "The public total." } : null,
+	)
 	const queries = stubConnectionPool(({ text }) => (text.startsWith("select") ? [["week"]] : []))
 	// run the summary job and check the writer
 	await writePlatformDashboardAiSummaryActivity(job)
-	expect(write).toHaveBeenCalledTimes(1)
-	expect(allowance).not.toHaveBeenCalled()
+	expect(writePlatformSummaries).toHaveBeenCalledTimes(1)
+	expect(takeSubjectAllowance).not.toHaveBeenCalled()
+	// deny the next request after the shared allowance runs out
+	expect(takePlatformAllowance).toHaveBeenCalledTimes(1)
+	await writePlatformDashboardAiSummaryActivity(job)
+	expect(takePlatformAllowance).toHaveBeenCalledTimes(2)
+	expect(queries.filter((query) => query.text.startsWith("update"))).toHaveLength(1)
 	// inspect the recorded attempt
 	const attempt = queries.find((query) => query.text.startsWith("update"))
 	expect(attempt?.values).toContain(4)
@@ -226,6 +239,7 @@ test("a rebuild repairs a missing note and replaces one only when the public fac
 })
 
 test("a successful rebuild attaches its note and purges only that edition", async () => {
+	stubRedisClient()
 	// publish the current weekly note
 	const job = {
 		window: "week" as const,
@@ -234,7 +248,10 @@ test("a successful rebuild attaches its note and purges only that edition", asyn
 		aiSummaryInputHash: "current",
 		facts: {
 			numbers: ["1 visitor"],
-			charts: [{ selection: "topic" as const, rankedItems: [], places: [], hasActivity: false }],
+			charts: [
+				{ selection: "topic" as const, rankedItems: [], places: [], hasActivity: false },
+				{ selection: "audio" as const, rankedItems: [], places: [], hasActivity: true },
+			],
 		},
 		prompt: await writer.loadPlatformDashboardPrompt(),
 	}
@@ -281,6 +298,7 @@ test("a platform-wide week projects one selection per response", async () => {
 })
 
 test("existing notes skip generation and a timeout leaves the edition eligible for a later build", async () => {
+	stubRedisClient()
 	const job = {
 		window: "day" as const,
 		day,

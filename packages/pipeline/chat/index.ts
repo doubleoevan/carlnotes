@@ -32,6 +32,7 @@ import { type ChatContext, retrieveChatContext } from "./retrieve"
 import { retrieveDocsBlock } from "./retrieveDocs"
 import { retrieveTeamChatContext, type TeamChatContext } from "./retrieveTeam"
 import { type SearchTotal, webSearchTool } from "./search"
+import { checkTopicEditReplies } from "./topicEditReply"
 
 // how many model steps one chat turn may take
 export const MAX_TURN_STEPS = 8
@@ -107,7 +108,8 @@ export async function streamChatReply(input: ChatTurnInput): Promise<ChatReplySt
 
 	// the system prompt is interpolated with the conversation sent as real messages
 	const searchTotal: SearchTotal = { count: 0 }
-	// one streamed completion
+	const serverToolCalls = input.serverToolCalls ?? []
+	// keep the edit guard ahead of both the streamed reply and the saved steps
 	const replyStream = streamText({
 		maxRetries,
 		model: replyModel,
@@ -125,16 +127,32 @@ export async function streamChatReply(input: ChatTurnInput): Promise<ChatReplySt
 		maxOutputTokens: MAX_TURN_OUTPUT_TOKENS,
 		stopWhen: stepCountIs(MAX_TURN_STEPS),
 		// a paragraph break between text a tool call separates, as the stored answer has it
-		experimental_transform: breakTextAroundToolCalls(),
+		experimental_transform: toReplyTransforms(input, chatContext),
 		...PRIVATE_MODEL_STREAM_OPTIONS,
 	})
-	// the calls the server made before the reply
-	const serverToolCalls = input.serverToolCalls ?? []
 
 	// stops an early failure here from crashing the process. it's still handled properly further down
 	const completion = toChatReplyCompletion({ replyStream, searchTotal, serverToolCalls, securityChatPrices })
 	completion.catch(() => {})
 	return { replyParts: toReplyParts(replyStream.stream, serverToolCalls), completion }
+}
+
+// buffer only edit-capable Topic turns in private chats and rooms
+function toReplyTransforms(
+	input: ChatTurnInput,
+	chatContext: ChatContext | TeamChatContext | NewTopicChatContext,
+): StreamTextTransform<ToolSet>[] {
+	const transforms = [breakTextAroundToolCalls()]
+	if (input.proposeTopicEditTool && "topicSettings" in chatContext) {
+		transforms.unshift(
+			checkTopicEditReplies(input.serverToolCalls ?? [], {
+				question: input.retrievalQuestion ?? input.question,
+				history: input.history,
+				topicSettings: chatContext.topicSettings,
+			}),
+		)
+	}
+	return transforms
 }
 
 // one physical call on the customer provider, the SDK default elsewhere

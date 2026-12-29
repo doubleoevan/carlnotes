@@ -1,8 +1,8 @@
 // the dashboard AI summary eval's grader and rubrics, and the label of the numbers after each rubric
-import { chatModel } from "@carlnotes/models/models"
+import { haikuModel } from "@carlnotes/models/models"
 
 // the model that grades every rubric
-export const GRADER_MODEL = chatModel()
+export const GRADER_MODEL = haikuModel()
 
 // what every rubric tells the grader about the writer's output
 export const OUTPUT_SHAPE_RUBRIC =

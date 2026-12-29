@@ -13,8 +13,10 @@ import { countSketchGroups, mergeUniqueViewerCounters } from "@carlnotes/db/dail
 import { shouldWriteDashboardAiSummaries, toStoredDashboardAiSummaries } from "@carlnotes/db/dashboardSnapshotRows"
 import { lockPlatformDashboardSnapshots } from "@carlnotes/db/platformDashboardSnapshots"
 import { platformDashboardSnapshots as snapshots } from "@carlnotes/db/schema/dashboards"
+import { takePlatformAiSummaryAllowance } from "@carlnotes/pipeline/dashboardAiSummary"
 import { purgePlatformDashboardWindows } from "@carlnotes/pipeline/dashboardRebuild"
 import {
+	canWritePlatformDashboardAiSummary,
 	loadPlatformDashboardPrompt,
 	type PlatformDashboardPrompt,
 	toPlatformDashboardFacts,
@@ -167,7 +169,9 @@ function canPublish(before: LockedWindows, locked: LockedWindows, day: string, i
 // include the day so yesterday's AI summary expires with its window
 function toPlatformDashboardAiSummaryReuseHashes(day: string, facts: AiSummaryJob["facts"]): Record<string, string> {
 	return Object.fromEntries(
-		facts.charts.map((chart) => [chart.selection, toDashboardContentHash([day, facts.numbers, chart])]),
+		facts.charts
+			.filter(canWritePlatformDashboardAiSummary)
+			.map((chart) => [chart.selection, toDashboardContentHash([day, facts.numbers, chart])]),
 	)
 }
 
@@ -233,7 +237,11 @@ export async function buildPlatformDashboardActivity(
 			// skip a complete set of AI summaries for unchanged facts
 			const shouldWriteAiSummary =
 				shouldWriteDashboardAiSummaries(prior.aiSummary) || prior.aiSummaryInputHash !== body.aiSummaryInputHash
-			if (shouldWriteAiSummary && Object.values(body.summary).some((count) => count > 0)) {
+			if (
+				shouldWriteAiSummary &&
+				facts.charts.some(canWritePlatformDashboardAiSummary) &&
+				Object.values(body.summary).some((count) => count > 0)
+			) {
 				pendingAiSummaryJobs.push({
 					window: body.window,
 					day,
@@ -275,8 +283,13 @@ export async function writePlatformDashboardAiSummaryActivity(job: AiSummaryJob)
 		return
 	}
 
-	// write the shared public edition on the platform key
-	const generatedAiSummaries = await writePlatformDashboardAiSummaries(job.window, job.facts, job.prompt)
+	// share the same allowance with subject summaries for each attempt
+	const generatedAiSummaries = await writePlatformDashboardAiSummaries(
+		job.window,
+		job.facts,
+		job.prompt,
+		takePlatformAiSummaryAllowance,
+	)
 	if (!generatedAiSummaries) {
 		return
 	}

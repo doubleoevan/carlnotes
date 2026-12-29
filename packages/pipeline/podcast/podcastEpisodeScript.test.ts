@@ -2,15 +2,30 @@
 // and each chapter's turns
 import { expect, test } from "bun:test"
 import type { PodcastEpisodeChapterScript, PodcastEpisodeTurn } from "@carlnotes/contracts/payloads"
+import { writeCheckedScriptDraft } from "./generatePodcastEpisodeScript"
+import { toRecordedPodcastEpisodeScript } from "./podcastEpisodeRecording"
 import {
+	createPodcastEpisodeSegmentCheck,
 	type PodcastEpisodeSegment,
 	toChapterTurns,
 	toCheckedPodcastEpisodeSegment,
 	toPodcastEpisodeScript,
-	toRecordedPodcastEpisodeScript,
 	toScriptMinutes,
 } from "./podcastEpisodeScript"
 import { outline, toOutline, toWords } from "./podcastEpisodeScriptFixtures"
+
+const passage = "Rain on shallow trays left the selected seeds far too wet to store indoors."
+const podcastEpisodeFindings = [
+	{
+		findingId: "finding-1",
+		title: "Winter planting",
+		sourceHost: "garden.example",
+		snippet: "",
+		content: passage,
+		relevanceExplanation: "",
+	},
+]
+const draft = { outline, segmentIndex: 0, podcastEpisodeFindings }
 
 // one host turn of the given text
 function toHostTurn(text: string): PodcastEpisodeTurn {
@@ -32,25 +47,35 @@ function toSegment(firstChapterText = "The grinder is quieter now."): PodcastEpi
 }
 
 test("toCheckedPodcastEpisodeSegment passes a segment with one chapter for each of its Findings", () => {
-	expect(() => toCheckedPodcastEpisodeSegment({ segment: toSegment(), outline, segmentIndex: 0 })).not.toThrow()
+	expect(() => toCheckedPodcastEpisodeSegment({ segment: toSegment(), ...draft })).not.toThrow()
 })
 
 test("toCheckedPodcastEpisodeSegment rejects an unknown Finding and a missing one", () => {
 	// a chapter for a Finding outside the segment
 	expect(() =>
-		toCheckedPodcastEpisodeSegment({ segment: toSegment(), outline: toOutline(["finding-1"]), segmentIndex: 0 }),
+		toCheckedPodcastEpisodeSegment({
+			segment: toSegment(),
+			podcastEpisodeFindings,
+			outline: toOutline(["finding-1"]),
+			segmentIndex: 0,
+		}),
 	).toThrow("not in its input")
 
 	// no chapter for a Finding that the outline gave the segment
 	const longerOutline = toOutline(["finding-1", "finding-2", "finding-3"])
 	expect(() =>
-		toCheckedPodcastEpisodeSegment({ segment: toSegment(), outline: longerOutline, segmentIndex: 0 }),
+		toCheckedPodcastEpisodeSegment({
+			segment: toSegment(),
+			podcastEpisodeFindings,
+			outline: longerOutline,
+			segmentIndex: 0,
+		}),
 	).toThrow("one chapter for each")
 })
 
 test("toCheckedPodcastEpisodeSegment keeps a chapter past three minutes", () => {
 	// 451 words run past three minutes at 150 words a minute, and both chapters stay
-	const checkedSegment = toCheckedPodcastEpisodeSegment({ segment: toSegment(toWords(451)), outline, segmentIndex: 0 })
+	const checkedSegment = toCheckedPodcastEpisodeSegment({ segment: toSegment(toWords(451)), ...draft })
 	expect(checkedSegment.chapters).toHaveLength(2)
 })
 
@@ -65,19 +90,17 @@ test("toCheckedPodcastEpisodeSegment allows three short quotes and rejects a fou
 	// three attributed sentences, and a quoted title beside them
 	const oneQuote = 'The maker said "this burr set is the quietest we have built" in a post called "Quiet Burrs".'
 	const threeQuotes = `${oneQuote} They added “it took us three years to get here” and "we threw the first two designs away".`
-	expect(() =>
-		toCheckedPodcastEpisodeSegment({ segment: toSegment(threeQuotes), outline, segmentIndex: 0 }),
-	).not.toThrow()
+	expect(() => toCheckedPodcastEpisodeSegment({ segment: toSegment(threeQuotes), ...draft })).not.toThrow()
 
 	// four quoted sentences in one chapter, and the rejection names the quote count, the longest quote, and the limits
 	const fourQuotes = `${threeQuotes} A reviewer wrote "it is the first grinder I can run at dawn".`
-	expect(() => toCheckedPodcastEpisodeSegment({ segment: toSegment(fourQuotes), outline, segmentIndex: 0 })).toThrow(
+	expect(() => toCheckedPodcastEpisodeSegment({ segment: toSegment(fourQuotes), ...draft })).toThrow(
 		"quotes its source too much. quotes: 4, longest quote: 10 words. a chapter may have 3 quotes of up to 30 words",
 	)
 
 	// one quote of 31 words
 	const longQuote = `The maker said "${toWords(31)}" in the post.`
-	expect(() => toCheckedPodcastEpisodeSegment({ segment: toSegment(longQuote), outline, segmentIndex: 0 })).toThrow(
+	expect(() => toCheckedPodcastEpisodeSegment({ segment: toSegment(longQuote), ...draft })).toThrow(
 		"quotes its source too much. quotes: 1, longest quote: 31 words",
 	)
 })
@@ -90,6 +113,7 @@ test("the last segment draft leaves out a chapter that quotes too much, and a sc
 	const checkedSegment = toCheckedPodcastEpisodeSegment({
 		segment: overQuotedSegment,
 		outline,
+		podcastEpisodeFindings,
 		segmentIndex: 0,
 		isLastScriptDraft: true,
 	})
@@ -111,6 +135,7 @@ test("the last segment draft is repaired instead of rejected", () => {
 	const repairedChapters = toCheckedPodcastEpisodeSegment({
 		segment: outsideFindingSegment,
 		outline: toOutline(["finding-1"]),
+		podcastEpisodeFindings,
 		segmentIndex: 0,
 		isLastScriptDraft: true,
 	}).chapters
@@ -120,6 +145,7 @@ test("the last segment draft is repaired instead of rejected", () => {
 	const repeatedSegmentOptions = {
 		segment: repeatedSegment,
 		outline,
+		podcastEpisodeFindings,
 		segmentIndex: 0,
 		isLastScriptDraft: true,
 	}
@@ -131,6 +157,7 @@ test("the last segment draft is repaired instead of rejected", () => {
 	const bareSegmentOptions = {
 		segment: bareSegment,
 		outline: longerOutline,
+		podcastEpisodeFindings,
 		segmentIndex: 0,
 		isLastScriptDraft: true,
 	}
@@ -146,6 +173,7 @@ test("every segment draft has its long chapter titles cut, with no rejection", (
 	const checkedSegment = toCheckedPodcastEpisodeSegment({
 		segment: { ...longTitleSegment, chapters: longTitleChapters },
 		outline,
+		podcastEpisodeFindings,
 		segmentIndex: 0,
 	})
 	expect(checkedSegment.chapters[0]?.title.length).toBeLessThanOrEqual(80)
@@ -153,22 +181,27 @@ test("every segment draft has its long chapter titles cut, with no rejection", (
 
 test("toCheckedPodcastEpisodeSegment rejects a first segment with no cold open and a last with no sign-off or goodbye", () => {
 	// the cold open belongs to the first segment
-	expect(() =>
-		toCheckedPodcastEpisodeSegment({ segment: { ...toSegment(), coldOpen: [] }, outline, segmentIndex: 0 }),
-	).toThrow("the first segment has no cold open")
-	expect(() =>
-		toCheckedPodcastEpisodeSegment({ segment: { ...toSegment(), signOff: undefined }, outline, segmentIndex: 0 }),
-	).toThrow("the last segment has no sign-off")
-	expect(() =>
-		toCheckedPodcastEpisodeSegment({ segment: { ...toSegment(), goodbye: undefined }, outline, segmentIndex: 0 }),
-	).toThrow("the last segment has no goodbye")
+	expect(() => toCheckedPodcastEpisodeSegment({ segment: { ...toSegment(), coldOpen: [] }, ...draft })).toThrow(
+		"the first segment has no cold open",
+	)
+	expect(() => toCheckedPodcastEpisodeSegment({ segment: { ...toSegment(), signOff: undefined }, ...draft })).toThrow(
+		"the last segment has no sign-off",
+	)
+	expect(() => toCheckedPodcastEpisodeSegment({ segment: { ...toSegment(), goodbye: undefined }, ...draft })).toThrow(
+		"the last segment has no goodbye",
+	)
 
 	// a middle segment needs no cold open, no sign-off, and no goodbye
 	const [segment] = outline.segments
 	const threeSegmentOutline = { ...outline, segments: segment ? [segment, segment, segment] : [] }
 	const middleSegment = { ...toSegment(), coldOpen: undefined, signOff: undefined, goodbye: undefined }
 	expect(() =>
-		toCheckedPodcastEpisodeSegment({ segment: middleSegment, outline: threeSegmentOutline, segmentIndex: 1 }),
+		toCheckedPodcastEpisodeSegment({
+			segment: middleSegment,
+			podcastEpisodeFindings,
+			outline: threeSegmentOutline,
+			segmentIndex: 1,
+		}),
 	).not.toThrow()
 })
 
@@ -177,7 +210,7 @@ test("a last segment that repeats a goodbye opening turn is rejected, and the la
 	// leading "well", is rejected
 	const goodbye = [toHostTurn("I've got MORE reading to do!"), toHostTurn("Bye now.")]
 	const repeatingSegment = { ...toSegment(), goodbye }
-	expect(() => toCheckedPodcastEpisodeSegment({ segment: repeatingSegment, outline, segmentIndex: 0 })).toThrow(
+	expect(() => toCheckedPodcastEpisodeSegment({ segment: repeatingSegment, ...draft })).toThrow(
 		"which the show adds itself",
 	)
 
@@ -185,6 +218,7 @@ test("a last segment that repeats a goodbye opening turn is rejected, and the la
 	const repairedSegment = toCheckedPodcastEpisodeSegment({
 		segment: repeatingSegment,
 		outline,
+		podcastEpisodeFindings,
 		segmentIndex: 0,
 		isLastScriptDraft: true,
 	})
@@ -287,6 +321,7 @@ test("a segment's closing turns run only if shared comments are placed there, an
 		toCheckedPodcastEpisodeSegment({
 			segment: { ...toSegment(), closingSharedComments },
 			outline,
+			podcastEpisodeFindings,
 			segmentIndex: 0,
 			segmentSharedComments: {
 				usernames: closingSharedComments ? ["roastfan"] : [],
@@ -301,7 +336,7 @@ test("a segment's closing turns run only if shared comments are placed there, an
 	// a credited username is required, and missing closing turns are rejected
 	const segmentSharedComments = { usernames: ["roastfan"], hasClosingSharedComments: true }
 	const toCheckedDraft = (segment: PodcastEpisodeSegment): PodcastEpisodeSegment =>
-		toCheckedPodcastEpisodeSegment({ segment, outline, segmentIndex: 0, segmentSharedComments })
+		toCheckedPodcastEpisodeSegment({ segment, ...draft, segmentSharedComments })
 	expect(() => toCheckedDraft(toSegment())).toThrow("no closingSharedComments")
 	const uncreditedSegment = { ...toSegment(), closingSharedComments: [toHostTurn("Someone says it is loud.")] }
 	expect(() => toCheckedDraft(uncreditedSegment)).toThrow("does not credit the hot take by roastfan")
@@ -311,6 +346,7 @@ test("a segment's closing turns run only if shared comments are placed there, an
 		toCheckedPodcastEpisodeSegment({
 			segment: { ...toSegment(), closingSharedComments: [{ speaker: "cohost", text }] },
 			outline,
+			podcastEpisodeFindings,
 			segmentIndex: 0,
 			segmentSharedComments: { usernames: ["ann"], hasClosingSharedComments: true },
 		})
@@ -323,12 +359,11 @@ test("a segment's closing turns run only if shared comments are placed there, an
 
 	// closing turns with nothing to close on are rejected, and the last draft drops them
 	const fillerSegment = { ...toSegment(), closingSharedComments: closingTurns }
-	expect(() => toCheckedPodcastEpisodeSegment({ segment: fillerSegment, outline, segmentIndex: 0 })).toThrow(
-		"no hot takes to close on",
-	)
+	expect(() => toCheckedPodcastEpisodeSegment({ segment: fillerSegment, ...draft })).toThrow("no hot takes to close on")
 	const repairedSegment = toCheckedPodcastEpisodeSegment({
 		segment: fillerSegment,
 		outline,
+		podcastEpisodeFindings,
 		segmentIndex: 0,
 		isLastScriptDraft: true,
 	})
@@ -340,4 +375,106 @@ test("the script puts the closing turns before the sign-off", () => {
 	const { signOff } = toPodcastEpisodeScript([{ ...toSegment(), closingSharedComments: [closingTurn] }])
 	expect(signOff[0]).toEqual(closingTurn)
 	expect(signOff[1]?.text).toBe("That is the lot.")
+})
+
+test("an unquoted passage across speakers triggers a rewrite and cannot survive final repair", async () => {
+	// match words around a change of speaker, a pause and punctuation
+	const segment = toSegment("Rain on shallow trays, left the")
+	segment.chapters[0]?.turns.push({
+		speaker: "cohost",
+		text: "selected seeds <short pause> FAR too wet to store indoors!",
+	})
+	const feedback: (string | undefined)[] = []
+	const result = await writeCheckedScriptDraft(async ({ rejectionReason, isLastScriptDraft }) => {
+		feedback.push(rejectionReason)
+		return toCheckedPodcastEpisodeSegment({
+			...draft,
+			segment: rejectionReason ? toSegment() : segment,
+			isLastScriptDraft,
+		})
+	})
+	// verify both paths through the existing retry limit
+	expect(feedback).toEqual([undefined, expect.stringContaining("Paraphrase")])
+	expect(result.chapters).toHaveLength(2)
+	const last = toCheckedPodcastEpisodeSegment({ ...draft, segment, isLastScriptDraft: true })
+	expect(last.chapters.map((chapter) => chapter.findingId)).toEqual(["finding-2"])
+})
+
+test("a named work, attributed quotation or short match is allowed without exempting a whole turn", () => {
+	const credit = `Garden wrote “${passage}”`
+	for (const speech of [
+		credit,
+		`Garden wrote "${passage}"`,
+		"Rain on shallow trays left the selected seeds far too wet.",
+	]) {
+		expect(() => toCheckedPodcastEpisodeSegment({ ...draft, segment: toSegment(speech) })).not.toThrow()
+	}
+	// reject the first full twelve-word match
+	expect(() =>
+		toCheckedPodcastEpisodeSegment({
+			...draft,
+			segment: toSegment("Rain on shallow trays left the selected seeds far too wet to."),
+		}),
+	).toThrow("Paraphrase")
+	// separate a title from words copied from a snippet
+	const titleOnly = podcastEpisodeFindings.map((finding) => ({ ...finding, title: passage }))
+	expect(() =>
+		toCheckedPodcastEpisodeSegment({ ...draft, podcastEpisodeFindings: titleOnly, segment: toSegment(passage) }),
+	).not.toThrow()
+	const snippetOnly = podcastEpisodeFindings.map((finding) => ({ ...finding, content: "", snippet: passage }))
+	expect(() =>
+		toCheckedPodcastEpisodeSegment({
+			...draft,
+			podcastEpisodeFindings: snippetOnly,
+			segment: toSegment(`${credit} ${passage}`),
+		}),
+	).toThrow("Paraphrase")
+})
+
+test("one rewrite request identifies every copied chapter without echoing source text", () => {
+	const segment = toSegment(passage)
+	const second = segment.chapters[1]
+	if (!second) {
+		throw Error("Missing second chapter")
+	}
+	second.turns = [toHostTurn(passage)]
+	const findings = [
+		...podcastEpisodeFindings,
+		...podcastEpisodeFindings.map((finding) => ({ ...finding, findingId: second.findingId })),
+	]
+	// keep each chapter's rejection in the same attempt
+	const check = (): PodcastEpisodeSegment =>
+		toCheckedPodcastEpisodeSegment({ ...draft, podcastEpisodeFindings: findings, segment })
+	expect(check).toThrow(/A quieter grinder[\s\S]+Hard water/)
+	// keep an oversized title out of the next request
+	second.title = `Hard water ${"x".repeat(150)}extra text`
+	expect(check).toThrow(/Hard water.{0,80} repeats/)
+	expect(() =>
+		toCheckedPodcastEpisodeSegment({ ...draft, podcastEpisodeFindings: findings, segment, isLastScriptDraft: true }),
+	).not.toThrow()
+})
+
+test("a copied last draft can only reuse an earlier clean chapter for the same Finding", () => {
+	const check = createPodcastEpisodeSegmentCheck()
+	const first = toSegment()
+	const second = first.chapters[1]
+	if (!second) {
+		throw Error("Missing second chapter")
+	}
+	// reject the second chapter, keeping the first for the same rewrite loop
+	second.turns = [toHostTurn(passage)]
+	const findings = [
+		...podcastEpisodeFindings,
+		...podcastEpisodeFindings.map((finding) => ({ ...finding, findingId: second.findingId })),
+	]
+	const input = { ...draft, segment: first, podcastEpisodeFindings: findings }
+	expect(() => check(input)).toThrow("Hard water")
+	// reject both copies and check that only the same episode can use the earlier draft
+	const last = {
+		...input,
+		isLastScriptDraft: true,
+		segment: { ...first, chapters: first.chapters.map((chapter) => ({ ...chapter, turns: [toHostTurn(passage)] })) },
+	}
+	expect(check(last).chapters).toEqual(first.chapters.slice(0, 1))
+	expect(createPodcastEpisodeSegmentCheck()(last).chapters).toEqual([])
 })

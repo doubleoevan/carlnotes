@@ -4,13 +4,8 @@ import type { PodcastEpisodeScript } from "@carlnotes/contracts/podcast"
 import type { DbTransaction } from "@carlnotes/db"
 import { toVideoCaptionChapters } from "../topicVideo/topicVideoInputs"
 import { toPodcastEpisodeChapterRows } from "./podcastEpisodeChapterRows"
-import {
-	toChapterClips,
-	toChapterTurns,
-	toRecordedPodcastEpisodeScript,
-	toScriptMinutes,
-	toTimedPartsScript,
-} from "./podcastEpisodeScript"
+import { toRecordedPodcastEpisodeScript, toTimedPartsScript } from "./podcastEpisodeRecording"
+import { toChapterClips, toChapterTurns, toScriptMinutes } from "./podcastEpisodeScript"
 
 // a turn of the host's with the given text
 const hostTurn = (text: string): PodcastEpisodeTurn => ({ speaker: "host", text })

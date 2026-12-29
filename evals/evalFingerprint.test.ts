@@ -81,3 +81,11 @@ test("exclude partial, renamed and obsolete reports", () => {
 	expect(eligibleResult("dashboard-paragraph.json", { ...report, name: "dashboard-paragraph" })).toBe(false)
 	expect(eligibleResult("inspection-findings.json", { ...report, name: "inspection-findings" })).toBe(true)
 })
+
+test("changing the shared Haiku alias invalidates Dashboard grades and calibration", () => {
+	const aliases = "packages/models/inspectionModelAliases.ts"
+	const suites = selectSuites([aliases])
+	expect(suites).toContain("dashboard-ai-summary")
+	expect(suites).toContain("grader-calibration")
+	expect(suiteInputs("dashboard-ai-summary").checks).toContain(aliases)
+})

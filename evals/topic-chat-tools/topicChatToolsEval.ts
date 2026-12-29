@@ -30,6 +30,7 @@ await runEval({
 	grader: toRubricGrader(GRADER_MODEL),
 	gatePassRate: 1,
 	defaultAssertions: [],
+	originalCaseCount: 22,
 	testCases: TOPIC_CHAT_TOOLS_CASES.map(toTestCase),
 	toCaseLine,
 })

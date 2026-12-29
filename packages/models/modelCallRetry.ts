@@ -35,6 +35,9 @@ const RETRY_AFTER_HEADERS = [
 	{ headerName: "llm_provider-retry-after", unitMs: 1000 },
 ] as const
 
+// allow one or more missing fields to trigger the caller's retry policy
+export class IncompleteModelOutputError extends Error {}
+
 // the model calls the runner covers, as each names itself in its retry log line
 type ModelCallLabel =
 	| "scoringCheap"
@@ -95,7 +98,7 @@ export async function runModelCall<Result>({
 }
 
 /**
- * Returns whether a failed model call is worth another attempt: a rate limit, a 408, a 5xx, a timeout, or a dropped
+ * Returns whether a failed model call is worth another attempt: a rate limit, a 408, a 5xx, an incomplete result, a timeout, or a dropped
  * connection, and never a spent budget, another rejection, or a model output that fails its schema.
  */
 export function isRetryableModelCallError(error: unknown): boolean {
@@ -110,8 +113,11 @@ export function isRetryableModelCallError(error: unknown): boolean {
 		return isRetryableApiCallError(apiCallError)
 	}
 
-	// a call that never reached a response is retryable if it timed out or was aborted
-	return error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")
+	// retry an empty result or an interrupted request
+	return (
+		error instanceof IncompleteModelOutputError ||
+		(error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError"))
+	)
 }
 
 // whether a call error is worth another attempt. one with no error status is a connection the SDK already judged,

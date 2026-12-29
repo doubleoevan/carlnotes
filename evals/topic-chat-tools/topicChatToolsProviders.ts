@@ -26,8 +26,9 @@ import { CHAT_COST_PER_MILLION_TOKENS, tokenCost } from "@carlnotes/models/budge
 import { chatModel } from "@carlnotes/models/models"
 import { toModelMessages } from "@carlnotes/pipeline/chat/chatMessages"
 import { buildTopicChatPrompt, toEditTopicBlock } from "@carlnotes/pipeline/chat/chatPrompts"
-import { MAX_TURN_STEPS, toStepsText } from "@carlnotes/pipeline/chat/index"
+import { MAX_TURN_OUTPUT_TOKENS, MAX_TURN_STEPS, toStepsText } from "@carlnotes/pipeline/chat/index"
 import { webSearchTool } from "@carlnotes/pipeline/chat/search"
+import { createTopicEditReplyCheck } from "@carlnotes/pipeline/chat/topicEditReply"
 import { generateText, stepCountIs } from "ai"
 import type { ApiProvider, CallApiContextParams, ProviderResponse } from "promptfoo"
 import { type RecordedToolCall, toRecordedToolCalls, toRecordingTools } from "../evalHarness"
@@ -128,11 +129,17 @@ async function writeCaseChatTurn(_renderedPrompt: string, context?: CallApiConte
 		system: chatPrompt.prompt,
 		messages: toModelMessages(turnHistory, turnQuestion, attachments, serverToolCalls),
 		tools,
+		maxOutputTokens: MAX_TURN_OUTPUT_TOKENS,
 		stopWhen: stepCountIs(MAX_TURN_STEPS),
 	})
 
 	// return every step's text in order, the tool calls, and what the turn cost, the agreement check included
-	const reply = toStepsText(steps)
+	const checkTopicEditReply = createTopicEditReplyCheck(serverToolCalls, {
+		question: chatKind === "team" ? (roomMessages.at(-1)?.content ?? "") : question,
+		history: turnHistory,
+		topicSettings: chatContext.topicSettings,
+	})
+	const reply = toStepsText(steps.map((step) => ({ text: checkTopicEditReply(step.text) })))
 	const topicChatToolsTurn: TopicChatToolsTurn = { reply, toolCalls: recordedToolCalls }
 	const totalTokens = (usage.totalTokens ?? 0) + (chatProposalResult?.agreementTokens ?? 0)
 	return { output: JSON.stringify(topicChatToolsTurn), cost: tokenCost(totalTokens, CHAT_COST_PER_MILLION_TOKENS) }
