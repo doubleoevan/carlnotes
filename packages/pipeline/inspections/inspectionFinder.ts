@@ -14,7 +14,8 @@ import { loadPromptFragment } from "@carlnotes/models/prompts/fragment"
 import { toToolResultFence } from "@carlnotes/models/prompts/write"
 import { toAgentReadinessLayout } from "./inspectionAgentReadiness"
 import type { collectInspectionFindingCandidates } from "./inspectionCandidates"
-import type { InspectionFindingPassCheckpoint } from "./inspectionCheckpoint"
+import type { InspectionFindingPassCheckpoint, InspectionReadRange } from "./inspectionCheckpoint"
+import { createInspectionCitations, type InspectionCitations } from "./inspectionCitations"
 import { createEvidenceTools } from "./inspectionEvidenceTools"
 import {
 	buildSharedInspectionPromptPrefix,
@@ -52,7 +53,7 @@ import {
 	planInspectionSubjectSessions,
 	remainingInspectionSubjects,
 } from "./inspectionSubjectSessions"
-import { recordSubjectTurn } from "./inspectionSubjectUsage"
+import { mergeInspectionRanges, recordSubjectTurn } from "./inspectionSubjectUsage"
 import type { InspectionContext } from "./readInspectionContext"
 import { keepServerNames } from "./serverPlaceholders"
 import { createSnapshotReadTools, runToolUses } from "./snapshotReadTools"
@@ -172,6 +173,9 @@ export async function runInspectionFindingPass(
 	const decisions = [...previousDecisions]
 	let reportedInspectionFindings = pass.findings
 	let acceptedSubjects: InspectionSubject[] = []
+	// separate previous answers from pages that have yet to reach the model
+	let citations: InspectionCitations | undefined
+	let pendingVisibleRanges: InspectionReadRange[] = []
 	let readPages: NonNullable<InspectionFindingPassCheckpoint["readRanges"]> = []
 
 	function promptContext(
@@ -185,6 +189,22 @@ export async function runInspectionFindingPass(
 					? toAgentReadinessLayout(map, snapshotFiles, options.dependencyFiles)
 					: undefined,
 			context: shouldNarrowScope ? { releases: [], pages: [], costDollars: 0 } : options.context,
+		}
+	}
+	function currentVisibleRanges(): InspectionReadRange[] {
+		return pass.visibleRanges ?? []
+	}
+	// record only rejections supported by earlier pages
+	function recordRejection(input: unknown): void {
+		const decision = citations?.toRejectionDecision(input)
+		if (decision) {
+			decisions.push(decision)
+		}
+	}
+	// expose a page only after all tool calls in its turn finish
+	function mergeVisibleRanges(answer: InspectionFindingPassCheckpoint): void {
+		if (pendingVisibleRanges.length) {
+			answer.visibleRanges = mergeInspectionRanges(currentVisibleRanges(), pendingVisibleRanges)
 		}
 	}
 	async function startEvidenceWindow(
@@ -219,7 +239,10 @@ export async function runInspectionFindingPass(
 			const suffix = sessionPrompts.system.slice(1).map(({ type, text }) => ({ type, text }))
 			sessionPrompts.system = [...options.pooledSubject.sharedPromptPrefix, ...suffix]
 		}
+		const subjects = hasScopedReads ? currentSubjects(inspectionSubject) : undefined
+		citations = createInspectionCitations(sessionFiles, currentVisibleRanges, subjects, options.excerpts)
 		const reportTool = toReportTool({
+			citations,
 			inspectionKind,
 			sourceCandidates: options.sourceRead.candidates,
 			snapshotFiles: rawScopeFiles,
@@ -237,10 +260,13 @@ export async function runInspectionFindingPass(
 				}
 				reportedInspectionFindings = toUniqueInspectionFindings([...reportedInspectionFindings, inspectionFinding])
 			},
-			permittedSubjects: hasScopedReads ? currentSubjects(inspectionSubject) : undefined,
+			permittedSubjects: subjects,
 		})
 		// Replace range and search tools together. The directory and map also see only permitted files.
-		const sessionTools = [...createSnapshotReadTools(sessionFiles), reportTool]
+		const sessionTools = [
+			...createSnapshotReadTools(sessionFiles, (range) => pendingVisibleRanges.push(range)),
+			reportTool,
+		]
 		if (sessionMap) {
 			sessionTools.splice(
 				1,
@@ -250,7 +276,12 @@ export async function runInspectionFindingPass(
 					sessionMap,
 					() => pass.messages.length,
 					undefined,
-					(readPage) => readPages.push(readPage),
+					(readRange, visibleRange) => {
+						readPages.push(readRange)
+						if (visibleRange) {
+							pendingVisibleRanges.push(visibleRange)
+						}
+					},
 				),
 			)
 		}
@@ -328,9 +359,12 @@ export async function runInspectionFindingPass(
 		}
 		const { prompts: sessionPrompts } = evidenceWindow
 		readPages = []
+		pendingVisibleRanges = []
 		acceptedSubjects = []
 
 		if (!pass.messages.length) {
+			// start with no citations from a different conversation
+			pass.visibleRanges = []
 			const task = subject
 				? writeInspectionSubjectTask({ ...sessionScope, subjectTemplate, sessionEndRule, pass })
 				: sessionPrompts.taskLine
@@ -412,7 +446,14 @@ export async function runInspectionFindingPass(
 				const answerToolUses = (toolUses: Anthropic.Beta.BetaToolUseBlock[]): Anthropic.Beta.BetaMessageParam =>
 					runToolUses(toolUses, sessionTools, fenceToolResult, measurements)
 				try {
-					const answeredPass = toAnsweredPass({ pass, message, isLastStep, answerToolUses })
+					const answeredPass = toAnsweredPass({
+						pass,
+						message,
+						isLastStep,
+						answerToolUses,
+						onRejection: recordRejection,
+					})
+					mergeVisibleRanges(answeredPass)
 					pass = await continueSession({ ...answeredPass, findings: reportedInspectionFindings })
 				} catch (error) {
 					// preserve verified siblings and the receipt if another tool or continuation failed.

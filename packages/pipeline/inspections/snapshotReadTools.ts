@@ -4,6 +4,7 @@
 // a turn's tool calls with each result fenced
 import type { Anthropic } from "@carlnotes/models/models"
 import { z } from "zod"
+import type { InspectionReadRange } from "./inspectionCheckpoint"
 
 // the most entries a folder listing returns, lines a read returns, and characters a search result line keeps
 const MAX_FOLDER_ENTRIES = 500
@@ -14,6 +15,7 @@ const MAX_SEARCH_LINE_CHARACTERS = 200
 const DEFAULT_SEARCH_LIMIT = 50
 const MAX_SEARCH_LIMIT = 200
 
+type RecordRange = (range: InspectionReadRange) => void
 // what a tool call returns: its text, and whether it is an error the model can correct
 export type ToolOutcome = { text: string; isError: boolean }
 
@@ -39,7 +41,10 @@ const searchTextInput = z.strictObject({
 /**
  * Returns the three read tools over the snapshot's files.
  */
-export function createSnapshotReadTools(snapshotFiles: Map<string, string>): InspectionTool[] {
+export function createSnapshotReadTools(
+	snapshotFiles: Map<string, string>,
+	recordRange?: RecordRange,
+): InspectionTool[] {
 	return [
 		toInspectionTool({
 			name: "listFolder",
@@ -51,7 +56,7 @@ export function createSnapshotReadTools(snapshotFiles: Map<string, string>): Ins
 			name: "readFile",
 			description: `Returns a file's numbered lines, at most ${MAX_READ_LINES} a call. Ask for a range to read on.`,
 			inputSchema: readFileInput,
-			run: (input) => readFile(snapshotFiles, input),
+			run: (input) => readFile(snapshotFiles, input, recordRange),
 		}),
 		toInspectionTool({
 			name: "searchText",
@@ -184,6 +189,7 @@ function listFolder(snapshotFiles: Map<string, string>, path: string): ToolOutco
 function readFile(
 	snapshotFiles: Map<string, string>,
 	{ path, startLine = 1, endLine }: z.infer<typeof readFileInput>,
+	recordRange?: RecordRange,
 ): ToolOutcome {
 	// a file the snapshot does not hold, or a range past its end, is an error
 	const fileText = snapshotFiles.get(toSnapshotPath(path))
@@ -197,6 +203,7 @@ function readFile(
 
 	// the range, at most the read's limit of lines, each line with its number
 	const lastLine = Math.min(endLine ?? lines.length, startLine + MAX_READ_LINES - 1, lines.length)
+	recordRange?.({ path: toSnapshotPath(path), start: startLine, end: lastLine })
 	const numberedLines = lines.slice(startLine - 1, lastLine).map((line, i) => `${startLine + i}\t${line}`)
 	const header = `${path}, lines ${startLine} to ${lastLine} of ${lines.length}`
 	return { text: [header, ...numberedLines].join("\n"), isError: false }

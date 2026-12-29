@@ -139,8 +139,8 @@ test("a scripted pass covers both control fixtures and keeps only independently 
 					const subject = /Inspect only (.*?) in this session/.exec(JSON.stringify(request.messages))?.[1]
 					return inspectionFindingTurnsBySubject.get(subject ?? "")?.shift()
 				}
-				// count confirmation requests and supply the reply
-				if (JSON.stringify(request).includes("Check whether this specific performance issue")) {
+				// Identify the guidance role by its output schema, independent of prompt wording.
+				if (JSON.stringify(request.output_config)?.includes('"guidance"')) {
 					confirmationCount++
 					return toStubTextTurn('{"confirmed":true,"guidance":"Set the bound and test both sides."}')
 				}

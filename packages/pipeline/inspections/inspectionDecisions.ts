@@ -21,6 +21,7 @@ export type InspectionDecision = Location & {
 	reason: string
 	other?: Location & { fingerprint: string; findingType: string }
 	contradiction?: Location
+	citedSites?: Location[]
 }
 
 // Require named evidence on negative judgments. Older replies without these fields cannot remove a finding.

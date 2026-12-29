@@ -1,5 +1,6 @@
 import type { InspectionSubject } from "@carlnotes/contracts/inspections"
 import type { InspectionFindingPass } from "./inspectionFindingPrompts"
+import { performanceOperations, queueControls } from "./inspectionMapOperations"
 import { type InspectionSourceRead, limitSourceRead } from "./inspectionSourceRead"
 import type { InspectionFindingCandidate } from "./inspectionStaticChecks"
 import { collectPerformanceCandidates } from "./performanceCandidates"
@@ -25,8 +26,26 @@ export async function collectInspectionFindingCandidates({
 	// keep the matches that the visible files show
 	const visibleRead = limitSourceRead(sourceRead, snapshotFiles)
 	if (!readInspectionFindingCandidates) {
-		return collectPerformanceCandidates({ sourceCandidates: visibleRead.candidates, repositoryMap: visibleRead.map })
+		const staticChecksStartedAtMs = performance.now()
+		const sourceCandidates = performanceOperations(visibleRead, snapshotFiles)
+		const queueControlSites = sourceCandidates.some((sourceCandidate) => sourceCandidate.checkName === "workerQueue")
+			? queueControls(visibleRead, snapshotFiles)
+			: []
+		const inspectionFindingCandidatesBySubject = collectPerformanceCandidates({
+			sourceCandidates,
+			repositoryMap: visibleRead.map,
+			staticChecksStartedAtMs,
+		})
+		// give the subject one index of queue controls, separate from dispatch observations
+		const workerInspectionFindingCandidate = inspectionFindingCandidatesBySubject
+			.get("capacityAndDeploys")
+			?.find((inspectionFindingCandidate) => inspectionFindingCandidate.checkName === "workerQueue")
+		if (workerInspectionFindingCandidate && queueControlSites.length) {
+			workerInspectionFindingCandidate.controlSites = queueControlSites
+		}
+		return inspectionFindingCandidatesBySubject
 	}
+	// read only the static checks for the selected kind
 	const inspectionFindingCandidates = await readInspectionFindingCandidates(snapshotFiles, visibleRead)
 	if (!dependencyFiles) {
 		return Map.groupBy(inspectionFindingCandidates, (inspectionFindingCandidate) => inspectionFindingCandidate.subject)

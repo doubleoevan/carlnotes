@@ -16,6 +16,13 @@ They cannot tell whether a person completed a particular action.
 
 On web and mobile, open a fixed issue, read its Fix Prompt, copy each format and export a group. Verify the existing Inspection visit and action events once per action. A mark adds no action. Check allowed, missing and refused API and MCP responses. Neither a read nor a copy creates a model receipt. Verify recheck and guidance spans, provider errors, elapsed time and spend against the Inspection spend records. Keep source, paths, sentences, test names and diagnostics out of PostHog, logs and error reports. Local checks record operation.count and operation.duration under security_proof_all, security_proof_some, security_proof_none or security_proof_unjudged. Only the private report carries the count of fixes with full coverage.
 
+## Inspection map checks
+
+Check the existing `staticCheckCandidates` and `staticCheckMs` measurements on a pinned fixture. Compare finder
+and guidance receipts by subject, and confirm a scanner error still leaves the ordinary read available. Verify cited
+decisions in the private checkpoint alone. Keep paths, source lines and reasons out of logs, traces and PostHog.
+The Inspection actions and events on web and mobile stay the same.
+
 ## Partial Inspection reports
 
 The shared web and mobile estimate, Inspect, stop, Report and Inspection log controls retain their visit events. Track a stop independently from the server outcome. The worker emits `inspection_started`, then `inspection_succeeded` at publication or `inspection_failed` for an empty failure. Stopping after spend publishes a partial report. Recording, rendering and `email_delivery` keep separate outcomes. Opening an ungraded report counts as a report view.

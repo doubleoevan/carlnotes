@@ -13,6 +13,7 @@ export type InspectionSubjectSession = Pick<
 	| "partition"
 	| "indexLookups"
 	| "messages"
+	| "visibleRanges"
 	| "lastContinuationUnreadFileCount"
 	| "stalledContinuationCount"
 	| "isRetryingTruncatedTurn"
@@ -61,6 +62,7 @@ function toSubjectSession(pass: InspectionFindingPassCheckpoint): InspectionSubj
 		ending,
 		completedRisks,
 		messages,
+		visibleRanges: messages.length ? pass.visibleRanges : undefined,
 	}
 }
 
@@ -83,6 +85,7 @@ function startSubjectPass(
 		sessions: undefined,
 		step: 0,
 		messages: [],
+		visibleRanges: undefined,
 		...savedSession,
 		ending: null,
 		usage,

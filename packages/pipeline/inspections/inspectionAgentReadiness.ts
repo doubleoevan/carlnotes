@@ -4,6 +4,7 @@ import { toFileModulePath } from "./inspectableFiles"
 import { isInspectableSource, isReadmePath } from "./inspectionFileRules"
 import type { InspectionRepositoryMap, InspectionRepositoryMapFile } from "./inspectionRepositoryMap"
 import { isRulebookPath } from "./inspectionRulebook"
+import { isLoadedByClassName } from "./qualityFileFacts"
 import { findWorkspaceMemberPaths } from "./repositoryModules"
 import { isRubyManifest } from "./rubyFilePaths"
 
@@ -126,6 +127,23 @@ function agentReadinessFolders(
 	}
 	// Keep the primary entry for a module guide stable across file and batch order.
 	return [...folders].map(([folder, summary]) => ({ folder, ...summary, entryPoints: summary.entryPoints.sort() }))
+}
+
+/**
+ * Returns modules with enough entry points and no local guide.
+ */
+export function unguidedModules(
+	files: ReadonlyMap<string, InspectionRepositoryMapFile>,
+	snapshotFiles: Map<string, string>,
+): ReturnType<typeof agentReadinessFolders> {
+	// keep broad coverage and verification intact. Class references include tests and framework wiring
+	const declaredPaths = manifestEntryPaths(snapshotFiles)
+	return agentReadinessFolders(files.values(), snapshotFiles)
+		.filter(needsFullAgentReadinessRead)
+		.filter(({ entryPoints }) => {
+			// require two known entries before suggesting a missing guide for an autoloaded module
+			return entryPoints.slice(0, 2).every((path) => !isLoadedByClassName(path) || declaredPaths.has(path))
+		})
 }
 
 // Prefer the first entry of the same unguided module for reports that cite multiple entries.

@@ -32,6 +32,8 @@ import type { VerifiedInspectionFinding } from "./verifyInspectionFinding"
 // A pass that finishes after skipping a subject or a preliminary check stays partial.
 export type InspectionFindingPassEnding = "finished" | "stoppedAtBudget" | "refused" | "partial"
 
+export type InspectionReadRange = { path: string; start: number; end: number }
+
 // a finding pass's state after its latest step
 export type InspectionFindingPassCheckpoint = {
 	decisions?: InspectionDecision[]
@@ -46,7 +48,9 @@ export type InspectionFindingPassCheckpoint = {
 	applicableSubjects?: InspectionApplicableSubjects
 	resumedSubjects?: string[]
 	// Keep private coverage with the encrypted step. Publish counters alone.
-	readRanges?: Array<{ path: string; start: number; end: number }>
+	readRanges?: InspectionReadRange[]
+	// Whole lines already delivered in the current conversation, separate from coverage.
+	visibleRanges?: InspectionReadRange[]
 	subjectReads?: Record<string, string[]>
 	activeSubjects?: string[]
 	scopePathsBySubject?: Record<string, string[]>

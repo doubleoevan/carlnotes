@@ -143,11 +143,13 @@ export function isLoadedByClassName(filePath: string): boolean {
  * Reads every file once in the clone search's order and returns the facts that the Quality checks need.
  */
 export async function readQualityFileFacts({
+	inspectFile,
 	files,
 	paths,
 	sourceRead,
 }: {
 	files: SnapshotFileSource
+	inspectFile?: (path: string, text: string) => void
 	// every path in the snapshot's order. the candidate limits keep the first candidates in that order
 	paths: string[]
 	sourceRead: Pick<InspectionSourceRead, "map" | "packageManifests">
@@ -192,6 +194,7 @@ export async function readQualityFileFacts({
 			fileFacts.generatedPaths.add(filePath)
 			continue
 		}
+		inspectFile?.(filePath, fileText)
 		cloneFinder.addFile(filePath, addComponentFacts(fileFacts, filePath, fileText))
 		if (
 			// Include constraints when checking direct Python declarations.

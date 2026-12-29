@@ -1,5 +1,6 @@
 // the evidence tools a finding pass session reads the snapshot with: a paged file read and a literal text search
 import { z } from "zod"
+import type { InspectionReadRange } from "./inspectionCheckpoint"
 import type { InspectionRepositoryMap } from "./inspectionRepositoryMap"
 import { type InspectionTool, type ToolOutcome, toInspectionTool, toSnapshotPath } from "./snapshotReadTools"
 
@@ -76,8 +77,24 @@ function pageLines(source: string[], start: number, end: number, offset: number,
 	return { lines, nextLine: end + 1, offset: 0 }
 }
 
-// one page of a file read, with a header that names the next page if the read is cut
-type RecordInspectionRead = (readPage: { path: string; start: number; end: number }) => void
+// track charged coverage separately from complete lines a model can cite
+type RecordInspectionRead = (readRange: InspectionReadRange, visibleRange?: InspectionReadRange) => void
+// exclude an unfinished first or last line from evidence without changing coverage
+function recordPage(
+	record: RecordInspectionRead | undefined,
+	path: string,
+	start: number,
+	offset: number,
+	page: Page,
+): void {
+	if (!page.lines.length || !record) {
+		return
+	}
+	const readRange = { path, start, end: start + page.lines.length - 1 }
+	const visibleRange = { path, start: start + (offset ? 1 : 0), end: readRange.end - (page.offset ? 1 : 0) }
+	record(readRange, visibleRange.start <= visibleRange.end ? visibleRange : undefined)
+}
+
 function fileResult(
 	files: Map<string, string>,
 	map: InspectionRepositoryMap,
@@ -110,9 +127,7 @@ function fileResult(
 
 	// the page, under a header that says where the next one starts
 	const page = pageLines(lines, start, end, input.offset ?? 0, limits.bytes - 160)
-	if (page.lines.length) {
-		recordInspectionRead?.({ path, start, end: start + page.lines.length - 1 })
-	}
+	recordPage(recordInspectionRead, path, start, input.offset ?? 0, page)
 	const next = page.nextLine <= lines.length ? { startLine: page.nextLine, offset: page.offset } : null
 	const header = JSON.stringify({ startLine: start, totalLines: lines.length, truncated: !!next, next })
 	return result([header, ...page.lines].join("\n"))
@@ -158,9 +173,9 @@ function readPages(
 				lines: Math.ceil(linesLeft / filesLeft),
 				bytes: Math.min(availableBytes, Math.max(180, Math.floor(availableBytes / filesLeft))),
 			},
-			(readRange) => {
+			(readRange, visibleRange) => {
 				linesLeft -= readRange.end - readRange.start + 1
-				recordRead?.(readRange)
+				recordRead?.(readRange, visibleRange)
 			},
 		)
 		// Include a separate continuation cursor for each path.

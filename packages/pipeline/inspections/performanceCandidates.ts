@@ -32,6 +32,7 @@ const DATABASE_CHECK_NAMES = new Set(["loopQuery", "unboundedRead"])
 
 type CollectPerformanceCandidatesOptions = {
 	sourceCandidates: readonly SourceReaderCandidate[]
+	staticChecksStartedAtMs?: number
 	// the map whose routes reach the candidates. no blocking call is on a request path without the map
 	repositoryMap?: InspectionRepositoryMap
 	// the paths of each subject's candidates. every path is added even past the limit of a prompt
@@ -45,9 +46,9 @@ export function collectPerformanceCandidates({
 	sourceCandidates,
 	repositoryMap,
 	candidatePathsBySubject,
+	staticChecksStartedAtMs = performance.now(),
 }: CollectPerformanceCandidatesOptions): Map<InspectionSubject, InspectionFindingCandidate<"performance">[]> {
 	// keep the blocking calls on a request path and the other candidates that no blocking call replaces
-	const staticChecksStartedAtMs = performance.now()
 	const queuedJobPaths = new Set(sourceCandidates.filter(isQueuedJob).map(({ path }) => path))
 	const requestRoots = repositoryMap ? toRequestRoots(repositoryMap, queuedJobPaths) : new Map<string, string>()
 	const keptCandidates = keepRequestCandidates(sourceCandidates, requestRoots)

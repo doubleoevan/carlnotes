@@ -19,7 +19,7 @@ import {
 import { findScreenLibraryPattern, hasSubjectOperation } from "./inspectionSubjectPatterns"
 
 export const INSPECTION_SCOPE_VERSION = 1
-export const INSPECTION_SCANNER_VERSIONS = { cleanup: 10, structure: 12, duplication: 7, secrets: 13 } as const
+export const INSPECTION_SCANNER_VERSIONS = { cleanup: 10, structure: 12, duplication: 8, secrets: 13 } as const
 
 // Invalidate only confirmations for a kind whose eligibility or scanner evidence changed.
 export function inspectionPolicyKey(inspectionKind: InspectionKind): string {

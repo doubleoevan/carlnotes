@@ -15,6 +15,7 @@ import { COMPONENT_PATH_PATTERN, listSnapshotFindingTypes } from "./componentFil
 import type { InspectionFindingPassCheckpoint } from "./inspectionCheckpoint"
 import { writeInspectionFieldNotesBlock } from "./inspectionFieldNotes"
 import type { InspectionFindingPassPrompts } from "./inspectionFindingTurn"
+import { visibleQueueControls } from "./inspectionMapOperations"
 import { type InspectionRepositoryMap, inspectionDirectory } from "./inspectionRepositoryMap"
 import { readInspectionRulebook } from "./inspectionRulebook"
 import type { InspectionSourceRead } from "./inspectionSourceRead"
@@ -286,7 +287,7 @@ function toScopeCandidate(
 	if (!("entry" in inspectionFindingCandidate)) {
 		return inspectionFindingCandidate
 	}
-	const { queryPath, queryLine, ...scopeCandidate } = inspectionFindingCandidate
+	const { queryPath, queryLine, controlSites, ...scopeCandidate } = inspectionFindingCandidate
 	// Keep the same boundary for paths embedded in component observations.
 	if (queryPath && !allowedPaths.has(queryPath) && scopeCandidate.checkObservation?.includes(queryPath)) {
 		delete scopeCandidate.checkObservation
@@ -294,6 +295,7 @@ function toScopeCandidate(
 	return {
 		...scopeCandidate,
 		entry: allowedPaths.has(scopeCandidate.entry) ? scopeCandidate.entry : scopeCandidate.path,
+		...(controlSites ? visibleQueueControls(controlSites, allowedPaths) : {}),
 		...(queryPath && allowedPaths.has(queryPath) ? { queryPath, queryLine } : {}),
 	}
 }

@@ -1,6 +1,7 @@
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import type { InspectionSubject, performanceControlSubjects } from "@carlnotes/contracts/inspections"
 import { isReadmePath } from "./inspectionFileRules"
+import type { CitedSite } from "./inspectionFindingReports"
 import { isGuideCandidate } from "./inspectionKindFiles"
 
 // the Security pre-pass's checks: a sink called with a value that is not constant, or a secret-shaped value
@@ -12,6 +13,7 @@ type SecurityCheckName =
 	| "fileSystemPath"
 	| "requestUrl"
 	| "secretShapedValue"
+	| "routeHandler"
 
 // A static check identifies evidence for the shared finder to verify before it reports an Inspection Finding.
 export type InspectionFindingCandidate<Kind extends InspectionKind = InspectionKind> = {
@@ -29,6 +31,7 @@ export type InspectionFindingCandidate<Kind extends InspectionKind = InspectionK
 		// the first query of the method that a call in a loop runs
 		queryPath?: string
 		queryLine?: number
+		controlSites?: CitedSite[]
 	}
 	// a Quality check
 	quality: {
@@ -41,6 +44,10 @@ export type InspectionFindingCandidate<Kind extends InspectionKind = InspectionK
 			| "unusedExport"
 			| "moduleBoundary"
 			| "matchingTokenSequence"
+			| "matchingFunctions"
+			| "siblingFailures"
+			| "writtenRule"
+			| "missingModuleGuide"
 		// what the check saw, and a duplicate's matching site
 		checkObservation: string
 		matchingFilePath?: string

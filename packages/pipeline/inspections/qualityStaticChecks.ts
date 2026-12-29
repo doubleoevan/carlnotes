@@ -2,6 +2,7 @@ import { posix } from "node:path"
 import type { InspectionSubject } from "@carlnotes/contracts/inspections"
 import { createMemoryCollection } from "@carlnotes/server/memoryCollection"
 import { isGoPath } from "./goModules"
+import { unguidedModules } from "./inspectionAgentReadiness"
 import { toCloneSearchOrder } from "./inspectionClonePairs"
 import { isCsharpPath, isPhpPath } from "./inspectionFileRules"
 import { type InspectionRepositoryMapFile, limitInspectionMap } from "./inspectionRepositoryMap"
@@ -9,12 +10,13 @@ import { type InspectionRulebook, readInspectionRulebook } from "./inspectionRul
 import type { InspectionSourceRead } from "./inspectionSourceRead"
 import { type InspectionFindingCandidate, MAX_SUBJECT_CANDIDATES, SCRIPT_PATH_PATTERN } from "./inspectionStaticChecks"
 import { isJvmPath, isJvmSourcePath, isRustPath } from "./packageManifestPaths"
+import { createQualityComparisons, functionRanges } from "./qualityComparisons"
 import { isLoadedByClassName, readQualityFileFacts } from "./qualityFileFacts"
 import { collectQualityInspectionFindingCandidates } from "./qualityInspectionFindingCandidates"
 import { isGemManifest, isRubyPath } from "./rubyFilePaths"
 import type { SnapshotFile, SnapshotFileSource } from "./snapshotStream"
 
-type ReportInspectionFindingCandidate = (
+export type ReportInspectionFindingCandidate = (
 	subject: InspectionSubject,
 	path: string,
 	line: number,
@@ -28,6 +30,43 @@ export type QualityStaticChecksRequest = {
 	paths: string[]
 	sourceRead: InspectionSourceRead
 	rulebook: InspectionRulebook
+	functionRangesByPath?: ReturnType<typeof functionRanges>
+	missingGuides?: {
+		firstEntrySite: { path: string; line: number }
+		secondEntrySite: { path: string; line: number }
+		moduleCountsJson: string
+	}[]
+}
+
+// use the same module size, guide test and entry order as verification
+function missingModuleGuides(
+	files: Map<string, string>,
+	sourceRead: InspectionSourceRead,
+): NonNullable<QualityStaticChecksRequest["missingGuides"]> {
+	const mappedFilesByPath = new Map(
+		sourceRead.map.files.filter((file) => files.has(file.path)).map((file) => [file.path, file]),
+	)
+	// find the first noncomment line in each entry file
+	const entrySite = (path: string): { path: string; line: number } => {
+		const line =
+			files
+				.get(path)
+				?.split("\n")
+				.findIndex((row) => row.trim() && !/^\s*(?:\/\/|\/\*|\*|#|--)/.test(row)) ?? -1
+		return { path, line: Math.max(1, line + 1) }
+	}
+	// keep a second entry to support the guide threshold
+	return unguidedModules(mappedFilesByPath, files).flatMap(({ entryPoints, sourceFiles, sourceLines }) => {
+		const [firstEntryPath, secondEntryPath] = entryPoints
+		if (!firstEntryPath || !secondEntryPath) {
+			return []
+		}
+		// share only the qualifying counts and the entry locations
+		const moduleCountsJson = JSON.stringify({ sourceFiles, sourceLines, localGuides: 0, entries: entryPoints.length })
+		return [
+			{ firstEntrySite: entrySite(firstEntryPath), secondEntrySite: entrySite(secondEntryPath), moduleCountsJson },
+		]
+	})
 }
 
 // the functions that serde calls of the module that its `with` attribute names. the attribute's text holds neither name
@@ -153,6 +192,8 @@ export function toQualityStaticChecksInput(
 	return {
 		request: {
 			paths: [...files.keys()],
+			functionRangesByPath: functionRanges(mapFiles),
+			missingGuides: missingModuleGuides(files, sourceRead),
 			sourceRead: { ...sourceRead, map: { ...mapFields, files: checkedFiles }, packageCallSites },
 			rulebook: readInspectionRulebook(files),
 		},
@@ -185,14 +226,15 @@ function countCodeLines(
  * Checks the files and their source read with no file resolver, config discovery or repository plugins.
  */
 export async function runQualityStaticChecks(
-	{ paths, sourceRead, rulebook }: QualityStaticChecksRequest,
+	{ paths, sourceRead, rulebook, functionRangesByPath = [], missingGuides = [] }: QualityStaticChecksRequest,
 	files: SnapshotFileSource,
 ): Promise<{
 	inspectionFindingCandidates: InspectionFindingCandidate<"quality">[]
 	hasCompleteDuplicatePairs: boolean
 }> {
 	const repositoryMap = sourceRead.map
-	const fileFacts = await readQualityFileFacts({ files, paths, sourceRead })
+	const comparisons = createQualityComparisons(functionRangesByPath, rulebook)
+	const fileFacts = await readQualityFileFacts({ files, paths, sourceRead, inspectFile: comparisons.inspectFile })
 
 	// Bound the possible findings for each Quality subject.
 	const inspectionFindingCandidates: InspectionFindingCandidate<"quality">[] = []
@@ -253,6 +295,18 @@ export async function runQualityStaticChecks(
 		)
 	}
 
+	// report matching functions, output rules and missing module guides
+	comparisons.report(reportInspectionFindingCandidate, fileFacts.inspectionClones)
+	missingGuides.forEach(({ firstEntrySite, secondEntrySite, moduleCountsJson }) => {
+		reportInspectionFindingCandidate(
+			"agentReadiness",
+			firstEntrySite.path,
+			firstEntrySite.line,
+			"missingModuleGuide",
+			moduleCountsJson,
+			secondEntrySite,
+		)
+	})
 	// collect the garbage of those checks. the checks below visit every file again
 	collectMemory()
 

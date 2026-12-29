@@ -55,9 +55,11 @@ const performanceFindingReport = inspectionFindingReport.extend({
 // one line of the snapshot that a report cites
 const citedSite = z.object({ path: z.string().min(1), line: z.number().int().positive() })
 
+export const relatedSitesSchema = z.array(citedSite).max(500)
+
 // a Quality report, with its other affected sites and the evidence of its responsibilities and its names
 const qualityFindingReport = inspectionFindingReport.extend({
-	relatedSites: z.array(citedSite).max(500).optional(),
+	relatedSites: relatedSitesSchema.optional(),
 	responsibilities: z.array(z.string().trim().min(3).max(300)).max(12).optional(),
 	namingEvidence: z.enum(["ordinary", "brokenWrittenRule", "contradiction", "unexplained"]).optional(),
 })
@@ -100,14 +102,21 @@ export function toFindingReportSchema(
 }
 
 /**
- * Returns each cited site once, or null if one of them is not a nonempty line of the snapshot.
+ * Returns each cited path and line once.
  */
-export function toCitedSites(citedSites: CitedSite[], snapshotFiles: Map<string, string>): CitedSite[] | null {
-	const distinctSites = [
+export function distinctCitedSites(citedSites: CitedSite[]): CitedSite[] {
+	return [
 		...new Map(
 			citedSites.map((reportedSite) => [JSON.stringify([reportedSite.path, reportedSite.line]), reportedSite]),
 		).values(),
 	]
+}
+
+/**
+ * Returns each cited site once, or null if one of them is not a nonempty line of the snapshot.
+ */
+export function toCitedSites(citedSites: CitedSite[], snapshotFiles: Map<string, string>): CitedSite[] | null {
+	const distinctSites = distinctCitedSites(citedSites)
 	const isEverySiteNonempty = distinctSites.every(({ path: sitePath, line: siteLine }) =>
 		snapshotFiles.get(sitePath)?.split("\n")[siteLine - 1]?.trim(),
 	)

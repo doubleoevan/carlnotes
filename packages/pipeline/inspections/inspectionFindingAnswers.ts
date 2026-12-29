@@ -4,6 +4,7 @@ import type { Anthropic } from "@carlnotes/models/models"
 import { reportErrorName } from "@carlnotes/server/monitoring"
 import { z } from "zod"
 import type { InspectionFindingPassCheckpoint } from "./inspectionCheckpoint"
+import type { InspectionCitations } from "./inspectionCitations"
 import { type InspectionDecision, verificationRejection } from "./inspectionDecisions"
 import { toFindingReportSchema } from "./inspectionFindingReports"
 import { type RiskPlace, riskPlace } from "./readInspectionArchitecture"
@@ -14,13 +15,14 @@ import {
 	verifyInspectionFinding,
 } from "./verifyInspectionFinding"
 
-const finalMessage = z.object({ riskPlaces: z.array(riskPlace).optional() })
+const finalMessage = z.object({ riskPlaces: z.array(riskPlace).optional(), rejections: z.unknown().optional() })
 
 // what the verifier reads, what takes a verified finding and the session's subjects. absent subjects mean every subject
 type ReportToolOptions = Omit<VerifyInspectionFindingOptions, "report"> & {
 	addInspectionFinding: (inspectionFinding: VerifiedInspectionFinding) => void
 	onDecision?: (decision: InspectionDecision) => void
 	permittedSubjects?: readonly InspectionSubject[]
+	citations?: InspectionCitations
 }
 
 export function toAnsweredPass({
@@ -28,8 +30,10 @@ export function toAnsweredPass({
 	message: assistantMessage,
 	isLastStep,
 	answerToolUses,
+	onRejection,
 }: {
 	pass: InspectionFindingPassCheckpoint
+	onRejection?: (rejection: unknown) => void
 	message: Anthropic.Beta.BetaMessage
 	isLastStep: boolean
 	answerToolUses: (toolUses: Anthropic.Beta.BetaToolUseBlock[]) => Anthropic.Beta.BetaMessageParam
@@ -66,7 +70,10 @@ export function toAnsweredPass({
 	}
 	return {
 		...findingPass,
-		ending: { status: isLastStep ? "stoppedAtBudget" : "finished", riskPlaces: toRiskPlaces(assistantMessage) },
+		ending: {
+			status: isLastStep ? "stoppedAtBudget" : "finished",
+			riskPlaces: toRiskPlaces(assistantMessage, isLastStep ? undefined : onRejection),
+		},
 	}
 }
 
@@ -79,6 +86,7 @@ export function toReportTool({
 	addInspectionFinding,
 	onDecision,
 	permittedSubjects,
+	citations,
 }: ReportToolOptions): InspectionTool {
 	const tool = toInspectionTool({
 		name: "reportInspectionFinding",
@@ -111,26 +119,48 @@ export function toReportTool({
 	return {
 		...tool,
 		run(input): ReturnType<InspectionTool["run"]> {
-			const result = tool.run(input)
-			if (result.isError) {
-				onDecision?.(verificationRejection(input, result.text))
+			// count only naming examples the reader has already seen
+			const namingSites = citations?.namingSites(input)
+			const visibleSites = namingSites?.filter((site) => citations?.isSiteVisible(site))
+			const reportOutcome =
+				namingSites && visibleSites?.length !== namingSites.length
+					? { text: "Read the complete cited lines before reporting a naming issue.", isError: true }
+					: tool.run(input)
+			// keep visible sites with a rejected naming report
+			if (reportOutcome.isError) {
+				const rejectionDecision = verificationRejection(input, reportOutcome.text)
+				if (visibleSites?.length) {
+					rejectionDecision.citedSites = visibleSites.map(({ path, line }) => ({ filePath: path, line }))
+				}
+				onDecision?.(rejectionDecision)
 			}
-			return result
+			return reportOutcome
 		},
 	}
 }
 
-function toRiskPlaces(assistantMessage: Anthropic.Beta.BetaMessage): RiskPlace[] {
+function toRiskPlaces(
+	assistantMessage: Anthropic.Beta.BetaMessage,
+	onRejection?: (rejection: unknown) => void,
+): RiskPlace[] {
 	// Isolate the JSON object from surrounding prose.
 	const answerText = assistantMessage.content
 		.flatMap((contentBlock) => (contentBlock.type === "text" ? [contentBlock.text] : []))
 		.join("")
 	const answerJson = answerText.slice(answerText.indexOf("{"), answerText.lastIndexOf("}") + 1)
 
-	// Log only the error type to protect source text.
+	// parse the answer separately from any surrounding prose
 	try {
-		return finalMessage.parse(JSON.parse(answerJson)).riskPlaces ?? []
+		const { riskPlaces, rejections } = finalMessage.parse(JSON.parse(answerJson))
+		// check each rejection separately from the risk places
+		if (Array.isArray(rejections)) {
+			for (const rejection of rejections) {
+				onRejection?.(rejection)
+			}
+		}
+		return riskPlaces ?? []
 	} catch (error) {
+		// keep malformed replies and their source text out of telemetry
 		reportErrorName(error, "inspection", { read: "finalMessage" })
 		return []
 	}

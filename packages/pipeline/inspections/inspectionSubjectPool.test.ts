@@ -46,6 +46,16 @@ test("warm one turn, bound the pool, merge concurrent checkpoints and redistribu
 			const isCapped = !index && !pass.step
 			subjectUsage.turnCount++
 			subjectUsage.dollars += stepDollars
+			// keep the evidence with the paused subject alone through redistribution
+			if (isCapped) {
+				pass.messages = [{ role: "user", content: "Read the file" }]
+				pass.visibleRanges = [{ path: "large", start: 1, end: 2 }]
+			} else if (index) {
+				expect(pass.visibleRanges ?? []).toEqual([])
+			} else {
+				// require the same permission to cite a line when resuming the retained messages
+				expect(pass.visibleRanges).toEqual([{ path: "large", start: 1, end: 2 }])
+			}
 			// Preserve the first receipt and resume the same area after redistribution.
 			pass.step++
 			pass.ending = { status: isCapped ? "stoppedAtBudget" : "finished", riskPlaces: [] }
@@ -68,6 +78,7 @@ test("warm one turn, bound the pool, merge concurrent checkpoints and redistribu
 	expect(finishedPass.spentDollars).toBe(10)
 	expect(finishedPass.usage.turnCount).toBe(5)
 	expect(finishedPass.readRanges).toHaveLength(1)
+	expect(finishedPass.sessions?.databaseQueries?.visibleRanges ?? []).toEqual([])
 	expect(finishedPass.ending?.status).toBe("finished")
 })
 

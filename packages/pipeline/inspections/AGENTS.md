@@ -82,6 +82,12 @@
 - Allocate finding work by scope bytes, preserve verification funds and carry unspent shares forward. Subtract inherited work and pending charges once.
 - Stop closes finder dispatch. Settle the current turn, finish the report and continue into recording and single email delivery. Publish coverage and open issues. Grade only finished applicable areas on the card and badge. Keep the complete baseline.
 
+Use `qualityComparisons.ts` in the Quality child for short implementations, sibling errors and applicable output
+rules. Keep only comparison keys and coordinates between files. `inspectionMapOperations.ts` separates live operations
+from settings. `mappedCalls.ts` joins a selected route to a named handler and a repeated Go call to a remote operation.
+`inspectionCitations.ts` checks whole lines from completed tool results in the current conversation. Do not reuse
+coverage or another subject's pages as proof that a citation was visible.
+
 `inspectionCandidates.ts` groups the scanner leads for the quote and the finding pass. A prompt lists the first 100
 leads of a subject (`MAX_PROMPT_CANDIDATES`). Up to 100 leads keep the source reader's order. Above it
 `performanceCandidates.ts` puts the files that a request reaches first, then queries in loops, then the first lead of
