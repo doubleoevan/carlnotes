@@ -1,3 +1,4 @@
+import { packageSkill } from "./packageSkills"
 // the Scan Calendar's shapes: what a Schedule Change records for Undo, the requests that save and undo one
 // and that save the schedule card's schedule fields, why a request is refused, and the calendar read with its entries
 
@@ -212,6 +213,7 @@ const scanCalendarTopic = z.object({
 	id: z.string(),
 	name: z.string(),
 	inspectionKind: z.enum(inspectionKinds).nullable(),
+	packageSkill: packageSkill.nullable().optional(),
 	image: topicImageUrls.nullable(),
 	viewerCount: z.number().int().nonnegative(),
 	subscriberCount: z.number().int().nonnegative(),
@@ -246,6 +248,7 @@ export const scanCalendarResponse = z.object({
 	topics: z.array(scanCalendarTopic),
 	scansLeftCount: z.number().int().nonnegative(),
 	inspectionsLeftCount: z.number().int().nonnegative(),
+	skillsLeftCount: z.number().int().nonnegative().optional(),
 	estimate: scanCalendarEstimate.nullable(),
 })
 export type ScanCalendarResponse = z.infer<typeof scanCalendarResponse>

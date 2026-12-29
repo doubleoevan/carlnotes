@@ -822,3 +822,7 @@ and resets it.
 ## Inspection reports
 
 Web and mobile share `InspectionWorkspacesSection`, `InspectionTopicFindings`, `InspectionReportCard` and `InspectionLog`. Use the shared `useInspectionStatusPoll` for the report transition and separate media refresh. An ungraded report can have omissions even without a score.
+
+## Skill Topics
+
+TopicEditorChoice, useNewTopicChoice and useTopicFields keep the admin editor shared. SkillTopicSection renders verified entries through platform adapters. Scan Calendar filters split Skill Topics from other Scans.

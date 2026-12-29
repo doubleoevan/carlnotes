@@ -102,7 +102,7 @@ function SearchRowOptionContent({ searchRow }: { searchRow: SearchRow }) {
 					<KindIcon className="text-muted-foreground size-4 shrink-0" aria-hidden="true" />
 					<span className="min-w-0 flex-1 truncate">{searchRow.name}</span>
 					<span className="text-muted-foreground shrink-0 text-xs">
-						{toTopicKindLabel(searchRow.topic.inspectionKind)}
+						{toTopicKindLabel(searchRow.topic.inspectionKind, searchRow.topic.packageSkill)}
 					</span>
 				</>
 			)

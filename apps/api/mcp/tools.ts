@@ -182,7 +182,7 @@ function registerReadTools({ mcpServer, toolCaller, routeTopicId, clientAddress 
 		{
 			title: "Search CarlNotes",
 			description:
-				"Find CarlNotes topics, inspections, podcast episodes, posts, findings, teams, and profiles by name, the same search the site's search bar and search page run. Rank by relevance, newest, or trending, and page through the results. Each result has its url on carlnotes.com. To rank one topic's findings by meaning, use search_topic_findings. Use it when the user asks Carl or CarlNotes to find something across the site, with phrases like search CarlNotes, find a topic, or look up a podcast episode.",
+				"Find CarlNotes topics, inspections, Skills, podcast episodes, posts, findings, teams, and profiles by name, the same search the site's search bar and search page run. Rank by relevance, newest, or trending, and page through the results. Each result has its url on carlnotes.com. To rank one topic's findings by meaning, use search_topic_findings. Use it when the user asks Carl or CarlNotes to find something across the site, with phrases like search CarlNotes, find a topic, or look up a podcast episode.",
 			inputSchema: searchRequestPayload,
 			annotations: { title: "Search CarlNotes", readOnlyHint: true },
 			_meta: toMcpViewToolMeta("search"),

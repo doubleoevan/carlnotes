@@ -48,7 +48,7 @@ function SearchRowIcon({ searchRow }: { searchRow: OtherSearchRow }) {
 					searchRow={searchRow}
 					image={searchRow.topic.image}
 					Icon={SEARCH_RESULT_KIND_ICON[toSearchResultKind(searchRow)]}
-					label={toTopicKindLabel(searchRow.topic.inspectionKind)}
+					label={toTopicKindLabel(searchRow.topic.inspectionKind, searchRow.topic.packageSkill)}
 				/>
 			)
 		case "team":

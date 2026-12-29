@@ -20,6 +20,7 @@ export type SpendReservationKind =
 	// the calls outside the chat
 	| "personalSourcesContext"
 	| "updatesRecap"
+	| "skillEntries"
 	| "topicMemories"
 	| "paidCall"
 	// an Inspection, held whole by an id of its own across the activities that spend it
@@ -28,6 +29,7 @@ export type SpendReservationKind =
 // how long each kind's reservation lasts if nothing releases it: the call's longest run plus a minute
 const RESERVATION_MS_BY_KIND: Record<SpendReservationKind, number> = {
 	personalSourcesContext: 6 * 60 * 1000,
+	skillEntries: 6 * 60 * 1000,
 	topicMemories: 6 * 60 * 1000,
 	updatesRecap: 2 * 60 * 1000,
 	paidCall: 2 * 60 * 1000,

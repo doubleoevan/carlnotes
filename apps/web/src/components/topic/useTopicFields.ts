@@ -9,6 +9,10 @@ export type TopicFields = SharedTopicFields<File>
 /**
  * Seeds the shared Topic editor with browser attachment files.
  */
-export function useTopicFields(topic: TopicResponse | undefined, isMakingTopicPublic?: boolean): TopicFields {
-	return useSharedTopicFields<File>(topic, isMakingTopicPublic)
+export function useTopicFields(
+	topic: TopicResponse | undefined,
+	isMakingTopicPublic?: boolean,
+	skill?: Parameters<typeof useSharedTopicFields>[2],
+): TopicFields {
+	return useSharedTopicFields<File>(topic, isMakingTopicPublic, skill)
 }

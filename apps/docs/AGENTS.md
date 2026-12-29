@@ -56,3 +56,7 @@ that chats and emails are encrypted and visible only to the sender.
 ## Inspection reports
 
 The Health Code inspection guide covers partial reads, optional workspaces, report delivery and recovery. `telemetry-coverage.md` tracks the report transition separately from media.
+
+## Skill Topics
+
+src/content/docs/topics/skills.md covers version ranges and the install command. deployment.md covers the separate publisher and its credentials.

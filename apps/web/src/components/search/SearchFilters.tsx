@@ -3,6 +3,7 @@ import { resourceKinds as allResourceKinds } from "@carlnotes/contracts/enums"
 import { TAG_MATCH_MODES, type TagMatchMode, type TopicFindingFilter } from "@carlnotes/contracts/findings"
 import { SEARCH_RESULT_KINDS, type SearchResultKind } from "@carlnotes/contracts/search"
 import { TAG_MATCH_LABELS, toTopicFindingFilterOptions } from "@carlnotes/core/lib/topicFeedLabels"
+import { visitAction } from "@carlnotes/core/lib/visitActions"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { Ban, Blend, Check, CircleX, type LucideIcon, SlidersHorizontal, Target } from "lucide-react"
 import { useState } from "react"
@@ -141,7 +142,12 @@ export function SearchFilters({
 							key={resultType}
 							resultType={resultType}
 							isActive={searchResultKinds.has(resultType)}
-							onClick={() => onToggleSearchResultKind(resultType)}
+							onClick={() => {
+								if (resultType === "skills") {
+									visitAction("visit_skill_action", { action: "filter" })
+								}
+								onToggleSearchResultKind(resultType)
+							}}
 						/>
 					))}
 				</fieldset>

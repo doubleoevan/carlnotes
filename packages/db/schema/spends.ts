@@ -26,6 +26,7 @@ const SPEND_KINDS = [
 	...TOPIC_VIDEO_SPEND_KINDS,
 	...RECENT_UPDATES_VIDEO_RECORDING_KINDS,
 	"topicMemoryBackfill",
+	"skillBackfill",
 	"textModeration",
 ] as const
 export type SpendKind = (typeof SPEND_KINDS)[number]

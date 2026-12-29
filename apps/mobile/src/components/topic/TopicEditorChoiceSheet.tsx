@@ -2,15 +2,18 @@ import { showClientError } from "@carlnotes/client/apiClient"
 import type { TopicDraftTeam } from "@carlnotes/contracts/topicPayloads"
 import { TopicEditorChoice, type TopicEditorChoiceElements } from "@carlnotes/core/components/TopicEditorChoice"
 import { useEditableTopic } from "@carlnotes/core/hooks/useEditorPage"
+import { useNewTopicChoice } from "@carlnotes/core/hooks/useNewTopicChoice"
 import { isInspectionTopic } from "@carlnotes/core/lib/inspectionTopicPage"
 import { REQUEST_FAILED_TEXT } from "@carlnotes/core/lib/sessionCopy"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { NOTE_TEXT_CLASS } from "@carlnotes/nightshift/noteText"
 import { router } from "expo-router"
+import { Package } from "lucide-react-native"
 import { type ComponentProps, useState } from "react"
 import { View } from "react-native"
 import { CoffeeCup } from "@/components/branding/CoffeeCup"
 import { toEditTopicChatHref, toNewTopicChatHref } from "@/components/chat/chatNavigation"
+import { ChoiceSelect } from "@/components/common/ChoiceSelect"
 import { Sheet } from "@/components/common/Sheet"
 import { WordByWordText } from "@/components/common/WordByWordText"
 import { InspectionIcon } from "@/components/inspection/inspectionIcon"
@@ -28,6 +31,7 @@ export function TopicEditorChoiceSheet({
 	initialTeam,
 	onChooseTopicForm,
 	onChooseInspection,
+	onChooseSkill,
 	onClose,
 }: {
 	topicId?: string
@@ -35,6 +39,7 @@ export function TopicEditorChoiceSheet({
 	initialTeam?: TopicDraftTeam
 	onChooseTopicForm: () => void
 	onChooseInspection?: () => void
+	onChooseSkill?: () => void
 	onClose: () => void
 }) {
 	// the chat choice closes the sheet and opens the new-topic chat, or the topic's private chat to edit it
@@ -48,6 +53,7 @@ export function TopicEditorChoiceSheet({
 			onChooseTopicForm={onChooseTopicForm}
 			onChooseChat={handleChooseChat}
 			onChooseInspection={onChooseInspection}
+			onChooseSkill={onChooseSkill}
 			onClose={onClose}
 			elements={TOPIC_EDITOR_CHOICE_ELEMENTS}
 		/>
@@ -62,9 +68,16 @@ export function NewTopicDialog({
 }: Pick<ComponentProps<typeof EditTopicModal>, "initialTeam" | "onClose"> & {
 	onTopicSaved: (topicId: string) => void | Promise<void>
 }) {
-	const [chosenDialog, setChosenDialog] = useState<"form" | "inspection" | null>(null)
-	if (chosenDialog === "form") {
-		return <EditTopicModal initialTeam={initialTeam} onClose={onClose} onTopicSaved={onTopicSaved} />
+	const { chosenDialog, onChooseInspection, onChooseTopicForm, onChooseSkill } = useNewTopicChoice()
+	if (chosenDialog === "form" || chosenDialog === "skill") {
+		return (
+			<EditTopicModal
+				isNewSkill={chosenDialog === "skill"}
+				initialTeam={initialTeam}
+				onClose={onClose}
+				onTopicSaved={onTopicSaved}
+			/>
+		)
 	}
 	if (chosenDialog === "inspection") {
 		return (
@@ -78,8 +91,9 @@ export function NewTopicDialog({
 	return (
 		<TopicEditorChoiceSheet
 			initialTeam={initialTeam}
-			onChooseTopicForm={() => setChosenDialog("form")}
-			onChooseInspection={() => setChosenDialog("inspection")}
+			onChooseTopicForm={onChooseTopicForm}
+			onChooseInspection={onChooseInspection}
+			onChooseSkill={onChooseSkill}
 			onClose={onClose}
 		/>
 	)
@@ -138,12 +152,29 @@ const TOPIC_EDITOR_CHOICE_ELEMENTS: TopicEditorChoiceElements = {
 			<Text>{label}</Text>
 		</Button>
 	),
-	InspectionButton: ({ ownRowLabel, onPress }) => (
-		<Button variant="outline" accessibilityLabel={ownRowLabel} onPress={onPress}>
-			<Icon as={InspectionIcon} className="size-5 w-7.5" />
-			<Text>{ownRowLabel}</Text>
-		</Button>
-	),
+	InspectionButton: ({ label, ownRowLabel, onPress, onSkill, skillLabel }) =>
+		onSkill ? (
+			<ChoiceSelect
+				label={ownRowLabel}
+				value=""
+				actionLabel={
+					<>
+						<Icon as={InspectionIcon} className="size-5 w-7.5" />
+						<Text>{ownRowLabel}</Text>
+					</>
+				}
+				options={[
+					{ value: "inspection", label, icon: <Icon as={InspectionIcon} className="size-4" /> },
+					{ value: "skill", label: skillLabel, icon: Package },
+				]}
+				onChange={(value) => (value === "skill" ? onSkill() : onPress())}
+			/>
+		) : (
+			<Button variant="outline" accessibilityLabel={ownRowLabel} onPress={onPress}>
+				<Icon as={InspectionIcon} className="size-5 w-7.5" />
+				<Text>{ownRowLabel}</Text>
+			</Button>
+		),
 	ChatButton: ({ label, onPress }) => (
 		<Button accessibilityLabel={label} onPress={onPress}>
 			<CoffeeCup size={24} />

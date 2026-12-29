@@ -28,6 +28,7 @@ import {
 	INSPECTION_VISIBILITY_REFUSALS,
 	isInspectionVisibilityRejection,
 } from "./inspectionTopicEdits"
+import { skillSaveFailure } from "./packageSkill"
 import { loadRelatedTopics } from "./relatedTopics"
 import { toYoutubeSourceRejectionMessage } from "./saveHelpers"
 import { loadTeamTopicOptions } from "./teamTopicOptions"
@@ -53,7 +54,15 @@ export const topicsRoute = new Hono<AppEnv>()
 			return context.json({ error: "unauthorized" }, 401)
 		}
 		// create a topic for the current user within the topic limit and the daily topic limit
-		const createTopicResult = await createTopic(userId, context.req.valid("json"), toAnalyticsProperties(context))
+		const createTopicResult = await createTopic(
+			userId,
+			context.req.valid("json"),
+			toAnalyticsProperties(context),
+		).catch(skillSaveFailure)
+		if (createTopicResult.status === "skillRejected") {
+			trackEvent("skill_save_rejected", userId, { status: createTopicResult.code })
+			return context.json({ error: createTopicResult.message }, createTopicResult.code)
+		}
 		if (createTopicResult.status === "created") {
 			return context.json({ id: createTopicResult.id })
 		}
@@ -233,7 +242,11 @@ export const topicsRoute = new Hono<AppEnv>()
 			context.req.param("id"),
 			context.req.valid("json"),
 			toAnalyticsProperties(context),
-		)
+		).catch(skillSaveFailure)
+		if (updateTopicResult.status === "skillRejected") {
+			trackEvent("skill_save_rejected", userId, { status: updateTopicResult.code })
+			return context.json({ error: updateTopicResult.message }, updateTopicResult.code)
+		}
 		if (updateTopicResult.status === "saved") {
 			return context.json({ ok: true })
 		}

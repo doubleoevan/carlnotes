@@ -22,6 +22,7 @@ import * as jobLeases from "./schema/jobLeases"
 import * as mobileMinimumVersions from "./schema/mobileMinimumVersions"
 import * as notes from "./schema/notes"
 import * as notificationsEmailSends from "./schema/notificationsEmailSends"
+import * as packageSkills from "./schema/packageSkills"
 import * as personalSources from "./schema/personalSources"
 import * as podcast from "./schema/podcast"
 import * as pushDevices from "./schema/pushDevices"
@@ -91,6 +92,7 @@ export const schema = {
 	...uncheckedImages,
 	...invites,
 	...jobLeases,
+	...packageSkills,
 	...personalSources,
 	...mobileMinimumVersions,
 	...notes,

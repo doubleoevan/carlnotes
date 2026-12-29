@@ -9,6 +9,7 @@ import {
 	TOPIC_FINDING_SORTS,
 	topicFinding,
 } from "./findings"
+import { packageSkill } from "./packageSkills"
 import { DEFAULT_PAGE_SIZE, PAGE_SIZES } from "./pagination"
 import { podcastEpisode, podcastEpisodeSummary } from "./podcast"
 import { profileIdentity } from "./profiles"
@@ -29,6 +30,7 @@ export const SEARCH_LABEL = "Search topics, films, podcasts, posts, findings, te
 export const SEARCH_RESULT_KINDS = [
 	"topics",
 	"inspections",
+	"skills",
 	"podcastEpisodes",
 	"topicPosts",
 	"findings",
@@ -65,7 +67,7 @@ export const searchRequestPayload = z.object({
 		.refine(hasEachItemOnce, "Name each kind once.")
 		.default([...SEARCH_RESULT_KINDS])
 		.describe(
-			"The kinds of results to find. All of them if left out. inspections finds Health Code Inspections, topics finds the other topics, users finds profiles, and topicPosts finds posts.",
+			"The kinds of results to find. All of them if left out. inspections finds Health Code Inspections, skills finds Skill Topics, topics finds the other topics, users finds profiles, and topicPosts finds posts.",
 		),
 	// the filters that narrow findings: their resource kinds, and the view the feed's Filters menu offers
 	resourceKinds: z
@@ -218,6 +220,7 @@ const topicSearchRow = searchRowFields.extend({
 		id: z.string(),
 		name: z.string(),
 		inspectionKind: z.enum(inspectionKinds).nullable().optional(),
+		packageSkill: packageSkill.nullable().optional(),
 		latestPodcastEpisode: podcastEpisodeSummary.nullable(),
 		image: topicImageUrls.nullable(),
 	}),
@@ -231,7 +234,12 @@ export type TopicSearchRow = z.infer<typeof topicSearchRow>
 const podcastEpisodeSearchRow = searchRowFields.extend({
 	kind: z.literal("podcastEpisode"),
 	podcastEpisode: podcastEpisodeSummary,
-	topic: z.object({ id: z.string(), name: z.string(), inspectionKind: z.enum(inspectionKinds).nullable().optional() }),
+	topic: z.object({
+		id: z.string(),
+		name: z.string(),
+		inspectionKind: z.enum(inspectionKinds).nullable().optional(),
+		packageSkill: packageSkill.nullable().optional(),
+	}),
 })
 
 export type PodcastEpisodeSearchRow = z.infer<typeof podcastEpisodeSearchRow>
@@ -322,6 +330,9 @@ const SEARCH_ROW_RESULT_KINDS: Record<SearchRow["kind"], SearchResultKind> = {
  * Returns the kind of result a row is: an inspection Topic's row is an inspection, and every other row its row kind's.
  */
 export function toSearchResultKind(searchRow: SearchRow): SearchResultKind {
+	if (searchRow.kind === "topic" && searchRow.topic.packageSkill) {
+		return "skills"
+	}
 	return searchRow.kind === "topic" && searchRow.topic.inspectionKind
 		? "inspections"
 		: SEARCH_ROW_RESULT_KINDS[searchRow.kind]

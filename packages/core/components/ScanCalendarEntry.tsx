@@ -47,7 +47,8 @@ export function ScanCalendarEntry({
 	const authorLabel = scheduleChange?.author
 		? `, ${toScheduleChangeAuthorLabel(scheduleChange.kind, scheduleChange.author.username)}`
 		: ""
-	const label = `${topic.name}, ${SCAN_CALENDAR_ENTRY_STATE_LABELS[entry.state]}${authorLabel}`
+	const title = topic.packageSkill ? `Skill · ${topic.name}` : topic.name
+	const label = `${title}, ${SCAN_CALENDAR_ENTRY_STATE_LABELS[entry.state]}${authorLabel}`
 	return (
 		<Box className={cn(calendarEntryBoxVariants({ variant, isFailed, isMuted, isImageOnly }))} label={label}>
 			<TopicImage
@@ -56,7 +57,7 @@ export function ScanCalendarEntry({
 				name={topic.name}
 				className={isImageOnly ? calendarImageOnlyEntryImageClassName : undefined}
 			/>
-			{!isImageOnly && <Title className={calendarEntryTitleVariants({ variant })}>{topic.name}</Title>}
+			{!isImageOnly && <Title className={calendarEntryTitleVariants({ variant })}>{title}</Title>}
 		</Box>
 	)
 }

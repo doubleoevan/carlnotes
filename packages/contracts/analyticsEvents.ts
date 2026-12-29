@@ -32,6 +32,7 @@ export type VisitAnalyticsEvent =
 	| "visit_chat_opened"
 	| "visit_consent_choice"
 	| "visit_editor_action"
+	| "visit_skill_action"
 	| "visit_email_link_opened"
 
 	// record player controls and finding actions

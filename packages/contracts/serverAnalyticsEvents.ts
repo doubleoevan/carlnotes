@@ -244,6 +244,8 @@ export type UserAnalyticsEvent =
 	| "plan_changed"
 	| "subscription_canceled"
 	| "topic_created"
+	| "skill_save_rejected"
+	| "skill_entry_retired"
 	| "topic_updated"
 	| "topic_deleted"
 	| "podcast_toggled"

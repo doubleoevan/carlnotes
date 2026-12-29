@@ -8,7 +8,7 @@ import { HEARTBEAT_INTERVAL_MS, HEARTBEAT_TIMEOUT_MS } from "@carlnotes/pipeline
 import { continueAsNew, isCancellation, log, patched, proxyActivities, sleep } from "@temporalio/workflow"
 import type * as activities from "./topicMemoriesActivities"
 
-const { updateTopicMemoriesActivity } = proxyActivities<typeof activities>({
+const { updateTopicMemoriesActivity, extractSkillEntriesActivity } = proxyActivities<typeof activities>({
 	startToCloseTimeout: TOPIC_MEMORY_ACTIVITY_TIMEOUT_MS,
 	heartbeatTimeout: HEARTBEAT_TIMEOUT_MS,
 	retry: { initialInterval: HEARTBEAT_INTERVAL_MS, maximumAttempts: TOPIC_MEMORY_UPDATE_ATTEMPTS },
@@ -90,4 +90,9 @@ async function updateScanTopicMemories(scanId: string): Promise<keyof TopicMemor
 		log.warn("Journal backfill could not update topic memories for a Scan", { scanId })
 		return "failed"
 	}
+}
+
+/** Run the package extraction independently of Journal and podcast delivery. */
+export async function extractSkillEntriesWorkflow(id: string): Promise<void> {
+	await extractSkillEntriesActivity(id)
 }

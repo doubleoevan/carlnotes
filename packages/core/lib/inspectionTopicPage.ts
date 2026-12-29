@@ -196,14 +196,20 @@ const INSPECTION_LABEL = "Inspection"
 /**
  * Returns what a Topic's row calls it: Inspection for an inspection Topic, and Topic for any other.
  */
-export function toTopicKindLabel(inspectionKind: InspectionKind | null | undefined): string {
+export function toTopicKindLabel(inspectionKind: InspectionKind | null | undefined, skill?: unknown): string {
+	if (skill) {
+		return "Skill"
+	}
 	return inspectionKind ? INSPECTION_LABEL : "Topic"
 }
 
 /**
  * Returns what a podcast episode's row calls it: Inspection for an inspection Topic's, and Podcast for any other.
  */
-export function toPodcastEpisodeKindLabel(inspectionKind: InspectionKind | null | undefined): string {
+export function toPodcastEpisodeKindLabel(inspectionKind: InspectionKind | null | undefined, skill?: unknown): string {
+	if (skill) {
+		return "Skill"
+	}
 	return inspectionKind ? INSPECTION_LABEL : "Podcast"
 }
 

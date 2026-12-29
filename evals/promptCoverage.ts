@@ -114,6 +114,7 @@ export const promptCoverage: Record<string, Coverage> = {
 	"prepare-inspection-guidance": ["inspection-findings"],
 	"prepare-quality-guidance": ["inspection-findings"],
 	"prepare-security-guidance": ["inspection-findings"],
+	"extract-skill-entries": ["package-skills"],
 	"propose-topic-memories": ["topic-memories"],
 	"rank-upgrade-features": ["inspection-findings"],
 	"read-inspection-subject": ["inspection-findings"],
@@ -193,7 +194,13 @@ export const promptfooSuites = [
 	"inspection-field-notes",
 	"source-suggestions",
 ]
-export const manualSuites = ["topic-matching", "inspection-findings", "review-pipeline", "topic-memories"]
+export const manualSuites = [
+	"package-skills",
+	"topic-matching",
+	"inspection-findings",
+	"review-pipeline",
+	"topic-memories",
+]
 export const isolatedSuites = ["topic-memory-search", "personal-sources-context", "personal-sources-scoring"]
 export const calibration = "grader-calibration"
 

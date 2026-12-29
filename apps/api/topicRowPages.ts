@@ -6,7 +6,7 @@ import { type CardsPagePosition, toShownPageIndex } from "@carlnotes/contracts/c
 import type { TopicFeedKind } from "@carlnotes/contracts/topics"
 import { type DbHandle, db } from "@carlnotes/db"
 import { topics } from "@carlnotes/db/schema/topics"
-import { asc, count, inArray, isNotNull, isNull, type SQL, sql } from "drizzle-orm"
+import { and, asc, count, inArray, isNotNull, isNull, or, type SQL, sql } from "drizzle-orm"
 
 // a topic's row
 type TopicRow = typeof topics.$inferSelect
@@ -124,7 +124,12 @@ export function toTopicFeedKindFilter(topicKind: TopicFeedKind | undefined): SQL
 	if (!topicKind) {
 		return undefined
 	}
-	return topicKind === "inspections" ? isNotNull(topics.inspectionKind) : isNull(topics.inspectionKind)
+	const kinds = topicKind.split(",")
+	return or(
+		kinds.includes("inspections") ? isNotNull(topics.inspectionKind) : undefined,
+		kinds.includes("skills") ? isNotNull(topics.packageSkill) : undefined,
+		kinds.includes("topics") ? and(isNull(topics.inspectionKind), isNull(topics.packageSkill)) : undefined,
+	)
 }
 
 // two filters of topics, a missing one adding no topic

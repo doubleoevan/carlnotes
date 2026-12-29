@@ -24,6 +24,7 @@ export const podcastEpisodePageResponse = z.object({
 			roomTeams: true,
 			isTopicOwner: true,
 			inspectionKind: true,
+			packageSkill: true,
 			inspectionRepository: true,
 		})
 		// the image that a chapter's finding note shows beside the topic's name. absent from an api older than the field

@@ -104,6 +104,7 @@ function toTopicCardList(
 			image: closedTopicIds.has(topicRow.id) ? null : toTopicImageUrlsOrNull(topicRow.id, topicRow.imageHash),
 			tags: closedTopicIds.has(topicRow.id) ? [] : topicRow.tags,
 			inspectionKind: topicRow.inspectionKind,
+			packageSkill: topicRow.packageSkill,
 			owner: topicOwners.get(topicRow.id)?.owner ?? null,
 			teamLink: topicOwners.get(topicRow.id)?.team ?? null,
 			reactionCount: reactionSummary ? toReactionCount(reactionSummary) : 0,

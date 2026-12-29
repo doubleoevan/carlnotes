@@ -5,6 +5,7 @@ import * as jobLease from "@carlnotes/db/jobLease"
 import * as sessions from "@carlnotes/db/sessions"
 import * as dashboardWorkflows from "@carlnotes/pipeline/dashboardWorkflowClient"
 import * as firecrawlCredit from "@carlnotes/pipeline/firecrawlCredit"
+import * as skillExtraction from "@carlnotes/pipeline/packageSkills/extractSkillEntries"
 import * as recentUpdatesVideoRecordings from "@carlnotes/pipeline/podcast/recentUpdatesVideoRecording"
 import * as uncheckedImageChecks from "@carlnotes/pipeline/uncheckedImageChecks"
 import * as monitoring from "@carlnotes/server/monitoring"
@@ -40,6 +41,9 @@ test("a sweep whose leased stage throws still saves the daily counts and reports
 		return undefined as never
 	}
 
+	// Record the repair step without dispatching any paid work.
+	spyOn(skillExtraction, "recoverSkillExtractions").mockImplementation(recordStage("Skill entries"))
+
 	// the stages after the leased sweep, each recorded
 	spyOn(viewerCounts, "copyViewerCounts").mockImplementation(recordStage("viewer counts"))
 	spyOn(dailyCounts, "saveDailyCounts").mockImplementation(recordStage("daily counts"))
@@ -68,6 +72,7 @@ test("a sweep whose leased stage throws still saves the daily counts and reports
 		["the email read failed", "email", { emailKind: "notifications", sweepStage: "notifications emails" }],
 	])
 	expect(ranStageNames).toEqual([
+		"Skill entries",
 		"viewer counts",
 		"daily counts",
 		"expired sessions",

@@ -29,6 +29,7 @@ import {
 	type RepositoryUnavailableRejection,
 	type SecurityVisibilityRejection,
 } from "./inspectionTopicEdits"
+import { savePackageSkill, verifySkillSave } from "./packageSkill"
 import { savePromptVersion } from "./promptVersions"
 import { authorizeNewDailyTopic, startPendingSourceScreens, toResolvedPayloadSources } from "./saveHelpers"
 import { toTopicSaveRejection } from "./saveTopicGate"
@@ -115,6 +116,8 @@ export async function updateTopic(
 		return { status: "forbidden" }
 	}
 
+	// Refuse unauthorized package writes before checking remote sources.
+	await verifySkillSave(userId, payload, topic)
 	const rejection = await checkInspectionTopicEdit(
 		topic,
 		payload.visibility,
@@ -198,6 +201,8 @@ export async function updateTopic(
 			await assertPersonalSourcesConverted(transaction, topicId)
 		}
 
+		// Recheck eligibility and persist the mark before changing visibility.
+		await savePackageSkill(transaction, topicId, userId, payload)
 		// a private topic that turns invite or public shows no image whose check has not run. the image goes back to
 		// its uploader alone before the topic's row is written
 		uncheckedImageSubjects = await unpublishTopicUncheckedImages(transaction, { topicId, visibility })

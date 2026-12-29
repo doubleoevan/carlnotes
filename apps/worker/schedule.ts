@@ -1,4 +1,5 @@
 import { maintainInspectionReports } from "@carlnotes/pipeline/inspections/inspectionPublication"
+import { recoverSkillExtractions } from "@carlnotes/pipeline/packageSkills/extractSkillEntries"
 import { deleteExpiredRecentUpdatesVideoRecordings } from "@carlnotes/pipeline/podcast/recentUpdatesVideoRecording"
 import { shutdownAnalytics, trackBotEvent } from "@carlnotes/server/analytics"
 import {
@@ -147,11 +148,12 @@ type SweepStage = {
 	run: () => Promise<unknown>
 }
 
-// the sweep's stages in order: the leased sweep and the leased viewer count sync, which also saves the daily counts,
+// the sweep's stages in order: missed Skill work, the leased sweep and the leased viewer count sync, which also saves the daily counts,
 // then, once the leases are released, the expired sessions, the expired recent updates video recordings, the pending
 // object deletions, the unchecked images, the reminder of reports left open, the day's notifications emails, the
 // Dashboard build for the last completed UTC day, the day's spend, and a Firecrawl credit that a review found spent
 const SWEEP_STAGES: SweepStage[] = [
+	{ name: "Skill entries", reportedStage: "scheduled-scan", run: () => recoverSkillExtractions() },
 	{ name: "scheduled scans", reportedStage: "scheduled-scan", run: () => runScheduledTopicScans() },
 	{ name: "viewer counts", reportedStage: "database", run: () => syncViewerCounts() },
 	{ name: "expired sessions", reportedStage: "database", run: () => deleteExpiredSessions(new Date()) },

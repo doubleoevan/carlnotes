@@ -52,9 +52,10 @@ export const lastScanSummary = sql<string | null>`${lastScanSummaryQuery}`
 
 // when a topic's feed last gained a shown finding, or the topic's creation time if it has none
 const newestFindingCreatedAtQuery = sql`(select max(${findings.createdAt}) from ${findings} where ${findings.topicId} = ${topics.id} and ${isFindingShown})`
-export const topicFeedUpdatedAt = sql<Date>`coalesce(${newestFindingCreatedAtQuery}, ${topics.createdAt})`.mapWith(
-	topics.createdAt,
-)
+export const topicFeedUpdatedAt =
+	sql<Date>`greatest(coalesce(${newestFindingCreatedAtQuery}, ${topics.createdAt}),${topics.skillContentChangedAt})`.mapWith(
+		topics.createdAt,
+	)
 
 // how many shown findings a topic has, as a subquery on a topic row, which a page's head reads with the page's row
 const shownFindingCountQuery = sql`(select count(*) from ${findings} where ${findings.topicId} = ${topics.id} and ${isFindingShown})`

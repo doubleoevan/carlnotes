@@ -280,6 +280,7 @@ function buildTopicFeed(
 		isSchedulePaused: topic.schedulePausedAt !== null,
 		maxTopicFindings: topic.maxTopicFindings,
 		inspectionKind: topic.inspectionKind,
+		packageSkill: topic.packageSkill,
 		// the topic owner to show
 		owner: toProfileIdentity(feedData.ownerByTopic.get(topic.id) ?? null),
 		isTopicOwner,
@@ -295,7 +296,12 @@ function buildTopicFeed(
 		// the created time, the newest shown finding's time or the created time, the last scan details, attachments,
 		// sources, and topic findings
 		createdAt: topic.createdAt.toISOString(),
-		feedUpdatedAt: (findingRows[0]?.newestFindingCreatedAt ?? topic.createdAt).toISOString(),
+		feedUpdatedAt: new Date(
+			Math.max(
+				(findingRows[0]?.newestFindingCreatedAt ?? topic.createdAt).getTime(),
+				topic.skillContentChangedAt?.getTime() ?? 0,
+			),
+		).toISOString(),
 		lastScanAt: lastScan?.startedAt.toISOString() ?? null,
 		lastScanDurationMs: toScanDurationMs(lastScan),
 		monthCostDollars: isTopicOwner ? Number(feedData.monthCostByTopic.get(topic.id) ?? 0) : null,

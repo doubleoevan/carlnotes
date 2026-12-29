@@ -3,6 +3,7 @@ import { z } from "zod"
 import { ratings, visibilities } from "./enums"
 import { inspectionFindingStatuses } from "./inspectionFindings"
 import { inspectionKindDisplay } from "./inspections"
+import { packageSkill } from "./packageSkills"
 import type { PodcastEpisodeChapterScript, PodcastEpisodeTurn } from "./payloads"
 import { displayEnum } from "./tolerantReads"
 import { topicImageUrls } from "./topicImages"
@@ -50,6 +51,7 @@ export type TopicVideo = z.infer<typeof topicVideo>
 // description, its season, number, length, and publish time, and how many chapters it has
 export const podcastEpisodeSummary = z.object({
 	inspectionKind: inspectionKindDisplay.nullable().optional(),
+	packageSkill: packageSkill.nullable().optional(),
 	// Released builds may omit the counted playback paths.
 	audioUrl: z.string().nullable().optional(),
 	video: topicVideo.nullable().optional(),

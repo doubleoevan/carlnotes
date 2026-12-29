@@ -22,6 +22,15 @@ export type AddedSource = { optionKey: string; value: string; name?: string }
 
 // every editable field with its setter, plus what the modal derives from them
 export type TopicFields<Attachment> = {
+	packageField?: {
+		name: string
+		setName: (value: string) => void
+		required: boolean
+		previous: string
+		version: number
+		markSaved: () => void
+	}
+	isSkillPublic?: boolean
 	// receiving Sources use dedicated actions and still occupy the shared ten-Source limit
 	name: string
 	setName: (name: string) => void
@@ -91,6 +100,7 @@ export type TopicFields<Attachment> = {
 export function useTopicFields<Attachment>(
 	topic: TopicResponse | undefined,
 	isMakingTopicPublic?: boolean,
+	skill?: { isAdmin: boolean; isNewSkill: boolean },
 ): TopicFields<Attachment> {
 	// seed the editable identity, prompt, and schedule
 	const [name, setName] = useState(topic?.name ?? "")
@@ -159,7 +169,9 @@ export function useTopicFields<Attachment>(
 		.join("\n\n")
 		.slice(0, MAX_ATTACHMENT_CONTEXT_CHARS)
 
+	const packageFields = usePackageField(topic, visibility, skill)
 	return {
+		...packageFields,
 		name,
 		setName,
 		prompt,
@@ -186,7 +198,7 @@ export function useTopicFields<Attachment>(
 		isSchedulePaused,
 		setIsSchedulePaused,
 		loadedIsSchedulePaused: topic?.isSchedulePaused,
-		visibility: topic?.inspectionRepository?.isVisibilityLocked ? "private" : visibility,
+		visibility: editorVisibility(topic, visibility, packageFields.isSkillPublic),
 		setVisibility,
 		maxTopicFindings,
 		setMaxTopicFindings,
@@ -241,7 +253,17 @@ export function toUpdateTopicPayload<Attachment>(fields: TopicFields<Attachment>
 		]
 	})
 
+	// Send only deliberate assignment changes from the manual form.
+	const field = fields.packageField
+	const name = field?.name.trim() ?? ""
+	const changed = field && (name !== field.previous || (field.required && !name))
 	return {
+		...(changed
+			? {
+					packageSkill: name || field.required ? { registry: "npm" as const, name } : null,
+					expectedSkillVersion: field.version,
+				}
+			: {}),
 		name: fields.name,
 		prompt: fields.prompt,
 		tags: fields.tags,
@@ -298,4 +320,43 @@ function toDefaultSourceKeys(topic?: TopicResponse): string[] {
 // the topic's sources that are not default ones
 function toCustomSources(sources: TopicResponse["sources"]): TopicResponse["sources"] {
 	return sources.filter((source) => !toDefaultSource(source.sourceKind))
+}
+
+function usePackageField(
+	topic: TopicResponse | undefined,
+	visibility: Visibility,
+	skill?: { isAdmin: boolean; isNewSkill: boolean },
+): Pick<TopicFields<unknown>, "packageField" | "isSkillPublic"> {
+	// Keep explicit clears distinct from saves by editors who cannot manage the mark.
+	const [packageName, setPackageName] = useState(topic?.packageSkill?.name ?? "")
+	const [savedPackage, setSavedPackage] = useState({
+		name: topic?.packageSkill?.name ?? "",
+		version: topic?.skillVersion ?? 0,
+	})
+	const isNewSkill = !!skill?.isNewSkill && !topic
+	const isPackageEditable =
+		skill?.isAdmin &&
+		(isNewSkill ||
+			(topic?.canEdit && !topic.inspectionKind && topic.visibility === "public" && visibility === "public"))
+	const isSkillPublic = isNewSkill || !!savedPackage.name || !!(isPackageEditable && packageName.trim())
+	return {
+		isSkillPublic,
+		packageField: isPackageEditable
+			? {
+					name: packageName,
+					setName: setPackageName,
+					previous: savedPackage.name,
+					version: savedPackage.version,
+					required: isNewSkill,
+					markSaved: () => setSavedPackage({ name: packageName.trim(), version: savedPackage.version + 1 }),
+				}
+			: undefined,
+	}
+}
+
+function editorVisibility(topic: TopicResponse | undefined, visibility: Visibility, locked?: boolean): Visibility {
+	if (topic?.inspectionRepository?.isVisibilityLocked) {
+		return "private"
+	}
+	return locked ? "public" : visibility
 }

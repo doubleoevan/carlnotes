@@ -9,6 +9,7 @@ import {
 	visibilities,
 	weeksOfMonth,
 } from "./enums"
+import { packageSkill } from "./packageSkills"
 import { socialId } from "./social"
 import { customSourceKeys, defaultSourceKeys } from "./sources"
 import { scheduledTimePayload, timeZonePayload } from "./time"
@@ -137,6 +138,9 @@ export type SuggestSourcesPayload = z.infer<typeof suggestSourcesPayload>
 
 // the topic update body the edit modal saves. invites and sources are lists that the api reconciles
 export const updateTopicPayload = z.object({
+	// Only the manual editor can submit a Skill assignment.
+	packageSkill: packageSkill.nullable().optional(),
+	expectedSkillVersion: z.number().int().nonnegative().optional(),
 	// the editable topic fields
 	name: z.string().trim().min(1),
 	prompt: z.string().trim().min(1),

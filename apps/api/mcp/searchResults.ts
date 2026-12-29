@@ -86,7 +86,8 @@ export function toSearchText(mcpSearchPage: McpSearchPage): string {
 
 	// a line per row, then the page's place and the search page that holds every result
 	const rowLines = mcpSearchPage.rows.map(
-		(mcpSearchRow) => `${mcpSearchRow.kind}: ${mcpSearchRow.name} — ${mcpSearchRow.url}`,
+		(mcpSearchRow) =>
+			`${mcpSearchRow.kind === "topic" && mcpSearchRow.topic.packageSkill ? "Skill" : mcpSearchRow.kind}: ${mcpSearchRow.name} — ${mcpSearchRow.url}`,
 	)
 	const pageLine = `Page ${mcpSearchPage.page} of ${mcpSearchPage.pageCount}, ${mcpSearchPage.rowCount} results. Every result: ${mcpSearchPage.searchUrl}`
 	return [...rowLines, pageLine].join("\n")

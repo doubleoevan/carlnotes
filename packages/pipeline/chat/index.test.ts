@@ -4,7 +4,27 @@ import { stepCountIs, streamText, type TextStreamPart, type ToolSet, tool } from
 import type { MockLanguageModelV4 } from "ai/test"
 import { z } from "zod"
 import { toFinishStreamPart, toStepsModel, toTextStreamParts } from "./chatModelTestFixtures"
-import { breakTextAroundToolCalls, toStepsText } from "./index"
+import { breakTextAroundToolCalls, toAvailableTopicActions, toStepsText } from "./index"
+
+test("a server save consumes the preview before the model chooses its tools", () => {
+	const preview = tool({ inputSchema: z.object({}), execute: async () => "Preview" })
+	const actions = { openNewTopicChatTool: preview, proposeTopicEditTool: preview, cancelTopicEditTool: preview }
+	const availableTopicActions = (toolName: string, output: string): string[] =>
+		Object.keys(toAvailableTopicActions({ ...actions, serverToolCalls: [{ toolName, output, input: {} }] }))
+	// Close the preview after a save without opening another chat.
+	expect(availableTopicActions("removeSource", "Removed the feed.")).toEqual([])
+	expect(availableTopicActions("updateTopicPrompt", "Saved the new prompt.")).toEqual([])
+	expect(availableTopicActions("addSource", "Added the feed.")).toEqual([])
+	expect(availableTopicActions("updateTopicFields", "Saved the settings.")).toEqual([])
+	// Keep revision available after a refusal and avoid a second cancellation.
+	expect(availableTopicActions("updateTopicFields", "Access denied.")).toEqual([
+		"openNewTopicChat",
+		"proposeTopicEdit",
+		"cancelTopicEdit",
+	])
+	expect(availableTopicActions("cancelTopicEdit", "Cancelled.")).toEqual(["openNewTopicChat", "proposeTopicEdit"])
+	expect(toAvailableTopicActions({})).toEqual({})
+})
 
 // one text block's parts, and one tool call with its result, for building a fake reply stream
 function textBlock(id: string, text: string): TextStreamPart<ToolSet>[] {

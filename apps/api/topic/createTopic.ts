@@ -18,6 +18,7 @@ import { isAllowed, topicsRemaining } from "../authorization"
 import type { AnalyticsProperties } from "../currentUser"
 import { startInviteEmails } from "../invite/emails"
 import { checkTopicInvitees } from "../invite/userInvites"
+import { savePackageSkill, verifySkillSave } from "./packageSkill"
 import { type PromptVersionOrigin, savePromptVersion } from "./promptVersions"
 import {
 	attachDraftTeam,
@@ -77,6 +78,8 @@ export async function createTopic(
 		return (confirmationRecord && (await readUsedTopicDraft(db, userId, confirmationRecord))) || { status: "quota" }
 	}
 
+	// Validate the package before any source or model calls.
+	await verifySkillSave(userId, payload)
 	// check if a topic asking for a daily frequency can fit under the plan's daily topic limit
 	const dailyFrequency = await authorizeNewDailyTopic(userId, payload)
 	if (dailyFrequency) {
@@ -149,6 +152,10 @@ export async function createTopic(
 			throw new Error("failed to create topic")
 		}
 
+		// Roll back both records if another Topic already owns this package.
+		if (payload.packageSkill !== undefined) {
+			await savePackageSkill(transaction, id, userId, payload, true)
+		}
 		// save the first prompt version
 		await savePromptVersion(transaction, { topicId: topic.id, prompt, userId, origin: promptVersionOrigin })
 

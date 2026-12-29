@@ -11,6 +11,7 @@ import type { PodcastEpisodeVideoButtonProps } from "./PodcastEpisodeVideoButton
 export type TopicSearchResultDetailsProps = {
 	// an inspection Topic's kind, which labels the row Inspection in place of Topic
 	inspectionKind?: InspectionKind | null
+	packageSkill?: unknown
 	viewerCount?: number | null
 	subscriberCount?: number | null
 	latestPodcastEpisode?: PodcastEpisodeSummary | null
@@ -29,6 +30,7 @@ export type TopicSearchResultDetailsElements = {
  * pill.
  */
 export function TopicSearchResultDetails({
+	packageSkill,
 	inspectionKind,
 	viewerCount,
 	subscriberCount,
@@ -44,7 +46,7 @@ export function TopicSearchResultDetails({
 			{/* the label, Inspection for an inspection Topic, then only supplied counts, including zero */}
 			<DotSeparatedTexts
 				texts={[
-					toTopicKindLabel(inspectionKind),
+					toTopicKindLabel(inspectionKind, packageSkill),
 					viewerCount == null ? null : toCountLabel(viewerCount, "visitor"),
 					subscriberCount == null ? null : toCountLabel(subscriberCount, "follower"),
 				]}

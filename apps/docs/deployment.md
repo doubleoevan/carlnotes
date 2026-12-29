@@ -315,6 +315,7 @@ decide which one serves a request.
 | `temporal-films` | `bun run temporal:films` | 4 vCPU and 8 GB, 5 GB disk, `TOPIC_VIDEO_CONCURRENCY=2`, 1 to 4 replicas autoscaled on `carlnotes_film_demand` at 2 | none | none |
 | `temporal-inspections` | `bun run temporal:inspections` | 4 vCPU and 8 GB, 5 GB disk, private port 9464, 1 to 4 replicas autoscaled on `carlnotes_inspection_demand` at 2 | none | none |
 | `inspections-release` job | `bun run inspections:release` | 1 vCPU and 1,024 MB, run by `release-main` alone, `NORTHFLANK_API_TOKEN` in its own runtime variables | none | a failed run reported under `job` |
+| `skills-publish` cron job | `bun run skills:publish` | 1 vCPU and 1,024 MB | none | the `skills-publish` cron monitor |
 | `scan-sweep` cron job | `bun run schedule` | 1 vCPU and 1,024 MB | none | the `scan-sweep` cron monitor |
 | `reset-monthly-budgets` cron job | `bun run reset:monthly-budgets` | **Owner** | none | the `reset-monthly-budgets` cron monitor |
 
@@ -751,7 +752,7 @@ Settings → Notifications → Issue Alerts** and **Metric Alerts** set to deliv
 
 ## Job monitors
 
-Every Northflank job runs its command through `apps/worker/runMonitoredJob.ts`, inside `doppler run`. The two cron
+Every Northflank job runs its command through `apps/worker/runMonitoredJob.ts`, inside `doppler run`. The three cron
 jobs each have a Sentry cron monitor, named for the job. A run checks in when it starts and again with its result, and
 the check-in creates or updates the monitor from the schedule in that file.
 
@@ -1411,3 +1412,13 @@ Use the [telemetry coverage table](telemetry-coverage.md) to check each release.
 4. The production web build writes private, sanitized maps under `logs/client-maps/<release>` and decodes a position in each map. The public asset contains a debug ID. The private upload contains opaque references and maps with no source bodies or symbol names. Use a clean deployment build for each SHA. If a tokenless build already used the same SHA, rebuild the Docker `build` stage with `--no-cache-filter build`. Set build arguments `SENTRY_ORG` and `SENTRY_PROJECT` and pass `--secret id=SENTRY_AUTH_TOKEN,env=SENTRY_AUTH_TOKEN` only to the deployment Docker builder. Never set a Vite upload token. Without the secret the upload step is skipped. A failed verification or configured upload fails the build. Before promotion, match a synthetic exception to its release and opaque source position. Confirm a request for the adjacent `.map` returns no map.
 5. Use public repository variables `SENTRY_DSN` and `POSTHOG_PROJECT_KEY` for the scheduled UI tests, CodeQL and evals. Check `ci-ui-tests`, `ci-codeql` and `ci-evals` for one start and matching finish in UTC. Check failure and missed-run alerts alongside `scan-sweep` and `reset-monthly-budgets`. Confirm the notification goes to the existing monitor owner. A push or pull request skips these check-ins.
 6. Query `workflow_finished` by workflow and outcome. Compare one Inspection trace with its stage intervals and attempts. The sweep revisits up to 200 externally closed runs with an overlapping UTC window, at most 24 hours back. A Redis claim normally suppresses duplicate delivery for 48 hours. During an outage totals can include duplicates. Roll back to compatible client and worker images, or remove the relevant DSN and rebuild the client. Keep unrelated PostHog and Langfuse settings unchanged.
+
+## Skill publisher
+
+1. Deploy the additive database migration and compatible API, worker and clients. Leave the publisher disabled during setup.
+2. Push the trusted bootstrap from the separate skills clone to [carlnotes/skills](https://github.com/carlnotes/skills). Wait for **Verify package skills** on main. Enable squash merging, Allow auto-merge and automatic branch deletion in [General](https://github.com/carlnotes/skills/settings).
+3. Create an active [branch ruleset](https://github.com/carlnotes/skills/settings/rules) for the default branch with no bypass. Require a pull request, zero approvals and **Verify package skills** from GitHub Actions. Leave **Require branches to be up to date** off. Block force pushes. Keep Evan as the only human writer.
+4. Create a separate [GitHub App](https://github.com/organizations/carlnotes/settings/apps/new). Disable webhooks. Grant Contents and Pull requests read/write, Actions read for reports, Metadata read, and nothing else. Install it on the selected public repository only. Generate its private key.
+5. In [Doppler](https://dashboard.doppler.com/) create a dedicated publisher config with production database, monitoring and cache invalidation settings. Include the worker’s `LITELLM_BASE_URL` and `LITELLM_MASTER_KEY` for bounded repairs. Verify the Inspection full-read alias `health-inspection-security-full` resolves only to `anthropic/claude-opus-5-6` and advertises all four token prices. Keep the job suspended until the entry suite meets the recall target. Set `SKILLS_REPOSITORY=carlnotes/skills`, `SKILLS_GITHUB_APP_CLIENT_ID` to the new client ID and `SKILLS_GITHUB_APP_PRIVATE_KEY` to its multiline PEM. Keep these keys out of shared configs. Bind a config-scoped service token to the new job only.
+6. Create the [Northflank](https://app.northflank.com/) cron job `skills-publish` from the worker image. Use `bun run skills:publish`, UTC `*/5 * * * *`, one concurrent run and a four-minute timeout. Add the job to worker releases. After the first Sentry check-in add `skills-publish` to **prd: monitors (uptime + error spike)**. Verify notification routing and an idle run before assigning packages.
+7. Edit Hono, Drizzle ORM and Expo through the ordinary Topic form. Review the resulting PRs, failed entries and readback. Disable the job and revoke the dedicated App token to stop publication. Keep the additive data for recovery.

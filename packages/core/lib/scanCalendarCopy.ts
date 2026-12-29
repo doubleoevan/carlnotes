@@ -31,6 +31,7 @@ export const SCAN_CALENDAR_FILTER_LABELS = {
 	menu: "Filters",
 	scan: "Brews",
 	inspection: "Inspections",
+	skill: "Skills",
 	followed: "Followed topics",
 	frequency: "Frequency",
 	topics: "Topics",
@@ -121,9 +122,17 @@ export function toViewDateLabel(date: Date, timeZoneLabel: string, isPhone: bool
  * Returns the schedule card's counts beside its heading: "21 brews" and "2 inspections", with no inspections part at
  * none.
  */
-export function toRemainingCountTexts(scansLeftCount: number, inspectionsLeftCount: number): string[] {
-	const scansText = toCountLabel(scansLeftCount, "brew")
-	return inspectionsLeftCount === 0 ? [scansText] : [scansText, toCountLabel(inspectionsLeftCount, "inspection")]
+export function toRemainingCountTexts(
+	scansLeftCount: number,
+	inspectionsLeftCount: number,
+	skillsLeftCount = 0,
+): string[] {
+	const scansText = toCountLabel(Math.max(0, scansLeftCount - skillsLeftCount), "brew")
+	return [
+		scansText,
+		...(inspectionsLeftCount ? [toCountLabel(inspectionsLeftCount, "inspection")] : []),
+		...(skillsLeftCount ? [toCountLabel(skillsLeftCount, "Skill")] : []),
+	]
 }
 
 /**

@@ -12,7 +12,7 @@ import { chatToolCallPayload } from "./payloads"
 import { PODCAST_EPISODE_CHAPTER_POSITION_MAX } from "./podcastEpisodes"
 import { socialId } from "./social"
 import { proposeTopicEditPayload, topicDraftPayload } from "./topicPayloads"
-import { TOPIC_FEED_KINDS } from "./topics"
+import { TOPIC_FEED_SELECTIONS } from "./topics"
 
 // every pending invitation address for the topic editor
 export const pendingTopicInviteEmails = z.array(z.string())
@@ -35,12 +35,12 @@ export const topicFeedQuery = z.object({
 	tags: z.union([z.string(), z.array(z.string())]).optional(),
 	mode: z.enum(TAG_MATCH_MODES).optional(),
 	trending: z.literal("1").optional(),
-	topicKind: z.enum(TOPIC_FEED_KINDS).optional(),
+	topicKind: z.enum(TOPIC_FEED_SELECTIONS).optional(),
 })
 
 // the query of one page of topic cards, as the home's Your topics, a profile, and a team read them, and the one kind of
 // topic it keeps
-export const topicCardsPageQuery = cardsPageQuery.extend({ topicKind: z.enum(TOPIC_FEED_KINDS).optional() })
+export const topicCardsPageQuery = cardsPageQuery.extend({ topicKind: z.enum(TOPIC_FEED_SELECTIONS).optional() })
 
 // the topic page read's query: the zero-based page of the Topic Posts it holds, the first if it names none, and whether
 // the read leaves an owner's invite list for a read of its own. every read holds the newest page of scans, so the

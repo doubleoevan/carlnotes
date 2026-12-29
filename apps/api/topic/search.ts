@@ -20,6 +20,7 @@ type SearchTopicsOptions = {
 	limit: number
 	topicTagFilter?: SQL
 	isInspection: boolean
+	isSkill?: boolean
 }
 
 /**
@@ -56,6 +57,7 @@ export async function searchTopics(searchTopicsOptions: SearchTopicsOptions): Pr
 			id: topicRow.id,
 			name: topicRow.name,
 			inspectionKind: topicRow.inspectionKind,
+			packageSkill: topicRow.packageSkill,
 			latestPodcastEpisode: latestPodcastEpisodeByTopicId.get(topicRow.id) ?? null,
 			image: toTopicImageUrlsOrNull(topicRow.id, topicRow.imageHash),
 		},
@@ -74,11 +76,16 @@ export function toTopicSearchQuery({
 	query,
 	limit,
 	topicTagFilter,
+	isSkill,
 	isInspection,
 }: SearchTopicsOptions) {
 	// the name match, with the typed characters escaped so none acts as a wildcard, among the inspection Topics or the rest
 	const isNameMatch = like(sql`lower(${topics.name})`, toContainsLikePattern(query))
-	const isKindMatch = isInspection ? isNotNull(topics.inspectionKind) : isNull(topics.inspectionKind)
+	const isKindMatch = isInspection
+		? isNotNull(topics.inspectionKind)
+		: isSkill
+			? isNotNull(topics.packageSkill)
+			: and(isNull(topics.inspectionKind), isNull(topics.packageSkill))
 
 	// an admin may open every topic, and everyone else the topics the view rules allow
 	return db
@@ -86,6 +93,7 @@ export function toTopicSearchQuery({
 			id: topics.id,
 			name: topics.name,
 			inspectionKind: topics.inspectionKind,
+			packageSkill: topics.packageSkill,
 			ownerId: topics.ownerId,
 			visibility: topics.visibility,
 			imageHash: topics.imageHash,

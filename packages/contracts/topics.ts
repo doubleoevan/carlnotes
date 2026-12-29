@@ -28,6 +28,7 @@ import {
 	inspectionStatuses,
 } from "./inspections"
 import { invite } from "./invites"
+import { packageSkill, publishedSkill } from "./packageSkills"
 import { podcastEpisode, podcastEpisodeSummary, publishedPodcastEpisodeSummary, topicPodcast } from "./podcast"
 import { profileIdentity } from "./profiles"
 import { commentThreadResponse, reactionSummary } from "./social"
@@ -99,6 +100,7 @@ const topicDetails = z.object({
 	// the inspection kind of an inspection Topic, which an app that does not know the kind reads as a label. null for a
 	// Topic that runs Scans, and absent from an api older than the field
 	inspectionKind: inspectionKindDisplay.nullable().optional(),
+	packageSkill: packageSkill.nullable().optional(),
 	// the topic owner
 	owner: profileIdentity.nullable(),
 	// isTopicOwner gates attachment downloads. newCount is the user's unconsumed count for the "# new" badge
@@ -243,6 +245,8 @@ export type RelatedTopicsResponse = z.infer<typeof relatedTopicsResponse>
 
 // a topic's full payload. the topic's details plus everything the detail page needs
 export const topicResponse = topicDetails.extend({
+	skillVersion: z.number().int().optional(),
+	publishedSkill: publishedSkill.nullable().optional(),
 	visibility: z.enum(visibilities),
 	// the topic's podcast, null on an instance with no speech model
 	podcast: topicPodcast.nullable(),
@@ -424,13 +428,25 @@ export const TOPICS_PER_PAGE = 5
 export const TOPIC_CHOICES_LIMIT = 100
 
 // the one kind of topic a topic feed keeps: inspection Topics, or the topics that run Scans
-export const TOPIC_FEED_KINDS = ["topics", "inspections"] as const
-export type TopicFeedKind = (typeof TOPIC_FEED_KINDS)[number]
+export const TOPIC_FEED_KINDS = ["topics", "inspections", "skills"] as const
+export const TOPIC_FEED_SELECTIONS = [
+	...TOPIC_FEED_KINDS,
+	"topics,inspections",
+	"topics,skills",
+	"inspections,skills",
+] as const
+export type TopicFeedKind = (typeof TOPIC_FEED_SELECTIONS)[number]
 
 /**
- * Returns a topic's kind in a topic feed: inspections for an inspection Topic, and topics for any other topic.
+ * Choose the feed kind from the Skill mark and Inspection kind.
  */
-export function toTopicFeedKind(inspectionKind: string | null | undefined): TopicFeedKind {
+export function toTopicFeedKind(
+	inspectionKind: string | null | undefined,
+	skill?: unknown,
+): (typeof TOPIC_FEED_KINDS)[number] {
+	if (skill) {
+		return "skills"
+	}
 	return inspectionKind ? "inspections" : "topics"
 }
 

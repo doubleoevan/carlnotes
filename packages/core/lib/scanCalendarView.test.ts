@@ -4,7 +4,7 @@ import type { ScanCalendarEntry } from "@carlnotes/contracts/scanCalendar"
 import { SCAN_CALENDAR_FORBIDDEN_TEXT, toScheduleRefusalText } from "@carlnotes/contracts/scanCalendarRefusals"
 import { QUARTER_HOUR_MINUTES } from "@carlnotes/contracts/scheduleChangeRules"
 import { CALENDAR_SNAP_MINUTES } from "@carlnotes/nightshift/components/calendar"
-import { toAlreadyRanRefusalText, toPausedRefusalText } from "./scanCalendarCopy"
+import { toAlreadyRanRefusalText, toPausedRefusalText, toRemainingCountTexts } from "./scanCalendarCopy"
 import { type ScanCalendarDropDecision, toDropDecision, toQuarterHour } from "./scanCalendarDrops"
 import { toNextScheduledSlotDays } from "./scanCalendarScheduleDraft"
 import {
@@ -187,4 +187,23 @@ test("a past, a paused, and a skipped entry show muted, and an upcoming one does
 
 test("a drop snaps to the quarter hour the move rules allow", () => {
 	expect(CALENDAR_SNAP_MINUTES).toBe(QUARTER_HOUR_MINUTES)
+})
+
+test("a Skill keeps its Scan actions but filters and counts separately", () => {
+	const scan = entries.find((entry) => entry.kind === "scan")!
+	const calendar = {
+		...SCAN_CALENDAR_STORY_RESPONSE,
+		topics: SCAN_CALENDAR_STORY_RESPONSE.topics.map((topic) =>
+			topic.id === scan.topicId ? { ...topic, packageSkill: { registry: "npm" as const, name: "hono" } } : topic,
+		),
+	}
+	const only = toFilteredEntries(calendar, {
+		...SCAN_CALENDAR_NO_FILTERS,
+		kinds: { inspection: false, scan: false, skill: true },
+	})
+	expect(only.map((row) => row.id)).toContain(scan.id)
+	expect(only.every((row) => row.kind === "scan" && row.topicId === scan.topicId)).toBe(true)
+	// Preserve the old total when no Skill is present.
+	expect(toRemainingCountTexts(3, 1, 1)).toEqual(["2 brews", "1 inspection", "1 Skill"])
+	expect(toRemainingCountTexts(3, 0)).toEqual(["3 brews"])
 })

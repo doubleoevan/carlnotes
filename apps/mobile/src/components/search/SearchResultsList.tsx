@@ -205,6 +205,7 @@ function SearchRowDetails({ searchRow }: { searchRow: OtherSearchRow }) {
 		case "topic":
 			return (
 				<TopicSearchResultDetails
+					packageSkill={searchRow.topic.packageSkill}
 					inspectionKind={searchRow.topic.inspectionKind}
 					viewerCount={searchRow.count ?? 0}
 					subscriberCount={searchRow.subscriberCount}

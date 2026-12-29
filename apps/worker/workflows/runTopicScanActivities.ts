@@ -1,3 +1,4 @@
+import { queueSkillScan } from "@carlnotes/pipeline/packageSkills/extractSkillEntries"
 // the Scan pipeline as three activities: ingest, review, and the write that completes the Scan
 
 import { WORKER_SHUTDOWN_FAILURE_TYPE } from "@carlnotes/contracts/scanFailure"
@@ -178,7 +179,7 @@ export async function finishScan(
 	ownerId: string,
 	ingestResult: IngestStageResult,
 	reviewResult: ReviewStageResult,
-): Promise<void> {
+): Promise<string | undefined> {
 	const { review, budget } = reviewResult
 
 	// what the Scan kept, read once from its own Findings instead of from the review, so the kept count and each
@@ -267,6 +268,15 @@ export async function finishScan(
 	if (appUrl && topic.visibility === "public" && review.addedOrFilteredFindingCount > 0) {
 		await notifyIndexNow([`${appUrl}${toTopicPath(topic)}`])
 	}
+	if (topic.packageSkill && topic.visibility === "public" && ingestResult.status === "succeeded") {
+		// Schedule only successful Scans of a marked public Topic.
+		return queueSkillScan(scanId, topicId, topic.packageSkill.name).catch((error: unknown) => {
+			// Leave missed extraction work for the scheduled repair.
+			reportError(error, "worker", { scanId, topicId, operation: "queue-skill-extraction" })
+			return undefined
+		})
+	}
+	return undefined
 }
 
 /**

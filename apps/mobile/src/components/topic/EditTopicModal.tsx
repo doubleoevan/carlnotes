@@ -1,6 +1,7 @@
 import { showClientError } from "@carlnotes/client/apiClient"
+import { authClient } from "@carlnotes/client/authClient"
 import { DailyTopicLimitError, sendCreateTopicInvite, sendUserInvite } from "@carlnotes/client/topicClient"
-import { maxTopicFindingsOptions } from "@carlnotes/contracts/enums"
+import { isAdminRole, maxTopicFindingsOptions } from "@carlnotes/contracts/enums"
 import { PURCHASE_COPY } from "@carlnotes/contracts/plans"
 import { FULL_PODCAST_EPISODE_MINUTES, SHORT_PODCAST_EPISODE_MINUTES } from "@carlnotes/contracts/podcastEpisodes"
 import { toInvitePath } from "@carlnotes/contracts/seo"
@@ -54,12 +55,14 @@ import { VisibilitySelect } from "./VisibilitySelect"
 export function EditTopicModal({
 	topic,
 	initialTeam,
+	isNewSkill = false,
 	isMakingTopicPublic,
 	onClose,
 	onTopicSaved,
 	onTopicImageChanged,
 }: {
 	topic?: TopicResponse
+	isNewSkill?: boolean
 	initialTeam?: { teamId: string; name: string }
 	isMakingTopicPublic?: boolean
 	onClose: () => void
@@ -67,7 +70,11 @@ export function EditTopicModal({
 	// the screen behind the editor reloads after an image change, which saves on its own
 	onTopicImageChanged?: () => void
 }) {
-	const fields = useTopicFields<TopicAttachmentFile>(topic, isMakingTopicPublic)
+	const { data: editorSession } = authClient().useSession()
+	const fields = useTopicFields<TopicAttachmentFile>(topic, isMakingTopicPublic, {
+		isAdmin: isAdminRole(editorSession?.user.role),
+		isNewSkill,
+	})
 	const topicTeam = useTopicTeamChoice(topic, initialTeam)
 	const createdTopicId = useRef<string | null>(null)
 	const { knownTags, topicFeed } = useTopicFeed()
@@ -132,7 +139,7 @@ export function EditTopicModal({
 		onClose()
 	}
 	return (
-		<Sheet title={toEditTopicTitle(topic)} onClose={onClose}>
+		<Sheet title={isNewSkill ? "New skill" : toEditTopicTitle(topic)} onClose={onClose}>
 			<View className="gap-4">
 				{/* the same field order as the browser editor. an inspection Topic hides what its inspection sets */}
 				<SessionTextInput
@@ -141,6 +148,16 @@ export function EditTopicModal({
 					onChangeText={fields.setName}
 					maxLength={TOPIC_NAME_CHARS}
 				/>
+				{fields.packageField && (
+					<SessionTextInput
+						label="Package"
+						value={fields.packageField.name}
+						maxLength={214}
+						autoCapitalize="none"
+						autoCorrect={false}
+						onChangeText={fields.packageField.setName}
+					/>
+				)}
 				{!isInspection && (
 					<View className="gap-2">
 						<SessionTextInput
@@ -378,13 +395,15 @@ function TopicVisibilityFields({
 					/>
 				</View>
 			)}
-			<VisibilitySelect
-				isInspection={isInspection}
-				isPrivateRepository={isPrivateRepository}
-				className="min-w-32 flex-1"
-				visibility={fields.visibility}
-				onChange={fields.setVisibility}
-			/>
+			{!fields.isSkillPublic && (
+				<VisibilitySelect
+					isInspection={isInspection}
+					isPrivateRepository={isPrivateRepository}
+					className="min-w-32 flex-1"
+					visibility={fields.visibility}
+					onChange={fields.setVisibility}
+				/>
+			)}
 		</View>
 	)
 }

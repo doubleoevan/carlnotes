@@ -8,6 +8,7 @@ import { Animated, Keyboard, Platform, StyleSheet, useWindowDimensions, View } f
 import { FullWindowOverlay } from "react-native-screens"
 import { ScrollIndicator } from "@/components/common/ScrollIndicator"
 import { useIsKeyboardVisible } from "@/hooks/useIsKeyboardVisible"
+import { Button } from "./button"
 import { Icon } from "./icon"
 import { TextClassContext } from "./text"
 
@@ -39,6 +40,7 @@ export const SELECT_TRIGGER_CLASS = cn(
  * for a highlighted trigger.
  */
 export function SelectTrigger({
+	isAction,
 	className,
 	iconClassName,
 	children,
@@ -46,11 +48,24 @@ export function SelectTrigger({
 }: Omit<ComponentProps<typeof SelectPrimitive.Trigger>, "children"> & {
 	children?: ReactNode
 	iconClassName?: string
+	isAction?: boolean
 }) {
+	const chevron = <Icon as={ChevronDown} className={cn("size-4 text-muted-foreground", iconClassName)} />
+	// Preserve an existing action's height, hit slop and text styling when it opens a menu.
+	if (isAction && props.accessibilityLabel) {
+		return (
+			<SelectPrimitive.Trigger {...props} asChild>
+				<Button variant="outline" accessibilityLabel={props.accessibilityLabel} disabled={props.disabled}>
+					{children}
+					{chevron}
+				</Button>
+			</SelectPrimitive.Trigger>
+		)
+	}
 	return (
 		<SelectPrimitive.Trigger className={cn(SELECT_TRIGGER_CLASS, props.disabled && "opacity-50", className)} {...props}>
 			{children}
-			<Icon as={ChevronDown} className={cn("size-4 text-muted-foreground", iconClassName)} />
+			{chevron}
 		</SelectPrimitive.Trigger>
 	)
 }

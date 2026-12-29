@@ -3,6 +3,10 @@ import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import * as topicClient from "@carlnotes/client/topicClient"
 import type { TopicPodcast } from "@carlnotes/contracts/podcast"
 import { toTopicPodcastFixture } from "@carlnotes/contracts/podcastEpisodeTestFixtures"
+import { toTestTopicResponse } from "@carlnotes/contracts/topicFeedTestFixtures"
+import { type SkillTopicElements, SkillTopicSection } from "@carlnotes/core/components/SkillTopicSection"
+import { newTopicChoices } from "@carlnotes/core/hooks/useNewTopicChoice"
+import { toUpdateTopicPayload, useTopicFields } from "@carlnotes/core/hooks/useTopicFields"
 import { renderToStaticMarkup } from "react-dom/server"
 import { PodcastSwitch } from "./EditTopicModal"
 import { saveTopic } from "./saveTopic"
@@ -104,4 +108,109 @@ test("a retried saveTopic updates the topic the failed Save created", async () =
 	expect(await saveTopic(saveTopicOptions)).toBe("topic-1")
 	expect(sendCreateTopicSpy).toHaveBeenCalledTimes(1)
 	expect(sendUpdateTopicSpy).toHaveBeenCalledWith("topic-1", expect.objectContaining({ name: "Coffee" }))
+})
+
+test("web and mobile offer Skill only to an admin and preserve the plain Inspection action", () => {
+	const chosen = mock(() => {})
+	for (const role of [undefined, "user", null]) {
+		const choices = newTopicChoices(role, "skill", chosen)
+		expect(choices.chosenDialog).toBeNull()
+		expect(choices.onChooseSkill).toBeUndefined()
+		choices.onChooseInspection()
+		expect(chosen).toHaveBeenLastCalledWith("inspection")
+	}
+	const admin = newTopicChoices("admin", null, chosen)
+	admin.onChooseSkill?.()
+	expect(chosen).toHaveBeenLastCalledWith("skill")
+	admin.onChooseInspection()
+	expect(chosen).toHaveBeenLastCalledWith("inspection")
+})
+test("the shared new Skill form locks visibility and requires Package", () => {
+	function Fields() {
+		const fields = useTopicFields(undefined, false, { isAdmin: true, isNewSkill: true })
+		expect(fields.visibility).toBe("public")
+		expect(fields.packageField?.required).toBe(true)
+		expect(fields.isSkillPublic).toBe(true)
+		return null
+	}
+	renderToStaticMarkup(<Fields />)
+})
+test("save a public Skill through the normal form, change the mark and clear it", async () => {
+	const create = spyOn(topicClient, "sendCreateTopic").mockResolvedValue("skill-1")
+	const fields = toNewTopicFields()
+	fields.pendingFiles = []
+	fields.visibility = "public"
+	fields.packageField = {
+		name: " hono ",
+		previous: "",
+		required: true,
+		version: 0,
+		setName: () => {},
+		markSaved: mock(() => {}),
+	}
+	const options = {
+		topic: undefined,
+		createdTopicId: { current: null as string | null },
+		fields,
+		topicTeam: { assignTopicTeam: async () => {} } as unknown as TopicTeamField,
+	}
+	expect(await saveTopic(options)).toBe("skill-1")
+	expect(create).toHaveBeenCalledWith(
+		expect.objectContaining({ visibility: "public", packageSkill: { name: "hono", registry: "npm" } }),
+	)
+	expect(fields.packageField.markSaved).toHaveBeenCalled()
+	fields.packageField = { ...fields.packageField, required: false, previous: "hono", version: 1 }
+	expect(toUpdateTopicPayload(fields).packageSkill).toBeUndefined()
+	fields.packageField.name = "expo"
+	expect(toUpdateTopicPayload(fields).packageSkill?.name).toBe("expo")
+	fields.packageField.name = ""
+	expect(toUpdateTopicPayload(fields)).toMatchObject({ packageSkill: null, expectedSkillVersion: 1 })
+})
+
+test("render the shared Skill section in the public page with only confirmed advice", () => {
+	const elements: SkillTopicElements = {
+		Section: ({ title, children }) => <section aria-label={title}>{children}</section>,
+		Group: ({ children }) => <div>{children}</div>,
+		Text: ({ children }) => <span>{children}</span>,
+		Link: ({ children, href }) => <a href={href}>{children}</a>,
+		Copy: ({ children }) => <button type="button">{children}</button>,
+		copy: async () => true,
+	}
+	const mark = { registry: "npm" as const, name: "hono" }
+	const basic = toTestTopicResponse()
+	expect(renderToStaticMarkup(<SkillTopicSection topic={basic} elements={elements} />)).toBe("")
+	const candidate = toTestTopicResponse({ packageSkill: mark })
+	expect(renderToStaticMarkup(<SkillTopicSection topic={candidate} elements={elements} />)).not.toContain("install")
+	const range = ">=5.0.0 <6.0.0"
+	const folder = "https://github.com/carlnotes/skills/tree/main/skills/hono"
+	const install = "bunx --bun skills add carlnotes/skills --skill hono"
+	const source = "https://hono.dev/migration"
+	const topic = toTestTopicResponse({
+		packageSkill: mark,
+		publishedSkill: {
+			folder,
+			install,
+			ranges: [range],
+			commit: "a".repeat(40),
+			entries: [
+				{
+					...mark,
+					range,
+					source,
+					api: "json",
+					id: "a",
+					lookFor: "An undefined response",
+					why: "Throws TypeError",
+					fix: "Use null",
+					checkedThrough: "5.0.6",
+					changedAt: "5.0.0",
+					kinds: ["quality"],
+				},
+			],
+		},
+	})
+	const page = renderToStaticMarkup(<SkillTopicSection topic={topic} elements={elements} />)
+	for (const part of [source, folder, install, "5.0.6", "Throws TypeError", "Use null", "Copy install command"]) {
+		expect(page).toContain(part)
+	}
 })

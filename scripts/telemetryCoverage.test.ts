@@ -188,6 +188,7 @@ const visitActionExamples: Record<string, Record<string, string | number | boole
 	chat_action: { action: "stop" },
 	consent_choice: { isAccepted: false },
 	editor_action: { action: "done" },
+	skill_action: { action: "copy" },
 	email_link_opened: { kind: "unsubscribe" },
 	episode_control: { action: "playToggle" },
 	finding_action: { action: "bookmark" },

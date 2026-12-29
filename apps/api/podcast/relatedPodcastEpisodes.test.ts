@@ -49,7 +49,7 @@ function isRelatedPodcastEpisodeRowsRead(sentQuery: SentQuery): boolean {
 // a related podcast episode as the check reads it: its columns with a description, then its topic's
 function toRelatedPodcastEpisodeRow(podcastEpisodeId: string, title: string): unknown[] {
 	const podcastEpisodeFields = { id: podcastEpisodeId, topicId: "topic-2", title, description: `About ${title}` }
-	return [...toPublishedPodcastEpisodeRow(podcastEpisodeFields), "topic-2", "Robot vacuums", "public", null, null]
+	return [...toPublishedPodcastEpisodeRow(podcastEpisodeFields), "topic-2", "Robot vacuums", "public", null, null, null]
 }
 
 test("the topic's other published podcast episodes are read newest first, up to fifty, with their descriptions", async () => {
@@ -204,5 +204,6 @@ test("a related podcast episode comes back in the merged order with its descript
 		visibility: "public",
 		imageHash: null,
 		inspectionKind: null,
+		packageSkill: null,
 	})
 })

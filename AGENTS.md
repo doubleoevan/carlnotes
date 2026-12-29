@@ -344,3 +344,7 @@ Run `bun run litellm:restart` to recreate the local model proxy after a configur
 environment or `bun run encryption:rotate:prd` in production.
 
 Every feature change updates [telemetry coverage](apps/docs/telemetry-coverage.md) with its PostHog events, error handling, traces, logs and measurements. Test each action on every supported client and its server outcome.
+
+## Skill Topics
+
+Skill Topics use packages/pipeline/packageSkills for public evidence, extraction and publication. The worker image runs apps/worker/publishSkills.ts as the separate skills-publish job. The manual suite lives in evals/package-skills. Only the external repository runs examples.

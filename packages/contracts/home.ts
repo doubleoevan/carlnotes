@@ -3,6 +3,7 @@
 import { z } from "zod"
 import { cardsPagePosition, optionalCardsPageNumber, pagedQuery, toCardsListPage } from "./cardPages"
 import { inspectionKindDisplay } from "./inspections"
+import { packageSkill } from "./packageSkills"
 import { podcastEpisodeSummary } from "./podcast"
 import { profileIdentity } from "./profiles"
 import type { ReactionSummary } from "./social"
@@ -34,6 +35,7 @@ export const topicCard = z.object({
 	// the inspection kind of an inspection Topic, which the card names on a badge. null for a Topic that runs Scans, and
 	// absent from an api older than the field
 	inspectionKind: inspectionKindDisplay.nullable().optional(),
+	packageSkill: packageSkill.nullable().optional(),
 })
 
 export type TopicCard = z.infer<typeof topicCard>

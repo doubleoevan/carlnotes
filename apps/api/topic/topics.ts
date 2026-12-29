@@ -3,6 +3,7 @@ import { toTopicImageUrlsOrNull } from "@carlnotes/contracts/topicImages"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { toAttachmentFailureMessage } from "@carlnotes/contracts/topics"
 import { db } from "@carlnotes/db"
+import { loadPublishedSkill } from "@carlnotes/db/packageSkills"
 import { attachments, sources, type topics } from "@carlnotes/db/schema/topics"
 import { loadTopicImageForUser } from "@carlnotes/db/topicImages"
 import { traceRequestStage } from "@carlnotes/server/monitoringTracing"
@@ -216,6 +217,9 @@ export async function loadTopicPageWithHeadRows(
 	const { userId: ownerUserId, username, avatarSource, avatarKey } = topicWithOwner.owner
 	const privateNames = await loadPrivateInspectionNames(userId ? [topic] : [])
 	const topicPage: TopicResponse = {
+		packageSkill: topic.packageSkill,
+		skillVersion: topic.skillVersion,
+		publishedSkill: await readSkill(topic),
 		// the topic identity and its editable fields
 		id: topic.id,
 		name: privateNames.get(topic.id) ?? topic.name,
@@ -405,4 +409,10 @@ function areTopicOwnerInvitesDeferred({
 	areInvitesDeferred: boolean
 }): boolean {
 	return isTopicOwner && areInvitesDeferred
+}
+
+async function readSkill(topic: Pick<TopicResponse, "id" | "visibility" | "packageSkill">) {
+	return topic.packageSkill && topic.visibility === "public"
+		? loadPublishedSkill(topic.id, topic.packageSkill.name)
+		: null
 }

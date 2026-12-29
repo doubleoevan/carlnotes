@@ -316,7 +316,7 @@ The server SHALL expose `create_topic` and `suggest_sources`.
 ### Requirement: The search tool runs the site's search
 The server SHALL expose `search`, taking the same `q`, `kinds`, `sort`, `page`, and `size` the `/search` url takes,
 validated by the same contract, and returning the site search's page for the caller: a visitor's public results, or a
-user's results under their access.
+user's results under their access. Include `skills` after `inspections` in the accepted kinds.
 
 #### Scenario: Return the authorized site search page
 
@@ -335,6 +335,11 @@ user's results under their access.
 #### Scenario: The search tool is read-only
 - **WHEN** a client lists tools
 - **THEN** `search` has a read-only hint
+
+#### Scenario: An agent selects Skills
+
+- **WHEN** a visitor calls search with only skills
+- **THEN** return the same ordered public Skill Topic results as the site, with package identity and canonical URLs, without exposing drafts or adding a write tool
 
 ### Requirement: The server follows a topic for a connected account
 The server SHALL expose `follow_topic`, taking a topic id and `is_following`, and calling the topic page's subscribe

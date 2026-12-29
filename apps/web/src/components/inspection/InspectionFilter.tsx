@@ -14,6 +14,7 @@ import {
 	Clock,
 	Coffee,
 	type LucideIcon,
+	Package,
 	PawPrint,
 	SlidersHorizontal,
 } from "lucide-react"
@@ -86,6 +87,7 @@ const FILTER_CHOICE_ICONS: Record<Exclude<FilterChoiceIcon, "🚀">, LucideIcon>
 	calendarClock: CalendarClock,
 	brews: Coffee,
 	inspection: InspectionIcon,
+	skill: Package,
 	followed: PawPrint,
 }
 

@@ -149,3 +149,7 @@ player id that names a Topic Post's discussion from the post, and resolves its a
 ## Inspection reports
 
 `readInspectionReportCard` in `inspectionClient.ts` accepts an optional coverage offset. Callers discard a page if its Inspection changed between requests.
+
+## Skill Topics
+
+billingClient.ts posts an entry retirement with its expected digest. The ordinary Topic client carries manual package assignments.

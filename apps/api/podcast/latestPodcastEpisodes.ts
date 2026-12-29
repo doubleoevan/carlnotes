@@ -113,6 +113,7 @@ export async function loadLatestPodcastEpisodeRowTopics(
 				.select({
 					podcastEpisodeRow: toSubqueryColumns(latestPodcastEpisodes, PODCAST_EPISODE_COLUMN_NAMES),
 					inspectionKind: topics.inspectionKind,
+					packageSkill: topics.packageSkill,
 				})
 				.from(topics)
 				.innerJoinLateral(latestPodcastEpisodes, sql`true`)
@@ -124,12 +125,12 @@ export async function loadLatestPodcastEpisodeRowTopics(
 
 	// keep each newest podcast episode that the user may listen to, with its topic
 	const topicById = new Map(topicRows.map((topicRow) => [topicRow.id, topicRow]))
-	return latestPodcastEpisodeRows.flatMap(({ podcastEpisodeRow, inspectionKind }) => {
+	return latestPodcastEpisodeRows.flatMap(({ podcastEpisodeRow, inspectionKind, packageSkill }) => {
 		// the episode's topic and the user's activation on it, which the episode's publish time has to pass
 		const topic = podcastEpisodeRow.topicId ? topicById.get(podcastEpisodeRow.topicId) : undefined
 		const subscriberActivatedAt = topic ? subscriberActivatedAtByTopicId.get(topic.id) : null
 		return topic && isAfterSubscriberActivation(podcastEpisodeRow.publishedAt, subscriberActivatedAt)
-			? [{ podcastEpisodeRow, topic: { ...topic, inspectionKind } }]
+			? [{ podcastEpisodeRow, topic: { ...topic, inspectionKind, packageSkill } }]
 			: []
 	})
 }

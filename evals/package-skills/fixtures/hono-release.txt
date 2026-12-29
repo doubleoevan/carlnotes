@@ -1,0 +1,12 @@
+Hono v5.0.0
+- fix(compose): preserve `c.req.routeIndex` after `next()` https://github.com/honojs/hono/pull/4424
+
+hono/route
+export const routePath = (c: Context, index?: number): string =>
+  matchedRoutes(c).at(index ?? c.req.routeIndex)?.path ?? ''
+
+app.use('*', (c, next) => {
+  console.log(routePath(c)) // '*'
+  console.log(routePath(c, -1)) // '/posts/:id'
+  return next()
+})

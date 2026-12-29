@@ -169,6 +169,14 @@ description: The CarlNotes domain vocabulary. Use whenever naming types, tables,
 
 Personal sources add a placeholder **0.10 score bonus** to a Finding for a deliberate AI Agent send, selected import, or personal forward. Newsletter and automatic/unknown contributions receive half, **0.05**. The Finding stores the actual `personalSourceScoreBonus` (0, 0.05, or 0.10) and retains the strongest bonus across re-scores. `packages/contracts/sourceScoring.ts` owns these values beside the custom Source bonus. Apply the personal bonus instead of the custom Source bonus; never add both, and clamp the score to one. Queued Personal sources links score before ordinary discoveries and skip the embedding relevance pre-filter. Safety, paid scoring and its relevance explanation, existing deduplication, user ratings, and the max-results trim still apply. Budget-deferred links remain queued. This provenance is Topic-local and never becomes global Resource metadata.
 
+## Skill Topics
+
+A **Skill Topic** is a public Scan Topic following one npm package. Readers see **Skill** or **Skills**.
+`PackageSkill` identifies that package. A `SkillEntry` gives versioned advice, a `SkillEntryRevision`
+preserves one immutable proposal, and a `SkillCheck` tests the claim in the public skills repository.
+Keep the source-supported range separate from the newest version checked. The default branch determines publication.
+An admin sets Package in the manual Topic editor and retires an entry in the admin console.
+
 ## AI Agent and Personal sources summary names
 
 An **AI Agent** is a connected AI app or coding assistant. Code spells out `aiAgent` or `AiAgent` in every compound: `ConnectedAiAgent`, `AiAgentApiKey`, `aiAgentConnections`, and `PersonalSourcesAiAgentPicker`. Constants use `AI_AGENT`, and paths use `ai-agent` where kebab case is required. Never shorten this domain noun to `agent` or `Agent`. HTTP `User-Agent`, third-party API names, and repository agent tooling keep their own names.

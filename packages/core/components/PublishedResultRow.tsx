@@ -18,7 +18,7 @@ export type PublishedResultDetailsProps = {
 	title: string
 	image: TopicImageUrls | null
 	// the Topic, whose inspection kind labels a podcast episode Inspection in place of Podcast
-	topic: { id: string; name: string; inspectionKind?: InspectionKind | null }
+	topic: { id: string; name: string; inspectionKind?: InspectionKind | null; packageSkill?: unknown }
 	occurredAt: string | null
 	listenerCount?: number | null
 	podcastEpisode?: PodcastEpisodeSummary | null
@@ -51,7 +51,11 @@ export function PublishedResultDetails({
 	const age = occurredAt ? toTimeAgoLabel(Date.parse(occurredAt), Date.now()) : ""
 	const texts =
 		kind === "podcastEpisode"
-			? [toPodcastEpisodeKindLabel(topic.inspectionKind), age, toCountLabel(listenerCount ?? 0, "listener")]
+			? [
+					toPodcastEpisodeKindLabel(topic.inspectionKind, topic.packageSkill),
+					age,
+					toCountLabel(listenerCount ?? 0, "listener"),
+				]
 			: ["Post", age]
 	return (
 		<>

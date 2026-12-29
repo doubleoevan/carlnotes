@@ -5,6 +5,14 @@ const pipeline = "packages/pipeline/"
 const chat = ["chat/chatPrompts.ts", "chat/chatMessages.ts", "chat/index.ts", "chat/search.ts"]
 const actions = [...chat, "chat/agreement.ts", "apps/api/tool/chatTools.ts", "apps/api/chat/chatProposals.ts"]
 const inputs: Record<string, string[]> = {
+	"package-skills": [
+		"packages/contracts/packageSkills.ts",
+		"packages/models/skillEntryWriter.ts",
+		"packageSkills/proposeSkillEntries.ts",
+		"packageSkills/skillGuideSources.ts",
+		"packageSkills/renderSkillFiles.ts",
+		"packageSkills/npmSkillPackage.ts",
+	],
 	"suggested-replies": [
 		"chat/chatPrompts.ts",
 		"packages/contracts/topicPayloads.ts",
@@ -85,7 +93,6 @@ const shared = [
 	"evals/evalHarness.ts",
 	"evals/evalSpend.ts",
 	"evals/evalMeter.ts",
-	"evals/evalFingerprint.ts",
 	"evals/evalPrivate.ts",
 	"evals/evalLabels.ts",
 	"evals/evalResults.ts",
@@ -118,9 +125,13 @@ export function suiteInputs(name: string): { writer: string[]; checks: string[];
 		.map(([stem]) => `packages/models/prompts/${stem}.md`)
 	const folder = `evals/${suiteDirectory(name)}`
 	const files = expand([`${folder}/*.ts`])
+	// Resolve the production writer independently of the case files.
 	const writer = expand((inputs[name] ?? []).map((path) => (/^(packages|apps)\//.test(path) ? path : pipeline + path)))
 	const builders = files.filter((file) => file.endsWith("Providers.ts"))
 	const checks = files.filter((file) => !builders.includes(file))
+	if (name === "package-skills") {
+		checks.push(...expand(["evals/package-skills/fixtures/*.txt"]))
+	}
 	// include the actual shared rubric modules in calibration
 	if (name === calibration) {
 		checks.push(...expand(["evals/*/*Rubrics.ts"]))
@@ -237,9 +248,13 @@ export function fingerprints(name: string, writers: string[], grader: string): F
 }
 
 function measurementPaths(path: string): boolean {
+	// Compare the resolved template lists instead of treating a registry edit as a new model.
+	if (["evals/evalFingerprint.ts", "evals/promptCoverage.ts", "packages/models/prompts/fetch.ts"].includes(path)) {
+		return false
+	}
 	// exclude evidence, documentation, owner review and independent release gates
 	if (
-		/^evals\/(results\/|labels\/|inspection-findings\/|topic-memories\/|review-pipeline\/(?!images)|topic-matching\/|README.md|evalStatus.ts|checkCoverage.ts)/.test(
+		/^evals\/(results\/|labels\/|inspection-findings\/|topic-memories\/|package-skills\/|review-pipeline\/(?!images)|topic-matching\/|README.md|evalStatus.ts|checkCoverage.ts)/.test(
 			path,
 		) ||
 		path.endsWith(".test.ts")
@@ -255,17 +270,38 @@ function measurementPaths(path: string): boolean {
 	return !entry || (Array.isArray(entry) && entry.some((name) => promptfooSuites.includes(name)))
 }
 
-export function selectSuites(changes: string[]): string[] {
-	const paths = promptfooSuites.map((name) => ({ name, ...suiteInputs(name) }))
+// Read the base registry as data. Never load code from another revision.
+export function previousCoverage(source: string): typeof promptCoverage {
+	const object = source.match(/export const promptCoverage[^=]*= (\{[\s\S]*?\n\})/)?.[1]
+	if (!object) {
+		throw Error("Could not identify the original prompt registry")
+	}
+	return Bun.JSONC.parse(object.replace(/^(\s*)reason:/gm, '$1"reason":')) as typeof promptCoverage
+}
+
+function transferredOwners(previous: typeof promptCoverage): Set<string> {
 	const chosen = new Set<string>()
+	// Include both sides of a fragment transfer without selecting unrelated owners.
+	for (const stem of new Set([...Object.keys(previous), ...Object.keys(promptCoverage)])) {
+		const old = previous[stem]
+		const current = promptCoverage[stem]
+		// Leave manual suites to their own gates.
+		for (const name of promptfooSuites) {
+			if ((Array.isArray(old) && old.includes(name)) !== (Array.isArray(current) && current.includes(name))) {
+				chosen.add(name)
+			}
+		}
+	}
+	return chosen
+}
+
+export function selectSuites(changes: string[], previous = promptCoverage): string[] {
+	const paths = promptfooSuites.map((name) => ({ name, ...suiteInputs(name) }))
+	const chosen = transferredOwners(previous)
 	// map each touched input to the suites it exercises
 	for (const path of changes.filter(measurementPaths)) {
 		// compare every writer before reusing evidence after dependency edits
-		if (
-			path === "bun.lock" ||
-			/^(?:packages\/(?:models|pipeline|contracts)\/)?package\.json$/.test(path) ||
-			path === "evals/promptCoverage.ts"
-		) {
+		if (path === "bun.lock" || /^(?:packages\/(?:models|pipeline|contracts)\/)?package\.json$/.test(path)) {
 			return promptfooSuites
 		}
 		// Recalibrate after a shared runner change without rerunning unrelated writers.

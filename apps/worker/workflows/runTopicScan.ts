@@ -40,7 +40,7 @@ import {
 	sendScanEmailWorkflow,
 } from "./sendScanEmail"
 
-import { updateTopicMemoriesWorkflow } from "./topicMemories"
+import { extractSkillEntriesWorkflow, updateTopicMemoriesWorkflow } from "./topicMemories"
 
 // the queue that a Scan's closing writes run on, apart from the scan slots
 export const SCAN_CLOSING_TASK_QUEUE = "scan-closing"
@@ -91,6 +91,7 @@ export async function runTopicScanWorkflow(
 ): Promise<void> {
 	// the Budget spent so far, and the status that the finishScan activity saved
 	let spentBudget: scanActivities.IngestStageResult["budget"] | undefined
+	let extractionId: string | undefined
 	let finishedScanStatus: scanActivities.IngestStageResult["status"] | undefined
 
 	// a stage that throws an error ends the Scan as failed with whatever it had already spent
@@ -106,7 +107,7 @@ export async function runTopicScanWorkflow(
 			await stopCancelledScan(scanId)
 			return
 		}
-		await finishScan(scanId, topicId, ownerId, ingestResult, reviewResult)
+		extractionId = await finishScan(scanId, topicId, ownerId, ingestResult, reviewResult)
 		finishedScanStatus = ingestResult.status
 	} catch (error) {
 		// a cancel that lands while a stage is waiting rejects that stage instead of returning through it
@@ -126,6 +127,7 @@ export async function runTopicScanWorkflow(
 
 	// start the Journal separately after success. older histories replay without its child
 	await startTopicMemories(scanId, finishedScanStatus)
+	await startSkillEntries(scanId, extractionId, finishedScanStatus)
 
 	// a succeeded Scan starts its podcast episode recording in its own workflow.
 	// a Scan replaying from before the patch started no podcast episode workflow
@@ -296,5 +298,27 @@ async function reportTopicMemoriesStartFailure(scanId: string, error: unknown): 
 		await reportTopicMemoriesNotStarted(scanId, toWorkflowFailureReason(error))
 	} catch {
 		log.warn("could not report a topic memory update that did not start", { scanId })
+	}
+}
+
+async function startSkillEntries(
+	scanId: string,
+	extractionId: string | undefined,
+	finishedScanStatus: scanActivities.IngestStageResult["status"] | undefined,
+): Promise<void> {
+	// Let the durable sweep recover a start that Temporal could not accept.
+	if (extractionId && finishedScanStatus === "succeeded" && patched("skill-entries-1")) {
+		try {
+			await startChild(extractSkillEntriesWorkflow, {
+				workflowId: `skills-${scanId}`,
+				taskQueue: TOPIC_MEMORY_TASK_QUEUE,
+				parentClosePolicy: ParentClosePolicy.ABANDON,
+				args: [extractionId],
+			})
+		} catch (error) {
+			if (!isWorkflowAlreadyStarted(error)) {
+				log.warn("Skill extraction queued for recovery")
+			}
+		}
 	}
 }

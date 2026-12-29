@@ -4,6 +4,7 @@ import {
 	eligibleResult,
 	fingerprints,
 	modelLibraries,
+	previousCoverage,
 	selectSuites,
 	suiteInputs,
 } from "./evalFingerprint"
@@ -88,4 +89,27 @@ test("changing the shared Haiku alias invalidates Dashboard grades and calibrati
 	expect(suites).toContain("dashboard-ai-summary")
 	expect(suites).toContain("grader-calibration")
 	expect(suiteInputs("dashboard-ai-summary").checks).toContain(aliases)
+})
+
+test("registering a manual skill suite selects no unrelated writers", () => {
+	expect(
+		selectSuites([
+			"evals/evalFingerprint.ts",
+			"evals/promptCoverage.ts",
+			"packages/models/prompts/fetch.ts",
+			"packages/models/prompts/extract-skill-entries.md",
+			"evals/package-skills/gradeSkillEntries.ts",
+		]),
+	).toEqual([])
+	// Bind the new prompt to its own writer only.
+	expect(suiteInputs("package-skills").writer).toContain("packages/models/prompts/extract-skill-entries.md")
+	expect(suiteInputs("topic-chat-tools").writer).not.toContain("packages/models/prompts/extract-skill-entries.md")
+})
+test("select both owners on a transfer and leave unrelated suites current", () => {
+	const source = 'export const promptCoverage = {\n"chat-team": ["topic-chat"],\n}'
+	const previous = { ...promptCoverage, ...previousCoverage(source) }
+	expect(selectSuites(["evals/promptCoverage.ts"], previous)).toEqual(["grader-calibration", "team-chat", "topic-chat"])
+	// Adding a manual suite changes only its own prompt inputs.
+	const { "extract-skill-entries": _added, ...unchanged } = promptCoverage
+	expect(selectSuites(["evals/promptCoverage.ts"], unchanged)).toEqual([])
 })

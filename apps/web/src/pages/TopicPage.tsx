@@ -4,6 +4,7 @@ import { isAdminRole } from "@carlnotes/contracts/enums"
 import { InspectionRecovery } from "@carlnotes/core/components/InspectionRecovery"
 import { InspectionRepositoryLine } from "@carlnotes/core/components/InspectionRepositoryLine"
 import { PodcastEpisodeRemovalProvider } from "@carlnotes/core/components/PodcastEpisodeRemovalProvider"
+import { type SkillTopicElements, SkillTopicSection } from "@carlnotes/core/components/SkillTopicSection"
 import { useInspectionStatusPoll } from "@carlnotes/core/hooks/useInspectionStatusPoll"
 import { useNewTopicPost } from "@carlnotes/core/hooks/useNewTopicPost"
 import { toTopicTopicPostCardPages } from "@carlnotes/core/lib/cardSections"
@@ -22,6 +23,7 @@ import { useNavigate, useParams } from "@tanstack/react-router"
 import { useCallback, useEffect, useState } from "react"
 import { toast } from "sonner"
 import { CoffeeLoading } from "@/components/branding/CoffeeLoading"
+import { AnchorLink } from "@/components/common/AnchorLink"
 import { INSPECTION_REPOSITORY_LINE_ELEMENTS } from "@/components/inspection/InspectionRepositoryLine"
 import { InspectionStartButton } from "@/components/inspection/InspectionStartButton"
 import {
@@ -30,9 +32,11 @@ import {
 } from "@/components/inspection/InspectionTopicSection"
 import { PodcastEpisodePlayer } from "@/components/podcast/PodcastEpisodePlayer"
 import { TopicVideoSection } from "@/components/podcast/TopicVideoSection"
+import { Button } from "@/components/primitives/button"
 import { toSignupNavigation } from "@/components/session/signupPrompts"
 import { SocialSection } from "@/components/social/SocialSection"
 import { JoinTeamButton } from "@/components/team/JoinTeamButton"
+import { CollapsibleSection } from "@/components/topic/CollapsibleSection"
 import { HydrateSection } from "@/components/topic/HydrateSection"
 import { TopicActionBar, toTopicActionLayout, toTopicActionOptions } from "@/components/topic/TopicActions"
 import { TopicCountsLine } from "@/components/topic/TopicCountsLine"
@@ -51,7 +55,7 @@ import { useTopicFindings } from "@/hooks/useTopicFindings"
 import { useTopicPagePayload } from "@/hooks/useTopicPagePayload"
 import { sendFeaturedOrderMoves } from "@/lib/featuredOrderMoves"
 import { PAGE_CLASS } from "@/lib/styleClasses"
-import { NEXT_SCAN_DISCLAIMER } from "@/lib/utils"
+import { copyToClipboard, NEXT_SCAN_DISCLAIMER } from "@/lib/utils"
 import { captureVisitEvent, toPublicTopicProperties } from "@/lib/visitAnalytics"
 import { usePageTopicFeedHandlers, useTopicFeed } from "@/providers/TopicFeedProvider"
 import { useRegisterChatContext } from "@/stores/chatPanelStore"
@@ -316,6 +320,7 @@ export function TopicPage() {
 							}
 						/>
 					</HydrateSection>
+					<SkillTopicSection topic={topic} elements={SKILL_ELEMENTS} />
 					{/* the Findings feed, or an inspection Topic's Inspection Findings in its place */}
 					{isInspection ? (
 						<HydrateSection index={2}>
@@ -428,4 +433,21 @@ function TopicPagePlaceholder({
 			<TopicGateNotice isSignedIn={isSignedIn} returnPath={`/topics/${topicId}`} />
 		</>
 	)
+}
+
+const SKILL_ELEMENTS: SkillTopicElements = {
+	Section: CollapsibleSection,
+	Group: ({ children, className }) => <div className={className}>{children}</div>,
+	Text: ({ children }) => <p>{children}</p>,
+	Link: ({ href, children, label, onPress }) => (
+		<AnchorLink aria-label={label} onClick={onPress} className="underline" href={href}>
+			{children}
+		</AnchorLink>
+	),
+	Copy: ({ children, onPress }) => (
+		<Button variant="outline" onClick={onPress}>
+			{children}
+		</Button>
+	),
+	copy: copyToClipboard,
 }

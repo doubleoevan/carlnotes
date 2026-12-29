@@ -1,10 +1,13 @@
+import { retireSkillEntryPayload } from "@carlnotes/contracts/admin"
 import { toAvatarVersion } from "@carlnotes/contracts/avatars"
 import { inspectionKinds } from "@carlnotes/contracts/enums"
 import { tableQuery } from "@carlnotes/contracts/pagination"
 import { db } from "@carlnotes/db"
 import { toOpenAccountFilter } from "@carlnotes/db/accountClosing"
+import { loadAdminSkills, retireSkillEntry } from "@carlnotes/db/packageSkills"
 import { inspectionModelCalls, inspections } from "@carlnotes/db/schema/inspections"
 import { users as rolePickerUsers } from "@carlnotes/db/schema/users"
+import { trackEvent } from "@carlnotes/server/analytics"
 import { zValidator } from "@hono/zod-validator"
 import { and, desc, eq, gt, gte, like, lt, ne, or, sql } from "drizzle-orm"
 import { Hono } from "hono"
@@ -43,6 +46,18 @@ const rolePickerPageQuery = z.object({
 })
 
 export const adminConsoleRoute = new Hono<AppEnv>()
+	.post("/admin/skill-entries/:id/retire", zValidator("json", retireSkillEntryPayload), async (context) => {
+		const actor = await toAllowedUserId(context, "admin:console")
+		if (typeof actor !== "string") {
+			return actor
+		}
+		// Reject a stale row instead of retiring a replacement.
+		if (!(await retireSkillEntry(context.req.param("id"), context.req.valid("json").digest))) {
+			return context.json({ error: "Refresh this entry." }, 409)
+		}
+		trackEvent("skill_entry_retired", actor, {})
+		return context.json({ ok: true })
+	})
 	.get("/admin/inspections/:id/context", async (context) => {
 		// Repository details are available only to an administrator who can open this Topic.
 		const adminUserId = await toAllowedUserId(context, "admin:console")
@@ -191,6 +206,7 @@ export const adminConsoleRoute = new Hono<AppEnv>()
 				mobileMinimumVersions,
 				dailySpendCutoffs,
 				inspectionWeeks,
+				skillRows,
 			] = await Promise.all([
 				loadAdminUserTable(query, !!query.blocked, signal),
 				loadAdminTeamTable(
@@ -205,6 +221,7 @@ export const adminConsoleRoute = new Hono<AppEnv>()
 				loadMobileMinimumVersionRows(),
 				loadAdminDailySpendCutoffs(),
 				loadAdminInspectionWeeks(),
+				loadAdminSkills(),
 			])
 			return context.json({
 				...userTable,
@@ -213,6 +230,7 @@ export const adminConsoleRoute = new Hono<AppEnv>()
 				mobileMinimumVersions,
 				dailySpendCutoffs,
 				inspectionWeeks,
+				skillRows,
 			})
 		},
 	)

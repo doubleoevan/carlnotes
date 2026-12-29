@@ -229,3 +229,7 @@ only when its writer has a dedicated fallback on that provider.
 
 Register templates and fragments in `evals/promptCoverage.ts`. The offline check runs before paid work.
 `moderation.ts` shares `requestModerationVerdict` with the text-moderation suite. The application owns caching.
+
+## Skill Topics
+
+`skillEntryWriter.ts` pins the Inspection Opus 5.6 route, prices the full request and measures the provider receipt. `prompts/extract-skill-entries.md` lists the breaking changes before drafting one entry per line. A repair receives a single rejected draft and its validation error or per-release observations. spendReservations.ts bounds the live step independently of Journal updates.

@@ -5,16 +5,18 @@ import type { ScanCalendarResponse } from "@carlnotes/contracts/scanCalendar"
 import { toFrequencyLabel } from "@carlnotes/contracts/scheduleLabels"
 import { SCAN_CALENDAR_FILTER_LABELS } from "../lib/scanCalendarCopy"
 import { SCAN_CALENDAR_FILTER_FREQUENCIES, type ScanCalendarFilters } from "../lib/scanCalendarView"
+import { visitAction } from "../lib/visitActions"
 import type { FilterChoiceIcon } from "./InspectionFilter"
 import type { ScanCalendarElements } from "./ScanCalendar"
 
 // the kinds of entry a choice shows or hides
-const ENTRY_KINDS_BY_FILTER_CHOICE = ["scan", "inspection"] as const
+const ENTRY_KINDS_BY_FILTER_CHOICE = ["scan", "inspection", "skill"] as const
 
 // each kind's, the followed Topics', and each frequency's icon
 const FILTER_ICONS = {
 	scan: "brews",
 	inspection: "inspection",
+	skill: "skill",
 	followed: "followed",
 	daily: "clock",
 	weekly: "calendarDays",
@@ -47,8 +49,13 @@ export function ScanCalendarFilterMenu({
 			key: kind,
 			icon: FILTER_ICONS[kind],
 			label: SCAN_CALENDAR_FILTER_LABELS[kind],
-			isSelected: filters.kinds[kind],
-			onSelect: () => onFiltersChange({ ...filters, kinds: { ...filters.kinds, [kind]: !filters.kinds[kind] } }),
+			isSelected: filters.kinds[kind] ?? true,
+			onSelect: () => {
+				if (kind === "skill") {
+					visitAction("visit_skill_action", { action: "filter" })
+				}
+				onFiltersChange({ ...filters, kinds: { ...filters.kinds, [kind]: !(filters.kinds[kind] ?? true) } })
+			},
 		})),
 		{
 			key: "followed",

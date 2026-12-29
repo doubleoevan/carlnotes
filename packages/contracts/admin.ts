@@ -1,12 +1,15 @@
 // the admin console contracts: its user, team, and topic subscriber rows, its totals, the mobile minimum versions, the
 // daily spend cutoffs with their settings, and the Inspections section's weeks
 
+import { z } from "zod"
 import type { OwnerTopic } from "./activity"
 import type { CardsPagePosition } from "./cardPages"
 import type { MobilePlatform } from "./clientTelemetry"
 import type { InspectionKind } from "./enums"
 import type { InspectionStatus, InspectionTrigger } from "./inspections"
 import type { Plan } from "./plans"
+
+export const retireSkillEntryPayload = z.strictObject({ digest: z.string().regex(/^[a-f0-9]{64}$/) })
 
 // one platform's stored minimum app version, with when it was saved and by whom. the username is null once the
 // saver's account closed
@@ -188,7 +191,16 @@ export type AdminInspectionPage = { inspections: AdminInspectionRow[]; nextCurso
 
 // the admin-console payload: the users and teams tables with the totals summary, and the Inspections section's weeks,
 // newest first
+export type AdminSkillRow = {
+	id: string
+	name: string
+	api: string
+	reason: string
+	digest: string | null
+	pr: number | null
+}
 export type AdminConsoleResponse = {
+	skillRows?: AdminSkillRow[]
 	userTotals: AdminUserTotals
 	teamTotals: AdminTeamTotals
 	planCounts: number[]

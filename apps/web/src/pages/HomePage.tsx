@@ -379,7 +379,9 @@ function useYourTopicsOfKind(
 		return homeYourTopics
 	}
 	// the home's first page of the kind kept, until the read of that kind lands
-	const shownTopics = homeYourTopics.topics.filter((topic) => toTopicFeedKind(topic.inspectionKind) === topicKind)
+	const shownTopics = homeYourTopics.topics.filter((topic) =>
+		topicKind.split(",").includes(toTopicFeedKind(topic.inspectionKind, topic.packageSkill)),
+	)
 	return data ?? { topics: shownTopics, totalCount: shownTopics.length }
 }
 

@@ -146,6 +146,8 @@ Use a temporary test database for Personal sources and Memory search. The [Inspe
 
 ## Development
 
+Run `bun run eval:package-skills` for the no-call plan in `evals/package-skills/packageSkillsEval.ts`. The paid command and ledger are in [Evals](evals/README.md). Only the dedicated [publisher job](apps/docs/deployment.md#skill-publisher) runs `bun run skills:publish`.
+
 ```bash
 bun install
 bun run dev          # api, ui, temporal, worker, and the email preview together (concurrently, colored per process); run carl-up first for the Docker infra

@@ -206,7 +206,14 @@ function toPodcastEpisodeRowTopic(podcastEpisodeId: string, episodeNumber: numbe
 			imageHash: null,
 			musicBounds: null,
 		},
-		topic: { id: "topic-1", name: "Agents", visibility: "public", imageHash: null, inspectionKind: null },
+		topic: {
+			id: "topic-1",
+			name: "Agents",
+			visibility: "public",
+			imageHash: null,
+			inspectionKind: null,
+			packageSkill: null,
+		},
 	}
 }
 

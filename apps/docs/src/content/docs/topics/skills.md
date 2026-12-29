@@ -1,0 +1,20 @@
+---
+title: Skills
+description: Find a package's verified changes and install its agent skill.
+sidebar:
+  order: 9
+---
+
+A Skill Topic follows a public npm package. Its news, Journal, podcast and film stay on the Topic. Choose **Skills** in Filters to find one.
+
+## Read an entry
+
+Open **Skill** on the Topic. Match the version in your project against the range on each entry. For example, `>=5.0.0 <6.0.0` covers the stable releases of version 5. **Checked through** gives the newest release the check has tested. Read what to look for, why the code behaves that way, the fix and the original source.
+
+CarlNotes proposes changes from the package publisher's sources. The [public repository](https://github.com/carlnotes/skills) runs each check against real releases. Entries appear here after the check passes and the repository publishes them.
+
+## Install a skill
+
+Choose **Copy install command** on the Topic. Run the command from your project and choose your agent when the [skills CLI](https://github.com/vercel-labs/skills#readme) asks. For example, once the Hono skill is published, its command is `bunx --bun skills add carlnotes/skills --skill hono`.
+
+If an entry needs a correction, [open an issue](https://github.com/carlnotes/skills/issues/new) with the package, version and source link.

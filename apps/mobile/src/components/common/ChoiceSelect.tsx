@@ -23,6 +23,7 @@ export function ChoiceSelect({
 	numberOfLines,
 	triggerVariant,
 	isTriggerIconShown = true,
+	actionLabel,
 	onChange,
 	onOpen,
 	onEndReached,
@@ -46,6 +47,7 @@ export function ChoiceSelect({
 	triggerVariant?: DashboardSelectProps["triggerVariant"]
 	// whether the trigger shows the selected choice's icon beside its label, or the label alone
 	isTriggerIconShown?: boolean
+	actionLabel?: ReactElement
 	onChange: (value: string) => void
 	// what opening the choice list does besides showing it
 	onOpen?: () => void
@@ -132,6 +134,7 @@ export function ChoiceSelect({
 			disabled={isDisabled}
 		>
 			<SelectTrigger
+				isAction={!!actionLabel}
 				accessibilityLabel={label}
 				className={cn(
 					"min-w-0 px-2",
@@ -141,17 +144,18 @@ export function ChoiceSelect({
 				iconClassName={triggerVariant === "highlighted" ? "text-primary-foreground" : undefined}
 				onLayout={(event) => setTriggerWidth(event.nativeEvent.layout.width)}
 			>
-				{selectedOption && triggerIcon ? (
-					<ChoiceLabel {...selectedOption} numberOfLines={numberOfLines ?? selectedOption.numberOfLines} />
-				) : (
-					<SelectValue
-						placeholder={label}
-						className={cn(
-							triggerVariant === "plain" && PLAIN_PAGE_BUTTON_TEXT_CLASS,
-							triggerVariant === "highlighted" && "text-primary-foreground",
-						)}
-					/>
-				)}
+				{actionLabel ??
+					(selectedOption && triggerIcon ? (
+						<ChoiceLabel {...selectedOption} numberOfLines={numberOfLines ?? selectedOption.numberOfLines} />
+					) : (
+						<SelectValue
+							placeholder={label}
+							className={cn(
+								triggerVariant === "plain" && PLAIN_PAGE_BUTTON_TEXT_CLASS,
+								triggerVariant === "highlighted" && "text-primary-foreground",
+							)}
+						/>
+					))}
 			</SelectTrigger>
 			<SelectContent
 				insets={insets}

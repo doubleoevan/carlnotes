@@ -455,6 +455,7 @@ This is one table for the feature author and reviewer. Its first four groups com
 | Navigation • unmatched route or error boundary on either client | +`visit_navigation_failed` | Both | route kind, reason |
 | Home, Topic, Team, profile • section, filter, sort, related link, next page | +`visit_list_action` | Both | list kind, action, page, count |
 | Search • no query text, deliberate submit or settled query, result and pagination | +`visit_search_run` +`visit_search_result_opened` | Both | result count, kind, rank, ready ms |
+| Skills • choose, assign or clear Package, filter, copy, open source or folder, retire | +`visit_skill_action` | Both | action only, retirement on web |
 | Topic and Team • new, edit, schedule, invite, accept, cancel, save, delete confirmation | +`visit_editor_action` | Both | entity, action, outcome |
 | Topic • Source, attachment, AI Agent, import, setup instructions, sender summary, entry, annotation | +`visit_source_action` | Both | kind, action, count |
 | Account settings • email, notification preference and terms | +`visit_account_section_opened` +`notifications_email_changed` +`terms_accepted` | Both and API | setting kind, enabled |
@@ -491,8 +492,9 @@ This is one table for the feature author and reviewer. Its first four groups com
 | Docs • `/docs/feed/` `chat`, `coffee-break`, `editing-a-topic-in-chat`, `hot-takes`, `making-a-topic-in-chat`, `open-mic`, `reading-your-feed`, `searching`, `tasting-notes` | +`$pageview` +`$pageleave` | Web | navigation, vitals |
 | Docs • `/docs/` `get-the-app`, `index`, `quickstart` | +`$pageview` +`$pageleave` | Web | navigation, vitals |
 | Docs • `/docs/teams/` `group-chat`, `teaming-up` | +`$pageview` +`$pageleave` | Web | navigation, vitals |
-| Docs • `/docs/topics/` `adding-sources`, `attachments`, `brew-diary`, `email-carl`, `health-code-inspections`, `personal-sources`, `security-faq`, `send-ai-chats-to-carlnotes`, `topic-and-podcast-visions`, `topic-widget`, `writing-a-prompt` | +`$pageview` +`$pageleave` | Web | navigation, vitals |
+| Docs • `/docs/topics/` `adding-sources`, `attachments`, `brew-diary`, `email-carl`, `health-code-inspections`, `personal-sources`, `security-faq`, `send-ai-chats-to-carlnotes`, `skills`, `topic-and-podcast-visions`, `topic-widget`, `writing-a-prompt` | +`$pageview` +`$pageleave` | Web | navigation, vitals |
 | `DELETE /api/admin/fix-prompt-model-recommendations/:id` · `POST /api/admin/fix-prompt-model-recommendations` · `PUT /api/admin/fix-prompt-model-recommendations/:id` | +`fix_prompt_recommendation_changed` | API | operation |
+| `POST /api/admin/skill-entries/:id/retire` | +`skill_entry_retired` | API | success after transaction |
 | `POST /api/admin/inspection-models` | +`inspection_models_changed` | API | kind |
 | `POST /api/admin/mobile-minimum-versions/:platform` | +`minimum_app_version_changed` | API | platform |
 | `POST /api/admin/reports/:id/resolve` | +`report_resolved` | API | kind |
@@ -621,8 +623,8 @@ This is one table for the feature author and reviewer. Its first four groups com
 | `PUT /api/topics/:id/journal/:memoryId/feedback` | +`topic_memory_rated` +`inspection_field_note_rated` | API | rating |
 | `DELETE /api/topics/:id` | =`topic_deleted` | API | owner flag |
 | `DELETE /api/topics/:id/sources/:sourceId` | =`source_removed` | API | kind |
-| `PATCH /api/topics/:id` | =`topic_updated` ~`source_added` ~`source_removed` | API | field count with the schedule's Pause, Source kind |
-| `POST /api/topics` | =`topic_created` ~`source_added` | API | Source count |
+| `PATCH /api/topics/:id` | =`topic_updated` ~`source_added` ~`source_removed` ~`skill_save_rejected` | API | field count with the schedule's Pause, Source kind |
+| `POST /api/topics` | =`topic_created` ~`source_added` +`skill_save_rejected` | API | Source count |
 | `POST /api/topics/suggest-sources` | =`sources_suggested` | API | count |
 | `POST /api/topic-posts/:id/discussion/regenerate` | =`social_topic_post_discussion_regenerate` | API | count |
 | `PATCH /api/topic-posts/:id/home-order` | +`topic_post_home_order_changed` | API | position |
@@ -731,6 +733,7 @@ This is one table for the feature author and reviewer. Its first four groups com
 | MCP `suggest_sources` | =`mcp_tool_called` ~`sources_suggested` | Tool | outcome |
 | MCP `suggest_topics` | =`mcp_tool_called` =`topics_suggested` | Tool | outcome |
 | Temporal `runTopicScanWorkflow` | +`workflow_finished` ~`scan_completed` =`first_scan_completed` | Workflow • ingest, review, finish, stop or fail, start children | Sources, kept Findings |
+| Temporal `extractSkillEntriesWorkflow` • public package evidence | +`workflow_finished` | Workflow | receipts, extraction gaps |
 | Temporal `updateTopicMemoriesWorkflow` • Takeaways per Scan | +`workflow_finished` +`topic_memories_extracted` +`topic_memories_extraction_failed` | Workflow • read, extract, reconcile, save | extracted count per Scan |
 | Temporal `backfillTopicMemoriesWorkflow` | +`workflow_finished` +`topic_memories_backfill_finished` | Workflow • page, update, pause, continue | Scans, failures |
 | Temporal `sendScanEmailWorkflow` | +`workflow_finished` +`scan_email_sent` +`scan_email_failed` | Workflow • outline wait, manual report or plan, batches, failure report | accepted, skipped, failed |
@@ -756,6 +759,7 @@ This is one table for the feature author and reviewer. Its first four groups com
 | Temporal `closeAccountWorkflow` | +`workflow_finished` =`account_deleted` +`account_close_failed` | Workflow • Topic batches, purge, rebuild, delete, report | Topics, failures |
 | Temporal `runInspectionWorkflow` | +`workflow_finished` +`inspection_started` +`inspection_stopped` +`inspection_succeeded` +`inspection_failed` | Workflow • pin, snapshot, context, map, checks, finder, recheck, compare, field notes, titles, ranks, recording, publish, email, rendering | section 6 measurements |
 | Temporal `previewInspectionReadWorkflow` | +`workflow_finished` | Workflow • estimate a large selection's read in an inspections slot | activity queue wait and duration |
+| skills-publish • `*/5 * * * *` UTC | +`scheduled_job_finished` | Cron | due packages and blocked checks |
 | scan-sweep • `*/15 * * * *` UTC | +`scheduled_job_finished` | Cron | started, skipped, failed |
 | Sweep • leases, spend cutoffs, queue checks, undispatched Scans, Reaper, pending Sources, scheduled Scans, Personal sources recovery | +`sweep_stage_finished` | Stage | dispatched, reaped, recovered, skipped |
 | Sweep • verify lost public grants by id, retry failed reads, resume, schedule Inspections and expire stored objects | +`sweep_stage_finished` +`inspection_requested` | Stage | started, unchanged, paused, expired |
@@ -853,3 +857,9 @@ Workflow counts and model traces cover Topic, Podcast, Team and platform Dashboa
 first-person edit claim against the current turn’s save results, earlier saves and visible settings before streaming or storage. Podcast drafts use the
 existing retry and skipped-chapter counts. These checks add no PostHog events or client requests.
 Keep replies, matched passages, tool inputs and refusal text out of logs and error reports.
+
+## Skill verification
+
+Exercise web and mobile as an admin and as a reader. Check the ordinary Inspection action, Skill choice, Package validation, retry, conversion, clear and Filters. Check copy success separately from opening the source or folder. Save refusals count the HTTP status. Retirement checks the reviewed revision.
+
+Trace the extraction activity and the monitored `skills-publish` job. Compare Scan stage costs and platform receipts, per-package coverage gaps, rejected proposals, validation and check repair counts, unknown receipts, failed versus unavailable observations and the confirmed commit. Keep program text, source bodies, credentials, signed download URLs and model output out of telemetry.

@@ -15,6 +15,7 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 export const NewTopic: Story = { args: {} }
+export const AdminNewTopic: Story = { args: { hasInspectionChoice: true, hasSkillChoice: true } }
 export const NewTopicWithInspection: Story = { args: { hasInspectionChoice: true } }
 export const NewTopicFromTeam: Story = { args: { initialTeam: { teamId: "story-team", name: "Roasters" } } }
 export const EditTopic: Story = { args: { topicId: "story-topic" } }
@@ -22,8 +23,12 @@ export const EditTopic: Story = { args: { topicId: "story-topic" } }
 // mount the sheet from a persistent trigger, so closing it returns focus there
 function ChoiceExample({
 	hasInspectionChoice = false,
+	hasSkillChoice = false,
 	...props
-}: Pick<ComponentProps<typeof TopicEditorChoiceSheet>, "topicId" | "initialTeam"> & { hasInspectionChoice?: boolean }) {
+}: Pick<ComponentProps<typeof TopicEditorChoiceSheet>, "topicId" | "initialTeam"> & {
+	hasInspectionChoice?: boolean
+	hasSkillChoice?: boolean
+}) {
 	const [isOpen, setIsOpen] = useState(false)
 	const triggerRef = useRef<ComponentRef<typeof View>>(null)
 	return (
@@ -35,6 +40,7 @@ function ChoiceExample({
 				<TopicEditorChoiceSheet
 					{...props}
 					onChooseTopicForm={() => setIsOpen(false)}
+					onChooseSkill={hasSkillChoice ? () => setIsOpen(false) : undefined}
 					onChooseInspection={hasInspectionChoice ? () => setIsOpen(false) : undefined}
 					onClose={() => setIsOpen(false)}
 				/>

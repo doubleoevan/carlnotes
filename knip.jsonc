@@ -97,6 +97,8 @@
 				// the schedule, reset:monthly-budgets, db:migrate, docs:embed, edge:purge, and inspections:release scripts run their
 				// jobs through it
 				"runMonitoredJob.ts",
+				// The skills:publish job passes this entry to runMonitoredJob by path.
+				"publishSkills.ts",
 				// the three scheduled GitHub Actions start and finish their monitors here
 				"scheduledCheckIn.ts",
 				// each queue group's module (mainWorkers.ts, topicVideoWorkers.ts, and inspectionWorkers.ts) names its

@@ -128,6 +128,7 @@ export async function loadScanCalendar({
 			id: topic.id,
 			name: topic.name,
 			inspectionKind: topic.inspectionKind,
+			packageSkill: topic.packageSkill,
 			image: toTopicImageUrlsOrNull(topic.id, topic.imageHash),
 			viewerCount: topic.viewerCount,
 			subscriberCount: topic.subscriberCount,
@@ -172,10 +173,10 @@ export async function loadScanCalendar({
 	)
 
 	// the Scans and Inspections still to start this UTC month on the Topics the user may edit, whatever the range
-	const toRemainingCount = (isInspection: boolean): number =>
+	const toRemainingCount = (isInspection: boolean, skillsOnly = false): number =>
 		toMonthRemainingStartCount(
 			editableTopics
-				.filter(({ topic }) => Boolean(topic.inspectionKind) === isInspection)
+				.filter(({ topic }) => Boolean(topic.inspectionKind) === isInspection && (!skillsOnly || !!topic.packageSkill))
 				.flatMap(({ topic }) => upcomingStartsByTopicId.get(topic.id) ?? []),
 			now,
 		)
@@ -183,6 +184,7 @@ export async function loadScanCalendar({
 		entries: [...pastEntries, ...upcomingEntries].sort((left, right) => left.startsAt.localeCompare(right.startsAt)),
 		topics: responseTopics,
 		scansLeftCount: toRemainingCount(false),
+		skillsLeftCount: toRemainingCount(false, true),
 		inspectionsLeftCount: toRemainingCount(true),
 		estimate,
 	}

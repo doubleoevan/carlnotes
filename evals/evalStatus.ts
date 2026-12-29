@@ -1,5 +1,12 @@
 import { existsSync, readFileSync, statSync } from "node:fs"
-import { compareInputs, eligibleResult, type Fingerprints, fingerprints, selectSuites } from "./evalFingerprint"
+import {
+	compareInputs,
+	eligibleResult,
+	type Fingerprints,
+	fingerprints,
+	previousCoverage,
+	selectSuites,
+} from "./evalFingerprint"
 import { privatePath, requireDisposableDatabase } from "./evalPrivate"
 import { shipLimitDollars } from "./evalSpend"
 import { readEvalSpendRecord } from "./inspection-findings/inspectionEvalSpend"
@@ -123,7 +130,7 @@ function read(name: string): Report | undefined {
 	}
 }
 
-function changedPaths(): string[] {
+function changedPaths(): { paths: string[]; previous: typeof promptCoverage } {
 	// include staged, dirty and newly created files and both sides of a rename
 	const git = (...args: string[]): string => {
 		const run = Bun.spawnSync(["git", ...args])
@@ -137,12 +144,17 @@ function changedPaths(): string[] {
 		"HEAD",
 		Bun.spawnSync(["git", "rev-parse", "--verify", "origin/main"]).success ? "origin/main" : "main",
 	)
-	return [
+	const paths = [
 		git("diff", "--no-renames", "--name-only", "-z", base),
 		git("ls-files", "--others", "--exclude-standard", "-z"),
 	]
 		.flatMap((s) => s.split("\0"))
 		.filter(Boolean)
+	// Resolve the old owners only for a changed registry.
+	const previous = paths.includes("evals/promptCoverage.ts")
+		? previousCoverage(git("show", `${base}:evals/promptCoverage.ts`))
+		: promptCoverage
+	return { paths, previous }
 }
 
 function reportManual(paths: string[]): void {
@@ -253,10 +265,10 @@ function budgetName(): string {
 }
 
 async function status(): Promise<void> {
-	const paths = changedPaths()
+	const { paths, previous } = changedPaths()
 	reportManual(paths)
 	const run = Bun.argv.includes("--run")
-	const targets = Bun.argv.includes("--all") ? promptfooSuites : selectSuites(paths)
+	const targets = Bun.argv.includes("--all") ? promptfooSuites : selectSuites(paths, previous)
 	const selected = [...new Set(priority)].filter((s) => targets.includes(s))
 	// subtract existing charges and unresolved attempts before planning reruns
 	const limit = shipLimitDollars()

@@ -24,12 +24,12 @@ const FILTER_FREQUENCY_BY_FREQUENCY: Record<Frequency, ScanCalendarFilterFrequen
 // the Topics a user cleared in the Filters menu, and the kinds and frequencies shown
 export type ScanCalendarFilters = {
 	hiddenTopicIds: string[]
-	kinds: Record<ScanCalendarEntryKind, boolean>
+	kinds: Record<ScanCalendarEntryKind, boolean> & { skill?: boolean }
 	frequencies: Record<ScanCalendarFilterFrequency, boolean>
 }
 export const SCAN_CALENDAR_NO_FILTERS: ScanCalendarFilters = {
 	hiddenTopicIds: [],
-	kinds: { scan: true, inspection: true },
+	kinds: { scan: true, inspection: true, skill: true },
 	frequencies: { daily: true, weekly: true, monthly: true },
 }
 
@@ -81,6 +81,7 @@ export function toFilteredEntries(
 	}
 
 	// each Topic's frequency: an inspection Topic's is the one its slots follow, none if it starts on each push
+	const skillTopics = new Set(scanCalendar.topics.filter((topic) => topic.packageSkill).map((topic) => topic.id))
 	const frequencyByTopicId = new Map(
 		scanCalendar.topics.map((topic) => [topic.id, topic.inspectionKind ? topic.slotFrequency : topic.frequency]),
 	)
@@ -90,7 +91,12 @@ export function toFilteredEntries(
 		const frequency = frequencyByTopicId.get(entry.topicId)
 		const filterFrequency = frequency ? FILTER_FREQUENCY_BY_FREQUENCY[frequency] : null
 		const isFrequencyHidden = filterFrequency !== null && !filters.frequencies[filterFrequency]
-		return filters.kinds[entry.kind] && !isFrequencyHidden && !filters.hiddenTopicIds.includes(entry.topicId)
+		// Treat Skills as their own display filter while keeping Scan actions.
+		return (
+			(skillTopics.has(entry.topicId) ? filters.kinds.skill !== false : filters.kinds[entry.kind]) &&
+			!isFrequencyHidden &&
+			!filters.hiddenTopicIds.includes(entry.topicId)
+		)
 	})
 }
 

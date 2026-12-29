@@ -125,13 +125,9 @@ may not scan the Topic, and the actions menu's New topic option SHALL open a dia
 the Topic in the form and making it with Carl, and the second SHALL open the panel on the new-topic chat. The team
 page's Add Topic SHALL keep opening its picker, whose New topic option opens the same dialog.
 
-The dialog SHALL have a third choice, "Inspection", with the inspection icon, first in one row with the other two
-under the description "Let's get started". On the web it SHALL be shown to every user. For a user who passes `inspection:create` it SHALL close the choice
-dialog and open the new inspection dialog. For any other user on the web it SHALL open the plans page with the toast
-"Inspections come with the Enterprise plan." and no inspection dialog. In the app it SHALL be shown only to a user who
-passes `inspection:create`, and every other user SHALL see the first two choices alone. The gate SHALL be asked with
-no repository known, so the choice opens the new inspection dialog for a user who passes `inspection:create` however
-many repositories that user's inspection Topics already name.
+On web and mobile, the outlined Inspection control SHALL keep its position, dimensions and responsive labels. For an admin only, it SHALL gain a chevron and open the existing options menu with Inspection and Skill, each with its own icon. Inspection SHALL open the usual Inspection dialog. Skill SHALL open the same manual form as "Do it myself" in New skill mode. Keep the other choices in place. Show no additional button.
+
+The scenario names about plan redirects or hiding the choice identify legacy cases. Their assertions below cover current behavior on both clients.
 
 #### Scenario: A user chooses Carl
 - **WHEN** a signed-in user presses New Topic on the home page and picks making it with Carl
@@ -159,10 +155,9 @@ many repositories that user's inspection Topics already name.
 - **AND** a refusal for the repository limit comes later, inside that dialog, once the repository is known
 
 #### Scenario: A user who does not pass the gate is led to the plans page on the web
-- **GIVEN** a user on the Premium plan, who does not pass `inspection:create`
-- **WHEN** the user picks "Inspection" on the web
-- **THEN** the plans page opens with the toast "Inspections come with the Enterprise plan.", and no inspection dialog
-  opens
+- **GIVEN** a signed-in non-admin on the Premium plan
+- **WHEN** the user picks the plain Inspection button on the web
+- **THEN** the new inspection dialog opens directly with its existing eligibility rules and no Skill option
 
 #### Scenario: The app shows the third choice to a user who passes the gate
 - **GIVEN** a user on the Enterprise plan, who passes `inspection:create`
@@ -170,14 +165,31 @@ many repositories that user's inspection Topics already name.
 - **THEN** the dialog showed three choices, and the new inspection dialog opens
 
 #### Scenario: The app leaves the third choice out for a user who does not pass the gate
-- **GIVEN** a user on the Premium plan, who does not pass `inspection:create`
+- **GIVEN** a signed-in non-admin on the Premium plan
 - **WHEN** the user presses New Topic in the app
-- **THEN** the dialog shows the form choice and the Carl choice alone, and no link to the plans page
+- **THEN** the plain Inspection button opens the usual inspection dialog, with no Skill menu or purchase path
 
 #### Scenario: An admin sees the third choice in the app
-- **GIVEN** an admin on the free plan, who passes `inspection:create`
-- **WHEN** the admin presses New Topic in the app
-- **THEN** the dialog shows "Inspection", and picking it opens the new inspection dialog
+- **GIVEN** an admin on the free plan
+- **WHEN** the admin presses New Topic and opens the outlined Inspection control
+- **THEN** the two options are Inspection and Skill, and picking Inspection opens the new inspection dialog
+
+#### Scenario: An admin chooses Skill on either client
+- **WHEN** an admin opens the menu in New topic on web, iOS or Android
+- **THEN** the first option is Inspection with its current icon and the second is Skill with a package icon
+- **AND** choosing Skill closes the menu and chooser and opens New skill in the ordinary Topic form
+
+#### Scenario: An admin dismisses the menu
+- **WHEN** the admin dismisses it before choosing an action
+- **THEN** the original choices remain available, focus returns to the trigger and no form opens
+
+#### Scenario: Ordinary creation paths stay ordinary
+- **WHEN** an admin chooses Do it myself or Build with Carl, opens a suggested Topic or uses an MCP creation tool
+- **THEN** no path offers Skill or sends a package assignment, and reopening the manual form has no prior Skill state
+
+#### Scenario: No admin role is available
+- **WHEN** an account lacks a confirmed admin role on either client
+- **THEN** the ordinary Inspection button has no menu, no chevron and no Skill action
 
 ### Requirement: The team page's New topic option offers the chat
 The New topic option at the end of the team page's Add Topic picker SHALL open the chooser, its form choice SHALL open the create form with the team preset as today, and its Build with Carl choice SHALL open the new-topic chat with that team already on the draft, so Carl keeps it without asking.
@@ -391,6 +403,8 @@ inspection dialog with that Team preset, as the chooser's other choices preset i
 on that Team. The choice SHALL show and open by the rule of the New Topic dialog's third choice, which the requirement
 "The New Topic button offers the chat" states.
 
+The plans redirect scenario names the previous behavior to guard against.
+
 #### Scenario: An inspection is chosen from a team page
 - **GIVEN** a Team's leader who passes `inspection:create`
 - **WHEN** the leader picks New topic in the team's Add Topic picker and then "Inspection"
@@ -398,7 +412,10 @@ on that Team. The choice SHALL show and open by the rule of the New Topic dialog
   Team
 
 #### Scenario: A leader who does not pass the gate is led to the plans page from a team page
-- **GIVEN** a Team's leader who does not pass `inspection:create`
-- **WHEN** the leader picks New topic in the team's Add Topic picker on the web and then "Inspection"
-- **THEN** the plans page opens with the toast "Inspections come with the Enterprise plan.", and no inspection dialog
-  opens
+- **GIVEN** a signed-in non-admin leader on the web
+- **WHEN** the leader picks New topic and presses Inspection
+- **THEN** the existing inspection setup opens with the Team preset without a plans redirect and applies normal authorization
+
+#### Scenario: An admin chooses Skill on a team page
+- **WHEN** an admin who can add a Topic to a Team chooses New topic and then Skill
+- **THEN** the ordinary Topic form opens as New skill with the same Team preset, and the normal team assignment follows a successful save

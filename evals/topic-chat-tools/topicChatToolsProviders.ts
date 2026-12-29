@@ -26,7 +26,12 @@ import { CHAT_COST_PER_MILLION_TOKENS, tokenCost } from "@carlnotes/models/budge
 import { chatModel } from "@carlnotes/models/models"
 import { toModelMessages } from "@carlnotes/pipeline/chat/chatMessages"
 import { buildTopicChatPrompt, toEditTopicBlock } from "@carlnotes/pipeline/chat/chatPrompts"
-import { MAX_TURN_OUTPUT_TOKENS, MAX_TURN_STEPS, toStepsText } from "@carlnotes/pipeline/chat/index"
+import {
+	MAX_TURN_OUTPUT_TOKENS,
+	MAX_TURN_STEPS,
+	toAvailableTopicActions,
+	toStepsText,
+} from "@carlnotes/pipeline/chat/index"
 import { webSearchTool } from "@carlnotes/pipeline/chat/search"
 import { createTopicEditReplyCheck } from "@carlnotes/pipeline/chat/topicEditReply"
 import { generateText, stepCountIs } from "ai"
@@ -82,18 +87,9 @@ async function writeCaseChatTurn(_renderedPrompt: string, context?: CallApiConte
 		roomProposal,
 	} = topicChatToolsVariables
 
-	// every turn gets the preview tools and no saving tool, in the solo chat and the team room alike
+	// Create the same preview tools for private chats and team rooms.
 	const toolCalls = toEmptyChatTurnToolCalls()
 	const { proposeTopicEditTool, cancelTopicEditTool } = toTopicEditPreviewTools({ toolCalls })
-
-	// record every call the model makes
-	const recordedToolCalls: RecordedToolCall[] = []
-	const tools = toRecordingTools(recordedToolCalls, {
-		searchWeb: webSearchTool({ count: 0 }),
-		...(chatKind === "solo" ? { openNewTopicChat: toOpenNewTopicChatTool({ toolCalls }) } : {}),
-		proposeTopicEdit: proposeTopicEditTool,
-		cancelTopicEdit: cancelTopicEditTool,
-	})
 
 	// answer the proposal left standing first, through the real agreement check. a solo turn checks the history's last
 	// turn, and a team room turn checks the room preview shown to the member who wrote the room's last chat message
@@ -102,7 +98,18 @@ async function writeCaseChatTurn(_renderedPrompt: string, context?: CallApiConte
 			? await resolveCaseProposal(history.at(-1)?.toolCalls ?? [], question, toolCalls)
 			: await resolveRoomCaseProposal(roomProposal, roomMessages.at(-1), toolCalls)
 	const serverToolCalls = chatProposalResult?.serverToolCalls ?? []
-	recordedToolCalls.push(...toRecordedToolCalls(serverToolCalls))
+	const recordedToolCalls: RecordedToolCall[] = toRecordedToolCalls(serverToolCalls)
+
+	// Offer the same actions as a live turn after resolving the standing preview.
+	const tools = toRecordingTools(recordedToolCalls, {
+		searchWeb: webSearchTool({ count: 0 }),
+		...toAvailableTopicActions({
+			openNewTopicChatTool: chatKind === "solo" ? toOpenNewTopicChatTool({ toolCalls }) : undefined,
+			proposeTopicEditTool,
+			cancelTopicEditTool,
+			serverToolCalls,
+		}),
+	})
 
 	// the solo chat sends the history as messages. the team room sends a question written from the room's transcript,
 	// with no history, the way a new room with no summary and no shared files sends it

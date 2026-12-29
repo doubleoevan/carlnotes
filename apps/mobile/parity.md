@@ -95,6 +95,7 @@ capability the app will never need, with the reason, or `deferred` for one an ac
 | `profileClient.sendAvatarDecodeFailure` | web-only | A browser's image decode telemetry. The system photo picker returns images the app decodes |
 | `reportClient.fetchAdminReports` | web-only | The admin console's open reports. Admin stays on the web |
 | `reportClient.sendReportResolution` | web-only | The admin console's Remove, Block, and Clear. Admin stays on the web |
+| `billingClient.retireSkillEntry` | web-only | Admins retire an entry from the web admin console. Package editing stays available in both Topic forms. |
 | `billingClient.sendMobileMinimumVersion` | web-only | The admin console's minimum app version write. Admin stays on the web |
 | `billingClient.sendSpendControlSettings` | web-only | The admin console's spend control settings write. Admin stays on the web |
 | `billingClient.sendPlatformInspectionInventory` | web-only | Administrators review provider capabilities and tested inspection models on the web. |
@@ -472,3 +473,9 @@ before playback.
 The web references are SearchPage, ShareOptions and the Fix Prompt dialog. The apps reuse core’s Inspection controls and shared visit dispatch.
 Native search results and share sheets use their own platform callbacks. Web counts a text download at dispatch. Mobile counts handoff to a share destination.
 Permission and notification responses use native APIs. These changes add no visible controls. The device checks above remain outstanding until run on a development build.
+
+## Skills
+
+Web `TopicEditorChoiceDialog` and native `TopicEditorChoiceSheet` both render `TopicEditorChoice`. Admins use the existing Popover on web and ChoiceSelect on native. Its action trigger wraps the existing outline Button to preserve height, hit slop and text style while the native menu handles positioning and focus. Both EditTopicModal adapters use the same Package state and save. `SkillTopicSection` uses each app's CollapsibleSection, links, copy operation and button. The calendar filter and counts are shared. The operational admin table stays on web.
+
+Compare the menu size, outline, icons, chevron, focus, Team preset, visibility lock, save error, labels, entry links and copied command on a device and a browser.

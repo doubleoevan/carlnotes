@@ -63,6 +63,7 @@ const podcastEpisodeMatchColumns = {
 	topicId: topics.id,
 	topicName: topics.name,
 	topicInspectionKind: topics.inspectionKind,
+	topicPackageSkill: topics.packageSkill,
 	topicVisibility: topics.visibility,
 	topicImageHash: topics.imageHash,
 }
@@ -299,6 +300,7 @@ async function toPodcastEpisodeSearchRows(
 			id: podcastEpisodeMatchRow.topicId,
 			name: podcastEpisodeMatchRow.topicName,
 			inspectionKind: podcastEpisodeMatchRow.topicInspectionKind,
+			packageSkill: podcastEpisodeMatchRow.topicPackageSkill,
 			visibility: podcastEpisodeMatchRow.topicVisibility,
 			imageHash: podcastEpisodeMatchRow.topicImageHash,
 		},
@@ -314,6 +316,6 @@ async function toPodcastEpisodeSearchRows(
 		date: podcastEpisodeRow.publishedAt?.toISOString() ?? null,
 		count: podcastEpisodeRow.listenerCount,
 		podcastEpisode: podcastEpisodeSummaries[i] as PodcastEpisodeSummary,
-		topic: { id: topic.id, name: topic.name, inspectionKind: topic.inspectionKind },
+		topic: { id: topic.id, name: topic.name, inspectionKind: topic.inspectionKind, packageSkill: topic.packageSkill },
 	}))
 }

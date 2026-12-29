@@ -600,3 +600,7 @@ drags, and a refused drop returns with its toast. The drag marks no drop time or
 ## Telemetry
 
 `src/visitAnalytics.ts` supplies the anonymous sender for shared actions. Keep permission and response callbacks in native adapters. `src/monitoring.ts` shapes outgoing Sentry events.
+
+## Skill Topics
+
+TopicEditorChoiceSheet uses ChoiceSelect for the admin actions. EditTopicModal and TopicPageContent share package editing and SkillTopicSection with web. See parity.md.

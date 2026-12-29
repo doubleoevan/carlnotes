@@ -59,6 +59,7 @@ export const podcastEpisodeTopicColumns = {
 	visibility: topics.visibility,
 	imageHash: topics.imageHash,
 	inspectionKind: topics.inspectionKind,
+	packageSkill: topics.packageSkill,
 }
 export type PodcastEpisodeTopic = Pick<TopicRow, keyof typeof podcastEpisodeTopicColumns>
 

@@ -418,3 +418,13 @@ export async function fetchRepositoryChoices(): Promise<InspectionRepositoryChoi
 export async function saveRepositoryPriorities(ids: number[]): Promise<boolean> {
 	return (await apiClient().api.billing.repositories.$put({ json: ids })).ok
 }
+
+/**
+ * Retire only the revision the admin reviewed.
+ */
+export async function retireSkillEntry(id: string, digest: string) {
+	const response = await apiClient().api.admin["skill-entries"][":id"].retire.$post({ param: { id }, json: { digest } })
+	if (!response.ok) {
+		throw Error("Could not retire the entry. Refresh and try again.")
+	}
+}

@@ -13,6 +13,13 @@ const UTC_CRON_MONITOR_CONFIG = { timezone: "Etc/UTC", recoveryThreshold: 1 }
 // each scheduled job's cron monitor, named for its Northflank job, with the job's cron schedule, and its Northflank time
 // limit as the longest run. the sweep's monitor alerts after two missed or failed runs, and the daily reset's after one
 export const CRON_MONITOR_CONFIGS: Record<string, CronMonitorConfig> = {
+	"skills-publish": {
+		...UTC_CRON_MONITOR_CONFIG,
+		schedule: { type: "crontab", value: "*/5 * * * *" },
+		checkinMargin: 2,
+		maxRuntime: 4,
+		failureIssueThreshold: 2,
+	},
 	// the sweep, every 15 minutes with a 10 minute limit
 	"scan-sweep": {
 		...UTC_CRON_MONITOR_CONFIG,

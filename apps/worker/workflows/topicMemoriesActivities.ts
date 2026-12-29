@@ -9,6 +9,7 @@ import { db } from "@carlnotes/db"
 import { scans } from "@carlnotes/db/schema/scans"
 import { topics } from "@carlnotes/db/schema/topics"
 import { toErrorCauses } from "@carlnotes/models/models"
+import { extractSkillEntries } from "@carlnotes/pipeline/packageSkills/extractSkillEntries"
 import {
 	TopicMemoryAuthenticationError,
 	TopicMemoryLeaseHeldError,
@@ -127,4 +128,13 @@ export async function listTopicMemoryBackfillPage({
 	}
 
 	return { scanIdsByTopic: [...scanIdsByTopic.values()], afterTopicId: rows.at(-1)?.topicId }
+}
+
+/** Keep the worker heartbeat live through registry and model requests. */
+export async function extractSkillEntriesActivity(id: string): Promise<void> {
+	const signal = AbortSignal.any([
+		Context.current().cancellationSignal,
+		AbortSignal.timeout(TOPIC_MEMORY_ATTEMPT_DEADLINE_MS),
+	])
+	await runWithHeartbeat(() => extractSkillEntries(id, signal))
 }

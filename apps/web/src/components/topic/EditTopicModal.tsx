@@ -1,4 +1,5 @@
-import { maxTopicFindingsOptions } from "@carlnotes/contracts/enums"
+import { authClient } from "@carlnotes/client/authClient"
+import { isAdminRole, maxTopicFindingsOptions } from "@carlnotes/contracts/enums"
 import type { TopicPodcast } from "@carlnotes/contracts/podcast"
 import { FULL_PODCAST_EPISODE_MINUTES, SHORT_PODCAST_EPISODE_MINUTES } from "@carlnotes/contracts/podcastEpisodes"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
@@ -49,6 +50,7 @@ export function EditTopicModal({
 	topic,
 	isMakingTopicPublic,
 	initialTeam,
+	isNewSkill = false,
 	onClose,
 	onTopicSaved,
 	onTopicImageChanged,
@@ -57,6 +59,7 @@ export function EditTopicModal({
 	// opens with public already selected, staged like any other edit. nothing changes until the owner saves
 	isMakingTopicPublic?: boolean
 	// the team a new topic starts with, when opened from the team page.
+	isNewSkill?: boolean
 	initialTeam?: { teamId: string; name: string }
 	onClose: () => void
 	onTopicSaved: (topicId: string, topicName: string) => Promise<void>
@@ -76,7 +79,11 @@ export function EditTopicModal({
 	// every tag across the loaded feed seeds the tag picker, and the topicFeed has the daily slots left
 	const { knownTags, topicFeed } = useTopicFeedReader()
 	// the editable fields and the topic's team
-	const fields = useTopicFields(topic, isMakingTopicPublic)
+	const { data: editorSession } = authClient().useSession()
+	const fields = useTopicFields(topic, isMakingTopicPublic, {
+		isAdmin: isAdminRole(editorSession?.user.role),
+		isNewSkill,
+	})
 	const topicTeam = useTopicTeamChoice(topic, initialTeam)
 	const isInspection = isInspectionTopic(topic)
 	const workspaces = useInspectionWorkspaces({
@@ -143,7 +150,7 @@ export function EditTopicModal({
 		<Dialog open onOpenChange={(isOpen) => !isOpen && onClose()}>
 			{/* min-w-0 on each grid field lets a long url or filename truncate instead of widening the modal */}
 			<DialogContent aria-describedby={undefined} onOpenAutoFocus={handleOpenAutoFocus} className="[&>*]:min-w-0">
-				<DialogTitle>{toEditTopicTitle(topic)}</DialogTitle>
+				<DialogTitle>{isNewSkill ? "New skill" : toEditTopicTitle(topic)}</DialogTitle>
 
 				{/* title */}
 				<div>
@@ -160,6 +167,22 @@ export function EditTopicModal({
 					/>
 				</div>
 
+				{fields.packageField && (
+					<div>
+						<FieldLabel htmlFor={`${titleInputId}-package`} isRequired={fields.packageField.required}>
+							Package
+						</FieldLabel>
+						<Input
+							id={`${titleInputId}-package`}
+							value={fields.packageField.name}
+							aria-required={fields.packageField.required}
+							autoCapitalize="none"
+							autoCorrect="off"
+							maxLength={214}
+							onChange={(event) => fields.packageField?.setName(event.target.value)}
+						/>
+					</div>
+				)}
 				{/* the topic prompt: pasting, dropping, or selecting a file here stages it as an attachment.
 				    a url written here becomes a Source that the PromptSourceUrls component can be used to remove.
 				    an inspection Topic's prompt is its inspection's */}
@@ -199,7 +222,7 @@ export function EditTopicModal({
 
 				{/* max findings and visibility side by side. an inspection Topic has its visibility alone */}
 				{!topic?.inspectionRepository?.isVisibilityLocked && (
-					<div className={isInspection ? undefined : "grid grid-cols-2 gap-3"}>
+					<div className={isInspection || fields.isSkillPublic ? undefined : "grid grid-cols-2 gap-3"}>
 						<div hidden={isInspection}>
 							<FieldLabel htmlFor={maxTopicFindingsSelectId}>Max findings</FieldLabel>
 							<Select
@@ -218,12 +241,14 @@ export function EditTopicModal({
 								</SelectContent>
 							</Select>
 						</div>
-						<VisibilitySelect
-							isInspection={isInspection}
-							isPrivateRepository={topic?.inspectionRepository?.isPrivateRepository}
-							visibility={fields.visibility}
-							onChange={fields.setVisibility}
-						/>
+						{!fields.isSkillPublic && (
+							<VisibilitySelect
+								isInspection={isInspection}
+								isPrivateRepository={topic?.inspectionRepository?.isPrivateRepository}
+								visibility={fields.visibility}
+								onChange={fields.setVisibility}
+							/>
+						)}
 					</div>
 				)}
 

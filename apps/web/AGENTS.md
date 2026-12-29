@@ -781,3 +781,7 @@ contract.
 The production client build creates hidden maps and debug IDs in `vite.config.ts`. `scripts/verify-client-maps.ts` checks private artifacts. Only the deployment Docker build mounts the Sentry upload token. Storybook uses local auth and search fixtures.
 
 Run `bun run smoke:browser-telemetry` to capture browser errors, visits and trace headers in local Chrome with DNS disabled and in-memory responses.
+
+## Skill Topics
+
+The existing TopicEditorChoiceDialog and EditTopicModal offer Package to eligible admins. TopicPage renders the shared SkillTopicSection. AdminPage lists blocked checks, PRs and retirement.

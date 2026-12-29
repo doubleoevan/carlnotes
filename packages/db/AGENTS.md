@@ -598,3 +598,5 @@ Migration 0245 sets Claude Opus 5.6 as the default for new Topics and leaves sav
 New Inspections keep their platform reader in
 `inspections.pinnedInspectionModel`. `inspectionExecution.ts` uses that pin before the Topic’s current choice.
 Customer grants retain their provider and credential pins.
+
+`schema/packageSkills.ts` keeps npm assignments, immutable Skill entry revisions, extraction holds, coverage lines and one scheduled publication per package. A coverage line records the two repair attempts independently. Store the verified public excerpt once on its first call. The Topic stores a read projection and version for optimistic edits. During a branch move the publication head records the old and proposed SHAs separated by a colon. After reconciliation it holds only the observed head.

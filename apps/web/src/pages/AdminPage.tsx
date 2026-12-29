@@ -1,7 +1,11 @@
 import { authClient } from "@carlnotes/client/authClient"
-import { fetchAdminConsole, fetchFixPromptModelRecommendations } from "@carlnotes/client/billingClient"
+import {
+	fetchAdminConsole,
+	fetchFixPromptModelRecommendations,
+	retireSkillEntry,
+} from "@carlnotes/client/billingClient"
 import { fetchAdminReports } from "@carlnotes/client/reportClient"
-import type { AdminConsoleResponse, AdminInspectionWeekRow } from "@carlnotes/contracts/admin"
+import type { AdminConsoleResponse, AdminInspectionWeekRow, AdminSkillRow } from "@carlnotes/contracts/admin"
 import { isAdminRole, isPaidPlan, plans } from "@carlnotes/contracts/enums"
 import type { FixPromptModelRecommendationRow } from "@carlnotes/contracts/fixPrompts"
 import { DEFAULT_PAGE_SIZE, type TableQuery } from "@carlnotes/contracts/pagination"
@@ -10,6 +14,7 @@ import type { AdminReportsResponse } from "@carlnotes/contracts/reports"
 import { useStableCallback } from "@carlnotes/core/hooks/useStableCallback"
 import { TablePageContext, useTablePage } from "@carlnotes/core/hooks/useTablePage"
 import { toSectionCountLabel } from "@carlnotes/core/lib/labels"
+import { visitAction } from "@carlnotes/core/lib/visitActions"
 import { setOpenReportCount } from "@carlnotes/core/stores/openReportStore"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { Settings, ShieldUser } from "lucide-react"
@@ -24,6 +29,7 @@ import { ManageAdminsModal } from "@/components/admin/ManageAdminsModal"
 import { MobileMinimumVersionsCard } from "@/components/admin/MobileMinimumVersionsCard"
 import { CoffeeLoading } from "@/components/branding/CoffeeLoading"
 import { AccordionSection } from "@/components/common/AccordionSection"
+import { AnchorLink } from "@/components/common/AnchorLink"
 import { UpdateCountBadge } from "@/components/common/UpdateCountBadge"
 import { UserProfileLink } from "@/components/common/UserProfileLink"
 import { Accordion } from "@/components/primitives/accordion"
@@ -31,6 +37,7 @@ import { Button } from "@/components/primitives/button"
 import { AdminReportsTable } from "@/components/table/AdminReportsTable"
 import { AdminTeamsTable } from "@/components/table/AdminTeamsTable"
 import { AdminUsersTable } from "@/components/table/AdminUsersTable"
+import { DataTable } from "@/components/table/DataTable"
 import { usePageTitle } from "@/hooks/usePageTitle"
 import { useSearchParams } from "@/hooks/useSearchParams"
 import {
@@ -286,6 +293,50 @@ export function AdminPage() {
 						countLabel={toSectionCountLabel(toInspectionCount(adminConsole.inspectionWeeks), "inspection")}
 					>
 						<InspectionWeeksTable inspectionWeeks={adminConsole.inspectionWeeks} />
+					</AccordionSection>
+					<AccordionSection value="skills" title="Skills">
+						<DataTable<AdminSkillRow>
+							rows={adminConsole.skillRows ?? []}
+							getRowId={(row) => row.id}
+							initialSort={{ key: "package", isDescending: false }}
+							valueByKey={{ package: (row) => row.name, entry: (row) => row.api, status: (row) => row.reason }}
+							columns={[
+								{ key: "package", label: "Package", width: 160, render: (row) => row.name },
+								{
+									key: "entry",
+									label: "Entry",
+									width: 180,
+									render: (row) =>
+										row.pr ? (
+											<AnchorLink href={`https://github.com/carlnotes/skills/pull/${row.pr}`}>{row.api}</AnchorLink>
+										) : (
+											row.api
+										),
+								},
+								{ key: "status", label: "Reason", width: 240, render: (row) => row.reason },
+								{
+									key: "action",
+									label: "",
+									width: 100,
+									render: (row) =>
+										row.digest ? (
+											<Button
+												variant="outline"
+												onClick={() => {
+													if (row.digest) {
+														visitAction("visit_skill_action", { action: "retire" })
+														void retireSkillEntry(row.id, row.digest)
+															.then(loadConsole)
+															.catch((error) => toast.error(error.message))
+													}
+												}}
+											>
+												Retire
+											</Button>
+										) : null,
+								},
+							]}
+						/>
 					</AccordionSection>
 					<AccordionSection value="inspectionModels" title="Inspection Models">
 						<InspectionModelInventory />

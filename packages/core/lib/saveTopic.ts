@@ -5,9 +5,11 @@ import {
 	sendDeleteAttachment,
 	sendUpdateTopic,
 } from "@carlnotes/client/topicClient"
+import { npmPackageName } from "@carlnotes/contracts/packageSkills"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { type TopicFields, toUpdateTopicPayload } from "../hooks/useTopicFields"
 import type { TopicTeamField } from "../hooks/useTopicTeamChoice"
+import { visitAction } from "./visitActions"
 
 // the topic being edited, the id a failed Save already created, the editable fields, and the topic's team
 export type SaveTopicOptions<Attachment> = {
@@ -33,19 +35,7 @@ export async function saveTopic<Attachment>({
 	sendUsernameInvites,
 	onWarning,
 }: SaveTopicOptions<Attachment>): Promise<string> {
-	// the payload, and the id of an existing or already created topic
-	const payload = toUpdateTopicPayload(fields)
-	const existingTopicId = topic?.id ?? createdTopicId.current
-	// an existing or already created topic updates in place. a new one is created and yields its id
-	let topicId: string
-	if (existingTopicId) {
-		await sendUpdateTopic(existingTopicId, payload)
-		topicId = existingTopicId
-	} else {
-		topicId = await sendCreateTopic(payload)
-		createdTopicId.current = topicId
-	}
-
+	const topicId = await saveEditorFields({ fields, topic, createdTopicId })
 	// save the podcast switches if they changed and report a warning if they did not save
 	const isCommentsSwitchChanged = fields.isPodcastCommentsEnabled !== topic?.podcast?.isCommentsEnabled
 	if (topic?.podcast && (fields.isPodcastEnabled !== topic.podcast.isEnabled || isCommentsSwitchChanged)) {
@@ -106,3 +96,33 @@ export const DAILY_TOPIC_LIMIT_HINTS = {
 	purchase: "Move a topic to weekly, or get a bigger pot.",
 	gated: "Move a topic to weekly.",
 } as const
+
+async function saveEditorFields<Attachment>({
+	fields,
+	topic,
+	createdTopicId,
+}: Pick<SaveTopicOptions<Attachment>, "fields" | "topic" | "createdTopicId">): Promise<string> {
+	// the payload, and the id of an existing or already created topic
+	const payload = toUpdateTopicPayload(fields)
+	if (payload.packageSkill && !npmPackageName.safeParse(payload.packageSkill.name).success) {
+		throw new Error("Enter the npm package name without a version.")
+	}
+	const existingTopicId = topic?.id ?? createdTopicId.current
+	// an existing or already created topic updates in place. a new one is created and yields its id
+	let topicId: string
+	if (existingTopicId) {
+		await sendUpdateTopic(existingTopicId, payload)
+		topicId = existingTopicId
+	} else {
+		topicId = await sendCreateTopic(payload)
+		createdTopicId.current = topicId
+	}
+
+	// Advance the assignment baseline before any upload can fail.
+	if (payload.packageSkill !== undefined) {
+		visitAction("visit_skill_action", { action: payload.packageSkill ? "assign" : "clear" })
+		fields.packageField?.markSaved()
+	}
+
+	return topicId
+}

@@ -164,3 +164,7 @@ gives every `bun test` run a test ring and a `BETTER_AUTH_SECRET`. A test file t
 `inspectionSettings.ts` rejects configured fault rates outside test and development. Storage and database calls use a
 60-second ceiling with jitter. A read that waits for its turn under a shared request rate passes `waitForTurn`, and that
 wait takes no time from the retries. Never log object keys, prompts or provider response bodies.
+
+## Skill Topics
+
+skillGithub.ts verifies the dedicated publisher App and scopes credentials to carlnotes/skills. The customer App stays separate.

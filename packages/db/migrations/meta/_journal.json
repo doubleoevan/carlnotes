@@ -1737,6 +1737,13 @@
       "when": 1798478365342,
       "tag": "0247_security_proof",
       "breakpoints": true
+    },
+    {
+      "idx": 248,
+      "version": "7",
+      "when": 1798517634744,
+      "tag": "0248_package_skills",
+      "breakpoints": true
     }
   ]
 }

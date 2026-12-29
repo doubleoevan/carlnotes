@@ -70,8 +70,8 @@ test("a user's topic rows say whether they subscribe to each topic", async () =>
 	// two matching topics, and a subscription to the first
 	const createdAt = "2026-01-01T00:00:00Z"
 	const topicRows = [
-		["topic-1", "Agents", null, "user-2", "public", null, createdAt, 7, 3],
-		["topic-2", "Agents at work", null, "user-2", "public", null, createdAt, 2, 0],
+		["topic-1", "Agents", null, null, "user-2", "public", null, createdAt, 7, 3],
+		["topic-2", "Agents at work", null, null, "user-2", "public", null, createdAt, 2, 0],
 	]
 	stubConnectionPool(({ text }) => {
 		if (text.includes('from "topics"')) {
@@ -119,7 +119,18 @@ test("the inspection Topics are searched apart from the rest", async () => {
 
 	// the inspections kind's statement, and its row's inspection kind
 	const createdAt = "2026-01-01T00:00:00Z"
-	const inspectionRow = ["topic-3", "Agents Performance", "performance", "user-2", "public", null, createdAt, 1, 0]
+	const inspectionRow = [
+		"topic-3",
+		"Agents Performance",
+		"performance",
+		null,
+		"user-2",
+		"public",
+		null,
+		createdAt,
+		1,
+		0,
+	]
 	const inspectionQueries = stubConnectionPool(({ text }) => (text.includes('from "topics"') ? [inspectionRow] : []))
 	const inspectionRows = await searchTopics({
 		userId: null,
@@ -130,4 +141,10 @@ test("the inspection Topics are searched apart from the rest", async () => {
 	})
 	expect(inspectionQueries[0]?.text).toContain('"topics"."inspection_kind" is not null')
 	expect(inspectionRows[0]?.topic.inspectionKind).toBe("performance")
+})
+
+test("Skills are selected before limiting results", async () => {
+	const queries = stubConnectionPool()
+	await searchTopics({ userId: null, isAdmin: false, query: "hono", limit: 2, isInspection: false, isSkill: true })
+	expect(queries[0]?.text).toContain('"topics"."package_skill" is not null')
 })

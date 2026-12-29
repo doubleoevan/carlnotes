@@ -17,7 +17,12 @@ describe("toKeptTopicFeedKind", () => {
 	test("names a kind of topic only while exactly one is kept", () => {
 		expect(toKeptTopicFeedKind(["inspections", "teams"])).toBe("inspections")
 		expect(toKeptTopicFeedKind(["topics"])).toBe("topics")
-		expect(toKeptTopicFeedKind(["topics", "inspections"])).toBeUndefined()
+		expect(toKeptTopicFeedKind(["topics", "inspections"])).toBe("topics,inspections")
+		expect(toKeptTopicFeedKind(["topics", "inspections", "skills"])).toBeUndefined()
+		// Keep pairs distinct and canonical regardless of selection order.
+		expect(toKeptTopicFeedKind(["skills", "inspections"])).toBe("inspections,skills")
+		expect(toKeptTopicFeedKind(["skills", "topics"])).toBe("topics,skills")
+		expect(toKeptTopicFeedKind(["skills"])).toBe("skills")
 		expect(toKeptTopicFeedKind(["teams"])).toBeUndefined()
 	})
 })

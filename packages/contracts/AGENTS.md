@@ -322,3 +322,7 @@ defines the rows that the result holds for each package manifest and build file.
 ## Inspection reports
 
 `inspections.ts` owns typed coverage reasons and safe summary text. `inspectionReportCards.ts` adds optional pages of omissions. `topics.ts` exposes only log summaries. `inspectionRepositories.ts` separates report completion from media polling.
+
+## Skill Topics
+
+packageSkills.ts defines exact npm names, proposal checks and the published projection. Editor assignments belong to the manual save payload only.

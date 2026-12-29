@@ -1,6 +1,6 @@
 import type { ComponentType, ReactNode } from "react"
-
 import { NEW_INSPECTION_COPY } from "../lib/newInspection"
+import { visitAction } from "../lib/visitActions"
 
 // the choice's words: making a new topic, or editing the one open
 const TOPIC_EDITOR_CHOICE_COPY = {
@@ -23,7 +23,13 @@ export type TopicEditorChoiceElements = {
 	FormButton: ComponentType<{ label: string; onPress: () => void }>
 	ChatButton: ComponentType<{ label: string; onPress: () => void }>
 	// the inspection button's label in the shared row, and its full name if the button has a row of its own
-	InspectionButton: ComponentType<{ label: string; ownRowLabel: string; onPress: () => void }>
+	InspectionButton: ComponentType<{
+		label: string
+		ownRowLabel: string
+		onPress: () => void
+		onSkill?: () => void
+		skillLabel: string
+	}>
 }
 
 /**
@@ -36,6 +42,7 @@ export function TopicEditorChoice({
 	onChooseTopicForm,
 	onChooseChat,
 	onChooseInspection,
+	onChooseSkill,
 	onClose,
 	elements: { Frame, ChoiceRow, FormButton, ChatButton, InspectionButton },
 }: {
@@ -43,6 +50,7 @@ export function TopicEditorChoice({
 	onChooseTopicForm: () => void
 	onChooseChat: () => void
 	onChooseInspection?: () => void
+	onChooseSkill?: () => void
 	onClose: () => void
 	elements: TopicEditorChoiceElements
 }) {
@@ -62,6 +70,15 @@ export function TopicEditorChoice({
 						label={NEW_INSPECTION_COPY.choiceLabel}
 						ownRowLabel={NEW_INSPECTION_COPY.title}
 						onPress={onChooseInspection}
+						onSkill={
+							onChooseSkill
+								? () => {
+										visitAction("visit_skill_action", { action: "create" })
+										onChooseSkill()
+									}
+								: undefined
+						}
+						skillLabel="Skill"
 					/>
 				)}
 				<FormButton label={TOPIC_EDITOR_CHOICE_COPY.formLabel} onPress={onChooseTopicForm} />

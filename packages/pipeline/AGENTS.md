@@ -992,3 +992,7 @@ Bundler project. So each copy resolves its own imports and path dependencies.
 
 `ingest/selectTopicMemorySearchQuery.ts` shares `chooseTopicMemoryLead` with the isolated Memory search eval.
 The episode script eval uses the pipeline's own checked drafting and repair loop before checking the listener's script.
+
+## Skill Topics
+
+In `packageSkills/`, `npmSkillPackage.ts` and `skillGuideSources.ts` verify public release evidence. `proposeSkillEntries.ts` builds the request. `extractSkillEntries.ts` and `skillWriterReceipts.ts` account for each change, attempt and hold. `syncSkillPublications.ts`, `publishSkillFolder.ts`, `skillCheckReport.ts` and `renderSkillFiles.ts` manage the checked folder. `skillReleaseChecks.ts` applies the version observations and narrows a regressed range. The public repository alone executes examples.

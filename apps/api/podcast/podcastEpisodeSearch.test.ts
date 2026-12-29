@@ -78,6 +78,7 @@ function toMatchRow(podcastEpisodeId: string, distance?: number): unknown[] {
 		}),
 		"Agents",
 		null,
+		null,
 		"public",
 		null,
 	]
@@ -172,7 +173,7 @@ test("a full list of text matches embeds nothing and reads no meaning match", as
 			path: "/topics/topic-1/agents/episodes/2026/1",
 			date: "2026-01-01T00:00:00.000Z",
 			count: 4,
-			topic: { id: "topic-1", name: "Agents", inspectionKind: null },
+			topic: { id: "topic-1", name: "Agents", inspectionKind: null, packageSkill: null },
 		}),
 	)
 	expect(embedRetrievalQuerySpy).not.toHaveBeenCalled()

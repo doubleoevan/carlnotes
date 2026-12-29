@@ -300,6 +300,7 @@ const visitActionFields = {
 	visit_chat_action: { action: ["clear", "stop"] },
 	visit_consent_choice: { isAccepted: "flag" },
 	visit_editor_action: { action: ["done"] },
+	visit_skill_action: { action: ["create", "assign", "clear", "copy", "source", "folder", "filter", "retire"] },
 	visit_email_link_opened: { kind: ["reset-password", "unsubscribe"] },
 	visit_episode_control: { action: ["playToggle"] },
 	visit_finding_action: { action: ["opened", "consumed", "rating", "bookmark"] },

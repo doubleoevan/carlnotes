@@ -27,15 +27,16 @@ export function TopicCard({
 	elements: { Card, Image, Name, Byline, Tag, Reactions, Row },
 }: TopicCardProps & { elements: TopicCardElements }) {
 	// Without saved tags, the reaction count sits beside the byline.
+	const title = topic.packageSkill ? `Skill · ${topic.name}` : topic.name
 	const hasTags = topic.tags.length > 0
 	const reactions = topic.reactionCount > 0 ? <Reactions count={topic.reactionCount} /> : null
 	return (
-		<Card path={topic.path} label={`Open ${topic.name}`} className={cardClasses.root} onOpen={onOpen}>
+		<Card path={topic.path} label={`Open ${title}`} className={cardClasses.root} onOpen={onOpen}>
 			<Image inspectionKind={topic.inspectionKind} priority={priority} image={topic.image} name={topic.name} />
 			<Row className={cardClasses.body}>
 				<Row className="gap-1">
-					<Name path={topic.path} label={`Open ${topic.name}`} onOpen={onOpen}>
-						{topic.name}
+					<Name path={topic.path} label={`Open ${title}`} onOpen={onOpen}>
+						{title}
 					</Name>
 					{/* the byline, with the reaction count at its right for a topic with no tag */}
 					<Row className="flex-row items-center gap-2">

@@ -91,6 +91,7 @@ describe("searchRequestPayload", () => {
 		expect(toSearchRequest({ q: "orbit", kinds: "findings,findings" }).kinds).toEqual([
 			"topics",
 			"inspections",
+			"skills",
 			"podcastEpisodes",
 			"topicPosts",
 			"findings",

@@ -12,5 +12,6 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 export const NewTopic: Story = {}
+export const AdminNewTopic: Story = { args: { onChooseSkill: fn() } }
 export const NewTopicFromTeam: Story = { args: { initialTeam: { teamId: "story-team", name: "Roasters" } } }
 export const EditTopic: Story = { args: { topicId: "story-topic" } }

@@ -33,7 +33,14 @@ const SCHEDULE_CONFLICT_TEXT = "Someone else just changed this schedule. Read th
  * the writes name, the counts left, and the estimate in dollars. A bound server shows its Topic alone.
  */
 export function toReadResult(
-	{ entries, topics: calendarTopics, scansLeftCount, inspectionsLeftCount, estimate }: ScanCalendarResponse,
+	{
+		entries,
+		topics: calendarTopics,
+		scansLeftCount,
+		inspectionsLeftCount,
+		skillsLeftCount,
+		estimate,
+	}: ScanCalendarResponse,
 	timeZone: string | null,
 	routeTopicId: string | null,
 ): Record<string, unknown> {
@@ -47,7 +54,7 @@ export function toReadResult(
 	const resultTopics = shownTopics.map((topic) => ({
 		topicId: topic.id,
 		name: toFencedText(topic.name),
-		kind: toScanCalendarEntryKind(topic),
+		kind: topic.packageSkill ? "skill" : toScanCalendarEntryKind(topic),
 		schedule: toScanCalendarScheduleSentence(topic),
 		timeZone: topic.scheduledTimeZone,
 		canEdit: topic.canEdit,
@@ -60,7 +67,7 @@ export function toReadResult(
 		return {
 			topicId: entry.topicId,
 			topicName: toFencedText(topic?.name ?? ""),
-			kind: entry.kind,
+			kind: topic?.packageSkill ? "skill" : entry.kind,
 			state: entry.state,
 			startsAt: entry.startsAt,
 			localStart: toStartLabel(new Date(entry.startsAt), timeZone ?? topic?.scheduledTimeZone ?? UTC_TIME_ZONE),
@@ -75,8 +82,9 @@ export function toReadResult(
 		topics: resultTopics,
 		entries: resultEntries,
 		...(shownEntries.length > resultEntries.length ? { moreEntriesNotice: "Name fewer dates to read the rest." } : {}),
-		scansLeftThisMonth: scansLeftCount,
+		scansLeftThisMonth: Math.max(0, scansLeftCount - (skillsLeftCount ?? 0)),
 		inspectionsLeftThisMonth: inspectionsLeftCount,
+		...(skillsLeftCount ? { skillsLeftThisMonth: skillsLeftCount } : {}),
 		estimate: estimate && {
 			costSoFar: toDollarText(estimate.monthCostCents),
 			forecast: toDollarText(estimate.forecastCents),

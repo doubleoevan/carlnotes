@@ -260,6 +260,7 @@ function toPodcastEpisodeSummary({
 	const videoImageHash = readyTopicVideo?.imageHash
 	return {
 		id: podcastEpisodeRow.id,
+		...(topic.packageSkill ? { packageSkill: topic.packageSkill } : {}),
 		...(topic.inspectionKind ? { inspectionKind: topic.inspectionKind } : {}),
 		title: podcastEpisodeRow.title,
 		description: podcastEpisodeRow.description,

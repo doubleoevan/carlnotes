@@ -31,6 +31,7 @@ import {
 	type RepositoryUnavailableRejection,
 	type SecurityVisibilityRejection,
 } from "../topic/inspectionTopicEdits"
+import { canSetSkillVisibility } from "../topic/packageSkill"
 import { type PromptVersionOrigin, savePromptVersion } from "../topic/promptVersions"
 import { authorizeNewDailyTopic, type DailyFrequencyRejection } from "../topic/saveHelpers"
 import { saveTopicSchedule } from "../topic/saveTopicSchedule"
@@ -174,9 +175,14 @@ export async function updateTopicFields({
 	const isSaved = await db.transaction(async (transaction) => {
 		// serialize publication and podcast activation against private confirmation
 		await lockPersonalSourcesTopic(transaction, topicId)
-		if (await isVisibilityLockedByPause(editableTopic.topic, topicFields.visibility, transaction)) {
-			return false
+		// Keep package assignments public on a chat save.
+		if (!(await canSetSkillVisibility(transaction, topicId, topicFields.visibility))) {
+			return { status: "forbidden" } as const
 		}
+		if (await isVisibilityLockedByPause(editableTopic.topic, topicFields.visibility, transaction)) {
+			return { status: "repositoryUnavailable" } as const
+		}
+		// Check personal source conversion before widening the audience.
 		if ((topicFields.visibility && topicFields.visibility !== "private") || topicFields.isPodcastEnabled) {
 			await assertPersonalSourcesConverted(transaction, topicId)
 		}
@@ -205,8 +211,8 @@ export async function updateTopicFields({
 		}
 		return true
 	})
-	if (!isSaved) {
-		return { status: "repositoryUnavailable" }
+	if (isSaved !== true) {
+		return isSaved
 	}
 
 	// draw again what was drawn from an image that went back to its uploader

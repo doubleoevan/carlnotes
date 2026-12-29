@@ -1,6 +1,7 @@
 // the Topic tables: topics, drafts, sources, attachments, prompt versions, and subscriptions
 
 import { maxTopicFindingsOptions } from "@carlnotes/contracts/enums"
+import type { PackageSkill } from "@carlnotes/contracts/packageSkills"
 import type { TopicDraft } from "@carlnotes/contracts/topicPayloads"
 import { sql } from "drizzle-orm"
 import {
@@ -85,6 +86,10 @@ export const topics = pgTable(
 		isPodcastEnabled: boolean("is_podcast_enabled").notNull().default(true),
 		// whether the owner lets the topic's podcast talk about Comments
 		isPodcastCommentsEnabled: boolean("is_podcast_comments_enabled").notNull().default(true),
+		// Project the authorized assignment into existing feed and search reads.
+		packageSkill: jsonb("package_skill").$type<PackageSkill>(),
+		skillVersion: integer("skill_version").default(0).notNull(),
+		skillContentChangedAt: timestamp("skill_content_changed_at", { withTimezone: true }),
 		// the inspection kind of an inspection Topic, which has no Sources and no Scans. null for a Topic that Scans
 		inspectionKind: inspectionKind("inspection_kind"),
 		// created and updated timestamps

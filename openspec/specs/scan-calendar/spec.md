@@ -128,11 +128,7 @@ schedule holds. The row over the view SHALL name that time zone in plain words a
 
 ### Requirement: The schedule card counts the Scans left this month
 
-The schedule card SHALL count the scheduled Scans and the scheduled Inspections that have yet to start in the current
-UTC month on the Topics the user owns or may edit. It SHALL leave out a skipped one, every one of a paused schedule,
-and every followed Topic. It SHALL show the count beside
-its heading as "· 12 brews", with "· 1 inspection" after it if any Inspection is left. The count SHALL NOT change with
-a filter, a view, or the dates in view.
+The schedule card SHALL count runs still due this UTC month on Topics the user owns or may edit. Exclude skipped runs, paused schedules and followed Topics. Beside the heading, show ordinary Scans as "· 12 brews", then Inspections if any as "· 1 inspection", then Skill Scans if any as Skill or Skills. Count each run once. The counts SHALL stay the same across filters, views and visible dates.
 
 #### Scenario: A skip lowers the count
 
@@ -155,6 +151,11 @@ a filter, a view, or the dates in view.
 - **WHEN** the owner of a daily Topic with 19 scheduled Scans left this month turns on its Pause
 - **THEN** the count falls by 19
 
+#### Scenario: A Skill runs on the same day
+
+- **WHEN** two ordinary Scans, one Skill Scan and one Inspection remain
+- **THEN** show two ordinary Scans, one Inspection and one Skill with each cost counted once
+
 ### Requirement: The calendar lists a user's own Topics, their Teams' Topics, and followed Topics behind a filter
 
 The calendar SHALL list the Topics the user owns and the Topics their Teams hold, inspection Topics among them. It SHALL
@@ -175,10 +176,7 @@ schedule card SHALL show its row and its schedule sentence and no fields.
 
 ### Requirement: A Filters menu narrows the calendar by kind, frequency and Topic
 
-The calendar SHALL filter its entries in a Filters menu: "Brews", "Inspections" and "Followed topics", then a
-"Frequency" group of "Daily", "Weekly" and "Monthly", then a "Topics" group of each listed Topic in name order. Each
-choice SHALL show or hide its entries, and the menu SHALL stay open while the user changes it. With every choice
-checked it SHALL show every entry of the listed Topics.
+The Filters menu SHALL list Brews, Inspections, Skills and Followed topics, then Frequency with Daily, Weekly and Monthly, then Topics in name order. Each choice SHALL show or hide matching entries without closing the menu. Skills SHALL control past and future Skill Scans independently of Brews. Selecting all choices SHALL show every entry for the listed Topics.
 
 #### Scenario: Inspections hidden
 
@@ -190,15 +188,20 @@ checked it SHALL show every entry of the listed Topics.
 - **WHEN** the user clears "Coffee science" in the Filters menu
 - **THEN** every entry of Coffee science leaves the calendar and every other Topic's entries stay
 
+#### Scenario: Only Skills
+
+- **WHEN** a user keeps only Skills among the three kinds
+- **THEN** show only the permitted Skill Scans with their usual schedule controls and preserve the frequency, followed and Topic filters
+
 ### Requirement: The Filters menu's kinds and frequencies show icons
 
-Brews SHALL show the brews icon, Inspections the inspection icon, Followed topics the followed icon, Daily lucide's
+Brews SHALL show the brews icon, Inspections the inspection icon, Skills the package icon, Followed topics the followed icon, Daily lucide's
 clock, Weekly lucide's calendar-days and Monthly lucide's calendar-clock. A Topic's choice SHALL show no icon.
 
 #### Scenario: The icons
 
 - **WHEN** a user opens the Filters menu
-- **THEN** Brews shows the brews icon, Inspections the inspection icon, Followed topics the followed icon, and Daily,
+- **THEN** Brews shows the brews icon, Inspections the inspection icon, Skills the package icon, Followed topics the followed icon, and Daily,
   Weekly and Monthly a clock, a calendar and a calendar with a clock
 
 ### Requirement: Each frequency falls under one Frequency filter

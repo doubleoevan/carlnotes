@@ -9,7 +9,7 @@ Define one permission-aware search over Topics, Findings, and Podcast Episodes f
 
 The api SHALL hold one search function that takes the caller, a query, the result kinds, a sort, a page, and a page
 size, and returns that page of rows with the row count, the page, the page count, and the page size. The kinds SHALL be
-the Filters menu's `topics`, `podcastEpisodes`, `findings`, `teams`, and `users`, all of them if none are named, and a
+the Filters menu's `topics`, `inspections`, `skills`, `podcastEpisodes`, `topicPosts`, `findings`, `teams`, and `users`, all of them if none are named, and a
 `users` row SHALL be a profile. The sort SHALL be one of the sort menu's `relevant`, `newest`, and `trending`,
 `relevant` if none is named. The page SHALL count from 1, and the page size SHALL be one of the table's page sizes, 10
 if none is named. The view `unread` or `bookmarked` SHALL search Findings alone, the one kind with either mark, and tags
@@ -102,7 +102,7 @@ Each row SHALL take a match tier from its name and the query, both lowercased: 1
 starts with the query, 3 if a word in it starts with the query, 4 if it contains the query, and 5 for a row matched
 another way, a Podcast Episode by its description or meaning or a Finding by its url. A name SHALL be a Topic's or a
 team's name, a Podcast Episode's title, a Finding's title, and a username. Rows SHALL order by tier, then by kind in the
-order topics, podcasts, findings, teams, users, then by the shorter name, then by id.
+order topics, inspections, skills, podcasts, posts, findings, teams, users, then by the shorter name, then by id.
 
 #### Scenario: An exact team name beats a topic that contains it
 
@@ -475,11 +475,10 @@ of "Podcast". The MCP `search` tool SHALL take `inspections` among its kinds.
 ### Requirement: The Filters menu's kinds pick the cards on the home, profile, and team pages
 
 Off the search page, the kinds the web Filters menu's Search for group keeps SHALL pick the cards the home page, a
-profile page, and a team page show. A topic card SHALL show while Inspections is kept for an inspection Topic, and
-while Topics is kept for any other topic. Film and podcast sections SHALL show while Podcasts is kept, and Topic Post
-sections while Posts is kept. The home's Your topics, which the server pages, SHALL read only the one topic kind kept,
-so its pages and its count match the topics it shows, and SHALL hide while that kind has none. Any other section the
-server pages SHALL show whole while its kind is kept and hide otherwise.
+profile page, and a team page show. A topic card SHALL show while Inspections is kept for an inspection Topic, while
+Skills is kept for a Skill Topic, and while Topics is kept for ordinary Topics. Film and podcast sections SHALL show while Podcasts is kept, and Topic Post
+sections while Posts is kept. The home's Your topics, which the server pages, SHALL read only the topic kinds kept,
+so its pages and its count match the topics it shows, and SHALL hide while no matching topic remains. Other server-paged topic sections SHALL filter before paging. Other sections SHALL show whole while their kind is kept and hide otherwise.
 
 #### Scenario: Podcasts turned off on the home page
 
@@ -488,12 +487,12 @@ server pages SHALL show whole while its kind is kept and hide otherwise.
 
 #### Scenario: Only inspections kept
 
-- **WHEN** a reader keeps Inspections and turns Topics off, then opens a team page
+- **WHEN** a reader keeps Inspections and turns Topics and Skills off, then opens a team page
 - **THEN** the team's topic cards show only its inspection Topics
 
 #### Scenario: Your topics with one topic kind kept
 
-- **WHEN** a user keeps Inspections and turns Topics off on the home page
+- **WHEN** a user keeps Inspections and turns Topics and Skills off on the home page
 - **THEN** the Your topics section lists only the user's inspection Topics, and its count and page links count only
   them
 
@@ -514,34 +513,59 @@ news, and the notes SHALL not be filtered. The mobile app and the MCP views SHAL
 
 ### Requirement: The Filters menu's topic kinds pick the topics on the Topics page
 
-On the Topics page, the web Filters menu's Topics and Inspections kinds SHALL pick the topics every section lists. An
-inspection Topic SHALL show while Inspections is kept, and any other topic while Topics is kept. A section the server
+On the Topics page, the web Filters menu's Topics, Inspections and Skills kinds SHALL pick the topics every section lists. An
+inspection Topic SHALL show while Inspections is kept, a Skill Topic while Skills is kept, and an ordinary Topic while Topics is kept. A section the server
 pages SHALL be filtered by the server before it is paged and counted, so its pages and its count match the topics it
-shows. A section the filter leaves with no topic SHALL hide, so every section hides while both kinds are left out. A
+shows. A section the filter leaves with no topic SHALL hide, so every section hides while all three kinds are left out. A
 topic feed request that names no kind SHALL read every topic.
 
 #### Scenario: Only inspections kept
 
-- **WHEN** a signed-in user keeps Inspections and turns Topics off on the Topics page
+- **WHEN** a signed-in user keeps Inspections and turns Topics and Skills off on the Topics page
 - **THEN** Your topics, Followed topics, Staff pick topics, and Popular topics list only inspection Topics, and each
   count and page link counts only them
 
 #### Scenario: A visitor keeps only topics
 
-- **WHEN** a visitor keeps Topics and turns Inspections off on the Topics page
-- **THEN** Staff pick topics and Popular topics list no inspection Topic
+- **WHEN** a visitor keeps Topics and turns Inspections and Skills off on the Topics page
+- **THEN** Staff pick topics and Popular topics list only ordinary Topics
 
 #### Scenario: A section left with no topic
 
-- **WHEN** a visitor keeps Inspections and turns Topics off, and no staff pick is an inspection Topic
+- **WHEN** a visitor keeps Inspections and turns Topics and Skills off, and no staff pick is an inspection Topic
 - **THEN** Staff pick topics hides, and shows no call to start a topic
 
 #### Scenario: Both topic kinds left out
 
+- **GIVEN** Skills is already off
 - **WHEN** a reader turns Topics and Inspections off on the Topics page
+- **THEN** the page lists no topic section
+
+#### Scenario: Skills remain after clearing the two original kinds
+
+- **WHEN** a reader keeps Skills alone
+- **THEN** every visible section lists only Skill Topics and counts their rows before paging
+
+#### Scenario: All topic kinds left out
+
+- **WHEN** a reader turns Topics, Inspections and Skills off on the Topics page
 - **THEN** the page lists no topic section
 
 #### Scenario: A request with no kind
 
 - **WHEN** the mobile app reads the topic feed
 - **THEN** every section lists every kind of topic
+
+### Requirement: Skills follow Inspections in search
+
+The search and its Filters menu SHALL list Skills after Inspections with a distinct package icon. Exclude both special kinds from topics. A Skill result SHALL keep its topic row shape. Its own row and its Podcast Episode rows SHALL read Skill first in the details, including compact, mobile and MCP views.
+
+#### Scenario: A package has an episode
+
+- **WHEN** a reader searches with Skills alone, then Podcasts alone
+- **THEN** the first search shows only the Skill Topic, and the second includes the eligible episode labeled Skill
+
+#### Scenario: Removing a mark
+
+- **WHEN** an admin clears a public Skill and it is still eligible for search
+- **THEN** its rows revert to ordinary labels and the Topic returns to topics

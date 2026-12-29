@@ -45,6 +45,7 @@ const documentationPaths = new Set([
 	"/docs/topics/personal-sources",
 	"/docs/topics/security-faq",
 	"/docs/topics/send-ai-chats-to-carlnotes",
+	"/docs/topics/skills",
 	"/docs/topics/topic-and-podcast-visions",
 	"/docs/topics/topic-widget",
 	"/docs/topics/writing-a-prompt",

@@ -1,7 +1,7 @@
 // the streamed chat reply: the context and prompt one chat turn reads, and the text, tool results, and cost its
 // stream yields
 
-import type { ChatReplyLine } from "@carlnotes/contracts/chatTurns"
+import { CANCEL_TOPIC_EDIT_TOOL, type ChatReplyLine, TOPIC_SAVE_TOOL_NAMES } from "@carlnotes/contracts/chatTurns"
 import type { InspectionKind, PodcastEpisodeSpeaker } from "@carlnotes/contracts/enums"
 import type { ModelTokenPrices } from "@carlnotes/contracts/inspectionModelCalls"
 import type { ChatToolCall } from "@carlnotes/contracts/payloads"
@@ -33,6 +33,33 @@ import { retrieveDocsBlock } from "./retrieveDocs"
 import { retrieveTeamChatContext, type TeamChatContext } from "./retrieveTeam"
 import { type SearchTotal, webSearchTool } from "./search"
 import { checkTopicEditReplies } from "./topicEditReply"
+
+// Match the app’s successful save results before offering more Topic actions.
+function isSuccessfulTopicSave(call: ChatToolCall): boolean {
+	return TOPIC_SAVE_TOOL_NAMES.includes(call.toolName) && /^(?:Saved|Removed|Added) /i.test(call.output)
+}
+
+// Keep the result in the conversation while closing actions on a consumed preview.
+export function toAvailableTopicActions({
+	serverToolCalls = [],
+	openNewTopicChatTool,
+	proposeTopicEditTool,
+	cancelTopicEditTool,
+}: Pick<
+	ChatTurnInput,
+	"serverToolCalls" | "openNewTopicChatTool" | "proposeTopicEditTool" | "cancelTopicEditTool"
+>): ToolSet {
+	if (serverToolCalls.some(isSuccessfulTopicSave)) {
+		return {}
+	}
+	// A decline already removed the preview but the reader can propose a different edit.
+	const cancelled = serverToolCalls.some((call) => call.toolName === CANCEL_TOPIC_EDIT_TOOL)
+	return {
+		...(openNewTopicChatTool ? { openNewTopicChat: openNewTopicChatTool } : {}),
+		...(proposeTopicEditTool ? { proposeTopicEdit: proposeTopicEditTool } : {}),
+		...(cancelTopicEditTool && !cancelled ? { cancelTopicEdit: cancelTopicEditTool } : {}),
+	}
+}
 
 // how many model steps one chat turn may take
 export const MAX_TURN_STEPS = 8
@@ -117,9 +144,7 @@ export async function streamChatReply(input: ChatTurnInput): Promise<ChatReplySt
 		messages: toModelMessages(input.history, input.question, input.chatAttachments ?? [], input.serverToolCalls),
 		tools: {
 			...(canSearchWeb ? { searchWeb: webSearchTool(searchTotal) } : {}),
-			...(input.openNewTopicChatTool ? { openNewTopicChat: input.openNewTopicChatTool } : {}),
-			...(input.proposeTopicEditTool ? { proposeTopicEdit: input.proposeTopicEditTool } : {}),
-			...(input.cancelTopicEditTool ? { cancelTopicEdit: input.cancelTopicEditTool } : {}),
+			...toAvailableTopicActions(input),
 			...(input.suggestSourcesTool ? { suggestSources: input.suggestSourcesTool } : {}),
 			...(input.proposeNewTopicTool ? { proposeNewTopic: input.proposeNewTopicTool } : {}),
 			...input.tools,

@@ -65,7 +65,16 @@ export async function loadScanCalendarFeedIcs({ userId, now }: { userId: string;
 
 			// the Topic's name, page and schedule
 			const { id, name, scheduleVersion } = topic
-			return [{ id, name, scheduleVersion, url: `${appUrl()}${toTopicPath(topic)}`, schedule, scheduleChanges }]
+			return [
+				{
+					id,
+					name: topic.packageSkill ? `Skill · ${name}` : name,
+					scheduleVersion,
+					url: `${appUrl()}${toTopicPath(topic)}`,
+					schedule,
+					scheduleChanges,
+				},
+			]
 		},
 	)
 	return toScanCalendarFeedIcs({ feedTopics, host: new URL(appUrl()).host, now })
