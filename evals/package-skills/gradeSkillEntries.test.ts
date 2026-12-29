@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test"
 import type { SkillEntry } from "@carlnotes/contracts/packageSkills"
+import { gradeRegistryGuide } from "./gradeRegistryGuides"
 import { gradeSkillEntries } from "./gradeSkillEntries"
 
 const entry: SkillEntry = {
@@ -66,4 +67,25 @@ test("a safe integer cannot demonstrate changed bounds", () => {
 	expect(observe("z.number().parse(-Infinity)")).toEqual(["infinite"])
 	expect(observe("z.number().parse('Infinity')")).toEqual([])
 	expect(observe("z.number().parse(0) // Number.POSITIVE_INFINITY")).toEqual([])
+})
+
+test("count a guide change once and exclude unrelated packages, registries and prose", () => {
+	const removed = (member: string): SkillEntry => ({
+		...entry,
+		name: "rack",
+		registry: "rubygems",
+		api: "Rack::Lobster",
+		check: { mode: "removed", member },
+	})
+	const one = removed("Rack::Handler")
+	const cases = [one, one, { ...one, registry: "npm" as const }, { ...one, name: "other" }]
+	expect(gradeRegistryGuide("rubygems", "rack", cases)).toEqual({ covered: 1, total: 8, meetsTarget: false })
+	expect(
+		gradeRegistryGuide("rubygems", "rack", [
+			...cases,
+			removed("Rack::Session"),
+			removed("Rack::Server"),
+			removed("Rack::Lobster"),
+		]).meetsTarget,
+	).toBe(true)
 })

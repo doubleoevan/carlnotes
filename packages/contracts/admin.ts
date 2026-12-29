@@ -1,3 +1,4 @@
+import type { SkillRegistry } from "./packageSkills"
 // the admin console contracts: its user, team, and topic subscriber rows, its totals, the mobile minimum versions, the
 // daily spend cutoffs with their settings, and the Inspections section's weeks
 
@@ -189,9 +190,9 @@ export type AdminInspectionRow = {
 // one page of a week's Inspections, newest first, and the cursor of the next page, null after the last
 export type AdminInspectionPage = { inspections: AdminInspectionRow[]; nextCursor: string | null }
 
-// the admin-console payload: the users and teams tables with the totals summary, and the Inspections section's weeks,
-// newest first
+// Describe a published entry, coverage outcome or pending pull request.
 export type AdminSkillRow = {
+	registry: SkillRegistry
 	id: string
 	name: string
 	api: string
@@ -199,6 +200,9 @@ export type AdminSkillRow = {
 	digest: string | null
 	pr: number | null
 }
+
+// the admin-console payload: the users and teams tables with the totals summary, and the Inspections section's weeks,
+// newest first
 export type AdminConsoleResponse = {
 	skillRows?: AdminSkillRow[]
 	userTotals: AdminUserTotals

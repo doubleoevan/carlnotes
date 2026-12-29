@@ -96,6 +96,7 @@ export async function loadNewsEventRows(options: LoadNewsEventRowsOptions) {
 			topicId: newsEvents.topicId,
 			topicName: newsEvents.topicName,
 			topicInspectionKind: newsEvents.topicInspectionKind,
+			topicPackageSkill: newsEvents.topicPackageSkill,
 			// who did it, the row's title and text, and a reaction's type or count
 			actorUserId: newsEvents.actorUserId,
 			actorUsername: newsEvents.actorUsername,

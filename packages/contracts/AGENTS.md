@@ -325,4 +325,4 @@ defines the rows that the result holds for each package manifest and build file.
 
 ## Skill Topics
 
-packageSkills.ts defines exact npm names, proposal checks and the published projection. Editor assignments belong to the manual save payload only.
+packageSkills.ts defines registry and package identity, eligibility and folder names, native examples and removed names, fixed compiler options, stored value and module format checks and the published projection. Editor assignments belong to the manual save payload only.

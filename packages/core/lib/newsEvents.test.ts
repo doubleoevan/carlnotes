@@ -123,3 +123,11 @@ test("the news's words: an empty window and a Comment's first line", () => {
 	expect(toCommentFirstLine("first line\nsecond line")).toBe("first line")
 	expect(toCommentFirstLine("a".repeat(200))).toHaveLength(140)
 })
+
+test("published Skill updates carry the package to the episode thumbnail", () => {
+	// Check both the news line and the shared search row.
+	const topicPackageSkill = { registry: "go" as const, name: "example.com/demo" }
+	const row = { ...toStoryRow("podcastEpisode"), topicPackageSkill }
+	expect(toPublishedTopicUpdate(row, null, "home")?.topic.packageSkill).toEqual(topicPackageSkill)
+	expect(toNewsEventDetailsTexts(row, "2 hours ago")[0]).toContain("Skill")
+})

@@ -22,7 +22,7 @@ export type MavenArtifact = { groupId: string; artifactId: string }
 export type MavenCoordinate = MavenArtifact & { version: string }
 
 // a published version's POM, and the time that Maven Central received it if the response says so
-export type MavenRelease = { mavenPom: MavenPom; publishedAt?: string }
+export type MavenRelease = { documentationUrl?: string; mavenPom: MavenPom; publishedAt?: string }
 
 // a published POM never changes, so one worker process reads each of the newest ones once
 const releaseCache = new Map<string, MavenRelease>()
@@ -88,7 +88,7 @@ export async function readMavenRelease(mavenCoordinate: MavenCoordinate, signal?
 	const mavenRelease = await readMavenDocument({
 		documentUrl: pomUrl,
 		parseDocument: (documentText, responseHeaders) => ({
-			mavenPom: toMavenPom(documentText, pomUrl),
+			...toMavenRelease(documentText, pomUrl),
 			publishedAt: toPublishedAt(responseHeaders),
 		}),
 		signal,
@@ -171,6 +171,7 @@ const requiredCoordinate = { groupId: z.string().min(1), artifactId: z.string().
 
 const pomSchema = z.object({
 	project: z.object({
+		url: optionalText,
 		...optionalCoordinate,
 		packaging: optionalText,
 		parent: z.object(requiredCoordinate).optional().catch(undefined),
@@ -220,9 +221,10 @@ const PUBLISHED_POM_LINE = 1
 
 // read a published POM into the row that the source reader gives for a pom.xml. its own dependencies and modules
 // belong to no workspace
-function toMavenPom(documentText: string, pomUrl: string): MavenPom {
+function toMavenRelease(documentText: string, pomUrl: string): MavenRelease {
 	const { project: pomProject } = pomSchema.parse(parseMavenXml(documentText))
 	const {
+		url: documentationUrl,
 		parent: pomParent,
 		properties: pomProperties,
 		dependencyManagement,
@@ -231,7 +233,7 @@ function toMavenPom(documentText: string, pomUrl: string): MavenPom {
 		...pomCoordinate
 	} = pomProject
 	const managedDependencies = dependencyManagement?.dependencies.dependency ?? []
-	return {
+	const mavenPom: MavenPom = {
 		manifestKind: "mavenPom",
 		path: pomUrl,
 		...pomCoordinate,
@@ -247,6 +249,7 @@ function toMavenPom(documentText: string, pomUrl: string): MavenPom {
 		relocation: distributionManagement?.relocation,
 		sourceRepository: sourceControl,
 	}
+	return { mavenPom, documentationUrl }
 }
 
 // the elements that repeat, by their path in the document

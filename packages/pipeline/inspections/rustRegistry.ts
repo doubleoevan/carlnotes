@@ -38,7 +38,12 @@ const REQUIRED_RUST_VERSION_PATTERN = /^\d{1,9}(?:\.\d{1,9}){0,2}$/
 
 // the fields of a crate's metadata that the release evidence reads
 const crateMetadataSchema = z.object({
-	crate: z.object({ name: z.string(), repository: z.string().nullish() }),
+	crate: z.object({
+		name: z.string(),
+		repository: z.string().nullish(),
+		documentation: z.string().nullish(),
+		homepage: z.string().nullish(),
+	}),
 	versions: z.array(
 		z.object({
 			num: z.string(),
@@ -97,6 +102,8 @@ export function createRustEvidenceReader({
 
 		// add the notes from the repository that crates.io names
 		const repositoryUrl = crateMetadata.crate.repository
+		releaseEvidence.packageDocumentationUrl =
+			crateMetadata.crate.documentation ?? crateMetadata.crate.homepage ?? undefined
 		if (repositoryUrl) {
 			const earliestInstalledVersion = toEarliestInstalledVersion(installedVersions, releaseEvidence)
 			const packageUpstream: PackageUpstream = {

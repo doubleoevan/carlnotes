@@ -5,7 +5,7 @@ import { useNewTopicChoice } from "@carlnotes/core/hooks/useNewTopicChoice"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { NOTE_TEXT_CLASS } from "@carlnotes/nightshift/noteText"
 import { useNavigate } from "@tanstack/react-router"
-import { ChevronDown, Package, Plus } from "lucide-react"
+import { ChevronDown, CpuAi, Plus } from "lucide-react"
 import { type ComponentProps, type ReactNode, useEffect, useState } from "react"
 import { CoffeeCup } from "@/components/branding/CoffeeCup"
 import { WordByWordText } from "@/components/common/WordByWordText"
@@ -114,7 +114,7 @@ const TOPIC_EDITOR_CHOICE_ELEMENTS: TopicEditorChoiceElements = {
 						{label}
 					</button>
 					<button type="button" className={MENU_OPTION_CLASS} onClick={onSkill}>
-						<Package className="size-4" />
+						<CpuAi className="size-4" />
 						{skillLabel}
 					</button>
 				</PopoverContent>

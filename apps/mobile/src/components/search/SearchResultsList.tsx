@@ -8,7 +8,7 @@ import { useSearchResult } from "@carlnotes/core/hooks/useSearchResult"
 import type { TopicFindingActions } from "@carlnotes/core/hooks/useTopicFindingActions"
 import { applySearchFindingChanges } from "@carlnotes/core/lib/topicFindingChanges"
 import { cn } from "@carlnotes/nightshift/classNames"
-import { Coffee, type LucideIcon } from "lucide-react-native"
+import { Coffee, CpuAi, type LucideIcon } from "lucide-react-native"
 import type { ReactNode } from "react"
 import { toUserAvatarImagePath } from "@/apiImages"
 import { Avatar } from "@/components/branding/Avatar"
@@ -180,7 +180,13 @@ function SearchRowIcon({ searchRow }: { searchRow: OtherSearchRow }) {
 		)
 	}
 	// a topic's image, a podcast episode's own, and a Topic Post's own or its topic's until its own is drawn
-	return <SearchRowImage searchRow={searchRow} image={searchRow.topic.image} KindIcon={Coffee} />
+	return (
+		<SearchRowImage
+			searchRow={searchRow}
+			image={searchRow.topic.image}
+			KindIcon={searchRow.topic.packageSkill ? CpuAi : Coffee}
+		/>
+	)
 }
 
 // a row's image, which opens the row's page as its title does, or its kind's icon for a row with no image
@@ -189,14 +195,22 @@ function SearchRowImage({
 	image,
 	KindIcon,
 }: {
-	searchRow: LinkedSearchRow
+	searchRow: Extract<LinkedSearchRow, { kind: "topic" }>
 	image: TopicImageUrls | null
 	KindIcon: LucideIcon
 }) {
 	if (!image) {
 		return <Icon as={KindIcon} className="size-4 text-muted-foreground" />
 	}
-	return <TopicImageLink image={image} size="thumbnail" name={searchRow.name} path={searchRow.path} />
+	return (
+		<TopicImageLink
+			packageSkill={searchRow.topic.packageSkill}
+			image={image}
+			size="thumbnail"
+			name={searchRow.name}
+			path={searchRow.path}
+		/>
+	)
 }
 
 // match each kind's web metadata and reuse the same episode pill as findings

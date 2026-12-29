@@ -8,24 +8,33 @@ import { topics } from "@carlnotes/db/schema/topics"
 import { queueSkillScan } from "@carlnotes/pipeline/packageSkills/extractSkillEntries"
 import { canSetSkillVisibility, savePackageSkill, verifySkillSave } from "./packageSkill"
 
-const mark = { registry: "npm", name: "hono" } as const
-const payload = { visibility: "public", packageSkill: mark, expectedSkillVersion: 0 } as const
+const npmAssignment = { registry: "npm", name: "hono" } as const
+const payload = { visibility: "public", packageSkill: npmAssignment, expectedSkillVersion: 0 } as const
 afterEach(restoreConnectionPool)
 
-test("a forged mark is denied before contacting npm", async () => {
+test("a forged package assignment is denied before contacting any registry", async () => {
 	stubConnectionPool(() => [["user", "free", null]])
-	await expect(verifySkillSave("user", payload)).rejects.toThrow("Only an admin")
+	for (const registry of ["npm", "pypi", "cargo", "go", "nuget", "composer", "rubygems", "maven"] as const) {
+		await expect(verifySkillSave("user", { ...payload, packageSkill: { registry, name: "demo" } })).rejects.toThrow(
+			"Only an admin",
+		)
+	}
 	await expect(verifySkillSave("user", { ...payload, packageSkill: null })).rejects.toThrow("Only an admin")
 })
 
-function editor(marked = false, duplicate = false) {
+function editor(hasAssignment = false, duplicate = false) {
 	return stubConnectionPool(({ text }) => {
 		if (text.includes('from "users"')) {
 			return [["admin", "free", null]]
 		}
 		if (text.includes('from "topics"')) {
 			return [
-				toTableRow(topics, { id: "t", visibility: "public", skillVersion: 0, packageSkill: marked ? mark : null }),
+				toTableRow(topics, {
+					id: "t",
+					visibility: "public",
+					skillVersion: 0,
+					packageSkill: hasAssignment ? npmAssignment : null,
+				}),
 			]
 		}
 		// Simulate a concurrent assignment after the Topic row is locked.
@@ -43,7 +52,7 @@ test("admin creates, converts and clears a public Topic", async () => {
 		expect(queries.some((q) => q.text.includes('insert into "skill_extractions"'))).toBe(true)
 		restoreConnectionPool()
 	}
-	// Clear the mark and request withdrawal.
+	// Clear the package assignment and request withdrawal.
 	const queries = editor(true)
 	await db.transaction((tx) => savePackageSkill(tx, "t", "a", { ...payload, packageSkill: null }))
 	expect(queries.some((q) => q.text.includes('insert into "skill_publications"'))).toBe(true)
@@ -64,7 +73,7 @@ test("second assignment, stale edit and locked visibility are refused", async ()
 
 test("chat cannot assign a package or hide a Skill, and ordinary edits leave it alone", async () => {
 	const queries = editor(true)
-	expect(updateTopicFieldsPayload.safeParse({ packageSkill: mark }).success).toBe(false)
+	expect(updateTopicFieldsPayload.safeParse({ packageSkill: npmAssignment }).success).toBe(false)
 	// Exercise the visibility guard shared by the editor and chat.
 	await db.transaction(async (tx) => {
 		expect(await canSetSkillVisibility(tx, "t", "invite")).toBe(false)
@@ -128,7 +137,7 @@ test("retirement immediately removes the proof and schedules withdrawal", async 
 
 test("a confirmed entry is readable without its executable check", async () => {
 	const entry = {
-		...mark,
+		...npmAssignment,
 		id: "adapter",
 		api: "bun",
 		range: ">=5.0.0 <6.0.0",

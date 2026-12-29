@@ -368,6 +368,12 @@ fail the release. A new table's indexes are created with the table and need none
 4. Push. The migration opens with a 3-second lock timeout and declares each index with `IF NOT EXISTS`, so it finds
    them built and adds nothing.
 
+For Skill guide coverage, the normal migration job handles the concurrent build. After verifying the target, it
+runs `prepareSkillAssignmentIndex` before the migration transaction. It creates `skill_extraction_assignment`
+on `skill_extractions` concurrently and checks the index and its three columns. On a new installation the
+transaction creates it. A failed or invalid build stops the job. Check the index as in step 3 before retrying.
+No manual build is needed for this index.
+
 For partial Inspection reports on an existing database, keep the old workers running and use a disposable copy
 of the release build for the first migration job. The normal job applies every entry in the Drizzle journal.
 Limit only that copy to `0238` so it can create the nullable `email_state` column before the index build.

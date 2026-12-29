@@ -410,6 +410,7 @@ function TopicInfoImage({ topic, onClose }: { topic: TopicDetails; onClose?: () 
 		<View className="py-3">
 			<TopicImageLink
 				inspectionKind={topic.inspectionKind}
+				packageSkill={topic.packageSkill}
 				image={topic.image}
 				size="page"
 				name={topic.name}

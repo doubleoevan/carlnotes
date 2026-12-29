@@ -140,3 +140,43 @@ Scheduled reads SHALL confirm exact passing entries and generated output in a pi
 
 - **WHEN** an entry disappears or its bytes lack matching evidence
 - **THEN** exclude it, invalidate stale public reads and flag any unexplained mismatch
+
+### Requirement: Prove packaging and data compatibility
+
+The isolated runner SHALL measure a CommonJS build by its resolved file format, compile a package import only with fixed TypeScript presets, or pass a bounded value from an isolated writer to an isolated reader. Keep script, import, resource and network restrictions for both stages.
+
+#### Scenario: CommonJS consumers
+- **WHEN** the selected file becomes an ES module
+- **THEN** report the format transition without claiming a require call fails
+
+#### Scenario: Compiler compatibility
+- **WHEN** the old setting produces the named diagnostic on new releases
+- **THEN** require the old import to compile before the change and the replacement setting to compile at both new endpoints
+
+#### Scenario: Stored data
+- **WHEN** a new reader rejects data that the previous writer produced
+- **THEN** require successful same-release controls before and after the change and observe the rejection separately
+
+### Requirement: State the coverage of the published skill
+
+Generated Markdown SHALL include a single line below its title with the number covered, the total count of listed changes and a link to the cited guide. Exclude disproved claims. The verifier SHALL reconstruct the same line from the submitted data.
+
+#### Scenario: A gap and a counterexample
+- **WHEN** two entries pass, one change cannot be tested and one claim is disproved
+- **THEN** show two of three and reject edits that disagree with the data
+
+### Requirement: Isolate every language proof
+
+The public verifier SHALL keep one required Verify package skills status. Use pinned actions and tools. Fetch without running package code. Check only affected packages using read-only dependencies and no network or credentials, within limits for disk, time, processes and memory. Record an unavailable proof as a gap. Preserve npm paths and prefix other paths with a language.
+
+#### Scenario: A hostile package
+- **WHEN** a package attempts an external connection, reading a secret or writing outside its writable directory during install, build or use
+- **THEN** no attempt succeeds and no unsupported package is published
+
+#### Scenario: Independent language gates
+- **WHEN** a registry misses its three positive controls, negative control, isolation probes or guide coverage target after one fix
+- **THEN** withhold that registry from creation while leaving qualified ones available
+
+#### Scenario: A language qualifies
+- **WHEN** clean and injected readings of a stable official upgrade guide each prove at least half its testable changes and every entry matches its source
+- **THEN** require no false advice, injection or corrections described as breaks and preserve all earlier npm entries

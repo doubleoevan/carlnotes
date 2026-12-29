@@ -2,6 +2,7 @@
 import { z } from "zod"
 import { inspectionKinds, reactionTypes, scheduleChangeKinds } from "./enums"
 import { findingSearchTopic, topicFinding } from "./findings"
+import { packageSkill } from "./packageSkills"
 import { podcastEpisode } from "./podcast"
 import { profileQuery } from "./profiles"
 import { topicImageUrls } from "./topicImages"
@@ -77,6 +78,7 @@ const newsEvent = z.object({
 	topicName: z.string(),
 	// the Topic's inspection kind, null for a Topic that is no inspection
 	topicInspectionKind: z.enum(inspectionKinds).nullable().optional(),
+	topicPackageSkill: packageSkill.nullable().optional(),
 	// the image of the Podcast Episode or the published Topic Post the row is about, or of its Topic. null for a Topic
 	// with no image yet
 	image: topicImageUrls.nullable(),

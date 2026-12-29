@@ -2,6 +2,7 @@
 // together
 
 import type { InspectionKind } from "@carlnotes/contracts/enums"
+import type { PackageSkill } from "@carlnotes/contracts/packageSkills"
 import type { ReactionType } from "@carlnotes/contracts/social"
 import { type NewsEventKind, newsEventKinds } from "@carlnotes/contracts/topicUpdates"
 import { comments } from "@carlnotes/db/schema/social"
@@ -77,6 +78,7 @@ export function toNewsEventColumns({
 		occurredAt: sql<Date>`${occurredAt}`.mapWith(comments.createdAt).as("occurred_at"),
 		topicId: sql<string>`${topics.id}`.as("topic_id"),
 		topicName: sql<string>`${topics.name}`.as("topic_name"),
+		topicPackageSkill: sql<PackageSkill | null>`${topics.packageSkill}`.as("topic_package_skill"),
 		topicInspectionKind: sql<InspectionKind | null>`${topics.inspectionKind}::text`.as("topic_inspection_kind"),
 		// who did it, the row's title and text, and a reaction's type or count
 		actorUserId: sql<string | null>`${actorUserId}`.as("actor_user_id"),

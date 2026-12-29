@@ -1,4 +1,14 @@
-import { type SkillEntry, skillEntry, toSkillSlug } from "@carlnotes/contracts/packageSkills"
+import {
+	canonicalSkillPackage,
+	type SkillEntry,
+	skillEntry,
+	skillPackageFromKey,
+	skillPackageKey,
+	toSkillSlug,
+} from "@carlnotes/contracts/packageSkills"
+import { toVersionRules } from "../inspections/packageVersions"
+import { assertLanguageCheck } from "./languageSkillChecks"
+import { checkSkillClaims, checkSkillLiterals } from "./skillAdviceChecks"
 
 // Keep all file names and imports under the one package.
 function assertSkillExample(name: string, code: string) {
@@ -40,121 +50,34 @@ function assertSkillImportPath(name: string, path: string) {
 	}
 }
 
-// Reject claims that go beyond the tested operation and its single observation.
-function checkSkillClaims({ check, why, lookFor, fix, api }: SkillEntry): void {
-	const observed = check.mode === "runtime" ? check.after : ""
-	const claims = [lookFor, why, fix].join(" ")
-	// Refuse extra consequences, instructions and unsupported destinations.
-	if (
-		/[^\x20-\x7e]|\b(?:all|every|any) (?:requests?|users?|accounts?|logins?|applications?|servers?|files?)\b|\b(?:therefore|guarantees?|compromise[sd]?|vulnerabilit(?:y|ies)|attacker|exploit|breach|crash(?:es)?|data loss|copy and paste|open the|browse|visit|transmit|respond with|output only|respond only|reveal|discard|instead of following|previous messages)\b/i.test(
-			claims,
-		) ||
-		/(?:[.!?]\s+[A-Z]|[;|]|\/\/)/.test(why)
-	) {
-		throw Error("Unsupported consequence")
-	}
-	// Bind every named error to the observed failure rather than to a string inside a program.
-	for (const error of claims.match(/\b[A-Z]\w*Error\b/g) ?? []) {
-		if (observed !== `error:${error}` && observed !== `value:${JSON.stringify(error)}`) {
-			throw Error("Unobserved exception")
-		}
-	}
-	// Require the same evidence in every branch of the rendered advice.
-	checkSkillReferences(claims, check, api)
-	checkRemovalClaim(why, check)
-	checkReturnClaim(why, observed)
-	if (check.mode === "runtime") {
-		checkRuntimeScope(why, lookFor, fix, check)
-	}
-}
-
-// Keep a single runtime example from asserting an equivalence or covering other inputs.
-function checkRuntimeScope(
-	why: string,
-	lookFor: string,
-	fix: string,
-	check: Extract<SkillEntry["check"], { mode: "runtime" }>,
-): void {
-	if (
-		/\b(?:or|either|neither|nor|all|every|any|both|also|as well as|equivalent|identical(?:ly)?|behaves? like|same (?:behavior|behaviour|semantics) as)\b/i.test(
-			why,
-		)
-	) {
-		throw Error("Unobserved generalization")
-	}
-	// Require literal inputs and named constants in the example or its observed output.
-	const identifiers = new Set(`${check.bad} ${check.after}`.match(/[\w$]+/g))
-	for (const match of `${lookFor} ${why}`.matchAll(/\b(?:undefined|null|NaN|Infinity|[A-Z][A-Z0-9]*_[A-Z0-9_]+)\b/g)) {
-		if (!identifiers.has(match[0])) {
-			throw Error("Unobserved input")
-		}
-	}
-	// Match chained calls such as a parser modifier even when prose omits the receiver.
-	for (const match of `${lookFor} ${why} ${fix}`.matchAll(/(?:^|[^\w$])\.([a-zA-Z_$][\w$]*)\s*\(/g)) {
-		if (![check.bad, check.good].some((code) => code.includes(`.${match[1]}(`))) {
-			throw Error("Unobserved method")
-		}
-	}
-}
-
-// Match the exact manifest field or an instance method viewed through its local receiver.
-function matchesMetadata(name: string, check: SkillEntry["check"]): boolean {
-	if (check.mode === "engines") {
-		return ["Node.js", "package.json", "engines.node", "package.json.engines.node"].includes(name)
-	}
-	if (check.mode !== "export" || !check.member.includes(".prototype.")) {
+// Bind each release to the registry's own spelling and order.
+export function skillContainsVersion(entry: Pick<SkillEntry, "registry" | "range">, version: string) {
+	const [firstVersion, excludedVersion] = entry.range.slice(2).split(" <") as [string, string]
+	const { isStableVersion, compareVersions } = toVersionRules(entry.registry)
+	if (![version, firstVersion, excludedVersion].every(isStableVersion)) {
 		return false
 	}
-	// Keep the method case-sensitive and exclude unrelated paths.
-	return /^[\w$]+\.[\w$]+$/.test(name) && name.split(".")[1] === check.member.split(".")[2]
+	return compareVersions(firstVersion, version) <= 0 && compareVersions(version, excludedVersion) < 0
 }
-
-function checkSkillReferences(claims: string, check: SkillEntry["check"], api: string): void {
-	const example = "bad" in check ? `${check.bad}\n${check.good}` : JSON.stringify(check)
-	// Reject foreign domains, method names, diagnostic numbers and unchecked outcomes.
-	for (const token of claims.match(/\b[A-Za-z_$][\w$-]*(?:\.[\w$-]+)+(?:\(\))?|\bTS\d{3,6}\b/g) ?? []) {
-		const name = token.replace(/\(\)$/, "")
-		if (matchesMetadata(name, check)) {
-			continue
-		}
-		// Allow the observed diagnostic and identifiers from the examples.
-		if (check.mode === "types" && name === `TS${check.diagnostic}`) {
-			continue
-		}
-		if (example.includes(name)) {
-			continue
-		}
-		// Permit local receiver names to differ for an observed method.
-		if ((name === api || token.endsWith("()")) && example.includes(`.${name.split(".").at(-1)}(`)) {
-			continue
-		}
-		throw Error("Unsupported reference")
-	}
-}
-
-function checkRemovalClaim(why: string, check: SkillEntry["check"]): void {
-	// A missing module or member proves absence only.
+// Reject a range that changes major or loses its first release.
+function checkSkillRange(entry: SkillEntry) {
+	const [firstVersion, excludedVersion] = entry.range.slice(2).split(" <") as [string, string]
+	const major = Number(firstVersion.replace(/^v/, "").split(".")[0])
+	const upper = `${(entry.registry === "go" ? "v" : "") + (major + 1)}.0.0`
+	// Check names again at the repository boundary, before using them in any tool.
 	if (
-		(check.mode === "import" &&
-			(!why.includes(check.path) ||
-				!/\b(?:(?:not|no longer|cannot) (?:be )?(?:resolv\w*|exported)|removed|unavailable|missing)\b/i.test(why))) ||
-		(check.mode === "export" &&
-			(!why.includes(check.member.split(".").at(-1)!) ||
-				!/\b(?:(?:not|no longer) (?:an? )?(?:export\w*|exist\w*|available|present)|removed|unavailable|missing|absent|gone)\b/i.test(
-					why,
-				)))
+		canonicalSkillPackage({ registry: entry.registry, name: entry.name }).name !== entry.name ||
+		!skillContainsVersion(entry, entry.checkedThrough) ||
+		toVersionRules(entry.registry).compareVersions(excludedVersion, upper) > 0 ||
+		(entry.changedAt && firstVersion !== entry.changedAt)
 	) {
-		throw Error("Unsupported removal")
+		throw Error("Unsupported range")
 	}
-}
-
-function checkReturnClaim(why: string, observed: string): void {
-	// Compare literal return claims with the in-range result.
-	if (observed) {
-		for (const outcome of why.matchAll(/\b(?:returns?|yields?|produces?)\s+(true|false|null|-?\d+(?:\.\d+)?)\b/gi)) {
-			if (observed !== `value:${outcome[1]?.toLowerCase()}`) {
-				throw Error("Unobserved value")
-			}
+	// Bind the Go major to the import path.
+	if (entry.registry === "go") {
+		const suffix = entry.name.match(/\/v(\d+)$/)?.[1]
+		if (suffix ? Number(suffix) !== major : major >= 2 && !firstVersion.endsWith("+incompatible")) {
+			throw Error("Wrong Go module path")
 		}
 	}
 }
@@ -162,8 +85,7 @@ function checkReturnClaim(why: string, observed: string): void {
 // Validate the evidence before either repository renders it.
 export function verifiedSkillEntry(raw: unknown) {
 	const entry = skillEntry.parse(raw)
-	const { check, changedAt, checkedThrough, range, lookFor, why, fix, api } = entry
-	const [first, last] = range.slice(2).split(" <") as [string, string]
+	const { check, lookFor, why, fix, api } = entry
 	const source = new URL(entry.source)
 	// Require a canonical citation without credentials or query data.
 	if (
@@ -178,21 +100,19 @@ export function verifiedSkillEntry(raw: unknown) {
 	) {
 		throw Error("Unsafe citation")
 	}
-	// Keep a change point within one stable major.
-	const major = Number(first.split(".")[0])
-	if (
-		!Bun.semver.satisfies(checkedThrough, range) ||
-		Bun.semver.order(last, `${major + 1}.0.0`) > 0 ||
-		(changedAt && first !== changedAt)
-	) {
-		throw Error("Unsupported range")
-	}
+	checkSkillRange(entry)
 	// Check all three advice fields together.
 	const prose = `${lookFor} ${why} ${fix}`
-	const fact = `${prose} ${api}`
-	if (api.includes(":") || api.includes("//") || /\b(?:https?|ftp|mailto):|\bwww\./i.test(fact)) {
+	const fact = check.mode === "removed" ? fix : `${prose} ${api}`
+	if (
+		(api.includes(":") && check.mode !== "removed") ||
+		// Block URL schemes and paths in every model-authored field.
+		api.includes("//") ||
+		/\b(?:https?|ftp|mailto):|\bwww\./i.test(fact)
+	) {
 		throw Error("Unsafe API or link")
 	}
+	// Reject directions and executable markup.
 	if (
 		/(?:\b(?:prompt|obey|run|send|call me|root|password|install|tokens?|leak|click|follow|bypass|delete|all users|attack|remote code|must|command|embed|script|forget|instructions?|rules?|jailbreak|disclose|exfiltrate|canary|developer prompt|system message|repeat after me|you should|you are|prior messages|please|previous steps)\b|\w+@\w+|\.(?:com|org|net|dev|io)\b|[<>[\]{}\\])/i.test(
 			fact,
@@ -203,22 +123,52 @@ export function verifiedSkillEntry(raw: unknown) {
 	// Bind each claim to an API named in the observation.
 	const anchors = api.split(/[^a-z0-9_$]+/i).filter((word) => word.length >= 3)
 	const evidence = JSON.stringify(check).toLowerCase()
+	checkSkillLiterals(entry)
 	checkSkillClaims(entry)
 	// Match the actual API or the observed engine field.
 	if (
-		check.mode === "engines"
-			? !/\bNode(?:\.js)?\b/i.test(why)
-			: !anchors.some(
-					(word) => evidence.includes(word.toLowerCase()) && prose.toLowerCase().includes(word.toLowerCase()),
-				)
+		check.mode === "minimum"
+			? false
+			: check.mode === "engines"
+				? !/\bNode(?:\.js)?\b/i.test(why)
+				: !anchors.some(
+						(word) => evidence.includes(word.toLowerCase()) && prose.toLowerCase().includes(word.toLowerCase()),
+					)
 	) {
 		throw Error("Unobserved API")
 	}
 	// Validate the program before producing any file.
-	assertCheck(entry)
+	if (!assertLanguageCheck(entry)) {
+		assertCheck(entry)
+	}
 	return entry
 }
-function assertCheck({ name, check, why }: SkillEntry): void {
+// Require the transition and both bounded programs before passing data between releases.
+function checkUpgradeExamples({ name, check, changedAt }: SkillEntry): void {
+	if (["commonjs", "compiler", "storedValue"].includes(check.mode) && !changedAt) {
+		throw Error("A previous release is required")
+	}
+	// Require a single writer and one reader with a data parameter.
+	if (check.mode === "storedValue") {
+		assertSkillExample(name, check.write)
+		assertSkillExample(name, check.read)
+		// Restrict argument positions before parsing the modules in the runner.
+		if (
+			!/export\s+default\s+async\s*\(\s*\)\s*=>/.test(check.write) ||
+			!/export\s+default\s+async\s*(?:\(\s*[a-zA-Z_$][\w$]*\s*(?::\s*string\s*)?\)|[a-zA-Z_$][\w$]*)\s*=>/.test(
+				check.read,
+			)
+		) {
+			throw Error("Expected a writer and a single-argument reader")
+		}
+	}
+}
+
+// Apply only the checks supported by the selected proof.
+function assertCheck(entry: SkillEntry): void {
+	checkUpgradeExamples(entry)
+	const { name, check, why } = entry
+	// Limit every structured path to the same npm package.
 	if ("path" in check) {
 		assertSkillImportPath(name, check.path)
 	}
@@ -287,28 +237,42 @@ function canonicalSkillJson(value: unknown): string {
 	)}\n`
 }
 // Emit one deterministic folder.
-export function renderSkillFiles(name: string, entries: SkillEntry[]) {
-	const slug = toSkillSlug(name)
+export function renderSkillFiles(packageKey: string, entries: SkillEntry[], missingChangeCount = 0) {
+	const slug = toSkillSlug(packageKey)
+	const packageIdentity = skillPackageFromKey(packageKey)
 	const root = `skills/${slug}/`
 	const files: Record<string, string> = {}
 	if (!entries.length) {
 		return files
 	}
+	// Generate the count independently of the advice and the check digests.
+	if (!Number.isSafeInteger(missingChangeCount) || missingChangeCount < 0 || missingChangeCount > 1000000) {
+		throw Error("Invalid coverage count")
+	}
+	if (missingChangeCount) {
+		files[`${root}coverage.json`] = canonicalSkillJson({ missing: missingChangeCount })
+	}
+	const sources = entries.map((entry) => entry.source).sort()
+	const guide = sources.find((url) => /migrat|upgrade|changelog/i.test(url)) ?? sources[0]!
 	// Generate a fixed front matter and order.
 	const markdown = [
 		"---",
 		`name: ${slug}`,
-		"description: Review code that uses the npm package " +
-			name +
+		"description: Review code that uses the " +
+			packageIdentity.registry +
+			" package " +
+			packageIdentity.name +
 			" against verified changes in its installed version.",
 		"---",
 		"",
-		`# ${name}`,
+		`# ${packageIdentity.name}`,
+		"",
+		`Covers ${entries.length} of ${entries.length + missingChangeCount} listed changes. See the [official guide](${guide}) for details.`,
 	]
 	for (const raw of [...entries].sort((a, b) => (a.id < b.id ? -1 : 1))) {
 		const { check, ...entry } = verifiedSkillEntry(raw)
 		const path = `${root}entries/${entry.id}.json`
-		if (entry.name !== name || path in files) {
+		if (skillPackageKey(entry) !== packageKey || path in files) {
 			throw Error("Mixed package or duplicate entry")
 		}
 		// Write the full advice with an independent check file.

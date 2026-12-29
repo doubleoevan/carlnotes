@@ -1,5 +1,6 @@
 import { authClient } from "@carlnotes/client/authClient"
 import { isAdminRole, maxTopicFindingsOptions } from "@carlnotes/contracts/enums"
+import { skillLanguageOptions } from "@carlnotes/contracts/packageSkills"
 import type { TopicPodcast } from "@carlnotes/contracts/podcast"
 import { FULL_PODCAST_EPISODE_MINUTES, SHORT_PODCAST_EPISODE_MINUTES } from "@carlnotes/contracts/podcastEpisodes"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
@@ -168,19 +169,36 @@ export function EditTopicModal({
 				</div>
 
 				{fields.packageField && (
-					<div>
-						<FieldLabel htmlFor={`${titleInputId}-package`} isRequired={fields.packageField.required}>
-							Package
-						</FieldLabel>
-						<Input
-							id={`${titleInputId}-package`}
-							value={fields.packageField.name}
-							aria-required={fields.packageField.required}
-							autoCapitalize="none"
-							autoCorrect="off"
-							maxLength={214}
-							onChange={(event) => fields.packageField?.setName(event.target.value)}
-						/>
+					<div className="flex flex-wrap gap-3">
+						<div className="min-w-36 flex-1">
+							<FieldLabel htmlFor={`${titleInputId}-language`}>Language</FieldLabel>
+							<Select value={fields.packageField.registry} onValueChange={fields.packageField.setRegistry}>
+								<SelectTrigger className="w-full" id={`${titleInputId}-language`}>
+									<SelectValue />
+								</SelectTrigger>
+								<SelectContent>
+									{skillLanguageOptions.map((option) => (
+										<SelectItem key={option.value} value={option.value}>
+											{option.label}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
+						</div>
+						<div className="min-w-40 flex-1">
+							<FieldLabel htmlFor={`${titleInputId}-package`} isRequired={fields.packageField.required}>
+								Package
+							</FieldLabel>
+							<Input
+								id={`${titleInputId}-package`}
+								value={fields.packageField.name}
+								aria-required={fields.packageField.required}
+								autoCapitalize="none"
+								autoCorrect="off"
+								maxLength={240}
+								onChange={(event) => fields.packageField?.setName(event.target.value)}
+							/>
+						</div>
 					</div>
 				)}
 				{/* the topic prompt: pasting, dropping, or selecting a file here stages it as an attachment.

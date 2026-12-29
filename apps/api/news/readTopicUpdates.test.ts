@@ -30,6 +30,7 @@ function toNewsEventRow(newsEventRow: Partial<NewsEventRow>): Omit<NewsEventRow,
 		topicId: "topic-1",
 		topicName: "Home espresso",
 		topicInspectionKind: null,
+		topicPackageSkill: null,
 		// nobody did it, and it says nothing
 		actorUserId: null,
 		actorUsername: null,
@@ -283,4 +284,12 @@ test("the own group reads its Comments, reactions, and Topic Posts from candidat
 	)
 	expect(ownGroupText).toContain('"candidate_reactions"."comment_id" in (select "id" from "comments" "person_comments"')
 	expect(ownGroupText).toContain('"topic_posts"."id" in ((select "id" from "topic_posts" "candidate_topic_posts"')
+})
+
+test("a Skill update keeps the package on its thumbnail and leaves ordinary Topics unchanged", () => {
+	// Keep the same package identity as the Topic even when the episode has its own image.
+	const topicPackageSkill = { registry: "cargo" as const, name: "axum" }
+	const row = toNewsEventRow({ kind: "podcastEpisode", topicPackageSkill, podcastEpisodeId: "episode-1" })
+	expect(toNewsEvent(row).topicPackageSkill).toEqual(topicPackageSkill)
+	expect(toNewsEvent(toNewsEventRow({})).topicPackageSkill).toBeUndefined()
 })

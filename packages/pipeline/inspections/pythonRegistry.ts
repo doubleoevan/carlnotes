@@ -232,6 +232,8 @@ export function createPythonEvidenceReader(
 		// Inspect only named public metadata and version-specific notes. Keep the index on a partial outage.
 		const project = await readInfo(name, evidence)
 		const repositoryUrl = upstreamRepositoryUrl(project)
+		// Preserve only a documentation root named in this distribution's own metadata.
+		evidence.packageDocumentationUrl = projectDocumentation(project)
 		const selected = releaseVersions(evidence, versions, runtimes)
 		// Keep the existing bound on metadata requests.
 		for (const version of [...selected].slice(0, 12)) {
@@ -284,5 +286,19 @@ function applyReleaseInfo(info: ProjectInfo, version: string, evidence: PackageR
 			url: `${evidence.url}/${version}/`,
 			publishedAt: evidence.publishedAtByPackageVersion[version],
 		})
+	}
+}
+
+// Use the package's own documentation directory when PyPI links its changelog directly.
+function projectDocumentation(project?: ProjectInfo) {
+	const links = Object.entries(project?.project_urls ?? {})
+	const docs = links.find(([label]) => /^(?:documentation|docs)$/i.test(label))?.[1]
+	if (docs) {
+		return docs
+	}
+	// Restrict the fallback to the directory of an explicit changelog page.
+	const changelog = links.find(([label]) => /^changelog$/i.test(label))?.[1]
+	if (changelog && /^https:\/\/[a-zA-Z0-9.-]+\/[\w./-]*changelog\.html$/i.test(changelog)) {
+		return new URL(".", changelog).href
 	}
 }

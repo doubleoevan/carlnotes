@@ -2,7 +2,6 @@
 // with the play button over it, the seek bar split by chapter, the playback controls, and the captions, mute,
 // picture-in-picture, and fullscreen controls. a page shows it in a card, and the Video dialog in its own frame
 
-import { toInspectionBadgeLabel } from "@carlnotes/contracts/inspectionKinds"
 import type { PodcastEpisode } from "@carlnotes/contracts/podcast"
 import { toDotSeparatedText } from "@carlnotes/contracts/text"
 import { type ComponentType, type ReactNode, useState } from "react"
@@ -20,7 +19,7 @@ import {
 } from "../stores/podcastEpisodePlayerStore"
 import { PodcastEpisodeChapterStatus } from "./PodcastEpisodeChapterStatus"
 import type { PodcastEpisodeSeekBarProps } from "./PodcastEpisodeSeekBar"
-import type { TopicImageElements } from "./TopicImage"
+import { type TopicImageElements, toTopicMediaBadge } from "./TopicImage"
 import { useCanShowTopicVideo } from "./TopicVideoDialogProvider"
 
 // what the film's frame can do on its platform. a null control is hidden
@@ -34,7 +33,7 @@ export type TopicVideoControl = "captions" | "mute" | "pictureInPicture" | "full
 
 // the player layout uses each app's film element and its existing controls
 export type TopicVideoPlayerElements = {
-	InspectionBadge?: TopicImageElements["InspectionBadge"]
+	TopicMediaBadge?: TopicImageElements["TopicMediaBadge"]
 	Group: ComponentType<{ children: ReactNode; className?: string }>
 	// the page's card around the film player, a column with the player's own gap
 	Card: ComponentType<{ children: ReactNode }>
@@ -93,14 +92,14 @@ export function TopicVideoPlayer({
 	cardFooter,
 	elements,
 }: TopicVideoPlayerProps & { elements: TopicVideoPlayerElements }) {
-	const { Group, Card, Title, Text, Surface, SeekBar, Feedback, InspectionBadge } = elements
+	const { Group, Card, Title, Text, Surface, SeekBar, Feedback, TopicMediaBadge } = elements
 	// whether this podcast episode is loaded, whether it is loaded as the film, and the controls the frame supports
 	const player = usePodcastEpisodePlayer()
 	const canShow = useCanShowTopicVideo() && isPageFocused
 	const isLoaded = canShow && player.podcastEpisode?.id === podcastEpisode.id
 	const isTopicVideoLoaded = isLoaded && player.format === "video"
 	const isPlaying = isTopicVideoLoaded && player.isPlaying
-	const inspectionLabel = toInspectionBadgeLabel(podcastEpisode.inspectionKind)
+	const badge = toTopicMediaBadge(podcastEpisode)
 	const episodeLabel = toTopicVideoEpisodeLabel(podcastEpisode)
 	const [surfaceControls, setSurfaceControls] = useState(NO_SURFACE_CONTROLS)
 	const { shown: isCaptionsShown, toggle: toggleCaptions } = useTopicVideoCaptions()
@@ -126,9 +125,9 @@ export function TopicVideoPlayer({
 						isMuted={isMuted}
 						onSurfaceControls={setSurfaceControls}
 					/>
-					{/* Keep the inspection type at the top right, even when the chapter wraps below it. */}
+					{/* Keep the Topic kind at the top right, even when the chapter wraps below it. */}
 					<Group className="pointer-events-none absolute inset-x-2 top-2 flex flex-row-reverse flex-wrap items-start gap-1">
-						{inspectionLabel && InspectionBadge && <InspectionBadge label={inspectionLabel} isTopicVideo />}
+						{badge && TopicMediaBadge && <TopicMediaBadge {...badge} isTopicVideo />}
 						{isTopicVideoLoaded && <TopicVideoChapterStatusBadge podcastEpisode={podcastEpisode} Text={Text} />}
 					</Group>
 				</>

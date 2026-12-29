@@ -1,4 +1,4 @@
-import type { SkillEntry } from "@carlnotes/contracts/packageSkills"
+import type { SkillEntry, SkillEvidence } from "@carlnotes/contracts/packageSkills"
 import {
 	boolean,
 	doublePrecision,
@@ -17,6 +17,7 @@ import { topics } from "./topics"
 export const packageSkills = pgTable(
 	"package_skills",
 	{
+		// Encode the registry with skillPackageKey, retaining legacy npm identifiers.
 		name: text("name").primaryKey(),
 		slug: text("slug").notNull().unique(),
 		topicId: text("topic_id")
@@ -65,7 +66,7 @@ export const skillEntryRevisions = pgTable(
 	(table) => [index("skill_entry_history").on(table.entryId)],
 )
 
-// Deduplicate the backfill per Topic and package and live work per Scan.
+// Preserve versioned guide receipts when a Topic is removed. Deduplicate live work per Scan.
 export const skillExtractions = pgTable(
 	"skill_extractions",
 	{
@@ -73,9 +74,7 @@ export const skillExtractions = pgTable(
 		name: text("name")
 			.notNull()
 			.references(() => packageSkills.name),
-		topicId: text("topic_id")
-			.notNull()
-			.references(() => topics.id, { onDelete: "cascade" }),
+		topicId: text("topic_id").references(() => topics.id, { onDelete: "set null" }),
 		generation: integer("generation").notNull(),
 		scanId: text("scan_id").unique(),
 		budget: doublePrecision("budget").notNull(),
@@ -85,7 +84,10 @@ export const skillExtractions = pgTable(
 		doneAt: timestamp("done_at", { withTimezone: true }),
 		...timestamps(),
 	},
-	(table) => [index("skill_extraction_pending").on(table.doneAt, table.updatedAt)],
+	(table) => [
+		index("skill_extraction_pending").on(table.doneAt, table.updatedAt),
+		index("skill_extraction_assignment").on(table.name, table.topicId, table.generation),
+	],
 )
 
 // Keep unresolved holds through worker restarts.
@@ -96,7 +98,8 @@ export const skillExtractionCalls = pgTable(
 		extractionId: text("extraction_id")
 			.notNull()
 			.references(() => skillExtractions.id, { onDelete: "cascade" }),
-		source: jsonb("source").$type<{ name: string; url: string; text: string; version: string; versions: string[] }>(),
+		source: jsonb("source").$type<SkillEvidence>(),
+		incomplete: boolean("incomplete").default(false).notNull(),
 		hold: doublePrecision("hold").notNull(),
 		cost: doublePrecision("cost"),
 		...timestamps(),
@@ -137,7 +140,11 @@ export const skillCoverageLines = pgTable(
 		line: text("line").notNull(),
 		proposal: jsonb("proposal").$type<unknown>(),
 		digest: text("digest"),
-		state: text("state").$type<"validation" | "checking" | "repair" | "gap" | "proved">().notNull(),
+		state: text("state")
+			.$type<
+				"validation" | "checking" | "repair" | "gap" | "proved" | "disproved" | "refused" | "notTestable" | "superseded"
+			>()
+			.notNull(),
 		reason: text("reason"),
 		observations:
 			jsonb("observations").$type<{ version: string; bad: string; good: string | null; passed: boolean }[]>(),

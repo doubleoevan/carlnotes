@@ -347,4 +347,4 @@ Every feature change updates [telemetry coverage](apps/docs/telemetry-coverage.m
 
 ## Skill Topics
 
-Skill Topics use packages/pipeline/packageSkills for public evidence, extraction and publication. The worker image runs apps/worker/publishSkills.ts as the separate skills-publish job. The manual suite lives in evals/package-skills. Only the external repository runs examples.
+Skill Topics use packages/pipeline/packageSkills for public evidence, extraction and publication. The worker image runs apps/worker/publishSkills.ts as the separate skills-publish job. The manual suite lives in evals/package-skills. Its skillTrialWriter.ts records bounded reads and repairs. Its gradeRegistryGuides.ts scores registry guide pairs after verification. Only the external repository runs examples.

@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs"
-import { calibration, promptCoverage, promptfooSuites } from "./promptCoverage"
+import { calibration, manualSuites, promptCoverage, promptfooSuites } from "./promptCoverage"
 
 const pipeline = "packages/pipeline/"
 const chat = ["chat/chatPrompts.ts", "chat/chatMessages.ts", "chat/index.ts", "chat/search.ts"]
@@ -9,9 +9,18 @@ const inputs: Record<string, string[]> = {
 		"packages/contracts/packageSkills.ts",
 		"packages/models/skillEntryWriter.ts",
 		"packageSkills/proposeSkillEntries.ts",
+		"packageSkills/skillMigrationAdvice.ts",
 		"packageSkills/skillGuideSources.ts",
+		"packageSkills/skillGuideReads.ts",
+		"packageSkills/skillGuideSections.ts",
+		"packageSkills/skillWriterResponse.ts",
 		"packageSkills/renderSkillFiles.ts",
-		"packageSkills/npmSkillPackage.ts",
+		"packageSkills/skillAdviceChecks.ts",
+		"packageSkills/skillPackageReleases.ts",
+		"packageSkills/languageSkillChecks.ts",
+		"packageSkills/skillEvidenceRules.ts",
+		"inspections/packageVersions.ts",
+		"crates/source-reader/src/main.rs",
 	],
 	"suggested-replies": [
 		"chat/chatPrompts.ts",
@@ -122,6 +131,13 @@ function expand(patterns: string[]): string[] {
 	)
 }
 
+// Resolve manual writers with the same package and crate paths used for fingerprints.
+function declaredWriterFiles(name: string) {
+	return expand((inputs[name] ?? []).map((path) => (/^(packages|apps|crates)\//.test(path) ? path : pipeline + path)))
+}
+export function manualWriterFiles(name: string) {
+	return manualSuites.includes(name) ? declaredWriterFiles(name) : []
+}
 export function suiteInputs(name: string): { writer: string[]; checks: string[]; shared: string[] } {
 	// split writer code from cases and grading logic
 	const templates = Object.entries(promptCoverage)
@@ -130,7 +146,7 @@ export function suiteInputs(name: string): { writer: string[]; checks: string[];
 	const folder = `evals/${suiteDirectory(name)}`
 	const files = expand([`${folder}/*.ts`])
 	// Resolve the production writer independently of the case files.
-	const writer = expand((inputs[name] ?? []).map((path) => (/^(packages|apps)\//.test(path) ? path : pipeline + path)))
+	const writer = declaredWriterFiles(name)
 	const builders = files.filter((file) => file.endsWith("Providers.ts"))
 	const checks = files.filter((file) => !builders.includes(file))
 	if (name === "package-skills") {
@@ -253,7 +269,14 @@ export function fingerprints(name: string, writers: string[], grader: string): F
 
 function measurementPaths(path: string): boolean {
 	// Compare the resolved template lists instead of treating a registry edit as a new model.
-	if (["evals/evalFingerprint.ts", "evals/promptCoverage.ts", "packages/models/prompts/fetch.ts"].includes(path)) {
+	if (
+		[
+			"evals/evalFingerprint.ts",
+			"evals/promptCoverage.ts",
+			"packages/models/prompts/fetch.ts",
+			"packages/models/AGENTS.md",
+		].includes(path)
+	) {
 		return false
 	}
 	// exclude evidence, documentation, owner review and independent release gates
@@ -299,9 +322,18 @@ function transferredOwners(previous: typeof promptCoverage): Set<string> {
 	return chosen
 }
 
+function unknownWriter(path: string, manual: Set<string>) {
+	return (
+		!manual.has(path) &&
+		/^(evals\/|packages\/models\/|apps\/api\/tool\/|litellm-config.yaml|infra\/litellm\/|packages\/pipeline\/(chat\/|topicPosts\/|podcast\/|review\/|ingest\/search|suggest|attach|updatesRecap|.*[Dd]ashboard))/.test(
+			path,
+		)
+	)
+}
 export function selectSuites(changes: string[], previous = promptCoverage): string[] {
 	const paths = promptfooSuites.map((name) => ({ name, ...suiteInputs(name) }))
 	const chosen = transferredOwners(previous)
+	const manual = new Set(manualSuites.flatMap(manualWriterFiles))
 	// map each touched input to the suites it exercises
 	for (const path of changes.filter(measurementPaths)) {
 		// compare every writer before reusing evidence after dependency edits
@@ -321,12 +353,8 @@ export function selectSuites(changes: string[], previous = promptCoverage): stri
 			}
 			continue
 		}
-		// surface an unrecognized builder rather than silently skipping it
-		if (
-			/^(evals\/|packages\/models\/|apps\/api\/tool\/|litellm-config.yaml|infra\/litellm\/|packages\/pipeline\/(chat\/|topicPosts\/|podcast\/|review\/|ingest\/search|suggest|attach|updatesRecap|.*[Dd]ashboard))/.test(
-				path,
-			)
-		) {
+		// Surface unknown builders after routing known manual writers and shared inputs.
+		if (unknownWriter(path, manual)) {
 			return promptfooSuites
 		}
 	}

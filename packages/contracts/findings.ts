@@ -1,6 +1,7 @@
 // the topic finding contract: the review about one resource under a topic, with the user's consumed and bookmarked states
 import { z } from "zod"
 import { ratings, resourceKinds, visibilities } from "./enums"
+import { packageSkill } from "./packageSkills"
 import { profileIdentity } from "./profiles"
 import { reactionSummary } from "./social"
 import { displayEnum } from "./tolerantReads"
@@ -59,6 +60,7 @@ export type TagMatchMode = (typeof TAG_MATCH_MODES)[number]
 // a finding row's topic: its name and prompt, which the finding's note copies, its visibility, and whether the caller
 // may rate and bookmark its findings
 export const findingSearchTopic = z.object({
+	packageSkill: packageSkill.nullable().optional(),
 	image: topicImageUrls.nullable().optional(),
 	id: z.string(),
 	name: z.string(),

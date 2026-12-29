@@ -2,6 +2,7 @@ import type { SkillEntry } from "@carlnotes/contracts/packageSkills"
 import { toTopicPath } from "@carlnotes/contracts/seo"
 import { type DbTransaction, db } from "@carlnotes/db"
 import { runWithJobLease } from "@carlnotes/db/jobLease"
+import { loadMissingSkillChangeCount } from "@carlnotes/db/packageSkills"
 import { packageSkills, skillEntries, skillEntryRevisions, skillPublications } from "@carlnotes/db/schema/packageSkills"
 import { topics } from "@carlnotes/db/schema/topics"
 import { clearVisitorTopicCaches } from "@carlnotes/db/topicFeedCaches"
@@ -10,10 +11,11 @@ import { authorizeSkills, PublicationWait, skillPublisherConfigured } from "@car
 import { and, eq, isNull, lte, or, sql } from "drizzle-orm"
 import { notifyIndexNow } from "../indexNow"
 import { repairWaitingSkillChecks } from "./extractSkillEntries"
-import { readSkillPackage } from "./npmSkillPackage"
 import { publishSkillFolder } from "./publishSkillFolder"
 import { skillDigest } from "./renderSkillFiles"
+import { discoverSkillGuides, isSkillGuideCurrent } from "./skillGuideDiscovery"
 import { skillSourceLocation, stablePackageVersions } from "./skillGuideSources"
+import { readSkillPackage } from "./skillPackageReleases"
 import { applySkillCheckResult, recheckSkillRange, reviseSkillRange } from "./skillReleaseChecks"
 
 type SkillPublication = typeof skillPublications.$inferSelect
@@ -38,7 +40,7 @@ async function syncSkillFolder(
 	settings: unknown,
 ) {
 	const { name } = job
-	const { pins, entries } = await planSkillRechecks(name, assignment)
+	const { pins, entries } = await planSkillRechecks(name, assignment, signal)
 	// End a run without any authentication when this folder has never been proposed.
 	if (!entries.length && !job.confirmed && !job.pullRequest && !job.blocker) {
 		await db
@@ -54,17 +56,27 @@ async function syncSkillFolder(
 	}
 	// Capture the exact desired revisions before calling GitHub.
 	const snapshot = await desiredSkillEntries(name)
+	const missingChangeCount = await loadMissingSkillChangeCount(name)
 	// Compare the release plan with every live desired digest.
 	if (assignment.topicId && !sameSkillRevisions(entries, snapshot)) {
 		throw new PublicationWait("Entry changed during release check")
 	}
 	const beforeWrite = async (move?: { from: string | null; to: string }) => {
 		signal.throwIfAborted()
-		const [current] = await db.select().from(packageSkills).where(eq(packageSkills.name, name))
+		const [current] = await db
+			.select({
+				topicId: packageSkills.topicId,
+				generation: packageSkills.generation,
+				cursor: skillPublications.updatedAt,
+			})
+			.from(packageSkills)
+			.innerJoin(skillPublications, eq(skillPublications.name, packageSkills.name))
+			.where(eq(packageSkills.name, name))
 		// Reject retirement or reassignment during a run.
 		if (
 			current?.generation !== assignment.generation ||
 			current.topicId !== assignment.topicId ||
+			current.cursor.getTime() !== job.updatedAt.getTime() ||
 			skillDigest(await desiredSkillEntries(name)) !== skillDigest(snapshot)
 		) {
 			throw new PublicationWait("Package changed during publication")
@@ -79,12 +91,17 @@ async function syncSkillFolder(
 	const result = await publishSkillFolder(access, {
 		name,
 		entries,
+		missingChangeCount,
 		previousHead: job.head,
 		confirmed: job.confirmed,
 		invalidate: () => invalidateSkillFolder(job, assignment),
 		beforeWrite,
 	})
 	await beforeWrite()
+	// Reconcile once more before confirmation, including a concurrent coverage update.
+	if ((await loadMissingSkillChangeCount(name)) !== missingChangeCount) {
+		throw new PublicationWait("Coverage changed during publication")
+	}
 	// Swap the confirmed projection and the reconciliation cursor atomically.
 	const changed = await db.transaction(async (tx) => {
 		await lockSkillPublication(tx, job, assignment)
@@ -216,17 +233,24 @@ function sameSkillRevisions(entries: SkillEntry[], snapshot: Awaited<ReturnType<
 	)
 }
 
-async function planSkillRechecks(name: string, assignment: SkillAssignment) {
+async function planSkillRechecks(name: string, assignment: SkillAssignment, signal: AbortSignal) {
 	const rows = assignment.topicId ? await desiredSkillEntries(name) : []
-	const meta = rows.length ? await readSkillPackage(name) : null
-	const pins = meta ? stablePackageVersions(meta) : []
+	const packageMetadata = rows.length ? await readSkillPackage(name, signal) : null
+	// Refresh repository identity once for all pinned documents in this package.
+	if (
+		packageMetadata &&
+		rows.some(({ revision }) => !revision.failure && !skillSourceLocation(packageMetadata, revision.entry.source))
+	) {
+		await discoverSkillGuides(packageMetadata, [], signal)
+	}
+	const pins = packageMetadata ? stablePackageVersions(packageMetadata) : []
 	const entries: SkillEntry[] = []
 	// Skip failed proposals on the next head.
 	for (const { row, revision } of rows) {
 		if (revision.failure) {
 			continue
 		}
-		if (!meta || !skillSourceLocation(meta, revision.entry.source)) {
+		if (!packageMetadata || !isSkillGuideCurrent(packageMetadata, revision.entry.source)) {
 			throw new PublicationWait("Review the package source after registry changes")
 		}
 		// Propose a changed endpoint without asking a model.
@@ -238,7 +262,7 @@ async function planSkillRechecks(name: string, assignment: SkillAssignment) {
 					throw new PublicationWait("Entry changed during release check")
 				}
 				// Save the new endpoint under the entry lock.
-				await reviseSkillRange(tx, next, revision.evidence)
+				await reviseSkillRange(tx, next, revision.evidence, revision.digest)
 			})
 		}
 		entries.push(next ?? revision.entry)

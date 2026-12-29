@@ -8,7 +8,7 @@ import { REQUEST_FAILED_TEXT } from "@carlnotes/core/lib/sessionCopy"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { NOTE_TEXT_CLASS } from "@carlnotes/nightshift/noteText"
 import { router } from "expo-router"
-import { Package } from "lucide-react-native"
+import { CpuAi } from "lucide-react-native"
 import { type ComponentProps, useState } from "react"
 import { View } from "react-native"
 import { CoffeeCup } from "@/components/branding/CoffeeCup"
@@ -165,7 +165,7 @@ const TOPIC_EDITOR_CHOICE_ELEMENTS: TopicEditorChoiceElements = {
 				}
 				options={[
 					{ value: "inspection", label, icon: <Icon as={InspectionIcon} className="size-4" /> },
-					{ value: "skill", label: skillLabel, icon: Package },
+					{ value: "skill", label: skillLabel, icon: CpuAi },
 				]}
 				onChange={(value) => (value === "skill" ? onSkill() : onPress())}
 			/>

@@ -36,6 +36,7 @@ export function PodcastEpisodeHeader({ podcastEpisodePage, isSignedIn, onEditIma
 		<header className={PLAIN_TOPIC_HEADER_GRID_CLASS}>
 			<TopicHeaderImage
 				inspectionKind={topic.inspectionKind}
+				packageSkill={topic.packageSkill}
 				image={podcastEpisode.image}
 				name={podcastEpisode.title ?? topic.name}
 				editLabel={EDIT_IMAGE_DIALOG_TITLES.podcastEpisode}

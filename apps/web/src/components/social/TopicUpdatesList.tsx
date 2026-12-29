@@ -162,7 +162,15 @@ export function NewsEventRow({
 // thumbnail, which opens what the title opens, or its kind's icon
 function NewsEventImage({ newsEvent }: { newsEvent: NewsEvent }) {
 	if (newsEvent.image) {
-		return <TopicImageLink image={newsEvent.image} size="thumbnail" name={newsEvent.topicName} path={newsEvent.path} />
+		return (
+			<TopicImageLink
+				packageSkill={newsEvent.topicPackageSkill}
+				image={newsEvent.image}
+				size="thumbnail"
+				name={newsEvent.topicName}
+				path={newsEvent.path}
+			/>
+		)
 	}
 	const NewsEventIcon = NEWS_EVENT_ICONS[newsEvent.kind]
 	return <NewsEventIcon className="size-[18px] shrink-0" aria-hidden />

@@ -102,6 +102,7 @@ async function readFindingRows(
 		topic: {
 			...toFindingSearchTopic(findingRow.topic, findingPermissionsByTopicId),
 			image: toTopicImageUrlsOrNull(findingRow.topic.id, findingRow.topic.imageHash),
+			...(findingRow.topic.packageSkill ? { packageSkill: findingRow.topic.packageSkill } : {}),
 		},
 	}))
 }
@@ -180,6 +181,7 @@ function toFindingQuery({
 				visibility: topics.visibility,
 				teamId: topics.teamId,
 				imageHash: topics.imageHash,
+				packageSkill: topics.packageSkill,
 			},
 			keptAt: findings.createdAt,
 		})

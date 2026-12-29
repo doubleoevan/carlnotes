@@ -3,23 +3,42 @@ import type { DbTransaction } from "@carlnotes/db"
 import { skillCoverageLines, skillEntries, skillEntryRevisions } from "@carlnotes/db/schema/packageSkills"
 import { PublicationWait } from "@carlnotes/server/skillGithub"
 import { and, eq, isNull, sql } from "drizzle-orm"
+import { toVersionRules } from "../inspections/packageVersions"
 import type { publishSkillFolder } from "./publishSkillFolder"
-import { skillDigest } from "./renderSkillFiles"
+import { skillContainsVersion, skillDigest } from "./renderSkillFiles"
 
 type SkillPublicationResult = Awaited<ReturnType<typeof publishSkillFolder>>
 
 /** Compare an in-range release against the last proof without a model call. */
 export function recheckSkillRange(entry: SkillEntry, pins: string[], failedAt?: string): SkillEntry | null {
 	const range = failedAt ? `${entry.range.split(" <")[0]} <${failedAt}` : entry.range
-	const latest = pins.filter((pin) => Bun.semver.satisfies(pin, range)).at(-1)
-	if (!latest || (!failedAt && Bun.semver.order(latest, entry.checkedThrough) <= 0)) {
+	const { compareVersions } = toVersionRules(entry.registry)
+	const latest = pins
+		.filter((pin) => skillContainsVersion({ ...entry, range }, pin))
+		.sort(compareVersions)
+		.at(-1)
+	// Skip a range with no new stable endpoint.
+	if (!latest || (!failedAt && compareVersions(latest, entry.checkedThrough) <= 0)) {
 		return null
 	}
 	return { ...entry, range, checkedThrough: latest }
 }
 
-export async function reviseSkillRange(tx: DbTransaction, entry: SkillEntry, evidence: string) {
+export async function reviseSkillRange(
+	tx: DbTransaction,
+	entry: SkillEntry,
+	evidence: string,
+	previousDigest?: string,
+) {
 	const digest = skillDigest(entry)
+	// Keep the line tied to the pending proof when a newer patch appears.
+	if (previousDigest) {
+		await tx
+			.update(skillCoverageLines)
+			.set({ digest })
+			.where(and(eq(skillCoverageLines.digest, previousDigest), eq(skillCoverageLines.state, "checking")))
+	}
+	// Move the desired revision in the same transaction.
 	await tx.insert(skillEntryRevisions).values({ digest, entry, entryId: entry.id, evidence }).onConflictDoNothing()
 	await tx
 		.update(skillEntries)
@@ -57,8 +76,8 @@ async function recordSkillCheck(tx: DbTransaction, outcome: SkillCheckResult) {
 				outcome.status === "passed"
 					? "proved"
 					: outcome.observations
-						? sql`case when ${skillCoverageLines.checkUsed} then 'gap' else 'repair' end`
-						: "gap",
+						? sql`case when ${skillCoverageLines.checkUsed} then 'disproved' else 'repair' end`
+						: "disproved",
 			observations: outcome.observations ?? null,
 			reason: outcome.status === "failed" ? `Check failed at ${outcome.at}` : null,
 		})
@@ -79,7 +98,6 @@ export async function applySkillCheckResult(
 	if (!entry || entry.retiredAt || entry.desired !== outcome.digest) {
 		throw new PublicationWait("Revision changed during verification")
 	}
-	await recordSkillCheck(tx, outcome)
 	// Exclude failed candidates from the next head, preserving their evidence.
 	const where = eq(skillEntryRevisions.digest, outcome.digest)
 	if (outcome.status === "failed") {
@@ -89,21 +107,25 @@ export async function applySkillCheckResult(
 			.where(where)
 			.returning()
 		// Keep a valid predecessor in the next proposal.
-		if (!failed || !entry.published || (await retainPublishedSkillEntry(tx, entry, failed.entry))) {
+		if (!failed || (await retainPublishedSkillEntry(tx, entry, failed.entry))) {
+			await recordSkillCheck(tx, outcome)
 			return
 		}
-		// Preserve only the supported part of the old range.
+		// Retry a shorter range even when the restoration predates the very first publication.
 		const prefix =
-			outcome.at && failed.entry.changedAt !== outcome.at && Bun.semver.satisfies(outcome.at, failed.entry.range)
+			outcome.at && failed.entry.changedAt !== outcome.at && skillContainsVersion(failed.entry, outcome.at)
 				? recheckSkillRange(failed.entry, pins, outcome.at)
 				: null
 		// Suppress a disproved release while its shortened range is checked.
 		if (prefix) {
-			await tx.update(skillEntries).set({ published: null }).where(eq(skillEntries.id, entry.id))
-			await reviseSkillRange(tx, prefix, failed.evidence)
+			await reviseSkillRange(tx, prefix, failed.evidence, outcome.digest)
+			return
 		}
+		// Request a model repair only when the release boundary itself failed.
+		await recordSkillCheck(tx, outcome)
 		return
 	}
+	await recordSkillCheck(tx, outcome)
 	// A successful PR alone never advances the reader pointer.
 	if (!result.confirmed || !result.checks) {
 		return

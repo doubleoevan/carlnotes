@@ -12,7 +12,13 @@ test("reject shared databases and missing prices before work", () => {
 	expect(() => requireDisposableDatabase("postgres://postgres/carlnotes_smoke", "example.org:1/v1")).toThrow()
 	requireDisposableDatabase("postgres://postgres/carlnotes_smoke", "127.0.0.1:15487/v1")
 	expect(() => maximumCost(undefined, "{}")).toThrow()
-	expect(() => shipLimitDollars("61")).toThrow()
+	// allow an approved increase while preserving the ceiling
+	expect(shipLimitDollars("61")).toBe(61)
+	expect(shipLimitDollars("100")).toBe(100)
+	expect(shipLimitDollars("200")).toBe(200)
+	for (const bad of ["0", "-1", "200.01", "Infinity", "NaN"]) {
+		expect(() => shipLimitDollars(bad)).toThrow()
+	}
 	expect(shipLimitDollars("15")).toBe(15)
 })
 

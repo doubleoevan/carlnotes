@@ -3,6 +3,7 @@ import {
 	compareInputs,
 	eligibleResult,
 	fingerprints,
+	manualWriterFiles,
 	modelLibraries,
 	previousCoverage,
 	selectSuites,
@@ -114,4 +115,16 @@ test("select both owners on a transfer and leave unrelated suites current", () =
 	// Adding a manual suite changes only its own prompt inputs.
 	const { "extract-skill-entries": _added, ...unchanged } = promptCoverage
 	expect(selectSuites(["evals/promptCoverage.ts"], unchanged)).toEqual([])
+})
+
+test("route the Skill writer to its manual gate while retaining shared and unregistered checks", () => {
+	const writer = "packages/models/skillEntryWriter.ts"
+	expect(manualWriterFiles("package-skills")).toContain(writer)
+	expect(suiteInputs("package-skills").writer).toContain("crates/source-reader/src/main.rs")
+	expect(selectSuites([writer])).toEqual([])
+	expect(selectSuites(["packages/models/AGENTS.md"])).toEqual([])
+	// Adding a manual file cannot hide a promptfoo change.
+	expect(selectSuites([writer, "packages/models/prompts/chat-team.md"])).toEqual(["grader-calibration", "team-chat"])
+	expect(selectSuites([writer, "packages/models/unregistered.ts"])).toContain("topic-chat-tools")
+	expect(selectSuites(["evals/evalSpend.ts"])).toContain("grader-calibration")
 })

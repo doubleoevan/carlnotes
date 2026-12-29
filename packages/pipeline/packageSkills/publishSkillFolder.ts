@@ -25,6 +25,7 @@ type GitTree = Record<string, string>
 type SkillPublishTarget = {
 	name: string
 	entries: SkillEntry[]
+	missingChangeCount?: number
 	previousHead: string | null
 	confirmed?: string | null
 	invalidate?: () => Promise<void>
@@ -56,7 +57,7 @@ export function diffSkillFolder(current: GitTree, files: SkillFolderFiles, slug:
 		// Restrict additions and deletions to canonical package paths.
 		if (
 			!path.startsWith(`skills/${slug}/`) ||
-			!/^(?:SKILL\.md|(?:checks|entries)\/[a-z0-9-]{1,64}\.json)$/.test(relative)
+			!/^(?:SKILL\.md|coverage\.json|(?:checks|entries)\/[a-z0-9-]{1,64}\.json)$/.test(relative)
 		) {
 			throw Error("Foreign path")
 		}
@@ -159,11 +160,19 @@ export async function enableSkillAutoMerge(access: SkillAccess, pr: SkillPullReq
 
 export async function publishSkillFolder(
 	access: SkillAccess,
-	{ name, entries, previousHead, beforeWrite, confirmed, invalidate }: SkillPublishTarget,
+	{
+		name: packageKey,
+		entries,
+		missingChangeCount,
+		previousHead,
+		beforeWrite,
+		confirmed,
+		invalidate,
+	}: SkillPublishTarget,
 ) {
-	const branch = skillBranchFor(name)
-	const slug = toSkillSlug(name)
-	const files = renderSkillFiles(name, entries)
+	const branch = skillBranchFor(packageKey)
+	const slug = toSkillSlug(packageKey)
+	const files = renderSkillFiles(packageKey, entries, missingChangeCount)
 	const base = await skillBranchHead(access, "main")
 	if (!base) {
 		throw new PublicationWait("Push the trusted bootstrap to main first")
@@ -209,7 +218,7 @@ export async function publishSkillFolder(
 		slug,
 		files,
 		defaultFiles,
-		name,
+		name: packageKey,
 		entries,
 		beforeWrite,
 	})

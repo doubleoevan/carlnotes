@@ -4,6 +4,7 @@ import {
 	eligibleResult,
 	type Fingerprints,
 	fingerprints,
+	manualWriterFiles,
 	previousCoverage,
 	selectSuites,
 } from "./evalFingerprint"
@@ -160,9 +161,10 @@ function changedPaths(): { paths: string[]; previous: typeof promptCoverage } {
 function reportManual(paths: string[]): void {
 	// route portfolio measurements and Inspection release evidence without invoking them
 	for (const name of manualSuites) {
+		const writers = manualWriterFiles(name)
 		if (
 			paths.some((path) => {
-				if (path.startsWith(`evals/${name}/`)) {
+				if (writers.includes(path) || path.startsWith(`evals/${name}/`)) {
 					return true
 				}
 				// recognize a manual suite by the prompt it covers

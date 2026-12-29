@@ -32,11 +32,17 @@ export function TopicCard({
 	const reactions = topic.reactionCount > 0 ? <Reactions count={topic.reactionCount} /> : null
 	return (
 		<Card path={topic.path} label={`Open ${title}`} className={cardClasses.root} onOpen={onOpen}>
-			<Image inspectionKind={topic.inspectionKind} priority={priority} image={topic.image} name={topic.name} />
+			<Image
+				packageSkill={topic.packageSkill}
+				inspectionKind={topic.inspectionKind}
+				priority={priority}
+				image={topic.image}
+				name={topic.name}
+			/>
 			<Row className={cardClasses.body}>
 				<Row className="gap-1">
 					<Name path={topic.path} label={`Open ${title}`} onOpen={onOpen}>
-						{title}
+						{topic.name}
 					</Name>
 					{/* the byline, with the reaction count at its right for a topic with no tag */}
 					<Row className="flex-row items-center gap-2">

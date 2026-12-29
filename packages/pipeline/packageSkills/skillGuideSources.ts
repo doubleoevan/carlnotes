@@ -1,14 +1,22 @@
+import type { SkillEvidence } from "@carlnotes/contracts/packageSkills"
 import { fetchPublicUrl, readBoundedBody } from "@carlnotes/server/publicFetch"
-import type { SkillPackage } from "./npmSkillPackage"
+import { toVersionRules } from "../inspections/packageVersions"
+import { releaseGuideSections } from "./skillGuideSections"
+import type { SkillPackageMetadata } from "./skillPackageReleases"
 
-export type SkillEvidence = { name: string; url: string; text: string; version: string; versions: string[] }
+export type { SkillEvidence } from "@carlnotes/contracts/packageSkills"
 
-export function stablePackageVersions(meta: SkillPackage) {
-	return Object.entries(meta.versions)
+export function stablePackageVersions(packageMetadata: SkillPackageMetadata) {
+	if (packageMetadata.registry && packageMetadata.registry !== "npm") {
+		const { isStableVersion, compareVersions } = toVersionRules(packageMetadata.registry)
+		return Object.keys(packageMetadata.versions).filter(isStableVersion).sort(compareVersions)
+	}
+	// Require the npm integrity record before checking a tarball.
+	return Object.entries(packageMetadata.versions)
 		.filter(
 			([v, release]) =>
 				/^\d+\.\d+\.\d+$/.test(v) &&
-				release.name === meta.name &&
+				release.name === packageMetadata.name &&
 				release.version === v &&
 				release.dist?.integrity?.startsWith("sha512-"),
 		)
@@ -17,8 +25,8 @@ export function stablePackageVersions(meta: SkillPackage) {
 }
 
 // Bind a monorepo to its package's own directory.
-function packageRepository(meta: SkillPackage) {
-	const spec = meta.repository
+export function packageRepository(packageMetadata: SkillPackageMetadata) {
+	const spec = packageMetadata.repository
 	const raw = typeof spec === "string" ? spec : spec?.url
 	const dir = typeof spec === "object" ? spec.directory : ""
 	const match = raw?.match(
@@ -31,7 +39,7 @@ function packageRepository(meta: SkillPackage) {
 	return { root: `https://github.com/${match[1]}`, prefix: dir ? `${dir}/` : "" }
 }
 
-function canonicalSourceUrl(raw: string) {
+export function canonicalSourceUrl(raw: string) {
 	if (/[%?#\\]|\.{2}|[^\x21-~]/.test(raw)) {
 		return
 	}
@@ -48,38 +56,53 @@ function canonicalSourceUrl(raw: string) {
 }
 
 /** Resolve a release path without accepting siblings on the same host. */
-export function skillSourceLocation(meta: SkillPackage, raw: string) {
+export function skillSourceLocation(packageMetadata: SkillPackageMetadata, raw: string) {
 	const url = canonicalSourceUrl(raw)
 	if (!url) {
 		return
 	}
 	// Normalize the registered publisher roots.
-	const repo = packageRepository(meta)
-	const home = meta.homepage && canonicalSourceUrl(meta.homepage.replace(/\/?$/, "/"))
-	const pins = stablePackageVersions(meta)
-	const latest = meta["dist-tags"].latest
-	if (!latest || !pins.includes(latest)) {
+	const repo = packageRepository(packageMetadata)
+	const home = packageMetadata.homepage && canonicalSourceUrl(packageMetadata.homepage.replace(/\/?$/, "/"))
+	const stableVersions = stablePackageVersions(packageMetadata)
+	const latest = packageMetadata["dist-tags"].latest
+	if (!latest || !stableVersions.includes(latest)) {
 		return
+	}
+	// Accept only a pinned document already resolved by the release reader.
+	const guide = packageMetadata.guides?.get(raw)
+	if (guide && stableVersions.includes(guide.version)) {
+		return { url: raw, read: raw, version: guide.version }
+	}
+	// Prefer links verified by the ecosystem reader, including links to version-specific notes.
+	const release = packageMetadata.notes?.find((note) => note.url === raw && stableVersions.includes(note.version))
+	if (release) {
+		return { url: raw, read: raw, version: release.version }
 	}
 	// Bound documentation to the registered prefix and migration pages.
 	if (home && home.hostname !== "github.com" && url.href.startsWith(home.href) && isGuidePath(url)) {
 		return { url: raw, read: raw, version: latest }
 	}
 	// Accept only this exact npm record.
-	if (url.host === "registry.npmjs.org" && url.pathname === `/${meta.name}`) {
+	if (
+		(!packageMetadata.registry || packageMetadata.registry === "npm") &&
+		url.host === "registry.npmjs.org" &&
+		url.pathname === `/${packageMetadata.name}`
+	) {
 		return { url: raw, read: raw, version: latest }
 	}
-	if (!repo || !raw.startsWith(`${repo.root}/`)) {
+	// Reject paths outside the verified package root.
+	if ((packageMetadata.registry && packageMetadata.registry !== "npm") || !repo || !raw.startsWith(`${repo.root}/`)) {
 		return
 	}
-	return skillRepositorySource(meta, raw, repo, pins, latest)
+	return skillRepositorySource(packageMetadata, raw, repo, stableVersions, latest)
 }
 
 function skillRepositorySource(
-	meta: SkillPackage,
+	packageMetadata: SkillPackageMetadata,
 	raw: string,
 	repo: { root: string; prefix: string },
-	pins: string[],
+	stableVersions: string[],
 	latest: string,
 ) {
 	const tail = raw.slice(repo.root.length + 1)
@@ -87,10 +110,10 @@ function skillRepositorySource(
 		return { url: raw, read: raw, version: latest, advisory: true }
 	}
 	// Resolve a public release or immutable file at this package's exact git head.
-	for (const pin of pins.toReversed()) {
-		const sha = meta.versions[pin]?.gitHead
-		if (!repo.prefix && [`releases/tag/v${pin}`, `releases/tag/${pin}`].includes(tail)) {
-			return { url: raw, read: raw, version: pin }
+	for (const version of stableVersions.toReversed()) {
+		const sha = packageMetadata.versions[version]?.gitHead
+		if (!repo.prefix && [`releases/tag/v${version.replace(/^v/, "")}`, `releases/tag/${version}`].includes(tail)) {
+			return { url: raw, read: raw, version: version }
 		}
 		if (!sha || !/^[a-f\d]{40}$/.test(sha)) {
 			continue
@@ -106,15 +129,15 @@ function skillRepositorySource(
 		// Read immutable repository bytes from the raw content origin.
 		return {
 			url: raw,
-			version: pin,
+			version: version,
 			read: raw.replace("github.com", "raw.githubusercontent.com").replace("/blob/", "/"),
 		}
 	}
 }
 
 // Select only links within the registry's documentation prefix, even when the page names a different base.
-export function linkedSkillGuides(meta: SkillPackage, html: string) {
-	const home = meta.homepage && canonicalSourceUrl(meta.homepage.replace(/\/?$/, "/"))
+export function linkedSkillGuides(packageMetadata: SkillPackageMetadata, html: string, base?: URL) {
+	const home = packageMetadata.homepage && canonicalSourceUrl(packageMetadata.homepage.replace(/\/?$/, "/"))
 	if (!home || home.hostname === "github.com") {
 		return []
 	}
@@ -122,11 +145,11 @@ export function linkedSkillGuides(meta: SkillPackage, html: string) {
 	const anchors = html.matchAll(/<a\s[^>]*?\bhref=["']([^"'<>]+)["']/gi)
 	// Keep discovery bounded even on a long reference site.
 	for (const [_, href] of anchors) {
-		if (!href || href.length > 600 || !URL.canParse(href, home)) {
+		if (!href || href.length > 600 || !URL.canParse(href, base ?? home)) {
 			continue
 		}
 		// Remove fragment identifiers before comparing canonical paths.
-		const link = new URL(href, home)
+		const link = new URL(href, base ?? home)
 		link.hash = ""
 		if (!link.href.startsWith(home.href) || !isGuidePath(link)) {
 			continue
@@ -141,45 +164,27 @@ export function linkedSkillGuides(meta: SkillPackage, html: string) {
 }
 
 function isGuidePath(url: URL) {
-	return /\/(?:migration|migrating|changelog|upgrad(?:e|ing)|releases?|advisories)(?:[./-]|$)/i.test(url.pathname)
-}
-
-// Inspect only the registered documentation home and do not follow redirects.
-export async function discoverSkillGuides(meta: SkillPackage, downloaded: string[], signal: AbortSignal) {
-	const fallback = packageGuideUrls(meta, downloaded)
-	const home = meta.homepage && canonicalSourceUrl(meta.homepage.replace(/\/?$/, "/"))
-	if (!home || home.hostname === "github.com") {
-		return fallback
-	}
-	try {
-		const response = await fetchPublicUrl(home.href, {
-			redirect: "manual",
-			signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]),
-		})
-		if (!response.ok) {
-			return fallback
-		}
-		// Parse only the bounded public HTML response.
-		const page = await readBoundedBody({ response, label: "package documentation", maxBytes: 1000000 })
-		return [...new Set([...linkedSkillGuides(meta, page), ...fallback])]
-	} catch {
-		signal.throwIfAborted()
-		return fallback
-	}
-}
-
-export function packageGuideUrls(meta: SkillPackage, downloaded: string[] = []) {
-	const repo = packageRepository(meta)
-	const pins = stablePackageVersions(meta)
-	const majors = new Set(
-		[...Object.values(meta["dist-tags"]), ...downloaded]
-			.filter((pin) => pins.includes(pin))
-			.map((pin) => pin.split(".")[0]),
+	return /\/(?:migration|migrating|migrate|changelog|upgrad(?:e|ing)|releases?|advisories)(?:[./-]|$)/i.test(
+		url.pathname,
 	)
-	const urls: string[] = []
+}
+
+export function packageGuideUrls(packageMetadata: SkillPackageMetadata, downloaded: string[] = []) {
+	const repo = packageRepository(packageMetadata)
+	const stableVersions = stablePackageVersions(packageMetadata)
+	const majors = new Set(
+		[...Object.values(packageMetadata["dist-tags"]), ...downloaded]
+			.filter((version) => stableVersions.includes(version))
+			.map((version) => version.split(".")[0]),
+	)
+	const versionRank = new Map(stableVersions.map((version, index) => [version, index]))
+	const sortedNotes = packageMetadata.notes?.toSorted(
+		(a, b) => (versionRank.get(b.version) ?? 0) - (versionRank.get(a.version) ?? 0),
+	)
+	const urls: string[] = [...new Set(sortedNotes?.map((note) => note.url))].slice(0, 24)
 	for (const major of majors) {
-		const pin = pins.findLast((v) => v.startsWith(`${major}.`) && meta.versions[v]?.gitHead)
-		const sha = pin && meta.versions[pin]?.gitHead
+		const version = stableVersions.findLast((v) => v.startsWith(`${major}.`) && packageMetadata.versions[v]?.gitHead)
+		const sha = version && packageMetadata.versions[version]?.gitHead
 		// Check known upgrade guide locations in this package directory.
 		if (repo && sha) {
 			for (const file of ["docs/MIGRATION.md", "MIGRATION.md", "CHANGELOG.md"]) {
@@ -187,8 +192,8 @@ export function packageGuideUrls(meta: SkillPackage, downloaded: string[] = []) 
 			}
 		}
 		// Consider the named documentation site separately.
-		if (meta.homepage) {
-			urls.push(`${meta.homepage.replace(/\/$/, "")}/v${major}/changelog`)
+		if (packageMetadata.homepage) {
+			urls.push(`${packageMetadata.homepage.replace(/\/$/, "")}/v${major?.replace(/^v/, "")}/changelog`)
 		}
 	}
 	return [...new Set(urls)]
@@ -196,13 +201,45 @@ export function packageGuideUrls(meta: SkillPackage, downloaded: string[] = []) 
 
 /** Refetch verified bytes, ignoring all redirect targets and Finding summaries. */
 export async function readSkillEvidence(
-	meta: SkillPackage,
+	packageMetadata: SkillPackageMetadata,
 	raw: string,
 	signal: AbortSignal,
 ): Promise<SkillEvidence[]> {
-	const location = skillSourceLocation(meta, raw)
+	const location = skillSourceLocation(packageMetadata, raw)
 	if (!location) {
 		return []
+	}
+	// Reuse the file fetched by the repository reader, without fetching HTML from GitHub.
+	const guide = packageMetadata.guides?.get(raw)
+	if (guide) {
+		const versions = stablePackageVersions(packageMetadata)
+		return releaseGuideSections(
+			{
+				registry: packageMetadata.registry ?? "npm",
+				name: packageMetadata.name,
+				version: guide.version,
+				versions,
+				url: raw,
+			},
+			guide.text,
+		)
+	}
+	// Use the Inspection reader's verified release text without following embedded URLs.
+	const notes = packageMetadata.notes?.filter(
+		(note) => note.url === raw && Object.hasOwn(packageMetadata.versions, note.version),
+	)
+	if (notes?.length) {
+		const versions = stablePackageVersions(packageMetadata)
+		return notes.flatMap((note) =>
+			splitSkillGuide(`## ${note.version}\n${note.text}`).map((text) => ({
+				name: packageMetadata.name,
+				registry: packageMetadata.registry,
+				version: note.version,
+				versions,
+				url: raw,
+				text,
+			})),
+		)
 	}
 	const response = await fetchPublicUrl(location.read, {
 		redirect: "manual",
@@ -224,14 +261,36 @@ export async function readSkillEvidence(
 				.replace(/\s{3,}/g, "\n")
 		: body
 	// Require explicit package scope for advisories.
-	if (location.advisory && !text.split(/\s+/).includes(meta.name)) {
+	if (location.advisory && !text.split(/\s+/).includes(packageMetadata.name)) {
 		return []
 	}
-	const versions = stablePackageVersions(meta)
+	const versions = stablePackageVersions(packageMetadata)
+	if (!location.advisory) {
+		const grouped = releaseGuideSections(
+			{
+				registry: packageMetadata.registry ?? "npm",
+				name: packageMetadata.name,
+				url: raw,
+				version: location.version,
+				versions,
+			},
+			text,
+		)
+		if (grouped.length) {
+			return grouped
+		}
+	}
 	// Preserve the release heading on every excerpt and keep independent changes together.
 	return splitSkillGuide(text)
 		.filter((section) => section.trim().length >= 40)
-		.map((section) => ({ name: meta.name, url: raw, version: location.version, versions, text: section }))
+		.map((section) => ({
+			registry: packageMetadata.registry ?? "npm",
+			name: packageMetadata.name,
+			url: raw,
+			version: location.version,
+			versions,
+			text: section,
+		}))
 }
 
 export function splitSkillGuide(text: string) {

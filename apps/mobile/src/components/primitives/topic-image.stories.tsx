@@ -44,5 +44,9 @@ export const Priority: Story = { ...Page, args: { ...Page.args, priority: true }
 
 // Compact images keep the inspection type in the accessible name.
 export const InspectionIconOnly: Story = {
-	args: { size: "page", inspectionKind: "upgrades", isInspectionIconOnly: true, className: "w-36" },
+	args: { size: "page", inspectionKind: "upgrades", isBadgeIconOnly: true, className: "w-36" },
 }
+
+// Compare a full Skill card with the same image beside a search result.
+export const Skill: Story = { args: { packageSkill: { registry: "npm", name: "hono" } } }
+export const SkillThumbnail: Story = { args: { ...Skill.args, size: "thumbnail" } }

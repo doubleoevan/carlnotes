@@ -19,10 +19,11 @@ export const CARD_ELEMENTS: CardElements & { Heading: FunctionComponent<{ childr
 			{children}
 		</AnchorLink>
 	),
-	Image: ({ image, name, isPending, priority, inspectionKind }) => {
+	Image: ({ image, name, isPending, priority, inspectionKind, packageSkill }) => {
 		const topicImage = (
 			<TopicImage
 				inspectionKind={inspectionKind}
+				packageSkill={packageSkill}
 				image={image}
 				size="page"
 				name={name}

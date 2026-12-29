@@ -1,5 +1,6 @@
 import { z } from "zod"
 import { inspectionKinds } from "./enums"
+import { packageEcosystems as skillRegistryIds } from "./inspectionPackageChanges"
 
 // Accept one literal npm identity with an optional scope.
 export const npmPackageName = z
@@ -10,25 +11,145 @@ export const npmPackageName = z
 		/^(?:@[a-z0-9][a-z0-9._-]*\/[a-z0-9_-]|[a-z0-9])[a-z0-9._-]*$/,
 		"Enter the npm package name without a version.",
 	)
-export const packageSkill = z.strictObject({ registry: z.literal("npm"), name: npmPackageName })
+export const skillLanguages = {
+	npm: "JavaScript / TypeScript",
+	pypi: "Python",
+	go: "Go",
+	cargo: "Rust",
+	maven: "Java / Kotlin",
+	nuget: "C#",
+	composer: "PHP",
+	rubygems: "Ruby",
+} as const
+export type SkillRegistry = keyof typeof skillLanguages
+export type SkillEvidence = {
+	registry?: SkillRegistry
+	name: string
+	url: string
+	text: string
+	version: string
+	versions: string[]
+}
+const skillRegistry = z.enum(skillRegistryIds)
+const packageNamePatterns: Record<Exclude<SkillRegistry, "npm">, RegExp> = {
+	pypi: /^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$/,
+	go: /^[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:\/[a-zA-Z0-9][\w.-]*)+$/,
+	cargo: /^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/,
+	maven: /^[\w-]+(?:\.[\w-]+)*:[\w][\w.-]*$/,
+	nuget: /^[A-Za-z0-9_]+(?:[.-][A-Za-z0-9_]+)*$/,
+	composer: /^[a-z0-9]+(?:[_.-][a-z0-9]+)*\/[a-z0-9]+(?:[_.-][a-z0-9]+)*$/,
+	rubygems: /^[A-Za-z0-9][A-Za-z0-9_.-]*$/,
+}
+function hasValidPackageNameLength(registry: SkillRegistry, name: string) {
+	switch (registry) {
+		case "nuget":
+			return name.length <= 100
+		// Match the bounds in the Python and Composer readers.
+		case "composer":
+		case "pypi":
+			return name.length <= 200
+		default:
+			return true
+	}
+}
+
+// Validate the exact syntax of the selected ecosystem.
+const registryPackageName = z.string().trim().min(1).max(240)
+export const packageSkill = z.strictObject({ registry: skillRegistry, name: registryPackageName }).refine(
+	// Reject versions and paths outside this registry.
+	({ registry, name }) =>
+		registry === "npm"
+			? npmPackageName.safeParse(name).success
+			: hasValidPackageNameLength(registry, name) &&
+				packageNamePatterns[registry].test(name) &&
+				!name.includes("..") &&
+				!/(?:^|\/)v(?:0|1|0\d+)$/.test(registry === "go" ? name : ""),
+	"Enter the package name for this registry, without a version.",
+)
 export type PackageSkill = z.infer<typeof packageSkill>
 
-// Keep the selector stable across releases and separate scoped names from plain names.
-export function toSkillSlug(name: string): string {
-	if (/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name) && name.length <= 64 && !name.startsWith("npm-")) {
-		return name
+/**
+ * Normalizes aliases only when the registry treats them as the same package.
+ */
+export function canonicalSkillPackage({ registry, name }: PackageSkill): PackageSkill {
+	const canonicalName =
+		registry === "pypi" ? name.toLowerCase().replace(/[._-]+/g, "-") : registry === "nuget" ? name.toLowerCase() : name
+	return packageSkill.parse({ registry, name: canonicalName })
+}
+
+/**
+ * Encodes one registry and name pair while preserving existing npm keys.
+ */
+export function skillPackageKey(packageIdentity: PackageSkill): string {
+	const { registry, name } = canonicalSkillPackage(packageIdentity)
+	return registry === "npm" ? name : `${registry}:${name}`
+}
+/**
+ * Recovers the registry and name without splitting Maven coordinates.
+ */
+export function skillPackageFromKey(key: string): PackageSkill {
+	const colon = key.indexOf(":")
+	const packageIdentity =
+		colon < 0
+			? { registry: "npm" as const, name: key }
+			: packageSkill.parse({ registry: key.slice(0, colon), name: key.slice(colon + 1) })
+	// Reject aliases at rest.
+	if (skillPackageKey(packageIdentity) !== key) {
+		throw Error("Noncanonical package key")
 	}
-	// Hash every character, including punctuation removed in the display stem.
+	return packageIdentity
+}
+// Keep folder names independent of registry branding.
+const languagePrefix = {
+	pypi: "python",
+	go: "go",
+	cargo: "rust",
+	maven: "java",
+	nuget: "csharp",
+	composer: "php",
+	rubygems: "ruby",
+} as const
+/**
+ * Builds a stable language-prefixed folder or preserves the existing npm slug.
+ */
+export function toSkillSlug(key: string): string {
+	const { registry, name } = skillPackageFromKey(key)
+	if (registry === "npm") {
+		return npmSkillSlug(name)
+	}
+	// Prefix non-npm folders with the public language name.
+	const prefix = languagePrefix[registry]
+	const stem = name
+		.toLowerCase()
+		.replace(/[^a-z0-9]+/g, "-")
+		.replace(/^-|-$/g, "")
+	// Preserve short names when no spelling was lost.
+	const shortSlug = `${prefix}-${stem}`
+	if (stem === name && shortSlug.length <= 64) {
+		return shortSlug
+	}
+	// Disambiguate case, coordinates, scoped paths and shortened names.
+	return `${prefix}-${stem.slice(0, 43).replace(/-$/, "")}-${skillNameHash(key)}`
+}
+// Use a stable suffix for names that lose spelling information.
+function skillNameHash(name: string) {
 	let hash = 2166136261
 	for (const character of name) {
 		hash = Math.imul(hash ^ character.charCodeAt(0), 16777619)
+	}
+	return (hash >>> 0).toString(36)
+}
+// Preserve already published npm coordinates.
+function npmSkillSlug(name: string): string {
+	if (/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name) && name.length <= 64 && !name.startsWith("npm-")) {
+		return name
 	}
 	// Strip punctuation from the stem after hashing the original name.
 	const stem = name
 		.replace(/[^a-z0-9]+/g, "-")
 		.slice(0, 44)
 		.replace(/^-|-$/g, "")
-	return `npm-${stem}-${(hash >>> 0).toString(36)}`
+	return `npm-${stem}-${skillNameHash(name)}`
 }
 
 // Keep markup, links and instructions out of the generated skill.
@@ -47,14 +168,63 @@ const plain = z
 	)
 const version = z
 	.string()
-	.max(35)
-	.regex(/^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/)
+	.max(55)
+	.regex(/^v?[0-9]+(?:[.][0-9]+){0,7}(?:[.-](?:Final|RELEASE|post[0-9]+)|[+]incompatible)?$/i)
 const program = z.string().min(5).max(4096)
 const observation = z.string().min(1).max(512)
 const examples = { bad: program, good: program }
 
-// Compare one observable result outside the code under test.
+const moduleFormatCheck = z.strictObject({ mode: z.literal("commonjs"), path: z.string().max(256) })
+const compilerCheck = z.strictObject({
+	mode: z.literal("compiler"),
+	path: z.string().max(256),
+	setting: z.enum(["node10", "node16"]),
+	replacement: z.enum(["bundler", "nodenext"]),
+	diagnostic: z.union([z.literal(2307), z.literal(1479)]),
+})
+// Transfer a single string between two isolated program invocations.
+const storedValueCheck = z.strictObject({ mode: z.literal("storedValue"), write: program, read: program })
+
+// Compare the original and corrected expressions against their expected results.
+const languageCheck = z.strictObject({
+	mode: z.literal("example"),
+	language: z.literal("kotlin").optional(),
+	bad: program,
+	good: program,
+	before: observation,
+	after: observation,
+	corrected: observation,
+})
+const removedMemberCheck = z.strictObject({
+	mode: z.literal("removed"),
+	member: z
+		.string()
+		.max(180)
+		.regex(/^[A-Za-z_]\w*(?:(?:\.|::)[A-Za-z_]\w*)*$/),
+})
+const minimumRuntimeCheck = z.strictObject({
+	mode: z.literal("minimum"),
+	minimum: z
+		.string()
+		.max(64)
+		.regex(/^[><~=^]*[0-9][0-9., <>=~|^]*$/),
+})
+const classModifierCheck = z.strictObject({
+	mode: z.literal("modifier"),
+	member: z
+		.string()
+		.max(100)
+		.regex(/^[A-Za-z_]\w*(?:\.\w+)+$/),
+	modifier: z.enum(["final", "readonly"]),
+})
 const skillCheck = z.discriminatedUnion("mode", [
+	classModifierCheck,
+	languageCheck,
+	removedMemberCheck,
+	minimumRuntimeCheck,
+	moduleFormatCheck,
+	compilerCheck,
+	storedValueCheck,
 	z.strictObject({
 		mode: z.literal("runtime"),
 		...examples,
@@ -88,7 +258,7 @@ export const skillFact = z.strictObject({
 	range: z
 		.string()
 		.max(90)
-		.regex(/^>=\d+\.\d+\.\d+ <\d+\.\d+\.\d+$/),
+		.regex(/^>=v?[0-9][a-zA-Z0-9.+-]* <v?[0-9][a-zA-Z0-9.+-]*$/),
 	changedAt: version.nullable(),
 	lookFor: plain,
 	why: plain,
@@ -98,8 +268,8 @@ export const skillFact = z.strictObject({
 })
 export const skillEntry = skillFact.extend({
 	id: z.string().regex(/^[a-z0-9-]{1,64}$/),
-	name: npmPackageName,
-	registry: z.literal("npm"),
+	name: registryPackageName,
+	registry: skillRegistry,
 	source: z.url({ protocol: /^https$/ }).max(1024),
 	checkedThrough: version,
 })
@@ -115,3 +285,16 @@ export const publishedSkill = z.object({
 	entries: z.array(publicEntry),
 })
 export type PublishedSkill = z.infer<typeof publishedSkill>
+
+// Offer only the languages that meet both the proof and guide gates.
+export const enabledSkillRegistries: readonly SkillRegistry[] = [
+	"npm",
+	"pypi",
+	"go",
+	"cargo",
+	"maven",
+	"nuget",
+	"composer",
+	"rubygems",
+]
+export const skillLanguageOptions = enabledSkillRegistries.map((value) => ({ value, label: skillLanguages[value] }))

@@ -869,6 +869,12 @@ Keep replies, matched passages, tool inputs and refusal text out of logs and err
 
 ## Skill verification
 
+Check the CpuAi icon in the Skill menu and filters on both clients. Compact thumbnails keep the accessible name and show only the icon. Large images and videos display the icon before Skill. Confirm the existing image links and video controls report the same actions once. The pill is decorative and emits no event.
+
 Exercise web and mobile as an admin and as a reader. Check the ordinary Inspection action, Skill choice, Package validation, retry, conversion, clear and Filters. Check copy success separately from opening the source or folder. Save refusals count the HTTP status. Retirement checks the reviewed revision.
 
-Trace the extraction activity and the monitored `skills-publish` job. Compare Scan stage costs and platform receipts, per-package coverage gaps, rejected proposals, validation and check repair counts, unknown receipts, failed versus unavailable observations and the confirmed commit. Keep program text, source bodies, credentials, signed download URLs and model output out of telemetry.
+Check the existing Skills table for separate counts of refused, disproved and untestable changes. Reconcile the missing count with coverage gaps, refused and untestable changes and superseded lines that retain a digest. Exclude disproved claims. Keep stored values inside the isolated verifier. Emit only the result of each read.
+
+Trace the extraction activity and the monitored `skills-publish` job. Check that the next scheduled sweep queues each eligible Skill once after a writer update. Compare complete and cut-off receipt counts, targeted follow-up reads, Scan stage costs and platform receipts, per-package coverage gaps, rejected proposals, validation and check repair counts, unknown receipts, failed versus unavailable observations and the confirmed commit. Keep program text, source bodies, credentials, signed download URLs and model output out of telemetry.
+
+Check a registry-only change as well as a change of name. Both go through the existing save and rejection events. Confirm that search and MCP results include both parts and that a failure or release for one registry cannot change another. Keep package programs, build output and registry requests out of telemetry.

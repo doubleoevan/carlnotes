@@ -784,4 +784,4 @@ Run `bun run smoke:browser-telemetry` to capture browser errors, visits and trac
 
 ## Skill Topics
 
-The existing TopicEditorChoiceDialog and EditTopicModal offer Package to eligible admins. TopicPage renders the shared SkillTopicSection. AdminPage lists blocked checks, PRs and retirement.
+The existing TopicEditorChoiceDialog and EditTopicModal offer Language and Package to eligible admins through the existing Select and Input controls. TopicPage renders the shared SkillTopicSection. AdminPage lists blocked checks, PRs and retirement.

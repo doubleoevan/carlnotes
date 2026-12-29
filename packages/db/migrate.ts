@@ -7,6 +7,7 @@ import { encryptPlaintextColumns } from "./encryptedColumns"
 import { connectionPool, db } from "./index"
 import { clearOrphanedInspectionContent } from "./inspectionRetention"
 import { migratePersonalSourcesPrivacy } from "./personalSourcesMigration"
+import { prepareSkillAssignmentIndex } from "./prepareSkillIndex"
 
 // how long one statement may run before Postgres cancels it
 const STATEMENT_TIMEOUT_SECONDS = 30
@@ -20,6 +21,9 @@ const target = await assertMigrationTarget(db)
 // require authenticated chat room summaries and attachment text before converting older Inspection and podcast columns
 const encryptedCount = await encryptPlaintextColumns()
 console.log(`${encryptedCount} plaintext values encrypted`)
+
+// Build the Skill index concurrently on existing databases, outside Drizzle's migration transaction.
+await prepareSkillAssignmentIndex(db)
 
 // drizzle records what it has applied in its own table, so an already-migrated database is a no-op
 await migrate(db, { migrationsFolder })

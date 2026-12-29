@@ -1,17 +1,30 @@
 import type { AdminSkillRow } from "@carlnotes/contracts/admin"
-import { type PublishedSkill, publishedSkill } from "@carlnotes/contracts/packageSkills"
-import { and, eq, isNotNull, isNull, or, sql } from "drizzle-orm"
+import {
+	type PublishedSkill,
+	publishedSkill,
+	skillPackageFromKey,
+	skillPackageKey,
+} from "@carlnotes/contracts/packageSkills"
+import { and, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm"
 import { db } from "./index"
 import {
 	packageSkills,
 	skillCoverageLines,
 	skillEntries,
 	skillEntryRevisions,
+	skillExtractionCalls,
 	skillExtractions,
 	skillPublications,
 } from "./schema/packageSkills"
 import { topics } from "./schema/topics"
 import { clearVisitorTopicCaches } from "./topicFeedCaches"
+
+// Ignore work owned by an earlier assignment, even if its Topic was restored.
+export const currentSkillAssignmentFilter = and(
+	eq(packageSkills.name, skillExtractions.name),
+	eq(packageSkills.generation, skillExtractions.generation),
+	eq(packageSkills.topicId, skillExtractions.topicId),
+)
 
 /**
  * Return only entries observed on the current assignment's confirmed tree.
@@ -40,7 +53,7 @@ export async function loadPublishedSkill(topicId: string, name: string): Promise
 		)
 		.orderBy(skillEntries.id)
 	const first = rows[0]
-	if (!first?.commit) {
+	if (!first?.commit || rows.some((row) => skillPackageKey(row.entry) !== name)) {
 		return null
 	}
 	// Drop programs at the boundary, even from a server-rendered page.
@@ -51,6 +64,73 @@ export async function loadPublishedSkill(topicId: string, name: string): Promise
 		ranges: [...new Set(rows.map((row) => row.entry.range))],
 		entries: rows.map(({ entry: { check: _check, ...advice } }) => advice),
 	})
+}
+
+// Group repeated attempts at a listed change by the same source and release.
+function skillCoverageCounts(name?: string) {
+	const guideUrl = sql<string>`${skillExtractionCalls.source}->>'url'`
+	const guideVersion = sql<string>`${skillExtractionCalls.source}->>'version'`
+	const coverageLineKey = [skillExtractions.name, guideUrl, guideVersion, skillCoverageLines.line]
+	// Resolve the latest outcome for each source line in the current assignment.
+	const latestOutcome = db
+		.selectDistinctOn(coverageLineKey, {
+			name: skillExtractions.name,
+			state: skillCoverageLines.state,
+			digest: skillCoverageLines.digest,
+		})
+		.from(skillCoverageLines)
+		.innerJoin(skillExtractions, eq(skillExtractions.id, skillCoverageLines.extractionId))
+		.innerJoin(skillExtractionCalls, eq(skillExtractionCalls.id, skillCoverageLines.sourceId))
+		// Ignore superseded package assignments.
+		.innerJoin(packageSkills, currentSkillAssignmentFilter)
+		.where(name ? eq(skillExtractions.name, name) : undefined)
+		// Break ties consistently across repeat reads.
+		.orderBy(...coverageLineKey, desc(skillCoverageLines.createdAt), desc(skillCoverageLines.id))
+		.as("latest_skill_outcomes")
+	// Select the newest attempt before filtering, so a later proof cancels an old gap.
+	return db
+		.select({ name: latestOutcome.name, state: latestOutcome.state, count: sql<number>`count(*)::integer` })
+		.from(latestOutcome)
+		.where(
+			or(
+				inArray(latestOutcome.state, ["gap", "disproved", "refused", "notTestable"]),
+				// Keep a distinct line displaced by a second example for the same API in the total.
+				and(eq(latestOutcome.state, "superseded"), isNotNull(latestOutcome.digest)),
+			),
+		)
+		.groupBy(latestOutcome.name, latestOutcome.state)
+}
+
+/**
+ * Counts unresolved changes in the current assignment, excluding disproved claims.
+ */
+export async function loadMissingSkillChangeCount(name: string) {
+	const counts = await skillCoverageCounts(name)
+	return counts.reduce((sum, row) => sum + (row.state === "disproved" ? 0 : row.count), 0)
+}
+
+/**
+ * Labels one verification outcome in the existing Admin table.
+ */
+export function toAdminSkillCoverageRow(row: {
+	name: string
+	state: typeof skillCoverageLines.$inferSelect.state
+	count: number
+}): AdminSkillRow {
+	const labels: Record<string, string> = {
+		refused: "Refused",
+		disproved: "Disproved",
+		notTestable: "Not testable",
+		superseded: "Superseded",
+	}
+	return {
+		id: `gaps-${row.name}-${row.state}`,
+		...skillPackageFromKey(row.name),
+		api: labels[row.state] ?? "Coverage gaps",
+		reason: row.count === 1 ? "1 change" : `${row.count} changes`,
+		digest: null,
+		pr: null,
+	}
 }
 
 /**
@@ -84,33 +164,13 @@ export async function loadAdminSkills(): Promise<AdminSkillRow[]> {
 		.select()
 		.from(skillPublications)
 		.where(or(isNotNull(skillPublications.pullRequest), isNotNull(skillPublications.blocker)))
-	// Expose only the unresolved count for the active assignment.
-	const gaps = await db
-		.select({ name: skillExtractions.name, count: sql<number>`count(*)::integer` })
-		.from(skillCoverageLines)
-		.innerJoin(skillExtractions, eq(skillExtractions.id, skillCoverageLines.extractionId))
-		.innerJoin(
-			packageSkills,
-			and(
-				eq(packageSkills.name, skillExtractions.name),
-				eq(packageSkills.generation, skillExtractions.generation),
-				eq(packageSkills.topicId, skillExtractions.topicId),
-			),
-		)
-		.where(sql`${skillCoverageLines.state} <> 'proved'`)
-		.groupBy(skillExtractions.name)
+	// Group current outcomes for Admin, including disproved claims.
+	const gaps = await skillCoverageCounts()
 	return [
-		...gaps.map((row) => ({
-			id: `gaps-${row.name}`,
-			name: row.name,
-			api: "Coverage gaps",
-			reason: row.count === 1 ? "1 change without proof" : `${row.count} changes without proof`,
-			digest: null,
-			pr: null,
-		})),
+		...gaps.map(toAdminSkillCoverageRow),
 		...waiting.map((row) => ({
 			id: `queue-${row.name}`,
-			name: row.name,
+			...skillPackageFromKey(row.name),
 			api: row.pullRequest ? `PR #${row.pullRequest}` : "Publication",
 			reason: row.blocker ?? "Waiting for checks",
 			digest: null,
@@ -119,7 +179,7 @@ export async function loadAdminSkills(): Promise<AdminSkillRow[]> {
 		// Give only the current revision a retirement action.
 		...entries.map((row) => ({
 			id: row.active ? row.id : `failed-${row.digest}`,
-			name: row.name,
+			...skillPackageFromKey(row.name),
 			api: row.api,
 			reason: row.failure ?? "",
 			digest: row.active ? row.digest : null,

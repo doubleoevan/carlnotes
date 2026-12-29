@@ -5,7 +5,7 @@ import {
 	sendDeleteAttachment,
 	sendUpdateTopic,
 } from "@carlnotes/client/topicClient"
-import { npmPackageName } from "@carlnotes/contracts/packageSkills"
+import { packageSkill } from "@carlnotes/contracts/packageSkills"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { type TopicFields, toUpdateTopicPayload } from "../hooks/useTopicFields"
 import type { TopicTeamField } from "../hooks/useTopicTeamChoice"
@@ -104,8 +104,8 @@ async function saveEditorFields<Attachment>({
 }: Pick<SaveTopicOptions<Attachment>, "fields" | "topic" | "createdTopicId">): Promise<string> {
 	// the payload, and the id of an existing or already created topic
 	const payload = toUpdateTopicPayload(fields)
-	if (payload.packageSkill && !npmPackageName.safeParse(payload.packageSkill.name).success) {
-		throw new Error("Enter the npm package name without a version.")
+	if (payload.packageSkill && !packageSkill.safeParse(payload.packageSkill).success) {
+		throw new Error("Enter the package name for this registry without a version.")
 	}
 	const existingTopicId = topic?.id ?? createdTopicId.current
 	// an existing or already created topic updates in place. a new one is created and yields its id

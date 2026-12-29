@@ -120,3 +120,17 @@ test("the film's play button gets only the podcast episode and short codes to re
 	const [videoButton] = findElementProps(card, ELEMENTS.VideoButton)
 	expect(Object.keys(videoButton ?? {}).sort()).toEqual(["label", "podcastEpisode", "surface"])
 })
+
+test("audio and video thumbnails identify a Skill from their episode", () => {
+	// Exercise both the regular cover and the separate film poster.
+	const packageSkill = { registry: "npm" as const, name: "hono" }
+	const podcastEpisode = { ...FILM_PODCAST_EPISODE_CARD.podcastEpisode, packageSkill }
+	for (const variant of ["audio", "video"] as const) {
+		const card = PodcastEpisodeCard({
+			podcastEpisodeCard: { ...FILM_PODCAST_EPISODE_CARD, podcastEpisode },
+			variant,
+			elements: ELEMENTS,
+		})
+		expect(findElementProps(card, ELEMENTS.Image)[0]?.packageSkill).toEqual(packageSkill)
+	}
+})

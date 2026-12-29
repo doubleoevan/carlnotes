@@ -523,4 +523,4 @@ Use `workflows/inspectionChaos.integration.test.ts` with `INSPECTION_TEST_DATABA
 
 ## Skill Topics
 
-The Scan closure queues package work on successful marked Scans. The Journal worker runs the separate extraction child. The sweep recovers pending entries. Only the monitored publishSkills.ts job receives the publishing App configuration.
+The Scan closure queues work by registry and package on successful marked Scans. The Journal worker runs the separate extraction child. The sweep recovers pending entries. Only the monitored publishSkills.ts job receives the publishing App configuration.

@@ -72,13 +72,19 @@ function SearchRowImage({
 	Icon,
 	label,
 }: {
-	searchRow: LinkedSearchRow
+	searchRow: Extract<LinkedSearchRow, { kind: "topic" }>
 	image: TopicImageUrls | null
 	Icon: LucideIcon
 	label: string
 }) {
 	return image ? (
-		<TopicImageLink image={image} size="thumbnail" name={searchRow.name} path={searchRow.path} />
+		<TopicImageLink
+			packageSkill={searchRow.topic.packageSkill}
+			image={image}
+			size="thumbnail"
+			name={searchRow.name}
+			path={searchRow.path}
+		/>
 	) : (
 		<KindIcon Icon={Icon} label={label} />
 	)
@@ -91,6 +97,7 @@ function SearchRowDetails({ searchRow }: { searchRow: OtherSearchRow }) {
 		case "topic":
 			return (
 				<TopicSearchResultDetails
+					packageSkill={searchRow.topic.packageSkill}
 					inspectionKind={searchRow.topic.inspectionKind}
 					viewerCount={searchRow.count ?? 0}
 					subscriberCount={searchRow.subscriberCount}

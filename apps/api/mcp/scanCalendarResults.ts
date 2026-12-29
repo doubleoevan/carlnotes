@@ -54,6 +54,7 @@ export function toReadResult(
 	const resultTopics = shownTopics.map((topic) => ({
 		topicId: topic.id,
 		name: toFencedText(topic.name),
+		...(topic.packageSkill ? { packageSkill: topic.packageSkill } : {}),
 		kind: topic.packageSkill ? "skill" : toScanCalendarEntryKind(topic),
 		schedule: toScanCalendarScheduleSentence(topic),
 		timeZone: topic.scheduledTimeZone,
@@ -67,6 +68,7 @@ export function toReadResult(
 		return {
 			topicId: entry.topicId,
 			topicName: toFencedText(topic?.name ?? ""),
+			...(topic?.packageSkill ? { packageSkill: topic.packageSkill } : {}),
 			kind: topic?.packageSkill ? "skill" : entry.kind,
 			state: entry.state,
 			startsAt: entry.startsAt,

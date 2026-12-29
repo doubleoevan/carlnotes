@@ -30,7 +30,11 @@ export function SkillTopicSection({
 	return (
 		<Section value="skill" title="Skill">
 			<Group className="flex flex-col gap-3">
-				<Text>{topic.packageSkill.name}</Text>
+				<Text>
+					{topic.packageSkill.registry === "npm"
+						? topic.packageSkill.name
+						: `${topic.packageSkill.registry}:${topic.packageSkill.name}`}
+				</Text>
 				{skill && (
 					<>
 						<Link href={skill.folder} onPress={() => visitAction("visit_skill_action", { action: "folder" })}>

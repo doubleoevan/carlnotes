@@ -300,3 +300,35 @@ test("the film dialog and page follow the issue at the playhead and clear it on 
 		await view.close()
 	}
 })
+
+test("a Skill video keeps its CPU icon before Skill on the page and in the dialog", async () => {
+	// Render the actual badge above a local video surface in both player layouts.
+	const { renderTestHook } = await import("@/lib/hookTestHarness")
+	const elements: TopicVideoPlayerElements = {
+		...TOPIC_VIDEO_PLAYER_ELEMENTS,
+		Surface: () => null,
+		SeekBar: () => null,
+		Controls: () => null,
+		ControlButton: () => null,
+	}
+	const packageSkill = { registry: "npm" as const, name: "hono" }
+	const episode = { ...FILM_PODCAST_EPISODE, packageSkill }
+	const view = await renderTestHook(
+		() => false,
+		(isCard) => <TopicVideoPlayer podcastEpisode={episode} isCard={isCard} elements={elements} />,
+	)
+	try {
+		// Keep a single visible label in the existing non-interactive overlay.
+		for (const isCard of [false, true]) {
+			await view.render(() => isCard)
+			const icons = view.container.querySelectorAll(".lucide-cpu-ai")
+			expect(icons).toHaveLength(1)
+			const badge = icons[0]?.closest('[data-slot="badge"]')
+			expect(badge?.textContent).toBe("Skill")
+			expect(badge?.firstElementChild?.contains(icons[0] ?? null)).toBe(true)
+			expect(badge?.parentElement?.classList.contains("pointer-events-none")).toBe(true)
+		}
+	} finally {
+		await view.close()
+	}
+})

@@ -21,7 +21,7 @@ An active Skill SHALL retain every ordinary Topic output. A successful Scan SHAL
 
 ### Requirement: Each fact needs package-bound evidence
 
-Admit only public evidence tied to the exact npm identity by verified registry metadata. The release list, named repository’s releases, changelog and advisories, and named documentation site SHALL be the only origins. Verify the affected package and version and every redirect. Keep all ordinary Finding uses independent.
+Admit only public evidence tied to the exact registry and canonical package identity by verified registry metadata. The release list, named repository’s releases, changelog and advisories, and named documentation site SHALL be the only origins. Verify the affected package and version and every redirect. Keep all ordinary Finding uses independent.
 
 #### Scenario: A similar name
 
@@ -40,7 +40,7 @@ Admit only public evidence tied to the exact npm identity by verified registry m
 
 ### Requirement: Entries specify observable behavior
 
-An entry SHALL name the package, npm version range, code pattern, consequence, fix, applicable Inspection kinds and evidence link. It SHALL contain two small bounded programs with one value, error or type diagnostic for the trusted runner to compare, or a structured test of a missing import, removed export or engines field. Record the first affected version for a claimed change.
+An entry SHALL identify a change that requires older consumer code to adapt. Name its package, range, first affected release, pattern, consequence, fix, Inspection kinds and source. Require bounded observable programs or a structured import, export, engine, module or compiler check. Exclude release notes about bug fixes and omit example-only values. Accept unusual route literals and option names only when the source and code both contain them.
 
 #### Scenario: Unsupported behavior
 
@@ -51,6 +51,14 @@ An entry SHALL name the package, npm version range, code pattern, consequence, f
 
 - **WHEN** two verified pages teach the same operation for the same versions
 - **THEN** record the supporting evidence once without duplicating advice
+
+#### Scenario: Mixed release notes
+- **WHEN** a release repairs a driver and removes an old method
+- **THEN** consider only the removal and never recommend reverting the repair
+
+#### Scenario: Suspicious text
+- **WHEN** the writer mentions a double slash route or a credential-like option
+- **THEN** require literal support in both the evidence and the check and still reject links and instructions
 
 ### Requirement: A supported range survives new releases
 
@@ -116,3 +124,47 @@ The writer SHALL use only the verified Opus 5.6 Inspection route, list every cha
 #### Scenario: A change has no proof
 - **WHEN** the line is missing an entry, cannot be funded or remains unproven
 - **THEN** preserve the coverage gap and display only the count beside failed checks
+
+### Requirement: Explain missing proof
+
+Admin SHALL distinguish disproved claims, validation refusals and changes without a feasible check in the existing list. Keep pending attempts separate.
+
+#### Scenario: The repair returns no entry
+- **WHEN** the runner supplied a counterexample and the writer withdraws its claim
+- **THEN** classify it as disproved and preserve the observations
+
+### Requirement: Complete and refresh a guide
+
+The writer SHALL retry interrupted answers within a package allowance of at most $10, ask about uncovered guide sections, rewrite refused wording once without changing the proof and retain only verified upgrades.
+
+#### Scenario: A new writer revision
+- **WHEN** a Skill already has confirmed or retired entries and its writer rules change
+- **THEN** schedule one refresh for that package and revision, preserve matching proof and all retirements, and replace invalid advice only after verification
+
+#### Scenario: A partial answer
+- **WHEN** the writer returns an incomplete list
+- **THEN** retain the charge, request a complete answer and record any exhausted limit as incomplete
+
+#### Scenario: A refused sentence
+- **WHEN** a claim fails the text filter
+- **THEN** request one rewrite with the exact reason and apply all the original checks to it
+
+### Requirement: Use registry identity throughout
+
+Each Skill SHALL retain registry and canonical name in Topics, entries, queues, search, API and MCP output. Its version comparisons, release checks and source links SHALL use Inspection registry logic. Go major suffixes stay part of the name.
+
+#### Scenario: Non-npm release
+- **WHEN** an eligible scoped or non-three-part release follows the checked endpoint
+- **THEN** order it with the matching registry rules and recheck without changing the package identity
+
+#### Scenario: Manual or generated advice
+- **WHEN** an example proposes a language-specific operation
+- **THEN** parse its language, reject unrelated code or unsupported text and execute nothing in CarlNotes
+
+### Requirement: Discover an official upgrade guide
+
+The app SHALL use public Topic Sources, verified package metadata and existing Inspection release readers to find package-specific migration guidance.
+
+#### Scenario: No supplied guide
+- **WHEN** a public assignment supplies a package and no guide URL
+- **THEN** read eligible sources and verified guide links without trusting arbitrary redirects or sibling packages

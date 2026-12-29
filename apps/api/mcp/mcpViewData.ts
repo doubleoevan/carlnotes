@@ -244,6 +244,7 @@ export async function loadMcpViewTopic(
 		canRate,
 		canBookmark,
 		image: toTopicImageUrlsOrNull(topic.id, topic.imageHash),
+		...(topic.packageSkill ? { packageSkill: topic.packageSkill } : {}),
 	}
 }
 

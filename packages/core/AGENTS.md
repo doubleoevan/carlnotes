@@ -666,7 +666,8 @@ through the app's own visit analytics. Their tests render through plain elements
 ## Topic images and the home
 
 `components/TopicImage` shows a topic's image at a size through the Nightshift contract, picking the 1x or 2x file,
-or each app's `Placeholder` element, the coffee mug, in a box with no file.
+or each app's `Placeholder` element, the coffee mug, in a box with no file. `toTopicMediaBadge` selects the same
+Inspection or Skill pill for `TopicImage` and `TopicVideoPlayer`. Small images keep the full accessible label.
 `components/TopicImageLink` wraps that image in each app's link to the page of what it shows, a topic's, a podcast
 episode's, or a Topic Post's, and renders the plain image if that page is the one open. A link with no label is for a
 pointer or a touch alone, beside a title that opens the same page. `lib/pagePaths` holds `isCurrentPagePath`, which
@@ -825,4 +826,4 @@ Web and mobile share `InspectionWorkspacesSection`, `InspectionTopicFindings`, `
 
 ## Skill Topics
 
-TopicEditorChoice, useNewTopicChoice and useTopicFields keep the admin editor shared. SkillTopicSection renders verified entries through platform adapters. Scan Calendar filters split Skill Topics from other Scans.
+TopicEditorChoice, useNewTopicChoice and useTopicFields keep the admin editor shared. Preserve both registry and package name across save retries. SkillTopicSection renders verified entries through platform adapters. Scan Calendar filters split Skill Topics from other Scans.

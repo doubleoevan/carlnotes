@@ -1,6 +1,7 @@
 // the site search: which kinds it reads, each kind's view rules for a visitor and a user, the finding reader's invite
 // gate, and the route's rate limit
 import { afterEach, beforeEach, expect, mock, test } from "bun:test"
+import type { PackageSkill } from "@carlnotes/contracts/packageSkills"
 import { type SearchRequest, searchRequestPayload, searchResultsPage } from "@carlnotes/contracts/search"
 import { restoreConnectionPool, type SentQuery, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import { restoreRedisClient, stubRedisClient } from "@carlnotes/db/redisClientStub"
@@ -117,20 +118,30 @@ test("a member finds their own private teams, and a visitor the public teams alo
 	expect(userTeamRead.values).toContain("user-1")
 })
 
-// one finding row on an invite topic, in the order the finding search selects its columns: the finding, its scan, and
+// Return a Finding row on an invite Topic or a public Skill, in the order the finding search selects its columns: the finding, its scan, and
 // its resource, its dates, notes, rating, and view count, the user's consumed and bookmarked states, and its topic
-function toInviteFindingRow(findingId: string): unknown[] {
+function toSearchFindingRow(findingId: string, packageSkill: PackageSkill | null = null): unknown[] {
+	// Match the query’s selected Topic fields before the time the Finding was kept.
 	const findingColumns = [findingId, "scan-1", `resource-${findingId}`, `https://example.com/${findingId}`]
 	const resourceColumns = ["read", `Orbit ${findingId}`, "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z"]
 	const noteColumns = [0.9, "Why it matters", 0, null, null, null]
-	const topicColumns = ["topic-1", "Orbit", "Orbit news", "owner-1", "invite", null, "orbit-image"]
+	const topicColumns = [
+		"topic-1",
+		"Orbit",
+		"Orbit news",
+		"owner-1",
+		packageSkill ? "public" : "invite",
+		null,
+		"orbit-image",
+		packageSkill,
+	]
 	return [...findingColumns, ...resourceColumns, ...noteColumns, ...topicColumns, "2026-01-05T00:00:00Z"]
 }
 
 test("an invite subscriber's finding read keeps only the scans after their subscription activated", async () => {
 	// one finding on an invite topic that the read kept
 	const sentQueries = stubConnectionPool(({ text }) =>
-		text.includes('from "resources"') ? [toInviteFindingRow("after")] : [],
+		text.includes('from "resources"') ? [toSearchFindingRow("after")] : [],
 	)
 
 	// the gate is in the read itself, so a gated finding never takes a place under the limit
@@ -144,6 +155,18 @@ test("an invite subscriber's finding read keeps only the scans after their subsc
 	expect(findingSearchRows[0]?.path).toBe("/topics/topic-1/orbit")
 	expect(findingSearchRows[0]?.finding).toMatchObject({ relevanceExplanation: "Why it matters", isBookmarked: false })
 	expect(findingSearchRows[0]?.topic).toMatchObject({ prompt: "Orbit news", canRate: false, canBookmark: false })
+})
+
+test("a Skill Finding keeps the package, thumbnail and original time together", async () => {
+	// Exercise the public package and the following timestamp in the same database row.
+	const packageSkill = { registry: "pypi" as const, name: "orbit" }
+	stubConnectionPool(({ text }) =>
+		text.includes('from "resources"') ? [toSearchFindingRow("package", packageSkill)] : [],
+	)
+	const [result] = await searchFindings({ userId: "user-1", isAdmin: false, query: "orbit", limit: 50 })
+	expect(result?.topic.packageSkill).toEqual(packageSkill)
+	expect(result?.topic.image?.thumbnail.url).toContain("orbit-image")
+	expect(result?.keptAt).toBe("2026-01-05T00:00:00.000Z")
 })
 
 test("a two-character query reads no finding", async () => {

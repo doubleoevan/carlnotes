@@ -171,8 +171,15 @@ function ScanCalendarTopicRow({ topic, titleAside, action }: ComponentProps<Scan
 			</div>
 			<div className="flex items-center gap-3">
 				<div className={cn(ROW_METADATA_LINE_CLASS, "min-w-0 flex-1")}>
-					<TopicImageLink image={topic.image} size="thumbnail" name={topic.name} path={path} />
+					<TopicImageLink
+						packageSkill={topic.packageSkill}
+						image={topic.image}
+						size="thumbnail"
+						name={topic.name}
+						path={path}
+					/>
 					<TopicSearchResultDetails
+						packageSkill={topic.packageSkill}
 						inspectionKind={topic.inspectionKind}
 						viewerCount={topic.viewerCount}
 						subscriberCount={topic.subscriberCount}

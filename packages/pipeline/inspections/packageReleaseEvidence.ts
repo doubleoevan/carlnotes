@@ -36,6 +36,7 @@ export type PackageReleaseEvidence = {
 	ecosystem?: "pypi" | "maven" | "composer" | "nuget" | "rubygems"
 	// describe release history and coverage
 	packageRepositoryUrl?: string
+	packageDocumentationUrl?: string
 	latestStablePackageVersion: string
 	incomplete?: boolean
 	packageCoverageReasons?: string[]

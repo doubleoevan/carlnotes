@@ -101,6 +101,7 @@ export function TopicPageContent({
 				<View className="flex-row items-start gap-4">
 					<TopicHeaderImage
 						inspectionKind={topic.inspectionKind}
+						packageSkill={topic.packageSkill}
 						image={topic.image}
 						name={topic.name}
 						editLabel={toEditImageDialogTitle({ kind: "topic", inspectionKind: topic.inspectionKind })}

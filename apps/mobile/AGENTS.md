@@ -603,4 +603,4 @@ drags, and a refused drop returns with its toast. The drag marks no drop time or
 
 ## Skill Topics
 
-TopicEditorChoiceSheet uses ChoiceSelect for the admin actions. EditTopicModal and TopicPageContent share package editing and SkillTopicSection with web. See parity.md.
+TopicEditorChoiceSheet uses ChoiceSelect for the admin actions. EditTopicModal and TopicPageContent share Language and Package editing and SkillTopicSection with web. See parity.md.

@@ -3,6 +3,7 @@ import type { SkillEntry } from "@carlnotes/contracts/packageSkills"
 import { artifactBytes, github, PublicationWait, type SkillAccess } from "@carlnotes/server/skillGithub"
 import { z } from "zod"
 import { readZipEntries, toZipEntryRecord } from "../attachZip"
+import { toVersionRules } from "../inspections/packageVersions"
 import { skillDigest } from "./renderSkillFiles"
 
 const commitSha = z.string().regex(/^[a-f0-9]{40}$/)
@@ -111,6 +112,7 @@ export function validateSkillReport(raw: unknown, expected: SkillCheckReceipt) {
 }
 
 function validateCheckedVersions(row: z.infer<typeof checkResult>, entry: SkillEntry): void {
+	const { compareVersions, isStableVersion } = toVersionRules(entry.registry)
 	const observations = row.observations
 	// Match observations in order and require the first mismatch at the reported release.
 	if (
@@ -133,13 +135,37 @@ function validateCheckedVersions(row: z.infer<typeof checkResult>, entry: SkillE
 		!row.versions.includes(entry.range.slice(2).split(" ")[0]!) ||
 		new Set(row.versions).size !== row.versions.length ||
 		(entry.changedAt &&
-			!row.versions.some(
-				(version) => /^\d+\.\d+\.\d+$/.test(version) && Bun.semver.order(version, entry.changedAt!) < 0,
-			)) ||
+			!row.versions.some((version) => isStableVersion(version) && compareVersions(version, entry.changedAt!) < 0)) ||
+		// Require the first release and any observed failure.
 		(entry.changedAt && !row.versions.includes(entry.changedAt)) ||
 		(row.status === "failed" && (!row.at || !row.versions.includes(row.at)))
 	) {
 		throw Error("Wrong release")
+	}
+}
+
+// Require the entire .github directory to match the trusted base.
+export function githubDirectoryTreeSha(tree: unknown) {
+	const root = z
+		.object({
+			truncated: z.literal(false),
+			tree: z.array(z.object({ path: z.string(), type: z.string(), sha: commitSha })),
+		})
+		.parse(tree)
+	const githubDirectory = root.tree.find((item) => item.path === ".github" && item.type === "tree")
+	if (!githubDirectory) {
+		throw new PublicationWait("Missing verification workflow")
+	}
+	return githubDirectory.sha
+}
+
+async function verifySkillWorkflow(access: SkillAccess, base: string, head: string) {
+	// Compare immutable root trees without reading any package or contributor-controlled workflow code.
+	const [baseTreeSha, headTreeSha] = await Promise.all(
+		[base, head].map(async (commit) => githubDirectoryTreeSha(await github(access, `/git/trees/${commit}`))),
+	)
+	if (baseTreeSha !== headTreeSha) {
+		throw new PublicationWait("Verification workflow differs from the trusted base")
 	}
 }
 
@@ -168,6 +194,9 @@ export async function readSkillChecks(access: SkillAccess, target: SkillCheckTar
 	const pull = run.pull_requests?.find((item) => item.number === target.pr && item.head.sha === target.head)
 	if (target.pr && !pull) {
 		throw new PublicationWait("Waiting for a matching pull request run")
+	}
+	if (pull) {
+		await verifySkillWorkflow(access, pull.base.sha, target.head)
 	}
 	// Download exactly the artifact written by that attempt.
 	const name = `skill-results-${run.id}-${run.run_attempt}`

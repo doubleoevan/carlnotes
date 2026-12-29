@@ -1,4 +1,4 @@
-import type { SkillEntry } from "@carlnotes/contracts/packageSkills"
+import { type SkillEntry, skillPackageKey } from "@carlnotes/contracts/packageSkills"
 import { type DbTransaction, db } from "@carlnotes/db"
 import {
 	packageSkills,
@@ -16,7 +16,7 @@ import { type SkillProposal, skillEntrySubject } from "./proposeSkillEntries"
 import { skillDigest } from "./renderSkillFiles"
 import type { SkillEvidence } from "./skillGuideSources"
 
-export type SkillExtraction = typeof skillExtractions.$inferSelect
+export type SkillExtraction = typeof skillExtractions.$inferSelect & { topicId: string }
 export type SkillCoverageLine = typeof skillCoverageLines.$inferSelect
 
 // Include every unresolved hold even when a previous worker timed out.
@@ -69,6 +69,31 @@ export async function reserveSkillCall(
 	})
 }
 
+// Reuse existing proofs across changes in wording and across the old API-only identities.
+async function matchingSkillProgram(tx: DbTransaction, entry: SkillEntry, previous?: string | null) {
+	if (previous || !("bad" in entry.check)) {
+		return
+	}
+	// Match the original proof even if a later writer uses different prose.
+	const [match] = await tx
+		.select({ digest: skillEntryRevisions.digest, proof: skillEntryRevisions.proof })
+		.from(skillEntries)
+		.innerJoin(skillEntryRevisions, eq(skillEntries.desired, skillEntryRevisions.digest))
+		.where(
+			and(
+				eq(skillEntries.name, skillPackageKey(entry)),
+				isNull(skillEntries.retiredAt),
+				isNull(skillEntryRevisions.failure),
+				// Distinguish different failing expressions, including different calls through the same API.
+				sql`${skillEntryRevisions.entry}->>'changedAt'=${entry.changedAt}`,
+				sql`${skillEntryRevisions.entry}->'check'->>'mode'=${entry.check.mode}`,
+				sql`${skillEntryRevisions.entry}->'check'->>'bad'=${entry.check.bad}`,
+			),
+		)
+		.limit(1)
+	return match && { digest: match.digest, proved: Boolean(match.proof) }
+}
+
 async function saveSkillCandidate(
 	tx: DbTransaction,
 	entry: SkillEntry,
@@ -83,7 +108,7 @@ async function saveSkillCandidate(
 		.from(skillEntries)
 		.where(
 			and(
-				eq(skillEntries.name, entry.name),
+				eq(skillEntries.name, skillPackageKey(entry)),
 				isNotNull(skillEntries.retiredAt),
 				sql`split_part(${skillEntries.api}, ':>=', 1)=${key}`,
 			),
@@ -92,17 +117,29 @@ async function saveSkillCandidate(
 	if (retired) {
 		return
 	}
+	// Match an equivalent legacy or concurrent program without changing its published identity.
+	const same = await matchingSkillProgram(tx, entry, previous)
+	if (same) {
+		return same
+	}
 	// Keep unrelated major versions as independent entries.
-	const api = `${key}:${entry.range.split(" ")[0]}${entry.check.mode === "types" ? ":types" : ""}`
-	await tx.insert(skillEntries).values({ id: entry.id, name: entry.name, api }).onConflictDoNothing()
+	const suffix = "bad" in entry.check ? `:${entry.id}` : ""
+	const api = `${key}:${entry.range.split(" ")[0]}${suffix}`
+	await tx
+		.insert(skillEntries)
+		.values({ id: entry.id, name: skillPackageKey(entry), api })
+		.onConflictDoNothing()
 	// Never revive an admin retirement or requeue an identical failed revision.
 	const [prior] = await tx.select().from(skillEntries).where(eq(skillEntries.id, entry.id)).for("update")
 	if (!prior || prior.retiredAt || (previous && prior.desired !== previous && prior.desired !== prior.published)) {
 		return
 	}
-	if (prior.desired === digest) {
-		const [same] = await tx.select().from(skillEntryRevisions).where(eq(skillEntryRevisions.digest, digest))
-		return same && !same.failure ? { digest, proved: Boolean(same.proof) } : undefined
+	// Preserve valid pending or proven revisions across additional guide reads.
+	if (prior.desired && (!previous || prior.desired === digest)) {
+		const existing = await survivingRevision(tx, prior.desired)
+		if (existing || prior.desired === digest) {
+			return existing
+		}
 	}
 	// Insert an immutable proposal and skip prior attempts.
 	const inserted = await tx
@@ -113,28 +150,64 @@ async function saveSkillCandidate(
 	if (!inserted.length) {
 		return
 	}
-	// Mark superseded drafts as gaps without reusing their check failures.
+	// Distinguish displaced checks from failed or withdrawn drafts.
 	if (prior.desired) {
 		await tx
 			.update(skillCoverageLines)
-			.set({ state: "gap", reason: "Superseded proposal" })
+			.set({ state: "superseded", reason: "Superseded proposal" })
 			.where(and(eq(skillCoverageLines.digest, prior.desired), eq(skillCoverageLines.state, "checking")))
 	}
 	// Keep the old published pointer until the replacement is proven.
 	await tx.update(skillEntries).set({ desired: digest }).where(eq(skillEntries.id, entry.id))
 	await tx
 		.insert(skillPublications)
-		.values({ name: entry.name })
+		.values({ name: skillPackageKey(entry) })
 		.onConflictDoUpdate({ target: skillPublications.name, set: { nextRun: new Date() } })
 	return { digest, proved: false }
 }
 
-function nextCoverageState(saved: { proved: boolean } | undefined, retry: boolean): SkillCoverageLine["state"] {
+export function nextCoverageState(
+	saved: { proved: boolean } | undefined,
+	proposal: SkillProposal,
+	prior?: Pick<SkillCoverageLine, "state" | "observations" | "validationUsed" | "digest">,
+): SkillCoverageLine["state"] {
 	if (saved) {
 		return saved.proved ? "proved" : "checking"
 	}
-	return retry ? "validation" : "gap"
+	if (proposal.entry) {
+		return prior?.digest && prior.observations ? "refused" : "superseded"
+	}
+	// A withdrawn counterexample differs from a missing test or a rejected draft.
+	if (proposal.proposal === null) {
+		return missingSkillProposalState(proposal, prior)
+	}
+	return prior?.validationUsed || prior?.state === "validation" ? "refused" : "validation"
 }
+
+// Count only an explicit withdrawal after the runner observed a contradiction.
+function missingSkillProposalState(proposal: SkillProposal, prior?: Pick<SkillCoverageLine, "observations" | "state">) {
+	if (proposal.reason !== "Missing proposal for this change") {
+		return "refused"
+	}
+	// Keep an initial omission distinct from an unsuccessful repair.
+	if (prior?.observations) {
+		return "disproved"
+	}
+	return prior?.state === "validation" ? "refused" : "notTestable"
+}
+
+// Explain only a genuine switch to another API as a changed subject.
+function skillCoverageReason(state: SkillCoverageLine["state"], proposal: SkillProposal, hasChangedSubject: boolean) {
+	if (state === "disproved") {
+		return "The check contradicted this change"
+	}
+	// Keep the original reason when a repair offers no replacement.
+	if (hasChangedSubject) {
+		return "Changed the original subject"
+	}
+	return proposal.reason ?? "Retired, unchanged or superseded proposal"
+}
+
 async function saveSkillCoverageLine(
 	tx: DbTransaction,
 	job: SkillExtraction,
@@ -143,9 +216,16 @@ async function saveSkillCoverageLine(
 	proposal: SkillProposal,
 	prior?: SkillCoverageLine,
 ) {
+	// Keep a response failure separate from actual listed changes.
+	if (!prior && proposal.invalidReply) {
+		job.gaps.push(proposal.line)
+		return
+	}
+	// Apply each repair budget only once.
 	const validationUsed = Boolean(prior?.validationUsed || prior?.state === "validation")
 	const checkUsed = Boolean(prior?.checkUsed || prior?.state === "repair")
 	let entry = proposal.entry
+	checkCoverageIdentity(job.name, source, entry)
 	// Keep a rejected proof tied to its original package, API and release.
 	if (entry && prior?.digest) {
 		const [candidate] = await tx.select().from(skillEntryRevisions).where(eq(skillEntryRevisions.digest, prior.digest))
@@ -154,11 +234,11 @@ async function saveSkillCoverageLine(
 		}
 	}
 	const saved = entry && (await saveSkillCandidate(tx, entry, source, prior?.digest))
-	const retry = !proposal.entry && !validationUsed && proposal.proposal !== null
+	const state = nextCoverageState(saved, proposal, prior)
 	// Retain the failed digest when a check repair still needs its validation pass.
 	const update = {
-		state: nextCoverageState(saved, retry),
-		reason: saved ? null : (proposal.reason ?? "Retired, unchanged or superseded proposal"),
+		state,
+		reason: saved ? null : skillCoverageReason(state, proposal, Boolean(proposal.entry && !entry)),
 		proposal: proposal.proposal,
 		digest: saved?.digest ?? prior?.digest ?? null,
 		validationUsed,
@@ -175,11 +255,16 @@ async function saveSkillCoverageLine(
 	}
 }
 
+async function scheduleCoverageUpdate(tx: DbTransaction, name: string, proposals: SkillProposal[]) {
+	if (proposals.some((p) => !p.entry)) {
+		await tx.update(skillPublications).set({ nextRun: new Date() }).where(eq(skillPublications.name, name))
+	}
+}
 export async function settleSkillCall(
 	job: SkillExtraction,
 	id: string,
 	source: SkillEvidence,
-	result: { cost: number; proposals: SkillProposal[] },
+	result: { cost: number; proposals: SkillProposal[]; incomplete: boolean },
 	line?: SkillCoverageLine,
 ) {
 	await db.transaction(async (tx) => {
@@ -187,7 +272,7 @@ export async function settleSkillCall(
 		// Settle the outstanding hold once.
 		const [saved] = await tx
 			.update(skillExtractionCalls)
-			.set({ cost })
+			.set({ cost, incomplete: result.incomplete })
 			.where(and(eq(skillExtractionCalls.id, id), isNull(skillExtractionCalls.cost)))
 			.returning()
 		if (!saved) {
@@ -222,11 +307,34 @@ export async function settleSkillCall(
 			for (const proposal of result.proposals) {
 				await saveSkillCoverageLine(tx, job, line?.sourceId ?? id, source, proposal, line)
 			}
+			// A new gap can change the summary even when every draft was rejected.
+			await scheduleCoverageUpdate(tx, job.name, result.proposals)
 		}
 		// Persist the evidence cursor with the saved proposals.
 		await tx
 			.update(skillExtractions)
-			.set({ spent: sql`spent+${cost}`, cursor: job.cursor + (line ? 0 : 1), gaps: job.gaps })
+			.set({ spent: sql`spent+${cost}`, cursor: job.cursor + (line || result.incomplete ? 0 : 1), gaps: job.gaps })
 			.where(eq(skillExtractions.id, job.id))
 	})
+}
+
+function checkCoverageIdentity(key: string, source: SkillEvidence, entry?: SkillEntry) {
+	// Refuse mismatched package evidence before inserting a revision.
+	if (
+		entry &&
+		(skillPackageKey(entry) !== key ||
+			entry.source !== source.url ||
+			// Check the source package independently of the URL.
+			skillPackageKey({ registry: source.registry ?? "npm", name: source.name }) !== key)
+	) {
+		throw Error("Wrong Skill evidence")
+	}
+}
+
+// Keep a surviving proof independent of any changes in wording.
+async function survivingRevision(tx: DbTransaction, digest: string) {
+	const [active] = await tx.select().from(skillEntryRevisions).where(eq(skillEntryRevisions.digest, digest))
+	if (active && !active.failure) {
+		return { digest, proved: Boolean(active.proof) }
+	}
 }

@@ -18,7 +18,12 @@ export type PublishedResultDetailsProps = {
 	title: string
 	image: TopicImageUrls | null
 	// the Topic, whose inspection kind labels a podcast episode Inspection in place of Podcast
-	topic: { id: string; name: string; inspectionKind?: InspectionKind | null; packageSkill?: unknown }
+	topic: {
+		id: string
+		name: string
+		inspectionKind?: InspectionKind | null
+		packageSkill?: TopicImageLinkProps["packageSkill"]
+	}
 	occurredAt: string | null
 	listenerCount?: number | null
 	podcastEpisode?: PodcastEpisodeSummary | null
@@ -59,7 +64,11 @@ export function PublishedResultDetails({
 			: ["Post", age]
 	return (
 		<>
-			{image ? <TopicImageLink size="thumbnail" name={title} image={image} path={path} /> : <KindIcon kind={kind} />}
+			{image ? (
+				<TopicImageLink packageSkill={topic.packageSkill} size="thumbnail" name={title} image={image} path={path} />
+			) : (
+				<KindIcon kind={kind} />
+			)}
 			<DotSeparatedTexts texts={texts} />
 			<TopicDetail topic={topic} />
 			{videoButton && <FilmButton {...videoButton} />}

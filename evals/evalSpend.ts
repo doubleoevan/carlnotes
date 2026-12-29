@@ -5,8 +5,8 @@ import { createEvalSpendRecord, evalRound } from "./inspection-findings/inspecti
 
 export function shipLimitDollars(setting = Bun.env.EVAL_LIMIT_DOLLARS): number {
 	const limit = Number(setting ?? 15)
-	if (!(limit > 0 && limit <= 60)) {
-		throw Error("EVAL_LIMIT_DOLLARS must be positive and at most 60")
+	if (!(limit > 0 && limit <= 200)) {
+		throw Error("EVAL_LIMIT_DOLLARS must be positive and at most 200")
 	}
 	return limit
 }

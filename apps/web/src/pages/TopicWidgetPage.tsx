@@ -41,7 +41,15 @@ export const TOPIC_WIDGET_READ_FAILED_LINE = "Carl couldn't reach this topic. Tr
 // the topic's fields the widget shows, which are all that the page's loader sends to the browser
 export type TopicWidgetTopic = Pick<
 	TopicResponse,
-	"id" | "name" | "prompt" | "visibility" | "image" | "findings" | "latestPodcastEpisode" | "inspectionKind"
+	| "id"
+	| "name"
+	| "prompt"
+	| "visibility"
+	| "image"
+	| "findings"
+	| "latestPodcastEpisode"
+	| "inspectionKind"
+	| "packageSkill"
 >
 
 /**
@@ -54,6 +62,7 @@ export function toTopicWidgetTopic(topic: TopicWidgetTopic): TopicWidgetTopic {
 		prompt: topic.prompt,
 		visibility: topic.visibility,
 		image: topic.image,
+		...(topic.packageSkill ? { packageSkill: topic.packageSkill } : {}),
 		findings: toLatestFindings(topic.findings),
 		latestPodcastEpisode: topic.latestPodcastEpisode,
 		inspectionKind: topic.inspectionKind,
@@ -118,6 +127,8 @@ function TopicWidgetCard({ topic, description }: { topic: TopicWidgetTopic; desc
 			{/* Let the title and description flow past the image, as on the Topic page. */}
 			<header className={cn(PAGE_HEADER_FLOW_CLASS, "mb-3")}>
 				<TopicImageLink
+					isBadgeIconOnly
+					packageSkill={topic.packageSkill}
 					image={topic.image}
 					size="list"
 					name={topic.name}

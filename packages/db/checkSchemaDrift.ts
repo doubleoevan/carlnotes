@@ -3,6 +3,7 @@ import type { MigrationMeta } from "drizzle-orm/migrator"
 import { PgDialect } from "drizzle-orm/pg-core"
 import { assertMigrationTarget, databaseIdentity, developmentBranch, developmentDatabase } from "./databaseTarget"
 import { migrationHistory } from "./migrationHistory"
+import { prepareSkillAssignmentIndex } from "./prepareSkillIndex"
 import { withReplayDatabase } from "./replayDatabase"
 import {
 	changedSchemaObjects,
@@ -111,6 +112,8 @@ async function compare(fresh: Database): Promise<void> {
 	// Upgrade the verified base on a second server database.
 	await withReplayDatabaseConnection(fresh, "carlnotes_upgrade", async (upgrade) => {
 		await install(upgrade, migrations.slice(0, releasedMigrationCount))
+		// Reproduce the release job's concurrent index build on this disposable upgrade only.
+		await prepareSkillAssignmentIndex(upgrade)
 		await install(upgrade, migrations)
 		if (verifiedMigrationCount(await ledger(upgrade), migrations) !== expectedMigrationCount) {
 			throw Error("Incomplete upgrade")

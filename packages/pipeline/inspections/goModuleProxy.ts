@@ -46,8 +46,8 @@ export function isUnknownGoModule(error: unknown): boolean {
 /**
  * Lists a module's tagged versions, the earliest first. A module with no tags has none.
  */
-export async function readGoModuleVersions(modulePath: string): Promise<string[]> {
-	const listText = await readProxyText(modulePath, "@v/list")
+export async function readGoModuleVersions(modulePath: string, signal?: AbortSignal): Promise<string[]> {
+	const listText = await readProxyText(modulePath, "@v/list", signal)
 	return listText
 		.split("\n")
 		.map((line) => line.trim())
@@ -58,9 +58,13 @@ export async function readGoModuleVersions(modulePath: string): Promise<string[]
 /**
  * Reads one release, or the latest release if no version is named.
  */
-export async function readGoModuleRelease(modulePath: string, version?: string): Promise<GoModuleRelease> {
+export async function readGoModuleRelease(
+	modulePath: string,
+	version?: string,
+	signal?: AbortSignal,
+): Promise<GoModuleRelease> {
 	const releasePath = version ? `@v/${toEscapedVersion(version)}.info` : "@latest"
-	const moduleRelease = goModuleRelease.parse(JSON.parse(await readProxyText(modulePath, releasePath)))
+	const moduleRelease = goModuleRelease.parse(JSON.parse(await readProxyText(modulePath, releasePath, signal)))
 	return {
 		version: moduleRelease.Version,
 		publishedAt: moduleRelease.Time,
@@ -73,11 +77,11 @@ export async function readGoModuleRelease(modulePath: string, version?: string):
 /**
  * Reads the go.mod that a release was published with.
  */
-export async function readGoModFile(modulePath: string, version: string): Promise<GoModFile> {
-	return parseGoModFile(await readProxyText(modulePath, `@v/${toEscapedVersion(version)}.mod`))
+export async function readGoModFile(modulePath: string, version: string, signal?: AbortSignal): Promise<GoModFile> {
+	return parseGoModFile(await readProxyText(modulePath, `@v/${toEscapedVersion(version)}.mod`, signal))
 }
 
-async function readProxyText(modulePath: string, resourcePath: string): Promise<string> {
+async function readProxyText(modulePath: string, resourcePath: string, signal?: AbortSignal): Promise<string> {
 	if (!MODULE_PATH_PATTERN.test(modulePath)) {
 		throw new Error("The module path is not one the proxy can look up")
 	}
@@ -87,6 +91,7 @@ async function readProxyText(modulePath: string, resourcePath: string): Promise<
 		documentUrl: `${GO_MODULE_PROXY_URL}/${toEscaped(modulePath)}/${resourcePath}`,
 		parseDocument: (documentText) => documentText,
 		maxBytes: MAX_RESPONSE_BYTES,
+		signal,
 	})
 }
 

@@ -10,6 +10,7 @@ opens sockets joins `Cargo.lock`.
 - `src/main.rs` reads one JSON request on the first line of standard input and the snapshot stream after it, writes one
   JSON result on standard output and ends. With `--version` it prints the binary's and the rules' versions, which the
   worker checks at its start.
+- `--parse-skill-example <grammar-key>` reads one bounded expression from standard input and reports syntax by exit status. It loads no packages.
 - `packages/pipeline/inspections/sourceReader.ts` starts it from the reader child and reads its result.
   `packages/contracts/sourceReader.ts` defines the request, the result and the exit codes, and
   `packages/pipeline/inspections/sourceReaderContract.test.ts` parses the binary's real output with that contract.

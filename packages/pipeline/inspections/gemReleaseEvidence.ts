@@ -73,7 +73,7 @@ type CreateGemEvidenceReaderOptions = {
 }
 
 // create the reader of a gem's releases as of the time of the Inspection
-function createGemEvidenceReader({
+export function createGemEvidenceReader({
 	isPublicRepository,
 	asOf = new Date(),
 	signal,
@@ -90,7 +90,10 @@ function createGemEvidenceReader({
 
 		// a gem with no later release has nothing to report, so nothing else is read
 		const { latestStablePackageVersion } = releaseEvidence
-		if (compareGemVersions(latestStablePackageVersion, earliestInstalledVersion) > 0) {
+		if (
+			latestStablePackageVersion &&
+			(!earliestInstalledVersion || compareGemVersions(latestStablePackageVersion, earliestInstalledVersion) > 0)
+		) {
 			await addReleaseNotes({ gemName, releaseEvidence, readUpstreamEvidence, signal })
 		}
 
@@ -187,6 +190,7 @@ async function addReleaseNotes({
 	}
 
 	// a gem can name its homepage alone
+	releaseEvidence.packageDocumentationUrl = releaseLinks.homepageUrl ?? undefined
 	const gemRepository = findGemRepository(releaseLinks, gemVersion)
 	if (!gemRepository) {
 		recordPackageCoverageGap(releaseEvidence, NO_REPOSITORY_REASON)

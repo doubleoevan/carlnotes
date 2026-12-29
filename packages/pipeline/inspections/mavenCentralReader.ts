@@ -31,7 +31,17 @@ export type MavenCentralReader = {
 	readJavaRequirement: (mavenCoordinate: MavenCoordinate) => Promise<MavenCentralRead<number | undefined>>
 }
 
-type MavenCentralReaderOptions = { isRepositoryPublic: boolean; signal?: AbortSignal }
+function throwIfMissingVersionList(error: unknown, shouldThrow: boolean) {
+	if (shouldThrow && error instanceof PackageRegistryError && error.status === 404) {
+		throw error
+	}
+}
+
+type MavenCentralReaderOptions = {
+	isRepositoryPublic: boolean
+	signal?: AbortSignal
+	shouldThrowIfVersionListMissing?: boolean
+}
 
 /**
  * Creates the one reader of Maven Central that every step of an Inspection shares.
@@ -39,6 +49,7 @@ type MavenCentralReaderOptions = { isRepositoryPublic: boolean; signal?: AbortSi
 export function createMavenCentralReader({
 	isRepositoryPublic,
 	signal,
+	shouldThrowIfVersionListMissing = false,
 }: MavenCentralReaderOptions): MavenCentralReader {
 	// why the Inspection asks nothing more, and the packages that Maven Central limited since its last response
 	let registryStopReason: string | undefined
@@ -47,6 +58,7 @@ export function createMavenCentralReader({
 	async function readMavenCentral<Document>(
 		mavenCoordinate: MavenCoordinate,
 		readDocument: () => Promise<Document>,
+		isVersionList = false,
 	): Promise<MavenCentralRead<Document>> {
 		// send nothing for a coordinate that fails a check or after the registry stopped responding
 		signal?.throwIfAborted()
@@ -62,6 +74,8 @@ export function createMavenCentralReader({
 			return { mavenDocument }
 		} catch (error) {
 			signal?.throwIfAborted()
+			// Let an explicit public package lookup distinguish a missing coordinate.
+			throwIfMissingVersionList(error, isVersionList && shouldThrowIfVersionListMissing)
 			const packageCoverageReason = packageRegistryFailureReason(error, "maven")
 
 			// one limited package says nothing about the registry. several in a row do
@@ -88,11 +102,15 @@ export function createMavenCentralReader({
 	// a list proves each of its versions, and a POM proves its own
 	return {
 		readVersions: (mavenCoordinate) =>
-			readMavenCentral(mavenCoordinate, async () => {
-				const listedVersions = await readMavenVersions(mavenCoordinate, signal)
-				rememberIfPublic(mavenCoordinate, listedVersions)
-				return listedVersions
-			}),
+			readMavenCentral(
+				mavenCoordinate,
+				async () => {
+					const listedVersions = await readMavenVersions(mavenCoordinate, signal)
+					rememberIfPublic(mavenCoordinate, listedVersions)
+					return listedVersions
+				},
+				true,
+			),
 		readRelease: (mavenCoordinate) =>
 			readMavenCentral(mavenCoordinate, async () => {
 				const mavenRelease = await readMavenRelease(mavenCoordinate, signal)

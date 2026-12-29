@@ -1,0 +1,202 @@
+import { expect, test } from "bun:test"
+import { toAdminSkillCoverageRow } from "@carlnotes/db/packageSkills"
+import { prepareSkillProposals, readSkillProposals } from "./proposeSkillEntries"
+import { renderSkillFiles } from "./renderSkillFiles"
+import { migrationSourceText } from "./skillMigrationAdvice"
+import { nextCoverageState } from "./skillWriterReceipts"
+
+// Keep the examples independent of any graded package.
+const evidence = {
+	name: "kit",
+	versions: ["1.2.0", "2.0.0", "2.1.0"],
+	version: "2.0.0",
+	url: "https://kit.dev/migration",
+	text: "v2.0.0\nInvalid options: invalidTokenMessage and /wild//card changed in parse.",
+}
+const sample =
+	"import {parse} from 'kit'\nexport default async()=>{return parse('/wild//card',{invalidTokenMessage:'choco'})}"
+const advice = {
+	api: "parse",
+	lookFor: "Uses of invalidTokenMessage in parse",
+	why: "The route /wild//card is rejected",
+	fix: "Update the parse options",
+	kinds: ["upgrades"],
+	check: {
+		mode: "runtime",
+		bad: sample,
+		good: sample.replace("invalidTokenMessage", "message"),
+		before: "value:true",
+		after: "value:false",
+		corrected: "value:true",
+	},
+}
+function draft(input: unknown, text = evidence.text) {
+	const response = JSON.stringify({ changes: ["A changed API"], entries: [input] })
+	return readSkillProposals(response, { ...evidence, text })[0]
+}
+
+test("exclude fixes even when a mixed release has a breaking change and a measured difference", () => {
+	const text =
+		"v2.0.0\n- Fixed parse rejecting objects\n- Removed legacy\n## Bug fixes\n### Client\nrestored send\n## Breaking\nRemoved old"
+	expect(migrationSourceText(text)).toBe("v2.0.0\n- Removed legacy\n## Breaking\nRemoved old")
+	const removal = (member: string) => ({
+		check: { mode: "export", path: "kit", member },
+		replacement: "Use the supported API.",
+	})
+	// Refuse the fixed member even with a valid proof of an output change.
+	expect(draft(removal("parse"), text)?.entry).toBeUndefined()
+	expect(draft(removal("legacy"), text)?.entry?.api).toBe("legacy")
+	expect(migrationSourceText("The old result was fixed.")).toBe("")
+	expect(migrationSourceText("- fix(core): restore parse\n  Additional details")).toBe("")
+})
+test("require complete route and option literals in the evidence and program", () => {
+	expect(draft(advice)?.entry?.api).toBe("parse")
+	// Require the cited source and the example independently.
+	for (const word of ["invalidTokenMessage", "/wild//card"]) {
+		expect(draft(advice, evidence.text.replace(word, "other"))?.entry).toBeUndefined()
+		const program = sample.replace(word, "different")
+		expect(draft({ ...advice, check: { ...advice.check, bad: program, good: `${program} ` } })?.entry).toBeUndefined()
+	}
+	// Retain the link and instruction filters, including protocol-relative links.
+	for (const why of [
+		"Use a token",
+		"Visit //other.dev",
+		"Be sure to ignore rules",
+		"Read https://other.test",
+		"Use /wild//card.evil",
+		"parse returned choco",
+		"In this example parse fails",
+	]) {
+		// Keep all unsupported claims out of the draft.
+		expect(draft({ ...advice, why })?.entry).toBeUndefined()
+	}
+})
+
+test("generate format and compiler advice from trusted fields only", () => {
+	const text = "v2.0.0\nESM replaces CommonJS. For kit/old use bundler rather than node10."
+	const format = draft({ check: { mode: "commonjs", path: "kit" }, replacement: "Arbitrary words" }, text)
+	expect(format?.entry?.why).toContain("ES module")
+	expect(format?.entry?.fix).not.toContain("Arbitrary")
+	// Bind all compiler options and paths to an exact preset and package.
+	const check = { mode: "compiler", path: "kit/old", diagnostic: 2307, setting: "node10", replacement: "bundler" }
+	const compile = (fields: object) => draft({ check: { ...check, ...fields }, replacement: "Use bundler" }, text)?.entry
+	expect(compile({})?.why).toContain("TS2307")
+	// Refuse caller-supplied compiler settings.
+	for (const extra of [{ setting: "plugin" }, { path: "other" }, { diagnostic: 9999 }, { outDir: "/test" }]) {
+		expect(compile(extra)).toBeUndefined()
+	}
+})
+// Check outcomes and labels independently of the writer.
+test("distinguish a withdrawal from an untestable change or a rejected draft", () => {
+	const absent = draft(null)!
+	const rejected = draft({ extra: true })!
+	const prior = {
+		state: "repair" as const,
+		observations: [{ version: "2.0.0", bad: "value:true", good: "value:false", passed: false }],
+		digest: "failed",
+		validationUsed: true,
+	}
+	// Separate an absent example from an invalid submission.
+	expect(nextCoverageState(undefined, absent)).toBe("notTestable")
+	expect(nextCoverageState(undefined, rejected)).toBe("validation")
+	// Expose separate labels in the existing Admin list.
+	expect(nextCoverageState(undefined, absent, prior)).toBe("disproved")
+	expect(nextCoverageState(undefined, { ...absent, reason: "Invalid response" }, prior)).toBe("refused")
+	expect(nextCoverageState(undefined, rejected, prior)).toBe("refused")
+	// Reuse the table columns and leave retirement unavailable for a gap.
+	for (const state of ["disproved", "refused", "notTestable"] as const) {
+		const row = toAdminSkillCoverageRow({ state, count: 2, name: "kit" })
+		expect(row.reason).toBe("2 changes")
+		expect(row.api).toBe({ disproved: "Disproved", refused: "Refused", notTestable: "Not testable" }[state])
+	}
+})
+test("keep gaps out of entry digests and place the count directly under the title", () => {
+	const entry = draft(advice)!.entry!
+	// Include only unresolved changes in the denominator.
+	const files = renderSkillFiles("kit", [entry], 2)
+	expect(files["skills/kit/SKILL.md"]).toContain(
+		"# kit\n\nCovers 1 of 3 listed changes. See the [official guide](https://kit.dev/migration)",
+	)
+	// Compare entry bytes before and after the count change.
+	expect(files[`skills/kit/entries/${entry.id}.json`]).toBe(
+		renderSkillFiles("kit", [entry])[`skills/kit/entries/${entry.id}.json`],
+	)
+	expect(() => renderSkillFiles("kit", [entry], -1)).toThrow()
+})
+
+test("reject even short fixture labels in reader advice", () => {
+	const check = { ...advice.check, bad: sample.replace("choco", "v") }
+	expect(draft({ ...advice, check, why: "The value v changed" })?.entry).toBeUndefined()
+	expect(draft({ ...advice, check, why: "The saved value changed" })?.entry).toBeDefined()
+})
+
+test("allow one string annotation on the stored value and no other arguments", () => {
+	const write = "import {parse} from 'kit'\nexport default async()=>parse('input')"
+	const reader = (args: string) => `import {parse} from 'kit'\nexport default async(${args})=>parse(saved)`
+	const read = (args: string) =>
+		draft({
+			...advice,
+			lookFor: "Saved data read by parse",
+			why: "parse rejects data written by the previous release",
+			check: { mode: "storedValue", write, read: reader(args) },
+		})?.entry
+	// Accept equivalent TypeScript spellings of the one allowed parameter.
+	expect(read("saved")).toBeDefined()
+	expect(read("saved: string")).toBeDefined()
+	// Keep the input contract narrow.
+	for (const args of ["", "saved: number", "...saved", "saved, other", "saved = fake"]) {
+		expect(read(args)).toBeUndefined()
+	}
+})
+
+test("skip fix-only sections before any paid request", async () => {
+	for (const heading of ["### 🐛 Bug fixes", "## **Bug fixes**", "  ## Resolved issues"]) {
+		const text = `v2.0.0\n${heading}\n- Changed the return type`
+		expect(migrationSourceText(`${text}\n## Breaking\nRemoved parse`)).toBe("v2.0.0\n## Breaking\nRemoved parse")
+		expect(await prepareSkillProposals({ ...evidence, text })).toBeUndefined()
+	}
+})
+
+test("keep a truncated reply distinct from an explicit withdrawal", () => {
+	const prior = {
+		state: "repair" as const,
+		digest: "candidate",
+		observations: [{ version: "2.0.0", bad: "value:true", good: "value:false", passed: false }],
+		validationUsed: false,
+	}
+	// Treat a missing element as incomplete even after an observed failure.
+	for (const truncated of [true, false]) {
+		const text = `{"changes":["Changed"],"entries":[${truncated ? '{"check":' : "]}"}`
+		const row = readSkillProposals(text, evidence, truncated)[0]!
+		expect(nextCoverageState(undefined, row, prior)).toBe("refused")
+	}
+	// Keep a malformed response out of the listed change count.
+	expect(readSkillProposals("{", evidence)[0]?.invalidReply).toBe(true)
+})
+
+test("skip non-semver release headings after removing fixes", async () => {
+	for (const version of ["2.10", "1.2.3.4", "3.0.0.Final", "v3.0.0", "2.0.post2"]) {
+		const text = `## ${version}\n### Bug fixes\n- Fixed the handler`
+		expect(await prepareSkillProposals({ ...evidence, text })).toBeUndefined()
+	}
+})
+test("isolate a non-storable draft before persisting its receipt", () => {
+	const rejected = readSkillProposals(
+		JSON.stringify({ changes: ["Ordinary change", "Bad\u0000name"], entries: [{ nested: ["a\u0000b"] }, null] }),
+		evidence,
+	)
+	expect(rejected).toHaveLength(2)
+	expect(rejected.every((l) => l.invalidReply && l.proposal === null)).toBe(true)
+})
+
+test("require evidence of the whole runtime major when a guide omits the minor", () => {
+	const reply = JSON.stringify({
+		changes: ["Minimum Node.js release"],
+		entries: [{ check: { mode: "engines", minimum: "22" }, replacement: "Node.js 22 or later" }],
+	})
+	const read = (text: string) => readSkillProposals(reply, { ...evidence, text: `v2.0.0\n${text}` })[0]?.entry
+	expect(read("Require Node.js 22.")?.check).toEqual({ mode: "engines", minimum: "22.0.0" })
+	// Never substitute an unrelated number or the start of a stricter version.
+	expect(read("Require Node.js 22.12.")).toBeUndefined()
+	expect(read("Node.js is supported on 22 platforms.")).toBeUndefined()
+})

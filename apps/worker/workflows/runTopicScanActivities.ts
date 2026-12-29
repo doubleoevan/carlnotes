@@ -1,3 +1,4 @@
+import { skillPackageKey } from "@carlnotes/contracts/packageSkills"
 import { queueSkillScan } from "@carlnotes/pipeline/packageSkills/extractSkillEntries"
 // the Scan pipeline as three activities: ingest, review, and the write that completes the Scan
 
@@ -269,8 +270,8 @@ export async function finishScan(
 		await notifyIndexNow([`${appUrl}${toTopicPath(topic)}`])
 	}
 	if (topic.packageSkill && topic.visibility === "public" && ingestResult.status === "succeeded") {
-		// Schedule only successful Scans of a marked public Topic.
-		return queueSkillScan(scanId, topicId, topic.packageSkill.name).catch((error: unknown) => {
+		// Queue successful Scans of public Topics with a package assignment.
+		return queueSkillScan(scanId, topicId, skillPackageKey(topic.packageSkill)).catch((error: unknown) => {
 			// Leave missed extraction work for the scheduled repair.
 			reportError(error, "worker", { scanId, topicId, operation: "queue-skill-extraction" })
 			return undefined

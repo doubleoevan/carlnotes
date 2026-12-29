@@ -60,6 +60,7 @@ export function PodcastEpisodeCard({
 		<Card path={path} label={label} className={cardClasses.root} onOpen={onOpen}>
 			<Image
 				inspectionKind={podcastEpisode.inspectionKind}
+				packageSkill={podcastEpisode.packageSkill}
 				priority={priority}
 				image={image}
 				name={podcastEpisode.title ?? topic.name}

@@ -1,14 +1,24 @@
 import { isAdminRole } from "@carlnotes/contracts/enums"
-import { toSkillSlug } from "@carlnotes/contracts/packageSkills"
+import {
+	canonicalSkillPackage,
+	enabledSkillRegistries,
+	skillPackageKey,
+	toSkillSlug,
+} from "@carlnotes/contracts/packageSkills"
 import type { UpdateTopicPayload } from "@carlnotes/contracts/topicPayloads"
 import type { DbTransaction } from "@carlnotes/db"
 import { isAllowed } from "@carlnotes/db/authorization"
-import { packageSkills, skillExtractions, skillPublications } from "@carlnotes/db/schema/packageSkills"
+import { packageSkills, skillPublications } from "@carlnotes/db/schema/packageSkills"
 import { topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
 import { PackageRegistryError } from "@carlnotes/pipeline/inspections/packageRegistryFetch"
-import { readSkillPackage } from "@carlnotes/pipeline/packageSkills/npmSkillPackage"
+import { scheduleSkillGuide } from "@carlnotes/pipeline/packageSkills/refreshSkillGuides"
+import { readSkillPackage } from "@carlnotes/pipeline/packageSkills/skillPackageReleases"
 import { eq, sql } from "drizzle-orm"
+
+function isMissingPackage(error: unknown, registry: string) {
+	return error instanceof PackageRegistryError && (error.status === 404 || (registry === "go" && error.status === 410))
+}
 
 class SkillSaveError extends Error {
 	constructor(
@@ -56,19 +66,22 @@ export async function verifySkillSave(
 	// Allow a deliberate clear only on an existing public Topic.
 	if (!payload.packageSkill) {
 		if (!topic) {
-			throw new SkillSaveError("Enter an npm package.", 422)
+			throw new SkillSaveError("Enter a package.", 422)
 		}
 		return
 	}
 	// Verify literal registry identity without installing any package.
+	if (!enabledSkillRegistries.includes(payload.packageSkill.registry)) {
+		throw new SkillSaveError("This package language is not available.", 422)
+	}
 	try {
-		await readSkillPackage(payload.packageSkill.name)
+		await readSkillPackage(skillPackageKey(payload.packageSkill))
 	} catch (error) {
 		// Distinguish a missing package from an unavailable registry.
-		if (error instanceof PackageRegistryError && error.status === 404) {
-			throw new SkillSaveError("That package is missing from npm.", 422)
+		if (isMissingPackage(error, payload.packageSkill.registry)) {
+			throw new SkillSaveError("That package is missing from this registry.", 422)
 		}
-		throw new SkillSaveError("Could not verify that npm package. Please try again.", 503)
+		throw new SkillSaveError("Could not verify that package. Please try again.", 503)
 	}
 }
 
@@ -113,65 +126,70 @@ export async function savePackageSkill(
 	if (!topic || topic.visibility !== "public" || topic.inspectionKind || payload.visibility !== "public") {
 		throw new SkillSaveError("Choose a public Topic that runs Scans.", 409)
 	}
-	const name = payload.packageSkill?.name
-	const previous = topic.packageSkill?.name
+	const packageKey = payload.packageSkill ? skillPackageKey(payload.packageSkill) : undefined
+	const previousPackageKey = topic.packageSkill ? skillPackageKey(topic.packageSkill) : undefined
 	// Permit an identical retry after a successful save.
-	if (name === previous) {
+	if (packageKey === previousPackageKey) {
 		return
 	}
 	if (!isNew && topic.skillVersion !== payload.expectedSkillVersion) {
 		throw new SkillSaveError("Package changed. Reopen the Topic to edit it.", 409)
 	}
 	// Order the advisory locks before touching either assignment.
-	for (const key of [name, previous].filter((value): value is string => !!value).sort()) {
+	for (const key of [packageKey, previousPackageKey].filter((value): value is string => !!value).sort()) {
 		await transaction.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`skill:${key}`},0))`)
 	}
 	// Schedule withdrawal of the previous folder.
-	if (previous) {
+	if (previousPackageKey) {
 		await transaction
 			.update(packageSkills)
 			.set({ topicId: null, generation: sql`generation+1` })
-			.where(eq(packageSkills.name, previous))
-		await queueSkillPublication(transaction, previous)
+			.where(eq(packageSkills.name, previousPackageKey))
+		await queueSkillPublication(transaction, previousPackageKey)
 	}
 	// Reject competing owners even when both requests began with an unassigned package.
-	if (name) {
-		await attachPackage(transaction, topicId, name)
+	if (packageKey) {
+		await attachPackage(transaction, topicId, packageKey)
 	}
 	await transaction
 		.update(topics)
 		.set({
-			packageSkill: payload.packageSkill,
+			packageSkill: payload.packageSkill ? canonicalSkillPackage(payload.packageSkill) : null,
 			skillVersion: topic.skillVersion + 1,
 			skillContentChangedAt: new Date(),
 		})
 		.where(eq(topics.id, topicId))
 }
 
-async function attachPackage(transaction: DbTransaction, topicId: string, name: string): Promise<void> {
+async function attachPackage(transaction: DbTransaction, topicId: string, packageKey: string): Promise<void> {
 	// Preserve package history and retirement keys across reassignment.
 	await transaction
 		.insert(packageSkills)
-		.values({ name, slug: toSkillSlug(name) })
+		.values({ name: packageKey, slug: toSkillSlug(packageKey) })
 		.onConflictDoNothing()
 	// Check for a competing assignment under the package lock.
-	const [current] = await transaction.select().from(packageSkills).where(eq(packageSkills.name, name)).for("update")
-	if (!current || current.topicId) {
+	const [currentAssignment] = await transaction
+		.select()
+		.from(packageSkills)
+		.where(eq(packageSkills.name, packageKey))
+		.for("update")
+	if (!currentAssignment) {
+		throw new SkillSaveError("Another package already uses this Skill folder.", 409)
+	}
+	// Distinguish a folder collision from an existing assignment.
+	if (currentAssignment.topicId) {
 		throw new SkillSaveError("That package already has a Skill Topic.", 409)
 	}
-	const generation = current.generation + 1
-	await transaction.update(packageSkills).set({ topicId, generation }).where(eq(packageSkills.name, name))
-	// Resume only unfinished work for the same Topic.
-	await transaction
-		.insert(skillExtractions)
-		.values({ id: `${topicId}:${name}`, topicId, name, generation, budget: 3 })
-		.onConflictDoUpdate({ target: skillExtractions.id, set: { generation } })
-	await queueSkillPublication(transaction, name)
+	const generation = currentAssignment.generation + 1
+	await transaction.update(packageSkills).set({ topicId, generation }).where(eq(packageSkills.name, packageKey))
+	// Resume any unfinished calls without charging for this writer version twice.
+	await scheduleSkillGuide(transaction, topicId, packageKey, generation)
+	await queueSkillPublication(transaction, packageKey)
 }
 
-async function queueSkillPublication(transaction: DbTransaction, name: string): Promise<void> {
+async function queueSkillPublication(transaction: DbTransaction, packageKey: string): Promise<void> {
 	await transaction
 		.insert(skillPublications)
-		.values({ name })
+		.values({ name: packageKey })
 		.onConflictDoUpdate({ target: skillPublications.name, set: { nextRun: new Date() } })
 }

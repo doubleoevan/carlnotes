@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { skillWriterHold } from "@carlnotes/models/skillEntryWriter"
+import { fitSkillWriterBody, skillWriterHold, skillWriterTemplate } from "@carlnotes/models/skillEntryWriter"
 import { readSkillProposals } from "./proposeSkillEntries"
 import { skillDigest } from "./renderSkillFiles"
 import { validateSkillReport } from "./skillCheckReport"
@@ -86,4 +86,28 @@ test("tie observed failures to their exact report, version order and first misma
 	expect(() => check(samples.slice(0, 2))).toThrow()
 	expect(() => check(samples.map((s) => ({ ...s, passed: true })))).toThrow()
 	expect(() => check(samples.map((s) => ({ ...s, bad: "a".repeat(513) })))).toThrow()
+})
+
+test("fit a long follow-up by shortening duplicate focus hints without trimming evidence", () => {
+	const text = "å".repeat(14950)
+	const sections = Array.from({ length: 14 }, (_, index) => `section ${index}${"x".repeat(350)}`)
+	const focus = { pass: 2 as const, sections, covered: Array(45).fill("OldMethod".repeat(9)) }
+	const body = fitSkillWriterBody({ text, focus }, JSON.stringify)
+	const decoded = JSON.parse(body)
+	// Preserve every target and the source under the original byte ceiling.
+	expect(Buffer.byteLength(body)).toBeLessThanOrEqual(36000)
+	expect(decoded.text).toBe(text)
+	expect(decoded.focus.sections).toHaveLength(sections.length)
+	expect(decoded.focus.sections[13]).toStartWith("section 13")
+	expect(decoded.focus.pass).toBe(2)
+	// Never let focus compaction silently clip an oversized guide.
+	const oversized = fitSkillWriterBody({ text: text + text, focus }, JSON.stringify)
+	expect(() => skillWriterHold(Buffer.byteLength(oversized), 13000, prices)).toThrow()
+})
+
+test("scope trait guidance to Rust before inserting untrusted evidence", () => {
+	const source = "Shared\n<!-- rust-checks -->\nTrait call\n<!-- /rust-checks -->\n\nCommon"
+	expect(skillWriterTemplate(source, "cargo")).toContain("Trait call")
+	expect(skillWriterTemplate(source, "npm")).toBe("Shared\nCommon")
+	expect(skillWriterTemplate(source, "go")).toBe("Shared\nCommon")
 })

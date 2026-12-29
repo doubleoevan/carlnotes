@@ -54,7 +54,7 @@ const HEADER_IMAGE_CLASS = cn(TOPIC_HEADER_AREA_CLASSES.image, HEADER_TOPIC_IMAG
 
 // the image, whether it is still to be drawn, and for an editor, the button's label and the click that opens the image
 // dialog
-type TopicHeaderImageProps = Pick<TopicImageProps, "image" | "name" | "inspectionKind"> & {
+type TopicHeaderImageProps = Pick<TopicImageProps, "image" | "name" | "inspectionKind" | "packageSkill"> & {
 	isPending?: boolean
 	editLabel: string
 	onEdit?: () => void
@@ -64,15 +64,24 @@ type TopicHeaderImageProps = Pick<TopicImageProps, "image" | "name" | "inspectio
  * Renders a topic page's, a podcast episode page's, or a Topic Post page's header image, as the image button if the
  * user may edit it, pulsing while it is still to be drawn.
  */
-export function TopicHeaderImage({ image, name, inspectionKind, isPending, editLabel, onEdit }: TopicHeaderImageProps) {
+export function TopicHeaderImage({
+	image,
+	name,
+	inspectionKind,
+	packageSkill,
+	isPending,
+	editLabel,
+	onEdit,
+}: TopicHeaderImageProps) {
 	const pendingImageClass = isPending && PENDING_IMAGE_CLASS
 	if (!onEdit) {
 		const imageClass = cn(HEADER_IMAGE_CLASS, TOPIC_IMAGE_FRAME_CLASS, pendingImageClass)
 		return (
 			<TopicImage
 				priority
-				isInspectionIconOnly
+				isBadgeIconOnly
 				inspectionKind={inspectionKind}
+				packageSkill={packageSkill}
 				image={image}
 				size="page"
 				name={name}
@@ -82,8 +91,9 @@ export function TopicHeaderImage({ image, name, inspectionKind, isPending, editL
 	}
 	return (
 		<TopicImageButton
-			isInspectionIconOnly
+			isBadgeIconOnly
 			inspectionKind={inspectionKind}
+			packageSkill={packageSkill}
 			priority
 			image={image}
 			size="page"

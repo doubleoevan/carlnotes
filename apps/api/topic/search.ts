@@ -1,10 +1,12 @@
 // the site search's topic reader: the topics whose name contains the query, under the topic view rules in SQL, either
 // the inspection Topics or the rest
+import { packageSkill, skillPackageKey } from "@carlnotes/contracts/packageSkills"
 import type { TopicSearchRow } from "@carlnotes/contracts/search"
 import { toTopicPath } from "@carlnotes/contracts/seo"
 import { toTopicImageUrlsOrNull } from "@carlnotes/contracts/topicImages"
 import { db } from "@carlnotes/db"
 import { toDiscoverableRepositoryFilter } from "@carlnotes/db/contentFilters"
+import { packageSkills } from "@carlnotes/db/schema/packageSkills"
 import { topics } from "@carlnotes/db/schema/topics"
 import { and, isNotNull, isNull, like, type SQL, sql } from "drizzle-orm"
 import { toContainsLikePattern } from "../likePattern"
@@ -67,7 +69,7 @@ export async function searchTopics(searchTopicsOptions: SearchTopicsOptions): Pr
 }
 
 /**
- * Returns the topic search's query: the name match under the view rules, shorter names first.
+ * Returns permitted Topics by title or qualified package, shorter names first.
  */
 // biome-ignore lint/nursery/useExplicitReturnType: drizzle's select builder type is generated, and naming it here would break on an upgrade
 export function toTopicSearchQuery({
@@ -79,8 +81,10 @@ export function toTopicSearchQuery({
 	isSkill,
 	isInspection,
 }: SearchTopicsOptions) {
-	// the name match, with the typed characters escaped so none acts as a wildcard, among the inspection Topics or the rest
-	const isNameMatch = like(sql`lower(${topics.name})`, toContainsLikePattern(query))
+	// Escape typed wildcards in title searches.
+	const titleMatch = like(sql`lower(${topics.name})`, toContainsLikePattern(query))
+	// Require the registry prefix for a package lookup and preserve case-sensitive module paths.
+	const isNameMatch = isSkill ? toSkillSearchFilter(query, titleMatch) : titleMatch
 	const isKindMatch = isInspection
 		? isNotNull(topics.inspectionKind)
 		: isSkill
@@ -113,4 +117,22 @@ export function toTopicSearchQuery({
 		)
 		.orderBy(sql`length(${topics.name})`, topics.id)
 		.limit(limit)
+}
+
+function toSkillSearchFilter(query: string, titleMatch: SQL) {
+	// Keep the rest of a Maven coordinate intact after the registry delimiter.
+	const registrySeparator = query.indexOf(":")
+	if (registrySeparator < 1) {
+		return titleMatch
+	}
+	const parsedPackage = packageSkill.safeParse({
+		registry: query.slice(0, registrySeparator),
+		name: query.slice(registrySeparator + 1),
+	})
+	if (!parsedPackage.success) {
+		return titleMatch
+	}
+	// Treat a qualified query as one exact package lookup, even when a title also matches.
+	const packageKey = skillPackageKey(parsedPackage.data)
+	return sql`${topics.id} = (select ${packageSkills.topicId} from ${packageSkills} where ${packageSkills.name} = ${packageKey})`
 }

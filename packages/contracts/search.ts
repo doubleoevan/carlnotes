@@ -20,7 +20,8 @@ import { MAX_TOPIC_DRAFT_TAGS, TOPIC_DRAFT_TAG_CHARS } from "./topics"
 // how long a query must be before it searches, and the most characters of a query the search reads
 export const SEARCH_MIN_CHARS = 2
 
-export const SEARCH_MAX_CHARS = 200
+// Fit the longest registry-qualified Skill name.
+export const SEARCH_MAX_CHARS = 249
 
 // the search bar's placeholder and its label for a screen reader, on web and mobile
 export const SEARCH_PLACEHOLDER = "Topics, films, podcasts, posts, findings, teams, users…"

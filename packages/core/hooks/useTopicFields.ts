@@ -1,9 +1,16 @@
+import {
+	canonicalSkillPackage,
+	enabledSkillRegistries,
+	packageSkill,
+	type SkillRegistry,
+} from "@carlnotes/contracts/packageSkills"
 // the editable topic fields for the edit modal, and the payload they save as
 
 import { toDeviceTimeZone } from "@carlnotes/client/deviceTimeZone"
 import {
 	type DayOfWeek,
 	type Frequency,
+	maxTopicFindingsOptions,
 	type ScheduledInspectionFrequency,
 	toKnownDayOfWeek,
 	toKnownFrequency,
@@ -23,6 +30,9 @@ export type AddedSource = { optionKey: string; value: string; name?: string }
 // every editable field with its setter, plus what the modal derives from them
 export type TopicFields<Attachment> = {
 	packageField?: {
+		registry: SkillRegistry
+		previousRegistry: SkillRegistry
+		setRegistry: (value: string) => void
 		name: string
 		setName: (value: string) => void
 		required: boolean
@@ -94,6 +104,14 @@ export type TopicFields<Attachment> = {
 	attachmentContext: string
 }
 
+// Start only a new Skill at the highest available Findings option.
+function initialFindingsLimit(topic?: TopicResponse, skill?: { isAdmin: boolean; isNewSkill: boolean }) {
+	return (
+		topic?.maxTopicFindings ??
+		(!topic && skill?.isNewSkill && skill.isAdmin ? Math.max(...maxTopicFindingsOptions) : 10)
+	)
+}
+
 /**
  * Seeds the Topic editor's fields from an existing Topic or new-Topic defaults.
  */
@@ -134,7 +152,7 @@ export function useTopicFields<Attachment>(
 	}
 	// a new topic defaults to invite for sharing without showing up automatically in the popular section
 	const [visibility, setVisibility] = useState<Visibility>(toStartingVisibility(topic, isMakingTopicPublic))
-	const [maxTopicFindings, setMaxTopicFindings] = useState(topic?.maxTopicFindings ?? 10)
+	const [maxTopicFindings, setMaxTopicFindings] = useState(initialFindingsLimit(topic, skill))
 	// a new topic's podcast starts on
 	const [isPodcastEnabled, setIsPodcastEnabled] = useState(topic?.podcast?.isEnabled ?? true)
 	const [isPodcastCommentsEnabled, setIsPodcastCommentsEnabled] = useState(topic?.podcast?.isCommentsEnabled ?? true)
@@ -254,14 +272,20 @@ export function toUpdateTopicPayload<Attachment>(fields: TopicFields<Attachment>
 	})
 
 	// Send only deliberate assignment changes from the manual form.
-	const field = fields.packageField
-	const name = field?.name.trim() ?? ""
-	const changed = field && (name !== field.previous || (field.required && !name))
+	const packageField = fields.packageField
+	const packageName = packageField ? toPackageFieldName(packageField.registry, packageField.name) : ""
+	const hasPackageChange =
+		packageField &&
+		(packageName !== packageField.previous ||
+			(!!packageName && packageField.registry !== packageField.previousRegistry) ||
+			(packageField.required && !packageName))
+	// Reserve null for an explicit removal from an existing Topic.
 	return {
-		...(changed
+		...(hasPackageChange
 			? {
-					packageSkill: name || field.required ? { registry: "npm" as const, name } : null,
-					expectedSkillVersion: field.version,
+					packageSkill:
+						packageName || packageField.required ? { registry: packageField.registry, name: packageName } : null,
+					expectedSkillVersion: packageField.version,
 				}
 			: {}),
 		name: fields.name,
@@ -328,8 +352,10 @@ function usePackageField(
 	skill?: { isAdmin: boolean; isNewSkill: boolean },
 ): Pick<TopicFields<unknown>, "packageField" | "isSkillPublic"> {
 	// Keep explicit clears distinct from saves by editors who cannot manage the mark.
+	const [registry, setRegistry] = useState<SkillRegistry>(topic?.packageSkill?.registry ?? "npm")
 	const [packageName, setPackageName] = useState(topic?.packageSkill?.name ?? "")
 	const [savedPackage, setSavedPackage] = useState({
+		registry: topic?.packageSkill?.registry ?? "npm",
 		name: topic?.packageSkill?.name ?? "",
 		version: topic?.skillVersion ?? 0,
 	})
@@ -343,12 +369,25 @@ function usePackageField(
 		isSkillPublic,
 		packageField: isPackageEditable
 			? {
+					registry,
+					previousRegistry: savedPackage.registry,
+					setRegistry(value) {
+						const nextRegistry = enabledSkillRegistries.find((enabledRegistry) => enabledRegistry === value)
+						if (nextRegistry) {
+							setRegistry(nextRegistry)
+						}
+					},
 					name: packageName,
 					setName: setPackageName,
 					previous: savedPackage.name,
 					version: savedPackage.version,
 					required: isNewSkill,
-					markSaved: () => setSavedPackage({ name: packageName.trim(), version: savedPackage.version + 1 }),
+					markSaved: () =>
+						setSavedPackage({
+							registry,
+							name: toPackageFieldName(registry, packageName),
+							version: savedPackage.version + 1,
+						}),
 				}
 			: undefined,
 	}
@@ -359,4 +398,10 @@ function editorVisibility(topic: TopicResponse | undefined, visibility: Visibili
 		return "private"
 	}
 	return locked ? "public" : visibility
+}
+
+// Keep invalid edits for field validation and compare valid aliases by registry identity.
+function toPackageFieldName(registry: SkillRegistry, name: string) {
+	const parsedPackage = packageSkill.safeParse({ registry, name })
+	return parsedPackage.success ? canonicalSkillPackage(parsedPackage.data).name : name.trim()
 }

@@ -105,6 +105,7 @@ export function TopicInfo(props: TopicInfoProps) {
 					<div className="py-3">
 						<TopicImageLink
 							inspectionKind={topic.inspectionKind}
+							packageSkill={topic.packageSkill}
 							image={topic.image}
 							size="page"
 							name={topic.name}

@@ -7,6 +7,7 @@ import {
 	type TopicImageProps,
 } from "@carlnotes/core/components/TopicImage"
 import { topicImageClasses, topicImagePlaceholderMugHeights } from "@carlnotes/nightshift/components/topic-image"
+import { CpuAi } from "lucide-react"
 import { useState } from "react"
 import { CoffeeMug } from "@/components/branding/CoffeeMug"
 import { InspectionIcon } from "@/components/inspection/inspectionIcon"
@@ -26,19 +27,15 @@ const ELEMENTS: TopicImageElements = {
 			<span className={`relative block animate-pulse motion-reduce:animate-none ${className}`}>{children}</span>
 		),
 	Image: TopicImageFile,
-	InspectionBadge: ({ label, isTopicVideo }) => (
+	TopicMediaBadge: ({ kind, label, isTopicVideo }) => (
 		<Badge
 			variant="outline"
 			className={
-				isTopicVideo
-					? topicImageClasses.inspectionTopicVideoBadge
-					: label
-						? topicImageClasses.inspectionBadge
-						: topicImageClasses.inspectionIconBadge
+				isTopicVideo ? topicImageClasses.videoBadge : label ? topicImageClasses.imageBadge : topicImageClasses.iconBadge
 			}
 		>
 			<span aria-hidden="true">
-				<InspectionIcon className="h-4 w-6" />
+				{kind === "skill" ? <CpuAi className="size-4" /> : <InspectionIcon className="h-4 w-6" />}
 			</span>
 			{label}
 		</Badge>
@@ -89,4 +86,4 @@ export function TopicImage(props: TopicImageProps) {
  */
 export const TOPIC_IMAGE_FRAME_CLASS = topicImageClasses.frame
 
-export const InspectionBadge = ELEMENTS.InspectionBadge
+export const TopicMediaBadge = ELEMENTS.TopicMediaBadge

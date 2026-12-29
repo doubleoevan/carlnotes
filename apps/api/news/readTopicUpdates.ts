@@ -228,6 +228,7 @@ export function toNewsEvent(newsEventRow: Omit<NewsEventRow, "total">): NewsEven
 		topicId: topic.id,
 		topicName: topic.name,
 		topicInspectionKind: newsEventRow.topicInspectionKind,
+		...(newsEventRow.topicPackageSkill ? { topicPackageSkill: newsEventRow.topicPackageSkill } : {}),
 		image,
 		path: toNewsEventPath(newsEventRow, pagePath),
 		// the Finding and the Podcast Episode the row is about, which its play button reads

@@ -275,7 +275,15 @@ function NewsEventRow({
 // thumbnail, which opens what the title opens, or its kind's icon
 function NewsEventImage({ newsEvent }: { newsEvent: NewsEvent }) {
 	if (newsEvent.image) {
-		return <TopicImageLink image={newsEvent.image} size="thumbnail" name={newsEvent.topicName} path={newsEvent.path} />
+		return (
+			<TopicImageLink
+				packageSkill={newsEvent.topicPackageSkill}
+				image={newsEvent.image}
+				size="thumbnail"
+				name={newsEvent.topicName}
+				path={newsEvent.path}
+			/>
+		)
 	}
 	return <Icon as={NEWS_EVENT_ICONS[newsEvent.kind]} className="size-4 text-muted-foreground" />
 }

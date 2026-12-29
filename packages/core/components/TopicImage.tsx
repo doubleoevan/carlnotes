@@ -25,7 +25,7 @@ export type TopicImageFileProps = {
 export type TopicImageElements = {
 	Box: ComponentType<{ className: string; label: string; children?: ReactNode }>
 	Image: ComponentType<TopicImageFileProps>
-	InspectionBadge: ComponentType<{ label?: string; isTopicVideo?: boolean }>
+	TopicMediaBadge: ComponentType<{ kind: "skill" | "inspection"; label?: string; isTopicVideo?: boolean }>
 	Placeholder: ComponentType<{ size: TopicImageSize }>
 }
 
@@ -33,12 +33,25 @@ export type TopicImageElements = {
 // text, and the classes the placement adds to the box
 export type TopicImageProps = {
 	inspectionKind?: TopicCard["inspectionKind"]
-	isInspectionIconOnly?: boolean
+	packageSkill?: TopicCard["packageSkill"]
+	isBadgeIconOnly?: boolean
 	image: TopicImageUrls | null
 	size: TopicImageSize
 	name: string
 	priority?: boolean
 	className?: string
+}
+
+/** Keep the same kind, icon and spoken label on a Topic image and its videos. */
+export function toTopicMediaBadge({
+	inspectionKind,
+	packageSkill,
+}: Pick<TopicImageProps, "inspectionKind" | "packageSkill">) {
+	const label = toInspectionBadgeLabel(inspectionKind)
+	if (label) {
+		return { kind: "inspection" as const, label }
+	}
+	return packageSkill ? { kind: "skill" as const, label: "Skill" } : null
 }
 
 /**
@@ -49,22 +62,24 @@ export type TopicImageProps = {
 export function TopicImage({
 	image,
 	inspectionKind,
-	isInspectionIconOnly,
+	packageSkill,
+	isBadgeIconOnly,
 	size,
 	name,
 	priority,
 	className,
-	elements: { Box, Image, Placeholder, InspectionBadge },
+	elements: { Box, Image, Placeholder, TopicMediaBadge },
 }: TopicImageProps & {
 	elements: TopicImageElements
 }) {
 	// the size's files, which the platform loads at 1x or 2x with the mug as the fallback for a failed load. a failed
 	// file keeps the box's name, so the box shows the mug without the loading pulse
 	const files = image?.[size] ?? null
-	const inspectionLabel = toInspectionBadgeLabel(inspectionKind)
-	const label = inspectionLabel ? `Image of ${name}, ${inspectionLabel}` : `Image of ${name}`
+	const badge = toTopicMediaBadge({ inspectionKind, packageSkill })
+	const label = badge ? `Image of ${name}, ${badge.label}` : `Image of ${name}`
+	const showBadgeIconOnly = isBadgeIconOnly || size === "thumbnail"
 	return (
-		<Box className={cn(topicImageBoxVariants({ size }), className)} label={files || inspectionLabel ? label : ""}>
+		<Box className={cn(topicImageBoxVariants({ size }), className)} label={files || badge ? label : ""}>
 			{files ? (
 				<Image
 					priority={priority}
@@ -77,7 +92,7 @@ export function TopicImage({
 			) : (
 				<Placeholder size={size} />
 			)}
-			{inspectionLabel && <InspectionBadge label={isInspectionIconOnly ? undefined : inspectionLabel} />}
+			{badge && <TopicMediaBadge kind={badge.kind} label={showBadgeIconOnly ? undefined : badge.label} />}
 		</Box>
 	)
 }

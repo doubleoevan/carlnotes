@@ -2,6 +2,7 @@ import { expect, test } from "bun:test"
 import { selectUnpaidSkillSections } from "./extractSkillEntries"
 import { readSkillProposals, skillEntrySubject, skillSourceFacts } from "./proposeSkillEntries"
 import { renderSkillFiles } from "./renderSkillFiles"
+import { joinSkillProofs } from "./skillGuideReads"
 import { linkedSkillGuides, packageGuideUrls, skillSourceLocation, splitSkillGuide } from "./skillGuideSources"
 import { recheckSkillRange } from "./skillReleaseChecks"
 import { fitsSkillBudget } from "./skillWriterReceipts"
@@ -310,8 +311,8 @@ test("keep typed and runtime changes on the same API independent under one retir
 		why: "Widget.read throws TypeError",
 		check: {
 			mode: "runtime",
-			bad: header + "export default async()=> Widget.read()",
-			good: header + "export default async()=> Widget.read(0)",
+			bad: `${header}export default async()=> Widget.read()`,
+			good: `${header}export default async()=> Widget.read(0)`,
 			before: "value:0",
 			after: "error:TypeError",
 			corrected: "value:0",
@@ -321,8 +322,8 @@ test("keep typed and runtime changes on the same API independent under one retir
 		...advice,
 		check: {
 			mode: "types",
-			bad: header + "const value: number=Widget.read()",
-			good: header + "const value: unknown=Widget.read()",
+			bad: `${header}const value: number=Widget.read()`,
+			good: `${header}const value: unknown=Widget.read()`,
 			line: 2,
 			identifier: "value",
 			diagnostic: 2322,
@@ -333,4 +334,38 @@ test("keep typed and runtime changes on the same API independent under one retir
 	const entries = rows.flatMap((row) => (row.entry ? [row.entry] : []))
 	expect(new Set(entries.map((entry) => entry.id)).size).toBe(2)
 	expect(new Set(entries.map(skillEntrySubject)).size).toBe(1)
+})
+
+test("preserve two different runtime changes on the same API and one shared retirement key", () => {
+	const source = { ...evidence, text: "v5.0.0 changed Widget.read in this package." }
+	function change(input: number) {
+		const header = "import {Widget} from 'hono'\nexport default async()=>Widget.read("
+		return {
+			api: "Widget.read",
+			lookFor: "Calls to Widget.read",
+			why: "Widget.read throws TypeError",
+			fix: "Narrow the input of Widget.read",
+			kinds: ["upgrades"],
+			check: {
+				mode: "runtime",
+				bad: `${header + input})`,
+				good: `${header}0)`,
+				before: "value:0",
+				after: "error:TypeError",
+				corrected: "value:0",
+			},
+		}
+	}
+	// Check the same inputs in a different order on the next read.
+	const lines = ["Negative argument", "Large argument"]
+	const first = readSkillProposals(JSON.stringify({ changes: lines, entries: [change(-1), change(999)] }), source)
+	const second = readSkillProposals(
+		JSON.stringify({ changes: lines.toReversed(), entries: [change(999), change(-1)] }),
+		source,
+	)
+	const entries = [...first, ...second].flatMap((row) => (row.entry ? [row.entry] : []))
+	expect(entries).toHaveLength(4)
+	expect(new Set(entries.map(skillEntrySubject)).size).toBe(1)
+	expect(new Set(entries.map((e) => e.id)).size).toBe(2)
+	expect(joinSkillProofs(entries)).toHaveLength(2)
 })

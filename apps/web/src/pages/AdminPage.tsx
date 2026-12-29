@@ -299,9 +299,13 @@ export function AdminPage() {
 							rows={adminConsole.skillRows ?? []}
 							getRowId={(row) => row.id}
 							initialSort={{ key: "package", isDescending: false }}
-							valueByKey={{ package: (row) => row.name, entry: (row) => row.api, status: (row) => row.reason }}
+							valueByKey={{
+								package: (row) => `${row.registry}:${row.name}`,
+								entry: (row) => row.api,
+								status: (row) => row.reason,
+							}}
 							columns={[
-								{ key: "package", label: "Package", width: 160, render: (row) => row.name },
+								{ key: "package", label: "Package", width: 160, render: (row) => `${row.registry}:${row.name}` },
 								{
 									key: "entry",
 									label: "Entry",

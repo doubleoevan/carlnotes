@@ -1744,6 +1744,13 @@
       "when": 1798517634744,
       "tag": "0248_package_skills",
       "breakpoints": true
+    },
+    {
+      "idx": 249,
+      "version": "7",
+      "when": 1798569703564,
+      "tag": "0249_skill_coverage_assignment",
+      "breakpoints": true
     }
   ]
 }

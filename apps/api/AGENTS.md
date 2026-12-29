@@ -1165,4 +1165,4 @@ refusals, and the refusal of a repository over the limit or already inspected un
 
 ## Skill Topics
 
-topic/packageSkill.ts verifies the public admin assignment and serializes saves. adminConsoleRoute.ts handles retirement. Search and topicRowPages.ts filter Skills before pagination.
+topic/packageSkill.ts verifies the registry and package for public admin assignments and serializes saves. adminConsoleRoute.ts handles retirement. Search and topicRowPages.ts filter Skills before pagination. The search and MCP results retain both identity fields.

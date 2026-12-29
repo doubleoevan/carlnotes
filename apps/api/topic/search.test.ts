@@ -147,4 +147,24 @@ test("Skills are selected before limiting results", async () => {
 	const queries = stubConnectionPool()
 	await searchTopics({ userId: null, isAdmin: false, query: "hono", limit: 2, isInspection: false, isSkill: true })
 	expect(queries[0]?.text).toContain('"topics"."package_skill" is not null')
+	expect(queries[0]?.text).not.toContain("->>")
+})
+
+test("look up a Skill only by its entire registry identity", async () => {
+	const queries = stubConnectionPool()
+	for (const query of ["pypi:Demo_Foo", "go:example.org/App/v3", "maven:org.demo:api", "npm:demo-foo"]) {
+		await searchTopics({ userId: null, isAdmin: true, query, limit: 2, isInspection: false, isSkill: true })
+	}
+	// Use the indexed package key for a qualified search.
+	expect(queries.map((query) => query.values)).toEqual([
+		["pypi:demo-foo", 2],
+		["go:example.org/App/v3", 2],
+		["maven:org.demo:api", 2],
+		["demo-foo", 2],
+	])
+	for (const query of queries) {
+		expect(query.text).toContain('from "package_skills"')
+		expect(query.text).toContain('"package_skills"."name" = $1')
+		expect(query.text).not.toContain(" like ")
+	}
 })

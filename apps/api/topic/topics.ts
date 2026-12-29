@@ -1,4 +1,5 @@
 import { toTopicImageOrigin } from "@carlnotes/contracts/enums"
+import { skillPackageKey } from "@carlnotes/contracts/packageSkills"
 import { toTopicImageUrlsOrNull } from "@carlnotes/contracts/topicImages"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { toAttachmentFailureMessage } from "@carlnotes/contracts/topics"
@@ -413,6 +414,6 @@ function areTopicOwnerInvitesDeferred({
 
 async function readSkill(topic: Pick<TopicResponse, "id" | "visibility" | "packageSkill">) {
 	return topic.packageSkill && topic.visibility === "public"
-		? loadPublishedSkill(topic.id, topic.packageSkill.name)
+		? loadPublishedSkill(topic.id, skillPackageKey(topic.packageSkill))
 		: null
 }

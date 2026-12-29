@@ -25,6 +25,7 @@ type MavenEvidenceReaderOptions = {
 	mavenCentralReader: MavenCentralReader
 	repositoryReader?: ReturnType<typeof createGitHubRepositoryReader>
 	asOf?: Date
+	shouldIncludeReleaseFacts?: boolean
 }
 
 // the package that one call reads and the evidence that the call fills
@@ -45,6 +46,7 @@ export function createMavenEvidenceReader({
 	mavenCentralReader,
 	repositoryReader = createGitHubRepositoryReader(),
 	asOf = new Date(),
+	shouldIncludeReleaseFacts = true,
 }: MavenEvidenceReaderOptions): MavenEvidenceReader {
 	const readUpstreamEvidence = createUpstreamEvidenceReader(repositoryReader, asOf)
 	return async (installedCoordinate) => {
@@ -76,7 +78,9 @@ export function createMavenEvidenceReader({
 		}
 
 		// add the time and the Java requirement of each release that a finding can name
-		await addReleaseFacts(packageRead)
+		if (shouldIncludeReleaseFacts) {
+			await addReleaseFacts(packageRead)
+		}
 		return { releaseEvidence }
 	}
 }
@@ -104,6 +108,7 @@ async function readLatestRelease(
 		latestVersion ??= releaseVersion
 		releaseEvidence.latestStablePackageVersion = latestVersion
 		if (mavenRelease) {
+			releaseEvidence.packageDocumentationUrl = mavenRelease.documentationUrl
 			addPublishTime(releaseEvidence, { releaseVersion, publishedAt: mavenRelease.publishedAt })
 			return { releaseVersion, mavenPom: mavenRelease.mavenPom }
 		}

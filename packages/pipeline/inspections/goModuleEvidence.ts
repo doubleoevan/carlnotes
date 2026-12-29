@@ -43,11 +43,12 @@ type GoModuleHistory = {
 export function createGoModuleEvidenceReader(
 	repositoryReader = createGitHubRepositoryReader(),
 	asOf = new Date(),
+	{ scope = "inspection", signal }: { scope?: "inspection" | "releases" | "versions"; signal?: AbortSignal } = {},
 ): GoModuleEvidenceReader {
 	const readUpstreamEvidence = createUpstreamEvidenceReader(repositoryReader, asOf)
 	return async (modulePath, installedVersions) => {
 		// the next major has a path of its own. this path's releases never name the next major
-		const moduleHistory = await readModuleHistory(modulePath, asOf)
+		const moduleHistory = await readModuleHistory(modulePath, asOf, signal)
 		const releaseEvidence: PackageReleaseEvidence = {
 			latestStablePackageVersion: moduleHistory.latestRelease.version,
 			packageMetadataByVersion: toVersionMetadata(moduleHistory),
@@ -57,7 +58,12 @@ export function createGoModuleEvidenceReader(
 			archived: false,
 		}
 		addRelease(releaseEvidence, moduleHistory.latestRelease)
-		await addNextMajor(releaseEvidence, modulePath, asOf)
+		if (scope === "versions") {
+			return releaseEvidence
+		}
+		if (scope === "inspection") {
+			await addNextMajor(releaseEvidence, modulePath, asOf)
+		}
 
 		// an installed commit is in no version list. the time of the commit places the commit among the releases
 		for (const installedVersion of new Set(installedVersions)) {
@@ -73,7 +79,9 @@ export function createGoModuleEvidenceReader(
 		}
 
 		// add each release's time and Go version
-		await addReleaseFacts(releaseEvidence, modulePath, installedVersions)
+		if (scope === "inspection") {
+			await addReleaseFacts(releaseEvidence, modulePath, installedVersions)
+		}
 		return releaseEvidence
 	}
 }
@@ -98,29 +106,29 @@ export async function isPublicGoModule(
 	return gitHubRepository?.visibility === "public"
 }
 
-async function readModuleHistory(modulePath: string, asOf: Date): Promise<GoModuleHistory> {
+async function readModuleHistory(modulePath: string, asOf: Date, signal?: AbortSignal): Promise<GoModuleHistory> {
 	// a module with no release has only its latest commit
-	const moduleVersions = await readGoModuleVersions(modulePath)
+	const moduleVersions = await readGoModuleVersions(modulePath, signal)
 	const newestVersion = moduleVersions.filter(isStableVersion).at(-1) ?? moduleVersions.at(-1)
 	if (!newestVersion) {
-		const latestRelease = await readGoModuleRelease(modulePath)
-		const latestModFile = await readGoModFile(modulePath, latestRelease.version)
+		const latestRelease = await readGoModuleRelease(modulePath, undefined, signal)
+		const latestModFile = await readGoModFile(modulePath, latestRelease.version, signal)
 		return { versions: moduleVersions, latestRelease, latestModFile }
 	}
 
 	// the newest go.mod names every release that the author took back
-	const latestModFile = await readGoModFile(modulePath, newestVersion)
+	const latestModFile = await readGoModFile(modulePath, newestVersion, signal)
 	const candidateVersions = moduleVersions.filter(
 		(version) => isStableVersion(version) && !isRetractedVersion(latestModFile, version),
 	)
 	for (const candidateVersion of candidateVersions.reverse().slice(0, MAX_RELEASES_READ)) {
 		// a retry can see a release that is newer than the original Inspection
-		const latestRelease = await readGoModuleRelease(modulePath, candidateVersion)
+		const latestRelease = await readGoModuleRelease(modulePath, candidateVersion, signal)
 		if (Date.parse(latestRelease.publishedAt) <= asOf.getTime()) {
 			return { versions: moduleVersions, latestRelease, latestModFile }
 		}
 	}
-	const latestRelease = await readGoModuleRelease(modulePath, newestVersion)
+	const latestRelease = await readGoModuleRelease(modulePath, newestVersion, signal)
 	return { versions: moduleVersions, latestRelease, latestModFile }
 }
 
@@ -216,7 +224,11 @@ async function addReleaseFacts(
 		releaseEvidence.latestStablePackageVersion,
 	])
 	const releaseVersions = [...notedVersions]
-		.filter((version) => isStableVersion(version) && Bun.semver.order(version, earliestInstalledVersion) > 0)
+		.filter(
+			(version) =>
+				isStableVersion(version) &&
+				(!earliestInstalledVersion || Bun.semver.order(version, earliestInstalledVersion) > 0),
+		)
 		.sort(Bun.semver.order)
 		.slice(-MAX_RELEASES_READ)
 

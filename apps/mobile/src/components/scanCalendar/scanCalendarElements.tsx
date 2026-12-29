@@ -145,8 +145,15 @@ function ScanCalendarTopicRow({ topic, titleAside, action }: ComponentProps<Scan
 			</View>
 			<View className="flex-row items-center gap-3">
 				<View className="min-w-0 flex-1 flex-row flex-wrap items-center gap-1.5">
-					<TopicImageLink image={topic.image} size="thumbnail" name={topic.name} path={path} />
+					<TopicImageLink
+						packageSkill={topic.packageSkill}
+						image={topic.image}
+						size="thumbnail"
+						name={topic.name}
+						path={path}
+					/>
 					<TopicSearchResultDetails
+						packageSkill={topic.packageSkill}
 						inspectionKind={topic.inspectionKind}
 						viewerCount={topic.viewerCount}
 						subscriberCount={topic.subscriberCount}

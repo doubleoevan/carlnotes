@@ -12,8 +12,8 @@ import {
 	ChevronDown,
 	Clock,
 	Coffee,
+	CpuAi,
 	type LucideIcon,
-	Package,
 	PawPrint,
 	SlidersHorizontal,
 } from "lucide-react-native"
@@ -38,7 +38,7 @@ const FILTER_CHOICE_ICONS: Record<Exclude<FilterChoiceIcon, "🚀">, LucideIcon>
 	calendarClock: CalendarClock,
 	brews: Coffee,
 	inspection: InspectionIcon,
-	skill: Package,
+	skill: CpuAi,
 	followed: PawPrint,
 }
 

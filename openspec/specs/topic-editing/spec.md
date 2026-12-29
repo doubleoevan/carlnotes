@@ -1,12 +1,20 @@
 # topic-editing Specification
 
 ## Purpose
-TBD - created by archiving change add-topic-detail-and-edit-pages. Update Purpose after archive.
+Define how readers create and edit Topics on web and mobile, which changes they can make, and how the server validates and saves those changes.
 
 ## Requirements
 
 ### Requirement: Editing happens in a modal, not a route
-The form choice SHALL open the existing Topic editor in place, with the current close control. Its ordinary create mode SHALL keep the "Your new topic" title, weekly schedule, invite visibility and default Sources. Ordinary edits SHALL retain "Edit your topic". Use the same modal or sheet for New skill with the additional Package field after Title and public visibility fixed. An admin editing a public Scan Topic they may edit SHALL see the same field. Keep Title, Carl's Prompt, Tags, schedule, Max findings, sharing, Sources, Attachments, image, podcast controls and Cancel and Save wherever they apply. Retain the current order, spacing and sizing. Keep the tag pills, per-pill removal and search-and-create picker with its filter, matching rows and Create action. Only hide the visibility choice for a Skill. Preserve the independent Inspection edit rules. The Sources field SHALL split into a default group — one row per kind in the shared default-Source registry, each labeled from that registry, removable when on and offered as a turn-on control when off, Carl's built-in web scout (`web`) among them — and a custom group listing the other sources with ✕ and an add picker offering the editable source kinds, including `podcast`, which takes a show's podcast id. The `/topics/:id/edit` route SHALL NOT exist.
+The form choice SHALL open the existing Topic editor in place, with the current close control. Its ordinary create mode SHALL keep the "Your new topic" title, weekly schedule, invite visibility and default Sources. Ordinary edits SHALL retain "Edit your topic".
+
+#### Scenario: The reader opens the shared form
+- **WHEN** a reader creates or edits a Topic in the form
+- **THEN** Use the same modal or sheet for New skill with the additional Package field after Title and public visibility fixed. An admin editing a public Scan Topic they may edit SHALL see the same field. Keep Title, Carl's Prompt, Tags, schedule, Max findings, sharing, Sources, Attachments, image, podcast controls and Cancel and Save wherever they apply. Retain the current order, spacing and sizing. Keep the tag pills, per-pill removal and search-and-create picker with its filter, matching rows and Create action. Only hide the visibility choice for a Skill. Preserve the independent Inspection edit rules.
+
+#### Scenario: The form shows its Sources
+- **WHEN** a reader reviews Sources in the editor
+- **THEN** The Sources field SHALL split into a default group — one row per kind in the shared default-Source registry, each labeled from that registry, removable when on and offered as a turn-on control when off, Carl's built-in web scout (`web`) among them — and a custom group listing the other sources with ✕ and an add picker offering the editable source kinds, including `podcast`, which takes a show's podcast id. The `/topics/:id/edit` route SHALL NOT exist.
 
 #### Scenario: The modal opens from the pencil
 - **WHEN** the owner opens the editor and chooses the form
@@ -61,7 +69,11 @@ The form choice SHALL open the existing Topic editor in place, with the current 
 The api SHALL create a topic owned by the current user from the same validated payload as an update, inserting its
 invitees and sources, capped at the caller's billing-plan topic limit (Free 3, Plus 10, Premium 25, Enterprise 25) —
 the cap counts owned topics, so deleting one frees a slot. Requests past the cap SHALL be rejected, and the modal's
-staged attachments SHALL upload against the new topic's id after creation. An inspection Topic SHALL count as an owned
+staged attachments SHALL upload against the new topic's id after creation.
+
+#### Scenario: An Inspection uses an owned Topic slot
+- **WHEN** a reader creates an Inspection
+- **THEN** An inspection Topic SHALL count as an owned
 topic, so it takes a slot and a create past the limit is rejected whichever kind of Topic it would make.
 
 #### Scenario: A create past the topic cap is rejected
@@ -80,7 +92,9 @@ topic, so it takes a slot and a create past the limit is rejected whichever kind
 ### Requirement: Attachments are managed from the modal and downloadable from the page
 The modal SHALL list the Topic's attachments each on its own row with a ✕ remove control, and offer controls to upload a file or add a url; uploads and url ingestion run the real pipeline (size/type validation, object storage, context generation — a url is fetched to markdown first) and removals delete the row plus best-effort the stored object. On the topic page, the info card SHALL offer attachment downloads only to the owner, streaming the stored object with its original filename.
 
-A `ready` attachment's row SHALL also expose its generated context as editable text, since that context steers every later Scan for the Topic. Saving the modal SHALL persist an edited context, and a `pending` or `failed` attachment SHALL show its status instead of an editor, because it has no settled context to edit.
+#### Scenario: Attachment context follows processing state
+- **WHEN** the reader reviews or changes the context of an attachment
+- **THEN** A `ready` attachment's row SHALL also expose its generated context as editable text, since that context steers every later Scan for the Topic. Saving the modal SHALL persist an edited context, and a `pending` or `failed` attachment SHALL show its status instead of an editor, because it has no settled context to edit.
 
 #### Scenario: Upload and removal apply on save
 - **WHEN** the owner stages a PDF upload and removes an existing attachment, then saves
@@ -100,7 +114,9 @@ The 🗑 icon SHALL open a small confirmation dialog separate from the edit moda
 SHALL delete the Topic through the api authorized by `isAllowed(user, "topic:delete", topic)` — the owner or an admin
 (rows cascade, stored attachment objects best-effort deleted) — and return the user to the homepage.
 
-An inspection Topic's action menu SHALL say "Delete inspection", and its dialog SHALL count the Topic's Inspection
+#### Scenario: Delete an Inspection
+- **WHEN** an editor opens the action menu of an Inspection
+- **THEN** An inspection Topic's action menu SHALL say "Delete inspection", and its dialog SHALL count the Topic's Inspection
 Findings and its Inspections and read "Delete this inspection? '{name}' and its {N} findings and {M} inspections go with
 it." with Keep it / Delete inspection, in both apps. Which of its rows the delete keeps is the `domain-schema` rule.
 
@@ -130,7 +146,15 @@ The edit-topic modal SHALL offer a "Max results" select with the options Carl's 
 - **THEN** the api rejects the payload
 
 ### Requirement: Save applies the whole edit through the gate
-Save SHALL apply the edit as desired state: one update call carrying the fields, any explicit Package edit, the full invitee list, and the full source list (the api reconciles stored rows — kept by id, inserted without id, deleted when missing), then staged attachment uploads, then staged attachment removals. The api SHALL validate the payload (non-empty name, enum frequency/visibility, well-formed invitee emails, source kinds limited to the editable set: url, rss, reddit, youtube, podcast, search, bluesky and x. The default Web Search uses search) and SHALL authorize the write through `isAllowed(user, "topic:edit", topic)`, which enforces current owner, team and admin access. An explicit Package write also requires an admin. Commit it with the Topic fields, invitees and Sources. These steps SHALL run in sequence and are not one transaction: the field, invitee, and source update commits first, then staged uploads and removals apply independently, so a failure partway leaves the committed update in place with some attachments not yet uploaded or removed. The modal SHALL show the error, keep the committed update and let a retry reconcile the lists. Cancel discards staged attachment changes.
+Save SHALL apply the edit as desired state: one update call carrying the fields, any explicit Package edit, the full invitee list, and the full source list (the api reconciles stored rows — kept by id, inserted without id, deleted when missing), then staged attachment uploads, then staged attachment removals.
+
+#### Scenario: Validate and authorize the write
+- **WHEN** the server receives the edited Topic
+- **THEN** The api SHALL validate the payload (non-empty name, enum frequency/visibility, well-formed invitee emails, source kinds limited to the editable set: url, rss, reddit, youtube, podcast, search, bluesky and x. The default Web Search uses search) and SHALL authorize the write through `isAllowed(user, "topic:edit", topic)`, which enforces current owner, team and admin access. An explicit Package write also requires an admin. Commit it with the Topic fields, invitees and Sources.
+
+#### Scenario: Apply the edit and reconcile attachment changes
+- **WHEN** the form has staged changes to save or discard
+- **THEN** These steps SHALL run in sequence and are not one transaction: the field, invitee, and source update commits first, then staged uploads and removals apply independently, so a failure partway leaves the committed update in place with some attachments not yet uploaded or removed. The modal SHALL show the error, keep the committed update and let a retry reconcile the lists. Cancel discards staged attachment changes.
 
 #### Scenario: A field and source edit round-trips
 - **WHEN** the owner renames the Topic, removes a source, adds an rss source, and saves
@@ -150,11 +174,17 @@ Save SHALL apply the edit as desired state: one update call carrying the fields,
 
 ### Requirement: A Topic holds at most ten Sources
 
-A Topic SHALL hold at most ten fetched Sources. Receiving `ai_agent` and `email` Sources SHALL be excluded from the count and displayed in a separate sender-only Personal sources group. Topic info and Artisanal Blend SHALL share a flat item list that expands in place to full details. The condensed scoring context stays internal. Every fetched kind counts toward that limit, the built-in web search included, so a reader who turns web search off frees a slot for something else. Urls written into Carl's Prompt count too, since they become Sources on save, and leaving them out would make the prompt a way around the cap.
+A Topic SHALL hold at most ten fetched Sources. Receiving `ai_agent` and `email` Sources SHALL be excluded from the count and displayed in a separate sender-only Personal sources group. Topic info and Artisanal Blend SHALL share a flat item list that expands in place to full details. The condensed scoring context stays internal.
+
+#### Scenario: Count the Sources that a Scan fetches
+- **WHEN** the editor counts the Sources a Topic will hold after saving
+- **THEN** Every fetched kind counts toward that limit, the built-in web search included, so a reader who turns web search off frees a slot for something else. Urls written into Carl's Prompt count too, since they become Sources on save, and leaving them out would make the prompt a way around the cap.
 
 The limit SHALL be a flat constant in shared configuration, the same on every plan. It bounds what one Scan fetches, which is a cost every plan pays, and a Topic with fifty feeds is a worse Topic at any price.
 
-The cap SHALL be enforced in the save validation the payload already passes through, beside its source-kind checks, so creating and updating are both covered by one rule rather than two. First sends, imports, and accepted email SHALL remain eligible when ten fetched Sources exist.
+#### Scenario: Enforce the limit on write
+- **WHEN** a request would add a Source
+- **THEN** The cap SHALL be enforced in the save validation the payload already passes through, beside its source-kind checks, so creating and updating are both covered by one rule rather than two. First sends, imports, and accepted email SHALL remain eligible when ten fetched Sources exist.
 
 #### Scenario: A save past the cap is rejected
 
@@ -184,11 +214,15 @@ The edit modal SHALL offer a **Suggest sources** control that reads the Title an
 
 The control SHALL be disabled until the Title or the Prompt has text, since neither the reader nor a model can propose Sources for a Topic that describes nothing yet.
 
-While suggestions are on their way the control SHALL be replaced by a moving line drawn from the same set the chat shows while a reply is coming, so waiting reads as the product thinking instead of as a stalled button.
+#### Scenario: Ask for additional Sources
+- **WHEN** the reader requests suggestions
+- **THEN** While suggestions are on their way the control SHALL be replaced by a moving line drawn from the same set the chat shows while a reply is coming, so waiting reads as the product thinking instead of as a stalled button.
 
 The modal SHALL ask only for the headroom the Topic has left — the lesser of three and the free slots — so it never offers what the Topic cannot hold.
 
-At the cap, both **+ add a source** and **Suggest sources** SHALL be disabled and SHALL explain why in the product's own voice, in the treatment the frequency picker already uses for a limit, without its link to pricing. The cap is the same on every plan, so there is nothing to upgrade to and offering it would be a false promise.
+#### Scenario: Show the limit or an empty result
+- **WHEN** the editor checks the available slots and the results of a request
+- **THEN** At the cap, both **+ add a source** and **Suggest sources** SHALL be disabled and SHALL explain why in the product's own voice, in the treatment the frequency picker already uses for a limit, without its link to pricing. The cap is the same on every plan, so there is nothing to upgrade to and offering it would be a false promise.
 
 When suggestions come back empty, the modal SHALL say so plainly rather than leaving the reader looking at an unchanged list wondering whether the click registered.
 
@@ -228,7 +262,13 @@ When suggestions come back empty, the modal SHALL say so plainly rather than lea
 
 Saving a public or invite Topic SHALL send one invitation email to each newly added address — on creation and on any edit that adds an address — and SHALL NOT email an address that was already on the list, so re-saving a Topic never re-emails it. An address invited again after being withdrawn is newly added and SHALL be emailed again. A private Topic has no invitees: only the owner can see it, so there is nobody to invite.
 
-The email SHALL name the inviter by the Topic owner's Username (an admin's edit invites on the owner's behalf), name the Topic, and link to the topic page, where an invite Topic's gated notice carries a signed-out invitee through login or signup and back, and a public Topic simply opens. The link SHALL carry a `src` marker naming the invitation email, which the gate forwards as the signup's cta tag, so `signup_completed` counts invitations that converted. It SHALL say the invitation is tied to the invited address, since an invite Topic's access is keyed to it, and SHALL close by saying that ignoring the email changes nothing. It SHALL NOT subscribe anyone: the invitee subscribes for themselves from the topic page, as the invitee requirement already states.
+#### Scenario: Prepare the invitation
+- **WHEN** a saved address qualifies for an invitation email
+- **THEN** The email SHALL name the inviter by the Topic owner's Username (an admin's edit invites on the owner's behalf), name the Topic, and link to the topic page, where an invite Topic's gated notice carries a signed-out invitee through login or signup and back, and a public Topic simply opens. The link SHALL carry a `src` marker naming the invitation email, which the gate forwards as the signup's cta tag, so `signup_completed` counts invitations that converted.
+
+#### Scenario: Deliver the invitation after saving
+- **WHEN** an invitation is ready to send
+- **THEN** It SHALL say the invitation is tied to the invited address, since an invite Topic's access is keyed to it, and SHALL close by saying that ignoring the email changes nothing. It SHALL NOT subscribe anyone: the invitee subscribes for themselves from the topic page, as the invitee requirement already states.
 
 Sending SHALL be fire-and-forget after the save commits: a failed send is logged and reported, never failing the save, and with no configured app url the email is skipped rather than sent without a link.
 
@@ -254,7 +294,11 @@ Sending SHALL be fire-and-forget after the save commits: a failed send is logged
 
 ### Requirement: Default Sources come from one registry
 
-The default Source set SHALL be one shared registry rather than a comparison against the `search` kind. Each entry SHALL name its key, the Source kind it saves as, the label and summary the UI shows for it, and how its config is built. The registry SHALL hold Carl's web scout (kind `search`, labeled `web`, configless) and SHALL be the single place both the edit modal and the topic info card read the default set from, so adding a default Source means adding an entry. A stored Source SHALL match a registry entry by its kind.
+The default Source set SHALL be one shared registry rather than a comparison against the `search` kind. Each entry SHALL name its key, the Source kind it saves as, the label and summary the UI shows for it, and how its config is built. The registry SHALL hold Carl's web scout (kind `search`, labeled `web`, configless) and SHALL be the single place both the edit modal and the topic info card read the default set from, so adding a default Source means adding an entry.
+
+#### Scenario: Match a saved Source to the defaults
+- **WHEN** the editor classifies a saved Source
+- **THEN** A stored Source SHALL match a registry entry by its kind.
 
 Google News SHALL NOT be a registry entry: it is a custom Source, because it needs a publisher that only its owner — or a later change that suggests news sources — can name.
 
@@ -280,7 +324,11 @@ Google News SHALL NOT be a registry entry: it is a custom Source, because it nee
 
 ### Requirement: The custom source picker offers options, not source kinds
 
-The picker SHALL list custom source **options** from one shared table rather than listing source kinds, because an option is not always a kind of its own. Each option SHALL name its stored kind, label, and input mode. Typed options SHALL carry a placeholder and config builder. Connected-AI Agent, import, and forwarding options SHALL invoke their dedicated authorized flow without accepting fabricated credentials or client IDs. The table SHALL be the single place a typed custom Source's config is built, so the modal carries no per-kind config branch of its own.
+The picker SHALL list custom source **options** from one shared table rather than listing source kinds, because an option is not always a kind of its own. Each option SHALL name its stored kind, label, and input mode. Typed options SHALL carry a placeholder and config builder. Connected-AI Agent, import, and forwarding options SHALL invoke their dedicated authorized flow without accepting fabricated credentials or client IDs.
+
+#### Scenario: Build a custom Source
+- **WHEN** a reader fills in a typed option
+- **THEN** The table SHALL be the single place a typed custom Source's config is built, so the modal carries no per-kind config branch of its own.
 
 The picker SHALL offer a `google news` option whose input is a publisher domain and whose kind is `rss`, alongside the `url`, `rss`, `reddit`, and `youtube` options. An option that cannot build a config from what was typed SHALL stage no Source.
 
@@ -301,7 +349,11 @@ The picker SHALL offer a `google news` option whose input is a publisher domain 
 
 ### Requirement: The default Source set is one registry
 
-The Sources a new Topic starts with SHALL be one named set of source kinds that every surface reads, rather than a source kind named individually wherever defaults are decided. A source kind joins the set by being listed in it, and a Topic created from the editor SHALL be staged with one Source of every kind in the set, each configless. Each default kind SHALL carry its own display copy — a short label and a summary of what it does — so a default Source line reads as what it does rather than as its enum value. Every editable kind outside the set SHALL be offered in the custom add picker instead, where it names what to pull from.
+The Sources a new Topic starts with SHALL be one named set of source kinds that every surface reads, rather than a source kind named individually wherever defaults are decided. A source kind joins the set by being listed in it, and a Topic created from the editor SHALL be staged with one Source of every kind in the set, each configless.
+
+#### Scenario: Display default and custom Sources
+- **WHEN** the reader opens the Sources field
+- **THEN** Each default kind SHALL carry its own display copy — a short label and a summary of what it does — so a default Source line reads as what it does rather than as its enum value. Every editable kind outside the set SHALL be offered in the custom add picker instead, where it names what to pull from.
 
 #### Scenario: A new Topic starts with every default Source on
 
@@ -315,9 +367,15 @@ The Sources a new Topic starts with SHALL be one named set of source kinds that 
 
 ### Requirement: Invitees are editable for public and invite visibility
 
-The Invitees field SHALL render while the modal's visibility is public or invite, hidden only while it is private: pills with ✕, an "add email and press enter…" input with an Invite button, a username field beside it that stages each entered username as a chip the save sends — an unknown one is refused by name when the invitations send, and no invite exists for it — and a helper line explaining that invitees are asked to subscribe and choose for themselves. Saved invitees SHALL be stored in `invites`. An invited email SHALL grant topic-page view access and a pending invite the invitee must accept before any subscription exists — saving an invitee SHALL never subscribe them or place the Topic in their view.
+The Invitees field SHALL render while the modal's visibility is public or invite, hidden only while it is private: pills with ✕, an "add email and press enter…" input with an Invite button, a username field beside it that stages each entered username as a chip the save sends — an unknown one is refused by name when the invitations send, and no invite exists for it — and a helper line explaining that invitees are asked to subscribe and choose for themselves.
 
-Invite links are handed out from the share menu's share-sheet row instead of this section, a deliberate scope cut. The webmail-composer menu lives on the team form's membership fields alone.
+#### Scenario: Apply an invitation
+- **WHEN** the editor saves the list of invited addresses
+- **THEN** Saved invitees SHALL be stored in `invites`. An invited email SHALL grant topic-page view access and a pending invite the invitee must accept before any subscription exists — saving an invitee SHALL never subscribe them or place the Topic in their view.
+
+#### Scenario: Show invitations and share links
+- **WHEN** the reader reviews existing invitations or shares the Topic
+- **THEN** Invite links are handed out from the share menu's share-sheet row instead of this section, a deliberate scope cut. The webmail-composer menu lives on the team form's membership fields alone.
 
 The section SHALL also list the links that are still good, each showing how much of it is left. The addresses stay the pills above, which are the same list under a different grant, so no address is shown twice.
 
@@ -386,7 +444,11 @@ the form and Carl.
 While a Topic is being edited with Carl, the chat SHALL show that Topic above the composer as a card, in the same shape
 as the new-topic chat's draft card. The card SHALL be titled "Topic draft", since the reader is iterating on a Topic
 that is already saved, and the new-topic chat's card SHALL be titled "Topic preview", since nothing is saved yet. The
-Topic's name on the card SHALL link to its own page. The card SHALL show the app's loading in place of its fields while
+Topic's name on the card SHALL link to its own page.
+
+#### Scenario: Load the Topic draft
+- **WHEN** the chat opens or awaits a reply
+- **THEN** The card SHALL show the app's loading in place of its fields while
 Carl owes the chat a reply. The card SHALL be read from the Topic page and SHALL be absent for a user the page says may
 not edit the Topic.
 
@@ -406,7 +468,11 @@ not edit the Topic.
 When Carl calls `proposeTopicEdit`, the card SHALL show the Topic as the proposal would leave it, over the Topic as it
 is saved, and SHALL offer the reader a control that takes the proposal off the card without saving anything.
 
-A proposal SHALL stand only until Carl cancels it or a Topic Tool saves, whichever comes first. A tool that saves
+A proposal SHALL stand only until Carl cancels it or a Topic Tool saves, whichever comes first.
+
+#### Scenario: Keep saved edits consistent across turns
+- **WHEN** a Topic Tool saves the proposed change
+- **THEN** A tool that saves
 applies the proposal, so the card SHALL drop it and read the Topic as it now stands. This SHALL hold both for the card
 in front of the reader and for the proposal rebuilt when a conversation is reloaded from the tool calls its turns
 stored, so the two never disagree.
@@ -503,7 +569,11 @@ Team, invitation, or podcast controls.
 The topic editor SHALL show the Topic's `page` image with Regenerate. A press on the image SHALL upload, with a camera
 overlay on hover or keyboard focus in the browser, and the editor SHALL show no separate Upload or Remove button.
 Regenerate SHALL take an optional image prompt and SHALL be absent once the month's limit is spent, and the `X of Y`
-regenerations SHALL show under the image prompt. The editor SHALL show the empty image frame pulsing and one line while
+regenerations SHALL show under the image prompt.
+
+#### Scenario: Wait for the Topic image
+- **WHEN** the editor requests a new image
+- **THEN** The editor SHALL show the empty image frame pulsing and one line while
 a render runs, SHALL swap the image in place when it finishes, and SHALL show a notice only if it fails.
 
 #### Scenario: An owner regenerates with an image prompt
@@ -608,10 +678,10 @@ MCP `edit_topic` tool and the chat's Topic Tools SHALL get the same refusal for 
 
 ### Requirement: Skill creation and conversion use the manual editor
 
-On both clients only an admin SHALL see Package, required in New skill and optional when editing a public Scan Topic they may edit. Show the current name on edit. Hide visibility while a Skill is active or being created. Preserve the surrounding fields and standard save feedback. No other entry point SHALL offer the mark.
+On both clients only an admin SHALL see Package, required in New skill and optional when editing a public Scan Topic they may edit. Place Language beside Package using the existing form controls. Default to npm, list qualified languages and restore both values on edit. Hide visibility while a Skill is active or being created. Preserve the surrounding fields and standard save feedback. No other entry point SHALL offer the mark.
 
 #### Scenario: An admin saves New skill
-- **WHEN** an admin selects Skill, enters an existing npm package, completes the usual Topic fields and saves
+- **WHEN** an admin selects Skill, enters an existing registry package, completes the usual Topic fields and saves
 - **THEN** one public Skill Topic opens with that package, the entered settings, Max findings and ordinary Scan behavior
 - **AND** the editor had no visibility control and retained the Title field style for Package
 
@@ -634,7 +704,7 @@ On both clients only an admin SHALL see Package, required in New skill and optio
 
 ### Requirement: The server authorizes each package write
 
-The server SHALL require admin authority and normal create or edit rights, an eligible public Scan Topic and an exact existing npm identity for assignment. Enforce one active Topic per package and one package per Topic. Only explicit authorized edits may clear a mark. Omission preserves it. Reject invalid writes before committing any part of the Topic save. Keep package input out of suggestions, Carl and MCP tools.
+The server SHALL require admin authority and normal create or edit rights, an eligible public Scan Topic and an exact existing registry and package identity for assignment. Enforce one active Topic per package and one package per Topic. Only explicit authorized edits may clear a mark. Omission preserves it. Reject invalid writes before committing any part of the Topic save. Keep package input out of suggestions, Carl and MCP tools.
 
 #### Scenario: A forged write
 - **WHEN** a non-admin sends a package on create, sets or replaces one on edit or explicitly clears one, even as owner or team editor
@@ -645,11 +715,11 @@ The server SHALL require admin authority and normal create or edit rights, an el
 - **THEN** refuse the write and preserve existing access rules and hidden Topic responses
 
 #### Scenario: No verified package
-- **WHEN** the npm name is invalid, absent, mismatched or temporarily unverifiable
+- **WHEN** the registry or package name is invalid, absent, mismatched or temporarily unverifiable
 - **THEN** save nothing, distinguish an unavailable registry from a missing package and show the reason in the normal save-error location with the draft intact
 
 #### Scenario: Two saves race for one package
-- **WHEN** two eligible Topics request the same canonical npm package or an existing assignment already holds it
+- **WHEN** two eligible Topics request the same canonical registry and package name or an existing assignment already holds it
 - **THEN** at most one succeeds and the losing save reports a conflict without creating an unmarked Topic or altering prior data
 
 #### Scenario: An unchanged edit
@@ -659,3 +729,28 @@ The server SHALL require admin authority and normal create or edit rights, an el
 #### Scenario: A stale edit
 - **WHEN** the editor's admin role, access, assignment or Topic visibility has changed before the write
 - **THEN** reject stale changes and never clear or replace another editor's assignment
+
+#### Scenario: Registry conflict
+- **WHEN** two eligible Topics use the same spelling from different registries
+- **THEN** a save affects only the chosen registry and a second assignment in that registry is refused
+
+### Requirement: Start a new Skill at maximum Findings
+
+The shared editor SHALL select the highest allowed Findings option for a new Skill.
+
+#### Scenario: Existing or ordinary Topic
+- **WHEN** the editor opens for another kind or an existing Topic
+- **THEN** keep the normal default or the saved value
+
+### Requirement: Identify Skill media like Inspection media
+
+The web and mobile apps SHALL use Lucide cpu-ai for Skill and reuse the Inspection pill on Skill images and videos.
+
+#### Scenario: Compact Skill image
+- **WHEN** a reader sees a small Skill thumbnail
+- **THEN** the pill contains the icon alone and the accessible name includes Skill
+
+#### Scenario: Large Skill image or video
+- **WHEN** a reader sees a full Skill card, large thumbnail or video
+- **THEN** the pill shows the icon followed by Skill in the same position as an Inspection pill
+- **AND** Inspection and ordinary Topic images keep their existing treatment

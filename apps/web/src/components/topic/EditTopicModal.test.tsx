@@ -1,6 +1,7 @@
 // edit topic modal tests: what the podcast switch says for each state of the podcast, and what a retried Save does
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import * as topicClient from "@carlnotes/client/topicClient"
+import { maxTopicFindingsOptions } from "@carlnotes/contracts/enums"
 import type { TopicPodcast } from "@carlnotes/contracts/podcast"
 import { toTopicPodcastFixture } from "@carlnotes/contracts/podcastEpisodeTestFixtures"
 import { toTestTopicResponse } from "@carlnotes/contracts/topicFeedTestFixtures"
@@ -130,6 +131,15 @@ test("the shared new Skill form locks visibility and requires Package", () => {
 		const fields = useTopicFields(undefined, false, { isAdmin: true, isNewSkill: true })
 		expect(fields.visibility).toBe("public")
 		expect(fields.packageField?.required).toBe(true)
+		expect(fields.packageField?.registry).toBe("npm")
+		expect(fields.maxTopicFindings).toBe(Math.max(...maxTopicFindingsOptions))
+		const ordinary = useTopicFields(undefined, false)
+		expect(ordinary.maxTopicFindings).toBe(10)
+		const existing = useTopicFields(toTestTopicResponse({ maxTopicFindings: 5 }), false, {
+			isAdmin: true,
+			isNewSkill: false,
+		})
+		expect(existing.maxTopicFindings).toBe(5)
 		expect(fields.isSkillPublic).toBe(true)
 		return null
 	}
@@ -141,6 +151,9 @@ test("save a public Skill through the normal form, change the mark and clear it"
 	fields.pendingFiles = []
 	fields.visibility = "public"
 	fields.packageField = {
+		registry: "npm",
+		previousRegistry: "npm",
+		setRegistry: () => {},
 		name: " hono ",
 		previous: "",
 		required: true,
@@ -161,6 +174,13 @@ test("save a public Skill through the normal form, change the mark and clear it"
 	expect(fields.packageField.markSaved).toHaveBeenCalled()
 	fields.packageField = { ...fields.packageField, required: false, previous: "hono", version: 1 }
 	expect(toUpdateTopicPayload(fields).packageSkill).toBeUndefined()
+	fields.packageField.registry = "pypi"
+	expect(toUpdateTopicPayload(fields).packageSkill).toEqual({ registry: "pypi", name: "hono" })
+	fields.packageField.previousRegistry = "pypi"
+	fields.packageField.name = "HoNo"
+	expect(toUpdateTopicPayload(fields).packageSkill).toBeUndefined()
+	fields.packageField.previousRegistry = "npm"
+	fields.packageField.registry = "npm"
 	fields.packageField.name = "expo"
 	expect(toUpdateTopicPayload(fields).packageSkill?.name).toBe("expo")
 	fields.packageField.name = ""

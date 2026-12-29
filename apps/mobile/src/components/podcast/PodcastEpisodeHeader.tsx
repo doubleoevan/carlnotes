@@ -69,6 +69,7 @@ export function PodcastEpisodeHeader({
 			<View className="mt-4 flex-row items-start gap-4">
 				<TopicHeaderImage
 					inspectionKind={topic.inspectionKind}
+					packageSkill={topic.packageSkill}
 					image={podcastEpisode.image}
 					name={podcastEpisode.title ?? topic.name}
 					editLabel={EDIT_IMAGE_DIALOG_TITLES.podcastEpisode}

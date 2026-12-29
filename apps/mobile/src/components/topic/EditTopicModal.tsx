@@ -2,6 +2,7 @@ import { showClientError } from "@carlnotes/client/apiClient"
 import { authClient } from "@carlnotes/client/authClient"
 import { DailyTopicLimitError, sendCreateTopicInvite, sendUserInvite } from "@carlnotes/client/topicClient"
 import { isAdminRole, maxTopicFindingsOptions } from "@carlnotes/contracts/enums"
+import { skillLanguageOptions } from "@carlnotes/contracts/packageSkills"
 import { PURCHASE_COPY } from "@carlnotes/contracts/plans"
 import { FULL_PODCAST_EPISODE_MINUTES, SHORT_PODCAST_EPISODE_MINUTES } from "@carlnotes/contracts/podcastEpisodes"
 import { toInvitePath } from "@carlnotes/contracts/seo"
@@ -149,14 +150,27 @@ export function EditTopicModal({
 					maxLength={TOPIC_NAME_CHARS}
 				/>
 				{fields.packageField && (
-					<SessionTextInput
-						label="Package"
-						value={fields.packageField.name}
-						maxLength={214}
-						autoCapitalize="none"
-						autoCorrect={false}
-						onChangeText={fields.packageField.setName}
-					/>
+					<View className="flex-row flex-wrap gap-3">
+						<View className="min-w-36 flex-1 gap-2">
+							<Text className="text-sm font-medium">Language</Text>
+							<ChoiceSelect
+								label="Language"
+								value={fields.packageField.registry}
+								options={skillLanguageOptions}
+								onChange={fields.packageField.setRegistry}
+							/>
+						</View>
+						<View className="min-w-40 flex-1">
+							<SessionTextInput
+								label="Package"
+								value={fields.packageField.name}
+								maxLength={240}
+								autoCapitalize="none"
+								autoCorrect={false}
+								onChangeText={fields.packageField.setName}
+							/>
+						</View>
+					</View>
 				)}
 				{!isInspection && (
 					<View className="gap-2">

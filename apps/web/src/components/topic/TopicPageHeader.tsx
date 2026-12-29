@@ -56,6 +56,7 @@ export function TopicHeader({
 			<div className={toTopicHeaderGridClass({ hasTags: topic.tags.length > 0, hasActions: false })}>
 				<TopicHeaderImage
 					inspectionKind={topic.inspectionKind}
+					packageSkill={topic.packageSkill}
 					image={topic.image}
 					name={topic.name}
 					editLabel={toEditImageDialogTitle({ kind: "topic", inspectionKind: topic.inspectionKind })}

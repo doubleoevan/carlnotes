@@ -70,7 +70,7 @@ function toCommentReactionsText(newsEvent: NewsEvent, reactionCount: number, rea
 export function toNewsEventDetailsTexts(newsEvent: NewsEvent, timeLabel: string): string[] {
 	return newsEvent.kind === "podcastEpisode"
 		? [
-				toPodcastEpisodeKindLabel(newsEvent.topicInspectionKind),
+				toPodcastEpisodeKindLabel(newsEvent.topicInspectionKind, newsEvent.topicPackageSkill),
 				timeLabel,
 				toCountLabel(newsEvent.listenerCount ?? 0, "listener"),
 			]
@@ -129,7 +129,12 @@ export function toPublishedTopicUpdate(
 		title: newsEvent.title ?? newsEvent.topicName,
 		path: newsEvent.path,
 		image: newsEvent.image,
-		topic: { id: newsEvent.topicId, name: newsEvent.topicName, inspectionKind: newsEvent.topicInspectionKind },
+		topic: {
+			id: newsEvent.topicId,
+			name: newsEvent.topicName,
+			inspectionKind: newsEvent.topicInspectionKind,
+			packageSkill: newsEvent.topicPackageSkill,
+		},
 		occurredAt: newsEvent.occurredAt,
 		listenerCount: newsEvent.listenerCount,
 		podcastEpisode,

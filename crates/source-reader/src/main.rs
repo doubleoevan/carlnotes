@@ -33,6 +33,18 @@ fn main() -> Result<(), Box<dyn Error>> {
     // keep panic messages out of every log. a panic can quote the repository's text
     panic::set_hook(Box::new(|_| {}));
 
+    // Accept only a bounded expression from the Skill writer.
+    if std::env::args().nth(1).as_deref() == Some("--parse-skill-example") {
+        let mut expression = String::new();
+        io::stdin().take(4097).read_to_string(&mut expression)?;
+        // Select only the grammar requested by the trusted caller.
+        let grammar_key = std::env::args().nth(2).unwrap_or_default();
+        if !parse_skill_example(&grammar_key, &expression) {
+            process::exit(INVALID_REQUEST_EXIT_CODE);
+        }
+        return Ok(());
+    }
+
     // read the line that holds the request. a stream on standard input starts right after that line
     let standard_input = open_blocking_input(io::stdin().as_fd())
         .map_err(|error| format!("standard input cannot be opened: {error}"))?;
@@ -73,4 +85,51 @@ fn main() -> Result<(), Box<dyn Error>> {
     standard_output
         .flush()
         .map_err(|error| format!("the result cannot be written: {error}").into())
+}
+
+/// Parses an expression as data in the same grammar as an Inspection.
+fn parse_skill_example(grammar_key: &str, expression: &str) -> bool {
+    use source_reader::language::SyntaxLanguage as Language;
+    if expression.is_empty() || expression.len() > 4096 || expression.contains(['\r', '\n']) {
+        return false;
+    }
+
+    // Wrap the example without evaluating a package, a macro or a build script.
+    let (language, prefix, suffix) = match grammar_key {
+        "pypi" => (Language::Python, "value = (", ")"),
+        "go" => (Language::Go, "package main\nvar value = (", ")\n"),
+        "cargo" => (Language::Rust, "fn main(){let value = (", ");}"),
+        "kotlin" => (Language::Kotlin, "val value = (", ")\n"),
+        "maven" => (Language::Java, "class Proof { Object value = (", "); }"),
+        "nuget" => (Language::CSharp, "class Proof { object value = (", "); }"),
+        "composer" => (Language::Php, "<?php $value = (", ");"),
+        "rubygems" => (Language::Ruby, "value = (", ")"),
+        _ => return false,
+    };
+
+    // Check all syntax, including any missing nodes recovered by the parser.
+    let mut parser = tree_sitter::Parser::new();
+    if parser.set_language(&language.to_parser_language()).is_err() {
+        return false;
+    }
+    parser
+        .parse(format!("{prefix}{expression}{suffix}"), None)
+        .is_some_and(|tree| !tree.root_node().has_error())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_skill_example;
+
+    #[test]
+    fn parses_only_well_formed_examples_in_supported_languages() {
+        // Include every grammar and a deliberately incomplete expression.
+        for grammar_key in [
+            "go", "pypi", "cargo", "nuget", "maven", "kotlin", "composer", "rubygems",
+        ] {
+            assert!(parse_skill_example(grammar_key, "1 + 2"));
+            assert!(!parse_skill_example(grammar_key, "1 +"));
+        }
+        assert!(!parse_skill_example("swift", "1 + 2"));
+    }
 }

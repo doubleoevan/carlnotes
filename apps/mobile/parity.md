@@ -479,3 +479,7 @@ Permission and notification responses use native APIs. These changes add no visi
 Web `TopicEditorChoiceDialog` and native `TopicEditorChoiceSheet` both render `TopicEditorChoice`. Admins use the existing Popover on web and ChoiceSelect on native. Its action trigger wraps the existing outline Button to preserve height, hit slop and text style while the native menu handles positioning and focus. Both EditTopicModal adapters use the same Package state and save. `SkillTopicSection` uses each app's CollapsibleSection, links, copy operation and button. The calendar filter and counts are shared. The operational admin table stays on web.
 
 Compare the menu size, outline, icons, chevron, focus, Team preset, visibility lock, save error, labels, entry links and copied command on a device and a browser.
+
+The admin's Language choice sits beside Package in EditTopicModal on web and mobile. Reuse web Select and mobile ChoiceSelect for keyboard and sheet behavior. Both use the same registry options and edit state. Test wrapping, long module paths, keyboard focus and TalkBack or VoiceOver on a phone.
+
+Both platforms render the shared Topic image and video pill through their existing Nightshift Badge. Web uses Lucide CpuAi inside a decorative span. Mobile uses the native Icon adapter and a single-line label. The compact image keeps Skill in its accessible name. The full image and player display Skill after the icon.

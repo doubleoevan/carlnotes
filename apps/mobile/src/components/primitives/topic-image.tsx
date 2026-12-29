@@ -15,6 +15,7 @@ import {
 } from "@carlnotes/core/components/TopicImage"
 import { topicImageClasses, topicImagePlaceholderMugHeights } from "@carlnotes/nightshift/components/topic-image"
 import { Image } from "expo-image"
+import { CpuAi } from "lucide-react-native"
 import { useState } from "react"
 import { View } from "react-native"
 import { CoffeeMug } from "@/components/branding/CoffeeMug"
@@ -35,18 +36,18 @@ const ELEMENTS: TopicImageElements = {
 			</SkeletonPulse>
 		),
 	Image: TopicImageFile,
-	InspectionBadge: ({ label, isTopicVideo }) => (
+	TopicMediaBadge: ({ kind, label, isTopicVideo }) => (
 		<Badge
 			variant="outline"
 			className={
-				isTopicVideo
-					? topicImageClasses.inspectionTopicVideoBadge
-					: label
-						? topicImageClasses.inspectionBadge
-						: topicImageClasses.inspectionIconBadge
+				isTopicVideo ? topicImageClasses.videoBadge : label ? topicImageClasses.imageBadge : topicImageClasses.iconBadge
 			}
 		>
-			<Icon as={InspectionIcon} className="h-4 w-6 text-foreground" />
+			{kind === "skill" ? (
+				<Icon as={CpuAi} className="size-4 text-foreground" />
+			) : (
+				<Icon as={InspectionIcon} className="h-4 w-6 text-foreground" />
+			)}
 			{label && <Text numberOfLines={1}>{label}</Text>}
 		</Badge>
 	),
@@ -108,4 +109,4 @@ export function TopicImage(props: TopicImageProps) {
  */
 export const TOPIC_IMAGE_FRAME_CLASS = topicImageClasses.frame
 
-export const InspectionBadge = ELEMENTS.InspectionBadge
+export const TopicMediaBadge = ELEMENTS.TopicMediaBadge

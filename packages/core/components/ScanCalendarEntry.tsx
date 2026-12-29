@@ -52,6 +52,7 @@ export function ScanCalendarEntry({
 	return (
 		<Box className={cn(calendarEntryBoxVariants({ variant, isFailed, isMuted, isImageOnly }))} label={label}>
 			<TopicImage
+				packageSkill={topic.packageSkill}
 				image={topic.image}
 				size="thumbnail"
 				name={topic.name}
