@@ -1,8 +1,9 @@
 // suggested source check tests: the advertised feed link, the show name match, and the temporary failure
-import { expect, test } from "bun:test"
+import { expect, spyOn, test } from "bun:test"
+import * as publicFetch from "@carlnotes/server/publicFetch"
 import { FetchStatusError } from "@carlnotes/server/publicFetch"
 import { XCreditsDepletedError } from "./ingest/x"
-import { isSameShowName, isTemporaryFailure, toAdvertisedFeedHref } from "./suggestedSourceChecks"
+import { isSameShowName, isTemporaryFailure, toAdvertisedFeedHref, toResolvedSource } from "./suggestedSourceChecks"
 
 test("a page's link tags advertise its rss or atom feed in either attribute order", () => {
 	// an rss link, with its entity-encoded query decoded
@@ -51,4 +52,28 @@ test("a 403 drops a suggestion for any other source kind", () => {
 test("a rate limit or a server error keeps a suggestion of any kind", () => {
 	expect(isTemporaryFailure(new FetchStatusError("https://a.test/feed", 429), "rss")).toBe(true)
 	expect(isTemporaryFailure(new FetchStatusError("https://a.test/feed", 503), "rss")).toBe(true)
+})
+
+test("use a publisher's own feed link after a guessed feed fails and keep a section scoped", async () => {
+	const fetchPage = spyOn(publicFetch, "fetchPublicUrl")
+	// Simulate a missing guess, a site advertising a real feed and a missing section feed.
+	fetchPage
+		.mockResolvedValueOnce(new Response(null, { status: 404 }))
+		.mockResolvedValueOnce(
+			new Response('<link rel="alternate" type="application/rss+xml" href="news.atom">', {
+				headers: { "content-type": "text/html" },
+			}),
+		)
+		.mockResolvedValueOnce(new Response(null, { status: 404 }))
+	// Resolve only the unnamed publisher feed.
+	try {
+		const feed = { sourceOption: "rss", value: "https://localpaper.example/rss/" } as const
+		expect((await toResolvedSource(feed))?.value).toBe("https://localpaper.example/news.atom")
+		// A section gets no broader replacement.
+		const section = { ...feed, value: "https://localpaper.example/arts/rss" }
+		expect(await toResolvedSource(section)).toEqual(section)
+		expect(fetchPage).toHaveBeenCalledTimes(3)
+	} finally {
+		fetchPage.mockRestore()
+	}
 })

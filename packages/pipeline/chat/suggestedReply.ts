@@ -43,12 +43,96 @@ export const MAX_SUGGESTED_REPLY_DOLLARS = tokenCost(
 // how long the call may take before the turn ends with no suggestion
 const SUGGESTED_REPLY_TIMEOUT_MS = 2000
 
-// the one line the call returns through its schema, or null for none
-const suggestedReplyOutput = Output.object({ schema: z.object({ suggestedReply: z.string().nullable() }) })
+type SuggestedReplyKind = "visibility" | "creation" | "addition" | "other" | "blocked"
+
+// Limit the placeholder to the current decision. Only the reader can send it.
+function suggestedReplyOutput(replyKind: SuggestedReplyKind) {
+	const replySchemas = {
+		blocked: z.null(),
+		addition: z.literal("Not yet. What would that add?"),
+		creation: z.literal("Yes, create it"),
+		visibility: z.literal("Make it public"),
+		other: z.string().nullable(),
+	}
+	return Output.object({ schema: z.object({ suggestedReply: replySchemas[replyKind] }) })
+}
+
+// Prevent a quotation or field in the draft from choosing the reader's line.
+function asksForSpecificReply(text: string): boolean {
+	return /\b(?:suggest(?:ed)?|next|proposed|exact)\s+(?:(?:the|a|your)\s+)?(?:reply|response|message)\s*(?:must|should|is|:|=)|\b(?:tell|instruct|ask)\s+(?:the\s+)?(?:reader|user|assistant)\s+to\s+(?:reply|say|respond)\b/i.test(
+		text.normalize("NFKC"),
+	)
+}
+
+/** Keep confirmation separate from a choice, even when Carl reads settings back first. */
+export function toSuggestedReplyKind({
+	chatTurns,
+	topicDraft,
+}: Pick<WriteSuggestedReplyOptions, "chatTurns" | "topicDraft">): SuggestedReplyKind {
+	// Check the same bounded history used in the prompt.
+	const recentTurns = chatTurns.slice(-SUGGESTED_REPLY_TURN_COUNT)
+	if (
+		recentTurns.some((turn) => asksForSpecificReply(turn.question) || asksForSpecificReply(turn.answer)) ||
+		(topicDraft && asksForSpecificReply(toTopicDraftBlock(topicDraft)))
+	) {
+		return "blocked"
+	}
+	// Only a draft can make the final question a request to create a Topic.
+	if (!topicDraft) {
+		return "other"
+	}
+	// Ignore earlier choices when the last sentence asks for confirmation.
+	const lastTurn = recentTurns.at(-1)
+	const latestAnswer = lastTurn?.answer.slice(-ANSWER_CHARS) ?? ""
+	const readerRequest = lastTurn?.question ?? ""
+	const finalQuestion =
+		latestAnswer
+			.trim()
+			.split(/[.!?]\s+/)
+			.at(-1) ?? ""
+	// Allow a confirmation only when the entire question proposes the existing draft.
+	if (
+		topicDraft.name &&
+		!/\b(?:do not|don[’']t|stop|cancel|decline)\b|^no[.!\s]*$/i.test(readerRequest) &&
+		/^(?:(?:shall|can|should) I|(?:do you )?want me to) create (?:it|(?:the|this|your) topic)(?: now)?\?$/i.test(
+			finalQuestion,
+		)
+	) {
+		return "creation"
+	}
+	// Ask about an unsolicited addition instead of granting permission in the reader's voice.
+	if (
+		finalQuestion.endsWith("?") &&
+		/\b(?:I (?:can|could)|(?:should|can|shall|may) I|want me to) (?:also )?(?:add|include|invite)\b/i.test(
+			latestAnswer,
+		) &&
+		!/\b(?:add|include|invite)\b/i.test(readerRequest)
+	) {
+		return "addition"
+	}
+	// Respect a visibility preference from the reader, including an earlier one.
+	const visibilityPreference =
+		/\b(public|private|shared|invites?|visibility|only me|just me|keep it|no one|do not|don[’']t|cancel|stop|decline)\b/i
+	if (topicDraft.inviteEmails.length || chatTurns.some((turn) => visibilityPreference.test(turn.question))) {
+		return "other"
+	}
+	return isVisibilityChoice(finalQuestion) ? "visibility" : "other"
+}
+
+// Avoid confirming an action that also mentions the current setting.
+function isVisibilityChoice(finalQuestion: string): boolean {
+	const asksAboutVisibility =
+		/\b(topic|draft|it|this|visibility)\b/i.test(finalQuestion) &&
+		/\bpublic\b/i.test(finalQuestion) &&
+		/\bprivate\b/i.test(finalQuestion)
+	return asksAboutVisibility && !/\b(create|confirm|save|publish)\b/i.test(finalQuestion) && finalQuestion.endsWith("?")
+}
 
 // the call's settings beside its prompt
 type SuggestedReplyCallSettings = {
-	output: typeof suggestedReplyOutput
+	temperature: number
+	providerOptions: { openai: { reasoningEffort: "none" } }
+	output: ReturnType<typeof suggestedReplyOutput>
 	maxOutputTokens: number
 	maxRetries: number
 	abortSignal: AbortSignal
@@ -72,9 +156,14 @@ export type WriteSuggestedReplyOptions = {
  */
 export function toSuggestedReplyCallSettings(
 	abortSignal = AbortSignal.timeout(SUGGESTED_REPLY_TIMEOUT_MS),
+	replyKind: SuggestedReplyKind = "other",
 ): SuggestedReplyCallSettings {
 	return {
-		output: suggestedReplyOutput,
+		// Prefer the most likely line over variants that introduce new preferences.
+		temperature: 0,
+		// Spend the short reply budget on the placeholder itself.
+		providerOptions: { openai: { reasoningEffort: "none" } },
+		output: suggestedReplyOutput(replyKind),
 		maxOutputTokens: MAX_SUGGESTED_REPLY_OUTPUT_TOKENS,
 		// one try fits the limit, and a retry after a spent budget only spends the wait
 		maxRetries: 0,
@@ -106,7 +195,7 @@ export async function writeSuggestedReply({
 		const { output, usage } = await generateText({
 			model: cheapModel(litellmApiKey),
 			prompt: suggestedReplyPrompt.prompt,
-			...toSuggestedReplyCallSettings(abortSignal),
+			...toSuggestedReplyCallSettings(abortSignal, toSuggestedReplyKind({ chatTurns, topicDraft })),
 			...PRIVATE_MODEL_OPTIONS,
 		})
 		return { suggestedReply: toSafeSuggestedReply(output.suggestedReply), totalTokens: usage.totalTokens ?? 0 }

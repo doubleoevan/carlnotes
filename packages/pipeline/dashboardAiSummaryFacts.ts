@@ -12,10 +12,17 @@ import { toCountLabel } from "@carlnotes/contracts/text"
 export const NO_DASHBOARD_RANKING =
 	"No ranked item. The category is quiet. A missing ranking gives no visitor, read or play count."
 
-// reject read counts that the visitor and play charts cannot establish
-export function claimsDashboardReads(prose: string): boolean {
-	return /\b(?:(?:nobody|no one|(?:no|zero|[\d,]+) people) read|(?:no|zero|\d+) reads?|read [\d,]+ times)\b/i.test(
-		prose,
+// Keep unsupported counts, locations and reader ownership out of both Dashboard notes.
+export function hasUnsupportedDashboardClaim(prose: string): boolean {
+	const guessesAboutReaders =
+		/\b(?:your|our|you have|you['’]ve|as far (?:away |afield )?as|all the way from|farthest|furthest|I stopped by|I visited|with my friend)\b/i
+	const guessesAboutRanks =
+		/\b(?:only (?:title|topic|episode|film) with|the only one|the whole crowd|nothing (?:new )?(?:posted|published))\b/i
+	// Check the prose after removing supplied titles that may themselves mention reads.
+	return (
+		guessesAboutReaders.test(prose) ||
+		guessesAboutRanks.test(prose) ||
+		/\b(?:(?:nobody|no one|(?:no|zero|[\d,]+) people) read|(?:no|zero|\d+) reads?|read [\d,]+ times)\b/i.test(prose)
 	)
 }
 

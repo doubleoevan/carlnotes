@@ -16,7 +16,7 @@ import {
 	toDashboardAiSummaryLines,
 	writeDashboardAiSummaries,
 } from "./dashboardAiSummary"
-import { claimsDashboardReads } from "./dashboardAiSummaryFacts"
+import { hasUnsupportedDashboardClaim } from "./dashboardAiSummaryFacts"
 
 afterEach(() => {
 	restoreConnectionPool()
@@ -38,7 +38,7 @@ function stubDashboardWriter(writerReplies: Record<string, string>[], billedDoll
 			warnings: [],
 		}),
 	})
-	spyOn(models, "scoreModel").mockReturnValue(dashboardWriter)
+	spyOn(models, "haikuModel").mockReturnValue(dashboardWriter)
 	spyOn(Bun, "sleep").mockResolvedValue(undefined)
 	spyOn(console, "warn").mockImplementation(() => {})
 	return dashboardWriter
@@ -195,9 +195,9 @@ test("Team and Podcast notes receive their own ranked titles and chart units", a
 test("a single structured model response preserves the correct field for every personal selection", async () => {
 	// return the AI summaries in a different order than the chart inputs
 	const notes = {
-		topicPost: "The post had 12 visitors.",
-		finding: "The finding drew 12 visitors.",
-		topic: "The topic drew 12 visitors.",
+		topicPost: "I saw the post had 12 visitors.",
+		finding: "I saw the finding drew 12 visitors.",
+		topic: "I saw the topic drew 12 visitors.",
 	}
 	const dashboardWriter = stubDashboardWriter([notes])
 
@@ -214,7 +214,7 @@ test("a single structured model response preserves the correct field for every p
 	)
 	expect(await writeDashboardAiSummaries({ summary, charts })).toEqual(notes)
 	expect(dashboardWriter.doGenerateCalls).toHaveLength(1)
-	expect(dashboardWriter.doGenerateCalls[0]?.providerOptions?.openai?.reasoningEffort).toBe("low")
+	expect(dashboardWriter.doGenerateCalls[0]?.providerOptions?.openai?.reasoningEffort).toBeUndefined()
 	expect(dashboardWriter.doGenerateCalls[0]?.maxOutputTokens).toBe(8192)
 	expect(JSON.stringify(dashboardWriter.doGenerateCalls[0]?.responseFormat)).toContain("topicPost")
 })
@@ -295,7 +295,7 @@ test.each([
 				throw Object.assign(new Error("failed"), { name })
 			},
 		})
-		spyOn(models, "scoreModel").mockReturnValue(dashboardWriter)
+		spyOn(models, "haikuModel").mockReturnValue(dashboardWriter)
 		spyOn(Bun, "sleep").mockResolvedValue(undefined)
 		spyOn(console, "warn").mockImplementation(() => {})
 		const settleRequestCost = mock(async (_costDollars: number) => {})
@@ -330,9 +330,11 @@ test("visitor counts do not establish reads", () => {
 		"Nobody read it.",
 		"The post was read 8 times.",
 	]) {
-		expect(claimsDashboardReads(text)).toBe(true)
+		expect(hasUnsupportedDashboardClaim(text)).toBe(true)
 	}
-	expect(claimsDashboardReads("I saw 47 visitors and 8 plays.")).toBe(false)
+	expect(hasUnsupportedDashboardClaim("Visitors came from as far as Bergen.")).toBe(true)
+	expect(hasUnsupportedDashboardClaim("I noticed your page got more visits.")).toBe(true)
+	expect(hasUnsupportedDashboardClaim("I saw 47 visitors and 8 plays.")).toBe(false)
 })
 
 test("a positive ranking with an oversized title keeps the count without leaking the title", () => {
@@ -352,14 +354,17 @@ test("a positive ranking with an oversized title keeps the count without leaking
 })
 
 test("the 24th and 300th Dashboards get a note and the daily cap stops further dispatches", async () => {
-	// price 1,000 input and 1,150 output tokens at $0.00646 for each response
+	// Simulate receipts just under the largest possible charge.
 	stubRedisClient()
 	stubConnectionPool(() => [["claimed"]])
 	await openSubjectDashboardBudget(toLastCompletedUtcDay())
 	const expectedSummary = { topic: "Topics were quiet." }
-	const dashboardWriter = stubDashboardWriter(Array.from({ length: 304 }, () => expectedSummary))
+	const dashboardWriter = stubDashboardWriter(
+		Array.from({ length: 400 }, () => expectedSummary),
+		"0.005",
+	)
 	const prompt = { name: "write-dashboard-ai-summary", prompt: "A quiet day." } as const
-	for (let dashboardNumber = 1; dashboardNumber <= 304; dashboardNumber++) {
+	for (let dashboardNumber = 1; dashboardNumber <= 400; dashboardNumber++) {
 		// give each Dashboard its own subject limit and use the same allowance as the worker
 		const dashboardSubject = { dashboardKind: "topicDashboard", subjectId: String(dashboardNumber) } as const
 		const generatedSummaries = await generateDashboardAiSummaries(
@@ -371,10 +376,10 @@ test("the 24th and 300th Dashboards get a note and the daily cap stops further d
 				return typeof subjectAllowance === "function" ? subjectAllowance : null
 			},
 		)
-		expect(generatedSummaries).toEqual(dashboardNumber <= 303 ? expectedSummary : {})
+		expect(generatedSummaries).toEqual(dashboardNumber <= 399 ? expectedSummary : {})
 	}
-	// the 304th maximum request could exceed two dollars
-	expect(dashboardWriter.doGenerateCalls).toHaveLength(303)
+	// the 400th maximum request could exceed two dollars
+	expect(dashboardWriter.doGenerateCalls).toHaveLength(399)
 	expect(await takePlatformAiSummaryAllowance()).toBeNull()
 })
 
@@ -417,13 +422,13 @@ test("a rejected Dashboard response with usage is billed only for measured token
 		),
 	).rejects.toThrow()
 	expect(settleRequestCost).toHaveBeenCalledTimes(1)
-	expect(settleRequestCost.mock.calls[0]?.[0]).toBeCloseTo(0.00646, 7)
+	expect(settleRequestCost.mock.calls[0]?.[0]).toBeCloseTo(0.0007, 7)
 	expect(dashboardWriter.doGenerateCalls).toHaveLength(1)
 })
 
 test("a verified Dashboard bill overrides the uncached token estimate", async () => {
 	// return a receipt cheaper than 1,000 input and 1,150 output tokens
-	stubDashboardWriter([{ topic: "Topics were quiet." }], "0.00125")
+	stubDashboardWriter([{ topic: "Topics were quiet." }], "0.00025")
 	const prompt = { name: "write-dashboard-ai-summary", prompt: "A quiet day." } as const
 	const settleRequestCost = mock(async (_costDollars: number) => {})
 	await generateDashboardAiSummaries(
@@ -432,5 +437,5 @@ test("a verified Dashboard bill overrides the uncached token estimate", async ()
 		(summaries) => summaries,
 		async () => settleRequestCost,
 	)
-	expect(settleRequestCost.mock.calls).toEqual([[0.00125]])
+	expect(settleRequestCost.mock.calls).toEqual([[0.00025]])
 })

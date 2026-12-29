@@ -74,14 +74,20 @@ const inputs: Record<string, string[]> = {
 		"topicMemorySearch.ts",
 	],
 	"search-queries": ["ingest/search.ts"],
-	"source-suggestions": ["suggest.ts", "packages/contracts/sources.ts"],
+	"source-suggestions": ["suggest.ts", "suggestedSourceChecks.ts", "packages/contracts/sources.ts"],
 	"updates-recap": ["updatesRecap.ts"],
 	"scan-report": ["review/summarize.ts", "review/track.ts"],
-	"topic-post-summary": ["topicPosts/summarizeTopicPost.ts", "packages/contracts/topicPosts.ts"],
+	"topic-post-summary": [
+		"topicPosts/summarizeTopicPost.ts",
+		"topicPosts/topicPostSummaries.ts",
+		"topicPosts/pageTextRuns.ts",
+		"packages/contracts/topicPosts.ts",
+	],
 	"topic-post-discussion": ["topicPosts/topicPostDiscussionScript.ts", "packages/contracts/topicPosts.ts"],
 	"podcast-episode-script": ["podcast/*Script*.ts", "podcast/podcastEpisode*.ts", "packages/contracts/podcast*.ts"],
 	"dashboard-ai-summary": [
 		"*ashboard*Summary*.ts",
+		"packages/models/inspectionModelAliases.ts",
 		"packages/contracts/*ashboard*.ts",
 		"packages/models/modelCallRetry.ts",
 	],
@@ -158,7 +164,7 @@ export function suiteInputs(name: string): { writer: string[]; checks: string[];
 	}
 	// track the shared deployment name as a grading input
 	if (name === "dashboard-ai-summary" || name === calibration) {
-		checks.push("packages/models/inspectionModelAliases.ts")
+		checks.push("packages/models/models.ts")
 	}
 	if (name.startsWith("topic-post-")) {
 		checks.push("evals/linkTopicPostArticles.ts")

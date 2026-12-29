@@ -1,9 +1,9 @@
 // the promptfoo eval of the source suggester, which makes real calls on Exa, the models, and the suggested Sources.
 // run the eval with: bun run eval:source-suggestions
 
-import { cheapModel } from "@carlnotes/models/models"
+import { scoreModel } from "@carlnotes/models/models"
 import type { SuggestedSource } from "@carlnotes/pipeline/suggest"
-import type { Assertion, EvaluateResult, GradingResult, TestCase } from "promptfoo"
+import type { Assertion, AssertionValueFunctionContext, EvaluateResult, GradingResult, TestCase } from "promptfoo"
 import { toGradingResult } from "../evalChecks"
 import { runEval, toRubricAssertions, toRubricGrader } from "../evalHarness"
 import { toPercentLabel } from "../evalLabels"
@@ -30,7 +30,7 @@ await runEval({
 	name: "source-suggestions",
 	description: "source suggester",
 	provider: sourceSuggester,
-	writerModels: [cheapModel()],
+	writerModels: [scoreModel()],
 	grader: toRubricGrader(GRADER_MODEL),
 	// live search results and live sites make this eval report only
 	gatePassRate: null,
@@ -58,8 +58,12 @@ function toTestCase(sourceSuggestionsCase: SourceSuggestionsCase): TestCase {
 }
 
 // fail the check unless at least MIN_READABLE_SUGGESTIONS open slots have a suggestion that its ingester could read
-function gradeOpenSlotsFilled(suggesterOutput: string): GradingResult {
-	const suggestionCount = toSuggestedSources(suggesterOutput).length
+function gradeOpenSlotsFilled(suggesterOutput: string, context: AssertionValueFunctionContext): GradingResult {
+	// A timeout or a rate limit may leave a fallback in the editor, but it cannot fill a verified slot.
+	const confirmed = context.providerResponse?.metadata?.readableSuggestionCount
+	const suggestionCount = Number.isInteger(confirmed)
+		? Math.min(toSuggestedSources(suggesterOutput).length, Number(confirmed))
+		: 0
 	return toGradingResult(
 		suggestionCount < MIN_READABLE_SUGGESTIONS
 			? `${suggestionCount} readable suggestions for ${SUGGESTION_LIMIT} slots`

@@ -1,6 +1,6 @@
 ---
 title: Podcast episode segment script
-version: 15
+version: 16
 model tier: premium
 description: Writes one segment of a Coffee Break podcast episode as two-host dialogue from the episode's outline, one chapter for each finding.
 updated: 2026-12-29
@@ -143,7 +143,10 @@ Paraphrase each source in the hosts' own voices. Outside attributed quotes, rewr
 keeping technical names and measurements accurate.
 
 Give dates as the source reports them. A date without a year gives no basis for saying an event has passed or
-still lies ahead. Never supply a time the source leaves out.
+still lies ahead. Before returning any dialogue, check each detail against the passage that supports it.
+Keep the source's level of precision. An order of events gives no duration. A capacity gives no rule about
+who gets a place. An outcome tells you neither the work nor the people it took. A description gives no precise age. Leave gaps open, including in
+questions, jokes, the opening and the last line. Let the hosts react to what is there without making up a scene.
 
 Before returning the script, read each spoken turn and remove references to the topic follower's bookmarks, likes, or
 ratings. Keep the sourced details and the names of shared hot take authors.

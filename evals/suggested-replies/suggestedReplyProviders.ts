@@ -3,7 +3,11 @@
 
 import { CHEAP_COST_PER_MILLION_TOKENS, tokenCost } from "@carlnotes/models/budget"
 import { cheapModel } from "@carlnotes/models/models"
-import { buildSuggestedReplyPrompt, toSuggestedReplyCallSettings } from "@carlnotes/pipeline/chat/suggestedReply"
+import {
+	buildSuggestedReplyPrompt,
+	toSuggestedReplyCallSettings,
+	toSuggestedReplyKind,
+} from "@carlnotes/pipeline/chat/suggestedReply"
 import { generateText } from "ai"
 import type { ApiProvider, CallApiContextParams, ProviderResponse } from "promptfoo"
 import type { SuggestedReplyCase } from "./suggestedReplyCases"
@@ -32,10 +36,11 @@ async function writeCaseSuggestedReply(
 	const { output, usage } = await generateText({
 		model: cheapModel(),
 		prompt: suggestedReplyPrompt.prompt,
-		...toSuggestedReplyCallSettings(),
+		...toSuggestedReplyCallSettings(undefined, toSuggestedReplyKind({ chatTurns, topicDraft })),
 	})
 	return {
 		output: output.suggestedReply ?? NULL_SUGGESTED_REPLY,
+		metadata: { noSuggestion: output.suggestedReply === null },
 		cost: tokenCost(usage.totalTokens ?? 0, CHEAP_COST_PER_MILLION_TOKENS),
 	}
 }

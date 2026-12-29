@@ -128,6 +128,7 @@ test("a link Topic Post's summary is written from its Topic, its page's text, an
 		html: "<p>Worth a read.</p>",
 		linkUrl: LINK_URL,
 		pageText: "Flat burrs make one particle size.",
+		isLinkPreview: false,
 		topicName: "Home espresso",
 		topicPrompt: "Grinders",
 		litellmApiKey: "author-key",
@@ -153,7 +154,11 @@ test("an unread page's summary is written from its link preview's text, and no w
 	await writeStoredTopicPostSummary("post-1")
 
 	// the preview's text is the page Carl reads, and the link's word count is left as it is
-	expect(summarizeSpy.mock.calls[0]?.[0]).toMatchObject({ kind: "link", pageText: linkPreviewText })
+	expect(summarizeSpy.mock.calls[0]?.[0]).toMatchObject({
+		kind: "link",
+		pageText: linkPreviewText,
+		isLinkPreview: true,
+	})
 	const updateQuery = sentQueries.find((sentQuery) => sentQuery.text.startsWith('update "topic_posts"'))
 	expect(updateQuery?.values).toContain("Burr shape decides the grind.")
 	expect(updateQuery?.text).not.toContain('"link_word_count"')

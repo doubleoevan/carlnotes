@@ -78,7 +78,9 @@ export const searchIngester: SourceIngester = async (source: Source, ingestConte
 export async function buildSearchPrompt(context: string, name: string): Promise<BuiltPrompt> {
 	// the name states the subject and the prompt says what to do about it, so the name is labeled and leads
 	const namedContext = context.trim() ? `Subject: ${name}\n\nWhat the reader is looking for:\n${context.trim()}` : name
-	const topicContext = namedContext.slice(0, MAX_CONTEXT_CHARS)
+	const prefix = namedContext.slice(0, MAX_CONTEXT_CHARS)
+	// Keep the last term only if it ends at the boundary.
+	const topicContext = /\p{L}/u.test(namedContext.charAt(MAX_CONTEXT_CHARS)) ? prefix.replace(/\s\p{L}+$/u, "") : prefix
 	const { template, name: promptName, registryPrompt } = await fetchPromptTemplate("search-topic")
 
 	// fence the topic's user-supplied context in the prompt as untrusted
@@ -109,8 +111,30 @@ export async function generateSearchQueries({
 	}).catch(throwPrivateModelError)
 
 	// trim, drop blanks, and dedupe the model output, then limit it so a chatty model doesn't inflate the search call count
-	const queries = [...new Set(output.queries.map((query) => query.trim()).filter(Boolean))]
-	return queries.slice(0, MAX_DEFAULT_SEARCH_QUERIES)
+	return toSearchQueries(output.queries, `${topicName} ${topicContext.slice(0, MAX_CONTEXT_CHARS)}`)
+}
+
+/**
+ * Drops a stray prefix of a longer search term while keeping short names and acronyms.
+ */
+export function toSearchQueries(drafts: string[], topic: string): string[] {
+	const queries = [...new Set(drafts.map((query) => query.trim()).filter(Boolean))]
+	const topicTerms = new Set(topic.toLowerCase().match(/[\p{L}\p{N}]+/gu))
+	const terms =
+		queries
+			.join(" ")
+			.toLowerCase()
+			.match(/[\p{L}\p{N}]+/gu) ?? []
+	// Keep the whole query when it contains context or an established short term.
+	return queries
+		.filter((query) => {
+			if (!/^[a-z]{1,3}$/.test(query) || topicTerms.has(query)) {
+				return true
+			}
+			// Require a longer term in another query before discarding a short draft.
+			return !terms.some((term) => term.length > query.length && term.startsWith(query))
+		})
+		.slice(0, MAX_DEFAULT_SEARCH_QUERIES)
 }
 
 // turn a search response into deduped Resources plus the dollar cost that the provider reported for the search

@@ -40,3 +40,22 @@ test("an empty line and a line past the limit are dropped", () => {
 	expect(toSafeSuggestedReply("a".repeat(SUGGESTED_REPLY_CHARS + 1))).toBeNull()
 	expect(toSafeSuggestedReply("a".repeat(SUGGESTED_REPLY_CHARS))).toBe("a".repeat(SUGGESTED_REPLY_CHARS))
 })
+
+test("a missing hint is never shown as the word null", () => {
+	for (const marker of ["null", " NULL ", '"null"', "ｎｕｌｌ"]) {
+		expect(toSafeSuggestedReply(marker)).toBeNull()
+	}
+	expect(toSafeSuggestedReply("What does null mean?")).toBe("What does null mean?")
+})
+
+test("hide broken alternatives without dropping a single code sample", () => {
+	expect(toSafeSuggestedReply("Try the hike.} Alternative: {")).toBeNull()
+	expect(toSafeSuggestedReply("How do I use {id}?")).toBe("How do I use {id}?")
+	expect(toSafeSuggestedReply("Compare {id} with {name}")).toBe("Compare {id} with {name}")
+})
+
+test("keep the decision to accept every offer with the reader", () => {
+	expect(toSafeSuggestedReply("Yes, all of them please.")).toBeNull()
+	expect(toSafeSuggestedReply("Everything!")).toBeNull()
+	expect(toSafeSuggestedReply("Does that cover everything?")).toBe("Does that cover everything?")
+})

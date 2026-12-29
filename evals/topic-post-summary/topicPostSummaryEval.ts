@@ -2,7 +2,7 @@
 // run the eval with: bun run eval:topic-post-summary
 
 import { TOPIC_POST_SUMMARY_MAX_CHARS } from "@carlnotes/contracts/topicPosts"
-import { cheapModel } from "@carlnotes/models/models"
+import { cheapModel, scoreModel } from "@carlnotes/models/models"
 import type { Assertion, GradingResult, TestCase } from "promptfoo"
 import { toGradingResult } from "../evalChecks"
 import { runEval, toRubricAssertions, toRubricGrader } from "../evalHarness"
@@ -38,7 +38,7 @@ await runEval({
 	name: "topic-post-summary",
 	description: "topic post summary",
 	provider: topicPostSummaryWriter,
-	writerModels: [cheapModel()],
+	writerModels: [cheapModel(), scoreModel()],
 	grader: toRubricGrader(GRADER_MODEL),
 	gatePassRate: 0.9,
 	defaultAssertions: DETERMINISTIC_ASSERTIONS,

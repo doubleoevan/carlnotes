@@ -10,7 +10,12 @@ import {
 import type { PodcastEpisodeScript } from "@carlnotes/contracts/podcast"
 import { toTranscriptText } from "@carlnotes/contracts/podcastEpisodes"
 import { z } from "zod"
-import { toChapterRejection, toRemainingChapter, toWordCount } from "./podcastEpisodeChapterChecks"
+import {
+	checkSegmentDurations,
+	toChapterRejection,
+	toRemainingChapter,
+	toWordCount,
+} from "./podcastEpisodeChapterChecks"
 import type { PodcastEpisodeOutline } from "./podcastEpisodeOutline"
 
 // how many words the hosts speak in a minute
@@ -146,7 +151,15 @@ function checkSegmentDraft(
 	if (chapterRejections.length && !isLastScriptDraft) {
 		throw new RejectedScriptError(chapterRejections.join("\n"))
 	}
-	const checkedSegmentDraft = { ...segment, chapters }
+	// Check dialogue outside the chapters as well, including the first thing listeners hear.
+	const { segment: checkedSegmentDraft, rejection } = checkSegmentDurations(
+		{ ...segment, chapters },
+		podcastEpisodeFindings,
+		isLastScriptDraft,
+	)
+	if (rejection) {
+		throw new RejectedScriptError(rejection)
+	}
 	const outlinedFindingIds = outline.segments[segmentIndex]?.chapters.map((chapter) => chapter.findingId) ?? []
 
 	// repair the last draft, and reject an earlier draft that fails a check
@@ -162,7 +175,10 @@ function checkSegmentDraft(
 			const finding = findingsById.get(findingId)
 			return previousChapter && finding && !toChapterRejection(previousChapter, finding) ? [previousChapter] : []
 		})
-		return toRepairedPodcastEpisodeSegment({ ...segment, chapters: recoveredChapters }, segmentSharedComments)
+		return toRepairedPodcastEpisodeSegment(
+			{ ...checkedSegmentDraft, chapters: recoveredChapters },
+			segmentSharedComments,
+		)
 	}
 	checkPodcastEpisodeSegment({
 		segment: checkedSegmentDraft,

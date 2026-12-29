@@ -48,6 +48,7 @@ const LINK_TOPIC_POST_SUMMARY_INPUT = {
 test("a link Topic Post's prompt fences its Topic, its site, its title, its page, its note, and the last rejection", async () => {
 	const { prompt, name } = await buildTopicPostSummaryPrompt(LINK_TOPIC_POST_SUMMARY_INPUT, "It repeated the page.")
 	expect(name).toBe("summarize-link-topic-post")
+	expect(prompt).not.toContain("three to five sentences")
 	expect(prompt).not.toContain("{{")
 	expect(prompt).toContain("at most 900 characters")
 	expect(toUntrustedFences(prompt).map((untrustedFence) => untrustedFence.value)).toEqual([
@@ -61,15 +62,16 @@ test("a link Topic Post's prompt fences its Topic, its site, its title, its page
 	])
 })
 
-// the cheap model, and its summaries in order, each costing one call
+// the link writer, and its summaries in order, each costing one call
 function stubSummaries(summaries: string[]): ReturnType<typeof spyOn> {
-	spyOn(models, "cheapModel").mockReturnValue({} as LanguageModel)
+	spyOn(models, "scoreModel").mockReturnValue({} as LanguageModel)
 	const generateSpy = spyOn(ai, "generateText")
 	// each summary in order, at one call's cost
 	for (const summary of summaries) {
-		generateSpy.mockResolvedValueOnce({ text: summary, usage: { totalTokens: 1000 } } as Awaited<
-			ReturnType<typeof ai.generateText>
-		>)
+		generateSpy.mockResolvedValueOnce({
+			output: { isPreview: false, takeaway: summary, audience: "" },
+			usage: { totalTokens: 1000 },
+		} as unknown as Awaited<ReturnType<typeof ai.generateText>>)
 	}
 	return generateSpy
 }
@@ -88,4 +90,64 @@ test("a second link summary that still repeats the page returns no summary, with
 	const { summary, costDollars } = await summarizeTopicPost(LINK_TOPIC_POST_SUMMARY_INPUT)
 	expect(summary).toBeNull()
 	expect(costDollars).toBeGreaterThan(0)
+})
+
+test("a figure the article never gives goes back to the writer just once", async () => {
+	const calls = stubSummaries(["I saw 30% waste.", "I saw 15% waste."])
+	const { summary, costDollars } = await summarizeTopicPost(LINK_TOPIC_POST_SUMMARY_INPUT)
+	expect(summary).toBeNull()
+	expect(calls).toHaveBeenCalledTimes(2)
+	expect(costDollars).toBeGreaterThan(0)
+})
+
+test("a stored preview stays marked when its text has no notice", async () => {
+	stubSummaries(["I noticed the difference in grind size."])
+	const { summary } = await summarizeTopicPost({ ...LINK_TOPIC_POST_SUMMARY_INPUT, isLinkPreview: true })
+	expect(summary).toContain("only a preview")
+})
+
+test("a patchwork of two separate passages gets the same rewrite as a whole sentence", async () => {
+	const pageText =
+		"The council replaced the old lamps along the coastal road. The next phase included new signals on the mountain pass."
+	const calls = stubSummaries([
+		"I liked the old lamps along the route and new signals on the mountain.",
+		"I noticed the changes to lighting.",
+	])
+	const { summary } = await summarizeTopicPost({ ...LINK_TOPIC_POST_SUMMARY_INPUT, pageText })
+	expect(calls).toHaveBeenCalledTimes(2)
+	expect(summary).toBe("I noticed the changes to lighting.")
+})
+
+test("a link take keeps the main point and audience without a second explanation", async () => {
+	const call = stubSummaries([])
+	call.mockResolvedValueOnce({
+		output: {
+			isPreview: false,
+			takeaway: "I liked the comparison. The prices rose again.",
+			audience: "I think this helps home cooks. It saves money.",
+		},
+		usage: { totalTokens: 150 },
+	} as unknown as Awaited<ReturnType<typeof ai.generateText>>)
+	const { summary } = await summarizeTopicPost(LINK_TOPIC_POST_SUMMARY_INPUT)
+	expect(summary).toBe("I liked the comparison. I think this helps home cooks.")
+})
+
+test("retry a copied opening with a new ending and leave a named title alone", async () => {
+	const title = "The Yellow Boats of the Northern Islands"
+	const pageText = "The council moved its ferry to the west pier this spring."
+	const calls = stubSummaries(["I noticed the council moved its ferry to the harbor.", `I liked ${title}.`])
+	const { summary } = await summarizeTopicPost({ ...LINK_TOPIC_POST_SUMMARY_INPUT, title, pageText })
+	expect(summary).toBe(`I liked ${title}.`)
+	expect(calls).toHaveBeenCalledTimes(2)
+})
+
+test("retry a reordered sentence even when its verbs change number", async () => {
+	const pageText = "For long routes in winter, the electric bus uses less power and offers extra seats."
+	const calls = stubSummaries([
+		"I noticed electric buses use less power and offer extra seats on long routes in winter.",
+		"I liked the winter transport comparison.",
+	])
+	const { summary } = await summarizeTopicPost({ ...LINK_TOPIC_POST_SUMMARY_INPUT, pageText })
+	expect(summary).toBe("I liked the winter transport comparison.")
+	expect(calls).toHaveBeenCalledTimes(2)
 })

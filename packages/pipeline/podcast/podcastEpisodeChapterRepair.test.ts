@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import type { GeneratePodcastEpisodeSegmentOptions } from "./generatePodcastEpisodeScript"
-import { toChapterRejection, toRemainingChapter } from "./podcastEpisodeChapterChecks"
+import { checkSegmentDurations, toChapterRejection, toRemainingChapter } from "./podcastEpisodeChapterChecks"
 import { toShortenedEpisodeSummary, writeCheckedPodcastEpisodeSegment } from "./podcastEpisodeChapterRepair"
 import { type PodcastEpisodeSegment, RejectedScriptError, toPodcastEpisodeScript } from "./podcastEpisodeScript"
 import { outline } from "./podcastEpisodeScriptFixtures"
@@ -58,7 +58,7 @@ test("a failed rewrite removes just the copied sentence and keeps the surroundin
 	const partlyCopiedChapter = {
 		...copiedChapter,
 		turns: [
-			{ ...host, text: "Before dawn. " + passage + " The light helped." },
+			{ ...host, text: `Before dawn. ${passage} The light helped.` },
 			{ speaker: "cohost" as const, text: "I see." },
 		],
 	}
@@ -103,8 +103,7 @@ test("a copy across speakers removes just their affected sentences", () => {
 })
 
 test("removing a sentence cannot join two fragments into a new copy", () => {
-	const text =
-		"Some farmers shone a light. " + passage + " On the fruit before picking it at sunrise. Listen for the bell."
+	const text = `Some farmers shone a light. ${passage} On the fruit before picking it at sunrise. Listen for the bell.`
 	const remainingChapter = toRemainingChapter({ ...copiedChapter, turns: [{ ...host, text }] }, finding)
 	// check the new sentence boundary after the first deletion
 	if (!remainingChapter) {
@@ -162,7 +161,7 @@ test.each([true, false])("the shared deadline limits new and in-flight rewrites 
 	}
 	let rewriteCount = 0
 	// keep a clean sentence in the affected chapter
-	const partlyCopiedChapter = { ...copiedChapter, turns: [{ ...host, text: host.text + " " + passage }] }
+	const partlyCopiedChapter = { ...copiedChapter, turns: [{ ...host, text: `${host.text} ${passage}` }] }
 	const checkedSegment = await writeCheckedPodcastEpisodeSegment(
 		{ ...segmentRequest, rewriteSignal: deadlineController.signal },
 		async (draftRequest) => {
@@ -177,4 +176,44 @@ test.each([true, false])("the shared deadline limits new and in-flight rewrites 
 	// keep both stories without starting another rewrite
 	expect(rewriteCount).toBe(hasExpired ? 0 : 1)
 	expect(checkedSegment.chapters).toEqual([{ ...copiedChapter, turns: [host] }, otherChapter])
+})
+
+test("a spoken duration needs the same number and unit in this Finding", () => {
+	const turns = [{ ...host, text: "Pick the apples twenty-four minutes before packing. The baskets are ready." }]
+	const chapter = { ...copiedChapter, turns }
+	const otherUnit = { ...finding, content: "Pack the fruit within 24 hours." }
+	expect(toChapterRejection(chapter, otherUnit)).toContain("twenty-four minutes")
+	expect(toRemainingChapter(chapter, otherUnit)?.turns[0]?.text).toBe("The baskets are ready.")
+	// Accept a change in spelling alone.
+	expect(toChapterRejection(chapter, { ...finding, content: "Start picking 24 min before packing." })).toBeUndefined()
+	expect(toChapterRejection({ ...chapter, turns: [{ ...host, text: "It took one afternoon." }] }, finding)).toContain(
+		"one afternoon",
+	)
+})
+
+test("a made-up duration goes through chapter repair without losing either story", async () => {
+	const invented = { ...copiedChapter, turns: [{ ...host, text: "Wait 40 minutes." }, host] }
+	const draft = { ...segment, chapters: [invented, otherChapter] }
+	// Check the fallback when even the single chapter rewrite repeats the invented time.
+	const checkedSegment = await writeCheckedPodcastEpisodeSegment(segmentRequest, async (request) => {
+		if (!request.isChapterRewrite) {
+			return draft
+		}
+		expect(request.rejectionReason).toContain("40 minutes")
+		return { ...draft, chapters: [invented] }
+	})
+	// Keep every supported sentence and the other chapter.
+	expect(checkedSegment.chapters).toEqual([{ ...invented, turns: [host] }, otherChapter])
+})
+
+test("a claim about age in the opening needs evidence even when no chapter repeats it", () => {
+	const draft = {
+		...segment,
+		coldOpen: [{ ...host, text: "The apples are ready. Look at the hundred-year-old apple tree." }],
+	}
+	expect(checkSegmentDurations(draft, [finding], false).rejection).toContain("hundred-year")
+	expect(checkSegmentDurations(draft, [finding], true).segment.coldOpen).toEqual([host])
+	// Keep a supported age inside an opening or a closing line.
+	const record = { ...finding, content: "The tree is a hundred years old." }
+	expect(checkSegmentDurations(draft, [record], false).rejection).toBeUndefined()
 })

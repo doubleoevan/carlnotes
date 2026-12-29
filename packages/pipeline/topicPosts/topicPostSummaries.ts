@@ -108,7 +108,16 @@ async function toSummarizedTopicPost(topicPostRow: SummarizedTopicPostRow): Prom
 	}
 	const pageText = articleText.text
 	return {
-		topicPostSummaryInput: { kind: "link", title, html, linkUrl, pageText, topicName, topicPrompt },
+		topicPostSummaryInput: {
+			kind: "link",
+			title,
+			html,
+			linkUrl,
+			pageText,
+			isLinkPreview: articleText.kind === "linkPreview",
+			topicName,
+			topicPrompt,
+		},
 		linkWordCount: articleText.kind === "page" ? toWordCount(pageText) : null,
 	}
 }

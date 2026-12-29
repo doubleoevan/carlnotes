@@ -34,8 +34,8 @@ example cannot tell you how often readers encounter that example.
 Use the four vendored skills for auditing, validating graders, writing judgment criteria and writing code checks.
 CarlNotes uses a different deployed model for grading than for writing, TypeScript for checks and invented case
 data only. Never paste a reader's answer into a fixture. Keep local owner review separate from promptfoo.
-Dashboard summaries use `score-model` for writing and Claude Haiku for grading. The same grader checks saved
-outputs from the cheap, score and chat writers independently.
+Dashboard summaries use Haiku for writing and `chat-model` for grading. Both the suite and calibration use
+that independent grader. An experiment with a chat writer must select a different grader first.
 A regrade is separate from a fresh writer run. Both the original and added cases still need 90%.
 
 ## Suites and gates
@@ -98,6 +98,11 @@ to $15 and accepts a positive limit up to $200. The private SQLite record under 
 Set `EVAL_BUDGET_NAME` explicitly for a multi-step change. Each request reserves its upper bound before sending.
 A missing receipt keeps that reservation. Unknown prices, unavailable fixtures and the limit leave work unrun.
 Review the cost and held amounts separately. Direct suite commands outside this runner have no ship budget.
+
+Rubric graders receive the answer alone in the output field. A quoted string that looks like JSON stays text.
+For Suggested Replies, the provider distinguishes a missing suggestion from the literal word `null`. The
+latter fails the same filter as the composer. For Dashboard notes, compare the exact saved answers when changing
+the grader. Run the labeled examples again, including the pair that separates a warm observation from a list.
 
 Before any Personal sources or Memory search run, use a fresh isolated Postgres and WebSocket proxy as in
 [the Evals job](../.github/workflows/evals.yml). Supply the job's exact `DATABASE_URL` and local
@@ -328,10 +333,13 @@ the user already said yes, where the turn also has to call `suggestSources`.
 ## Source suggestions eval
 
 Each case is a Topic, the Sources it already follows, and five open slots. The provider calls `toSourceSuggestions`,
-the function behind `suggestSources`, end to end, with the Exa search, the suggestion call on `cheap-model`, and the
+the function behind `suggestSources`, end to end, with the Exa search, the suggestion call on `score-model`, and the
 readability check that reads each suggestion the way its
 ingester will. The rubrics are graded on `chat-model`. Live search means the suggestions change as the web does, so the
 checks grade fit and readability, never a named source.
+
+A second batch uses the same search only if fewer than three suggestions read successfully. A rate limit or an
+unavailable host can leave an unconfirmed suggestion at the end of the list. The check counts only confirmed reads.
 
 Every case checks that the suggestions fill at least three of the five slots with readable sources, since a person or a
 narrow field may not have five worth following, and that every source fits the topic and keeps publishing. The cases

@@ -44,7 +44,19 @@ test("a rubric assertion puts the output's shape before the rubric and the write
 test("rubrics receive exact strings and reject an invalid negative grade", async () => {
 	// exercise the real assertion path without a provider account
 	Bun.env.PROMPTFOO_DISABLE_TELEMETRY = "true"
-	const raw = ["null", "false", "42", '"quoted"', "[1,null]", '{"x":[null]}', "   ", "plain"]
+	const raw = [
+		"null",
+		"false",
+		"42",
+		'"quoted"',
+		"[1,null]",
+		'{"x":[null]}',
+		"   ",
+		"plain",
+		"line\nbreak",
+		"<Output>",
+		"  001  ",
+	]
 	const messages: string[] = []
 	const [assertion] = toRubricAssertions({
 		outputShapeRubric: "Reply.",
@@ -80,7 +92,7 @@ test("rubrics receive exact strings and reject an invalid negative grade", async
 	)
 	const summary = await result.toEvaluateSummary()
 	for (const answer of raw) {
-		expect(messages.some((text) => text.includes(`Answer text (verbatim):\n${answer}`))).toBe(true)
+		expect(messages.some((text) => text.startsWith(`<Output>\n${answer}\n</Output>\n<Rubric>`))).toBe(true)
 	}
 	expect(summary.stats.successes).toBe(raw.length)
 	expect(summary.results.at(-1)?.success).toBe(false)

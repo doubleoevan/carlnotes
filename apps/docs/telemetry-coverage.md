@@ -855,6 +855,16 @@ model spending records on the Mac. CI retains synthetic eval outputs. Local rele
 model names, a record of exactly what was tested, failed calls and measured costs. The Dashboard supplies
 a missing ranking separately from any measured zero. The existing model traces cover these calls.
 
+## Writing and Source checks
+
+A suggestion records the Source kind, the outcome and the HTTP status when available. Keep addresses, account
+names, attachment text, chat and rejected drafts out of those logs. The editor can still offer a Source after a
+temporary error. The eval counts confirmed reads separately. A second batch reuses the first search.
+
+A Topic Post records the combined cost of both drafts if the first take needs rewriting. The existing model
+traces cover Search queries and podcast retries. Attachment notes and Suggested Replies keep input and output
+tracing off. These server checks add no client events.
+
 ## Dashboard summaries, Topic edits and podcast scripts
 
 Every attempt to write a Dashboard AI summary draws from the same daily allowance, including retries after empty replies.

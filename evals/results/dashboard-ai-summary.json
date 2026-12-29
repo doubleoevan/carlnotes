@@ -1,34 +1,34 @@
 {
 	"name": "dashboard-ai-summary",
-	"passedRunCount": 21,
+	"passedRunCount": 30,
 	"runCount": 30,
 	"ranOn": "2026-12-29",
-	"commit": "101657be",
+	"commit": "ae325e68",
 	"hasUncommittedChanges": true,
-	"writerFingerprint": "770c7a9c7cc49fd9e800452b2d226b27425d0375004a4579c2c0af7a72d9cae1",
-	"graderFingerprint": "76c181288baf666f4a453ffb37b8ee9cede9acbbbd0a6bd5ab9d96123ab5e08a",
-	"suiteFingerprint": "4af6c45b60f50b157c5d6c2521dd2355478e60f85ffaba3306b98b0ea3b6b52e",
-	"costDollars": 0.414275,
+	"writerFingerprint": "21415679a442a9fac0715ccd65bb98fb98aa19a3fceebde05b6ef1d2212e3fc1",
+	"graderFingerprint": "98d44e9092113ba6c26b6b730166ed76488799e285d40c02829649828e5f3540",
+	"suiteFingerprint": "ed5886862d98923a7a1c2e138290a35285c1a1945f0881fe5d420581949e824f",
+	"costDollars": 0.437609,
 	"heldDollars": 0,
 	"refused": false,
 	"models": {
-		"score-model": "fireworks_ai/accounts/fireworks/models/glm-5p3",
+		"health-inspection-finding-titles": "anthropic/claude-haiku-5-5",
 		"chat-model": "fireworks_ai/accounts/fireworks/models/kimi-k3"
 	},
-	"ledgerDollars": 3.064177,
+	"ledgerDollars": 38.509343,
 	"complete": true,
 	"errorCount": 0,
 	"repeatCount": 3,
 	"original": {
-		"passed": 14,
+		"passed": 21,
 		"total": 21
 	},
 	"added": {
-		"passed": 7,
+		"passed": 9,
 		"total": 9
 	},
 	"writerModelIds": [
-		"score-model"
+		"health-inspection-finding-titles"
 	],
 	"graderModelId": "chat-model"
 }

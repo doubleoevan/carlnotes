@@ -257,9 +257,8 @@ export function toRubricAssertions({
 	return caseRubrics.map(({ metric, rubric }) => ({
 		type: "llm-rubric",
 		metric,
-		// prevent promptfoo parsing literal null as an absent answer
-		transform:
-			'output == null ? (() => {throw Error("Missing answer")})() : "Answer text (verbatim):\\n" + String(output)',
+		// encode once for promptfoo's JSON parse so even the literal string null reaches the grader unchanged
+		transform: 'output == null ? (() => {throw Error("Missing answer")})() : JSON.stringify(String(output))',
 		value: `${outputShapeRubric} ${rubric.trim()}\n\n${materialText}`,
 	}))
 }

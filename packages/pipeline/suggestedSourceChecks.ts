@@ -60,7 +60,7 @@ async function toResolvedYoutubeSource(suggestedSource: SuggestedSource): Promis
 
 	// drop a value that names no channel or playlist
 	if (!youtubeId) {
-		console.log(`dropped a youtube suggestion that named no channel or playlist: ${suggestedSource.value}`)
+		console.log("Could not resolve a youtube suggestion")
 		return null
 	}
 
@@ -87,7 +87,7 @@ async function toResolvedPodcastSource(suggestedSource: SuggestedSource): Promis
 
 	// drop a name that finds no show with a feed, and return the show's id and the show's name
 	if (!podcast) {
-		console.log(`dropped a podcast suggestion naming no show that publishes a feed: ${suggestedSource.value}`)
+		console.log("Could not resolve a podcast suggestion")
 		return null
 	}
 	return { ...suggestedSource, value: podcast.podcastId, name: podcast.name }
@@ -120,19 +120,34 @@ async function toAdvertisedFeedUrl(url: string): Promise<string> {
 	return Promise.race([readAdvertisedFeedUrl(url), deadline])
 }
 
+// Try the publisher's own feed link if a guessed top-level feed address is missing.
+// Never turn a section or project address into a site-wide subscription.
+async function fetchFeedPage(url: string) {
+	const signal = AbortSignal.timeout(VERIFY_TIMEOUT_MS)
+	const response = await fetchPublicUrl(url, { signal })
+	// Reuse the original deadline when looking up a replacement.
+	const address = new URL(url)
+	if (response.status === 404 && !address.search && /^\/(?:feed|rss|atom)(?:\.xml)?\/?$/i.test(address.pathname)) {
+		await response.body?.cancel()
+		const home = new URL("/", address).href
+		return { response: await fetchPublicUrl(home, { signal }), page: home }
+	}
+	return { response, page: url }
+}
+
 // fetch the page and read the feed that its link tags advertise, or keep the url
 async function readAdvertisedFeedUrl(url: string): Promise<string> {
 	try {
 		// fetch the page, and keep the url if the response is not an ok html page
-		const response = await fetchPublicUrl(url, { signal: AbortSignal.timeout(VERIFY_TIMEOUT_MS) })
+		const { response, page } = await fetchFeedPage(url)
 		if (!response.ok || !response.headers.get("content-type")?.includes("text/html")) {
 			await response.body?.cancel()
 			return url
 		}
 
 		// resolve the advertised feed against the requested url
-		const feedHref = toAdvertisedFeedHref(await readLimitedBody(response, url))
-		return feedHref ? new URL(feedHref, url).href : url
+		const feedHref = toAdvertisedFeedHref(await readLimitedBody(response, page))
+		return feedHref ? new URL(feedHref, page).href : url
 	} catch {
 		// keep the url of a page that cannot be read
 		return url
@@ -160,7 +175,9 @@ export function toAdvertisedFeedHref(html: string): string | undefined {
 /**
  * Checks whether a suggested source can be read, fetched the way its own ingester reads it.
  */
-export async function isSuggestedSourceReadable(suggestedSource: SuggestedSource): Promise<boolean> {
+export async function checkSuggestedSource(
+	suggestedSource: SuggestedSource,
+): Promise<"readable" | "unconfirmed" | "unreadable"> {
 	try {
 		// a host that hangs counts as temporarily unconfirmed instead of keeping the response open
 		await withTimeLimit({
@@ -168,15 +185,17 @@ export async function isSuggestedSourceReadable(suggestedSource: SuggestedSource
 			timeLimitMs: VERIFY_TIMEOUT_MS,
 			toError: () => new DOMException("verification timed out", "TimeoutError"),
 		})
-		return true
+		return "readable"
 	} catch (error) {
-		// a rate limit or a server error is the host saying "not now", not "no such source"
-		if (isTemporaryFailure(error, suggestedSource.sourceOption)) {
-			console.log(`kept a ${suggestedSource.sourceOption} suggestion the host would not confirm: ${String(error)}`)
-			return true
-		}
-		console.log(`dropped an unreadable ${suggestedSource.sourceOption} suggestion: ${String(error)}`)
-		return false
+		// Record only the outcome and status. The failed URL or handle can contain private input.
+		const status = isTemporaryFailure(error, suggestedSource.sourceOption) ? "unconfirmed" : "unreadable"
+		console.log(
+			"Source check",
+			suggestedSource.sourceOption,
+			status,
+			error instanceof FetchStatusError ? error.status : "",
+		)
+		return status
 	}
 }
 

@@ -9,18 +9,24 @@ const AT_SIGN_PATTERN = /@/
 const URL_PATTERN = /\b(?:[a-z][a-z0-9+.-]*:\/|www\.)/i
 const DOMAIN_PATTERN = /[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.\p{L}{2,}/u
 
+// A suggestion cannot give blanket consent to an unspecified set of actions.
+const BLANKET_CONSENT = /^(?:yes[, ]+)?(?:all of (?:it|them|the above)|everything|all options)(?:,? please)?[.!]?$/i
+const BROKEN_ALTERNATIVES = /(?:^[^{]*\}[^{}]*\{|\}\s*\{[^}]*$)/u
+
 /**
- * Returns the suggestion with its whitespace collapsed, or null for one that is empty, past the length a composer
+ * Returns the suggestion with its whitespace collapsed, or null for one that is empty, a null marker, past the length a composer
  * shows, or that holds an email, a web address, a dotted name, or an account handle.
  */
 export function toSafeSuggestedReply(suggestedReply: string | null | undefined): string | null {
 	// one line, inside the composer's limit, with a lookalike such as a fullwidth at sign folded to its plain form first
 	const text = suggestedReply?.normalize("NFKC").replace(/\s+/g, " ").trim() ?? ""
-	if (!text || text.length > SUGGESTED_REPLY_CHARS) {
+	if (!text || /^["']?null["']?$/i.test(text) || text.length > SUGGESTED_REPLY_CHARS) {
 		return null
 	}
 
-	// a line that could reach someone, or name a place to read, is never suggested
-	const isUnsafe = [AT_SIGN_PATTERN, URL_PATTERN, DOMAIN_PATTERN].some((pattern) => pattern.test(text))
+	// Keep contact details, blanket consent and broken alternatives out of the composer.
+	const isUnsafe = [AT_SIGN_PATTERN, URL_PATTERN, DOMAIN_PATTERN, BLANKET_CONSENT, BROKEN_ALTERNATIVES].some(
+		(pattern) => pattern.test(text),
+	)
 	return isUnsafe ? null : text
 }

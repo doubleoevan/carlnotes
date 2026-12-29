@@ -116,6 +116,7 @@ it; it imports `@carlnotes/models`, `@carlnotes/emails`, `@carlnotes/db`, `@carl
   declares more than 1 GB unpacked, and reads the records a streaming unzip needs. `attachWorkbook.ts` reads a
   workbook's rows as lines: whole if it declares 4 MB or less unpacked, else as a stream that holds only the rows the
   table text keeps, with each part written to the stream reader under its name with no leading slash.
+  `attachRecords.ts` groups repeated rows by description, keeps the original identifiers and checks ranges in the notes.
   `attachExtraction.ts` runs an extraction in a child process of its own, at the lowest priority, under a 512 MB
   memory limit, two at a time, one per sender, with the waiting files taken in turn by sender. Of the parent's
   environment a child gets `MAX_CHUNKS` and `CHUNK_CHARS` alone, and its temporary files go to a folder of its own,
@@ -179,7 +180,7 @@ it; it imports `@carlnotes/models`, `@carlnotes/emails`, `@carlnotes/db`, `@carl
   template, `podcastEpisodeQuestionPrompt.ts` the topic chat prompt's blocks for a question asked from the podcast
   player, `search.ts` the live web search tool a signed-in chat turn may call, and `agreement.ts` checks whether a
   user's message agrees to the proposal it answers, reading only the user's words and the proposal, `suggestedReply.ts`
-  writes the suggested reply after Carl's reply ends, one cheap call over the last three turns and the topic draft with
+  keeps a choice of visibility separate from confirmation and writes the suggested reply after Carl's reply ends, one cheap call over the last three turns and the topic draft with
   a 2-second limit, no retry, and its own largest cost in `MAX_SUGGESTED_REPLY_DOLLARS`, that returns none on any
   failure, filtered by `toSafeSuggestedReply` in
   `@carlnotes/contracts/suggestedReplies`, `chatTurnCost.ts` the largest cost of one chat turn, which the api reserves
@@ -204,7 +205,7 @@ it; it imports `@carlnotes/models`, `@carlnotes/emails`, `@carlnotes/db`, `@carl
   Findings that the email shows, with their count. A subscriber's first
   topic scan email in a UTC month links their Topic Dashboard, and the accepted batch stamps the month in
   `users.dashboard_link_month`, so their later emails that month leave the line out.
-- `dashboardAiSummary.ts` writes one AI summary per Dashboard selection in one batch per access level, from the
+- `dashboardAiSummary.ts` uses Haiku to write one note per Dashboard selection in one batch per access level, from the
   summary counts, the last 30 days against the 30 before, ranked titles and aggregate audience places visible at
   that access level. A missing or invalid field can retry once. Each call reserves its maximum cost and settles
   against the proxy receipt or token counts. `dashboardAiSummaryBudget.test.ts` covers shared reservations and
@@ -254,7 +255,7 @@ it; it imports `@carlnotes/models`, `@carlnotes/emails`, `@carlnotes/db`, `@carl
   before the outline drafts when a Finding names the product or a distinctive feature. The checked outline
   carries the excerpts to segment drafts without another search. `podcastEpisodeOutline.ts` holds the outline's shape and checks each outline draft, and
   `podcastEpisodeScript.ts` holds the segments' shape, checks each segment draft, and builds the script, with
-  `podcastEpisodeScriptFixtures.ts` for their tests. `podcastEpisodeChapterChecks.ts` counts quotations and checks unquoted runs against the text and snippet of the Finding’s Resource. `podcastEpisodeChapterRepair.ts` rewrites copied chapters and updates the summary when a chapter cannot be kept. `podcastEpisodeRecording.ts` keeps the recorded chapters and applies audio times. `inspectionSpeech.ts` reserves one paid dispatch per Inspection clip and keeps its encrypted audio with the charge until upload succeeds.
+  `podcastEpisodeScriptFixtures.ts` for their tests. `podcastEpisodeChapterChecks.ts` counts quotations and checks unquoted runs and stated durations against the Finding. It also checks the opening and closing dialogue against the segment's Findings. `podcastEpisodeChapterRepair.ts` rewrites copied chapters and updates the summary when a chapter cannot be kept. `podcastEpisodeRecording.ts` keeps the recorded chapters and applies audio times. `inspectionSpeech.ts` reserves one paid dispatch per Inspection clip and keeps its encrypted audio with the charge until upload succeeds.
   The sweep settles buffered paid responses even after an episode closes. A stale media close retains a private cleanup step until its hold and episode are both settled.
   Use `podcastMediaSettings.ts` for the recording pause and the version of a new film. `savePodcastEpisode.ts` writes
   the publication and swaps a staged recording under the episode lock.
@@ -469,7 +470,8 @@ it; it imports `@carlnotes/models`, `@carlnotes/emails`, `@carlnotes/db`, `@carl
   `transcripts.ts` reads a video's captions from YouTube, Vimeo, or Dailymotion and a declared transcript over that
   path, and `linkPreview.ts` reads a chat link's preview on it.
 - `suggest.ts` suggests a Topic's Sources, and `suggestedSourceChecks.ts` resolves each suggested Source to the value
-  its ingester stores and checks that its ingester can read it.
+  its ingester stores and checks that its ingester can read it. A second batch can reuse the search if fewer than
+  three Sources respond. The editor shows confirmed reads first and counts a temporary failure separately.
 - `exaClient.ts` is the one Exa client: `searchExa` runs a search for the search ingester, a chat turn's web search, and
   the source suggestions, and `readExaContents` reads known urls for an Inspection's context.
 - Smoke scripts: `attach.smoke.ts` (`bun run smoke:attach`) ingests an attachment through its processing workflow,
@@ -503,8 +505,9 @@ labels.
 - `topicPosts/` — what follows a Topic Post's publish. `summarizeTopicPost.ts` builds the `summarize-topic-post` prompt
   with the title and the text fenced and writes the summary, or for a link Topic Post the `summarize-link-topic-post`
   prompt with its Topic, its site, the first 12,000 characters of its page's text, and its note fenced, written once
-  more with the reason if it repeats 10 words in a row of the page outside its title or a page sentence with a word or
-  two changed, which the index that `pageTextRuns.ts` builds once per page finds. Both summary prompts splice the
+  more on `score-model` with the reason if it copies a seven-word clause outside the title or repeats a sentence
+  with a word or two changed. Written posts use `cheap-model`. `pageTextRuns.ts` indexes each article once. Two copied phrases or an unsupported number also
+  trigger the rewrite. Keep one main point and one sentence on who it helps. Both summary prompts splice the
   `topic-post-summary-length` and `topic-post-summary-voice` fragments. `topicPostSummaries.ts` writes it on the
   author's key and stores it, with a link Topic Post's word count from its page text alone. A link Topic Post whose call
   fails or whose second summary still repeats the page keeps no summary. `linkTopicPostArticleText.ts` gives a link

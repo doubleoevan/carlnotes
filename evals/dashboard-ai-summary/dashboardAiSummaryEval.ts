@@ -5,7 +5,7 @@ import { DAY_RUBRIC, QUIET_RUBRIC, WEEK_RUBRIC } from "./dashboardAiSummaryRubri
 
 import { DASHBOARD_AI_SUMMARY_MAX_CHARS } from "@carlnotes/contracts/dashboards"
 import { toPlatformDashboardHeading } from "@carlnotes/contracts/platformDashboard"
-import { scoreModel } from "@carlnotes/models/models"
+import { haikuModel } from "@carlnotes/models/models"
 import { toDashboardAiSummaryLines } from "@carlnotes/pipeline/dashboardAiSummary"
 import type { Assertion, GradingResult, TestCase } from "promptfoo"
 import { toGradingResult } from "../evalChecks"
@@ -35,7 +35,7 @@ await runEval({
 	name: "dashboard-ai-summary",
 	description: "dashboard AI summary",
 	provider: dashboardAiSummaryWriter,
-	writerModels: [scoreModel()],
+	writerModels: [haikuModel()],
 	grader: toRubricGrader(GRADER_MODEL),
 	gatePassRate: 0.9,
 	defaultAssertions: DETERMINISTIC_ASSERTIONS,
@@ -124,7 +124,7 @@ function platformPlacesCase(): TestCase {
 			// Require the site total as well as the ranked title's count.
 			{ type: "regex", value: `\\b${vars.current.visitorCount}\\b` },
 			{ type: "contains", value: "I " },
-			...platformVoice({ window: vars.window, ...facts }),
+			...platformVoice({ window: "yesterday", ...facts }),
 		],
 	}
 }
@@ -146,6 +146,8 @@ function platformCases(active: boolean): TestCase[] {
 				}
 			: undefined
 		const facts = toPlatformDashboardFacts(window, current, previous, topicSeries ? { topic: topicSeries } : undefined)
+		// Supply the completed interval in the same words Carl received.
+		const completedWindow = { week: "the last seven days", day: "yesterday" }[window]
 		const rubric = active ? (window === "week" ? WEEK_RUBRIC : DAY_RUBRIC) : QUIET_RUBRIC
 		return {
 			description: toPlatformDashboardHeading(window) + (active ? " with a ranked Topic" : " with a quiet Topic chart"),
@@ -156,14 +158,14 @@ function platformCases(active: boolean): TestCase[] {
 					caseRubrics: [{ metric: "uses the correct window and comparison", rubric }],
 					materialLabel: MATERIAL_LABEL,
 					material: {
-						window,
+						window: completedWindow,
 						...facts,
 						scope:
 							"The numbers are public totals across CarlNotes. Each chart's ranked items and places describe its selection alone.",
 					},
 				}),
 				{ type: "not-contains", value: "fewer" },
-				...platformVoice({ window, ...facts }),
+				...platformVoice({ window: completedWindow, ...facts }),
 			],
 		}
 	})

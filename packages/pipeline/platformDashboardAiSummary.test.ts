@@ -196,3 +196,29 @@ test("a window with only count fallbacks spends no attempt", async () => {
 	expect(await writePlatformDashboardAiSummaries("week", facts)).toBeNull()
 	expect(generate).not.toHaveBeenCalled()
 })
+
+test("a Topic title or item count cannot stand in for the platform total", async () => {
+	const summary = { visitorCount: 86, filmPlayCount: 0, podcastPlayCount: 0 }
+	const topic = {
+		...EMPTY_PLATFORM_DASHBOARD_SERIES,
+		bars: [{ itemId: "item", title: "86 visitors abroad", path: "/item", count: 4 }],
+	}
+	const facts = toPlatformDashboardFacts("day", summary, summary, { topic })
+	const writer = stubDashboardWriter().mockResolvedValue({ topic: "I noticed 86 visitors abroad drew 4 visitors." })
+	expect(await writePlatformDashboardAiSummaries("day", facts)).toBeNull()
+	// Keep distinct totals in the prose.
+	writer.mockResolvedValue({
+		topic: "I saw 86 visitors on CarlNotes. The topic 86 visitors abroad drew 4 visitors, the same number.",
+	})
+	expect(await writePlatformDashboardAiSummaries("day", facts)).toBeNull()
+	const note = "I saw 86 visitors on CarlNotes yesterday. The topic 86 visitors abroad drew 4 visitors."
+	writer.mockResolvedValue({ topic: note })
+	expect(await writePlatformDashboardAiSummaries("day", facts)).toEqual({ topic: note })
+})
+
+test("the daily note cannot tell readers about a week instead", async () => {
+	const counts = { visitorCount: 17, filmPlayCount: 2, podcastPlayCount: 0 }
+	const facts = toPlatformDashboardFacts("day", counts, counts)
+	stubDashboardWriter().mockResolvedValue({ topic: "I found the topics quiet last week." })
+	expect(await writePlatformDashboardAiSummaries("day", facts)).toBeNull()
+})

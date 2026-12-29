@@ -30,6 +30,7 @@ import { isHostRejection, toFetchableUrl } from "@carlnotes/server/publicFetch"
 import { generateText } from "ai"
 import { and, desc, eq, isNotNull } from "drizzle-orm"
 import { AttachmentBudgetSpentError, AttachmentValidationError, isSupportedAttachmentType } from "./attachContentType"
+import { separateRepeatedRecords, toGroundedDocumentNotes } from "./attachRecords"
 import { MAX_LINE_SHIFT } from "./chunk"
 import { type FetchResult, fetchContent } from "./scrape"
 import { startAttachmentWorkflow } from "./temporalClient"
@@ -226,8 +227,17 @@ function toCutExtract(text: string, noun: string): string {
 
 // generate a context string from any attachment's text with the cheap model, billed to the given key
 export async function generateAttachmentContext(text: string, chatRoute?: string | CustomerChat): Promise<string> {
-	// fetch and write the prompt
-	const contextPrompt = await buildContextPrompt(text)
+	// Separate repeated records only inside the exact input limit.
+	const { text: prose, records } = separateRepeatedRecords(toCutExtract(text, "document"))
+	// A chunk made entirely of repeated entries needs no model call.
+	if (!prose || (records && /^\[The document is cut here\.[^\n]+\]$/.test(prose))) {
+		return records
+	}
+	// Keep short complete headers and individual exceptions verbatim.
+	if (records && prose.length <= 512 && /[.!?]$/.test(prose)) {
+		return `${prose}\n${records}`
+	}
+	const contextPrompt = await buildContextPrompt(records ? prose : text)
 
 	// keep the extract and its summary out of model traces
 	const { text: context } = await generateText({
@@ -236,7 +246,7 @@ export async function generateAttachmentContext(text: string, chatRoute?: string
 		prompt: contextPrompt.prompt,
 		...PRIVATE_MODEL_OPTIONS,
 	}).catch(throwPrivateModelError)
-	return context.trim()
+	return [toGroundedDocumentNotes(context.trim(), prose), records].filter(Boolean).join("\n")
 }
 
 // describe an attached image with the chat model, billed to the user's own key

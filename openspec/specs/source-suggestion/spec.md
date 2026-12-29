@@ -2,7 +2,9 @@
 
 ## Purpose
 TBD - created by archiving change suggest-sources-and-source-cap. Update Purpose after archive.
+
 ## Requirements
+
 ### Requirement: A Topic's own words propose its Sources
 
 `POST /api/topics/suggest-sources` SHALL take `{ name, prompt, excludeSources }` and return Sources the Topic could add.
@@ -358,3 +360,9 @@ calls from one user gets a 429 before the daily limit is reached.
 - **WHEN** one user sends more suggestion calls in a minute than the tool caller limit allows
 - **THEN** the calls past it get a 429
 
+### Requirement: Verify readable suggestions
+A suggested Source SHALL be checked for readability through its actual read path. The evaluated five-slot request SHALL return at least three readable suggestions when tested.
+
+#### Scenario: Some candidates cannot be read
+- **WHEN** a proposed page cannot be read
+- **THEN** it earns no credit and other matching candidates can fill the remaining slots

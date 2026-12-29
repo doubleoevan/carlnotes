@@ -492,3 +492,10 @@ so a burst of uploads from one caller is rejected with a 429 before anything is 
 
 - **WHEN** one user sends more attachment uploads in a minute than the tool caller limit allows
 - **THEN** the uploads past the limit are rejected with a 429, nothing is stored for them, and no page is fetched
+
+### Requirement: Describe only supplied attachment evidence
+Attachment notes SHALL preserve useful details without assigning made-up parts, ranges or totals to a file.
+
+#### Scenario: The document arrives in slices
+- **WHEN** a slice contains a partial entry or no explicit range
+- **THEN** the notes omit the incomplete entry and any implied range

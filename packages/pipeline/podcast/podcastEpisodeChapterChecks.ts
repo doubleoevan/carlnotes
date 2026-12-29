@@ -15,7 +15,7 @@ const QUOTED_TEXT_PATTERN = /["“]([^"“”]+)["”]/g
 const COPIED_WORD_COUNT = 12
 
 /**
- * Returns retry feedback for a chapter with excessive quotations or unquoted source text.
+ * Returns retry feedback for a chapter that invents a duration, overquotes or copies.
  */
 export function toChapterRejection(
 	chapter: PodcastEpisodeSegment["chapters"][number],
@@ -32,7 +32,73 @@ export function toChapterRejection(
 	if (finding && toCopiedPassage(chapter.turns, finding)) {
 		return `the chapter "${chapter.title}" repeats ${COPIED_WORD_COUNT} or more words of the source. Paraphrase the passage in the hosts' own words.`
 	}
+	// Return the unsupported detail as feedback only to this chapter's writer.
+	if (finding) {
+		const duration = unsupportedDurations(chapter.turns, [finding]).values().next().value
+		if (duration) {
+			return `the chapter "${chapter.title}" gives a duration (${duration}) absent from its finding. Omit that detail.`
+		}
+	}
 	return undefined
+}
+
+// Recognize ordinary spoken counts and their written equivalents without converting units.
+const SMALL_NUMBERS =
+	"zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(
+		" ",
+	)
+const TENS_WORDS = "twenty thirty forty fifty sixty seventy eighty ninety".split(" ")
+const NUMBER_WORDS = [...SMALL_NUMBERS, ...TENS_WORDS, "hundred", "thousand", "million"].join("|")
+const DURATION_PATTERN = new RegExp(
+	`\\b(\\d+(?:[.,]\\d+)*|(?:${NUMBER_WORDS})(?:[ -](?:${NUMBER_WORDS})){0,5})[ -]?` +
+		"(millisecond|second|minute|hour|day|morning|afternoon|evening|night|week|month|year|ms|sec|min|hr)s?\\b",
+	"gi",
+)
+const TIME_UNITS: Record<string, string> = { ms: "millisecond", sec: "second", min: "minute", hr: "hour" }
+
+// Keep the unit with the number so a price or a count cannot become a duration.
+function durationKey(amount: string, unit: string): string {
+	const words = amount.split(/[ -]/)
+	const first = words[0] ?? ""
+	const tens = TENS_WORDS.indexOf(first)
+	const ones = SMALL_NUMBERS.indexOf(words[1] ?? "zero")
+	let count = amount.replaceAll(",", "")
+	// Read 24, twenty-four and twenty four alike.
+	if (words.length === 1 && SMALL_NUMBERS.includes(first)) {
+		count = String(SMALL_NUMBERS.indexOf(first))
+	} else if (tens >= 0 && words.length <= 2 && ones >= 0 && ones < 10) {
+		count = String((tens + 2) * 10 + ones)
+	}
+	return `${count} ${TIME_UNITS[unit] ?? unit}`
+}
+
+function* spokenDurations(text: string) {
+	for (const [phrase, amount, unit] of text.toLowerCase().matchAll(DURATION_PATTERN)) {
+		if (amount && unit) {
+			yield { phrase, key: durationKey(amount, unit) }
+		}
+	}
+}
+
+// Read only the available evidence, keeping field boundaries intact.
+function unsupportedDurations(turns: PodcastEpisodeTurn[], findings: PodcastEpisodeFinding[]): Map<number, string> {
+	const spoken = turns.flatMap(({ text }, turnIndex) =>
+		Array.from(spokenDurations(toTranscriptText(text)), (duration) => ({ ...duration, turnIndex })),
+	)
+	const missing = new Map<number, string>()
+	if (!spoken.length) {
+		return missing
+	}
+	// Accept the same quantity written with digits or in words.
+	const evidence = findings.flatMap((finding) => [finding.title, finding.content, finding.snippet]).join("\n")
+	const supported = new Set(Array.from(spokenDurations(evidence), (duration) => duration.key))
+	// Keep the matching sentence index for the final repair.
+	for (const { key, turnIndex, phrase } of spoken) {
+		if (!supported.has(key)) {
+			missing.set(turnIndex, phrase)
+		}
+	}
+	return missing
 }
 
 // keep enough position information to remove a match across speakers
@@ -106,6 +172,66 @@ function* wordSequences(parts: string[]): Generator<SpokenPassage> {
 const sentenceSplitter = new Intl.Segmenter("en", { granularity: "sentence" })
 
 /**
+ * Check the hosts' introductions and closing lines against the segment's Findings together.
+ * On the last draft keep the supported sentences, including those in the same turn.
+ */
+export function checkSegmentDurations(
+	segment: PodcastEpisodeSegment,
+	findings: PodcastEpisodeFinding[],
+	isLastDraft: boolean,
+) {
+	const checkedSegment = { ...segment }
+	for (const section of ["coldOpen", "transition", "closingSharedComments", "signOff", "goodbye"] as const) {
+		const turns = segment[section]
+		if (!turns?.length) {
+			continue
+		}
+		// Inspect each sentence separately so a repair preserves nearby dialogue.
+		const sentences = splitTurns(turns)
+		const unsupported = unsupportedDurations(sentences, findings)
+		if (!unsupported.size) {
+			continue
+		}
+		// Send a precise reason while another draft remains.
+		if (!isLastDraft) {
+			return {
+				rejection: `The ${section} adds a duration (${unsupported.values().next().value}) missing from the findings. Remove that detail.`,
+				segment,
+			}
+		}
+		// Leave every other section alone.
+		checkedSegment[section] = joinTurns(
+			turns,
+			sentences.filter((_, index) => !unsupported.has(index)),
+		)
+	}
+	return { segment: checkedSegment }
+}
+
+function splitTurns(turns: PodcastEpisodeTurn[]) {
+	return turns.flatMap((turn, turnIndex) =>
+		Array.from(sentenceSplitter.segment(turn.text), ({ segment }) => ({ ...turn, text: segment.trim(), turnIndex })),
+	)
+}
+
+function joinTurns(
+	turns: PodcastEpisodeTurn[],
+	remainingSentences: ReturnType<typeof splitTurns>,
+): PodcastEpisodeTurn[] {
+	const sentencesByTurn = new Map<number, string[]>()
+	for (const sentence of remainingSentences) {
+		const turnSentences = sentencesByTurn.get(sentence.turnIndex) ?? []
+		turnSentences.push(sentence.text)
+		sentencesByTurn.set(sentence.turnIndex, turnSentences)
+	}
+	// drop turns made up entirely of directions
+	return turns.flatMap((turn, turnIndex) => {
+		const text = sentencesByTurn.get(turnIndex)?.join(" ") ?? ""
+		return /[\p{L}\p{N}]/u.test(toTranscriptText(text)) ? [{ ...turn, text }] : []
+	})
+}
+
+/**
  * Keeps complete sentences outside copied passages and checks every new join.
  */
 export function toRemainingChapter(
@@ -113,10 +239,7 @@ export function toRemainingChapter(
 	finding: PodcastEpisodeFinding,
 ): PodcastEpisodeSegment["chapters"][number] | undefined {
 	// retain each speaker and direction when two sentences share a turn
-	const sentences = chapter.turns.flatMap((turn, turnIndex) =>
-		Array.from(sentenceSplitter.segment(turn.text), ({ segment }) => ({ ...turn, text: segment.trim(), turnIndex })),
-	)
-	let remainingSentences = sentences
+	let remainingSentences = splitTurns(chapter.turns)
 	while (remainingSentences.length) {
 		const excludedSentenceIndexes = rejectedSentenceIndexes(remainingSentences, finding)
 		// repeat after deletions bring two formerly separate passages together
@@ -126,27 +249,17 @@ export function toRemainingChapter(
 		remainingSentences = remainingSentences.filter((_, sentenceIndex) => !excludedSentenceIndexes.has(sentenceIndex))
 	}
 	// restore turn boundaries and check the exact speech that would be recorded
-	const sentencesByTurn = new Map<number, string[]>()
-	for (const sentence of remainingSentences) {
-		const turnSentences = sentencesByTurn.get(sentence.turnIndex) ?? []
-		turnSentences.push(sentence.text)
-		sentencesByTurn.set(sentence.turnIndex, turnSentences)
-	}
-	// drop turns made up entirely of directions
-	const turns = chapter.turns.flatMap((turn, turnIndex) => {
-		const text = sentencesByTurn.get(turnIndex)?.join(" ") ?? ""
-		return /[\p{L}\p{N}]/u.test(toTranscriptText(text)) ? [{ ...turn, text }] : []
-	})
+	const turns = joinTurns(chapter.turns, remainingSentences)
 	const repairedChapter = { ...chapter, turns }
 	return turns.length && !toChapterRejection(repairedChapter, finding) ? repairedChapter : undefined
 }
 
-// locate every sentence that contributes to a copy or goes past the quote limit
+// locate every sentence that invents a duration, copies a passage or goes past the quote limit
 function rejectedSentenceIndexes(
 	remainingSentences: PodcastEpisodeTurn[],
 	finding: PodcastEpisodeFinding,
 ): Set<number> {
-	const excludedSentenceIndexes = new Set<number>()
+	const excludedSentenceIndexes = new Set(unsupportedDurations(remainingSentences, [finding]).keys())
 	for (const { firstPartIndex, lastPartIndex } of copiedPassages(remainingSentences, finding)) {
 		for (let sentenceIndex = firstPartIndex; sentenceIndex <= lastPartIndex; sentenceIndex++) {
 			excludedSentenceIndexes.add(sentenceIndex)

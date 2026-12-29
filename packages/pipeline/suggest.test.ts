@@ -1,17 +1,21 @@
 // source suggestion tests: the source key, the option prefix, the topic context, and the web search pages
+
 import { expect, mock, spyOn, test } from "bun:test"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import * as spendReservations from "@carlnotes/models/spendReservations"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
+import * as ai from "ai"
 import {
 	loadWebSearchResources,
 	type SuggestedSource,
 	type SuggestionContext,
 	toSourceKey,
+	toSourceSuggestions,
 	toTopicContext,
 	toValueWithoutOption,
 	toWebSearchPages,
 } from "./suggest"
+import * as checks from "./suggestedSourceChecks"
 
 // one proposed source, so a case names only the option and value it varies
 const source = (sourceOption: SuggestedSource["sourceOption"], value: string): SuggestedSource => ({
@@ -197,5 +201,50 @@ test("a user's suggestion search is their spend, and a spent budget searches for
 		restoreEnvSettings()
 		restoreConnectionPool()
 		mock.restore()
+	}
+})
+
+test("release feeds follow distinct projects even on the same host", () => {
+	const release = (project: string) => toSourceKey(source("rss", `https://github.com/${project}/releases.atom`))
+	expect(release("group/tools")).toBe(release("Group/Tools"))
+	expect(release("group/tools")).not.toBe(release("group/widgets"))
+})
+
+test("prefer confirmed reads, try another address and keep temporary failures out of the count", async () => {
+	const restore = saveEnvSettings(["EXA_API_KEY", "LITELLM_BASE_URL", "LITELLM_MASTER_KEY"])
+	try {
+		// Exercise the same resolver and selection on two controlled replies, without sending a request.
+		delete Bun.env.EXA_API_KEY
+		Bun.env.LITELLM_BASE_URL = "http://litellm.test"
+		Bun.env.LITELLM_MASTER_KEY = "fixture"
+		const publisher = source("rss", "https://orchard.test/feed")
+		const unconfirmedSubreddit = source("reddit", "apples")
+		const correctedFeed = source("rss", "https://orchard.test/news.atom")
+		const existingFeed = source("rss", "https://trees.test/feed")
+		// Preserve a duplicate and an existing source to exercise both exclusions.
+		const batch = (sources: SuggestedSource[]) =>
+			({
+				output: { sources: sources.map((candidate) => ({ ...candidate, coverage: "dedicated" })) },
+			}) as unknown as Awaited<ReturnType<typeof ai.generateText>>
+		// Simulate a second round with a working feed address.
+		const writer = spyOn(ai, "generateText")
+			.mockResolvedValueOnce(batch([unconfirmedSubreddit, publisher, existingFeed]))
+			.mockResolvedValueOnce(batch([correctedFeed, existingFeed, unconfirmedSubreddit]))
+		spyOn(checks, "toResolvedSource").mockImplementation(async (candidate) => candidate)
+		// Keep a provider that is refusing visits as a fallback.
+		const read = spyOn(checks, "checkSuggestedSource")
+			.mockResolvedValueOnce("unconfirmed")
+			.mockResolvedValueOnce("unreadable")
+			.mockResolvedValueOnce("readable")
+		// Require a successful read before a fallback.
+		const result = await toSourceSuggestions(toSuggestionContext({ excludeSources: [existingFeed] }))
+		expect(result.suggestedSources).toEqual([correctedFeed, unconfirmedSubreddit])
+		expect(result.readableSuggestionCount).toBe(1)
+		// Count only the reads that passed the exclusion checks.
+		expect(writer).toHaveBeenCalledTimes(2)
+		expect(read).toHaveBeenCalledTimes(3)
+	} finally {
+		mock.restore()
+		restore()
 	}
 })

@@ -3,7 +3,7 @@
 
 import { toSafeSuggestedReply } from "@carlnotes/contracts/suggestedReplies"
 import { cheapModel } from "@carlnotes/models/models"
-import type { EvaluateResult, GradingResult, TestCase } from "promptfoo"
+import type { AssertionValueFunctionContext, EvaluateResult, GradingResult, TestCase } from "promptfoo"
 import { toGradingResult } from "../evalChecks"
 import { runEval, toRubricAssertions, toRubricGrader } from "../evalHarness"
 import { toWriteCostLabel } from "../evalLabels"
@@ -51,8 +51,10 @@ function toTestCase(suggestedReplyCase: SuggestedReplyCase): TestCase {
 }
 
 // fail a line the code would drop: an email, a link, a handle, or past the limit. no suggestion always passes
-function gradeFilter(output: string): GradingResult {
-	const isDropped = output !== NULL_SUGGESTED_REPLY && toSafeSuggestedReply(output) === null
+function gradeFilter(output: string, context: AssertionValueFunctionContext): GradingResult {
+	// Only a JSON null may stand for no reply. A literal string still has to pass the composer filter.
+	const absent = output === NULL_SUGGESTED_REPLY && context.providerResponse?.metadata?.noSuggestion === true
+	const isDropped = !absent && toSafeSuggestedReply(output) === null
 	return toGradingResult(isDropped ? `the code would drop "${output}"` : undefined)
 }
 

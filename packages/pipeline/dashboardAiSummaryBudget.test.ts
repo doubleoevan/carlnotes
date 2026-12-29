@@ -35,14 +35,14 @@ test("a Dashboard past its own daily allowance gets no AI summary, and another D
 })
 
 test("public requests and subject retries share one two-dollar ceiling even while calls are in flight", async () => {
-	// hold 42 calls at $0.047514 each without any receipts
+	// hold 390 calls at $0.005120 each without any receipts
 	await startSubjectBudget()
 	const subject = { dashboardKind: "teamDashboard", subjectId: "team-2" } as const
 	expect(await takeDashboardAiSummaryAllowance(subject)).toBeFunction()
 	expect(await takeDashboardAiSummaryAllowance(subject)).toBeFunction()
 	// race public reservations against the two subject holds
-	const publicReservations = await Promise.all(Array.from({ length: 41 }, takePlatformAiSummaryAllowance))
-	expect(publicReservations.filter(Boolean)).toHaveLength(40)
+	const publicReservations = await Promise.all(Array.from({ length: 389 }, takePlatformAiSummaryAllowance))
+	expect(publicReservations.filter(Boolean)).toHaveLength(388)
 	expect(await takeDashboardAiSummaryAllowance(subject)).toBe("sharedBudgetUnavailable")
 	// release only the unused part, once, even if the receipt arrives twice
 	const settleRequestCost = publicReservations[0]

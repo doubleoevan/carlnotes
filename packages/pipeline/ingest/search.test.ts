@@ -1,9 +1,10 @@
 // search ingester tests for the result parser, the prompt builder, and the key that bills the query generation
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import * as models from "@carlnotes/models/models"
+import { toUntrustedFences } from "@carlnotes/models/prompts/untrustedFenceTestFixtures"
 import * as attach from "../attach"
 import type { Source } from "./ingester"
-import { buildSearchPrompt, parseResults, searchIngester } from "./search"
+import { buildSearchPrompt, parseResults, searchIngester, toSearchQueries } from "./search"
 
 afterEach(() => {
 	mock.restore()
@@ -66,4 +67,21 @@ test("searchIngester writes its queries on the LiteLLM key it is given", async (
 	const source = { id: "src_1", topicId: "top_1", kind: "search", config: {} } as Source
 	await expect(searchIngester(source, { litellmApiKey: "sk-scan-owner" })).rejects.toThrow("model chosen")
 	expect(cheapModelSpy).toHaveBeenCalledWith("sk-scan-owner")
+})
+
+test("discard an unfinished query without dropping short subjects, acronyms or other scripts", () => {
+	const queries = toSearchQueries(
+		[" solar panels ", "sol", "sun", "UV", "光", "led", "solar panels"],
+		"Sunlight, led bulbs and UV",
+	)
+	expect(toSearchQueries(["garden lights", "LED", "lig"], "outdoors")).toEqual(["garden lights", "LED"])
+	expect(queries).toEqual(["solar panels", "sun", "UV", "光", "led"])
+})
+
+test("stop at the last whole search term when context is clipped", async () => {
+	// End the old 8,000-character prefix inside the last word.
+	const label = "Subject: Energy\n\nWhat the reader is looking for:\n"
+	const context = `${"x".repeat(8000 - label.length - 4)} light`
+	const { prompt } = await buildSearchPrompt(context, "Energy")
+	expect(toUntrustedFences(prompt)[0]?.value.trim()).toBe(label + context.split(" ")[0])
 })

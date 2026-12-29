@@ -17,7 +17,7 @@ import { loadPromptFragment } from "@carlnotes/models/prompts/fragment"
 import { stripFrontmatter, writePrompt } from "@carlnotes/models/prompts/write"
 import { generateDashboardAiSummaries } from "./dashboardAiSummary"
 import {
-	claimsDashboardReads,
+	hasUnsupportedDashboardClaim,
 	NO_DASHBOARD_RANKING,
 	toDashboardPlaceNames,
 	toDashboardRankedItems,
@@ -63,7 +63,11 @@ export function toPlatformDashboardFacts(
 		const comparison = gain > 0 ? `, ${toCountLabel(gain, `more ${label}`)} than ${prior}` : ""
 		numbers.push(toCountLabel(current[key], label) + comparison)
 	}
-	return { numbers, charts }
+	// Put the required site count next to the only active chart allowed to use it.
+	const topicCharts = charts.map((chart) =>
+		chart.selection === "topic" && chart.hasActivity ? { ...chart, siteVisitors: numbers[0] } : chart,
+	)
+	return { numbers, charts: topicCharts }
 }
 
 /**
@@ -135,7 +139,7 @@ export async function writePlatformDashboardAiSummaries(
 			registryPrompt,
 		},
 		selections,
-		(batch) => toPlatformDashboardAiSummaries({ numbers: facts.numbers, charts }, batch),
+		(batch) => toPlatformDashboardAiSummaries({ numbers: facts.numbers, charts }, batch, window),
 		takeAttemptAllowance,
 	)
 	return Object.keys(aiSummaries).length ? aiSummaries : null
@@ -145,6 +149,7 @@ export async function writePlatformDashboardAiSummaries(
 function toPlatformDashboardAiSummaries(
 	facts: PlatformDashboardFacts,
 	generatedAiSummaries: DashboardAiSummaries,
+	window: PlatformDashboardWindow,
 ): DashboardAiSummaries {
 	const acceptedAiSummaries: Partial<Record<PlatformDashboardSelection, string>> = {}
 	// allow the site-wide visitor total only for Topics
@@ -160,7 +165,10 @@ function toPlatformDashboardAiSummaries(
 		const note = generatedAiSummaries[selection]
 		const quiet = !hasActivity && note?.match(/^[^.!?]*\bquiet\b[^.!?]*[.!?]/i)?.[0]
 		const aiSummary = quiet || note
-		if (aiSummary && isPlatformDashboardAiSummaryValid(aiSummary, rankedItems, totalBySelection[selection] ?? "")) {
+		const total = totalBySelection[selection] ?? ""
+		// Keep site totals out of quiet categories.
+		const requiredVisitorCount = selection === "topic" && hasActivity ? total.split(" ")[0] : undefined
+		if (aiSummary && isPlatformDashboardAiSummaryValid(aiSummary, rankedItems, total, window, requiredVisitorCount)) {
 			// keep summaries that pass validation
 			acceptedAiSummaries[selection] = aiSummary
 		}
@@ -168,24 +176,61 @@ function toPlatformDashboardAiSummaries(
 	return acceptedAiSummaries
 }
 
+// Check for a competing period only outside ranked titles.
+const WRONG_WINDOW = { day: /\b(?:week|(?:seven|7) days)\b/i, week: /\byesterday\b/i }
+
+// A ranked topic can share a number with the site. Compare the supplied counts before claiming that.
+function statesSiteVisitors(
+	prose: string,
+	claims: string[],
+	total: string,
+	items: ReturnType<typeof toDashboardRankedItems>,
+) {
+	if (!claims.includes(total) || !/\bI\b/.test(prose)) {
+		return false
+	}
+	const comparesCounts =
+		/\b(?:same (?:number|count|total)|match(?:es|ed|ing)? (?:the |that )?(?:site|total)|whole crowd)\b/i.test(prose)
+	return !comparesCounts || items.some((item) => item.count === total)
+}
+
 // check the leading title and the numbers outside it
 function isPlatformDashboardAiSummaryValid(
 	aiSummary: string,
 	rankedItems: ReturnType<typeof toDashboardRankedItems>,
 	total: string,
+	window: PlatformDashboardWindow,
+	requiredVisitorCount?: string,
 ): boolean {
 	// reject missing titles, wrong counts and replies cut off by the model limit
 	if (!/[.!?]$/.test(aiSummary) || aiSummary.length > DASHBOARD_AI_SUMMARY_MAX_CHARS) {
 		return false
 	}
 	const namedItems = rankedItems.filter(({ title }) => aiSummary.includes(title))
-	if (rankedItems.length && !namedItems.some(({ count }) => aiSummary.includes(count))) {
-		return false
-	}
 
 	// a number inside a title is never a visitor or play count
 	const prose = namedItems.reduce((text, { title }) => text.replaceAll(title, ""), aiSummary)
+	if (rankedItems.length && !namedItems.some(({ count }) => prose.includes(count))) {
+		return false
+	}
 
+	// Reject a comparison from the other edition.
+	if (WRONG_WINDOW[window].test(prose)) {
+		return false
+	}
+	// Accept a visitor count in natural language without matching a suffix of a larger number.
+	const claims: string[] = prose.match(/\d+(?:,\d{3})*/g) ?? []
+	if (requiredVisitorCount && !statesSiteVisitors(prose, claims, requiredVisitorCount, namedItems)) {
+		return false
+	}
+	// Matching counts do not prove that the title accounted for every visit.
+	if (
+		/\b(?:all (?:[\d,]+ )?(?:of |the )?(?:visitors|traffic)|every (?:single )?(?:visitor|person)|(?:carried|accounted for) (?:the |all ))/i.test(
+			prose,
+		)
+	) {
+		return false
+	}
 	// each title comes from one chart with its own unit
 	if (/\b(?:every|all|both|multiple) (?:\w+ )?(?:charts?|rankings?|lists?|categor(?:y|ies))\b/i.test(prose)) {
 		return false
@@ -196,13 +241,12 @@ function isPlatformDashboardAiSummaryValid(
 		return false
 	}
 	// reject offers and unsupported claims about reads outside the supplied titles
-	if (claimsDashboardReads(prose) || /\b(?:plans?|prices?|pricing|upgrades?)\b/i.test(prose)) {
+	if (hasUnsupportedDashboardClaim(prose) || /\b(?:plans?|prices?|pricing|upgrades?)\b/i.test(prose)) {
 		return false
 	}
 
 	// allow only the supplied counts and positive comparisons
 	const counts = new Set([total, ...namedItems.map(({ count }) => count)].join(" ").match(/\d+(?:,\d{3})*/g))
-	const claims = prose.match(/\d+(?:,\d{3})*/g) ?? []
 	return (
 		!/\b(fewer|less|declined|dropped by \d|decreased|down by)\b|https?:\/\//i.test(prose) &&
 		claims.every((claim) => counts.has(claim))

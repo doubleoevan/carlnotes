@@ -90,11 +90,16 @@ test("toCheckedPodcastEpisodeSegment allows three short quotes and rejects a fou
 	// three attributed sentences, and a quoted title beside them
 	const oneQuote = 'The maker said "this burr set is the quietest we have built" in a post called "Quiet Burrs".'
 	const threeQuotes = `${oneQuote} They added “it took us three years to get here” and "we threw the first two designs away".`
-	expect(() => toCheckedPodcastEpisodeSegment({ segment: toSegment(threeQuotes), ...draft })).not.toThrow()
+	// Supply the attributed duration for this quotation test.
+	const quotedDraft = {
+		...draft,
+		podcastEpisodeFindings: podcastEpisodeFindings.map((finding) => ({ ...finding, content: threeQuotes })),
+	}
+	expect(() => toCheckedPodcastEpisodeSegment({ segment: toSegment(threeQuotes), ...quotedDraft })).not.toThrow()
 
 	// four quoted sentences in one chapter, and the rejection names the quote count, the longest quote, and the limits
 	const fourQuotes = `${threeQuotes} A reviewer wrote "it is the first grinder I can run at dawn".`
-	expect(() => toCheckedPodcastEpisodeSegment({ segment: toSegment(fourQuotes), ...draft })).toThrow(
+	expect(() => toCheckedPodcastEpisodeSegment({ segment: toSegment(fourQuotes), ...quotedDraft })).toThrow(
 		"quotes its source too much. quotes: 4, longest quote: 10 words. a chapter may have 3 quotes of up to 30 words",
 	)
 

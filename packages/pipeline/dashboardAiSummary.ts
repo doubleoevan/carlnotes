@@ -19,15 +19,15 @@ import {
 	reserveDashboardAiSummary,
 	type SettleDashboardCost,
 } from "@carlnotes/db/dashboardAiSummaryBudget"
-import { premiumModelCost } from "@carlnotes/models/budget"
+import { tokenCost } from "@carlnotes/models/budget"
 import { IncompleteModelOutputError, runModelCall } from "@carlnotes/models/modelCallRetry"
-import { LOW_REASONING_PROVIDER_OPTIONS, scoreModel } from "@carlnotes/models/models"
+import { haikuModel } from "@carlnotes/models/models"
 import { type BuiltPrompt, fetchPromptTemplate, promptTelemetry } from "@carlnotes/models/prompts/fetch"
 import { loadPromptFragment } from "@carlnotes/models/prompts/fragment"
 import { writePrompt } from "@carlnotes/models/prompts/write"
 import { generateText, NoObjectGeneratedError, NoOutputGeneratedError, Output } from "ai"
 import { z } from "zod"
-import { claimsDashboardReads, toDashboardPlaceNames, toDashboardRankedFacts } from "./dashboardAiSummaryFacts"
+import { hasUnsupportedDashboardClaim, toDashboardPlaceNames, toDashboardRankedFacts } from "./dashboardAiSummaryFacts"
 
 // reserve output for up to five AI summaries
 const MAX_AI_SUMMARY_OUTPUT_TOKENS = 8192
@@ -36,9 +36,17 @@ const MAX_AI_SUMMARY_OUTPUT_TOKENS = 8192
 const MAX_AI_SUMMARY_INPUT_TOKENS = 8192
 const AI_SUMMARY_FRAMING_TOKENS = 1024
 
+// Reserve the Dashboard writer's highest input rate, including a cache write, until the receipt arrives.
+function dashboardWriterCost(usage: { inputTokens?: number; outputTokens?: number }): number {
+	return (
+		tokenCost(usage.inputTokens ?? MAX_AI_SUMMARY_INPUT_TOKENS, 0.125) +
+		tokenCost(usage.outputTokens ?? MAX_AI_SUMMARY_OUTPUT_TOKENS, 0.5)
+	)
+}
+
 // hold the maximum until the model reports its actual cost
 const AI_SUMMARY_BUDGET = {
-	maxDollars: premiumModelCost({
+	maxDollars: dashboardWriterCost({
 		inputTokens: MAX_AI_SUMMARY_INPUT_TOKENS,
 		outputTokens: MAX_AI_SUMMARY_OUTPUT_TOKENS,
 	}),
@@ -177,8 +185,21 @@ function toSubjectDashboardAiSummaries(
 	const acceptedAiSummaries: DashboardAiSummaries = {}
 	for (const { selection, rankedFacts } of input.charts) {
 		// retain other selections when one AI summary fails
-		const aiSummary = aiSummaries[selection]
-		if (aiSummary && !claimsDashboardReads(withoutRankedTitles(aiSummary, rankedFacts))) {
+		const note = aiSummaries[selection]
+		// Keep a complete quiet observation without guesses about why nobody came.
+		const noVisitors = "viewerCount" in input.summary && input.summary.viewerCount === 0
+		const quiet = noVisitors && note?.match(/^[^.!?]*\b(?:nobody|no one|no visitors)\b[^.!?]*[.!?]/i)?.[0]
+		const aiSummary = quiet || note
+		if (!aiSummary) {
+			continue
+		}
+		const prose = withoutRankedTitles(aiSummary, rankedFacts)
+		// Check the voice on ranked charts independently of the supplied title.
+		if (rankedFacts.some((fact) => fact.includes("“")) && !/\bI\b/.test(prose)) {
+			continue
+		}
+		// A chart value is a count, never an ordinal rank.
+		if (!hasUnsupportedDashboardClaim(prose) && !/\b(?:\d+(?:st|nd|rd|th)|this year)\b/i.test(prose)) {
 			acceptedAiSummaries[selection] = aiSummary
 		}
 	}
@@ -207,7 +228,7 @@ async function settleDashboardUsage(
 	if (Number.isFinite(billedDollars) && billedDollars > 0) {
 		await settleRequestCost(billedDollars)
 	} else if (tokenUsage?.inputTokens !== undefined && tokenUsage.outputTokens !== undefined) {
-		await settleRequestCost(premiumModelCost(tokenUsage))
+		await settleRequestCost(dashboardWriterCost(tokenUsage))
 	}
 }
 
@@ -239,10 +260,9 @@ export async function generateDashboardAiSummaries(
 				return retainedAiSummaries
 			}
 			const generatedSummaries = await generateText({
-				providerOptions: LOW_REASONING_PROVIDER_OPTIONS,
 				maxRetries: 0,
 				output: Output.object({ schema: z.object(aiSummaryFields) }),
-				model: scoreModel(),
+				model: haikuModel(),
 				prompt: aiSummaryPrompt.prompt,
 				maxOutputTokens: MAX_AI_SUMMARY_OUTPUT_TOKENS,
 				abortSignal: AbortSignal.timeout(AI_SUMMARY_TIMEOUT_MS),
@@ -318,9 +338,9 @@ function toCheckedDashboardSummaries(
 function toNumberLines(summary: DashboardSummary, series: DashboardSeries | null): string[] {
 	// the summary strip's lines, the count word, and the views or plays of each period, each person counted once per
 	// item and day
-	const summaryLines = toDashboardSummaryCounts(summary).map(
-		({ countKey, count }) => `- ${SUMMARY_COUNT_LABELS[countKey]}: ${count}`,
-	)
+	const summaryLines = toDashboardSummaryCounts(summary)
+		.filter(({ countKey }) => !("viewerCount" in summary && summary.viewerCount === 0) || countKey === "viewerCount")
+		.map(({ countKey, count }) => `- ${SUMMARY_COUNT_LABELS[countKey]}: ${count}`)
 	const countWord = summary.dashboardKind === "podcastDashboard" ? "Plays" : "Visits"
 	const dayCounts = sumTrendDays(series)
 	const lastPeriodCount = sumCounts(dayCounts.slice(-PERIOD_DAYS))

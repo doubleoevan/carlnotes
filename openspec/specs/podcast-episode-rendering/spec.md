@@ -1042,3 +1042,10 @@ After the ordinary drafts, the writer SHALL ask for one rewrite of only the affe
 - **WHEN** a chapter has no usable speech or fails to record
 - **THEN** the saved title and description cover the surviving chapters
 - **AND** an episode without a usable chapter cannot publish
+
+### Requirement: Ground spoken details in the Finding
+The podcast script SHALL keep times, intervals and other factual details tied to the supplied material for that chapter.
+
+#### Scenario: An event has no stated interval
+- **WHEN** the Finding never states how long before an event to arrive
+- **THEN** the episode gives no invented timing and keeps the supported story
