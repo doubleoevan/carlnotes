@@ -1,0 +1,1002 @@
+[
+	{
+		"fixture": "bike-rental",
+		"filePath": "app/services/rental_report.rb",
+		"symbolName": "RentalReport.build_rental_rows",
+		"findingType": "nPlusOneQuery",
+		"fingerprint": "2715ff246948615e833842763284832489a3a42d1363a04825112901be0632a4",
+		"visibility": "visible in its own file",
+		"line": 12,
+		"proof": "Each rental accesses its bike inside the row builder’s loop."
+	},
+	{
+		"fixture": "bike-rental",
+		"filePath": "app/services/station_board.rb",
+		"symbolName": "StationBoard.build_bike_rows",
+		"findingType": "nPlusOneQuery",
+		"fingerprint": "020f65073fac661d841f801e84f69d6c468febafb6ac6af9e75c5385c387ac68",
+		"visibility": "visible in its own file",
+		"line": 12,
+		"proof": "Counting each station’s bikes in the loop asks for a fresh count even after includes."
+	},
+	{
+		"fixture": "bike-rental",
+		"filePath": "app/services/station_board.rb",
+		"symbolName": "StationBoard.build_repair_rows",
+		"findingType": "nPlusOneQuery",
+		"fingerprint": "c73eaa88917dc43d164365afdcf614531ede83c36eb6f430ecfd7bca8f3e8a74",
+		"visibility": "visible in its own file",
+		"line": 25,
+		"proof": "The station loop requests a separate open repair count for each station."
+	},
+	{
+		"fixture": "bike-rental",
+		"filePath": "app/blueprints/rental_blueprint.rb",
+		"symbolName": "RentalBlueprint",
+		"findingType": "nPlusOneQuery",
+		"fingerprint": "5a1fa81aabbb9c378813b3c8aae2e4447965c0eb4aaedcdbd391428132821bde",
+		"visibility": "needs other files",
+		"line": 5,
+		"proof": "The serializer reads one station. app/controllers/api/rentals_controller.rb:6 applies it to a collection."
+	},
+	{
+		"fixture": "bike-rental",
+		"filePath": "app/views/bikes/index.html.erb",
+		"symbolName": "<module>",
+		"findingType": "nPlusOneQuery",
+		"fingerprint": "f1ab376d39af963368586d0bb6e36e57f60a579c2171d445539e6f4f6ec76501",
+		"visibility": "visible in its own file",
+		"line": 6,
+		"proof": "The view traverses a station association on each bike in the rendered list."
+	},
+	{
+		"fixture": "bike-rental",
+		"filePath": "app/models/concerns/rateable.rb",
+		"symbolName": "Rateable.count_stars",
+		"findingType": "unboundedQuery",
+		"fingerprint": "2e4ff40ce2a8154787c0760bec07082e773dc72161af01faadcc4069fc4f5d91",
+		"visibility": "visible in its own file",
+		"line": 15,
+		"proof": "Ratings for the entire type feed an unpaged iteration."
+	},
+	{
+		"fixture": "bike-rental",
+		"filePath": "app/services/invoice_export.rb",
+		"symbolName": "InvoiceExport.write_paid_invoices",
+		"findingType": "unboundedQuery",
+		"fingerprint": "b3844b561cebc1924dd14c4e1d35a81393b74d435a780f2439796d318bad2456",
+		"visibility": "visible in its own file",
+		"line": 7,
+		"proof": "Every paid invoice is materialized before conversion."
+	},
+	{
+		"fixture": "bike-rental",
+		"filePath": "app/services/vendor/part_prices.rb",
+		"symbolName": "Vendor::PartPrices.refresh_vendors",
+		"findingType": "unboundedFanOut",
+		"fingerprint": "7be71dfd6ddac3d60a5422b386a53ca470807bf6be67bf9fa846a79f573cb9e0",
+		"visibility": "visible in its own file",
+		"line": 13,
+		"proof": "A thread is created for each vendor without a pool bound."
+	},
+	{
+		"fixture": "bike-rental",
+		"filePath": "app/controllers/rentals_controller.rb",
+		"symbolName": "RentalsController.finish",
+		"findingType": "synchronousIoOnHotPath",
+		"fingerprint": "6a16cac84fe5cd71cb94e6e20597850d74cdf7527106a8ea3da66ca71bfff0ca",
+		"visibility": "visible in its own file",
+		"line": 11,
+		"proof": "The finish action waits for a chat POST before redirecting."
+	},
+	{
+		"fixture": "bike-rental",
+		"filePath": "app/controllers/weather_controller.rb",
+		"symbolName": "WeatherController.show",
+		"findingType": "synchronousIoOnHotPath",
+		"fingerprint": "17ea0173f163d6a69f2f58419d01a8d7fde519d38aa79c169b8baf019bd3ccbc",
+		"visibility": "visible in its own file",
+		"line": 3,
+		"proof": "The controller waits for a synchronous forecast request."
+	},
+	{
+		"fixture": "clinic-scheduling",
+		"filePath": "src/ClinicScheduling.Api/Services/DaySheet.cs",
+		"symbolName": "DaySheet.BuildPatientRowsAsync",
+		"findingType": "nPlusOneQuery",
+		"fingerprint": "08e702e6f43c534abab819e23c1e733ee4b32e66dc15da25650bf69b17d9683c",
+		"visibility": "visible in its own file",
+		"line": 15,
+		"proof": "The loop dereferences a patient navigation property on every appointment."
+	},
+	{
+		"fixture": "clinic-scheduling",
+		"filePath": "src/ClinicScheduling.Api/Services/WaitingRoom.cs",
+		"symbolName": "WaitingRoom.BuildPractitionerRowsAsync",
+		"findingType": "nPlusOneQuery",
+		"fingerprint": "e0fe9294f7de73b7566b3687e3d95d80a6c9cd3fb169bfa874a483560fe32be4",
+		"visibility": "visible in its own file",
+		"line": 21,
+		"proof": "A database count is awaited once per practitioner."
+	},
+	{
+		"fixture": "clinic-scheduling",
+		"filePath": "src/ClinicScheduling.Domain/Billing/PaidInvoices.cs",
+		"symbolName": "PaidInvoices.ListPaidAsync",
+		"findingType": "unboundedQuery",
+		"fingerprint": "ed50ef02a86dfedab2e5853f8d1dbcf2cb00615d9d07c33cd39ebaf985e12264",
+		"visibility": "visible in its own file",
+		"line": 16,
+		"proof": "The paid set becomes a list without the sibling method’s page limit."
+	},
+	{
+		"fixture": "clinic-scheduling",
+		"filePath": "src/ClinicScheduling.Api/Services/ReminderSender.cs",
+		"symbolName": "ReminderSender.SendRemindersAsync",
+		"findingType": "unboundedFanOut",
+		"fingerprint": "c4a8db51791ca51dbf5dfb5b848056e5d0d56e0b02c192082a669baa698003c2",
+		"visibility": "visible in its own file",
+		"line": 12,
+		"proof": "The sender starts the entire recipient projection in one WhenAll."
+	},
+	{
+		"fixture": "clinic-scheduling",
+		"filePath": "src/ClinicScheduling.Api/Controllers/AppointmentsController.Cover.cs",
+		"symbolName": "AppointmentsController.CheckCover",
+		"findingType": "synchronousIoOnHotPath",
+		"fingerprint": "a1fa2243ad63c85468820f8fd5b5b5053e72502487c9441fcf359450d726681f",
+		"visibility": "visible in its own file",
+		"line": 11,
+		"proof": "The request thread waits synchronously on the cover task."
+	},
+	{
+		"fixture": "clinic-scheduling",
+		"filePath": "src/ClinicScheduling.Api/Controllers/TravelController.cs",
+		"symbolName": "TravelController.EstimateDrive",
+		"findingType": "synchronousIoOnHotPath",
+		"fingerprint": "1e1759217267ab7de37592945b50f0ee856b7be469c2c21053fb1b3e9287696e",
+		"visibility": "visible in its own file",
+		"line": 16,
+		"proof": "The controller blocks on the drive estimate task’s result."
+	},
+	{
+		"fixture": "clinic-scheduling",
+		"filePath": "src/ClinicScheduling.Api/Services/VisitSummaries.cs",
+		"symbolName": "VisitSummaries.SummarizeVisitAsync",
+		"findingType": "unboundedModelSpend",
+		"fingerprint": "54ab59223d9d35010538d4d2aaedaa66bc915d88ba0d3324eed6843978d74d98",
+		"visibility": "visible in its own file",
+		"line": 14,
+		"proof": "The summary completion lacks the adjacent referral path’s allowance and output cap."
+	},
+	{
+		"fixture": "event-tickets",
+		"filePath": "components/GuestList.vue",
+		"symbolName": "watch",
+		"findingType": "deepWatchOnGrowingData",
+		"fingerprint": "f5bf4459b9eedce872f3f1ca0079ffad0b40cf6a249423ad48dc953512b97c62",
+		"visibility": "visible in its own file",
+		"line": 6,
+		"proof": "A deep watcher traverses the growing guest collection."
+	},
+	{
+		"fixture": "event-tickets",
+		"filePath": "pages/index.vue",
+		"symbolName": "<module>",
+		"findingType": "nPlusOneQuery",
+		"fingerprint": "6feb52ddfb0b4548792f0c7b87aa487873d565afd22fb52eed396e9aa941b287",
+		"visibility": "needs other files",
+		"line": 7,
+		"proof": "The template repeats a component. components/TicketRow.vue:5 starts the request."
+	},
+	{
+		"fixture": "event-tickets",
+		"filePath": "composables/useSchedule.ts",
+		"symbolName": "useSchedule",
+		"findingType": "sequentialPageRequests",
+		"fingerprint": "101044223db641a247377f79f1ab7efee66998e0969d84477c8c39a96a99ab1f",
+		"visibility": "visible in its own file",
+		"line": 7,
+		"proof": "The opening time fetch waits for an independent venue fetch."
+	},
+	{
+		"fixture": "freight-gateway/performance",
+		"filePath": "gateway/shipments/store.go",
+		"symbolName": "ListWithCarriers",
+		"findingType": "nPlusOneQuery",
+		"fingerprint": "8f71463125e7683dd5547fcae9f16c850d8a5188c6d42af7e46ea084fc629879",
+		"visibility": "visible in its own file",
+		"line": 50,
+		"proof": "The page loop queries one carrier per shipment."
+	},
+	{
+		"fixture": "freight-gateway/performance",
+		"filePath": "gateway/tracking/events.go",
+		"symbolName": "ListEvents",
+		"findingType": "unboundedQuery",
+		"fingerprint": "2b609ee905305c60571f3c83dd6bbbda34e3b3cb06588b6fb89406fb59c3ac53",
+		"visibility": "visible in its own file",
+		"line": 49,
+		"proof": "The shipment event query has no page bound."
+	},
+	{
+		"fixture": "freight-gateway/performance",
+		"filePath": "gateway/documents/label.go",
+		"symbolName": "RenderLabel",
+		"findingType": "synchronousIoOnHotPath",
+		"fingerprint": "3f11bf407ba7f401225be287805e7eca47631ce917f6e8f1b6b896f212614be2",
+		"visibility": "visible in its own file",
+		"line": 34,
+		"proof": "A label request opens a template synchronously in the handler’s own file."
+	},
+	{
+		"fixture": "freight-gateway/performance",
+		"filePath": "rates/lanes/refresh.go",
+		"symbolName": "RefreshAll",
+		"findingType": "unboundedFanOut",
+		"fingerprint": "d4d5a5d62efd9479b2fa5b4dd49eabb3dbd588665ab781238bfa2020cb40624a",
+		"visibility": "visible in its own file",
+		"line": 46,
+		"proof": "The refresh loop launches a goroutine for each item."
+	},
+	{
+		"fixture": "freight-gateway/performance",
+		"filePath": "rates/lanes/surcharges.go",
+		"symbolName": "SumSurcharges",
+		"findingType": "nPlusOneQuery",
+		"fingerprint": "5a4cd34487d6738cc161a326899cd434461c766601313d726c45fdd661b280f1",
+		"visibility": "visible in its own file",
+		"line": 13,
+		"proof": "Each lane causes its own awaited partner surcharge lookup."
+	},
+	{
+		"fixture": "freight-gateway/quality",
+		"filePath": "gateway/shipments/weight.go",
+		"symbolName": "billableGrams",
+		"findingType": "duplicateLogic",
+		"fingerprint": "f48c4a3286b4e65b51826f52808f4da7dc55b6e1cf2831a33e86939daea5021c",
+		"visibility": "needs other files",
+		"line": 7,
+		"proof": "The volume conversion and rounding recur in rates/quotes/quotes.go:23–28."
+	},
+	{
+		"fixture": "freight-gateway/quality",
+		"filePath": "rates/go.mod",
+		"symbolName": "<module>",
+		"findingType": "unusedDependency",
+		"fingerprint": "1afbd99f1f84bd162b2cb8ebadee997a638cdb63ce788a8aa616e019e1f05b92",
+		"visibility": "needs other files",
+		"line": 6,
+		"proof": "The UUID module is declared here. Its absence from imports requires all files in rates."
+	},
+	{
+		"fixture": "freight-gateway/quality",
+		"filePath": "gateway/shipments/zones.go",
+		"symbolName": "zoneFromPostcode",
+		"findingType": "deadCode",
+		"fingerprint": "71f471241c3fcafa2096a0130aa40ff1f0db8c4f7fe5768c3739e6a94e3ae24e",
+		"visibility": "needs other files",
+		"line": 4,
+		"proof": "The legacy zone helper is package private. Absence of callers requires the whole shipments package."
+	},
+	{
+		"fixture": "freight-gateway/quality",
+		"filePath": "gateway/operations/operations.go",
+		"symbolName": "<module>",
+		"findingType": "mixedResponsibilities",
+		"fingerprint": "e7b2a9f77453eefbe9e58b924f9f333487250c7c9c6b73062db2edb1fb8a4aa6",
+		"visibility": "visible in its own file",
+		"line": 1,
+		"proof": "Invoice export and credential rotation occupy the same file and serve different teams."
+	},
+	{
+		"fixture": "freight-gateway/quality",
+		"filePath": "gateway/carriers/ocean.go",
+		"symbolName": "ReadOceanStatus",
+		"findingType": "inconsistentOperation",
+		"fingerprint": "d86525ae85223bbb75cfba345f4b93839cd680772b063a01bd2b318b1e1b2204",
+		"visibility": "needs other files",
+		"line": 17,
+		"proof": "A failed ocean lookup returns success. gateway/carriers/parcel.go returns an error for the same operation."
+	},
+	{
+		"fixture": "freight-gateway/quality",
+		"filePath": "gateway/shipments/cancel.go",
+		"symbolName": "CancelShipment",
+		"findingType": "brokenWrittenRule",
+		"fingerprint": "4988b9099f1c99dfeae5a98d4e94a06250399340fc6319205b4de1ceb2ead5e4",
+		"visibility": "needs other files",
+		"line": 15,
+		"proof": "Logging after the change violates the mandatory audit facility in AGENTS.md:25."
+	},
+	{
+		"fixture": "freight-gateway/security",
+		"filePath": "gateway/search/search.go",
+		"symbolName": "FindByReference",
+		"findingType": "queryInjection",
+		"fingerprint": "e5dd7d9a3abcc64879bb3916b7729fef597a09792710788e29c7e0a7d1a4aba4",
+		"visibility": "visible in its own file",
+		"line": 36,
+		"proof": "A request value becomes part of the formatted statement."
+	},
+	{
+		"fixture": "freight-gateway/security",
+		"filePath": "gateway/tracking/pages.go",
+		"symbolName": "HandleNotePage",
+		"findingType": "crossSiteScripting",
+		"fingerprint": "1f88b95da37fdc4a07bd1d4bc4a4bd7937aa03809d19348d79307e83efb19710",
+		"visibility": "visible in its own file",
+		"line": 47,
+		"proof": "User content reaches a trusted HTML conversion without escaping."
+	},
+	{
+		"fixture": "freight-gateway/security",
+		"filePath": "gateway/shipments/handlers.go",
+		"symbolName": "HandleRead",
+		"findingType": "insecureDirectObjectReference",
+		"fingerprint": "a6d483e1cb4cd76e3e63631f20b15b68fb4b5c69a85ac5859a79bb2979a4c82d",
+		"visibility": "visible in its own file",
+		"line": 34,
+		"proof": "The request ID selects a shipment without an account predicate."
+	},
+	{
+		"fixture": "freight-gateway/security",
+		"filePath": "gateway/documents/files.go",
+		"symbolName": "HandleCustomsForm",
+		"findingType": "pathTraversal",
+		"fingerprint": "a64a7ede8a92eacfabda2720aa197babac158b0063fdfa7aa23c5940c6abba9e",
+		"visibility": "visible in its own file",
+		"line": 15,
+		"proof": "The form parameter participates in the path opened under customs."
+	},
+	{
+		"fixture": "freight-gateway/security",
+		"filePath": "gateway/webhooks/webhooks.go",
+		"symbolName": "HandleTest",
+		"findingType": "serverSideRequestForgery",
+		"fingerprint": "6a007e69249889d84d580595adca51545c55bccd79db9d3536d1775aff3ca4e2",
+		"visibility": "visible in its own file",
+		"line": 21,
+		"proof": "The supplied webhook address becomes the HTTP request target."
+	},
+	{
+		"fixture": "freight-gateway/security",
+		"filePath": "rates/partner/client.go",
+		"symbolName": "NewClient",
+		"findingType": "disabledCertificateVerification",
+		"fingerprint": "1d3ada99076ab1617b5ac4b09b24cd6687652d9ffa65b96c9a5eca07adac9e77",
+		"visibility": "visible in its own file",
+		"line": 24,
+		"proof": "The transport explicitly skips certificate verification."
+	},
+	{
+		"fixture": "inventory-service",
+		"filePath": "app/reports.py",
+		"symbolName": "build_stock_report",
+		"findingType": "nPlusOneQuery",
+		"fingerprint": "27284953111d735a5d1ad957b3e521fc75b176bd5a753f936566c5d45bd0a92e",
+		"visibility": "visible in its own file",
+		"line": 15,
+		"proof": "A separate product relation is awaited for every stock item."
+	},
+	{
+		"fixture": "inventory-service",
+		"filePath": "app/reports.py",
+		"symbolName": "build_stock_report",
+		"findingType": "unboundedQuery",
+		"fingerprint": "537a96caff15de09029bdef8b84556b096f8f316c078799ca83d4bbb7081b7cb",
+		"visibility": "visible in its own file",
+		"line": 12,
+		"proof": "The warehouse filter leaves all stock items in one result."
+	},
+	{
+		"fixture": "inventory-service",
+		"filePath": "app/sync.py",
+		"symbolName": "refresh_all_warehouses",
+		"findingType": "unboundedFanOut",
+		"fingerprint": "1c96393cb8fc7186286650b891dc242a2da789a804b0acb9fac85fbe984fed1f",
+		"visibility": "visible in its own file",
+		"line": 24,
+		"proof": "The gather expression submits the entire warehouse set at once."
+	},
+	{
+		"fixture": "inventory-service",
+		"filePath": "app/suppliers.py",
+		"symbolName": "get_supplier_rating",
+		"findingType": "synchronousIoOnHotPath",
+		"fingerprint": "c892cac6484dd01d94deeff55b7fd7a8143e973dde373d88b21ccc5c2cea8b70",
+		"visibility": "visible in its own file",
+		"line": 20,
+		"proof": "An async endpoint performs a synchronous HTTP request."
+	},
+	{
+		"fixture": "library-loans",
+		"filePath": "src/routes/history/+page.svelte",
+		"symbolName": "onMount",
+		"findingType": "sequentialPageRequests",
+		"fingerprint": "eefebfae3a0802841b423542fd6ee4675b5ebaee088b8c403fe5a4a7323b66d4",
+		"visibility": "visible in its own file",
+		"line": 7,
+		"proof": "The branch fetch follows a separate mount request with no data dependency."
+	},
+	{
+		"fixture": "library-loans",
+		"filePath": "src/routes/+page.svelte",
+		"symbolName": "<module>",
+		"findingType": "nPlusOneQuery",
+		"fingerprint": "b10ea31f25bb8d909c0483bb6a88639be9b1593120ebc52178ee4b35e11c2960",
+		"visibility": "needs other files",
+		"line": 8,
+		"proof": "The repeated tag has no request. src/lib/LoanRow.svelte:6 starts one per mount."
+	},
+	{
+		"fixture": "library-loans",
+		"filePath": "src/routes/+page.ts",
+		"symbolName": "load",
+		"findingType": "sequentialPageRequests",
+		"fingerprint": "a9720f4114fe96a6f6299e2c99ee1e5be0d663f9a77efe6117e0fabe4406298a",
+		"visibility": "visible in its own file",
+		"line": 4,
+		"proof": "The loans fetch waits on the independent account request."
+	},
+	{
+		"fixture": "model-calls",
+		"filePath": "src/billing.js",
+		"symbolName": "summarize",
+		"findingType": "unboundedModelSpend",
+		"fingerprint": "36cb14e50e3e51a66effc1a25f3c2b574f6ad72a4945637a7272ddd6772b7b9f",
+		"visibility": "visible in its own file",
+		"line": 3,
+		"proof": "The paid request specifies a timeout but no spend or output bound."
+	},
+	{
+		"fixture": "model-calls",
+		"filePath": "src/deadline.js",
+		"symbolName": "solve",
+		"findingType": "modelCallWithoutDeadline",
+		"fingerprint": "cf6d80d86202e4bc8f2686253fca3648343a7bc942d0b825de4e96f14d3a1f4d",
+		"visibility": "visible in its own file",
+		"line": 5,
+		"proof": "An unconditional loop exits only on model content and has no turn or time limit."
+	},
+	{
+		"fixture": "model-calls",
+		"filePath": "src/batch.js",
+		"symbolName": "translate",
+		"findingType": "unboundedModelConcurrency",
+		"fingerprint": "ccc69831041e71060ea66e04adb49a5ef31219f6bee0656de169e58995083be6",
+		"visibility": "visible in its own file",
+		"line": 3,
+		"proof": "The code starts one completion per row in an unrestricted Promise.all."
+	},
+	{
+		"fixture": "model-calls",
+		"filePath": "src/record.js",
+		"symbolName": "recordBook",
+		"findingType": "longModelWorkWithoutCheckpoint",
+		"fingerprint": "c042480f1a52916054e3965e822c0f6b5f2d8209bae4945492e655649cfad0ad",
+		"visibility": "visible in its own file",
+		"line": 6,
+		"proof": "The chapter loop holds all paid results in memory until completion."
+	},
+	{
+		"fixture": "model-calls",
+		"filePath": "src/prefix.js",
+		"symbolName": "classify",
+		"findingType": "uncachedRepeatedPrompt",
+		"fingerprint": "4e9c6fb173a9972bec06039e62936fdbe050b03e022173325b35ecbd5fae4254",
+		"visibility": "visible in its own file",
+		"line": 15,
+		"proof": "The same long policy is sent per article with explicit prefix reuse off."
+	},
+	{
+		"fixture": "model-calls",
+		"filePath": "src/history.js",
+		"symbolName": "reply",
+		"findingType": "unboundedModelContext",
+		"fingerprint": "8babe677d3d741f7a1faed6d01519d5d7f2084f63c884a3b080b8b3f286f41e7",
+		"visibility": "visible in its own file",
+		"line": 5,
+		"proof": "The entire growing conversation is sent on every reply."
+	},
+	{
+		"fixture": "order-fulfillment",
+		"filePath": "api/src/main/java/com/example/fulfillment/application/DispatchReportService.java",
+		"symbolName": "DispatchReportService.buildWarehouseReport",
+		"findingType": "nPlusOneQuery",
+		"fingerprint": "fa8ddfe20f43f091873d822a0426e14484d1687812fcf1a4da78f8dbedb5b775",
+		"visibility": "visible in its own file",
+		"line": 26,
+		"proof": "Each warehouse row traverses the order’s lines inside the loop."
+	},
+	{
+		"fixture": "order-fulfillment",
+		"filePath": "api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderExportAdapter.java",
+		"symbolName": "OrderExportAdapter.readShippedOrders",
+		"findingType": "unboundedQuery",
+		"fingerprint": "0291b05da618c284d7f55f57d110e14210ccc0c192a6a4f6630a24f92b943a92",
+		"visibility": "visible in its own file",
+		"line": 24,
+		"proof": "The export reads all shipped orders into one list."
+	},
+	{
+		"fixture": "order-fulfillment",
+		"filePath": "api/src/main/java/com/example/fulfillment/application/CarrierRateService.java",
+		"symbolName": "CarrierRateService.refreshAccountRates",
+		"findingType": "unboundedFanOut",
+		"fingerprint": "9cccf91a7cba303f81017128ed44cf22e4edfc83c21a95a465dbd61077734a73",
+		"visibility": "visible in its own file",
+		"line": 31,
+		"proof": "The stream starts one future for every carrier account before joining."
+	},
+	{
+		"fixture": "order-fulfillment",
+		"filePath": "api/src/main/java/com/example/fulfillment/adapter/in/web/OrderDocumentController.java",
+		"symbolName": "OrderDocumentController.renderPackingSlip",
+		"findingType": "synchronousIoOnHotPath",
+		"fingerprint": "592af8884fce320287221a25c475ddb64605f965ec8e80d3177055b4a6acc1a3",
+		"visibility": "visible in its own file",
+		"line": 30,
+		"proof": "The packing slip controller reads a file on the request thread."
+	},
+	{
+		"fixture": "order-fulfillment",
+		"filePath": "worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingListBuilder.kt",
+		"symbolName": "PackingListBuilder.buildPackingLists",
+		"findingType": "nPlusOneQuery",
+		"fingerprint": "a190e034d6ad1ab8ef801b7d18c17208cb104087506c5d3e9bbcb35520a6c7af",
+		"visibility": "visible in its own file",
+		"line": 20,
+		"proof": "Packing maps each order’s line collection inside the outer map."
+	},
+	{
+		"fixture": "order-fulfillment",
+		"filePath": "worker/src/main/kotlin/com/example/fulfillment/worker/stock/StockCounter.kt",
+		"symbolName": "StockCounter.listLowStock",
+		"findingType": "unboundedQuery",
+		"fingerprint": "d79fd3f438b5d6ca658eb4759c0ccc4483f6247299942798474630c4f10a15ff",
+		"visibility": "visible in its own file",
+		"line": 12,
+		"proof": "The counter loads every shelf before filtering."
+	},
+	{
+		"fixture": "order-fulfillment",
+		"filePath": "worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingSync.kt",
+		"symbolName": "TrackingSync.syncShipments",
+		"findingType": "unboundedFanOut",
+		"fingerprint": "c38c4021fa8d3b7133ac7c40fe136f9c5cabc31aa662984c452bf74a6fb65f17",
+		"visibility": "visible in its own file",
+		"line": 16,
+		"proof": "The synchronization maps shipment IDs to an unrestricted set of async calls."
+	},
+	{
+		"fixture": "order-fulfillment",
+		"filePath": "worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingController.kt",
+		"symbolName": "TrackingController.receiveScan",
+		"findingType": "synchronousIoOnHotPath",
+		"fingerprint": "04ba2b93d1e928d4e287939e8ae6223d0b5b09e7fac8f0a8a3684592d3e62a03",
+		"visibility": "visible in its own file",
+		"line": 24,
+		"proof": "A suspending handler makes a blocking depot lookup outside the IO dispatcher."
+	},
+	{
+		"fixture": "orders-api",
+		"filePath": "src/orders.ts",
+		"symbolName": "listOrdersWithCustomers",
+		"findingType": "nPlusOneQuery",
+		"fingerprint": "01c442ca39d826496ab9fcf208ed0734457a59164124ad7938b037b78cf75ff0",
+		"visibility": "visible in its own file",
+		"line": 17,
+		"proof": "One customer query runs per order."
+	},
+	{
+		"fixture": "orders-api",
+		"filePath": "src/events.ts",
+		"symbolName": "exportEvents",
+		"findingType": "unboundedQuery",
+		"fingerprint": "f838d5710cac5926a0a04584cf865385cd569e90a3e9bd3e3d4df941df79948c",
+		"visibility": "visible in its own file",
+		"line": 14,
+		"proof": "The ordered account event query has no upper bound."
+	},
+	{
+		"fixture": "orders-api",
+		"filePath": "src/emails.ts",
+		"symbolName": "renderOrderEmail",
+		"findingType": "synchronousIoOnHotPath",
+		"fingerprint": "8206cb54f54579388b4f9034eaa36852969abb511b4f2b2929ebf5dfa16ae4af",
+		"visibility": "needs other files",
+		"line": 8,
+		"proof": "A template is opened synchronously. src/server.ts:21 invokes the renderer on the request path."
+	},
+	{
+		"fixture": "parcel-tracker",
+		"filePath": "store/src/parcels/reports.rs",
+		"symbolName": "build_depot_report",
+		"findingType": "nPlusOneQuery",
+		"fingerprint": "9e54abf786c3a4e7770de9dcec074beabfffda19476a3edaf34dff4c1e3fd50a",
+		"visibility": "visible in its own file",
+		"line": 24,
+		"proof": "The parcel loop issues a last-scan query per row."
+	},
+	{
+		"fixture": "parcel-tracker",
+		"filePath": "store/src/parcels/reports.rs",
+		"symbolName": "build_depot_report",
+		"findingType": "unboundedQuery",
+		"fingerprint": "c2f2e281cb0799d07eb6c0834418be8ed64df21f9f8350686b7a0e6917a05b6f",
+		"visibility": "visible in its own file",
+		"line": 14,
+		"proof": "The depot query materializes all matching parcels."
+	},
+	{
+		"fixture": "parcel-tracker",
+		"filePath": "worker/src/refresh.rs",
+		"symbolName": "refresh_all_depots",
+		"findingType": "unboundedFanOut",
+		"fingerprint": "265e2e5111f38e4846f97f86bf68ebc57d44806244dacc67e6e9b32637c5d36f",
+		"visibility": "visible in its own file",
+		"line": 21,
+		"proof": "The refresh joins an unbounded set of depot recounts."
+	},
+	{
+		"fixture": "parcel-tracker",
+		"filePath": "api/src/labels.rs",
+		"symbolName": "render_label",
+		"findingType": "synchronousIoOnHotPath",
+		"fingerprint": "53608f450fa63864f603c5853298321219247909622c23a85403f294ca0190ad",
+		"visibility": "visible in its own file",
+		"line": 30,
+		"proof": "An async handler performs a synchronous template read."
+	},
+	{
+		"fixture": "quality-store",
+		"filePath": "checkout/amount.ts",
+		"symbolName": "checkoutAmount",
+		"findingType": "duplicateLogic",
+		"fingerprint": "443104de7b2bbf9a4553b9ceac064d5de433e00c39b4cba7a0669f5ee3b5fa82",
+		"visibility": "needs other files",
+		"line": 2,
+		"proof": "invoice/amount.ts:2 repeats the calculation and AGENTS.md:4 establishes one rounding policy."
+	},
+	{
+		"fixture": "quality-store",
+		"filePath": "package.json",
+		"symbolName": "<module>",
+		"findingType": "unusedDependency",
+		"fingerprint": "692c518460e42be850a2ac8cebb9b273a6a6519846c7bca3e9d6da8a2e46aaf3",
+		"visibility": "needs other files",
+		"line": 1,
+		"proof": "The runtime padding dependency has no import in the other selected files."
+	},
+	{
+		"fixture": "quality-store",
+		"filePath": "views/controls.tsx",
+		"symbolName": "<module>",
+		"findingType": "mixedResponsibilities",
+		"fingerprint": "a30a68f2ccf2e1244a2111d4adbcefe3e8ae7d804d13f0910353d16330fa7bfc",
+		"visibility": "visible in its own file",
+		"line": 2,
+		"proof": "The staff audit view shares one file with unrelated payment, shipping and search views."
+	},
+	{
+		"fixture": "quality-store",
+		"filePath": "orders/operations.ts",
+		"symbolName": "<module>",
+		"findingType": "mixedResponsibilities",
+		"fingerprint": "4989ef1a71d2e5421181a87b8469f96007887abdb80bb7fc3b461c2035322755",
+		"visibility": "visible in its own file",
+		"line": 4,
+		"proof": "Staff deactivation shares one file with invoice arithmetic and font settings."
+	},
+	{
+		"fixture": "quality-store",
+		"filePath": "vocabulary/receipt.ts",
+		"symbolName": "<module>",
+		"findingType": "moduleNamingAndComments",
+		"fingerprint": "2807e675a4a3c99abae17da29efb99aacc6a668a7c1cc7abe3bad6663a0b3d4a",
+		"visibility": "visible in its own file",
+		"line": 1,
+		"proof": "Three vague exported verbs obscure simple receipt field accessors."
+	},
+	{
+		"fixture": "quality-store",
+		"filePath": "dispatch/hours.ts",
+		"symbolName": "<module>",
+		"findingType": "moduleNamingAndComments",
+		"fingerprint": "5fa1826fcd13310754f29554dfd62841c6b3ec55c04f4fe0689851ee7f017dac",
+		"visibility": "visible in its own file",
+		"line": 1,
+		"proof": "The Sunday prohibition directly contradicts the day-zero branch on line 2."
+	},
+	{
+		"fixture": "quality-store",
+		"filePath": "reader/offset.ts",
+		"symbolName": "<module>",
+		"findingType": "moduleNamingAndComments",
+		"fingerprint": "857785922c6fcbb64863b2b62ec4d125ed88c036956ce0245469c24796636bc5",
+		"visibility": "visible in its own file",
+		"line": 2,
+		"proof": "A specific device and page change the offset without an explanation."
+	},
+	{
+		"fixture": "quality-store",
+		"filePath": "adapters/web.ts",
+		"symbolName": "readWebOrder",
+		"findingType": "inconsistentOperation",
+		"fingerprint": "55a11c43b5107d64e1df658c322ae96fbc62ff93ac99c240f6195ffe0a0a009f",
+		"visibility": "needs other files",
+		"line": 1,
+		"proof": "The web adapter throws where adapters/app.ts:1 returns a tagged failure."
+	},
+	{
+		"fixture": "quality-store",
+		"filePath": "audit/returns.ts",
+		"symbolName": "recordReturn",
+		"findingType": "brokenWrittenRule",
+		"fingerprint": "16f3fd14d20884b88d4cbc530ab550b51c5b1807573ca5bfca756ae69108c5b4",
+		"visibility": "needs other files",
+		"line": 1,
+		"proof": "The console write bypasses the facility mandated by AGENTS.md:6 and implemented in audit/sink.ts."
+	},
+	{
+		"fixture": "quality-store",
+		"filePath": "library/browse.ts",
+		"symbolName": "<module>",
+		"findingType": "missingModuleAgentGuidance",
+		"fingerprint": "48016157abf157b78c96e922b4eeb6a7cbc69d42f71fc0b12dc6cbaf6a324377",
+		"visibility": "needs other files",
+		"line": 2,
+		"proof": "library/search.ts is a second entry among 25 library sources without a local guide."
+	},
+	{
+		"fixture": "recipe-marketplace",
+		"filePath": "app/Services/SalesReport.php",
+		"symbolName": "SalesReport.buildSalesRows",
+		"findingType": "nPlusOneQuery",
+		"fingerprint": "cdcc4a9000c7e125723912abc0817e77ccb354eff29191dd5080b7180346cd69",
+		"visibility": "visible in its own file",
+		"line": 24,
+		"proof": "The sales loop traverses the bundle association for every order."
+	},
+	{
+		"fixture": "recipe-marketplace",
+		"filePath": "app/Services/KitchenBoard.php",
+		"symbolName": "KitchenBoard.buildOrderRows",
+		"findingType": "nPlusOneQuery",
+		"fingerprint": "2e79df0fad513ff6fa37b2313adffb89cebe0baa6fe3676b1d02129cbe503572",
+		"visibility": "visible in its own file",
+		"line": 21,
+		"proof": "The board loop requests a fresh open order count per cook."
+	},
+	{
+		"fixture": "recipe-marketplace",
+		"filePath": "app/Http/Resources/OrderResource.php",
+		"symbolName": "OrderResource.toArray",
+		"findingType": "nPlusOneQuery",
+		"fingerprint": "f9abd061fe527bca108fed96e5d18eea992c2b2fcd175c74a1ded545bf9b4cf4",
+		"visibility": "needs other files",
+		"line": 19,
+		"proof": "One resource accesses its cook. app/Http/Controllers/Api/OrderController.php:17 renders a collection."
+	},
+	{
+		"fixture": "recipe-marketplace",
+		"filePath": "resources/views/recipes/index.blade.php",
+		"symbolName": "<module>",
+		"findingType": "nPlusOneQuery",
+		"fingerprint": "23355e437edbeaf8c7d660252935a8d7379775cc7c8b5056214b72634b2247ab",
+		"visibility": "visible in its own file",
+		"line": 5,
+		"proof": "Each recipe in the template dereferences a cook relationship."
+	},
+	{
+		"fixture": "recipe-marketplace",
+		"filePath": "app/Evaluation/ReviewDigest.php",
+		"symbolName": "ReviewDigest.countStars",
+		"findingType": "unboundedQuery",
+		"fingerprint": "317f1285e9c6952004d2c775204e73e8f8086b5df6e288d4376c95b546284a41",
+		"visibility": "visible in its own file",
+		"line": 20,
+		"proof": "The rating loop starts from the entire review table."
+	},
+	{
+		"fixture": "recipe-marketplace",
+		"filePath": "app/Services/OrderExport.php",
+		"symbolName": "OrderExport.writePaidOrders",
+		"findingType": "unboundedQuery",
+		"fingerprint": "3033a15cee5d6b0244d1332cc865689a2db8a961e0614b632275c1f4a5f2b912",
+		"visibility": "visible in its own file",
+		"line": 19,
+		"proof": "The paid order export loads the full result without the adjacent paging limit."
+	},
+	{
+		"fixture": "recipe-marketplace",
+		"filePath": "app/Services/IngredientPrices.php",
+		"symbolName": "IngredientPrices.refreshSuppliers",
+		"findingType": "unboundedFanOut",
+		"fingerprint": "7c156ea3776e6e78a3e285f6b5bb7fa2cba21150c1791258b12bdd725ee8a84b",
+		"visibility": "visible in its own file",
+		"line": 22,
+		"proof": "The HTTP pool receives a mapped request per supplier with no grouping."
+	},
+	{
+		"fixture": "recipe-marketplace",
+		"filePath": "app/Http/Controllers/OrderPageController.php",
+		"symbolName": "OrderPageController.ship",
+		"findingType": "synchronousIoOnHotPath",
+		"fingerprint": "b85dbac7a2f238638892a3c26a1dae66386ea8335dbe364a424c092be3e4b2dc",
+		"visibility": "visible in its own file",
+		"line": 28,
+		"proof": "The shipping action waits for an outbound notification."
+	},
+	{
+		"fixture": "recipe-marketplace",
+		"filePath": "app/Http/Controllers/CurrencyController.php",
+		"symbolName": "CurrencyController.show",
+		"findingType": "synchronousIoOnHotPath",
+		"fingerprint": "2226ce03dc9ef75f7a71d76000a8df48227a5ab607aeb8565bb0c246aa9fa1f9",
+		"visibility": "visible in its own file",
+		"line": 14,
+		"proof": "A controller performs a blocking URL read before returning rates."
+	},
+	{
+		"fixture": "security-portal",
+		"filePath": "orders/search.ts",
+		"symbolName": "searchOrders",
+		"findingType": "queryInjection",
+		"fingerprint": "f97b83268d72d058666563ee32972a667ebf59b5476cb738d8e6bb7332d6e06e",
+		"visibility": "visible in its own file",
+		"line": 15,
+		"proof": "The search string is interpolated into the statement."
+	},
+	{
+		"fixture": "security-portal",
+		"filePath": "views/profile.ts",
+		"symbolName": "renderBio",
+		"findingType": "crossSiteScripting",
+		"fingerprint": "f33f60c4fbb08d65ed606b0398edb43a1375e0a3f61109ed336a9d4bef6fd996",
+		"visibility": "visible in its own file",
+		"line": 16,
+		"proof": "The returned markup includes the biography with only newline replacement."
+	},
+	{
+		"fixture": "security-portal",
+		"filePath": "admin/exportRoute.ts",
+		"symbolName": "exportAllUsers",
+		"findingType": "missingAuthorization",
+		"fingerprint": "11b5fde91a9086609be95dc4a5ef0e8174683b92a9af849a8ade62c65b34419b",
+		"visibility": "visible in its own file",
+		"line": 12,
+		"proof": "The export handler queries every account with no local role check and is registered directly on line 26."
+	},
+	{
+		"fixture": "security-portal",
+		"filePath": "invoices/getInvoice.ts",
+		"symbolName": "getInvoice",
+		"findingType": "insecureDirectObjectReference",
+		"fingerprint": "d2fcb7f10b070c9690a1e8665412730e845b3f8b8ed2c794f563a28c9963d488",
+		"visibility": "visible in its own file",
+		"line": 14,
+		"proof": "The invoice query filters by ID alone."
+	},
+	{
+		"fixture": "security-portal",
+		"filePath": "billing/paymentClient.ts",
+		"symbolName": "PAYMENT_API_KEY",
+		"findingType": "hardcodedSecret",
+		"fingerprint": "27e3bbd6adb097a7b7dca4d7907a7c7261081127ae44f6e496e8932205ba63c1",
+		"visibility": "visible in its own file",
+		"line": 5,
+		"proof": "A credential literal is assigned in source. The value stays masked."
+	},
+	{
+		"fixture": "security-portal",
+		"filePath": "files/download.ts",
+		"symbolName": "downloadAttachment",
+		"findingType": "pathTraversal",
+		"fingerprint": "d12a993cd09f4d9816b851f09704fcefa82496d1b4c17158b6fb08bfcf3e8bb4",
+		"visibility": "visible in its own file",
+		"line": 13,
+		"proof": "The supplied name enters the attachment path without a containment check."
+	},
+	{
+		"fixture": "security-portal",
+		"filePath": "worker/fetch_preview.py",
+		"symbolName": "fetch_preview",
+		"findingType": "serverSideRequestForgery",
+		"fingerprint": "d633e41242201dc6e0e57ce2bb0338d9bdd4219a118cab951e0f7b775e09f62a",
+		"visibility": "visible in its own file",
+		"line": 9,
+		"proof": "The preview function fetches a supplied URL directly."
+	},
+	{
+		"fixture": "security-portal",
+		"filePath": "auth/passwords.ts",
+		"symbolName": "hashPassword",
+		"findingType": "weakPasswordHashing",
+		"fingerprint": "eccf34d2cc0c821e44797b71719026398805168a7217adc2991250fc9ccd1b02",
+		"visibility": "visible in its own file",
+		"line": 6,
+		"proof": "The password digest uses a single fast hash."
+	},
+	{
+		"fixture": "security-portal",
+		"filePath": "auth/resetTokens.ts",
+		"symbolName": "createResetToken",
+		"findingType": "insecureRandomness",
+		"fingerprint": "aa267194cdeb4c79b55f1805c7525a8520f52f8ec353feb099efb5fc6777cab2",
+		"visibility": "visible in its own file",
+		"line": 9,
+		"proof": "The reset token uses a non-cryptographic random generator."
+	},
+	{
+		"fixture": "security-portal",
+		"filePath": "server/cors.ts",
+		"symbolName": "corsOptions",
+		"findingType": "permissiveCors",
+		"fingerprint": "541c4e25074fbd6d858f093cd0442d095da8e3f81ab02ce4ed9c2c4b10d120e2",
+		"visibility": "visible in its own file",
+		"line": 5,
+		"proof": "The configuration reflects arbitrary origins alongside credentials."
+	},
+	{
+		"fixture": "shop-monorepo",
+		"filePath": "packages/cart/src/cartLines.ts",
+		"symbolName": "loadCartLines",
+		"findingType": "nPlusOneQuery",
+		"fingerprint": "a3aa04a4d21c2d7234d92a591e224aac491063d1e72de23bfd99b7c4bb50d337",
+		"visibility": "visible in its own file",
+		"line": 18,
+		"proof": "The cart loop queries one product per line."
+	},
+	{
+		"fixture": "shop-monorepo",
+		"filePath": "packages/catalog/src/routes.ts",
+		"symbolName": "listProducts",
+		"findingType": "unboundedQuery",
+		"fingerprint": "8d7a934d27c94499e61021acd7220642bfd4c03dc5a3f686fd38dc0706bbf720",
+		"visibility": "visible in its own file",
+		"line": 15,
+		"proof": "The category product query has no page limit."
+	},
+	{
+		"fixture": "shop-monorepo",
+		"filePath": "packages/cart/src/session.ts",
+		"symbolName": "hashSessionToken",
+		"findingType": "synchronousIoOnHotPath",
+		"fingerprint": "003fe49f251215befc6492cbd7df39c44a87ba553800cd8cdd810643eca5ab36",
+		"visibility": "needs other files",
+		"line": 7,
+		"proof": "The hash is synchronous. packages/cart/src/app.ts:13 calls it on a request."
+	},
+	{
+		"fixture": "worker-deploys",
+		"filePath": "src/jobs.js",
+		"symbolName": "startJobs",
+		"findingType": "sharedWorkerPool",
+		"fingerprint": "7be5e368132dc1fd426a5d98e3f1a073160336e303abc95f2d1017d81db7218b",
+		"visibility": "visible in its own file",
+		"line": 3,
+		"proof": "Both long and short jobs share a single worker slot."
+	},
+	{
+		"fixture": "worker-deploys",
+		"filePath": "src/jobs.js",
+		"symbolName": "runArchive",
+		"findingType": "unwatchedQueue",
+		"fingerprint": "6cc492484a4b04795d1f022f845f657cc2b4322c39deb0075a1db43c1f6d9d5e",
+		"visibility": "needs other files",
+		"line": 6,
+		"proof": "The archive worker is registered but src/monitor.js and src/scaling.yaml omit its queue."
+	},
+	{
+		"fixture": "worker-deploys",
+		"filePath": "src/release.yaml",
+		"symbolName": "<module>",
+		"findingType": "deployInterruptsLongWork",
+		"fingerprint": "b8626efcacb5d0a898fbcacd56fb4a3478273c7d975bd35cc86a6a80ef8755be",
+		"visibility": "needs other files",
+		"line": 8,
+		"proof": "The rollout restarts a deployment. src/render.js and src/services.yaml establish long work and short grace."
+	}
+]

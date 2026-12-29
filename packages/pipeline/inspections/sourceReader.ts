@@ -41,6 +41,7 @@ export const READER_MEMORY_LIMIT_BYTES = 768 * 1024 * 1024
 // reads for their declared names alone, and the run's limits
 type SourceReaderRun = {
 	inspectionKind: InspectionKind
+	hintKinds?: InspectionKind[]
 	paths: string[]
 	declarationPaths?: string[]
 	timeLimitMs: number
@@ -77,6 +78,7 @@ export function toSourceReaderPath(): string {
  */
 export function toSourceReaderRequest({
 	inspectionKind,
+	hintKinds,
 	paths,
 	declarationPaths = [],
 	timeLimitMs,
@@ -87,6 +89,7 @@ export function toSourceReaderRequest({
 		version: 1,
 		rulesVersion: SOURCE_READER_RULES_VERSION,
 		inspectionKind,
+		...(hintKinds && { hintKinds }),
 		snapshotPath: STANDARD_INPUT_PATH,
 		paths,
 		...(declarationPaths.length > 0 && { declarationPaths }),

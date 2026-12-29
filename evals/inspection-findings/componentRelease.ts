@@ -5,7 +5,7 @@ import { checkComponentCandidates } from "./componentCandidates"
 import { evalRound, evaluationSpend, readEvalSpendRecord } from "./inspectionEvalSpend"
 import { BASELINE_PERFORMANCE_FIXTURE_NAMES } from "./inspectionFixtures"
 import { runSuite } from "./inspectionReleaseSuite"
-import { printExpectedStop, stopsBeforeSuite } from "./releaseLimit"
+import { printExpectedStop, START_LIMIT_DOLLARS, stopsBeforeSuite } from "./releaseLimit"
 import {
 	COMPONENT_SUITES,
 	PRICE_REFERENCE_NAMES,
@@ -226,8 +226,8 @@ export async function runComponentRelease(
 ): Promise<number> {
 	// Keep the same limit for the rehearsal, all calls and every resumed suite.
 	const limitDollars = Number(Bun.env.INSPECTION_EVAL_LIMIT_DOLLARS)
-	if (limitDollars !== 60) {
-		throw new Error("Component evaluations require the original $60 limit")
+	if (limitDollars !== START_LIMIT_DOLLARS) {
+		throw new Error("Component evaluations require the original $100 limit")
 	}
 	const spendLimit = { spendRecordPath, limitDollars }
 	// Compare every recorded suite before deciding which calls to pay for.

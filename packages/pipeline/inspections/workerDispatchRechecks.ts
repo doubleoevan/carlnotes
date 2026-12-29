@@ -28,6 +28,7 @@ export function unreportedWorkerDispatches(
 	checkpoint: InspectionCheckpoint,
 	snapshot: SnapshotEvidence,
 	storedFindings: RecheckableInspectionFinding[],
+	allLeads = false,
 ): WorkerDispatch[] {
 	const candidates: WorkerDispatch[] = []
 	const knownFingerprints = new Set([
@@ -60,8 +61,8 @@ export function unreportedWorkerDispatches(
 			// Count each new identity once across overlapping scope paths.
 			knownFingerprints.add(candidate.fingerprint)
 			candidates.push(candidate)
-			// Stop at the same candidate limit as the finder.
-			if (candidates.length === MAX_PROMPT_CANDIDATES) {
+			// Keep the ordinary prompt limit. The file analyzer judges every dispatch in its own file.
+			if (!allLeads && candidates.length === MAX_PROMPT_CANDIDATES) {
 				return candidates
 			}
 		}

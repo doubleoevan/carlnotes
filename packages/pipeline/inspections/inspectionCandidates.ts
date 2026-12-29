@@ -1,5 +1,6 @@
 import type { InspectionSubject } from "@carlnotes/contracts/inspections"
 import type { InspectionFindingPass } from "./inspectionFindingPrompts"
+import type { CitedSite } from "./inspectionFindingReports"
 import { performanceOperations, queueControls } from "./inspectionMapOperations"
 import { type InspectionSourceRead, limitSourceRead } from "./inspectionSourceRead"
 import type { InspectionFindingCandidate } from "./inspectionStaticChecks"
@@ -7,6 +8,7 @@ import { collectPerformanceCandidates } from "./performanceCandidates"
 
 type CollectInspectionFindingCandidatesOptions = {
 	findingPass: InspectionFindingPass
+	allLeads?: boolean
 	// the files that the pass may see and the source read of the whole snapshot that the files come from
 	snapshotFiles: Map<string, string>
 	sourceRead: InspectionSourceRead
@@ -17,6 +19,7 @@ type CollectInspectionFindingCandidatesOptions = {
 // Group static evidence by subject for both the signed estimate and the actual read.
 export async function collectInspectionFindingCandidates({
 	findingPass: { readInspectionFindingCandidates },
+	allLeads = false,
 	snapshotFiles,
 	sourceRead,
 	dependencyFiles,
@@ -27,11 +30,14 @@ export async function collectInspectionFindingCandidates({
 	const visibleRead = limitSourceRead(sourceRead, snapshotFiles)
 	if (!readInspectionFindingCandidates) {
 		const staticChecksStartedAtMs = performance.now()
-		const sourceCandidates = performanceOperations(visibleRead, snapshotFiles)
+		const querySitesByLoop = allLeads ? new Map<string, CitedSite[]>() : undefined
+		const sourceCandidates = performanceOperations(visibleRead, snapshotFiles, querySitesByLoop)
 		const queueControlSites = sourceCandidates.some((sourceCandidate) => sourceCandidate.checkName === "workerQueue")
 			? queueControls(visibleRead, snapshotFiles)
 			: []
+		// Rank the linked operations after collecting monitor locations.
 		const inspectionFindingCandidatesBySubject = collectPerformanceCandidates({
+			allLeads,
 			sourceCandidates,
 			repositoryMap: visibleRead.map,
 			staticChecksStartedAtMs,
@@ -43,15 +49,19 @@ export async function collectInspectionFindingCandidates({
 		if (workerInspectionFindingCandidate && queueControlSites.length) {
 			workerInspectionFindingCandidate.controlSites = queueControlSites
 		}
+		// Supply wrapper locations only on the file judgment path.
+		if (querySitesByLoop?.size) {
+			addQuerySites(inspectionFindingCandidatesBySubject.get("databaseQueries") ?? [], querySitesByLoop)
+		}
 		return inspectionFindingCandidatesBySubject
 	}
-	// read only the static checks for the selected kind
-	const inspectionFindingCandidates = await readInspectionFindingCandidates(snapshotFiles, visibleRead)
+	// Keep the ordinary subject limits unless the pass analyzes file notes.
+	const inspectionFindingCandidates = await readInspectionFindingCandidates(snapshotFiles, visibleRead, allLeads)
 	if (!dependencyFiles) {
 		return Map.groupBy(inspectionFindingCandidates, (inspectionFindingCandidate) => inspectionFindingCandidate.subject)
 	}
 	// Require a repository-wide scan before calling a changed dependency unused.
-	const repositoryCandidates = await readInspectionFindingCandidates(dependencyFiles, sourceRead)
+	const repositoryCandidates = await readInspectionFindingCandidates(dependencyFiles, sourceRead, allLeads)
 	// Never describe an incomplete read as evidence of zero uses.
 	const incompletePackages = new Set(sourceRead.incompletePackages.map((row) => row.packageName))
 	const dependencyCandidates = repositoryCandidates.flatMap((inspectionFindingCandidate) => {
@@ -88,4 +98,17 @@ export async function collectInspectionFindingCandidates({
 		],
 		(inspectionFindingCandidate) => inspectionFindingCandidate.subject,
 	)
+}
+
+// Keep every wrapper and its final transport on the file judgment.
+function addQuerySites(
+	queries: InspectionFindingCandidate<"performance">[],
+	querySitesByLoop: Map<string, CitedSite[]>,
+): void {
+	for (const call of queries) {
+		const sites = querySitesByLoop.get(JSON.stringify([call.path, call.line]))
+		if (call.checkName === "loopQuery" && sites) {
+			call.querySites = sites
+		}
+	}
 }

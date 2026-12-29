@@ -18,7 +18,7 @@ import {
 	pinInspectionRead,
 	pinInspectionReadSelection,
 } from "@carlnotes/pipeline/inspections/inspectionReadBinding"
-import { planInspectionRead } from "@carlnotes/pipeline/inspections/inspectionReadEvidence"
+import { planInspectionRead, shouldUseFileNotes } from "@carlnotes/pipeline/inspections/inspectionReadEvidence"
 import {
 	inspectionUpdate,
 	priorInspectionNotes,
@@ -52,8 +52,9 @@ export async function findInspectionFindingsActivity({
 	inspectionId,
 	reservedCents,
 	context: activityInputContext,
+	useFileNotes,
 	outageWaitMs,
-}: InspectionActivityInput & { context: InspectionContext }): Promise<
+}: InspectionActivityInput & { context: InspectionContext; useFileNotes?: boolean }): Promise<
 	InspectionFindingPassEnding | ReturnType<typeof toInspectionPassResult>
 > {
 	// send only the checkpoint step with each heartbeat
@@ -219,6 +220,13 @@ export async function findInspectionFindingsActivity({
 									: undefined
 							activityAbortSignal.throwIfAborted()
 							return findInspectionFindings({
+								useFileNotes:
+									!!useFileNotes &&
+									shouldUseFileNotes(inspectionReadPlan, findingReadInputs.readMode) &&
+									isDurable &&
+									pinnedInspection.findingBudgetCents != null,
+								pinned: pinnedInspection,
+								prior: inspectionReadPlan.prior,
 								packageChangeRead,
 								repository: pinnedInspection.repository,
 								chargedDollars: Number(pinnedInspection.cost),

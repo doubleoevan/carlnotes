@@ -135,6 +135,11 @@ export async function readInspectionCoverage(
 	if (!gaps.length && latestInspection.reasons?.includes("incomplete")) {
 		gaps.push({ reason: "subject" })
 	}
+	// Explain tolerated analysis gaps without changing the grade or baseline.
+	const unresolved = latestInspection.usage?.unresolvedLeads ?? 0
+	if (unresolved) {
+		gaps.push({ reason: "subject" })
+	}
 	// keep a complete report free of empty coverage fields.
 	if (!gaps.length) {
 		return { inspectionId: latestInspection.inspectionId }

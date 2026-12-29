@@ -75,6 +75,24 @@ export type InspectionFindingEventKind = (typeof inspectionFindingEventKinds)[nu
 
 // what a finding pass used: its turns, its compactions, and its tokens by price
 export type InspectionFindingUsage = InspectionTurnUsage & {
+	fileRoute?: string
+	writtenLeads?: number
+	discoveryMicros?: number
+	analysisMicros?: number
+	missingBytes?: number
+	writtenNotes?: number
+	reusedNotes?: number
+	strongLeads?: number
+	weakLeads?: number
+	dueLeads?: number
+	resolvedLeads?: number
+	unresolvedLeads?: number
+	initialEstimateCents?: number
+	revisedEstimateCents?: number
+	matchedOpenIssues?: number
+	missedOpenIssues?: number
+	unknownOpenIssues?: number
+
 	policyVersion?: number
 	policyKey?: string
 	inspectionModel?: InspectionModel

@@ -27,7 +27,7 @@ import {
 	recheckInspectionFindings,
 } from "@carlnotes/pipeline/inspections/recheckInspectionFindings"
 import { requestInspectionFindingTitles } from "@carlnotes/pipeline/inspections/writeInspectionFindingTitles"
-import { recordEvalSpend } from "./inspectionEvalSpend"
+import { proofAnalyzer, recordEvalSpend } from "./inspectionEvalSpend"
 import { refuseRepositoryRequests } from "./inspectionFixtures"
 import { recordFinderToolCalls, toReadCoverage } from "./pairedReadCoverage"
 import { pairedSnapshots } from "./pairedSnapshots"
@@ -39,9 +39,15 @@ const isClientEvaluation = isQualityEvaluation || isSecurityEvaluation
 const clientInspectionKind = isSecurityEvaluation ? ("security" as const) : ("quality" as const)
 
 // Security's calls are bound to Claude Opus, as a Security inspection's are
-const securityBinding = isSecurityEvaluation
-	? { inspectionKind: "security" as const, inspectionModel: SECURITY_INSPECTION_MODEL }
-	: undefined
+const securityBinding = proofAnalyzer("anthropicStandard")
+	? {
+			inspectionKind: isClientEvaluation ? clientInspectionKind : ("performance" as const),
+			inspectionModel: "anthropicStandard" as const,
+			fixtureAnalyzer: "anthropicStandard" as const,
+		}
+	: isSecurityEvaluation
+		? { inspectionKind: "security" as const, inspectionModel: SECURITY_INSPECTION_MODEL }
+		: undefined
 
 // a read's stage and a stored Inspection Finding
 type InspectionReadStage = "before" | "full" | "incremental"
@@ -60,6 +66,9 @@ type InspectionReadResult = {
 	fixed: string[]
 	complete: boolean
 }
+
+// Share evidence between revisions and keep the comparison Full independent.
+const fixturePair = { notes: new Map() }
 
 // runs one read with its rechecks and guidance, and logs each attempt's cost, tokens, and duration
 async function measureInspectionRead(
@@ -80,6 +89,9 @@ async function measureInspectionRead(
 	const treeEntries = [...snapshotFiles].map(([path, text]) => ({ path, size: Buffer.byteLength(text) }))
 	const sourceRead = await readSnapshotSource({ snapshotFiles, inspectionKind })
 	const input = {
+		useFileNotes: true,
+		scopedReads: true,
+		fixturePair: stage === "full" ? undefined : fixturePair,
 		inspectionKind,
 		repository: { githubRepositoryId: 1, visibility: "private" },
 		readMode: stage === "incremental" ? ("incremental" as const) : ("full" as const),

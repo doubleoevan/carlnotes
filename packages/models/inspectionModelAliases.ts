@@ -3,9 +3,9 @@
 
 import type { InspectionKind, InspectionModel } from "@carlnotes/contracts/enums"
 import type { InspectionModelAttempt } from "@carlnotes/contracts/inspectionModelCalls"
-import { isInspectionModelAllowed } from "@carlnotes/contracts/inspectionProviders"
+import { inspectionOpusVersion, isInspectionModelAllowed } from "@carlnotes/contracts/inspectionProviders"
 import { currentInspectionModel } from "./inspectionCallContext"
-import { readModelIdentity } from "./litellmProxy"
+import { configuredModelId, readLiteLLMModelPrices, readModelIdentity } from "./litellmProxy"
 
 // Full and incremental reads, verification and titles can use different reasoning effort.
 export type InspectionModelRole = "fullRead" | "incrementalRead" | "inspection" | "inspectionFindingTitles"
@@ -48,6 +48,8 @@ export const INSPECTION_MODEL_BASE_ALIASES = {
 	anthropicStandard: "health-inspection-standard",
 	openaiPremium: "health-inspection-openai-premium",
 	openaiStandard: "health-inspection-openai-standard",
+	sonnet5_6: "health-inspection-sonnet-5-6",
+	haiku5_5: "health-inspection-haiku-5-5",
 	gemini4Carbon: "health-inspection-gemini-4-carbon",
 	grok4_7: "health-inspection-grok-4-7",
 	grok4_6: "health-inspection-grok-4-6",
@@ -103,6 +105,21 @@ export function toInspectionModelAliases(
 export function assertSecurityInspectionModel(inspectionModel: InspectionModel): void {
 	if (!isInspectionModelAllowed("security", inspectionModel)) {
 		throw new Error(`Security inspections run on Claude Opus alone, not ${inspectionModel}`)
+	}
+}
+
+/** Check both live deployments before selecting shared discovery and judgment for a qualified alias. */
+export async function hasSharedReadDeployments(kind: InspectionKind, model: InspectionModel): Promise<boolean> {
+	if (model !== "anthropicStandard") {
+		return false
+	}
+	const { fullRead, inspection } = toInspectionModelAliases(kind, model)
+	// Let the ordinary read handle a missing deployment or a change of version.
+	try {
+		const routes = await Promise.all([fullRead, inspection].map(readLiteLLMModelPrices))
+		return routes.every((prices) => inspectionOpusVersion(configuredModelId(prices)) === "5-6")
+	} catch {
+		return false
 	}
 }
 

@@ -521,6 +521,8 @@ The finder commits each charge and reported issue together. A 30-second writer c
 
 Use `workflows/inspectionChaos.integration.test.ts` with `INSPECTION_TEST_DATABASE=isolated` and a loopback WebSocket proxy for a disposable Postgres database. Its `inspectionChaosTestFixtures.ts` runs the Inspection workflow on the local Temporal test server, with an offline provider, deterministic fault streams and separate workers that the test kills before acknowledgement. The parent owns those subprocesses. Recheck and finding recovery take up to the heartbeat timeout. Comparison and publication each take up to their five-minute activity timeout. The chaos suite takes a quarter of an hour, so it runs by hand. `bun run test:inspection-integration` runs the other isolated suites, `inspectionFindingActivity.integration.test.ts` among them, and CI's `inspection-integration` job runs that script.
 
+`inspectionFindingActivity.ts` passes pinned evidence into shared file discovery for histories with the `inspection-file-notes` workflow patch. `inspectionObjectExpiry.ts` revokes the snapshot's file note links before deletion.
+
 ## Skill Topics
 
 The Scan closure queues work by registry and package on successful marked Scans. The Journal worker runs the separate extraction child. The sweep recovers pending entries. Only the monitored publishSkills.ts job receives the publishing App configuration.

@@ -6,7 +6,7 @@ import { isSecurityInspectionModelId } from "@carlnotes/contracts/inspectionProv
 import { SECURITY_INSPECTION_ALIASES, toInspectionModelAliases } from "@carlnotes/models/inspectionModelAliases"
 import { withInspectionCalls } from "@carlnotes/models/inspectionModelCalls"
 import type { fixtureReadPlan } from "./inspectionEvalPolicy"
-import { recordEvalSpend } from "./inspectionEvalSpend"
+import { proofAnalyzer, recordEvalSpend } from "./inspectionEvalSpend"
 import { type InspectionFixtureScore, scoreInspectionFindings } from "./inspectionFixtureScores"
 import { type loadInspectionFixture, runFixtureInspectionFindingPass } from "./inspectionFixtures"
 import { requestedInspectionAlias, toInspectionModelCallReport } from "./inspectionModelCallReport"
@@ -87,29 +87,42 @@ async function preparePredecessor({
 	let predecessorDecisionModels: Record<string, string[]> | undefined
 	if (pairedRead) {
 		// Establish a real completed predecessor under this arm, including its own distinct receipts.
+		const fixturePair = { notes: new Map() }
 		const predecessorResult = await withInspectionCalls(
 			`${fixtureName}-before`,
 			"finder",
 			() =>
-				runFixtureInspectionFindingPass({
-					...inspectionFixture,
-					commitSha: pairedRead.previous.map.digest,
-					snapshotFiles: pairedRead.predecessor,
-					treeEntries: [...pairedRead.predecessor].map(([filePath, fileText]) => ({
-						path: filePath,
-						size: Buffer.byteLength(fileText),
-					})),
-				}),
+				runFixtureInspectionFindingPass(
+					{
+						...inspectionFixture,
+						commitSha: pairedRead.previous.map.digest,
+						snapshotFiles: pairedRead.predecessor,
+						treeEntries: [...pairedRead.predecessor].map(([filePath, fileText]) => ({
+							path: filePath,
+							size: Buffer.byteLength(fileText),
+						})),
+					},
+					undefined,
+					undefined,
+					fixturePair,
+				),
 			async (modelAttempt, pendingCents) => {
 				await recordEvalSpend({ ...modelAttempt, readMode: "incremental" }, pendingCents)
 				modelAttempts.set(modelAttempt.id, modelAttempt)
 			},
-			inspectionModel ? { inspectionKind, inspectionModel } : undefined,
+			inspectionModel
+				? { inspectionKind, inspectionModel, fixtureAnalyzer: proofAnalyzer(inspectionModel) }
+				: undefined,
 		)
 		// Reject incomplete or off-route predecessors.
 		const setupReceipts = [...modelAttempts.values()]
 		predecessorDecisions = predecessorResult.decisions
-		const setupReport = toInspectionModelCallReport({ attempts: setupReceipts, inspectionKind, inspectionModel })
+		const setupReport = toInspectionModelCallReport({
+			attempts: setupReceipts,
+			inspectionKind,
+			inspectionModel,
+			analyzer: proofAnalyzer(inspectionModel),
+		})
 		predecessorDecisionModels = setupReport.decisionModels
 		if (
 			predecessorResult.passEnding !== "finished" ||
@@ -124,6 +137,7 @@ async function preparePredecessor({
 		}
 		// Freeze the baseline data and start a new checkpoint for the changed tree.
 		previousRead = {
+			fixturePair,
 			findings: structuredClone(predecessorResult.inspectionFindings),
 			selectedPaths: pairedRead.decision.paths,
 			excerpts: pairedRead.decision.excerpts,
@@ -157,13 +171,14 @@ export async function evaluateFixture(fixtureRun: FixtureRun): Promise<FixtureRe
 			await recordEvalSpend({ ...modelAttempt, readMode }, pendingCents)
 			modelAttempts.set(modelAttempt.id, modelAttempt)
 		},
-		inspectionModel ? { inspectionKind, inspectionModel } : undefined,
+		inspectionModel ? { inspectionKind, inspectionModel, fixtureAnalyzer: proofAnalyzer(inspectionModel) } : undefined,
 	)
 	const modelReceipts = [...modelAttempts.values()]
 
 	// Verify which model served each request.
 	const { modelIds, otherModelCallCount, decisionModels } = toInspectionModelCallReport({
 		attempts: modelReceipts,
+		analyzer: proofAnalyzer(inspectionModel),
 		inspectionKind,
 		inspectionModel,
 	})
@@ -222,12 +237,20 @@ export async function evaluateFixture(fixtureRun: FixtureRun): Promise<FixtureRe
 		: 0
 
 	// Return the score alongside its usage and timing evidence.
-	const expectedAlias = toInspectionModelAliases(inspectionKind, inspectionModel)[
-		readMode === "full" ? "fullRead" : "incrementalRead"
-	]
-	const hasUnexpectedRole = modelReceipts.some(
-		(modelAttempt) =>
-			modelAttempt.role === "finder" && requestedInspectionAlias(modelAttempt, modelReceipts) !== expectedAlias,
+	const aliases = toInspectionModelAliases(inspectionKind, inspectionModel)
+	const expectedAlias = readMode === "full" ? aliases.fullRead : aliases.incrementalRead
+	const shared = !!findInspectionFindingsResult.usage.fileRoute
+	// Verify the expected route for both fresh reads and ordinary fallback sessions.
+	const hasUnexpectedRole = modelReceipts.some((attempt) => {
+		const requested = requestedInspectionAlias(attempt, modelReceipts)
+		if (attempt.role === "fileRead") {
+			return !shared || requested !== aliases.fullRead
+		}
+		return attempt.role === "finder" && requested !== (shared ? aliases.fullRead : expectedAlias)
+	})
+	// Require a successful discovery receipt on the actual path that produced the coverage.
+	const sawReader = modelReceipts.some(
+		(row) => row.status === "succeeded" && row.role === (shared ? "fileRead" : "finder"),
 	)
 	return {
 		readMode,
@@ -287,12 +310,7 @@ export async function evaluateFixture(fixtureRun: FixtureRun): Promise<FixtureRe
 		recheckDecisions: findInspectionFindingsResult.recheckDecisions,
 		passEnding: findInspectionFindingsResult.passEnding,
 		modelIds,
-		otherModelCallCount:
-			otherModelCallCount +
-			Number(
-				hasUnexpectedRole ||
-					!modelReceipts.some((modelAttempt) => modelAttempt.role === "finder" && modelAttempt.status === "succeeded"),
-			),
+		otherModelCallCount: otherModelCallCount + Number(hasUnexpectedRole || !sawReader),
 		costDollars: findInspectionFindingsResult.costDollars,
 		durationSeconds: Math.round((performance.now() - startedAt) / 1000),
 		usage: findInspectionFindingsResult.usage,

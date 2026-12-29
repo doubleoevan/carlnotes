@@ -38,6 +38,7 @@ export type InspectionFindingPass = {
 	readInspectionFindingCandidates?: (
 		snapshotFiles: Map<string, string>,
 		sourceRead: InspectionSourceRead,
+		allLeads?: boolean,
 	) => Promise<InspectionFindingCandidate[]>
 }
 
@@ -55,8 +56,8 @@ const FINDING_PASSES: Partial<Record<InspectionKind, InspectionFindingPass>> = {
 		findingsPromptName: "inspection-quality-findings",
 		taskPromptName: "inspection-quality-task",
 		subjectPromptName: "read-quality-subject",
-		readInspectionFindingCandidates: (snapshotFiles, sourceRead) =>
-			readQualityInspectionFindingCandidates(snapshotFiles, sourceRead),
+		readInspectionFindingCandidates: (snapshotFiles, sourceRead, allLeads) =>
+			readQualityInspectionFindingCandidates(snapshotFiles, sourceRead, allLeads),
 	},
 	security: {
 		findingsPromptName: "inspection-security-findings",
@@ -166,44 +167,13 @@ export async function buildInspectionFindingsPrompt(
 	inspectionKind: InspectionKind = "performance",
 	hasComponents = false,
 ): Promise<BuiltPrompt> {
-	// the kind's system prompt and the fragments it splices
-	const [
-		{ template: promptTemplate, name: promptName, registryPrompt },
-		inspectionHotPathBlock,
-		securityConductBlock,
-		performanceControlsBlock,
-		performanceSeverityBlock,
-		findingResponseBlock,
-	] = await Promise.all([
+	const [{ template: promptTemplate, name: promptName, registryPrompt }, rules] = await Promise.all([
 		fetchPromptTemplate(toFindingPass(inspectionKind).findingsPromptName),
-		loadPromptFragment("inspection-hot-path"),
-		loadSecurityConductBlock(inspectionKind),
-		loadPerformanceControlsBlock(inspectionKind),
-		inspectionKind === "performance" ? loadPromptFragment("inspection-performance-severity") : "",
-		inspectionKind === "performance" || inspectionKind === "security"
-			? loadPromptFragment("inspection-finding-response")
-			: "",
+		inspectionVerdictRules(inspectionKind, hasComponents),
 	])
 
 	// write it with the module paths fenced as data and the kind's checks named
-	const prompt = writePrompt(
-		promptTemplate,
-		{ modulePaths: modulePaths?.join("\n") || "none" },
-		{
-			inspectionHotPathBlock,
-			securityConductBlock,
-			performanceControlsBlock,
-			performanceSeverityBlock,
-			findingResponseBlock,
-			componentFindingsBlock:
-				hasComponents && inspectionKind === "performance"
-					? `\n${await loadPromptFragment("inspection-component-findings")}`
-					: "",
-			checks: listSnapshotFindingTypes(inspectionKind, hasComponents)
-				.map((findingType) => `${findingType} (${FINDING_TYPE_SUBJECTS[findingType]})`)
-				.join(", "),
-		},
-	)
+	const prompt = writePrompt(promptTemplate, { modulePaths: modulePaths?.join("\n") || "none" }, rules)
 	return { prompt, name: promptName, registryPrompt }
 }
 
@@ -287,7 +257,7 @@ function toScopeCandidate(
 	if (!("entry" in inspectionFindingCandidate)) {
 		return inspectionFindingCandidate
 	}
-	const { queryPath, queryLine, controlSites, ...scopeCandidate } = inspectionFindingCandidate
+	const { queryPath, queryLine, controlSites, querySites, ...scopeCandidate } = inspectionFindingCandidate
 	// Keep the same boundary for paths embedded in component observations.
 	if (queryPath && !allowedPaths.has(queryPath) && scopeCandidate.checkObservation?.includes(queryPath)) {
 		delete scopeCandidate.checkObservation
@@ -295,7 +265,54 @@ function toScopeCandidate(
 	return {
 		...scopeCandidate,
 		entry: allowedPaths.has(scopeCandidate.entry) ? scopeCandidate.entry : scopeCandidate.path,
+		...(querySites ? { querySites: querySites.filter((site) => allowedPaths.has(site.path)) } : {}),
 		...(controlSites ? visibleQueueControls(controlSites, allowedPaths) : {}),
 		...(queryPath && allowedPaths.has(queryPath) ? { queryPath, queryLine } : {}),
 	}
+}
+
+// Use one set of evidence thresholds for subject sessions and shared file judgments.
+export async function inspectionVerdictRules(inspectionKind: InspectionKind, hasComponents: boolean) {
+	// the kind's system prompt and the fragments it splices
+	const [
+		inspectionHotPathBlock,
+		securityConductBlock,
+		performanceControlsBlock,
+		performanceSeverityBlock,
+		findingResponseBlock,
+	] = await Promise.all([
+		loadPromptFragment("inspection-hot-path"),
+		loadSecurityConductBlock(inspectionKind),
+		loadPerformanceControlsBlock(inspectionKind),
+		inspectionKind === "performance" ? loadPromptFragment("inspection-performance-severity") : "",
+		inspectionKind === "performance" || inspectionKind === "security"
+			? loadPromptFragment("inspection-finding-response")
+			: "",
+	])
+
+	// Support published templates that still take the individual rule variables.
+	const variables = {
+		inspectionHotPathBlock,
+		securityConductBlock,
+		performanceControlsBlock,
+		performanceSeverityBlock,
+		findingResponseBlock,
+		componentFindingsBlock:
+			hasComponents && inspectionKind === "performance"
+				? `\n${await loadPromptFragment("inspection-component-findings")}`
+				: "",
+		checks: listSnapshotFindingTypes(inspectionKind, hasComponents)
+			.map((findingType) => `${findingType} (${FINDING_TYPE_SUBJECTS[findingType]})`)
+			.join(", "),
+	}
+	// Select the same verdicts for the subject and file prompts.
+	const fragment =
+		inspectionKind === "security"
+			? "inspection-security-verdicts"
+			: inspectionKind === "quality"
+				? "inspection-quality-verdicts"
+				: "inspection-performance-verdicts"
+	// Expand the fragment before inserting it into either parent.
+	const verdictBlock = await loadPromptFragment(fragment, variables)
+	return { ...variables, verdictBlock }
 }

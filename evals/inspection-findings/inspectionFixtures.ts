@@ -21,6 +21,7 @@ import {
 	createMemoryCheckpointStore,
 	type InspectionCheckpoint,
 } from "@carlnotes/pipeline/inspections/inspectionCheckpoint"
+import type { FixtureEvidence } from "@carlnotes/pipeline/inspections/inspectionFinderOptions"
 import { prepareInspectionGuidance } from "@carlnotes/pipeline/inspections/inspectionGuidance"
 import { toInspectionGaps } from "@carlnotes/pipeline/inspections/inspectionReportCoverage"
 import {
@@ -261,11 +262,15 @@ export function fixtureReadOutcome(
 export async function runFixtureInspectionFindingPass(
 	fixture: InspectionFixture,
 	previousRead?: {
+		fixturePair?: FixtureEvidence
 		findings: VerifiedInspectionFinding[]
 		selectedPaths: string[]
 		excerpts?: ReadonlyMap<string, string>
 		unchangedFiles: ReadonlySet<string>
 	},
+	frozenRead?: ReadonlyMap<string, import("@carlnotes/pipeline/inspections/inspectionFileNotes").InspectionFileNote>,
+	fixturePair?: FixtureEvidence,
+	observePass?: (pass: Readonly<InspectionCheckpoint["pass"]>) => void,
 ): Promise<FixtureInspectionFindingPass> {
 	// the pass at the labels' module paths, from a fresh checkpoint
 	const checkpointStore = createMemoryCheckpointStore()
@@ -274,7 +279,7 @@ export async function runFixtureInspectionFindingPass(
 		isPerformanceControlSubject(inspectionFinding.subject),
 	)
 	const coveredPathsBySubject = new Map<string, Set<string>>()
-	if (shouldVerifyPerformanceControls) {
+	if (shouldVerifyPerformanceControls || observePass) {
 		// collect covered paths before each subject resets them
 		const writeCheckpoint = checkpointStore.write
 		checkpointStore.write = async (checkpoint, dollars) => {
@@ -292,9 +297,14 @@ export async function runFixtureInspectionFindingPass(
 			}
 			// delegate to the original checkpoint writer
 			await writeCheckpoint(checkpoint, dollars)
+			// observe only saved steps so repeated tool turns count as one escalation
+			observePass?.(checkpoint.pass)
 		}
 	}
 	const inspectionOptions = {
+		useFileNotes: true,
+		fixturePair: previousRead?.fixturePair ?? fixturePair,
+		frozenRead,
 		scopedReads: true,
 		readMode: previousRead ? ("incremental" as const) : ("full" as const),
 		selectedPaths: previousRead?.selectedPaths,

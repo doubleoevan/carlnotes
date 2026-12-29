@@ -51,7 +51,7 @@ export function isFileFindingType(findingType: InspectionFindingType): boolean {
 }
 
 // the snapshot's workspace member folders, found once for each snapshot
-function readModuleMemberPaths(snapshotFiles: Map<string, string>): Set<string> {
+export function readModuleMemberPaths(snapshotFiles: Map<string, string>): Set<string> {
 	let members = modulePathsBySnapshot.get(snapshotFiles)
 	if (!members) {
 		members = new Set(
@@ -71,20 +71,27 @@ function namingGroupRefusal(
 	sites: CitedSite[],
 	memberFolders: Set<string>,
 	modulePath: string,
-): string | undefined {
+): Extract<InspectionFindingVerification, { status: "refused" }> | undefined {
 	// name every other path so a correction can keep the evidence for this module
 	const paths = new Set(sites.map(({ path }) => path))
 	const pathsOutsideModule = [...paths].filter((path) => toFileModulePath({ path, memberFolders }) !== modulePath)
 	if (pathsOutsideModule.length) {
-		return `Cited paths outside module ${modulePath}: ${pathsOutsideModule.join(", ")}`
+		return { status: "refused", reason: `Cited paths outside module ${modulePath}: ${pathsOutsideModule.join(", ")}` }
 	}
 	if (!kind) {
-		return "Missing namingEvidence. Specify ordinary, brokenWrittenRule, contradiction or unexplained."
+		return {
+			status: "refused",
+			reason: "Missing namingEvidence. Specify ordinary, brokenWrittenRule, contradiction or unexplained.",
+		}
 	}
 	// count only verified sites in this module
 	const requiredSiteCount = { ordinary: 3, brokenWrittenRule: 2, contradiction: 1, unexplained: 1 }[kind]
 	if (sites.length < requiredSiteCount) {
-		return `${kind} requires ${requiredSiteCount} distinct cited lines in module ${modulePath}. Found ${sites.length}, missing ${requiredSiteCount - sites.length}.`
+		return {
+			status: "refused",
+			requiredNamingSites: requiredSiteCount,
+			reason: `${kind} requires ${requiredSiteCount} distinct cited lines in module ${modulePath}. Found ${sites.length}, missing ${requiredSiteCount - sites.length}.`,
+		}
 	}
 }
 
@@ -169,9 +176,9 @@ export function verifyQualityInspectionFinding(
 	const isNamingAndCommentsGroup = subject === "namingAndComments"
 	const modulePath = toFileModulePath({ path: filePath, memberFolders })
 	if (isNamingAndCommentsGroup) {
-		const reason = namingGroupRefusal(namingEvidenceKind, allCitedSites, memberFolders, modulePath)
-		if (reason) {
-			return { status: "refused", reason }
+		const refusal = namingGroupRefusal(namingEvidenceKind, allCitedSites, memberFolders, modulePath)
+		if (refusal) {
+			return refusal
 		}
 	}
 

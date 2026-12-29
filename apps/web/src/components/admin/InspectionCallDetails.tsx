@@ -15,6 +15,8 @@ type InspectionCallDetailsProps = { week: AdminInspectionWeekRow; inspectionId: 
 const inspectionCallRoleLabels: Record<InspectionModelAttempt["role"], string> = {
 	architecture: "Architecture",
 	finder: "Finder",
+	fileRead: "File read",
+	analysis: "Analysis",
 	recheck: "Recheck",
 	fieldNotes: "Field notes",
 	findingTitles: "Finding titles",

@@ -214,7 +214,15 @@ export type TopicFrequency = Frequency | ScheduledInspectionFrequency
 export const inspectionModels = ["anthropicStandard", "anthropicPremium", "openaiPremium", "openaiStandard"] as const
 export type ReleasedInspectionModel = (typeof inspectionModels)[number]
 // Keep fixture bindings out of the API, saved choices and implicit defaults until they qualify.
-export const inspectionEvalModels = [...inspectionModels, "gemini4Carbon", "grok4_7", "grok4_6", "glm5_3"] as const
+export const inspectionEvalModels = [
+	...inspectionModels,
+	"sonnet5_6",
+	"haiku5_5",
+	"gemini4Carbon",
+	"grok4_7",
+	"grok4_6",
+	"glm5_3",
+] as const
 export type InspectionModel = (typeof inspectionEvalModels)[number]
 export const DEFAULT_INSPECTION_MODEL = "anthropicStandard" as const
 

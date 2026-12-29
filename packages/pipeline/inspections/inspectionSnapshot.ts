@@ -95,13 +95,13 @@ export async function readArchivedInspectionFiles(
 }
 
 // the snapshot's object key
-function toSnapshotKey({
+export function toSnapshotKey({
 	topicId,
 	repository,
 	commitSha,
 	modulePaths,
 	inspectionKind,
-}: InspectionSnapshotOptions): string {
+}: Omit<InspectionSnapshotOptions, "reader">): string {
 	return toInspectionSnapshotKey({
 		githubRepositoryId: repository.githubRepositoryId,
 		repositoryVisibility: repository.visibility,

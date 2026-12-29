@@ -3,6 +3,7 @@ import type { InspectionKind } from "@carlnotes/contracts/enums"
 import type { InspectionPauseReason } from "@carlnotes/contracts/inspections"
 import { toTopicPath } from "@carlnotes/contracts/seo"
 import { type DbTransaction, db } from "@carlnotes/db"
+import { retireFileNotes } from "@carlnotes/db/inspectionFileNotes"
 import { toInspectionSnapshotKeyPrefix, toInspectionTopicSnapshotKeyPrefix } from "@carlnotes/db/inspectionObjectKeys"
 import { githubRepositoryGrants, inspectionRepositories } from "@carlnotes/db/schema/inspections"
 import { topics } from "@carlnotes/db/schema/topics"
@@ -247,7 +248,13 @@ async function deleteRepositorySnapshots(githubRepositoryId: number, privateTopi
 	const snapshotKeyPrefix = privateTopicId
 		? toInspectionTopicSnapshotKeyPrefix(githubRepositoryId, privateTopicId)
 		: toInspectionSnapshotKeyPrefix(githubRepositoryId)
+	// Revoke a private Topic even when its object listing is empty.
+	if (privateTopicId) {
+		await retireFileNotes(db, { topicId: privateTopicId })
+	}
+	// Unlink every affected snapshot before deletion.
 	const snapshotKeys = await listStoredObjectKeys(snapshotKeyPrefix)
+	await retireFileNotes(db, { keys: snapshotKeys })
 	await recordPendingObjectDeletions({ handle: db, objectKeys: snapshotKeys })
 	await deleteStoredObjects(snapshotKeys)
 }

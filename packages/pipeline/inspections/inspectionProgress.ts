@@ -1,6 +1,7 @@
 import { INSPECTION_RECORDING_RESERVATION_CENTS, type InspectionGap } from "@carlnotes/contracts/inspections"
 import { toInspectionWorkflowId } from "@carlnotes/contracts/inspectionWork"
 import { db } from "@carlnotes/db"
+import { publishFileNotes } from "@carlnotes/db/inspectionFileNotes"
 import { settleInspectionAttempt } from "@carlnotes/db/inspectionModelCalls"
 import { inspectionReportedFindings, inspectionSteps, inspections } from "@carlnotes/db/schema/inspections"
 import { pendingStepReceipt, unsettledInspectionDollars } from "@carlnotes/models/inspectionModelCalls"
@@ -163,6 +164,8 @@ export function prepareInspectionProgressCommit({
 		topicId,
 		charge: { inspectionId, ownerId, reservedCents },
 	} = options
+	const writes = checkpoint.pass.fileNoteWrites ?? []
+	delete checkpoint.pass.fileNoteWrites
 	const receipt = pendingStepReceipt()
 	const debitDollars = receipt ? (receipt.costDollars ?? dollars) : unsettledInspectionDollars(dollars)
 	const revision = previousRevision + 1
@@ -209,6 +212,7 @@ export function prepareInspectionProgressCommit({
 			})
 			// Advance the cursor in the same transaction as the receipt.
 			await progressCursor.saveScope(transaction)
+			await publishFileNotes(transaction, writes)
 			await transaction
 				.insert(inspectionSteps)
 				.values({ inspectionId, topicId, stepKey: "cursor", revision, payload: progressCursor.payload })

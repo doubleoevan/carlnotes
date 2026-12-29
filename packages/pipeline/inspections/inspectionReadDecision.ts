@@ -6,6 +6,7 @@ import type {
 } from "./inspectionRepositoryMap"
 
 type InspectionReadBaseline = {
+	fileNoteVersion?: number
 	selection: string
 	rules: string
 	alias: string
@@ -15,6 +16,7 @@ type InspectionReadBaseline = {
 type InspectionReadInput = {
 	// compare current and previous inputs
 	previous?: InspectionReadBaseline
+	previousAlias?: string
 	policyAdditions?: ReadonlySet<string>
 	unreadPaths?: ReadonlySet<string>
 	current: InspectionRepositoryMap
@@ -192,6 +194,7 @@ export function decideInspectionRead(readInput: InspectionReadInput): Inspection
 		throw new Error("Empty inspection selection")
 	}
 	// compare sizes and select the read scope
+	// Exclude paths still present outside the selection through unreadPaths. Preserve actual deletions.
 	const prior: StoredInspectionMap = previous?.map ?? { ...current, files: [] }
 	const totalBytes = Math.max(size(prior), bytes)
 	const change = changedPaths({
@@ -250,7 +253,7 @@ function readReasons(
 		reasons.push("owner")
 	}
 	// detect changes to the selection or rules
-	if (previous && (previous.selection !== selection || previous.rules !== rules)) {
+	if (previous && ((previous.selection !== selection && !previous.fileNoteVersion) || previous.rules !== rules)) {
 		reasons.push("selection")
 	}
 	// reject an unusable baseline
@@ -258,7 +261,8 @@ function readReasons(
 		reasons.push("baseline")
 	}
 	// check the model and baseline age
-	if (previous && alias !== previous.alias) {
+	const previousAlias = previous?.alias ?? readInput.previousAlias
+	if (previousAlias && alias !== previousAlias) {
 		reasons.push("model")
 	}
 	if (previous && now.getTime() - Date.parse(previous.lastFullAt) >= 90 * 86400000) {

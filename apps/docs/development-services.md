@@ -101,7 +101,11 @@ With `DEFAULT_INSPECTION_MODEL` unset, new Performance, Quality and Tech Stack T
 A Topic can choose Fable 5.2 (`anthropicPremium`), GPT-6.2 Astra (`openaiPremium`) or GPT-6.2 Sol (`openaiStandard`).
 These four values are also the only server overrides. Security always starts on Opus 5.6.
 The default writes platform podcast outlines and chapters even when a Topic chooses a different reader.
-Fable handles guidance and rechecks outside Security. Customer connections use their own verified models.
+Platform Opus 5.6 reuses verified file notes across Inspection kinds and handles analysis, guidance and rechecks.
+A Topic with an existing baseline keeps its ordinary incremental reads until its next full Inspection starts using notes.
+Other platform models use the ordinary finder with Fable guidance and rechecks outside Security.
+Customer connections use their own verified models. To disable shared reads for new Inspections,
+return `[]` from `qualifiedReaders()` in `packages/server/inspectionSettings.ts` and deploy.
 For isolated candidate routes and provider settings see the [fixture guide](../../evals/README.md#inspection-reader-qualification).
 
 The api and the worker read the setting, so restart both after changing it. `litellm-config.yaml` maps the

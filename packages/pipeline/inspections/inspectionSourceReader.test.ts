@@ -39,7 +39,15 @@ test("the reader child streams the snapshot to the binary and returns its read",
 		metrics: readerMetrics,
 	})
 	const directRead = readTestSource(snapshotFiles, "quality")
-	expect({ ...sourceRead, peakResidentBytes: 0 }).toEqual({ ...directRead, peakResidentBytes: 0 })
+	expect(sourceRead.localHints).toContainEqual([
+		"security",
+		{ checkName: "dynamicCode", line: 4, path: "a.ts", subject: "injection" },
+	])
+	expect({ ...sourceRead, localHints: directRead.localHints, peakResidentBytes: 0 }).toEqual({
+		...directRead,
+		localHints: directRead.localHints,
+		peakResidentBytes: 0,
+	})
 	expect(sourceRead.packageCallSites).toMatchObject([{ packageName: "hono", filePath: "a.ts", line: 3 }])
 	expect(readerMetrics).toMatchObject({ filesParsed: 3, filesReused: 0, filesFailedToParse: 0, importsResolved: 1 })
 

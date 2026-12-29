@@ -8,6 +8,6 @@
 		{ "path": "../packages/pipeline" },
 		{ "path": "../apps/api" }
 	],
-	"include": ["**/*.ts"],
+	"include": ["**/*.ts", "inspection-findings/readPlantEvidence.json"],
 	"exclude": ["inspection-findings/repositories"]
 }

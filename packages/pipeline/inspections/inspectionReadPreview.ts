@@ -20,9 +20,10 @@ import {
 } from "../stageTimeouts"
 import { ReadPreviewWaitEndedError, runInspectionReadPreviewWorkflow } from "../temporalClient"
 import { splitDesignerFiles } from "./dotnetTreeRules"
+import { estimateFileNotes } from "./estimateFileNotes"
 import { collectInspectionFindingCandidates } from "./inspectionCandidates"
 import { toFindingPass } from "./inspectionFindingPrompts"
-import { planInspectionRead } from "./inspectionReadEvidence"
+import { planInspectionRead, shouldUseFileNotes } from "./inspectionReadEvidence"
 import { limitInspectionMap } from "./inspectionRepositoryMap"
 import { inspectionPolicyKey, inspectionSubjectPaths, selectInspectionSnapshotFiles } from "./inspectionScopes"
 import { readInspectionSnapshot, toModulePathsHash } from "./inspectionSnapshot"
@@ -310,6 +311,13 @@ async function estimateInspectionRead(
 		...readerOptions,
 	})
 	const { mode, changedBytes, totalBytes, reasons, paths } = plan.decision
+	// Keep today's estimate for subject sessions and price only qualified note reuse.
+	const offerFullInspection = includeFullInspection && !ownerFull && userId === ownerId
+	const needsFullEstimate = ownerFull || offerFullInspection || mode === "full"
+	const useNotes = shouldUseFileNotes(plan, mode)
+	const estimateNotes = shouldUseFileNotes(plan, needsFullEstimate ? "full" : mode)
+		? await estimateFileNotes({ topicId, ownerId, repository, inspectionKind, inspectionModel }, plan, snapshotFiles)
+		: undefined
 	// Project the same evidence used by the finder. Without scanner data, the estimate covers the full fallback.
 	const estimateReadCostCents = async (
 		readMode: "full" | "incremental",
@@ -350,14 +358,13 @@ async function estimateInspectionRead(
 			defaultInspectionModel: defaultInspectionModel(),
 		})
 	// The estimate covers every included file. Rechecks keep their own reservation even when the changed set is empty.
-	const offerFullInspection = includeFullInspection && !ownerFull && userId === ownerId
 	const fullEstimateCents =
-		inspectionKind === "upgrades" || mode === "full" || ownerFull || offerFullInspection
+		(!useNotes && inspectionKind === "upgrades") || (!estimateNotes && needsFullEstimate)
 			? ((await estimateReadCostCents("full", totalBytes, snapshotFiles)) ?? toTopicDefaultEstimateCents(totalBytes))
 			: null
 	// Estimate the incremental selection with the same excerpts and rulebook as the finder.
 	const includedFiles =
-		!ownerFull && mode === "incremental" && inspectionKind !== "upgrades"
+		!useNotes && !ownerFull && mode === "incremental" && inspectionKind !== "upgrades"
 			? selectInspectionSnapshotFiles(snapshotFiles, paths, inspectionKind, plan.decision.excerpts)
 			: undefined
 	// Estimate only the source visible in this selection.
@@ -372,9 +379,12 @@ async function estimateInspectionRead(
 		const readMode = forceFull ? "full" : mode
 		// estimate the selected read mode
 		const estimateCents =
-			(inspectionKind === "upgrades" || readMode === "full") && fullEstimateCents !== null
-				? fullEstimateCents
-				: (incrementalEstimateCents ?? toTopicDefaultEstimateCents(includedBytes))
+			estimateNotes && shouldUseFileNotes(plan, readMode)
+				? estimateNotes(readMode === "full")
+				: (inspectionKind === "upgrades" || readMode === "full") && fullEstimateCents !== null
+					? fullEstimateCents
+					: (incrementalEstimateCents ?? toTopicDefaultEstimateCents(includedBytes))
+		// Preserve the recording reserve for customer keys.
 		const reservedCents = toInspectionReservationCents(inspectionKind, estimateCents, readMode)
 		const platformHoldCents =
 			plan.inspectionPayer === "customer" ? INSPECTION_RECORDING_RESERVATION_CENTS : reservedCents

@@ -345,6 +345,8 @@ environment or `bun run encryption:rotate:prd` in production.
 
 Every feature change updates [telemetry coverage](apps/docs/telemetry-coverage.md) with its PostHog events, error handling, traces, logs and measurements. Test each action on every supported client and its server outcome.
 
+Inspection file notes live in `packages/db/inspectionFileNotes.ts`. The pipeline runs `discoverInspectionFiles.ts` and `inspectFileLeads.ts` under `packages/pipeline/inspections/`. The read suite and comparison are `evals/inspection-findings/fileReadEval.ts` and `analyzerComparison.ts`.
+
 ## Skill Topics
 
 Skill Topics use packages/pipeline/packageSkills for public evidence, extraction and publication. The worker image runs apps/worker/publishSkills.ts as the separate skills-publish job. The manual suite lives in evals/package-skills. Its skillTrialWriter.ts records bounded reads and repairs. Its gradeRegistryGuides.ts scores registry guide pairs after verification. Only the external repository runs examples.

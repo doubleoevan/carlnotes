@@ -1,8 +1,17 @@
 // Fold cross-subject reports only after verification. A finding's title, type and fingerprint can differ by subject.
 import { inspectionFindingImpacts, inspectionFindingSeverities } from "@carlnotes/contracts/inspectionFindings"
+import { forwardingOwners } from "./forwardingOwners"
 import { findingDecision, type InspectionDecision } from "./inspectionDecisions"
 import type { CitedSite } from "./inspectionFindingReports"
 import { mechanismDifference } from "./inspectionMechanisms"
+import {
+	combinedLimitFix,
+	hasSharedLimit,
+	registeredQueueName,
+	repairPriority,
+	sameInspectionRepair,
+	separateRepairSites,
+} from "./inspectionRepairs"
 import type { VerifiedInspectionFinding } from "./verifyInspectionFinding"
 
 function citedLines(inspectionFinding: VerifiedInspectionFinding): CitedSite[] {
@@ -43,8 +52,13 @@ function withRelatedSubject(
 	subjects.delete(primary.subject)
 	return {
 		...primary,
+		...(hasSharedLimit(primary, related) ? { fix: combinedLimitFix(primary, related) } : {}),
 		mergedFingerprints: [
-			...new Set([...(primary.mergedFingerprints ?? []), related.fingerprint, ...(related.mergedFingerprints ?? [])]),
+			...new Set([
+				...(primary.mergedFingerprints ?? []),
+				related.fingerprint,
+				...(related.mergedFingerprints ?? []),
+			]).difference(new Set([primary.fingerprint])),
 		],
 		affectedSites: sites.length,
 		affectedModules: Math.max(primary.affectedModules ?? 1, related.affectedModules ?? 1),
@@ -97,15 +111,58 @@ function comparisonDecision(
 	}
 }
 
+function compareOwners(
+	first: VerifiedInspectionFinding,
+	second: VerifiedInspectionFinding,
+	queues: ReadonlyMap<VerifiedInspectionFinding, string | undefined>,
+): number {
+	if (first.findingType === "duplicateLogic" && second.findingType === "duplicateLogic") {
+		return first.filePath.localeCompare(second.filePath) || first.focusLine - second.focusLine
+	}
+	// Keep the operation as the primary location when its effects are reported separately.
+	return (
+		repairPriority(first, queues.get(first)) - repairPriority(second, queues.get(second)) ||
+		compareInspectionFindingStrength(first, second)
+	)
+}
+
+function repairDifference(
+	compareRepairs: boolean,
+	original: VerifiedInspectionFinding,
+	primary: VerifiedInspectionFinding,
+	report: VerifiedInspectionFinding,
+	shared: number,
+	queue?: string,
+	forwarded = false,
+): string | undefined {
+	// Compare original sites before any cross-subject references were attached.
+	if (forwarded || (compareRepairs && sameInspectionRepair(original, report, shared, queue))) {
+		return
+	}
+	// Similar wording about scale cannot establish that paging also bounds concurrent dispatch.
+	if (
+		compareRepairs &&
+		[original.findingType, report.findingType].includes("unboundedFanOut") &&
+		[original.findingType, report.findingType].includes("unboundedQuery")
+	) {
+		return "The page and concurrency limits require independent changes."
+	}
+	// Preserve the existing checks for other combinations.
+	return separationReason(primary, report, shared)
+}
+
 /** Merges reports using only their original observations. Added citations never join a third issue. */
 export function mergeInspectionEvidence(
 	reports: VerifiedInspectionFinding[],
 	decisions?: InspectionDecision[],
+	compareRepairs = false,
+	snapshot?: ReadonlyMap<string, string>,
 ): VerifiedInspectionFinding[] {
 	// group the original evidence by file and line
 	const evidenceBySite = new Map<string, Evidence[]>()
 	const keptInspectionFindings = new Map<VerifiedInspectionFinding, VerifiedInspectionFinding>()
-	for (const report of reports.toSorted(compareInspectionFindingStrength)) {
+	const { originals, sorted, queues, owners } = orderReports(reports, compareRepairs, snapshot)
+	for (const report of sorted) {
 		const evidence = originalEvidence(report)
 		const keys = evidence.verifiedSiteKeys.union(evidence.mentionedSiteKeys)
 		const overlappingEvidence = new Set([...keys].flatMap((key) => evidenceBySite.get(key) ?? []))
@@ -118,7 +175,15 @@ export function mergeInspectionEvidence(
 			}
 			// explain only verified overlaps
 			const primary = keptInspectionFindings.get(candidate.report) ?? candidate.report
-			const reason = separationReason(primary, report, sharedSiteCount)
+			const reason = repairDifference(
+				compareRepairs,
+				candidate.report,
+				primary,
+				report,
+				sharedSiteCount,
+				queues.get(candidate.report),
+				owners.get(report) === candidate.report,
+			)
 			decisions?.push(comparisonDecision(candidate.report, report, reason))
 			if (!reason) {
 				matchingInspectionFinding = candidate.report
@@ -137,9 +202,31 @@ export function mergeInspectionEvidence(
 			evidenceBySite.getOrInsertComputed(key, () => []).push(evidence)
 		}
 	}
-	return reports.flatMap((report) => keptInspectionFindings.get(report) ?? [])
+	return originals.flatMap((report) => keptInspectionFindings.get(report) ?? [])
 }
 
+function orderReports(
+	reports: VerifiedInspectionFinding[],
+	compareRepairs: boolean,
+	snapshot?: ReadonlyMap<string, string>,
+): {
+	originals: VerifiedInspectionFinding[]
+	sorted: VerifiedInspectionFinding[]
+	queues: Map<VerifiedInspectionFinding, string | undefined>
+	owners: Map<VerifiedInspectionFinding, VerifiedInspectionFinding>
+} {
+	const originals = compareRepairs ? separateRepairSites(reports) : reports
+	const queues = new Map(originals.map((row) => [row, compareRepairs ? registeredQueueName(row, snapshot) : undefined]))
+	// Visit an operation before reports from callers that delegate to it.
+	const owners = forwardingOwners(originals, compareRepairs ? snapshot : undefined)
+	const sorted = originals.toSorted(
+		compareRepairs
+			? (first, second) =>
+					Number(owners.has(first)) - Number(owners.has(second)) || compareOwners(first, second, queues)
+			: compareInspectionFindingStrength,
+	)
+	return { originals, sorted, queues, owners }
+}
 // preserve distinct reports within one subject, including subjects already represented by a merge
 function separationReason(
 	primary: VerifiedInspectionFinding,

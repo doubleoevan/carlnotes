@@ -1,4 +1,5 @@
 import type { InspectionModelAttempt } from "@carlnotes/contracts/inspectionModelCalls"
+import { isFindingPassRole } from "@carlnotes/contracts/inspectionModelCalls"
 import { and, eq, ne, sql } from "drizzle-orm"
 import { type DbHandle, type DbTransaction, db } from "./index"
 import { InspectionLimitError, inspectionLineage, reserveInspectionModelAttempt } from "./inspectionDispatchLimits"
@@ -78,7 +79,7 @@ export async function settleInspectionAttempt(
 	}
 	// Release the original hold exactly once, including duplicate invoices and late settlement.
 	const settleFinderHold = async (costDollars: number): Promise<void> => {
-		if (storedModelAttempt.recorded.role !== "finder") {
+		if (!isFindingPassRole(storedModelAttempt.recorded.role)) {
 			return
 		}
 		await transaction
@@ -168,7 +169,7 @@ async function creditInspectionUsage(
 			.update(podcastEpisodes)
 			.set({ cost: sql`${podcastEpisodes.cost}+${cost}` })
 			.where(and(eq(podcastEpisodes.id, podcastEpisodeId), eq(podcastEpisodes.inspectionId, inspectionId)))
-	} else if (role === "finder" || logicalCallId.startsWith("result:")) {
+	} else if (isFindingPassRole(role) || logicalCallId.startsWith("result:")) {
 		// charge the Inspection for the work outside recording
 		await transaction
 			.update(inspections)

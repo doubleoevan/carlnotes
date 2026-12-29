@@ -164,14 +164,14 @@ test.each(languagePlans)(
 	async (planName) => {
 		captureOutput()
 		const releaseRunPaths = await createReleaseRunPaths()
-		const suiteStub = createSuiteStub(releaseRunPaths.spendRecordPath, 60)
+		const suiteStub = createSuiteStub(releaseRunPaths.spendRecordPath, 100)
 		// Fail the unpaid check of the planted candidates, and keep the name of each plan that the check receives.
 		const checkedPlanNames: ReleasePlanName[] = []
 		const checkCandidates = async (planName: ReleasePlanName): Promise<void> => {
 			checkedPlanNames.push(planName)
 			throw new Error("The fixture lost a candidate")
 		}
-		const releaseRun = runStubRelease({ releaseRunPaths, limitSetting: "60", suiteStub, planName, checkCandidates })
+		const releaseRun = runStubRelease({ releaseRunPaths, limitSetting: "100", suiteStub, planName, checkCandidates })
 		await expect(releaseRun).rejects.toThrow("The fixture lost a candidate")
 		// Check the plan once, then read no suite, take no charge and save no checkpoint.
 		expect(checkedPlanNames).toEqual([planName])
@@ -269,8 +269,8 @@ test("a rehearsal prints every plan with its estimates and makes no paid call", 
 	const fetchSpy = refuseRequests()
 	const printedOutput = captureOutput()
 	const releaseRunPaths = await createReleaseRunPaths()
-	const suiteStub = createSuiteStub(releaseRunPaths.spendRecordPath, 60)
-	expect(await runStubRelease({ releaseRunPaths, limitSetting: "60", suiteStub, isPlanOnly: true })).toBe(0)
+	const suiteStub = createSuiteStub(releaseRunPaths.spendRecordPath, 100)
+	expect(await runStubRelease({ releaseRunPaths, limitSetting: "100", suiteStub, isPlanOnly: true })).toBe(0)
 	// Print the Python plan's 21 suites and the 24 of each other plan, each plan with its total.
 	const [pythonPlan, ...printedLanguagePlans] = printedOutput.loggedTables as ReleaseSuite[][]
 	expect(printedOutput.loggedLines.slice(0, 14)).toEqual([

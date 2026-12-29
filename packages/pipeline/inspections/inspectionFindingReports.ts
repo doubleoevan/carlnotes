@@ -55,7 +55,8 @@ const performanceFindingReport = inspectionFindingReport.extend({
 // one line of the snapshot that a report cites
 const citedSite = z.object({ path: z.string().min(1), line: z.number().int().positive() })
 
-export const relatedSitesSchema = z.array(citedSite).max(500)
+export const MAX_CITED_SITES = 500
+export const relatedSitesSchema = z.array(citedSite).max(MAX_CITED_SITES)
 
 // a Quality report, with its other affected sites and the evidence of its responsibilities and its names
 const qualityFindingReport = inspectionFindingReport.extend({

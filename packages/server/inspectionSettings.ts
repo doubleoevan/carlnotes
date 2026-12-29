@@ -81,3 +81,30 @@ export function inspectionFaultRates(environment: Record<string, string | undefi
 	}
 	return rates
 }
+
+// Publish these lists only with current, reviewed new-flow receipts.
+function qualifiedAnalyzers(): readonly ReleasedInspectionModel[] {
+	return ["anthropicStandard"]
+}
+function qualifiedReaders(): readonly ReleasedInspectionModel[] {
+	return ["anthropicStandard"]
+}
+
+/** Set script pricing from the configured default, bypassing ordinary overrides for Security. */
+export function inspectionScriptModel(
+	kind: import("@carlnotes/contracts/enums").InspectionKind,
+): ReleasedInspectionModel {
+	return kind === "security" ? "anthropicStandard" : defaultInspectionModel()
+}
+
+// Restrict file reuse to a verified pair. Customer deployments qualify independently of a platform alias.
+export function canShareInspectionReads(
+	model: import("@carlnotes/contracts/enums").InspectionModel,
+	payer: "platform" | "customer",
+) {
+	return (
+		payer === "platform" &&
+		qualifiedReaders().some((reader) => reader === model) &&
+		qualifiedAnalyzers().some((analyzer) => analyzer === model)
+	)
+}

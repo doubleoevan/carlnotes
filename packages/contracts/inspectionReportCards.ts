@@ -154,7 +154,8 @@ export function toInspectionCoverageGroups(
 		return coverageGroups
 	}
 	// Resolve known area names before attaching counts.
-	const coverageItems: string[] = []
+	const unresolved = usage?.unresolvedLeads ?? 0
+	const coverageItems = toLeadGap(unresolved)
 	for (const subject of unfinishedSubjects) {
 		if (!Object.hasOwn(INSPECTION_SUBJECT_NAMES, subject)) {
 			continue
@@ -249,4 +250,8 @@ export function toInspectionCoverageSummary(
 			...(gap.reason === "subject" ? (gap.items ?? []) : []),
 		]),
 	)
+}
+
+function toLeadGap(unresolved: number): string[] {
+	return unresolved ? [`${unresolved} ${unresolved === 1 ? "lead" : "leads"} due for another check`] : []
 }

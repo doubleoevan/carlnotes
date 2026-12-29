@@ -7,6 +7,7 @@ import * as models from "@carlnotes/models/models"
 import { toFinishStreamPart, toStepsModel, toTextStreamParts } from "../chat/chatModelTestFixtures"
 import { streamChatReply } from "../chat/index"
 import * as writePodcastEpisodeScript from "../podcast/writePodcastEpisodeScript"
+import { sendFileRequests } from "./fileNoteRequestTestFixtures"
 import { findInspectionFindings } from "./findInspectionFindings"
 import { ARCHITECTURE_TEXT, hasReadFile, toReadFileTurn, toToolTurn } from "./findInspectionFindingsTestFixtures"
 import { createMemoryCheckpointStore, toFreshInspectionFindingPass } from "./inspectionCheckpoint"
@@ -388,6 +389,8 @@ async function sendChatRequests(
 
 // each source file that sends a model text about a finding, and the step that sends it
 const PLACEHOLDER_SENDERS_BY_FILE: Record<string, () => Promise<string[]>> = {
+	"inspections/readFileBatch.ts": () => sendFileRequests("read", NUGET_FILES.get("nuget.config") ?? ""),
+	"inspections/analyzeInspectionLeads.ts": () => sendFileRequests("analysis", NUGET_FILES.get("nuget.config") ?? ""),
 	"inspections/inspectionFindingTurn.ts": sendFinderRequests,
 	"inspections/readInspectionArchitecture.ts": sendArchitectureRequests,
 	"inspections/judgeInspectionGuidance.ts": sendGuidanceRequests,

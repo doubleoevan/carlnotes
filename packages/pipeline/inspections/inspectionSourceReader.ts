@@ -202,6 +202,7 @@ async function readBatchStream(
 			}
 		}
 		const readerRequest = toSourceReaderRequest({
+			hintKinds: ["performance", "quality", "security", "upgrades"],
 			inspectionKind,
 			paths: [...selectedFiles.keys(), ...designerFiles.keys()],
 			declarationPaths: [...declarationFiles.keys()],
@@ -393,6 +394,7 @@ function toBatchResult({
 		...readerResult,
 		files: files.filter(isBatchPath),
 		unreadPaths: unreadPaths.filter(isBatchPath),
+		localHints: readerResult.localHints?.filter(([, hint]) => isBatchPath(hint)),
 		candidates: readerResult.candidates
 			.filter(isBatchPath)
 			.map(({ queryPath, queryLine, ...candidate }) =>

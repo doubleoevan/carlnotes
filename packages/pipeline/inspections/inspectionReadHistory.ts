@@ -21,6 +21,8 @@ import type { InspectionArchitecture } from "./readInspectionArchitecture"
 import { RUBY_PATH_PATTERN } from "./rubyFilePaths"
 
 export type InspectionReadEvidence = {
+	fileNoteVersion?: number
+	leadDecisions?: import("./inspectionLeads").LeadDecisions
 	// the languages that the read's reader parsed as syntax, including a language with no file in the snapshot.
 	// evidence stored before the list has none
 	syntaxLanguages?: string[]
@@ -56,6 +58,7 @@ type InspectionModuleNote = {
 
 // the read of the pinned source and what the Inspection does with the read
 export type InspectionReadPlan = InspectionSourceRead & {
+	canUseFileNotes?: boolean
 	rules?: string
 	rejectedPaths?: ReadonlySet<string>
 	inspectionPayer: "platform" | "customer"
@@ -344,7 +347,11 @@ function isStoredMapFile(mapFile: unknown): boolean {
 export async function stageInspectionEvidence(
 	pinnedInspection: PinnedInspectionRow,
 	readPlan: InspectionReadPlan,
-	{ architecture, usage }: Pick<InspectionFindingsResult, "architecture"> & { usage?: { policyKey?: string } },
+	{
+		architecture,
+		usage,
+		leadDecisions,
+	}: Pick<InspectionFindingsResult, "architecture" | "leadDecisions"> & { usage?: { policyKey?: string } },
 ): Promise<void> {
 	const {
 		map: repositoryMap,
@@ -363,6 +370,8 @@ export async function stageInspectionEvidence(
 	const currentPolicy = inspectionPolicyKey(pinnedInspection.inspectionKind)
 	const policyKey = usage?.policyKey ?? currentPolicy
 	const evidence: InspectionReadEvidence = {
+		fileNoteVersion: leadDecisions || (usage && "writtenNotes" in usage) ? 1 : undefined,
+		leadDecisions,
 		syntaxLanguages: policyKey === currentPolicy ? [...SYNTAX_LANGUAGES] : BASE_SYNTAX_LANGUAGES,
 		commitSha: pinnedInspection.commitSha,
 		scopeVersion: INSPECTION_SCOPE_VERSION,

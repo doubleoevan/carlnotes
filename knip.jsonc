@@ -77,6 +77,10 @@
 				"evals/topic-chat/topicChatEval.ts",
 				"evals/topic-matching/topicMatchingEval.ts",
 				"evals/topic-chat-tools/topicChatToolsEval.ts",
+				// Run the isolated discovery matrix before analyzer comparison.
+				"evals/inspection-findings/fileReadEval.ts",
+				// Run the frozen analyzer comparison from the command line.
+				"evals/inspection-findings/analyzerComparison.ts",
 				"evals/inspection-findings/pairedReadsEval.ts",
 				// Run locally against authored fixtures before the paid Security suite.
 				"evals/inspection-findings/proofOffline.ts",

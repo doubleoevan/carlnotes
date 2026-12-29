@@ -1751,6 +1751,13 @@
       "when": 1798569703564,
       "tag": "0249_skill_coverage_assignment",
       "breakpoints": true
+    },
+    {
+      "idx": 250,
+      "version": "7",
+      "when": 1798584904438,
+      "tag": "0250_shared_inspection_reads",
+      "breakpoints": true
     }
   ]
 }

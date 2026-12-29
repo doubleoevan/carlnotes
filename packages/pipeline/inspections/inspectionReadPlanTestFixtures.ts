@@ -5,9 +5,11 @@ import { spyOn } from "bun:test"
 import { DEFAULT_INSPECTION_MODEL } from "@carlnotes/contracts/enums"
 import { SYNTAX_LANGUAGES } from "@carlnotes/contracts/sourceReader"
 import { type SentQuery, stubConnectionPool, toSelectionRow, toTableUpdates } from "@carlnotes/db/connectionPoolStub"
+import * as savedNotes from "@carlnotes/db/inspectionFileNotes"
 import { authorizedRepositoryColumns } from "@carlnotes/db/inspectionMetadata"
 import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
 import * as aliases from "@carlnotes/models/inspectionModelAliases"
+import * as prices from "@carlnotes/models/litellmProxy"
 import { planInspectionRead } from "./inspectionReadEvidence"
 import { decodeReadEvidence, type InspectionReadEvidence, type InspectionReadPlan } from "./inspectionReadHistory"
 import { toStoredInspectionMap } from "./inspectionRepositoryMap"
@@ -139,6 +141,13 @@ export function stubPreviewedRepository(
 	readBaseline: InspectionReadEvidence,
 	snapshotFiles: Map<string, string>,
 ): void {
+	// Pin the deployment and an empty cache without using the live proxy.
+	spyOn(prices, "readLiteLLMModelPrices").mockResolvedValue(
+		{} as Awaited<ReturnType<typeof prices.readLiteLLMModelPrices>>,
+	)
+	spyOn(prices, "configuredModelId").mockReturnValue("claude-opus-5-6")
+	spyOn(savedNotes, "previewFileNotes").mockResolvedValue(new Map())
+	spyOn(savedNotes, "fileReadSamples").mockResolvedValue([])
 	spyOn(aliases, "readInspectionAliasIdentity").mockResolvedValue("fixture")
 
 	// the repository's row as the preview authorizes it, and its row with the read baseline for the plan

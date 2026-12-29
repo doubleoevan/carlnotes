@@ -12,6 +12,8 @@ export type InspectionCallContext = Pick<InspectionModelAttempt, "inspectionId" 
 	customerProvider?: InspectionProvider
 	inspectionModel: InspectionModel
 	inspectionKind?: InspectionKind
+	includesSecurity?: boolean
+	fixtureAnalyzer?: InspectionModel
 	// The recorder, the nested step and its subject, and the attempt that completed.
 	save: typeof saveInspectionAttempt
 	step?: number
@@ -32,8 +34,11 @@ export const inspectionCallContext = new AsyncLocalStorage<InspectionCallContext
  */
 export function currentInspectionModel(inspectionKind?: InspectionKind): InspectionModel {
 	const inspectionCallScope = inspectionCallContext.getStore()
+	// Bypass reader overrides for Security.
 	return (
 		inspectionCallScope?.inspectionModel ??
-		toDefaultInspectionModel(inspectionKind ?? inspectionCallScope?.inspectionKind, defaultInspectionModel())
+		(inspectionKind === "security"
+			? "anthropicStandard"
+			: toDefaultInspectionModel(inspectionKind ?? inspectionCallScope?.inspectionKind, defaultInspectionModel()))
 	)
 }

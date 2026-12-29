@@ -8,7 +8,7 @@ import { isCsharpPath, isPhpPath } from "./inspectionFileRules"
 import { type InspectionRepositoryMapFile, limitInspectionMap } from "./inspectionRepositoryMap"
 import { type InspectionRulebook, readInspectionRulebook } from "./inspectionRulebook"
 import type { InspectionSourceRead } from "./inspectionSourceRead"
-import { type InspectionFindingCandidate, MAX_SUBJECT_CANDIDATES, SCRIPT_PATH_PATTERN } from "./inspectionStaticChecks"
+import { type InspectionFindingCandidate, qualityCandidateLimit, SCRIPT_PATH_PATTERN } from "./inspectionStaticChecks"
 import { isJvmPath, isJvmSourcePath, isRustPath } from "./packageManifestPaths"
 import { createQualityComparisons, functionRanges } from "./qualityComparisons"
 import { isLoadedByClassName, readQualityFileFacts } from "./qualityFileFacts"
@@ -27,6 +27,7 @@ export type ReportInspectionFindingCandidate = (
 
 // the Quality checks take every path, what the source reader found and the repository's guides beside the files
 export type QualityStaticChecksRequest = {
+	allLeads?: boolean
 	paths: string[]
 	sourceRead: InspectionSourceRead
 	rulebook: InspectionRulebook
@@ -226,18 +227,26 @@ function countCodeLines(
  * Checks the files and their source read with no file resolver, config discovery or repository plugins.
  */
 export async function runQualityStaticChecks(
-	{ paths, sourceRead, rulebook, functionRangesByPath = [], missingGuides = [] }: QualityStaticChecksRequest,
+	{
+		paths,
+		sourceRead,
+		rulebook,
+		functionRangesByPath = [],
+		missingGuides = [],
+		allLeads = false,
+	}: QualityStaticChecksRequest,
 	files: SnapshotFileSource,
 ): Promise<{
 	inspectionFindingCandidates: InspectionFindingCandidate<"quality">[]
 	hasCompleteDuplicatePairs: boolean
 }> {
 	const repositoryMap = sourceRead.map
-	const comparisons = createQualityComparisons(functionRangesByPath, rulebook)
+	const comparisons = createQualityComparisons(functionRangesByPath, rulebook, qualityCandidateLimit(allLeads))
 	const fileFacts = await readQualityFileFacts({ files, paths, sourceRead, inspectFile: comparisons.inspectFile })
 
 	// Bound the possible findings for each Quality subject.
 	const inspectionFindingCandidates: InspectionFindingCandidate<"quality">[] = []
+	const candidateLimit = qualityCandidateLimit(allLeads)
 	const counts = new Map<InspectionSubject, number>()
 	let hasCompleteDuplicatePairs = true
 	const reportInspectionFindingCandidate: ReportInspectionFindingCandidate = (
@@ -255,7 +264,7 @@ export async function runQualityStaticChecks(
 
 		// a subject past the candidate limit keeps no more, and leaves the duplicate pairs incomplete
 		const count = counts.get(subject) ?? 0
-		if (count >= MAX_SUBJECT_CANDIDATES) {
+		if (count >= candidateLimit) {
 			if (subject === "duplication") {
 				hasCompleteDuplicatePairs = false
 			}
@@ -279,6 +288,7 @@ export async function runQualityStaticChecks(
 	// Rank likely unused symbols, paths, dependencies and misplaced imports ahead of the rest.
 	const collectMemory = createMemoryCollection()
 	for (const inspectionFindingCandidate of collectQualityInspectionFindingCandidates({
+		candidateLimit,
 		fileFacts,
 		sourceRead,
 		rulebook,

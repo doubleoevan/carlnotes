@@ -1,7 +1,8 @@
 // Keep finding judgments on the model authorized to overturn the kind's evidence.
 import type { InspectionKind, InspectionModel } from "@carlnotes/contracts/enums"
 import type { InspectionCallRole } from "@carlnotes/contracts/inspectionModelCalls"
-import { isSecurityInspectionModelId, toDefaultInspectionModel } from "@carlnotes/contracts/inspectionProviders"
+import { inspectionOpusVersion } from "@carlnotes/contracts/inspectionProviders"
+import { canShareInspectionReads } from "@carlnotes/server/inspectionSettings"
 import { inspectionCallContext } from "./inspectionCallContext"
 
 // Recognize the same unavailable route through the provider wrapper and its cause.
@@ -11,24 +12,53 @@ export const DECISION_MODEL_UNAVAILABLE = "Inspection judgment model unavailable
  * Chooses the judgment model independently of the discovery tier.
  */
 export function findingDecisionModel(kind: InspectionKind): InspectionModel {
-	return toDefaultInspectionModel(kind, "anthropicPremium")
+	if (kind === "security") {
+		return "anthropicStandard"
+	}
+	const scope = inspectionCallContext.getStore()
+	if (scope?.fixtureAnalyzer) {
+		return scope.fixtureAnalyzer
+	}
+	// Keep the ordinary judgment model whenever the reader lacks a passing shared-read result.
+	return scope && canShareInspectionReads(scope.inspectionModel, scope.inspectionPayer)
+		? scope.inspectionModel
+		: "anthropicPremium"
 }
 
 /**
  * Identifies a role that can overturn a verified finding.
  */
 export function isFindingDecision(role: InspectionCallRole): boolean {
-	return role === "guidance" || role === "recheck"
+	return role === "analysis" || role === "guidance" || role === "recheck"
 }
 
 /**
  * Checks whether a model ID can decide findings for this Inspection kind.
  */
-export function canDecideFinding(kind: InspectionKind, modelId: string | undefined): boolean {
+export function canDecideFinding(
+	kind: InspectionKind,
+	modelId: string | undefined,
+	requestedAnalyzer?: InspectionModel,
+): boolean {
 	if (!modelId) {
 		return false
 	}
-	return kind === "security" ? isSecurityInspectionModelId(modelId) : /(?:^|[./:])claude-fable-\d/i.test(modelId)
+	if (kind === "security") {
+		return !!inspectionOpusVersion(modelId)
+	}
+	// Match a deployment version, including provider-prefixed receipts.
+	const model = requestedAnalyzer ?? findingDecisionModel(kind)
+	if (model === "anthropicStandard") {
+		return !!inspectionOpusVersion(modelId)
+	}
+	const expected = {
+		anthropicStandard: "claude-opus-5-6",
+		anthropicPremium: "claude-fable-5-2",
+		openaiPremium: "gpt-6.2-astra",
+		openaiStandard: "gpt-6.2-sol",
+	}[model as import("@carlnotes/contracts/enums").ReleasedInspectionModel]
+	const id = modelId.split("/").at(-1)
+	return !!expected && id === expected
 }
 
 /**
@@ -36,7 +66,7 @@ export function canDecideFinding(kind: InspectionKind, modelId: string | undefin
  */
 export function withFindingDecision<T>(
 	kind: InspectionKind,
-	role: "guidance" | "recheck",
+	role: "guidance" | "recheck" | "analysis",
 	run: () => Promise<T>,
 ): Promise<T> {
 	const parent = inspectionCallContext.getStore()
@@ -51,7 +81,10 @@ export function withFindingDecision<T>(
 			role,
 			step: undefined,
 			subject: undefined,
-			inspectionModel: findingDecisionModel(kind),
+			inspectionModel:
+				role === "analysis" && parent.inspectionPayer === "customer"
+					? parent.inspectionModel
+					: findingDecisionModel(kind),
 			completed: undefined,
 		},
 		run,
@@ -63,6 +96,14 @@ export function withFindingDecision<T>(
  */
 export function isUnexpectedDecisionModel(): boolean {
 	const scope = inspectionCallContext.getStore()
+	// Allow the verified customer's own reader only for ordinary analysis.
+	if (scope?.role === "analysis" && scope.inspectionPayer === "customer" && scope.inspectionKind !== "security") {
+		return false
+	}
+	// Keep a different Opus release from settling a shared judgment. Send the lead to the ordinary tools.
+	if (scope?.role === "analysis" && scope.completed && scope.inspectionModel === "anthropicStandard") {
+		return inspectionOpusVersion(scope.completed.modelId) !== "5-6"
+	}
 	// Empty scopes represent offline stubs without a physical receipt.
 	return !!(
 		scope?.inspectionKind &&

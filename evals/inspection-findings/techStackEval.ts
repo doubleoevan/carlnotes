@@ -5,11 +5,12 @@ import { toInspectionReservationCents } from "@carlnotes/contracts/inspections"
 import { withInspectionCalls } from "@carlnotes/models/inspectionModelCalls"
 import { findInspectionFindings } from "@carlnotes/pipeline/inspections/findInspectionFindings"
 import { createMemoryCheckpointStore } from "@carlnotes/pipeline/inspections/inspectionCheckpoint"
+import type { FixtureEvidence } from "@carlnotes/pipeline/inspections/inspectionFinderOptions"
 import { toMavenPackageName } from "@carlnotes/pipeline/inspections/mavenRegistry"
 import type { PackageReleaseEvidence } from "@carlnotes/pipeline/inspections/packageReleaseEvidence"
 import { readSnapshotSource } from "@carlnotes/pipeline/inspections/readAvailableSource"
 import { fixtureReadPlan } from "./inspectionEvalPolicy"
-import { recordEvalSpend } from "./inspectionEvalSpend"
+import { proofAnalyzer, recordEvalSpend } from "./inspectionEvalSpend"
 import { fixtureReadOutcome } from "./inspectionFixtures"
 import { toInspectionModelCallReport } from "./inspectionModelCallReport"
 
@@ -125,7 +126,12 @@ export async function readStackFixture(fixtureName: TechStackFixtureName): Promi
 
 type PackageSave = import("@carlnotes/pipeline/inspections/packageChangeFinder").PackageChangeRead["save"]
 type PackageDecisions = Awaited<ReturnType<typeof findInspectionFindings>>["decisions"]
-type TechStackBaseline = { decisions?: PackageDecisions; setupDollars: number; packages?: Parameters<PackageSave>[0] }
+type TechStackBaseline = {
+	fixturePair?: FixtureEvidence
+	decisions?: PackageDecisions
+	setupDollars: number
+	packages?: Parameters<PackageSave>[0]
+}
 async function packageBaseline(
 	fixture: Fixture,
 	pairedRead: Awaited<ReturnType<typeof fixtureReadPlan>> | undefined,
@@ -136,7 +142,7 @@ async function packageBaseline(
 	}
 	// Keep the predecessor's verified package evidence independent of the target's scores.
 	const modelAttempts = new Map<string, InspectionModelAttempt>()
-	const priorRead: TechStackBaseline = { setupDollars: 0 }
+	const priorRead: TechStackBaseline = { setupDollars: 0, fixturePair: { notes: new Map() } }
 	const predecessorStore = createMemoryCheckpointStore()
 	const predecessorResult = await withInspectionCalls(
 		"tech-stack-before",
@@ -145,6 +151,7 @@ async function packageBaseline(
 			findTechStackFindings({
 				fixture,
 				snapshotFiles: pairedRead.predecessor,
+				fixturePair: priorRead.fixturePair,
 				checkpointStore: predecessorStore,
 				readMode: "full",
 				rankScope: JSON.stringify([inspectionModel, "before", pairedRead.previous.map.digest]),
@@ -157,7 +164,9 @@ async function packageBaseline(
 			await recordEvalSpend({ ...modelAttempt, readMode: "incremental" }, pendingCents)
 			modelAttempts.set(modelAttempt.id, modelAttempt)
 		},
-		inspectionModel ? { inspectionKind: "upgrades", inspectionModel } : undefined,
+		inspectionModel
+			? { inspectionKind: "upgrades", inspectionModel, fixtureAnalyzer: proofAnalyzer(inspectionModel) }
+			: undefined,
 	)
 	if (predecessorResult.passEnding !== "finished" || !predecessorResult.inspectionFindings.length) {
 		throw new Error("Incomplete Tech Stack predecessor")
@@ -173,8 +182,12 @@ async function packageBaseline(
 	if (
 		!priorRead.packages?.length ||
 		recordedModelAttempts.some((modelAttempt) => modelAttempt.costDollars === null) ||
-		toInspectionModelCallReport({ attempts: recordedModelAttempts, inspectionKind: "upgrades", inspectionModel })
-			.otherModelCallCount
+		toInspectionModelCallReport({
+			attempts: recordedModelAttempts,
+			inspectionKind: "upgrades",
+			inspectionModel,
+			analyzer: proofAnalyzer(inspectionModel),
+		}).otherModelCallCount
 	) {
 		throw new Error("Invalid package predecessor")
 	}
@@ -190,6 +203,10 @@ export async function runTechStackEval(
 	inspectionModel?: InspectionModel,
 	readMode: "full" | "incremental" = "full",
 	fixtureName: TechStackFixtureName = "tech-stack",
+	comparison?: {
+		fixtureAnalyzer: InspectionModel
+		frozenRead: ReadonlyMap<string, import("@carlnotes/pipeline/inspections/inspectionFileNotes").InspectionFileNote>
+	},
 ): Promise<{
 	report: {
 		fixtureName: string
@@ -223,10 +240,13 @@ export async function runTechStackEval(
 		// the packages and manifests that the read could not check, each with its reason
 		packageCoverageGaps: Parameters<PackageSave>[3]
 		modelIds: string[]
+		failedCalls: number
+		emptyCalls: number
 		otherModelCallCount: number
 	}
 	result: Awaited<ReturnType<typeof findInspectionFindings>>
 }> {
+	const binding = stackBinding(inspectionModel, comparison?.fixtureAnalyzer, readMode)
 	// read the named fixture
 	const { digest, minimumFoundCount, maximumExtraCount, toExpectedFix } = TECH_STACK_FIXTURES[fixtureName]
 	const fixture = await readStackFixture(fixtureName)
@@ -242,6 +262,7 @@ export async function runTechStackEval(
 	const rankScope = JSON.stringify([inspectionModel, readMode, pairedRead?.target ?? digest])
 	const {
 		setupDollars,
+		fixturePair,
 		packages: previousPackages,
 		decisions: predecessorDecisions,
 	} = await packageBaseline(fixture, pairedRead, inspectionModel)
@@ -254,6 +275,8 @@ export async function runTechStackEval(
 			findTechStackFindings({
 				fixture,
 				snapshotFiles,
+				fixturePair,
+				frozenRead: comparison?.frozenRead,
 				checkpointStore,
 				readMode,
 				rankScope,
@@ -268,7 +291,7 @@ export async function runTechStackEval(
 			await recordEvalSpend({ ...modelAttempt, readMode }, pendingCents)
 			attempts.set(modelAttempt.id, modelAttempt)
 		},
-		inspectionModel ? { inspectionKind: "upgrades", inspectionModel } : undefined,
+		binding,
 	)
 	// Score planted, clean and unlabelled findings independently from Performance and Quality.
 	const inspectionFindingPaths = new Set(findInspectionFindingsResult.inspectionFindings.map((row) => row.filePath))
@@ -305,6 +328,7 @@ export async function runTechStackEval(
 	// the models that served the calls, and the calls on an alias the bound model does not run
 	const modelCallReport = toInspectionModelCallReport({
 		attempts: [...attempts.values()],
+		analyzer: comparison?.fixtureAnalyzer ?? proofAnalyzer(inspectionModel),
 		inspectionKind: "upgrades",
 		inspectionModel,
 	})
@@ -314,6 +338,8 @@ export async function runTechStackEval(
 	}
 	const outcome = fixtureReadOutcome(checkpoint, false)
 	const report = {
+		failedCalls: [...attempts.values()].filter((call) => call.status !== "succeeded").length,
+		emptyCalls: [...attempts.values()].filter((call) => !call.tokens?.output).length,
 		fixtureName,
 		readMode,
 		setupDollars,
@@ -355,6 +381,8 @@ export async function runTechStackEval(
 
 // the Tech Stack pass on the fixture's snapshot, with every upstream read served from the frozen evidence
 async function findTechStackFindings({
+	fixturePair,
+	frozenRead,
 	fixture,
 	snapshotFiles,
 	checkpointStore,
@@ -363,6 +391,8 @@ async function findTechStackFindings({
 	save,
 	asOf = new Date("2026-12-08T00:00:00Z"),
 }: {
+	fixturePair?: TechStackBaseline["fixturePair"]
+	frozenRead?: ReadonlyMap<string, import("@carlnotes/pipeline/inspections/inspectionFileNotes").InspectionFileNote>
 	save: PackageSave
 	asOf?: Date
 	readMode: "full" | "incremental"
@@ -406,6 +436,9 @@ async function findTechStackFindings({
 		return { ...frozenPackageEvidence, packageMetadataByVersion }
 	}
 	return findInspectionFindings({
+		useFileNotes: true,
+		fixturePair,
+		frozenRead,
 		checkpointStore,
 		inspectionKind: "upgrades",
 		// the fixtures are public repositories, so a prompt keeps their addresses
@@ -435,4 +468,23 @@ async function findTechStackFindings({
 			save,
 		},
 	})
+}
+
+function stackBinding(
+	reader: InspectionModel | undefined,
+	analyzer: InspectionModel | undefined,
+	mode: "full" | "incremental",
+) {
+	// Prevent comparisons from silently dropping the requested analyzer.
+	if (analyzer && mode !== "full") {
+		throw Error("Incremental comparison needs paired evidence")
+	}
+	if (!reader && !analyzer) {
+		return undefined
+	}
+	return {
+		inspectionKind: "upgrades" as const,
+		inspectionModel: reader ?? "anthropicStandard",
+		fixtureAnalyzer: analyzer ?? proofAnalyzer(reader),
+	}
 }

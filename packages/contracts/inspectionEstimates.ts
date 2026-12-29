@@ -98,6 +98,9 @@ const INSPECTION_MODEL_COST_RATIOS: Record<InspectionModel, InspectionModelCostR
 		script: 0.25,
 		longContext: { shortPromptTokenLimit: OPENAI_SHORT_PROMPT_TOKEN_LIMIT, costRatio: 0.563 },
 	},
+	// Reserve at the Opus rate until the isolated proxy reports a Sonnet price.
+	sonnet5_6: { ordinaryRead: 0.516, largeRead: 0.59, script: 0.5 },
+	haiku5_5: { ordinaryRead: 0.0129, largeRead: 0.01475, script: 0.0125 },
 	gemini4Carbon: { ordinaryRead: 0.516, largeRead: 0.59, script: 0.5 },
 	grok4_7: grokCostRatios,
 	grok4_6: grokCostRatios,
@@ -328,4 +331,91 @@ function toProjectedSubjectBytes(inspectionKind: InspectionKind, inspectableByte
 
 function mean(numbers: number[]): number {
 	return numbers.reduce((runningTotal, sampleValue) => runningTotal + sampleValue, 0) / numbers.length
+}
+
+export const MICROS_PER_CENT = 10_000
+
+type FileReadSample = {
+	missingBytes?: number
+	writtenLeads?: number
+	discoveryMicros?: number
+	analysisMicros?: number
+	resolvedLeads?: number
+}
+export type FileEstimateInput = {
+	defaultInspectionModel?: InspectionModel
+	inspectionKind: InspectionKind
+	inspectionModel: InspectionModel
+	analyzer: InspectionModel
+	missingBytes: number
+	missingFiles?: number
+	knownLeads?: number
+	actualLeads?: number
+	readCents?: number
+	samples?: FileReadSample[]
+	measuredPromptTokens?: number
+}
+
+// Use the pinned 40-file Opus measurement until the same Topic has complete receipts.
+// The 19 judgments include tool sessions and guidance. The common reader processed 182,812 bytes.
+const performanceSample = { files: 40, bytes: 182812, leads: 19, discoveryCents: 129.376054, judgmentCents: 267.58592 }
+
+// Project the number of judgments by file count when the caller knows it.
+function projectedPerformanceLeads(missingBytes: number, missingFiles?: number): number {
+	const { files, bytes, leads } = performanceSample
+	const scale = missingFiles === undefined ? missingBytes / bytes : missingFiles / files
+	return leads * scale
+}
+
+/** Price discovery once and each distinct due judgment once. Apply the floor only after comparing costs. */
+export function fileReadEstimate(input: FileEstimateInput) {
+	const { inspectionKind, inspectionModel, analyzer, actualLeads, knownLeads = 0, measuredPromptTokens } = input
+	const missingBytes = Math.max(0, input.missingBytes)
+	const samples = (input.samples ?? []).slice(0, 3)
+	const sampled =
+		inspectionKind === "performance" && inspectionModel === "anthropicStandard" && analyzer === "anthropicStandard"
+	// Derive weighted unit costs only from positive denominators for the same routes.
+	const readSamples = samples.filter((sample) => sample.missingBytes && sample.discoveryMicros)
+	const analysisSamples = samples.filter((sample) => sample.resolvedLeads && sample.analysisMicros)
+	const bytes = readSamples.reduce((sum, item) => sum + (item.missingBytes ?? 0), 0)
+	const judgments = analysisSamples.reduce((sum, item) => sum + (item.resolvedLeads ?? 0), 0)
+	// Use planning priors until comparable complete measurements replace them.
+	const readRate = bytes
+		? readSamples.reduce((sum, item) => sum + (item.discoveryMicros ?? 0), 0) / bytes / MICROS_PER_CENT
+		: 0
+	const leadCents = judgments
+		? analysisSamples.reduce((sum, item) => sum + (item.analysisMicros ?? 0), 0) / judgments / MICROS_PER_CENT
+		: sampled
+			? performanceSample.judgmentCents / performanceSample.leads
+			: 8 * inspectionScriptCostRatio(analyzer)
+	// Count only leads observed on files that needed a new read.
+	const density = bytes
+		? (readSamples.reduce((sum, item) => sum + (item.writtenLeads ?? 0), 0) / bytes) * BYTES_PER_MEGABYTE
+		: { performance: 385, quality: 270, security: 200, upgrades: 5 }[inspectionKind]
+	// Prefer the Topic's own measurements when they are available.
+	const missingLeads =
+		!bytes && sampled
+			? projectedPerformanceLeads(missingBytes, input.missingFiles)
+			: (density * missingBytes) / BYTES_PER_MEGABYTE
+	const forecast = actualLeads ?? knownLeads + missingLeads
+	// Preserve the script, report and fixed package work once across all subjects.
+	const { defaultEstimateFixedCents, defaultEstimateScriptCents } = INSPECTION_KINDS[inspectionKind]
+	const fixed =
+		defaultEstimateFixedCents -
+		defaultEstimateScriptCents +
+		defaultEstimateScriptCents *
+			inspectionScriptCostRatio(
+				toDefaultInspectionModel(inspectionKind, input.defaultInspectionModel ?? "anthropicStandard"),
+			)
+	const weighted = toPriceWeightedInspectionBytes({
+		inspectionModel,
+		inspectableBytes: missingBytes,
+		measuredPromptTokens: measuredPromptTokens ?? 20000,
+	})
+	const priorRead = sampled
+		? (missingBytes * performanceSample.discoveryCents) / performanceSample.bytes
+		: (weighted * 1600) / BYTES_PER_MEGABYTE
+	const read = input.readCents ?? (bytes ? missingBytes * readRate : priorRead)
+	const calculatedCents = Math.ceil(fixed + read + forecast * leadCents)
+	return { calculatedCents, estimateCents: Math.max(MIN_INSPECTION_ESTIMATE_CENTS, calculatedCents) }
 }

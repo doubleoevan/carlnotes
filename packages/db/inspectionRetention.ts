@@ -7,6 +7,7 @@ import { inspectionFailureReasons, inspectionSubjects } from "@carlnotes/contrac
 import { and, eq, gt, inArray, isNull, sql } from "drizzle-orm"
 import { z } from "zod"
 import { type DbHandle, db } from "./index"
+import { retireFileNotes } from "./inspectionFileNotes"
 import { inspections } from "./schema/inspections"
 
 const INSPECTION_CLEANUP_BATCH_SIZE = 100
@@ -37,6 +38,27 @@ const scannerUsage = z.object({
 	outcome: z.enum(["hits", "empty", "failed"]),
 })
 const inspectionFindingUsage = turnUsage.extend({
+	fileRoute: z
+		.string()
+		.regex(/^[0-9a-f]{64}$/)
+		.optional(),
+	writtenLeads: inspectionFindingUsageCount.optional(),
+	discoveryMicros: inspectionFindingUsageCount.optional(),
+	analysisMicros: inspectionFindingUsageCount.optional(),
+	missingBytes: inspectionFindingUsageCount.optional(),
+	writtenNotes: inspectionFindingUsageCount.optional(),
+	reusedNotes: inspectionFindingUsageCount.optional(),
+	strongLeads: inspectionFindingUsageCount.optional(),
+	weakLeads: inspectionFindingUsageCount.optional(),
+	dueLeads: inspectionFindingUsageCount.optional(),
+	resolvedLeads: inspectionFindingUsageCount.optional(),
+	unresolvedLeads: inspectionFindingUsageCount.optional(),
+	initialEstimateCents: inspectionFindingUsageCount.optional(),
+	revisedEstimateCents: inspectionFindingUsageCount.optional(),
+	matchedOpenIssues: inspectionFindingUsageCount.optional(),
+	missedOpenIssues: inspectionFindingUsageCount.optional(),
+	unknownOpenIssues: inspectionFindingUsageCount.optional(),
+
 	policyVersion: inspectionFindingUsageCount.optional(),
 	inheritedDollars: z.number().nonnegative().optional(),
 	bySubject: z.partialRecord(z.enum(inspectionSubjects), subjectUsage).optional().catch(undefined),
@@ -106,6 +128,7 @@ const inspectionCleanupValues = {
  * Clears each Inspection under the caller's Topic lock before the foreign key detaches it.
  */
 export async function clearTopicInspectionContent(handle: DbHandle, topicId: string): Promise<void> {
+	await retireFileNotes(handle, { topicId })
 	let afterId: string | undefined
 	do {
 		const clearedInspectionPage = await clearInspectionContentPage({ handle, topicId, afterId })

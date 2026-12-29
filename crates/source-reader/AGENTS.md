@@ -423,3 +423,6 @@ No Northflank build compiles this crate.
   long prefix.
 - The code-style skill's Rust rule decides names and comments. `clippy.toml` allows no short name, loop indexes
   included.
+
+
+Request optional `hintKinds` for isolated rule matches. Each worker shares the compiled rules and uses the same file text with an empty resolver before linking. `localHints` carries kind and location only. Use the ordinary linked candidates for analysis.

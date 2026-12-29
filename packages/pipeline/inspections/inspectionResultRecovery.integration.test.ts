@@ -53,9 +53,14 @@ for (const role of ["architecture", "guidance", "recheck"] as const) {
 	})
 }
 
-for (const role of ["recheck", "fieldNotes"] as const) {
+// Cover the ordinary judgment path and the qualified platform path with separate receipts.
+for (const [role, reader, modelId] of [
+	["recheck", "anthropicPremium", "claude-fable-5-2"],
+	["recheck", "anthropicStandard", "claude-opus-5-6"],
+	["fieldNotes", "anthropicStandard", "claude-opus-5-5"],
+] as const) {
 	test.skipIf(!isIsolatedInspectionDatabase)(
-		`a paid ${role} call survives loss of the activity before its cursor write`,
+		`a paid ${role} call for ${reader} survives loss of the activity before its cursor write`,
 		async () => {
 			await withInspectionFixture("quality", async (options) => {
 				// Exercise the real schema parser over stubbed transport.
@@ -63,7 +68,7 @@ for (const role of ["recheck", "fieldNotes"] as const) {
 				Bun.env.LITELLM_BASE_URL = "http://test.invalid"
 				Bun.env.LITELLM_MASTER_KEY = "fixture"
 				// bind the stubbed price and response to the same permitted deployment
-				const modelId = role === "recheck" ? "claude-fable-5-2" : "claude-opus-5-5"
+				await db.update(inspections).set({ pinnedInspectionModel: reader }).where(eq(inspections.id, inspectionId))
 				spyOn(prices, "configuredModelId").mockReturnValue(modelId)
 				spyOn(prices, "readLiteLLMModelPrices").mockResolvedValue({
 					...pendingInspectionModelAttempt(inspectionId, "platform", 1).rates,

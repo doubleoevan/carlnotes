@@ -36,6 +36,8 @@ const RECHECKED_STATUSES = new Set<InspectionFindingStatus>(["fixedUnverified", 
 // a stored finding as the recheck reads it
 export type RecheckableInspectionFinding = {
 	id: string
+	focusLine?: number
+	fix?: string
 	fixGuidance?: string | null
 	securityProof?: SecurityProof | null
 	evidenceDigest?: string | null
@@ -218,6 +220,8 @@ export async function loadRecheckableInspectionFindings(
 	const storedFindings = await db
 		.select({
 			id: inspectionFindings.id,
+			focusLine: inspectionFindings.focusLine,
+			fix: inspectionFindings.fix,
 			fingerprint: inspectionFindings.fingerprint,
 			status: inspectionFindings.status,
 			filePath: inspectionFindings.filePath,

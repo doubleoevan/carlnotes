@@ -8,6 +8,7 @@ import { quoteReleaseSuites } from "./decisionRelease"
 import { evalRound, evaluationSpend, withReleaseLedger } from "./inspectionEvalSpend"
 import { passesReliabilityGate, reliabilitySuites } from "./inspectionReliability"
 import { attemptSuite, saveReleaseProgress } from "./pythonRelease"
+import { START_LIMIT_DOLLARS } from "./releaseLimit"
 import { type ReleaseSuite, type ReleaseSuiteResult, readMeanReceiptDollars } from "./releasePlans"
 import { failedSuites } from "./releaseScores"
 
@@ -105,10 +106,10 @@ export async function runOpusRelease(isPlanOnly: boolean, inspectionModel: Inspe
 		ledgerPath === priceLedgerPath ||
 		!referencePath ||
 		// check the version-specific budget and model
-		Number(Bun.env.INSPECTION_EVAL_LIMIT_DOLLARS) !== 60 ||
+		Number(Bun.env.INSPECTION_EVAL_LIMIT_DOLLARS) !== START_LIMIT_DOLLARS ||
 		inspectionModel !== OPUS_INSPECTION_MODEL
 	) {
-		throw Error("Set a fresh $60 ledger, prior price ledger, 21-suite reference and anthropicStandard")
+		throw Error("Set a fresh $100 ledger, prior price ledger, 21-suite reference and anthropicStandard")
 	}
 	// read the price reference without importing any result into the new sample
 	const referenceGate = await Bun.file(referencePath).json()

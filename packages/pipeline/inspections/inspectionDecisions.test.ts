@@ -6,6 +6,7 @@ import { type InspectionDecision, judgeContradiction } from "./inspectionDecisio
 import { toReportTool } from "./inspectionFindingAnswers"
 import { prepareInspectionGuidance } from "./inspectionGuidance"
 import { readSnapshotEvidence } from "./inspectionGuidanceEvidence"
+import { collectLeads } from "./inspectionLeads"
 import { stubInspectModel, toStubTextTurn } from "./inspectionModelTestStub"
 import { SNAPSHOT_FILES, TREE_ENTRIES, toStoredInspectionFinding } from "./inspectionRecheckTestFixtures"
 import { PRIVATE_REPOSITORY } from "./packageRepositoryTestFixtures"
@@ -61,6 +62,60 @@ test("remove a verified issue only for a concrete contradiction on the cited pin
 	expect(JSON.stringify(saved?.pass.decisions)).not.toContain(line)
 })
 
+test("judge a structured dispatch missed by discovery exactly once on an incremental read", async () => {
+	const filePath = "src/jobs.js"
+	const source = new URL(
+		"../../../evals/inspection-findings/repositories/worker-deploys/tree/src/jobs.js",
+		import.meta.url,
+	)
+	const snapshotFiles = new Map([[filePath, await Bun.file(source).text()]])
+	const evidence = await readSnapshotEvidence({ snapshotFiles, inspectionKind: "performance" })
+	const pass = toFreshInspectionFindingPass(10)
+	pass.scopePathsBySubject = { capacityAndDeploys: [filePath] }
+	pass.usage.fileRoute = "shared"
+	// Reproduce a reader that saw no issue in the dispatch.
+	const leads = await collectLeads({
+		kind: "performance",
+		files: new Map(evidence.mapFilesByPath),
+		snapshotFiles,
+		notes: new Map([[filePath, { facts: [], leads: [] }]]),
+		digests: new Map([[filePath, "source"]]),
+		stored: [],
+		pass,
+		policy: "policy",
+	})
+	expect(leads).toHaveLength(1)
+	const [lead] = leads
+	if (lead?.findingType !== "sharedWorkerPool") {
+		throw Error("Expected a worker dispatch")
+	}
+	// Leave no report for guidance after the analyzer rejects the dispatch with a citation.
+	const lines = [{ path: filePath, line: lead.line }]
+	pass.leadDecisions = {
+		[lead.id]: {
+			outcome: "rejected",
+			lines,
+			reason: "The dispatch is isolated.",
+			evidence: { hashes: {}, queries: [], seen: lines },
+		},
+	}
+	pass.ending = { status: "finished", riskPlaces: [] }
+	const attempts = mock(async () => toStubTextTurn("[]"))
+	stubInspectModel(attempts)
+	// The old recheck must not reopen this already decided mechanism.
+	await prepareInspectionGuidance({
+		inspectionKind: "performance",
+		snapshotFiles,
+		unchangedFiles: new Set(),
+		repository: PRIVATE_REPOSITORY,
+		treeEntries: [],
+		storedFindings: [],
+		checkpointStore: await toTestCheckpointStore({ pass }),
+		reservedCents: 53000,
+	})
+	expect(attempts).not.toHaveBeenCalled()
+})
+
 test("retain the locally verified worker-deploys pool when guidance can cite no contradiction", async () => {
 	// Use the pinned fixture files as inert text through the same source reader and verifier as a real read.
 	const filePath = "src/jobs.js"
@@ -98,7 +153,7 @@ test("retain the locally verified worker-deploys pool when guidance can cite no 
 	}
 	pass.findings = [verified]
 	const checkpointStore = await toTestCheckpointStore({ pass })
-	// Refuse the same issue without evidence while discovery is on a lower tier.
+	// Exercise ordinary guidance with a reader that uses the existing finder.
 	const routes: string[] = []
 	stubInspectModel(async () => {
 		routes.push(currentInspectionModel())
@@ -126,10 +181,10 @@ test("retain the locally verified worker-deploys pool when guidance can cite no 
 		async () => {
 			await prepareInspectionGuidance(options)
 			await prepareInspectionGuidance(options)
-			expect(currentInspectionModel()).toBe("anthropicStandard")
+			expect(currentInspectionModel()).toBe("openaiStandard")
 		},
 		async () => {},
-		{ inspectionKind: "performance", inspectionModel: "anthropicStandard" },
+		{ inspectionKind: "performance", inspectionModel: "openaiStandard" },
 	)
 	const saved = await checkpointStore.read()
 	// Keep both the original fix and the reason for doubt without buying a second judgment.

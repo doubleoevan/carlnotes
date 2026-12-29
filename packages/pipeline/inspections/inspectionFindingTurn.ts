@@ -25,6 +25,7 @@ export function sendInspectionFindingPassTurn({
 	tools,
 	pass,
 	isLastStep,
+	requireRead,
 	signal,
 	isCombinedSubjectRead,
 }: {
@@ -37,6 +38,7 @@ export function sendInspectionFindingPassTurn({
 	// the pass, whether this is its last step, and the activity's cancellation
 	pass: InspectionFindingPassCheckpoint
 	isLastStep: boolean
+	requireRead?: boolean
 	signal?: AbortSignal
 }): Promise<Anthropic.Beta.BetaMessage | null> {
 	// Compaction retains file reads, possible findings and risk places.
@@ -59,7 +61,12 @@ export function sendInspectionFindingPassTurn({
 			...(isUsingAnthropicOptions && pass.subjectIndex === undefined
 				? { betas: [COMPACTION_BETA], context_management: { edits: [compactionEdit] } }
 				: {}),
-			...(isLastStep ? { tool_choice: { type: "none" as const } } : {}),
+			// Ask for evidence before accepting another attempt at the same invalid verdict.
+			...(isLastStep
+				? { tool_choice: { type: "none" as const } }
+				: requireRead
+					? { tool_choice: { type: "any" as const } }
+					: {}),
 		},
 		{ signal },
 	)

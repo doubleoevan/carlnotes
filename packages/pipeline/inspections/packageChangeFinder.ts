@@ -15,7 +15,7 @@ import { loadGoModuleChanges } from "./goPackageChanges"
 import { groupPackageChanges } from "./groupPackageChanges"
 import type { InspectionFindingPassCheckpoint } from "./inspectionCheckpoint"
 import { recordDecision } from "./inspectionDecisions"
-import type { InspectionFinderOptions } from "./inspectionFinder"
+import type { InspectionFinderOptions } from "./inspectionFinderOptions"
 import { readInspectionSource } from "./inspectionSourceReader"
 import type { MavenCentralReader } from "./mavenCentralReader"
 import { loadMavenPackageChanges } from "./mavenPackageChanges"
@@ -80,7 +80,7 @@ const UNVERIFIED_ACTION_REASONS: Partial<Record<PackageEcosystem, string>> = {
  * Builds the cited list of package changes before a paid ranking of the first twenty adoptions.
  */
 export async function findPackageChangeFindings(
-	options: Omit<InspectionFinderOptions, "modelFiles">,
+	options: PackageFinderOptions,
 ): Promise<InspectionFindingPassCheckpoint> {
 	const { packageChangeRead, snapshotFiles, sourceRead, pass, savePass, signal } = options
 	if (!packageChangeRead) {
@@ -147,36 +147,29 @@ export async function findPackageChangeFindings(
 		packageCoverageGaps.push({ packageCoverageReason: "No direct registry dependencies could be checked." })
 	}
 
-	// Keep an exhausted Python, Rust, Composer, NuGet, RubyGems or Maven lookup ungraded through publication and recovery.
-	const isStackHealthUngraded = isUngradedStack({
-		dependencies: allDependencies,
-		hasUnknownPackages: mavenPackageChanges.hasUnknownPackages,
-		hasRegistryEvidence: hasRegistryEvidence || mavenPackageChanges.hasEvidence,
-	})
 	const rankedPackageChanges = groupPackageChanges({
 		packageChanges: allPackageChanges,
 		dependencies: allDependencies,
 		snapshotFiles,
 	})
 	// Deterministic package evidence remains publishable even if the optional ranking cannot start.
-	let ending: "finished" | "partial" | "stoppedAtBudget" = "finished"
-	let packageRankingResult: Awaited<ReturnType<typeof rankPackageFeatureAdoptions>> = { packageRankingCostDollars: 0 }
-	try {
-		// skip the ranking after Stop. a saved ranking is already paid for and costs nothing to apply
-		if (!readSavedRanking(pass) && (await options.stopRequested?.())) {
-			ending = "partial"
-		} else {
-			packageRankingResult = await rankPackageFeatureAdoptions(rankedPackageChanges, options)
-		}
-	} catch (error) {
-		// Distinguish a rejected authorization from a provider error.
-		const inspectionPassClosedError = closedInspectionPass(error)
-		if (!inspectionPassClosedError) {
-			throw error
-		}
-		ending = inspectionPassClosedError.reason === "budget" ? "stoppedAtBudget" : "partial"
-	}
+	let { ending, packageRankingResult } = await rankAfterDiscovery(options, rankedPackageChanges)
 	const { packageRankingCostDollars, ranking, cachePackageRankingScores } = packageRankingResult
+	// Require an actual answer when the fallback needs a feature ranking and discovery failed too.
+	const needsRanking = rankedPackageChanges.some((change) => change.packageChangeKinds.includes("New features"))
+	const finishedFallback = ending === "finished" && (!needsRanking || !!ranking?.scores.length)
+	if (finishedFallback) {
+		creditPackageRead(options)
+	}
+	// Keep an exhausted Python, Rust, Composer, NuGet, RubyGems or Maven lookup ungraded through publication and recovery.
+	const incompleteRead = pass.usage.missingBytes !== undefined && pass.coveredPaths?.length !== snapshotFiles.size
+	const isStackHealthUngraded =
+		incompleteRead ||
+		isUngradedStack({
+			dependencies: allDependencies,
+			hasUnknownPackages: mavenPackageChanges.hasUnknownPackages,
+			hasRegistryEvidence: hasRegistryEvidence || mavenPackageChanges.hasEvidence,
+		})
 	// The charged checkpoint must survive either a list write failure or a lost completion write.
 	const spentDollars = pass.spentDollars + packageRankingCostDollars
 	if (packageRankingCostDollars > 0) {
@@ -205,6 +198,10 @@ export async function findPackageChangeFindings(
 		return false
 	})
 
+	// Keep incomplete discovery visible even when registry verification succeeded.
+	if (incompleteRead && ending === "finished") {
+		ending = "partial"
+	}
 	// save the rows with the gaps that a report can list
 	await packageChangeRead.save(
 		publishablePackageChanges,
@@ -279,4 +276,50 @@ async function readMetadataManifests(
 		reportErrorName(error, "inspection", { read: "packageManifests" })
 		return []
 	}
+}
+
+type PackageFinderOptions = Omit<InspectionFinderOptions, "modelFiles"> & { missingNotes?: string[] }
+
+function creditPackageRead(options: PackageFinderOptions): void {
+	const { sourceRead, pass, snapshotFiles } = options
+	// Credit only files that reached the ordinary finder and passed its source checks.
+	if (options.missingNotes?.length && !sourceRead.readerFailure) {
+		const parsed = new Set(sourceRead.map.files.map((file) => file.path))
+		const unread = new Set(sourceRead.unreadPaths)
+		const covered = options.missingNotes.filter(
+			(path) => snapshotFiles.has(path) && parsed.has(path) && !unread.has(path),
+		)
+		pass.coveredPaths = [...new Set([...(pass.coveredPaths ?? []), ...covered])]
+	}
+}
+
+// Keep deterministic package evidence available even if discovery or ranking stopped.
+async function rankAfterDiscovery(
+	options: Omit<InspectionFinderOptions, "modelFiles">,
+	rankedPackageChanges: Parameters<typeof rankPackageFeatureAdoptions>[0],
+): Promise<{
+	ending: "finished" | "partial" | "stoppedAtBudget"
+	packageRankingResult: Awaited<ReturnType<typeof rankPackageFeatureAdoptions>>
+}> {
+	const { pass } = options
+	let ending: "finished" | "partial" | "stoppedAtBudget" = "finished"
+	let packageRankingResult: Awaited<ReturnType<typeof rankPackageFeatureAdoptions>> = { packageRankingCostDollars: 0 }
+	try {
+		// skip the ranking after Stop. a saved ranking is already paid for and costs nothing to apply
+		if (pass.ending) {
+			ending = pass.ending.status === "stoppedAtBudget" ? "stoppedAtBudget" : "partial"
+		} else if (!readSavedRanking(pass) && (await options.stopRequested?.())) {
+			ending = "partial"
+		} else {
+			packageRankingResult = await rankPackageFeatureAdoptions(rankedPackageChanges, options)
+		}
+	} catch (error) {
+		// Distinguish a rejected authorization from a provider error.
+		const inspectionPassClosedError = closedInspectionPass(error)
+		if (!inspectionPassClosedError) {
+			throw error
+		}
+		ending = inspectionPassClosedError.reason === "budget" ? "stoppedAtBudget" : "partial"
+	}
+	return { ending, packageRankingResult }
 }

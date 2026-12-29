@@ -1,4 +1,5 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
+import * as proxy from "@carlnotes/models/litellmProxy"
 import { stubInspectModel, toStubTextTurn } from "@carlnotes/pipeline/inspections/inspectionModelTestStub"
 import { UNKNOWN_CLASSES_REASON } from "@carlnotes/pipeline/inspections/phpDependencies"
 import { EMPTY_ARCHITECTURE } from "@carlnotes/pipeline/inspections/readInspectionArchitecture"
@@ -13,10 +14,12 @@ afterEach(() => {
 
 async function readOffline(fixtureName: TechStackFixtureName): ReturnType<typeof runTechStackEval> {
 	// Keep offline fixture checks out of the ledger and block network requests.
+	spyOn(proxy, "configuredModelId").mockReturnValue("claude-opus-5-6")
 	spyOn(inspectionEvalSpend, "recordEvalSpend").mockResolvedValue(undefined)
 	const fetchSpy = spyOn(globalThis, "fetch").mockImplementation((() => {
 		throw new Error("The eval sent a request")
 	}) as never)
+	// Verify the runner never leaves the fixture.
 	const result = await runTechStackEval(undefined, "full", fixtureName)
 	expect(fetchSpy).not.toHaveBeenCalled()
 	return result
@@ -34,6 +37,36 @@ function listReportedActions({
 	])
 }
 
+// Return a complete file note for each declaration. Refuse every other request.
+function readOnly(request: Record<string, unknown>): ReturnType<typeof toStubTextTurn> {
+	const content = (request.messages as { content?: unknown }[])?.[0]?.content
+	const data =
+		typeof content === "string"
+			? content.split("\n").find((line) => line.startsWith('[{"id":') && line.includes('"declarations"'))
+			: undefined
+	// Refuse any non-discovery call.
+	if (!data) {
+		return toStubTextTurn("", "refusal")
+	}
+	// Return no package leads. The manifest and registry checks must stand on their own.
+	const files = JSON.parse(data) as { id: number; declarations: number[] }[]
+	return toStubTextTurn(
+		JSON.stringify(
+			files.map(({ id, declarations }) => ({
+				id,
+				leads: [],
+				facts: declarations.map((line) => ({
+					line,
+					purpose: "Apply a package operation",
+					operations: [],
+					packages: [],
+					flows: [],
+				})),
+			})),
+		),
+	)
+}
+
 // Refuse ranking alone. The independent architecture read must finish to pass the release gate.
 function refuseRankingAlone(): void {
 	stubInspectModel(async (modelRequest) => {
@@ -44,7 +77,7 @@ function refuseRankingAlone(): void {
 		if (outputConfig?.format?.schema?.properties?.components) {
 			return toStubTextTurn(JSON.stringify(EMPTY_ARCHITECTURE))
 		}
-		return toStubTextTurn("", "refusal")
+		return readOnly(modelRequest)
 	})
 }
 
@@ -194,11 +227,29 @@ test("a fixture whose digest differs from the pinned digest is refused before an
 })
 
 test("a refused architecture read keeps all Tech Stack labels and fails the incomplete attempt", async () => {
-	stubInspectModel(async () => toStubTextTurn("", "refusal"))
+	stubInspectModel(async (request) => readOnly(request))
 	// Distinguish an intact set of findings from a finished read.
 	const { report } = await readOffline("tech-stack")
 	expect(report.passedUnitCount).toBe(report.unitCount)
 	expect(report.passEnding).toBe("partial")
 	expect(report.reportGaps).toEqual([{ reason: "architecture" }])
+	expect(report.isBarMet).toBe(false)
+})
+
+test("withhold a Tech Stack grade when the registry succeeded but a file note is missing", async () => {
+	stubInspectModel(async (request) => {
+		const output = request.output_config as
+			| { format?: { schema?: { properties?: { components?: unknown } } } }
+			| undefined
+		// Succeed only on the independent architecture step.
+		if (output?.format?.schema?.properties?.components) {
+			return toStubTextTurn(JSON.stringify(EMPTY_ARCHITECTURE))
+		}
+		return toStubTextTurn("", "refusal")
+	})
+	// Preserve independently verified actions while refusing release credit.
+	const { report } = await readOffline("tech-stack")
+	expect(report.passedUnitCount).toBe(report.unitCount)
+	expect(report.passEnding).toBe("partial")
 	expect(report.isBarMet).toBe(false)
 })

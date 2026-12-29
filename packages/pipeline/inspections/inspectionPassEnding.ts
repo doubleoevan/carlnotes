@@ -1,7 +1,7 @@
 import type { InspectionSubject } from "@carlnotes/contracts/inspections"
 import { inspectionAttempt, isTransientDependency } from "@carlnotes/server/inspectionRetry"
 import type { InspectionFindingPassCheckpoint } from "./inspectionCheckpoint"
-import type { InspectionFinderOptions } from "./inspectionFinder"
+import type { InspectionFinderOptions } from "./inspectionFinderOptions"
 
 /** Returns control to the workflow so the worker releases its activity slot. */
 export class InspectionOutage extends Error {}

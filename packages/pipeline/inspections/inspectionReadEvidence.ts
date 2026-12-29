@@ -4,8 +4,9 @@ import { evaluationVersion } from "@carlnotes/contracts/inspectionProviders"
 import { db } from "@carlnotes/db"
 import { customerInspectionGrant, loadInspectionPayer } from "@carlnotes/db/inspectionExecution"
 import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
-import { readInspectionAliasIdentity } from "@carlnotes/models/inspectionModelAliases"
+import { hasSharedReadDeployments, readInspectionAliasIdentity } from "@carlnotes/models/inspectionModelAliases"
 import { providerContext } from "@carlnotes/server/inspectionInventory"
+import { canShareInspectionReads } from "@carlnotes/server/inspectionSettings"
 import { eq, sql } from "drizzle-orm"
 import { isAdditionalPolicyPath } from "./inspectionKindFiles"
 import { decideInspectionRead } from "./inspectionReadDecision"
@@ -84,14 +85,24 @@ async function loadNewlyEligiblePaths({
 	// restrict the extra tree lookup to newly admitted evidence on a different revision
 	const { inspectionKind, modulePaths, reader, repository, commitSha, ownerFull } = readPlanInput
 	const addedPaths = new Set<string>()
-	if (!previousEvidence || ownerFull || previousEvidence.policyKey === inspectionPolicyKey(inspectionKind)) {
+	const selectionChanged = previousEvidence?.selection !== toModulePathsHash(modulePaths, inspectionKind)
+	// Verify membership against the previous commit whenever either selection changed.
+	if (
+		!previousEvidence ||
+		ownerFull ||
+		(!selectionChanged && previousEvidence.policyKey === inspectionPolicyKey(inspectionKind))
+	) {
 		return addedPaths
 	}
 
 	// Include files that older selection rules left out.
 	const previousPaths = new Set(previousEvidence.map.files.map((mapFile) => mapFile.path))
+	// Match previously excluded paths before applying any exemption.
 	for (const { path: filePath } of currentMap.files) {
-		if (!previousPaths.has(filePath) && isAdditionalPolicyPath(filePath, inspectionKind, modulePaths)) {
+		if (
+			!previousPaths.has(filePath) &&
+			(selectionChanged || isAdditionalPolicyPath(filePath, inspectionKind, modulePaths))
+		) {
 			addedPaths.add(filePath)
 		}
 	}
@@ -124,6 +135,20 @@ function readRules(inspectionKind: InspectionKind, snapshotFiles: Map<string, st
 	return createHash("sha256")
 		.update(JSON.stringify(["quality-v3", rulebookDigests]))
 		.digest("hex")
+}
+
+// Keep every unsupported model and payer on the existing read path.
+async function hasQualifiedModels(
+	kind: InspectionKind,
+	model: InspectionRepositoryWithBaseline["inspectionModel"],
+	payer: "platform" | "customer",
+): Promise<boolean> {
+	return canShareInspectionReads(model, payer) && (await hasSharedReadDeployments(kind, model))
+}
+
+// Start writing notes on the next full read. Keep ordinary incremental reads within their original selection.
+export function shouldUseFileNotes(plan: InspectionReadPlan, mode: "full" | "incremental"): boolean {
+	return !!plan.canUseFileNotes && (mode === "full" || plan.prior?.fileNoteVersion === 1)
 }
 
 function hasPreviousInspection(commit: string | null | undefined, state: string): boolean {
@@ -169,6 +194,14 @@ export async function planInspectionRead(readPlanInput: InspectionReadPlanInput)
 		decodedBaseline.evidence?.commitSha === inspectionRepository.inspectedCommitSha
 			? decodedBaseline.evidence
 			: undefined
+	// Check model eligibility independently of map compatibility.
+	const inspectionPayer = readPlanInput.inspectionPayer ?? (await loadInspectionPayer(inspectionRepository.ownerId))
+	const canUseFileNotes = await hasQualifiedModels(
+		inspectionKind,
+		inspectionRepository.inspectionModel,
+		inspectionPayer,
+	)
+	// Keep the Topic's prior map when a qualified deployment becomes available.
 	const previousReadEvidence =
 		matchingEvidence && !needsSyntaxBaseline(matchingEvidence, snapshotFiles.keys()) ? matchingEvidence : undefined
 	// Keep the prior identity for independent full-read reasons, never for reusing missing edges.
@@ -176,7 +209,6 @@ export async function planInspectionRead(readPlanInput: InspectionReadPlanInput)
 		!previousReadEvidence && hasPreviousInspection(inspectionRepository.inspectedCommitSha, decodedBaseline.state)
 
 	// the payer and the rules identity, which for Quality covers the repository's rulebook
-	const inspectionPayer = readPlanInput.inspectionPayer ?? (await loadInspectionPayer(inspectionRepository.ownerId))
 	const readRulesIdentity = readRules(inspectionKind, snapshotFiles)
 
 	// the model identity and the commits since the last read
@@ -201,7 +233,8 @@ export async function planInspectionRead(readPlanInput: InspectionReadPlanInput)
 	})
 	// a full or incremental read, with the incremental read's paths widened
 	const readDecision = decideInspectionRead({
-		previous: matchingEvidence,
+		previous: previousReadEvidence,
+		previousAlias: matchingEvidence?.alias,
 		policyAdditions,
 		current: sourceRead.map,
 		unreadPaths,
@@ -226,6 +259,7 @@ export async function planInspectionRead(readPlanInput: InspectionReadPlanInput)
 	readDecision.paths = [...new Set([...readDecision.paths, ...policyAdditions])]
 	return {
 		...sourceRead,
+		canUseFileNotes,
 		rules: readRulesIdentity,
 		decision: readDecision,
 		prior: previousReadEvidence && toPriorRead(previousReadEvidence),

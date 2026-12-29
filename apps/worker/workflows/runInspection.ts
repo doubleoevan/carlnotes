@@ -83,6 +83,8 @@ async function runInspectionFindingPass(
 	context: Parameters<typeof findActivity>[0]["context"],
 	isStopRequested?: () => boolean,
 ): ReturnType<typeof findActivity> {
+	// Keep the original activity shape for histories that began before file notes.
+	const useFileNotes = patched("inspection-file-notes")
 	return retryDuringOutage(
 		input,
 		media,
@@ -93,7 +95,7 @@ async function runInspectionFindingPass(
 					...INSPECTION_FINDING_ACTIVITY_OPTIONS,
 					retry: { maximumAttempts: attemptsLeft },
 				})
-				return findInspectionFindingsActivity({ ...input, context })
+				return findInspectionFindingsActivity({ ...input, context, ...(useFileNotes ? { useFileNotes } : {}) })
 			}),
 		(attempt) => typeof attempt !== "string" && attempt.ending === "outage",
 	)

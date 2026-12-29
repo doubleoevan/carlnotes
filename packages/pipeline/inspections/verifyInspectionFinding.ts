@@ -40,6 +40,7 @@ type InspectionFindingEvidence = {
 	relatedSubjects?: InspectionSubject[]
 	// Limit repeat matching to the primary report's original sites.
 	primarySiteCount?: number
+	pathSiteCount?: number
 	responsibilities?: string[]
 	namingEvidence?: string
 }
@@ -85,7 +86,7 @@ export type VerifiedInspectionFinding = Omit<InspectionFindingReport, "findingTy
 // what verification returns: the verified finding, or the reason the report is refused
 export type InspectionFindingVerification =
 	| { status: "verified"; inspectionFinding: VerifiedInspectionFinding; corrections?: InspectionDecision[] }
-	| { status: "refused"; reason: string }
+	| { status: "refused"; reason: string; requiredNamingSites?: number }
 
 // the inspection kind, the report as the model sent it, the snapshot's files as text by path and their map entries.
 // verify package declarations and calls against snapshot text when no symbol map is supplied

@@ -2,6 +2,8 @@
 // that made the call
 export type InspectionCallRole =
 	| "finder"
+	| "fileRead"
+	| "analysis"
 	| "architecture"
 	| "recheck"
 	| "fieldNotes"
@@ -69,4 +71,9 @@ export type InspectionModelAttempt = {
 	rates: ModelTokenPrices
 	costDollars: number | null
 	tools: InspectionToolMeasurement[]
+}
+
+/** Include all paid discovery and analysis turns in the finding pass hold. */
+export function isFindingPassRole(role: string | undefined): boolean {
+	return role === "finder" || role === "fileRead" || role === "analysis"
 }

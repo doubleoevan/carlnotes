@@ -6,7 +6,7 @@ import { createMemoryCollection } from "@carlnotes/server/memoryCollection"
 import { findGoModule, isGoPath } from "./goModules"
 import type { InspectionRepositoryMap } from "./inspectionRepositoryMap"
 import type { InspectionSourceRead } from "./inspectionSourceRead"
-import { type InspectionFindingCandidate, MAX_SUBJECT_CANDIDATES } from "./inspectionStaticChecks"
+import type { InspectionFindingCandidate } from "./inspectionStaticChecks"
 import { readDependencies } from "./packageDependencies"
 import {
 	findPythonManifestPaths,
@@ -27,8 +27,9 @@ export function addDependencyCandidates(
 	qualityInspectionFindingCandidates: QualityInspectionFindingCandidate[],
 	{ packageFiles, hasUnknownPythonLoader, rustPackagesByFolder }: QualityFileFacts,
 	sourceRead: InspectionSourceRead,
+	candidateLimit: number,
 ): void {
-	if (qualityInspectionFindingCandidates.length >= MAX_SUBJECT_CANDIDATES) {
+	if (qualityInspectionFindingCandidates.length >= candidateLimit) {
 		return
 	}
 	// use Tech Stack's workspace and call-site information where a pinned version is available. collect the garbage of
@@ -47,18 +48,23 @@ export function addDependencyCandidates(
 		const packageManifest = manifestsByPath.get(filePath)
 		if (packageManifest?.manifestKind === "packageJson") {
 			const importedPackageNames = importsByWorkspace.get(posix.dirname(filePath)) ?? new Set()
-			addPackageJsonCandidates(qualityInspectionFindingCandidates, packageManifest, importedPackageNames)
+			addPackageJsonCandidates(
+				qualityInspectionFindingCandidates,
+				packageManifest,
+				importedPackageNames,
+				candidateLimit,
+			)
 		}
 	}
 
 	// Compare imports within the owning Python project, retaining aliases and initializer uses.
 	if (!hasUnknownPythonLoader && !sourceRead.unreadPaths.length) {
-		addPythonDependencies(qualityInspectionFindingCandidates, packageFiles, sourceRead, dependencies)
+		addPythonDependencies(qualityInspectionFindingCandidates, packageFiles, sourceRead, dependencies, candidateLimit)
 	}
 
 	// then compare each go.mod's direct requires and each Cargo.toml's declarations
-	addGoModuleCandidates(qualityInspectionFindingCandidates, packageFiles, sourceRead)
-	addCargoCandidates(qualityInspectionFindingCandidates, rustPackagesByFolder, sourceRead)
+	addGoModuleCandidates(qualityInspectionFindingCandidates, packageFiles, sourceRead, candidateLimit)
+	addCargoCandidates(qualityInspectionFindingCandidates, rustPackagesByFolder, sourceRead, candidateLimit)
 }
 
 // add a Cleanup candidate for each crate that a Cargo.toml declares and no file of its package names.
@@ -67,6 +73,7 @@ function addCargoCandidates(
 	qualityInspectionFindingCandidates: QualityInspectionFindingCandidate[],
 	rustPackagesByFolder: QualityFileFacts["rustPackagesByFolder"],
 	sourceRead: InspectionSourceRead,
+	candidateLimit: number,
 ): void {
 	for (const cargoManifest of sourceRead.packageManifests) {
 		const rustPackage = rustPackagesByFolder.get(posix.dirname(cargoManifest.path))
@@ -85,7 +92,7 @@ function addCargoCandidates(
 				group !== "dev-dependencies",
 		)
 		for (const { packageName, codeName, line } of requiresWithVisibleUse) {
-			if (qualityInspectionFindingCandidates.length >= MAX_SUBJECT_CANDIDATES) {
+			if (qualityInspectionFindingCandidates.length >= candidateLimit) {
 				return
 			}
 			if (!rustPackage.usedCodeNames.has(codeName)) {
@@ -193,12 +200,13 @@ function addPythonDependencies(
 	packageFiles: Map<string, string>,
 	sourceRead: InspectionSourceRead,
 	dependencies: ReturnType<typeof readDependencies>["dependencies"],
+	candidateLimit: number,
 ): void {
 	// limit cleanup to projects with a complete mapping of imports to distributions
 	const used = pythonImports(packageFiles, sourceRead, dependencies)
 	// stop at the shared per-subject limit
 	for (const dependency of dependencies) {
-		if (qualityInspectionFindingCandidates.length >= MAX_SUBJECT_CANDIDATES) {
+		if (qualityInspectionFindingCandidates.length >= candidateLimit) {
 			break
 		}
 		// Require complete use evidence and a known declaration.
@@ -238,12 +246,13 @@ function addPackageJsonCandidates(
 	qualityInspectionFindingCandidates: QualityInspectionFindingCandidate[],
 	packageManifest: Extract<SourceReaderPackageManifest, { manifestKind: "packageJson" }>,
 	importedPackageNames: Set<string>,
+	candidateLimit: number,
 ): void {
 	// read the first 250 declarations of each group and skip a name longer than npm allows
 	for (const dependencyGroup of ["dependencies", "devDependencies", "optionalDependencies"]) {
 		const groupRequires = packageManifest.requires.filter((packageRequire) => packageRequire.group === dependencyGroup)
 		for (const { packageName, line } of groupRequires.slice(0, 250)) {
-			if (qualityInspectionFindingCandidates.length >= MAX_SUBJECT_CANDIDATES) {
+			if (qualityInspectionFindingCandidates.length >= candidateLimit) {
 				return
 			}
 
@@ -266,6 +275,7 @@ function addGoModuleCandidates(
 	qualityInspectionFindingCandidates: QualityInspectionFindingCandidate[],
 	packageFiles: Map<string, string>,
 	sourceRead: InspectionSourceRead,
+	candidateLimit: number,
 ): void {
 	const goFiles = sourceRead.map.files.filter((mapFile) => isGoPath(mapFile.path))
 	const goFilesByFolder = Map.groupBy(goFiles, (mapFile) => workspaceForFile(packageFiles, mapFile.path))
@@ -283,7 +293,7 @@ function addGoModuleCandidates(
 
 		// add a candidate for each direct require that matched no import up to the limit
 		for (const { packageName, indirect, line } of goManifest.requires) {
-			if (qualityInspectionFindingCandidates.length >= MAX_SUBJECT_CANDIDATES) {
+			if (qualityInspectionFindingCandidates.length >= candidateLimit) {
 				return
 			}
 			if (!indirect && !importedModules.has(packageName)) {

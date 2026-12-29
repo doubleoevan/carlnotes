@@ -1,5 +1,9 @@
 # packages/models/
 
+Use `prompts/inspection-authentication-evidence.md` to check the observable effect of an authentication claim.
+Shared Inspection judgments use `prompts/inspection-collection-growth.md` for weak filtered collections and
+`prompts/inspection-incomplete-verdict.md` for the final attempt after an invalid answer. Both are versioned fragments.
+
 `prompts/summarize-personal-sources-context.md` defines the bounded private rewrite. Its pipeline builder fences all received text.
 `spendReservations.ts` includes Personal sources context calls, whose costs live in DB spend rows instead of later Scan costs.
 
@@ -104,8 +108,9 @@ worker, and the evals all start. It imports `@carlnotes/db`, `@carlnotes/server`
   to 5.5. A refused Security check or a cyber refusal goes directly to 5.5. Keep the customer's provider,
   credential version and verified deployment requirement. A retention rejection applies to the whole Inspection.
   Save each physical receipt before retrying. Only the accepted response belongs to the reusable result.
-  `inspectionDecisionModel.ts` binds guidance and rechecks to Fable for Performance, Quality and Tech Stack
-  and to Opus for Security. For platform-paid reads, Anthropic receives the cited source for these decisions
+  `inspectionDecisionModel.ts` keeps shared reads, analysis, guidance and rechecks on Opus 5.6. Security
+  always uses Opus. Other platform readers keep Fable for guidance and rechecks outside Security.
+  For platform-paid reads, Anthropic receives the cited source for these decisions
   even when discovery uses OpenAI. Keep customer connections on their verified provider and model. Check
   the deployment before sending and the served model before accepting the judgment. Keep the same payer
   throughout the read. Independent writing tasks have their own routes.
@@ -229,6 +234,10 @@ only when its writer has a dedicated fallback on that provider.
 
 Register templates and fragments in `evals/promptCoverage.ts`. The offline check runs before paid work.
 `moderation.ts` shares `requestModerationVerdict` with the text-moderation suite. The application owns caching.
+
+`read-inspection-files.md` describes one masked read across permitted kinds. `analyze-inspection-leads.md`
+applies the verdict rules for one kind. `inspection-incomplete-verdict.md` requests a correction.
+`inspection-lead-session.md` guides the existing read tools when the lead remains open. Security always uses Opus.
 
 ## Skill Topics
 

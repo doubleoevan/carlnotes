@@ -1,3 +1,12 @@
+import analyzeInspectionLeadsTemplate from "./analyze-inspection-leads.md" with { type: "text" }
+import inspectionAuthenticationEvidenceTemplate from "./inspection-authentication-evidence.md" with { type: "text" }
+import inspectionCollectionGrowthTemplate from "./inspection-collection-growth.md" with { type: "text" }
+import inspectionIncompleteVerdictTemplate from "./inspection-incomplete-verdict.md" with { type: "text" }
+import inspectionLeadSessionTemplate from "./inspection-lead-session.md" with { type: "text" }
+import inspectionPerformanceVerdictsTemplate from "./inspection-performance-verdicts.md" with { type: "text" }
+import inspectionQualityVerdictsTemplate from "./inspection-quality-verdicts.md" with { type: "text" }
+import inspectionSecurityVerdictsTemplate from "./inspection-security-verdicts.md" with { type: "text" }
+import readInspectionFilesTemplate from "./read-inspection-files.md" with { type: "text" }
 // registry-first prompt loading
 
 import { reportError } from "@carlnotes/server/monitoring"
@@ -118,6 +127,15 @@ import writeTopicPostDiscussionTemplate from "./write-topic-post-discussion.md" 
 
 // the prompts this app serves, and their fallback templates for when the registry can't serve them
 export const FALLBACK_PROMPT_TEMPLATES = {
+	"inspection-performance-verdicts": inspectionPerformanceVerdictsTemplate,
+	"inspection-quality-verdicts": inspectionQualityVerdictsTemplate,
+	"inspection-security-verdicts": inspectionSecurityVerdictsTemplate,
+	"read-inspection-files": readInspectionFilesTemplate,
+	"inspection-lead-session": inspectionLeadSessionTemplate,
+	"inspection-incomplete-verdict": inspectionIncompleteVerdictTemplate,
+	"inspection-collection-growth": inspectionCollectionGrowthTemplate,
+	"inspection-authentication-evidence": inspectionAuthenticationEvidenceTemplate,
+	"analyze-inspection-leads": analyzeInspectionLeadsTemplate,
 	"topic-post-discussion-instructions": discussionInstructionsTemplate,
 	"dashboard-summary-names": summaryNamesTemplate,
 	"podcast-segment-instructions": segmentInstructionsTemplate,

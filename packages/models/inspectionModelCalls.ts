@@ -5,6 +5,7 @@ import type {
 	InspectionModelAttempt,
 	InspectionToolMeasurement,
 } from "@carlnotes/contracts/inspectionModelCalls"
+import { isFindingPassRole } from "@carlnotes/contracts/inspectionModelCalls"
 import { type InspectionRole, toDefaultInspectionModel } from "@carlnotes/contracts/inspectionProviders"
 import { InspectionOpusFallbackRequired } from "@carlnotes/db/inspectionDispatchLimits"
 import { inspectionGrant, loadInspectionExecution } from "@carlnotes/db/inspectionExecution"
@@ -44,7 +45,11 @@ export async function withInspectionCalls<T>(
 	role: InspectionCallRole,
 	run: () => Promise<T>,
 	save = saveInspectionAttempt,
-	inspectionFixture?: { inspectionKind: InspectionKind; inspectionModel: InspectionModel },
+	inspectionFixture?: {
+		inspectionKind: InspectionKind
+		inspectionModel: InspectionModel
+		fixtureAnalyzer?: InspectionModel
+	},
 ): Promise<T> {
 	// Fixtures supply their own recorder and have no database row.
 	const execution = save === saveInspectionAttempt ? await loadInspectionExecution(inspectionId) : null
@@ -54,7 +59,10 @@ export async function withInspectionCalls<T>(
 	const inspectionModel =
 		execution?.inspectionModel ??
 		inspectionFixture?.inspectionModel ??
-		toDefaultInspectionModel(inspectionKind, defaultInspectionModel())
+		(inspectionKind === "security"
+			? "anthropicStandard"
+			: toDefaultInspectionModel(inspectionKind, defaultInspectionModel()))
+	// Bind the billed provider before any nested call.
 	const customerProvider = execution?.grant?.credential.provider
 	return inspectionCallContext.run(
 		{
@@ -64,6 +72,7 @@ export async function withInspectionCalls<T>(
 			inspectionModel,
 			inspectionKind,
 			customerProvider,
+			fixtureAnalyzer: save !== saveInspectionAttempt ? inspectionFixture?.fixtureAnalyzer : undefined,
 			scriptReservationOwnerId: execution?.scriptReservationOwnerId,
 			inspectionPayer: customerProvider ? "customer" : "platform",
 		},
@@ -85,8 +94,14 @@ export function isUsingAnthropicInspectionOptions(): boolean {
 	if (customerProvider) {
 		return customerProvider === "anthropic"
 	}
+	// Apply Claude prompt caching to the two isolated readers too.
 	const inspectionModel = currentInspectionModel()
-	return inspectionModel === "anthropicPremium" || inspectionModel === "anthropicStandard"
+	return (
+		inspectionModel === "anthropicPremium" ||
+		inspectionModel === "anthropicStandard" ||
+		inspectionModel === "sonnet5_6" ||
+		inspectionModel === "haiku5_5"
+	)
 }
 
 /**
@@ -370,7 +385,8 @@ export function pendingStepReceipt(): InspectionModelAttempt | undefined {
 	// defer settlement only for durable finder calls.
 	if (
 		inspectionAttempt.getStore()?.durable &&
-		inspectionCall?.role === "finder" &&
+		inspectionCall &&
+		isFindingPassRole(inspectionCall.role) &&
 		inspectionCall.step !== undefined &&
 		inspectionCall.save === saveInspectionAttempt
 	) {
@@ -392,7 +408,7 @@ function toAttempt(
 		...(inspectionCall.parallelGroup ? { parallelGroup: inspectionCall.parallelGroup } : {}),
 		logicalCallId:
 			inspectionCall.resultKey ??
-			(inspectionCall.role === "finder" && inspectionCall.step != null
+			(isFindingPassRole(inspectionCall.role) && inspectionCall.step != null
 				? `${inspectionCall.inspectionId}:finder:${inspectionCall.step}`
 				: callId),
 		inspectionId: inspectionCall.inspectionId,
@@ -409,7 +425,7 @@ function toAttempt(
 		durationMs: null,
 		status: "pending",
 		receipt: null,
-		requestedLifetime: inspectionCall.role === "finder" && isUsingAnthropicInspectionOptions() ? "5m" : null,
+		requestedLifetime: isFindingPassRole(inspectionCall.role) && isUsingAnthropicInspectionOptions() ? "5m" : null,
 		effectiveLifetime: null,
 		rates: dispatch.rates,
 		tokens: null,

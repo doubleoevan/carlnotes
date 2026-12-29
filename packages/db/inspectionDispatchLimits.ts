@@ -1,4 +1,5 @@
 import type { InspectionModelAttempt } from "@carlnotes/contracts/inspectionModelCalls"
+import { isFindingPassRole } from "@carlnotes/contracts/inspectionModelCalls"
 import { and, eq, type SQL, sql } from "drizzle-orm"
 import type { DbTransaction } from "./index"
 import {
@@ -69,7 +70,7 @@ function assertFinderOpen(callRole: string, inspectionRow: InspectionFinderBudge
 	// Fence dispatch even if a retry finds its already committed reservation.
 	const isOutsideFindingStage = inspectionRow.findingBudgetCents !== null && inspectionRow.stage !== "finding"
 	if (
-		callRole === "finder" &&
+		isFindingPassRole(callRole) &&
 		(inspectionRow.stopRequestedAt || inspectionRow.findingEndedAt || isOutsideFindingStage)
 	) {
 		throw new InspectionPassClosed("stopped")
@@ -97,7 +98,7 @@ async function verifyFinderLimit(
 			.where(
 				and(
 					eq(inspectionModelCalls.inspectionId, inspectionId),
-					sql`${inspectionModelCalls.measurement}->>'role'='finder'`,
+					sql`${inspectionModelCalls.measurement}->>'role' in ('finder','fileRead','analysis')`,
 				),
 			)
 		committedCents = priorCommitment?.cents ?? "0"
@@ -181,7 +182,7 @@ export async function reserveInspectionModelAttempt(
 			}
 		}
 		// Reserve even a final no-tool turn against the funded ceiling, independent of the finishing hold.
-		if (measurement.role === "finder") {
+		if (isFindingPassRole(measurement.role)) {
 			await verifyFinderLimit(transaction, inspectionId, inspectionRow, pendingCents)
 		}
 		await verifyAttemptLimit(
@@ -271,7 +272,7 @@ async function isInspectionDispatchReserved(
 			// Block pending invoices across the chain and completed work for this step.
 			.where(sql`(${inspectionModelCalls.pendingCents} > 0 or ${inspectionModelCalls.measurement}->>'status'='pending' or
                (${paidOrCompletedAttempt} and (
-                 (${callRole}='finder' and ${inspectionModelCalls.measurement}->>'role'='finder' and ${inspectionModelCalls.measurement}->>'step'=${String(measurement.step)})
+                 (${callRole} in ('finder','fileRead','analysis') and ${inspectionModelCalls.measurement}->>'role' in ('finder','fileRead','analysis') and ${inspectionModelCalls.measurement}->>'step'=${String(measurement.step)})
                  or (${logicalCallId} like 'result:%' and ${inspectionModelCalls.measurement}->>'logicalCallId'=${logicalCallId})
                )))`)
 			.limit(1)
@@ -281,7 +282,7 @@ async function isInspectionDispatchReserved(
 		}
 	}
 	// Allow only active, distinct siblings from the same invocation of the bounded worker pool.
-	const sibling = sql`(${callRole} in ('finder','guidance','recheck') and ${inspectionModelCalls.measurement}->>'role'=${callRole}
+	const sibling = sql`(${callRole} in ('finder','fileRead','analysis','guidance','recheck') and ${inspectionModelCalls.measurement}->>'role'=${callRole}
  and ${inspectionModelCalls.measurement}->>'parallelGroup'=${measurement.parallelGroup ?? null}::text
  and ${inspectionModelCalls.measurement}->>'logicalCallId'<>${logicalCallId}
  and ${inspectionModelCalls.measurement}->>'durationMs' is null) is true`
@@ -306,7 +307,7 @@ async function isInspectionDispatchReserved(
 					((${inspectionModelCalls.measurement}->>'status'='pending' or ${inspectionModelCalls.pendingCents}>0) and not (
 						${sibling} or ${siblingChapter}
 					)) or
-					((${callRole}='finder' or ${logicalCallId} like 'result:%' or ${logicalCallId} like 'script:%')
+					((${callRole} in ('finder','fileRead','analysis') or ${logicalCallId} like 'result:%' or ${logicalCallId} like 'script:%')
 						and ${inspectionModelCalls.measurement}->>'logicalCallId'=${logicalCallId}
 						and (${paidOrCompletedAttempt} or ${inspectionModelCalls.measurement}->>'stopReason' in ('cyber_refusal','schema_enforcement_failed','data_retention')))
 				)`,

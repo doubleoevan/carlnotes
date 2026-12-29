@@ -21,6 +21,7 @@ const finalMessage = z.object({ riskPlaces: z.array(riskPlace).optional(), rejec
 type ReportToolOptions = Omit<VerifyInspectionFindingOptions, "report"> & {
 	addInspectionFinding: (inspectionFinding: VerifiedInspectionFinding) => void
 	onDecision?: (decision: InspectionDecision) => void
+	onShortNamingGroup?: (required: number) => void
 	permittedSubjects?: readonly InspectionSubject[]
 	citations?: InspectionCitations
 }
@@ -85,6 +86,7 @@ export function toReportTool({
 	sourceCandidates,
 	addInspectionFinding,
 	onDecision,
+	onShortNamingGroup,
 	permittedSubjects,
 	citations,
 }: ReportToolOptions): InspectionTool {
@@ -101,6 +103,10 @@ export function toReportTool({
 				sourceCandidates,
 			})
 			if (findingVerification.status === "refused") {
+				// distinguish a verified shortfall from a malformed submission
+				if (findingVerification.requiredNamingSites) {
+					onShortNamingGroup?.(findingVerification.requiredNamingSites)
+				}
 				return { text: findingVerification.reason, isError: true }
 			}
 			// Reject a finding for a subject outside this session.

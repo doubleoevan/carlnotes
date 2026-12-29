@@ -1,5 +1,5 @@
 // inspection object expiry tests: a snapshot and a checkpoint older than 90 days are deleted and a younger one is
-// kept, with no table read, and a failed delete or listing is reported while the sweep goes on
+// kept, with snapshot links retired first, and a failed delete or listing is reported while the sweep goes on
 
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
 import { DAY_MS } from "@carlnotes/contracts/time"
@@ -38,7 +38,7 @@ const LISTED_OBJECTS: Record<string, store.ListedStoredObject[]> = {
 	[INSPECTION_CHECKPOINTS_KEY_PREFIX]: [toListedObject(`${INSPECTION_CHECKPOINTS_KEY_PREFIX}old.json`, 120)],
 }
 
-// an object older than 90 days is deleted, and a younger one, or one with no time, is kept with no table read
+// an object older than 90 days is deleted, and a younger one, or one with no time, is kept with its live link
 test("objects older than 90 days are deleted and younger ones are kept", async () => {
 	// the two listings and deletes that all succeed
 	const sentQueries = stubConnectionPool(() => [])
@@ -48,13 +48,18 @@ test("objects older than 90 days are deleted and younger ones are kept", async (
 	const deleteSpy = spyOn(store, "deleteListedStoredObjects").mockResolvedValue([])
 	const reportErrorSpy = spyOn(monitoring, "reportError").mockImplementation(() => {})
 
-	// the old snapshot and the old checkpoint are deleted, and nothing reaches the database
+	// Remove the old snapshot link before deleting its object and checkpoint.
 	expect(await deleteExpiredInspectionObjects({ now: NOW, signal: new AbortController().signal })).toBe(2)
 	expect(deleteSpy.mock.calls.map(([objectKeys]) => objectKeys)).toEqual([
 		[`${INSPECTION_SNAPSHOTS_KEY_PREFIX}old.json.gz`],
 		[`${INSPECTION_CHECKPOINTS_KEY_PREFIX}old.json`],
 	])
-	expect(sentQueries).toHaveLength(0)
+	expect(sentQueries.map((query) => query.text.split(" ")[2])).toEqual([
+		'"inspection_file_note_sources"',
+		'"inspection_file_notes"',
+		'"inspection_file_note_sources"',
+	])
+	expect(sentQueries.at(-1)?.values).toContain(Bun.SHA256.hash(`${INSPECTION_SNAPSHOTS_KEY_PREFIX}old.json.gz`, "hex"))
 	expect(reportErrorSpy).not.toHaveBeenCalled()
 })
 

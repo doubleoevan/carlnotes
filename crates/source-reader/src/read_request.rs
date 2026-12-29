@@ -21,6 +21,9 @@ pub struct ReadRequest {
     rules_version: u32,
     /// Picks the static checks to run.
     pub inspection_kind: InspectionKind,
+    /// Request independent checks before linking, leaving older callers unchanged.
+    #[serde(default)]
+    pub hint_kinds: Vec<InspectionKind>,
     /// Names the file that holds the snapshot stream. A `-` means the rest of standard input.
     pub snapshot_path: String,
     /// Lists every selected path.
@@ -33,7 +36,7 @@ pub struct ReadRequest {
 }
 
 /// Names the inspection kind that a read is for.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Deserialize, serde::Serialize, Eq, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub enum InspectionKind {
     /// Reads for Performance.

@@ -7,6 +7,9 @@ import { currentInspectionModel } from "@carlnotes/models/inspectionModelCalls"
 
 const expectedModelIds: Partial<Record<InspectionModel, string>> = {
 	openaiPremium: "gpt-6.2-astra",
+	openaiStandard: "gpt-6.2-sol",
+	sonnet5_6: "claude-sonnet-5-6",
+	haiku5_5: "claude-haiku-5-5",
 	gemini4Carbon: "gemini-4-carbon",
 	grok4_7: "grok-4.7",
 	grok4_6: "grok-4.6",
@@ -90,19 +93,25 @@ export function toInspectionModelCallReport({
 	attempts,
 	inspectionKind,
 	inspectionModel = currentInspectionModel(inspectionKind),
+	analyzer = findingDecisionModel(inspectionKind),
 }: {
 	attempts: InspectionModelAttempt[]
 	inspectionKind: InspectionKind
 	inspectionModel?: InspectionModel
+	analyzer?: InspectionModel
 }): { modelIds: string[]; otherModelCallCount: number; decisionModels: Record<string, string[]> } {
 	const aliasesByRole = toInspectionModelAliases(inspectionKind, inspectionModel)
 	const inspectionModelAliases = Object.values(aliasesByRole)
 	const expectedModelFamily =
 		inspectionModel === "anthropicPremium" ? "fable" : inspectionModel === "anthropicStandard" ? "opus" : undefined
 	// Check the model returned by the provider, including package ranking and verification.
-	const decisionModelAlias = toInspectionModelAliases(inspectionKind, findingDecisionModel(inspectionKind)).inspection
+	const decisionModelAlias = toInspectionModelAliases(
+		inspectionKind,
+		inspectionKind === "security" ? "anthropicStandard" : analyzer,
+	).inspection
 	const decisionModels: Record<string, string[]> = {}
 	const expectedModelId = expectedModelIds[inspectionModel]
+	const titleAlias = inspectionKind === "security" ? undefined : aliasesByRole.inspectionFindingTitles
 	const unexpectedAttempts = attempts.filter((modelAttempt) => {
 		const requestedAiModelAlias = requestedInspectionAlias(modelAttempt, attempts)
 		// Pin rejection-capable roles even when discovery uses a different family.
@@ -113,22 +122,22 @@ export function toInspectionModelCallReport({
 			// Verify both the requested deployment and its actual response.
 			return (
 				requestedAiModelAlias !== decisionModelAlias ||
-				(modelAttempt.status === "succeeded" && !canDecideFinding(inspectionKind, modelAttempt.modelId))
+				(modelAttempt.status === "succeeded" && !canDecideFinding(inspectionKind, modelAttempt.modelId, analyzer))
 			)
 		}
 		if (!inspectionModelAliases.includes(requestedAiModelAlias)) {
 			return true
 		}
+		// Keep the independent title deployment outside the reader identity check.
+		if (requestedAiModelAlias === titleAlias) {
+			return false
+		}
 		// confirm which model answered from the provider or proxy receipt
 		if (expectedModelId) {
 			return !hasConfirmedModelCall(modelAttempt, attempts, expectedModelId)
 		}
-		// Leave the independent finding title route in place.
-		if (
-			!expectedModelFamily ||
-			modelAttempt.status !== "succeeded" ||
-			requestedAiModelAlias === aliasesByRole.inspectionFindingTitles
-		) {
+		// Exclude failed attempts from the family check.
+		if (!expectedModelFamily || modelAttempt.status !== "succeeded") {
 			return false
 		}
 		// Verify the actual serving model after checking its alias.

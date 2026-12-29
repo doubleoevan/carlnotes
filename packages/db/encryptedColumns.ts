@@ -22,6 +22,7 @@ import {
 	linkPreviews,
 } from "./schema/chat"
 import { toCiphertextCheckSql, toJsonCiphertextCheckSql } from "./schema/columns"
+import { inspectionFileNotes } from "./schema/inspectionFileNotes"
 import {
 	githubRepositoryGrants,
 	inspectionConnectionEvents,
@@ -91,6 +92,7 @@ export const ENCRYPTED_TYPE_COLUMNS: PgColumn[] = [
 	inspectionSteps.payload,
 	inspectionReportedFindings.payload,
 	inspections.inspectionPackageChanges,
+	inspectionFileNotes.payload,
 	inspectionRepositories.readBaseline,
 	inspectionRepositories.privateRepository,
 	inspectionRepositories.privateModulePaths,

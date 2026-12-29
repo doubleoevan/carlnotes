@@ -392,10 +392,18 @@ Across all kinds, three consecutive logical steps exhausting transient model ret
 
 Performance, Quality and Tech Stack SHALL default to Claude Opus 5.6 (`anthropicStandard`) in both modes only if both
 matched Opus 5.6 reads with Fable 5.2 guidance and rechecks independently retain 39/39 planted issues and 97/97 labels at finding prompt version 19 with all
-integrity checks passing. Otherwise keep Claude Fable (`anthropicPremium`) for all three. A server whose
-`DEFAULT_INSPECTION_MODEL` setting names an eligible inspection model SHALL use that model as the default of all three kinds
-instead. Use only the released platform readers for discovery. Production leaves the setting unset, and development sets `anthropicStandard`. Preserve Fable in the picker,
-later explicit choices, title routes, connected providers and Security’s Opus restriction.
+integrity checks passing. Otherwise keep Claude Fable (`anthropicPremium`) for all three.
+
+#### Scenario: Resolve the platform default and preserve saved choices
+
+- **WHEN** the server resolves the reader for an Inspection
+- **THEN** A server whose
+  `DEFAULT_INSPECTION_MODEL` setting names an eligible inspection model SHALL use that model as the default of all three kinds
+  instead.
+- **AND** Use only the released platform readers for discovery.
+- **AND** Production leaves the setting unset, and development sets `anthropicStandard`.
+- **AND** Preserve Fable in the picker,
+  later explicit choices, title routes, connected providers and Security’s Opus restriction.
 
 #### Scenario: Opus retains all detections and labels
 
@@ -558,3 +566,11 @@ Estimates SHALL price each projected session using measured uncached input, cach
 - **WHEN** a cached session reaches 200,000 prompt tokens
 - **THEN** estimate Grok at its higher rates and Astra at its short rates
 - **AND** for Astra and Sol use long rates only above 272,000 tokens
+
+### Requirement: Use the existing flow for every unqualified model
+
+Carl SHALL preserve the existing selection and admission checks for new and saved Topics and run shared reads only on a model qualified for both roles. Preserve provider boundaries and the Opus requirement for Security.
+
+#### Scenario: No shared reader has passed
+- **WHEN** a supported model has no passing shared-read run
+- **THEN** quote and run its ordinary Inspection without changing or blocking the saved choice

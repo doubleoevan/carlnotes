@@ -1,3 +1,5 @@
+import { FALLBACK_PROMPT_TEMPLATES } from "@carlnotes/models/prompts/fetch"
+import { promptCoverage } from "../promptCoverage"
 // the Inspection Findings eval runs each kind's finding pass and verification on each fixture repository, read through
 // the fixture reader with no request to GitHub or Exa, scored against the fixture's labels. it makes real model calls,
 // so it is started by hand before any change to an inspection prompt, the finding pass, or the model a kind calls.
@@ -282,7 +284,17 @@ await saveEvalResult({
 		readMode,
 		refusals: evaluationSpend().refusals,
 		model: measuredInspectionModel,
-		findingPromptVersion: 19,
+		findingPromptVersion: Number(
+			FALLBACK_PROMPT_TEMPLATES["inspection-performance-findings"].match(/^version: (\d+)/m)?.[1],
+		),
+		promptDigests: Object.fromEntries(
+			Object.entries(FALLBACK_PROMPT_TEMPLATES)
+				.filter(([name]) => {
+					const suites = promptCoverage[name]
+					return Array.isArray(suites) && suites.includes("inspection-findings")
+				})
+				.map(([name, text]) => [name, Bun.SHA256.hash(text, "hex")]),
+		),
 		scopeVersion: 1,
 		failedFixtures,
 		setupDollars: (countedTechStackReport?.setupDollars ?? 0) + sumOf((fixtureReport) => fixtureReport.setupDollars),

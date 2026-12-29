@@ -159,6 +159,12 @@ test("a baseline that the plan cannot use plans a full read with reason baseline
 	const reportWarningSpy = spyOn(monitoring, "reportWarning").mockImplementation(() => {})
 	const lastRead = toLastRead()
 
+	// Preserve ordinary reads until this model qualifies for both roles.
+	const legacy = await planAgainstBaseline({
+		readEvidence: { ...lastRead, fileNoteVersion: undefined, leadDecisions: undefined },
+	})
+	expect(legacy.isBaselineUnusable).toBe(false)
+
 	// a baseline on the earlier map version, as the first read after the source reader ships finds it
 	const outdatedPlan = await planAgainstBaseline({
 		readEvidence: { ...lastRead, map: { ...lastRead.map, version: 1 } },

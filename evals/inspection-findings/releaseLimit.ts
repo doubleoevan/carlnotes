@@ -3,7 +3,7 @@ import { DEFAULT_LIMIT_DOLLARS, readEvalLimitDollars, readEvalSpendRecord } from
 import type { ReleaseSuite } from "./releasePlans"
 
 // the limit that a run starts under. only a resume of a stopped run may use a higher one
-const START_LIMIT_DOLLARS = 60
+export const START_LIMIT_DOLLARS = 100
 
 // the least that the check before a suite leaves for one more hold. a record of cheap calls does not show how much an
 // Inspection's call can hold: 64,000 output tokens on the costliest model take $2.56, and the other $2.44 pays for a

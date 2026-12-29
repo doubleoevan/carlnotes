@@ -12,6 +12,7 @@ import type { RecheckableInspectionFinding, RecheckInspectionFindingsOptions } f
 import { readServerNames } from "./redactInspectionModelFiles"
 import { refreshProofTests } from "./refreshProofTests"
 import { supportsExpectedBehavior } from "./securityBehavior"
+import { matchCheckedOwnership } from "./securityRepairs"
 import { securityTestForms } from "./securityTestForms"
 import { keepServerNames } from "./serverPlaceholders"
 import { unreportedWorkerDispatches, verifyWorkerDispatch } from "./workerDispatchRechecks"
@@ -37,6 +38,11 @@ async function saveJudgment(
 	// Flush skipped judgments together after the last dispatch. Persist each paid result immediately.
 	if (judgment.confirmed === null && judgment.dollars === 0) {
 		return
+	}
+	// Include one guidance charge per surviving repair in the price learned for this route.
+	const { usage } = checkpoint.pass
+	if (usage.fileRoute) {
+		usage.analysisMicros = (usage.analysisMicros ?? 0) + Math.round(judgment.dollars * 1e6)
 	}
 	checkpoint.guidanceDollars = (checkpoint.guidanceDollars ?? 0) + judgment.dollars
 	await options.checkpointStore.write(checkpoint, judgment.dollars)
@@ -117,7 +123,11 @@ export async function prepareInspectionGuidance(options: RecheckInspectionFindin
 	}
 
 	// judge each new report, matched to its stored row
-	const reports = matchStoredInspectionFindings({ storedFindings, reports: checkpoint.pass.findings })
+	const matched = matchStoredInspectionFindings({ storedFindings, reports: checkpoint.pass.findings })
+	const reports =
+		checkpoint.pass.leadDecisions && options.inspectionKind === "security"
+			? matchCheckedOwnership(matched, storedFindings, checkpoint.rechecks?.results ?? {}, options.snapshotFiles)
+			: matched
 	// Resolve package ownership once per pinned selection outside the model read.
 	if (options.inspectionKind === "security") {
 		const paths = [...reports, ...storedFindings.filter((row) => row.status !== "fixed")]
@@ -160,8 +170,9 @@ export async function prepareInspectionGuidance(options: RecheckInspectionFindin
 		const remaining = (): number => remainingGuidanceDollars(checkpoint)
 		await withInspectionBatch(() => refreshProofTests({ options, checkpoint, remaining }), remaining())
 	}
-	// Recheck selected, unreported dispatches only after the existing issues had their normal allowance.
+	// Only the ordinary finder needs this recheck. Shared reads already judged every structured dispatch.
 	if (
+		!checkpoint.pass.usage.fileRoute &&
 		options.inspectionKind === "performance" &&
 		options.unchangedFiles &&
 		checkpoint.pass.ending?.status === "finished" &&
@@ -282,6 +293,10 @@ async function refreshStoredGuidance(
 	recheckOptions: RecheckInspectionFindingsOptions,
 	checkpoint: NonNullable<Awaited<ReturnType<RecheckInspectionFindingsOptions["checkpointStore"]["read"]>>>,
 ): Promise<void> {
+	// Exclude current matches only after shared verdicts have been reconciled.
+	const current = new Set(
+		checkpoint.pass.leadDecisions ? checkpoint.pass.findings.map((report) => report.fingerprint) : [],
+	)
 	// Serialize refreshed guidance with the cost of each decision.
 	const queueCheckpointWrite = inspectionWriteQueue()
 	await withInspectionBatch(
@@ -290,7 +305,8 @@ async function refreshStoredGuidance(
 				recheckOptions.signal?.throwIfAborted()
 				// Use only rechecks that survived comparison.
 				const recheckResult = checkpoint.rechecks?.results[inspectionFinding.id]
-				if (recheckResult) {
+				// Skip a second guidance request when the same confirmed repair just received one.
+				if (recheckResult && !current.has(inspectionFinding.fingerprint)) {
 					await refreshRecheck(recheckOptions, checkpoint, inspectionFinding, recheckResult, queueCheckpointWrite)
 				}
 			}),

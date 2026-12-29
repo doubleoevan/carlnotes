@@ -6,6 +6,7 @@ import type { InspectionKind } from "@carlnotes/contracts/enums"
 import type { InspectionFindingUsage } from "@carlnotes/contracts/inspectionFindings"
 import { currentInspectionModel, withInspectionStep } from "@carlnotes/models/inspectionModelCalls"
 import type { PackageRepository } from "./dependencyAddresses"
+import { inspectFileLeads } from "./inspectFileLeads"
 import { toInspectionApplicableSubjects } from "./inspectionApplicableSubjects"
 import {
 	createMemoryCheckpointStore,
@@ -17,7 +18,8 @@ import {
 } from "./inspectionCheckpoint"
 import { toArchitectureAndRecheckLimitCents, toInspectionFindingPassBudgetCents } from "./inspectionCost"
 import type { InspectionDecision } from "./inspectionDecisions"
-import { type InspectionFinderOptions, runInspectionFindingPass } from "./inspectionFinder"
+import { runInspectionFindingPass } from "./inspectionFinder"
+import type { InspectionFinderOptions } from "./inspectionFinderOptions"
 import { inspectionPolicyKey, selectInspectionSnapshotFiles } from "./inspectionScopes"
 import type { InspectionSourceRead } from "./inspectionSourceRead"
 import { mergeInspectionEvidence } from "./mergeInspectionEvidence"
@@ -46,6 +48,11 @@ const INSPECTION_FINDERS: Record<InspectionKind, InspectionFinder> = {
 
 // the snapshot, its source read, the commit's tree, the context, the reserved cents and the store of the finding work
 export type FindInspectionFindingsOptions = {
+	pinned?: InspectionFinderOptions["pinned"]
+	prior?: InspectionFinderOptions["prior"]
+	fixturePair?: InspectionFinderOptions["fixturePair"]
+	frozenRead?: InspectionFinderOptions["frozenRead"]
+	useFileNotes?: boolean
 	packageChangeRead?: PackageChangeRead
 	// the repository that the files belong to, which decides the server names that a model may read
 	repository: PackageRepository
@@ -78,6 +85,7 @@ export type FindInspectionFindingsOptions = {
 
 // what the finding work returns: the verified findings, how the pass ended, what it used, and the architecture read
 export type InspectionFindingsResult = {
+	leadDecisions?: InspectionFindingPassCheckpoint["leadDecisions"]
 	decisions?: InspectionFindingPassCheckpoint["decisions"]
 	inspectionFindings: VerifiedInspectionFinding[]
 	passEnding: InspectionFindingPassEnding
@@ -118,14 +126,14 @@ export async function findInspectionFindings({
 				},
 				stepDollars,
 			)
-		const { files: selectedFiles, dependencyFiles } = finderEvidence(options)
-		pass = await INSPECTION_FINDERS[inspectionKind]({
+		const { usesNotes, selectedFiles, dependencyFiles, runFinder } = findingInputs(options, pass)
+		pass = await runFinder({
 			sharedArchitecture: preserved.architecture?.read,
 			...options,
 			stopRequested: options.stopRequested,
 			dependencyFiles,
 			modelFiles: redactInspectionModelFiles({
-				inspectionKind,
+				inspectionKind: usesNotes ? "security" : inspectionKind,
 				selectionFiles: selectedFiles,
 				snapshotFiles,
 				repository: options.repository,
@@ -139,7 +147,12 @@ export async function findInspectionFindings({
 
 	// Retire duplicate fingerprints with the merged evidence so a resume cannot restore either report twice.
 	const comparisons: InspectionDecision[] = []
-	const mergedInspectionFindings = mergeInspectionEvidence(pass.findings, comparisons)
+	const mergedInspectionFindings = mergeInspectionEvidence(
+		pass.findings,
+		comparisons,
+		!!pass.leadDecisions,
+		snapshotFiles,
+	)
 	const storedComparisonKeys = new Set(pass.decisions?.filter((row) => row.stage === "comparison").map(comparisonKey))
 	const newComparisonDecisions = comparisons.filter((row) => !storedComparisonKeys.has(comparisonKey(row)))
 	// retire every duplicate identity alongside the stronger report
@@ -167,6 +180,7 @@ export async function findInspectionFindings({
 	const architecture = await loadArchitecture(options, pass, checkpointStore, { ...preserved, pass })
 	// the verified findings, the pass's ending and usage, and the architecture read with its cost
 	return {
+		leadDecisions: pass.leadDecisions,
 		decisions: pass.decisions,
 		inspectionFindings: pass.findings,
 		passEnding: ending.status,
@@ -353,4 +367,17 @@ async function loadArchitecture(
 	}
 
 	return architecture
+}
+
+function findingInputs(options: FindInspectionFindingsOptions, pass: InspectionFindingPassCheckpoint) {
+	const usesNotes = options.useFileNotes && !pass.sessions
+	const { files: selectedFiles, dependencyFiles } = usesNotes
+		? { files: options.snapshotFiles, dependencyFiles: undefined }
+		: finderEvidence(options)
+	return {
+		usesNotes,
+		selectedFiles,
+		dependencyFiles,
+		runFinder: usesNotes ? inspectFileLeads : INSPECTION_FINDERS[options.inspectionKind],
+	}
 }

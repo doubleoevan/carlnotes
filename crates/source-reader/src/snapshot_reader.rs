@@ -17,8 +17,8 @@ use crate::file_reading::FileReading;
 use crate::import_resolver::{ImportResolver, is_resolver_manifest};
 use crate::name_table::SharedNames;
 use crate::packed_readings::{PackedReading, PackedReadings};
-use crate::read_request::ReadRequest;
-use crate::read_result::{ReadResult, UnreadPath, UnreadReason};
+use crate::read_request::{InspectionKind, ReadRequest};
+use crate::read_result::{ReadResult, SourceCandidate, UnreadPath, UnreadReason};
 use crate::repository_map::go_references::add_go_references;
 use crate::repository_map::linked_results::remove_failed_readings;
 use crate::rules::RuleError;
@@ -47,6 +47,8 @@ pub enum SnapshotReadError {
 /// Holds what one thread read.
 #[derive(Default)]
 struct ThreadReadings {
+    /// Collect the hints computed from each file in isolation before linking its neighbors.
+    local_hints: Vec<(InspectionKind, SourceCandidate)>,
     /// Lists the files that the thread read.
     file_readings: Vec<Box<FileReading>>,
     /// Lists the files that the thread read and packed for their link.
@@ -93,6 +95,17 @@ pub fn read_snapshot(read_request: &ReadRequest, snapshot_input: impl Read) -> R
     // build the file reader and the channel of waiting files. every thread takes the next waiting file
     let mut file_reader = FileReader::new(read_request.inspection_kind, import_resolver)?;
     file_reader.declaration_paths = read_request.declaration_paths.iter().cloned().collect();
+    // Compile each requested kind once with no routes, siblings, aliases or manifests.
+    let mut hint_readers = Vec::new();
+    for &kind in &read_request.hint_kinds {
+        if !hint_readers.iter().any(|(seen, _)| *seen == kind) {
+            let reader = FileReader::new(kind, ImportResolver::new(&[], &[]))?;
+            hint_readers.push((kind, reader));
+        }
+    }
+
+    // Bind every worker to the same immutable rules.
+    let hint_readers = hint_readers.as_slice();
     let thread_count = read_request.limits.threads;
     let (file_sender, file_receiver) = sync_channel(thread_count);
     let file_receiver = Arc::new(Mutex::new(file_receiver));
@@ -108,7 +121,7 @@ pub fn read_snapshot(read_request: &ReadRequest, snapshot_input: impl Read) -> R
             // read on a stack of the main thread's size
             let thread_builder = thread::Builder::new().stack_size(THREAD_STACK_BYTES);
             thread_builder.spawn_scoped(scope, move || {
-                read_waiting_files(file_reader, shared_texts, &file_receiver)
+                read_waiting_files(file_reader, hint_readers, shared_texts, &file_receiver)
             })
         };
         let reading_threads: Vec<_> = (0..thread_count).map(start_thread).collect();
@@ -183,6 +196,7 @@ fn send_files(
 /// Reads files until none is left. The packed readings of every thread share their texts.
 fn read_waiting_files(
     file_reader: &FileReader,
+    hint_readers: &[(InspectionKind, FileReader)],
     shared_texts: &SharedNames,
     file_receiver: &Mutex<Receiver<SnapshotFile>>,
 ) -> ThreadReadings {
@@ -201,7 +215,25 @@ fn read_waiting_files(
         };
 
         // read the file and count a panic as a parse failure of that file alone
-        let caught_reading = panic::catch_unwind(AssertUnwindSafe(|| file_reader.read(path.clone(), &source_text)));
+        let caught_reading = panic::catch_unwind(AssertUnwindSafe(|| {
+            let reading = file_reader.read(path.clone(), &source_text)?;
+            if !reading.has_declared_names_only {
+                // Keep only checks decided without linking. Discard observations containing source.
+                let mut hints = Vec::new();
+                for (kind, reader) in hint_readers {
+                    let local = reader.read(path.clone(), &source_text)?;
+                    for mut candidate in local.candidates {
+                        // Pass only the local check location to the read.
+                        candidate.check_observation = None;
+                        candidate.query_location = None;
+                        hints.push((*kind, candidate));
+                    }
+                }
+                // Commit hints only after every requested parser succeeds.
+                thread_readings.local_hints.extend(hints);
+            }
+            Ok(reading)
+        }));
         match caught_reading.unwrap_or(Err(UnreadReason::ParseFailure)) {
             // pack a file that waits for its link
             Ok(file_reading) if file_reading.link_facts.is_some() => {
@@ -248,9 +280,12 @@ fn to_read_result(
 
     // gather every thread's readings. a file of another part of a split read is reported by that part
     let mut file_readings = Vec::new();
+    let mut local_hints = Vec::new();
     for thread_readings in all_thread_readings {
+        local_hints.extend(thread_readings.local_hints);
         file_readings.extend(thread_readings.file_readings);
         packed_readings.reading_list.extend(thread_readings.packed_readings);
+        // Keep only failures of files requested in this batch.
         let is_own_path = |unread_path: &UnreadPath| !file_reader.declaration_paths.contains(&unread_path.path);
         unread_paths.extend(thread_readings.unread_paths.into_iter().filter(is_own_path));
     }
@@ -286,7 +321,10 @@ fn to_read_result(
     for packed_reading in &mut packed_readings.reading_list {
         incomplete_packages.append(&mut packed_reading.take_incomplete_packages());
     }
+    // Make output independent of thread completion order.
+    local_hints.sort_by(|left, right| left.1.cmp(&right.1));
     ReadResult {
+        local_hints,
         file_readings,
         packed_readings,
         incomplete_packages: incomplete_packages.into_iter().collect(),

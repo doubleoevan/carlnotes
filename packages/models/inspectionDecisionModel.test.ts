@@ -62,6 +62,83 @@ test("refuse a misrouted receipt without treating the configured alias as proof"
 				expect(isUnexpectedDecisionModel()).toBeFalse()
 			}),
 		async () => {},
-		{ inspectionKind: "performance", inspectionModel: "anthropicStandard" },
+		{ inspectionKind: "performance", inspectionModel: "openaiStandard" },
+	)
+})
+
+test("keep every qualified platform judgment on Opus", async () => {
+	for (const inspectionKind of ["performance", "quality", "security", "upgrades"] as const) {
+		await withInspectionCalls(
+			"qualified",
+			"finder",
+			async () => {
+				// Confirm all roles independently of the fixture-only analyzer override.
+				for (const role of ["analysis", "guidance", "recheck"] as const) {
+					await withFindingDecision(inspectionKind, role, async () => {
+						expect(currentInspectionModel()).toBe("anthropicStandard")
+						expect(canDecideFinding(inspectionKind, "claude-opus-5-6")).toBeTrue()
+						expect(canDecideFinding(inspectionKind, "claude-fable-5-2")).toBeFalse()
+					})
+				}
+			},
+			async () => {},
+			{ inspectionKind, inspectionModel: "anthropicStandard" },
+		)
+	}
+})
+
+test("keep an unqualified recovery response out of the shared verdicts", async () => {
+	await withInspectionCalls(
+		"verdict",
+		"analysis",
+		async () => {
+			const scope = inspectionCallContext.getStore()
+			if (!scope) {
+				throw Error("Missing call context")
+			}
+			// Preserve ordinary Opus recovery separately from the shared analyzer.
+			scope.completed = { modelId: "claude-opus-5-5" } as InspectionModelAttempt
+			expect(isUnexpectedDecisionModel()).toBeTrue()
+			scope.completed.modelId = "claude-opus-5-6"
+			expect(isUnexpectedDecisionModel()).toBeFalse()
+		},
+		async () => {},
+		{ inspectionKind: "security", inspectionModel: "anthropicStandard" },
+	)
+})
+
+test("accept only authorized Opus releases for an Opus decision", async () => {
+	await withInspectionCalls(
+		"recovery",
+		"finder",
+		async () => {
+			expect(canDecideFinding("performance", "anthropic/claude-opus-5-5")).toBe(true)
+			expect(canDecideFinding("performance", "claude-fable-5-2")).toBe(false)
+			expect(canDecideFinding("security", "claude-haiku-5-5")).toBe(false)
+		},
+		async () => {},
+		{ inspectionKind: "performance", inspectionModel: "anthropicStandard", fixtureAnalyzer: "anthropicStandard" },
+	)
+})
+
+test("let a platform-independent reader judge its own ordinary leads without granting Security", async () => {
+	await withInspectionCalls(
+		"customer",
+		"finder",
+		async () => {
+			const scope = inspectionCallContext.getStore()
+			if (!scope) {
+				throw Error("Missing caller")
+			}
+			scope.inspectionPayer = "customer"
+			// Preserve the customer's model on analysis only.
+			await withFindingDecision("performance", "analysis", async () => {
+				expect(inspectionCallContext.getStore()?.inspectionModel).toBe("openaiStandard")
+				expect(isUnexpectedDecisionModel()).toBe(false)
+			})
+			expect(canDecideFinding("security", "gpt-6.2-sol")).toBe(false)
+		},
+		async () => {},
+		{ inspectionKind: "performance", inspectionModel: "openaiStandard" },
 	)
 })

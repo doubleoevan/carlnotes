@@ -4,7 +4,7 @@ import { writePrompt } from "@carlnotes/models/prompts/write"
 import { reportErrorName } from "@carlnotes/server/monitoring"
 import { z } from "zod"
 import type { InspectionFindingPassCheckpoint } from "./inspectionCheckpoint"
-import type { InspectionFinderOptions } from "./inspectionFinder"
+import type { InspectionFinderOptions } from "./inspectionFinderOptions"
 import { sendSchemaLockedInspectionCall } from "./schemaLockedInspectionCall"
 import { setNewestEntry } from "./setNewestEntry"
 

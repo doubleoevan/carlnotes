@@ -53,6 +53,7 @@ export const sourceReaderRequest = z.strictObject({
 	version: z.literal(1),
 	rulesVersion: z.int().min(1),
 	inspectionKind: z.enum(inspectionKinds),
+	hintKinds: z.array(z.enum(inspectionKinds)).max(4).optional(),
 	snapshotPath: z.string().min(1),
 	paths: z.array(z.string()),
 	// the C# files of the stream that the result does not name. the source reader takes only what they declare. a batch of
@@ -149,6 +150,7 @@ export const sourceReaderResult = z.strictObject({
 	rulesVersion: z.int().min(1),
 	files: z.array(sourceReaderFile),
 	candidates: z.array(sourceReaderCandidate),
+	localHints: z.array(z.tuple([z.enum(inspectionKinds), sourceReaderCandidate])).optional(),
 	packageCallSites: z.array(sourceReaderPackageCallSite),
 	// a package that a file loads in a way that no call site can show
 	incompletePackages: z.array(

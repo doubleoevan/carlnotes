@@ -1,5 +1,7 @@
+import { db } from "@carlnotes/db"
+import { retireFileNotes } from "@carlnotes/db/inspectionFileNotes"
 // the sweep's delete of each Inspection snapshot and each finding pass checkpoint object 90 days after it was written,
-// read from the object's own last modified time, with no table read or written. it runs under the sweep's job lease
+// read from the object's own last modified time, with linked file evidence removed first. it runs under the sweep's job lease
 
 import { DAY_MS } from "@carlnotes/contracts/time"
 import { INSPECTION_CHECKPOINTS_KEY_PREFIX, INSPECTION_SNAPSHOTS_KEY_PREFIX } from "@carlnotes/db/inspectionObjectKeys"
@@ -26,6 +28,7 @@ export async function deleteExpiredInspectionObjects({
 	signal: AbortSignal
 }): Promise<number> {
 	let deletedCount = 0
+	await retireFileNotes(db, { now }).catch((error) => reportError(error, "object-storage"))
 	for (const keyPrefix of [INSPECTION_SNAPSHOTS_KEY_PREFIX, INSPECTION_CHECKPOINTS_KEY_PREFIX]) {
 		signal.throwIfAborted()
 		try {
@@ -40,7 +43,7 @@ export async function deleteExpiredInspectionObjects({
 				.map(({ key }) => key)
 
 			// the deletes, each failure reported
-			const failedKeys = await deleteListedStoredObjects(expiredKeys)
+			const failedKeys = await expireObjects(keyPrefix, expiredKeys)
 			deletedCount += expiredKeys.length - failedKeys.length
 			// Finish the pass even if a delete failed. The next pass retries those keys.
 			signal.throwIfAborted()
@@ -64,4 +67,11 @@ export async function deleteExpiredInspectionObjects({
 		}
 	}
 	return deletedCount
+}
+
+async function expireObjects(prefix: string, keys: string[]): Promise<string[]> {
+	if (keys.length && prefix === INSPECTION_SNAPSHOTS_KEY_PREFIX) {
+		await retireFileNotes(db, { keys })
+	}
+	return deleteListedStoredObjects(keys)
 }

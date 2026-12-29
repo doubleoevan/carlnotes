@@ -115,6 +115,7 @@ function addUnusedExports(
 	qualityInspectionFindingCandidates: QualityInspectionFindingCandidate[],
 	fileFacts: QualityFileFacts,
 	mapFile: InspectionRepositoryMapFile,
+	candidateLimit: number,
 ): void {
 	// a script that nothing imports is an entry or unreachable. a Go file belongs to its package without any import.
 	// an importer that takes the whole file can hide callers
@@ -135,7 +136,7 @@ function addUnusedExports(
 			checkName: "unusedExport",
 			checkObservation: exportedSymbol.name.slice(0, 128),
 		})
-		if (qualityInspectionFindingCandidates.length >= MAX_SUBJECT_CANDIDATES) {
+		if (qualityInspectionFindingCandidates.length >= candidateLimit) {
 			break
 		}
 	}
@@ -160,6 +161,7 @@ function isImplicitComponent(fileFacts: QualityFileFacts, path: string): boolean
 function findUnreferencedCode(
 	fileFacts: QualityFileFacts,
 	repositoryMap: InspectionRepositoryMap,
+	candidateLimit: number,
 ): QualityInspectionFindingCandidate[] {
 	const entryPatterns = readPatterns(fileFacts.packageFiles)
 	if (!entryPatterns) {
@@ -183,7 +185,7 @@ function findUnreferencedCode(
 			!isTraceable(mapFile.path) ||
 			isImplicitComponent(fileFacts, mapFile.path) ||
 			entryPaths.has(mapFile.path) ||
-			qualityInspectionFindingCandidates.length >= MAX_SUBJECT_CANDIDATES
+			qualityInspectionFindingCandidates.length >= candidateLimit
 		) {
 			continue
 		}
@@ -203,7 +205,7 @@ function findUnreferencedCode(
 			continue
 		}
 		if (!COMPONENT_PATH_PATTERN.test(mapFile.path)) {
-			addUnusedExports(qualityInspectionFindingCandidates, fileFacts, mapFile)
+			addUnusedExports(qualityInspectionFindingCandidates, fileFacts, mapFile, candidateLimit)
 		}
 	}
 	// Return only candidates whose caller evidence survived.
@@ -343,12 +345,13 @@ function addModuleBoundaryCandidates(
 	qualityInspectionFindingCandidates: QualityInspectionFindingCandidate[],
 	mapFile: InspectionRepositoryMapFile,
 	{ rulePath, ruleLine, importerFolder, importedFolder, isAllowList }: ModuleBoundaryRule,
+	candidateLimit: number,
 ): void {
 	if (!pathWithin(mapFile.path, importerFolder)) {
 		return
 	}
 	for (const filePath of mapFile.references) {
-		if (qualityInspectionFindingCandidates.length >= MAX_SUBJECT_CANDIDATES) {
+		if (qualityInspectionFindingCandidates.length >= candidateLimit) {
 			return
 		}
 		// honor an explicit deny even if the denied folder sits inside the importer's folder
@@ -374,14 +377,16 @@ export function collectQualityInspectionFindingCandidates({
 	fileFacts,
 	sourceRead,
 	rulebook,
+	candidateLimit = MAX_SUBJECT_CANDIDATES,
 }: {
+	candidateLimit?: number
 	fileFacts: QualityFileFacts
 	sourceRead: InspectionSourceRead
 	rulebook: InspectionRulebook
 }): QualityInspectionFindingCandidate[] {
 	const repositoryMap = sourceRead.map
-	const cleanupCandidates = findUnreferencedCode(fileFacts, repositoryMap)
-	addDependencyCandidates(cleanupCandidates, fileFacts, sourceRead)
+	const cleanupCandidates = findUnreferencedCode(fileFacts, repositoryMap, candidateLimit)
+	addDependencyCandidates(cleanupCandidates, fileFacts, sourceRead, candidateLimit)
 	// check each importing file against the boundary rules. skip the files that import nothing
 	const boundaryRules = readModuleBoundaryRules(rulebook)
 	const structureCandidates: QualityInspectionFindingCandidate[] = []
@@ -391,11 +396,11 @@ export function collectQualityInspectionFindingCandidates({
 		}
 		// Reserve separate capacity for Structure leads.
 		for (const boundaryRule of applicableRulebookEntries(boundaryRules, mapFile.path)) {
-			if (structureCandidates.length >= MAX_SUBJECT_CANDIDATES) {
+			if (structureCandidates.length >= candidateLimit) {
 				return [...cleanupCandidates, ...structureCandidates]
 			}
 			// Check only rules inherited by the importer.
-			addModuleBoundaryCandidates(structureCandidates, mapFile, boundaryRule)
+			addModuleBoundaryCandidates(structureCandidates, mapFile, boundaryRule, candidateLimit)
 		}
 	}
 	return [...cleanupCandidates, ...structureCandidates]

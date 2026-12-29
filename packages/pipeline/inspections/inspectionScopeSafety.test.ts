@@ -2,13 +2,20 @@ import { expect, test } from "bun:test"
 import { inspectionKinds } from "@carlnotes/contracts/enums"
 import { SOURCE_READER_RULES_VERSION } from "@carlnotes/contracts/sourceReader"
 import { INSPECTABLE_FILE_RULES_VERSION, toInspectableFiles } from "./inspectableFiles"
+import { collectInspectionFindingCandidates } from "./inspectionCandidates"
+import { toFindingPass } from "./inspectionFindingPrompts"
 import { INSPECTION_MAP_VERSION } from "./inspectionRepositoryMap"
 import { INSPECTION_SCANNER_VERSIONS, inspectionPolicyKey, inspectionSubjectPaths } from "./inspectionScopes"
-import { MAX_SUBJECT_CANDIDATES } from "./inspectionStaticChecks"
 import { readTestModelFiles } from "./packageRepositoryTestFixtures"
 import { expandQualityReadPaths } from "./qualityReader"
 import { findSecretValues } from "./secretValues"
-import { findTestClones, readTestMap, runTestQualityChecks, runTestSecurityChecks } from "./sourceReadTestFixtures"
+import {
+	findTestClones,
+	readTestMap,
+	readTestSource,
+	runTestQualityChecks,
+	runTestSecurityChecks,
+} from "./sourceReadTestFixtures"
 
 test("Security guide exceptions keep local settings, Terraform state and caches private", () => {
 	// mix private local settings with an eligible configuration template
@@ -61,7 +68,7 @@ test("unmatched SQL verbs stay out of the scope and actual operations remain vis
 	}
 })
 
-test("bound dependency leads without crowding out boundary evidence", async () => {
+test("keep every dependency lead without crowding out boundary evidence", async () => {
 	// include a prohibited import before filling the Cleanup limit
 	const snapshotFiles = new Map([
 		["AGENTS.md", "app must not import lib"],
@@ -74,18 +81,34 @@ test("bound dependency leads without crowding out boundary evidence", async () =
 		)
 		snapshotFiles.set(`w${i}/package.json`, JSON.stringify({ dependencies }))
 	}
-	// keep separate limits for unrelated subjects.
-	const qualityInspectionFindingCandidates = await runTestQualityChecks(snapshotFiles)
-	expect(
-		qualityInspectionFindingCandidates.filter(
-			(inspectionFindingCandidate) => inspectionFindingCandidate.subject === "cleanup",
-		),
-	).toHaveLength(MAX_SUBJECT_CANDIDATES)
-	expect(
-		qualityInspectionFindingCandidates.some(
-			(inspectionFindingCandidate) => inspectionFindingCandidate.subject === "structure",
-		),
-	).toBe(true)
+	// Keep the ordinary cap and recover every site for a shared read.
+	const options = {
+		findingPass: toFindingPass("quality"),
+		sourceRead: readTestSource(snapshotFiles, "quality"),
+		snapshotFiles,
+	}
+	const ordinary = await collectInspectionFindingCandidates(options)
+	const shared = await collectInspectionFindingCandidates({ ...options, allLeads: true })
+	// Require the boundary check on both paths.
+	expect(ordinary.get("cleanup")).toHaveLength(1000)
+	expect(shared.get("cleanup")).toHaveLength(2000)
+	expect(ordinary.get("structure")?.length).toBeGreaterThan(0)
+	expect(shared.get("structure")).toEqual(ordinary.get("structure"))
+})
+
+test("reserve the full set of Performance candidates for a shared read", async () => {
+	// Place more model calls on one path than a single subject prompt accepts.
+	const snapshotFiles = new Map([["calls.ts", "client.chat.completions.create(input)\n".repeat(150)]])
+	const options = {
+		findingPass: toFindingPass("performance"),
+		sourceRead: readTestSource(snapshotFiles),
+		snapshotFiles,
+	}
+	const ordinary = await collectInspectionFindingCandidates(options)
+	const shared = await collectInspectionFindingCandidates({ ...options, allLeads: true })
+	// Compare both paths on exactly the same input.
+	expect(ordinary.get("aiCalls")).toHaveLength(100)
+	expect(shared.get("aiCalls")).toHaveLength(150)
 })
 
 test("a late clone beyond the full scanner index stays incremental", async () => {

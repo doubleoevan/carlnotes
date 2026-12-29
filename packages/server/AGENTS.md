@@ -78,7 +78,10 @@ Scans one sweep may hand to Temporal, where 0 starts none, and `SCAN_LATE_REPORT
 a scheduled Topic may wait before the sweep reports it, where 0 reads as 60. `topicMemorySettings.ts` reads
 `TOPIC_MEMORY_CONCURRENCY`, the 2 topic memory updates one worker replica runs at once, where 0 reads as 2.
 `inspectionSettings.ts` reads `DEFAULT_INSPECTION_MODEL`, the model of every kind but Security if a Topic chose none.
-Unset, it selects Claude Opus 5.6. An unknown or trial model throws an error. It reads
+Unset, it selects Claude Opus 5.6. An unknown or trial model throws an error.
+`canShareInspectionReads` requires a platform deployment qualified as both reader and analyzer.
+Only Opus 5.6 has passed. To disable new shared reads, return `[]` from `qualifiedReaders()`.
+The worker reads
 `INSPECTION_CONCURRENCY`, the 2 long Inspection steps one inspection replica runs at once, and throws an error on
 anything but a whole number above zero. `podcastCoverPaths.ts` signs a cover's key through `hmac.ts` with
 `toPodcastCoverKey` and builds its path with `toPodcastCoverPath`, over the sizes and the `PodcastCover` shape in

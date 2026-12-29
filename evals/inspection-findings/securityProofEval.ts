@@ -19,11 +19,12 @@ import { assembleFixPromptExport } from "../../apps/api/inspection/assembleFixPr
 import { evaluationSpend, recordEvalSpend } from "./inspectionEvalSpend"
 import { requestedInspectionAlias } from "./inspectionModelCallReport"
 import { proofFixtures, proofTestSource, proofVariants } from "./proofFixtures"
+import { START_LIMIT_DOLLARS } from "./releaseLimit"
 
 // Require the same persistent spend record for every fixture and grading request.
 export async function runProofSuite(): Promise<number> {
-	if (!Bun.env.INSPECTION_EVAL_LEDGER || Number(Bun.env.INSPECTION_EVAL_LIMIT_DOLLARS) !== 60) {
-		throw Error("Expected a shared $60 spend record")
+	if (!Bun.env.INSPECTION_EVAL_LEDGER || Number(Bun.env.INSPECTION_EVAL_LIMIT_DOLLARS) !== START_LIMIT_DOLLARS) {
+		throw Error("Expected a shared $100 spend record")
 	}
 	const receipts = new Map<string, InspectionModelAttempt>()
 	const results: Record<string, boolean> = {}

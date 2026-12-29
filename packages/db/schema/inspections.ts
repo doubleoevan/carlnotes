@@ -15,7 +15,7 @@ import type { SecurityProof } from "@carlnotes/contracts/securityProof"
 
 // the Inspection tables: each inspection Topic's Inspection Repository, its Inspections, its Inspection
 // Findings with each reader's thumbs on them, its field notes with each rater's thumbs on them, and the Inspection
-// Finding Events. no table tracks a snapshot or a read of one
+// Finding Events
 
 import {
 	type InspectionFindingCounts,

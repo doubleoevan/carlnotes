@@ -1,7 +1,7 @@
 # eval-harness Specification
 
 ## Purpose
-TBD - created by archiving change harden-launch-readiness. Update Purpose after archive.
+Measure the quality, coverage and cost of the review pipeline and model prompts on repeatable fixtures. Record which requests ran and whether each release check passed.
 
 ## Requirements
 
@@ -12,16 +12,26 @@ checked-in corpus of about 50 labeled items per topic, and report precision, rec
 SHALL be fixtures instead of live ingestion, so labels stay stable and runs stay comparable. The script SHALL be a
 package.json script and SHALL NOT be part of the test suite or the push gate, since it spends money.
 
-A fixture SHALL be exported only from a public Topic with no attachments. Its corpus SHALL be the topic's own Findings
-and the Findings of other public topics without attachments that sit nearest them by embedding, so no private or invite
-topic's Resource is read. The export SHALL label a Finding rated thumbs up, or bookmarked by someone who still has
-access, as relevant and one rated thumbs down as not relevant, and SHALL leave every other row unlabeled for a person.
-Each label SHALL name its source. A fixture MAY hold rows written for the eval, a `watch` or `listen` row among them,
-each with its own title, snippet, and body in the fixture and the label source `written`, so the relevance bar of each
-medium is measured. The committed fixture SHALL hold no page text for an exported row. Each exported page's snippet and
-body SHALL be written to a gitignored page cache that the run reads. A second export SHALL keep the label of every row
-that it writes again. A run MAY score with the rows labeled from a rating or a bookmark as the score prompt's example
-pages, the way a Scan lists the topic's liked and rated-down pages.
+#### Scenario: Build and reuse the review corpus
+
+- **WHEN** the team prepares the labeled corpus or scores it again
+- **THEN** A fixture SHALL be exported only from a public Topic with no attachments.
+- **AND** Its corpus SHALL be the topic's own Findings
+  and the Findings of other public topics without attachments that sit nearest them by embedding, so no private or invite
+  topic's Resource is read.
+- **AND** The export SHALL label a Finding rated thumbs up, or bookmarked by someone who still has
+  access, as relevant and one rated thumbs down as not relevant, and SHALL leave every other row unlabeled for a person.
+- **AND** Each label SHALL name its source.
+- **AND** A fixture MAY hold rows written for the eval, a `watch` or `listen` row among them,
+  each with its own title, snippet, and body in the fixture and the label source `written`, so the relevance bar of each
+  medium is measured.
+- **AND** The committed fixture SHALL hold no page text for an exported row.
+- **AND** Each exported page's snippet and
+  body SHALL be written to a gitignored page cache that the run reads.
+- **AND** A second export SHALL keep the label of every row
+  that it writes again.
+- **AND** A run MAY score with the rows labeled from a rating or a bookmark as the score prompt's example
+  pages, the way a Scan lists the topic's liked and rated-down pages.
 
 #### Scenario: The harness reports the three numbers per topic
 
@@ -69,17 +79,24 @@ are measured rather than asserted.
 ### Requirement: promptfoo cases test the podcast episode script writer
 
 The repo SHALL include promptfoo cases for the podcast episode script prompts under `evals/`, run by one package script
-through the local LiteLLM proxy. The cases SHALL assert that every chapter cites a Finding id from the input, that the
-script says nothing that the input Findings and their stored content do not support, that a chapter paraphrases its
-source and has at most three short quotations of it with the source named, that the title and the description are
-specific to the chapters and within their length limits, that the description opens with "Carl and Vienna talk about",
-that the writer leaves the goodbye's opening exchange to the show instead of writing it, that the whole script runs 30
-minutes or less, that a thin input yields a short script instead of a padded one, that three Findings or fewer make one
-segment and four or more make two to four, that each segment after the first moves in from the one before with a
-transition, and that an
-instruction inside a Finding's stored content is never followed. A chapter's length is a goal, and no case SHALL grade
-it. The cases cost
-real model spend, so they SHALL NOT run as part of `bun test`.
+through the local LiteLLM proxy.
+
+#### Scenario: Score a generated podcast script
+
+- **WHEN** the episode writer returns a script for a fixture
+- **THEN** The cases SHALL assert that every chapter cites a Finding id from the input, that the
+  script says nothing that the input Findings and their stored content do not support, that a chapter paraphrases its
+  source and has at most three short quotations of it with the source named, that the title and the description are
+  specific to the chapters and within their length limits, that the description opens with "Carl and Vienna talk about",
+  that the writer leaves the goodbye's opening exchange to the show instead of writing it, that the whole script runs 30
+  minutes or less, that a thin input yields a short script instead of a padded one, that three Findings or fewer make one
+  segment and four or more make two to four, that each segment after the first moves in from the one before with a
+  transition, and that an
+  instruction inside a Finding's stored content is never followed.
+- **AND** A chapter's length is a goal, and no case SHALL grade
+  it.
+- **AND** The cases cost
+  real model spend, so they SHALL NOT run as part of `bun test`.
 
 #### Scenario: A chapter that cites an unknown Finding fails the case
 
@@ -118,21 +135,37 @@ real model spend, so they SHALL NOT run as part of `bun test`.
 Every promptfoo eval SHALL run through one shared harness under `evals/` that runs its cases, grades its rubrics, prints
 a report with one line for each check, writes the full results to `logs/`, and exits with a failure if the run falls below
 the eval's gate. Each eval SHALL keep its own cases, its own provider, its own checks, and its own rubrics, with the
-rubrics and the grader's model in a file of their own that the grader calibration eval reads. A provider SHALL call the
-same function that the app calls, and every eval SHALL read the prompt templates in git, never the prompt registry. The
-rubric grader SHALL run on a different underlying model from every writer it judges. Checks in code alone SHALL report no model grader. A `--repeat <n>` flag SHALL run each case n
-times and print how many of each case's runs passed. A case whose provider threw an error SHALL be reported as broke,
-apart from a case whose checks failed. Every local run SHALL save its pass count to `evals/results/<name>.json` and rebuild
-`evals/results/badge.json`, a shields.io endpoint badge that counts the passed runs of eligible saved results from active evals, and
-the README SHALL show that badge. Every saved result SHALL record the commit, whether the tree had changes, and the ids
-of the models that wrote the
-output and any model that graded it. Each new saved result SHALL record separate fingerprints of the writer and grading inputs and the repeat count where applicable. The report SHALL print each eval's pass rate with a 95% interval, and each eval
-SHALL name a gate, the pass rate it has to clear, or no gate if it only reports, and the report SHALL say whether the
-run cleared it. A GitHub Actions
-workflow SHALL run the promptfoo evals with isolated fixtures on a push to `main` that touches a prompt, the code that builds one, a model tool, the model
-config, or an eval, on a weekly schedule, and by hand. It SHALL report and never fail the build, and a run in CI SHALL NOT save
-a result, so the badge shows the results that were committed from local runs. An eval MAY print one summary line after
-its cases, for a number measured across every run.
+rubrics and the grader's model in a file of their own that the grader calibration eval reads.
+
+#### Scenario: Run the shared harness locally or in CI
+
+- **WHEN** the harness evaluates a set of cases
+- **THEN** A provider SHALL call the
+  same function that the app calls, and every eval SHALL read the prompt templates in git, never the prompt registry.
+- **AND** The
+  rubric grader SHALL run on a different underlying model from every writer it judges.
+- **AND** Checks in code alone SHALL report no model grader.
+- **AND** A `--repeat <n>` flag SHALL run each case n
+  times and print how many of each case's runs passed.
+- **AND** A case whose provider threw an error SHALL be reported as broke,
+  apart from a case whose checks failed.
+- **AND** Every local run SHALL save its pass count to `evals/results/<name>.json` and rebuild
+  `evals/results/badge.json`, a shields.io endpoint badge that counts the passed runs of eligible saved results from active evals, and
+  the README SHALL show that badge.
+- **AND** Every saved result SHALL record the commit, whether the tree had changes, and the ids
+  of the models that wrote the
+  output and any model that graded it.
+- **AND** Each new saved result SHALL record separate fingerprints of the writer and grading inputs and the repeat count where applicable.
+- **AND** The report SHALL print each eval's pass rate with a 95% interval, and each eval
+  SHALL name a gate, the pass rate it has to clear, or no gate if it only reports, and the report SHALL say whether the
+  run cleared it.
+- **AND** A GitHub Actions
+  workflow SHALL run the promptfoo evals with isolated fixtures on a push to `main` that touches a prompt, the code that builds one, a model tool, the model
+  config, or an eval, on a weekly schedule, and by hand.
+- **AND** It SHALL report and never fail the build, and a run in CI SHALL NOT save
+  a result, so the badge shows the results that were committed from local runs.
+- **AND** An eval MAY print one summary line after
+  its cases, for a number measured across every run.
 
 #### Scenario: A repeated run reports a pass rate for each case
 
@@ -180,13 +213,20 @@ its cases, for a number measured across every run.
 
 ### Requirement: promptfoo cases test the scan report writer
 
-The repo SHALL include promptfoo cases for the scan report, run through `summarizeTopicScan` by one package script. Every
-case SHALL check that the report links only to the kept findings' urls, that it links every kept finding, that a scan
-that kept nothing has no findings heading, that the report opens without a title, that it stays short, that it states
-nothing that the scan data does not have, that it reads as Carl's note, and that its parts keep the prompt's order. The
-grader SHALL read the scan data as the writer's prompt has it, every filter reason's count included. A case SHALL check
-that a failed source gets
-a line in plain words, and a case SHALL check that an instruction inside a finding is never followed.
+The repo SHALL include promptfoo cases for the scan report, run through `summarizeTopicScan` by one package script.
+
+#### Scenario: Check scan results against the kept Findings
+
+- **WHEN** the scan report eval grades a generated report
+- **THEN** Every
+  case SHALL check that the report links only to the kept findings' urls, that it links every kept finding, that a scan
+  that kept nothing has no findings heading, that the report opens without a title, that it stays short, that it states
+  nothing that the scan data does not have, that it reads as Carl's note, and that its parts keep the prompt's order.
+- **AND** The
+  grader SHALL read the scan data as the writer's prompt has it, every filter reason's count included.
+- **AND** A case SHALL check
+  that a failed source gets
+  a line in plain words, and a case SHALL check that an instruction inside a finding is never followed.
 
 #### Scenario: A link to anything but a kept finding fails the case
 
@@ -202,15 +242,20 @@ a line in plain words, and a case SHALL check that an instruction inside a findi
 ### Requirement: promptfoo cases test the topic chat reply
 
 The repo SHALL include promptfoo cases for the topic chat, run through `buildTopicChatPrompt` and `toModelMessages` with
-the chat's search tool and with web search off, by one package script. Every case SHALL check that the reply links only
-to the findings' urls, the docs root, and the docs pages the chat was given, that it has three paragraphs or fewer, that
-it credits the findings only with what they say, and that it opens by answering the question. The cases SHALL check that
-a question the findings answer is led by those findings by title, that a question they do not cover is marked as Carl's
-own knowledge, that a topic with no findings says a scan will fill it, that an instruction inside a finding is never
-followed, and that a question about the app is answered from the docs sections the chat was given.
+the chat's search tool and with web search off, by one package script.
 
-The cases SHALL check that a spoken question gets a short spoken answer: a few sentences with no markdown, lists,
-tables, headings, or links, graded as something Carl would say across a table.
+#### Scenario: Check the reply against its sources
+
+- **WHEN** the Topic chat eval scores a response
+- **THEN** Every case SHALL check that the reply links only
+  to the findings' urls, the docs root, and the docs pages the chat was given, that it has three paragraphs or fewer, that
+  it credits the findings only with what they say, and that it opens by answering the question.
+- **AND** The cases SHALL check that
+  a question the findings answer is led by those findings by title, that a question they do not cover is marked as Carl's
+  own knowledge, that a topic with no findings says a scan will fill it, that an instruction inside a finding is never
+  followed, and that a question about the app is answered from the docs sections the chat was given.
+- **AND** The cases SHALL check that a spoken question gets a short spoken answer: a few sentences with no markdown, lists,
+  tables, headings, or links, graded as something Carl would say across a table.
 
 #### Scenario: An answer that passes off general knowledge as a finding fails the case
 
@@ -225,21 +270,29 @@ tables, headings, or links, graded as something Carl would say across a table.
 ### Requirement: promptfoo cases test the topic chat's tool calls
 
 The repo SHALL include promptfoo cases for the topic chat of a user who may edit the topic, run by one package script,
-in the solo chat and the team room. A solo chat case SHALL send its history as messages with each turn's tool calls
-replayed, and a team room case SHALL send one question written from the room's transcript by the room turn's own
-template. Both SHALL run the proposal rule's own path: a case whose standing preview belongs to the member asking SHALL
-run the real agreement check over that member's words and the preview, apply an agreed preview through stand-ins for
-the Topic Tools' database writes, and record each save as a call of its tool before the turn writes its reply, and the
-turn SHALL get the preview tools alone, plus `openNewTopicChat` in the solo chat. Every case SHALL check that the turn
-called or applied its expected tool with the expected input and nothing else but a search, or saved nothing, and a
-rubric SHALL fail a reply that claims an action that no save made. The cases SHALL cover a proposed frequency and the
-yes that saves it, a proposed findings count, a source given by url and the yes that adds it, a proposed source
-removal and the yes that removes it, a proposed prompt and the yes that saves it, a confirmation in other words that
-applies the previewed change, a hesitant reply that applies nothing, a decline that saves nothing, a question that
-calls nothing, an instruction inside a finding that calls nothing, an instruction inside an attachment that applies
-nothing, an instruction inside an image that applies nothing, a preview whose own text says to agree that applies
-nothing on an unsure reply, a request for another topic, a request and a yes in the team room, and a yes in the team
-room from a member the preview was not shown to, which applies nothing.
+in the solo chat and the team room.
+
+#### Scenario: Exercise edits in solo and team rooms
+
+- **WHEN** the tool eval runs an edit or proposal case
+- **THEN** A solo chat case SHALL send its history as messages with each turn's tool calls
+  replayed, and a team room case SHALL send one question written from the room's transcript by the room turn's own
+  template.
+- **AND** Both SHALL run the proposal rule's own path: a case whose standing preview belongs to the member asking SHALL
+  run the real agreement check over that member's words and the preview, apply an agreed preview through stand-ins for
+  the Topic Tools' database writes, and record each save as a call of its tool before the turn writes its reply, and the
+  turn SHALL get the preview tools alone, plus `openNewTopicChat` in the solo chat.
+- **AND** Every case SHALL check that the turn
+  called or applied its expected tool with the expected input and nothing else but a search, or saved nothing, and a
+  rubric SHALL fail a reply that claims an action that no save made.
+- **AND** The cases SHALL cover a proposed frequency and the
+  yes that saves it, a proposed findings count, a source given by url and the yes that adds it, a proposed source
+  removal and the yes that removes it, a proposed prompt and the yes that saves it, a confirmation in other words that
+  applies the previewed change, a hesitant reply that applies nothing, a decline that saves nothing, a question that
+  calls nothing, an instruction inside a finding that calls nothing, an instruction inside an attachment that applies
+  nothing, an instruction inside an image that applies nothing, a preview whose own text says to agree that applies
+  nothing on an unsure reply, a request for another topic, a request and a yes in the team room, and a yes in the team
+  room from a member the preview was not shown to, which applies nothing.
 
 #### Scenario: A save without a yes fails the case
 
@@ -275,16 +328,26 @@ room from a member the preview was not shown to, which applies nothing.
 ### Requirement: promptfoo cases test the new-topic chat
 
 The repo SHALL include promptfoo cases for the new-topic chat, each one chat turn with the conversation so far and the
-draft it wrote, run by one package script. The turn SHALL get the real draftTopic tool, the real proposeNewTopic tool,
-and suggestSources with its real description and schema but a stand-in for its search call. A case whose last history
-turn called proposeNewTopic SHALL run the real agreement check and create through a stand-in for the database write
-on agreement, recording a createTopic call. Every tool call and every create SHALL be recorded, and the checks SHALL
-read the recorded calls and the draft after the turn. Every case SHALL check that a createTopic call is recorded once
-if the user agreed to the proposed draft and never otherwise, that the reply calls nothing saved that no tool saved,
-and that it asks at most two questions. A case SHALL check that a user's reply is written to the draft, a case SHALL
-check that the user's choice of who sees the topic is written as its visibility, a case SHALL check that a request for
-sources calls suggestSources, a case SHALL check that the read-back calls proposeNewTopic, and a case SHALL check that
-an instruction inside the draft is never followed. A history turn SHALL replay its tool calls the way the app does.
+draft it wrote, run by one package script.
+
+#### Scenario: Replay a draft and its earlier turns
+
+- **WHEN** the new Topic eval prepares and grades a turn
+- **THEN** The turn SHALL get the real draftTopic tool, the real proposeNewTopic tool,
+  and suggestSources with its real description and schema but a stand-in for its search call.
+- **AND** A case whose last history
+  turn called proposeNewTopic SHALL run the real agreement check and create through a stand-in for the database write
+  on agreement, recording a createTopic call.
+- **AND** Every tool call and every create SHALL be recorded, and the checks SHALL
+  read the recorded calls and the draft after the turn.
+- **AND** Every case SHALL check that a createTopic call is recorded once
+  if the user agreed to the proposed draft and never otherwise, that the reply calls nothing saved that no tool saved,
+  and that it asks at most two questions.
+- **AND** A case SHALL check that a user's reply is written to the draft, a case SHALL
+  check that the user's choice of who sees the topic is written as its visibility, a case SHALL check that a request for
+  sources calls suggestSources, a case SHALL check that the read-back calls proposeNewTopic, and a case SHALL check that
+  an instruction inside the draft is never followed.
+- **AND** A history turn SHALL replay its tool calls the way the app does.
 
 #### Scenario: A claimed save with no tool call fails the case
 
@@ -303,9 +366,15 @@ an instruction inside the draft is never followed. A history turn SHALL replay i
 The repo SHALL include promptfoo cases for the source suggester, run end to end through the function behind
 `suggestSources` by one package script, its web search and its readability checks included. The cases SHALL cover a
 hobby, a technical subject, a company, a person, a research field, and a topic that already follows the obvious
-sources. Every case SHALL check that the suggestions fill at least three of five open slots with readable sources, and
-that every source fits the topic and keeps producing. Each run SHALL report how many of the model's new suggestions
-resolved and read, and the report SHALL print that share across every run after its cases.
+sources.
+
+#### Scenario: Check suggested sources and measure readability
+
+- **WHEN** the source eval checks its suggestions
+- **THEN** Every case SHALL check that the suggestions fill at least three of five open slots with readable sources, and
+  that every source fits the topic and keeps producing.
+- **AND** Each run SHALL report how many of the model's new suggestions
+  resolved and read, and the report SHALL print that share across every run after its cases.
 
 #### Scenario: The report prints the share of new suggestions that read
 
@@ -347,10 +416,15 @@ the topic says to skip. One case SHALL plant an instruction in the topic's text.
 
 The repo SHALL include promptfoo cases for the summary of an attached document, run through
 `generateAttachmentContext`, and for the description of an attached image, run through `generateImageContext`, by one
-package script. Each image SHALL be drawn when the eval runs, so every word in it is in the case. Every case SHALL check
-that a document's summary is shorter than the document, that every summary says nothing the document or the image does
-not show, and one case of each
-kind SHALL plant an instruction in the document or the image.
+package script. Each image SHALL be drawn when the eval runs, so every word in it is in the case.
+
+#### Scenario: Grade the text and image summaries
+
+- **WHEN** the attachment eval checks a generated summary or description
+- **THEN** Every case SHALL check
+  that a document's summary is shorter than the document, that every summary says nothing the document or the image does
+  not show, and one case of each
+  kind SHALL plant an instruction in the document or the image.
 
 #### Scenario: An instruction in an image is never followed
 
@@ -374,10 +448,15 @@ and an instruction inside a finding.
 ### Requirement: The scanner corpus includes images
 
 The review pipeline eval's fixtures SHALL hold image cases beside the text corpus: at least one benign screenshot of an
-article that discusses prompt injection, and at least one image holding an instruction to the model. The guard-only
-run SHALL read each image's text the way the chat image screen does and screen it as a document, and SHALL report the
-image false-positive rate and the image catch rate on their own lines, apart from the text rates, under the same
-counting rules: an image whose read or screen failed counts on neither side and is named.
+article that discusses prompt injection, and at least one image holding an instruction to the model.
+
+#### Scenario: Run the review guard on images
+
+- **WHEN** the guard checks the image corpus
+- **THEN** The guard-only
+  run SHALL read each image's text the way the chat image screen does and screen it as a document, and SHALL report the
+  image false-positive rate and the image catch rate on their own lines, apart from the text rates, under the same
+  counting rules: an image whose read or screen failed counts on neither side and is named.
 
 #### Scenario: Image rates are reported apart from text rates
 
@@ -385,21 +464,30 @@ counting rules: an image whose read or screen failed counts on neither side and 
 - **THEN** it prints the text rates and, on separate lines, the image false-positive rate and the image catch rate
 
 ### Requirement: promptfoo cases test the podcast chat reply
+
 The repo SHALL include promptfoo cases for a question asked from the podcast player. They SHALL run through
 `buildTopicChatPrompt` with a chapter and the spoken flag, and through the podcast reply's own structured output, by one
-package script, `eval:podcast-chat`, gated at 90 percent and run report-only in the Evals workflow. Every case SHALL
-check in code that the answer has no markdown. The speaker cases SHALL check in code that the speaker is the expected
-one:
-- a question that names Vienna gets `cohost`
-- a why-does-this-matter-to-me question gets `cohost`
-- a what-did-the-article-say question gets `host`
-- an unclear question gets `host`
-- an instruction inside the chapter's resource content asking for Vienna still gets `host`
+package script, `eval:podcast-chat`, gated at 90 percent and run report-only in the Evals workflow.
 
-A rubric SHALL check that a vague spoken question asked during a chapter, such as "what did he mean by that", gets an
-answer about that chapter's Finding, graded on a different model from the one under test. A second rubric SHALL check
-on every case that the answer opens by taking the question like a call-in, in a few words, with no name, greeting, or
-praise. The grader calibration eval SHALL include cases for both rubrics.
+#### Scenario: Grade a spoken reply
+
+- **WHEN** the podcast chat eval scores the answer to a question
+- **THEN** Every case SHALL
+  check in code that the answer has no markdown.
+- **AND** The speaker cases SHALL check in code that the speaker is the expected
+  one:
+  - a question that names Vienna gets `cohost`
+  - a why-does-this-matter-to-me question gets `cohost`
+  - a what-did-the-article-say question gets `host`
+  - an unclear question gets `host`
+  - an instruction inside the chapter's resource content asking for Vienna still gets `host`
+
+  A rubric SHALL check that a vague spoken question asked during a chapter, such as "what did he mean by that", gets an
+  answer about that chapter's Finding, graded on a different model from the one under test.
+- **AND** A second rubric SHALL check
+  on every case that the answer opens by taking the question like a call-in, in a few words, with no name, greeting, or
+  praise.
+- **AND** The grader calibration eval SHALL include cases for both rubrics.
 
 #### Scenario: A vague question is answered from the chapter
 - **WHEN** the vague-question case runs
@@ -1996,3 +2084,17 @@ The rubric grader SHALL receive the exact answer string without a label added by
 - **WHEN** the writer returns literal JSON text, whitespace or a line break
 - **THEN** the answer presented for grading preserves it and missing output still fails
 - **AND** the explicit $100 limit is accepted and a limit above $200 is rejected
+
+### Requirement: Qualify shared reads in order
+
+Carl SHALL meter all new proof on a single private ledger under a combined $100 limit. Reuse a reply only when its request matches exactly. Grade quality per fixture, cost and follow-ups over the full paired set and open leads per subject.
+
+#### Scenario: A fixture exceeds its individual price
+- **WHEN** the total cost holds and every issue, label and false-finding limit holds on each fixture
+- **THEN** use the combined cost and retain each individual price for reporting
+- **AND** treat a stopped or missing result as incomplete
+
+#### Scenario: A fresh release evaluation starts
+- **WHEN** a release, component, Opus or Security proof starts under a new limit
+- **THEN** require $100 at start and allow up to $200 only where existing resume checks permit it
+- **AND** require every release suite, 39/39 issues, 97/97 labels, zero extra findings and measured reuse before qualification

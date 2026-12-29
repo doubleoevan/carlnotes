@@ -111,6 +111,7 @@ export function verifySecurityInspectionFinding(
 		symbolName,
 		findingType,
 	})
+	const pathSiteCount = toCitedSites([focusSite, ...pathSites], snapshotFiles)?.length ?? 1
 	const { fixSketch } = reportFields
 	return {
 		status: "verified",
@@ -124,8 +125,8 @@ export function verifySecurityInspectionFinding(
 			fingerprint: inspectionFindingFingerprint,
 			severity: toLimitedSecuritySeverity(findingType, reportFields.severity, { filePath, linesText }),
 			isOnHotPath: findingReachability === "public",
-			affectedSites: toCitedSites([focusSite, ...pathSites], snapshotFiles)?.length ?? 1,
-			qualityEvidence: { sites: citedSites },
+			affectedSites: pathSiteCount,
+			qualityEvidence: { sites: citedSites, pathSiteCount },
 		},
 	}
 }

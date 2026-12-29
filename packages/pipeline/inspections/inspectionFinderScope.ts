@@ -3,7 +3,7 @@ import { fenceRepositoryText } from "@carlnotes/models/prompts/write"
 import { reportErrorName } from "@carlnotes/server/monitoring"
 import { collectInspectionFindingCandidates } from "./inspectionCandidates"
 import type { InspectionFindingPassCheckpoint } from "./inspectionCheckpoint"
-import type { InspectionFinderOptions } from "./inspectionFinder"
+import type { InspectionFinderOptions } from "./inspectionFinderOptions"
 import { buildInspectionFindingPassPrompts, toFindingPass } from "./inspectionFindingPrompts"
 import { limitInspectionMap } from "./inspectionRepositoryMap"
 import type { InspectionSourceRead } from "./inspectionSourceRead"
@@ -58,6 +58,7 @@ export async function buildSharedInspectionPromptPrefix(
 export async function prepareInspectionFindingCandidates(
 	options: InspectionFinderOptions,
 	pass: InspectionFindingPassCheckpoint,
+	allLeads = false,
 ): Promise<Awaited<ReturnType<typeof collectInspectionFindingCandidates>> | undefined> {
 	if (options.pooledSubject) {
 		return options.pooledSubject.inspectionFindingCandidatesBySubject
@@ -69,7 +70,11 @@ export async function prepareInspectionFindingCandidates(
 	}
 	// Degrade a failed scanner independently of the model read.
 	try {
-		return await collectInspectionFindingCandidates({ ...options, findingPass: toFindingPass(options.inspectionKind) })
+		return await collectInspectionFindingCandidates({
+			...options,
+			allLeads,
+			findingPass: toFindingPass(options.inspectionKind),
+		})
 	} catch (error) {
 		options.signal?.throwIfAborted()
 		// Retain the original scopes and label incomplete checks.

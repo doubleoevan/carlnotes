@@ -16,6 +16,7 @@ import * as dailyCounts from "./schema/dailyCounts"
 import * as dashboards from "./schema/dashboards"
 import * as fixPrompts from "./schema/fixPrompts"
 import * as inspectionChat from "./schema/inspectionChat"
+import * as inspectionFileNotes from "./schema/inspectionFileNotes"
 import * as inspections from "./schema/inspections"
 import * as invites from "./schema/invites"
 import * as jobLeases from "./schema/jobLeases"
@@ -88,6 +89,7 @@ export const schema = {
 	...dashboards,
 	...fixPrompts,
 	...inspectionChat,
+	...inspectionFileNotes,
 	...inspections,
 	...uncheckedImages,
 	...invites,

@@ -16,7 +16,7 @@ test("reject shared databases and missing prices before work", () => {
 	expect(shipLimitDollars("61")).toBe(61)
 	expect(shipLimitDollars("100")).toBe(100)
 	expect(shipLimitDollars("200")).toBe(200)
-	for (const bad of ["0", "-1", "200.01", "Infinity", "NaN"]) {
+	for (const bad of ["0", "-1", "200.01", "201", "Infinity", "NaN"]) {
 		expect(() => shipLimitDollars(bad)).toThrow()
 	}
 	expect(shipLimitDollars("15")).toBe(15)

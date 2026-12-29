@@ -2,6 +2,7 @@
 // inspections worker, and the sweep makes one estimate at a time
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { restoreConnectionPool } from "@carlnotes/db/connectionPoolStub"
+import * as notes from "@carlnotes/db/inspectionFileNotes"
 import { NEXT_COMMIT_FILES, stubPreviewedRepository, toLastRead } from "./inspectionReadPlanTestFixtures"
 import { previewInspectionRead, previewInspectionReadHere } from "./inspectionReadPreview"
 import * as inspectionSnapshot from "./inspectionSnapshot"
@@ -29,6 +30,32 @@ test("the sweep gives the source reader smaller limits than the inspections work
 	const workerInput = { topicId: "topic-1", userId: null, ownerFull: false, includeFullInspection: false }
 	expect((await previewInspectionReadHere(workerInput))?.quote).toEqual(sweepQuote as NonNullable<typeof sweepQuote>)
 	expect(sourceReads.mock.calls.at(-1)?.[0]).toMatchObject({ timeLimitMs: undefined, memoryLimitBytes: undefined })
+})
+
+test("only a full read starts note reuse on a Topic with an ordinary baseline", async () => {
+	useFixtureBinary()
+	const lastRead = toLastRead()
+	stubPreviewedRepository(lastRead, NEXT_COMMIT_FILES)
+	const previewNotes = spyOn(notes, "previewFileNotes").mockResolvedValue(new Map())
+	const request = { topicId: "topic-1", userId: "owner-1", ownerFull: false, includeFullInspection: false }
+
+	// Leave the existing incremental selection and price alone.
+	const preview = await previewInspectionReadHere(request)
+	expect(preview?.quote.mode).toBe("incremental")
+	expect(previewNotes).not.toHaveBeenCalled()
+
+	// Price the optional full read separately without changing the incremental estimate.
+	const both = await previewInspectionReadHere({ ...request, includeFullInspection: true })
+	expect(both?.quote).toEqual(preview?.quote)
+	expect(both?.fullInspection?.mode).toBe("full")
+	expect(previewNotes).toHaveBeenCalledTimes(1)
+
+	// Reuse the cache on an incremental selection after the first full read writes notes.
+	stubPreviewedRepository({ ...lastRead, fileNoteVersion: 1, leadDecisions: {} }, NEXT_COMMIT_FILES)
+	const nextPreview = spyOn(notes, "previewFileNotes").mockResolvedValue(new Map())
+	const incremental = await previewInspectionReadHere(request)
+	expect(incremental?.quote.mode).toBe("incremental")
+	expect(nextPreview).toHaveBeenCalled()
 })
 
 test("the sweep makes one estimate at a time", async () => {

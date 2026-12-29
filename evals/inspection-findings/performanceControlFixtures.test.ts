@@ -1,25 +1,21 @@
 // the Performance control fixture tests. each label verifies at its exact operation
 // a missing, misplaced or repeated finding fails the score. a scripted pass keeps only independently confirmed reports
-import { expect, test } from "bun:test"
+import { expect, spyOn, test } from "bun:test"
 import { join } from "node:path"
-import { FINDING_TYPE_SUBJECTS, INSPECTION_KINDS } from "@carlnotes/contracts/inspections"
+import { FINDING_TYPE_SUBJECTS } from "@carlnotes/contracts/inspections"
+import * as proxy from "@carlnotes/models/litellmProxy"
 import {
 	ARCHITECTURE_TEXT,
 	restoreInspectionFindingModel,
-	toReadFileTurn,
-	toToolTurn,
 } from "@carlnotes/pipeline/inspections/findInspectionFindingsTestFixtures"
+import type { InspectionFileNote } from "@carlnotes/pipeline/inspections/inspectionFileNotes"
 import { stubInspectModel, toStubTextTurn } from "@carlnotes/pipeline/inspections/inspectionModelTestStub"
-import {
-	toInspectionScopePaths,
-	toInspectionSessionSubjectNames,
-} from "@carlnotes/pipeline/inspections/inspectionSubjectContinuation"
-import { readTestMap, runTestPerformanceChecks } from "@carlnotes/pipeline/inspections/sourceReadTestFixtures"
 import { verifyInspectionFinding } from "@carlnotes/pipeline/inspections/verifyInspectionFinding"
 import { refuseRequests, toTestInspectionFinding } from "./inspectionEvalTestFixtures"
 import { scoreInspectionFindings } from "./inspectionFixtureScores"
 import {
 	FIXTURE_REPOSITORIES_PATH,
+	type InspectionFixtureLabels,
 	loadInspectionFixture,
 	PERFORMANCE_CONTROL_FIXTURE_NAMES,
 	runFixtureInspectionFindingPass,
@@ -85,6 +81,87 @@ test("each Performance control label verifies at its exact operation and a miss,
 	}
 })
 
+type FileRequest = {
+	followUp?: { path: string; source: [number, string][] }[]
+	anchor: { path: string }
+	leads: { id: number; line: number; findingType: string }[]
+}
+function fileRequest(request: Record<string, unknown>): FileRequest | undefined {
+	const content = (request.messages as { content?: unknown }[])?.[0]?.content
+	if (typeof content !== "string") {
+		return
+	}
+	// Separate a file judgment from the architecture and guidance requests.
+	const line = content.split("\n").find((item) => item.startsWith('{"leads":'))
+	return line ? JSON.parse(line) : undefined
+}
+
+function confirmedReport(row: InspectionFixtureLabels["plantedFindings"][number]) {
+	const { filePath, symbolName, findingType, focusLine, fixEffort, subject } = row
+	return {
+		filePath,
+		symbolName,
+		findingType,
+		focusLine,
+		fixEffort,
+		subject,
+		startLine: focusLine,
+		endLine: focusLine,
+		controlCheckExplanation: "Checked the caller, guard and proxy.",
+		mechanism: "Missing control.",
+		fix: "Apply the bound.",
+		impact: "medium",
+		severity: "medium",
+		isOnHotPath: false,
+	}
+}
+
+// Leave exactly one planted issue open for one request for exact lines.
+function scriptedJudgment(labels: InspectionFixtureLabels) {
+	const initial = new Set<string>()
+	let deferred: InspectionFixtureLabels["plantedFindings"][number] | undefined
+	let followUps = 0
+	// Resolve labels by file, position and type, including the requested line.
+	function answer({ anchor, leads, followUp }: FileRequest) {
+		const path = anchor.path
+		const match = (item: FileRequest["leads"][number]) =>
+			labels.plantedFindings.find(
+				(label) => label.filePath === path && label.focusLine === item.line && label.findingType === item.findingType,
+			)
+		// Count the escalation and require a single outstanding lead.
+		if (followUp) {
+			followUps++
+			expect(leads).toHaveLength(1)
+			// Check that this is the issue left out of the initial reply.
+			const first = leads[0]
+			if (!first || !deferred || match(first) !== deferred) {
+				throw Error("Unexpected follow-up")
+			}
+			// Confirm the second judgment receives only the requested range.
+			expect(followUp).toEqual([{ path, source: [[first.line, expect.any(String)]] }])
+			return toStubTextTurn(JSON.stringify([{ id: first.id, report: confirmedReport(deferred) }]))
+		}
+		// Clear every unplanted scanner site with visible code and report every other plant together.
+		expect(initial.has(path)).toBe(false)
+		initial.add(path)
+		const rows = []
+		for (const item of leads) {
+			const row = match(item)
+			// Ask for one exact line on one planted issue.
+			if (row && !deferred) {
+				deferred = row
+				rows.push({ id: item.id, read: [{ path, startLine: item.line, endLine: item.line }] })
+				continue
+			}
+			// Return a decision for every remaining id in this file.
+			const { id, line } = item
+			rows.push(row ? { id, report: confirmedReport(row) } : { id, reason: "Already bounded", lines: [{ path, line }] })
+		}
+		return toStubTextTurn(JSON.stringify(rows))
+	}
+	return { answer, followUpCount: () => followUps }
+}
+
 test("a scripted pass covers both control fixtures and keeps only independently confirmed reports", async () => {
 	// service calls are refused. scripted replies exercise the finder, verifier and guidance boundaries only
 	refuseRequests()
@@ -92,52 +169,31 @@ test("a scripted pass covers both control fixtures and keeps only independently 
 		for (const fixtureName of PERFORMANCE_CONTROL_FIXTURE_NAMES) {
 			const fixture = await loadInspectionFixture(join(FIXTURE_REPOSITORIES_PATH, fixtureName))
 			const { labels, snapshotFiles } = fixture
-			const repositoryMap = readTestMap(snapshotFiles)
-			const candidatesBySubject = runTestPerformanceChecks(snapshotFiles)
-			// script the tool calls for applicable subjects only
-			const inspectionFindingTurnsBySubject = new Map<string, ReturnType<typeof toStubTextTurn>[]>()
-			for (const inspectionSubject of INSPECTION_KINDS.performance.subjects) {
-				const scopePaths = toInspectionScopePaths({
-					snapshotFiles,
-					repositoryMap,
-					inspectionSubject,
-					candidates: candidatesBySubject.get(inspectionSubject),
-				})
-				if (!scopePaths.length) {
-					continue
-				}
-				inspectionFindingTurnsBySubject.set(toInspectionSessionSubjectNames([inspectionSubject]), [
-					...scopePaths.map((filePath) => toReadFileTurn(filePath)),
-					...labels.plantedFindings
-						.filter((plantedLabel) => plantedLabel.subject === inspectionSubject)
-						.map(({ filePath, symbolName, findingType, focusLine, fixEffort }) =>
-							toToolTurn("reportInspectionFinding", {
-								filePath,
-								symbolName,
-								findingType,
-								focusLine,
-								fixEffort,
-								subject: inspectionSubject,
-								startLine: focusLine,
-								endLine: focusLine,
-								controlCheckExplanation: "Checked the caller, guard and proxy.",
-								mechanism: "Missing control.",
-								fix: "Apply the bound.",
-								impact: "medium",
-								severity: "medium",
-								isOnHotPath: false,
-							}),
-						),
-					toStubTextTurn('{"riskPlaces":[]}'),
-				])
+			// Bind a controlled discovery result and exercise the real grouping, report and confirmation path.
+			spyOn(proxy, "configuredModelId").mockReturnValue("claude-opus-5-6")
+			const frozen = new Map<string, InspectionFileNote>()
+			for (const path of snapshotFiles.keys()) {
+				const leads = labels.plantedFindings
+					.filter((row) => row.filePath === path)
+					.map((row) => ({
+						kind: "performance" as const,
+						subject: FINDING_TYPE_SUBJECTS[row.findingType],
+						findingType: row.findingType,
+						line: row.focusLine ?? 0,
+						symbol: row.symbolName,
+						reason: "The operation has no bound",
+						strength: "strong" as const,
+					}))
+				frozen.set(path, { facts: [], leads })
 			}
-			// serve the scripted tool turns
+			// Match each request by its actual grouped locations, including independent static leads.
 			let confirmationCount = 0
+			const judgment = scriptedJudgment(labels)
 			stubInspectModel(async (request) => {
-				if (request.tools) {
-					// Route each concurrent turn to the script for its assigned area.
-					const subject = /Inspect only (.*?) in this session/.exec(JSON.stringify(request.messages))?.[1]
-					return inspectionFindingTurnsBySubject.get(subject ?? "")?.shift()
+				const file = fileRequest(request)
+				if (file) {
+					expect(request.tools).toBeUndefined()
+					return judgment.answer(file)
 				}
 				// Identify the guidance role by its output schema, independent of prompt wording.
 				if (JSON.stringify(request.output_config)?.includes('"guidance"')) {
@@ -147,7 +203,21 @@ test("a scripted pass covers both control fixtures and keeps only independently 
 				return toStubTextTurn(ARCHITECTURE_TEXT)
 			})
 			// run the fixture and check completion
-			const pass = await runFixtureInspectionFindingPass(fixture)
+			const escalations = new Set<string>()
+			const pass = await runFixtureInspectionFindingPass(
+				fixture,
+				undefined,
+				frozen,
+				undefined,
+				({ activeAnalysis }) => {
+					if (activeAnalysis && activeAnalysis.cursor >= 0) {
+						escalations.add([activeAnalysis.identity, activeAnalysis.cursor].join("/"))
+					}
+				},
+			)
+			// compare the measured transition with the actual number of follow-ups
+			expect(escalations.size).toBe(1)
+			expect(judgment.followUpCount()).toBe(1)
 			expect(pass.passEnding).toBe("finished")
 			expect(pass.unfinishedSubjects).toHaveLength(0)
 			expect(confirmationCount).toBe(labels.plantedFindings.length)

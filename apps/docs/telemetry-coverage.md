@@ -877,6 +877,21 @@ model traces and usage receipts as the original segment. The episode records how
 These checks add no PostHog events or client requests.
 Keep replies, matched passages, tool inputs and refusal text out of logs and error reports.
 
+## Inspection file notes
+
+Reuse the existing preview, start, Stop and outcome events on web, mobile and MCP. Record failed previews
+through the existing error path. The worker records fileRead and analysis with the attempt's role, cost, status,
+duration and payer. A stopped or incomplete pass keeps its measurements. Finding usage records missing bytes,
+written and reused inputs, strong and weak due leads, resolved and unresolved counts, read and analysis costs
+in microdollars, original and revised estimates, and matched, missed or unavailable unchanged open issues.
+Count each file judgment and each follow-up as a single physical attempt. The private fixture ledger retains
+numeric token counts, rates, tool sizes and duration by stage. Report costs per reader lead and per resolved
+lead separately. Missing receipt details leave the token split unknown.
+Count every fallback finder turn and lead session in analysis costs. Count a failed attempt in discovery
+cost even when it yields no note. Credit coverage only when a note or the ordinary finder covers the file.
+
+Never send notes, paths, reader replies, search terms or rejection evidence in analytics, traces or logs.
+
 ## Skill verification
 
 Check the CpuAi icon in the Skill menu and filters on both clients. Compact thumbnails keep the accessible name and show only the icon. Large images and videos display the icon before Skill. Confirm the existing image links and video controls report the same actions once. The pill is decorative and emits no event.

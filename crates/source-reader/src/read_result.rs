@@ -32,6 +32,8 @@ use crate::shared_text::{SharedText, TextPool};
 /// Holds everything that one read found.
 #[derive(Debug, Default)]
 pub struct ReadResult {
+    /// Keep file-local hints separate from linked candidates.
+    pub local_hints: Vec<(crate::read_request::InspectionKind, SourceCandidate)>,
     /// Lists the readings that are not packed, in path order. A reading sits in its own allocation, so sorting the list
     /// and joining the threads' lists move pointers.
     pub file_readings: Vec<Box<FileReading>>,
@@ -54,12 +56,18 @@ impl Serialize for ReadResult {
         };
 
         // write the versions, then each file's parts in path order
-        let mut read_result_fields = serializer.serialize_struct("ReadResult", 9)?;
+        let mut read_result_fields =
+            serializer.serialize_struct("ReadResult", 9 + usize::from(!self.local_hints.is_empty()))?;
         read_result_fields.serialize_field("version", &CONTRACT_VERSION)?;
         read_result_fields.serialize_field("rulesVersion", &RULES_VERSION)?;
         read_result_fields.serialize_field("files", &to_list(ReadingPart::SourceFile))?;
         read_result_fields.serialize_field("candidates", &to_list(ReadingPart::Candidates))?;
         read_result_fields.serialize_field("packageCallSites", &to_list(ReadingPart::PackageCallSites))?;
+
+        // Preserve the original result when no additional rules matched.
+        if !self.local_hints.is_empty() {
+            read_result_fields.serialize_field("localHints", &self.local_hints)?;
+        }
 
         // write what the read found across files
         read_result_fields.serialize_field("incompletePackages", &self.incomplete_packages)?;

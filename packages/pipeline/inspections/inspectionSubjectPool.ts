@@ -2,7 +2,7 @@ import type { InspectionSubject } from "@carlnotes/contracts/inspections"
 import { withInspectionBatch } from "@carlnotes/models/inspectionModelCalls"
 import { runWithConcurrency } from "@carlnotes/server/concurrency"
 import { hasDeferredInspectionWrite, type InspectionFindingPassCheckpoint } from "./inspectionCheckpoint"
-import type { InspectionFinderOptions } from "./inspectionFinder"
+import type { InspectionFinderOptions } from "./inspectionFinderOptions"
 import { emptyInspectionTurnUsage, mergeInspectionRanges, usageCounters } from "./inspectionSubjectUsage"
 import { toUniqueInspectionFindings } from "./verifyInspectionFinding"
 

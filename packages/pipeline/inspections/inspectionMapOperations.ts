@@ -42,7 +42,7 @@ function registersWorker(path: string, text: string, lines: string[]): boolean {
 			text,
 		)
 	}
-	// identify actual registration calls, never queue names on their own
+	// identify actual registration querySitesByLoop, never queue names on their own
 	if (
 		/\b(?:new\s+(?:\w+\.)?(?:Worker(?:Pool)?|Consumer)|Worker\.(?:create|run)|(?:create|start|register|run|build)(?:Task)?(?:Workers?|Consumer)|(?:worker|queue)\.(?:process|register|consume|listen)|(?:pubsub|celery)\.(?:subscribe|task))\s*(?:<[^>]*>)?\s*\(/.test(
 			text,
@@ -97,6 +97,7 @@ function isPointRead(lines: string[], line: number): boolean {
 export function performanceOperations(
 	read: InspectionSourceRead,
 	snapshot: Map<string, string>,
+	querySitesByLoop?: Map<string, CitedSite[]>,
 ): SourceReaderCandidate[] {
 	const files = new Map(read.map.files.map((file) => [file.path, file]))
 	const sourceLinesByPath = new Map<string, string[]>()
@@ -120,6 +121,7 @@ export function performanceOperations(
 	repeatedRemoteCalls(files, snapshot, (site, peers) => {
 		const requestSite = peers.at(-1)
 		const key = JSON.stringify([site.path, site.line])
+		querySitesByLoop?.getOrInsertComputed(key, () => []).push(...peers)
 		if (!requestSite || loopSiteKeys.has(key)) {
 			return
 		}

@@ -4,9 +4,40 @@ import { expect, spyOn, test } from "bun:test"
 import { OPENAI_SHORT_PROMPT_TOKEN_LIMIT } from "@carlnotes/contracts/inspectionEstimates"
 import * as execution from "@carlnotes/db/inspectionExecution"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
-import { SECURITY_INSPECTION_ALIASES, toInspectionModelAliases } from "./inspectionModelAliases"
+import {
+	hasSharedReadDeployments,
+	SECURITY_INSPECTION_ALIASES,
+	toInspectionModelAliases,
+} from "./inspectionModelAliases"
 import { currentInspectionModel, withInspectionCalls } from "./inspectionModelCalls"
+import * as proxy from "./litellmProxy"
 import { inspectionScriptModel, inspectModel } from "./models"
+
+test("require the proved reader and analyzer versions even when the aliases still match", async () => {
+	const model = "anthropicStandard"
+	const current = "anthropic/claude-opus-5-6"
+	const previous = "anthropic/claude-opus-5-5"
+	const deployments = spyOn(proxy, "configuredModelId")
+	const prices = spyOn(proxy, "readLiteLLMModelPrices").mockResolvedValue(
+		{} as Awaited<ReturnType<typeof proxy.readLiteLLMModelPrices>>,
+	)
+	try {
+		// Refuse either older deployment before looking up a saved note.
+		deployments.mockReturnValueOnce(current).mockReturnValueOnce(previous)
+		expect(await hasSharedReadDeployments("security", model)).toBeFalse()
+		deployments.mockReturnValueOnce(previous)
+		expect(await hasSharedReadDeployments("performance", model)).toBeFalse()
+		deployments.mockReturnValue(current)
+		expect(await hasSharedReadDeployments("quality", model)).toBeTrue()
+		// Unavailable routes and unrelated models retain normal planning.
+		prices.mockRejectedValueOnce(Error("missing route"))
+		expect(await hasSharedReadDeployments("performance", model)).toBeFalse()
+		expect(await hasSharedReadDeployments("performance", "openaiStandard")).toBeFalse()
+	} finally {
+		deployments.mockRestore()
+		prices.mockRestore()
+	}
+})
 
 test("every Security role, the script included, resolves to a Security alias that the proxy runs on Claude Opus", async () => {
 	// a platform-paid Security inspection bound to Claude Opus

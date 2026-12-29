@@ -1,4 +1,5 @@
 import type { InspectionModelAttempt } from "@carlnotes/contracts/inspectionModelCalls"
+import { isFindingPassRole } from "@carlnotes/contracts/inspectionModelCalls"
 import {
 	type InspectionRole,
 	inspectionEffort,
@@ -129,7 +130,9 @@ export async function prepareInspectionDispatch(
 	}
 
 	// Never fall through to a different provider when a customer lacks the judgment model.
-	assertDecisionRoute(callContext, providerGrant.modelId)
+	if (callContext.role !== "analysis" || callContext.inspectionKind === "security") {
+		assertDecisionRoute(callContext, providerGrant.modelId)
+	}
 	// Reject a provider model outside the allowed set.
 	if (
 		callContext.inspectionKind &&
@@ -200,6 +203,14 @@ async function loadAlternateInspectionGrant(
 }
 
 function assertDecisionRoute(scope: InspectionCallContext, modelId: string | undefined): void {
+	if (
+		scope.role === "fileRead" &&
+		(scope.includesSecurity || scope.inspectionKind === "security") &&
+		!inspectionOpusVersion(modelId)
+	) {
+		throw Error("File discovery requires the bound Opus deployment")
+	}
+	// Enforce the analyzer independently of the reader.
 	if (scope.inspectionKind && isFindingDecision(scope.role) && !canDecideFinding(scope.inspectionKind, modelId)) {
 		throw new Error(DECISION_MODEL_UNAVAILABLE)
 	}
@@ -227,7 +238,7 @@ async function preparePlatformInspectionDispatch({
 	const requiresHold =
 		!!callContext.scriptReservationOwnerId ||
 		!!callContext.verificationBudget ||
-		callContext.role === "finder" ||
+		isFindingPassRole(callContext.role) ||
 		callContext.save !== saveInspectionAttempt
 	// Preserve the request body when no hold is needed.
 	if (!requiresHold || (!requestOptions?.body && !(requestInput instanceof Request))) {

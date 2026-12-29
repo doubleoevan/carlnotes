@@ -21,9 +21,10 @@ type QualityCheckResult = Awaited<ReturnType<typeof runQualityStaticChecks>>
 export async function readQualityInspectionFindingCandidates(
 	snapshotFiles: Map<string, string>,
 	sourceRead: InspectionSourceRead,
+	allLeads = false,
 ): Promise<InspectionFindingCandidate<"quality">[]> {
 	const staticChecksStartedAtMs = performance.now()
-	const inspectionFindingCandidates = (await readQualityCheckResult(snapshotFiles, sourceRead))
+	const inspectionFindingCandidates = (await readQualityCheckResult(snapshotFiles, sourceRead, allLeads))
 		.inspectionFindingCandidates
 	countCandidates(inspectionFindingCandidates.length, staticChecksStartedAtMs)
 	return inspectionFindingCandidates
@@ -33,6 +34,7 @@ export async function readQualityInspectionFindingCandidates(
 async function readQualityCheckResult(
 	files: Map<string, string>,
 	sourceRead: InspectionSourceRead,
+	allLeads: boolean,
 ): Promise<QualityCheckResult> {
 	// files the checks can't read have no candidates
 	if (!files.size) {
@@ -48,9 +50,10 @@ async function readQualityCheckResult(
 	const qualityCheckResult = await readStaticChecksInChildProcess<QualityCheckResult, QualityStaticChecksRequest>({
 		childScriptUrl: new URL("./qualityReaderChild.ts", import.meta.url),
 		...staticChecksInput,
+		request: { ...staticChecksInput.request, allLeads },
 		readerName: "Quality",
 	})
-	validateInspectionFindingCandidates(files, qualityCheckResult.inspectionFindingCandidates)
+	validateInspectionFindingCandidates(files, qualityCheckResult.inspectionFindingCandidates, allLeads)
 	return qualityCheckResult
 }
 

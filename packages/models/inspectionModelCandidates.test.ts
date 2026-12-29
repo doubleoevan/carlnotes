@@ -64,7 +64,7 @@ test.each(inspectionModelCandidates)(
 					const expectedEffort = inspectionRole === "inspectionFindingTitles" ? titleEffort : readEffort
 					expect(routeSettings).toMatchObject({
 						model: providerModelId,
-						api_key: "os.environ/" + apiKeySetting,
+						api_key: `os.environ/${apiKeySetting}`,
 						reasoning_effort: expectedEffort,
 					})
 					checkTokenPrices(routeSettings, pricesPerMillionTokens, isGrokModel)
@@ -136,7 +136,7 @@ test("a public fallback id excludes private deployments and credentials", () => 
 		"claude-fable-5-2-internal",
 	]) {
 		expect(toInspectionModelId(invalidModelId)).toBeUndefined()
-		expect(inspectionModelNote({ ["fallbackModel_" + invalidModelId]: 1 })).toBeUndefined()
+		expect(inspectionModelNote({ [`fallbackModel_${invalidModelId}`]: 1 })).toBeUndefined()
 	}
 })
 
@@ -186,10 +186,23 @@ test("provider authentication failures identify only the setting", async () => {
 		["GeminiException API_KEY_INVALID", "GEMINI_API_KEY"],
 		["FireworksAIException Invalid API key", "FIREWORKS_API_KEY"],
 	] as const) {
-		const keyErrorResponse = await toInspectionKeyResponse(new Response(providerError + " sensitive", { status: 401 }))
-		expect(await keyErrorResponse.clone().text()).toContain("Check " + apiKeySetting + " on the LiteLLM service.")
+		const keyErrorResponse = await toInspectionKeyResponse(new Response(`${providerError} sensitive`, { status: 401 }))
+		expect(await keyErrorResponse.clone().text()).toContain(`Check ${apiKeySetting} on the LiteLLM service.`)
 		expect(await keyErrorResponse.text()).not.toContain("sensitive")
 	}
 	const virtualKeyResponse = new Response("virtual key rejected", { status: 401 })
 	expect(await toInspectionKeyResponse(virtualKeyResponse)).toBe(virtualKeyResponse)
+})
+
+test("bind Sonnet and Haiku only to offline non-Security discovery", () => {
+	for (const reader of ["sonnet5_6", "haiku5_5"] as const) {
+		const aliases = toInspectionModelAliases("quality", reader)
+		const route = modelRoutes.find((row) => row.model_name === aliases.fullRead)
+		expect(route?.litellm_params.reasoning_effort).toBe("high")
+		expect(route?.litellm_params.model).toBe(
+			reader === "sonnet5_6" ? "anthropic/claude-sonnet-5-6" : "anthropic/claude-haiku-5-5",
+		)
+		expect(modelRoutes.some((row) => row.model_name === aliases.inspection)).toBe(false)
+		expect(() => toInspectionModelAliases("security", reader)).toThrow()
+	}
 })

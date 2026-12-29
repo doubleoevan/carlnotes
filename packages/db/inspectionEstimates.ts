@@ -315,7 +315,7 @@ async function loadSucceededInspectionCostsByTopicId(
 			reportCard: inspections.reportCard,
 			finderDollars: sql<
 				string | null
-			>`(select sum(cast(${inspectionModelCalls.measurement}->>'costDollars' as numeric)) from ${inspectionModelCalls} where ${inspectionModelCalls.inspectionId}=${inspections.id} and ${inspectionModelCalls.measurement}->>'role'='finder')`,
+			>`(select sum(cast(${inspectionModelCalls.measurement}->>'costDollars' as numeric)) from ${inspectionModelCalls} where ${inspectionModelCalls.inspectionId}=${inspections.id} and ${inspectionModelCalls.measurement}->>'role' in ('finder','fileRead','analysis'))`,
 			totalCostDollars: sql<string>`${inspections.cost} + ${inspections.customerModelCents}/100.0 + coalesce(${podcastEpisodes.cost}, 0) + coalesce(${topicVideos.cost}, 0) + ${platformScriptAdjustmentDollars()}`,
 			inspectableBytes: sql<string>`${inspections.inspectableBytes}`,
 		})

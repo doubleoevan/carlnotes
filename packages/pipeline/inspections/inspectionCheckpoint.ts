@@ -9,6 +9,7 @@ import type { Anthropic } from "@carlnotes/models/models"
 import { inspectionAttempt, isTransientDependency } from "@carlnotes/server/inspectionRetry"
 import { decryptPrivateBytes, encryptPrivateBytes } from "@carlnotes/server/privateBytes"
 import { and, eq } from "drizzle-orm"
+import type { ActiveAnalysis } from "./analyzeInspectionLeads"
 import type { InspectionApplicableSubjects } from "./inspectionApplicableSubjects"
 import { createInspectionCheckpointWriter } from "./inspectionCheckpointWriter"
 import type { InspectionCharge } from "./inspectionCost"
@@ -36,6 +37,19 @@ export type InspectionReadRange = { path: string; start: number; end: number }
 
 // a finding pass's state after its latest step
 export type InspectionFindingPassCheckpoint = {
+	activeAnalysis?: ActiveAnalysis
+	fileFinder?: InspectionFindingPassCheckpoint
+	fileFailures?: Record<string, Record<number, number>>
+	leadSession?: {
+		identity: string
+		evidence: import("./inspectionLeads").AnalysisEvidence
+		lastFailure?: string
+		corrected?: boolean
+	}
+	leadDecisions?: import("./inspectionLeads").LeadDecisions
+	writtenDigests?: string[]
+	fileParts?: Record<string, Record<number, import("./inspectionFileNotes").InspectionFileNote>>
+	fileNoteWrites?: import("@carlnotes/db/inspectionFileNotes").FileNoteWrite[]
 	decisions?: InspectionDecision[]
 	packageFeatureAdoptionRanking?: PackageFeatureAdoptionRanking
 	// Read old checkpoints until their in-flight inspections finish.

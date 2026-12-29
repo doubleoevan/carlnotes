@@ -1,7 +1,14 @@
 // the inspection settings tests: the default model, how many long steps one replica runs at once and the source
 // reader's path
+
 import { afterEach, expect, test } from "bun:test"
-import { defaultInspectionModel, inspectionConcurrency, sourceReaderPath } from "./inspectionSettings"
+import { inspectionModels } from "@carlnotes/contracts/enums"
+import {
+	canShareInspectionReads,
+	defaultInspectionModel,
+	inspectionConcurrency,
+	sourceReaderPath,
+} from "./inspectionSettings"
 import { saveEnvSettings } from "./savedEnvSettings"
 
 // the settings, put back after each test
@@ -64,4 +71,10 @@ test("the source reader's path is the setting, or the built binary if it is unse
 	expect(sourceReaderPath()).toBeUndefined()
 	Bun.env.SOURCE_READER_PATH = "/opt/source-reader"
 	expect(sourceReaderPath()).toBe("/opt/source-reader")
+})
+
+test.each(inspectionModels)("share reads for %s only after both platform roles pass", (model) => {
+	// Keep customer grants independent of platform qualifications.
+	expect(canShareInspectionReads(model, "platform")).toBe(model === "anthropicStandard")
+	expect(canShareInspectionReads(model, "customer")).toBe(false)
 })

@@ -386,7 +386,7 @@ private annotations, caps model spend per case, and removes its accounts and tem
 
 Run `bun evals/inspection-findings/proofOffline.ts` to check the TypeScript, Python and Go examples in temporary folders. Each authored test must fail on the weak implementation, pass on the fix and fail again when all requests are refused. Go uses the installed toolchain or the cached Go image with networking disabled.
 
-Run `bun run eval:inspection-findings --suite security-proof --read-mode full` with a private proxy, `INSPECTION_EVAL_LIMIT_DOLLARS=60` and the same `INSPECTION_EVAL_LEDGER` as the other Security runs. The suite uses planted repository text only. It checks eligible and excluded types, independent grading on Opus, prompt assembly, full, partial, weakened, disabled and missing tests, and loss of earlier credit. Every check in `logs/proof-results.json` must pass with priced Security receipts and no refused reservation. Follow with security full, security incremental and go-security full. Other language candidate checks are offline.
+Run `bun run eval:inspection-findings --suite security-proof --read-mode full` with a private proxy, `INSPECTION_EVAL_LIMIT_DOLLARS=100` and the same `INSPECTION_EVAL_LEDGER` as the other Security runs. The suite uses planted repository text only. It checks eligible and excluded types, independent grading on Opus, prompt assembly, full, partial, weakened, disabled and missing tests, and loss of earlier credit. Every check in `logs/proof-results.json` must pass with priced Security receipts and no refused reservation. Follow with security full, security incremental and go-security full. Other language candidate checks are offline.
 
 
 `inspection-findings/inspectionFindingsEval.ts` remains the entry point. Its `inspectionEvalPlan.ts` selects and
@@ -452,7 +452,7 @@ outside the price and spend ledgers. Set these environment variables before the 
 | `INSPECTION_EVAL_REQUESTS_AFTER` | Updated `rows.jsonl` |
 | `INSPECTION_EVAL_PRICE_LEDGER` | Read-only SQLite history with settled charges |
 | `INSPECTION_EVAL_LEDGER` | Separate SQLite file shared by all attempts in the change |
-| `INSPECTION_EVAL_LIMIT_DOLLARS` | `60` |
+| `INSPECTION_EVAL_LIMIT_DOLLARS` | `100` |
 
 Run `bun run eval:inspection-findings:component-release --plan`. Compare the proof beside the ledger.
 The plan groups requests by suite and hashes each sorted list including repeated calls. Missing evidence
@@ -674,7 +674,7 @@ starts the Rust plan under Doppler, and the scripts that end in `jvm-release`, `
 Add `--plan` for the unpaid rehearsal. It prints every plan with each suite's estimate and each plan's total, then
 checks the selected plan's unrun suites with no model call. Set `INSPECTION_EVAL_PRICE_LEDGER` to the price history,
 an existing SQLite record of settled model calls. Set `INSPECTION_EVAL_LEDGER` to the change's spend record and keep
-the same file for every invocation. Set `INSPECTION_EVAL_LIMIT_DOLLARS=60`.
+the same file for every invocation. Set `INSPECTION_EVAL_LIMIT_DOLLARS=100`.
 
 An estimate takes the larger of the suite's recorded cost and its call count at the mean of the price history's
 latest 200 settled charges, then adds predecessor cost. The recorded cost comes from the price history's own `.json`
@@ -697,9 +697,9 @@ because its largest hold is unknown. Set `INSPECTION_EVAL_LEDGER` to a new file 
 and the limit rule. In `bun test`, `releasePlans.test.ts` checks the plans, the prices and the run, and
 `releaseLimit.test.ts` checks the stop and the limit rule. Both run the stub suites of `releaseRunTestFixtures.ts`.
 
-A run with no checkpoint starts only at the $60 limit. Only the owner resumes a stopped run under a higher limit,
-from $60 up to the spend record's $200 maximum. The runner accepts a higher limit only if the checkpoint names the
-suite that its run stopped before, or if the checkpoint's next suite no longer fits under $60. The checkpoint keeps
+A run with no checkpoint starts only at the $100 limit. Only the owner resumes a stopped run under a higher limit,
+from $100 up to the spend record's $200 maximum. The runner accepts a higher limit only if the checkpoint names the
+suite that its run stopped before, or if the checkpoint's next suite no longer fits under $100. The checkpoint keeps
 that name until every suite is finished, so an interrupted resume can use the same limit again. The runner never
 raises a limit itself, and neither does an agent that starts it. A refused reservation stops the run and blocks a
 passing result. A checkpoint that records one refuses every later run and rehearsal on that spend record, at any
@@ -740,7 +740,7 @@ suites and the two additional rounds before dropping `--plan`.
 
 ```sh
 doppler run --project carlnotes --config dev -- env \
-  INSPECTION_EVAL_LIMIT_DOLLARS=60 \
+  INSPECTION_EVAL_LIMIT_DOLLARS=100 \
   INSPECTION_EVAL_LEDGER=logs/opus56-evals.sqlite \
   INSPECTION_EVAL_PRICE_LEDGER=logs/python-inspection-evals.sqlite \
   INSPECTION_EVAL_REFERENCE=logs/python-inspection-evals.sqlite.evidence-gate-160.json \
@@ -773,7 +773,7 @@ the changed path. Keep the existing 39-issue and 97-label checks on each complet
 different attempts. A missing result or a refused reservation blocks release. Keep every attempt’s labels, misses,
 extras, cost and verdict in the ledger’s `.reliability.json` file. `inspectionReliability.ts` refuses to overwrite it or run with a limit above $85.
 
-Use the existing ledger and the last full gate’s results as the price reference. The original $60 target is soft.
+Use the existing ledger and the last full gate’s results as the price reference. The original $100 target is soft.
 The approved $85 limit covers every attempt on this ledger, including prior work and predecessor reads.
 
 ```sh
@@ -893,7 +893,7 @@ default now writes the ordinary `inspection-findings` badge result. With no over
 A Fable override writes `inspection-findings-anthropic-premium`. Keep fixture trials separate from the badge.
 
 ```bash
-REDIS_URL=redis://127.0.0.1:1 INSPECTION_EVAL_LEDGER=logs/expand-inspection-models.sqlite INSPECTION_EVAL_LIMIT_DOLLARS=60 bun evals/inspection-findings/inspectionFindingsEval.ts --dry-run --suite performance
+REDIS_URL=redis://127.0.0.1:1 INSPECTION_EVAL_LEDGER=logs/expand-inspection-models.sqlite INSPECTION_EVAL_LIMIT_DOLLARS=100 bun evals/inspection-findings/inspectionFindingsEval.ts --dry-run --suite performance
 ```
 
 Use a separate loopback LiteLLM instance on the digest in `infra/litellm/Dockerfile`. Append the entries in
@@ -916,7 +916,7 @@ or `--read-mode incremental` for a separate result under `evals/results/scoped-r
 
 Set `INSPECTION_EVAL_LEDGER` to the same local SQLite file for every run in a change. The harness holds the worst-case
 charge before dispatch, settles each model attempt's cost once and refuses a call that would reach $200. Set
-`INSPECTION_EVAL_LIMIT_DOLLARS` to a lower limit, such as 60. The run refuses to start unless the value is a number
+`INSPECTION_EVAL_LIMIT_DOLLARS` to a lower limit, such as 100. The run refuses to start unless the value is a number
 above 0 and at most 200 and `INSPECTION_EVAL_LEDGER` is set. Keep the spend record across restarts. For the baseline,
 save a copy of the initial unflagged result as `scoped-reads/before.json`. A full suite costing more than 20% above its
 reference in `before.json` prints a warning when its models match. The results record predecessor setup costs
@@ -1105,6 +1105,43 @@ reports the independent judge's labels. The private audit destination is an opti
 phone review on port 3102 by default. It samples up to 50 distinct exact combines and 50 computed groups from public dev Topics.
 The browser shows event dates and saves labels to a private file beside the dataset. The results endpoint adds
 `/results` to the review URL. The report measures recall within the sampled action classes.
+
+
+### Reusable reads
+
+Use `bun evals/inspection-findings/fileReadEval.ts anthropicStandard --hinted --plan` to price the
+release reader conditions. Both the solo and mixed batches must cover all 82 locally visible plants.
+The read and the map together must deliver all 100 plants in each condition. The run without hints is
+diagnostic. A partition, incomplete run, failed batch, unmatched deployment or unconfirmed charge cannot
+qualify a reader. Keep the distinct reliability attempts independent. Never save customer requests as
+fixture evidence.
+
+Use a separate loopback proxy and one private ledger for shared-read proof. Set `EVAL_BUDGET_NAME` to
+`shared-reads-proof` and `INSPECTION_EVAL_LEDGER` to its .sqlite file in ~/.carlnotes/eval-audit.
+Set both `EVAL_LIMIT_DOLLARS` and `INSPECTION_EVAL_LIMIT_DOLLARS` to 100. The sample, fallback
+sessions, repeats and release share that allowance. Count each physical dispatch once and leave unknown
+charges reserved. Reuse only matched evidence. A higher general maximum never increases an approved allowance.
+Check every fixture's issues, labels and extra reports. Sum costs and follow-ups across the matched set.
+
+### File notes and analysis
+
+Run `bun evals/inspection-findings/fileReadEval.ts anthropicStandard --plan` before spending. The runner checks
+the dedicated loopback proxy and private ledger. Use `--score` for offline rescoring and `--indices=0,1` to
+select specific zero-based conditions. Keep one private owner of each artifact. A claim with no result needs
+receipt reconciliation. Never pay for an existing condition again. Use `--single=<fixture>` only to investigate
+a missed hinted bar. For each hinted run, `fileReadScores.ts` requires the read to flag every locally visible
+plant and the read plus the scoped map to send every plant to analysis. `readPlantEvidence.json` pairs each
+frozen fingerprint with a fixture citation. Count a concrete local mechanism even when a caller could clear
+it. If a comparison, missing external control or outside rule defines the mechanism, require other files.
+Keep kind, type and file exact. Match named declarations by range. Show all matching whole-file locations,
+including nested ones. Require 82/82 locally and 100/100 delivered, plus complete calls. The full gate still
+requires 39/39 issues and 97/97 labels.
+Unhinted runs are diagnostic. Report failures, empty replies, timing and unused hints separately.
+
+`--run` meters analysis, rechecks and guidance. `judgmentCosts.ts` separates receipt categories and calls.
+`--fixture=<name>` selects one case. Run Opus 5.6 only. Keep other comparisons offline.
+A completed comparison cannot qualify either role on its own.
+The isolated fixture overlay also defines discovery-only `sonnet5_6` and `haiku5_5`. Require current proxy prices before spending. A Sonnet plan reserves at Opus rates until a verified price is available. Neither reader can supply Security, judgments or released choices.
 
 ## Package skills
 

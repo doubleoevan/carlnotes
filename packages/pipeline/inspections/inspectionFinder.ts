@@ -1,5 +1,4 @@
 // Performance, Code Quality and Security share a checkpointed pass over the selected snapshot.
-import type { InspectionKind } from "@carlnotes/contracts/enums"
 import type { InspectionSubject } from "@carlnotes/contracts/inspections"
 import { closedInspectionPass } from "@carlnotes/db/inspectionDispatchLimits"
 import { inspectModelCost } from "@carlnotes/models/budget"
@@ -13,10 +12,10 @@ import { fetchPromptTemplate } from "@carlnotes/models/prompts/fetch"
 import { loadPromptFragment } from "@carlnotes/models/prompts/fragment"
 import { toToolResultFence } from "@carlnotes/models/prompts/write"
 import { toAgentReadinessLayout } from "./inspectionAgentReadiness"
-import type { collectInspectionFindingCandidates } from "./inspectionCandidates"
 import type { InspectionFindingPassCheckpoint, InspectionReadRange } from "./inspectionCheckpoint"
 import { createInspectionCitations, type InspectionCitations } from "./inspectionCitations"
 import { createEvidenceTools } from "./inspectionEvidenceTools"
+import type { InspectionFinderOptions } from "./inspectionFinderOptions"
 import {
 	buildSharedInspectionPromptPrefix,
 	buildUnscopedInspectionPrompts,
@@ -38,7 +37,6 @@ import {
 	shouldRetryFindingTurn,
 	stopFindingPassAtBudget,
 } from "./inspectionPassEnding"
-import type { InspectionSourceRead } from "./inspectionSourceRead"
 import { continueInspectionSession, toInspectionScopePaths } from "./inspectionSubjectContinuation"
 import { runInspectionSubjectPool } from "./inspectionSubjectPool"
 import {
@@ -54,43 +52,9 @@ import {
 	remainingInspectionSubjects,
 } from "./inspectionSubjectSessions"
 import { mergeInspectionRanges, recordSubjectTurn } from "./inspectionSubjectUsage"
-import type { InspectionContext } from "./readInspectionContext"
 import { keepServerNames } from "./serverPlaceholders"
 import { createSnapshotReadTools, runToolUses } from "./snapshotReadTools"
 import { toUniqueInspectionFindings } from "./verifyInspectionFinding"
-
-// what a finder reads, and the step it starts from
-export type InspectionFinderOptions = {
-	sharedArchitecture?: import("./readInspectionArchitecture").InspectionArchitecture
-	scopedReads?: boolean
-	pooledSubject?: {
-		subjectIndex: number
-		inspectionFindingCandidatesBySubject: Awaited<ReturnType<typeof collectInspectionFindingCandidates>> | undefined
-		sharedPromptPrefix: InspectionSessionEvidence["prompts"]["system"]
-	}
-	// the snapshot's files as a model may read them, and the real name of each server placeholder in them
-	modelFiles: Map<string, string>
-	realNames?: ReadonlyMap<string, string>
-	dependencyFiles?: Map<string, string>
-	excerpts?: ReadonlyMap<string, string>
-	stopRequested?: () => Promise<boolean>
-	packageChangeRead?: import("./packageChangeFinder").PackageChangeRead
-	readMode?: "full" | "incremental"
-	inspectionKind: InspectionKind
-	// the files that the pass may see and the source read of the whole snapshot that the files come from
-	snapshotFiles: Map<string, string>
-	sourceRead: InspectionSourceRead
-	context: InspectionContext
-	modulePaths: string[] | null
-	litellmApiKey?: string
-	// the Topic's active field notes, newest first, which the context ends with
-	fieldNotes?: string[]
-	// the pass so far, fresh or resumed, and the save after each step with the dollars that step cost
-	pass: InspectionFindingPassCheckpoint
-	savePass: (pass: InspectionFindingPassCheckpoint, stepDollars: number) => Promise<void>
-	// the activity's cancellation, which stops the pass between steps and aborts a turn under way
-	signal?: AbortSignal
-}
 
 /**
  * Runs the selected inspection kind’s finding pass from the step it is given until it ends, saving each step, and returns the ended pass
@@ -216,7 +180,7 @@ export async function runInspectionFindingPass(
 			: toInspectionScopePaths({ snapshotFiles, repositoryMap: map })
 		sessionScope.scopePaths = scopePaths
 		// Apply the same permitted paths to source and redacted evidence.
-		const allowedPaths = new Set(scopePaths)
+		const allowedPaths = permittedPaths(options, inspectionSubject, scopePaths)
 		const rawScopeFiles = hasScopedReads
 			? new Map([...snapshotFiles].filter(([filePath]) => allowedPaths.has(filePath)))
 			: snapshotFiles
@@ -476,4 +440,13 @@ export async function runInspectionFindingPass(
 		)
 	}
 	return pass
+}
+
+function permittedPaths(
+	options: InspectionFinderOptions,
+	subject: InspectionSubject | undefined,
+	paths: string[],
+): Set<string> {
+	const context = subject && options.fallbackScopes?.get(subject)
+	return new Set(context ?? paths)
 }

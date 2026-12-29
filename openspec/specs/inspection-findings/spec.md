@@ -420,10 +420,17 @@ cache read, cache write, and output tokens, so the estimate's cents a megabyte c
 ### Requirement: A refused, failed, or truncated turn restarts its subject
 
 A refused turn, a request that fails after its retries, a truncated turn whose retry is also truncated, and a final
-message with no text while files in scope are unread SHALL NOT by itself end the subject while retries remain. The subject SHALL start again in a
-fresh conversation that keeps its record of the files read and its verified findings, as a continuation that the
-no-progress rule counts. The inspection SHALL retain a partial result when any subject was left unfinished. A refusal
-alone SHALL NOT mark any issue fixed.
+message with no text while files in scope are unread SHALL NOT by itself end the subject while retries remain.
+
+#### Scenario: Resume a subject after an interrupted response
+
+- **WHEN** a subject still has retries after an incomplete turn
+- **THEN** The subject SHALL start again in a
+  fresh conversation that keeps its record of the files read and its verified findings, as a continuation that the
+  no-progress rule counts.
+- **AND** The inspection SHALL retain a partial result when any subject was left unfinished.
+- **AND** A refusal
+  alone SHALL NOT mark any issue fixed.
 
 #### Scenario: The model refuses mid-pass
 
@@ -1809,10 +1816,16 @@ After titles are saved, Quality SHALL rank all open and reopened issues by its e
 ### Requirement: The findings list shows ten rows to a numbered page
 
 On web and mobile the findings list SHALL read one page of ten findings at a time and SHALL show the page numbers under
-its card on the inspection Topic's page, as the Inspection log does. In an inspection Topic's row on the Topics page,
-the page numbers SHALL sit inside the card under its last row, so they never stack with the section's page numbers.
-Each row SHALL keep its number across the pages. A checked or unchecked status filter SHALL open the first page, and
-the page shown SHALL stay until the next one loads.
+its card on the inspection Topic's page, as the Inspection log does.
+
+#### Scenario: Navigate Inspection results on the Topics page
+
+- **WHEN** a reader opens or filters the list of findings
+- **THEN** In an inspection Topic's row on the Topics page,
+  the page numbers SHALL sit inside the card under its last row, so they never stack with the section's page numbers.
+- **AND** Each row SHALL keep its number across the pages.
+- **AND** A checked or unchecked status filter SHALL open the first page, and
+  the page shown SHALL stay until the next one loads.
 
 #### Scenario: 137 findings show on fourteen pages
 
@@ -2822,10 +2835,18 @@ On Stop the Inspection SHALL use committed evidence to complete architecture, ve
 ### Requirement: A pass that a new reader version interrupts ends with a report
 
 A finding pass that a worker stop leaves unfinished SHALL end with a report if the next worker runs another map or
-rules version. A full read SHALL continue from its checkpoint. An incremental read whose baseline has an earlier map
-version SHALL finish its finding pass on the selection it pinned, publish its report with a gap that says the earlier
-read could not be compared, and leave the Topic's next Inspection a full read. An incremental read that pinned no
-selection before the deploy SHALL continue with a full read for reason `baseline`. No stored paid step SHALL be paid for again.
+rules version.
+
+#### Scenario: Continue paid work across a reader update
+
+- **WHEN** the next worker resumes an unfinished finding pass
+- **THEN** A full read SHALL continue from its checkpoint.
+- **AND** An incremental read whose baseline has an earlier map
+  version SHALL finish its finding pass on the selection it pinned, publish its report with a gap that says the earlier
+  read could not be compared, and leave the Topic's next Inspection a full read.
+- **AND** An incremental read that pinned no
+  selection before the deploy SHALL continue with a full read for reason `baseline`.
+- **AND** No stored paid step SHALL be paid for again.
 
 #### Scenario: A full read crosses the deploy
 
@@ -2973,11 +2994,19 @@ text registers one or if the source reader found one there.
 
 ### Requirement: A subject with many leads keeps the strongest
 
-If a Performance or Security subject has more than 100 candidates, the finder's prompt SHALL hold 100 of them. For
-Performance the ones in files that a route reaches SHALL come first, then `loopQuery`. For Security the ones in
-production code SHALL come before those in tests, then the ones with request data, and the checks SHALL take turns.
-Among equal ones each file SHALL show its first candidate of a check before another shows its second. Up to 100
-candidates SHALL keep the reader's order. All Performance candidates SHALL count for incremental planning.
+If a Performance or Security subject has more than 100 candidates, the finder's prompt SHALL hold 100 of them.
+
+#### Scenario: Order the candidates for the finder
+
+- **WHEN** the finder selects candidates for a subject
+- **THEN** For
+  Performance the ones in files that a route reaches SHALL come first, then `loopQuery`.
+- **AND** For Security the ones in
+  production code SHALL come before those in tests, then the ones with request data, and the checks SHALL take turns.
+- **AND** Among equal ones each file SHALL show its first candidate of a check before another shows its second.
+- **AND** Up to 100
+  candidates SHALL keep the reader's order.
+- **AND** All Performance candidates SHALL count for incremental planning.
 
 #### Scenario: More than 100 candidates
 
@@ -3286,3 +3315,17 @@ Carl SHALL check the cited sites against the source the session saw. A valid rej
 #### Scenario: The evidence was not available
 - **WHEN** a proposed decision depends on a blank, out-of-scope or unseen line
 - **THEN** refuse the unsupported decision without counting the missing evidence as proof of absence
+
+### Requirement: Judge evidence once for each repair
+
+Carl SHALL apply the full verdict rules, include nearby callers and mapped deployment controls, and allow one follow-up on exact masked lines. Require visible citations for a rejection. Merge only verified reports needing the same change, including across subjects, before writing independent guidance.
+
+#### Scenario: Two subjects identify the same repair
+- **WHEN** two supported reports need the same change at the same operation
+- **THEN** retain all cited sites and write guidance once
+- **AND** keep a distinct repair at the same function separate
+
+#### Scenario: A lead needs more evidence
+- **WHEN** a lead remains open after the bounded follow-up
+- **THEN** continue in a checkpointed session with the existing scoped read tools until decided or stopped
+- **AND** include its usage and accept only verified reports or rejections with visible lines

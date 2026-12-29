@@ -1,3 +1,5 @@
+import type { InspectionModel } from "@carlnotes/contracts/enums"
+import { privatePath } from "../evalPrivate"
 // keep one durable spend limit across every evaluation process of a change
 
 import { Database } from "bun:sqlite"
@@ -14,6 +16,10 @@ export const evalRound = new AsyncLocalStorage<{ suite: string; round: number }>
 type EvalCall = Partial<
 	Pick<
 		InspectionModelAttempt,
+		| "tokens"
+		| "rates"
+		| "durationMs"
+		| "tools"
 		| "inspectionId"
 		| "role"
 		| "subject"
@@ -272,6 +278,13 @@ function saveModelAttempt(spendDatabase: Database, modelAttempt: EvalCharge): vo
 		} = modelAttempt
 		const details = JSON.stringify({
 			...round,
+			step: modelAttempt.step,
+			subject: modelAttempt.subject,
+			durationMs: modelAttempt.durationMs,
+			tokens: modelAttempt.tokens,
+			rates: modelAttempt.rates,
+			costDollars: modelAttempt.costDollars,
+			tools: modelAttempt.tools?.map(({ name, resultBytes }) => ({ name, resultBytes })),
 			inspectionId,
 			role,
 			logicalCallId,
@@ -289,16 +302,55 @@ function saveModelAttempt(spendDatabase: Database, modelAttempt: EvalCharge): vo
 
 // Enable the shared allowance only for explicitly metered evaluation runs.
 const spendRecordPath = Bun.env.INSPECTION_EVAL_LEDGER
+// Bind both harnesses to the same account and to this part's allowance.
+export function checkSharedLedger(
+	path: string | undefined,
+	inspectionLimit: string | undefined,
+	shipLimit: string | undefined,
+): void {
+	// Keep samples, fixtures, retries and the release under a single cap.
+	if (
+		path !== privatePath("shared-reads-proof.sqlite") ||
+		Number(inspectionLimit) !== 100 ||
+		Number(shipLimit) !== 100
+	) {
+		throw Error("Shared Inspection evaluations require one private $100 ledger")
+	}
+}
+
+if (Bun.env.EVAL_BUDGET_NAME === "shared-reads-proof") {
+	checkSharedLedger(spendRecordPath, Bun.env.INSPECTION_EVAL_LIMIT_DOLLARS, Bun.env.EVAL_LIMIT_DOLLARS)
+}
+// Refuse a cap with no durable account.
 if (Bun.env.INSPECTION_EVAL_LIMIT_DOLLARS && !spendRecordPath) {
 	throw new Error("INSPECTION_EVAL_LIMIT_DOLLARS needs INSPECTION_EVAL_LEDGER, which records the spend it limits")
 }
 const limitDollars = readEvalLimitDollars(Bun.env.INSPECTION_EVAL_LIMIT_DOLLARS)
 const evalSpendRecord = spendRecordPath ? createEvalSpendRecord(spendRecordPath, limitDollars) : undefined
 
+// Route only the private synthetic harness through its exact-request replay recorder.
+// Live calls made by that recorder use the ordinary hold and settlement below.
+type FixtureRecorder = (
+	attempt: InspectionModelAttempt,
+	hold: number | undefined,
+	charge: () => Promise<void>,
+) => Promise<void>
+export const fixtureRecorder = new AsyncLocalStorage<FixtureRecorder>()
+
 /**
  * Reserves a pending charge for one model attempt and records its cost under its original attempt id.
  */
 export async function recordEvalSpend(
+	modelAttempt: InspectionModelAttempt & EvalCall,
+	pendingCents?: number,
+): Promise<void> {
+	const recorder = fixtureRecorder.getStore()
+	if (recorder && Bun.env.EVAL_BUDGET_NAME === "shared-reads-proof") {
+		return recorder(modelAttempt, pendingCents, () => recordPhysicalAttempt(modelAttempt, pendingCents))
+	}
+	return recordPhysicalAttempt(modelAttempt, pendingCents)
+}
+async function recordPhysicalAttempt(
 	modelAttempt: InspectionModelAttempt & EvalCall,
 	pendingCents?: number,
 ): Promise<void> {
@@ -332,6 +384,11 @@ export function evaluationSpend(): { refused: boolean; microdollars: number; ref
 	}
 }
 
+// Include pending holds in planning. An offline run carries no implicit allowance.
+export function remainingInspectionDollars(): number {
+	return Math.max(0, (evalSpendRecord ? limitDollars : 0) - evaluationSpend().microdollars / 1e6)
+}
+
 // Hold one exclusive owner across resume, dispatch and the last checkpoint.
 // A separate SQLite lock leaves charge transactions available and releases automatically on exit.
 export async function withReleaseLedger(path: string, run: () => Promise<number>): Promise<number> {
@@ -344,4 +401,16 @@ export async function withReleaseLedger(path: string, run: () => Promise<number>
 		// Release the lock on success, failure or interruption.
 		owner.close()
 	}
+}
+
+// Bind the private qualification run to the same Opus pair on every arm, including predecessors.
+export function proofAnalyzer(reader: InspectionModel | undefined): InspectionModel | undefined {
+	if (Bun.env.EVAL_BUDGET_NAME !== "shared-reads-proof") {
+		return undefined
+	}
+	// Require the exact authorized reader even before the first receipt.
+	if (reader !== "anthropicStandard") {
+		throw Error("Shared read proof requires the Opus reader")
+	}
+	return reader
 }

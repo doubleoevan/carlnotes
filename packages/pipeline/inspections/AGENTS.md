@@ -15,7 +15,28 @@
 
 ## Scope, cost and Stop
 
-- Lower the cost by reading less. Keep every finding type covered. If a scope loses a finding, restore that subject’s whole eligible selection. Run the affected suites and keep the version 19 gate at 39/39 planted issues and 97/97 labels.
+- Read selected files once for a qualified platform model. Keep every finding type covered. Verify all 39 planted issues and 97 labels, language
+  gates and paired reads against the current effective prompt identities.
+- `discoverInspectionFiles.ts` resolves a masked input in `inspectionFileNotes.ts` and acquires its claim in
+  `packages/db/inspectionFileNotes.ts`. `readFileBatch.ts` reads disjoint ranges and retains complete answers.
+  `discoverInspectionFiles.test.ts` checks retries, reuse and ordinary finder coverage. `inspectionFileNotes.test.ts`
+  verifies local hints, masking and response parsing. `fileReadHints.ts` locates local checks in the file being read.
+  Never hash callers, route reachability, module picks or another file's conclusions as local hints. Include the
+  actual masked input in the digest. A changed mask invalidates reuse.
+- `inspectFileLeads.ts` plans due judgments. `inspectionLeads.ts` ranks accepted reader leads, linked checks and
+  uncovered worker dispatches. Use the ordinary map for cross-file evidence before adding file observations.
+  `inspectionLeadWindow.ts` supplies the masked file, facts, callers and linked sites once. `inspectionDeploymentSources.ts` resolves deployment commands to visible launchers and imported handlers. `inspectionLeadVerdicts.test.ts` covers citations, routing and the distinction between examples and supporting evidence.
+  `analyzeInspectionLeads.ts` checkpoints the file judgment and at most one masked range request per unresolved
+  mechanism. `inspectionRepairs.ts` joins matching verified repairs before guidance. `forwardingOwners.ts` checks calls
+  and relationship reads against the cited implementation. `securityRepairs.ts` compares the original path before
+  controls or merged citations. `inspectionLeadVerdicts.ts` checks rejection citations against visible lines and routes reports
+  through the existing verifier. Reject accurate restatements with the matching lines. Only a verified naming evidence shortfall in a fully visible file too short to supply the required examples permits an automatic cited rejection. Retain consulted hashes, including
+  helpers and query results. A full pass repeats judgments and reuses matching file notes. Unstarted work always
+  leaves a gap. Retry unresolved leads first. Keep a subject complete if at most 5% of its due leads remain
+  unresolved after an attempt. The coverage note still reports the count.
+- `previewInspectionLeads.ts` counts the same file and map leads for warm estimates and offline scoring.
+- Use `estimateFileNotes.ts` for qualified quotes and price missing bytes separately from due leads in `fileReadEstimate`. Use actual counts
+  after discovery without increasing the hold. Retain the reservation and hard cutoff when a user presses Stop.
 - Share the groups in `inspectionKindFiles.ts`. Apply shared exclusions and Git attributes before measurement and snapshots. Reserve tests for Quality and the Security secret scan. Keep test-only package manifests and configuration for Tech Stack. Keep the per-kind snapshot identity independent of the coverage a previous complete read proves. Read only additions to a compatible baseline. Changing the model requires a new full baseline.
 - `inspectionScopes.ts` owns the versioned subject paths. `inspectionSubjectPatterns.ts` holds the words and the
   libraries that say which subject a file's code belongs to. Its `rustOperationPatternsBySubject`,
@@ -135,6 +156,7 @@ collects the baseline's map before it returns. Select an Inspection with `inspec
 repository with `authorizedRepositoryColumns` unless the code uses the evidence, which is megabytes for a large
 selection.
 
+`inspectionFinderOptions.ts` defines the permitted snapshot and checkpoint for a finder or an offline pair.
 `inspectionSubjectSessions.ts` freezes paths and eligibility. `inspectionFinder.ts` runs the shared finding pass for
 Performance, Quality and Security. `inspectionSubjectPool.ts` warms one real turn and admits up to three areas, merging
 each area's counters through one checkpoint queue. `inspectionFindingAnswers.ts` verifies answers and
@@ -143,7 +165,14 @@ prepare cited context. `inspectionRecheckTestFixtures.ts` shares test data and s
 
 ## Add a language
 
-Follow Go, Python and Rust through one complete read before enabling incremental reuse.
+Follow Go, Python and Rust from the source reader to a file note and then to a verified judgment.
+
+Keep checks based on a file's text in the isolated parser. Emit only the kind, check, subject and location as a hint.
+Resolve imports, clones, unused exports, reachability, callers and routes against the whole map for analysis.
+Run a route-only edit, a changed selection and three kinds on the same commit. Verify the exact cache misses.
+Add planted and clean symbols to the read suite. Test each fixture alone and in a filled batch. Gate both hinted
+conditions and report the no-hint differences and unused checks. Test dependencies, negative searches and
+retained rejections on the paired revision. Follow the existing registry and proof checks for the language.
 
 1. Start with the shared exclusions, test classification, metadata paths and workspace eligibility. Compare measurement,
    quote, pin, archived source and expanded paths. Raise each affected file-rule version. Keep test dependencies.
@@ -616,7 +645,8 @@ read the code reads the real name.
 - **A film shows the pinned file**, so `hidePackageFileCredentials` takes the credentials out of its lines.
 
 `serverPlaceholderModelRequests.test.ts` runs each step that calls a model and checks its request. Add a step there with
-the step's file, or the test that lists them fails. `privateFeedTestFixtures.ts` holds one finding about a private feed
+the step's file, or the test that lists them fails. `fileNoteRequestTestFixtures.ts` exercises discovery, judgment and
+the fallback conversation on the same masked feed. `privateFeedTestFixtures.ts` holds one finding about a private feed
 for those tests and the api's, and `packageRepositoryTestFixtures.ts` a private and a public repository.
 `packageServerFiles.test.ts` covers the files of each package manager and `composerServerFiles.test.ts` those of
 Composer. The placeholders cover package files alone. An address in code, a workflow or a Dockerfile, a Go module path
@@ -728,9 +758,19 @@ interruption so the final drain can retry persistence under the original charge.
 
 ## Inspection readers
 
-The platform defaults to Claude Opus 5.6. Scripts use the kind’s default. Fable 5.2 handles guidance and rechecks
-outside Security. `startInspection.ts` binds the platform model at admission. `pinnedInspection.ts` passes it
+Keep the existing DEFAULT_INSPECTION_MODEL and subject sessions for any reader without passing evidence in both
+roles. A customer key keeps the current provider checks. Security still requires Opus. A qualified platform reader
+also performs analysis and guidance. Preserve a checkpoint that already has subject sessions. `startInspection.ts` binds the platform model at admission. `pinnedInspection.ts` passes it
 to read planning. A different model cannot inherit that checkpoint or publish its baseline for the new reader.
+
+For a qualified pair, `discoverInspectionFiles.ts` reuses masked facts and local leads. `inspectionFileNotes.ts`
+screens private values before and after cleaning copied lines. After two failed attempts on a range,
+`findMissingFiles.ts` runs the existing finder on the missing files. `inspectFileLeads.ts` combines local leads,
+map checks and rechecks. `analyzeInspectionLeads.ts` groups the work by file. After one targeted follow-up,
+`resolveOpenLeads.ts` keeps the remaining mechanisms in scoped tool sessions. Both paths checkpoint every charge
+and require visible evidence. Use the same read and analysis permissions on activity retries.
 
 The response shape in `inspectionFindingPrompts.ts` and the evidence reminder in `inspectionRecheckModel.ts`
 come from shared prompt fragments. Performance and Security share the response format and recheck evidence rule.
+
+`inspectionFileNotes.integration.test.ts` races file claims on isolated Postgres and checks lost replies, independent takeover, owner isolation and the last snapshot unlink.

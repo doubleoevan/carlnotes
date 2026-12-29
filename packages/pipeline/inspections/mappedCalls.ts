@@ -7,7 +7,9 @@ type GoClientMethod = { name: string; site: CitedSite; calledMethodNames: string
 /**
  * Indexes unambiguous local handlers for the selected file’s routes.
  */
-export function routeHandlers(file: InspectionRepositoryMapFile): (registration: string) => number | undefined {
+export function routeHandlers(
+	file: Pick<InspectionRepositoryMapFile, "symbols">,
+): (registration: string) => number | undefined {
 	const bindings = new Map<string, number | undefined>()
 	for (const { name, line, kind, container } of file.symbols) {
 		const isUniqueFunction = !bindings.has(name) && kind === "function" && !container
@@ -65,8 +67,25 @@ export function repeatedRemoteCalls(
 
 type LoopCall = { line: number; receiver: string; method: string }
 
+/** Locate item lookups on imported client parameters before checking how the client is implemented. */
+export function repeatedClientLookups(file: Pick<InspectionRepositoryMapFile, "symbols">, text: string): number[] {
+	const lines = goLines(text)
+	const locations = new Set<number>()
+	// Emit one hint per line even when it calls more than one method.
+	for (const call of loopCalls(lines)) {
+		if (boundMethod(file, lines, call)) {
+			locations.add(call.line)
+		}
+	}
+	return [...locations]
+}
+
 // resolve the receiver's imported parameter type within the enclosing declaration
-function boundMethod(file: InspectionRepositoryMapFile, lines: string[], call: LoopCall): string | undefined {
+function boundMethod(
+	file: Pick<InspectionRepositoryMapFile, "symbols">,
+	lines: string[],
+	call: LoopCall,
+): string | undefined {
 	const owner = file.symbols.find(
 		(row) => row.line <= call.line && call.line <= row.endLine && (row.kind === "method" || row.kind === "function"),
 	)

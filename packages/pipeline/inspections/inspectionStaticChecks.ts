@@ -31,6 +31,7 @@ export type InspectionFindingCandidate<Kind extends InspectionKind = InspectionK
 		// the first query of the method that a call in a loop runs
 		queryPath?: string
 		queryLine?: number
+		querySites?: CitedSite[]
 		controlSites?: CitedSite[]
 	}
 	// a Quality check
@@ -72,6 +73,11 @@ export const SETTINGS_PATH_PATTERN = /\.(?:jsonc?|ya?ml|toml|properties)$/i
 // the most candidates the Quality and Security checks keep for one subject
 export const MAX_SUBJECT_CANDIDATES = 1000
 
+// Keep the same subject limit in the child and in the parent validating its reply.
+export function qualityCandidateLimit(allLeads: boolean): number {
+	return allLeads ? Infinity : MAX_SUBJECT_CANDIDATES
+}
+
 // the most candidates that one subject's prompt holds
 export const MAX_PROMPT_CANDIDATES = 100
 
@@ -112,15 +118,16 @@ export function toFileCheckName(staticCheckCandidate: { checkName: string; path:
 export function validateInspectionFindingCandidates(
 	snapshotFiles: Map<string, string>,
 	inspectionFindingCandidates: InspectionFindingCandidate<"security" | "quality">[],
+	allQualityLeads = false,
 ): void {
-	// Limit each subject independently across the whole reader reply.
+	// Keep the bounded secret scanner separate from linked Quality evidence.
 	const candidateCounts = new Map<InspectionSubject, number>()
 	for (const inspectionFindingCandidate of inspectionFindingCandidates) {
 		// Reject paths outside this selection and oversized observations before rendering the task.
 		const candidateCount = (candidateCounts.get(inspectionFindingCandidate.subject) ?? 0) + 1
 		candidateCounts.set(inspectionFindingCandidate.subject, candidateCount)
 		if (
-			candidateCount > MAX_SUBJECT_CANDIDATES ||
+			candidateCount > qualityCandidateLimit(allQualityLeads) ||
 			!snapshotFiles.has(inspectionFindingCandidate.path) ||
 			// Validate the source location without reading an arbitrary path.
 			!Number.isSafeInteger(inspectionFindingCandidate.line) ||

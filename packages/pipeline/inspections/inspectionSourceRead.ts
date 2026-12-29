@@ -10,7 +10,7 @@ import {
 
 export type InspectionSourceRead = Pick<
 	SourceReaderResult,
-	"candidates" | "packageCallSites" | "incompletePackages" | "packageManifests" | "peakResidentBytes"
+	"localHints" | "candidates" | "packageCallSites" | "incompletePackages" | "packageManifests" | "peakResidentBytes"
 > & {
 	map: InspectionRepositoryMap
 	// the selected files with no entry in the map, or every selected file of a degraded read
@@ -28,6 +28,7 @@ export function joinSourceReads(
 ): InspectionSourceRead {
 	// a batch resolves imports against every selected path. an edge to an unread file is dropped here
 	return {
+		localHints: readerResults.flatMap((result) => result.localHints ?? []),
 		map: toInspectionMap(readerResults.flatMap((readerResult) => readerResult.files)),
 		candidates: readerResults.flatMap((readerResult) => readerResult.candidates).sort(orderByPath("path")),
 		packageCallSites: readerResults

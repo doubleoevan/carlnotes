@@ -362,3 +362,18 @@ function toAllowanceFile({
 		queries: [],
 	}
 }
+
+test("a changed module pick preserves deleted files but omits deselected files still in the tree", () => {
+	// Omit one file still in the tree and remove another from the repository.
+	const current = readTestMap(new Map([["new", "hello"]]))
+	const result = decideInspectionRead({
+		...readInput,
+		previous: { ...previousRead, fileNoteVersion: 1 },
+		selection: "changed",
+		current,
+		unreadPaths: new Set(["two"]),
+		policyAdditions: new Set(["new"]),
+	})
+	expect(result.removed).toEqual(["one"])
+	expect(result.changedBytes).toBe(3)
+})

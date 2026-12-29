@@ -35,17 +35,19 @@ type CollectPerformanceCandidatesOptions = {
 	staticChecksStartedAtMs?: number
 	// the map whose routes reach the candidates. no blocking call is on a request path without the map
 	repositoryMap?: InspectionRepositoryMap
+	allLeads?: boolean
 	// the paths of each subject's candidates. every path is added even past the limit of a prompt
 	candidatePathsBySubject?: ReadonlyMap<InspectionSubject, Set<string>>
 }
 
 /**
- * Returns the Performance candidates by subject, at most a hundred each.
+ * Rank all Performance leads or select the first hundred for each ordinary subject prompt.
  */
 export function collectPerformanceCandidates({
 	sourceCandidates,
 	repositoryMap,
 	candidatePathsBySubject,
+	allLeads = false,
 	staticChecksStartedAtMs = performance.now(),
 }: CollectPerformanceCandidatesOptions): Map<InspectionSubject, InspectionFindingCandidate<"performance">[]> {
 	// keep the blocking calls on a request path and the other candidates that no blocking call replaces
@@ -53,7 +55,7 @@ export function collectPerformanceCandidates({
 	const requestRoots = repositoryMap ? toRequestRoots(repositoryMap, queuedJobPaths) : new Map<string, string>()
 	const keptCandidates = keepRequestCandidates(sourceCandidates, requestRoots)
 
-	// list each subject's candidates up to the limit of its prompt
+	// Rank each subject independently.
 	const candidatesBySubject = new Map<InspectionSubject, InspectionFindingCandidate<"performance">[]>()
 	let candidateCount = 0
 	for (const [subject, subjectCandidates] of Map.groupBy(
@@ -66,7 +68,7 @@ export function collectPerformanceCandidates({
 		}
 
 		// name the route file that each candidate is reached from, or the candidate's own file
-		const promptCandidates = pickPromptCandidates(subjectCandidates, requestRoots)
+		const promptCandidates = pickPromptCandidates(subjectCandidates, requestRoots, allLeads)
 		candidateCount += promptCandidates.length
 		candidatesBySubject.set(
 			subject,
@@ -92,6 +94,7 @@ export function collectPerformanceCandidates({
 function pickPromptCandidates(
 	subjectCandidates: SourceReaderCandidate[],
 	requestRoots: Map<string, string>,
+	allLeads: boolean,
 ): SourceReaderCandidate[] {
 	if (subjectCandidates.length <= MAX_PROMPT_CANDIDATES) {
 		return subjectCandidates
@@ -102,7 +105,7 @@ function pickPromptCandidates(
 		(requestRoots.has(sourceCandidate.path) ? 0 : 2) + (sourceCandidate.checkName === "loopQuery" ? 0 : 1)
 	return takeCandidatesInTurns(subjectCandidates, toFileCheckName)
 		.sort((firstCandidate, secondCandidate) => toCandidateRank(firstCandidate) - toCandidateRank(secondCandidate))
-		.slice(0, MAX_PROMPT_CANDIDATES)
+		.slice(0, allLeads ? subjectCandidates.length : MAX_PROMPT_CANDIDATES)
 }
 
 // a blocking call counts on a request path alone, where it replaces a database check on its line
