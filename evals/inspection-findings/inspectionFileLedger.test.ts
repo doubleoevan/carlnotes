@@ -8,6 +8,37 @@ import { privatePath } from "../evalPrivate"
 import { checkSharedLedger, createEvalSpendRecord, evalRound } from "./inspectionEvalSpend"
 import { judgmentCosts } from "./judgmentCosts"
 
+test("check the ledger directory independently of a pre-push hook's checkout", () => {
+	// Build a disposable checkout without inheriting the working repository's Git settings.
+	const privateHome = mkdtempSync(join(tmpdir(), "inspection-ledger-"))
+	const checkout = join(privateHome, "checkout")
+	const executablePath = Bun.env.PATH
+	try {
+		const checkoutSetup = Bun.spawnSync(["git", "init", "--quiet", checkout], {
+			env: { HOME: privateHome, PATH: executablePath },
+			stderr: "ignore",
+		})
+		expect(checkoutSetup.success).toBe(true)
+
+		// Give each child the same hook variables and change only the location it must check.
+		function checkLedgerDirectory(home: string) {
+			const ledgerProbe = 'import { privatePath } from "./evals/evalPrivate"; privatePath("test.sqlite")'
+			return Bun.spawnSync(["bun", "--no-env-file", "-e", ledgerProbe], {
+				env: { PATH: executablePath, HOME: home, GIT_DIR: join(checkout, ".git"), GIT_WORK_TREE: checkout },
+				stdout: "ignore",
+				stderr: "pipe",
+			})
+		}
+		// Allow a private home outside the checkout and reject one inside it.
+		expect(checkLedgerDirectory(privateHome).success).toBe(true)
+		const unsafeLedger = checkLedgerDirectory(checkout)
+		expect(unsafeLedger.success).toBe(false)
+		expect(unsafeLedger.stderr.toString()).toContain("Private data must be outside Git")
+	} finally {
+		rmSync(privateHome, { recursive: true, force: true })
+	}
+})
+
 test("keep samples and release calls on one ledger at a single approved limit", () => {
 	const name = "shared-reads-proof"
 	const file = privatePath(`${name}.sqlite`)

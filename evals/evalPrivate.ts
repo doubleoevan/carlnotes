@@ -18,9 +18,17 @@ export function privatePath(name: string): string {
 			throw Error("Unsafe private directory")
 		}
 	}
-	// guard against an accidentally nested repository
+	// Check the destination itself. A push hook exports the caller's repository to every Git child.
+	const repositoryCheck = Bun.spawnSync(["git", "rev-parse", "--git-dir"], {
+		cwd: folder,
+		env: { PATH: Bun.env.PATH, LC_ALL: "C", GIT_DISCOVERY_ACROSS_FILESYSTEM: "1" },
+		stdout: "ignore",
+		stderr: "pipe",
+	})
+	// Accept only Git's explicit result for a directory outside any repository.
 	if (
-		Bun.spawnSync(["git", "rev-parse", "--show-toplevel"], { cwd: folder, stdout: "ignore", stderr: "ignore" }).success
+		repositoryCheck.exitCode !== 128 ||
+		!repositoryCheck.stderr.toString().startsWith("fatal: not a git repository")
 	) {
 		throw Error("Private data must be outside Git")
 	}
