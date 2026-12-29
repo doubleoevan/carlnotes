@@ -854,8 +854,10 @@ Every attempt to write a Dashboard AI summary draws from the same daily allowanc
 The public build goes first. Each reservation settles on a receipt or measured input and output tokens, even for invalid replies.
 Losing the Redis balance after initialization stops spending until the next UTC day.
 Workflow counts and model traces cover Topic, Podcast, Team and platform Dashboards. Topic chat checks a
-first-person edit claim against the current turn’s save results, earlier saves and visible settings before streaming or storage. Podcast drafts use the
-existing retry and skipped-chapter counts. These checks add no PostHog events or client requests.
+first-person edit claim against the current turn’s save results, earlier saves and visible settings before streaming or storage. New Topic chat
+checks draft edits and creation against completed tools before delivering the reply. Each chapter rewrite goes through the same
+model traces and usage receipts as the original segment. The episode records how many planned chapters were omitted.
+These checks add no PostHog events or client requests.
 Keep replies, matched passages, tool inputs and refusal text out of logs and error reports.
 
 ## Skill verification

@@ -33,6 +33,8 @@ test("follow shared fragments, tools, old paths and cases while leaving inspecti
 	expect(selectSuites(["evals/evalHarness.ts"])).toEqual(["grader-calibration"])
 	expect(selectSuites(["packages/models/prompts/chat-team.md"])).toEqual(["grader-calibration", "team-chat"])
 	expect(selectSuites(["apps/api/tool/newTopicChatTools.ts"])).toContain("new-topic-chat")
+	expect(selectSuites(["packages/pipeline/chat/topicEditReply.ts"])).toContain("new-topic-chat")
+	expect(selectSuites(["packages/pipeline/chat/draftEditReply.ts"])).toContain("new-topic-chat")
 	expect(selectSuites(["packages/pipeline/chat/podcastReply.ts"])).toContain("podcast-chat")
 	expect(selectSuites(["apps/api/tool/chatTools.ts"])).toContain("team-chat")
 	// include schema changes and the builder of the draft block

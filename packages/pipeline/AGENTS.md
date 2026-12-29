@@ -173,7 +173,7 @@ it; it imports `@carlnotes/models`, `@carlnotes/emails`, `@carlnotes/db`, `@carl
   a new one sends no page back. Every scoring call, public and private, the embedding batch, the
   query embedding, and the scan report go through `runModelCall` in `@carlnotes/models/modelCallRetry`, which waits out
   a rate limit, a 5xx, or a timeout until the Budget's `modelCallWaitDeadlineAt` and fails a spent budget or a rejection
-  at once. `chat/` — Carl's streamed chat replies (`index.ts` streams a reply, `topicEditReply.ts` checks edit claims against current settings and saved edits before speech and storage, `podcastReply.ts` streams a podcast
+  at once. `chat/` — Carl's streamed chat replies (`index.ts` streams a reply, `topicEditReply.ts` checks edit claims against current settings and saved edits before speech and storage, `draftEditReply.ts` checks New Topic replies against completed draft edits and creation, `podcastReply.ts` streams a podcast
   question's reply as one structured call whose speaker, `host` or `cohost`, comes before the answer, `chatMessages.ts`
   shapes a conversation into the model messages a turn sends, `chatPrompts.ts` builds each chat's system prompt from its
   template, `podcastEpisodeQuestionPrompt.ts` the topic chat prompt's blocks for a question asked from the podcast
@@ -254,7 +254,7 @@ it; it imports `@carlnotes/models`, `@carlnotes/emails`, `@carlnotes/db`, `@carl
   before the outline drafts when a Finding names the product or a distinctive feature. The checked outline
   carries the excerpts to segment drafts without another search. `podcastEpisodeOutline.ts` holds the outline's shape and checks each outline draft, and
   `podcastEpisodeScript.ts` holds the segments' shape, checks each segment draft, and builds the script, with
-  `podcastEpisodeScriptFixtures.ts` for their tests. `podcastEpisodeChapterChecks.ts` counts quotations and checks unquoted runs against the text and snippet of the Finding’s Resource. `podcastEpisodeRecording.ts` keeps the recorded chapters and applies audio times. `inspectionSpeech.ts` reserves one paid dispatch per Inspection clip and keeps its encrypted audio with the charge until upload succeeds.
+  `podcastEpisodeScriptFixtures.ts` for their tests. `podcastEpisodeChapterChecks.ts` counts quotations and checks unquoted runs against the text and snippet of the Finding’s Resource. `podcastEpisodeChapterRepair.ts` rewrites copied chapters and updates the summary when a chapter cannot be kept. `podcastEpisodeRecording.ts` keeps the recorded chapters and applies audio times. `inspectionSpeech.ts` reserves one paid dispatch per Inspection clip and keeps its encrypted audio with the charge until upload succeeds.
   The sweep settles buffered paid responses even after an episode closes. A stale media close retains a private cleanup step until its hold and episode are both settled.
   Use `podcastMediaSettings.ts` for the recording pause and the version of a new film. `savePodcastEpisode.ts` writes
   the publication and swaps a staged recording under the episode lock.

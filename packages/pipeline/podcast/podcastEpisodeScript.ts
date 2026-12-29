@@ -10,7 +10,7 @@ import {
 import type { PodcastEpisodeScript } from "@carlnotes/contracts/podcast"
 import { toTranscriptText } from "@carlnotes/contracts/podcastEpisodes"
 import { z } from "zod"
-import { toChapterRejection, toWordCount } from "./podcastEpisodeChapterChecks"
+import { toChapterRejection, toRemainingChapter, toWordCount } from "./podcastEpisodeChapterChecks"
 import type { PodcastEpisodeOutline } from "./podcastEpisodeOutline"
 
 // how many words the hosts speak in a minute
@@ -61,6 +61,7 @@ type ScanChapterScript = Pick<PodcastEpisodeChapterScript, "title" | "turns"> & 
 // the segment with each chapter's Finding number mapped back to the Finding's id
 export type PodcastEpisodeSegment = Omit<PodcastEpisodeSegmentPayload, "chapters"> & {
 	chapters: ScanChapterScript[]
+	leftOutChapterCount?: number
 }
 
 // a script draft, or a whole script, that failed a check
@@ -126,10 +127,14 @@ function checkSegmentDraft(
 		// collect the failures without quoting source passages
 		if (chapterRejection) {
 			chapterRejections.push(chapterRejection)
-			// prefer an earlier clean version of this Finding over dropping it from the recording
-			const previousChapter =
-				isLastScriptDraft && finding ? previousChaptersByFindingId.get(chapter.findingId) : undefined
-			return previousChapter && !toChapterRejection(previousChapter, finding) ? [previousChapter] : []
+			// keep a safe sentence from an earlier draft in case every later version copies
+			if (finding && !previousChaptersByFindingId.has(chapter.findingId)) {
+				const remainingChapter = toRemainingChapter(chapterWithClippedTitle, finding)
+				if (remainingChapter) {
+					previousChaptersByFindingId.set(chapter.findingId, remainingChapter)
+				}
+			}
+			return []
 		}
 		// keep a usable draft only until this segment finishes
 		if (finding && chapter.turns.length && !isLastScriptDraft) {
@@ -146,7 +151,18 @@ function checkSegmentDraft(
 
 	// repair the last draft, and reject an earlier draft that fails a check
 	if (isLastScriptDraft) {
-		return toRepairedPodcastEpisodeSegment(checkedSegmentDraft, outlinedFindingIds, segmentSharedComments)
+		// recover a Finding missing altogether from the final draft
+		const recoveredChapters = outlinedFindingIds.flatMap((findingId) => {
+			const currentChapter = chapters.find((chapter) => chapter.findingId === findingId)
+			if (currentChapter) {
+				return [currentChapter]
+			}
+			// check the earlier text against the material still available
+			const previousChapter = previousChaptersByFindingId.get(findingId)
+			const finding = findingsById.get(findingId)
+			return previousChapter && finding && !toChapterRejection(previousChapter, finding) ? [previousChapter] : []
+		})
+		return toRepairedPodcastEpisodeSegment({ ...segment, chapters: recoveredChapters }, segmentSharedComments)
 	}
 	checkPodcastEpisodeSegment({
 		segment: checkedSegmentDraft,
@@ -396,26 +412,15 @@ export function isUsernameSpoken(spokenText: string, username: string): boolean 
 	return spokenText.toLowerCase().split(USERNAME_BREAK_PATTERN).includes(username.toLowerCase())
 }
 
-// keep each planned chapter once and remove repeated goodbye openings or unsupported closing turns
+// remove repeated goodbye openings and unsupported closing turns
 function toRepairedPodcastEpisodeSegment(
 	segment: PodcastEpisodeSegment,
-	outlinedFindingIds: string[],
 	{ hasClosingSharedComments }: SegmentSharedComments,
 ): PodcastEpisodeSegment {
-	// keep each chapter of a new outlined Finding
-	const writtenFindingIds = new Set<string>()
-	const chapters = segment.chapters.filter((chapter) => {
-		const isNewOutlinedFinding =
-			outlinedFindingIds.includes(chapter.findingId) && !writtenFindingIds.has(chapter.findingId)
-		writtenFindingIds.add(chapter.findingId)
-		return isNewOutlinedFinding
-	})
-
-	// return the segment with its kept chapters, even if no chapter is kept, and its other closing turns
 	const signOff = segment.signOff?.filter((turn) => !isRepeatedGoodbyeOpeningTurn(turn))
 	const goodbye = segment.goodbye?.filter((turn) => !isRepeatedGoodbyeOpeningTurn(turn))
 	const closingSharedComments = hasClosingSharedComments ? segment.closingSharedComments : undefined
-	return { ...segment, chapters, closingSharedComments, signOff, goodbye }
+	return { ...segment, closingSharedComments, signOff, goodbye }
 }
 
 /**

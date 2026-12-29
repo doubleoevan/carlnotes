@@ -21,6 +21,7 @@ export type SavePodcastEpisodeAsPublishedOptions = Pick<
 	topicId: string
 	podcastEpisodeId: string
 	podcastEpisodeScript: PodcastEpisodeScript
+	shortenedSummary?: { title: string; description: string }
 	plannedFindings: SelectedPodcastEpisodeFinding[]
 	encodedPodcastEpisode: EncodedPodcastEpisode
 	publishedAt: Date
@@ -69,6 +70,7 @@ export async function savePodcastEpisodeAsPublished({
 	topicId,
 	podcastEpisodeId,
 	podcastEpisodeScript,
+	shortenedSummary,
 	plannedFindings,
 	encodedPodcastEpisode,
 	publishedAt,
@@ -105,6 +107,7 @@ export async function savePodcastEpisodeAsPublished({
 			.set({
 				status: "published",
 				script: podcastEpisodeScript,
+				...shortenedSummary,
 				...revision?.titles,
 				season,
 				episodeNumber: podcastEpisodeNumber,

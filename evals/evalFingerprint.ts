@@ -20,6 +20,10 @@ const inputs: Record<string, string[]> = {
 		"packages/contracts/suggestedReplies.ts",
 	],
 	"new-topic-chat": [
+		"chat/topicEditReply.ts",
+		"chat/draftEditReply.ts",
+		"packages/contracts/chatMentions.ts",
+		"packages/contracts/chatTurns.ts",
 		"packages/contracts/scheduleLabels.ts",
 		"packages/contracts/topics.ts",
 		"apps/api/team/defaultTeam.ts",

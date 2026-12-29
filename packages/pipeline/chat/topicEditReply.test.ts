@@ -162,8 +162,11 @@ test.each([
 	"Your topic is now weekly.",
 	"Yes, I changed it to weekly.",
 ])("keep a report or an unrelated answer verbatim • %s", (text) => {
-	const checkEditReply = createTopicEditReplyCheck([], { ...editRequest, question: "What changed in that release?" })
+	const question = "What changed in that release?"
+	const checkEditReply = createTopicEditReplyCheck([], { ...editRequest, question })
+	const checkDraftReply = createTopicEditReplyCheck([], { newTopic: true, history: [], question })
 	expect(checkEditReply(text)).toBe(text)
+	expect(checkDraftReply(text)).toBe(text)
 })
 
 test("a previous save can answer a follow-up even if the setting changed again", () => {

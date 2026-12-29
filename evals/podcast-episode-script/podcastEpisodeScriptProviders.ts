@@ -7,15 +7,14 @@ import {
 	writeCheckedScriptDraft,
 } from "@carlnotes/pipeline/podcast/generatePodcastEpisodeScript"
 import {
+	toCheckedPodcastEpisode,
+	writeCheckedPodcastEpisodeSegment,
+} from "@carlnotes/pipeline/podcast/podcastEpisodeChapterRepair"
+import {
 	type PodcastEpisodeOutline,
 	toCheckedPodcastEpisodeOutline,
 } from "@carlnotes/pipeline/podcast/podcastEpisodeOutline"
-import {
-	createPodcastEpisodeSegmentCheck,
-	type PodcastEpisodeFinding,
-	RejectedScriptError,
-	toPodcastEpisodeScript,
-} from "@carlnotes/pipeline/podcast/podcastEpisodeScript"
+import { type PodcastEpisodeFinding, RejectedScriptError } from "@carlnotes/pipeline/podcast/podcastEpisodeScript"
 import type { ApiProvider, CallApiContextParams, ProviderResponse } from "promptfoo"
 
 // the variables that a case gives the writer. the Topic's name and prompt, and the Findings
@@ -66,30 +65,33 @@ export async function draftEpisode(
 		const segments = []
 		const rawSegments: Awaited<ReturnType<typeof writeSegment>>["scriptDraft"][] = []
 		for (const segmentIndex of outline.segments.keys()) {
-			const checkSegmentDraft = createPodcastEpisodeSegmentCheck()
-			const checkedSegment = await writeCheckedScriptDraft(async ({ rejectionReason, isLastScriptDraft }) => {
-				const { scriptDraft, costDollars: segmentCostDollars } = await writeSegment({
-					...inputs,
-					outline,
-					segmentIndex,
-					rejectionReason,
-				})
-				costDollars += segmentCostDollars
-				drafts.push({ rejectionReason, scriptDraft })
-				rawSegments[segmentIndex] = scriptDraft
-				return checkSegmentDraft({
-					segment: scriptDraft,
-					podcastEpisodeFindings: variables.podcastEpisodeFindings,
-					outline,
-					segmentIndex,
-					isLastScriptDraft,
-					segmentSharedComments: { usernames: [], hasClosingSharedComments: false },
-				})
-			})
+			const checkedSegment = await writeCheckedPodcastEpisodeSegment(
+				{ ...inputs, outline, segmentIndex },
+				async (request) => {
+					const { scriptDraft, costDollars: segmentCostDollars } = await writeSegment(
+						request,
+						(rejectedCostDollars) => {
+							costDollars += rejectedCostDollars
+						},
+					)
+					// keep the original segment separate from any chapter-only retry
+					costDollars += segmentCostDollars
+					drafts.push({
+						rejectionReason: request.rejectionReason,
+						scriptDraft,
+						isChapterRewrite: request.isChapterRewrite,
+					})
+					if (!request.isChapterRewrite) {
+						rawSegments[segmentIndex] = scriptDraft
+					}
+					return scriptDraft
+				},
+			)
 			segments.push(checkedSegment)
 		}
 		// assemble only the checked segments
-		const writtenEpisode: WrittenPodcastEpisode = { outline, podcastEpisodeScript: toPodcastEpisodeScript(segments) }
+		const { podcastEpisodeScript, shortenedSummary } = toCheckedPodcastEpisode(segments)
+		const writtenEpisode: WrittenPodcastEpisode = { outline: { ...outline, ...shortenedSummary }, podcastEpisodeScript }
 		const firstDraftAccepted = drafts.length === 1 + segments.length
 		return {
 			output: JSON.stringify(writtenEpisode),

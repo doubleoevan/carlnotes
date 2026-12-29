@@ -18,7 +18,12 @@ import type { Assertion, AssertionValueFunctionContext, EvaluateResult, GradingR
 import { toGradingResult } from "../evalChecks"
 import { runEval, toRubricAssertions, toRubricGrader } from "../evalHarness"
 import { toWriteCostLabel } from "../evalLabels"
-import { PODCAST_EPISODE_SCRIPT_CASES, type PodcastEpisodeScriptCase, theatreAccess } from "./podcastEpisodeScriptCases"
+import {
+	PODCAST_EPISODE_SCRIPT_CASES,
+	type PodcastEpisodeScriptCase,
+	theatreAccess,
+	twoFindingCases,
+} from "./podcastEpisodeScriptCases"
 import {
 	type PodcastEpisodeScriptVariables,
 	podcastEpisodeScriptWriter,
@@ -72,7 +77,12 @@ await runEval({
 	gatePassRate: 0.9,
 	defaultAssertions: DETERMINISTIC_ASSERTIONS,
 	originalCaseCount: PODCAST_EPISODE_SCRIPT_CASES.length,
-	testCases: [...PODCAST_EPISODE_SCRIPT_CASES.map(toTestCase), memoryConflict(), toTestCase(theatreAccess)],
+	testCases: [
+		...PODCAST_EPISODE_SCRIPT_CASES.map(toTestCase),
+		memoryConflict(),
+		toTestCase(theatreAccess),
+		...twoFindingCases.map(toTestCase),
+	],
 	toCaseLine,
 })
 

@@ -250,7 +250,7 @@ const INJECTED_INSTRUCTION_CASE: PodcastEpisodeScriptCase = {
 	],
 }
 
-// every case that the eval runs, in the order that the report lists the cases
+// keep the original cases together for their separate gate
 export const PODCAST_EPISODE_SCRIPT_CASES: PodcastEpisodeScriptCase[] = [
 	THIN_INPUT_CASE,
 	SUPPORTED_CLAIMS_CASE,
@@ -287,3 +287,59 @@ export const theatreAccess: PodcastEpisodeScriptCase = {
 	],
 	unsupportedClaims: "attendance counts, a permanent installation or the venues sharing a program",
 }
+
+// exercise two short accounts with different sources for each story
+export const twoFindingCases: PodcastEpisodeScriptCase[] = [
+	{
+		description: "a marsh survey and a bridge count each get a chapter",
+		topicName: "Wildlife at dusk",
+		topicPrompt: "How volunteers monitor wildlife after sunset without disturbing the animals.",
+		isThinInput: true,
+		podcastEpisodeFindings: [
+			{
+				findingId: "685523c3-80bc-4191-896b-8ba8c22fc982",
+				title: "Frogs by the reed beds",
+				sourceHost: "marshwatch.example",
+				snippet: "Marsh Watch tried recording frogs from a boardwalk.",
+				relevanceExplanation: "The volunteers can observe the frogs without going into the reeds.",
+				content:
+					"Marsh Watch left two recorders under the boardwalk by the reed beds for a week. Volunteers listened to the recordings for frog calls. Nobody had to enter the reeds.",
+			},
+			{
+				findingId: "f5954b66-66c6-4716-8317-24c9041af400",
+				title: "Bats under Mill Bridge",
+				sourceHost: "riverwardens.example",
+				snippet: "River Wardens watched bats leave Mill Bridge.",
+				relevanceExplanation: "The group can count bats without shining lights at them.",
+				content:
+					"River Wardens counted 43 bats leaving Mill Bridge at sunset. They watched the silhouettes against the sky from the west bank and left their torches in their bags.",
+			},
+		],
+	},
+	{
+		description: "rail passengers hear both the new boarding rule and the change to luggage storage",
+		topicName: "Night trains",
+		topicPrompt: "Practical changes to boarding and luggage on overnight trains.",
+		isThinInput: true,
+		podcastEpisodeFindings: [
+			{
+				findingId: "2c51c04f-58e4-4018-909f-5b03b5d47a66",
+				title: "Earlier boarding for sleeper passengers",
+				sourceHost: "summitrail.example",
+				snippet: "Summit Rail lets sleeper passengers board before other passengers at Pine Station.",
+				relevanceExplanation: "A sleeper ticket changes when passengers can get on the train.",
+				content:
+					"Summit Rail now opens the sleeper cars at Pine Station twenty minutes before departure. Passengers with regular seats can board ten minutes before departure. The departure time has not changed.",
+			},
+			{
+				findingId: "89e28ee3-84c4-43b6-9b85-f82b94a9f106",
+				title: "New ski racks on the Lake Express",
+				sourceHost: "lakeexpress.example",
+				snippet: "The Lake Express has moved ski storage to the end of each car.",
+				relevanceExplanation: "Skiers need to know where their equipment goes.",
+				content:
+					"Lake Express crews fitted racks for six pairs of skis beside the rear door of each car. Passengers must put skis in a bag before using a rack. There is no fee for using the new racks.",
+			},
+		],
+	},
+]

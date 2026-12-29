@@ -162,13 +162,22 @@ export async function streamChatReply(input: ChatTurnInput): Promise<ChatReplySt
 	return { replyParts: toReplyParts(replyStream.stream, serverToolCalls), completion }
 }
 
-// buffer only edit-capable Topic turns in private chats and rooms
+// Check claims before chat text reaches speech, storage or a reader.
 function toReplyTransforms(
 	input: ChatTurnInput,
 	chatContext: ChatContext | TeamChatContext | NewTopicChatContext,
 ): StreamTextTransform<ToolSet>[] {
 	const transforms = [breakTextAroundToolCalls()]
-	if (input.proposeTopicEditTool && "topicSettings" in chatContext) {
+	if (input.newTopic) {
+		transforms.unshift(
+			checkTopicEditReplies(input.serverToolCalls ?? [], {
+				newTopic: true,
+				question: input.question,
+				history: input.history,
+				topicDraft: input.topicDraft,
+			}),
+		)
+	} else if (input.proposeTopicEditTool && "topicSettings" in chatContext) {
 		transforms.unshift(
 			checkTopicEditReplies(input.serverToolCalls ?? [], {
 				question: input.retrievalQuestion ?? input.question,

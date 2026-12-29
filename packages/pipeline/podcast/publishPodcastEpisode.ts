@@ -22,6 +22,7 @@ import { notifyIndexNow } from "../indexNow"
 import type { InspectionVisuals } from "../topicVideo/inspectionVisuals"
 import { readRecordedInspectionRevision, toRecordedStoragePrefix } from "./inspectionRevision"
 import type { EncodedPodcastEpisode } from "./podcastEpisodeAudio"
+import { toShortenedEpisodeSummary } from "./podcastEpisodeChapterRepair"
 import type { InspectionChapterSources } from "./podcastEpisodeChapterRows"
 import type { SelectedPodcastEpisodeFinding } from "./podcastEpisodeFindings"
 import { toRecordedPodcastEpisodeScript, toTimedPartsScript } from "./podcastEpisodeRecording"
@@ -156,6 +157,8 @@ export async function publishPodcastEpisode({
 		topicId: podcastEpisode.topicId,
 		podcastEpisodeId,
 		podcastEpisodeScript: recordedScript,
+		shortenedSummary:
+			leftOutChapterCount > 0 && podcastEpisode.kind === "scan" ? toShortenedEpisodeSummary(recordedScript) : undefined,
 		plannedFindings,
 		encodedPodcastEpisode,
 		publishedAt,

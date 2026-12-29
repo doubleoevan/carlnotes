@@ -16,9 +16,15 @@ import { CHAT_COST_PER_MILLION_TOKENS, tokenCost } from "@carlnotes/models/budge
 import { chatModel } from "@carlnotes/models/models"
 import { toModelMessages } from "@carlnotes/pipeline/chat/chatMessages"
 import { buildNewTopicChatPrompt } from "@carlnotes/pipeline/chat/chatPrompts"
-import { MAX_TURN_STEPS, toStepsText } from "@carlnotes/pipeline/chat/index"
+import {
+	breakTextAroundToolCalls,
+	MAX_TURN_OUTPUT_TOKENS,
+	MAX_TURN_STEPS,
+	toStepsText,
+} from "@carlnotes/pipeline/chat/index"
 import { webSearchTool } from "@carlnotes/pipeline/chat/search"
-import { generateText, stepCountIs, type Tool } from "ai"
+import { checkTopicEditReplies } from "@carlnotes/pipeline/chat/topicEditReply"
+import { stepCountIs, streamText, type Tool } from "ai"
 import type { ApiProvider, CallApiContextParams, ProviderResponse } from "promptfoo"
 import { type RecordedToolCall, toRecordedToolCalls, toRecordingTools } from "../evalHarness"
 import { LEADER_TEAMS, type NewTopicChatCase, SUGGESTED_TOPIC_SOURCES } from "./newTopicChatCases"
@@ -83,17 +89,28 @@ async function writeCaseChatTurn(_renderedPrompt: string, context?: CallApiConte
 	const chatPrompt = await buildNewTopicChatPrompt("", topicDraft, TOPICS_REMAINING, LEADER_TEAMS, {
 		proposalOutcome: chatProposalResult?.proposalOutcome,
 	})
-	const { steps, usage } = await generateText({
+	const replyStream = streamText({
 		model: chatModel(),
 		system: chatPrompt.prompt,
 		messages: toModelMessages(history, question, [], serverToolCalls),
 		tools,
 		stopWhen: stepCountIs(MAX_TURN_STEPS),
+		maxOutputTokens: MAX_TURN_OUTPUT_TOKENS,
+		experimental_transform: [
+			checkTopicEditReplies(serverToolCalls, { newTopic: true, topicDraft, history, question }),
+			breakTextAroundToolCalls(),
+		],
 	})
 
-	// return every step's text in order, the tool calls, the draft after the turn, and what the turn cost, the
-	// agreement check included
-	const reply = toStepsText(steps)
+	// finish the same corrected stream the reader receives
+	await replyStream.consumeStream({
+		onError(error) {
+			throw error
+		},
+	})
+	const reply = toStepsText(await replyStream.steps)
+	// include every generation step and the agreement check in the turn cost
+	const usage = await replyStream.totalUsage
 	const newTopicChatTurn: NewTopicChatTurn = { reply, toolCalls: recordedToolCalls, topicDraft }
 	const totalTokens = (usage.totalTokens ?? 0) + (chatProposalResult?.agreementTokens ?? 0)
 	return { output: JSON.stringify(newTopicChatTurn), cost: tokenCost(totalTokens, CHAT_COST_PER_MILLION_TOKENS) }

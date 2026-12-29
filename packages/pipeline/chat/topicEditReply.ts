@@ -3,6 +3,7 @@ import { CANCEL_TOPIC_EDIT_TOOL, TOPIC_SAVE_TOOL_NAMES, toStandingTopicEditCall 
 import { frequencies, visibilities } from "@carlnotes/contracts/enums"
 import type { ChatHistoryTurn, ChatToolCall } from "@carlnotes/contracts/payloads"
 import type { StreamTextTransform, TextStreamPart, ToolSet } from "ai"
+import { createDraftClaimCheck, type TopicDraftEditContext } from "./draftEditReply"
 import type { TopicSettings } from "./retrieve"
 
 type TopicEditContext = {
@@ -24,7 +25,7 @@ const LEADING_LIST_MARKER = new RegExp(`^(?:${LIST_MARKER.source}|\\d+\\.$)`)
 const SENTENCE_BOUNDARY = new RegExp(`[.!?](?=\\s)|[。！？]|\\r?\\n(?=\\r?\\n|[ \\t]*${LIST_MARKER.source})`, "g")
 
 // check the reader’s request and any preview awaiting confirmation
-function requestsTopicEdit({ question, history }: TopicEditContext): boolean {
+function requestsTopicEdit({ question, history }: TopicEditContext | TopicDraftEditContext): boolean {
 	const readerRequest = toWordsWithoutModelMention(question).trim().toLowerCase()
 	if (
 		TOPIC_EDIT_REQUEST.test(readerRequest) &&
@@ -171,7 +172,10 @@ function claimsTopicSave(
 /**
  * Checks claims of a new edit against server results, earlier saves and current settings.
  */
-export function createTopicEditReplyCheck(serverToolCalls: ChatToolCall[], context: TopicEditContext) {
+export function createTopicEditReplyCheck(
+	serverToolCalls: ChatToolCall[],
+	context: TopicEditContext | TopicDraftEditContext,
+) {
 	const isEditCancelled = serverToolCalls.some((call) => call.toolName === CANCEL_TOPIC_EDIT_TOOL)
 	const currentSaveMessages = serverToolCalls
 		.filter((call) => TOPIC_SAVE_TOOL_NAMES.includes(call.toolName))
@@ -187,9 +191,17 @@ export function createTopicEditReplyCheck(serverToolCalls: ChatToolCall[], conte
 	let pendingSentence = ""
 	let boundarySearchStart = 0
 
-	const isEditRequest = requestsTopicEdit(context)
+	// resolve bare acknowledgments against the reader’s page and request
+	const isDraft = "newTopic" in context
+	const checkDraftClaim = isDraft ? createDraftClaimCheck(serverToolCalls, context) : undefined
+	const isEditRequest =
+		requestsTopicEdit(context) ||
+		(isDraft &&
+			TOPIC_EDIT_REQUEST.test(context.question.toLowerCase()) &&
+			/\b(?:draft|title|podcast|team)\b/i.test(context.question))
+	// keep cancellation and prior Topic saves separate from draft edits
 	const canAcknowledgeEdit = isEditRequest && !isEditCancelled
-	const earlierTopicSaves = currentSaveMessages.length ? [] : toEarlierTopicSaves(context)
+	const earlierTopicSaves = currentSaveMessages.length || isDraft ? [] : toEarlierTopicSaves(context)
 	let isListLine = false
 
 	function checkSaveConfirmation(sentence: string, normalizedSentence: string): string {
@@ -221,12 +233,21 @@ export function createTopicEditReplyCheck(serverToolCalls: ChatToolCall[], conte
 			.replaceAll("’", "'")
 			.replace(/\s+/g, " ")
 			.trim()
+		// use the same sentence boundaries and list protection for a draft
+		if (checkDraftClaim) {
+			return checkDraftClaim(
+				sentence,
+				normalizedSentence,
+				toTopicEditTarget(normalizedSentence, isEditRequest),
+				isEditRequest,
+			)
+		}
 		// require a direct request for a bare acknowledgment
 		const isConfirmation = canAcknowledgeEdit && /^(?:done|saved)[!.]?$/.test(normalizedSentence)
-		if (
-			!isConfirmation &&
-			!claimsTopicSave(normalizedSentence, context.topicSettings, isEditRequest, earlierTopicSaves)
-		) {
+		const claimedSave =
+			"topicSettings" in context &&
+			claimsTopicSave(normalizedSentence, context.topicSettings, isEditRequest, earlierTopicSaves)
+		if (!isConfirmation && !claimedSave) {
 			return checkSaveConfirmation(sentence, normalizedSentence)
 		}
 		// report the actual outcome only once
@@ -272,12 +293,17 @@ export function createTopicEditReplyCheck(serverToolCalls: ChatToolCall[], conte
  */
 export function checkTopicEditReplies(
 	serverToolCalls: ChatToolCall[],
-	context: TopicEditContext,
+	context: TopicEditContext | TopicDraftEditContext,
 ): StreamTextTransform<ToolSet> {
 	return () => {
-		const checkTopicEditReply = createTopicEditReplyCheck(serverToolCalls, context)
+		// include draft writes that finish after the stream starts
+		const completedToolCalls = [...serverToolCalls]
+		const draftToolCalls = "newTopic" in context ? completedToolCalls : undefined
+		const checkTopicEditReply = createTopicEditReplyCheck(completedToolCalls, context)
 		return new TransformStream<TextStreamPart<ToolSet>, TextStreamPart<ToolSet>>({
 			transform(part, controller) {
+				// count only completed draft writes before the next step speaks
+				recordDraftToolResult(part, draftToolCalls)
 				// emit only complete sentences while text is still arriving
 				if (part.type === "text-delta") {
 					const checkedText = checkTopicEditReply(part.text, false)
@@ -296,5 +322,15 @@ export function checkTopicEditReplies(
 				controller.enqueue(part)
 			},
 		})
+	}
+}
+
+function recordDraftToolResult(part: TextStreamPart<ToolSet>, completedToolCalls: ChatToolCall[] | undefined): void {
+	// keep final results in stream order so a later edit cannot justify earlier speech
+	if (!completedToolCalls || part.type !== "tool-result" || part.preliminary || typeof part.output !== "string") {
+		return
+	}
+	if (part.toolName === "draftTopic" || part.toolName === "createTopic") {
+		completedToolCalls.push({ toolName: part.toolName, input: part.input, output: part.output })
 	}
 }

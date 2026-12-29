@@ -67,6 +67,9 @@ export type GeneratePodcastEpisodeOutlineOptions = {
 export type GeneratePodcastEpisodeSegmentOptions = GeneratePodcastEpisodeOutlineOptions & {
 	outline: PodcastEpisodeOutline
 	segmentIndex: number
+	isChapterRewrite?: boolean
+	rewriteSignal?: AbortSignal
+	copiedPassage?: string
 }
 
 /**
@@ -103,16 +106,31 @@ export async function generatePodcastEpisodeOutline(
  */
 export async function generatePodcastEpisodeSegment(
 	generatePodcastEpisodeSegmentOptions: GeneratePodcastEpisodeSegmentOptions,
+	onRejectedDraftCost?: (costDollars: number) => Promise<void> | void,
 ): Promise<ScriptCallResult<PodcastEpisodeSegment>> {
 	// write the prompt and ask the model for a segment of the schema's shape
 	const segmentPrompt = await buildSegmentPrompt(generatePodcastEpisodeSegmentOptions)
+	const segmentSchema = generatePodcastEpisodeSegmentOptions.isChapterRewrite
+		? podcastEpisodeSegmentPayload
+				.pick({ chapters: true })
+				.extend({ chapters: podcastEpisodeSegmentPayload.shape.chapters.length(1) })
+		: podcastEpisodeSegmentPayload
+	// keep all rewrites inside the same worker deadline
+	const { isChapterRewrite, rewriteSignal } = generatePodcastEpisodeSegmentOptions
 	const { output: segmentDraft, usage } = await generateText({
+		abortSignal: isChapterRewrite ? rewriteSignal : undefined,
 		model: scoreModel(generatePodcastEpisodeSegmentOptions.litellmApiKey),
-		output: Output.object({ schema: podcastEpisodeSegmentPayload }),
+		output: Output.object({ schema: segmentSchema }),
 		prompt: segmentPrompt.prompt,
 		providerOptions: LOW_REASONING_PROVIDER_OPTIONS,
 		...promptTelemetry(segmentPrompt),
-	}).catch(throwScriptDraftError)
+	}).catch(async (error: unknown) => {
+		// bill a malformed reply even when the chapter falls back to earlier speech
+		if (NoObjectGeneratedError.isInstance(error) && error.usage) {
+			await onRejectedDraftCost?.(premiumModelCost(error.usage))
+		}
+		return throwScriptDraftError(error)
+	})
 
 	// map each chapter's Finding number back to its id, and price the call
 	const segmentFindings = toSegmentFindings(generatePodcastEpisodeSegmentOptions)
@@ -121,15 +139,16 @@ export async function generatePodcastEpisodeSegment(
 		findingId: toListedFindingId(findingNumber, segmentFindings),
 	}))
 	const costDollars = premiumModelCost(usage)
-	return { scriptDraft: { ...segmentDraft, chapters }, costDollars }
+	return {
+		scriptDraft: { transition: [], ...segmentDraft, chapters },
+		costDollars,
+	}
 }
 
 /**
  * Throws a schema mismatch as a RejectedScriptError that says what did not match, and any other error as it is.
  */
 export function throwScriptDraftError(error: unknown): never {
-	// ponytail: a draft that is rejected here returns no cost, so its tokens are not added to the Podcast Episode's cost.
-	// read the usage from the error if these rejections turn out to be common
 	if (NoObjectGeneratedError.isInstance(error)) {
 		const schemaReason = error.cause instanceof Error ? error.cause.message : error.message
 		throw new RejectedScriptError(`the draft does not match the schema: ${schemaReason.slice(0, 500)}`)
@@ -242,6 +261,7 @@ export async function buildSegmentPrompt(
 			chapterSharedCommentsBlock: toChapterSharedCommentsBlock(chapterSharedComments, segmentFindings),
 			closingSharedCommentsBlock: toClosingSharedCommentsBlock(closingSharedComments),
 			rejectionReason: generatePodcastEpisodeSegmentOptions.rejectionReason ?? NO_REJECTION_REASON,
+			copiedPassage: generatePodcastEpisodeSegmentOptions.copiedPassage ?? NO_REJECTION_REASON,
 		},
 		{
 			hostsBlock: await toRecordingHostsBlock(
@@ -249,6 +269,7 @@ export async function buildSegmentPrompt(
 			),
 			currentDayBlock,
 			topicMemoryBlock: topicMemoryPrompt ?? "",
+			chapterRewrite: generatePodcastEpisodeSegmentOptions.isChapterRewrite ? "yes" : "no",
 			segmentNumber: String(segmentIndex + 1),
 			segmentCount: String(outline.segments.length),
 			...segmentBlocks,

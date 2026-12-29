@@ -14,6 +14,7 @@ import { inspectionAttempt } from "@carlnotes/server/inspectionRetry"
 import { reportError } from "@carlnotes/server/monitoring"
 import { and, eq, inArray, sql } from "drizzle-orm"
 import { readResourceText } from "../chat/retrieve"
+import { PODCAST_SCRIPT_TIMEOUT_MS } from "../stageTimeouts"
 import { loadTopicMemoryPrompt } from "../topicMemoryPrompt"
 import {
 	type GeneratePodcastEpisodeOutlineOptions,
@@ -22,16 +23,11 @@ import {
 	generatePodcastEpisodeSegment,
 	writeCheckedScriptDraft,
 } from "./generatePodcastEpisodeScript"
+import { toCheckedPodcastEpisode, writeCheckedPodcastEpisodeSegment } from "./podcastEpisodeChapterRepair"
 import { loadPodcastEpisodeDocs } from "./podcastEpisodeDocs"
 import type { SelectedPodcastEpisodeFinding } from "./podcastEpisodeFindings"
 import { type PodcastEpisodeOutline, toCheckedPodcastEpisodeOutline } from "./podcastEpisodeOutline"
-import {
-	createPodcastEpisodeSegmentCheck,
-	type PodcastEpisodeFinding,
-	type PodcastEpisodeSegment,
-	toChapterTurns,
-	toPodcastEpisodeScript,
-} from "./podcastEpisodeScript"
+import { type PodcastEpisodeFinding, type PodcastEpisodeSegment, toChapterTurns } from "./podcastEpisodeScript"
 import {
 	claimPodcastEpisodeSharedComments,
 	releaseUncreditedSharedComments,
@@ -125,48 +121,42 @@ export async function writePodcastEpisodeSegment({
 	segmentIndex,
 	...scriptCallOptions
 }: WritePodcastEpisodeSegmentOptions): Promise<PodcastEpisodeSegment> {
-	// write the segment's drafts, and record each draft's cost before the draft is checked
+	// leave thirty seconds for the last charge, privacy check and activity return
+	const rewriteSignal = AbortSignal.timeout(PODCAST_SCRIPT_TIMEOUT_MS - 30_000)
+	const recordDraftCost = (costDollars: number) =>
+		addPodcastEpisodeCost(scriptCallOptions.podcastEpisodeId, costDollars)
 	const scriptInput = await loadScriptInput(scriptCallOptions)
 	const chapterFindingIds = new Set(outline.segments[segmentIndex]?.chapters.map(({ findingId }) => findingId))
 	const topicMemoryPrompt = await loadPodcastTopicMemoryPrompt({
 		...scriptCallOptions,
 		plannedFindings: scriptCallOptions.plannedFindings.filter(({ findingId }) => chapterFindingIds.has(findingId)),
 	})
-	const checkSegment = createPodcastEpisodeSegmentCheck()
-	return writeCheckedScriptDraft(async ({ rejectionReason, isLastScriptDraft }) => {
-		// write one draft of the segment, with why the draft before it was rejected
-		await assertPodcastPersonalSourcesConverted({ topicId: scriptCallOptions.topicId })
-		const generatePodcastEpisodeSegmentOptions = {
-			...scriptInput,
-			topicMemoryPrompt,
-			outline,
-			segmentIndex,
-			rejectionReason,
-		}
-		const { scriptDraft: segmentDraft, costDollars } = await generatePodcastEpisodeSegment(
-			generatePodcastEpisodeSegmentOptions,
-		)
-		await addPodcastEpisodeCost(scriptCallOptions.podcastEpisodeId, costDollars)
-
-		// check the draft, and report how many chapters the last draft left out
-		await assertPodcastPersonalSourcesConverted({ topicId: scriptCallOptions.topicId })
-		const checkedSegment = checkSegment({
-			segment: segmentDraft,
-			podcastEpisodeFindings: scriptInput.podcastEpisodeFindings,
-			outline,
-			segmentIndex,
-			segmentSharedComments: toSegmentSharedComments({ ...scriptInput, outline, segmentIndex }),
-			isLastScriptDraft,
+	// reuse the original Topic and Findings for the rewrite
+	const request = { ...scriptInput, topicMemoryPrompt, outline, segmentIndex, rewriteSignal }
+	const checkedSegment = await writeCheckedPodcastEpisodeSegment(
+		request,
+		async (draftRequest) => {
+			// apply the same privacy and billing checks to a chapter rewrite
+			await assertPodcastPersonalSourcesConverted({ topicId: scriptCallOptions.topicId })
+			try {
+				const { scriptDraft, costDollars } = await generatePodcastEpisodeSegment(draftRequest, recordDraftCost)
+				await recordDraftCost(costDollars)
+				return scriptDraft
+			} finally {
+				// recheck access even after a rejected rewrite
+				await assertPodcastPersonalSourcesConverted({ topicId: scriptCallOptions.topicId })
+			}
+		},
+		toSegmentSharedComments(request),
+	)
+	// count the missing chapters against the outline, including an omitted draft chapter
+	if (checkedSegment.leftOutChapterCount) {
+		reportError(new Error("an episode's last draft left out a chapter"), "podcast-episode", {
+			podcastEpisodeId: scriptCallOptions.podcastEpisodeId,
+			leftOutChapterCount: String(checkedSegment.leftOutChapterCount),
 		})
-		const leftOutChapterCount = segmentDraft.chapters.length - checkedSegment.chapters.length
-		if (leftOutChapterCount > 0) {
-			reportError(new Error("an episode's last draft left out a chapter"), "podcast-episode", {
-				podcastEpisodeId: scriptCallOptions.podcastEpisodeId,
-				leftOutChapterCount: String(leftOutChapterCount),
-			})
-		}
-		return checkedSegment
-	})
+	}
+	return checkedSegment
 }
 
 // the usernames a segment's draft credits, and whether its draft has closing turns about shared comments
@@ -204,8 +194,12 @@ export async function savePodcastEpisodeScript(
 	if (savedPodcastEpisode) {
 		return toChapterTurns(savedPodcastEpisode.script).length
 	}
-	const podcastEpisodeScript = toPodcastEpisodeScript(segments)
-	await db.update(podcastEpisodes).set({ script: podcastEpisodeScript }).where(eq(podcastEpisodes.id, podcastEpisodeId))
+	// save any corrected summary with the same script
+	const { podcastEpisodeScript, shortenedSummary } = toCheckedPodcastEpisode(segments)
+	await db
+		.update(podcastEpisodes)
+		.set({ script: podcastEpisodeScript, ...shortenedSummary })
+		.where(eq(podcastEpisodes.id, podcastEpisodeId))
 
 	// a shared Comment counts as read only if the finished script names its author
 	const chapterTurns = toChapterTurns(podcastEpisodeScript)
