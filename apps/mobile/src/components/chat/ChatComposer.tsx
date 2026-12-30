@@ -133,7 +133,7 @@ function ComposerBox({
 	)
 	return (
 		<View className="min-h-16 shrink flex-row items-end gap-2 rounded-xl border border-border bg-bubble p-2">
-			{attachmentActions && <View className="flex-row items-center">{attachmentActions}</View>}
+			{attachmentActions && <View className="flex-row items-center gap-2">{attachmentActions}</View>}
 			<View className="flex-1 self-stretch">
 				<TextInput
 					ref={attachInput}
@@ -150,7 +150,7 @@ function ComposerBox({
 					className="flex-1 font-sans text-sm text-foreground"
 					style={{
 						alignSelf: "stretch",
-						minHeight: 44,
+						minHeight: 48,
 						maxHeight: 120,
 						textAlignVertical: "top",
 					}}
@@ -164,7 +164,8 @@ function ComposerBox({
 			{/* the suggestion's accept button */}
 			{shownSuggestedReply && onAcceptSuggestedReply && (
 				<Button
-					size="icon-sm"
+					size="icon"
+					hasFullTouchTarget
 					variant="ghost"
 					accessibilityLabel={SUGGESTED_REPLY_COPY.toAcceptLabel(shownSuggestedReply)}
 					onPress={() => onAcceptSuggestedReply("button")}
@@ -197,6 +198,7 @@ function SendButton({
 	return (
 		<Button
 			size="icon"
+			hasFullTouchTarget
 			accessibilityLabel={isStreaming ? "Stop" : "Send"}
 			disabled={!isStreaming && isDisabled}
 			onPress={isStreaming ? onStop : onSend}

@@ -89,7 +89,7 @@ session-only account routes. The one-time key response must remain in the curren
 `topicFindingClient.ts` exposes Finding write helpers with named options: finding id, action fields, and optional `shouldThrowOnError`.
 Default calls retain the existing failure message and resolve after reporting. Opt-in calls reject after reporting so optimistic clients can roll back.
 `clientWrite.ts` owns this shared rejection and error-message policy for Topic and Finding writes.
-Opening a Finding always keeps its background failure silent. Topic-page reads in `topicClient.ts` distinguish visible, gated, and missing responses from transport or server failures.
+Opening a Finding always keeps its background failure silent. `topicPageResult.ts` reads the responses for `topicClient.ts` and the shared podcast access gate. Topic-page results distinguish visible, gated, and missing responses from transport or server failures.
 `fetchTopicPage` takes `isRelatedTopicsSeparate` for a signed-in page without its related topics, which
 `fetchRelatedTopics` reads.
 `sendFindingFeedback` also accepts named options and opt-in rejection, so a details panel only acknowledges a saved note and retains failed text for retry.

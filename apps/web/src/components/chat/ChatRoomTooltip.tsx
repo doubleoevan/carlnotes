@@ -1,4 +1,4 @@
-import { toCountLabel } from "@carlnotes/contracts/text"
+import { ChatRoomDetails, type ChatRoomDetailsElements } from "@carlnotes/core/components/ChatRoomDetails"
 import { type KeyboardEvent, type ReactElement, useRef, useState } from "react"
 import { UserAvatar } from "@/components/branding/UserAvatar"
 import { AnchorLink } from "@/components/common/AnchorLink"
@@ -74,41 +74,37 @@ export function ChatRoomTooltip({ chatRoom, isPanelEnlarged, disabled, children 
 				}}
 			>
 				<div className="max-h-[calc(var(--radix-tooltip-content-available-height)-0.75rem)] overflow-y-auto">
-					<AnchorLink
-						href={chatRoom.pageHref}
-						ref={linkRef}
-						onBlur={() => setIsOpen(false)}
-						className="rounded-sm font-semibold underline focus-visible:outline-2 focus-visible:-outline-offset-2"
+					<ChatRoomDetails
+						name={chatRoom.name}
+						teamName={chatRoom.team.name}
+						chatRoomMembers={chatRoom.chatRoomMembers}
+						additionalMemberCount={chatRoom.additionalMemberCount}
+						hiddenMemberCount={chatRoom.hiddenMemberCount}
+						elements={CHAT_ROOM_DETAIL_ELEMENTS}
 					>
-						{chatRoom.name}
-					</AnchorLink>
-					{chatRoom.team.name !== chatRoom.name && (
-						<p className="text-primary-foreground/80 text-xs">{chatRoom.team.name}</p>
-					)}
-					<ChatRoomTooltipMembers chatRoom={chatRoom} />
+						<AnchorLink
+							href={chatRoom.pageHref}
+							ref={linkRef}
+							onBlur={() => setIsOpen(false)}
+							className="rounded-sm font-semibold underline focus-visible:outline-2 focus-visible:-outline-offset-2"
+						>
+							{chatRoom.name}
+						</AnchorLink>
+					</ChatRoomDetails>
 				</div>
 			</TooltipContent>
 		</Tooltip>
 	)
 }
 
-// the tooltip mounts this list on open, including for a chat room with many members
-function ChatRoomTooltipMembers({ chatRoom }: { chatRoom: ChatRoomOption }) {
-	const { chatRoomMembers, additionalMemberCount = 0, hiddenMemberCount = 0 } = chatRoom
-	return (
-		<>
-			{chatRoomMembers && chatRoomMembers.length > 0 && (
-				<ul className="mt-1.5 space-y-1">
-					{chatRoomMembers.map((member) => (
-						<li key={member.userId} className="flex items-center gap-1.5">
-							<UserAvatar {...member} className="size-4" />
-							{member.username}
-						</li>
-					))}
-				</ul>
-			)}
-			{additionalMemberCount > 0 && <p className="mt-1.5">{toCountLabel(additionalMemberCount, "more member")}</p>}
-			{hiddenMemberCount > 0 && <p className="mt-1.5">{toCountLabel(hiddenMemberCount, "hidden member")}</p>}
-		</>
-	)
+const CHAT_ROOM_DETAIL_ELEMENTS: ChatRoomDetailsElements = {
+	TeamName: ({ name }) => <p className="text-primary-foreground/80 text-xs">{name}</p>,
+	Members: ({ children }) => <ul className="mt-1.5 space-y-1">{children}</ul>,
+	Member: (chatRoomMember) => (
+		<li className="flex items-center gap-1.5">
+			<UserAvatar {...chatRoomMember} className="size-4" />
+			{chatRoomMember.username}
+		</li>
+	),
+	Count: ({ text }) => <p className="mt-1.5">{text}</p>,
 }

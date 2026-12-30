@@ -423,6 +423,23 @@ operation logs. Reusing a dated recap adds no model call or model trace. A budge
 If checking an earlier recap's sources fails, report the error under `updates` and omit the recap. Keep the text,
 titles, cursor and source digest out of event properties, spans and logs.
 
+## Topic Post code blocks
+
+Web and mobile color examples locally. Reading a post keeps the existing page visit and server read.
+If the mobile highlighter fails to load, the reader keeps the plain code. Highlighting adds no PostHog event,
+trace, log or measurement. The code, detected language and tokens stay on the device.
+
+## Mobile reading and conversation controls
+
+Chat code highlighting, count feedback and loading motion are local. Copy and Share use the existing native
+controls and report failures through `showClientError`. They do not count as Fix Prompt exports. Never include
+code, clipboard contents, names or message text in analytics, logs or traces.
+
+Opening details reuses the room list. A page link keeps its destination visit. Choosing a room keeps the existing
+mention acknowledgment and message reads, including earlier pages. A failed page offers retry. Team leaders use
+the existing addable Topics read, attach action and New Topic flow. A failed list read keeps retry available.
+These paths retain existing server measurements and traces without additional PostHog events. Spacing and keyboard dismissal are local and record no input.
+
 ## Coverage inventory
 
 This is one table for the feature author and reviewer. Its first four groups come from `apps/web/src/routes`, `apps/mobile/app`, the Hono registrations and `apps/api/mcp`. Cross-checking those sources gives 30 TanStack route files, 28 production Expo screens, 179 explicit POST/PUT/PATCH/DELETE registrations and 53 tool names. Auth dispatch, state-changing GETs, Hono HTML, 30 Starlight pages, deliveries and jobs appear separately. Count each concrete pattern in a grouped row. Ignore layouts, redirects without rendering, dev Storybook, test helpers, polls as a user action and static file variants. An automatic read inherits API measurements but never fakes a product view.

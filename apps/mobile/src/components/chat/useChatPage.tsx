@@ -21,6 +21,7 @@ import {
 import { NEW_TOPIC_CHAT_COPY } from "@carlnotes/core/lib/chatCopy"
 import {
 	activateChatAccount,
+	selectChat,
 	setChatId,
 	startEditingTopic,
 	useChatConversation,
@@ -54,7 +55,7 @@ type ChatPageData = {
 	pageContext: (ChatPageContext & { team?: TeamPageResponse }) | null
 	isVisible: boolean
 }
-type ChatChoice = { id: ChatId } & Pick<
+type ChatChoice = { id: ChatId; chatRoom?: ChatRoom } & Pick<
 	ComponentProps<typeof ChoiceSelect>["options"][number],
 	"label" | "icon" | "badge" | "numberOfLines"
 >
@@ -116,7 +117,7 @@ export function useChatPage({
 			return
 		}
 		activateChatAccount(userId)
-		setChatId(
+		selectChat(
 			toInitialChatId({
 				rooms: toChatRooms(),
 				topicId,
@@ -250,6 +251,7 @@ function toChatChoices({
 			: []),
 		{ id: newTopicChoiceId, label: NEW_TOPIC_CHAT_COPY.name, icon: Plus },
 		...toChatRoomMenuOrder(chatRooms).map((chatRoom) => ({
+			chatRoom,
 			id: { kind: "room", topicId: chatRoom.topicId, teamId: chatRoom.teamId } as ChatId,
 			label: chatRoom.topicId ? `${chatRoom.name} · ${chatRoom.teamName}` : chatRoom.teamName,
 			// the room's unread chat mentions, as the web's room list counts them

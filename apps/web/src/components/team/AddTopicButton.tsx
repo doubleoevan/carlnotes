@@ -2,6 +2,7 @@
 // row that starts a new one
 
 import { sendAddTopicTeam } from "@carlnotes/client/teamClient"
+import { ADD_TOPIC_LABELS, toAddTopicOptions } from "@carlnotes/core/lib/teamFields"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { Plus } from "lucide-react"
 import { useState } from "react"
@@ -29,19 +30,15 @@ export function AddTopicButton({
 	const [topicFilter, setTopicFilter] = useState("")
 
 	// if no topics can be added the button opens the new modal
-	if (addableTopics.length === 0) {
+	const filteredTopics = toAddTopicOptions(addableTopics, topicFilter)
+	if (!filteredTopics) {
 		return (
 			<Button className={HIGHLIGHTED_PAGE_BUTTON_CLASS} onClick={onNewTopic}>
 				<Plus className="size-4" />
-				Add Topic
+				{ADD_TOPIC_LABELS.title}
 			</Button>
 		)
 	}
-
-	// the filtered topics the filter matched case-insensitively
-	const filteredTopics = addableTopics.filter((topic) =>
-		topic.name.toLowerCase().includes(topicFilter.trim().toLowerCase()),
-	)
 
 	// attach the selected topic, then refresh the section behind the menu
 	async function handleAddTopic(topic: { id: string; name: string }): Promise<void> {
@@ -66,7 +63,7 @@ export function AddTopicButton({
 			<PopoverTrigger asChild>
 				<Button className={HIGHLIGHTED_PAGE_BUTTON_CLASS}>
 					<Plus className="size-4" />
-					Add Topic
+					{ADD_TOPIC_LABELS.title}
 				</Button>
 			</PopoverTrigger>
 			<PopoverContent align="end" className="w-64" bodyClassName="p-1">
@@ -76,8 +73,8 @@ export function AddTopicButton({
 					autoFocus
 					value={topicFilter}
 					onChange={(event) => setTopicFilter(event.target.value)}
-					placeholder="Search your topics…"
-					aria-label="Filter your topics"
+					placeholder={ADD_TOPIC_LABELS.placeholder}
+					aria-label={ADD_TOPIC_LABELS.filter}
 					className="placeholder:text-muted-foreground mb-1 w-full bg-transparent px-2 py-1.5 text-sm outline-none"
 				/>
 				<div className="max-h-56 overflow-y-auto">
@@ -94,13 +91,13 @@ export function AddTopicButton({
 				</div>
 
 				{filteredTopics.length === 0 && (
-					<p className="text-muted-foreground px-2 py-2 text-sm">No topics matched that name.</p>
+					<p className="text-muted-foreground px-2 py-2 text-sm">{ADD_TOPIC_LABELS.noMatches}</p>
 				)}
 
 				{/* the new-topic option closes the menu and opens the modal */}
 				<button type="button" onClick={handleNewTopic} className={cn(MENU_OPTION_CLASS, "text-link")}>
 					<Plus className="size-4 shrink-0" />
-					New topic
+					{ADD_TOPIC_LABELS.newTopic}
 				</button>
 			</PopoverContent>
 		</Popover>

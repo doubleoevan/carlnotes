@@ -59,7 +59,7 @@ const CHAT_TURN_ELEMENTS: ChatTurnElements = {
 					<ChatMessageAttachmentChips attachments={chatTurn.attachments} />
 					<ChatLinkPreviews previews={chatTurn.linkPreviews} />
 					{/* question actions */}
-					<View className="-mr-1 mt-1 flex-row-reverse items-center gap-2">
+					<View className="mt-2 flex-row-reverse flex-wrap items-center gap-2">
 						<CopyButton text={question} />
 						{chatTurn.at !== undefined && (
 							<Text className="text-xs text-muted-foreground">{toTimeAgoLabel(chatTurn.at, now)}</Text>
@@ -84,19 +84,16 @@ const CHAT_TURN_ELEMENTS: ChatTurnElements = {
 				{!isStreamingAnswer && <ChatLinkPreviews previews={chatTurn.answerLinkPreviews} />}
 				{/* answer actions */}
 				{!isStreamingAnswer && chatTurn.answer !== "" && (
-					<View className="-ml-1 mt-1 flex-row items-center gap-2">
-						{/* the copy and play buttons sit tighter than the rest of the footer */}
-						<View className="flex-row items-center gap-0.5">
-							<CopyButton text={chatTurn.answer} />
-							{voiceChatPage && (
-								<SpeechPlaybackButton
-									spokenAnswerKey={chatTurn.spokenAnswerKey}
-									page={voiceChatPage}
-									text={chatTurn.answer}
-									speaker={chatTurn.speaker}
-								/>
-							)}
-						</View>
+					<View className="mt-2 flex-row flex-wrap items-center gap-2">
+						<CopyButton text={chatTurn.answer} />
+						{voiceChatPage && (
+							<SpeechPlaybackButton
+								spokenAnswerKey={chatTurn.spokenAnswerKey}
+								page={voiceChatPage}
+								text={chatTurn.answer}
+								speaker={chatTurn.speaker}
+							/>
+						)}
 						{chatTurn.at !== undefined && (
 							<Text className="text-xs text-muted-foreground">{toTimeAgoLabel(chatTurn.at, now)}</Text>
 						)}

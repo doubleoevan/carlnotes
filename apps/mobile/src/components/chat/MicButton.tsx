@@ -19,6 +19,7 @@ export function MicButton({ voiceRecording }: { voiceRecording: VoiceRecording }
 	return (
 		<Button
 			size="icon"
+			hasFullTouchTarget
 			accessibilityLabel={MIC_BUTTON_LABEL}
 			accessibilityState={{ busy: isWaiting, disabled: isWaiting }}
 			disabled={isWaiting}

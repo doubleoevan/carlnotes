@@ -15,7 +15,7 @@ the in-place section fixtures. Personal sources stay outside the fetched Source 
 
 `@carlnotes/core`, the DOM-free components, stores, hooks, and lib that web and mobile import as
 `@carlnotes/core/<folder>/<name>`. It imports `@carlnotes/contracts`, `@carlnotes/client`, `@carlnotes/nightshift`,
-`react`, and `@tanstack/react-query`, and the non-UI `markdown-to-jsx/markdown` parser.
+`react`, `@tanstack/react-query`, the non-UI `markdown-to-jsx/markdown` parser, htmlparser2 and highlight.js.
 
 - `components/` — portable React composition exported as `@carlnotes/core/components/<name>`. `cardElements.tsx`
   holds the `CardElements` type both card components extend. `Dashboard` is the body of all three Dashboard pages on
@@ -255,10 +255,20 @@ transport and activity; core imports neither EventSource nor AppState. `useChatR
 `lib/chatMessages` hold portable link/message helpers. Existing `chatRoomStore` owns mention acknowledgement.
 
 `lib/safeChatMarkdown` holds the web's HTTP(S) link predicate and new-topic invitation rule. Recap link safety stays
-separate. `lib/nativeChatMarkdown` transforms parsed chat Markdown into safe text segments and labeled table rows:
+separate. `lib/nativeChatMarkdown` separates prose, literal code with its fence language, and labeled table rows.
+It keeps links out of code. In prose,
 raw HTML stays literal, rejected links retain their labels, images become links, and incomplete table rows wait.
 Apps still guard link actions at the renderer boundary. Shared hook tests use the existing web DOM harness; core's
 pure/controller/store tests remain platform-free.
+
+The room pickers share `components/ChatRoomDetails.tsx` and `toChatRoomPageHref`. In `chatConversationStore`,
+`selectChat` saves the earliest unread mention before acknowledgment. `hooks/useMentionedChatMessage.ts`
+loads earlier pages until it finds the message or reaches the start, then asks the app's list to scroll or
+reports a missing message. A failed page waits for retry.
+
+`components/FlashingCount.tsx` formats a live number with its label and feeds the platform display a key from
+`hooks/useFlashKey.ts`, also used by the inspection estimate. `lib/teamFields.ts` includes `toAddTopicOptions`
+for the Team leader's Add Topic menu.
 
 ## Shared Feed
 
@@ -729,6 +739,10 @@ host, title, and description, or a YouTube player over them, which a link Topic 
 `hooks/useTopicPostBodyImageUpload.ts` uploads the images that a pick or a paste names, one at a time, and inserts each
 by its stored url at the caret where the upload began, or inserts nothing and says why. A closed editor aborts its
 uploads on their way, and each picked or pasted image's blob url is let go once its upload ends.
+`lib/codeBlockColors.ts` shares the Topic Post readers’ language detection, highlight.js grammars, token ranges and
+Nightshift color lookup. The web editor uses its ranges and web chat uses its token lines.
+`lib/nativeTopicPostBody.ts` separates standalone code blocks from the native reader’s rich text and decodes their
+paragraphs into lines. `lib/nativeTopicPostBody.test.ts` checks the text, token colors and surrounding article.
 `lib/topicPostBodyHtml.ts` puts each image in a paragraph of its own for the readers and the editors, gives a reader's
 image with no alt text the Topic Post's title, and returns to an edited body the code block languages and image alt
 texts and places that the phone's editor drops. It also scales each image to a view's width for a view that draws an

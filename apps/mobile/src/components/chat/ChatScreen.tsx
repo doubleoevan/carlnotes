@@ -3,7 +3,7 @@ import { isAdminRole } from "@carlnotes/contracts/enums"
 import { toTeamPath } from "@carlnotes/contracts/seo"
 import { loadOlderChatRooms, reloadChatRooms } from "@carlnotes/core/hooks/useUpdateBadges"
 import { toChatKey, toPrivateChatPage } from "@carlnotes/core/lib/chatConversations"
-import { setChatId } from "@carlnotes/core/stores/chatConversationStore"
+import { selectChat } from "@carlnotes/core/stores/chatConversationStore"
 import { useHasChatRoomsLoadFailed } from "@carlnotes/core/stores/chatRoomStore"
 import { router } from "expo-router"
 import { View } from "react-native"
@@ -13,6 +13,7 @@ import { LoadFailedNotice } from "@/components/common/LoadFailedNotice"
 import { Text } from "@/components/primitives/text"
 import { useIsKeyboardVisible } from "@/hooks/useIsKeyboardVisible"
 import { ChatPanelWidget } from "./ChatPanelWidget"
+import { ChatRoomDetails } from "./ChatRoomDetails"
 import { ChatRoomPanel } from "./ChatRoomPanel"
 import { PrivateChatPanel } from "./PrivateChatPanel"
 import { type ChatPageState, type ChatScreenProps, useChatPage } from "./useChatPage"
@@ -89,13 +90,17 @@ function ChatScreenContent({ state: chatPageState }: { state: ChatPageState }) {
 					presentation="sheet"
 					numberOfLines={isKeyboardVisible ? 1 : undefined}
 					value={toChatKey(selectedChatId ?? null)}
-					options={chatChoices.map((choice) => ({
+					options={chatChoices.map(({ chatRoom, ...choice }) => ({
 						value: toChatKey(choice.id),
 						label: choice.label,
 						icon: choice.icon,
 						badge: choice.badge,
+						numberOfLines: choice.numberOfLines,
+						renderDetails: chatRoom
+							? (onClose) => <ChatRoomDetails chatRoom={chatRoom} onClose={onClose} />
+							: undefined,
 					}))}
-					onChange={(value) => setChatId(chatChoices.find((choice) => toChatKey(choice.id) === value)?.id ?? null)}
+					onChange={(chatKey) => selectChat(chatChoices.find((choice) => toChatKey(choice.id) === chatKey)?.id ?? null)}
 					onOpen={() => void reloadChatRooms()}
 					onEndReached={() => void loadOlderChatRooms()}
 				/>

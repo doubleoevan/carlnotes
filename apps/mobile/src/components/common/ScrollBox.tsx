@@ -62,7 +62,7 @@ export function ScrollBox({
 					contentContainerStyle={{
 						paddingVertical: shouldShowBorderOnOverflow ? 0 : 8,
 						paddingLeft: 8,
-						paddingRight: copyMarkdown && !actions ? 36 : 8,
+						paddingRight: copyMarkdown && !actions ? 64 : 8,
 					}}
 				>
 					{children}
@@ -71,7 +71,7 @@ export function ScrollBox({
 			{/* keep the web's orange overflow cue visible without intercepting touch or accessibility */}
 			<ScrollIndicator scrollOffset={scrollY} viewportSize={viewportHeight} contentSize={contentHeight} />
 			{actions ? (
-				<View className="flex-row justify-end gap-2 border-t border-border p-1.5">
+				<View className="flex-row justify-end gap-2 border-t border-border p-2">
 					{copyMarkdown ? <CopyMarkdownButton markdown={copyMarkdown} isInline /> : null}
 					{actions}
 				</View>

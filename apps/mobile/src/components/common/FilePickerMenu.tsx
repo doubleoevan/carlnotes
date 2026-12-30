@@ -6,7 +6,7 @@ import { getDocumentAsync } from "expo-document-picker"
 import { launchCameraAsync, launchImageLibraryAsync, requestCameraPermissionsAsync } from "expo-image-picker"
 import { Camera, FolderOpen, ImageIcon, type LucideIcon } from "lucide-react-native"
 import { type ComponentRef, type ReactNode, type RefObject, useRef, useState } from "react"
-import { Alert, Linking, type View } from "react-native"
+import { Alert, Linking, View } from "react-native"
 import { Button } from "@/components/primitives/button"
 import { Icon } from "@/components/primitives/icon"
 import { Text } from "@/components/primitives/text"
@@ -100,18 +100,21 @@ function FilePickerMenu({
 }) {
 	return (
 		<Sheet title="Add a file" triggerRef={triggerRef} onClose={onClose}>
-			{PICKER_CHOICES.map((choice) => (
-				<Button
-					key={choice.origin}
-					variant="ghost"
-					className="min-h-12 justify-start gap-3 px-2 py-3"
-					accessibilityLabel={choice.label}
-					onPress={() => onChoose(choice.origin)}
-				>
-					<Icon as={choice.icon} className="size-5 text-foreground" />
-					<Text className="text-base text-foreground">{choice.label}</Text>
-				</Button>
-			))}
+			<View className="gap-2">
+				{PICKER_CHOICES.map((choice) => (
+					<Button
+						key={choice.origin}
+						variant="ghost"
+						hasFullTouchTarget
+						className="justify-start gap-3 px-2 py-3"
+						accessibilityLabel={choice.label}
+						onPress={() => onChoose(choice.origin)}
+					>
+						<Icon as={choice.icon} className="size-5 text-foreground" />
+						<Text className="text-base text-foreground">{choice.label}</Text>
+					</Button>
+				))}
+			</View>
 		</Sheet>
 	)
 }

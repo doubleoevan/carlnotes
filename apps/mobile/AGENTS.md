@@ -71,7 +71,7 @@ and the package boundary check fails anything else, a type-only import of `@carl
   classes to the label through `TextClassContext`, and add only the mobile classes: a pressed state for each Button
   variant in place of the web's hover, `flex-row` in place of `inline-flex`, the web's height as a minimum that grows
   with the label, a label that wraps beside an icon, and the border color the web's base layer gives. The Button
-  draws each size at the web's height and reaches the 44-point touch target through a hit slop. `toButtonHeight`
+  uses the web height by default. `hasFullTouchTarget` reserves at least 48 units on both axes without hit slop. `toButtonHeight`
   returns a size's height in points from `buttonHeightsRem`, and `toTouchTargetHitSlop` returns the hit slop that
   grows any drawn height to 44 points on iOS or 48 dp on Android, for the Button and for a control drawn to match it. Uniwind
   reads `active:` on a `Pressable` but no `group-active:`, so the Button tracks its own press for its label's pressed
@@ -88,8 +88,8 @@ and the package boundary check fails anything else, a type-only import of `@carl
 - `src/components/<area>/` — the app's own components, one PascalCase file per component, at the web's path and file
   name where the web has the same component. `branding/ShareMugsIcon.tsx` draws the two mugs of a comment that a Podcast
   Episode read. `branding/CoffeeMug.tsx` is the web's steaming mug, drawn from `@carlnotes/nightshift/coffeeMug` with
-  the steam on React Native's `Animated` and its native driver. As on the web, the steam holds still below Nightshift's
-  `md` breakpoint and under reduced motion, and rises on a wider screen. `common/` holds the components shared across
+  the steam on React Native's `Animated` and its native driver. Only loading and waiting mugs steam below Nightshift's
+  `md` breakpoint. Reduced motion keeps every mug still. `common/` holds the components shared across
   areas: `cardElements.tsx` is `CARD_ELEMENTS`, the pressable card, topic image, text row, and heading the topic and
   podcast episode cards share, over core's `CardElements`, `ClassNameSvg.tsx` is an svg whose className sets the
   `currentColor` its paths draw in, and
@@ -211,7 +211,7 @@ Every mobile change holds to the bar the web's Storybook checks set:
   `maxFontSizeMultiplier`. The mug in a topic image box with no file is the exception: `primitives/topic-image.tsx`
   measures the box and draws `CoffeeMug` at the contract's share of its height with `isFontScaled={false}`.
 - Touch targets are at least 44 points on iOS and 48 dp on Android. A control drawn smaller, to match the web, reaches the platform minimum through its hit slop,
-  as the primitives' `Button` does.
+  as the primitives’ `Button` does. Adjacent message actions and list choices use full targets with `gap-2`.
 - Colors come from Nightshift through Uniwind utilities (`bg-primary`, `text-muted-foreground`), whose contrast test
   already holds text to WCAG AA. No literal color values.
 - Type goes through the roles in `src/typeRoleStyles.ts`, so a role reads the same on both platforms. A primitive's
@@ -351,6 +351,11 @@ sheet, and throws the line both show if the remove fails. `components/team/TeamH
 with the leader's avatar picker, and `components/activity/ActivitySections.tsx` adapts core's `ActivitySections` with
 the subscriptions and sent invites tables, which read later pages through core's `SortedTablePage`, and whose delete
 confirmations `components/table/TableConfirmAlert.tsx` opens as the system alert.
+The Team route and editor share the leader’s addable Topics and retry state through `hooks/useAddableTopics.ts`. `team/AddTopicButton.tsx` uses core's `toAddTopicOptions` for
+the direct New Topic action and the filtered sheet. On a first visit to an empty Team, the route offers Edit Team
+when the leader can attach an existing Topic and New Topic otherwise.
+`common/FlashingCount.tsx` adapts core's count. It shares the native `FlashingValue.tsx` highlight with the
+inspection estimate and skips animation under reduced motion.
 `components/common/ViewerCountLine.tsx` adapts core's Visitors line at the end of the profile, team, and Topic Post
 screens, with the links to the person's Topic Dashboard and Podcast Dashboard and the team's Team Dashboard, and its
 stories show a link Topic Post's line for its author and for a reader. `components/dashboard/DashboardScreen.tsx` is a
@@ -469,7 +474,7 @@ poster, or a header avatar, held for 300 milliseconds so a tap shows it, the cou
 the counterpart of the web's page button classes. `PLAIN_PAGE_BUTTON_CLASS` is the plain button at the row's left, the
 card's fill and border with a muted label and an icon that alone takes the highlight color, and
 `HIGHLIGHTED_PAGE_BUTTON_CLASS` the one highlighted button at its right and the button of a titled header row. Both go
-on the default `Button`, so the two draw at one size, 36 points tall with the hit slop to the touch target.
+on the default `Button`. The Team leader’s Add Member and Add Topic buttons both use full touch targets.
 `PAGE_BUTTON_ROW_CLASS` is the row, and each screen adds the margins that keep 16 points above it, from the search bar,
 and 16 points below it. `AVATAR_HEADER_BUTTON_ROW_CLASS` is that row with `PageScreen`'s margins, which the screen and
 its loading state share. `src/components/common/PageHeaderRow.tsx` holds the avatar header's row and
@@ -528,6 +533,9 @@ body shows once their width is measured, with each image no wider than it, and a
 and `TopicPostScreen.tsx`, the screen at `app/topics/[topicId]/posts/[topicPostId].tsx`, with the Topic Post's body in
 `TopicPostBody.tsx`, its actions menu's options in `topicPostPageActions.ts`, and the page's and its skeleton's elements
 in `topicPostPageElements.tsx`, the web's file of that name, with the takes card and Carl's no take line.
+`TopicPostBody` keeps rich text in `NoteReader`. It shares `common/CodeBlock.tsx` with `chat/ChatMarkdown.tsx`.
+The block draws standalone code in native monospace text with core's shared highlighter and Nightshift colors.
+Chat adds line numbers, Copy and Share. Fix Prompts keep the numbers and omit selection and block actions. The body and its skeleton share the card style in `src/sectionClasses.ts`.
 `ShareTopic.tsx`, `ShareTeam.tsx`, and a Dashboard screen's Share open the operating system's share sheet through
 `share/shareSheet.ts`, which shows an error if the sheet does not open. `TopicPostScreen.tsx` renders the shared
 `TopicPostPage`: a published Topic Post in `PageScreen` with its actions menu, whose Featured posts opens the author's
@@ -545,6 +553,10 @@ status, retry, report, and delete. `note/NoteLayout.tsx` exports `NoteBodyScroll
 the note and the Topic Post editor both lay out with, and `note/NoteEditorScreen.tsx` is the screen both are edited on:
 the header over the editor in the keyboard-safe space. A disabled page action with a reason stays pressable and says its
 reason in a dialog.
+
+The conversation picker in `chat/ChatScreen.tsx` offers room details in the sheet. `chat/ChatRoomDetails.tsx`
+adapts the shared link and member list. `ChatRoomPanel` uses `useMentionedChatMessage` and the quote jump in
+`ChatMessageList` to reach the first unread mention before reading forward.
 
 Topic Post Discussions and the Topic Post chat: `src/components/topicPost/TopicPostDiscussionCard.tsx` adapts the shared
 discussion card with the podcast play button and the session forms' text field. Its name is the button that opens and

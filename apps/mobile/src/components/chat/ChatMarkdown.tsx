@@ -8,6 +8,11 @@ import { type ComponentProps, useMemo } from "react"
 import { View } from "react-native"
 import { EnrichedMarkdownText } from "react-native-enriched-markdown"
 import { openExternalLink } from "@/components/common/AnchorLink"
+import { CodeBlock } from "@/components/common/CodeBlock"
+import { CopyMarkdownButton } from "@/components/common/CopyMarkdownButton"
+import { ShareMarkdownButton } from "@/components/common/ShareMarkdownButton"
+import { CODE_FONT_FAMILY } from "@/components/note/noteStyle"
+import { Text } from "@/components/primitives/text"
 import { useIsReduceMotionEnabled } from "@/hooks/useIsReduceMotionEnabled"
 import { useColorMode } from "@/theme"
 
@@ -21,10 +26,12 @@ export function ChatMarkdown({
 	markdown,
 	isStreaming = false,
 	isSelectable = true,
+	isCodeBlockBare = false,
 }: {
 	markdown: string
 	isStreaming?: boolean
 	isSelectable?: boolean
+	isCodeBlockBare?: boolean
 }) {
 	// parse safe content once per chunk and resolve colors once per theme
 	const colorMode = useColorMode()
@@ -48,6 +55,30 @@ export function ChatMarkdown({
 						onLinkPress={handleLink}
 						onLinkLongPress={handleLink}
 					/>
+				) : segment.kind === "code" ? (
+					<View
+						key={`code-${index}`}
+						className={isCodeBlockBare ? "my-2" : "my-1 overflow-hidden rounded-xl border border-border bg-card p-2"}
+					>
+						{!isCodeBlockBare && (
+							<View className="mb-1.5 flex-row items-center pl-1">
+								<Text
+									className="flex-1 text-xs text-muted-foreground"
+									style={{ fontFamily: CODE_FONT_FAMILY }}
+									numberOfLines={1}
+								>
+									{segment.label}
+								</Text>
+								<View className="flex-row gap-2 rounded-md border border-border">
+									<ShareMarkdownButton markdown={segment.code} isCode />
+									<CopyMarkdownButton markdown={segment.code} isCode />
+								</View>
+							</View>
+						)}
+						<View className="rounded-lg bg-background p-4">
+							<CodeBlock code={segment.code} language={segment.language} isSelectable={isSelectable} hasLineNumbers />
+						</View>
+					</View>
 				) : (
 					<View key={`table-${index}`} className="gap-2">
 						{segment.rows.map((row, rowIndex) => (

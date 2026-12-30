@@ -1,13 +1,14 @@
 import { View } from "react-native"
-import { Count } from "@/components/common/Count"
+import { FlashingCount } from "@/components/common/FlashingCount"
+import { COUNTS_LINE_CLASS } from "@/sectionClasses"
 
 /**
  * Presents a supplied listener count without owning a polling loop or inventing an unavailable value.
  */
 export function PodcastEpisodeCountsLine({ listenerCount }: { listenerCount?: number | null }) {
 	return (
-		<View className="mt-8 min-h-5 flex-row items-center justify-center">
-			{listenerCount != null && <Count label="Listeners" count={listenerCount} />}
+		<View className={COUNTS_LINE_CLASS}>
+			{listenerCount != null && <FlashingCount label="Listeners" count={listenerCount} />}
 		</View>
 	)
 }

@@ -52,7 +52,7 @@ export function loadEditorCodeBlockColors(): void {
 	}
 	hasEditorHighlighterLoadStarted = true
 	// the editor package is imported here too, so a reader that imports this module never loads it
-	void Promise.all([import("@/lib/codeBlockColors"), import("react-native-enriched-html")]).then(
+	void Promise.all([import("@carlnotes/core/lib/codeBlockColors"), import("react-native-enriched-html")]).then(
 		([{ toCodeBlockClassRanges }, { setCodeBlockHighlighter }]) => setCodeBlockHighlighter(toCodeBlockClassRanges),
 	)
 }

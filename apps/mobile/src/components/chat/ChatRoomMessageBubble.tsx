@@ -32,7 +32,8 @@ const CHAT_ROOM_MESSAGE_ELEMENTS: ChatRoomMessageElements = {
 	Quote: ({ message, onSelect }) => (
 		<Button
 			variant="ghost"
-			className="mb-0.5 h-auto max-w-[92%] flex-col items-start rounded-lg border-l-2 border-border bg-bubble/60 px-2.5 py-1"
+			hasFullTouchTarget
+			className="mb-2 h-auto max-w-[92%] flex-col items-start rounded-lg border-l-2 border-border bg-bubble/60 px-2.5 py-1"
 			accessibilityLabel={`Jump to ${message.authorUsername}'s message`}
 			onPress={() => onSelect(message.id)}
 		>
@@ -82,18 +83,15 @@ const CHAT_ROOM_MESSAGE_ELEMENTS: ChatRoomMessageElements = {
 		onReport,
 		now,
 	}) => (
-		<View className={cn("mt-1 flex-row flex-wrap items-center gap-2", isOwnChatMessage && "flex-row-reverse")}>
-			{/* the copy and play buttons sit tighter than the rest of the footer */}
-			<View className={cn("flex-row items-center gap-0.5", isOwnChatMessage && "flex-row-reverse")}>
-				<CopyButton text={chatMessage.content} />
-				{isModel && voiceChatPage && (
-					<SpeechPlaybackButton
-						spokenAnswerKey={toChatRoomSpokenAnswerKey(chatMessage.id)}
-						page={voiceChatPage}
-						text={chatMessage.content}
-					/>
-				)}
-			</View>
+		<View className={cn("mt-2 flex-row flex-wrap items-center gap-2", isOwnChatMessage && "flex-row-reverse")}>
+			<CopyButton text={chatMessage.content} />
+			{isModel && voiceChatPage && (
+				<SpeechPlaybackButton
+					spokenAnswerKey={toChatRoomSpokenAnswerKey(chatMessage.id)}
+					page={voiceChatPage}
+					text={chatMessage.content}
+				/>
+			)}
 			{canDelete && (
 				<ChatMessageAction
 					accessibilityLabel="Delete message"

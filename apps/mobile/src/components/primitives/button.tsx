@@ -76,13 +76,27 @@ export function toTouchTargetHitSlop(drawnHeight: number): number {
  * the label the screen reader reads.
  */
 export type ButtonProps = Omit<PressableProps, "accessibilityRole" | "role" | "hitSlop"> &
-	ButtonSharedProps & { accessibilityLabel: string; ref?: Ref<ComponentRef<typeof Pressable>> }
+	ButtonSharedProps & {
+		accessibilityLabel: string
+		ref?: Ref<ComponentRef<typeof Pressable>>
+		// Reserve the entire touch target in the layout when buttons sit next to one another.
+		hasFullTouchTarget?: boolean
+	}
 
 /**
  * A button in one of the contract's variants and sizes, with the button role and a required label. Pass asChild to
  * give its classes and press to the child instead.
  */
-export function Button({ className, variant, size, asChild = false, onPressIn, onPressOut, ...props }: ButtonProps) {
+export function Button({
+	className,
+	variant,
+	size,
+	asChild = false,
+	hasFullTouchTarget = false,
+	onPressIn,
+	onPressOut,
+	...props
+}: ButtonProps) {
 	// the variant and size with the contract's defaults, whether a finger is on the button, and the element that draws
 	// the button
 	const variantName = variant ?? buttonDefaults.variant
@@ -90,8 +104,8 @@ export function Button({ className, variant, size, asChild = false, onPressIn, o
 	const [isPressed, setIsPressed] = useState(false)
 	const Component = asChild ? Slot : Pressable
 
-	// the hit slop on every side that grows the size's drawn height to the touch target
-	const hitSlop = toTouchTargetHitSlop(toButtonHeight(sizeName))
+	// Keep taps inside full targets so adjacent actions never compete for a press.
+	const hitSlop = hasFullTouchTarget ? undefined : toTouchTargetHitSlop(toButtonHeight(sizeName))
 
 	// track the press for the label's pressed classes, beside the caller's own press handlers
 	const handlePressIn = (event: GestureResponderEvent): void => {
@@ -115,6 +129,7 @@ export function Button({ className, variant, size, asChild = false, onPressIn, o
 		MOBILE_BUTTON_VARIANT_CLASSES[variantName],
 		MOBILE_BUTTON_SIZE_CLASSES[sizeName],
 		className,
+		hasFullTouchTarget && "min-h-12 min-w-12",
 	)
 	return (
 		<TextClassContext.Provider value={textClassName}>

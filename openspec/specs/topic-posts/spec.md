@@ -73,7 +73,12 @@ approval step.
 A written Topic Post's body SHALL be rich text held to the Tasting Notes editor's tag set, plus the Topic Post's own
 body images with their places, a code block's language, and a block's left, center, or right alignment. Every save SHALL
 pass the body through the sanitizer on the server, so markup outside that set is dropped whether it was typed or
-pasted. A link Topic Post's body SHALL be its plain-text note, as the topic-post-links capability states. A Tasting
+pasted.
+
+#### Scenario: Keep other body formats separate
+
+- **WHEN** the content is a link Post or a Tasting Note
+- **THEN** A link Topic Post's body SHALL be its plain-text note, as the topic-post-links capability states. A Tasting
 Note's body SHALL keep the editor's tag set alone. The editor SHALL be the Tasting Notes editor without its comment
 thread.
 
@@ -157,8 +162,12 @@ exist. Only a public Topic's Topic Posts SHALL appear to anyone but a person who
 The Topic page and the mobile Topic screen SHALL show a collapsible section titled "Open Mic" right below the Topic's
 comment thread, holding the Topic's published Topic Posts as cards, newest first, six a page, under the count of all of
 them. The server SHALL page the section on the web: the server's HTML SHALL hold its first page of six, and its page
-buttons SHALL be links that show without JavaScript, so a reader without JavaScript still reaches every card. An author
-SHALL see their own drafts first, each marked Draft. A user who may publish SHALL see the button that starts a draft.
+buttons SHALL be links that show without JavaScript, so a reader without JavaScript still reaches every card.
+
+#### Scenario: Show author controls
+
+- **WHEN** a signed-in reader views the Topic Posts section
+- **THEN** An author SHALL see their own drafts first, each marked Draft. A user who may publish SHALL see the button that starts a draft.
 The button and the cards SHALL sit inside one card, as the comment thread's do, and the page buttons SHALL sit under
 that card, as the scan history's do. The section SHALL be absent for a reader who may not publish if it has no card.
 
@@ -192,7 +201,12 @@ that card, as the scan history's do. The section SHALL be absent for a reader wh
 
 A published Topic Post SHALL have a page at `/topics/<topicId>/<topicSlug>/posts/<topicPostId>/<postSlug>`, the slug
 being its title as url-safe words. The id alone SHALL resolve it, and a url with a missing or stale slug SHALL redirect
-to the current one. A written Topic Post's page SHALL show, in order, the top row, the image, the title, the author's
+to the current one.
+
+#### Scenario: Read a written or linked Post
+
+- **WHEN** a reader opens the nested Topic Post page
+- **THEN** A written Topic Post's page SHALL show, in order, the top row, the image, the title, the author's
 byline with the reactions, the details line with the date, the discussion card, Carl's Take, the body, and the comment
 thread. A link Topic Post's page SHALL show the order the topic-post-links capability states. It SHALL hold no chat of
 its own.
@@ -233,7 +247,12 @@ structured data with the headline, the author, the publish and edit times, and t
 
 Publishing SHALL draw a written Topic Post an image as a Topic's is drawn: a scene written from the Topic Post's fenced
 text, the house style, and the same sizes. A link Topic Post SHALL take its page's link preview image, or the drawn
-image without one, as the topic-post-links capability states. Until the image is stored, a card and the page SHALL show
+image without one, as the topic-post-links capability states.
+
+#### Scenario: Resolve the public image
+
+- **WHEN** the image is being generated or has already been stored
+- **THEN** Until the image is stored, a card and the page SHALL show
 the image's empty frame pulsing, still if the user asked for reduced motion. An image url SHALL be immutable and gated
 by the Topic's visibility.
 
@@ -273,7 +292,12 @@ SHALL be rejected at the limit. An admin SHALL have no limit.
 
 Whoever may regenerate a Topic Post's image SHALL be able to upload their own over it. The upload SHALL go through the
 upload path a Topic's and a Podcast Episode's image use, so it SHALL pass the same size, type, and image moderation
-checks and SHALL be stored at the same sizes. A rejected upload SHALL leave the image unchanged. An upload SHALL count
+checks and SHALL be stored at the same sizes. A rejected upload SHALL leave the image unchanged.
+
+#### Scenario: Apply the image limits
+
+- **WHEN** a reader uploads a replacement image
+- **THEN** An upload SHALL count
 toward no limit, and SHALL replace the generated image until someone regenerates. An upload whose image moderation could
 not run SHALL be saved as unchecked or published by its Topic's visibility, as a Topic's image upload is.
 
@@ -332,7 +356,12 @@ report as removed, as it does for a Topic's image.
 Publishing SHALL write a summary of the Topic Post of at most 900 characters, billed to the publisher, from a written
 Topic Post's text fenced as untrusted, or from a link Topic Post's page and note as the topic-post-links capability
 states. A published edit that changes the text, or a link Topic Post's link, SHALL write it again, once for the edits
-published within 30 seconds, at any time after the publish. The card's info popup SHALL show it, and SHALL say that
+published within 30 seconds, at any time after the publish.
+
+#### Scenario: Read the published summary
+
+- **WHEN** a reader opens the card details or the Post page
+- **THEN** The card's info popup SHALL show it, and SHALL say that
 there are no notes yet while there is none. The page shows it as Carl's Take.
 
 #### Scenario: Quick edits share one rewrite
@@ -553,8 +582,12 @@ id, and whether the actor owns the Topic. No event SHALL hold a title or any tex
 
 A published Topic Post's page SHALL show its date, its reading time, or a link Topic Post's article's reading time in
 its place, with the article's domain until Carl reads the article, the count of Comments and replies on its thread, on a
-details line directly under the row of its byline and reactions, on the web and in the mobile app. The count SHALL show
-only above zero, right after the reading time, and SHALL follow a Comment posted or deleted on the page. The Topic
+details line directly under the row of its byline and reactions, on the web and in the mobile app.
+
+#### Scenario: Refresh the comment count
+
+- **WHEN** the reader adds or deletes a Comment
+- **THEN** The count SHALL show only above zero, right after the reading time, and SHALL follow a Comment posted or deleted on the page. The Topic
 Post's card and info popup SHALL keep their own lines.
 
 #### Scenario: The details sit under the byline's row
@@ -608,7 +641,12 @@ include both counts in one optional field, so the popup makes no second request.
 A published Topic Post's title and body SHALL be editable by its author at any time after its publish, and a link
 Topic Post's link too. An edit SHALL save as an unpublished edit beside the published Topic Post: its author SHALL read
 the Topic Post with the edit, and every other reader SHALL read the published Topic Post until the author presses
-Publish. The publish of an edit SHALL keep the 300 word minimum of a written Topic Post, and a link Topic Post's link
+Publish.
+
+#### Scenario: Publish changes to a Post
+
+- **WHEN** an author publishes an edit
+- **THEN** The publish of an edit SHALL keep the 300 word minimum of a written Topic Post, and a link Topic Post's link
 and its note limit, SHALL classify the texts the edit adds and screen a changed link's page, and SHALL keep the edit
 unpublished if any of them fails. A read SHALL tell the client whether the caller wrote the Topic Post and whether they
 may edit it. An edit and its publish SHALL count toward no daily write limit, except an edit's publish that changes a
@@ -989,10 +1027,24 @@ such a block or a caret in one, and colored markup SHALL never reach a save.
 - **WHEN** a reader opens a post whose code blocks are all Plain text
 - **THEN** the highlighter is never loaded
 
-### Requirement: The mobile app keeps plain code blocks and their languages
+### Requirement: The mobile app colors code blocks and keeps their languages
 
-The mobile app SHALL show code blocks plain, as today. An edit in the mobile app SHALL keep each code block's language
-and each image's alt text, which the native editor does not hold.
+The iOS and Android Topic Post readers SHALL use the web reader’s language choices and Nightshift syntax colors in both themes. Code SHALL remain selectable and wrap within the card. The native editor SHALL keep each block’s language and each image’s alt text on save, without saving highlight markup.
+
+#### Scenario: A reader opens a post with Auto blocks
+
+- **WHEN** a post has untagged code and prose examples
+- **THEN** each block uses the same language and token colors as on web, and a weak guess leaves the text plain
+
+#### Scenario: A reader opens a named block
+
+- **WHEN** a TypeScript block contains indentation, a multiline comment, a blank line and escaped HTML
+- **THEN** the reader preserves the characters and line breaks, displays the HTML literally and colors the comment on both lines
+
+#### Scenario: A reader opens a plain post
+
+- **WHEN** a post has no code or only Plain text blocks
+- **THEN** the reader loads no highlighter and gives the code no syntax colors
 
 #### Scenario: A mobile edit keeps the language
 

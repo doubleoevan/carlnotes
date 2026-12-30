@@ -1,6 +1,4 @@
-import { authClient } from "@carlnotes/client/authClient"
 import { sendTeamAvatarBody } from "@carlnotes/client/teamClient"
-import { fetchAddableTopics } from "@carlnotes/client/topicClient"
 import { createTeamPayload } from "@carlnotes/contracts/payloads"
 import { toTeamPath } from "@carlnotes/contracts/seo"
 import { TeamFields } from "@carlnotes/core/components/TeamFields"
@@ -8,7 +6,6 @@ import { useTeamFields } from "@carlnotes/core/hooks/useTeamFields"
 import { createTeamForInviteLink, saveTeam } from "@carlnotes/core/lib/saveTeam"
 import type { PendingInvite, TopicOption } from "@carlnotes/core/lib/teamFields"
 import { sendPendingTeamInvites } from "@carlnotes/core/lib/teamInvites"
-import { useQuery } from "@tanstack/react-query"
 import { router } from "expo-router"
 import { ImagePlus } from "lucide-react-native"
 import { useRef, useState } from "react"
@@ -21,6 +18,7 @@ import { Button } from "@/components/primitives/button"
 import { Icon } from "@/components/primitives/icon"
 import { Text } from "@/components/primitives/text"
 import { EditTopicModal } from "@/components/topic/EditTopicModal"
+import { useAddableTopics } from "@/hooks/useAddableTopics"
 import { usePageMutation } from "@/hooks/usePageMutation"
 import { TEAM_FIELD_ELEMENTS } from "./TeamFields"
 import { type EditedTeamWithUncheckedAvatar, UncheckedTeamAvatar } from "./UncheckedTeamAvatar"
@@ -45,7 +43,6 @@ export function EditTeamModal({
 	onSaved?: (teamId: string) => void
 }) {
 	// keep a created identity through upload failures so retry cannot create another team
-	const { data: session } = authClient().useSession()
 	const fields = useTeamFields<FormData>({ team, currentTopics, initialTopicIds, initialInvites })
 	const createdTeamId = useRef<string | null>(null)
 	const createdTeamName = useRef<string | undefined>(undefined)
@@ -60,12 +57,11 @@ export function EditTeamModal({
 	})
 
 	// combine saved, available, and newly created topic choices
-	const topics = useQuery({
-		queryKey: ["addable-topics", session?.user.id, team?.teamId],
-		queryFn: () => fetchAddableTopics(team?.teamId),
-	})
+	const addableTopicsQuery = useAddableTopics(team?.teamId)
 	const topicOptions = [
-		...new Map([...currentTopics, ...(topics.data ?? []), ...createdTopics].map((topic) => [topic.id, topic])).values(),
+		...new Map(
+			[...currentTopics, ...(addableTopicsQuery.data ?? []), ...createdTopics].map((topic) => [topic.id, topic]),
+		).values(),
 	]
 	const editedTeamId = team?.teamId ?? createdTeamId.current
 	async function handleCreateForLink(): Promise<string | null> {
@@ -168,7 +164,7 @@ export function EditTeamModal({
 								values={fields.selectedTopicIds}
 								onUpdateValues={fields.setSelectedTopicIds}
 								placeholder="Select topics…"
-								emptyLabel={topics.isPending ? "Loading…" : "No topics found."}
+								emptyLabel={addableTopicsQuery.isPending ? "Loading…" : "No topics found."}
 								onNewOption={() => setIsNewTopicOpen(true)}
 							/>
 						}
@@ -182,9 +178,9 @@ export function EditTeamModal({
 							/>
 						}
 					/>
-					{(fields.nameRejection || mutation.error || topics.error) && (
+					{(fields.nameRejection || mutation.error || addableTopicsQuery.error) && (
 						<Text className="text-sm text-destructive">
-							{fields.nameRejection ?? mutation.error ?? topics.error?.message}
+							{fields.nameRejection ?? mutation.error ?? addableTopicsQuery.error?.message}
 						</Text>
 					)}
 					<View className="flex-row justify-end gap-2">
@@ -208,7 +204,7 @@ export function EditTeamModal({
 					onTopicSaved={(id, name) => {
 						setCreatedTopics((currentTopics) => [...currentTopics, { id, name }])
 						fields.setSelectedTopicIds([...fields.selectedTopicIds, id])
-						void topics.refetch()
+						void addableTopicsQuery.refetch()
 					}}
 				/>
 			)}

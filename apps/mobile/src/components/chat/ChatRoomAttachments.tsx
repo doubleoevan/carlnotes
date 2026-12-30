@@ -2,10 +2,10 @@ import { toChatRoomAttachmentUrl } from "@carlnotes/client/chatRoomClient"
 import type { ChatRoomMessageBubbleProps } from "@carlnotes/core/components/ChatRoomMessageBubble"
 import { toDeleteFileConfirmation } from "@carlnotes/core/lib/confirmationCopy"
 import { FileText, Film, ImageIcon, type LucideIcon, Paperclip, X } from "lucide-react-native"
-import { Pressable, View } from "react-native"
+import { View } from "react-native"
 import { showConfirmAlert } from "@/components/common/ConfirmDialog"
 import { useDownloadedFilePreview } from "@/components/common/useDownloadedFilePreview"
-import { Button, toTouchTargetHitSlop } from "@/components/primitives/button"
+import { Button } from "@/components/primitives/button"
 import { Icon } from "@/components/primitives/icon"
 import { Text } from "@/components/primitives/text"
 import { usePageMutation } from "@/hooks/usePageMutation"
@@ -40,14 +40,15 @@ export function ChatRoomAttachments({
 		return null
 	}
 	return (
-		<View className="mt-1 gap-0.5">
+		<View className="mt-2 gap-2">
 			{chatMessage.attachments.map((attachment) => (
-				<View key={attachment.id} className="flex-row items-center gap-1.5">
+				<View key={attachment.id} className="flex-row items-center gap-2">
 					<Icon as={ATTACHMENT_KIND_ICONS[attachment.kind]} className="size-3 text-muted-foreground" />
 					{/* the file download */}
 					<Button
 						variant="link"
-						className="h-auto min-h-11 max-w-56 justify-start px-0"
+						hasFullTouchTarget
+						className="shrink max-w-56 justify-start px-0"
 						accessibilityLabel={`Download ${attachment.name}`}
 						disabled={mutation.isPending}
 						onPress={() =>
@@ -64,11 +65,11 @@ export function ChatRoomAttachments({
 						</Text>
 					</Button>
 					{canDelete && (
-						<Pressable
-							accessibilityRole="button"
+						<Button
+							variant="ghost"
+							size="icon"
+							hasFullTouchTarget
 							accessibilityLabel={`Delete ${attachment.name}`}
-							hitSlop={toTouchTargetHitSlop(28)}
-							className="size-7 items-center justify-center"
 							onPress={() =>
 								showConfirmAlert({
 									...toDeleteFileConfirmation(attachment.name),
@@ -77,7 +78,7 @@ export function ChatRoomAttachments({
 							}
 						>
 							<Icon as={X} className="size-3 text-muted-foreground" />
-						</Pressable>
+						</Button>
 					)}
 				</View>
 			))}

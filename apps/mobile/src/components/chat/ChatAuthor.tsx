@@ -24,7 +24,7 @@ const CHAT_AUTHOR_ELEMENTS: ChatAuthorElements = {
 	Frame: ({ children, isOwn }) => <View className={cn("w-full min-w-0", isOwn && "items-end")}>{children}</View>,
 	Row: ({ children, isOwn, userId }) => {
 		// render the linked or plain author row
-		const className = cn("mb-1 flex-row items-center gap-2", isOwn && "flex-row-reverse")
+		const className = cn("mb-2 flex-row items-center gap-2", userId && "min-h-12 min-w-12", isOwn && "flex-row-reverse")
 		return userId ? (
 			<AnchorLink href={toProfilePath(userId)} accessibilityLabel="Open author's Café" className={className}>
 				{children}

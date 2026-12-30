@@ -3,9 +3,9 @@ import {
 	type PodcastEpisodeChapterTagProps,
 	PodcastEpisodeChapterTag as SharedPodcastEpisodeChapterTag,
 } from "@carlnotes/core/components/PodcastEpisodeChapterTag"
+import { cn } from "@carlnotes/nightshift/classNames"
 import { Mic } from "lucide-react-native"
 import { Pressable } from "react-native"
-import { toTouchTargetHitSlop } from "@/components/primitives/button"
 import { Icon } from "@/components/primitives/icon"
 import { Text } from "@/components/primitives/text"
 
@@ -23,8 +23,7 @@ const elements: PodcastEpisodeChapterTagElements = {
 			accessibilityRole="button"
 			accessibilityLabel={label}
 			onPress={onPress}
-			hitSlop={toTouchTargetHitSlop(44)}
-			className={`${className} flex-row active:opacity-75`}
+			className={cn(className, "mt-2 min-h-12 min-w-12 flex-row active:opacity-75 sm:min-h-12")}
 		>
 			{children}
 		</Pressable>

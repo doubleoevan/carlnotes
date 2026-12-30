@@ -31,8 +31,8 @@ import {
 } from "@carlnotes/contracts/topicPostDiscussions"
 import { topicPostResponse } from "@carlnotes/contracts/topicPosts"
 import { type ApiResponse, apiClient, fetchApi, readApiErrorMessage, readApiResponse } from "./apiClient"
-import { readTopicGate, type TopicGate } from "./topicClient"
 import type { UploadedTopicImage } from "./topicImageClient"
+import { readTopicGate, type TopicGate } from "./topicPageResult"
 
 /**
  * Loads a page of cards for the Topic’s ready Topic Videos.

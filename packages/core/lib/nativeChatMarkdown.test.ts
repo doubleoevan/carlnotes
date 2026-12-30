@@ -2,6 +2,26 @@ import { expect, test } from "bun:test"
 import { toNativeChatMarkdown } from "./nativeChatMarkdown"
 import { isSafeHref, NEW_TOPIC_CHAT_HREF, NEW_TOPIC_CHAT_WORDS } from "./safeChatMarkdown"
 
+test("chat fences retain the language label and literal code through streaming and completion", () => {
+	// Keep invitation words, link syntax and encoded HTML literal, even while the fence is open.
+	const code = `const title = "${NEW_TOPIC_CHAT_WORDS}"\n  // [text](url) &lt;html&gt;`
+	const unfinishedCodeBlock = `~~~TSX filename\n${code}`
+	const expectedSegments = [{ kind: "code" as const, label: "TSX", language: "typescript", code }]
+	expect(toNativeChatMarkdown(unfinishedCodeBlock, true)).toEqual(expectedSegments)
+	expect(toNativeChatMarkdown(`${unfinishedCodeBlock}\n~~~`)).toEqual(expectedSegments)
+})
+
+test("chat preserves prose around fences and leaves unknown and unnamed languages plain", () => {
+	// Keep the original label even when it has no grammar.
+	const markdown = "Intro\n\n```other\n1\n```\n\n```\n2\n```\n\nDone"
+	expect(toNativeChatMarkdown(markdown)).toEqual([
+		{ kind: "markdown", markdown: "Intro\n\n" },
+		{ kind: "code", label: "other", language: "plaintext", code: "1" },
+		{ kind: "code", label: "text", language: "plaintext", code: "2" },
+		{ kind: "markdown", markdown: "Done\n\n" },
+	])
+})
+
 test("native answers keep raw HTML literal and remove media and unsafe link actions", () => {
 	const segments = toNativeChatMarkdown(
 		"<script>alert(1)</script> ![picture](https://example.com/a.png) [bad](javascript:alert(1)) [data](data:text/html,hi)",

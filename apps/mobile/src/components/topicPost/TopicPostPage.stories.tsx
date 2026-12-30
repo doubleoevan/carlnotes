@@ -1,7 +1,11 @@
 // the mobile Topic Post page, with the web stories' names. the page grows with the system text size, which the
 // device's own setting sets to its largest
 import { TopicPostPage } from "@carlnotes/core/components/TopicPostPage"
-import { TOPIC_POST_DISCUSSION_STORY, TOPIC_POST_LINK_STORY } from "@carlnotes/core/lib/topicPostStories"
+import {
+	TOPIC_POST_CODE_STORY,
+	TOPIC_POST_DISCUSSION_STORY,
+	TOPIC_POST_LINK_STORY,
+} from "@carlnotes/core/lib/topicPostStories"
 import type { Meta, StoryObj } from "@storybook/react-native"
 import { ScrollView } from "react-native"
 import { TOPIC_POST_PAGE_ELEMENTS } from "./topicPostPageElements"
@@ -32,6 +36,9 @@ type Story = StoryObj<typeof meta>
 // a reader's page: the title, the byline then the reactions, the details line under them, the discussion, and the
 // body
 export const Default: Story = {}
+
+// show Auto, TypeScript and Plain text in one article
+export const CodeBlocks: Story = { args: { topicPost: TOPIC_POST_CODE_STORY } }
 
 // a link Topic Post's page: Posted by in the header with the date on the details line under the reactions, the
 // article's card, the discussion, then Carl's Take and the author's take

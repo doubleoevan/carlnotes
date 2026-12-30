@@ -6,7 +6,7 @@ import {
 import { fontFamilies } from "@carlnotes/nightshift/typography"
 import { View } from "react-native"
 import { AnchorLink } from "@/components/common/AnchorLink"
-import { Count } from "@/components/common/Count"
+import { FlashingCount } from "@/components/common/FlashingCount"
 import { Text } from "@/components/primitives/text"
 import { COUNTS_LINE_CLASS } from "@/sectionClasses"
 
@@ -14,7 +14,7 @@ import { COUNTS_LINE_CLASS } from "@/sectionClasses"
 // font like the count's label
 const VIEWER_COUNT_LINE_ELEMENTS: ViewerCountLineElements = {
 	Line: ({ children }) => <View className={COUNTS_LINE_CLASS}>{children}</View>,
-	Count,
+	Count: FlashingCount,
 	DashboardLink: ({ label, path }) => (
 		<AnchorLink href={path} accessibilityLabel={label}>
 			<Text style={{ fontFamily: fontFamilies.display.name }} className="text-sm text-link">

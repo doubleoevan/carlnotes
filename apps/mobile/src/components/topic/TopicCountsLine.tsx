@@ -6,7 +6,7 @@ import { toSavedTopicCounts } from "@carlnotes/core/lib/pageReads"
 import { usePathname } from "expo-router"
 import { useCallback } from "react"
 import { View } from "react-native"
-import { Count } from "@/components/common/Count"
+import { FlashingCount } from "@/components/common/FlashingCount"
 import { COUNTS_LINE_CLASS } from "@/sectionClasses"
 
 /**
@@ -27,8 +27,8 @@ export function TopicCountsLine({ topic }: { topic: TopicResponse }) {
 		<View className={COUNTS_LINE_CLASS}>
 			{counts ? (
 				<>
-					<Count label={VIEWER_COUNT_LABEL} count={counts.viewerCount} />
-					<Count label="Followers" count={counts.subscriberCount} />
+					<FlashingCount label={VIEWER_COUNT_LABEL} count={counts.viewerCount} />
+					<FlashingCount label="Followers" count={counts.subscriberCount} />
 				</>
 			) : null}
 		</View>

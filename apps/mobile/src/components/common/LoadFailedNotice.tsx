@@ -15,7 +15,13 @@ export function LoadFailedNotice({ message, retryLabel, onRetry, className }: Lo
 	return (
 		<View className={cn("gap-3", className)} accessibilityLiveRegion="polite">
 			<Text className="text-muted-foreground">{message}</Text>
-			<Button variant="outline" accessibilityLabel={retryLabel} onPress={onRetry} className="self-start">
+			<Button
+				variant="outline"
+				hasFullTouchTarget
+				accessibilityLabel={retryLabel}
+				onPress={onRetry}
+				className="self-start"
+			>
 				<Text>Try again</Text>
 			</Button>
 		</View>

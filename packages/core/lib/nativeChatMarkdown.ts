@@ -1,9 +1,11 @@
+import { PLAIN_TEXT_LANGUAGE, toCodeBlockLanguage } from "@carlnotes/contracts/codeBlockLanguages"
 import { parser, RuleType } from "markdown-to-jsx/markdown"
 import { isSafeHref, NEW_TOPIC_CHAT_HREF, toNewTopicChatLinkedMarkdown } from "./safeChatMarkdown"
 
 type ChatNode = ReturnType<typeof parser>[number]
 export type ChatMarkdownSegment =
 	| { kind: "markdown"; markdown: string }
+	| { kind: "code"; code: string; language: string; label: string }
 	| { kind: "table"; rows: { label: string; value: string }[][] }
 
 /**
@@ -12,47 +14,69 @@ export type ChatMarkdownSegment =
  */
 export function toNativeChatMarkdown(markdown: string, isStreaming = false): ChatMarkdownSegment[] {
 	// parse links once, including references, while retaining HTML as literal text
-	const nodes = parser(toNewTopicChatLinkedMarkdown(markdown), {
+	const markdownNodes = parser(markdown, {
 		disableParsingRawHTML: true,
 		forceBlock: true,
 		sanitizer: (url) => url,
 	})
-	const segments: ChatMarkdownSegment[] = []
-	const firstFootnoteNode = nodes.find((node) => node.type === RuleType.footnote)
-	for (const [index, node] of nodes.entries()) {
-		if (node.type === RuleType.table) {
-			// a trailing row becomes a record only after its closing delimiter or newline arrives
-			const hasIncompleteTail =
-				isStreaming && index === nodes.length - 1 && !isCompleteTableTail(markdown, node.header.length)
-			const rows = hasIncompleteTail ? node.cells.slice(0, -1) : node.cells
-			segments.push({
-				kind: "table",
-				rows: rows.map((row) =>
-					node.header.map((header, column) => ({
-						label: serializeNodes(header).trim(),
-						value: serializeNodes(row[column] ?? []).trim(),
-					})),
-				),
-			})
+	// Locate the unfinished block and the first footnote.
+	const markdownSegments: ChatMarkdownSegment[] = []
+	const streamingNodeIndex = isStreaming ? markdownNodes.length - 1 : -1
+	const firstFootnoteNode = markdownNodes.find((markdownNode) => markdownNode.type === RuleType.footnote)
+	for (const [nodeIndex, markdownNode] of markdownNodes.entries()) {
+		// Preserve literal source and distinguish an unnamed fence from a Topic Post's automatic detection.
+		if (markdownNode.type === RuleType.codeBlock) {
+			const languageLabel = markdownNode.lang ?? "text"
+			const codeLanguage = toCodeBlockLanguage(languageLabel) ?? PLAIN_TEXT_LANGUAGE
+			markdownSegments.push({ kind: "code", code: markdownNode.text, language: codeLanguage, label: languageLabel })
 			continue
 		}
-		// emit the shared footnote collection only once
-		if (node.type === RuleType.footnote && node !== firstFootnoteNode) {
+		// Convert top-level tables to cards in reading order.
+		if (markdownNode.type === RuleType.table) {
+			markdownSegments.push(toTableSegment(markdownNode, nodeIndex === streamingNodeIndex ? markdown : null))
 			continue
 		}
-		// serialize the node, or every footnote at the first one
-		const serializedMarkdown = node.type === RuleType.footnote ? serializeFootnotes(nodes) : serializeNode(node)
-		// extend the previous markdown segment, or start one
-		const previousSegment = segments.at(-1)
-		if (previousSegment?.kind === "markdown") {
-			previousSegment.markdown += serializedMarkdown
-		} else {
-			segments.push({ kind: "markdown", markdown: serializedMarkdown })
+		// Emit the shared footnote collection only at its first reference.
+		if (markdownNode.type !== RuleType.footnote) {
+			appendMarkdown(markdownSegments, serializeNode(markdownNode))
+		} else if (markdownNode === firstFootnoteNode) {
+			appendMarkdown(markdownSegments, serializeFootnotes(markdownNodes))
 		}
 	}
 
-	// the segments in their order
-	return segments
+	return markdownSegments
+}
+
+// Group adjacent blocks so the native parser can preserve lists and paragraph spacing.
+function appendMarkdown(markdownSegments: ChatMarkdownSegment[], markdown: string): void {
+	// Continue the previous segment only when it is also prose.
+	const previousSegment = markdownSegments.at(-1)
+	if (previousSegment?.kind === "markdown") {
+		previousSegment.markdown += markdown
+	} else {
+		markdownSegments.push({ kind: "markdown", markdown })
+	}
+}
+
+// Wait for the last row's closing delimiter or newline while the table is still streaming.
+function toTableSegment(
+	tableNode: Extract<ChatNode, { type: typeof RuleType.table }>,
+	streamingMarkdown: string | null,
+): ChatMarkdownSegment {
+	// Preserve the order and labels of complete fields.
+	const hasIncompleteLastRow =
+		streamingMarkdown !== null && !isCompleteTableTail(streamingMarkdown, tableNode.header.length)
+	const completeRows = hasIncompleteLastRow ? tableNode.cells.slice(0, -1) : tableNode.cells
+	// Label each value with its column header.
+	return {
+		kind: "table",
+		rows: completeRows.map((row) =>
+			tableNode.header.map((columnHeader, columnIndex) => ({
+				label: serializeNodes(columnHeader).trim(),
+				value: serializeNodes(row[columnIndex] ?? []).trim(),
+			})),
+		),
+	}
 }
 
 // wait for a complete final table row
@@ -118,7 +142,7 @@ function serializeNode(node: ChatNode): string {
 	switch (node.type) {
 		// plain text
 		case RuleType.text:
-			return escapeText(node.text)
+			return toNewTopicChatLinkedMarkdown(escapeText(node.text))
 		case RuleType.frontmatter:
 			return `${escapeText(node.text)}\n\n`
 		case RuleType.footnoteReference:

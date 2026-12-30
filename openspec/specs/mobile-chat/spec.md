@@ -390,7 +390,12 @@ open that page's chat room while a mention waits, else the page.
 
 The app SHALL badge its icon with the sum the web's tab title shows, the unread chat mentions, note changes, and topic
 invitations the badge poll last read. The badge SHALL clear for a visitor and on sign-out. The app SHALL NOT ask for a
-permission to badge the icon. On iOS the badge permission SHALL be requested with the notification permission, and
+permission to badge the icon.
+
+#### Scenario: Update the badge outside the app
+
+- **WHEN** the system handles an app badge or a background notification
+- **THEN** On iOS the badge permission SHALL be requested with the notification permission, and
 until it is granted the icon SHALL stay bare. While the app is closed, each push SHALL set the count the server read
 for the recipient when it sent, so the count changes when a push arrives as well as while the app is open.
 
@@ -590,7 +595,11 @@ Every mobile New topic action SHALL open the web's choice between "Do it myself"
 edit sheet, whose New topic row opens the form as on the web. The choice SHALL also show the web's third choice,
 "Inspection", only to a user who passes `inspection:create`, and that choice SHALL open the new inspection
 dialog, which the app draws as a sheet. A user who does not pass `inspection:create` SHALL see the two choices alone.
-The form choice SHALL open the existing form, with a Team preset where the web presets one. "Build with Carl" SHALL
+
+#### Scenario: Open the selected editor
+
+- **WHEN** the reader chooses how to create or edit a Topic
+- **THEN** The form choice SHALL open the existing form, with a Team preset where the web presets one. "Build with Carl" SHALL
 open the new-topic chat with that Team on the draft. "Inspection" SHALL open the new inspection dialog with
 that Team preset, as the other two choices do. Edit topic SHALL offer "Do it myself" and "Edit with Carl" to a person
 who may edit the Topic, unless the Topic is an inspection Topic. An inspection Topic has no private chat panel, so its
@@ -737,3 +746,24 @@ change SHALL add no native dependency, so it ships to phones as an EAS Update.
 
 - **WHEN** this change is released to phones
 - **THEN** its native dependencies match the installed build, and it ships as an EAS Update
+
+### Requirement: Room choices expose details and open the earliest unread mention
+
+Each room choice SHALL offer the web's page link, Team name, visible members and remaining counts without switching
+chats. Private choices SHALL have no room details. Selecting a room with unread mentions SHALL seek its earliest
+unread mention, including in older messages, and report an unavailable target once history runs out.
+
+#### Scenario: A Topic room in a large Team
+
+- **WHEN** a member expands the room details in the conversation picker
+- **THEN** the Topic link, Team name, member list and additional count appear without changing the selection
+
+#### Scenario: Unread mentions span pages
+
+- **WHEN** the reader selects a room whose earliest unread mention is in earlier messages
+- **THEN** the app loads earlier messages and scrolls to that mention
+
+#### Scenario: The mentioned message is gone
+
+- **WHEN** the room's history ends without the requested message
+- **THEN** the app explains that the message is no longer in this room

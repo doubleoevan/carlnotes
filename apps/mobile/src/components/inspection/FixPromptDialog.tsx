@@ -13,6 +13,7 @@ import {
 	type FixPromptExportDialogState,
 	toFixPromptExportFileName,
 } from "@carlnotes/core/lib/fixPromptDialog"
+import { cn } from "@carlnotes/nightshift/classNames"
 import { type ComponentProps, type ComponentRef, type ReactNode, type RefObject, useMemo } from "react"
 import { Pressable, View } from "react-native"
 import { copyText } from "@/clipboard"
@@ -20,7 +21,7 @@ import { ChatMarkdown } from "@/components/chat/ChatMarkdown"
 import { ScrollBox } from "@/components/common/ScrollBox"
 import { Sheet } from "@/components/common/Sheet"
 import { CardTopRow, MOBILE_CARD_SELECT } from "@/components/dashboard/dashboardElements"
-import { Button, toTouchTargetHitSlop } from "@/components/primitives/button"
+import { Button } from "@/components/primitives/button"
 import { Text } from "@/components/primitives/text"
 import { shareText } from "@/components/share/shareSheet"
 import { DataTable } from "@/components/table/DataTable"
@@ -171,7 +172,7 @@ export const FIX_PROMPT_DIALOG_ELEMENTS: FixPromptDialogElements = {
 		<View
 			accessibilityRole="tablist"
 			accessibilityLabel={label}
-			className="flex-row flex-wrap gap-1 border-b border-border"
+			className="flex-row flex-wrap gap-2 border-b border-border"
 		>
 			{children}
 		</View>
@@ -182,8 +183,7 @@ export const FIX_PROMPT_DIALOG_ELEMENTS: FixPromptDialogElements = {
 			accessibilityLabel={label}
 			accessibilityState={{ selected: isSelected }}
 			onPress={onSelect}
-			hitSlop={toTouchTargetHitSlop(44)}
-			className={`${className} justify-center`}
+			className={cn(className, "min-h-12 min-w-12 justify-center")}
 		>
 			<Text className={isSelected ? "text-sm font-bold" : "text-sm font-semibold text-muted-foreground"}>{label}</Text>
 		</Pressable>
@@ -193,6 +193,7 @@ export const FIX_PROMPT_DIALOG_ELEMENTS: FixPromptDialogElements = {
 			variant={isPlain ? "outline" : "default"}
 			accessibilityLabel={label}
 			onPress={onPress}
+			hasFullTouchTarget
 			className="self-start"
 		>
 			<Text>{label}</Text>
@@ -206,7 +207,7 @@ export const FIX_PROMPT_DIALOG_ELEMENTS: FixPromptDialogElements = {
 	// the text does not select, so Copy takes the markdown itself
 	FixPromptText: ({ text }) => (
 		<ScrollBox scrollToTopOn={text}>
-			<ChatMarkdown markdown={text} isSelectable={false} />
+			<ChatMarkdown markdown={text} isSelectable={false} isCodeBlockBare />
 		</ScrollBox>
 	),
 	ModelSection: TopicInfoSection,

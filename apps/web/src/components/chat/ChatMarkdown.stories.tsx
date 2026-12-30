@@ -1,4 +1,4 @@
-import { CHAT_STORY_MARKDOWN } from "@carlnotes/core/lib/chatStoryFixtures"
+import { CHAT_STORY_CODE, CHAT_STORY_MARKDOWN } from "@carlnotes/core/lib/chatStoryFixtures"
 import { NEW_TOPIC_CHAT_WORDS } from "@carlnotes/core/lib/safeChatMarkdown"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
 import { useEffect, useState } from "react"
@@ -22,6 +22,8 @@ export default meta
 type Story = StoryObj<typeof meta>
 // finished, streaming, and unsafe-content states
 export const TableAndLinks: Story = {}
+export const CodeBlocks: Story = { args: { markdown: CHAT_STORY_CODE } }
+export const FixSketch: Story = { args: { markdown: CHAT_STORY_CODE, isCodeBlockBare: true } }
 // the story reveals its text over several seconds, so it takes no screenshot. TableAndLinks shows the same markdown
 // complete
 export const Streaming: Story = { tags: ["no-screenshot"], render: () => <StreamingAnswer /> }

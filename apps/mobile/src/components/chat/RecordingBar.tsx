@@ -14,7 +14,13 @@ export function RecordingBar({ voiceRecording }: { voiceRecording: VoiceRecordin
 	const meterPercent = Math.round(voiceRecording.level * 100)
 	return (
 		<View className="flex-1 flex-row items-center gap-2">
-			<Button variant="ghost" size="icon" accessibilityLabel="Cancel" onPress={voiceRecording.cancel}>
+			<Button
+				variant="ghost"
+				size="icon"
+				hasFullTouchTarget
+				accessibilityLabel="Cancel"
+				onPress={voiceRecording.cancel}
+			>
 				<Icon as={X} className="size-4 text-muted-foreground" />
 			</Button>
 			{/* the level meter fills with the microphone's level. the timer is the bar's word for a screen reader */}
@@ -29,7 +35,7 @@ export function RecordingBar({ voiceRecording }: { voiceRecording: VoiceRecordin
 			<Text className="min-w-10 shrink-0 text-right text-sm tabular-nums text-muted-foreground">
 				{toClockLabel(voiceRecording.secondsElapsed)}
 			</Text>
-			<Button size="icon" accessibilityLabel="Send" onPress={voiceRecording.send}>
+			<Button size="icon" hasFullTouchTarget accessibilityLabel="Send" onPress={voiceRecording.send}>
 				<Icon as={ArrowUp} className="size-4" />
 			</Button>
 		</View>

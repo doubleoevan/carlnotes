@@ -9,6 +9,7 @@ import { useChatRoomListBubbleProps } from "@carlnotes/core/components/ChatRoomM
 import { type ChatRoomState, useChatRoom } from "@carlnotes/core/hooks/useChatRoom"
 import { useChatRoomMembers } from "@carlnotes/core/hooks/useChatRoomMembers"
 import { useEditableTopicDraft } from "@carlnotes/core/hooks/useEditableTopicDraft"
+import { useMentionedChatMessage } from "@carlnotes/core/hooks/useMentionedChatMessage"
 import { type ChatRoomReply, useRoomReply } from "@carlnotes/core/hooks/useRoomReply"
 import { toEmptyChatRoomCopy, toReportedChatMessageLabel } from "@carlnotes/core/lib/chatCopy"
 import { CHAT_ROOM_REJECTION_COPY } from "@carlnotes/core/lib/chatRejectionCopy"
@@ -154,6 +155,12 @@ export function ChatRoomContent({
 	// keep virtual list and clock state local to the rendered room
 	const listRef = useRef<FlatList<ChatRoomMessage>>(null)
 	const [scrollTarget, setScrollTarget] = useState<{ key: string }>()
+	const missingMentionNotice = useMentionedChatMessage({
+		chatRoom,
+		teamId,
+		topicId,
+		onChatMessageFound: (chatMessageId) => setScrollTarget({ key: String(chatMessageId) }),
+	})
 	// the chat message whose report sheet is open, which can block its author
 	const [reportedChatMessage, setReportedChatMessage] = useState<ChatRoomMessage | null>(null)
 	// each chat bubble's quote, ownership, delete right, and the one clock every time label reads, as the web's list
@@ -196,6 +203,11 @@ export function ChatRoomContent({
 					retryLabel="Retry refreshing room"
 					onRetry={() => void chatRoom.reloadChatMessages()}
 				/>
+			)}
+			{missingMentionNotice && (
+				<Text accessibilityLiveRegion="polite" className="px-3 pb-1 text-center text-xs text-muted-foreground">
+					{missingMentionNotice}
+				</Text>
 			)}
 			{/* messages */}
 			<ChatMessageList

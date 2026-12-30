@@ -1,7 +1,7 @@
 # design-system Specification
 
 ## Purpose
-TBD - created by archiving change start-the-nightshift-design-system. Update Purpose after archive.
+Keep the web, mobile app, emails and component browser consistent through shared Nightshift tokens and component contracts.
 
 ## Requirements
 
@@ -10,12 +10,22 @@ TBD - created by archiving change start-the-nightshift-design-system. Update Pur
 `@carlnotes/nightshift` SHALL hold every CarlNotes design token in TypeScript: the Latte palette, the Dark roast
 palette, the radius scale, the font families, the elevation, and the semantic names the web app's theme maps for shadcn
 and for the app's own extras. A palette SHALL be keyed by mode, light and dark, and never by a CSS selector, so each
-output writes its own selector. `packages/nightshift/tokens.css` and the Uniwind theme `packages/nightshift/uniwind.css`
+output writes its own selector.
+
+#### Scenario: Generate the themes
+
+- **WHEN** the design tokens change
+- **THEN** `packages/nightshift/tokens.css` and the Uniwind theme `packages/nightshift/uniwind.css`
 SHALL be written from that source by a script under `scripts/` and committed, and a test SHALL fail preflight if a
 committed file differs from what the source writes. Both written files SHALL define the elevation as the `shadow-raised`
 utility, which replaces the web's `shadow-lift`, and `apps/web/src/globals.css` SHALL not define it again. The web app's
 computed custom properties and the computed shadow of a raised element SHALL be the same in light and dark before and
-after the source moves into TypeScript. The web app SHALL import `@carlnotes/nightshift/tokens.css`,
+after the source moves into TypeScript.
+
+#### Scenario: Use the theme in web components
+
+- **WHEN** the web app consumes a Nightshift component
+- **THEN** The web app SHALL import `@carlnotes/nightshift/tokens.css`,
 `@carlnotes/nightshift/classNames`, the class merge, `@carlnotes/nightshift/coffeeMug`,
 `@carlnotes/nightshift/oauthProviderIcons`, and the component contracts from any file as far as the package boundary
 check goes. The component parity check SHALL hold a contract to its implementation at
@@ -67,7 +77,12 @@ Every color token the web app sets text in SHALL read at 4.5:1 or more against e
 and in dark: the foreground, muted, link, destructive, and badge text on the page, a card, a popover, a subtable, the
 muted fill, a hovered row, and a chat bubble, each foreground token on its own fill, secondary text on a card and a
 popover, and the hero text on the hero band. A test in `packages/nightshift` SHALL check every pair from the TypeScript
-source. A link inside a sentence SHALL show a cue besides its color at rest, since no link color reads at 4.5:1 on the
+source.
+
+#### Scenario: Links in running text
+
+- **WHEN** a link appears inside a sentence
+- **THEN** A link inside a sentence SHALL show a cue besides its color at rest, since no link color reads at 4.5:1 on the
 page and at 3:1 against the text around it, and a link that stands alone SHALL keep its underline for hover.
 
 #### Scenario: A muted token under the ratio fails the test
@@ -98,7 +113,12 @@ changes no page.
 named token or type role, with no hex literal and no pixel font size written in a template. The api's unsubscribe page,
 its blog pages, the share image, and the podcast cover SHALL take their colors from the same source. The web app's
 theme-color values and `site.webmanifest`'s colors SHALL equal the hero tokens, which a test checks, so the browser
-bundle includes no palette. The design SHALL list every email color and size with its value before and after, and every
+bundle includes no palette.
+
+#### Scenario: Check email rendering
+
+- **WHEN** an email color or size changes
+- **THEN** The design SHALL list every email color and size with its value before and after, and every
 email SHALL be rendered before and after the change.
 
 #### Scenario: A literal color in a template fails the test
@@ -127,13 +147,23 @@ if a committed file differs from what the source writes.
 ### Requirement: The component browser shows the whole vocabulary
 
 `apps/web` SHALL hold a Storybook on its TanStack React framework, a development dependency started by the root
-`dev:storybook` script and built by `build:storybook`. It SHALL have a Tokens page with every color in both palettes and
+`dev:storybook` script and built by `build:storybook`.
+
+#### Scenario: Browse tokens and patterns
+
+- **WHEN** a developer opens the component browser
+- **THEN** It SHALL have a Tokens page with every color in both palettes and
 the radius scale, and a Typography page with both font families and every type role, each read from the TypeScript
 source, and an Inventory page listing every common component pattern, which SHALL mark each pattern that has a
 component contract with its web and mobile implementations. Every component in `apps/web/src/components/primitives`,
 `components/common`, `components/table`, and `components/layout` SHALL have a story with controls for its variants and
 props, and a test SHALL fail if one has none. A pattern built only from `apps/web/src/lib/styleClasses.ts` classes SHALL
-have a story composed from those classes as the app uses them. Every story SHALL load `globals.css` and have a light and
+have a story composed from those classes as the app uses them.
+
+#### Scenario: Run stories on both platforms
+
+- **WHEN** a story loads on web or mobile
+- **THEN** Every story SHALL load `globals.css` and have a light and
 dark toggle. A story that needs a session or data SHALL get it from a decorator or a fixture, never from a change to the
 component, and no story SHALL call the api or hold real user data. The accessibility addon SHALL check every story at
 error level, and a finding SHALL be fixed in the component or listed in the design with the behavior a fix would
@@ -205,7 +235,12 @@ The written Uniwind theme SHALL define every color name the web theme maps — t
 CarlNotes extras — as a `--color-<name>` variable with each mode's resolved value, light and dark each in its own
 `@variant` block under `:root` in `@layer theme`, so a utility like `bg-primary`, `text-muted-foreground`, or
 `border-separator` names the same token on both platforms. Every variable SHALL be defined in both modes, since Uniwind
-warns on a missing one. Every written color value SHALL be a form React Native reads, a hex or an rgba color, and the
+warns on a missing one.
+
+#### Scenario: Generate native color and radius utilities
+
+- **WHEN** the native theme is written
+- **THEN** Every written color value SHALL be a form React Native reads, a hex or an rgba color, and the
 token writer SHALL throw on any other form. The theme SHALL hold the radius scale as resolved pixel values in a
 `@theme` block, since the per-theme blocks hold colors only. The theme SHALL be exported from the package's
 `package.json` beside `tokens.css`.
@@ -231,7 +266,12 @@ token writer SHALL throw on any other form. The theme SHALL hold the radius scal
 `@carlnotes/nightshift` SHALL hold the coffee mug in the CarlNotes logo in `coffeeMug.ts`: its view box, the cup and
 handle paths, the strokes, the steam wisps, and the steam's motion. It SHALL hold the `md` breakpoint below which the
 steam holds still in `breakpoints.ts`, the Google logo's colored paths and the Apple logo's path in
-`oauthProviderIcons.ts`, and the CarlNotes name's type as the `logo` type role. The web app's and the mobile app's mug
+`oauthProviderIcons.ts`, and the CarlNotes name's type as the `logo` type role.
+
+#### Scenario: Render a shared drawing
+
+- **WHEN** either client renders a shared icon or the mug
+- **THEN** The web app's and the mobile app's mug
 and sign-in providers' icons SHALL draw from them, and a test SHALL fail if the web's steam keyframes or its phone and
 reduced-motion still rules in `animations.css` differ from the shared motion.
 
@@ -300,7 +340,12 @@ count SHALL hide on a narrow screen under a title too long to leave it room.
 On the web, an open section of cards whose cards do not fill one row of its grid SHALL show its count right after its
 title instead of at the far right: with one card where the grid has two columns or more, and with two cards where it
 has three. A closed section, a section whose cards fill the row, and every section on a phone's single column, SHALL
-keep the count at the far right. The rule SHALL hold for every web card row, the topic page's Coffee Break Cinema
+keep the count at the far right.
+
+#### Scenario: Apply the count rule across card rows
+
+- **WHEN** the web renders a card row such as Coffee Break Cinema
+- **THEN** The rule SHALL hold for every web card row, the topic page's Coffee Break Cinema
 included, and SHALL come from the one Nightshift module that also holds the card grid's columns.
 
 #### Scenario: One film on a wide screen
@@ -538,3 +583,34 @@ whose height depends on data that the loading state cannot know SHALL take its m
 - **WHEN** a team's page loads
 - **THEN** its loading state shows a section of cards for the topics, the films, the podcast episodes, and the Topic
   Posts, in the loaded page's order, over a section for the members' table, the topics' table, and the notes
+
+### Requirement: The loading mug steams on phones
+
+The loading mug and Carl's waiting mug SHALL allow the Nightshift steam animation even at phone widths.
+Reduced motion SHALL keep the steam still in every use.
+
+#### Scenario: Loading on a phone
+
+- **WHEN** a person without reduced motion waits for a reply on a phone
+- **THEN** the waiting mug steams and the header mug stays still
+
+### Requirement: Mobile actions have separate touch targets
+
+Chat message actions, code and note actions, room choices, Add Topic and mention suggestions SHALL provide
+at least 44 by 44 points on iOS and 48 by 48 dp on Android. Adjacent targets SHALL have 8 units between
+them on both axes, with matching padding on opposite sides. Copy and Share SHALL keep taps inside their bounds.
+
+#### Scenario: A reader taps between actions
+
+- **WHEN** a reader taps the gap between neighboring actions, including wrapped actions
+- **THEN** neither action runs
+
+#### Scenario: A reader filters a long list
+
+- **WHEN** a reader opens Add Topic, types into the filter and scrolls with the keyboard open
+- **THEN** matching Topics remain reachable and the reader can dismiss the keyboard and close the sheet
+
+#### Scenario: A reader dismisses a sheet
+
+- **WHEN** a reader swipes down on the handle or uses Android Back after closing the keyboard
+- **THEN** the sheet closes and the previous screen stays open

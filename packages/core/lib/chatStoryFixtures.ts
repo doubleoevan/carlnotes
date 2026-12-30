@@ -24,6 +24,13 @@ export const CHAT_STORY_ARTICLE_PREVIEW: ChatLinkPreview = {
 	faviconPath: "/favicon-96x96.png",
 	youtubeVideoId: null,
 }
+// Exercise named, aliased, and unknown fences with the same text in both apps.
+export const CHAT_STORY_CODE = [
+	'```ts\nconst roast = "Medium"\n// Keep the dose in grams\nbrew(roast, 18)\n```',
+	"```python\nprint('Coffee is ready')\n```",
+	"```other\n<beans> & water\n```",
+].join("\n\n")
+
 export const CHAT_STORY_MARKDOWN = `Two useful changes, with the details kept together.
 
 | Approach | Why it helps |

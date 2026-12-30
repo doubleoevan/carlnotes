@@ -1,8 +1,8 @@
 import type { ChatAttachment } from "@carlnotes/contracts/payloads"
 import { toCharacterCountLabel } from "@carlnotes/core/lib/labels"
 import { FileText, Film, X } from "lucide-react-native"
-import { Image, Pressable, View } from "react-native"
-import { toTouchTargetHitSlop } from "@/components/primitives/button"
+import { Image, View } from "react-native"
+import { Button } from "@/components/primitives/button"
 import { Icon } from "@/components/primitives/icon"
 import { Text } from "@/components/primitives/text"
 
@@ -21,12 +21,12 @@ export function ChatAttachmentChips({
 		return null
 	}
 	return (
-		<View className="flex-row flex-wrap gap-1.5">
+		<View className="flex-row flex-wrap gap-2">
 			{attachments.map((attachment, index) => (
 				<View
 					// biome-ignore lint/suspicious/noArrayIndexKey: two pastes share a name, and chips are stateless rows a shift repaints identically
 					key={`${attachment.name}-${index}`}
-					className="max-w-full flex-row items-center gap-1.5 rounded-lg border border-border bg-muted py-1 pl-1.5"
+					className="max-w-full flex-row items-center gap-2 rounded-lg border border-border bg-muted px-2"
 				>
 					{/* the kind: a thumbnail for an image, an icon for the rest */}
 					{attachment.kind === "image" ? (
@@ -40,22 +40,22 @@ export function ChatAttachmentChips({
 						<Icon as={attachment.kind === "video" ? Film : FileText} className="size-3.5 text-muted-foreground" />
 					)}
 					{/* the name, and a pasted text's length */}
-					<Text className="max-w-32 text-xs text-foreground" numberOfLines={1}>
+					<Text className="max-w-32 shrink text-xs text-foreground" numberOfLines={1}>
 						{attachment.name}
 					</Text>
 					{attachment.kind === "text" && (
 						<Text className="text-xs text-muted-foreground">{toCharacterCountLabel(attachment.text)}</Text>
 					)}
 					{/* the remove control, sized to the touch target */}
-					<Pressable
-						accessibilityRole="button"
+					<Button
+						variant="ghost"
+						size="icon"
+						hasFullTouchTarget
 						accessibilityLabel={`Delete ${attachment.name}`}
-						hitSlop={toTouchTargetHitSlop(28)}
-						className="size-7 items-center justify-center"
 						onPress={() => onRemove(index)}
 					>
 						<Icon as={X} className="size-3 text-muted-foreground" />
-					</Pressable>
+					</Button>
 				</View>
 			))}
 		</View>

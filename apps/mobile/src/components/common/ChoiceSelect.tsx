@@ -1,6 +1,6 @@
 import type { DashboardSelectProps } from "@carlnotes/core/lib/dashboardCharts"
 import { cn } from "@carlnotes/nightshift/classNames"
-import { Check, ChevronDown, type LucideIcon } from "lucide-react-native"
+import { Check, ChevronDown, Info, type LucideIcon } from "lucide-react-native"
 import { type ComponentRef, isValidElement, type ReactElement, useRef, useState } from "react"
 import { useWindowDimensions, View } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
@@ -37,6 +37,7 @@ export function ChoiceSelect({
 		label: string
 		icon?: LucideIcon | ReactElement
 		badge?: ReactElement
+		renderDetails?: (onClose: () => void) => ReactElement
 		numberOfLines?: number
 		isDisabled?: boolean
 	}[]
@@ -59,6 +60,7 @@ export function ChoiceSelect({
 	const { width } = useWindowDimensions()
 	const [triggerWidth, setTriggerWidth] = useState(0)
 	const [isOpen, setIsOpen] = useState(false)
+	const [expandedOptionValue, setExpandedOptionValue] = useState<string | null>(null)
 	const triggerRef = useRef<ComponentRef<typeof View>>(null)
 	const selectedOption = options.find((option) => option.value === value)
 	const triggerIcon = isTriggerIconShown ? selectedOption?.icon : undefined
@@ -69,12 +71,14 @@ export function ChoiceSelect({
 				<Button
 					ref={triggerRef}
 					variant="outline"
-					className="min-h-12 justify-between px-2"
+					hasFullTouchTarget
+					className="justify-between px-2"
 					accessibilityLabel={label}
 					accessibilityState={{ expanded: isOpen }}
 					disabled={isDisabled}
 					onPress={() => {
 						onOpen?.()
+						setExpandedOptionValue(null)
 						setIsOpen(true)
 					}}
 				>
@@ -95,24 +99,45 @@ export function ChoiceSelect({
 						onEndReached={onEndReached}
 						hasHighlightedScrollIndicator
 					>
-						{options.map((option) => (
-							<Button
-								key={option.value}
-								variant="ghost"
-								className="min-h-12 justify-between px-2 py-3"
-								accessibilityLabel={option.label}
-								accessibilityState={{ selected: option.value === value }}
-								disabled={option.isDisabled}
-								onPress={() => {
-									// select the option and close the sheet
-									onChange(option.value)
-									setIsOpen(false)
-								}}
-							>
-								<ChoiceLabel {...option} />
-								{option.value === value && <Icon as={Check} className="size-4 text-primary" />}
-							</Button>
-						))}
+						<View className="gap-2">
+							{options.map((option) => (
+								<View key={option.value} className="gap-2">
+									<View className="flex-row items-center gap-2">
+										<Button
+											variant="ghost"
+											hasFullTouchTarget
+											className="flex-1 justify-between px-2 py-3"
+											accessibilityLabel={option.label}
+											accessibilityState={{ selected: option.value === value }}
+											disabled={option.isDisabled}
+											onPress={() => {
+												// select the option and close the sheet
+												onChange(option.value)
+												setIsOpen(false)
+											}}
+										>
+											<ChoiceLabel {...option} />
+											{option.value === value && <Icon as={Check} className="size-4 text-primary" />}
+										</Button>
+										{option.renderDetails && (
+											<Button
+												variant="ghost"
+												size="icon"
+												hasFullTouchTarget
+												accessibilityLabel={`${option.label} details`}
+												accessibilityState={{ expanded: expandedOptionValue === option.value }}
+												onPress={() =>
+													setExpandedOptionValue(expandedOptionValue === option.value ? null : option.value)
+												}
+											>
+												<Icon as={Info} className="size-4 text-muted-foreground" />
+											</Button>
+										)}
+									</View>
+									{expandedOptionValue === option.value && option.renderDetails?.(() => setIsOpen(false))}
+								</View>
+							))}
+						</View>
 					</Sheet>
 				)}
 			</>

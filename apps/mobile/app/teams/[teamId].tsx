@@ -10,7 +10,7 @@ import { ADD_TEAM_MEMBER_LABEL } from "@carlnotes/core/lib/teamFields"
 import { useQuery } from "@tanstack/react-query"
 import { router, useFocusEffect, useLocalSearchParams, usePathname } from "expo-router"
 import { Pencil, Plus, Share as ShareIcon, Trash2 } from "lucide-react-native"
-import { useCallback, useState } from "react"
+import { useCallback, useRef, useState } from "react"
 import { Alert, View } from "react-native"
 import { AnchorLink } from "@/components/common/AnchorLink"
 import { LoadFailedNotice } from "@/components/common/LoadFailedNotice"
@@ -30,6 +30,7 @@ import { TeamHeader } from "@/components/team/TeamHeader"
 import { TeamSections } from "@/components/team/TeamSections"
 import { NewTopicDialog } from "@/components/topic/TopicEditorChoiceSheet"
 import { NewTopicButton } from "@/components/topic/TopicHomeActions"
+import { useAddableTopics } from "@/hooks/useAddableTopics"
 import { usePageMutation } from "@/hooks/usePageMutation"
 import {
 	PLAIN_PAGE_BUTTON_CLASS,
@@ -55,12 +56,43 @@ export default function TeamScreen() {
 				await fetchTeamPage(teamId, { isUserStateAsked: true, ...toTopicPostsPageOptions() }),
 			),
 	})
-	const handleReload = (): void => {
-		void query.refetch()
-	}
-	const mutation = usePageMutation(handleReload)
 	const team = query.data?.status === "visible" ? query.data.team : null
 	const isTeamLeader = isLeaderRole(team?.role)
+
+	// Read the leader's choices with the Team and refresh them after attaching or creating a Topic.
+	const addableTopicsQuery = useAddableTopics(teamId, isTeamLeader)
+	const handleReload = (): void => {
+		void query.refetch()
+		if (isTeamLeader) {
+			void addableTopicsQuery.refetch()
+		}
+	}
+	const mutation = usePageMutation(handleReload)
+
+	// Offer the first Topic once on an empty Team, without replacing a dialog the leader already opened.
+	const lastTeamOfferKey = useRef<string | null>(null)
+	const teamOfferKey = `${session?.user.id}:${teamId}`
+	useFocusEffect(
+		useCallback(() => {
+			if (!isTeamLeader || team?.topics.length !== 0 || lastTeamOfferKey.current === teamOfferKey) {
+				return
+			}
+			if (dialog || (addableTopicsQuery.isSuccess && !addableTopicsQuery.isFetching)) {
+				lastTeamOfferKey.current = teamOfferKey
+				if (!dialog) {
+					setDialog(addableTopicsQuery.data?.length ? "edit" : "new-topic")
+				}
+			}
+		}, [
+			isTeamLeader,
+			team?.topics.length,
+			teamOfferKey,
+			dialog,
+			addableTopicsQuery.isSuccess,
+			addableTopicsQuery.isFetching,
+			addableTopicsQuery.data,
+		]),
+	)
 
 	// count a team page the user may open once per app runtime, as the web counts it once per tab
 	const viewedTeamId = team?.teamId
@@ -126,6 +158,7 @@ export default function TeamScreen() {
 				(team.role ? (
 					<Button
 						variant="outline"
+						hasFullTouchTarget
 						className={PLAIN_PAGE_BUTTON_CLASS}
 						accessibilityLabel={ADD_TEAM_MEMBER_LABEL}
 						onPress={() => setDialog("invite")}
@@ -141,7 +174,19 @@ export default function TeamScreen() {
 			topicButton={
 				team &&
 				(isTeamLeader ? (
-					<AddTopicButton teamId={teamId} onTopicAdded={handleReload} onNewTopic={() => setDialog("new-topic")} />
+					<AddTopicButton
+						key={teamOfferKey}
+						teamId={teamId}
+						addableTopics={addableTopicsQuery.data}
+						isPending={addableTopicsQuery.isPending}
+						onRetry={() => {
+							// Keep a successful retry in the open picker instead of offering a second dialog.
+							lastTeamOfferKey.current = teamOfferKey
+							void addableTopicsQuery.refetch()
+						}}
+						onTopicAdded={handleReload}
+						onNewTopic={() => setDialog("new-topic")}
+					/>
 				) : (
 					<NewTopicButton />
 				))

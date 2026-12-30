@@ -1,7 +1,11 @@
 // the Topic Post page: a published Topic Post with and without a summary, a link Topic Post with and without one, its
 // author's page whose take never came, and the page at the largest text size
 import { TopicPostPage } from "@carlnotes/core/components/TopicPostPage"
-import { TOPIC_POST_DISCUSSION_STORY, TOPIC_POST_LINK_STORY } from "@carlnotes/core/lib/topicPostStories"
+import {
+	TOPIC_POST_CODE_STORY,
+	TOPIC_POST_DISCUSSION_STORY,
+	TOPIC_POST_LINK_STORY,
+} from "@carlnotes/core/lib/topicPostStories"
 import { TOPIC_POST_LABELS } from "@carlnotes/core/lib/topicPosts"
 import { toAuthorTakeLabel } from "@carlnotes/core/lib/topicPostTakes"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
@@ -52,6 +56,9 @@ export const Default: Story = {
 		await expect(canvas.queryByRole("button", { name: "About this post" })).toBeNull()
 	},
 }
+
+// show Auto, TypeScript and Plain text in one article
+export const CodeBlocks: Story = { args: { topicPost: TOPIC_POST_CODE_STORY } }
 
 // a link Topic Post's page: Posted by in the header, the article's card, the discussion, then Carl's Take and the
 // author's take in one card

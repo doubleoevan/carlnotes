@@ -27,7 +27,7 @@ export function CoffeeLoading({
 		>
 			{label === undefined ? (
 				<>
-					<CoffeeMug className="text-foreground" size={isSmall ? 20 : 32} />
+					<CoffeeMug isLoading className="text-foreground" size={isSmall ? 20 : 32} />
 					<View className="relative top-0.5 shrink">
 						<ShimmerText
 							className={isSmall ? "font-display text-sm" : typeRoles.sectionHeading.className}

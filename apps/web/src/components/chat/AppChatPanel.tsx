@@ -1,17 +1,18 @@
 import { authClient } from "@carlnotes/client/authClient"
 import type { ChatRoom } from "@carlnotes/contracts/chat"
-import { toTeamPath, toTopicPath } from "@carlnotes/contracts/seo"
+import { toTeamPath } from "@carlnotes/contracts/seo"
 import { useCommentMentionsLoad } from "@carlnotes/core/hooks/useCommentMentionsLoad"
 import { useUpdateBadges } from "@carlnotes/core/hooks/useUpdateBadges"
 import {
 	toChatRoomMenuOrder,
+	toChatRoomPageHref,
 	toPrivateChatId,
 	toPrivateChatIdLabel,
 	toPrivateChatName,
 	toPrivateChatPage,
 } from "@carlnotes/core/lib/chatConversations"
 import { VISITOR_CHAT_COPY } from "@carlnotes/core/lib/chatCopy"
-import { toFirstChatMention, useAllChatMentions, useChatRooms } from "@carlnotes/core/stores/chatRoomStore"
+import { useAllChatMentions, useChatRooms } from "@carlnotes/core/stores/chatRoomStore"
 import { useChatTopicPost } from "@carlnotes/core/stores/topicPostChatStore"
 import { useLocation, useNavigate } from "@tanstack/react-router"
 import { lazy, Suspense, useCallback, useEffect } from "react"
@@ -27,8 +28,8 @@ import {
 	type ChatPanelState,
 	isPageChatRoom,
 	isSameChat,
+	selectChat,
 	setChatId,
-	setChatIdAtChatMessage,
 	setChatPanelState,
 	toDefaultChatId,
 	useChatPanel,
@@ -53,9 +54,7 @@ function toChatRoomOptions(
 	const chatRoomChoices: ChatRoomOption[] = chatRoomOptions.map((chatRoomOption) => ({
 		key: `${chatRoomOption.topicId ?? "team"}:${chatRoomOption.teamId}`,
 		name: chatRoomOption.name,
-		pageHref: chatRoomOption.topicId
-			? toTopicPath({ id: chatRoomOption.topicId, name: chatRoomOption.name })
-			: toTeamPath(chatRoomOption.teamId),
+		pageHref: toChatRoomPageHref(chatRoomOption),
 		team: {
 			teamId: chatRoomOption.teamId,
 			name: chatRoomOption.teamName,
@@ -71,16 +70,7 @@ function toChatRoomOptions(
 		chatMentions: chatRoomOption.chatMentions,
 		chatRoomMembers: chatRoomOption.chatRoomMembers,
 		additionalMemberCount: chatRoomOption.additionalMemberCount,
-		onSelect: () => {
-			// open the chat room at its earliest chat mention, if any, so reading forward passes the rest in order
-			const chatId: ChatId = { kind: "room", teamId: chatRoomOption.teamId, topicId: chatRoomOption.topicId }
-			const firstChatMention = toFirstChatMention(chatRoomOption.chatMentions)
-			if (firstChatMention) {
-				setChatIdAtChatMessage(chatId, firstChatMention.chatMessageId)
-				return
-			}
-			setChatId(chatId)
-		},
+		onSelect: () => selectChat({ kind: "room", teamId: chatRoomOption.teamId, topicId: chatRoomOption.topicId }),
 	}))
 
 	// add the join team option, which opens the join panel, if the page's team has no chat room in the list

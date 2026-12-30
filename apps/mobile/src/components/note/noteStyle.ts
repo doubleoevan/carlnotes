@@ -2,7 +2,11 @@ import { colors } from "@carlnotes/nightshift/colors"
 import { NOTE_BODY_LEADING, toNoteHtmlStyle } from "@carlnotes/nightshift/noteHtmlStyle"
 import { fontFamilies, typeRoles } from "@carlnotes/nightshift/typography"
 import { toPixels } from "@carlnotes/nightshift/units"
+import { Platform } from "react-native"
 import { useColorMode } from "@/theme"
+
+// Use the same system monospace face for inline and block code.
+export const CODE_FONT_FAMILY = Platform.OS === "ios" ? "Menlo" : "monospace"
 
 /**
  * Resolves the same note typography and palette as web into native editor styles.

@@ -3,6 +3,7 @@ import type { ChatRoom } from "@carlnotes/contracts/chat"
 import { toChatMentionCount } from "@carlnotes/contracts/chat"
 import type { ProfileResponse } from "@carlnotes/contracts/profilePage"
 import type { ProfileTeamStatus } from "@carlnotes/contracts/profiles"
+import { toTeamPath, toTopicPath } from "@carlnotes/contracts/seo"
 import type { TopicDraftTeam } from "@carlnotes/contracts/topicPayloads"
 import { NEW_TOPIC_CHAT_COPY, toPrivateChatLabel } from "./chatCopy"
 
@@ -65,6 +66,13 @@ export function toProfileChatContext({
 		pageTeamIds: isOwnProfile ? [] : sharedTeams.map((team) => team.teamId),
 		preferredChatRoomKind: "topic",
 	}
+}
+
+/**
+ * Link a room to the Topic under discussion or to the Team for its own room.
+ */
+export function toChatRoomPageHref(chatRoom: Pick<ChatRoom, "name" | "teamId" | "topicId">): string {
+	return chatRoom.topicId ? toTopicPath({ id: chatRoom.topicId, name: chatRoom.name }) : toTeamPath(chatRoom.teamId)
 }
 
 /**

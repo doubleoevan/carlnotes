@@ -1,7 +1,7 @@
 # viewer-counts Specification
 
 ## Purpose
-TBD - created by archiving change viewer-counts-and-trending. Update Purpose after archive.
+Show readers how many people visited a page or listened to an episode while protecting visitor privacy.
 
 ## Requirements
 
@@ -9,8 +9,12 @@ TBD - created by archiving change viewer-counts-and-trending. Update Purpose aft
 
 A Topic's viewers SHALL be the unique people who opened its page, signed in or not, counted all time in a Redis
 HyperLogLog for that Topic. A signed-in person SHALL count by their user id. The topic page SHALL record a view with one
-request after it hydrates and loads its Topic, at most once per Topic per tab, remembered in the tab's memory alone. The
-view route SHALL respond with 204 in every case and SHALL skip a request whose user agent names a crawler or a link
+request after it hydrates and loads its Topic, at most once per Topic per tab, remembered in the tab's memory alone.
+
+#### Scenario: Limit repeated views
+
+- **WHEN** a client records a view
+- **THEN** The view route SHALL respond with 204 in every case and SHALL skip a request whose user agent names a crawler or a link
 unfurler. It SHALL count at most 30 requests a minute per user for a signed-in person, or per address for a visitor,
 and SHALL count a view only from someone who may view the Topic. A Redis failure SHALL lose the view and SHALL NOT fail
 the request or the page.
@@ -36,7 +40,12 @@ the request or the page.
 A Podcast Episode's listeners SHALL be the unique people who played or downloaded it, in the web player or a podcast
 app, signed in or not, counted all time in a Redis HyperLogLog for that Podcast Episode. Each audio route SHALL count a
 GET that passes its access check: the public route counts the signed-in person or the visitor, and the token route
-counts the token's person. A HEAD SHALL count nothing. A crawler or a link unfurler SHALL be skipped, and a podcast app
+counts the token's person. A HEAD SHALL count nothing.
+
+#### Scenario: Handle non-listener requests
+
+- **WHEN** a link preview, crawler or player requests the episode
+- **THEN** A crawler or a link unfurler SHALL be skipped, and a podcast app
 or a feed reader SHALL be counted. The web player's playback start SHALL also count a signed-in person, beside the
 listen it already saves, with the same element, so one person never counts twice. A Redis failure SHALL lose the
 listen and SHALL NOT fail the audio request.
@@ -57,8 +66,12 @@ listen and SHALL NOT fail the audio request.
 
 A visitor SHALL be counted as an HMAC of their resolved address and their user agent, keyed by the app's auth secret
 under a purpose of its own, so the counts need no new secret. The hash SHALL be added to the HyperLogLog and stored
-nowhere else, and nothing SHALL be set on the device: no cookie, and nothing in `localStorage` or `sessionStorage`. A
-request with no resolvable address SHALL count nothing. The privacy page SHALL say how the counts are kept, in a
+nowhere else, and nothing SHALL be set on the device: no cookie, and nothing in `localStorage` or `sessionStorage`.
+
+#### Scenario: Handle views without an address
+
+- **WHEN** a request has no usable visitor address
+- **THEN** A request with no resolvable address SHALL count nothing. The privacy page SHALL say how the counts are kept, in a
 paragraph of its own after Product analytics.
 
 #### Scenario: A visit sets nothing on the device
@@ -74,7 +87,11 @@ paragraph of its own after Product analytics.
 Every scheduled sweep SHALL, under a job lease of its own, copy the estimate of every Topic and Podcast Episode whose
 counter changed into `topics.viewer_count` and `episodes.listener_count`, never lowering either, and save each changed
 counter's bytes in `viewer_counters`. A Topic or Podcast Episode whose copy fails SHALL be copied by the next sweep.
-After a Redis restart, and on the first sweep after the release, the sweep SHALL rebuild Redis before it copies
+
+#### Scenario: Recover saved counts
+
+- **WHEN** the live count store restarts
+- **THEN** After a Redis restart, and on the first sweep after the release, the sweep SHALL rebuild Redis before it copies
 anything: it SHALL merge every saved counter back into its key, so every count the last sweep saved is kept, and add
 every signed-in person Postgres records as a Topic's owner, active follower, or opener of its findings, or as a Podcast
 Episode's listener. The views and listens added after the last sweep and before the restart were never
@@ -113,8 +130,12 @@ Episode of one, SHALL respond with 404, checked like the Topic itself.
 
 The topic page SHALL end with a line reading "Visitors: N" and "Followers: N", with space between the two counts and no
 separator, and the Podcast Episode page with a line reading "Listeners: N". Each label SHALL be fixed and muted and
-followed by a colon, so a count of one reads "Visitors: 1", and each number SHALL be bold in the text color. Each line
-SHALL hold one line of height in the server render and SHALL show its counts only after the page has mounted, so no
+followed by a colon, so a count of one reads "Visitors: 1", and each number SHALL be bold in the text color.
+
+#### Scenario: Refresh the visible counts
+
+- **WHEN** a reader stays on a page that shows visitors or listeners
+- **THEN** Each line SHALL hold one line of height in the server render and SHALL show its counts only after the page has mounted, so no
 count is in the server-rendered HTML and nothing shifts as the line fills in. The page SHALL read its counts once after
 hydration if the page is visible, then every 60 seconds while its tab is visible, and at once when the tab shows again.
 It SHALL never send a second read while one is in flight. The mobile app's Topic and Podcast Episode screens SHALL read
@@ -145,7 +166,12 @@ from the background, and a failed read SHALL keep the last counts shown.
 
 A count SHALL render through the shared `FlashingCount` component as its label, a colon, and its number, with tabular
 numbers so its width holds. When a count changes after its first value, its number SHALL flash once in the highlight
-color. With `prefers-reduced-motion`, the number SHALL change without a flash. The component SHALL have stories for a
+color. With `prefers-reduced-motion`, the number SHALL change without a flash.
+
+#### Scenario: Check the count in the component browser
+
+- **WHEN** a developer tests the count component
+- **THEN** The component SHALL have stories for a
 count, a count in the thousands with its separator, a change, and a change under reduced motion, each passing the
 component browser's accessibility checks, and SHALL be listed in the Nightshift inventory.
 
@@ -212,11 +238,10 @@ page.
 
 ### Requirement: The profile and Team pages end with a Visitors line
 
-The profile page and the Team page SHALL each end with a line reading "Visitors: N", on the web and in the mobile app,
-drawn and refreshed as the Topic page's counts line is: empty in the server render, filled after the page mounts, and
-read again every 60 seconds while visible. The web SHALL flash the count once on a change. The mobile app SHALL show
-it with no flash, as `apps/mobile/parity.md` records for its Topic counts line. Code SHALL name the counts profile
-viewers and team viewers.
+The profile page and the Team page SHALL each end with a line reading "Visitors: N", on the web and in the mobile app.
+The server render SHALL keep the line empty. Both apps SHALL fill it after mount, refresh every 60 seconds while
+visible and flash each changed number once unless the reader prefers reduced motion. Code SHALL name the counts
+profile viewers and team viewers.
 
 #### Scenario: A count of one keeps its label
 
@@ -225,8 +250,13 @@ viewers and team viewers.
 
 #### Scenario: The mobile app changes the count with no flash
 
+- **WHEN** a profile's viewer count rises with reduced motion enabled
+- **THEN** the next read shows the new count without animation
+
+#### Scenario: A changed count on mobile and web
+
 - **WHEN** a profile's viewer count rises while its screen is open in the mobile app and on the web
-- **THEN** both lines read the new count after the next read, and only the web's count flashes
+- **THEN** both lines show the new count and flash the number once unless reduced motion is enabled
 
 #### Scenario: The server render holds no count
 
@@ -237,7 +267,12 @@ viewers and team viewers.
 
 The privacy page SHALL say that a person's Café is a public page, that it shows their public Topics, Podcast Episodes,
 and Topic Posts and the public events on them, that Topic Posts on a public Topic are public, and that Café and Team
-pages count their visitors the way Topic pages count viewers. It SHALL say that views and plays are counted by day and
+pages count their visitors the way Topic pages count viewers.
+
+#### Scenario: Explain how activity is counted
+
+- **WHEN** a reader checks the privacy page for viewing and listening data
+- **THEN** It SHALL say that views and plays are counted by day and
 by the city Cloudflare reports, with no IP address stored, and that a city shows on a map only with at least ten
 people. Each SHALL be an addition that leaves the existing policy whole.
 

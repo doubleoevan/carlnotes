@@ -12,6 +12,9 @@ export const SKELETON_SHAPE_CLASS = "rounded bg-muted-foreground/20"
  */
 export const CARD_CLASS = "rounded-lg border border-border bg-card p-4 shadow-raised"
 
+// space the Topic Post body and its loading card alike
+export const TOPIC_POST_BODY_CARD_CLASS = `${CARD_CLASS} my-3`
+
 /**
  * The card a section's content sits in, as the web's info card draws it: the separator border and the wider padding.
  */

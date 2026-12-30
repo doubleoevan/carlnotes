@@ -7,12 +7,33 @@ import { toCountDetails } from "./detailsLine"
 // the label of the team page's button that opens the invite dialog for a member
 export const ADD_TEAM_MEMBER_LABEL = "Add Member"
 
+// Use the same labels in the Team popover and sheet.
+export const ADD_TOPIC_LABELS = {
+	title: "Add Topic",
+	filter: "Filter your topics",
+	placeholder: "Search your topics…",
+	noMatches: "No topics matched that name.",
+	newTopic: "New topic",
+} as const
+
 // both editors stage invitations until the team is saved
 export type PendingInvite = { email: string } | { username: string }
 export type TopicOption = { id: string; name: string }
 export type EditedTeam = Pick<TeamIdentity, "teamId" | "name" | "avatarVersion"> & {
 	description: string | null
 	isPublic: boolean
+}
+
+/**
+ * Return null for a direct New Topic action and an empty list for a filter with no matches.
+ */
+export function toAddTopicOptions(addableTopics: TopicOption[], topicFilter: string): TopicOption[] | null {
+	if (addableTopics.length === 0) {
+		return null
+	}
+	// Compare names without regard to case or surrounding spaces.
+	const normalizedTopicFilter = topicFilter.trim().toLowerCase()
+	return addableTopics.filter((topic) => topic.name.toLowerCase().includes(normalizedTopicFilter))
 }
 
 // what the team page's details line reads of the page, and the count its notes section reports once the notes load

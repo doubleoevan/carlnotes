@@ -3,10 +3,10 @@ import {
 	type TopicPostTagElements,
 	type TopicPostTagProps,
 } from "@carlnotes/core/components/TopicPostTag"
+import { cn } from "@carlnotes/nightshift/classNames"
 import { PenLine } from "lucide-react-native"
 import { Pressable, View } from "react-native"
 import { AnchorLink } from "@/components/common/AnchorLink"
-import { toTouchTargetHitSlop } from "@/components/primitives/button"
 import { Icon } from "@/components/primitives/icon"
 import { Text } from "@/components/primitives/text"
 
@@ -24,8 +24,7 @@ const elements: TopicPostTagElements = {
 			<Pressable
 				accessibilityRole="link"
 				accessibilityLabel={label}
-				hitSlop={toTouchTargetHitSlop(44)}
-				className={`${className} flex-row active:opacity-75`}
+				className={cn(className, "mt-2 min-h-12 min-w-12 flex-row active:opacity-75 sm:min-h-12")}
 			>
 				{children}
 			</Pressable>

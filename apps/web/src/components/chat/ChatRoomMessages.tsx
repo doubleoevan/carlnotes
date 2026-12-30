@@ -5,6 +5,7 @@ import {
 	ChatRoomMessageList,
 	useChatRoomListBubbleProps,
 } from "@carlnotes/core/components/ChatRoomMessageList"
+import { useMentionedChatMessage } from "@carlnotes/core/hooks/useMentionedChatMessage"
 import { useStableCallback } from "@carlnotes/core/hooks/useStableCallback"
 import { toReportedChatMessageLabel } from "@carlnotes/core/lib/chatCopy"
 import { deleteChatRoomMessage } from "@carlnotes/core/lib/chatRoomActions"
@@ -13,7 +14,6 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Virtuoso, type VirtuosoHandle } from "react-virtuoso"
 import { toast } from "sonner"
 import { ReportIssueDialog } from "@/components/common/pageDialogs"
-import { clearMentionedChatMessage, useChatMessageMentioned } from "@/stores/chatPanelStore"
 import { ModelThinkingBubble } from "./ChatMessageParts"
 import { ChatRoomMessageBubble } from "./ChatRoomMessageBubble"
 import { CHAT_ROOM_MESSAGE_LIST_ELEMENTS, scrollToPlainListChatMessage } from "./chatRoomMessageListElements"
@@ -102,15 +102,6 @@ export function ChatRoomMessages({
 		firstItemIndexRef.current = firstItemIndex
 	}, [firstItemIndex])
 
-	// switching chat rooms starts a different list, so the note starts over with it
-	// biome-ignore lint/correctness/useExhaustiveDependencies: the room is the trigger, not a value the effect reads
-	useEffect(() => {
-		setIsMentionedChatMessageMissing(false)
-	}, [topicId, teamId])
-
-	// the chat room message a mention badge is trying to load, and whether the search for it ran out of pages
-	const chatMessageMentioned = useChatMessageMentioned()
-	const [isMentionedChatMessageMissing, setIsMentionedChatMessageMissing] = useState(false)
 	// the chat message whose report dialog is open, which can block its author
 	const [reportedChatMessage, setReportedChatMessage] = useState<ChatRoomMessage | null>(null)
 
@@ -143,29 +134,16 @@ export function ChatRoomMessages({
 		}
 	}, [])
 
-	// load the chat message that a mention named: scroll to it when it is loaded, load the page above when it is
-	// not, and stop when the room has no more pages to search
-	useEffect(() => {
-		if (chatMessageMentioned === null || chatMessages.length === 0) {
-			return
-		}
-		if (chatMessages.some((chatMessage) => chatMessage.id === chatMessageMentioned)) {
-			clearMentionedChatMessage()
-			setIsMentionedChatMessageMissing(false)
-			scrollToChatMessage(chatMessageMentioned)
-			return
-		}
-		if (!hasEarlierChatMessages) {
-			clearMentionedChatMessage()
-			setIsMentionedChatMessageMissing(true)
-			return
-		}
-		void loadEarlierChatMessages()
-	}, [chatMessageMentioned, chatMessages, hasEarlierChatMessages, loadEarlierChatMessages, scrollToChatMessage])
+	const missingMentionNotice = useMentionedChatMessage({
+		chatRoom,
+		topicId,
+		teamId,
+		onChatMessageFound: scrollToChatMessage,
+	})
 
 	// shown when the jump reached the room's first chat message without finding the one the badge named
-	const missingChatMessageNotice = isMentionedChatMessageMissing ? (
-		<p className="text-muted-foreground px-3 pb-1 text-center text-xs">That message is no longer in this chat room.</p>
+	const missingChatMessageNotice = missingMentionNotice ? (
+		<p className="text-muted-foreground px-3 pb-1 text-center text-xs">{missingMentionNotice}</p>
 	) : null
 
 	// one chat bubble with its props, shared by the plain and virtualized paths

@@ -31,7 +31,13 @@ export function ChatPanelWidget({ children, onClose }: { children: ReactNode; on
 							{CHAT_NAME}
 						</Text>
 					</View>
-					<Button variant="ghost" size="icon" accessibilityLabel={`Close ${CHAT_NAME}`} onPress={onClose}>
+					<Button
+						variant="ghost"
+						size="icon"
+						hasFullTouchTarget
+						accessibilityLabel={`Close ${CHAT_NAME}`}
+						onPress={onClose}
+					>
 						<Icon as={X} className="size-5" />
 					</Button>
 				</View>

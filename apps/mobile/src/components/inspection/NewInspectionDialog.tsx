@@ -7,24 +7,18 @@ import {
 	type NewInspectionRequests,
 	NewInspectionDialog as SharedNewInspectionDialog,
 } from "@carlnotes/core/components/NewInspectionDialog"
+import { useFlashKey } from "@carlnotes/core/hooks/useFlashKey"
 import { NEW_INSPECTION_COPY, type NewInspectionState } from "@carlnotes/core/lib/newInspection"
 import { usePurchaseOffers } from "@carlnotes/core/stores/purchaseOffersStore"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { router } from "expo-router"
-import { type ComponentProps, useEffect, useRef } from "react"
+import type { ComponentProps } from "react"
 import { Dimensions, Linking, Platform, View } from "react-native"
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler"
-import Animated, {
-	Easing,
-	useAnimatedStyle,
-	useReducedMotion,
-	useSharedValue,
-	withSequence,
-	withTiming,
-} from "react-native-reanimated"
 import { apiBaseUrl } from "@/authClient"
 import { isSuggestedReplySwipeStart, SUGGESTED_REPLY_SWIPE_OFFSETS } from "@/components/chat/suggestedReplySwipe"
 import { ChoiceSelect } from "@/components/common/ChoiceSelect"
+import { FlashingValue } from "@/components/common/FlashingValue"
 import { MultiCombobox } from "@/components/common/MultiCombobox"
 import { OrDivider } from "@/components/common/OrDivider"
 import { PreferenceSwitch } from "@/components/common/PreferenceSwitch"
@@ -140,45 +134,16 @@ const LINE_TONE_CLASSES = {
 	error: "text-sm text-destructive",
 } as const
 
-// the web flash's start, a highlight at 45% that fades out over 1.2 seconds
-const ESTIMATE_FLASH_OPACITY = 0.45
-const ESTIMATE_FLASH_MS = 1200
-
 /**
  * The estimate: its label muted, and its price in bold over a highlight that fades once each time the price changes, as
  * the web's flash does. It stays still for someone who prefers reduced motion.
  */
 function InspectionEstimate({ label, priceText }: ComponentProps<NewInspectionDialogElements["Estimate"]>) {
-	// the price shown last, and the highlight's opacity
-	const shownPriceText = useRef(priceText)
-	const highlightOpacity = useSharedValue(0)
-	const isReducedMotion = useReducedMotion()
-	const highlightStyle = useAnimatedStyle(() => ({ opacity: highlightOpacity.value }))
-
-	// flash on each change after the first price
-	useEffect(() => {
-		if (shownPriceText.current === priceText) {
-			return
-		}
-		shownPriceText.current = priceText
-		if (!isReducedMotion) {
-			highlightOpacity.value = withSequence(
-				withTiming(ESTIMATE_FLASH_OPACITY, { duration: 0 }),
-				withTiming(0, { duration: ESTIMATE_FLASH_MS, easing: Easing.out(Easing.ease) }),
-			)
-		}
-	}, [priceText, isReducedMotion, highlightOpacity])
+	const flashKey = useFlashKey(priceText)
 	return (
 		<View accessible accessibilityLabel={`${label} ${priceText}`} className="flex-row items-center">
 			<Text className="text-sm text-muted-foreground">{label} </Text>
-			<View className="rounded-full px-1.5">
-				<Animated.View
-					pointerEvents="none"
-					className="absolute inset-0 rounded-full bg-primary"
-					style={highlightStyle}
-				/>
-				<Text className="text-sm font-semibold tabular-nums">{priceText}</Text>
-			</View>
+			<FlashingValue value={priceText} flashKey={flashKey} />
 		</View>
 	)
 }

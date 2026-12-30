@@ -84,7 +84,7 @@ the browser bundle and renders pages through the server build, behind its own ro
   `BrandLink.tsx`, the mug and name the header and the MCP view shell share, `BackButton.tsx`, the back control of the
   MCP view shell and the suggestions MCP view,
   `IconButton.tsx`, the button whose tooltip is also its accessible name, and `FlashingCount.tsx`, a labeled count
-  whose highlighted number flashes once when the count changes, and never under reduced motion, with `useFlashKey`,
+  whose highlighted number flashes once when the count changes, and never under reduced motion, with core's `useFlashKey`,
   which the inspection estimate's price flashes with too. `LazyDialogFrame.tsx` is the dialog that `lib/lazyDialog.tsx`
   shows while a dialog's code loads, and with Cancel and Try again if the load fails. `InlineLazyDialogFrame` shows the
   failure in place, for content inside a popover or dialog that is already open.
@@ -114,7 +114,8 @@ the browser bundle and renders pages through the server build, behind its own ro
   unless it asks for another size, and its `ScriptedTablePagination` shows a paged table's pagination only with
   JavaScript. `TablePageFailedNotice.tsx` is the line and Try again button over a table whose page failed to load.
 - `components/chat/` — the chat panel, both composers, the chat message lists, and the hooks behind them.
-  `ChatRoomTooltip.tsx` shows the chat room's page link and members in the chat panel header and the chat room picker.
+  `ChatRoomTooltip.tsx` adapts core's `ChatRoomDetails` for the chat panel header and room picker. Both apps use
+  `useMentionedChatMessage` to load the earliest unread mention before scrolling.
   Readers outside the team see its publicly listed members and a count of members who keep their team membership private.
   `ChatComposerAttachments.tsx` holds the composer's paperclip, `ChatAttachButton`, and its kept files button.
   `ChatComposer.tsx` shows the private chat's suggested reply as the empty box's placeholder, kept to one line, through
@@ -691,18 +692,16 @@ Share and the page's Share, which `TopicPostActionBar.tsx` draws at the top righ
 card in the topic's place, and whose invite option creates a link that opens the Topic Post), `TopicPostsSection` (the
 Topic Posts section on the topic page, whose button creates a draft), and `TopicPostEditor` (the title over the note's
 rich text input and toolbar, whose `TopicPostBodyControls.tsx` adds the Image button with each upload's preview, the
-code block's language menu, and the selected image's alt text), with `TopicPostReader.tsx`, which loads with the editor
-package in the browser alone, puts a Report image button over each body image a reader may report through
+code block's language menu, and the selected image's alt text), with `TopicPostReader.tsx`, which renders the same
+body on the server and in the browser, puts a Report image button over each body image a reader may report through
 `TopicPostBodyImageReportButtons.tsx`, and colors a code block in a language through `hooks/useCodeBlockColors.ts`. That
-hook imports `lib/codeBlockColors.ts`, highlight.js's core with the languages the menu offers, only for a body with such
-a block, and the colors come from `CODE_BLOCK_COLORS_CLASS` in `noteStyle.ts`. The server and the first render show the
-body's plain paragraphs at the rich text's line spacing until it loads. `pages/TopicPostPage.tsx` is the page at
+hook imports `lib/codeBlockColors.ts` only for a body with such a block. It applies core’s shared highlighter to the
+rendered paragraphs. `CODE_BLOCK_COLORS_CLASS` in `noteStyle.ts` supplies the colors. `pages/TopicPostPage.tsx` is the page at
 `/topics/$topicId/$topicSlug/posts/$topicPostId/$postSlug`: the shared `TopicPostPage` with the web's elements from
 `components/topicPost/topicPostPageElements.tsx`, which holds the page's and its skeleton's elements, its cards built on
 `CARD_CLASS`, and the takes card with Carl's no take line, the actions menu's Share, Edit post, and Delete post, Home
 posts for an admin and Featured posts for the author on a published Topic Post of a public topic, each a rank dialog
-with the Topic Post offered a place, the image dialog, and the Topic Post's comment thread. Its body renders as plain
-paragraphs on the server and in the first browser render, and the rich text display replaces them once it loads. The
+with the Topic Post offered a place, the image dialog, and the Topic Post's comment thread. The
 routes are `topics.$topicId_.$topicSlug_.posts.$topicPostId.tsx`, the id alone, where an untitled draft's editor opens,
 and `topics.$topicId_.$topicSlug_.posts.$topicPostId_.$postSlug.tsx`, the canonical path, both over
 `-topicPostRoute.ts`, which redirects a stale slug. `components/account/ProfileHeader.tsx` adapts the shared profile

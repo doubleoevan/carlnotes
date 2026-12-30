@@ -7,6 +7,7 @@ import { configureApiClient } from "./apiClient"
 import { stubFetch } from "./fetchTestFixtures"
 import { fetchPodcastEpisodePage } from "./podcastEpisodeClient"
 import {
+	fetchAddableTopics,
 	fetchRelatedTopics,
 	fetchTopicAttachment,
 	fetchTopicPage,
@@ -19,6 +20,18 @@ const originalFetch = globalThis.fetch
 afterEach(() => {
 	globalThis.fetch = originalFetch
 	configureApiClient({ apiBaseUrl: "", showError: () => {} })
+})
+
+test("the Team picker distinguishes a failed read from an empty list", async () => {
+	// Offer New Topic only after a successful empty response.
+	stubFetch(Response.json({ topics: [] }))
+	expect(await fetchAddableTopics("team-one", { throwOnError: true })).toEqual([])
+	stubFetch(new Response(null, { status: 503 }))
+	await expect(fetchAddableTopics("team-one", { throwOnError: true })).rejects.toThrow("Your topics didn't load.")
+
+	// Keep the original fallback for callers that do not offer a retry.
+	stubFetch(new Response(null, { status: 503 }))
+	expect(await fetchAddableTopics()).toEqual([])
 })
 
 test("attachment downloads preserve native session headers and reject forbidden content", async () => {

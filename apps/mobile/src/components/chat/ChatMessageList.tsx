@@ -1,3 +1,4 @@
+import { useStableCallback } from "@carlnotes/core/hooks/useStableCallback"
 import { type ReactElement, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { FlatList, View } from "react-native"
 import { Text } from "@/components/primitives/text"
@@ -30,15 +31,14 @@ export function ChatMessageList<T>({
 	// track the reader's position and the first loaded message independently
 	const isAtBottomRef = useRef(true)
 	const isUserScrollingRef = useRef(false)
-	const handledScrollTargetRef = useRef(scrollTarget)
+	const handledScrollTargetRef = useRef<typeof scrollTarget>(undefined)
 	const scrollRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 	const scrollRetryCountRef = useRef(0)
-	const scrollTargetIndexRef = useRef(-1)
 	const reversedMessages = useMemo(() => [...data].reverse(), [data])
-	const scrollTargetIndex = scrollTarget
-		? reversedMessages.findIndex((item) => keyExtractor(item) === scrollTarget.key)
-		: -1
-	scrollTargetIndexRef.current = scrollTargetIndex
+	// Resolve the current position only for a jump or retry. A new reply can move the target.
+	const findScrollTargetIndex = useStableCallback(() =>
+		scrollTarget ? reversedMessages.findIndex((item) => keyExtractor(item) === scrollTarget.key) : -1,
+	)
 	const firstKey = data[0] ? keyExtractor(data[0]) : null
 	const previousFirstKeyRef = useRef(firstKey)
 	const isPrependingRef = useRef(false)
@@ -68,11 +68,12 @@ export function ChatMessageList<T>({
 		})
 	}
 
-	// treat a quoted-message jump as reading older history until the reader returns to the end
+	// Treat a mention or quoted-message jump as reading older history until the reader returns to the end.
 	useEffect(() => {
-		if (!scrollTarget || handledScrollTargetRef.current === scrollTarget) {
+		if (!scrollTarget || !reversedMessages.length || handledScrollTargetRef.current === scrollTarget) {
 			return
 		}
+		const scrollTargetIndex = findScrollTargetIndex()
 		if (scrollTargetIndex >= 0) {
 			handleCancelScrollRetry()
 			scrollRetryCountRef.current = 0
@@ -80,7 +81,7 @@ export function ChatMessageList<T>({
 			isAtBottomRef.current = false
 			listRef.current?.scrollToIndex({ index: scrollTargetIndex, animated: false })
 		}
-	}, [scrollTarget, scrollTargetIndex, listRef, handleCancelScrollRetry])
+	}, [scrollTarget, reversedMessages, listRef, handleCancelScrollRetry, findScrollTargetIndex])
 	return (
 		<View className="flex-1">
 			{/* messages */}
@@ -137,8 +138,9 @@ export function ChatMessageList<T>({
 					}
 					scrollRetryCountRef.current += 1
 					scrollRetryTimerRef.current = setTimeout(() => {
-						if (scrollTargetIndexRef.current >= 0) {
-							listRef.current?.scrollToIndex({ index: scrollTargetIndexRef.current, animated: false })
+						const targetIndex = findScrollTargetIndex()
+						if (targetIndex >= 0) {
+							listRef.current?.scrollToIndex({ index: targetIndex, animated: false })
 						}
 					}, 150)
 				}}

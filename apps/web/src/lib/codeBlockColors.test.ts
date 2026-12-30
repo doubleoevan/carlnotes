@@ -2,14 +2,27 @@
 // like markup stays escaped, a guess reads a long block's start, the editor's class ranges sit over the code's own
 // offsets, and a body with only plain text blocks never loads the highlighter
 import { expect, test } from "bun:test"
-import { Window } from "happy-dom"
-import { hasColoredCodeBlock } from "@/hooks/useCodeBlockColors"
 import {
-	colorCodeBlocks,
 	toCodeBlockClassRanges,
 	toCodeBlockColorLanguage,
+	toCodeBlockSyntaxColor,
 	toColoredCodeLines,
-} from "./codeBlockColors"
+} from "@carlnotes/core/lib/codeBlockColors"
+import { toColorCssVariable } from "@carlnotes/nightshift/theme"
+import { Window } from "happy-dom"
+import { CODE_BLOCK_COLORS_CLASS } from "@/components/note/noteStyle"
+import { hasColoredCodeBlock } from "@/hooks/useCodeBlockColors"
+import { colorCodeBlocks } from "./codeBlockColors"
+
+test("each web highlight selector resolves to the same Nightshift color on native", () => {
+	// match the built-in selector against the class name it abbreviates
+	for (const selector of CODE_BLOCK_COLORS_CLASS.split(" ")) {
+		const [className, utility] = selector.split("]:text-")
+		const token = className?.includes("hljs-built") ? "hljs-built_in" : className?.slice(4)
+		const color = toCodeBlockSyntaxColor(token)
+		expect(color && toColorCssVariable(color)).toBe(`var(--${utility})`)
+	}
+})
 
 // a line's text, with its spans dropped and its entities read back
 function toLineText(lineHtml: string): string {

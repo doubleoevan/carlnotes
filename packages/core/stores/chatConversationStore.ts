@@ -1,7 +1,7 @@
 import type { ProposeTopicEditPayload } from "@carlnotes/contracts/topicPayloads"
 import { useEffect } from "react"
 import { type ChatId, type ChatPageContext, isSameChat, toChatKey } from "../lib/chatConversations"
-import { resetChatRooms } from "./chatRoomStore"
+import { resetChatRooms, toChatRooms, toFirstChatMention } from "./chatRoomStore"
 import { toStoreListeners } from "./storeListeners"
 
 // the active account, conversation, page context, and requested message
@@ -85,22 +85,29 @@ export function toOpenTopicIds(): string[] {
 /**
  * Switches the chat panel to a chat room or a private chat.
  */
-export function setChatId(nextChatId: ChatId | null): void {
+export function setChatId(nextChatId: ChatId | null, nextChatMessageId: number | null = null): void {
 	if (!nextChatId || !isSameChat(chatId, nextChatId)) {
 		conversationGeneration += 1
 	}
 	chatId = nextChatId
-	chatMessageId = null
+	chatMessageId = nextChatMessageId
 	publish()
 }
 
 /**
- * Switches the chat panel to a chat and scrolls to a chat message.
+ * Capture the earliest unread mention before opening a room acknowledges its badge.
  */
-export function setChatIdAtChatMessage(nextChatId: ChatId, nextChatMessageId: number): void {
-	setChatId(nextChatId)
-	chatMessageId = nextChatMessageId
-	publish()
+export function selectChat(nextChatId: ChatId | null): void {
+	// Read the current room list so a delayed press cannot reuse a previous account's mentions.
+	const chatRoom =
+		nextChatId?.kind === "room"
+			? toChatRooms().find(
+					(listedChatRoom) =>
+						listedChatRoom.teamId === nextChatId.teamId && listedChatRoom.topicId === nextChatId.topicId,
+				)
+			: undefined
+	const firstChatMention = chatRoom && toFirstChatMention(chatRoom.chatMentions)
+	setChatId(nextChatId, firstChatMention?.chatMessageId)
 }
 
 /**

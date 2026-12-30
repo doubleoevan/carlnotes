@@ -5,6 +5,7 @@ import {
 } from "@carlnotes/core/hooks/useSpeechPlaybackButton"
 import type { SpokenAnswerState } from "@carlnotes/core/stores/spokenAnswerQueue"
 import { Pause, Play, RotateCcw } from "lucide-react-native"
+import { View } from "react-native"
 import { ThemedSpinner } from "@/components/common/ThemedSpinner"
 import { Icon } from "@/components/primitives/icon"
 import { ChatMessageAction } from "./ChatMessageParts"
@@ -39,10 +40,9 @@ export function SpeechPlaybackControl({
 	onReplay: () => void
 }) {
 	return (
-		<>
+		<View className="flex-row items-center gap-2">
 			<ChatMessageAction
 				accessibilityLabel={toSpeechPlaybackButtonLabel(spokenAnswerState, topicNoteLabel)}
-				className="pb-px"
 				onPress={onToggle}
 			>
 				{spokenAnswerState === "loading" ? (
@@ -58,12 +58,11 @@ export function SpeechPlaybackControl({
 			{spokenAnswerState === "playing" && (
 				<ChatMessageAction
 					accessibilityLabel={toSpeechPlaybackButtonLabel("replay", topicNoteLabel)}
-					className="pb-px"
 					onPress={onReplay}
 				>
 					<Icon as={RotateCcw} className="size-3.5 text-primary" />
 				</ChatMessageAction>
 			)}
-		</>
+		</View>
 	)
 }

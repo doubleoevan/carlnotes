@@ -5,12 +5,12 @@ import { toDeleteFileConfirmation } from "@carlnotes/core/lib/confirmationCopy"
 import { toAgeLabel } from "@carlnotes/core/lib/labels"
 import { FileText, FileX2, Film, ImageIcon, Paperclip, X } from "lucide-react-native"
 import { type ComponentRef, useRef, useState } from "react"
-import { Pressable, View } from "react-native"
+import { View } from "react-native"
 import { showConfirmAlert } from "@/components/common/ConfirmDialog"
 import { useFilePicker } from "@/components/common/FilePickerMenu"
 import { Sheet } from "@/components/common/Sheet"
 import { useDownloadedFilePreview } from "@/components/common/useDownloadedFilePreview"
-import { Button, toTouchTargetHitSlop } from "@/components/primitives/button"
+import { Button } from "@/components/primitives/button"
 import { Icon } from "@/components/primitives/icon"
 import { Text } from "@/components/primitives/text"
 import { usePageMutation } from "@/hooks/usePageMutation"
@@ -43,6 +43,7 @@ export function ChatAttachButton({
 				ref={triggerRef}
 				variant="ghost"
 				size="icon"
+				hasFullTouchTarget
 				accessibilityLabel="Add files or photos"
 				disabled={isDisabled || isPicking}
 				onPress={openFilePicker}
@@ -74,6 +75,7 @@ export function KeptAttachmentsButton({
 				ref={triggerRef}
 				variant="ghost"
 				size="icon"
+				hasFullTouchTarget
 				accessibilityLabel="Clear files or photos"
 				onPress={() => setIsOpen(true)}
 			>
@@ -102,9 +104,9 @@ export function KeptAttachmentList({
 	const previewDownloadedFile = useDownloadedFilePreview()
 	const mutation = usePageMutation()
 	return (
-		<View className="gap-1">
+		<View className="gap-2">
 			{keptAttachments.map((keptAttachment) => (
-				<View key={keptAttachment.id} className="min-h-11 flex-row items-center gap-2">
+				<View key={keptAttachment.id} className="flex-row items-center gap-2">
 					<Icon
 						as={keptAttachment.kind === "image" ? ImageIcon : keptAttachment.kind === "video" ? Film : FileText}
 						className="size-3.5 text-muted-foreground"
@@ -112,7 +114,8 @@ export function KeptAttachmentList({
 					{/* the file download */}
 					<Button
 						variant="link"
-						className="min-w-0 flex-1 justify-start px-0"
+						hasFullTouchTarget
+						className="flex-1 justify-start px-0"
 						accessibilityLabel={`Download ${keptAttachment.name}`}
 						disabled={mutation.isPending}
 						onPress={() =>
@@ -130,11 +133,11 @@ export function KeptAttachmentList({
 					</Button>
 					{/* the name truncates before its age does */}
 					<Text className="text-xs text-muted-foreground">{toAgeLabel(keptAttachment.at)}</Text>
-					<Pressable
-						accessibilityRole="button"
+					<Button
+						variant="ghost"
+						size="icon"
+						hasFullTouchTarget
 						accessibilityLabel={`Delete ${keptAttachment.name}`}
-						hitSlop={toTouchTargetHitSlop(36)}
-						className="size-9 items-center justify-center"
 						onPress={() =>
 							showConfirmAlert({
 								...toDeleteFileConfirmation(keptAttachment.name),
@@ -143,7 +146,7 @@ export function KeptAttachmentList({
 						}
 					>
 						<Icon as={X} className="size-3.5 text-muted-foreground" />
-					</Pressable>
+					</Button>
 				</View>
 			))}
 			{/* a download that failed */}

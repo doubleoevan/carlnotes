@@ -163,9 +163,8 @@
 				"src/mcpViews/testHost/mcpViews.smoke.ts",
 				"src/mcpViews/testHost/hostPage.ts"
 			],
-			// the server build bundles @carlnotes/nightshift and @carlnotes/client, so the package boundary check makes the web
-			// app declare what they import
-			"ignoreDependencies": ["class-variance-authority", "clsx", "hono", "tailwind-merge"]
+			// the web server build bundles Nightshift, client and core, so web must declare their runtime imports
+			"ignoreDependencies": ["class-variance-authority", "clsx", "highlight.js", "hono", "tailwind-merge"]
 		},
 		"apps/mobile": {
 			// the Metro plugin loads metro.config.js, whose withStorybook rewrites .rnstorybook/storybook.requires.ts on

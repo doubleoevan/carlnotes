@@ -4,6 +4,7 @@ import {
 	type BottomSheetBackgroundProps,
 	BottomSheetModal,
 	BottomSheetScrollView,
+	useBottomSheet,
 } from "@gorhom/bottom-sheet"
 import { X } from "lucide-react-native"
 import type { ComponentRef } from "react"
@@ -14,14 +15,17 @@ import {
 	BackHandler,
 	findNodeHandle,
 	Keyboard,
+	Platform,
 	type ScrollView,
 	Text,
 	View,
 } from "react-native"
+import { GestureDetector, usePanGesture } from "react-native-gesture-handler"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { SectionTargetContext } from "@/components/layout/SectionAnchor"
 import { Button } from "@/components/primitives/button"
 import { Icon } from "@/components/primitives/icon"
+import { useIsKeyboardVisible } from "@/hooks/useIsKeyboardVisible"
 import { useSectionTargetScroll } from "@/hooks/useSectionTargetScroll"
 import { useColorMode } from "@/theme"
 import { toTypeRoleStyle } from "@/typeRoleStyles"
@@ -62,6 +66,8 @@ export function Sheet({
 	const [viewportHeight, setViewportHeight] = useState(0)
 	const [contentHeight, setContentHeight] = useState(0)
 	const isUnmountedRef = useRef(false)
+	const isKeyboardVisible = useIsKeyboardVisible()
+	const isAndroidKeyboardVisible = Platform.OS === "android" && isKeyboardVisible
 	useEffect(() => {
 		// keep the previous screen's keyboard from covering the sheet's actions
 		Keyboard.dismiss()
@@ -113,7 +119,8 @@ export function Sheet({
 			topInset={insets.top}
 			backdropComponent={SheetBackdrop}
 			backgroundComponent={SheetBackground}
-			handleComponent={SheetHandle}
+			enableHandlePanningGesture={!isAndroidKeyboardVisible}
+			handleComponent={isAndroidKeyboardVisible ? KeyboardSheetHandle : SheetHandle}
 		>
 			<BottomSheetScrollView
 				ref={scrollRef}
@@ -148,13 +155,14 @@ export function Sheet({
 						ref={titleRef}
 						accessibilityRole="header"
 						style={toTypeRoleStyle("sectionHeading")}
-						className="flex-1 pl-11 text-center text-popover-foreground"
+						className="flex-1 pl-14 text-center text-popover-foreground"
 					>
 						{title}
 					</Text>
 					<Button
 						variant="ghost"
 						size="icon"
+						hasFullTouchTarget
 						accessibilityLabel={`Close ${title}`}
 						onPress={() => sheetRef.current?.dismiss()}
 					>
@@ -181,6 +189,26 @@ function SheetHandle() {
 		<View className="items-center py-3" accessible={false}>
 			<View className="h-1 w-10 rounded-full bg-muted-foreground" />
 		</View>
+	)
+}
+// Let the keyboard and sheet close together after a deliberate drag on the handle.
+function KeyboardSheetHandle() {
+	const { forceClose } = useBottomSheet()
+	const swipeDown = usePanGesture({
+		activeOffsetY: 8,
+		runOnJS: true,
+		onDeactivate: ({ translationY, canceled }) => {
+			if (!canceled && translationY >= 48) {
+				forceClose()
+			}
+		},
+	})
+	return (
+		<GestureDetector gesture={swipeDown}>
+			<View>
+				<SheetHandle />
+			</View>
+		</GestureDetector>
 	)
 }
 function SheetBackdrop(props: BottomSheetBackdropProps) {

@@ -5,13 +5,13 @@ import {
 	type NewInspectionRequests,
 	NewInspectionDialog as SharedNewInspectionDialog,
 } from "@carlnotes/core/components/NewInspectionDialog"
+import { useFlashKey } from "@carlnotes/core/hooks/useFlashKey"
 import type { NewInspectionState } from "@carlnotes/core/lib/newInspection"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { useNavigate } from "@tanstack/react-router"
 import { type ComponentProps, useEffect, useId } from "react"
 import { toast } from "sonner"
 import { FieldLabel } from "@/components/common/FieldLabel"
-import { useFlashKey } from "@/components/common/FlashingCount"
 import { MultiCombobox } from "@/components/common/MultiCombobox"
 import { OrDivider } from "@/components/common/OrDivider"
 import { Button } from "@/components/primitives/button"

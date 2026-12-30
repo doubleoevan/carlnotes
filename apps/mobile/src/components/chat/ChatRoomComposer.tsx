@@ -161,10 +161,16 @@ export function ChatRoomComposer({
 			)}
 			{/* mention suggestions */}
 			{mentionSuggestions.length > 0 && (
-				<ScrollView className="max-h-40 rounded-md border border-border bg-popover" keyboardShouldPersistTaps="handled">
+				<ScrollView
+					className="max-h-44 rounded-md border border-border bg-popover"
+					contentContainerClassName="gap-2 p-2"
+					keyboardShouldPersistTaps="handled"
+					nestedScrollEnabled
+				>
 					{mentionSuggestions.map((username) => (
 						<Button
 							key={username}
+							hasFullTouchTarget
 							variant="ghost"
 							accessibilityLabel={`Mention ${username}`}
 							onPress={() => {

@@ -1,7 +1,7 @@
 # teams Specification
 
 ## Purpose
-TBD - created by archiving change add-teams. Update Purpose after archive.
+Define how people form Teams, share Topics and manage membership, invitations and access.
 
 ## Requirements
 
@@ -18,7 +18,15 @@ A Team's page SHALL live at `/teams/:teamId`, the way a profile lives at `/profi
 
 A `teams` table SHALL have id, name, description, avatar key, `is_public` defaulting to false, and created_at. A `team_members` table SHALL have team, user, a role of leader or member, `is_members_visible` defaulting to true, who invited them, and created_at, unique per team and user. `topics` SHALL gain a nullable `team_id` naming the owning team, and a `team_topics` join table SHALL record the additional teams a Topic is shared into.
 
-`topics.owner_id` SHALL remain the creator and continue to fund every Scan. Attachment grants access and places the Topic on the team page; it transfers nothing. A Topic has at most one owning team and any number of teams it is shared into. The owning slot belongs to the Topic owner's own teams alone: attaching an unowned Topic SHALL make the team its owner only when the Topic's owner leads that team, and every other attach SHALL share it in through `team_topics`, so a team the owner does not lead never owns what it added. Only a team that already holds the Topic SHALL reject the attach, with a clear message. A picker offering Topics to attach SHALL leave out only what the target team already holds. Detaching SHALL end whichever holding that team has, and when the owning team lets go, the oldest holding team the Topic's owner leads SHALL take the owning slot, its share row consumed, so an owner's held Topic always has an owning team; with no such team the Topic returns to its creator alone. Attach and detach SHALL both be reversible. Through every attach and detach, `topics.owner_id` and Scan funding never move; the owning-team column is the only thing that moves.
+#### Scenario: Maintain ownership on attachment
+
+- **WHEN** someone attaches a Topic to a Team
+- **THEN** `topics.owner_id` SHALL remain the creator and continue to fund every Scan. Attachment grants access and places the Topic on the team page; it transfers nothing. A Topic has at most one owning team and any number of teams it is shared into. The owning slot belongs to the Topic owner's own teams alone: attaching an unowned Topic SHALL make the team its owner only when the Topic's owner leads that team, and every other attach SHALL share it in through `team_topics`, so a team the owner does not lead never owns what it added. Only a team that already holds the Topic SHALL reject the attach, with a clear message. A picker offering Topics to attach SHALL leave out only what the target team already holds.
+
+#### Scenario: Detach a Topic
+
+- **WHEN** a Topic leaves a Team
+- **THEN** Detaching SHALL end whichever holding that team has, and when the owning team lets go, the oldest holding team the Topic's owner leads SHALL take the owning slot, its share row consumed, so an owner's held Topic always has an owning team; with no such team the Topic returns to its creator alone. Attach and detach SHALL both be reversible. Through every attach and detach, `topics.owner_id` and Scan funding never move; the owning-team column is the only thing that moves.
 
 #### Scenario: Only a team that already holds the Topic rejects the attach
 
@@ -37,11 +45,19 @@ A `teams` table SHALL have id, name, description, avatar key, `is_public` defaul
 
 ### Requirement: One permission helper resolves an effective role
 
-A single helper SHALL resolve a viewer's effective role on a Topic from the union of its grants — owner when `owner_id` matches, the member's strongest role across the Topic's holding teams — the owning team and every team it is shared into — when the viewer belongs to one, and a direct per-topic grant if one is later added — instead of a boolean from one table. `isAllowed` SHALL stay the one gate; route handlers and query builders SHALL both reach the decision through it and the helper's query fragments, and no inline ownership or visibility comparison SHALL survive outside them.
+A single helper SHALL resolve a viewer's effective role on a Topic from the union of its grants — owner when `owner_id` matches, the member's strongest role across the Topic's holding teams — the owning team and every team it is shared into — when the viewer belongs to one, and a direct per-topic grant if one is later added — instead of a boolean from one table.
+
+#### Scenario: Resolve effective permissions
+
+- **WHEN** a reader tries to use a Team capability
+- **THEN** `isAllowed` SHALL stay the one gate; route handlers and query builders SHALL both reach the decision through it and the helper's query fragments, and no inline ownership or visibility comparison SHALL survive outside them.
 
 Capabilities SHALL resolve as: reads for owner and every member; edits for the owner and for the owning team's members while the owner is still on that team, never for a team holding only a share; attach, membership management, and the public toggle for leaders — a leader may attach any Topic they can read except someone else's private one, which stays its owner's alone to hand over; detach for leaders and also for the Topic's owner, who may always pull their own topic back with no team role at all; deletion and Scan triggers for the owner alone, who funds them; and each holding team's room — read, stream, and post — for that team's members alone, so ownership without membership opens no room and a Topic no team holds has none.
 
-An unauthorized read or write of a private or team Topic SHALL answer 404, indistinguishable from a missing id, so existence is not disclosed. The invite-visibility gate — the named answer that walks an invitee through sign-in — keeps its current behavior, because disclosure to the invited is its purpose.
+#### Scenario: Reject unauthorized access
+
+- **WHEN** a request does not have the required permission
+- **THEN** An unauthorized read or write of a private or team Topic SHALL answer 404, indistinguishable from a missing id, so existence is not disclosed. The invite-visibility gate — the named answer that walks an invitee through sign-in — keeps its current behavior, because disclosure to the invited is its purpose.
 
 #### Scenario: A member reads and edits, an outsider sees nothing
 
@@ -72,12 +88,22 @@ A team member SHALL see a team Topic's full Finding history, like an owner, beca
 Joining a Team SHALL write a Subscription per team Topic — active, email muted, frequency copied from the Topic —
 and attaching a Topic SHALL write the same for every member. A subscription is one row per user and Topic whatever
 the number of holding teams: a join reuses an existing row through the unique-index upsert, reactivating it and
-leaving its preferences alone, and never writes a second row. Active rows put team Topics in members' feeds and
+leaving its preferences alone, and never writes a second row.
+
+#### Scenario: Show Topics and subscription controls
+
+- **WHEN** a reader joins a Team
+- **THEN** Active rows put team Topics in members' feeds and
 follower counts through the mechanisms that already read Subscriptions; the muted flag sends no digests at join. A
 member SHALL be able to unmute delivery per Topic with the existing preference.
 
 Membership and subscription SHALL stay separable: a member who unsubscribes from a team Topic keeps access through the
-Team, since access comes from membership and delivery from the Subscription. Removing a member SHALL deactivate their
+Team, since access comes from membership and delivery from the Subscription.
+
+#### Scenario: Clean up membership
+
+- **WHEN** a reader leaves or is removed from a Team
+- **THEN** Removing a member SHALL deactivate their
 Subscriptions on the Team's Topics, and a member keeps their row while any of their teams — the owning team or a
 shared-into one — still reaches the Topic, so a private team Topic never lingers in a departed member's feed and no
 still-reached Topic loses its row.
@@ -112,7 +138,10 @@ returns to them and stays in their feed. Only their Subscriptions to the Team's 
 
 Bookmarks SHALL remain keyed to the user with no schema change. Anyone the permission helper grants access SHALL be able to bookmark a team Topic's Findings. Removing a bookmark SHALL only ever remove the acting user's own row.
 
-On a team Topic, the Bookmarked position in the feed filter SHALL offer two scopes — Mine and Team — with Team showing every member's bookmarks with the avatar of whoever saved each one. The scan-time prune SHALL spare a Finding only while some holder of a bookmark on it still has access to the Topic, so a departed member's saves stop holding Findings and leave the Team scope together. A deliberately assembled shared reading list is a different noun — a collection — and is deferred, not solved by overloading bookmark.
+#### Scenario: Display a bookmark on a Team Topic
+
+- **WHEN** a reader views a bookmark on a Team Topic
+- **THEN** On a team Topic, the Bookmarked position in the feed filter SHALL offer two scopes — Mine and Team — with Team showing every member's bookmarks with the avatar of whoever saved each one. The scan-time prune SHALL spare a Finding only while some holder of a bookmark on it still has access to the Topic, so a departed member's saves stop holding Findings and leave the Team scope together. A deliberately assembled shared reading list is a different noun — a collection — and is deferred, not solved by overloading bookmark.
 
 #### Scenario: The two scopes return different rows
 
@@ -131,7 +160,12 @@ On a team Topic, the Bookmarked position in the feed filter SHALL offer two scop
 
 ### Requirement: A Team is private or public, with a leader-only toggle that says what it shows
 
-Team visibility SHALL have exactly two values. Private, the default: to everyone but members, admins, and anyone a pending invitation names, the team page answers 403 with nothing but the Team's name and a way to ask for an invitation, so an outsider can request their way in without learning anything else, while a team id that resolves to nothing still answers 404. An invitee reading the page before joining sees the members as the public page shows it and every held Topic, since the list is what they are deciding on. Public: the page renders to anyone. There is no invite state, because membership already is the invite list.
+Team visibility SHALL have exactly two values. Private, the default: to everyone but members, admins, and anyone a pending invitation names, the team page answers 403 with nothing but the Team's name and a way to ask for an invitation, so an outsider can request their way in without learning anything else, while a team id that resolves to nothing still answers 404.
+
+#### Scenario: Decide who can see the page
+
+- **WHEN** a visitor or invitee opens the Team page
+- **THEN** An invitee reading the page before joining sees the members as the public page shows it and every held Topic, since the list is what they are deciding on. Public: the page renders to anyone. There is no invite state, because membership already is the invite list.
 
 The toggle SHALL be leader-only.
 
@@ -156,7 +190,12 @@ Each membership SHALL have its own member-visibility opt-out, defaulting to visi
 
 ### Requirement: Attribution on a public Topic is derived, never stored
 
-A public Topic's byline SHALL credit the owning team when the Team is public or the viewer is one of its members, and the creator otherwise, derived at read time so flipping a Team public moves attribution with no migration. A team the Topic is only shared into never takes the byline. A member who opted out of the members stays hidden under team attribution. The byline SHALL link to the team page only when the viewer can reach it — the Team is public or the viewer is a member — and to the creator's profile otherwise, so an outsider is never linked to a team page that refuses them.
+A public Topic's byline SHALL credit the owning team when the Team is public or the viewer is one of its members, and the creator otherwise, derived at read time so flipping a Team public moves attribution with no migration. A team the Topic is only shared into never takes the byline. A member who opted out of the members stays hidden under team attribution.
+
+#### Scenario: Choose the byline link
+
+- **WHEN** the viewer follows the attribution on a public Topic
+- **THEN** The byline SHALL link to the team page only when the viewer can reach it — the Team is public or the viewer is a member — and to the creator's profile otherwise, so an outsider is never linked to a team page that refuses them.
 
 #### Scenario: Flipping the Team moves the credit
 
@@ -170,7 +209,12 @@ A public Topic's byline SHALL credit the owning team when the Team is public or 
 
 ### Requirement: Signals are recorded and never acted on
 
-Three captures SHALL be added, all inactive. The existing thumb SHALL gain rater identity — who cast it, the Topic's owning team at the time (null when no team owns it, even when shared-into teams hold it), and the caster's effective role at the time, denormalized so the label keeps the meaning it had when cast. A feedback table SHALL store verbatim freeform text against the Finding and Topic, written from the finding popover, with no extraction and no effect on scoring. A view-event table SHALL record opens and dismissals — marked read without opening. How long a finding stays open belongs to the analytics product, not this database.
+Three captures SHALL be added, all inactive. The existing thumb SHALL gain rater identity — who cast it, the Topic's owning team at the time (null when no team owns it, even when shared-into teams hold it), and the caster's effective role at the time, denormalized so the label keeps the meaning it had when cast. A feedback table SHALL store verbatim freeform text against the Finding and Topic, written from the finding popover, with no extraction and no effect on scoring.
+
+#### Scenario: Record opens and dismissals
+
+- **WHEN** a person opens or dismisses a Finding
+- **THEN** A view-event table SHALL record opens and dismissals — marked read without opening. How long a finding stays open belongs to the analytics product, not this database.
 
 Nothing SHALL surface, aggregate, score with, or rank by any of it. Tuning is a later decision; what ships is the columns, because none of them can be backfilled.
 
@@ -191,9 +235,17 @@ Nothing SHALL surface, aggregate, score with, or rank by any of it. Tuning is a 
 
 ### Requirement: A join request is a member that is not active
 
-An outsider on a team page SHALL see a Join Team button — a plus icon with an "Ask to join" tooltip naming the Team, becoming a minus with a delete-request tooltip once asked — at the header row's top right with the flag directly below it, and the same button in a private Team's gate notice. A signed-out visitor sees the same button with a sign-up tooltip, and their click goes to sign-up. Clicking it SHALL write the viewer's `team_members` row with `is_active` false. An inactive row grants nothing: every read that grants through membership — roles, feeds, rooms, quotas, counts, connections — SHALL filter to active rows, and the row SHALL be visible only to the Team's leaders, who see it in the members table with the Active toggle off. Member counts everywhere — the page header, the table totals, share previews, the teams index — SHALL count active members alone.
+An outsider on a team page SHALL see a Join Team button — a plus icon with an "Ask to join" tooltip naming the Team, becoming a minus with a delete-request tooltip once asked — at the header row's top right with the flag directly below it, and the same button in a private Team's gate notice. A signed-out visitor sees the same button with a sign-up tooltip, and their click goes to sign-up. Clicking it SHALL write the viewer's `team_members` row with `is_active` false.
 
-Switching an inactive row's toggle on SHALL admit the requester through the same join path any admission takes — activating the row, writing the muted Subscriptions, and enforcing the member limit — and the row's X removes it like any member's, which is the decline. While a request stands, the requester's Join button SHALL show the icon filled with a "Delete request to join" tooltip, and clicking it takes the request back by deleting the row; the withdraw SHALL only ever delete a row that is not active, never a real membership.
+#### Scenario: Count admitted members
+
+- **WHEN** a request is pending
+- **THEN** An inactive row grants nothing: every read that grants through membership — roles, feeds, rooms, quotas, counts, connections — SHALL filter to active rows, and the row SHALL be visible only to the Team's leaders, who see it in the members table with the Active toggle off. Member counts everywhere — the page header, the table totals, share previews, the teams index — SHALL count active members alone.
+
+#### Scenario: Admit a requester
+
+- **WHEN** a leader reviews a pending membership
+- **THEN** Switching an inactive row's toggle on SHALL admit the requester through the same join path any admission takes — activating the row, writing the muted Subscriptions, and enforcing the member limit — and the row's X removes it like any member's, which is the decline. While a request stands, the requester's Join button SHALL show the icon filled with a "Delete request to join" tooltip, and clicking it takes the request back by deleting the row; the withdraw SHALL only ever delete a row that is not active, never a real membership.
 
 #### Scenario: A request grants nothing
 
@@ -245,7 +297,12 @@ Deleting a Team, by its leader or with the account of its only member, SHALL als
 A Team SHALL be represented by the Lucide Users icon everywhere one appears, which is the header menu item, the Team Up
 button, the teams index, the team badge on a Topic, and the team page header, and no second team icon is introduced.
 
-The topic page's action row SHALL hold exactly one button on each end. The right end is the page's one call to action,
+The topic page's action row SHALL hold exactly one button on each end.
+
+#### Scenario: Choose the Topic page actions
+
+- **WHEN** the Topic page renders its action row
+- **THEN** The right end is the page's one call to action,
 picked in this order: Brew for whoever may scan, New Topic for any other signed-in user, Join Team for a visitor on a
 Topic that a public Team owns, and Follow for any other visitor. The left end holds Join Team for a signed-in user who
 may not scan and is on none of the Topic's holding Teams, on a Topic that a public Team owns, then Team Up where it
@@ -253,7 +310,12 @@ renders, and Share where nothing else claims the side. If Join Team holds the le
 bar's actions menu as Add topic to team, which opens the same teams and actions in a dialog. Following SHALL never be a
 second button on the left. It is either the call to action or an option in the search bar's actions menu, which keeps
 the action row to one control a side on a narrow screen. Share SHALL appear in that menu whether or not the Share button
-renders, directly above Edit, and the follow option leads the menu. Team Up renders for any signed-in user, except a
+renders, directly above Edit, and the follow option leads the menu.
+
+#### Scenario: Offer Team Up
+
+- **WHEN** a signed-in reader opens a Topic
+- **THEN** Team Up renders for any signed-in user, except a
 user who does not own a private Topic, which stays its owner's alone to hand over. Toggling follow from either place
 SHALL confirm with a toast naming the Topic. On an unheld Topic it opens the create modal, with two lines on what a Team
 gives, shared editing and a room with Carl, then attach to a Team the user leads or create a new one with the name
@@ -261,13 +323,19 @@ prefilled from the Topic. On a held Topic its icon fills for a leader of any hol
 holding Team with a remove X and each other led Team as an "Add to <team>" option behind a plus, sharing the Topic in.
 Every other user keeps the plain attach view.
 
-The topic create and edit form SHALL offer a Team field to the same users Team Up serves: no team, one of the teams the
+#### Scenario: Select a Team while editing
+
+- **WHEN** a reader creates or edits a Topic
+- **THEN** The topic create and edit form SHALL offer a Team field to the same users Team Up serves: no team, one of the teams the
 user leads, or a new team created on save with the saved topic attached. The new team's draft opens in place with a
 name, its Members fields, and the Public toggle. A draft left unnamed creates nothing, and the topic saves on its own.
 On a topic whose owning team the user leads it offers that team or no team, and on one owned by a team the user does not
 lead it stays hidden. The picked destination applies after the topic saves, and a failed attach keeps the saved topic and says so.
 
-A teams index SHALL live behind a Teams item in the header menu directly below Profile, listing the user's Teams with
+#### Scenario: List Teams and invitations
+
+- **WHEN** a reader opens Teams from the header
+- **THEN** A teams index SHALL live behind a Teams item in the header menu directly below Profile, listing the user's Teams with
 their role in each and who invited them, or the user's own profile if nobody did, beside a New Team button and the only
 leave button, governed by the last-leader rule. A pending team invitation SHALL render as an inactive row of the same
 table: its role reads invited, Invited by names the sender, the member and topic counts open the same members and topics
@@ -276,7 +344,12 @@ and the Active toggle joins, with the tooltip "Join <team>", while the X decline
 "Leave <team>" tooltip, except for a team's only leader, whose toggle reads "Assign a new leader to leave" and opens the
 members subtable instead of toggling. If the user belongs to no teams, the index SHALL offer a call-to-action line that
 opens the create modal, in the shape the activity page's empty topics section uses. A Team created from any entry point
-appears there immediately. Creating from the index offers a multiselect of the Topics the user may bring, their own at
+appears there immediately.
+
+#### Scenario: Create a Team
+
+- **WHEN** a reader opens the Team form
+- **THEN** Creating from the index offers a multiselect of the Topics the user may bring, their own at
 any visibility first, then every public Topic and the invite Topics they can read, each group alphabetical, with a Topic
 held elsewhere offered too because attaching shares it in. It suggests a name instead of presenting an empty field.
 Every entry point SHALL share one modal, differing only in prefill and multiselect.
@@ -321,7 +394,12 @@ invite exists for it.
 
 ### Requirement: The team page is the profile template pointed at a Team
 
-The team page SHALL reuse the profile page's layout, topic table, and follower count, adding the members and, for a leader, membership and role management, attach and detach, and the public toggle. The topic table SHALL be the profile page's own component over the same row contract — Topic, Created, Updated, Visibility, Followers, and Kept / reviewed, with the mention badges and totals — so the two pages never drift, and no creator's plan name appears anywhere on it. For a leader alone it adds an Active column: its header's tooltip reads "Active team topics", its toggle detaches the topic with a "Deactivate <topic>" tooltip, and the X beside it detaches the same way. The members table's Active column includes the matching tooltips — "Active team members" on the header, and "Activate <member>" or "Deactivate <member>" on the toggle by its state. Its sections SHALL be titled Team members, All Topics, and Team notes, each with its count at the far right as every page section's is.
+The team page SHALL reuse the profile page's layout, topic table, and follower count, adding the members and, for a leader, membership and role management, attach and detach, and the public toggle. The topic table SHALL be the profile page's own component over the same row contract — Topic, Created, Updated, Visibility, Followers, and Kept / reviewed, with the mention badges and totals — so the two pages never drift, and no creator's plan name appears anywhere on it.
+
+#### Scenario: Show the Team tables
+
+- **WHEN** a leader or member opens the page
+- **THEN** For a leader alone it adds an Active column: its header's tooltip reads "Active team topics", its toggle detaches the topic with a "Deactivate <topic>" tooltip, and the X beside it detaches the same way. The members table's Active column includes the matching tooltips — "Active team members" on the header, and "Activate <member>" or "Deactivate <member>" on the toggle by its state. Its sections SHALL be titled Team members, All Topics, and Team notes, each with its count at the far right as every page section's is.
 
 #### Scenario: The topic table matches the profile page
 
@@ -353,7 +431,10 @@ A leader SHALL be able to delete any team they lead, including the last one — 
 user leading a team, and the teams index designs the zero-team state. Deleting a team whose only
 active member is the caller SHALL delete it outright, its topics returning to their owners.
 
-Deleting a team that has other active members SHALL NOT destroy their shared space: the caller
+#### Scenario: Delete a Team with members
+
+- **WHEN** a leader deletes a Team that includes other members
+- **THEN** Deleting a team that has other active members SHALL NOT destroy their shared space: the caller
 leaves instead, and when no other leader remains, the oldest active member — earliest membership
 row — SHALL be promoted to leader first. The response SHALL name the new leader so the UI can say
 who holds the team now.
@@ -370,13 +451,21 @@ who holds the team now.
 
 ### Requirement: An invite targets a Topic or a Team, with liveness by expiry and uses
 
-The invites table SHALL have exactly one target — a Topic or a Team — with the token lifecycle (limits, expiry, rejections) unchanged from the invite-links change. Creating a team invite SHALL require membership. Accepting a leader's invitation SHALL write a membership row and the muted Subscriptions. Accepting a member's open link SHALL write a not-yet-active membership row instead — a join request a leader activates like any other, with the muted Subscriptions written at activation — so a link pasted anywhere cannot add a stranger.
+The invites table SHALL have exactly one target — a Topic or a Team — with the token lifecycle (limits, expiry, rejections) unchanged from the invite-links change. Creating a team invite SHALL require membership. Accepting a leader's invitation SHALL write a membership row and the muted Subscriptions.
+
+#### Scenario: Check who can accept an invitation
+
+- **WHEN** someone follows a member’s invitation
+- **THEN** Accepting a member's open link SHALL write a not-yet-active membership row instead — a join request a leader activates like any other, with the muted Subscriptions written at activation — so a link pasted anywhere cannot add a stranger.
 
 An invitation addressed to the accepter SHALL admit them outright, whoever created it. Addressed means the invitation names their account in `invited_user_id`, or carries an email address their account has verified — an email invite sent before they signed up resolves to no account, and matches by address instead. Naming someone is a deliberate act toward one person, so it is a convenience and SHALL NOT wait on a leader.
 
 An unverified address SHALL NOT match. Signup does not require verifying an address, so matching one would admit whoever claims it. An accepter whose address is unverified SHALL fall through to the join request.
 
-An open link SHALL also admit outright when a separate live invitation to the same Team addresses the accepter: they were already expected, and which invitation they happened to open SHALL NOT decide whether they get in. Addressed means the same thing on both paths, so an invitation carrying a verified address admits through an open link exactly as one naming the account does. An invitation that names nobody SHALL NOT admit anyone this way. Liveness SHALL be the same refusal check both accept paths already apply, so an expired or spent invitation admits nobody.
+#### Scenario: Validate membership and expiry
+
+- **WHEN** someone redeems an open link or an addressed invitation
+- **THEN** An open link SHALL also admit outright when a separate live invitation to the same Team addresses the accepter: they were already expected, and which invitation they happened to open SHALL NOT decide whether they get in. Addressed means the same thing on both paths, so an invitation carrying a verified address admits through an open link exactly as one naming the account does. An invitation that names nobody SHALL NOT admit anyone this way. Liveness SHALL be the same refusal check both accept paths already apply, so an expired or spent invitation admits nobody.
 
 Admission SHALL be the same write in every case: a membership row that activates a waiting join request where one already exists, with the muted Subscriptions written at that moment.
 
@@ -624,7 +713,12 @@ leaves the Topic's Teams as they were, or adds only other Teams, SHALL show no s
 
 Above its members, the team page SHALL show the Topics the reader may open as cards under House pick topics, and those
 Topics' published Podcast Episodes under House pick podcasts, as a Café does. The ones their owners featured SHALL lead by
-their profile order, the newer first where two share a position. House pick topics SHALL follow the home's trending order
+their profile order, the newer first where two share a position.
+
+#### Scenario: Fill the remaining cards
+
+- **WHEN** the Team has fewer featured items than available places
+- **THEN** House pick topics SHALL follow the home's trending order
 after those picks. House pick podcasts SHALL keep one episode per remaining Topic and fill to twelve as on a Café.
 A section with no card SHALL be hidden.
 
@@ -683,7 +777,12 @@ be hidden.
 
 `GET /api/teams/:id/page` SHALL also return the team's head and the team's saved Visitors count, so the server render of
 a team page sends one api request. A visitor's read of a public team SHALL be served from the team page's 60-second
-copy, as the page-reads capability states. A signed-in reader's read SHALL hold the shared copy and their own part
+copy, as the page-reads capability states.
+
+#### Scenario: Read the page with a session
+
+- **WHEN** a signed-in reader requests the Team page
+- **THEN** A signed-in reader's read SHALL hold the shared copy and their own part
 only if the request asks with `userState=1`, and the whole read built for them otherwise, so a released app reads what
 it read. The team's notes SHALL stay a read of their own.
 
@@ -739,3 +838,24 @@ the reader may see.
 
 - **WHEN** a user with a pending invite opens a team that holds one public Topic and one private Topic
 - **THEN** the table lists both, and the cards show the public Topic's alone
+
+### Requirement: Add Topic skips an empty picker
+
+A Team leader pressing Add Topic SHALL go directly to New Topic if there are no addable Topics. Otherwise the
+picker SHALL focus a case-insensitive filter and keep New topic available regardless of the filter.
+
+#### Scenario: A leader first visits an empty Team
+
+- **WHEN** the Team has no Topics and the leader's choices load
+- **THEN** offer Edit Team for existing choices or New Topic if none are available
+- **AND** dismissing the offer keeps it closed on refresh
+
+#### Scenario: A leader has no Topics to attach
+
+- **WHEN** the leader taps Add Topic and the list returns empty
+- **THEN** New Topic opens for that Team
+
+#### Scenario: A filter finds no matches
+
+- **WHEN** the filter excludes every available Topic
+- **THEN** the picker stays open with a no-match message and New topic

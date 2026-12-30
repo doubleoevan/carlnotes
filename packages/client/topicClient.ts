@@ -18,15 +18,11 @@ import {
 	relatedTopicsResponse,
 	type SuggestSourcesResponse,
 	suggestSourcesResponse,
-	type TopicAccessResponse,
 	type TopicFeedQuery,
 	type TopicFeedResponse,
-	type TopicResponse,
 	type TopicScansPage,
-	topicAccessResponse,
 	topicCreateResponse,
 	topicFeedResponse,
-	topicResponse,
 	topicScansPage,
 } from "@carlnotes/contracts/topics"
 import {
@@ -39,6 +35,10 @@ import {
 } from "./apiClient"
 
 import { showFailedWrite } from "./clientWrite"
+import { readTopicPageResult, type TopicPageResult } from "./topicPageResult"
+
+export type { TopicGate, TopicPageResult } from "./topicPageResult"
+
 import { notifyTopicUpdatesWrite } from "./topicUpdatesClient"
 
 // create an invite link for a topic, or for a Topic Post of it, which the link opens once it is accepted. "limited" is
@@ -102,24 +102,22 @@ export async function fetchTopicFeed(includeConsumed: boolean, pages?: TopicFeed
 }
 
 // the topics a team modal may offer to add
-export async function fetchAddableTopics(excludeTeamId?: string): Promise<AddableTopicsResponse["topics"]> {
+export async function fetchAddableTopics(
+	excludeTeamId?: string,
+	{ throwOnError = false } = {},
+): Promise<AddableTopicsResponse["topics"]> {
 	const response = await apiClient().api.topics.addable.$get({
 		query: excludeTeamId ? { excludeTeam: excludeTeamId } : {},
 	})
 	if (!response.ok) {
+		// Distinguish a retryable failure from a successful empty read before opening New Topic.
+		if (throwOnError) {
+			throw new Error("Your topics didn't load. Try again.")
+		}
 		return []
 	}
 	return (await readApiResponse(addableTopicsResponse, response)).topics
 }
-
-// Carry the invitation title or the owner's limited Inspection recovery instructions.
-export type TopicGate = Pick<TopicAccessResponse, "topicName" | "inspectionRecovery">
-
-// what asking for a topic page got: the topic, the gate in front of it, or no such topic at all
-export type TopicPageResult =
-	| { status: "visible"; topic: TopicResponse }
-	| { status: "gated"; topicGate: TopicGate }
-	| { status: "missing" }
 
 // whether a fetch is the poll that repeats while a scan runs, whether the page comes without its related topics for a
 // signed-in reader who loads them with fetchRelatedTopics, whether an owner's pending invites are read whole, and
@@ -157,30 +155,18 @@ export async function fetchTopicPage(
 		},
 		{ init: { signal } },
 	)
-	if (response.ok) {
-		// the owner editor needs every pending address before saving changes
-		const topic = await readApiResponse(topicResponse, response)
-		if (topic.inviteCursor && !shouldLoadAllPendingInviteEmails) {
-			topic.areInvitesDeferred = true
-			return { status: "visible", topic }
-		}
-		if (topic.inviteCursor) {
-			topic.inviteEmails = await readPageResponse(
-				pendingTopicInviteEmails,
-				apiClient().api.topics[":id"]["invite-emails"].$get({ param: { id: topicId } }, { init: { signal } }),
-				"pending invitations",
-			)
-		}
-		return { status: "visible", topic }
-	}
-	// reject failed reads before replacing a saved topic with an access result
-	if (response.status !== 403 && response.status !== 404) {
-		throw new Error(`topic page load failed: ${response.status}`)
-	}
-
-	// distinguish an invitation gate from a missing or private topic
-	const topicGate = await readTopicGate(response)
-	return topicGate ? { status: "gated", topicGate } : { status: "missing" }
+	// Read all pending invitations only when an owner opens the editor and the server reports more.
+	return readTopicPageResult(
+		response,
+		shouldLoadAllPendingInviteEmails
+			? () =>
+					readPageResponse(
+						pendingTopicInviteEmails,
+						apiClient().api.topics[":id"]["invite-emails"].$get({ param: { id: topicId } }, { init: { signal } }),
+						"pending invitations",
+					)
+			: undefined,
+	)
 }
 
 /**
@@ -207,18 +193,6 @@ export async function fetchRelatedTopics(topicId: string): Promise<RelatedTopics
 		throw new Error(`related topics load failed: ${response.status}`)
 	}
 	return (await readApiResponse(relatedTopicsResponse, response)).relatedTopics
-}
-
-/**
- * Reads the gate from a topic page or podcast episode page response, or returns null if the response names no gate.
- */
-export async function readTopicGate(response: { json: () => Promise<unknown> }): Promise<TopicGate | null> {
-	// check the body against the gate's contract instead of trusting it
-	const topicGateResult = topicAccessResponse.safeParse(await response.json().catch(() => null))
-	if (!topicGateResult.success) {
-		return null
-	}
-	return { topicName: topicGateResult.data.topicName, inspectionRecovery: topicGateResult.data.inspectionRecovery }
 }
 
 /**

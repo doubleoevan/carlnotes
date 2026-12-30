@@ -150,6 +150,24 @@ export const TOPIC_POST_DISCUSSION_STORY: TopicPostResponse = {
 	discussionRegenerationQuota: null,
 }
 
+// compare the same Auto, named and Plain text examples in the web and native readers
+export const TOPIC_POST_CODE_STORY: TopicPostResponse = {
+	...TOPIC_POST_DISCUSSION_STORY,
+	title: "A recipe in code",
+	discussion: null,
+	summary: null,
+	html: [
+		"<p>Start with a double shot.</p>",
+		"<codeblock><p>// grams per cup</p><p>const dose = 18</p><p><br></p><p>function pour() {</p>",
+		"<p>  return dose * 2</p><p>}</p></codeblock>",
+		"<p>Give the recipe a name.</p>",
+		'<codeblock data-language="typescript"><p>const name: string = &quot;Coffee &amp; cream&quot;</p></codeblock>',
+		"<p>Keep this example plain.</p>",
+		'<codeblock data-language="plaintext"><p>const dose = 18</p></codeblock>',
+		'<p><a href="https://carlnotes.com">More recipes</a></p>',
+	].join(""),
+}
+
 // a published link Topic Post as a reader opens it, with its recording, Carl's summary, and its author's note
 export const TOPIC_POST_LINK_STORY: TopicPostResponse = {
 	...TOPIC_POST_DISCUSSION_STORY,

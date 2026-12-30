@@ -7,7 +7,7 @@ import { type CodeBlockLanguage, toCodeBlockLanguage } from "@carlnotes/contract
 type CodeBlockHighlight = { tokens: { content: string; htmlAttrs?: Record<string, string> }[][] }
 
 // the highlighter module once loaded, and its load while under way
-type CodeBlockColors = typeof import("./codeBlockColors")
+type CodeBlockColors = typeof import("@carlnotes/core/lib/codeBlockColors")
 let codeBlockColors: CodeBlockColors | null = null
 let codeBlockColorsLoad: Promise<CodeBlockColors> | null = null
 
@@ -30,7 +30,7 @@ export function toCodeBlockHighlight(
 
 	// the first block loads the highlighter and is colored once it arrives. a failed load leaves the block plain, and
 	// the next block tries again
-	codeBlockColorsLoad ??= import("./codeBlockColors")
+	codeBlockColorsLoad ??= import("@carlnotes/core/lib/codeBlockColors")
 
 	// color the block once the highlighter arrives, or let the next block load it again
 	codeBlockColorsLoad
