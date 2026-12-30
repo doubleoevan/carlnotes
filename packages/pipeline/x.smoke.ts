@@ -9,12 +9,11 @@ import { eq } from "drizzle-orm"
 import type { Source } from "./ingest/ingester"
 import { MAX_TWEETS_PER_SOURCE, readHandle, xIngester } from "./ingest/x"
 
-// a coherent topic context so that query generation has a real seed and X returns on-topic conversation
-const TOPIC_CONTEXT =
-	"Large language models and LLM tooling: building applications with models like Claude and GPT, prompt engineering, embeddings, retrieval, agents, and AI engineering practices."
+// Match the test Topic to the technology news account it follows.
+const TOPIC_CONTEXT = "Technology news, startups and AI tools for developers."
 
-// an account that posts about the topic often enough that a seven-day window is not empty
-const X_HANDLE = "OpenAI"
+// Use a daily newsroom so a week between product announcements does not empty the live search.
+const X_HANDLE = "TechCrunch"
 
 // a real account that has never posted, which a model can invent its way onto
 const DORMANT_HANDLE = "notarealacct99"
@@ -22,9 +21,8 @@ const DORMANT_HANDLE = "notarealacct99"
 // one id per run, so the seeded owner's email and username cannot collide with an earlier run's
 const runId = Date.now()
 
-// seed a fake owner, a topic with a real context, and an x source naming the handle to follow
-async function seedTestData(): Promise<{ source: Source; userId: string }> {
-	// a fake owner. deleting it on cleanup cascades to the topic and source
+// Create the owner first so a failure while seeding the Topic still runs cleanup.
+async function seedTestOwner(): Promise<string> {
 	const [user] = await db
 		.insert(users)
 		.values({
@@ -33,16 +31,20 @@ async function seedTestData(): Promise<{ source: Source; userId: string }> {
 			username: `x-smoke-${runId}`,
 			usernameNormalized: `xsmoke${runId}`,
 		})
-		.returning()
+		.returning({ id: users.id })
+	// Keep the exact owner ID for cleanup.
 	if (!user) {
 		throw new Error("failed to seed user")
 	}
+	return user.id
+}
 
-	// a topic whose context seeds the query generation
+// Follow a real news account on a temporary Topic.
+async function seedTestSource(ownerId: string): Promise<Source> {
 	const [topic] = await db
 		.insert(topics)
-		.values({ ownerId: user.id, name: "LLM x smoke", prompt: TOPIC_CONTEXT })
-		.returning()
+		.values({ ownerId, name: "Technology news X smoke", prompt: TOPIC_CONTEXT })
+		.returning({ id: topics.id })
 	if (!topic) {
 		throw new Error("failed to seed topic")
 	}
@@ -56,8 +58,7 @@ async function seedTestData(): Promise<{ source: Source; userId: string }> {
 		throw new Error("failed to seed source")
 	}
 
-	// the owner id is included so the cleanup can cascade from it
-	return { source, userId: user.id }
+	return source
 }
 
 // run the X ingester and the handle check for source suggestion, then print a report
@@ -127,14 +128,16 @@ async function isConfirmed(handle: string): Promise<boolean> {
 
 // seed the test data and run the checks, then always delete the fake owner. the delete cascades to the topic and source
 async function smokeTest(): Promise<number> {
-	const { source, userId } = await seedTestData()
-	// run the checks, then delete the owner regardless of the outcome
+	const ownerId = await seedTestOwner()
+	// Remove the owner and its dependent rows even if setup or the live provider fails.
 	try {
+		const source = await seedTestSource(ownerId)
 		const isPassed = await check(source)
+		// Report the result before deleting the temporary data.
 		console.log(`\n=== smoke ${isPassed ? "PASSED" : "FAILED"} ===`)
 		return isPassed ? 0 : 1
 	} finally {
-		await db.delete(users).where(eq(users.id, userId))
+		await db.delete(users).where(eq(users.id, ownerId))
 	}
 }
 
