@@ -19,7 +19,7 @@ ast-grep-language = { version = "=0.51.4", default-features = false, features = 
     "tree-sitter-javascript",
     "tree-sitter-typescript",
 ] }
-toml = { version = "0.9", default-features = false, features = ["parse", "serde", "std"] }
+toml = { version = "1.2", default-features = false, features = ["parse", "serde", "std"] }
 quick-xml = { version = "=0.43.0", default-features = false }
 # opens the packed tables of NuGet packages, and halves the facts that only the code of a PHP or a Ruby file uses
 miniz_oxide = { version = "=0.9.1", default-features = false, features = ["with-alloc"] }
