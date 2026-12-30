@@ -11,7 +11,7 @@ import {
 	calendarImageOnlyEntryImageClassName,
 } from "@carlnotes/nightshift/components/calendar"
 import type { ComponentType, ReactNode } from "react"
-import { SCAN_CALENDAR_ENTRY_STATE_LABELS, toScheduleChangeAuthorLabel } from "../lib/scanCalendarCopy"
+import { toScanCalendarEntryStateLabel, toScheduleChangeAuthorLabel } from "../lib/scanCalendarCopy"
 import type { TopicImageProps } from "./TopicImage"
 
 // each app's elements: the entry's box with its name for a screen reader, the title's text, and the Topic image
@@ -48,7 +48,7 @@ export function ScanCalendarEntry({
 		? `, ${toScheduleChangeAuthorLabel(scheduleChange.kind, scheduleChange.author.username)}`
 		: ""
 	const title = topic.packageSkill ? `Skill · ${topic.name}` : topic.name
-	const label = `${title}, ${SCAN_CALENDAR_ENTRY_STATE_LABELS[entry.state]}${authorLabel}`
+	const label = `${title}, ${toScanCalendarEntryStateLabel(entry, Boolean(topic.packageSkill))}${authorLabel}`
 	return (
 		<Box className={cn(calendarEntryBoxVariants({ variant, isFailed, isMuted, isImageOnly }))} label={label}>
 			<TopicImage

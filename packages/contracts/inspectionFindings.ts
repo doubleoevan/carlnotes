@@ -79,6 +79,9 @@ export type InspectionFindingUsage = InspectionTurnUsage & {
 	writtenLeads?: number
 	discoveryMicros?: number
 	analysisMicros?: number
+	skillMicros?: number
+	skillPairs?: number
+	reusedSkillPairs?: number
 	missingBytes?: number
 	writtenNotes?: number
 	reusedNotes?: number
@@ -180,7 +183,10 @@ export function toGitHubRepositoryUrl({
 }
 
 // an Inspection Finding as every read returns it, with its shown lines' permalink and without its fix sketch
+import { inspectionSkillEntry } from "./inspectionSkills"
+
 const inspectionFinding = z.object({
+	skillEntries: z.array(inspectionSkillEntry).optional(),
 	id: z.string(),
 	findingType: inspectionFindingTypeDisplay,
 	subject: inspectionSubjectDisplay.nullable().optional(),

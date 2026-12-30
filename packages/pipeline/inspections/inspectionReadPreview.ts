@@ -1,4 +1,3 @@
-import { INSPECTION_KINDS } from "@carlnotes/contracts/inspectionKinds"
 import {
 	INSPECTION_RECORDING_RESERVATION_CENTS,
 	toDefaultInspectionEstimateCents,
@@ -7,7 +6,6 @@ import {
 import type { InspectionReadPreviewInput } from "@carlnotes/contracts/inspectionWork"
 import type { PendingWait } from "@carlnotes/contracts/pendingWork"
 import { db } from "@carlnotes/db"
-import { loadInspectionEstimateCents } from "@carlnotes/db/inspectionEstimates"
 import { authorizedRepositoryColumns, isInspectionBlocked } from "@carlnotes/db/inspectionMetadata"
 import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
 import { createConcurrencyLimiter } from "@carlnotes/server/concurrency"
@@ -19,16 +17,9 @@ import {
 	INSPECTION_READ_PREVIEW_TIMEOUT_MS,
 } from "../stageTimeouts"
 import { ReadPreviewWaitEndedError, runInspectionReadPreviewWorkflow } from "../temporalClient"
-import { splitDesignerFiles } from "./dotnetTreeRules"
-import { estimateFileNotes } from "./estimateFileNotes"
-import { collectInspectionFindingCandidates } from "./inspectionCandidates"
-import { toFindingPass } from "./inspectionFindingPrompts"
-import { planInspectionRead, shouldUseFileNotes } from "./inspectionReadEvidence"
-import { limitInspectionMap } from "./inspectionRepositoryMap"
-import { inspectionPolicyKey, inspectionSubjectPaths, selectInspectionSnapshotFiles } from "./inspectionScopes"
-import { readInspectionSnapshot, toModulePathsHash } from "./inspectionSnapshot"
-import type { InspectionSourceRead } from "./inspectionSourceRead"
-import type { InspectionSourceReaderOptions } from "./inspectionSourceReader"
+import { estimateInspectionRead } from "./estimateInspectionRead"
+import { inspectionPolicyKey } from "./inspectionScopes"
+import { toModulePathsHash } from "./inspectionSnapshot"
 import { inspectionRepositoryReader } from "./installedRepositoryReader"
 import { measureRepository } from "./measureRepository"
 import type { RepositoryMetadata, RepositoryReader } from "./repositoryReader"
@@ -47,6 +38,8 @@ export type InspectionReadQuote = {
 	alias: string
 	// quote the cost and funding split
 	estimateCents: number
+	estimateLowCents?: number
+	estimateHighCents?: number
 	payer: "customer" | "platform"
 	platformHoldCents: number
 	customerHoldCents: number
@@ -78,7 +71,7 @@ export async function previewInspectionRead(
 /**
  * Describes a preview of the next read and a full read on one snapshot. Only the owner can request a full read.
  */
-type InspectionReadOptions = { ownerFull: boolean; includeFullInspection?: boolean }
+export type InspectionReadOptions = { ownerFull: boolean; includeFullInspection?: boolean }
 export type InspectionQuotes = { quote: InspectionReadQuote; fullInspection?: InspectionReadQuote }
 
 // the largest selection that the sweep reads itself and that the read preview queue takes. the inspections worker reads
@@ -184,9 +177,11 @@ export async function previewInspectionReadHere(
 	// estimate the read, and store a person's quotes for the start
 	try {
 		const readOptions = { ownerFull, includeFullInspection }
+		// Bind the quote before planning so a concurrent publication cannot label an old price as current.
+		const key = userId ? await toReadQuotesKey(previewRepository, userId, ownerFull) : undefined
 		const inspectionQuotes = await estimateInspectionRead(previewRepository, userId, readOptions, { signal })
-		if (userId && inspectionQuotes) {
-			await saveReadQuotes(await toReadQuotesKey(previewRepository, userId, ownerFull), inspectionQuotes)
+		if (key && inspectionQuotes) {
+			await saveReadQuotes(key, inspectionQuotes)
 		}
 		return inspectionQuotes
 	} catch (error) {
@@ -281,147 +276,5 @@ async function defaultReadQuote(repository: PreviewRepository, ownerFull: boolea
 			totalBytes,
 			reasons: ["coverage"],
 		},
-	}
-}
-
-// read the selection and estimate the next read. estimate a full read as well if asked
-async function estimateInspectionRead(
-	{ topicId, reader, repository, commitSha, ...repositoryRowFields }: PreviewRepository,
-	userId: string | null,
-	{ ownerFull, includeFullInspection }: Required<InspectionReadOptions>,
-	readerOptions: Pick<InspectionSourceReaderOptions, "signal" | "timeLimitMs" | "memoryLimitBytes">,
-): Promise<InspectionQuotes | null> {
-	// read the snapshot files
-	const { inspectionKind, inspectionModel, modulePaths, ownerId, baseline } = repositoryRowFields
-	const readSource = { reader, topicId, repository, commitSha, modulePaths, inspectionKind }
-	const { snapshotFiles, designerFiles } = splitDesignerFiles(await readInspectionSnapshot(readSource))
-
-	// plan the read that the finding pass would make
-	const plan = await planInspectionRead({
-		pinnedInspectionModel: inspectionModel,
-		reader,
-		topicId,
-		repository,
-		commitSha,
-		modulePaths,
-		inspectionKind,
-		ownerFull: false,
-		snapshotFiles,
-		designerFiles,
-		...readerOptions,
-	})
-	const { mode, changedBytes, totalBytes, reasons, paths } = plan.decision
-	// Keep today's estimate for subject sessions and price only qualified note reuse.
-	const offerFullInspection = includeFullInspection && !ownerFull && userId === ownerId
-	const needsFullEstimate = ownerFull || offerFullInspection || mode === "full"
-	const useNotes = shouldUseFileNotes(plan, mode)
-	const estimateNotes = shouldUseFileNotes(plan, needsFullEstimate ? "full" : mode)
-		? await estimateFileNotes({ topicId, ownerId, repository, inspectionKind, inspectionModel }, plan, snapshotFiles)
-		: undefined
-	// Project the same evidence used by the finder. Without scanner data, the estimate covers the full fallback.
-	const estimateReadCostCents = async (
-		readMode: "full" | "incremental",
-		readBytes: number,
-		selectionFiles: Map<string, string>,
-	): Promise<number | null> => {
-		const repositoryMap = readMode === "full" ? plan.map : limitInspectionMap(plan.map, selectionFiles)
-		const candidatesBySubject = await estimateCandidates(inspectionKind, selectionFiles, plan)
-		const bytesByPath = new Map(repositoryMap.files.map((mapFile) => [mapFile.path, mapFile.bytes]))
-		const scopeBytes: Record<string, number> = {}
-		// Rebuild applicability on the mode's evidence, including the fallback from an empty scan.
-		for (const inspectionSubject of INSPECTION_KINDS[inspectionKind].subjects) {
-			const subjectPaths = inspectionSubjectPaths({
-				subject: inspectionSubject,
-				files: selectionFiles,
-				map: repositoryMap,
-				candidates: candidatesBySubject ? candidatesBySubject.get(inspectionSubject) : null,
-			})
-			scopeBytes[inspectionSubject] = [...subjectPaths].reduce(
-				(byteCount, filePath) => byteCount + (bytesByPath.get(filePath) ?? 0),
-				0,
-			)
-		}
-		return loadInspectionEstimateCents(topicId, db, {
-			inspectionModel,
-			mode: readMode,
-			bytes: readBytes,
-			alias: plan.aiModelAlias,
-			scopeBytes,
-		})
-	}
-	// the default estimate of a byte count on the Topic's model, for a Topic with no comparable read
-	const toTopicDefaultEstimateCents = (inspectableBytes: number): number =>
-		toDefaultInspectionEstimateCents({
-			inspectionKind,
-			inspectableBytes,
-			inspectionModel,
-			defaultInspectionModel: defaultInspectionModel(),
-		})
-	// The estimate covers every included file. Rechecks keep their own reservation even when the changed set is empty.
-	const fullEstimateCents =
-		(!useNotes && inspectionKind === "upgrades") || (!estimateNotes && needsFullEstimate)
-			? ((await estimateReadCostCents("full", totalBytes, snapshotFiles)) ?? toTopicDefaultEstimateCents(totalBytes))
-			: null
-	// Estimate the incremental selection with the same excerpts and rulebook as the finder.
-	const includedFiles =
-		!useNotes && !ownerFull && mode === "incremental" && inspectionKind !== "upgrades"
-			? selectInspectionSnapshotFiles(snapshotFiles, paths, inspectionKind, plan.decision.excerpts)
-			: undefined
-	// Estimate only the source visible in this selection.
-	const includedBytes = includedFiles
-		? [...includedFiles.values()].reduce((byteCount, fileText) => byteCount + Buffer.byteLength(fileText), 0)
-		: totalBytes
-	const incrementalEstimateCents = includedFiles
-		? await estimateReadCostCents("incremental", includedBytes, includedFiles)
-		: null
-	// Include the full reservation in each quote.
-	function toQuote(forceFull: boolean): InspectionReadQuote {
-		const readMode = forceFull ? "full" : mode
-		// estimate the selected read mode
-		const estimateCents =
-			estimateNotes && shouldUseFileNotes(plan, readMode)
-				? estimateNotes(readMode === "full")
-				: (inspectionKind === "upgrades" || readMode === "full") && fullEstimateCents !== null
-					? fullEstimateCents
-					: (incrementalEstimateCents ?? toTopicDefaultEstimateCents(includedBytes))
-		// Preserve the recording reserve for customer keys.
-		const reservedCents = toInspectionReservationCents(inspectionKind, estimateCents, readMode)
-		const platformHoldCents =
-			plan.inspectionPayer === "customer" ? INSPECTION_RECORDING_RESERVATION_CENTS : reservedCents
-		return {
-			policyKey: inspectionPolicyKey(inspectionKind),
-			inspectionModel,
-			payer: plan.inspectionPayer,
-			platformHoldCents,
-			customerHoldCents: reservedCents - platformHoldCents,
-			topicId,
-			ownerId,
-			ownerFull: forceFull,
-			mode: readMode,
-			commitSha,
-			estimateCents,
-			reasons: forceFull ? ["owner", ...reasons] : reasons,
-			changedBytes,
-			totalBytes,
-			selection: plan.selection,
-			alias: plan.aiModelAlias,
-			baseline,
-		}
-	}
-	return { quote: toQuote(ownerFull), fullInspection: offerFullInspection ? toQuote(true) : undefined }
-}
-
-// Only subjects with scanner-dependent coverage need candidates for an estimate.
-async function estimateCandidates(
-	inspectionKind: keyof typeof INSPECTION_KINDS,
-	selectionFiles: Map<string, string>,
-	sourceRead: InspectionSourceRead,
-): Promise<Awaited<ReturnType<typeof collectInspectionFindingCandidates>> | undefined> {
-	if (inspectionKind === "performance" || inspectionKind === "security") {
-		return collectInspectionFindingCandidates({
-			findingPass: toFindingPass(inspectionKind),
-			snapshotFiles: selectionFiles,
-			sourceRead,
-		}).catch(() => undefined)
 	}
 }

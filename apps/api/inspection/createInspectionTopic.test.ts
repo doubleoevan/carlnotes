@@ -88,6 +88,8 @@ test("a preview returns the repository, its modules, and the estimate of what is
 			modules: shopModules,
 			inspectableBytes: 14_800_000,
 			estimateCents: 43948,
+			estimateLowCents: 32289,
+			estimateHighCents: 56844,
 			overBudgetCents: 43748,
 			defaultInspectionModel: "anthropicStandard",
 		},

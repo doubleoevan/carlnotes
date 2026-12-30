@@ -58,6 +58,7 @@ function McpViewNotesSection({ mcpViewNotes, pageHref }: { mcpViewNotes: McpView
 	return (
 		<Accordion type="multiple" defaultValue={["notes"]}>
 			<NotesSectionItem
+				title={mcpViewNotes.sectionTitle}
 				pageType={pageType}
 				noteCount={notesResponse.totalCount ?? notesResponse.notes.length}
 				titleClassName="font-display text-xl"

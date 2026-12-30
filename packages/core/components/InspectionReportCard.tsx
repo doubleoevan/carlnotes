@@ -32,7 +32,7 @@ import {
 	toSeverityCountsLine,
 } from "../lib/inspectionReportCard"
 import { NOT_INSPECTED_LABEL, toTopicInfoTitle } from "../lib/inspectionTopicPage"
-import { useVisitAction } from "../lib/visitActions"
+import { useVisitAction, visitAction } from "../lib/visitActions"
 import type { FixPromptExportScope } from "./FixPromptButton"
 
 export type InspectionScoreBadgeProps = {
@@ -75,6 +75,7 @@ export type InspectionReportCardElements = {
 		action?: ReactNode
 		isOverall?: boolean
 	}>
+	SkillLink?: ComponentType<{ href: string; children: string; onOpen: () => void }>
 	Link: ComponentType<{ label: string; children: string; onOpen: () => void }>
 	FixAll: ComponentType<FixPromptExportScope & { topicId: string; topicName: string; label: string }>
 }
@@ -113,7 +114,11 @@ export function InspectionReportCardDialog({
 		onOpenSubject(subject)
 		onClose()
 	}
-	const { Frame } = elements
+	const { Frame, SkillLink, InspectionCoverageLine } = elements
+	const handleOpenSkill = () => {
+		visitAction("visit_inspection_skill_opened", { kind: rowsProps.topic.inspectionKind ?? "unknown" })
+		onClose()
+	}
 	const { description, stackHealthDescription } = INSPECTION_REPORT_CARD_COPY
 	const hasIncompleteChecks = !!isPackageCoverageIncomplete || !!packageCoverageGaps?.length
 	const isStackHealth = hasIncompleteChecks || reportCard?.subjects.some(({ subject }) => subject === "stackHealth")
@@ -142,6 +147,27 @@ export function InspectionReportCardDialog({
 					onOpenSubject={handleOpenSubject}
 					elements={elements}
 				/>
+			)}
+			{/* Keep withdrawn Skill names as plain text. */}
+			{reportCard?.skillsUsed?.map((skill) => {
+				const label = `${skill.skillName} · ${skill.packageName} ${skill.installedPackageVersion}`
+				const key = [skill.skillTopicId, skill.installedPackageVersion, skill.commit].join("/")
+				return skill.skillTopicUrl && SkillLink ? (
+					<SkillLink key={key} href={skill.skillTopicUrl} onOpen={handleOpenSkill}>
+						{label}
+					</SkillLink>
+				) : (
+					<InspectionCoverageLine key={key} coverageLabel="Skill" coverageReason={label} />
+				)
+			})}
+			{!!reportCard?.unknownPackageVersions && (
+				<InspectionCoverageLine
+					coverageLabel="Skills"
+					coverageReason={`Unknown installed versions · ${reportCard.unknownPackageVersions}`}
+				/>
+			)}
+			{reportCard?.incompleteSkillReview && (
+				<InspectionCoverageLine coverageLabel="Skills" coverageReason="Some entries could not be checked." />
 			)}
 			{!!packageCoverageGaps?.length && (
 				<IncompletePackageChecks packageCoverageGaps={packageCoverageGaps} elements={elements} />

@@ -1,6 +1,6 @@
 // what one snapshot read found. the read has the repository map, the static check candidates and the package call sites
 import { createHash } from "node:crypto"
-import type { SourceReaderResult } from "@carlnotes/contracts/sourceReader"
+import type { ScriptUses, SourceReaderResult } from "@carlnotes/contracts/sourceReader"
 import {
 	type InspectionRepositoryMap,
 	limitInspectionMap,
@@ -13,6 +13,7 @@ export type InspectionSourceRead = Pick<
 	"localHints" | "candidates" | "packageCallSites" | "incompletePackages" | "packageManifests" | "peakResidentBytes"
 > & {
 	map: InspectionRepositoryMap
+	scriptUses?: Map<string, ScriptUses>
 	// the selected files with no entry in the map, or every selected file of a degraded read
 	unreadPaths: string[]
 	// the failure that left a degraded read without the source reader. a degraded read maps paths, hashes and sizes alone
@@ -26,10 +27,24 @@ export function joinSourceReads(
 	readerResults: readonly SourceReaderResult[],
 	unreadPaths: Iterable<string>,
 ): InspectionSourceRead {
-	// a batch resolves imports against every selected path. an edge to an unread file is dropped here
+	// Strip review evidence before deriving discovery inputs or storing the repository map.
+	const scriptUses = new Map<string, ScriptUses>()
+	const files = readerResults
+		.flatMap((result) => result.files)
+		.map((file) => {
+			if (!file.scriptUses) {
+				return file
+			}
+			// Keep the live syntax facts only for this selection.
+			const { scriptUses: uses, ...mapped } = file
+			scriptUses.set(file.path, uses)
+			return mapped
+		})
+	// Drop edges to unread files while joining batches.
 	return {
 		localHints: readerResults.flatMap((result) => result.localHints ?? []),
-		map: toInspectionMap(readerResults.flatMap((readerResult) => readerResult.files)),
+		map: toInspectionMap(files),
+		...(scriptUses.size ? { scriptUses } : {}),
 		candidates: readerResults.flatMap((readerResult) => readerResult.candidates).sort(orderByPath("path")),
 		packageCallSites: readerResults
 			.flatMap((readerResult) => readerResult.packageCallSites)

@@ -19,7 +19,7 @@ import { toInspectionRefusalLine } from "./newInspection"
 // the words of the Inspect button, its running label and stop, the workspace picker, and the actions under the header
 export const REPOSITORY_ACTIONS_COPY = {
 	inspect: "Inspect",
-	runningLabel: "Carl is Inspecting…",
+	runningLabel: "Carl is inspecting…",
 	stopLabel: "Stop this inspection",
 	recheckInspectionRepository: "Check again",
 	stillPausedLine: "Still paused.",

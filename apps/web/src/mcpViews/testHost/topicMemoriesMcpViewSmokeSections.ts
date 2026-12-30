@@ -66,3 +66,16 @@ test("the TopicMemories MCP view recovers when the requested page is gone", asyn
 		},
 	)
 })
+
+test("an empty Skill Notebook uses Release notes in the same Journal view", async () => {
+	// Read a Skill assignment without loading any external data.
+	const topicMemories = { topicId: "skill-zod", isSkillTopic: true, pageNumber: 1, pageCount: 0, items: [] }
+	await withMcpView({ mcpView: "topic-memories" }, async ({ frame, sendToolResult }) => {
+		await sendToolResult(toMcpViewToolResult({ mcpViewData: { session: null, podcastEpisodes: [], topicMemories } }))
+		// Check the icon after the host renders the full heading.
+		const heading = frame.getByRole("heading", { name: "Release notes 💻" })
+		await heading.waitFor()
+		expect(await heading.locator("span").evaluate((icon) => getComputedStyle(icon).textShadow)).not.toBe("none")
+		await frame.getByText(/No release notes yet/).waitFor()
+	})
+})

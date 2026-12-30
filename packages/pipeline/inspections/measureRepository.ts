@@ -22,6 +22,7 @@ import { isGemManifest } from "./rubyFilePaths"
 
 // a repository at a commit, the reader that reads it, and the picked module paths, or null for the whole repository
 type MeasureRepositoryOptions = {
+	onSelection?: (tree: RepositoryTreeEntry[], paths: string[]) => void
 	reader: RepositoryReader
 	inspectionKind?: InspectionKind
 	repository: RepositoryName
@@ -50,6 +51,7 @@ export async function measureRepository({
 	commitSha,
 	modulePaths,
 	inspectionKind,
+	onSelection,
 }: MeasureRepositoryOptions): Promise<RepositoryMeasure> {
 	// the tree and the manifests, then the repository modules they name
 	const [treeEntries, manifestTexts] = await Promise.all([
@@ -69,6 +71,10 @@ export async function measureRepository({
 		modulePaths,
 		memberPaths,
 	})
+	onSelection?.(
+		treeEntries,
+		files.map((file) => file.path),
+	)
 	if (inspectionKind !== "upgrades") {
 		return {
 			modules,

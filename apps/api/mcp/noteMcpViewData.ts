@@ -2,6 +2,7 @@
 // beside the caller's identity
 
 import type { NoteResponse, NotesResponse } from "@carlnotes/contracts/notes"
+import { toTopicNotesTitle } from "@carlnotes/contracts/topics"
 import { loadNotesPayload, loadVisibleNote, toNoteResponse, type VisibleNote } from "../note/notePayloads"
 import { type NotePage, toNotePageLink } from "../note/permissions"
 import { loadMcpViewSession, toMcpViewMeta } from "./mcpViewData"
@@ -42,7 +43,13 @@ export async function toNoteMcpViewMeta({
 	return toMcpViewMeta({
 		session: await loadMcpViewSession(toolCaller),
 		podcastEpisodes: [],
-		notes: { pageType: page.kind, pageId: toNotePageLink(page).id, notesResponse, openedNote },
+		notes: {
+			pageType: page.kind,
+			pageId: toNotePageLink(page).id,
+			sectionTitle: page.kind === "topic" ? toTopicNotesTitle(page.topic) : undefined,
+			notesResponse,
+			openedNote,
+		},
 	})
 }
 

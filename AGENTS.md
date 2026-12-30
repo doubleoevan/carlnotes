@@ -350,3 +350,5 @@ Inspection file notes live in `packages/db/inspectionFileNotes.ts`. The pipeline
 ## Skill Topics
 
 Skill Topics use packages/pipeline/packageSkills for public evidence, extraction and publication. The worker image runs apps/worker/publishSkills.ts as the separate skills-publish job. The manual suite lives in evals/package-skills. Its skillTrialWriter.ts records bounded reads and repairs. Its gradeRegistryGuides.ts scores registry guide pairs after verification. Only the external repository runs examples.
+
+An Inspection selects published Skills through `packages/db/packageSkills.ts`. The resolver, pair plan and review live in `packages/pipeline/inspections/inspectionSkillInputs.ts`, `inspectionSkillPlan.ts` and `reviewInspectionSkills.ts`. The offline and paid fixture suite starts in `evals/inspection-findings/skillsEval.ts`. Only the grader reads answer keys.

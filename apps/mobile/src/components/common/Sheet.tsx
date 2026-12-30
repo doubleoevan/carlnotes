@@ -1,3 +1,4 @@
+import { colors } from "@carlnotes/nightshift/colors"
 import {
 	BottomSheetBackdrop,
 	type BottomSheetBackdropProps,
@@ -34,6 +35,7 @@ import { ScrollIndicator } from "./ScrollIndicator"
 // sheets return screen-reader focus to the control that opened them
 export type SheetProps = {
 	title: string
+	titleIcon?: string
 	children: ReactNode
 	onClose: () => void
 	triggerRef?: RefObject<ComponentRef<typeof View> | null>
@@ -47,6 +49,7 @@ export type SheetProps = {
  */
 export function Sheet({
 	title,
+	titleIcon,
 	children,
 	onClose,
 	triggerRef,
@@ -158,6 +161,20 @@ export function Sheet({
 						className="flex-1 pl-14 text-center text-popover-foreground"
 					>
 						{title}
+						{titleIcon && (
+							<>
+								{" "}
+								<Text
+									style={{
+										textShadowColor: colors.primary[colorMode],
+										textShadowOffset: { width: 0, height: 0 },
+										textShadowRadius: 8,
+									}}
+								>
+									{titleIcon}
+								</Text>
+							</>
+						)}
 					</Text>
 					<Button
 						variant="ghost"

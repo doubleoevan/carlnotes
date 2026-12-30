@@ -5,25 +5,31 @@ import {
 } from "@carlnotes/core/components/NoteUnreadBadge"
 import { toNoteBadgeDetails } from "@carlnotes/core/lib/noteBadges"
 import { useNoteBadge, usePageNoteBadges } from "@carlnotes/core/stores/noteBadgeStore"
+import { useContext } from "react"
 import { Alert, Pressable } from "react-native"
 import { toCountBadgeClassName } from "@/components/common/CountBadge"
 import { toTouchTargetHitSlop } from "@/components/primitives/button"
 import { Text } from "@/components/primitives/text"
+import { NoteSectionTitleContext } from "./noteSectionTitle"
 
 // expose hover-only web details through both a tap and a long press
 const ELEMENTS: NoteUnreadBadgeElements = {
-	Container: ({ children, label, details }) => (
-		<Pressable
-			accessibilityRole="button"
-			accessibilityLabel={label}
-			hitSlop={toTouchTargetHitSlop(24)}
-			className="min-h-6 min-w-6 items-center justify-center"
-			onPress={() => Alert.alert("Tasting Notes", details.join("\n"))}
-			onLongPress={() => Alert.alert("Tasting Notes", details.join("\n"))}
-		>
-			{children}
-		</Pressable>
-	),
+	Container: function BadgeTarget({ children, label, details }) {
+		const sectionTitle = useContext(NoteSectionTitleContext)
+		const openDetails = () => Alert.alert(sectionTitle, details.join("\n"))
+		return (
+			<Pressable
+				accessibilityRole="button"
+				accessibilityLabel={label}
+				hitSlop={toTouchTargetHitSlop(24)}
+				className="min-h-6 min-w-6 items-center justify-center"
+				onPress={openDetails}
+				onLongPress={openDetails}
+			>
+				{children}
+			</Pressable>
+		)
+	},
 	Count: ({ children, isOutline }) => <Text className={toCountBadgeClassName(isOutline)}>{children}</Text>,
 }
 

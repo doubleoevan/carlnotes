@@ -19,6 +19,8 @@ type McpScanTopic = { topicId: string; topicName: string; topicPath: string }
 // a running Scan. sourceResults stays null until gathering ends, and canStop says the caller may stop it
 export type McpRunningScanStatus = McpScanTopic & {
 	state: "running"
+	// Only the embedded view needs the assignment to name the running action.
+	isSkillTopic?: boolean
 	scanId: string
 	startedAt: string
 	// the Scan's progress, and whether the caller may stop the Scan

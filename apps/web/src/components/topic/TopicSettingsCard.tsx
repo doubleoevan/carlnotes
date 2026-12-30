@@ -2,7 +2,7 @@ import { DAILY_TOPICS_USED_LABEL } from "@carlnotes/contracts/scanFailure"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { INSPECTION_CLIPBOARD_COPY, toClipboardWorkspaces } from "@carlnotes/core/lib/inspectionRepositoryLine"
 import { toTopicInspectionScheduleLabel } from "@carlnotes/core/lib/inspectionScheduleField"
-import { isInspectionTopic } from "@carlnotes/core/lib/inspectionTopicPage"
+import { isInspectionTopic, toTopicSettingsTitle } from "@carlnotes/core/lib/inspectionTopicPage"
 import { toAgeLabel, toDollarLabel, toDurationLabel } from "@carlnotes/core/lib/labels"
 import { toDeviceScheduleLabel } from "@carlnotes/core/lib/topicSchedule"
 import type { ReactNode } from "react"
@@ -45,7 +45,7 @@ export function TopicSettingsCard({
 	// how long the last scan took, shown under the last scan age
 	const lastScanDuration = toDurationLabel(topic.lastScanDurationMs)
 	return (
-		<CollapsibleSection value="blend" title="Artisanal Blend" hasStackedClosedDivider>
+		<CollapsibleSection value="blend" title={toTopicSettingsTitle(topic)} hasStackedClosedDivider>
 			<div className={INFO_CARD_CLASS}>
 				<div className={INFO_CARD_SECTIONS_CLASS}>
 					{/* the frequency, its time and (weekly only) day, the last scan age, and how long that scan took */}

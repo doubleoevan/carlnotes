@@ -63,6 +63,15 @@ function toScanStatusResponder(mcpScanStatuses: McpScanStatus[]): ToolCallRespon
 	}
 }
 
+test("show the Skill update and its stop control during a Scan", async () => {
+	// Keep the running state local to the embedded view.
+	await withMcpView({ mcpView: "scan" }, async ({ frame, sendToolResult }) => {
+		await sendToolResult(toScanToolResult({ ...RUNNING_SCAN_STATUS, isSkillTopic: true }))
+		await frame.getByText("Carl is updating…").waitFor()
+		await frame.getByRole("button", { name: "Stop this update" }).waitFor()
+	})
+})
+
 test.each([
 	["updates", toUpdatesToolResult(), UPDATES_TITLE, UPDATES_RESULT.morePath],
 	["scan", toScanToolResult(FINISHED_SCAN_STATUS), FINISHED_SCAN_STATUS.topicName, FINISHED_SCAN_STATUS.topicPath],

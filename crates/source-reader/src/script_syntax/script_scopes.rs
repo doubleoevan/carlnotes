@@ -409,7 +409,7 @@ fn to_scope_level(kind: &str, parent_kind: &str) -> Option<ScopeLevel> {
 }
 
 /// Says whether a node kind is a function that can have a body of statements.
-fn is_function_kind(kind: &str) -> bool {
+pub(crate) fn is_function_kind(kind: &str) -> bool {
     matches!(
         kind,
         "function_declaration"

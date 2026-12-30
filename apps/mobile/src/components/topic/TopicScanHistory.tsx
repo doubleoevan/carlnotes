@@ -3,6 +3,7 @@ import { authClient } from "@carlnotes/client/authClient"
 import { fetchScanNote, removeTopicSource } from "@carlnotes/client/topicClient"
 import { KEEP_ONE_SOURCE_MESSAGE } from "@carlnotes/contracts/sources"
 import type { TopicResponse, TopicScan } from "@carlnotes/contracts/topics"
+import { toScanHistoryCopy } from "@carlnotes/core/components/TopicMemoriesDialog"
 import { useServerPagedCards } from "@carlnotes/core/hooks/useServerPagedCards"
 import { toScanTimestamp } from "@carlnotes/core/lib/labels"
 import { toTopicScanPages } from "@carlnotes/core/lib/topicScanPages"
@@ -35,14 +36,18 @@ export function TopicScanHistory({
 }) {
 	// the web's five-row pages, each later page read from the server once its page button is touched, while keeping each
 	// scan's note lazy
+	const { title: historyTitle, journalCopy } = toScanHistoryCopy(Boolean(topic.packageSkill))
 	const scanPages = toTopicScanPages(topic)
 	const { pageRows: scans, pagination, loadingPage } = useServerPagedCards(scanPages)
 	return (
 		<CollapsibleSection
-			title="Brew diary"
+			title={historyTitle}
+			canWrapHeader
 			titleAside={
 				<TopicMemoriesDialog
 					topicId={topic.id}
+					copy={journalCopy}
+					canWrapHeader
 					entryCount={scanPages.loadedPage.totalCount}
 					topicMemoryCount={topic.topicMemoryCount}
 					canRateTopicMemories={topic.canRateTopicMemories}
@@ -62,7 +67,7 @@ export function TopicScanHistory({
 					: null}
 			</View>
 			<Pagination
-				label="Brew diary"
+				label={historyTitle}
 				pageNumber={(loadingPage ?? pagination.page) + 1}
 				pageCount={pagination.pageCount}
 				onOpenPage={(page) => pagination.setPage(page - 1)}

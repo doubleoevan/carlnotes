@@ -75,5 +75,5 @@ export const topicMemoriesDialogElements: TopicMemoriesDialogElements = {
 			<Text>Try again</Text>
 		</Button>
 	),
-	Pagination: (props) => <Pagination {...props} label="Takeaways pages" />,
+	Pagination: (props) => <Pagination {...props} />,
 }

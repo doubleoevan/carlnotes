@@ -144,11 +144,13 @@ export type McpViewTopicMemories = {
 	pageCount: number
 	items: Pick<TopicMemory, "id" | "text">[]
 	isInspectionTopic?: boolean
+	isSkillTopic?: boolean
 }
 
 // what the note MCP view reads of a read_notes or save_note result: the page's notes, and the note it opened with its
 // html and version, or null for the list alone
 export type McpViewNotes = {
+	sectionTitle?: string
 	pageType: "topic" | "team"
 	pageId: string
 	notesResponse: NotesResponse

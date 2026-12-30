@@ -3,11 +3,11 @@ import type { TopicDetails } from "@carlnotes/contracts/topics"
 import type { TopicFeedState } from "@carlnotes/core/hooks/useTopicFeedState"
 import { EMPTY_FILTERED_FINDINGS, EMPTY_TOPIC_FINDINGS } from "@carlnotes/core/lib/topicFeedLabels"
 import { useMemo, useState } from "react"
-import { Text, View } from "react-native"
+import { View } from "react-native"
+import { Text } from "@/components/primitives/text"
 import { toTopicFindingRows } from "@/topicFeedRows"
-import { toTypeRoleStyle } from "@/typeRoleStyles"
 import { MoreButton } from "./MoreButton"
-import { TopicFindingList } from "./TopicFindingList"
+import { TopicFindingList, TopicFindingListCard } from "./TopicFindingList"
 
 // a Topic screen expands its selected findings in place
 export type TopicFindingsSectionProps = {
@@ -31,9 +31,11 @@ export function TopicFindingsSection({ topic, findings, state }: TopicFindingsSe
 			{findingRows.length > 0 ? (
 				<TopicFindingList topic={topic} findingRows={findingRows} state={state} />
 			) : (
-				<Text style={toTypeRoleStyle("body")} className="p-4 text-muted-foreground">
-					{topic.lastScanAt ? EMPTY_FILTERED_FINDINGS : EMPTY_TOPIC_FINDINGS}
-				</Text>
+				<TopicFindingListCard>
+					<Text className="py-2 text-sm text-muted-foreground">
+						{topic.findings.length > 0 ? EMPTY_FILTERED_FINDINGS : EMPTY_TOPIC_FINDINGS}
+					</Text>
+				</TopicFindingListCard>
 			)}
 			{findings.length > 5 ? (
 				// the toggle starts at the card's left edge, inside the card's margin

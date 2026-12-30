@@ -44,7 +44,7 @@ function SectionPattern({
 				)}
 			</CollapsibleSection>
 			{/* the section that follows it, the last one, which shows no divider */}
-			<CollapsibleSection value="next" title="Tasting Notes" countLabel="2 notes">
+			<CollapsibleSection value="next" title="Tasting notes" countLabel="2 notes">
 				<TableCard className="mb-2">
 					<p className="text-sm">The next section's rows.</p>
 				</TableCard>

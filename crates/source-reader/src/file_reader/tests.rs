@@ -125,3 +125,51 @@ fn reads_a_file_without_a_grammar() {
     assert_eq!(file_reading.source_file.symbols.unpacked_rows[0].name, "run");
     assert_eq!(file_reading.source_file.unresolved, ["./store"]);
 }
+
+#[test]
+fn bind_runtime_helpers_and_statement_owners_for_reviews() {
+    let paths = ["app.ts", "helper.ts", "types.ts", "other.ts"].map(str::to_owned);
+    let source = "import { fn as work } from './helper'; import type { T } from './types'; import { other } from './other';\nconst api = create();\napi.get('/example',\n  async (other: T) => { try { return await work(other()); } catch { return 0; } });\n// api.get('not a call')\n";
+    let reader = FileReader::new(InspectionKind::Upgrades, ImportResolver::new(&paths, &[])).unwrap();
+    // Check the receiver range and exclude both type imports and shadowed callback parameters.
+    let file = reader.read(paths[0].clone(), source).unwrap();
+    let usage = file.source_file.script_uses.unwrap();
+    assert_eq!(usage.helpers, ["helper.ts"]);
+    assert_eq!(usage.handled, ["helper.ts"]);
+    assert_eq!(usage.receivers, [("api".to_owned(), 3, 4)]);
+}
+
+#[test]
+fn follow_outer_catch_across_finally_and_nested_catch() {
+    let paths = ["app.ts", "helper.ts", "fallback.ts"].map(str::to_owned);
+    let source = "import { work } from './helper'; import { retry } from './fallback';
+        try {
+            try { work(); } finally { clean(); }
+            try { start(); } catch { retry(); }
+        } catch { recover(); }";
+    let reader = FileReader::new(InspectionKind::Upgrades, ImportResolver::new(&paths, &[])).unwrap();
+    // Attribute both synchronous calls to the outer handler.
+    let file = reader.read(paths[0].clone(), source).unwrap();
+    let usage = file.source_file.script_uses.unwrap();
+    assert_eq!(usage.handled, ["fallback.ts", "helper.ts"]);
+}
+
+#[test]
+fn keep_later_callbacks_out_of_the_callers_handler() {
+    let paths = ["app.ts", "helper.ts", "other.ts", "direct.ts"].map(str::to_owned);
+    let source =
+        "import { work } from './helper'; import * as other from './other'; import * as direct from './direct';
+        try {
+            setTimeout(work, 0);
+            setTimeout(other.run, 0);
+            setTimeout(() => work(), 0);
+            function* later() { yield other.run(); }
+            direct.run();
+        } catch { recover(); }";
+    let reader = FileReader::new(InspectionKind::Upgrades, ImportResolver::new(&paths, &[])).unwrap();
+    // Count the delayed callbacks as helpers but only the direct invocation as handled.
+    let file = reader.read(paths[0].clone(), source).unwrap();
+    let usage = file.source_file.script_uses.unwrap();
+    assert_eq!(usage.helpers, ["direct.ts", "helper.ts", "other.ts"]);
+    assert_eq!(usage.handled, ["direct.ts"]);
+}

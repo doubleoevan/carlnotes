@@ -185,6 +185,8 @@ export const inspectionsRoute = new Hono<AppEnv>()
 				reasons,
 				commitSha,
 				estimateCents,
+				estimateLowCents: quote.estimateLowCents,
+				estimateHighCents: quote.estimateHighCents,
 				...toInspectionBudgetOverage(remainingBudgetCents, estimateCents),
 				changedBytes,
 				totalBytes,

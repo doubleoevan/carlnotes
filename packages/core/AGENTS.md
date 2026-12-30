@@ -551,7 +551,7 @@ it, the edit form over `hooks/useInspectionWorkspaces.ts`, which reads the works
 one, and estimates the pick as the default for its size scaled by the latest succeeded Inspections' totals against the
 default for the size each read. `components/InspectionStartButton` is the Inspect button at the page's top right, which
 shows the available incremental and full inspection estimates for the same commit. The reader confirms one before
-starting. The existing control shows the waiting state until the read starts, then shows "Carl is Inspecting…" with the stop control.
+starting. The existing control shows the waiting state until the read starts, then shows "Carl is inspecting…" with the stop control.
 `lib/inspectionScheduleField.ts` holds the schedule field's copy, the Monthly default and the Weekly option on eligible plans, its
 First, Second, Third, and Last weeks and its weekdays, and `toInspectionScheduleLabel`, the Clipboard's "Monthly on the
 first Monday at 9:00 AM UTC". `lib/inspectionTopicPage.ts` supplies the pencil action through `toTopicEditAction`.
@@ -840,4 +840,6 @@ Web and mobile share `InspectionWorkspacesSection`, `InspectionTopicFindings`, `
 
 ## Skill Topics
 
-TopicEditorChoice, useNewTopicChoice and useTopicFields keep the admin editor shared. Preserve both registry and package name across save retries. SkillTopicSection renders verified entries through platform adapters. Scan Calendar filters split Skill Topics from other Scans.
+TopicEditorChoice, useNewTopicChoice and useTopicFields keep the admin editor shared. Preserve both registry and package name across save retries. SkillTopicSection renders verified entries through platform adapters. `lib/skillGuide.ts` builds Markdown with published ranges and safe source links. `lib/skillTopicStories.ts` supplies both Nightshift previews. `components/ReadingCard.tsx` shares the podcast transcript's expansion control with the Skill. Scan Calendar filters split Skill Topics from other Scans.
+
+InspectionReportCard renders public Skill links and coverage through both apps' adapters. InspectionFindingInfo and InspectionPackageChangeInfo show current and migration evidence. Use `inspectionPriceText` in NewInspectionDialog and both InspectionStartButton choices. Keep the original cents for confirmation.

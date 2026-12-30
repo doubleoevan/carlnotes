@@ -1,14 +1,16 @@
 import type { PodcastEpisodeChapter, PodcastEpisodeTranscriptBlock } from "@carlnotes/contracts/podcast"
-import { type ComponentType, type ReactNode, useState } from "react"
+import type { ComponentType, ReactNode } from "react"
 import { type PodcastEpisodeChapterLink, toPodcastEpisodeChapterPermalink } from "./PodcastEpisodeChapters"
 import {
 	type PodcastEpisodeTranscriptTurnElements,
 	PodcastEpisodeTranscriptTurns,
 } from "./PodcastEpisodeTranscriptTurns"
 
+import type { ReadingCardProps } from "./ReadingCard"
+
 type Container = ComponentType<{ children: ReactNode; className?: string }>
 export type PodcastEpisodeTranscriptElements = PodcastEpisodeTranscriptTurnElements & {
-	Card: ComponentType<{ children: ReactNode; isExpanded: boolean }>
+	Card: ComponentType<ReadingCardProps>
 	Group: Container
 	Heading: Container
 	// the control under an actionable chapter's heading, the Fix Prompt button, given the chapter's Inspection Finding.
@@ -17,7 +19,6 @@ export type PodcastEpisodeTranscriptElements = PodcastEpisodeTranscriptTurnEleme
 	// a finding chapter's link to its code still's lines under its heading. a transcript without it shows no link
 	Permalink?: ComponentType<PodcastEpisodeChapterLink>
 	Divider: ComponentType
-	More: ComponentType<{ isExpanded: boolean; onToggle: () => void; moreLabel: string; lessLabel: string }>
 }
 
 /**
@@ -29,7 +30,7 @@ export function PodcastEpisodeTranscript({
 	transcript,
 	chapters = [],
 	actionableChapterPositions = [],
-	elements: { Card, Group, Text, Strong, Heading, HeadingAction, Permalink, Divider, More },
+	elements: { Card, Group, Text, Strong, Heading, HeadingAction, Permalink, Divider },
 }: {
 	transcript: PodcastEpisodeTranscriptBlock[]
 	// the podcast episode's chapters, whose finding chapters link their code still's lines
@@ -38,40 +39,28 @@ export function PodcastEpisodeTranscript({
 	actionableChapterPositions?: number[]
 	elements: PodcastEpisodeTranscriptElements
 }) {
-	// keep transcript expansion independent of playback and navigation
-	const [isExpanded, setIsExpanded] = useState(false)
 	return (
-		<>
-			{/* speaker turns and chapter boundaries */}
-			<Card isExpanded={isExpanded}>
-				{transcript.map((block, index) => {
-					// a finding chapter's link, and an actionable chapter's Inspection Finding
-					const blockChapter = chapters.find((chapter) => chapter.position === block.chapterPosition)
-					const permalink = block.heading && blockChapter ? toPodcastEpisodeChapterPermalink(blockChapter) : null
-					const actionFindingId = toHeadingActionFindingId(block, actionableChapterPositions)
-					return (
-						// biome-ignore lint/suspicious/noArrayIndexKey: transcript blocks never reorder
-						<Group key={index} className="mb-4 last:mb-0">
-							{block.heading ? (
-								<Heading className="mb-2 text-center font-bold">{block.heading}</Heading>
-							) : index > 0 ? (
-								<Divider />
-							) : null}
-							{Permalink && permalink && <Permalink {...permalink} />}
-							{HeadingAction && actionFindingId && <HeadingAction inspectionFindingId={actionFindingId} />}
-							<PodcastEpisodeTranscriptTurns turns={block.turns} elements={{ Text, Strong }} />
-						</Group>
-					)
-				})}
-			</Card>
-			{/* expand the bounded transcript reader */}
-			<More
-				isExpanded={isExpanded}
-				onToggle={() => setIsExpanded(!isExpanded)}
-				moreLabel="read more "
-				lessLabel="read less "
-			/>
-		</>
+		<Card>
+			{transcript.map((block, index) => {
+				// a finding chapter's link, and an actionable chapter's Inspection Finding
+				const blockChapter = chapters.find((chapter) => chapter.position === block.chapterPosition)
+				const permalink = block.heading && blockChapter ? toPodcastEpisodeChapterPermalink(blockChapter) : null
+				const actionFindingId = toHeadingActionFindingId(block, actionableChapterPositions)
+				return (
+					// biome-ignore lint/suspicious/noArrayIndexKey: transcript blocks never reorder
+					<Group key={index} className="mb-4 last:mb-0">
+						{block.heading ? (
+							<Heading className="mb-2 text-center font-bold">{block.heading}</Heading>
+						) : index > 0 ? (
+							<Divider />
+						) : null}
+						{Permalink && permalink && <Permalink {...permalink} />}
+						{HeadingAction && actionFindingId && <HeadingAction inspectionFindingId={actionFindingId} />}
+						<PodcastEpisodeTranscriptTurns turns={block.turns} elements={{ Text, Strong }} />
+					</Group>
+				)
+			})}
+		</Card>
 	)
 }
 

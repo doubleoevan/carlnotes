@@ -10,11 +10,10 @@ import {
 } from "@carlnotes/contracts/scanFailure"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { useTopicScanStatusPoll } from "@carlnotes/core/hooks/useTopicScanStatusPoll"
-import { SCAN_RUNNING_LABEL, STOP_SCAN_LABEL } from "@carlnotes/core/lib/labels"
-import { isManualScanShown } from "@carlnotes/core/lib/topicActions"
+import { isManualScanShown, toTopicScanAction } from "@carlnotes/core/lib/topicActions"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { type UseNavigateResult, useNavigate } from "@tanstack/react-router"
-import { CirclePause, Coffee } from "lucide-react"
+import { CirclePause, Coffee, CpuAi } from "lucide-react"
 import { useCallback, useEffect, useRef } from "react"
 import { toast } from "sonner"
 import { IconButton } from "@/components/common/IconButton"
@@ -26,9 +25,8 @@ import { toSeeAccountToastAction, toSeePlansToastAction } from "@/lib/toastActio
 export { isManualScanShown } from "@carlnotes/core/lib/topicActions"
 
 /**
- * The topic page's Brew control: the button in its running, blocked, or ready state, the sends for it,
- * and the poll that keeps the page live while a scan of this topic runs. It mounts for every user so a
- * anyone watching someone else's scan sees the history fill in, and renders nothing unless this user may brew.
+ * Show the Brew or Update action in its ready, blocked or running state. Keep polling for every viewer
+ * so the history fills in even when someone else starts the Scan. Only readers who can start a Scan see the action.
  */
 export function TopicScanButton({
 	topic,
@@ -81,7 +79,9 @@ export function TopicScanButton({
 			reloadTopicFeed: onScanned,
 			revert: stopScan,
 			logLabel: "manual scan failed",
-			fallbackMessage: "The machine gave out on that one. Carl suggests you put another pot on.",
+			fallbackMessage: topic.packageSkill
+				? "Carl couldn't start this update."
+				: "The machine gave out on that one. Carl suggests you put another pot on.",
 		})
 	}
 
@@ -97,7 +97,9 @@ export function TopicScanButton({
 			// the scan is still going. the stop icon comes back
 			revert: stopCancelling,
 			logLabel: "stopping the scan failed",
-			fallbackMessage: "Carl didn't catch that. That brew is still going.",
+			fallbackMessage: topic.packageSkill
+				? "Carl couldn't stop this update."
+				: "Carl didn't catch that. That brew is still going.",
 		})
 	}
 
@@ -107,14 +109,15 @@ export function TopicScanButton({
 	}
 	const { manualScansRemaining, manualScanLimit, isManualScanPaused, isSpendExhausted } = topic
 
-	// while a scan runs, the trigger becomes a bigger shimmering "Carl is Brewing" with the cancel icon to the right
+	// Keep the same status during the optimistic start and the running Scan.
+	const scanAction = toTopicScanAction(Boolean(topic.packageSkill))
 	if (isRunningScan || isScanning) {
 		return (
 			<div className={cn(RAIL_ICON_INSET, "flex h-9 items-center gap-1")}>
-				<span className="shimmer-text text-base font-semibold sm:text-lg">{SCAN_RUNNING_LABEL}</span>
+				<span className="shimmer-text text-base font-semibold sm:text-lg">{scanAction.runningLabel}</span>
 				{/* only a scan with a row to cancel may be stopped, and the icon disappears once clicked */}
 				{isScanning && !isCancellingScan && (
-					<IconButton tooltip={STOP_SCAN_LABEL} onClick={handleCancelScan}>
+					<IconButton tooltip={scanAction.stopLabel} onClick={handleCancelScan}>
 						<CirclePause className="size-3.75" />
 					</IconButton>
 				)}
@@ -125,6 +128,13 @@ export function TopicScanButton({
 	// an empty daily quota, a spend past the manual scans cutoff, and a spent budget each block the scan button, which
 	// stays clickable to show what ran out. the two budget stops link the account page, and the daily quota the plans
 	// page
+	const ScanIcon = topic.packageSkill ? CpuAi : Coffee
+	const buttonContent = (
+		<>
+			<ScanIcon className="size-4 fill-none" aria-hidden="true" />
+			{scanAction.label}
+		</>
+	)
 	const isBudgetBlocked = isManualScanPaused || isSpendExhausted
 	const isScanBlocked = manualScansRemaining !== null && (manualScansRemaining <= 0 || isBudgetBlocked)
 	if (isScanBlocked) {
@@ -142,8 +152,7 @@ export function TopicScanButton({
 							}
 							className={HIGHLIGHTED_PAGE_BUTTON_CLASS}
 						>
-							<Coffee className="size-4 fill-none" />
-							Brew
+							{buttonContent}
 						</button>
 					</TooltipTrigger>
 					<TooltipContent side="bottom">{blockedLine}</TooltipContent>
@@ -165,12 +174,11 @@ export function TopicScanButton({
 						disabled={manualScansRemaining === null}
 						className={HIGHLIGHTED_PAGE_BUTTON_CLASS}
 					>
-						<Coffee className="size-4 fill-none" />
-						Brew
+						{buttonContent}
 					</button>
 				</TooltipTrigger>
 				<TooltipContent side="bottom">
-					Scan this topic for new findings
+					{scanAction.tooltip}
 					{manualScansRemaining !== null && manualScanLimit !== null && (
 						<span className="block">
 							{manualScanLimit >= ADMIN_QUOTA

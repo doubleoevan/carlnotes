@@ -39,7 +39,10 @@ export type PinnedInspectionRow = {
 
 // the commit's snapshot of inspectable files by path, the designer files that link their code, and its whole tree
 export type InspectionCommit = Pick<SplitSnapshot, "snapshotFiles"> &
-	Partial<Pick<SplitSnapshot, "designerFiles">> & { treeEntries: RepositoryTreeEntry[] }
+	Partial<Pick<SplitSnapshot, "designerFiles">> & {
+		treeEntries: RepositoryTreeEntry[]
+		skillFiles?: Map<string, string>
+	}
 
 /**
  * Returns a pinned Inspection with its Inspection Repository. Throws an error for a deleted Topic or a row with no pin.
@@ -113,8 +116,10 @@ export async function readInspectionCommit(
 	onMissing?: (paths: string[]) => void,
 ): Promise<InspectionCommit> {
 	repositoryReader ??= await inspectionRepositoryReader(topicId)
+	const skillFiles = new Map<string, string>()
 	const [storedFiles, treeEntries] = await Promise.all([
 		readInspectionSnapshot({
+			skillFiles,
 			onMissing,
 			reader: repositoryReader,
 			inspectionKind,
@@ -126,7 +131,7 @@ export async function readInspectionCommit(
 		// Preserve the existence of excluded paths when checking whether an issue was fixed.
 		readInspectionTree(repositoryReader, repository, commitSha),
 	])
-	return { ...splitDesignerFiles(storedFiles), treeEntries }
+	return { ...splitDesignerFiles(storedFiles), treeEntries, skillFiles }
 }
 
 /**

@@ -14,6 +14,7 @@ test("the retained Inspection keeps only accounting, grades and operational fiel
 		"emailState",
 		"resumedFrom",
 		"readEvidence",
+		"skillsUsed",
 		"inspectionPackageChanges",
 		"commitSubject",
 		"privateModulePaths",

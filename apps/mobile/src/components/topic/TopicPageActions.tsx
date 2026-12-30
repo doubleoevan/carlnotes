@@ -73,7 +73,7 @@ export function TopicActionBar({
 				{layout.isShareOnLeft && <ShareTopic topic={topic} isLabeled isIconHighlighted />}
 			</View>
 			<View className="flex-row flex-wrap justify-end gap-2">
-				{/* Brew, or Inspect on an inspection Topic, whose done sheet reads the screen again */}
+				{/* Show Update on Skills, Inspect on Inspections and Brew on ordinary Topics. */}
 				{isInspectionTopic(topic) ? (
 					<InspectionStartButton topic={topic} onReloadTopicPage={() => onScanned()} />
 				) : (

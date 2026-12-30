@@ -726,6 +726,7 @@ named, `components/chat/AppChatPanel.tsx` opens the chat launcher on the topic's
 `toPrivateChatIdLabel`, each on one line with the whole label as its title. `components/chat/TopicPostTag.tsx` adapts
 the shared tag to a link, and `ChatTurnBlock` shows it under a question asked from a post's page.
 
+`src/components/topic/TopicMemoriesTitle.tsx` draws the Notebook icon in both the dialog and its MCP view.
 `src/components/topic/TopicMemoriesDialog.tsx` adds Journal to the Brew diary. It renders the shared Journal
 in the Nightshift dialog, with phone-width interaction stories for rating, read-only access, and the empty state.
 
@@ -782,4 +783,8 @@ Run `bun run smoke:browser-telemetry` to capture browser errors, visits and trac
 
 ## Skill Topics
 
+`components/topic/SkillTopicSection.tsx` adapts the shared responsive copy button, package heading, GitHub link and Markdown guide. Its Nightshift stories cover publication and absence. `components/common/ReadingCard.tsx` adapts the bounded reader for both a Skill and a podcast transcript.
+
 The existing TopicEditorChoiceDialog and EditTopicModal offer Language and Package to eligible admins through the existing Select and Input controls. TopicPage renders the shared SkillTopicSection. AdminPage lists blocked checks, PRs and retirement.
+
+InspectionReportCard passes the existing AnchorLink to the shared report for public Skills. InspectionStartButton and NewInspectionDialog show the shared estimate label and amount. Keep the Budget line separate and allow long names and amounts to wrap.

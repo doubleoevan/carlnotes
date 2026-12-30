@@ -282,8 +282,16 @@ Home and Topic screens SHALL show the web search bar with Filters, Sort, and pag
 
 #### Scenario: A user browses a Topic page
 
-- **WHEN** the user scrolls below the Findings
-- **THEN** Topic roast, Artisanal Blend, available podcast episodes, Brew diary, Tasting Notes, and Similar topics remain available in the web’s order
+- **WHEN** the user scrolls below the Findings of an ordinary Topic
+- **THEN** Topic roast, Artisanal Blend, available podcast episodes, Brew diary, Tasting notes, and Similar topics remain available in the web’s order
+
+#### Scenario: A user browses a Skill
+
+- **WHEN** the user opens a Skill Topic on mobile
+- **THEN** show Skill discoveries, Specs, Configuration, Checkpoints with Notebook, and Skill notes in the same order as web
+- **AND** put the published Skill immediately below Skill discoveries and keep the same glow behind 💻 in the Notebook title
+- **AND** match the Update button, running messages and separate update and note counts on web, with Release notes inside Notebook
+- **AND** keep the podcast and related Topics in their usual positions when available
 
 ### Requirement: Topic sharing preserves the web permission gates
 

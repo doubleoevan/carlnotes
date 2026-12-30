@@ -9,7 +9,7 @@ import { useFindingTopic } from "@carlnotes/core/hooks/useFindingTopic"
 import { useSubjectReportFlag } from "@carlnotes/core/hooks/useSubjectReport"
 import { useTopicFindingNotePlayback } from "@carlnotes/core/hooks/useTopicScanNotePlayback"
 import { toDateLabel } from "@carlnotes/core/lib/labels"
-import { EMPTY_TOPIC_FINDING_NOTE, TOPIC_NOTE_LABEL } from "@carlnotes/core/lib/topicFindingCopy"
+import { EMPTY_TOPIC_FINDING_NOTE, TOPIC_NOTE_LABEL, toTopicFindingLabels } from "@carlnotes/core/lib/topicFindingCopy"
 import { isFindingRatedDown } from "@carlnotes/core/lib/topicFindingFilters"
 import { toNotesMarkdown, toTopicFindingNoteMarkdownOptions } from "@carlnotes/core/lib/topicScanRecap"
 import { togglePodcastEpisodeFindingPlayback } from "@carlnotes/core/stores/podcastEpisodePlayActions"
@@ -70,7 +70,7 @@ export function TopicResourceInfo(props: TopicResourceInfoProps) {
 	}
 	const markdown = toNotesMarkdown({ ...toTopicFindingNoteMarkdownOptions(topic, resource), origin: SITE_URL })
 	return (
-		<Sheet title="Topic Finding" triggerRef={triggerRef} onClose={onClose}>
+		<Sheet title={toTopicFindingLabels(topic).heading} triggerRef={triggerRef} onClose={onClose}>
 			{/* the source title and metadata */}
 			<View className="mb-3 flex-row items-start gap-2.5">
 				{topicFindingRank != null ? (

@@ -81,6 +81,14 @@ const sourceReaderSymbol = z.strictObject({
 // a call to a symbol that another selected file declares
 const sourceReaderCall = z.strictObject({ name: z.string(), path: z.string(), line: lineNumber })
 
+// Keep runtime script evidence separate from the ordinary repository map.
+const scriptUses = z.strictObject({
+	helpers: z.array(z.string()),
+	handled: z.array(z.string()),
+	receivers: z.array(z.tuple([z.string(), lineNumber, lineNumber])),
+})
+export type ScriptUses = z.infer<typeof scriptUses>
+
 // one read file's repository map entry before its callers are known
 const sourceReaderFile = z.strictObject({
 	path: z.string(),
@@ -93,6 +101,7 @@ const sourceReaderFile = z.strictObject({
 	references: z.array(z.string()),
 	unresolved: z.array(z.string()),
 	resolvedPackages: z.array(z.string()).optional(),
+	scriptUses: scriptUses.optional(),
 	// a Rust file that names a crate which no declaration accounts for, or that includes build script output
 	hasUnknownPackageUse: z.boolean().optional(),
 	calls: z.array(sourceReaderCall),

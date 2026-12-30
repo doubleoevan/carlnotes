@@ -1,0 +1,30 @@
+[
+	{
+		"id": "actions",
+		"api": "SkipFlagParsing",
+		"lookFor": "A flag set through EnvVars on a command with SkipFlagParsing that also applies the value in its command action.",
+		"why": "The flag Action now fires before the command action even with SkipFlagParsing. The manual fallback duplicates the side effect.",
+		"fix": "Apply the value in one action only.",
+		"kinds": ["upgrades"],
+		"registry": "go",
+		"name": "github.com/urfave/cli/v3",
+		"source": "https://github.com/urfave/cli/pull/2561",
+		"changedAt": "v3.16.3",
+		"range": ">=v3.16.3 <v4.0.0",
+		"checkedThrough": "v3.16.3"
+	},
+	{
+		"id": "prefix",
+		"api": "PrefixMatchCommands",
+		"lookFor": "A caller relies on an abbreviated command name shared by two commands.",
+		"why": "Ambiguous prefixes now produce an error instead of selecting the first match.",
+		"fix": "Pass a unique prefix or the full command name.",
+		"kinds": ["upgrades"],
+		"registry": "go",
+		"name": "github.com/urfave/cli/v3",
+		"source": "https://github.com/urfave/cli/pull/2626",
+		"changedAt": "v3.16.3",
+		"range": ">=v3.16.3 <v4.0.0",
+		"checkedThrough": "v3.16.3"
+	}
+]

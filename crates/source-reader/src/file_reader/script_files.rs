@@ -7,6 +7,7 @@ use std::time::Instant;
 use ast_grep_core::AstGrep;
 
 use super::FileReader;
+use super::script_uses::script_uses;
 use crate::component_syntax::component_script::ComponentScript;
 use crate::component_syntax::framework_links::read_links;
 use crate::component_syntax::imported_tags::list_imported_tags;
@@ -46,6 +47,10 @@ impl FileReader {
             &self.import_resolver,
         );
         add_calls(&mut file_reading.source_file, &imported_calls, &imported_files);
+        // Keep review evidence out of discovery and candidate selection.
+        if self.inspection_kind == InspectionKind::Upgrades {
+            file_reading.source_file.script_uses = script_uses(&script_syntax, &imported_files);
+        }
         if self.should_read_packages {
             file_reading.call_sites = list_script_call_sites(&script_syntax, &imported_calls, &call_counts);
         }

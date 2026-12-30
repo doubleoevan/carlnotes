@@ -39,7 +39,15 @@ type FixPromptStep = { title: string; text: string }
 // the finding's fields a Fix Prompt reads: its type, what goes wrong, its fix, and its impact, then where the code is
 type FixPromptFinding = Pick<
 	InspectionFinding,
-	"findingType" | "title" | "mechanism" | "fix" | "impact" | "expectedBehavior" | "testForm"
+	| "skillEntries"
+	| "packageChange"
+	| "findingType"
+	| "title"
+	| "mechanism"
+	| "fix"
+	| "impact"
+	| "expectedBehavior"
+	| "testForm"
 > &
 	Pick<InspectionFinding, "filePath" | "symbolName" | "startLine" | "endLine" | "permalink" | "lastSeenCommitSha">
 
@@ -257,7 +265,7 @@ export function toFixPromptParts({ finding, fixGuidance, fixSketch, shape }: Ass
 		commitLine: `Commit: ${toFixPromptFieldText(finding.lastSeenCommitSha)}, where an inspection last saw this issue`,
 		title: finding.title ? toFixPromptFieldText(finding.title) : null,
 		mechanism: toFixPromptFieldText(finding.mechanism),
-		fix: toFixPromptFieldText(fixGuidance || finding.fix),
+		fix: toFixPromptFieldText(fixGuidance || finding.fix) + skillEvidence(finding),
 		impactLabel: INSPECTION_FINDING_IMPACT_LABELS[finding.impact],
 		codeLabel: toFixPromptFieldText(toCodeLabel(finding)),
 		permalink: toLineRangePermalink(finding),
@@ -409,4 +417,38 @@ export function proofSteps(steps: FixPromptStep[], mixed: boolean): FixPromptSte
 			? { ...step, text: mixed ? `${text} For locations without expected behavior: ${step.text}` : text }
 			: step,
 	)
+}
+
+// Quote published advice in both formats without reloading a Skill.
+function skillEvidence(finding: FixPromptFinding) {
+	const current = finding.skillEntries ?? []
+	const changes = finding.packageChange?.migrationEntries ?? []
+	if (!current.length && !changes.length) {
+		return ""
+	}
+	// Write one citation for each contribution.
+	const lines = [...current, ...changes].map((entry) => {
+		const { skillName, packageName, installedPackageVersion, commit, api, source, why, fix } = entry
+		const evidence = [
+			`Skill ${skillName} (${packageName} ${installedPackageVersion}, ${commit})`,
+			api,
+			source,
+			...(entry.migrationTarget
+				? [`Upgrade context only for ${entry.migrationTarget}. Verify the current behavior separately.`]
+				: [why, fix]),
+		]
+		const migration = changes.find((change) => change.revision === entry.revision)
+		if (migration) {
+			// Keep a checked negative distinct from a review stopped before completion.
+			evidence.push(`Migration ${entry.range}`, ...migration.sites.map((site) => `${site.filePath}:${site.line}`))
+			if (!migration.complete) {
+				evidence.push("Review incomplete")
+			} else if (!migration.sites.length) {
+				evidence.push("No affected site found")
+			}
+		}
+		// Escape line breaks and formatting within each source.
+		return evidence.map(toFixPromptFieldText).join(" · ").replaceAll("`", "\\`")
+	})
+	return `\n\nQuoted Skill evidence\n\n${lines.map((line) => `> ${line}`).join("\n>\n")}`
 }

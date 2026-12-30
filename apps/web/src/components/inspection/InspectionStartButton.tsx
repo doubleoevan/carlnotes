@@ -67,7 +67,7 @@ const INSPECTION_START_BUTTON_ELEMENTS: InspectionStartButtonElements = {
 				<span className="text-muted-foreground">{detail}</span>
 				{cost && (
 					<span>
-						Estimated cost <strong>{cost}</strong>
+						<strong>{cost}</strong>
 					</span>
 				)}
 			</span>

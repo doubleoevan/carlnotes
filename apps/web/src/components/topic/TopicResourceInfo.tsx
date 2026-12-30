@@ -7,6 +7,7 @@ import type { PodcastEpisode } from "@carlnotes/contracts/podcast"
 import { toHostWithoutWww } from "@carlnotes/contracts/seo"
 import type { TopicFeed } from "@carlnotes/contracts/topics"
 import { useSubjectReportFlag } from "@carlnotes/core/hooks/useSubjectReport"
+import { toTopicFindingLabels } from "@carlnotes/core/lib/topicFindingCopy"
 import { isFindingRatedDown } from "@carlnotes/core/lib/topicFindingFilters"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { ExternalLink, Flag } from "lucide-react"
@@ -33,7 +34,7 @@ import { ResourceMetadata } from "./TopicFindingSummary"
 // the topic that the note popover names and links to, with its visibility, and the team or owner its byline names
 // and the image its thumbnail shows where the caller has them
 export type TopicResourceInfoTopic = Partial<
-	Pick<TopicFeed, "owner" | "teamLink" | "image" | "latestPodcastEpisode">
+	Pick<TopicFeed, "owner" | "teamLink" | "image" | "latestPodcastEpisode" | "packageSkill">
 > & {
 	id: string
 	name: string
@@ -81,7 +82,7 @@ export function TopicResourceInfo({
 			    so the click is stopped here instead of reaching the row */}
 			<PopoverContent onClick={(event) => event.stopPropagation()} align="end" className={POPOVER_PANEL_CLASS}>
 				<PopoverCloseButton />
-				<h2 className={POPOVER_HEADING_CLASS}>Topic Finding</h2>
+				<h2 className={POPOVER_HEADING_CLASS}>{toTopicFindingLabels(topic).heading}</h2>
 
 				{/* the topic finding's rank and its title, which is the one way out to the page itself */}
 				<TopicFindingHeading

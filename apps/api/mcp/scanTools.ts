@@ -58,7 +58,7 @@ export function registerScanTools({ mcpServer, toolCaller, routeTopicId }: Regis
 			// a running Scan the caller may stop shows its status, whatever the gates would say about a new one
 			const currentScanStatus = await loadMcpScanStatus(toolCaller, topic)
 			if (currentScanStatus.state === "running" && currentScanStatus.canStop) {
-				return toScanStatusResult(toolCaller, currentScanStatus)
+				return toScanStatusResult(toolCaller, currentScanStatus, Boolean(topic.packageSkill))
 			}
 
 			// start the Scan the way the topic page does, with no overage
@@ -77,7 +77,7 @@ export function registerScanTools({ mcpServer, toolCaller, routeTopicId }: Regis
 
 			// a started Scan and one already running both show the running status
 			const mcpScanStatus = await loadMcpScanStatus(toolCaller, topic)
-			return toScanStatusResult(toolCaller, mcpScanStatus)
+			return toScanStatusResult(toolCaller, mcpScanStatus, Boolean(topic.packageSkill))
 		},
 	)
 	mcpServer.registerTool(
@@ -101,7 +101,7 @@ export function registerScanTools({ mcpServer, toolCaller, routeTopicId }: Regis
 			if (!topic) {
 				return toPageResult(null)
 			}
-			return toScanStatusResult(toolCaller, await loadMcpScanStatus(toolCaller, topic))
+			return toScanStatusResult(toolCaller, await loadMcpScanStatus(toolCaller, topic), Boolean(topic.packageSkill))
 		},
 	)
 	mcpServer.registerTool(
@@ -145,12 +145,19 @@ export function registerScanTools({ mcpServer, toolCaller, routeTopicId }: Regis
 }
 
 // a Scan status as a tool result. the model reads a fenced copy, and the plain status goes in the scan MCP view's data
-async function toScanStatusResult(toolCaller: ToolCaller, mcpScanStatus: McpScanStatus): Promise<CallToolResult> {
+async function toScanStatusResult(
+	toolCaller: ToolCaller,
+	mcpScanStatus: McpScanStatus,
+	isSkillTopic: boolean,
+): Promise<CallToolResult> {
+	// Select the reader's running label without changing the model's response.
+	const viewStatus =
+		isSkillTopic && mcpScanStatus.state === "running" ? { ...mcpScanStatus, isSkillTopic } : mcpScanStatus
 	const fencedScanStatus = toFencedScanStatus(mcpScanStatus)
 	return {
 		content: [{ type: "text", text: toScanStatusText(fencedScanStatus) }],
 		structuredContent: fencedScanStatus,
-		_meta: toMcpViewMeta(await loadScanMcpViewData(toolCaller, mcpScanStatus)),
+		_meta: toMcpViewMeta(await loadScanMcpViewData(toolCaller, viewStatus)),
 	}
 }
 

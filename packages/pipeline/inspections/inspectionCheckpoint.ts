@@ -27,6 +27,7 @@ import {
 	prepareResume,
 	resumeFindingDeadline,
 } from "./restoreInspectionCheckpoint"
+import type { InspectionSkillReview } from "./reviewInspectionSkills"
 import type { ServerNames } from "./serverPlaceholders"
 import type { VerifiedInspectionFinding } from "./verifyInspectionFinding"
 
@@ -37,6 +38,7 @@ export type InspectionReadRange = { path: string; start: number; end: number }
 
 // a finding pass's state after its latest step
 export type InspectionFindingPassCheckpoint = {
+	skillReview?: InspectionSkillReview
 	activeAnalysis?: ActiveAnalysis
 	fileFinder?: InspectionFindingPassCheckpoint
 	fileFailures?: Record<string, Record<number, number>>

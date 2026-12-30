@@ -48,8 +48,8 @@ type SourceReaderRun = {
 	memoryLimitBytes: number
 }
 
-// what the reader child sends back once the binary ends
-export type SourceReaderReply = { exitCode: number; errorText: string }
+// Use a null exit code when the reader could not start.
+export type SourceReaderReply = { exitCode: number | null; errorText: string }
 
 /**
  * Describes a read that passed a limit, was killed or crashed. A smaller batch of files can still succeed.
@@ -190,7 +190,7 @@ export function toSourceReaderResult(
 	{ exitCode, errorText }: SourceReaderReply,
 	outputText: string,
 ): SourceReaderResult {
-	if (exitCode === SOURCE_READER_EXIT_CODES.invalidRequest) {
+	if (exitCode === null || exitCode === SOURCE_READER_EXIT_CODES.invalidRequest) {
 		throw new SourceReaderSetupError(`Source reader cannot run: ${errorText}`)
 	}
 	if (exitCode === SOURCE_READER_EXIT_CODES.timeLimit) {

@@ -48,6 +48,31 @@ test("the same rounding omission under two subjects publishes one finding regard
 			},
 		])
 	}
+	// Keep advice from the other subject when it contributes to the same verified repair.
+	const entry = {
+		registry: "go",
+		packageName: "example.org/bill",
+		installedPackageVersion: "v1.2.0",
+		skillName: "bill",
+		skillTopicId: "public",
+		commit: "published",
+		id: "weight",
+		revision: "rounding",
+		api: "BillableGrams",
+		range: ">=v1.2.0 <v2.0.0",
+		source: "https://example.org/bill",
+		why: "Round up",
+		fix: "Document rounding",
+	}
+	for (const reports of [
+		[naming, { ...guidance, skillEntries: [entry] }],
+		[
+			{ ...guidance, skillEntries: [entry] },
+			{ ...naming, skillEntries: [entry] },
+		],
+	]) {
+		expect(toChanges({ reports }).inserts[0]?.skillEntries).toEqual([entry])
+	}
 	// Keep a second issue with a different quantity even if the rest of the sentence is identical.
 	const changed = { ...guidance, mechanism: guidance.mechanism.replace("500 g", "100 g") }
 	expect(toChanges({ reports: [naming, changed] }).inserts).toHaveLength(2)

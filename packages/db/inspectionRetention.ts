@@ -101,6 +101,7 @@ const nullInspectionContent = {
 	resumedFrom: null,
 	readEvidence: null,
 	inspectionPackageChanges: null,
+	skillsUsed: null,
 	commitSubject: null,
 	privateModulePaths: null,
 	modulePaths: null,

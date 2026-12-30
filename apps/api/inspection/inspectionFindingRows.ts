@@ -68,6 +68,7 @@ const findingColumns = {
 	focusLine: inspectionFindings.focusLine,
 	mechanism: inspectionFindings.mechanism,
 	fix: inspectionFindings.fix,
+	skillEntries: inspectionFindings.skillEntries,
 	securityProof: inspectionFindings.securityProof,
 	impact: inspectionFindings.impact,
 	status: inspectionFindings.status,
@@ -117,6 +118,7 @@ export type InspectionFindingRow = Omit<
 	| "fingerprint"
 	| "fixSketch"
 	| "fixGuidance"
+	| "skillEntries"
 	| "securityProof"
 	| "evidenceDigest"
 	| "fixEffort"
@@ -133,6 +135,7 @@ export type InspectionFindingRow = Omit<
 	| "createdAt"
 	| "updatedAt"
 > & {
+	skillEntries?: (typeof inspectionFindings.$inferSelect)["skillEntries"]
 	securityProof?: (typeof inspectionFindings.$inferSelect)["securityProof"]
 	qualityEvidence?: (typeof inspectionFindings.$inferSelect)["qualityEvidence"]
 	privateServerPlaceholders?: ServerNames | null
@@ -287,6 +290,7 @@ export function toInspectionFinding(
 	const {
 		firstInspectionId,
 		qualityEvidence,
+		skillEntries,
 		securityProof,
 		lastSeenEpoch: _lastSeenEpoch,
 		severityRank: _severityRank,
@@ -301,6 +305,7 @@ export function toInspectionFinding(
 	})
 	return {
 		...finding,
+		...(skillEntries?.length ? { skillEntries } : {}),
 		...(includeSecurityProof && securityProof?.behavior
 			? {
 					expectedBehavior: securityProof.behavior.expectedBehavior,

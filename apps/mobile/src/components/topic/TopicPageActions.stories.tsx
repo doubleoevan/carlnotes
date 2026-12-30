@@ -1,4 +1,8 @@
-import { INSPECTION_STORY_TOPIC_FIELDS } from "@carlnotes/core/lib/inspectionTopicPageStories"
+import {
+	INSPECTION_STORY_RUNNING_REPOSITORY,
+	INSPECTION_STORY_TOPIC_FIELDS,
+} from "@carlnotes/core/lib/inspectionTopicPageStories"
+import { SKILL_STORY_TOPIC } from "@carlnotes/core/lib/skillTopicStories"
 import type { Meta, StoryObj } from "@storybook/react-native"
 import { TopicActionBar } from "./TopicPageActions"
 import { STORY_TOPIC_PAGE } from "./topicPageStories"
@@ -13,6 +17,20 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 export const Owner: Story = {}
+// Use the blocked state so a tap can only explain the quota.
+export const SkillUpdate: Story = {
+	args: { topic: { ...STORY_TOPIC_PAGE, ...SKILL_STORY_TOPIC, name: "Zod", manualScansRemaining: 0 } },
+}
+export const Inspecting: Story = {
+	args: {
+		topic: {
+			...STORY_TOPIC_PAGE,
+			...INSPECTION_STORY_TOPIC_FIELDS,
+			inspectionRepository: INSPECTION_STORY_RUNNING_REPOSITORY,
+			canStartInspection: false,
+		},
+	},
+}
 export const Reader: Story = {
 	args: { topic: { ...STORY_TOPIC_PAGE, isTopicOwner: false, manualScansRemaining: null } },
 }

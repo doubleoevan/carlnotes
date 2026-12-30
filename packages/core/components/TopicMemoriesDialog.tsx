@@ -22,9 +22,14 @@ export type JournalCopy = {
 	buttonIcon: string
 	buttonLabel: string
 	title: string
+	titleIcon?: string
 	singularTitle: string
+	entryName: string
+	entriesName: string
 	itemName: string
 	itemsName: string
+	ratingItemName?: string
+	pagesLabel: string
 	emptyLine: string
 }
 export const JOURNAL_COPY: JournalCopy = {
@@ -32,10 +37,36 @@ export const JOURNAL_COPY: JournalCopy = {
 	buttonLabel: "Journal",
 	title: "Topic Takeaways 🧠",
 	singularTitle: "Topic Takeaway 🧠",
+	entryName: "entry",
+	entriesName: "entries",
 	itemName: "takeaway",
 	itemsName: "takeaways",
+	pagesLabel: "Takeaways pages",
 	emptyLine: "Carl hasn’t written any takeaways yet. Check back after a brew.",
 }
+// Give Skill Topics their own Notebook labels while keeping the same Journal data and actions.
+const SKILL_JOURNAL_COPY: JournalCopy = {
+	...JOURNAL_COPY,
+	buttonLabel: "Notebook",
+	title: "Release notes",
+	titleIcon: "💻",
+	singularTitle: "Release note",
+	entryName: "update",
+	entriesName: "updates",
+	itemName: "note",
+	itemsName: "notes",
+	ratingItemName: "release note",
+	pagesLabel: "Release notes pages",
+	emptyLine: "No release notes yet. Check back after the next update.",
+}
+
+/** Keep the history title, page controls and Journal wording together on both clients. */
+export function toScanHistoryCopy(isSkillTopic: boolean) {
+	return isSkillTopic
+		? { title: "Checkpoints", journalCopy: SKILL_JOURNAL_COPY }
+		: { title: "Brew diary", journalCopy: JOURNAL_COPY }
+}
+
 export const BINDER_COPY: JournalCopy = {
 	...JOURNAL_COPY,
 	buttonLabel: "Binder",
@@ -44,6 +75,7 @@ export const BINDER_COPY: JournalCopy = {
 	singularTitle: "Inspection checklist",
 	itemName: "inspection note",
 	itemsName: "inspection notes",
+	pagesLabel: "Inspection notes pages",
 	emptyLine: "Nothing yet.",
 }
 /** Only an active inspection can still produce new notes. */
@@ -57,6 +89,7 @@ const CODEBASE_COPY: JournalCopy = {
 	singularTitle: "Codebase checklist",
 	itemName: "codebase note",
 	itemsName: "codebase notes",
+	pagesLabel: "Codebase notes pages",
 	emptyLine: "Nothing yet.",
 }
 const codebaseFilters: { value: RepositoryTakeawayTag; label: string }[] = [
@@ -81,7 +114,12 @@ export type TopicMemoriesDialogElements = {
 	Rating: ComponentType<RatingWithFeedbackProps>
 	Message: ComponentType<{ children: string; isError?: boolean; isRightAligned?: boolean; isInspecting?: boolean }>
 	Retry: ComponentType<{ onPress: () => void }>
-	Pagination: ComponentType<{ pageNumber: number; pageCount: number; onOpenPage: (page: number) => void }>
+	Pagination: ComponentType<{
+		label: string
+		pageNumber: number
+		pageCount: number
+		onOpenPage: (page: number) => void
+	}>
 }
 
 /** Formats the visible total for the Journal heading on web and mobile. */
@@ -95,7 +133,7 @@ export function toTopicMemoriesTitle(topicMemoryCount = 0, copy: JournalCopy = J
 	return `${topicMemoryCount} ${title}`
 }
 
-/** Displays the Brew diary counts or the inspection note count beside the Journal. */
+/** Show the history counts for ordinary Topics, Skills and Inspections. */
 export function toScanHistoryCounts(
 	entryCount: number,
 	topicMemoryCount = 0,
@@ -106,7 +144,7 @@ export function toScanHistoryCounts(
 		return `${topicMemoryCount} ${topicMemoryCount === 1 ? "note" : "notes"}`
 	}
 	// format each count in the singular when it is one
-	const entries = `${entryCount} ${entryCount === 1 ? "entry" : "entries"}`
+	const entries = `${entryCount} ${entryCount === 1 ? copy.entryName : copy.entriesName}`
 	return `${entries} · ${topicMemoryCount} ${topicMemoryCount === 1 ? copy.itemName : copy.itemsName}`
 }
 
@@ -237,7 +275,7 @@ function JournalEntries({
 										key={item.note ?? ""}
 										item={item}
 										isSaving={journal.isSaving}
-										itemName={copy.itemName}
+										itemName={copy.ratingItemName ?? copy.itemName}
 										RatingControl={Rating}
 										onRate={journal.handleRate}
 									/>
@@ -249,6 +287,7 @@ function JournalEntries({
 			{isError && <Retry onPress={() => void refetch()} />}
 			{pageCount > 1 && (
 				<Pagination
+					label={copy.pagesLabel}
 					pageNumber={journal.pageNumber}
 					pageCount={pageCount}
 					onOpenPage={(journalPageNumber) => {

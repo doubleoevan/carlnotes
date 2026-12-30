@@ -2,6 +2,7 @@
 
 mod manifest_files;
 mod script_files;
+mod script_uses;
 
 use std::collections::HashSet;
 use std::rc::Rc;

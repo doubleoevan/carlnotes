@@ -59,6 +59,18 @@ const chatActionInputs = [
 	"apps/api/chat/chatProposals.ts",
 ]
 const writerInputsBySuite: Record<string, string[]> = {
+	"inspection-findings": [
+		"inspections/inspectionSkillInputs.ts",
+		"inspections/inspectionSkillPlan.ts",
+		"inspections/inspectionSkillPrompts.ts",
+		"inspections/inspectionSkillAnswers.ts",
+		"inspections/reviewInspectionSkills.ts",
+		"inspections/inspectionSkillTurn.ts",
+		"inspections/inspectionSkillMetadata.ts",
+		"inspections/inspectionSkillHistory.ts",
+		"packages/db/packageSkills.ts",
+		"packages/contracts/inspectionSkills.ts",
+	],
 	"package-skills": [
 		"packages/contracts/packageSkills.ts",
 		"packages/models/skillEntryWriter.ts",

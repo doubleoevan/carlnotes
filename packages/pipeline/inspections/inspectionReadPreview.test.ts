@@ -5,6 +5,7 @@ import { DEFAULT_INSPECTION_MODEL } from "@carlnotes/contracts/enums"
 import { restoreConnectionPool, stubConnectionPool, toSelectionRow } from "@carlnotes/db/connectionPoolStub"
 import * as inspectionExecution from "@carlnotes/db/inspectionExecution"
 import { authorizedRepositoryColumns } from "@carlnotes/db/inspectionMetadata"
+import * as skills from "@carlnotes/db/packageSkills"
 import { restoreRedisClient, stubRedisClient } from "@carlnotes/db/redisClientStub"
 import * as aliases from "@carlnotes/models/inspectionModelAliases"
 import * as temporalClient from "../temporalClient"
@@ -13,6 +14,7 @@ import {
 	type InspectionReadQuote,
 	type PreviewRepository,
 	previewInspectionRead,
+	previewInspectionReadHere,
 	previewInspectionReadOptions,
 } from "./inspectionReadPreview"
 import * as inspectionSnapshot from "./inspectionSnapshot"
@@ -126,4 +128,26 @@ test("a start reuses the quote it confirms, and a new commit is estimated again"
 	defaultBranchCommitSha = "commit-3"
 	expect(await previewInspectionRead("topic-1", "owner-1", false)).toMatchObject({ commitSha: "commit-3" })
 	expect(runOnWorker).toHaveBeenCalledTimes(2)
+})
+
+test("pin the publication before the worker reads the files for a quote", async () => {
+	const calls: string[] = []
+	const version = spyOn(skills, "inspectionCatalogVersion").mockImplementation(async () => {
+		calls.push("catalog")
+		return "first"
+	})
+	// A catalog change during the archive read must invalidate the original key.
+	spyOn(inspectionSnapshot, "readInspectionSnapshot").mockImplementation(async () => {
+		calls.push("files")
+		version.mockResolvedValue("next")
+		throw Error("end of test read")
+	})
+	await previewInspectionReadHere({
+		topicId: "topic-1",
+		userId: "owner-1",
+		ownerFull: false,
+		includeFullInspection: true,
+		isSmallSelection: true,
+	})
+	expect(calls).toEqual(["catalog", "files"])
 })

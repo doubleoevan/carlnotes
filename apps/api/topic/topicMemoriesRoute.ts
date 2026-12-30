@@ -110,7 +110,7 @@ export const topicMemoriesRoute = new Hono<AppEnv>()
 	)
 
 // a Journal page, and whether it is an inspection Topic's Binder of field notes
-type TopicMemoriesRead = TopicMemoriesPage & { isInspectionTopic: boolean }
+type TopicMemoriesRead = TopicMemoriesPage & { isInspectionTopic: boolean; isSkillTopic?: boolean }
 
 /**
  * Applies Topic visibility. MCP also requires membership for private Topics. An inspection Topic's Journal is its
@@ -138,7 +138,7 @@ export async function readTopicMemories({
 		// an inspection Topic's Binder, or the page, with no rating controls
 		return result.topic.inspectionKind
 			? { ...(await loadInspectionFieldNotesPage({ topicId, userId, page })), canRate: false, isInspectionTopic: true }
-			: { ...result.page, canRate: false, isInspectionTopic: false }
+			: { ...result.page, canRate: false, isInspectionTopic: false, isSkillTopic: Boolean(result.topic.packageSkill) }
 	}
 
 	// never load topic memories for a caller outside the Topic's visibility

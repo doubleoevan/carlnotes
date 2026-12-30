@@ -20,7 +20,7 @@ export type TopicResourceProps = {
 		| Pick<TopicDetails, "id" | "name" | "prompt" | "visibility" | "isTopicOwner" | "isTeamMember" | "canRate">
 		| Pick<FindingSearchTopic, "id" | "name" | "prompt" | "visibility" | "canRate" | "canBookmark">
 	) &
-		Partial<Pick<TopicDetails, "owner" | "teamLink" | "image" | "latestPodcastEpisode">>
+		Partial<Pick<TopicDetails, "owner" | "teamLink" | "image" | "latestPodcastEpisode" | "packageSkill">>
 	latestPodcastEpisode?: PodcastEpisode | null
 	metadata?: ReactNode
 	children?: ReactNode

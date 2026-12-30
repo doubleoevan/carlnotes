@@ -18,6 +18,7 @@ import {
 import { cn } from "@carlnotes/nightshift/classNames"
 import { ArrowDown, ArrowUp } from "lucide-react"
 import { useState } from "react"
+import { AnchorLink } from "@/components/common/AnchorLink"
 import { Button } from "@/components/primitives/button"
 import { TopicInfoSection as InfoSection } from "@/components/topic/TopicInfoSection"
 import { STANDALONE_LINK_CLASS } from "@/lib/styleClasses"
@@ -132,6 +133,11 @@ const INSPECTION_REPORT_CARD_ELEMENTS: InspectionReportCardElements = {
 			</div>
 			{action}
 		</div>
+	),
+	SkillLink: ({ href, children, onOpen }) => (
+		<AnchorLink href={href} onClick={onOpen} className={cn(STANDALONE_LINK_CLASS, "text-left wrap-anywhere")}>
+			{children}
+		</AnchorLink>
 	),
 	Link: ({ label, children, onOpen }) => (
 		<button

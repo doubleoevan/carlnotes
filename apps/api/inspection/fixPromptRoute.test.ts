@@ -276,6 +276,25 @@ test("one issue keeps separate adoption and migration prompts and counts once in
 	}
 	const packageMigration = {
 		...action,
+		migrationEntries: [
+			{
+				id: "move",
+				skillTopicId: "skill",
+				skillName: "page-kit",
+				packageName: "page-kit",
+				installedPackageVersion: "1.0.0",
+				registry: "npm",
+				commit: "a".repeat(40),
+				revision: "new",
+				api: "page",
+				source: "https://example.org/page-kit",
+				range: ">=2.0.0 <3.0.0",
+				why: "The export moved.",
+				fix: "Change the import.",
+				complete: true,
+				sites: [{ filePath: "src/secondary.ts", line: 27, api: "page", symbolName: "readOrders" }],
+			},
+		],
 		packageChangeSummary: "Change the export",
 		targetPackageVersion: "2.0.0",
 		isPackageMigrationPlanRequired: true,
@@ -322,6 +341,12 @@ test("one issue keeps separate adoption and migration prompts and counts once in
 	expect(combined.text.indexOf("Use the page iterator")).toBeLessThan(combined.text.indexOf("Migrate the export"))
 	expect(combined.text).toContain("Wait for approval")
 
+	// Require both the unfiltered export and the selected migration to carry its own crossed sites.
+	const [, unfiltered] = await requestFixPrompt("member-1", FIX_PROMPT_EXPORT_PATH)
+	const exportText = fixPromptExportResponse.parse(unfiltered).text
+	expect(exportText).toContain("src/secondary.ts:27")
+	expect(combined.text).toContain("https://example.org/page-kit")
+	expect(combined.text).toContain("src/secondary.ts:27")
 	// the Breaking changes filter keeps the migration alone
 	const [, filtered] = await requestFixPrompt("member-1", `${exportPath}&packageChangeFilters=Breaking%20changes`)
 	const filteredText = fixPromptExportResponse.parse(filtered).text

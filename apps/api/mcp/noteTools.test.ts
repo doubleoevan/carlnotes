@@ -80,6 +80,7 @@ test("a visitor reads a public topic's public notes alone", async () => {
 	const resultMcpViewData = toResultMcpViewData(toolResult)
 	expect(resultMcpViewData?.session).toBeNull()
 	expect(resultMcpViewData?.notes?.pageType).toBe("topic")
+	expect(resultMcpViewData?.notes?.sectionTitle).toBe("Tasting notes")
 	expect(resultMcpViewData?.notes?.pageId).toBe("topic-1")
 	expect(resultMcpViewData?.notes?.notesResponse.notes.map((note) => note.id)).toEqual(["note-public"])
 	expect(resultMcpViewData?.notes?.openedNote).toBeNull()

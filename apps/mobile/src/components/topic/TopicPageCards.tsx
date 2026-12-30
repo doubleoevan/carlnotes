@@ -1,5 +1,5 @@
 import type { TopicResponse } from "@carlnotes/contracts/topics"
-import { isInspectionTopic } from "@carlnotes/core/lib/inspectionTopicPage"
+import { isInspectionTopic, toTopicInfoTitle } from "@carlnotes/core/lib/inspectionTopicPage"
 import { View } from "react-native"
 import { InspectionLog } from "@/components/inspection/InspectionLog"
 import { NotesSection } from "@/components/note/NotesSection"
@@ -26,7 +26,7 @@ export function TopicPageCards({ topic, onNoteCountChange, onTopicMemoryRemoved 
 		<View className="mx-4">
 			{/* the prompt and recap precede the read-only configuration, and an inspection Topic's Clipboard holds both */}
 			{!isInspectionTopic(topic) && (
-				<CollapsibleSection title="Topic roast" hasClosedDivider>
+				<CollapsibleSection title={toTopicInfoTitle(topic)} hasClosedDivider>
 					<View className={INFO_CARD_CLASS}>
 						<TopicInfoContent topic={topic} isCard />
 					</View>

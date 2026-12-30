@@ -1,0 +1,28 @@
+{
+	"module": "github.com/urfave/cli/v3",
+	"release": "https://github.com/urfave/cli/releases/tag/v3.16.3",
+	"programs": {
+		"actions": "package main\n\nimport (\n \"context\"\n \"fmt\"\n \"os\"\n\n \"github.com/urfave/cli/v3\"\n)\n\nfunc main() {\n os.Setenv(\"JOB_REGION\",\"north\")\n setRegion := func(region string) { fmt.Println(\"applied\", region) }\n cmd := &cli.Command{\n  Name:\"jobs\", SkipFlagParsing:true,\n  Flags: []cli.Flag{ &cli.StringFlag{Name:\"region\", Sources:cli.EnvVars(\"JOB_REGION\"),\n   Action:func(ctx context.Context, c *cli.Command, value string) error {\n    setRegion(value)\n    return nil\n   },\n  }},\n  Action:func(ctx context.Context,c *cli.Command) error {\n   setRegion(c.String(\"region\"))\n   return nil\n  },\n }\n if err:=cmd.Run(context.Background(), []string{\"jobs\"}); err!=nil { panic(err) }\n}\n",
+		"prefix": "package main\n\nimport (\n \"context\"\n \"fmt\"\n \"io\"\n\n \"github.com/urfave/cli/v3\"\n)\n\nfunc main() {\n cmd := &cli.Command{Name:\"jobs\", PrefixMatchCommands:true, Writer:io.Discard, ErrWriter:io.Discard}\n for _, name := range []string{\"start\", \"status\"} {\n  cmd.Commands = append(cmd.Commands, &cli.Command{Name:name, Action:func(ctx context.Context, c *cli.Command) error {\n   fmt.Println(\"selected\", c.Name)\n   return nil\n  }})\n }\n err := cmd.Run(context.Background(), []string{\"jobs\",\"sta\"})\n fmt.Println(\"accepted\",err == nil)\n}\n"
+	},
+	"observations": [
+		"v3.16.2 actions.go",
+		"applied north",
+		"v3.16.2 prefix.go",
+		"selected start",
+		"accepted true",
+		"v3.16.3 actions.go",
+		"applied north",
+		"applied north",
+		"v3.16.3 prefix.go",
+		"Command \"sta\" is ambiguous: it matches start, status",
+		"exit status 3"
+	],
+	"sources": ["https://github.com/urfave/cli/pull/2561", "https://github.com/urfave/cli/pull/2626"],
+	"sums": [
+		"github.com/urfave/cli/v3 v3.16.2 h1:6jl8Dq8xa05mkEDehkV/PKqWxnI4Gks1kveHVu/7b5E=",
+		"github.com/urfave/cli/v3 v3.16.2/go.mod h1:46u8vEChwARuHoD5yXzYNOFNgcle005IZDuzevnAdvo=",
+		"github.com/urfave/cli/v3 v3.16.3 h1:vuiP53GHd6MihhpRNKZfCIE11Z0E14pfzMuxJorKrKc=",
+		"github.com/urfave/cli/v3 v3.16.3/go.mod h1:46u8vEChwARuHoD5yXzYNOFNgcle005IZDuzevnAdvo="
+	]
+}

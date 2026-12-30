@@ -615,4 +615,8 @@ drags, and a refused drop returns with its toast. The drag marks no drop time or
 
 ## Skill Topics
 
+`components/topic/SkillTopicSection.tsx` adapts the shared responsive copy button, package heading, GitHub link and Markdown guide. Its Nightshift stories cover publication and absence. `components/common/ReadingCard.tsx` adapts the bounded reader for both a Skill and a podcast transcript.
+
 TopicEditorChoiceSheet uses ChoiceSelect for the admin actions. EditTopicModal and TopicPageContent share Language and Package editing and SkillTopicSection with web. See parity.md.
+
+Use the same shared InspectionReportCard, InspectionFindingInfo, InspectionPackageChangeInfo and estimate controls as web. The report's Skill link uses the native AnchorLink and its accessible text. Allow the estimate and long package names to wrap.

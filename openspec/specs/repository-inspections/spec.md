@@ -1673,7 +1673,7 @@ same sections from shared components.
 #### Scenario: An Inspection under way
 
 - **WHEN** a member opens the page while an Inspection is under way
-- **THEN** the header's repository line shows no stage, and the button's place reads "Carl is Inspecting…"
+- **THEN** the header's repository line shows no stage, and the button's place reads "Carl is inspecting…"
 
 #### Scenario: The mobile screen matches
 
@@ -1684,7 +1684,7 @@ same sections from shared components.
 
 The page SHALL label the Topic "Health Code Inspection", or "Health Code" on a badge where space is tight. Its
 Clipboard card SHALL show no prompt row, and its schedule line SHALL read its schedule. Its Topic Posts section SHALL
-be titled "Changelog 🚀" and its notes section "Performance Notes". Its delete dialog SHALL count its Inspection Findings
+be titled "Changelog 🚀" and its notes section SHALL retain the kind’s display name followed by lowercase "notes". Use "Inspection notes" for an unknown kind. Its delete dialog SHALL count its Inspection Findings
 and its Inspections. Both apps SHALL show the same.
 
 #### Scenario: The info card
@@ -1696,8 +1696,8 @@ and its Inspections. Both apps SHALL show the same.
 #### Scenario: The section titles
 
 - **WHEN** anyone opens a Performance inspection Topic's page
-- **THEN** its Topic Posts section reads "Changelog 🚀" and its notes section reads "Performance Notes"
-- **AND** a Topic that runs Scans and a profile keep "Open Mic 🎤", and that Topic keeps "Tasting Notes"
+- **THEN** its Topic Posts section reads "Changelog 🚀" and its notes section reads "Performance notes"
+- **AND** an ordinary Topic and a profile keep "Open Mic 🎤", and that Topic keeps "Tasting notes"
 
 #### Scenario: The delete dialog
 
@@ -1794,21 +1794,17 @@ SHALL tell a user that a pause is on.
 
 ### Requirement: The inspection Topic's page offers Inspect, its stop, and the pause to its editors
 
-The page SHALL offer an "Inspect" button at its top right, in both apps, to a user who passes `inspection:start`. A
-press SHALL start a manual Inspection with the saved workspaces, with no dialog. While an Inspection runs the button's
-place SHALL read "Carl is Inspecting…", with a pause icon, "Stop this inspection", for that user. No MCP tool SHALL
-start an Inspection of an existing Topic. The page SHALL explain the pause and offer Check again if readable
-or Connect GitHub if access was lost.
+Both apps SHALL offer Inspect at top right to readers who pass `inspection:start`. Show read choices and estimates for saved workspaces. Start only on confirmation. Show “Waiting to read the repository…” while queued, then “Carl is inspecting…” with a pause icon labeled “Stop this inspection” for that reader. Explain any pause and offer Check again if readable or Connect GitHub if access was lost. No MCP tool SHALL start an Inspection of an existing Topic.
 
 #### Scenario: A user who passes the gate sees Inspect
 
 - **WHEN** a user who passes `inspection:start` opens the page and presses "Inspect"
-- **THEN** a manual Inspection of the saved workspaces starts through the start gate, with no dialog first
+- **THEN** the reader sees the available estimates for the saved workspaces and can confirm a choice through the start gate
 
 #### Scenario: An Inspection under way
 
 - **WHEN** a member opens the page while an Inspection runs
-- **THEN** the button's place reads "Carl is Inspecting…"
+- **THEN** the button's place reads "Carl is inspecting…"
 - **AND** a user who passes `inspection:start` sees the pause icon beside it, and a member who does not sees none
 
 #### Scenario: A subscriber sees no start control
@@ -1906,19 +1902,19 @@ In the empty url field, Right Arrow on the web and a swipe right in the app SHAL
 
 ### Requirement: The new inspection dialog shows the inspection estimate, and nothing is charged until the user confirms
 
-Both apps SHALL show the preview estimate below the workspaces table with the selected size at right. Show Free and the monthly schedule for free public Quality. For paid work show “About $24.30” or “Minimum $5.00” at the minimum. Opening, previewing, selecting and closing SHALL incur no charge or reservation and start no Inspection. Only confirmation in the dialog showing that estimate may start work or reserve or charge funds.
+Both apps SHALL show the preview estimate below the workspaces table with the selected size at right. Show Free and the monthly schedule for free public Quality. For paid work show the whole-dollar estimate or measured range. Opening, previewing, selecting and closing SHALL incur no charge or reservation and start no Inspection. Only confirmation in the dialog showing that estimate may start work or reserve or charge funds.
 
 #### Scenario: The estimate shows before the create
 
 - **GIVEN** a preview that returned an inspection estimate of 2430 cents
 - **WHEN** the dialog shows its create control
-- **THEN** it reads "About $24.30" before the user creates the inspection Topic
+- **THEN** it reads "Estimate: $24" before the user creates the inspection Topic
 
 #### Scenario: CarlNotes's estimate
 
 - **GIVEN** a preview of a repository of 14,800,000 measured bytes with no module picked
 - **WHEN** the dialog shows its create control
-- **THEN** it reads "About $181.60"
+- **THEN** it reads "Estimate: $182"
 
 #### Scenario: Closing the dialog charges nothing
 
@@ -1928,17 +1924,17 @@ Both apps SHALL show the preview estimate below the workspaces table with the se
 
 #### Scenario: A pick that changes the estimate is shown before the create
 
-- **GIVEN** a dialog that showed "About $181.60" for the whole repository of 14,800,000 measured bytes
+- **GIVEN** a dialog that showed "Estimate: $182" for the whole repository of 14,800,000 measured bytes
 - **WHEN** the user picks `apps/api` alone, 3,000,000 bytes
-- **THEN** the dialog shows "About $40.00" before the create control confirms anything
-- **AND** "About" reads muted, and the price flashes once as it changes in both apps, as the visitors count does
+- **THEN** the dialog shows "Estimate: $40" before the create control confirms anything
+- **AND** "Estimate" reads muted, and the price flashes once as it changes in both apps, as the visitors count does
 
 #### Scenario: An estimate at the minimum reads Minimum
 
 - **GIVEN** a dialog whose pick of 50,000 bytes has the minimum estimate of 500 cents
 - **WHEN** the dialog shows its create control
-- **THEN** it reads "Minimum $5.00", with "Minimum" muted
-- **AND** a pick whose estimate rises above 500 cents reads "About" and its price again
+- **THEN** the minimum amount reads "Estimate: $5" using the same whole-dollar format as any other estimate
+- **AND** a pick whose estimate rises above 500 cents shows its updated estimate
 
 ### Requirement: The edit form shows the estimate of the pick
 

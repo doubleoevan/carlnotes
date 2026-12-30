@@ -1,5 +1,6 @@
 // Fold cross-subject reports only after verification. A finding's title, type and fingerprint can differ by subject.
 import { inspectionFindingImpacts, inspectionFindingSeverities } from "@carlnotes/contracts/inspectionFindings"
+import { mergeSkillEntries } from "@carlnotes/contracts/inspectionSkills"
 import { forwardingOwners } from "./forwardingOwners"
 import { findingDecision, type InspectionDecision } from "./inspectionDecisions"
 import type { CitedSite } from "./inspectionFindingReports"
@@ -52,6 +53,9 @@ function withRelatedSubject(
 	subjects.delete(primary.subject)
 	return {
 		...primary,
+		...(related.skillEntries?.length
+			? { skillEntries: mergeSkillEntries(primary.skillEntries, related.skillEntries) }
+			: {}),
 		...(hasSharedLimit(primary, related) ? { fix: combinedLimitFix(primary, related) } : {}),
 		mergedFingerprints: [
 			...new Set([
@@ -156,6 +160,25 @@ export function mergeInspectionEvidence(
 	reports: VerifiedInspectionFinding[],
 	decisions?: InspectionDecision[],
 	compareRepairs = false,
+	snapshot?: ReadonlyMap<string, string>,
+): VerifiedInspectionFinding[] {
+	// Merge independent observations first. Advice cannot retire a stronger or earlier finding.
+	const additions = reports.filter((report) => report.fromSkill)
+	if (additions.length) {
+		const ordinary = mergeInspectionEvidence(
+			reports.filter((report) => !report.fromSkill),
+			decisions,
+			compareRepairs,
+			snapshot,
+		)
+		return [...ordinary, ...additions]
+	}
+	return mergeOrdinary(reports, decisions, compareRepairs, snapshot)
+}
+function mergeOrdinary(
+	reports: VerifiedInspectionFinding[],
+	decisions: InspectionDecision[] | undefined,
+	compareRepairs: boolean,
 	snapshot?: ReadonlyMap<string, string>,
 ): VerifiedInspectionFinding[] {
 	// group the original evidence by file and line

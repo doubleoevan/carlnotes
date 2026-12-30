@@ -66,6 +66,11 @@ async function runStandaloneSuite({
 	if (evalFlags["rerun-failed"] && !releasePlanName) {
 		throw new Error(`--rerun-failed requires --suite ${RELEASE_PLAN_NAMES.join(" or --suite ")}`)
 	}
+	// Keep the skills comparison isolated from every other release suite.
+	if (requestedSuite === "skills") {
+		const { runSkills } = await import("./skillsEval")
+		process.exit(await runSkills(preview))
+	}
 	// check fresh Opus calls against the frozen fixture revisions
 	if (requestedSuite === "opus-release") {
 		process.exit(await runOpusRelease(preview, measuredInspectionModel))

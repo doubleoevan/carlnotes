@@ -198,6 +198,7 @@ const visitActionExamples: Record<string, Record<string, string | number | boole
 	inspection_badge_copied: { format: "Markdown" },
 	inspection_filter_changed: { kind: "issueType" },
 	inspection_report_card_viewed: { kind: "security" },
+	inspection_skill_opened: { kind: "performance" },
 	journal_opened: { kind: "binder" },
 	list_action: { action: "page", kind: "journal", page: 1 },
 	note_action: { action: "link" },

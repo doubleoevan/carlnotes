@@ -1,8 +1,23 @@
 import { describe, expect, test } from "bun:test"
 import { toTestTopicResponse } from "@carlnotes/contracts/topicFeedTestFixtures"
-import { isManualScanShown, toTopicActionLayout, toTopicPostTopicAction } from "./topicActions"
+import { isManualScanShown, toTopicActionLayout, toTopicPostTopicAction, toTopicScanAction } from "./topicActions"
 
 describe("shared Topic actions", () => {
+	test("keep Skill update and ordinary Brew actions distinct through cancellation", () => {
+		// Keep the familiar control on Topics without an assigned package.
+		const topicAction = toTopicScanAction(false)
+		expect(topicAction.label).toBe("Brew")
+		expect(topicAction.runningLabel).toBe("Carl is Brewing…")
+		expect(topicAction.stopLabel).toBe("Stop this Brew")
+
+		// Label a Skill before, during and after a press.
+		const skillAction = toTopicScanAction(true)
+		expect(skillAction.label).toBe("Update")
+		expect(skillAction.runningLabel).toBe("Carl is updating…")
+		expect(skillAction.stopLabel).toBe("Stop this update")
+		expect(skillAction.tooltip).toContain("Skill")
+	})
+
 	test("keeps Brew available to its owner and Team Up on the left", () => {
 		const topic = toTestTopicResponse({ manualScansRemaining: 0 })
 		const layout = toTopicActionLayout({ topic, isSignedIn: true, isBookmarkedView: false, isJoinable: false })

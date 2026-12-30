@@ -77,6 +77,16 @@ export const PrivateRepository: Story = {
 	},
 }
 export const ModulesPicked: Story = { args: { initialState: NEW_INSPECTION_STORY_STATES.modulesPicked } }
+export const EstimateRange: Story = {
+	args: { initialState: NEW_INSPECTION_STORY_STATES.estimateRange },
+	play: async ({ canvasElement }) => {
+		// Keep the quoted range visible without a second point estimate.
+		await findLoadedDialog()
+		const dialog = within(canvasElement.ownerDocument.body)
+		await expect(await dialog.findByText("between $266 and $467")).toBeVisible()
+		await expect(dialog.queryByText("$361")).not.toBeInTheDocument()
+	},
+}
 
 // Security with its flag on: invite only by default, Claude Opus 5.6 the one model, and Start inspection enabled
 export const Security: Story = {
@@ -171,7 +181,7 @@ export const PickAndStart: Story = {
 		// a pick previews again with its estimate under the table and the size at the right, with the title, the tags,
 		// the schedule, and the visibility above the table
 		await userEvent.click(dialog.getByRole("switch", { name: "apps/checkout-api" }))
-		await expect(await dialog.findByText("$368.77")).toBeVisible()
+		await expect(await dialog.findByText("$369")).toBeVisible()
 		await expect(dialog.getByText(toInspectionSizeText(12_400_000))).toBeVisible()
 		await expect(dialog.getByRole("combobox", { name: "Frequency" })).toHaveTextContent("Monthly")
 		await expect(dialog.getByRole("combobox", { name: "Scheduled week" })).toHaveTextContent("First")
@@ -187,7 +197,7 @@ export const PickAndStart: Story = {
 		await expect(aiModel).toHaveTextContent("Claude Opus 5.6")
 		await userEvent.click(aiModel)
 		await userEvent.click(await dialog.findByRole("option", { name: "GPT-6.2 Sol" }))
-		await expect(await dialog.findByText("$318.51")).toBeVisible()
+		await expect(await dialog.findByText("$319")).toBeVisible()
 		await waitFor(() => expect(dialog.getByRole("combobox", { name: "AI model" })).toHaveTextContent("GPT-6.2 Sol"))
 
 		// Cancel and Start inspection, and nothing is created until the start

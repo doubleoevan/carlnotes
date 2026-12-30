@@ -89,7 +89,7 @@ test("a batch's stream holds the files that Composer loads for every request", (
 
 test("an exit code names what stopped the binary", () => {
 	// read the error of one exit code
-	const toError = (exitCode: number): unknown => {
+	const toError = (exitCode: number | null): unknown => {
 		try {
 			return toSourceReaderResult({ exitCode, errorText: "rules version 2" }, "")
 		} catch (error) {
@@ -97,7 +97,8 @@ test("an exit code names what stopped the binary", () => {
 		}
 	}
 
-	// a refused request is a setup error. a read with a setup error is never split
+	// Stop on a missing binary or refused request before attempting smaller batches.
+	expect(toError(null)).toBeInstanceOf(SourceReaderSetupError)
 	expect(toError(2)).toBeInstanceOf(SourceReaderSetupError)
 	expect(String(toError(2))).toContain("rules version 2")
 

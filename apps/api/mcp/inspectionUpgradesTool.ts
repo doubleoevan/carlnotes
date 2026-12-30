@@ -8,6 +8,7 @@ import {
 import { toUntrustedFence } from "@carlnotes/models/prompts/write"
 import { z } from "zod"
 import { readInspectionPackageChanges } from "../inspection/inspectionPackageChanges"
+import { fencedMigrationEntries } from "./inspectionSkillEvidence"
 import { loadVisibleTopic, MCP_PAGE_MAX_CHARS, REPOSITORY_TEXT_NOTICE, toToolTopicId } from "./results"
 import { type RegisterToolsOptions, toJsonResult, toPageResult, topicIdArgument, toTextResult } from "./toolShapes"
 
@@ -70,6 +71,7 @@ function toInspectionUpgradesPage(
 	const fence = toUntrustedFence()
 	const page = packageChanges.slice(offset, offset + 10).map((packageChange) => ({
 		...packageChange,
+		migrationEntries: fencedMigrationEntries(packageChange.migrationEntries, fence),
 		currentPackageVersionLabel: toCurrentPackageVersionLabel(packageChange),
 		packageName: fence(packageChange.packageName),
 		...(packageChange.replacementPackageName

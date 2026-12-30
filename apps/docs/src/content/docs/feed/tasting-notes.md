@@ -1,5 +1,5 @@
 ---
-title: Tasting Notes
+title: Tasting notes
 description: >-
   Write formatted notes on a topic or a team page, keep them private or share them, talk them over
   with your teammates in a comment thread, and see what changed since you last looked.
@@ -7,14 +7,12 @@ sidebar:
   order: 5
 ---
 
-Carl writes what he found. **Tasting Notes** are where you write what you think about it. Every topic page has a Tasting
-Notes section. Every team page has the same section, named **Team notes**. A note is formatted text with a comment
-thread beside it.
+Carl writes what he found. **Tasting notes** are where you write what you think about it. Look for **Skill notes** on a Skill or the Inspection kind followed by **notes**, such as **Tech Stack notes**, on an Inspection. Teams use **Team notes**. A note is formatted text with a comment thread beside it.
 
 The section lists the notes you can see in a table: each note's name, who can see it, and when it last changed. Sort by
 any of the three. **Add note** opens a new one.
 
-![The Tasting Notes table: each note's name, its visibility, and when it last
+![The Tasting notes table with each note's name, its visibility, and when it last
 changed](../../../assets/screenshots/notes-section.png)
 
 ## Who can see it

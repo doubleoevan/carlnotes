@@ -4,7 +4,11 @@
 import { Database } from "bun:sqlite"
 import { afterEach, beforeEach, expect, test } from "bun:test"
 import { restoreConnectionPool, stubConnectionPool, toSqliteRows } from "./connectionPoolStub"
-import { loadInspectionEstimateCents, loadScheduledInspectionCentsLeft } from "./inspectionEstimates"
+import {
+	loadInspectionEstimateCents,
+	loadScheduledInspectionCentsLeft,
+	loadSucceededInspectionCosts,
+} from "./inspectionEstimates"
 
 // the fixture database each test reads
 let fixtures: Database
@@ -23,7 +27,7 @@ create table billing_subscriptions(user_id text,inspection_payer text);
 		create table inspections (id text, topic_id text, trigger text, status text, started_at text, cost numeric,
 			inspectable_bytes integer,read_mode text default 'full',inspection_kind text default 'performance',customer_model_cents integer default 0, resumed_from text,
 			owner_id text default 'owner', inspection_payer text default 'platform', read_alias text, read_reasons text, report_card text default '{}',
-			finding_usage text, stage text default 'done', report_gaps text, stop_requested_at text, is_pass_stopped_at_budget integer default 0);
+			finding_usage text, read_estimate_cents integer, stage text default 'done', report_gaps text, stop_requested_at text, is_pass_stopped_at_budget integer default 0);
 		create table inspection_model_calls (inspection_id text, measurement text, pending_cents integer default 0);
 		create table episodes (id text, inspection_id text, cost numeric);
 		create table topic_videos (id text, episode_id text, cost numeric);
@@ -259,4 +263,16 @@ test("a missing route cannot override an explicit historical model", async () =>
 	expect(await loadPlannedEstimateCents()).toBe(500)
 	fixtures.exec("update inspections set finding_usage=null where id='cheap'")
 	expect(await loadPlannedEstimateCents()).toBe(1200)
+})
+
+test("retain the paid review in the actual cost and remove it from the next base price", async () => {
+	// Use the same historical charge for a displayed range and a new review plan.
+	fixtures.exec(`
+	insert into topic_repositories(topic_id,owner_id,inspection_kind,inspectable_bytes) values ('topic-1','owner','performance',14800000);
+	insert into inspections(id,topic_id,trigger,status,started_at,cost,inspectable_bytes,read_estimate_cents,finding_usage)
+	values ('whole','topic-1','creation','succeeded','2026-11-01',90.8,14800000,8000,'{"skillMicros":5000000}');
+	insert into inspection_model_calls(inspection_id,measurement) values ('whole','{"role":"finder","costDollars":80}');
+	`)
+	const [last] = await loadSucceededInspectionCosts("topic-1")
+	expect(last).toMatchObject({ estimatedCents: 8000, actualCents: 9080, finderDollars: 75 })
 })

@@ -1148,7 +1148,7 @@ the Café rechecks the original page under current permissions. Only unchanged s
 `dashboard/platformDashboardRoute.ts` serves `/api/platform-dashboard/:window/page` and `/api/platform-dashboard/:window/:selection`. Both read the public snapshot for Week or Day. The page read returns the AI summary, head, and Topics series together. `edgeCache.ts` tags both public paths and their reads by window.
 `team/userTeams.ts` creates the default Team for a new account.
 
-`inspection/checkInspectionTopic.ts` checks repository access, size and funding for preview and creation. A Budget overage still allows the full read.
+`inspection/checkInspectionTopic.ts` checks repository access, size and funding for preview and creation. It prices applicable Skill entries from the authorized archive in the reader child before confirmation. A Budget overage still allows the full read.
 `inspection/inspectionRepositoryChecks.ts` holds its repository reads: the reader a request uses, the read with its
 refusals, and the refusal of a repository over the limit or already inspected under the kind.
 `inspection/createInspectionTopic.ts` saves the Topic and starts its first inspection.
@@ -1173,3 +1173,5 @@ Only an ordinary Chat Turn in private Topic chat for a Scan Topic opts in throug
 own rate in `chat/chatSpendRows.ts`. A request to look up evidence cannot approve a pending Topic edit.
 A revoked Topic or Team chat read returns HTTP 404 with an empty disabled conversation before decrypting any private material.
 The reservation includes agreement only when the editor’s last turn contains a valid standing preview. A hold can block later concurrent calls until the Chat Turn settles.
+
+Inspection reports read encrypted Skill references after Topic access and check the current public assignment before adding a link. Use `mcp/inspectionSkillEvidence.ts` to fence advice in findings and upgrades. `inspection/assembleFixPrompt.ts` formats saved citations in both formats without a model call.

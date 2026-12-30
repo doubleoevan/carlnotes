@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test"
+import { type SkillRegistry, skillLanguages } from "@carlnotes/contracts/packageSkills"
 import { updateTopicFieldsPayload } from "@carlnotes/contracts/topicPayloads"
 import { db } from "@carlnotes/db"
 import { restoreConnectionPool, stubConnectionPool, toTableRow } from "@carlnotes/db/connectionPoolStub"
@@ -14,7 +15,7 @@ afterEach(restoreConnectionPool)
 
 test("a forged package assignment is denied before contacting any registry", async () => {
 	stubConnectionPool(() => [["user", "free", null]])
-	for (const registry of ["npm", "pypi", "cargo", "go", "nuget", "composer", "rubygems", "maven"] as const) {
+	for (const registry of Object.keys(skillLanguages) as SkillRegistry[]) {
 		await expect(verifySkillSave("user", { ...payload, packageSkill: { registry, name: "demo" } })).rejects.toThrow(
 			"Only an admin",
 		)
@@ -151,7 +152,7 @@ test("a confirmed entry is readable without its executable check", async () => {
 		check: { mode: "import", path: "hono/bun" },
 	}
 	// Feed the same stored revision to the strict public response schema.
-	stubConnectionPool(() => [[entry, "a".repeat(40), "hono"]])
+	stubConnectionPool(() => [[npmAssignment, entry, "a".repeat(40), "hono", "hono", "t", "b".repeat(64), new Date()]])
 	const published = await loadPublishedSkill("t", "hono")
 	expect(published?.entries[0]?.id).toBe("adapter")
 	expect(published?.entries[0]).not.toHaveProperty("check")

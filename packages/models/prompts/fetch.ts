@@ -6,7 +6,9 @@ import inspectionLeadSessionTemplate from "./inspection-lead-session.md" with { 
 import inspectionPerformanceVerdictsTemplate from "./inspection-performance-verdicts.md" with { type: "text" }
 import inspectionQualityVerdictsTemplate from "./inspection-quality-verdicts.md" with { type: "text" }
 import inspectionSecurityVerdictsTemplate from "./inspection-security-verdicts.md" with { type: "text" }
+import inspectionSkillBackgroundTemplate from "./inspection-skill-background.md" with { type: "text" }
 import readInspectionFilesTemplate from "./read-inspection-files.md" with { type: "text" }
+import reviewInspectionSkillTemplate from "./review-inspection-skill.md" with { type: "text" }
 // registry-first prompt loading
 
 import { reportError } from "@carlnotes/server/monitoring"
@@ -138,6 +140,8 @@ export const FALLBACK_PROMPT_TEMPLATES = {
 	"inspection-collection-growth": inspectionCollectionGrowthTemplate,
 	"inspection-authentication-evidence": inspectionAuthenticationEvidenceTemplate,
 	"analyze-inspection-leads": analyzeInspectionLeadsTemplate,
+	"inspection-skill-background": inspectionSkillBackgroundTemplate,
+	"review-inspection-skill": reviewInspectionSkillTemplate,
 	"topic-post-discussion-instructions": discussionInstructionsTemplate,
 	"dashboard-summary-names": summaryNamesTemplate,
 	"podcast-segment-instructions": segmentInstructionsTemplate,

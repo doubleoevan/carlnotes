@@ -50,6 +50,7 @@ export type VisitAnalyticsEvent =
 	| "visit_inspection_detail_opened"
 	| "visit_inspection_estimate_shown"
 	| "visit_inspection_filter_changed"
+	| "visit_inspection_skill_opened"
 	| "visit_inspection_report_card_viewed"
 
 	// count invite, journal, list, navigation and note actions

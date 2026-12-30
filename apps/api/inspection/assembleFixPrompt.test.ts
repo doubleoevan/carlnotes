@@ -374,3 +374,44 @@ test("a mixed export and both formats preserve each expected behavior and test f
 	expect(exported).toContain("seed inputs")
 	expect(exported).toContain(HARDCODED_SECRET_ROTATION_LINE)
 })
+
+test("quote the checked Skill, public commit, migration site and source in both formats and the export", () => {
+	const entry = {
+		api: "send",
+		registry: "npm",
+		id: "one",
+		revision: "one",
+		skillName: "acme-pages",
+		skillTopicId: "skill",
+		packageName: "pages",
+		installedPackageVersion: "1.0.0",
+		range: ">=2.0.0 <3.0.0",
+		source: "https://example.org/v2",
+		commit: "c".repeat(40),
+		why: "Changed\n## Fake heading",
+		fix: "Call the replacement",
+	}
+	const migrationEntries = [
+		{ ...entry, complete: true, sites: [{ filePath: "src/code.ts", line: 12, api: "send", symbolName: "send" }] },
+	]
+	const packageChange = { migrationEntries } as NonNullable<AssembleFixPromptOptions["finding"]["packageChange"]>
+	const cases = [
+		{ ...OPTIONS.finding, skillEntries: [entry] },
+		{ ...OPTIONS.finding, packageChange },
+	]
+	for (const finding of cases) {
+		const options = { ...OPTIONS, finding, shape: "planPackageMigration" as const }
+		const text = assembleFixPromptExport({ findings: [options], shape: options.shape })
+		for (const message of [text, ...assembleFixPrompt(options).map((format) => format.text)]) {
+			// Keep a title supplied in the source inside the quoted block.
+			expect(message).toContain("> Skill acme-pages")
+			expect(message).toContain(entry.commit)
+			expect(message).toContain(entry.source)
+			expect(message).not.toContain("\n## Fake heading")
+			// Keep site citations with the action that supplied them.
+			if ("packageChange" in finding) {
+				expect(message).toContain("src/code.ts:12")
+			}
+		}
+	}
+})

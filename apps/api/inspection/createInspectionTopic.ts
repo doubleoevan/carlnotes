@@ -1,3 +1,4 @@
+import { inspectionEstimateRange } from "@carlnotes/contracts/inspectionEstimates"
 import {
 	canScheduleWeeklyInspections,
 	type InspectionPayer,
@@ -129,6 +130,7 @@ export async function previewInspectionTopic(
 			...(checked.omittedFileCount ? { omittedFileCount: checked.omittedFileCount } : {}),
 			inspectableBytes,
 			estimateCents,
+			...inspectionEstimateRange(request.inspectionKind, estimateCents),
 			...toInspectionBudgetOverage(remainingBudgetCents, estimateCents),
 			defaultInspectionModel: defaultInspectionModel(),
 		},

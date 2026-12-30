@@ -1,8 +1,13 @@
 import { ROOT_MODULE_PATH, toMegabyteText } from "@carlnotes/contracts/inspections"
 import type { InspectionWorkspaces } from "../hooks/useInspectionWorkspaces"
 import { REPOSITORY_ACTIONS_COPY } from "../lib/inspectionRepositoryActions"
-import { toCentsLabel, toInspectionOverageLabel } from "../lib/labels"
-import { NEW_INSPECTION_COPY, toInspectionEstimateLabel, toModuleLabel } from "../lib/newInspection"
+import { toInspectionOverageLabel } from "../lib/labels"
+import {
+	inspectionPriceText,
+	NEW_INSPECTION_COPY,
+	toInspectionEstimateLabel,
+	toModuleLabel,
+} from "../lib/newInspection"
 import type { NewInspectionDialogElements } from "./NewInspectionDialog"
 
 // each app's lines, estimate, row, workspaces table, and module rows, the new inspection dialog's own
@@ -15,7 +20,7 @@ export type InspectionWorkspacesSectionElements = Pick<
 type InspectionWorkspacesSectionWorkspaces = Pick<
 	InspectionWorkspaces,
 	"modules" | "modulePaths" | "pickTotal" | "estimateCents" | "isPending" | "errorLine" | "togglePath"
-> & { overBudgetCents?: number }
+> & { overBudgetCents?: number; estimateLowCents?: number; estimateHighCents?: number }
 
 /**
  * A repository's workspaces: the read under way or its refusal, the table of workspaces with their sizes and switches,
@@ -23,7 +28,18 @@ type InspectionWorkspacesSectionWorkspaces = Pick<
  * at the right.
  */
 export function InspectionWorkspacesSection({
-	workspaces: { modules, modulePaths, pickTotal, estimateCents, overBudgetCents, isPending, errorLine, togglePath },
+	workspaces: {
+		modules,
+		modulePaths,
+		pickTotal,
+		estimateCents,
+		estimateLowCents,
+		estimateHighCents,
+		overBudgetCents,
+		isPending,
+		errorLine,
+		togglePath,
+	},
 	isDisabled,
 	elements: { Line, Estimate, Row, ModuleTable, ModuleRow },
 }: {
@@ -38,9 +54,7 @@ export function InspectionWorkspacesSection({
 		estimateCents !== null ? (
 			<Estimate
 				label={toInspectionEstimateLabel(estimateCents)}
-				priceText={
-					toCentsLabel(estimateCents) + (overBudgetCents ? ` · ${toInspectionOverageLabel(overBudgetCents)}` : "")
-				}
+				priceText={inspectionPriceText({ estimateCents, estimateLowCents, estimateHighCents })}
 			/>
 		) : (
 			wholeRepositoryLine && <Line tone="muted" text={wholeRepositoryLine} />
@@ -76,6 +90,9 @@ export function InspectionWorkspacesSection({
 			{/* under the table, the row's start, and the pick's size against the limit at the right */}
 			{(pickTotal || modules.length > 0) && (
 				<Row start={startLine} end={pickTotal && <Line tone="muted" text={pickTotal.totalText} />} />
+			)}
+			{!!overBudgetCents && estimateCents !== null && (
+				<Line tone="muted" text={toInspectionOverageLabel(overBudgetCents)} />
 			)}
 			{pickTotal?.isOverLimit && <Line tone="muted" text={NEW_INSPECTION_COPY.pickerOverLimit} />}
 		</>

@@ -3,13 +3,19 @@
 // Scan a "brew", and an Inspection keeps its name. The refusals are in contracts' scanCalendarRefusals.ts and the
 // schedule sentence in its scheduleLabels.ts, which the MCP tools say too
 import type { ScheduledSlotChangeKind } from "@carlnotes/contracts/enums"
-import type { ScanCalendarEntryKind, ScanCalendarEntryState } from "@carlnotes/contracts/scanCalendar"
+import type {
+	ScanCalendarEntry,
+	ScanCalendarEntryKind,
+	ScanCalendarEntryState,
+} from "@carlnotes/contracts/scanCalendar"
 import { toScanCalendarEntryNoun } from "@carlnotes/contracts/scanCalendarRefusals"
 import { toInstantTimeLabel } from "@carlnotes/contracts/scheduleLabels"
 import { toCountLabel } from "@carlnotes/contracts/text"
 import type { NewsEventScheduleChange } from "@carlnotes/contracts/topicUpdates"
 import type { CalendarView } from "@carlnotes/nightshift/components/calendar"
+import { REPOSITORY_ACTIONS_COPY } from "./inspectionRepositoryActions"
 import { toCentsLabel } from "./labels"
+import { toTopicScanAction } from "./topicActions"
 
 export const SCAN_CALENDAR_TITLE = "Calendar"
 
@@ -41,14 +47,24 @@ export const SCAN_CALENDAR_FILTER_LABELS = {
 export const SCAN_CALENDAR_VIEW_SELECT_LABEL = "View"
 
 // each entry state's label
-export const SCAN_CALENDAR_ENTRY_STATE_LABELS: Record<ScanCalendarEntryState, string> = {
+const SCAN_CALENDAR_ENTRY_STATE_LABELS: Record<Exclude<ScanCalendarEntryState, "running">, string> = {
 	succeeded: "Brewed",
 	failed: "Failed",
-	running: "Carl is Brewing…",
 	scheduled: "Upcoming",
 	retry: "Retry",
 	skipped: "Skipped",
 	paused: "Paused",
+}
+
+/** Announce the same running action as the Topic page. */
+export function toScanCalendarEntryStateLabel(
+	{ state, kind }: Pick<ScanCalendarEntry, "state" | "kind">,
+	isSkillTopic: boolean,
+): string {
+	if (state !== "running") {
+		return SCAN_CALENDAR_ENTRY_STATE_LABELS[state]
+	}
+	return kind === "inspection" ? REPOSITORY_ACTIONS_COPY.runningLabel : toTopicScanAction(isSkillTopic).runningLabel
 }
 
 // the loading, empty and failed page

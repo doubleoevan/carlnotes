@@ -1,6 +1,5 @@
 // the reader child runs the source reader on its own standard input and output and sends back how the binary ended.
 // the parent streams in the request and the snapshot and reads the result. this process holds no file or result
-import { SOURCE_READER_EXIT_CODES } from "@carlnotes/contracts/sourceReader"
 import { endWithParentOnly } from "@carlnotes/server/childProcessRequest"
 import type { SourceReaderReply } from "./sourceReader"
 
@@ -21,8 +20,8 @@ async function runSourceReader({ binaryPath }: InspectionMapChildRequest): Promi
 		const [errorText, exitCode] = await Promise.all([new Response(sourceReader.stderr).text(), sourceReader.exited])
 		return { exitCode, errorText }
 	} catch (error) {
-		// report a binary that cannot start as an invalid request. every batch would fail the same way
+		// Leave exit-code handling and the contract schemas in the parent to keep this child small.
 		const errorText = error instanceof Error ? error.message : String(error)
-		return { exitCode: SOURCE_READER_EXIT_CODES.invalidRequest, errorText }
+		return { exitCode: null, errorText }
 	}
 }

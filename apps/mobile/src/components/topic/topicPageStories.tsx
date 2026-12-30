@@ -2,8 +2,13 @@ import type { PodcastEpisode } from "@carlnotes/contracts/podcast"
 import { toTopicPodcastFixture } from "@carlnotes/contracts/podcastEpisodeTestFixtures"
 import type { ScanSourceResults } from "@carlnotes/contracts/scanSourceResults"
 import { toTestTopicFinding, toTestTopicResponse } from "@carlnotes/contracts/topicFeedTestFixtures"
+import type { TopicResponse } from "@carlnotes/contracts/topics"
+import { useTablePage } from "@carlnotes/core/hooks/useTablePage"
+import { VOICE_CHAT_CONFIGURATION_QUERY_KEY } from "@carlnotes/core/hooks/useTopicScanNotePlayback"
 import { PODCAST_STORY_FILM_EPISODE, PODCAST_STORY_FILM_TOPIC } from "@carlnotes/core/lib/podcastEpisodeStories"
+import { SKILL_STORY_MEMORIES } from "@carlnotes/core/lib/skillTopicStories"
 import { TOPIC_POST_CARD_STORY, TOPIC_POST_DRAFT_CARD_STORY } from "@carlnotes/core/lib/topicPostStories"
+import { BottomSheetModalProvider } from "@gorhom/bottom-sheet"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { type ReactNode, useState } from "react"
 
@@ -96,28 +101,44 @@ export const STORY_FILM_TOPIC_PAGE = {
 /**
  * Supplies inert note responses for native page stories without an account request.
  */
-export function TopicPageStoryProvider({ children }: { children: ReactNode }) {
+export function TopicPageStoryProvider({
+	children,
+	topic = STORY_TOPIC_PAGE,
+}: {
+	children: ReactNode
+	topic?: TopicResponse
+}) {
+	const { query: notesTable } = useTablePage(undefined, "updated")
 	const [queryClient] = useState(() => {
 		// prefill only the story's own transient queries
 		const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } })
-		client.setQueryData(["topic-counts", STORY_TOPIC_PAGE.id], { viewerCount: 2, subscriberCount: 0 })
-		client.setQueryData(["mobile-notes", undefined, STORY_TOPIC_PAGE.id], {
-			pageName: STORY_TOPIC_PAGE.name,
+		client.setQueryData(VOICE_CHAT_CONFIGURATION_QUERY_KEY, false)
+		client.setQueryData(["topic-counts", topic.id], { viewerCount: 2, subscriberCount: 0 })
+		client.setQueryData(["mobile-notes", undefined, "topic", topic.id, notesTable], {
+			pageName: topic.name,
 			creatableVisibilities: ["private", "public"],
 			notes: [],
 		})
+		if (topic.packageSkill) {
+			client.setQueryData(["topic-journal", null, topic.id, 1], { ...SKILL_STORY_MEMORIES, pageNumber: 1 })
+		}
 		client.setQueryData(["mobile-scan-note", undefined, "scan-1"], {
 			scanSummary: "Carl kept eight useful findings from forty-two resources.",
 			sourceResults: STORY_SCAN_SOURCE_RESULTS,
 		})
-		client.setQueryData(["mobile-podcast-season", undefined, STORY_TOPIC_PAGE.id, 2025], {
+		client.setQueryData(["mobile-podcast-season", undefined, topic.id, 2025], {
 			podcastEpisodes: [
 				{ ...STORY_PODCAST_EPISODE, id: "previous-season-episode", season: 2025, title: "Last year's coffee" },
 			],
 		})
 		return client
 	})
-	return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+	// Keep the Notebook sheet inside the story's local query provider.
+	return (
+		<QueryClientProvider client={queryClient}>
+			<BottomSheetModalProvider>{children}</BottomSheetModalProvider>
+		</QueryClientProvider>
+	)
 }
 
 // source outcomes cover read, kept, fallback, and failure in native diary stories

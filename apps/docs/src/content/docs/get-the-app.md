@@ -16,7 +16,7 @@ teams, and chats are the same ones.
 The app covers reading and talking. You read your feed and each topic's findings and recaps, make a topic with the
 form or with Carl, and follow a public one. You talk to Carl in Coffee Talk and to your team in its room, typing or out
 loud, with photos, camera shots, and files attached. You can also ask Carl and Vienna about the podcast episode you're
-playing. You write Tasting Notes and comments, with offline drafts that wait until you reconnect. You play Coffee Break
+playing. You write Tasting notes and comments, with offline drafts that wait until you reconnect. You play Coffee Break
 episodes and keep listening with the screen off. Report and block work the same way as on the site.
 
 ![The app on iPhone and Android: the feed with its findings and chapter pills, Coffee Talk with Carl linking a song's

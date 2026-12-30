@@ -526,3 +526,5 @@ Use `workflows/inspectionChaos.integration.test.ts` with `INSPECTION_TEST_DATABA
 ## Skill Topics
 
 The Scan closure queues work by registry and package on successful marked Scans. The Journal worker runs the separate extraction child. The sweep recovers pending entries. Only the monitored publishSkills.ts job receives the publishing App configuration.
+
+The Inspection finding activity passes the selected snapshot's local Skill metadata and owner, Topic, repository, selection, model and payer scope to the finder. Keep Skill inputs out of the notes and Temporal arguments. A completed entry review can join a complete read baseline.

@@ -49,6 +49,7 @@ fn to_full_reading() -> FileReading {
             references: to_texts(&["app/cup.rb", "app/pot.rb"]),
             unresolved: to_texts(&["Missing"]),
             resolved_packages: to_texts(&["kettle"]),
+            script_uses: None,
             has_unknown_package_use: true,
             calls: vec![
                 SourceCall {

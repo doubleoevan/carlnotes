@@ -1,9 +1,10 @@
 import type { McpViewTopicMemories } from "@carlnotes/contracts/mcpViews"
 import { TOPIC_MEMORY_PAGE_SIZE, toTopicMemoryPageNumber } from "@carlnotes/contracts/topicMemories"
-import { BINDER_COPY, JOURNAL_COPY } from "@carlnotes/core/components/TopicMemoriesDialog"
+import { BINDER_COPY, toScanHistoryCopy } from "@carlnotes/core/components/TopicMemoriesDialog"
 import { useState } from "react"
 import { Pagination } from "@/components/common/Pagination"
 import { TopicMemoriesList, TopicMemoryRow, TopicMemorySkeleton } from "@/components/primitives/topic-memories-list"
+import { TopicMemoriesTitle } from "@/components/topic/TopicMemoriesTitle"
 import { callMcpViewTool, PAGE_FAILED_TEXT, toMcpViewData } from "./mcpViewHost"
 
 /**
@@ -16,7 +17,7 @@ export function TopicMemoriesMcpView({ topicMemories }: { topicMemories: McpView
 	const [loadingPage, setLoadingPage] = useState<number | null>(null)
 	const [pageFailed, setPageFailed] = useState(false)
 	const firstItemNumber = (shown.pageNumber - 1) * TOPIC_MEMORY_PAGE_SIZE + 1
-	const copy = shown.isInspectionTopic ? BINDER_COPY : JOURNAL_COPY
+	const copy = shown.isInspectionTopic ? BINDER_COPY : toScanHistoryCopy(Boolean(shown.isSkillTopic)).journalCopy
 
 	// call the same read-only tool so each page rechecks the reader's access
 	const handleOpenPage = async (page: number): Promise<void> => {
@@ -36,7 +37,9 @@ export function TopicMemoriesMcpView({ topicMemories }: { topicMemories: McpView
 	}
 	return (
 		<section className="grid gap-3">
-			<h2 className="font-display text-xl">{copy.title}</h2>
+			<h2 className="font-display text-xl">
+				<TopicMemoriesTitle title={copy.title} titleIcon={copy.titleIcon} />
+			</h2>
 			{/* preserve the list and pager while the host reads the next page */}
 			{shown.pageCount === 0 ? (
 				<p className="text-muted-foreground text-sm">{copy.emptyLine}</p>
@@ -54,7 +57,7 @@ export function TopicMemoriesMcpView({ topicMemories }: { topicMemories: McpView
 			)}
 			{shown.pageCount > 1 && (
 				<Pagination
-					ariaLabel="Takeaways pages"
+					ariaLabel={copy.pagesLabel}
 					pageNumber={loadingPage ?? shown.pageNumber}
 					pageCount={shown.pageCount}
 					onOpenPage={(page) => void handleOpenPage(page)}

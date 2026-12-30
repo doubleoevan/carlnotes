@@ -113,6 +113,17 @@ pub struct JobHandler {
     pub exclusive: bool,
 }
 
+/// Preserve script evidence for entry reviews outside the repository map.
+#[derive(Clone, Debug, Serialize)]
+pub struct ScriptUses {
+    /// List local modules whose values the file uses.
+    pub helpers: Vec<String>,
+    /// List helpers whose errors the file handles.
+    pub handled: Vec<String>,
+    /// Identify each top-level receiver and its statement's line range.
+    pub receivers: Vec<(String, usize, usize)>,
+}
+
 /// Holds one read file's map entry.
 #[derive(Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -136,6 +147,9 @@ pub struct SourceFile {
     /// Lists the imports that a manifest or the platform accounts for.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub resolved_packages: Vec<SharedText>,
+    /// Keep script facts separate from discovery calls.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub script_uses: Option<Box<ScriptUses>>,
     /// Marks a Rust file that names a crate which no declaration accounts for, or that has code which this read does
     /// not see, such as the output of a build script.
     #[serde(skip_serializing_if = "std::ops::Not::not")]

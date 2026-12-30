@@ -8,6 +8,7 @@ import {
 import { cn } from "@carlnotes/nightshift/classNames"
 import { Dialog, DialogContent, DialogTitle } from "@/components/primitives/dialog"
 import { POPOVER_HEADING_CLASS } from "@/lib/styleClasses"
+import { TopicMemoriesTitle } from "./TopicMemoriesTitle"
 import { topicMemoriesDialogElements } from "./topicMemoriesDialogElements"
 
 /** Opens the Journal at its current account and returns focus to the trigger when closed. */
@@ -48,7 +49,7 @@ export function TopicMemoriesDialog({
 				}}
 			>
 				<DialogTitle className={cn(POPOVER_HEADING_CLASS, "pl-8 leading-7")}>
-					{toTopicMemoriesTitle(topicMemoryCount, copy)}
+					<TopicMemoriesTitle title={toTopicMemoriesTitle(topicMemoryCount, copy)} titleIcon={copy.titleIcon} />
 				</DialogTitle>
 				<div className="grid gap-4">
 					<SharedTopicMemoriesDialog

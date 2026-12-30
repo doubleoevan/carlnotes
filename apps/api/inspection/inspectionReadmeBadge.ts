@@ -6,7 +6,7 @@ import { topics } from "@carlnotes/db/schema/topics"
 import { toInspectionRepositoryGrantFilter } from "@carlnotes/db/topicViewAccess"
 import { toInspectionReadmeBadgeSvg } from "@carlnotes/nightshift/inspectionReadmeBadge"
 import { and, eq, exists, isNotNull, or } from "drizzle-orm"
-import { readInspectionReportCard } from "./inspectionReportCardRead"
+import { readInspectionBadgeScore } from "./inspectionReportCardRead"
 
 /**
  * Shows the inspection type and score for every Topic visibility while the repository grant is valid.
@@ -40,7 +40,7 @@ export async function readInspectionReadmeBadge(
 	}
 
 	// Read the latest published card even if no area has a grade.
-	const inspectionReportCard = topic.hasPublishedInspection ? await readInspectionReportCard(topicId) : null
+	const inspectionReportCard = topic.hasPublishedInspection ? await readInspectionBadgeScore(topicId) : null
 	const inspectionScore = inspectionReportCard?.score ?? null
 	return {
 		svg: toInspectionReadmeBadgeSvg(

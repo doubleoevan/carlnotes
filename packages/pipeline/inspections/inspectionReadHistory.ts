@@ -21,6 +21,7 @@ import type { InspectionArchitecture } from "./readInspectionArchitecture"
 import { RUBY_PATH_PATTERN } from "./rubyFilePaths"
 
 export type InspectionReadEvidence = {
+	skillAnswers?: import("./inspectionSkillAnswers").SkillAnswers
 	fileNoteVersion?: number
 	leadDecisions?: import("./inspectionLeads").LeadDecisions
 	// the languages that the read's reader parsed as syntax, including a language with no file in the snapshot.
@@ -351,7 +352,10 @@ export async function stageInspectionEvidence(
 		architecture,
 		usage,
 		leadDecisions,
-	}: Pick<InspectionFindingsResult, "architecture" | "leadDecisions"> & { usage?: { policyKey?: string } },
+		skillReview,
+	}: Pick<InspectionFindingsResult, "architecture" | "leadDecisions" | "skillReview"> & {
+		usage?: { policyKey?: string }
+	},
 ): Promise<void> {
 	const {
 		map: repositoryMap,
@@ -370,6 +374,7 @@ export async function stageInspectionEvidence(
 	const currentPolicy = inspectionPolicyKey(pinnedInspection.inspectionKind)
 	const policyKey = usage?.policyKey ?? currentPolicy
 	const evidence: InspectionReadEvidence = {
+		skillAnswers: skillReview?.answers,
 		fileNoteVersion: leadDecisions || (usage && "writtenNotes" in usage) ? 1 : undefined,
 		leadDecisions,
 		syntaxLanguages: policyKey === currentPolicy ? [...SYNTAX_LANGUAGES] : BASE_SYNTAX_LANGUAGES,
@@ -394,6 +399,7 @@ export async function stageInspectionEvidence(
 			readAlias: aiModelAlias,
 			readReasons: readDecision.reasons,
 			readEvidence: evidence,
+			skillsUsed: skillReview?.used,
 		})
 		.where(runningInspection(pinnedInspection))
 }

@@ -6,12 +6,12 @@ TBD - created by archiving change add-topic-detail-and-edit-pages. Update Purpos
 ## Requirements
 
 ### Requirement: The owner can trigger a manual Scan
-A `▶ Run now` control SHALL render for the owner only, above the title row, and SHALL trigger a real Scan of the Topic through the api. The Scan SHALL be recorded as manual, run without blocking the request, and appear in History (as running until it finishes). The api SHALL authorize the trigger through `isAllowed(user, "scan:manual", topic)`, which allows the owner or an admin and enforces the plan's daily scan limit; requests it rejects SHALL be rejected.
+The top-right control SHALL start a manual Scan of the Topic through the API. For an assigned Skill it SHALL read **Update** with the CpuAi icon, including before publication and when a limit blocks the action. An ordinary Topic keeps **Brew** and the coffee icon. Show the action only to readers allowed to request a Scan. The API SHALL enforce the existing permissions, daily quota and budget limits and record an accepted Scan as manual. History shows the Scan while it runs.
 
-While a Scan runs, the control SHALL be replaced by a shimmering line reading "Carl is Brewing…", naming the same act the Brew trigger names, alongside the stop control that ends it.
+Show the running message immediately on a press. Once the Scan is running, show the stop control alongside it. Keep the same action and running wording on web and mobile.
 
 #### Scenario: Run now starts a scan
-- **WHEN** the owner activates Run now within quota
+- **WHEN** the owner activates the control within quota
 - **THEN** the api accepts, a manual Scan row is created, and History shows it
 
 #### Scenario: An admin can run a manual Scan on any Topic
@@ -23,8 +23,14 @@ While a Scan runs, the control SHALL be replaced by a shimmering line reading "C
 - **THEN** the api rejects it
 
 #### Scenario: The running line names the brew
-- **WHEN** a Scan is running on the topic page
+- **WHEN** a Scan is running on an ordinary Topic page
 - **THEN** the trigger is replaced by a shimmering "Carl is Brewing…"
+
+#### Scenario: A Skill is updating
+
+- **WHEN** a reader starts a manual Scan of a Skill
+- **THEN** replace Update with “Carl is updating…” and name the stop action “Stop this update”
+- **AND** keep this wording in the embedded running view and use the same running message in the calendar
 
 ### Requirement: Scans are quota-limited per user per day, by billing plan
 Scans SHALL be limited per user per UTC day to the daily limit of the user's billing plan (free, plus, or premium), counted across every Scan on the user's Topics regardless of origin — scheduled and manual Scans share one pool. Only running and succeeded Scans SHALL count — a failed Scan gives its slot back, and so does a Scan the user stopped, which is counted by its `stoppedAt` rather than by its status. With a card on file the daily limit is soft: manual Scans beyond the daily limit SHALL be allowed and billed as metered overage (see `subscription-billing`); with no card it is a hard cap. Admins SHALL bypass the limit entirely. The Run-now block SHALL show "N left today" as a link to the pricing page whose tooltip reads "Upgrade for more"; at zero remaining the trigger SHALL be disabled and the api SHALL reject further manual Scans unless metered overage applies.
@@ -99,7 +105,7 @@ a subscriber of an invite Topic sees it only for a Podcast Episode published aft
 
 ### Requirement: The topic page lists Scan history five to a page
 
-A `▾ Brew diary` accordion (default expanded) SHALL list the Topic's Scans newest first, five to a page, with a centered
+The history accordion, labeled **Brew diary** on ordinary Topics and **Checkpoints** on Skill Topics, SHALL list the Topic's Scans newest first, expanded by default, five to a page, with a centered
 row of page numbers under the card if the Topic has more than five Scans. The row SHALL be the same row of page numbers
 that a homepage section and the podcast episodes card show, and a browser without JavaScript SHALL not show it. Each row
 SHALL show the finish timestamp ("Jul 15 · 6:02 am"), a muted one-line stat ("read {foundCount} · kept {keptCount}" for
@@ -109,7 +115,7 @@ scan summary, then the Source footnotes chart when the Scan has per-Source resul
 the platform admin role. The api SHALL withhold the cost value from everyone else instead of relying on the ui to hide
 it. The Activity page's scan recap popover SHALL show the same chart in the same place.
 
-The web and Expo Brew diary SHALL show the counts of entries and takeaways beside a 📙 Journal button.
+The web and Expo Brew diary SHALL show the counts of entries and takeaways beside a 📙 Journal button. On Skill Topics, the same control SHALL read 📙 Notebook and count updates and notes separately. The pager SHALL use the visible history title.
 
 #### Scenario: History shows five Scans to a page
 
@@ -155,8 +161,16 @@ The web and Expo Brew diary SHALL show the counts of entries and takeaways besid
 
 #### Scenario: Opening the Journal
 
-- **WHEN** a reader presses Journal
+- **WHEN** a reader presses Journal on an ordinary Topic
 - **THEN** the **Topic Takeaways 🧠** dialog opens without toggling the Brew diary
+
+#### Scenario: Opening the Skill Notebook
+
+- **WHEN** a reader opens Notebook beside Checkpoints
+- **THEN** show Release notes 💻 with the number of saved items, or Release note 💻 when there is one
+- **AND** show 0 updates · 0 notes for empty Checkpoints and 1 update · 1 note when each count is one
+- **AND** show 0 updates · 2 notes beside Notebook and 2 Release notes 💻 inside it when there are two notes and no updates
+- **AND** keep the same history page and expansion state
 
 ### Requirement: An inspection Topic's page has no manual Scan control and no Journal button
 

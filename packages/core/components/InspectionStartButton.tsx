@@ -8,7 +8,8 @@ import {
 	toInspectionStartRefusalLine,
 } from "../lib/inspectionRepositoryActions"
 import { inspectionReadReason, toRepositoryLineParts } from "../lib/inspectionRepositoryLine"
-import { toCentsLabel, toInspectionOverageLabel } from "../lib/labels"
+import { toInspectionOverageLabel } from "../lib/labels"
+import { inspectionPriceText } from "../lib/newInspection"
 import type { InspectionRepositoryLineElements } from "./InspectionRepositoryLine"
 
 type InspectionEstimates = Awaited<ReturnType<typeof sendInspectionReadPreview>>
@@ -189,7 +190,7 @@ function InspectionReadDialog({
 		estimate?: InspectionReadPreview,
 	): Pick<ComponentProps<typeof Choice>, "cost" | "isSelected" | "onSelect"> {
 		return {
-			cost: estimate && `Estimated ${toCentsLabel(estimate.estimateCents)}`,
+			cost: estimate && `Estimate: ${inspectionPriceText(estimate)}`,
 			isSelected: !!estimate && selected === estimate,
 			onSelect: estimate ? () => selectInspectionRead(estimate) : undefined,
 		}

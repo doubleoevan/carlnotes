@@ -31,7 +31,7 @@ type Story = StoryObj<typeof meta>
 
 // shared selection removes the down-rated finding before any card is recycled
 export const AllFindings: Story = {}
-export const Empty: Story = { args: { findings: [] } }
+export const Empty: Story = { args: { topic: toTestTopicFeed({ findings: [] }), findings: [] } }
 export const RemovedDownRated: Story = {
 	args: {
 		findings: selectTopicFindings({

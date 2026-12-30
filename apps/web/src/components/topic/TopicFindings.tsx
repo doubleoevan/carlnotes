@@ -31,6 +31,7 @@ export function TopicFindings({
 					id: topic.id,
 					name: topic.name,
 					prompt: topic.prompt,
+					packageSkill: topic.packageSkill,
 					visibility: topic.visibility,
 					isTopicOwner: topic.isTopicOwner,
 					owner: topic.owner,

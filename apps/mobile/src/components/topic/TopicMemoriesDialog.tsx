@@ -18,6 +18,7 @@ import { topicMemoriesDialogElements } from "./topicMemoriesDialogElements"
 type TopicMemoriesDialogProps = {
 	topicId: string
 	entryCount: number
+	canWrapHeader?: boolean
 	topicMemoryCount?: number
 	canRateTopicMemories?: boolean
 	onTopicMemoryRemoved?: () => void
@@ -30,6 +31,7 @@ type TopicMemoriesDialogProps = {
 export function TopicMemoriesDialog({
 	topicId,
 	entryCount,
+	canWrapHeader,
 	topicMemoryCount,
 	canRateTopicMemories,
 	onTopicMemoryRemoved,
@@ -41,28 +43,38 @@ export function TopicMemoriesDialog({
 	const userId = session?.user.id ?? null
 	const [isOpen, setIsOpen] = useState(false)
 	const triggerRef = useRef<ComponentRef<typeof Pressable>>(null)
+	// Let the count and the button wrap independently beside a long history title.
+	const journalControls = (
+		<>
+			<Text className="shrink text-right text-sm text-muted-foreground">
+				{toScanHistoryCounts(entryCount, topicMemoryCount, copy)}
+			</Text>
+			<Button
+				ref={triggerRef}
+				variant="outline"
+				className={PLAIN_PAGE_BUTTON_CLASS}
+				accessibilityLabel={copy.buttonLabel}
+				accessibilityState={{ expanded: isOpen }}
+				onPress={() => setIsOpen(true)}
+			>
+				<Text>{copy.buttonIcon}</Text>
+				<Text className={PLAIN_PAGE_BUTTON_TEXT_CLASS}>{copy.buttonLabel}</Text>
+			</Button>
+		</>
+	)
 	return (
 		<>
-			{/* The count and the Journal sit beside the accordion trigger. */}
-			<View className="max-w-[60%] shrink flex-row flex-wrap items-center justify-end gap-2 sm:max-w-none">
-				<Text className="shrink text-right text-sm text-muted-foreground">
-					{toScanHistoryCounts(entryCount, topicMemoryCount, copy)}
-				</Text>
-				<Button
-					ref={triggerRef}
-					variant="outline"
-					className={PLAIN_PAGE_BUTTON_CLASS}
-					accessibilityLabel={copy.buttonLabel}
-					accessibilityState={{ expanded: isOpen }}
-					onPress={() => setIsOpen(true)}
-				>
-					<Text>{copy.buttonIcon}</Text>
-					<Text className={PLAIN_PAGE_BUTTON_TEXT_CLASS}>{copy.buttonLabel}</Text>
-				</Button>
-			</View>
+			{canWrapHeader ? (
+				journalControls
+			) : (
+				<View className="max-w-[60%] shrink flex-row flex-wrap items-center justify-end gap-2 sm:max-w-none">
+					{journalControls}
+				</View>
+			)}
 			{isOpen && (
 				<Sheet
 					title={toTopicMemoriesTitle(topicMemoryCount, copy)}
+					titleIcon={copy.titleIcon}
 					triggerRef={triggerRef}
 					onClose={() => setIsOpen(false)}
 				>

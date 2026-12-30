@@ -68,6 +68,15 @@ test("a page of topic memories reaches the model fenced, without any rating or n
 	})
 })
 
+test("show the Skill Notebook in the view without adding its branding to the model response", async () => {
+	// Show the same authorized claims with the Skill's headings.
+	spyOn(topicMemoriesRoute, "readTopicMemories").mockResolvedValue({ ...JOURNAL_PAGE, isSkillTopic: true })
+	const result = await toToolHandler("read_topic_memories", USER)({ topic_id: "topic-1", page: 2 })
+	const view = (result._meta as Record<string, McpViewData>)[MCP_VIEW_META_KEY]
+	expect(view?.topicMemories?.isSkillTopic).toBe(true)
+	expect(toResultText(result)).not.toContain("isSkillTopic")
+})
+
 test("an empty Journal answers in Carl's words, and a page past the end is the last page", async () => {
 	// a Topic with no topic memory yet
 	const read = spyOn(topicMemoriesRoute, "readTopicMemories").mockResolvedValue({

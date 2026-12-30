@@ -494,7 +494,7 @@ This is one table for the feature author and reviewer. Its first four groups com
 | Navigation • unmatched route or error boundary on either client | +`visit_navigation_failed` | Both | route kind, reason |
 | Home, Topic, Team, profile • section, filter, sort, related link, next page | +`visit_list_action` | Both | list kind, action, page, count |
 | Search • no query text, deliberate submit or settled query, result and pagination | +`visit_search_run` +`visit_search_result_opened` | Both | result count, kind, rank, ready ms |
-| Skills • choose, assign or clear Package, filter, copy, open source or folder, retire | +`visit_skill_action` | Both | action only, retirement on web |
+| Skills • choose, assign or clear Package, filter the calendar, copy, open source or folder, retire | +`visit_skill_action` | Both | action only, retirement on web |
 | Topic and Team • new, edit, schedule, invite, accept, cancel, save, delete confirmation | +`visit_editor_action` | Both | entity, action, outcome |
 | Topic • Source, attachment, AI Agent, import, setup instructions, sender summary, entry, annotation | +`visit_source_action` | Both | kind, action, count |
 | Account settings • email, notification preference and terms | +`visit_account_section_opened` +`notifications_email_changed` +`terms_accepted` | Both and API | setting kind, enabled |
@@ -504,6 +504,7 @@ This is one table for the feature author and reviewer. Its first four groups com
 | Account • sign-in failure, verification and reset flow | +`visit_auth_action` | Both | method, step, outcome |
 | Topic • Inspection creation and repeat estimates shown | +`visit_inspection_estimate_shown` | Both | kind, mode, ready ms |
 | Inspection • report shown in dialog, sheet or info, subject/filter/order change | +`visit_inspection_report_card_viewed` +`visit_inspection_filter_changed` | Both | kind, subject, action |
+| Inspection • Follow a public Skill from the report card | +`visit_inspection_skill_opened` | Both | inspection kind only |
 | Inspection • Inspection log, Inspection Finding detail, Binder and Repository Memory opened | +`visit_inspection_detail_opened` | Both | detail kind, count |
 | Inspection • Fix Prompt shown, copy single, Rule, Sweep or export, save text on web or share on mobile | +`visit_fix_prompt_opened` +`visit_fix_prompt_copied` +`visit_fix_prompt_exported` | Both | format, part, action, fix group count |
 | Inspection • README copy and attributed Topic arrival | +`visit_inspection_badge_copied` +`visit_inspection_badge_clicked` | Both | format, kind |
@@ -909,6 +910,12 @@ model traces and usage receipts as the original segment. The episode records how
 These checks add no PostHog events or client requests.
 Keep replies, matched passages, tool inputs and refusal text out of logs and error reports.
 
+## Inspection Skill reviews
+
+Web and mobile record a Skill link activation through the shared report card. Withdrawn Topics have no link or event. The authorized API and MCP reads share the report and coverage checks. Keep report views, estimate views, tool outcomes and denied access on the existing events.
+
+Count selected and reused pairs in `skillPairs` and `reusedSkillPairs`. Record review cost in `skillMicros` on the existing analysis receipt path. Stop, Budget, a refused dispatch or an invalid reply leaves outstanding pairs incomplete. Trace the decision role and model alias. Record estimate failures by error name and step. Keep entries, versions, package names, paths, source links, prompts and repository text out of analytics and log fields.
+
 ## Inspection file notes
 
 Reuse the existing preview, start, Stop and outcome events on web, mobile and MCP. Record failed previews
@@ -927,6 +934,8 @@ Never send notes, paths, reader replies, search terms or rejection evidence in a
 ## Skill verification
 
 Compare each installed Skill against the checked folder, including linked details, Topic ID, entry ranges and guide links. An edit to the index or a detail page must fail the required check. Confirm that presentation changes reuse the current guide receipts and that the public Topic only shows entries confirmed on main. The existing publisher monitor and Topic page views cover the path without recording example text.
+
+On web and mobile, check that Skill discoveries appears before Skill. Opening Specs, Configuration, Checkpoints or Skill notes preserves the underlying Topic section names in events. Check that Notebook still sends `visit_journal_opened` with `journal` and uses the same pagination events. Compare the short counts in Checkpoints (0 updates · 2 notes) with the title inside Notebook (2 Release notes 💻). Update uses the same manual Scan and stop requests, quota checks, server outcomes and error handling as Brew. Check the running label on each kind of page and in the calendar. The Skill headings use the existing Topic assignment and add no request, log or measurement. Check a published Skill on both clients. Check `visit_skill_action` with `source` for each Markdown guide link, `folder` beside the package name and `copy` only after a successful write from either the Copy or Copy install command button. Check that Copied install command appears for 1.5 seconds at 640 pixels and wider and Copied appears on narrower screens for the same time. Check that a failed copy leaves the button unchanged and sends no event. Keep ranges, commands and destinations out of the event. Reading more or less uses the existing Topic response without a server request. Check short content, scrolling, keyboard focus and copy failure. The Topic read keeps its existing status, duration, logs and error handling.
 
 Check the CpuAi icon in the Skill menu and filters on both clients. Topic rows and page headers keep the accessible name and show only the icon. Brews News, search and calendar thumbnails stay clear. An unpublished package has no Skill section and emits no install or source action. Check that Edit skill opens the existing form from Topic and episode menus without a chat event. Large images and videos display the icon before Skill. Confirm the existing image links and video controls report the same actions once. The pill is decorative and emits no event.
 

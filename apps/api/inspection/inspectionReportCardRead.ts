@@ -12,9 +12,14 @@ import {
 	toInspectionScoreChange,
 	toOpenCount,
 } from "@carlnotes/contracts/inspectionReportCards"
+import type { InspectionSkill } from "@carlnotes/contracts/inspectionSkills"
 import { type InspectionGap, inspectionGapLabels } from "@carlnotes/contracts/inspections"
+import { packageSkill, skillPackageKey } from "@carlnotes/contracts/packageSkills"
+import { SITE_URL } from "@carlnotes/contracts/site"
 import { db } from "@carlnotes/db"
+import { publicInspectionSkills } from "@carlnotes/db/packageSkills"
 import { inspections } from "@carlnotes/db/schema/inspections"
+import { toVersionRules } from "@carlnotes/pipeline/inspections/packageVersions"
 import { and, desc, eq, isNotNull, or } from "drizzle-orm"
 
 // the report cards a score's change compares: the latest and the one before
@@ -37,22 +42,14 @@ export async function readLatestInspectionReport(
 	const publishedInspections = await db
 		.select({
 			reportCard: inspections.reportCard,
+			skillsUsed: inspections.skillsUsed,
 			inspectedLineCount: inspections.inspectedLineCount,
 			findingsWrittenAt: inspections.findingsWrittenAt,
 			inspectionId: inspections.id,
 			metrics: inspections.recoveryMetrics,
 		})
 		.from(inspections)
-		.where(
-			and(
-				eq(inspections.topicId, topicId),
-				isNotNull(inspections.reportCard),
-				or(
-					eq(inspections.status, "succeeded"),
-					and(eq(inspections.status, "running"), isNotNull(inspections.reportCard)),
-				),
-			),
-		)
+		.where(publishedReportFilter(topicId))
 		.orderBy(desc(inspections.startedAt))
 		.limit(COMPARED_REPORT_CARD_COUNT)
 
@@ -62,10 +59,25 @@ export async function readLatestInspectionReport(
 	if (!reportCard) {
 		return null
 	}
+	// Keep the historical version and commit even when the public Topic has been withdrawn.
+	const use = latest.skillsUsed
+	const assignments = await publicInspectionSkills(use?.skills.map((skill) => skill.skillTopicId) ?? [])
+	const skillsUsed = use?.skills.toSorted(compareSkills).map((skill) => {
+		const identity = packageSkill.safeParse({ registry: skill.registry, name: skill.packageName })
+		const { skillTopicUrl: _url, ...saved } = skill
+		// Suppress links to withdrawn and reassigned Topics.
+		if (!identity.success || assignments.get(skill.skillTopicId) !== skillPackageKey(identity.data)) {
+			return saved
+		}
+		return { ...saved, skillTopicUrl: `${SITE_URL}/topics/${encodeURIComponent(skill.skillTopicId)}` }
+	})
 	return {
 		inspectionId: latest.inspectionId,
 		reportCard: {
 			...reportCard,
+			...(skillsUsed?.length ? { skillsUsed } : {}),
+			...(use?.incomplete ? { incompleteSkillReview: true } : {}),
+			...(use?.unknownVersions ? { unknownPackageVersions: use.unknownVersions } : {}),
 			modelNote: inspectionModelNote(latest.metrics),
 			skipNote: inspectionSkipNote(latest.metrics),
 			scoreChange:
@@ -183,4 +195,52 @@ export function visibleReportCard(reportCard: InspectionReportCard, isSignedIn: 
 	}
 	const { fixedWithProofTestCount: _privateCount, ...publicFields } = reportCard
 	return publicFields
+}
+
+// Keep historical versions in registry order even after a Skill Topic is withdrawn.
+function compareSkills(first: InspectionSkill, second: InspectionSkill) {
+	const byPackage = first.registry.localeCompare(second.registry) || first.packageName.localeCompare(second.packageName)
+	if (byPackage) {
+		return byPackage
+	}
+	// Read legacy records even when the registry is no longer supported.
+	const identity = packageSkill.safeParse({ registry: first.registry, name: first.packageName })
+	if (!identity.success) {
+		return first.installedPackageVersion.localeCompare(second.installedPackageVersion)
+	}
+	return (
+		toVersionRules(identity.data.registry).compareVersions(
+			first.installedPackageVersion,
+			second.installedPackageVersion,
+		) || first.commit.localeCompare(second.commit)
+	)
+}
+
+// Share the same publication boundary for grades and authorized report details.
+function publishedReportFilter(topicId: string) {
+	return and(
+		eq(inspections.topicId, topicId),
+		isNotNull(inspections.reportCard),
+		or(eq(inspections.status, "succeeded"), eq(inspections.status, "running")),
+	)
+}
+
+// Keep encrypted Skill history outside the public badge query.
+export async function readInspectionBadgeScore(topicId: string) {
+	const [latest] = await db
+		.select({ reportCard: inspections.reportCard })
+		.from(inspections)
+		.where(publishedReportFilter(topicId))
+		.orderBy(desc(inspections.startedAt))
+		.limit(1)
+	// Keep the issue count on partial reports without a numeric grade.
+	const card = latest?.reportCard
+	if (!card) {
+		return null
+	}
+	return {
+		score: card.score,
+		isPartial: card.isPartial,
+		openCount: card.issueCount ?? toOpenCount(card.severityCounts),
+	}
 }

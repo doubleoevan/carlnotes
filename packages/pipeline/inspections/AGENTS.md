@@ -144,8 +144,8 @@ once and without their lines, because the next read compares only those calls.
 `inspectionMapTestFixtures.ts` builds a source file as the source reader lists it and plans the incremental read
 between two maps. `inspectionReadPlanTestFixtures.ts` plans a read of the next commit against a stored baseline.
 
-`inspectionReadPreview.ts` estimates a read. A person's estimate always runs on the inspections worker through
-`runInspectionReadPreviewWorkflow`, so the api never reads a repository's source. The sweep measures the selection from
+`inspectionReadPreview.ts` schedules and caches existing Topics' quotes. `estimateInspectionRead.ts` prices the selected files and both start choices. A person's preview for an existing Topic runs on the inspections worker through
+`runInspectionReadPreviewWorkflow`. The new Topic dialog prices a pinned archive in the API's reader child when the catalog has published entries. The sweep measures the selection from
 the tree and reads one of 50,000,000 bytes or less in its own process, one at a time and with 45 seconds and 512 MiB for
 the source reader. A client that sends `X-Pending-Wait` waits 4 seconds a request and polls, one that does not waits 90
 seconds, and a scheduled preview waits 5 minutes. A repeated request joins the preview under way. `storedReadQuotes.ts`
@@ -774,3 +774,13 @@ The response shape in `inspectionFindingPrompts.ts` and the evidence reminder in
 come from shared prompt fragments. Performance and Security share the response format and recheck evidence rule.
 
 `inspectionFileNotes.integration.test.ts` races file claims on isolated Postgres and checks lost replies, independent takeover, owner isolation and the last snapshot unlink.
+
+## Skill entries
+
+Keep discovery and its hint digest independent of publication. `inspectionSkillMetadata.ts` packs bounded extra files into the encrypted snapshot and separates them before discovery. `inspectionSkillInputs.ts` uses local Tech Stack dependencies, workspace imports and helper references. Read script value uses, handled calls and top-level receiver spans from the source reader. `inspectionSourceRead.ts` keeps this evidence separate from the discovery map. Never request a registry to find a Skill. Only a confirmed direct pin and its own registry key can match. Count unresolved versions without recording a private name in coverage.
+
+`inspectionSkillPlan.ts` checks the registry's version order, kind, installed range and actual crossed targets. Group masked files with the same entries, newest first. Prove absence only for a missing literal from a checked removal or move. Behavior can reach an alias or a helper. Include the relevant runtime files. `estimateSkillReviews.ts` prices the same groups. With no applicable pair keep the prior prompts, receipts and estimate.
+
+`reviewInspectionSkills.ts` checkpoints the independent finder first, on both the file-note and ordinary paths. `inspectionSkillTurn.ts` reviews each pair, including files with no lead, using the existing decision route, guards and read tools. Retry only unfinished pairs by file. `inspectionSkillPrompts.ts` fences the advice and repository separately. `inspectionSkillAnswers.ts` accepts only verified locations. Keep the stronger severity, original issue and independent fix. Give a migration its own sites and verify any existing defect separately. Never apply a future failure to today's version.
+
+`inspectionSkillHistory.ts` can recover completed pairs from a partial report. Only complete reads advance the baseline. Recheck current access, publication, revision, scope, package binding, file and supporting reads. Save unfinished work as incomplete. Never infer an unaffected outcome from silence. See `evals/inspection-findings/inspectionSkillBindings.test.ts`, `inspectionSkills.test.ts` and the Skills section in the eval guide.

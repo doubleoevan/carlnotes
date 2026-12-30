@@ -14,6 +14,7 @@ export function CollapsibleSection({
 	titleEmoji,
 	children,
 	titleAside,
+	canWrapHeader,
 	countLabel,
 	titleNote,
 	isContentKept,
@@ -26,6 +27,8 @@ export function CollapsibleSection({
 	titleEmoji?: string
 	children: ReactNode
 	titleAside?: ReactNode
+	// Let a header action move below the title when the row is full.
+	canWrapHeader?: boolean
 	// the section's count at the far right of its title, such as "6 episodes"
 	countLabel?: string
 	// what sits right after the title, such as an icon button
@@ -41,6 +44,7 @@ export function CollapsibleSection({
 	// the caller's open state, or this section's own
 	const [isExpandedState, setIsExpandedState] = useState(true)
 	const isExpanded = isOpen ?? isExpandedState
+	const headerClasses = toSectionHeaderClasses(Boolean(titleNote), canWrapHeader)
 	const toggleExpanded = (): void => {
 		setIsExpandedState(!isExpanded)
 		onOpenChange?.(!isExpanded)
@@ -50,19 +54,19 @@ export function CollapsibleSection({
 			{/* the note and the aside sit beside the toggle, so a press on either never toggles the section. the toggle
 			    fills the row, which puts the count and the aside at the far right. with a note, the toggle ends at the
 			    title, and the aside and the count move to the far right */}
-			<View className="flex-row items-center gap-2">
+			<View className={cn("flex-row items-center gap-2", headerClasses.row)}>
 				<Pressable
 					accessibilityRole="button"
 					accessibilityLabel={countLabel ? `${title}, ${countLabel}` : title}
 					accessibilityState={{ expanded: isExpanded }}
 					onPress={toggleExpanded}
-					className={cn(COLLAPSIBLE_SECTION_TITLE_ROW_CLASS, "active:opacity-75", titleNote ? "shrink" : "flex-1")}
+					className={cn(COLLAPSIBLE_SECTION_TITLE_ROW_CLASS, "active:opacity-75", headerClasses.trigger)}
 				>
 					<Icon as={isExpanded ? ChevronDown : ChevronRight} className="size-4 text-muted-foreground" />
 					<Text
 						accessibilityRole="header"
 						style={toTypeRoleStyle("sectionTitle")}
-						className={cn("text-foreground", titleNote ? "shrink" : "flex-1")}
+						className={cn("text-foreground", headerClasses.title)}
 					>
 						{titleEmoji ? `${title} ${titleEmoji}` : title}
 					</Text>
@@ -82,6 +86,15 @@ export function CollapsibleSection({
 			{!isContentKept && isExpanded ? children : null}
 		</View>
 	)
+}
+
+// Measure the full heading before deciding which actions fit beside it.
+function toSectionHeaderClasses(hasTitleNote: boolean, canWrapHeader = false) {
+	return {
+		row: canWrapHeader && "flex-wrap gap-y-0 pb-2",
+		trigger: hasTitleNote ? "shrink" : canWrapHeader ? "grow" : "flex-1",
+		title: hasTitleNote || canWrapHeader ? "shrink" : "flex-1",
+	}
 }
 
 // the section's count, or nothing for a section with no count. outside the toggle it hides from screen readers, which

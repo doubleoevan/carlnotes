@@ -84,6 +84,12 @@ export const NEW_INSPECTION_STORY_STATES = {
 		isPrivateRepository: true,
 	}),
 	modulesPicked: withInspectionPreviewResult(PICKED_STATE, toStoryInspectionPreview(PICKED_STATE)),
+	estimateRange: withInspectionPreviewResult(PICKED_STATE, {
+		...toStoryInspectionPreview(PICKED_STATE),
+		estimateCents: 36111,
+		estimateLowCents: 26583,
+		estimateHighCents: 46650,
+	}),
 	security: withInspectionPreviewResult(SECURITY_PICKED_STATE, toStoryInspectionPreview(SECURITY_PICKED_STATE)),
 	securityCustomerModel: withInspectionPreviewResult(SECURITY_PICKED_STATE, {
 		...toStoryInspectionPreview(SECURITY_PICKED_STATE),

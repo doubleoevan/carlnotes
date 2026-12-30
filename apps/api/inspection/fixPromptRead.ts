@@ -181,7 +181,11 @@ export async function readFixPromptExport({
 		isInspected: isCodeRanked || order === "severity" ? true : isInspected,
 		limit: MAX_FIX_PROMPT_EXPORT_INSPECTION_FINDINGS,
 	})
-	const findings = selection ? selectedPromptFindings(issueFindings, selection) : issueFindings
+	const findings = selection
+		? selectedPromptFindings(issueFindings, selection)
+		: inspectionKind === "upgrades"
+			? await withMigrationEntries(topicId, issueFindings)
+			: issueFindings
 	const inspectionFindingCount = new Set(findings.map(({ finding }) => finding.id)).size
 	const modelLines = await loadFixPromptModelLines({
 		inspectionKind,
@@ -221,9 +225,17 @@ async function passFixPromptGate(
 
 // A compatibility review asks for a plan before editing, even when the review itself is straightforward.
 function needsMigrationPlan({ finding, fixEffort }: FixPromptFinding): boolean {
+	if (finding.packageChange?.migrationEntries?.length) {
+		return true
+	}
+	// Repair an installed problem independently of a possible upgrade.
+	if (finding.skillEntries?.length && !finding.packageChange) {
+		return false
+	}
 	return finding.findingType === "reviewPackageChange" || fixEffort === "large"
 }
 
+// Keep the action evidence and the selected issue ids together.
 type PackageChangePublication = Awaited<ReturnType<typeof readPublishedPackageChangeData>>
 type PackageChangeSelection = {
 	publication: PackageChangePublication
@@ -301,6 +313,7 @@ function toPackageChangePromptFinding(
 	return {
 		finding: {
 			...issue.finding,
+			packageChange: action,
 			fix,
 			title: action.packageChangeSummary,
 			mechanism: action.packageChangeReason,
@@ -318,4 +331,19 @@ function toPackageChangePromptFinding(
 				? "medium"
 				: "small",
 	}
+}
+
+// Include each published migration in Fix all without losing standalone issues or changing the export limit.
+async function withMigrationEntries(topicId: string, issues: FixPromptFinding[]) {
+	if (!issues.length) {
+		return issues
+	}
+	const selection = await selectPackageChangeActions(topicId)
+	const expanded = selectedPromptFindings(issues, selection)
+	const byIssue = Map.groupBy(expanded, (issue) => issue.finding.id)
+	// Preserve the original issue when it has no assisted migration.
+	return issues.flatMap((issue) => {
+		const actions = byIssue.get(issue.finding.id)
+		return actions?.some((item) => item.finding.packageChange?.migrationEntries?.length) ? actions : [issue]
+	})
 }

@@ -328,3 +328,5 @@ Use `fileReadEstimate` in `inspectionEstimates.ts` to price missing files and du
 ## Skill Topics
 
 packageSkills.ts defines registry and package identity, eligibility and folder names, native examples and removed names, fixed compiler options, stored value and module format checks and the published projection. Editor assignments belong to the manual save payload only.
+
+In `sourceReader.ts`, `scriptUses` carries script helpers and top-level receivers outside the discovery map. Use `inspectionSkills.ts` for the historical Skill references on a report, issue or migration. Keep the recovery data private. `inspectionEstimates.ts` computes optional display bounds. Confirmation, holds and Budget use the single amount.

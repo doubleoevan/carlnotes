@@ -3,6 +3,7 @@ import { toInspectionSnapshotKey } from "@carlnotes/db/inspectionObjectKeys"
 import { attachmentExists, getAttachmentBytes, uploadAttachment } from "@carlnotes/db/store"
 import { decryptPrivateBytes, encryptPrivateBytes } from "@carlnotes/server/privateBytes"
 import { INSPECTABLE_FILE_RULES_VERSION } from "./inspectableFiles"
+import { separateSkillFiles, withSkillFiles } from "./inspectionSkillMetadata"
 import { type InspectionSnapshotOptions, prepareInspectionSnapshot } from "./prepareInspectionSnapshot"
 
 export {
@@ -46,7 +47,10 @@ export async function readInspectionSnapshot(snapshotOptions: InspectionSnapshot
 	// decrypt and unpack the stored tar in memory. a snapshot stored before snapshots were encrypted reads as it is
 	const archiveFiles = await new Bun.Archive(decryptPrivateBytes(await getAttachmentBytes(snapshotKey))).files()
 	const texts = await Promise.all([...archiveFiles.values()].map((archiveFile) => archiveFile.text()))
-	return new Map([...archiveFiles.keys()].map((path, i) => [path, texts[i] ?? ""]))
+	return separateSkillFiles(
+		new Map([...archiveFiles.keys()].map((path, i) => [path, texts[i] ?? ""])),
+		snapshotOptions.skillFiles,
+	)
 }
 
 /**
@@ -91,7 +95,7 @@ export async function readArchivedInspectionFiles(
 	for (const [path, file] of archivedFiles) {
 		snapshotFiles.set(path, await file.text())
 	}
-	return snapshotFiles
+	return separateSkillFiles(snapshotFiles)
 }
 
 // the snapshot's object key
@@ -117,8 +121,10 @@ export function toSnapshotKey({
 async function writeInspectionSnapshot(snapshotOptions: InspectionSnapshotOptions): Promise<Map<string, string>> {
 	// keep a partial archive out of the reusable snapshot cache.
 	let incomplete = false
+	const skillFiles = snapshotOptions.skillFiles ?? new Map<string, string>()
 	const snapshotFiles = await prepareInspectionSnapshot({
 		...snapshotOptions,
+		skillFiles,
 		onMissing: (paths) => {
 			incomplete = true
 			snapshotOptions.onMissing?.(paths)
@@ -128,7 +134,9 @@ async function writeInspectionSnapshot(snapshotOptions: InspectionSnapshotOption
 		return snapshotFiles
 	}
 	// pack the kept files in memory and store them encrypted
-	const snapshotBytes = await new Bun.Archive(Object.fromEntries(snapshotFiles), { compress: "gzip" }).bytes()
+	const snapshotBytes = await new Bun.Archive(Object.fromEntries(withSkillFiles(snapshotFiles, skillFiles)), {
+		compress: "gzip",
+	}).bytes()
 	await uploadAttachment(toSnapshotKey(snapshotOptions), encryptPrivateBytes(snapshotBytes), "application/octet-stream")
 	return snapshotFiles
 }

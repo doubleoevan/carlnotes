@@ -33,9 +33,10 @@ import {
 import type { InspectionContext } from "./readInspectionContext"
 import { readServerNames, redactInspectionModelFiles } from "./redactInspectionModelFiles"
 import type { RepositoryTreeEntry } from "./repositoryReader"
+import { findThenReview } from "./reviewInspectionSkills"
 import type { VerifiedInspectionFinding } from "./verifyInspectionFinding"
 
-// a finder: a function from the snapshot and the context to the ended pass with its verified reports
+// Share the ordinary finder contract between both analysis paths.
 export type InspectionFinder = (options: InspectionFinderOptions) => Promise<InspectionFindingPassCheckpoint>
 
 // each inspection kind's finder
@@ -48,6 +49,11 @@ const INSPECTION_FINDERS: Record<InspectionKind, InspectionFinder> = {
 
 // the snapshot, its source read, the commit's tree, the context, the reserved cents and the store of the finding work
 export type FindInspectionFindingsOptions = {
+	skillSource?: {
+		identity: string
+		metadata: Map<string, string>
+		load?: typeof import("@carlnotes/db/packageSkills").loadInspectionEntries
+	}
 	pinned?: InspectionFinderOptions["pinned"]
 	prior?: InspectionFinderOptions["prior"]
 	fixturePair?: InspectionFinderOptions["fixturePair"]
@@ -85,6 +91,7 @@ export type FindInspectionFindingsOptions = {
 
 // what the finding work returns: the verified findings, how the pass ended, what it used, and the architecture read
 export type InspectionFindingsResult = {
+	skillReview?: InspectionFindingPassCheckpoint["skillReview"]
 	leadDecisions?: InspectionFindingPassCheckpoint["leadDecisions"]
 	decisions?: InspectionFindingPassCheckpoint["decisions"]
 	inspectionFindings: VerifiedInspectionFinding[]
@@ -127,22 +134,26 @@ export async function findInspectionFindings({
 				stepDollars,
 			)
 		const { usesNotes, selectedFiles, dependencyFiles, runFinder } = findingInputs(options, pass)
-		pass = await runFinder({
-			sharedArchitecture: preserved.architecture?.read,
-			...options,
-			stopRequested: options.stopRequested,
-			dependencyFiles,
-			modelFiles: redactInspectionModelFiles({
-				inspectionKind: usesNotes ? "security" : inspectionKind,
-				selectionFiles: selectedFiles,
-				snapshotFiles,
-				repository: options.repository,
-			}),
-			realNames: readServerNames(snapshotFiles, options.repository),
-			snapshotFiles: selectedFiles,
-			pass,
-			savePass,
-		})
+		pass = await findThenReview(
+			options,
+			{
+				sharedArchitecture: preserved.architecture?.read,
+				...options,
+				stopRequested: options.stopRequested,
+				dependencyFiles,
+				modelFiles: redactInspectionModelFiles({
+					inspectionKind: usesNotes ? "security" : inspectionKind,
+					selectionFiles: selectedFiles,
+					snapshotFiles,
+					repository: options.repository,
+				}),
+				realNames: readServerNames(snapshotFiles, options.repository),
+				snapshotFiles: selectedFiles,
+				pass,
+				savePass,
+			},
+			runFinder,
+		)
 	}
 
 	// Retire duplicate fingerprints with the merged evidence so a resume cannot restore either report twice.
@@ -180,6 +191,7 @@ export async function findInspectionFindings({
 	const architecture = await loadArchitecture(options, pass, checkpointStore, { ...preserved, pass })
 	// the verified findings, the pass's ending and usage, and the architecture read with its cost
 	return {
+		skillReview: pass.skillReview,
 		leadDecisions: pass.leadDecisions,
 		decisions: pass.decisions,
 		inspectionFindings: pass.findings,

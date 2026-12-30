@@ -366,6 +366,8 @@ export function NewInspectionDialog({
 						modulePaths: state.modulePaths,
 						pickTotal: pickerTotal,
 						overBudgetCents: validPreview?.overBudgetCents,
+						estimateLowCents: validPreview?.estimateLowCents,
+						estimateHighCents: validPreview?.estimateHighCents,
 						estimateCents: isPreviewing ? null : (validPreview?.estimateCents ?? null),
 						isPending: isPreviewing,
 						errorLine: null,

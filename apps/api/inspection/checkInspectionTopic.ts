@@ -9,10 +9,14 @@ import {
 import type { InspectionPayer } from "@carlnotes/contracts/plans"
 import { db } from "@carlnotes/db"
 import { customerInspectionGrant, loadInspectionPayer } from "@carlnotes/db/inspectionExecution"
+import { hasInspectionSkills } from "@carlnotes/db/packageSkills"
+import { estimateSkillReviews } from "@carlnotes/pipeline/inspections/estimateSkillReviews"
+import { skillMetadataPaths } from "@carlnotes/pipeline/inspections/inspectionSkillMetadata"
 import { measureRepository, toStoredModulePaths } from "@carlnotes/pipeline/inspections/measureRepository"
+import { readArchiveInChildProcess } from "@carlnotes/pipeline/inspections/prepareInspectionSnapshot"
 import type { RepositoryMetadata, RepositoryReader } from "@carlnotes/pipeline/inspections/repositoryReader"
 import { checkInspectionStart, type InspectionStartRefused } from "@carlnotes/pipeline/inspections/startInspection"
-import { defaultInspectionModel } from "@carlnotes/server/inspectionSettings"
+import { canShareInspectionReads, defaultInspectionModel } from "@carlnotes/server/inspectionSettings"
 import { reportErrorName } from "@carlnotes/server/monitoring"
 import { isAllowed, topicsRemaining } from "../authorization"
 import {
@@ -130,11 +134,21 @@ export async function checkInspectionTopic(
 	}
 
 	// the estimate, and the start check against the budget
-	const estimateCents = toDefaultInspectionEstimateCents({
+	const baseCents = toDefaultInspectionEstimateCents({
 		inspectionKind,
 		inspectableBytes: measured.inspectableBytes,
 		inspectionModel,
 		defaultInspectionModel: defaultInspectionModel(),
+	})
+	// Price the authorized selection before confirmation without saving a new Topic or naming a package remotely.
+	const { reviewPaths, ...selection } = measured
+	const estimateCents = await firstEstimate(baseCents, measured, {
+		userId,
+		reader,
+		repository,
+		inspectionKind,
+		inspectionModel,
+		inspectionPayer,
 	})
 	const startRefusal =
 		canCreate &&
@@ -150,7 +164,7 @@ export async function checkInspectionTopic(
 		return toCreateRefusal(startRefusal, inspectionPayer)
 	}
 	return {
-		...measured,
+		...selection,
 		status: "checked",
 		githubGrantId,
 		repository,
@@ -256,6 +270,7 @@ type MeasurePickedModulesOptions = {
 // what is picked and its measured size, with every repository module and its size
 type PickedModules = {
 	status: "measured"
+	reviewPaths: string[]
 	commitSha: string
 	modules: RepositoryModule[]
 	modulePaths: string[] | null
@@ -275,8 +290,12 @@ async function measurePickedModules({
 	// the measure at the default branch's commit
 	const modulePaths = toStoredModulePaths(requestedModulePaths)
 	const commitSha = await reader.readDefaultBranchCommit(repository)
+	let reviewPaths: string[] = []
 	const { modules, inspectableBytes, omittedPaths, unknownModulePaths, supportsPackageChanges, unsupportedWorkspaces } =
 		await measureRepository({
+			onSelection: (tree, paths) => {
+				reviewPaths = [...paths, ...skillMetadataPaths(tree, paths)]
+			},
 			inspectionKind,
 			reader,
 			repository,
@@ -297,6 +316,7 @@ async function measurePickedModules({
 
 	return {
 		status: "measured",
+		reviewPaths,
 		commitSha,
 		modules,
 		modulePaths,
@@ -322,4 +342,39 @@ function toCreateRefusal(
 		...(shortCents ? { shortCents } : {}),
 		...(inspectionPayer === "customer" ? { isUsingCustomerModel: true } : {}),
 	}
+}
+
+async function firstEstimate(
+	baseCents: number,
+	selection: PickedModules,
+	{
+		userId,
+		reader,
+		repository,
+		inspectionKind,
+		inspectionModel,
+		inspectionPayer,
+	}: Pick<CheckedInspectionTopic, "repository" | "inspectionModel" | "inspectionPayer"> &
+		Pick<InspectionTopicRequest, "inspectionKind" | "userId"> & { reader: RepositoryReader },
+): Promise<number> {
+	const { reviewPaths } = selection
+	let estimateCents = baseCents
+	try {
+		if (reviewPaths.length && (await hasInspectionSkills())) {
+			const archive = await reader.readArchive(repository, selection.commitSha)
+			const files = await readArchiveInChildProcess(archive, reviewPaths)
+			// Use the judgment rate for this payer.
+			const plan = {
+				ownerId: userId,
+				inspectionPayer,
+				canUseFileNotes: canShareInspectionReads(inspectionModel, inspectionPayer),
+			}
+			const reviews = await estimateSkillReviews(inspectionKind, "new", files, plan)
+			estimateCents += reviews?.full ?? 0
+		}
+	} catch (error) {
+		reportErrorName(error, "inspection", { step: "estimateSkillReviews" })
+	}
+
+	return estimateCents
 }

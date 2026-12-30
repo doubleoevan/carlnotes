@@ -310,6 +310,7 @@ const visitActionFields = {
 		fixGroupCount: "count",
 	},
 	visit_inspection_filter_changed: { kind: ["issueType", "status"] },
+	visit_inspection_skill_opened: { kind: badgeInspectionKinds },
 	visit_inspection_report_card_viewed: { kind: badgeInspectionKinds },
 	visit_journal_opened: { kind: ["binder", "journal"] },
 	visit_list_action: { action: ["page"], kind: ["journal"], page: "count" },

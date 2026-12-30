@@ -5,24 +5,17 @@ import {
 } from "@carlnotes/core/components/PodcastEpisodeTranscript"
 import type { FixPromptRequests } from "@carlnotes/core/hooks/useFixPrompt"
 import { cn } from "@carlnotes/nightshift/classNames"
-import { type ReactNode, useMemo } from "react"
+import { useMemo } from "react"
 import { AnchorLink } from "@/components/common/AnchorLink"
+import { ReadingCard } from "@/components/common/ReadingCard"
 import { FixPromptButton } from "@/components/inspection/FixPromptButton"
-import { MoreButton } from "@/components/topic/MoreButton"
-import { useScrollRegionTabStop } from "@/hooks/useScrollRegionTabStop"
-import {
-	HIGHLIGHT_SCROLLBAR_CLASS,
-	INFO_CARD_CLASS,
-	SCRIPTED_ONLY_CLASS,
-	SCROLL_REGION_FOCUS_CLASS,
-} from "@/lib/styleClasses"
 
 /**
  * The web's transcript elements. A Topic Post's discussion card draws its transcript's lines with the same Text and
  * Strong, so a line reads the same in both. The line sets its own size, the info card's, on any card.
  */
 export const PODCAST_EPISODE_TRANSCRIPT_ELEMENTS: PodcastEpisodeTranscriptElements = {
-	Card: TranscriptCard,
+	Card: ReadingCard,
 	Group: ({ children, className }) => <div className={className}>{children}</div>,
 	Text: ({ children, className }) => <p className={cn("text-sm", className)}>{children}</p>,
 	Strong: ({ children, className }) => <span className={className}>{children}</span>,
@@ -45,7 +38,6 @@ export const PODCAST_EPISODE_TRANSCRIPT_ELEMENTS: PodcastEpisodeTranscriptElemen
 		</p>
 	),
 	Divider: () => <hr className="border-separator-strong mb-3 border-t border-dashed" />,
-	More: (props) => <MoreButton {...props} className={SCRIPTED_ONLY_CLASS} />,
 }
 
 /**
@@ -92,24 +84,5 @@ export function PodcastEpisodeTranscript({
 			actionableChapterPositions={actionableChapterPositions}
 			elements={elements}
 		/>
-	)
-}
-
-// collapse only after hydration and expose the expanded region to keyboard scrolling
-function TranscriptCard({ children, isExpanded }: { children: ReactNode; isExpanded: boolean }) {
-	const { ref, tabIndex } = useScrollRegionTabStop<HTMLDivElement>()
-	return (
-		<div
-			ref={ref}
-			tabIndex={isExpanded ? tabIndex : undefined}
-			className={cn(
-				INFO_CARD_CLASS,
-				isExpanded
-					? ["max-h-160 overflow-y-auto", HIGHLIGHT_SCROLLBAR_CLASS, SCROLL_REGION_FOCUS_CLASS]
-					: "scripted:max-h-80 scripted:overflow-hidden scripted:[mask-image:linear-gradient(to_bottom,black_60%,transparent)]",
-			)}
-		>
-			{children}
-		</div>
 	)
 }

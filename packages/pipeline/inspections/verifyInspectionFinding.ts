@@ -68,6 +68,8 @@ export type VerifiedInspectionFinding = Omit<InspectionFindingReport, "findingTy
 	findingType: InspectionFindingType
 	subject: InspectionSubject
 	fixSketch: string | null
+	fromSkill?: boolean
+	skillEntries?: import("@carlnotes/contracts/inspectionSkills").InspectionSkillEntry[]
 	fixGuidance?: string | null
 	securityProof?: SecurityProof | null
 	evidenceDigest?: string | null

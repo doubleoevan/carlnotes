@@ -182,7 +182,12 @@ function applyReport({
 	storedFinding: StoredInspectionFinding | undefined
 }): void {
 	// Keep private rollout matching hints out of published rows.
-	const { rolloutWorkerSites: _workerSites, mergedFingerprints: _mergedFingerprints, ...publishedReport } = report
+	const {
+		fromSkill: _fromSkill,
+		rolloutWorkerSites: _workerSites,
+		mergedFingerprints: _mergedFingerprints,
+		...publishedReport
+	} = report
 	// the hash of the report's symbol's lines at the commit
 	const symbolLinesHash = toSymbolLinesHash(
 		readSymbolLines({ fileText: options.snapshotFiles.get(report.filePath) ?? "", ...report }),

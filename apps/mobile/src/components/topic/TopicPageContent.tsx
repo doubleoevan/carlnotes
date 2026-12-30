@@ -4,18 +4,16 @@ import type { TopicFinding } from "@carlnotes/contracts/findings"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { InspectionRepositoryLine } from "@carlnotes/core/components/InspectionRepositoryLine"
 import { PodcastEpisodeRemovalProvider } from "@carlnotes/core/components/PodcastEpisodeRemovalProvider"
-import { type SkillTopicElements, SkillTopicSection } from "@carlnotes/core/components/SkillTopicSection"
 import { useInspectionStatusPoll } from "@carlnotes/core/hooks/useInspectionStatusPoll"
 import type { TopicFeedState } from "@carlnotes/core/hooks/useTopicFeedState"
 import { toTopicTopicPostCardPages } from "@carlnotes/core/lib/cardSections"
 import { toTopicDetails } from "@carlnotes/core/lib/detailsLine"
 import { isInspectionTopic, toTopicPostsEmptyText, toTopicPostsTitle } from "@carlnotes/core/lib/inspectionTopicPage"
+import { toTopicFindingLabels } from "@carlnotes/core/lib/topicFindingCopy"
 import { toEditImageDialogTitle } from "@carlnotes/core/lib/topicImageEditor"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { type ComponentRef, useRef, useState } from "react"
 import { Text as NativeText, RefreshControl, ScrollView, View } from "react-native"
-import { copyText } from "@/clipboard"
-import { AnchorLink } from "@/components/common/AnchorLink"
 import { DetailsLine } from "@/components/common/DetailsLine"
 import { PageUpdateCountBadge } from "@/components/common/UpdateCountBadge"
 import { INSPECTION_REPOSITORY_LINE_ELEMENTS } from "@/components/inspection/InspectionRepositoryLine"
@@ -24,10 +22,10 @@ import { Footer } from "@/components/layout/Footer"
 import { SectionTargetContext } from "@/components/layout/SectionAnchor"
 import { PodcastEpisodePlayer } from "@/components/podcast/PodcastEpisodePlayer"
 import { TopicVideoSection } from "@/components/podcast/TopicVideoSection"
-import { Button } from "@/components/primitives/button"
 import { Text } from "@/components/primitives/text"
 import { ReactionRow } from "@/components/social/ReactionRow"
 import { SocialSection } from "@/components/social/SocialSection"
+import { SkillTopicSection } from "@/components/topic/SkillTopicSection"
 import { TopicPostsSection } from "@/components/topicPost/TopicPostsSection"
 import { useSectionTargetScroll } from "@/hooks/useSectionTargetScroll"
 import { toTypeRoleStyle } from "@/typeRoleStyles"
@@ -160,13 +158,12 @@ export function TopicPageContent({
 					topicFeedHandlers={state.handlers}
 					scanControl={!isInspection && <TopicScanButton topic={topic} onScanned={onScanned} />}
 				/>
-				<SkillTopicSection topic={topic} elements={SKILL_ELEMENTS} />
 				{/* the Findings feed, or an inspection Topic's Inspection Findings in its place */}
 				{isInspection ? (
 					<InspectionTopicSection topic={topic} onReloadTopicPage={() => onScanned()} />
 				) : (
 					<CollapsibleSection
-						title="Topic findings"
+						title={toTopicFindingLabels(topic).section}
 						titleAside={
 							topic.newCount > 0 ? <Text className="text-sm font-semibold text-badge">{topic.newCount} new</Text> : null
 						}
@@ -175,6 +172,7 @@ export function TopicPageContent({
 						<TopicFindingsSection topic={topic} findings={findings} state={state} />
 					</CollapsibleSection>
 				)}
+				<SkillTopicSection topic={topic} />
 				{/* the topic's comment thread, whose first page came with the topic. the screen opens at a linked comment */}
 				<SectionTargetContext value={sectionTargetRef}>
 					<SocialSection
@@ -213,21 +211,4 @@ export function TopicPageContent({
 			)}
 		</ScrollView>
 	)
-}
-
-const SKILL_ELEMENTS: SkillTopicElements = {
-	Section: CollapsibleSection,
-	Group: View,
-	Text,
-	Link: ({ href, children, label, onPress }) => (
-		<AnchorLink onPress={onPress} href={href as `https://${string}`} accessibilityLabel={label ?? children}>
-			<Text className="underline">{children}</Text>
-		</AnchorLink>
-	),
-	Copy: ({ children, onPress }) => (
-		<Button accessibilityLabel={children} variant="outline" onPress={onPress}>
-			<Text>{children}</Text>
-		</Button>
-	),
-	copy: copyText,
 }

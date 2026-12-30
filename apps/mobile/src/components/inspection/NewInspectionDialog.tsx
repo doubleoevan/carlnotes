@@ -141,9 +141,11 @@ const LINE_TONE_CLASSES = {
 function InspectionEstimate({ label, priceText }: ComponentProps<NewInspectionDialogElements["Estimate"]>) {
 	const flashKey = useFlashKey(priceText)
 	return (
-		<View accessible accessibilityLabel={`${label} ${priceText}`} className="flex-row items-center">
+		<View accessible accessibilityLabel={`${label} ${priceText}`} className="shrink flex-row flex-wrap items-center">
 			<Text className="text-sm text-muted-foreground">{label} </Text>
-			<FlashingValue value={priceText} flashKey={flashKey} />
+			<View className="shrink">
+				<FlashingValue value={priceText} flashKey={flashKey} />
+			</View>
 		</View>
 	)
 }

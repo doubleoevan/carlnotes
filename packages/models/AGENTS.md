@@ -245,3 +245,7 @@ applies the verdict rules for one kind. `inspection-incomplete-verdict.md` reque
 ## Skill Topics
 
 `skillEntryWriter.ts` pins the Inspection Opus 5.6 route, prices the full request and measures the provider receipt. `prompts/extract-skill-entries.md` uses the supplied language, skips bug fixes and lists the consumer migrations before drafting one entry per line. Use the bundled writer while the published prompt differs, so a rolling release cannot charge for the wrong rules. Target unproved sections on later reads. A repair receives a single rejected draft and its validation error or per-release observations. spendReservations.ts bounds the live step independently of Journal updates.
+
+## Inspection Skills
+
+`inspection-skill-background.md` fences public advice. `review-inspection-skill.md` checks masked files, notes and existing issues after independent analysis. Both use the decision model's analysis role and existing read tools. Keep entries out of discovery and its cache key. Security retains its own Opus aliases. Sonnet is a fixture comparison only. Register edits in the prompt fallback, coverage and eval fingerprints.

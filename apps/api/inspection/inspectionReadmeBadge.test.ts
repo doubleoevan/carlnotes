@@ -87,6 +87,9 @@ for (const [inspectionKind, readmeBadgeLabel, scores, scoreText, color] of [
 		expect(queries[0]?.values).toContain("succeeded")
 		expect(queries[0]?.values).toContain("topic-1")
 		expect(queries[0]?.text).toContain('"revoked_at"')
+		expect(queries[1]?.text).toContain('"report_card"')
+		expect(queries[1]?.text).not.toContain('"skills_used"')
+		expect(queries.some((query) => query.text.includes('"package_skills"'))).toBeFalse()
 	})
 }
 

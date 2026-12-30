@@ -61,7 +61,12 @@ export type InspectionReportCardSubject = z.infer<typeof storedSubjectGrade>
 
 // the latest report card as the read returns it, with its score's change since the one before in percentage points,
 // null if there is none, the open count, the lines it graded, and when its Inspection wrote it
+import { inspectionSkill } from "./inspectionSkills"
+
 const inspectionReportCard = storedInspectionReportCard.extend({
+	skillsUsed: z.array(inspectionSkill).optional(),
+	unknownPackageVersions: z.number().int().nonnegative().optional(),
+	incompleteSkillReview: z.boolean().optional(),
 	modelNote: z.string().optional(),
 	skipNote: z.string().optional(),
 	scoreChange: z.number().nullable(),

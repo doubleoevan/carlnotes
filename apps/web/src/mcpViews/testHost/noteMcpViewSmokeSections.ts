@@ -44,7 +44,7 @@ test("the note MCP view lists the page's notes, calls no tool on load, and Add N
 	await withMcpView({ mcpView: "note" }, async ({ frame, links, toolCalls, sendToolResult }) => {
 		await sendToolResult(toNotesToolResult())
 		await frame.getByRole("button", { name: FIRST_NOTE?.name }).waitFor()
-		await frame.getByText("Tasting Notes").waitFor()
+		await frame.getByText("Tasting notes").waitFor()
 		expect(toolCalls).toEqual([])
 
 		// Add Note opens the topic's page on the site, where a note is written

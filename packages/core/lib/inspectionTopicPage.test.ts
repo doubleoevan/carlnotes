@@ -1,7 +1,12 @@
 import { describe, expect, test } from "bun:test"
 import type { InspectionFinding } from "@carlnotes/contracts/inspectionFindings"
 import { INSPECTION_LOG_TITLE, inspectionGapLabels } from "@carlnotes/contracts/inspections"
-import { toInspectionBinderCopy } from "../components/TopicMemoriesDialog"
+import {
+	toInspectionBinderCopy,
+	toScanHistoryCopy,
+	toScanHistoryCounts,
+	toTopicMemoriesTitle,
+} from "../components/TopicMemoriesDialog"
 import {
 	toClipboardWorkspaces,
 	toInspectionReadLabel,
@@ -27,9 +32,12 @@ import {
 	toToggledInspectionFindingStatusFilters,
 	toTopicInfoTitle,
 	toTopicKindLabel,
+	toTopicNotesTitle,
 	toTopicOwnerLabel,
 	toTopicPostsTitle,
+	toTopicSettingsTitle,
 } from "./inspectionTopicPage"
+import { toTopicFindingLabels } from "./topicFindingCopy"
 
 test("the Inspection log omits the first-inspection explanation and keeps other read reasons", () => {
 	// The first entry needs only the mode. A later change of scope still needs context.
@@ -264,4 +272,53 @@ test("shared row and popup mark only fixed issues with full credit", () => {
 	]) {
 		expect(toInspectionFindingMetadataTexts({ ...fixed, proofTest })).toEqual(toInspectionFindingMetadataTexts(fixed))
 	}
+})
+
+test("use Skill labels from the assignment before a guide is published", () => {
+	// Name the sections independently of the public guide.
+	const skill = { packageSkill: { registry: "npm", name: "zod" } } as const
+	expect(toTopicFindingLabels(skill).section).toBe("Skill discoveries")
+	expect(toTopicFindingLabels(skill).heading).toBe("Skill discovery")
+	expect(toTopicInfoTitle(skill)).toBe("Specs")
+	expect(toTopicSettingsTitle(skill)).toBe("Configuration")
+	expect(toTopicNotesTitle(skill)).toBe("Skill notes")
+
+	// Keep singular, plural and empty Notebook copy in sync with the visible counts.
+	const { title, journalCopy } = toScanHistoryCopy(Boolean(skill.packageSkill))
+	expect(title).toBe("Checkpoints")
+	expect(journalCopy.buttonLabel).toBe("Notebook")
+	expect(journalCopy.pagesLabel).toBe("Release notes pages")
+	expect(journalCopy.titleIcon).toBe("💻")
+	expect(toTopicMemoriesTitle(1, journalCopy)).toBe("1 Release note")
+	expect(toTopicMemoriesTitle(2, journalCopy)).toBe("2 Release notes")
+	expect(journalCopy.emptyLine).toContain("No release notes yet")
+
+	// Shorten the Checkpoints count and keep the full wording in the Notebook.
+	expect(journalCopy.ratingItemName).toBe("release note")
+	expect(toScanHistoryCounts(0, 2, journalCopy)).toBe("0 updates · 2 notes")
+	expect(toScanHistoryCounts(0, 0, journalCopy)).toBe("0 updates · 0 notes")
+	expect(toScanHistoryCounts(1, 1, journalCopy)).toBe("1 update · 1 note")
+	expect(toScanHistoryCounts(2, 1, journalCopy)).toBe("2 updates · 1 note")
+	expect(toScanHistoryCounts(1, 2, journalCopy)).toBe("1 update · 2 notes")
+})
+
+test("keep ordinary Topic labels and use lowercase notes after the display name of each Inspection kind", () => {
+	// Preserve the usual Scan Topic controls.
+	const { title, journalCopy } = toScanHistoryCopy(false)
+	expect(toTopicFindingLabels({}).section).toBe("Topic findings")
+	expect(title).toBe("Brew diary")
+	// Keep the ordinary Journal count, wording and emoji intact.
+	expect(journalCopy.buttonLabel).toBe("Journal")
+	expect(journalCopy.titleIcon).toBeUndefined()
+	expect(toScanHistoryCounts(0, 0, journalCopy)).toBe("0 entries · 0 takeaways")
+	expect(toTopicMemoriesTitle(2, journalCopy)).toBe("2 Topic Takeaways 🧠")
+	expect(toTopicSettingsTitle({})).toBe("Artisanal Blend")
+	expect(toTopicNotesTitle(null)).toBe("Tasting notes")
+
+	// Keep multiword names capitalized and handle a newer kind safely.
+	expect(toTopicNotesTitle({ inspectionKind: "performance" })).toBe("Performance notes")
+	expect(toTopicNotesTitle({ inspectionKind: "quality" })).toBe("Code Quality notes")
+	expect(toTopicNotesTitle({ inspectionKind: "upgrades" })).toBe("Tech Stack notes")
+	expect(toTopicNotesTitle({ inspectionKind: "security" })).toBe("Security notes")
+	expect(toTopicNotesTitle({ inspectionKind: "unknown" })).toBe("Inspection notes")
 })

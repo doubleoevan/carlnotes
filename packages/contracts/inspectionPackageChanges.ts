@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { inspectionSkillEntry } from "./inspectionSkills"
 
 // Share the file policy with older package rows that predate the current snapshot rules.
 const exclusions: [string, RegExp][] = [
@@ -219,6 +220,14 @@ export const inspectionPackageChange = z.object({
 	packageRepositoryUrl: z.string().optional(),
 	packageChangeImpactScore: z.number(),
 	isPackageMigrationPlanRequired: z.boolean(),
+	migrationEntries: z
+		.array(
+			inspectionSkillEntry.extend({
+				sites: z.array(packageCallSite),
+				complete: z.boolean(),
+			}),
+		)
+		.optional(),
 	inspectionFindingFingerprint: z.string().optional(),
 	packageChangeActionId: z.string().optional(),
 	inspectionFindingId: z.string().optional(),
@@ -303,6 +312,7 @@ const previousPackageChangeKeys: Record<string, string> = {
 	releaseUrl: "packageEvidenceUrl",
 	score: "packageChangeImpactScore",
 	migration: "isPackageMigrationPlanRequired",
+	entries: "migrationEntries",
 	fingerprint: "inspectionFindingFingerprint",
 	upgradeActionId: "packageChangeActionId",
 }

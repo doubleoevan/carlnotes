@@ -199,7 +199,7 @@ be archived as an outdated row only if its wording or its date is new.
 
 ### Requirement: Readers and authorized raters use the Journal
 
-The Journal SHALL read one page of active topic memories at a time. It SHALL show numbered claims with the most recently
+A Skill Topic SHALL call the Journal **Notebook** and use **Release notes** inside it, with **notes** in the Checkpoints count. The Journal SHALL read one page of active topic memories at a time. It SHALL show numbered claims with the most recently
 added claims first across pages. A displayed duplicate group SHALL use its earliest saved date among eligible rows. The
 Topic's owner MAY rate a topic memory, and so MAY a leader of the team that owns the Topic while the owner is an active
 member of it. A team that only holds a share of the Topic SHALL NOT rate. A rating SHALL count only while its rater may
@@ -216,8 +216,7 @@ SHALL show its Binder button in the place of the Journal button on web and Expo.
 
 #### Scenario: A Topic has no topic memories
 
-- **WHEN** a reader opens a Topic that is not an inspection Topic and has no visible topic memories, including a Topic
-  with no Scans
+- **WHEN** a reader opens an ordinary Topic with no visible topic memories, including a Topic with no Scans
 - **THEN** the Brew diary SHALL show the Journal button and a count of zero on web and Expo
 - **AND** opening the Journal SHALL show an empty state in Carl's voice
 
@@ -268,6 +267,13 @@ SHALL show its Binder button in the place of the Journal button on web and Expo.
 - **WHEN** a reader opens the Topic's page on web or Expo
 - **THEN** the page SHALL show the 📙 Binder button and no Journal button
 - **AND** the Topic SHALL hold no Topic Memory
+
+#### Scenario: A Skill has no release notes
+
+- **WHEN** a reader opens the Notebook before Carl records a release note
+- **THEN** the web, mobile and embedded views use the Release notes 💻 heading and describe the empty Notebook
+- **AND** keep a soft, steady glow in the theme’s primary color behind only the laptop, including in the singular heading and dark mode
+- **AND** ratings, visibility, pagination and the underlying Journal stay the same
 
 ### Requirement: Carl uses topic memories as untrusted background
 

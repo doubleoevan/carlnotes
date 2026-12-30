@@ -312,6 +312,8 @@ async function loadSucceededInspectionCostsByTopicId(
 		.select({
 			topicId: sql<string>`${inspections.topicId}`,
 			findingUsage: inspections.findingUsage,
+			estimatedCents: inspections.readEstimateCents,
+			actualDollars: sql<string>`${inspections.cost} + ${inspections.customerModelCents}/100.0 + coalesce(${podcastEpisodes.cost}, 0) + coalesce(${topicVideos.cost}, 0)`,
 			reportCard: inspections.reportCard,
 			finderDollars: sql<
 				string | null
@@ -340,6 +342,8 @@ async function loadSucceededInspectionCostsByTopicId(
 // an Inspection's costs as the query reads them
 type SucceededInspectionTotals = Pick<typeof inspections.$inferSelect, "reportCard"> & {
 	findingUsage: (typeof inspections.$inferSelect)["findingUsage"]
+	estimatedCents: number | null
+	actualDollars: string
 	finderDollars: string | null
 	totalCostDollars: string
 	inspectableBytes: string
@@ -365,11 +369,16 @@ function toSucceededInspectionCost(inspectionCost: SucceededInspectionTotals): S
 				Object.entries(priorSubjectUsage).map(([subjectName, subjectUsage]) => [subjectName, subjectUsage.dollars]),
 			)
 		: undefined
+	// Exclude historical entry reviews from the base that will be priced again for the current selection.
+	const reviews = (inspectionCost.findingUsage?.skillMicros ?? 0) / 1e6
 	return {
-		totalCostDollars: Number(inspectionCost.totalCostDollars),
+		estimatedCents: inspectionCost.estimatedCents,
+		actualCents: Math.round(100 * Number(inspectionCost.actualDollars)),
+		totalCostDollars: Math.max(0, Number(inspectionCost.totalCostDollars) - reviews),
 		inspectableBytes,
 		subjectBytes,
 		subjectDollars,
-		finderDollars: inspectionCost.finderDollars == null ? undefined : Number(inspectionCost.finderDollars),
+		finderDollars:
+			inspectionCost.finderDollars == null ? undefined : Math.max(0, Number(inspectionCost.finderDollars) - reviews),
 	}
 }

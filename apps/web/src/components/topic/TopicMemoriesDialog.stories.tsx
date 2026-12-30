@@ -1,5 +1,5 @@
 import { fetchRepositoryTakeaways, fetchTopicMemories, rateTopicMemory } from "@carlnotes/client/topicMemoriesClient"
-import { BINDER_COPY } from "@carlnotes/core/components/TopicMemoriesDialog"
+import { BINDER_COPY, toScanHistoryCopy } from "@carlnotes/core/components/TopicMemoriesDialog"
 import {
 	TOPIC_MEMORY_STORY_CORRECTION,
 	TOPIC_MEMORY_STORY_TEXT,
@@ -23,6 +23,23 @@ const meta = {
 } satisfies Meta<typeof TopicMemoriesDialog>
 export default meta
 type Story = StoryObj<typeof meta>
+
+export const SkillNotebook: Story = {
+	globals: PHONE_VIEWPORT_GLOBALS,
+	args: { entryCount: 0, topicMemoryCount: 0, copy: toScanHistoryCopy(true).journalCopy },
+	beforeEach: () => {
+		mocked(fetchTopicMemories).mockResolvedValue(toTopicMemoryStoryPage({ isEmpty: true }))
+	},
+	play: async ({ canvas, userEvent }) => {
+		await expect(canvas.getByText("0 updates · 0 notes")).toBeVisible()
+		await userEvent.click(canvas.getByRole("button", { name: "Notebook" }))
+		await waitForTopicMemoriesDialog("0 Release notes 💻")
+		const laptop = screen.getByText("💻")
+		await expect(getComputedStyle(laptop).textShadow).not.toBe("none")
+		await expect(getComputedStyle(laptop.parentElement as HTMLElement).textShadow).toBe("none")
+		await expect(await screen.findByText(/No release notes yet/)).toBeVisible()
+	},
+}
 
 export const InspectionBinder: Story = {
 	globals: PHONE_VIEWPORT_GLOBALS,

@@ -419,3 +419,30 @@ export function fileReadEstimate(input: FileEstimateInput) {
 	const calculatedCents = Math.ceil(fixed + read + forecast * leadCents)
 	return { calculatedCents, estimateCents: Math.max(MIN_INSPECTION_ESTIMATE_CENTS, calculatedCents) }
 }
+
+// Calibrate a display interval without changing the amount reserved, confirmed or charged.
+export function inspectionEstimateRange(
+	inspectionKind: InspectionKind,
+	estimateCents: number,
+	history: SucceededInspectionCost[] = [],
+) {
+	const ratios = history.flatMap((row) =>
+		row.estimatedCents && row.actualCents && row.actualCents > 0 ? [row.actualCents / row.estimatedCents] : [],
+	)
+	if (ratios.length >= 3) {
+		return {
+			estimateLowCents: Math.round(estimateCents * Math.min(...ratios)),
+			estimateHighCents: Math.round(estimateCents * Math.max(...ratios)),
+		}
+	}
+	// Only Performance has comparable resampled estimates in the original read receipts.
+	if (inspectionKind !== "performance") {
+		return {}
+	}
+	const fixed = INSPECTION_KINDS.performance.defaultEstimateFixedCents
+	const weight = Math.max(0, estimateCents - fixed) / (36111 - fixed)
+	return {
+		estimateLowCents: Math.round(estimateCents - (36111 - 26583) * weight),
+		estimateHighCents: Math.round(estimateCents + (46650 - 36111) * weight),
+	}
+}

@@ -73,7 +73,7 @@ const INSPECTION_START_BUTTON_ELEMENTS: InspectionStartButtonElements = {
 				<Text className="text-sm text-muted-foreground">{detail}</Text>
 				{cost && (
 					<Text className="text-sm">
-						Estimated cost <Text className="text-sm font-bold">{cost}</Text>
+						<Text className="text-sm font-bold">{cost}</Text>
 					</Text>
 				)}
 			</View>

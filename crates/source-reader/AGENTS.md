@@ -35,6 +35,7 @@ opens sockets joins `Cargo.lock`.
   `read_result/listed_parts.rs` writes the parts of every file in path order. `packed_rows.rs` packs a list of rows into
   one run of bytes, and `read_result/row_packing.rs` says how it writes a symbol and a package use. `file_reader.rs`
   reads one file: its map entry, its candidates, its package calls and what it declares as a manifest.
+  `file_reader/script_uses.rs` binds local value uses, handled calls and top-level receivers for entry reviews in the package read. These facts stay outside the discovery map.
   `file_reader/script_files.rs` reads a TypeScript or JavaScript file and the script of a component, and
   `file_reader/manifest_files.rs` a package manifest. `file_reading.rs` holds the result, `FileReading`. Its
   `add_operation_candidate` and `finish_walk` hold what the Python and the Rust walkers share: the candidate of an

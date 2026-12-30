@@ -10,6 +10,7 @@ import { type ArchiveReadLimits, ArchiveTooLargeError, INSPECTION_ARCHIVE_LIMITS
 import { toFileSizeLimitBytes } from "./inspectionFileRules"
 import { isGuideCandidate } from "./inspectionKindFiles"
 import { readInspectionRulebook } from "./inspectionRulebook"
+import { skillMetadataPaths } from "./inspectionSkillMetadata"
 import { isPythonDeclarationFile } from "./packageManifestPaths"
 import { readInspectionTree } from "./readInspectionTree"
 import { findWorkspaceMemberPaths, REPOSITORY_MODULE_MANIFEST_PATHS } from "./repositoryModules"
@@ -57,6 +58,8 @@ export type SnapshotArchiveReply =
 // select a commit and its modules or use the whole repository when module paths are null
 export type InspectionSnapshotOptions = {
 	reader: RepositoryReader
+	skillFiles?: Map<string, string>
+	selectSkillPaths?: (paths: string[]) => void
 	onMissing?: (paths: string[]) => void
 	inspectionKind?: InspectionKind
 	topicId: string
@@ -70,19 +73,38 @@ export async function prepareInspectionSnapshot(
 ): Promise<Map<string, string>> {
 	// select the paths and read their text from the archive
 	const collectMemory = createMemoryCollection()
-	const filePaths = snapshotOptions.selectedPaths ?? (await listSnapshotFilePaths(snapshotOptions))
+	let extra: string[] = []
+	const filePaths =
+		snapshotOptions.selectedPaths ??
+		(await listSnapshotFilePaths({
+			...snapshotOptions,
+			selectSkillPaths: (paths) => {
+				extra = paths
+			},
+		}))
 	const { reader: repositoryReader, repository, commitSha } = snapshotOptions
 	let failure: unknown
 	// keep the archive error until the individual reads finish.
 	const archiveFiles = await (async () => {
 		try {
-			return await readArchiveInChildProcess(await repositoryReader.readArchive(repository, commitSha), filePaths)
+			return await readArchiveInChildProcess(await repositoryReader.readArchive(repository, commitSha), [
+				...filePaths,
+				...extra,
+			])
 		} catch (error) {
 			// try pinned file reads before reporting the archive failure.
 			failure = error
 			return new Map<string, string>()
 		}
 	})()
+	// Never retry an optional path with a repository request.
+	for (const path of extra) {
+		const text = archiveFiles.get(path)
+		if (text && !text.includes("\0")) {
+			snapshotOptions.skillFiles?.set(path, text)
+		}
+		archiveFiles.delete(path)
+	}
 	const missingFilePaths = filePaths.filter((path) => !archiveFiles.has(path))
 
 	// recover individual files at the same pin without expanding archive or request limits.
@@ -153,6 +175,8 @@ export async function listSnapshotFilePaths({
 	modulePaths,
 	inspectionKind,
 	onMissing,
+	skillFiles,
+	selectSkillPaths,
 }: Omit<InspectionSnapshotOptions, "topicId">): Promise<string[]> {
 	// select all inspectable paths when the scope covers the whole repository
 	const treeEntries = await readInspectionTree(repositoryReader, repository, commitSha)
@@ -172,11 +196,16 @@ export async function listSnapshotFilePaths({
 	if (selection.omittedPaths?.length) {
 		onMissing?.(selection.omittedPaths)
 	}
-	return [...selection.files, ...selection.designerFiles].map((file) => file.path)
+	// Collect optional metadata from this archive without changing the selection.
+	const paths = [...selection.files, ...selection.designerFiles].map((file) => file.path)
+	if (skillFiles) {
+		selectSkillPaths?.(skillMetadataPaths(treeEntries, paths))
+	}
+	return paths
 }
 
 // isolate the archive reader from parent credentials and enforce its memory and time limits
-async function readArchiveInChildProcess(
+export async function readArchiveInChildProcess(
 	archiveStream: ReadableStream<Uint8Array>,
 	filePaths: string[],
 ): Promise<Map<string, string>> {

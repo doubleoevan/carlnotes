@@ -51,6 +51,10 @@ export function canDecideFinding(
 	if (model === "anthropicStandard") {
 		return !!inspectionOpusVersion(modelId)
 	}
+	// Permit the fixture-only analyzer only inside an explicitly bound synthetic call.
+	if (model === "sonnet5_6" && inspectionCallContext.getStore()?.fixtureAnalyzer === "sonnet5_6") {
+		return modelId.split("/").at(-1) === "claude-sonnet-5-6"
+	}
 	const expected = {
 		anthropicStandard: "claude-opus-5-6",
 		anthropicPremium: "claude-fable-5-2",

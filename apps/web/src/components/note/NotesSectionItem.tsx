@@ -1,5 +1,6 @@
-// the Tasting Notes accordion item and its Add Note link
+// the Tasting notes accordion item and its Add Note link
 import type { NotePageRef } from "@carlnotes/client/noteClient"
+import { toTopicNotesTitle } from "@carlnotes/core/lib/inspectionTopicPage"
 import { toSectionCountLabel } from "@carlnotes/core/lib/labels"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { Plus } from "lucide-react"
@@ -14,7 +15,7 @@ import { buttonVariants } from "@/components/primitives/button"
 export const ADD_NOTE_LABEL = "Add Note"
 
 /**
- * The Tasting Notes accordion item: the title with its count, the actions beside the trigger, and the notes under it.
+ * The Tasting notes accordion item: the title with its count, the actions beside the trigger, and the notes under it.
  */
 export function NotesSectionItem({
 	pageType,
@@ -27,7 +28,7 @@ export function NotesSectionItem({
 	children,
 }: {
 	pageType: NotePageRef["pageType"]
-	// the section's title if the page names it, as an inspection Topic's "Performance Notes"
+	// the section's title if the page names it, as an inspection Topic's "Performance notes"
 	title?: string
 	noteCount: number | null
 	// the header text style, the compact header, and the item's own classes
@@ -38,8 +39,8 @@ export function NotesSectionItem({
 	actions: ReactNode
 	children: ReactNode
 }) {
-	// the page's own title, or else Team notes for a team's section and Tasting Notes for a topic's
-	const sectionTitle = title ?? (pageType === "team" ? "Team notes" : "Tasting Notes")
+	// the page's own title, or else Team notes for a team's section and Tasting notes for a topic's
+	const sectionTitle = title ?? (pageType === "team" ? "Team notes" : toTopicNotesTitle(null))
 	return (
 		<AccordionItem value="notes" className={className}>
 			{/* the actions sit beside the trigger. clicks on them never toggle the section */}

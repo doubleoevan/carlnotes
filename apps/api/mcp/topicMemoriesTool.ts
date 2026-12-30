@@ -40,8 +40,7 @@ export function registerTopicMemoriesTool({ mcpServer, toolCaller, routeTopicId 
 			if (!result) {
 				return toTextResult("No readable topic has that id.", true)
 			}
-			// give the authorized view only text, pagination, and whether it is an inspection Binder. the model still reads fenced
-			// topic memories
+			// Keep the Notebook and Binder labels in view metadata. The model reads fenced Topic Memories.
 			const { isInspectionTopic } = result
 			const pageNumber = toTopicMemoryPageNumber(page, result.pageCount)
 			const meta = toMcpViewMeta({
@@ -53,6 +52,7 @@ export function registerTopicMemoriesTool({ mcpServer, toolCaller, routeTopicId 
 					pageCount: result.pageCount,
 					items: result.items.map(({ id, text, factDate }) => ({ id, text: toTopicMemoryDisplayText(text, factDate) })),
 					isInspectionTopic,
+					isSkillTopic: result.isSkillTopic,
 				},
 			})
 			if (result.pageCount === 0) {

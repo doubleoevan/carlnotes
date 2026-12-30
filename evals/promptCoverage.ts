@@ -104,6 +104,8 @@ export const promptCoverage: Record<string, Coverage> = {
 	"inspection-collection-growth": ["inspection-findings"],
 	"inspection-authentication-evidence": ["inspection-findings"],
 	"analyze-inspection-leads": ["inspection-findings"],
+	"inspection-skill-background": ["inspection-findings"],
+	"review-inspection-skill": ["inspection-findings"],
 	"inspection-session-end": ["inspection-findings"],
 	"judge-topic-memory-duplicates": ["topic-memories"],
 	"moderate-user-text": ["text-moderation"],

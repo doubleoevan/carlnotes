@@ -452,6 +452,25 @@ release gate requires all 39 source issues and all 97 labels, including ten veri
 package controls. A refusal, failed fixture, unpriced model attempt, incomplete read or off-route model blocks the
 switch. Fix effort is reported separately.
 
+### Inspection Skills
+
+Run `bun --no-env-file evals/inspection-findings/inspectionFindingsEval.ts --suite skills --plan` to verify the pinned Marigold, CLI and Zod inputs offline.
+The two Go programs in `skills/go-proof.json` run in separate folders against v3.16.2 and v3.16.3.
+Their output and the linked release changes establish the behavior. Only the grader may read the answer key.
+The model sees the planted files, a frozen release list and, on the assisted arms, the public advice rows.
+
+For a paid comparison remove `--plan`. Set `INSPECTION_EVAL_LEDGER` to the private
+`~/.carlnotes/eval-audit/use-inspection-skills.sqlite` and `INSPECTION_EVAL_LIMIT_DOLLARS=100`.
+Use the isolated proxy at `http://127.0.0.1:46938` with the Opus aliases, Security aliases and the Sonnet
+fixture alias. Only an actual refused hold at $100 permits $200 on the same ledger. Keep all rounds, failed or
+unfinished. Repeat the three gated Opus trials for both paths and the Go and Zod examples after a correction.
+Each Hono pass needs seven current mechanisms, five migration sites, three ordinary findings, the earlier empty
+response and no Hono 5 false alarms. Run unassisted Opus and both Sonnet arms once for comparison.
+
+Use `EVAL_BUDGET_NAME=inspection-skills` and set `EVAL_LIMIT_DOLLARS` to the same ceiling. The suite retains each attempted round and its receipts. To repeat a corrected condition set `INSPECTION_SKILLS_RETRY` to a comma-separated list of `default`, `ordinary`, `go`, `zod`, `default-without`, `sonnet` and `sonnet-without`. A retry runs all rounds for those conditions. Security keeps its Opus route in the Sonnet comparison.
+
+The [CLI release](https://github.com/urfave/cli/releases/tag/v3.16.3) includes changes to [flag actions](https://github.com/urfave/cli/pull/2561) and [prefix matching](https://github.com/urfave/cli/pull/2626). The fixture records both programs, versions, outputs and sums.
+
 ### Vue and Svelte release checks
 
 `event-tickets` is a Nuxt admissions app. `library-loans` is a SvelteKit dashboard. Each has three planted

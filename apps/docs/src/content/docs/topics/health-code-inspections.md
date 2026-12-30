@@ -11,6 +11,14 @@ Carl reads your GitHub repository for performance issues, maintenance problems a
 podcast. Open **Fix** for one issue or **Fix all** for a group. You can copy the prompt into your coding agent
 as often as you like. Carl prepares the guidance during the inspection, so opening or copying it costs nothing.
 
+## Which Skills Carl uses
+
+Carl checks each workspace's direct dependencies against published [Skills](/docs/topics/skills/). The package, registry, exact installed version and kind of inspection must match. Carl looks up the entries in CarlNotes. A private package name stays out of the public Skills repository. The report card counts versions Carl couldn't determine.
+
+Carl checks the code first. Then he reviews matching entries against the files that use the package. An entry can reveal a missed issue or improve a fix. An upgrade that changes the behavior can't clear an issue on the installed version. Tech Stack shows today's problem at its line and lists the changes an upgrade needs beside the affected lines.
+
+On the web and in the app, open the report card for the Skills used, their packages and installed versions. Each public Skill links to its Topic. Your agent can read the same list with `read_inspection_report_card`. A Security report stays inside its Topic. A Fix Prompt names the Skill and cites the original source. Opening the prompt still costs nothing.
+
 ## Performance inspections
 
 Carl follows a request or job through your code and the configuration in the workspaces you pick. Alongside Database queries, Hot-path I/O, Memory and allocation, Frontend rendering and bundle, and Concurrency and jobs, the report covers **AI guardrails** and **Worker reliability**.
@@ -469,7 +477,10 @@ When you return, open **Choose a repository** under **Connect GitHub** and choos
 1. Press **New Topic** and pick **Inspection**. Choose **Tech Stack**, **Performance** or **Code Quality**.
 2. Select a repository or paste its public GitHub URL and choose **Estimate cost**. Carl reads the repo and shows its title, its tags, when it runs,
    its visibility, and a table of its workspaces at the bottom, with the size at the right.
-   The estimate appears below the table, for example **Estimated $24.30**. In an
+   The estimate includes entry reviews. Below the table and beside each start choice, you might see
+   **Estimate: between $266 and $467**. After three comparable runs Carl uses your Topic's past costs.
+   A narrow range or too little evidence gives one price, such as **Estimate: $12**. Your Budget and calendar
+   still use a single estimate. In an
    empty url box, the right arrow key fills in `https://github.com/`. In the app,
    swipe right on the empty box.
 3. Keep the suggested title or type your own. For `doubleoevan/chatwar`, the Performance suggestion is **Chatwar Performance inspection**. Changing the inspection type updates only the suggested title. The tags start with **Health Code**. Take it off or add your own.

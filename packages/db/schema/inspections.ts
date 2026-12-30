@@ -366,6 +366,8 @@ export const inspections = pgTable(
 			fixGuidanceByPackageChangeActionId?: Record<string, string>
 			incomplete: boolean
 		}>(),
+		skillsUsed:
+			encryptedJson("skills_used").$type<import("@carlnotes/contracts/inspectionSkills").InspectionSkillUse>(),
 		readEvidence: encryptedReadEvidence("read_evidence"),
 		readAlias: text("read_alias"),
 
@@ -410,6 +412,7 @@ export const inspections = pgTable(
 			),
 		index("inspections_running_started_idx").on(table.startedAt).where(sql`${table.status} = 'running'`),
 		check("inspection_provider_model", toCiphertextCheckSql(table.providerModelId)),
+		check("inspections_skills_ciphertext", toJsonCiphertextCheckSql(table.skillsUsed)),
 		check("inspections_evidence_ciphertext", toJsonCiphertextCheckSql(table.readEvidence)),
 		check("inspection_module_ciphertext", toJsonCiphertextCheckSql(table.privateModulePaths)),
 		check("inspection_no_public_paths", sql`${table.repositoryVisibility} = 'public' or ${table.modulePaths} is null`),
@@ -437,6 +440,8 @@ export const inspectionFindings = pgTable(
 		fix: encryptedText("fix").notNull(),
 		fixSketch: encryptedText("fix_sketch"),
 		fixGuidance: encryptedText("fix_guidance"),
+		skillEntries:
+			encryptedJson("skill_entries").$type<import("@carlnotes/contracts/inspectionSkills").InspectionSkillEntry[]>(),
 		securityProof: encryptedJson("security_proof").$type<SecurityProof>(),
 		evidenceDigest: encryptedText("evidence_digest"),
 		impact: inspectionFindingImpact("impact").notNull(),
@@ -506,6 +511,7 @@ export const inspectionFindings = pgTable(
 				table.note,
 			),
 		),
+		check("inspection_findings_skills_ciphertext", toJsonCiphertextCheckSql(table.skillEntries)),
 		check("inspection_findings_proof_ciphertext", toJsonCiphertextCheckSql(table.securityProof)),
 		check("inspection_findings_placeholders_ciphertext", toJsonCiphertextCheckSql(table.privateServerPlaceholders)),
 	],

@@ -48,7 +48,7 @@ export function TopicViews({
 							canRateTopicMemories={topic.canRateTopicMemories}
 							allowedUrls={new Set(topic.findings.map((finding) => finding.url))}
 							findings={topic.findings}
-							topic={{ id: topic.id, name: topic.name, prompt: topic.prompt }}
+							topic={topic}
 							canEdit={topic.canEdit}
 							topicSources={topic.sources}
 							onReloadTopicPage={onReloadTopicPage}

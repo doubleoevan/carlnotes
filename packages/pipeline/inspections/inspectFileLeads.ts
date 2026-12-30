@@ -61,6 +61,10 @@ export async function inspectFileLeads(options: InspectionFinderOptions): Promis
 async function runLeadPass(options: InspectionFinderOptions): Promise<InspectionFindingPassCheckpoint> {
 	const { inspectionKind: kind, pass, sourceRead, snapshotFiles, prior } = options
 	const { notes, digests, writes } = await discoverInspectionFiles(options)
+	// Preserve notes for the review without modifying discovery hints.
+	notes.forEach((note, path) => {
+		options.skillNotes?.set(path, note)
+	})
 	const files = new Map(sourceRead.map.files.map((file) => [file.path, file]))
 	const hashes = new Map(sourceRead.map.files.map((file) => [file.path, file.hash]))
 	const stored = options.pinned ? await loadRecheckableInspectionFindings(options.pinned.topicId, kind) : []

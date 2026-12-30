@@ -41,10 +41,14 @@ const REPORT_CARD_PATH = "/topics/topic-1/inspection-report-card"
 // the Topic's graded Inspections as the read selects them, the latest first
 let gradedInspectionRows: unknown[][]
 let latestCoverage: unknown[][] = []
+let encryptedUse: unknown = null
+let published: unknown[][] = []
 
 // two graded Inspections, a Topic an outsider may not view, and the gate, which only the member passes
 beforeEach(() => {
 	latestCoverage = []
+	encryptedUse = null
+	published = []
 	gradedInspectionRows = [
 		[toStoredReportCard(88), 48_210, "2026-12-05 12:00:00+00", "inspection-88"],
 		[toStoredReportCard(80), 47_900, "2026-12-01 12:00:00+00", "inspection-80"],
@@ -53,8 +57,10 @@ beforeEach(() => {
 		text.startsWith('select "id", "report_gaps"')
 			? latestCoverage
 			: text.includes('from "inspections"') && text.includes('"report_card" is not null')
-				? gradedInspectionRows
-				: [],
+				? gradedInspectionRows.map(([card, ...rest], index) => [card, index === 0 ? encryptedUse : null, ...rest])
+				: text.includes('from "package_skills"')
+					? published
+					: [],
 	)
 
 	// the Topics, and the gate
@@ -310,4 +316,48 @@ test("pre-change budget stops still explain missing coverage", async () => {
 	latestCoverage = [["previous", null, true, null]]
 	const [, body] = await readReportCard("member-1")
 	expect(inspectionReportCardResponse.parse(body).coverage?.lines[0]?.reason).toContain("Budget")
+})
+
+test("serve encrypted Skill history through both authorized reads and link only the same public assignment", async () => {
+	const restore = saveEnvSettings(["ENCRYPTION_KEYS"])
+	try {
+		// Publish one historical use with a link that must be checked again.
+		Bun.env.ENCRYPTION_KEYS = `1:${Buffer.alloc(32, 7).toString("base64")}`
+		const skill = {
+			registry: "npm",
+			packageName: "hono",
+			skillTopicId: "topic-hono",
+			skillName: "hono",
+			installedPackageVersion: "5.0.6",
+			commit: "a".repeat(40),
+		}
+		encryptedUse = inspections.skillsUsed.mapToDriverValue({
+			skills: [
+				{ ...skill, installedPackageVersion: "10.0.0" },
+				{ ...skill, skillTopicUrl: "https://invalid.example" },
+			],
+			unknownVersions: 2,
+			incomplete: true,
+		})
+		const tool = toToolHandler("read_inspection_report_card", VISITOR)
+		for (const name of ["hono", "another", null]) {
+			// Check withdrawn and reassigned links on both surfaces.
+			published = name ? [["topic-hono", { registry: "npm", name }, name]] : []
+			const [, body] = await readReportCard(null)
+			const mcp = await tool({ topic_id: "topic-1" })
+			expect(mcp.structuredContent).toEqual(body)
+			// Retain historical evidence even when the link goes away.
+			const card = inspectionReportCardResponse.parse(body).reportCard
+			expect(card).toMatchObject({
+				incompleteSkillReview: true,
+				unknownPackageVersions: 2,
+				skillsUsed: [skill, { ...skill, installedPackageVersion: "10.0.0" }],
+			})
+			expect(card?.skillsUsed?.[0]?.skillTopicUrl).toEqual(
+				name === "hono" ? expect.stringMatching(/\/topics\/topic-hono$/) : undefined,
+			)
+		}
+	} finally {
+		restore()
+	}
 })

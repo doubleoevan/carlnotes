@@ -25,6 +25,7 @@ import {
 	saveInspectionUpdate,
 	stageInspectionEvidence,
 } from "@carlnotes/pipeline/inspections/inspectionReadHistory"
+import { skillReviewIdentity } from "@carlnotes/pipeline/inspections/inspectionSkillHistory"
 import {
 	loadPinnedInspection,
 	readInspectionCommit,
@@ -123,7 +124,7 @@ export async function findInspectionFindingsActivity({
 
 					// time snapshot I/O independently of the concurrent field notes read
 					const snapshotStartedAtMs = performance.now()
-					const [{ snapshotFiles, designerFiles, treeEntries }, fieldNotes] = await Promise.all([
+					const [{ snapshotFiles, designerFiles, treeEntries, skillFiles }, fieldNotes] = await Promise.all([
 						(async () => {
 							const storedCommit =
 								pinnedInspection.progressRevision != null ? await readInspectionCommitPages(pinnedInspection) : null
@@ -220,6 +221,15 @@ export async function findInspectionFindingsActivity({
 									: undefined
 							activityAbortSignal.throwIfAborted()
 							return findInspectionFindings({
+								skillSource: {
+									identity: skillReviewIdentity(
+										pinnedInspection.ownerId,
+										pinnedInspection.topicId,
+										pinnedInspection.repository.githubRepositoryId,
+										inspectionReadPlan,
+									),
+									metadata: skillFiles ?? new Map(),
+								},
 								useFileNotes:
 									!!useFileNotes &&
 									shouldUseFileNotes(inspectionReadPlan, findingReadInputs.readMode) &&

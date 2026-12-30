@@ -22,6 +22,7 @@ export type FixtureEvidence = {
 
 // Define the permitted snapshot, read history and durable checkpoint for one pass.
 export type InspectionFinderOptions = {
+	skillNotes?: Map<string, InspectionFileNote>
 	fallbackScopes?: ReadonlyMap<InspectionSubject, string[]>
 	fixturePair?: FixtureEvidence
 	frozenRead?: ReadonlyMap<string, InspectionFileNote>

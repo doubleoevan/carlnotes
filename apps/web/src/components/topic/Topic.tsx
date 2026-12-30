@@ -129,6 +129,7 @@ export function Topic({ topic, index, className, hasCompactTopGap }: TopicProps)
 						id: topic.id,
 						name: topic.name,
 						prompt: topic.prompt,
+						packageSkill: topic.packageSkill,
 						visibility: topic.visibility,
 						owner: topic.owner,
 						teamLink: topic.teamLink,

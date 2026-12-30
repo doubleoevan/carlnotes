@@ -5,11 +5,11 @@ import { maxTopicFindingsOptions } from "@carlnotes/contracts/enums"
 import type { TopicPodcast } from "@carlnotes/contracts/podcast"
 import { toTopicPodcastFixture } from "@carlnotes/contracts/podcastEpisodeTestFixtures"
 import { toTestTopicResponse } from "@carlnotes/contracts/topicFeedTestFixtures"
-import { type SkillTopicElements, SkillTopicSection } from "@carlnotes/core/components/SkillTopicSection"
 import { newTopicChoices } from "@carlnotes/core/hooks/useNewTopicChoice"
 import { toUpdateTopicPayload, useTopicFields } from "@carlnotes/core/hooks/useTopicFields"
 import { renderToStaticMarkup } from "react-dom/server"
 import { PodcastSwitch } from "./EditTopicModal"
+import { SkillTopicSection } from "./SkillTopicSection"
 import { saveTopic } from "./saveTopic"
 import type { TopicTeamField } from "./TopicTeamSelect"
 import type { TopicFields } from "./useTopicFields"
@@ -188,30 +188,22 @@ test("save a public Skill through the normal form, change the mark and clear it"
 })
 
 test("render the shared Skill section in the public page with only confirmed advice", () => {
-	const elements: SkillTopicElements = {
-		Section: ({ title, children }) => <section aria-label={title}>{children}</section>,
-		Group: ({ children }) => <div>{children}</div>,
-		Text: ({ children }) => <span>{children}</span>,
-		Link: ({ children, href }) => <a href={href}>{children}</a>,
-		Copy: ({ children }) => <button type="button">{children}</button>,
-		copy: async () => true,
-	}
 	const packageSkill = { registry: "npm" as const, name: "hono" }
-	const basic = toTestTopicResponse()
-	expect(renderToStaticMarkup(<SkillTopicSection topic={basic} elements={elements} />)).toBe("")
+	const ordinaryTopic = toTestTopicResponse()
+	expect(renderToStaticMarkup(<SkillTopicSection topic={ordinaryTopic} />)).toBe("")
 	const unpublishedTopic = toTestTopicResponse({ packageSkill })
-	const unpublishedPage = renderToStaticMarkup(<SkillTopicSection topic={unpublishedTopic} elements={elements} />)
+	const unpublishedPage = renderToStaticMarkup(<SkillTopicSection topic={unpublishedTopic} />)
 	expect(unpublishedPage).not.toContain("install")
 	expect(unpublishedPage).toBe("")
 	const range = ">=5.0.0 <6.0.0"
 	const folder = "https://github.com/carlnotes/skills/tree/main/skills/hono"
-	const install = "bunx --bun skills add carlnotes/skills --skill hono"
+	const installCommand = "bunx --bun skills add carlnotes/skills --skill hono"
 	const source = "https://hono.dev/migration"
 	const topic = toTestTopicResponse({
 		packageSkill,
 		publishedSkill: {
 			folder,
-			install,
+			install: installCommand,
 			ranges: [range],
 			commit: "a".repeat(40),
 			entries: [
@@ -234,13 +226,41 @@ test("render the shared Skill section in the public page with only confirmed adv
 	// Hide an empty publication after the last confirmed entry is retired.
 	const topicWithNoEntries = toTestTopicResponse({
 		packageSkill,
-		publishedSkill: { folder, install, ranges: [], commit: "a".repeat(40), entries: [] },
+		publishedSkill: { folder, install: installCommand, ranges: [], commit: "a".repeat(40), entries: [] },
 	})
-	expect(renderToStaticMarkup(<SkillTopicSection topic={topicWithNoEntries} elements={elements} />)).toBe("")
-	const page = renderToStaticMarkup(<SkillTopicSection topic={topic} elements={elements} />)
-	expect(page).toContain('aria-label="Skill"')
-	expect(page).toContain(">hono<")
-	for (const part of [source, folder, install, "5.0.6", "Throws TypeError", "Use null", "Copy install command"]) {
-		expect(page).toContain(part)
+	expect(renderToStaticMarkup(<SkillTopicSection topic={topicWithNoEntries} />)).toBe("")
+	const skillMarkup = renderToStaticMarkup(<SkillTopicSection topic={topic} />)
+	expect(skillMarkup).toContain('aria-label="Skill"')
+	expect(skillMarkup).toContain(">hono<")
+	expect(skillMarkup).toContain("lucide-cpu-ai")
+	expect(skillMarkup).toMatch(/View on GitHub<svg(?=[^>]*lucide-external-link)(?=[^>]*aria-hidden="true")/)
+	expect(skillMarkup).toMatch(/source<svg(?=[^>]*lucide-external-link)(?=[^>]*aria-hidden="true")/)
+	expect(skillMarkup).toContain(`href="${source}"`)
+	expect(skillMarkup).not.toContain("All versions")
+	expect(skillMarkup).not.toContain("combobox")
+	expect(skillMarkup).toContain(">Copy<")
+	expect(skillMarkup).toContain('aria-label="Copy install command"')
+	expect(skillMarkup).toContain('aria-live="polite"')
+	expect(skillMarkup).toContain(`title="${installCommand}"`)
+	expect(skillMarkup).toContain(`href="${folder}"`)
+	expect(skillMarkup).toContain("<h3")
+	expect(skillMarkup).toContain("<h4")
+	expect(skillMarkup).toContain("<strong")
+	expect(skillMarkup).toContain("<code")
+	expect(skillMarkup).toContain("sentence-link")
+	expect(skillMarkup).not.toContain("accordion-trigger")
+	expect(skillMarkup.indexOf("Copy install command")).toBeLessThan(skillMarkup.indexOf(">hono<"))
+	expect(skillMarkup.indexOf(">hono<")).toBeLessThan(skillMarkup.indexOf("View on GitHub"))
+	expect(skillMarkup.indexOf("View on GitHub")).toBeLessThan(skillMarkup.indexOf("<h4"))
+	for (const part of [
+		source,
+		folder,
+		installCommand,
+		"5.0.6",
+		"Throws TypeError",
+		"Use null",
+		"Copy install command",
+	]) {
+		expect(skillMarkup).toContain(part)
 	}
 })

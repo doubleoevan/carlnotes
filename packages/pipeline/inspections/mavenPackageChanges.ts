@@ -82,7 +82,7 @@ type ReadBuildsOptions = Pick<LoadMavenPackageChangesOptions, "files" | "package
 }
 
 // read the builds of both tools
-async function readJvmDependencies({
+export async function readJvmDependencies({
 	files,
 	packageUsage,
 	mavenCentralReader,

@@ -56,7 +56,7 @@ export const NEW_INSPECTION_COPY = {
 	pickerOverLimit: "Carl reads what fits and lists skipped files.",
 	titleLabel: "Title",
 	tagsLabel: "Tags",
-	estimateLabel: "Estimated",
+	estimateLabel: "Estimate:",
 	startInspectionAction: "Start inspection",
 	startingInspectionAction: "Starting…",
 	previewingInspectionAction: "Reading the repository…",
@@ -405,4 +405,21 @@ export function toInspectionPreviewPayload({
 		inspectionKind,
 		...(modulePaths.length ? { modulePaths } : {}),
 	}
+}
+
+// Round only the displayed bounds. The Budget and confirmation still use the original cents.
+export function inspectionPriceText({
+	estimateCents,
+	estimateLowCents,
+	estimateHighCents,
+}: {
+	estimateCents: number
+	estimateLowCents?: number
+	estimateHighCents?: number
+}) {
+	const dollars = (cents: number) => `$${Math.round(cents / 100).toLocaleString("en-US")}`
+	if (estimateLowCents === undefined || estimateHighCents === undefined || estimateHighCents - estimateLowCents < 500) {
+		return dollars(estimateCents)
+	}
+	return `between ${dollars(estimateLowCents)} and ${dollars(estimateHighCents)}`
 }

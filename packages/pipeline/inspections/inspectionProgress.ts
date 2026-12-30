@@ -234,6 +234,7 @@ export function prepareInspectionProgressCommit({
 				.set({
 					progressRevision: revision,
 					findingEndedAt,
+					skillsUsed: storedSkillUse(checkpoint.pass),
 					outageStartedAt: passMetadata.outagePausedAt ? sql`coalesce(${inspections.outageStartedAt},now())` : null,
 					findingUsage: passMetadata.usage,
 					isPassStoppedAtBudget: passMetadata.ending?.status === "stoppedAtBudget",
@@ -382,4 +383,13 @@ export function remainingPlatformDollars(
 	return inspectionPayer === "customer"
 		? INSPECTION_RECORDING_RESERVATION_CENTS / 100
 		: Math.max(0, reservedCents / 100 - spentDollars)
+}
+
+// Preserve completed pairs of an incomplete report without replacing the last complete baseline.
+function storedSkillUse(pass: InspectionCheckpoint["pass"]) {
+	const review = pass.skillReview
+	if (!review?.used.incomplete || !pass.ending) {
+		return review?.used
+	}
+	return { ...review.used, partialAnswers: review.answers }
 }

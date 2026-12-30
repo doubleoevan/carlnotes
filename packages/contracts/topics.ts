@@ -333,6 +333,17 @@ export const topicResponse = topicDetails.extend({
 
 export type TopicResponse = z.infer<typeof topicResponse>
 
+/** Keep each Inspection kind's display name intact before the lowercase notes label. */
+export function toTopicNotesTitle(
+	topic: Pick<TopicResponse, "inspectionKind" | "packageSkill"> | null | undefined,
+): string {
+	if (topic?.inspectionKind == null) {
+		return topic?.packageSkill ? "Skill notes" : "Tasting notes"
+	}
+	const kindName = topic.inspectionKind === "unknown" ? "Inspection" : INSPECTION_KIND_NAMES[topic.inspectionKind]
+	return `${kindName} notes`
+}
+
 // one later page of a topic's scan history, newest first with a stopped scan left out, and how many scans the history
 // lists
 export const topicScansPage = toCardsListPage("scans", topicScan)

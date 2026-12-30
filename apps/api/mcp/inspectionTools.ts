@@ -24,6 +24,7 @@ import { readInspectionPackageChanges } from "../inspection/inspectionPackageCha
 import { registerCreateInspectionTool } from "./createInspectionTool"
 import { callReadFixPrompt, fencedProof, MISSING_INSPECTION_FINDING_TEXT } from "./fixPromptResults"
 import { registerReadInspectionReportCardTool } from "./inspectionReportCardTool"
+import { fencedMigrationEntries, fencedSkill } from "./inspectionSkillEvidence"
 import { registerReadInspectionUpgradesTool } from "./inspectionUpgradesTool"
 import {
 	BOUND_SERVER_TEXT,
@@ -395,6 +396,17 @@ function toMcpInspectionFinding(
 		inspectionFindingId: id,
 		...inspectionFinding,
 		...fencedProof(inspectionFinding, toFencedText),
+		...(inspectionFinding.skillEntries
+			? { skillEntries: inspectionFinding.skillEntries.map((entry) => fencedSkill(entry, toFencedText)) }
+			: {}),
+		...(inspectionFinding.packageChange?.migrationEntries
+			? {
+					packageChange: {
+						...inspectionFinding.packageChange,
+						migrationEntries: fencedMigrationEntries(inspectionFinding.packageChange.migrationEntries, toFencedText),
+					},
+				}
+			: {}),
 		title: title ? toFencedText(title) : null,
 		filePath: toFencedText(filePath),
 		symbolName: toFencedText(symbolName),

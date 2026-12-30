@@ -202,6 +202,8 @@ export const inspectionPreviewResponse = z.object({
 	inspectableBytes: z.number().int().nonnegative(),
 	omittedFileCount: z.number().int().nonnegative().optional(),
 	estimateCents: z.number().int().positive(),
+	estimateLowCents: z.number().int().nonnegative().optional(),
+	estimateHighCents: z.number().int().nonnegative().optional(),
 	overBudgetCents: z.number().int().positive().optional(),
 	// the model of every kind but Security if the owner chooses none. absent from an api older than the field
 	defaultInspectionModel: z.enum(inspectionModels).optional(),
@@ -275,6 +277,8 @@ const inspectionReadEstimate = z.object({
 	reasons: z.array(z.string()),
 	commitSha: z.string(),
 	estimateCents: z.number().int().positive(),
+	estimateLowCents: z.number().int().nonnegative().optional(),
+	estimateHighCents: z.number().int().nonnegative().optional(),
 	overBudgetCents: z.number().int().positive().optional(),
 	changedBytes: z.number().int().nonnegative(),
 	totalBytes: z.number().int().positive(),

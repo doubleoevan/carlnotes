@@ -4,6 +4,7 @@
 import type { InspectionPayer } from "@carlnotes/contracts/plans"
 import { MINUTE_MS } from "@carlnotes/contracts/time"
 import { loadInspectionPayer } from "@carlnotes/db/inspectionExecution"
+import { inspectionCatalogVersion } from "@carlnotes/db/packageSkills"
 import { readRedisJson, saveRedisJson } from "@carlnotes/db/redis"
 import { readInspectionAliasIdentity } from "@carlnotes/models/inspectionModelAliases"
 import { customerModelIdentity } from "./inspectionReadEvidence"
@@ -48,7 +49,15 @@ export async function toReadQuotesKey(
 	// what a person's quotes depend on, hashed into the key
 	const readIdentity = [userId, ownerFull, commitSha, baseline, modulePathsHash, inspectionPolicyKey(inspectionKind)]
 	const readIdentityHash = new Bun.CryptoHasher("sha256")
-		.update(JSON.stringify([...readIdentity, previewRepository.inspectionModel, inspectionPayer, inspectionModelAlias]))
+		.update(
+			JSON.stringify([
+				...readIdentity,
+				await inspectionCatalogVersion(),
+				previewRepository.inspectionModel,
+				inspectionPayer,
+				inspectionModelAlias,
+			]),
+		)
 		.digest("hex")
 	return `inspection-read-quotes:${topicId}:${readIdentityHash}`
 }

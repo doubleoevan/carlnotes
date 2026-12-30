@@ -17,6 +17,7 @@ import {
 } from "@carlnotes/core/components/TopicScanRecap"
 import { toSafeNoteMarkdown } from "@carlnotes/core/lib/safeNoteMarkdown"
 import { cn } from "@carlnotes/nightshift/classNames"
+import { ExternalLink } from "lucide-react"
 import { astToJSX } from "markdown-to-jsx/react"
 import type * as React from "react"
 import { useLayoutEffect, useRef, useState } from "react"
@@ -32,15 +33,27 @@ const COLLAPSED_MAX_HEIGHT = 132
 // the destinations a note may actually link to: the kept Findings' stored urls, pages the feed already links to
 export type AllowedScanNoteUrls = ReadonlySet<string>
 
-// a finding link in a note
-function FindingLink(props: SafeNoteLinkProps) {
+// Use the same link policy for a recap and a published Skill.
+function NoteLink(props: SafeNoteLinkProps) {
 	return <SafeNoteLink {...props} components={NOTE_LINK_COMPONENTS} />
+}
+
+// Keep each guide's source and icon together inside the checked link.
+function SkillSourceLink(props: SafeNoteLinkProps) {
+	return (
+		<NoteLink {...props}>
+			<span className="inline-flex items-center gap-1">
+				{props.children}
+				<ExternalLink aria-hidden="true" className="size-3 shrink-0" />
+			</span>
+		</NoteLink>
+	)
 }
 
 // web links retain user-content attributes and sentence styling
 const NOTE_LINK_COMPONENTS: SafeNoteLinkComponents = {
-	Link: ({ href, children }) => (
-		<AnchorLink href={href} isUserContent className="sentence-link">
+	Link: ({ href, children, onPress }) => (
+		<AnchorLink href={href} onClick={onPress} isUserContent className="sentence-link">
 			{children}
 		</AnchorLink>
 	),
@@ -53,12 +66,19 @@ function NoteHeading({ children }: { children?: React.ReactNode }) {
 }
 
 // the Markdown subset a note may use
-function toSafeNoteOptions(allowedUrls?: AllowedScanNoteUrls) {
+function toSafeNoteOptions(
+	allowedUrls: ReadonlySet<string> | undefined,
+	variant: "recap" | "article",
+	onOpenLink?: () => void,
+) {
 	return {
 		disableParsingRawHTML: true,
 		overrides: {
 			h1: { component: NoteHeading },
-			h2: { component: NoteHeading },
+			h2:
+				variant === "article"
+					? { component: "h4" as const, props: { className: "mt-4 text-base font-bold" } }
+					: { component: NoteHeading },
 			h3: { component: NoteHeading },
 			h4: { component: NoteHeading },
 			h5: { component: NoteHeading },
@@ -69,17 +89,27 @@ function toSafeNoteOptions(allowedUrls?: AllowedScanNoteUrls) {
 			li: { props: { className: "leading-relaxed" } },
 			strong: { props: { className: "text-foreground font-semibold" } },
 			hr: { props: { className: "border-separator my-2.5" } },
-			a: { component: FindingLink, props: { allowedUrls } },
+			a: { component: variant === "article" ? SkillSourceLink : NoteLink, props: { allowedUrls, onOpenLink } },
 			img: { component: () => null },
 		},
 	}
 }
 
 /**
- * Renders model-written Markdown through the safe subset of elements. Only a url in allowedUrls becomes a link
+ * Render recap and Skill Markdown with links restricted to the supplied sources.
  */
-export function SafeNoteText({ note, allowedUrls }: { note: string; allowedUrls?: AllowedScanNoteUrls }) {
-	return astToJSX(toSafeNoteMarkdown(note, allowedUrls), toSafeNoteOptions(allowedUrls))
+export function SafeNoteText({
+	note,
+	allowedUrls,
+	variant = "recap",
+	onOpenLink,
+}: {
+	note: string
+	allowedUrls?: ReadonlySet<string>
+	variant?: "recap" | "article"
+	onOpenLink?: () => void
+}) {
+	return astToJSX(toSafeNoteMarkdown(note, allowedUrls), toSafeNoteOptions(allowedUrls, variant, onOpenLink))
 }
 
 /**

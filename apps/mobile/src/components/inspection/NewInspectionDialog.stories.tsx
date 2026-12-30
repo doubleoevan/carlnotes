@@ -29,6 +29,7 @@ export const PrivateRepository: Story = {
 	args: { initialState: NEW_INSPECTION_STORY_STATES.privateRepository },
 }
 export const ModulesPicked: Story = { args: { initialState: NEW_INSPECTION_STORY_STATES.modulesPicked } }
+export const EstimateRange: Story = { args: { initialState: NEW_INSPECTION_STORY_STATES.estimateRange } }
 export const Security: Story = {
 	args: { initialState: NEW_INSPECTION_STORY_STATES.security, requests: NEW_INSPECTION_SECURITY_STORY_REQUESTS },
 }

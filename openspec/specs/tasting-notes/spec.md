@@ -7,12 +7,12 @@ TBD - created by archiving change add-napkins. Update Purpose after archive.
 
 ### Requirement: The Tasting Notes section renders on topic pages and individual team pages only
 
-The Tasting Notes section SHALL render on topic pages and on individual team pages, and nowhere else. The section header SHALL read "Tasting Notes" on a topic page and "Team notes" on an individual team page, and the section SHALL be expanded by default on every load. On the topic page the section SHALL sit at the bottom of the right column, below the topic settings.
+The Tasting Notes section SHALL render on topic pages and on individual team pages, and nowhere else. The section header SHALL read "Tasting notes" on an ordinary Topic, "Skill notes" on a Skill, the capitalized kind followed by "notes" on an Inspection, and "Team notes" on a team page. The section SHALL be expanded by default on every load. On the topic page the section SHALL sit at the bottom of the right column, below the topic settings.
 
 #### Scenario: The section appears expanded on a topic page
 
-- **WHEN** a user opens a topic page
-- **THEN** the section renders expanded without any interaction, headed "Tasting Notes"
+- **WHEN** a user opens an ordinary Topic page
+- **THEN** the section renders expanded without any interaction, headed "Tasting notes"
 
 #### Scenario: The section appears expanded on a team page
 
@@ -127,11 +127,11 @@ their comments and read records.
 
 ### Requirement: Note copy follows the product voice
 
-The section header SHALL read "Tasting Notes" on a topic page and "Team notes" on an individual team page; an empty section SHALL invite writing with "Write a note on \<page\>." where \<page\> is the page's name; an empty note SHALL show the placeholder "TODO: a note about \<page\>."; toasts raised by note actions MAY have Carl personality in the body per the Persona and Voice guidance, while the visibility tooltip copy above stays verbatim as specified.
+The heading SHALL read “Tasting notes” on ordinary Topics, “Skill notes” on Skills, the capitalized kind followed by “notes” on Inspections, and “Team notes” on teams. Use the page name in “Write a note on \<page\>.” for an empty section and “TODO: a note about \<page\>.” for an empty note. Note action toasts MAY use Carl’s voice in the body per Persona and Voice. Preserve visibility tooltips verbatim.
 
 #### Scenario: An empty section invites writing
 
-- **WHEN** a user who may create notes opens a page whose Tasting Notes section has no visible notes
+- **WHEN** a user who may create notes opens a page whose notes section has no visible notes
 - **THEN** the section shows a card reading "Write a note on \<page\>." with the page's name substituted, which opens the create flow
 
 #### Scenario: An empty note names its page

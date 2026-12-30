@@ -20,6 +20,8 @@ import { toInspectionSubject, toInspectionSubjectName } from "./inspectionReport
 import { REPOSITORY_ACTIONS_COPY } from "./inspectionRepositoryActions"
 import { TOPIC_POST_LABELS } from "./topicPosts"
 
+export { toTopicNotesTitle } from "@carlnotes/contracts/topics"
+
 export {
 	DEFAULT_FINDING_STATUS_FILTERS,
 	FINDING_STATUS_FILTER_CHOICES,
@@ -88,17 +90,12 @@ export function toTopicBylineLabel(topic: Pick<TopicResponse, "inspectionKind">)
 	return isInspectionTopic(topic) ? "Inspection by" : "Brewed by"
 }
 
-/**
- * Returns a Topic's notes section title: its inspection kind's notes on an inspection Topic, as "Performance Notes",
- * and "Tasting Notes" on any other. A kind this release does not know reads "Inspection Notes".
- */
-export function toTopicNotesTitle(topic: Pick<TopicResponse, "inspectionKind"> | null | undefined): string {
-	if (!isInspectionTopic(topic)) {
-		return "Tasting Notes"
-	}
-	return topic.inspectionKind === "unknown"
-		? "Inspection Notes"
-		: `${INSPECTION_KIND_NAMES[topic.inspectionKind]} Notes`
+// Choose the labels from the Topic assignment even before the first Skill entry is published.
+type TopicLabelSource = Pick<TopicResponse, "inspectionKind" | "packageSkill"> | null | undefined
+
+/** Name the settings section for Topics that show their Scan configuration. */
+export function toTopicSettingsTitle(topic: Pick<TopicResponse, "packageSkill">): string {
+	return topic.packageSkill ? "Configuration" : "Artisanal Blend"
 }
 
 /**
@@ -155,13 +152,10 @@ export function toTopicOwnerLabel(topic: Pick<TopicResponse, "inspectionKind">):
 	return isInspectionTopic(topic) ? "Inspection by" : "Carl's Barista"
 }
 
-/**
- * Returns the title of a Topic's info popup: its inspection kind's inspection on an inspection Topic, as "Performance
- * inspection", and "Topic roast" on any other. A kind this release does not know reads "Inspection".
- */
-export function toTopicInfoTitle(topic: Pick<TopicResponse, "inspectionKind"> | null | undefined): string {
+/** Give the inline card and the info popup the same title. */
+export function toTopicInfoTitle(topic: TopicLabelSource): string {
 	if (!isInspectionTopic(topic)) {
-		return "Topic roast"
+		return topic?.packageSkill ? "Specs" : "Topic roast"
 	}
 	return topic.inspectionKind === "unknown" ? "Inspection" : `${INSPECTION_KIND_NAMES[topic.inspectionKind]} inspection`
 }

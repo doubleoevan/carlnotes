@@ -142,6 +142,9 @@ export function InspectionFindingInfo(props: InspectionFindingInfoProps | Packag
 				)}
 				<Section label={source.label}>
 					<Link label={source.name} href={source.href} />
+					{finding?.skillEntries?.map((entry) => (
+						<Link key={entry.revision} href={entry.source} label={`${entry.skillName} · ${entry.api}`} />
+					))}
 				</Section>
 				{finding && (
 					<Section label={FINDING_INFO_COPY.fix}>

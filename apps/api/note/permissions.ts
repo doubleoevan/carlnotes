@@ -16,7 +16,9 @@ export type NoteRow = typeof notes.$inferSelect
 type PageTeam = Pick<typeof teams.$inferSelect, "id" | "isPublic" | "name">
 
 // the note's page: the topic page or the team page it lives on
-export type NotePage = { kind: "topic"; topic: NamedTopic } | { kind: "team"; team: PageTeam }
+export type NotePage =
+	| { kind: "topic"; topic: NamedTopic & { packageSkill?: typeof topics.$inferSelect.packageSkill } }
+	| { kind: "team"; team: PageTeam }
 
 // what the visibility checks read about one page
 export type PageAccess = {
@@ -196,7 +198,10 @@ async function loadNotePage(note: Pick<NoteRow, "topicId" | "teamId">): Promise<
  * Loads a topic as a note page: the gate fields plus the name.
  */
 export async function loadTopicPage(topicId: string): Promise<NotePage | null> {
-	const [topic] = await db.select(namedTopicColumns).from(topics).where(eq(topics.id, topicId))
+	const [topic] = await db
+		.select({ ...namedTopicColumns, packageSkill: topics.packageSkill })
+		.from(topics)
+		.where(eq(topics.id, topicId))
 	return topic ? { kind: "topic", topic } : null
 }
 

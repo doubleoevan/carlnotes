@@ -1,4 +1,5 @@
 import { INSPECTION_STORY_TOPIC_FIELDS } from "@carlnotes/core/lib/inspectionTopicPageStories"
+import { SKILL_STORY_PAGE } from "@carlnotes/core/lib/skillTopicStories"
 import type { Meta, StoryObj } from "@storybook/react-native"
 import { View } from "react-native"
 import { TopicPageContent } from "./TopicPageContent"
@@ -15,10 +16,11 @@ const meta: Meta<typeof TopicPageContent> = {
 		findings: STORY_TOPIC_PAGE.findings,
 		state: { handlers: STORY_TOPIC_FEED_HANDLERS, pendingChanges: [], isReheating: false },
 		onRefresh: () => undefined,
+		onScanned: async () => undefined,
 	},
 	decorators: [
-		(Story) => (
-			<TopicPageStoryProvider>
+		(Story, { args }) => (
+			<TopicPageStoryProvider topic={args.topic}>
 				<View className="w-full flex-1">
 					<Story />
 				</View>
@@ -29,6 +31,11 @@ const meta: Meta<typeof TopicPageContent> = {
 export default meta
 type Story = StoryObj<typeof meta>
 export const Default: Story = {}
+
+export const SkillPage: Story = {
+	args: { topic: SKILL_STORY_PAGE, findings: SKILL_STORY_PAGE.findings },
+	parameters: { webReference: "Topic/SkillTopicSection/SkillPage at 375px" },
+}
 
 // every section in the page's order: the film cards, the podcast player, the findings, the comment thread, the Topic
 // Posts, then the cards with the podcast episodes list

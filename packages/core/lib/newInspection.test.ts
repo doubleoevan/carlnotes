@@ -158,9 +158,9 @@ describe("refusal lines", () => {
 })
 
 describe("the estimate and the picker", () => {
-	test("the estimate's label reads Estimated at every price", () => {
-		expect(toInspectionEstimateLabel(500)).toBe("Estimated")
-		expect(toInspectionEstimateLabel(501)).toBe("Estimated")
+	test("the estimate uses one label at every price", () => {
+		expect(toInspectionEstimateLabel(500)).toBe("Estimate:")
+		expect(toInspectionEstimateLabel(501)).toBe("Estimate:")
 	})
 
 	test("a module's label is its path, and the root module reads Everything else", () => {
@@ -301,4 +301,33 @@ test("share sheets explain private inspection restrictions on either client", ()
 	expect(toInspectionShareRestriction({ isPrivateRepository: true, isVisibilityLocked: true })).toBe(
 		"This inspection stays private.",
 	)
+})
+
+import { inspectionEstimateRange } from "@carlnotes/contracts/inspectionEstimates"
+import { inspectionPriceText } from "./newInspection"
+
+test("show only measured bounds in dollars on both start choices", () => {
+	const price = (amount: number) =>
+		inspectionPriceText({ estimateCents: amount, ...inspectionEstimateRange("performance", amount) })
+	expect(price(36111)).toBe("between $266 and $467")
+	expect(price(1200)).toBe("$12")
+	expect(inspectionPriceText({ estimateCents: 1200, estimateLowCents: 1000, estimateHighCents: 1499 })).toBe("$12")
+	expect(inspectionPriceText({ estimateCents: 1200, estimateLowCents: 1000, estimateHighCents: 1500 })).toBe(
+		"between $10 and $15",
+	)
+})
+test("wait for three comparable runs before using actual forecast errors", () => {
+	const history = [600, 1500, 1800].map((actualCents) => ({
+		estimatedCents: 1200,
+		actualCents,
+		totalCostDollars: actualCents / 100,
+		inspectableBytes: 4096,
+	}))
+	for (const kind of ["quality", "security", "upgrades"] as const) {
+		expect(inspectionEstimateRange(kind, 1200, history.slice(0, 2))).toEqual({})
+	}
+	expect(inspectionEstimateRange("performance", 2400, history)).toEqual({
+		estimateLowCents: 1200,
+		estimateHighCents: 3600,
+	})
 })

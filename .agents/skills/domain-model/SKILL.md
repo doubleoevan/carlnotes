@@ -175,6 +175,9 @@ A **Skill Topic** is a public Scan Topic following one package in one registry. 
 `PackageSkill` identifies that package by its registry and canonical name. A `SkillEntry` gives versioned advice, a `SkillEntryRevision`
 preserves one immutable proposal, and a `SkillCheck` tests the claim in the public skills repository.
 Keep the source-supported range separate from the newest version checked. The default branch determines publication.
+An **entry review** checks a file against the Skill entries for its direct dependencies after the ordinary Inspection.
+A **migration entry** describes a change between the installed release and a verified Tech Stack target.
+**Skills used** lists the packages, installed versions and public Skill Topics consulted for the report.
 An admin sets Language and Package in the manual Topic editor and retires an entry in the admin console.
 
 ## AI Agent and Personal sources summary names

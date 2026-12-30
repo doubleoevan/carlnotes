@@ -7,11 +7,6 @@ import {
 	NumberedTopicFindingList as SharedTopicFindingList,
 } from "@carlnotes/core/components/NumberedTopicFindingList"
 import {
-	SafeNoteLink,
-	type SafeNoteLinkComponents,
-	type SafeNoteLinkProps,
-} from "@carlnotes/core/components/SafeNoteLink"
-import {
 	TopicScanFailure as SharedTopicScanFailure,
 	type TopicScanFailureComponents,
 } from "@carlnotes/core/components/TopicScanFailure"
@@ -19,19 +14,21 @@ import {
 	TopicScanRecap as SharedTopicScanRecap,
 	type TopicScanRecapComponents,
 } from "@carlnotes/core/components/TopicScanRecap"
-import { toSafeNoteMarkdown } from "@carlnotes/core/lib/safeNoteMarkdown"
+import { isAllowedNoteUrl, toSafeNoteMarkdown } from "@carlnotes/core/lib/safeNoteMarkdown"
 import type { PurchaseOffers } from "@carlnotes/core/lib/storefrontPurchaseRules"
 import { type ScanRecapFields, toNotesMarkdown } from "@carlnotes/core/lib/topicScanRecap"
 import { usePurchaseOffers } from "@carlnotes/core/stores/purchaseOffersStore"
 import { fontFamilies } from "@carlnotes/nightshift/typography"
+import { ExternalLink } from "lucide-react-native"
 import { astToNative } from "markdown-to-jsx/native"
-import { View } from "react-native"
+import { Text as NativeText, type TextProps, View } from "react-native"
 import { useCSSVariable } from "uniwind"
 import { SpeechPlaybackButton } from "@/components/chat/SpeechPlaybackButton"
-import { AnchorLink } from "@/components/common/AnchorLink"
+import { AnchorLink, openExternalLink } from "@/components/common/AnchorLink"
 import { ScrollBox } from "@/components/common/ScrollBox"
 import { type SourceRemoval, SourceResultsChart } from "@/components/common/SourceResultsChart"
 import { Button } from "@/components/primitives/button"
+import { Icon } from "@/components/primitives/icon"
 import { Text } from "@/components/primitives/text"
 import { toTypeRoleStyle } from "@/typeRoleStyles"
 
@@ -92,13 +89,35 @@ const SCAN_RECAP_COMPONENTS: TopicScanRecapComponents = {
 	),
 }
 
+// Preserve the renderer's native link styling and checked press handler.
+function SkillSourceLink({ children, ...props }: TextProps) {
+	return (
+		<NativeText {...props}>
+			{children}
+			{"\u00a0"}
+			<Icon as={ExternalLink} className="size-3 text-link" accessible={false} />
+		</NativeText>
+	)
+}
+
 /**
- * Renders the web's safe Markdown subset in native text, with links restricted to stored Findings.
+ * Render safe Markdown with links to stored Findings and published Skill sources.
  */
-export function SafeNoteText({ note, allowedUrls }: { note: string; allowedUrls?: ReadonlySet<string> }) {
+export function SafeNoteText({
+	note,
+	allowedUrls,
+	variant = "recap",
+	onOpenLink,
+}: {
+	note: string
+	allowedUrls?: ReadonlySet<string>
+	variant?: "recap" | "article"
+	onOpenLink?: () => void
+}) {
 	// use Nightshift's active colors and display headings for model-written notes
 	const foreground = useCSSVariable("--color-foreground")
 	const separator = useCSSVariable("--color-separator")
+	const linkColor = useCSSVariable("--color-link")
 	const textStyle = {
 		...toTypeRoleStyle("body"),
 		color: typeof foreground === "string" ? foreground : undefined,
@@ -116,33 +135,41 @@ export function SafeNoteText({ note, allowedUrls }: { note: string; allowedUrls?
 		forceBlock: true,
 		styles: {
 			text: textStyle,
-			paragraph: { marginVertical: 6 },
+			paragraph: variant === "article" ? { ...textStyle, marginTop: 6, marginBottom: 6 } : { marginVertical: 6 },
+			link: { color: typeof linkColor === "string" ? linkColor : undefined, textDecorationLine: "underline" },
+			// Match the web guide's code size, marker inset and space between list items.
+			...(variant === "article" && {
+				codeInline: { fontSize: textStyle.fontSize },
+				listUnordered: { marginBottom: 0, gap: 4 },
+				listItemBullet: { minWidth: 16 },
+			}),
 			strong: { fontWeight: "600" },
 			heading1: headingStyle,
-			heading2: headingStyle,
+			heading2:
+				variant === "article"
+					? { ...textStyle, ...toTypeRoleStyle("bodyLarge"), fontWeight: "700", marginTop: 16, marginBottom: 0 }
+					: headingStyle,
 			heading3: headingStyle,
 			heading4: headingStyle,
 			heading5: headingStyle,
 			heading6: headingStyle,
 			thematicBreak: { borderColor: typeof separator === "string" ? separator : undefined, marginVertical: 10 },
 		},
-		overrides: { a: { component: FindingLink, props: { allowedUrls } }, img: { component: () => null } },
+		// The native renderer passes the URL to onLinkPress. Its anchor component receives no href.
+		onLinkPress: (href) => {
+			if (isAllowedNoteUrl(href, allowedUrls)) {
+				onOpenLink?.()
+				void openExternalLink(href)
+			}
+		},
+		overrides: {
+			a: {
+				...(variant === "article" && { component: SkillSourceLink }),
+				props: { accessibilityRole: "link" },
+			},
+			img: { component: () => null },
+		},
 	})
-}
-
-// keep unsupported destinations visible as text and route allowed links through the app's link component
-function FindingLink(props: SafeNoteLinkProps) {
-	return <SafeNoteLink {...props} components={NOTE_LINK_COMPONENTS} />
-}
-
-// native links stay inline within Markdown paragraphs
-const NOTE_LINK_COMPONENTS: SafeNoteLinkComponents = {
-	Link: ({ href, children }) => (
-		<AnchorLink href={href} accessibilityLabel={`Open ${href}`} asChild>
-			<Text className="text-sm text-link underline">{children}</Text>
-		</AnchorLink>
-	),
-	Text: ({ children }) => <Text className="text-sm">{children}</Text>,
 }
 
 /**

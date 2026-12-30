@@ -9,7 +9,7 @@ import { fontFamilies } from "@carlnotes/nightshift/typography"
 import { onlineManager, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useRouter } from "expo-router"
 import { Plus } from "lucide-react-native"
-import { type ComponentRef, useEffect, useRef, useState, useSyncExternalStore } from "react"
+import { type ComponentRef, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { View } from "react-native"
 import { CoffeeLoading } from "@/components/branding/CoffeeLoading"
 import { AnchorLink } from "@/components/common/AnchorLink"
@@ -24,6 +24,7 @@ import { openSessionScreen } from "@/sessionReturnPath"
 import { CreateNote } from "./CreateNote"
 import { NotesList } from "./NotesList"
 import { PageNoteBadge } from "./NoteUnreadBadge"
+import { NoteSectionTitleContext } from "./noteSectionTitle"
 
 // the topic or the team whose notes the section lists, and where the count of the listed notes goes as it stands,
 // for the screen's details line. the count is null until the notes load
@@ -43,6 +44,7 @@ function toNotesSectionTitle(props: NotesSectionProps): string {
  * Lists Topic notes and recoverable drafts, opening the shared native reading and editing flow.
  */
 export function NotesSection(props: NotesSectionProps) {
+	const sectionTitle = toNotesSectionTitle(props)
 	const page = "topic" in props ? { pageType: "topic" as const, pageId: props.topic.id } : props
 	const path = `/${page.pageType === "topic" ? "topics" : "teams"}/${page.pageId}`
 	// open the same action from the header button and the empty invitation. a visitor is sent to sign-up with the
@@ -102,11 +104,11 @@ export function NotesSection(props: NotesSectionProps) {
 	// a visitor sees the button too, as the web does, and it prompts for an account
 	const canCreate = ((query.data?.creatableVisibilities.length ?? 0) > 0 && isOnline) || !session
 	return (
-		<>
+		<NoteSectionTitleContext.Provider value={sectionTitle}>
 			{/* a team's notes are its own, and a topic's are its tasting or inspection notes. both count at the far right of
 			    their title */}
 			<CollapsibleSection
-				title={toNotesSectionTitle(props)}
+				title={sectionTitle}
 				countLabel={toSectionCountLabel(noteCount, "note")}
 				hasClosedDivider={"topic" in props && props.topic.relatedTopics.length > 0}
 				titleAside={
@@ -176,7 +178,7 @@ export function NotesSection(props: NotesSectionProps) {
 					/>
 				</Sheet>
 			) : null}
-		</>
+		</NoteSectionTitleContext.Provider>
 	)
 }
 
@@ -202,6 +204,7 @@ function NotesSectionBody({
 	onRetry: () => void
 	onAdd: () => void
 }) {
+	const sectionTitle = useContext(NoteSectionTitleContext)
 	if (data) {
 		return (
 			<NotesList
@@ -216,9 +219,9 @@ function NotesSectionBody({
 	}
 	return (
 		<TableCard className="p-4">
-			{isPending && <CoffeeLoading label="Loading your Tasting Notes" />}
+			{isPending && <CoffeeLoading label={`Loading your ${sectionTitle}`} />}
 			{isError && (
-				<Button variant="link" accessibilityLabel="Retry Tasting Notes" onPress={onRetry}>
+				<Button variant="link" accessibilityLabel={`Retry ${sectionTitle}`} onPress={onRetry}>
 					<Text>Try again</Text>
 				</Button>
 			)}

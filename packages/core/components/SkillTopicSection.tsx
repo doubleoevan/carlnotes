@@ -1,72 +1,85 @@
 import type { TopicResponse } from "@carlnotes/contracts/topics"
-import type { ComponentType, ReactNode } from "react"
+import { type ComponentType, type ReactNode, useMemo } from "react"
 import { useCopyFeedback } from "../hooks/useCopyFeedback"
+import { toSkillGuide } from "../lib/skillGuide"
 import { visitAction } from "../lib/visitActions"
+import type { ReadingCardProps } from "./ReadingCard"
 
+export type SkillTopicSectionProps = { topic: Pick<TopicResponse, "packageSkill" | "publishedSkill"> }
 export type SkillTopicElements = {
-	Section: ComponentType<{ title: string; value: string; children: ReactNode }>
-	Group: ComponentType<{ className: string; children: ReactNode }>
-	Text: ComponentType<{ children: string }>
-	Link: ComponentType<{ label?: string; href: string; children: string; onPress: () => void }>
-	Copy: ComponentType<{ onPress: () => void; children: string }>
-	copy: (text: string) => Promise<boolean>
+	Section: ComponentType<{ title: string; action: ReactNode; children: ReactNode }>
+	Card: ComponentType<ReadingCardProps>
+	PackageHeading: ComponentType<{ packageName: string; href: string; onPress: () => void; children: string }>
+	CopyButton: ComponentType<{ installCommand: string; label: string; shortLabel: string; onPress: () => void }>
+	Markdown: ComponentType<ReturnType<typeof toSkillGuide> & { onOpenLink: () => void }>
+	copyToClipboard: (text: string) => Promise<boolean>
 }
 
 /**
- * Keep the install command and evidence together across both apps.
+ * Keep the install command beside the Skill title and the public folder beside the package.
  */
 export function SkillTopicSection({
 	topic,
-	elements: { Section, Group, Text, Link, Copy, copy },
-}: {
-	topic: TopicResponse
-	elements: SkillTopicElements
-}) {
-	const { copiedLabel, markCopied } = useCopyFeedback()
-	const skill = topic.publishedSkill
-	if (!topic.packageSkill || !skill?.entries.length) {
+	elements: { Section, Card, PackageHeading, CopyButton, Markdown, copyToClipboard },
+}: SkillTopicSectionProps & { elements: SkillTopicElements }) {
+	const { packageSkill, publishedSkill } = topic
+	const skillGuide = useMemo(
+		() => (publishedSkill?.entries.length ? toSkillGuide(publishedSkill) : null),
+		[publishedSkill],
+	)
+	if (!packageSkill || !publishedSkill || !skillGuide) {
 		return null
 	}
+
+	const packageName =
+		packageSkill.registry === "npm" ? packageSkill.name : `${packageSkill.registry}:${packageSkill.name}`
+
 	return (
-		<Section value="skill" title="Skill">
-			<Group className="flex flex-col gap-3">
-				<Text>
-					{topic.packageSkill.registry === "npm"
-						? topic.packageSkill.name
-						: `${topic.packageSkill.registry}:${topic.packageSkill.name}`}
-				</Text>
-				<Link href={skill.folder} onPress={() => visitAction("visit_skill_action", { action: "folder" })}>
-					View skill on GitHub
-				</Link>
-				<Text>{skill.install}</Text>
-				<Copy
-					onPress={() =>
-						void copy(skill.install).then((ok) => {
-							if (ok) {
-								visitAction("visit_skill_action", { action: "copy" })
-								markCopied("Copied")
-							}
-						})
-					}
+		<Section
+			title="Skill"
+			action={
+				<CopyInstallCommand
+					key={publishedSkill.install}
+					installCommand={publishedSkill.install}
+					CopyButton={CopyButton}
+					copyToClipboard={copyToClipboard}
+				/>
+			}
+		>
+			<Card key={publishedSkill.folder}>
+				<PackageHeading
+					packageName={packageName}
+					href={publishedSkill.folder}
+					onPress={() => visitAction("visit_skill_action", { action: "folder" })}
 				>
-					{copiedLabel ?? "Copy install command"}
-				</Copy>
-				{skill.entries.map((entry) => (
-					<Group key={entry.id} className="flex flex-col gap-1">
-						<Text>{`${entry.range} · Checked through ${entry.checkedThrough}`}</Text>
-						<Text>{entry.lookFor}</Text>
-						<Text>{entry.why}</Text>
-						<Text>{entry.fix}</Text>
-						<Link
-							label={`Source for ${entry.api}`}
-							href={entry.source}
-							onPress={() => visitAction("visit_skill_action", { action: "source" })}
-						>
-							Source
-						</Link>
-					</Group>
-				))}
-			</Group>
+					View on GitHub
+				</PackageHeading>
+				<Markdown {...skillGuide} onOpenLink={() => visitAction("visit_skill_action", { action: "source" })} />
+			</Card>
 		</Section>
+	)
+}
+
+// Keep clipboard feedback local so a button press never reparses a long guide.
+function CopyInstallCommand({
+	installCommand,
+	CopyButton,
+	copyToClipboard,
+}: Pick<SkillTopicElements, "CopyButton" | "copyToClipboard"> & { installCommand: string }) {
+	const { copiedLabel, markCopied } = useCopyFeedback()
+	const shortLabel = copiedLabel ?? "Copy"
+	async function handleCopy() {
+		if (await copyToClipboard(installCommand)) {
+			markCopied("Copied")
+			visitAction("visit_skill_action", { action: "copy" })
+		}
+	}
+	return (
+		<CopyButton
+			installCommand={installCommand}
+			label={`${shortLabel} install command`}
+			shortLabel={shortLabel}
+			onPress={handleCopy}
+		/>
 	)
 }

@@ -19,6 +19,7 @@ import { cn } from "@carlnotes/nightshift/classNames"
 import { ArrowDown, ArrowUp } from "lucide-react-native"
 import { type ComponentRef, type RefObject, useMemo, useRef, useState } from "react"
 import { Pressable, View } from "react-native"
+import { AnchorLink } from "@/components/common/AnchorLink"
 import { Button, toTouchTargetHitSlop } from "@/components/primitives/button"
 import { Icon } from "@/components/primitives/icon"
 import { Text } from "@/components/primitives/text"
@@ -156,6 +157,11 @@ const INSPECTION_REPORT_CARD_ELEMENTS: InspectionReportCardElements = {
 			</View>
 			{action}
 		</View>
+	),
+	SkillLink: ({ href, children, onOpen }) => (
+		<AnchorLink href={href} accessibilityLabel={children} onPress={onOpen}>
+			<Text className="shrink text-sm text-link">{children}</Text>
+		</AnchorLink>
 	),
 	Link: ({ label, children, onOpen }) => (
 		<Pressable

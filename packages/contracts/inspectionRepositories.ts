@@ -65,6 +65,8 @@ const inspectionRepositoryModulesRefusalDisplay = displayEnum(inspectionReposito
 // one of a Topic's latest succeeded Inspections: its total cost in dollars, with its podcast episode and topic video,
 // and the measured size it read
 const succeededInspectionCost = z.object({
+	estimatedCents: z.number().positive().nullish(),
+	actualCents: z.number().nonnegative().optional(),
 	finderDollars: z.number().nonnegative().optional(),
 	subjectBytes: z.record(z.string(), z.number().nonnegative()).optional(),
 	subjectDollars: z.record(z.string(), z.number().nonnegative()).optional(),
