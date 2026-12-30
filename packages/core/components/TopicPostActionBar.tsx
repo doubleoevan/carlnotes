@@ -1,7 +1,8 @@
 // a Topic Post page's top row: the button its Topic's page leads with on the left, and on the right its author's
 // status with Publish, or Share on a published Topic Post
 import { authClient } from "@carlnotes/client/authClient"
-import { fetchTopicPage, type TopicPageResult } from "@carlnotes/client/topicClient"
+import { fetchTopicPage } from "@carlnotes/client/topicClient"
+import type { TopicPageResult } from "@carlnotes/client/topicPageResult"
 import { publishTopicPost } from "@carlnotes/client/topicPostClient"
 import {
 	isLinkTopicPost,

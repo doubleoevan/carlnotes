@@ -1,11 +1,6 @@
 import { fetchTopicPageRead } from "@carlnotes/client/pageReadClient"
-import {
-	type FetchTopicPageOptions,
-	fetchRelatedTopics,
-	fetchTopicPage,
-	type TopicGate,
-	type TopicPageResult,
-} from "@carlnotes/client/topicClient"
+import { type FetchTopicPageOptions, fetchRelatedTopics, fetchTopicPage } from "@carlnotes/client/topicClient"
+import type { TopicGate, TopicPageResult } from "@carlnotes/client/topicPageResult"
 import { isTopicSlugStale, toTopicPath } from "@carlnotes/contracts/seo"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { toTopicPageResult } from "@carlnotes/core/lib/pageReads"

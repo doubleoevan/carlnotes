@@ -1,13 +1,13 @@
 import { showClientError } from "@carlnotes/client/apiClient"
 import { WRITE_FAILED_TEXT } from "@carlnotes/client/clientWrite"
 import type { PodcastEpisodePageResult } from "@carlnotes/client/podcastEpisodeClient"
-import type { TopicPageResult } from "@carlnotes/client/topicClient"
 import {
 	sendTopicFindingBookmark,
 	sendTopicFindingConsumed,
 	sendTopicFindingOpened,
 	sendTopicFindingRating,
 } from "@carlnotes/client/topicFindingClient"
+import type { TopicPageResult } from "@carlnotes/client/topicPageResult"
 import type { SearchResultsPage } from "@carlnotes/contracts/search"
 import type { ReactionSummary } from "@carlnotes/contracts/social"
 import type { TopicFeedResponse } from "@carlnotes/contracts/topics"

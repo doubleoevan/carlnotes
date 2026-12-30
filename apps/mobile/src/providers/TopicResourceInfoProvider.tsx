@@ -1,4 +1,4 @@
-import type { TopicPageResult } from "@carlnotes/client/topicClient"
+import type { TopicPageResult } from "@carlnotes/client/topicPageResult"
 import { useTopicFindingActions } from "@carlnotes/core/hooks/useTopicFindingActions"
 import {
 	applyFindingChange,

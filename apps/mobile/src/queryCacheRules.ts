@@ -1,4 +1,4 @@
-import type { TopicPageResult } from "@carlnotes/client/topicClient"
+import type { TopicPageResult } from "@carlnotes/client/topicPageResult"
 import type { Query } from "@tanstack/react-query"
 
 type ShouldPersistQueryOptions = {

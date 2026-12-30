@@ -1,5 +1,6 @@
 import { authClient } from "@carlnotes/client/authClient"
-import { sendTopicHomeOrder, sendTopicSubscription, type TopicGate } from "@carlnotes/client/topicClient"
+import { sendTopicHomeOrder, sendTopicSubscription } from "@carlnotes/client/topicClient"
+import type { TopicGate } from "@carlnotes/client/topicPageResult"
 import { isAdminRole } from "@carlnotes/contracts/enums"
 import { InspectionRecovery } from "@carlnotes/core/components/InspectionRecovery"
 import { InspectionRepositoryLine } from "@carlnotes/core/components/InspectionRepositoryLine"

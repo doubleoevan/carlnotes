@@ -1,4 +1,4 @@
-import type { TopicPageResult } from "@carlnotes/client/topicClient"
+import type { TopicPageResult } from "@carlnotes/client/topicPageResult"
 import { STATUS_FIRST_POLL_MS, type TopicScanStatusRead } from "@carlnotes/contracts/statusReads"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 

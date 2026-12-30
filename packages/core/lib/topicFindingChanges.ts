@@ -1,4 +1,4 @@
-import type { TopicPageResult } from "@carlnotes/client/topicClient"
+import type { TopicPageResult } from "@carlnotes/client/topicPageResult"
 import type { TopicFinding } from "@carlnotes/contracts/findings"
 import type { PodcastEpisodePageResponse } from "@carlnotes/contracts/podcastEpisodePage"
 import type { SearchResultsPage } from "@carlnotes/contracts/search"

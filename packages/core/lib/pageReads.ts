@@ -1,6 +1,6 @@
 // what a screen shows from a page read: the page, the gate in front of its topic, or no such page at all
 import type { PodcastEpisodePageResult } from "@carlnotes/client/podcastEpisodeClient"
-import type { TopicGate, TopicPageResult } from "@carlnotes/client/topicClient"
+import type { TopicGate, TopicPageResult } from "@carlnotes/client/topicPageResult"
 import type { PodcastEpisodePageRead, TopicPageRead } from "@carlnotes/contracts/pageReads"
 import type { TopicGateResponse } from "@carlnotes/contracts/topics"
 import type { PodcastEpisodeCounts, TopicCounts } from "@carlnotes/contracts/viewerCounts"

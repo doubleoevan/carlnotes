@@ -1,6 +1,7 @@
 import { authClient } from "@carlnotes/client/authClient"
 import { fetchTopicPageRead } from "@carlnotes/client/pageReadClient"
-import { type FetchTopicPageOptions, fetchTopicPage, type TopicPageResult } from "@carlnotes/client/topicClient"
+import { type FetchTopicPageOptions, fetchTopicPage } from "@carlnotes/client/topicClient"
+import type { TopicPageResult } from "@carlnotes/client/topicPageResult"
 import { InspectionRecovery } from "@carlnotes/core/components/InspectionRecovery"
 import { useNow } from "@carlnotes/core/hooks/useNow"
 import { toTopicPostsPageOptions } from "@carlnotes/core/lib/cardSections"

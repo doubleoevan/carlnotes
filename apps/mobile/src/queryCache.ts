@@ -1,5 +1,5 @@
 import { ApiResponseError } from "@carlnotes/client/apiClient"
-import type { TopicPageResult } from "@carlnotes/client/topicClient"
+import type { TopicPageResult } from "@carlnotes/client/topicPageResult"
 import type { SearchResultsPage } from "@carlnotes/contracts/search"
 import type { TopicFeedResponse } from "@carlnotes/contracts/topics"
 import { createAsyncStoragePersister } from "@tanstack/query-async-storage-persister"

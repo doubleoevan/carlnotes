@@ -1,5 +1,6 @@
 import { authClient } from "@carlnotes/client/authClient"
-import { fetchTopicPage, type TopicPageResult } from "@carlnotes/client/topicClient"
+import { fetchTopicPage } from "@carlnotes/client/topicClient"
+import type { TopicPageResult } from "@carlnotes/client/topicPageResult"
 import type { TopicDetails, TopicResponse } from "@carlnotes/contracts/topics"
 import { useQuery } from "@tanstack/react-query"
 import { isInspectionTopic } from "../lib/inspectionTopicPage"

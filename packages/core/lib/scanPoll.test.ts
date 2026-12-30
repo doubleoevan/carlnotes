@@ -1,7 +1,7 @@
 // a poll reload keeps what the page shows and the poll leaves out, each reader polls at its own rates, and the scan
 // status reload reads the page only if the status changed
 import { expect, test } from "bun:test"
-import type { TopicPageResult } from "@carlnotes/client/topicClient"
+import type { TopicPageResult } from "@carlnotes/client/topicPageResult"
 import type { TopicScanStatusRead } from "@carlnotes/contracts/statusReads"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import {
