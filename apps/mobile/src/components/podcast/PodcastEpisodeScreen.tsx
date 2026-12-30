@@ -8,7 +8,7 @@ import { useTopicEditorPage } from "@carlnotes/core/hooks/useEditorPage"
 import { usePolledCounts } from "@carlnotes/core/hooks/usePolledCounts"
 import { useTopicFindingActions } from "@carlnotes/core/hooks/useTopicFindingActions"
 import { useTopicVideoRenderingPoll } from "@carlnotes/core/hooks/useTopicVideoRenderingPoll"
-import { isInspectionTopic, toTopicEditFormCalls } from "@carlnotes/core/lib/inspectionTopicPage"
+import { opensTopicEditFormDirectly, toTopicEditAction } from "@carlnotes/core/lib/inspectionTopicPage"
 import { toPodcastEpisodeTitleLabel, toSectionCountLabel } from "@carlnotes/core/lib/labels"
 import { toPodcastEpisodePageResult, toSavedPodcastEpisodeCounts } from "@carlnotes/core/lib/pageReads"
 import {
@@ -295,7 +295,7 @@ function EpisodeContent({
 
 /**
  * The podcast episode screen's sheets, one at a time, as the web page's dialogs: the feed, share, Add topic to team,
- * Edit topic, Edit inspection, Edit podcast, the image sheets, Featured items, and Remove episode.
+ * Topic and episode editing, the image sheets, Featured items, and Remove episode.
  */
 function PodcastEpisodeDialogs({
 	page,
@@ -371,9 +371,7 @@ type ToPodcastEpisodeActionOptionsOptions = {
 	onOpenDialog: (podcastEpisodeDialog: PodcastEpisodeDialog) => void
 }
 
-// the action menu's options in the web's order: Add topic to team, Share topic, Edit topic, or Edit inspection on an
-// inspection Topic, Edit film, and Edit podcast for a user who may edit the podcast episode, Featured films right above Featured podcasts for a public topic's
-// owner, and Remove episode for a user who may remove it
+// Keep the Topic edit action ahead of media editing, ranking and removal, as on web.
 function toPodcastEpisodeActionOptions({
 	page,
 	isSignedIn,
@@ -382,13 +380,12 @@ function toPodcastEpisodeActionOptions({
 	return [
 		...(isAddTopicToTeamShown(page.topic, isSignedIn) ? [toAddTopicToTeamOption(() => onOpenDialog("team"))] : []),
 		toShareTopicOption(() => onOpenDialog("share")),
-		// the podcast episode's edit permission is its topic's, so its editor edits the topic here too: an inspection
-		// Topic's form at once, and any other topic's editor choice first
+		// Open the Skill or Inspection form directly for an editor of the episode's Topic.
 		...toEditOptions({
-			...toTopicEditFormCalls(
+			editTopic: toTopicEditAction(
 				page.topic,
 				page.canEditPodcastEpisode
-					? () => onOpenDialog(isInspectionTopic(page.topic) ? "edit-topic" : "edit-topic-choice")
+					? () => onOpenDialog(opensTopicEditFormDirectly(page.topic) ? "edit-topic" : "edit-topic-choice")
 					: null,
 			),
 			onEditTopicVideo: isTopicVideoEditShown(page) ? () => onOpenDialog("edit-film") : null,

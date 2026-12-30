@@ -3,7 +3,7 @@ import type { TopicDraftTeam } from "@carlnotes/contracts/topicPayloads"
 import { TopicEditorChoice, type TopicEditorChoiceElements } from "@carlnotes/core/components/TopicEditorChoice"
 import { useEditableTopic } from "@carlnotes/core/hooks/useEditorPage"
 import { useNewTopicChoice } from "@carlnotes/core/hooks/useNewTopicChoice"
-import { isInspectionTopic } from "@carlnotes/core/lib/inspectionTopicPage"
+import { opensTopicEditFormDirectly } from "@carlnotes/core/lib/inspectionTopicPage"
 import { REQUEST_FAILED_TEXT } from "@carlnotes/core/lib/sessionCopy"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { NOTE_TEXT_CLASS } from "@carlnotes/nightshift/noteText"
@@ -100,7 +100,7 @@ export function NewTopicDialog({
 }
 
 /**
- * Edit inspection opens the form directly. Other topics also offer editing through chat.
+ * Open Skills and Inspections directly. Ordinary Topics also offer editing through chat.
  */
 export function EditTopicDialog({
 	topic,
@@ -111,7 +111,7 @@ export function EditTopicDialog({
 	Pick<ComponentProps<typeof EditTopicModal>, "onTopicImageChanged">) {
 	const [isFormChosen, setIsFormChosen] = useState(false)
 	// Wait for the full list before editing to avoid revoking unseen invites.
-	const isEditing = isFormChosen || isInspectionTopic(topic)
+	const isEditing = isFormChosen || opensTopicEditFormDirectly(topic)
 	const editableTopic = useEditableTopic(topic, isEditing, () => {
 		showClientError(REQUEST_FAILED_TEXT)
 		onClose()

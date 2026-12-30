@@ -909,7 +909,9 @@ Never send notes, paths, reader replies, search terms or rejection evidence in a
 
 ## Skill verification
 
-Check the CpuAi icon in the Skill menu and filters on both clients. Compact thumbnails keep the accessible name and show only the icon. Large images and videos display the icon before Skill. Confirm the existing image links and video controls report the same actions once. The pill is decorative and emits no event.
+Compare each installed Skill against the checked folder, including linked details, Topic ID, entry ranges and guide links. An edit to the index or a detail page must fail the required check. Confirm that presentation changes reuse the current guide receipts and that the public Topic only shows entries confirmed on main. The existing publisher monitor and Topic page views cover the path without recording example text.
+
+Check the CpuAi icon in the Skill menu and filters on both clients. Topic rows and page headers keep the accessible name and show only the icon. Brews News, search and calendar thumbnails stay clear. An unpublished package has no Skill section and emits no install or source action. Check that Edit skill opens the existing form from Topic and episode menus without a chat event. Large images and videos display the icon before Skill. Confirm the existing image links and video controls report the same actions once. The pill is decorative and emits no event.
 
 Exercise web and mobile as an admin and as a reader. Check the ordinary Inspection action, Skill choice, Package validation, retry, conversion, clear and Filters. Check copy success separately from opening the source or folder. Save refusals count the HTTP status. Retirement checks the reviewed revision.
 

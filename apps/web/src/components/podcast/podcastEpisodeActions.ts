@@ -1,6 +1,6 @@
 // the options a podcast episode page gives the search bar's actions menu
 import type { PodcastEpisodePageResponse } from "@carlnotes/contracts/podcastEpisodePage"
-import { isInspectionTopic, toTopicEditFormCalls } from "@carlnotes/core/lib/inspectionTopicPage"
+import { opensTopicEditFormDirectly, toTopicEditAction } from "@carlnotes/core/lib/inspectionTopicPage"
 import { isTopicVideoEditShown } from "@carlnotes/core/lib/podcastEpisodeEditor"
 import {
 	isPodcastEpisodeHomeOrderShown,
@@ -24,7 +24,7 @@ type UseRegisterPodcastEpisodePageActionsOptions = {
 }
 
 /**
- * Registers the actions menu of a podcast episode's topic, with Edit topic, Edit inspection on an inspection Topic,
+ * Registers the actions menu of a podcast episode's topic, with the Topic's edit option,
  * Edit film, and Edit podcast in the topic page's order, the home and profile featured items, and Remove episode last.
  */
 export function useRegisterPodcastEpisodePageActions({
@@ -42,13 +42,13 @@ export function useRegisterPodcastEpisodePageActions({
 							? [toAddTopicToTeamOption(() => onOpenDialog("add-topic-to-team"))]
 							: []),
 						toShareTopicOption(() => onOpenDialog("share")),
-						// the podcast episode's edit permission is its topic's, so its editor edits the topic here too: an
-						// inspection Topic's form at once, and any other topic's editor choice first
+						// Open the Skill or Inspection form directly for an editor of the episode's Topic.
 						...toEditOptions({
-							...toTopicEditFormCalls(
+							editTopic: toTopicEditAction(
 								podcastEpisodeTopic,
 								podcastEpisodePage.canEditPodcastEpisode
-									? () => onOpenDialog(isInspectionTopic(podcastEpisodeTopic) ? "edit-topic" : "edit-topic-choice")
+									? () =>
+											onOpenDialog(opensTopicEditFormDirectly(podcastEpisodeTopic) ? "edit-topic" : "edit-topic-choice")
 									: null,
 							),
 							onEditTopicVideo: isTopicVideoEditShown(podcastEpisodePage) ? () => onOpenDialog("edit-film") : null,

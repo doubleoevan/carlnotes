@@ -420,12 +420,8 @@ The topic update SHALL write a Prompt Version with origin `editor` when the save
 - **THEN** one Prompt Version holds its first prompt
 
 ### Requirement: Editing starts with a choice between the form and Carl
-The Edit topic option in a Topic page's actions menu SHALL open a dialog with two choices, editing the Topic in the form
-or editing it with Carl, and the second SHALL open the panel on the user's private chat about the Topic, unless the
-Topic is an inspection Topic. The option SHALL stay limited to a user who may edit the Topic.
 
-An inspection Topic has no private chat panel, so its Edit topic option SHALL open the edit form with no choice between
-the form and Carl.
+The actions menu on a Topic or podcast episode SHALL offer editing only to a reader who can edit the Topic. Ordinary Topics SHALL offer the editor a choice between the form and Carl in the reader’s private chat. Edit inspection and Edit skill SHALL open the corresponding form directly on both platforms.
 
 #### Scenario: An editor chooses Carl
 - **WHEN** the owner picks Edit topic and then editing it with Carl
@@ -436,9 +432,18 @@ the form and Carl.
 - **THEN** the edit modal opens pre-filled with the Topic's fields
 
 #### Scenario: An inspection Topic's edit opens the form
-- **WHEN** the owner of an inspection Topic picks Edit topic
+- **WHEN** the owner of an inspection Topic picks Edit inspection
 - **THEN** the edit form opens pre-filled with the Topic's name, visibility, Team, image, and tags
 - **AND** no dialog offers a choice between the form and Carl
+
+#### Scenario: A Skill opens its form even before publication
+- **WHEN** an editor selects Edit skill from a Skill or its episode
+- **THEN** the existing form opens directly with the title Edit skill and retains its saved fields
+- **AND** the form keeps the same permissions for changing the package
+
+#### Scenario: Removing the assignment
+- **WHEN** an admin saves the Topic without its former package
+- **THEN** its next edit offers Edit topic and the ordinary form or chat choice
 
 ### Requirement: A Topic being edited in chat shows as a card the reader can read
 While a Topic is being edited with Carl, the chat SHALL show that Topic above the composer as a card, in the same shape
@@ -744,13 +749,18 @@ The shared editor SHALL select the highest allowed Findings option for a new Ski
 
 ### Requirement: Identify Skill media like Inspection media
 
-The web and mobile apps SHALL use Lucide cpu-ai for Skill and reuse the Inspection pill on Skill images and videos.
+Web and mobile SHALL use Lucide cpu-ai for Skill. Show its pill only where the same placement shows an Inspection pill. Keep the existing text labels, menu choices and filters.
 
 #### Scenario: Compact Skill image
-- **WHEN** a reader sees a small Skill thumbnail
-- **THEN** the pill contains the icon alone and the accessible name includes Skill
+- **WHEN** a reader sees the compact image on a Skill Topic row, Topic header or episode header
+- **THEN** the pill contains only the icon and the accessible name includes Skill
 
 #### Scenario: Large Skill image or video
-- **WHEN** a reader sees a full Skill card, large thumbnail or video
+- **WHEN** a reader sees a full Skill card, large preview or video
 - **THEN** the pill shows the icon followed by Skill in the same position as an Inspection pill
 - **AND** Inspection and ordinary Topic images keep their existing treatment
+
+#### Scenario: Small result images stay clear
+- **WHEN** a reader sees a thumbnail in Brews News, search or the Scan Calendar, including a Finding or episode thumbnail
+- **THEN** the image shows no pill even when the Topic has a package
+- **AND** other images outside the Inspection placements, including the widget and embedded Topic list header, remain clear

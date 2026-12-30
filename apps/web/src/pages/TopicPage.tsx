@@ -11,6 +11,7 @@ import { toTopicTopicPostCardPages } from "@carlnotes/core/lib/cardSections"
 import {
 	isInspectionTopic,
 	isInspectionTopicSlug,
+	opensTopicEditFormDirectly,
 	toTopicPostsEmptyText,
 	toTopicPostsTitle,
 } from "@carlnotes/core/lib/inspectionTopicPage"
@@ -162,8 +163,8 @@ export function TopicPage() {
 						onToggleFollowTopic: () => void handleSubscriptionToggle(),
 						onRankHomeTopic: () => setOpenDialog("rank"),
 						onRankProfileTopic: () => setOpenDialog("rank-profile"),
-						// Open the edit form directly for an inspection Topic.
-						onEditTopic: () => setOpenDialog(isInspection ? "edit" : "edit-choice"),
+						// Open the saved Skill or Inspection form directly.
+						onEditTopic: () => setOpenDialog(opensTopicEditFormDirectly(topic) ? "edit" : "edit-choice"),
 						onEditTopicVideo: () => setOpenDialog("edit-film"),
 						onEditPodcastEpisode: () => setOpenDialog("edit-podcast"),
 						onDeleteTopic: () => setOpenDialog("delete"),

@@ -659,9 +659,8 @@ plain image. Every image that opens its page goes through it, never its own link
 image dialog that the header image opens, and the Edit film dialog that the Edit film option opens from the actions
 menu of the podcast episode page and of the topic page, and `components/podcast/EditPodcastEpisodeDialog.tsx` the
 Edit podcast dialog of both pages' actions menus. `toEditOptions` in `components/topic/TopicActions.tsx` lists
-Edit topic, or Edit inspection in its place for an inspection Topic through core's `toTopicEditFormCalls`, which
-opens the edit form with core's `InspectionWorkspacesSection` at the bottom from the topic page and the podcast episode
-page, Edit film, and Edit podcast in the order both menus share.
+one pencil action from core’s `toTopicEditAction`, followed by Edit film and Edit podcast. Edit skill and Edit inspection
+open the form directly from both pages. The Inspection form keeps `InspectionWorkspacesSection` at the bottom.
 `components/common/RankDialog.tsx` is the web's rows and frame for core's `RankDialog`, the list that orders featured
 topics, films, podcast episodes, or Topic Posts: the admin's home order list on a topic page and a podcast episode
 page, and a person's own featured items on their profile page, films among them, and on the page of one of their topics, podcast

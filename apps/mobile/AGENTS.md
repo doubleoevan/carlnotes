@@ -454,9 +454,9 @@ with the open route, and the open screen's own image is a plain image. `componen
 Edit topic image and Edit podcast image sheet that the header image opens, and the Edit film sheet that the Edit film
 option opens from the action menu of the podcast episode screen and of the topic screen, and
 `components/podcast/EditPodcastEpisodeDialog.tsx` the Edit podcast sheet of both screens' menus, the web's dialogs of
-those names. `toEditOptions` in `components/search/pageActionOptions.ts` lists Edit topic, or Edit inspection in its
-place for an inspection Topic, which opens the edit sheet with its workspaces at the bottom, Edit film, and Edit podcast
-in the web's order, and the file also holds the Add topic to team and Share topic options and their labels, as both
+those names. `toEditOptions` in `components/search/pageActionOptions.ts` lists one pencil action from
+core’s `toTopicEditAction`, then Edit film and Edit podcast. Skills and Inspections open the edit sheet directly.
+The Inspection sheet keeps its workspaces at the bottom. The order matches web, and the file also holds the Add topic to team and Share topic options and their labels, as both
 those screens' menus offer them. `components/podcast/PodcastEpisodeHeader.tsx` holds the podcast episode screen's header
 and `components/podcast/PodcastEpisodeSkeleton.tsx` its loading state, the web's files of the same names, and
 `components/branding/NoteIconButton.tsx` the note tile as the button that opens a Topic roast sheet or a Topic Post's

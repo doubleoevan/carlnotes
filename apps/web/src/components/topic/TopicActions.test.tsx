@@ -3,6 +3,11 @@ import { expect, test } from "bun:test"
 import { toPodcastEpisodeFixture } from "@carlnotes/contracts/podcastEpisodeTestFixtures"
 import { toTestTopicResponse } from "@carlnotes/contracts/topicFeedTestFixtures"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
+import {
+	opensTopicEditFormDirectly,
+	toEditTopicTitle,
+	toTopicEditAction,
+} from "@carlnotes/core/lib/inspectionTopicPage"
 import { toEditOptions, toTopicActionLayout, toTopicActionOptions } from "./TopicActions"
 
 // whether the user may edit the topic, whether its latest podcast episode has a ready film, whether it has one, and
@@ -108,7 +113,11 @@ test("Edit film needs a ready film, Edit podcast needs a podcast episode, and a 
 
 test("the editing options have the pencil, the clapperboard, and the mic on both pages", () => {
 	const noop = (): void => {}
-	const editOptions = toEditOptions({ onEditTopic: noop, onEditTopicVideo: noop, onEditPodcastEpisode: noop })
+	const editOptions = toEditOptions({
+		editTopic: toTopicEditAction({}, noop),
+		onEditTopicVideo: noop,
+		onEditPodcastEpisode: noop,
+	})
 	expect(editOptions.map((editOption) => [editOption.label, editOption.Icon.displayName])).toEqual([
 		["Edit topic", "Pencil"],
 		["Edit film", "Clapperboard"],
@@ -124,4 +133,25 @@ test("whoever may publish gets New post right above Share topic, and no one else
 		"Share topic",
 	])
 	expect(toTopicOptions(topic).optionLabels).not.toContain("New post")
+})
+
+test("Edit skill goes straight to the same titled form before any entries are published", () => {
+	// Keep the same permission and order for the Topic and episode menus.
+	const packageSkill = { registry: "npm" as const, name: "zod" }
+	const skillTopic = { ...toTopic({ canEdit: true, hasFilm: true, hasPodcastEpisode: true }), packageSkill }
+	const { optionLabels, openedDialogs } = toTopicOptions(skillTopic)
+	expect(optionLabels.filter((label) => label.startsWith("Edit"))).toEqual(["Edit skill", "Edit film", "Edit podcast"])
+	expect(openedDialogs).toEqual(["topic", "film", "podcast"])
+	expect(opensTopicEditFormDirectly(skillTopic)).toBe(true)
+	expect(toEditTopicTitle(skillTopic)).toBe("Edit skill")
+	expect(toTopicOptions({ ...skillTopic, canEdit: false }).optionLabels).not.toContain("Edit skill")
+
+	// Keep Carl available when an admin removes the package and leave Inspection editing alone.
+	const ordinaryTopic = { ...skillTopic, packageSkill: null }
+	expect(opensTopicEditFormDirectly(ordinaryTopic)).toBe(false)
+	expect(toTopicOptions(ordinaryTopic).optionLabels).toContain("Edit topic")
+	expect(toEditTopicTitle(ordinaryTopic)).toBe("Edit your topic")
+	expect(toEditTopicTitle(undefined)).toBe("Your new topic")
+	expect(opensTopicEditFormDirectly({ inspectionKind: "quality" })).toBe(true)
+	expect(toEditTopicTitle({ inspectionKind: "quality" })).toBe("Edit your inspection")
 })

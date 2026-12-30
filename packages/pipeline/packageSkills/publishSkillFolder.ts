@@ -1,7 +1,8 @@
 import { type SkillEntry, toSkillSlug } from "@carlnotes/contracts/packageSkills"
 import { github, PublicationWait, type SkillAccess } from "@carlnotes/server/skillGithub"
 import { z } from "zod"
-import { renderSkillFiles, skillDigest } from "./renderSkillFiles"
+import { skillDigest } from "./renderSkillFiles"
+import { renderSkillPublication } from "./renderSkillPublication"
 import { readSkillChecks } from "./skillCheckReport"
 
 const sha = z.string().regex(/^[a-f0-9]{40}$/)
@@ -23,6 +24,7 @@ type SkillPullRequest = z.infer<typeof pull>
 type SkillFolderFiles = Record<string, string>
 type GitTree = Record<string, string>
 type SkillPublishTarget = {
+	topicId: string | null
 	name: string
 	entries: SkillEntry[]
 	missingChangeCount?: number
@@ -57,7 +59,9 @@ export function diffSkillFolder(current: GitTree, files: SkillFolderFiles, slug:
 		// Restrict additions and deletions to canonical package paths.
 		if (
 			!path.startsWith(`skills/${slug}/`) ||
-			!/^(?:SKILL\.md|coverage\.json|(?:checks|entries)\/[a-z0-9-]{1,64}\.json)$/.test(relative)
+			!/^(?:SKILL\.md|coverage\.json|references\/changes-[1-7]\.md|(?:checks|entries)\/[a-z0-9-]{1,64}\.json)$/.test(
+				relative,
+			)
 		) {
 			throw Error("Foreign path")
 		}
@@ -93,9 +97,9 @@ async function skillFolderAt(access: SkillAccess, head: string, slug: string): P
 		if (
 			item.type === "tree" &&
 			item.mode === "040000" &&
-			["entries", "checks"].includes(item.path.slice(`skills/${slug}/`.length))
+			["entries", "checks", "references"].includes(item.path.slice(`skills/${slug}/`.length))
 		) {
-			// Skip the two allowed subdirectories.
+			// Skip the allowed subdirectories.
 			continue
 		}
 		if (item.type !== "blob" || item.mode !== "100644" || item.path in result) {
@@ -162,6 +166,7 @@ export async function publishSkillFolder(
 	access: SkillAccess,
 	{
 		name: packageKey,
+		topicId,
 		entries,
 		missingChangeCount,
 		previousHead,
@@ -172,7 +177,7 @@ export async function publishSkillFolder(
 ) {
 	const branch = skillBranchFor(packageKey)
 	const slug = toSkillSlug(packageKey)
-	const files = renderSkillFiles(packageKey, entries, missingChangeCount)
+	const files = renderSkillPublication(packageKey, entries, topicId, missingChangeCount)
 	const base = await skillBranchHead(access, "main")
 	if (!base) {
 		throw new PublicationWait("Push the trusted bootstrap to main first")

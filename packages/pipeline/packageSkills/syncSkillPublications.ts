@@ -18,6 +18,8 @@ import { skillSourceLocation, stablePackageVersions } from "./skillGuideSources"
 import { readSkillPackage } from "./skillPackageReleases"
 import { applySkillCheckResult, recheckSkillRange, reviseSkillRange } from "./skillReleaseChecks"
 
+import { excludeSkillReleaseFixes } from "./skillReleaseFixes"
+
 type SkillPublication = typeof skillPublications.$inferSelect
 type SkillAssignment = typeof packageSkills.$inferSelect
 type SkillPublicationResult = Awaited<ReturnType<typeof publishSkillFolder>>
@@ -40,7 +42,7 @@ async function syncSkillFolder(
 	settings: unknown,
 ) {
 	const { name } = job
-	const { pins, entries } = await planSkillRechecks(name, assignment, signal)
+	const { pins, entries, candidates } = await planSkillRechecks(name, assignment, signal)
 	// End a run without any authentication when this folder has never been proposed.
 	if (!entries.length && !job.confirmed && !job.pullRequest && !job.blocker) {
 		await db
@@ -58,7 +60,7 @@ async function syncSkillFolder(
 	const snapshot = await desiredSkillEntries(name)
 	const missingChangeCount = await loadMissingSkillChangeCount(name)
 	// Compare the release plan with every live desired digest.
-	if (assignment.topicId && !sameSkillRevisions(entries, snapshot)) {
+	if (assignment.topicId && !sameSkillRevisions(candidates, snapshot)) {
 		throw new PublicationWait("Entry changed during release check")
 	}
 	const beforeWrite = async (move?: { from: string | null; to: string }) => {
@@ -89,6 +91,7 @@ async function syncSkillFolder(
 	// Authenticate only after finding work.
 	const access = await authorizeSkills(settings, signal, job.repositoryId)
 	const result = await publishSkillFolder(access, {
+		topicId: assignment.topicId,
 		name,
 		entries,
 		missingChangeCount,
@@ -267,8 +270,9 @@ async function planSkillRechecks(name: string, assignment: SkillAssignment, sign
 		}
 		entries.push(next ?? revision.entry)
 	}
-	// Return the registry snapshot with the entries.
-	return { pins, entries }
+	// Keep all digests in the concurrency check, even when a correction cannot be published.
+	const upgrades = packageMetadata ? await excludeSkillReleaseFixes(packageMetadata, entries, signal) : []
+	return { pins, entries: upgrades, candidates: entries }
 }
 
 function dueSkillPublications() {

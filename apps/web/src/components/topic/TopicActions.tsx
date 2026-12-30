@@ -3,8 +3,7 @@ import type { TopicActionContext, TopicActionLayout } from "@carlnotes/core/lib/
 export { toTopicActionLayout } from "@carlnotes/core/lib/topicActions"
 
 import type { TopicResponse } from "@carlnotes/contracts/topics"
-import { REPOSITORY_ACTIONS_COPY } from "@carlnotes/core/lib/inspectionRepositoryActions"
-import { toTopicEditFormCalls } from "@carlnotes/core/lib/inspectionTopicPage"
+import { toTopicEditAction } from "@carlnotes/core/lib/inspectionTopicPage"
 import {
 	EDIT_PODCAST_EPISODE_LABEL,
 	EDIT_TOPIC_VIDEO_LABEL,
@@ -82,7 +81,7 @@ export function toTopicActionOptions({
 			: []),
 		toShareTopicOption(onShareTopic),
 		...toEditOptions({
-			...toTopicEditFormCalls(topic, topic.canEdit ? onEditTopic : null),
+			editTopic: toTopicEditAction(topic, topic.canEdit ? onEditTopic : null),
 			onEditTopicVideo: topicVideoPodcastEpisode ? onEditTopicVideo : null,
 			onEditPodcastEpisode: latestPodcastEpisode ? onEditPodcastEpisode : null,
 		}),
@@ -124,30 +123,21 @@ export function toShareTopicOption(onSelect: () => void): PageActionOption {
 	return { label: "Share topic", Icon: Share, onSelect }
 }
 
-// the calls that open the Edit topic, Edit inspection, Edit film, and Edit podcast dialogs, each null or absent if the
-// page does not offer that option
-type EditOptionsOptions = {
-	onEditTopic: (() => void) | null
-	onEditInspection?: (() => void) | null
+// Keep a single Topic editor action ahead of film and podcast editing.
+type PageEditActions = {
+	editTopic: ReturnType<typeof toTopicEditAction>
 	onEditTopicVideo: (() => void) | null
 	onEditPodcastEpisode: (() => void) | null
 }
 
-/**
- * Returns the actions menu's editing options in the order that the topic page and the podcast episode page share:
- * Edit topic, or Edit inspection on an inspection Topic, then Edit film and Edit podcast.
- */
+/** Keep the same edit order on Topic and podcast episode pages. */
 export function toEditOptions({
-	onEditTopic,
-	onEditInspection,
+	editTopic,
 	onEditTopicVideo,
 	onEditPodcastEpisode,
-}: EditOptionsOptions): PageActionOption[] {
+}: PageEditActions): PageActionOption[] {
 	return [
-		...(onEditTopic ? [{ label: "Edit topic", Icon: Pencil, onSelect: onEditTopic }] : []),
-		...(onEditInspection
-			? [{ label: REPOSITORY_ACTIONS_COPY.editInspection, Icon: Pencil, onSelect: onEditInspection }]
-			: []),
+		...(editTopic ? [{ ...editTopic, Icon: Pencil }] : []),
 		...(onEditTopicVideo ? [{ label: EDIT_TOPIC_VIDEO_LABEL, Icon: Clapperboard, onSelect: onEditTopicVideo }] : []),
 		...(onEditPodcastEpisode ? [{ label: EDIT_PODCAST_EPISODE_LABEL, Icon: Mic, onSelect: onEditPodcastEpisode }] : []),
 	]

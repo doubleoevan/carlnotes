@@ -47,6 +47,7 @@ export const InspectionIconOnly: Story = {
 	args: { size: "page", inspectionKind: "upgrades", isBadgeIconOnly: true, className: "w-36" },
 }
 
-// Compare a full Skill card with the same image beside a search result.
+// Compare a full Skill card, a compact header and a plain search thumbnail.
 export const Skill: Story = { args: { packageSkill: { registry: "npm", name: "hono" } } }
+export const SkillHeader: Story = { args: { ...Skill.args, isBadgeIconOnly: true, className: "w-36" } }
 export const SkillThumbnail: Story = { args: { ...Skill.args, size: "thumbnail" } }

@@ -14,14 +14,7 @@ export function McpViewTopicHeader({ topic }: McpViewTopicHeaderProps) {
 	return (
 		<div className="mb-2 flex items-center justify-between gap-3">
 			<span className="flex min-w-0 items-center gap-3">
-				<TopicImageLink
-					isBadgeIconOnly
-					packageSkill={topic.packageSkill}
-					image={topic.image}
-					size="list"
-					name={topic.name}
-					path={toTopicPath(topic)}
-				/>
+				<TopicImageLink image={topic.image} size="list" name={topic.name} path={toTopicPath(topic)} />
 				<span className="font-display min-w-0 text-lg">
 					<TopicNameLink topic={topic} />
 				</span>

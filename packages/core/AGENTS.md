@@ -544,9 +544,9 @@ shows the available incremental and full inspection estimates for the same commi
 starting. The existing control shows the waiting state until the read starts, then shows "Carl is Inspecting…" with the stop control.
 `lib/inspectionScheduleField.ts` holds the schedule field's copy, the Monthly default and the Weekly option on eligible plans, its
 First, Second, Third, and Last weeks and its weekdays, and `toInspectionScheduleLabel`, the Clipboard's "Monthly on the
-first Monday at 9:00 AM UTC". `lib/inspectionTopicPage.ts`'s `toTopicEditFormCalls` gives an inspection Topic's action
-menu Edit inspection with the pencil icon in place of Edit topic, and `toEditTopicTitle` titles the form "Edit your
-inspection". `lib/topicScanPages.ts`'s `toDeleteTopicCopy` says "Delete inspection" for an inspection Topic.
+first Monday at 9:00 AM UTC". `lib/inspectionTopicPage.ts` supplies the pencil action through `toTopicEditAction`.
+`opensTopicEditFormDirectly` skips the choice for Inspections and Skills on Topic and episode pages. `toEditTopicTitle`
+keeps Edit your inspection and uses Edit skill for a saved Skill. `lib/topicScanPages.ts`'s `toDeleteTopicCopy` says "Delete inspection" for an inspection Topic.
 `components/InspectionWorkspacesPopover` is the count of the workspaces an Inspection read, which opens their list: each
 app's popover or sheet, as a link on the repository line, whose list links each workspace to its folder on GitHub, and a
 pill at the top right of an inspection podcast episode's card, film card, player card, and film dialog.
@@ -667,7 +667,7 @@ through the app's own visit analytics. Their tests render through plain elements
 
 `components/TopicImage` shows a topic's image at a size through the Nightshift contract, picking the 1x or 2x file,
 or each app's `Placeholder` element, the coffee mug, in a box with no file. `toTopicMediaBadge` selects the same
-Inspection or Skill pill for `TopicImage` and `TopicVideoPlayer`. Small images keep the full accessible label.
+Inspection or Skill pill for `TopicImage` and `TopicVideoPlayer`. Compact rows and headers show only the icon and preserve the accessible label. Result thumbnails stay clear.
 `components/TopicImageLink` wraps that image in each app's link to the page of what it shows, a topic's, a podcast
 episode's, or a Topic Post's, and renders the plain image if that page is the one open. A link with no label is for a
 pointer or a touch alone, beside a title that opens the same page. `lib/pagePaths` holds `isCurrentPagePath`, which

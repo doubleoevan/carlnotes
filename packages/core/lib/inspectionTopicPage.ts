@@ -17,6 +17,7 @@ import type { TopicResponse } from "@carlnotes/contracts/topics"
 import type { DashboardChoice } from "./dashboardCharts"
 import { toInspectionFindingStatusLabel } from "./inspectionFindingFilters"
 import { toInspectionSubject, toInspectionSubjectName } from "./inspectionReportCard"
+import { REPOSITORY_ACTIONS_COPY } from "./inspectionRepositoryActions"
 import { TOPIC_POST_LABELS } from "./topicPosts"
 
 export {
@@ -43,27 +44,41 @@ export function isInspectionTopic(
 	return topic?.inspectionKind != null
 }
 
-/**
- * Returns the actions menu's calls that open a topic's edit form: Edit inspection for an inspection Topic, whose form
- * holds its workspaces too, and Edit topic for any other. Each is null if the menu does not offer it.
- */
-export function toTopicEditFormCalls(
-	topic: Pick<TopicResponse, "inspectionKind">,
-	onEditTopicForm: (() => void) | null,
-): { onEditTopic: (() => void) | null; onEditInspection: (() => void) | null } {
-	const isInspection = isInspectionTopic(topic)
-	return { onEditTopic: isInspection ? null : onEditTopicForm, onEditInspection: isInspection ? onEditTopicForm : null }
+type TopicEditTarget = Pick<TopicResponse, "inspectionKind" | "packageSkill">
+const EDIT_SKILL_LABEL = "Edit skill"
+
+/** Open saved Skills and Inspections in their forms even before the first result is published. */
+export function opensTopicEditFormDirectly(topic: TopicEditTarget): boolean {
+	return isInspectionTopic(topic) || topic.packageSkill != null
 }
 
-/**
- * Returns the edit form's title: Edit your inspection for an inspection Topic, Edit your topic for any other, and Your
- * new topic before the topic is saved.
- */
-export function toEditTopicTitle(topic: Pick<TopicResponse, "inspectionKind"> | undefined): string {
+/** Keep the same pencil action on a Topic and on each of its episodes. */
+export function toTopicEditAction(
+	topic: TopicEditTarget,
+	onSelect: (() => void) | null,
+): { label: string; onSelect: () => void } | null {
+	if (!onSelect) {
+		return null
+	}
+	// Choose the menu label from the saved Topic, independent of the latest episode.
+	const label = isInspectionTopic(topic)
+		? REPOSITORY_ACTIONS_COPY.editInspection
+		: topic.packageSkill
+			? EDIT_SKILL_LABEL
+			: "Edit topic"
+	return { label, onSelect }
+}
+
+/** Name the existing editor after the saved Topic kind. */
+export function toEditTopicTitle(topic: TopicEditTarget | undefined): string {
 	if (!topic) {
 		return "Your new topic"
 	}
-	return isInspectionTopic(topic) ? "Edit your inspection" : "Edit your topic"
+	// Keep the Inspection title and use the exact menu label on a saved Skill.
+	if (isInspectionTopic(topic)) {
+		return "Edit your inspection"
+	}
+	return topic.packageSkill ? EDIT_SKILL_LABEL : "Edit your topic"
 }
 
 /**

@@ -19,20 +19,25 @@ test("only the lead image loads eagerly at high priority and every topic image d
 	}
 })
 
-test("Skill pills use the same placement as Inspection pills and omit only the compact text", () => {
+test("Skill and Inspection pills match on full cards, compact headers and bare result images", () => {
 	// Compare the rendered pill classes on the same full and compact images.
 	const image = toTopicImageUrls("fixture", "hash")
 	const packageSkill = { registry: "npm" as const, name: "hono" }
-	for (const size of ["page", "list", "thumbnail"] as const) {
-		const props = { image, name: "Hono", size, isBadgeIconOnly: size === "list" }
+	for (const [size, isBadgeIconOnly] of [
+		["page", false],
+		["page", true],
+		["list", true],
+		["thumbnail", false],
+	] as const) {
+		const props = { image, name: "Hono", size, isBadgeIconOnly }
 		const skill = renderToStaticMarkup(<TopicImage {...props} packageSkill={packageSkill} />)
 		const inspection = renderToStaticMarkup(<TopicImage {...props} inspectionKind="upgrades" />)
 		const badge = /data-slot="badge" class="([^"]+)"/
-		expect(skill.match(badge)?.[1]).toBeTruthy()
+		expect(badge.test(skill)).toBe(size !== "thumbnail")
 		expect(skill.match(badge)?.[1]).toBe(inspection.match(badge)?.[1])
 		expect(skill).toContain('aria-label="Image of Hono, Skill"')
-		expect(skill).toContain("lucide-cpu-ai")
-		expect(skill.includes("</svg></span>Skill")).toBe(size === "page")
+		expect(skill.includes("lucide-cpu-ai")).toBe(size !== "thumbnail")
+		expect(skill.includes("</svg></span>Skill")).toBe(size === "page" && !isBadgeIconOnly)
 		expect(inspection).not.toContain("lucide-cpu-ai")
 		expect(renderToStaticMarkup(<TopicImage {...props} />)).not.toContain('data-slot="badge"')
 	}

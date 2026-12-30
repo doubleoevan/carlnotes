@@ -77,7 +77,8 @@ export function TopicImage({
 	const files = image?.[size] ?? null
 	const badge = toTopicMediaBadge({ inspectionKind, packageSkill })
 	const label = badge ? `Image of ${name}, ${badge.label}` : `Image of ${name}`
-	const showBadgeIconOnly = isBadgeIconOnly || size === "thumbnail"
+	// Leave the entire 48 by 32 image visible in Brews News, search and the calendar.
+	const showBadge = size !== "thumbnail" && badge !== null
 	return (
 		<Box className={cn(topicImageBoxVariants({ size }), className)} label={files || badge ? label : ""}>
 			{files ? (
@@ -92,7 +93,7 @@ export function TopicImage({
 			) : (
 				<Placeholder size={size} />
 			)}
-			{badge && <TopicMediaBadge kind={badge.kind} label={showBadgeIconOnly ? undefined : badge.label} />}
+			{showBadge && <TopicMediaBadge kind={badge.kind} label={isBadgeIconOnly ? undefined : badge.label} />}
 		</Box>
 	)
 }

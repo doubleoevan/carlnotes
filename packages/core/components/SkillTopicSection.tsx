@@ -24,7 +24,7 @@ export function SkillTopicSection({
 }) {
 	const { copiedLabel, markCopied } = useCopyFeedback()
 	const skill = topic.publishedSkill
-	if (!topic.packageSkill) {
+	if (!topic.packageSkill || !skill?.entries.length) {
 		return null
 	}
 	return (
@@ -35,41 +35,37 @@ export function SkillTopicSection({
 						? topic.packageSkill.name
 						: `${topic.packageSkill.registry}:${topic.packageSkill.name}`}
 				</Text>
-				{skill && (
-					<>
-						<Link href={skill.folder} onPress={() => visitAction("visit_skill_action", { action: "folder" })}>
-							View skill on GitHub
-						</Link>
-						<Text>{skill.install}</Text>
-						<Copy
-							onPress={() =>
-								void copy(skill.install).then((ok) => {
-									if (ok) {
-										visitAction("visit_skill_action", { action: "copy" })
-										markCopied("Copied")
-									}
-								})
+				<Link href={skill.folder} onPress={() => visitAction("visit_skill_action", { action: "folder" })}>
+					View skill on GitHub
+				</Link>
+				<Text>{skill.install}</Text>
+				<Copy
+					onPress={() =>
+						void copy(skill.install).then((ok) => {
+							if (ok) {
+								visitAction("visit_skill_action", { action: "copy" })
+								markCopied("Copied")
 							}
+						})
+					}
+				>
+					{copiedLabel ?? "Copy install command"}
+				</Copy>
+				{skill.entries.map((entry) => (
+					<Group key={entry.id} className="flex flex-col gap-1">
+						<Text>{`${entry.range} · Checked through ${entry.checkedThrough}`}</Text>
+						<Text>{entry.lookFor}</Text>
+						<Text>{entry.why}</Text>
+						<Text>{entry.fix}</Text>
+						<Link
+							label={`Source for ${entry.api}`}
+							href={entry.source}
+							onPress={() => visitAction("visit_skill_action", { action: "source" })}
 						>
-							{copiedLabel ?? "Copy install command"}
-						</Copy>
-						{skill.entries.map((entry) => (
-							<Group key={entry.id} className="flex flex-col gap-1">
-								<Text>{`${entry.range} · Checked through ${entry.checkedThrough}`}</Text>
-								<Text>{entry.lookFor}</Text>
-								<Text>{entry.why}</Text>
-								<Text>{entry.fix}</Text>
-								<Link
-									label={`Source for ${entry.api}`}
-									href={entry.source}
-									onPress={() => visitAction("visit_skill_action", { action: "source" })}
-								>
-									Source
-								</Link>
-							</Group>
-						))}
-					</>
-				)}
+							Source
+						</Link>
+					</Group>
+				))}
 			</Group>
 		</Section>
 	)

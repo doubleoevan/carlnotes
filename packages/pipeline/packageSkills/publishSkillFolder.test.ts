@@ -165,7 +165,13 @@ test("unconfirmed head or missing evidence cannot be published", async () => {
 	expect(() => validateSkillReport(receipt, { ...expected, expectedBase: "b".repeat(40) })).toThrow()
 	expect(() => validateSkillReport({ ...receipt, reports: [] }, expected)).toThrow()
 	await expect(
-		publishSkillFolder(access, { name: "hono", entries: [], previousHead: null, beforeWrite: async () => {} }),
+		publishSkillFolder(access, {
+			name: "hono",
+			topicId: null,
+			entries: [],
+			previousHead: null,
+			beforeWrite: async () => {},
+		}),
 	).rejects.toThrow("Unexpected network")
 })
 
@@ -190,7 +196,7 @@ test("close this App's empty proposal after all candidates fail without touching
 		throw Error("Unexpected request")
 	}
 	// Require exactly one PR close and no ref changes.
-	const target = { name: "hono", entries: [], previousHead: sha, beforeWrite: async () => {} }
+	const target = { name: "hono", topicId: null, entries: [], previousHead: sha, beforeWrite: async () => {} }
 	expect((await publishSkillFolder({ ...access, send }, target)).pr).toBeNull()
 	expect(writes).toEqual([["/repos/carlnotes/skills/pulls/2", { state: "closed" }]])
 	// Refuse a stale generation before the first write.
@@ -261,7 +267,7 @@ test("publish the package through one managed PR and keep a refused auto-merge v
 	// Assert the complete write list and the visible reason.
 	const result = await publishSkillFolder(
 		{ ...access, send },
-		{ name: "hono", entries: [], previousHead: null, beforeWrite: async () => {} },
+		{ name: "hono", topicId: null, entries: [], previousHead: null, beforeWrite: async () => {} },
 	)
 	expect(writes).toEqual(["/git/trees", "/git/commits", "/git/refs", "/pulls"])
 	expect(result).toMatchObject({ pr: 2, confirmed: null, checks: null })
@@ -303,6 +309,7 @@ test("recover only the recorded head when PR creation fails after the ref write"
 			{ ...access, send },
 			{
 				name: "hono",
+				topicId: null,
 				entries: [],
 				previousHead,
 				// Persist only a planned ref change.
@@ -368,6 +375,7 @@ test("withdraw a changed folder before using a stale publication pointer", async
 	// Refuse to write a replacement while the stored proof is stale.
 	const target = {
 		name: "hono",
+		topicId: null,
 		entries: [],
 		previousHead: null,
 		confirmed: sha,

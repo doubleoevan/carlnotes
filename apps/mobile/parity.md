@@ -482,4 +482,6 @@ Compare the menu size, outline, icons, chevron, focus, Team preset, visibility l
 
 The admin's Language choice sits beside Package in EditTopicModal on web and mobile. Reuse web Select and mobile ChoiceSelect for keyboard and sheet behavior. Both use the same registry options and edit state. Test wrapping, long module paths, keyboard focus and TalkBack or VoiceOver on a phone.
 
-Both platforms render the shared Topic image and video pill through their existing Nightshift Badge. Web uses Lucide CpuAi inside a decorative span. Mobile uses the native Icon adapter and a single-line label. The compact image keeps Skill in its accessible name. The full image and player display Skill after the icon.
+Both platforms render the shared Topic image and video pill through their existing Nightshift Badge. Web uses Lucide CpuAi inside a decorative span. Mobile uses the native Icon adapter and a single-line label. The compact Topic row and header keep Skill in the accessible name. The shared TopicImage omits the pill on 48 by 32 result thumbnails. SkillTopicSection stays hidden until there is a published entry. The full image and player display Skill after the icon.
+
+The Topic and episode menus share the Edit skill label and pencil action. Both platforms open the existing form directly with the title Edit skill. Ordinary Topics keep the choice between the form and Carl.

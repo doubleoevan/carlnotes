@@ -196,17 +196,19 @@ test("render the shared Skill section in the public page with only confirmed adv
 		Copy: ({ children }) => <button type="button">{children}</button>,
 		copy: async () => true,
 	}
-	const mark = { registry: "npm" as const, name: "hono" }
+	const packageSkill = { registry: "npm" as const, name: "hono" }
 	const basic = toTestTopicResponse()
 	expect(renderToStaticMarkup(<SkillTopicSection topic={basic} elements={elements} />)).toBe("")
-	const candidate = toTestTopicResponse({ packageSkill: mark })
-	expect(renderToStaticMarkup(<SkillTopicSection topic={candidate} elements={elements} />)).not.toContain("install")
+	const unpublishedTopic = toTestTopicResponse({ packageSkill })
+	const unpublishedPage = renderToStaticMarkup(<SkillTopicSection topic={unpublishedTopic} elements={elements} />)
+	expect(unpublishedPage).not.toContain("install")
+	expect(unpublishedPage).toBe("")
 	const range = ">=5.0.0 <6.0.0"
 	const folder = "https://github.com/carlnotes/skills/tree/main/skills/hono"
 	const install = "bunx --bun skills add carlnotes/skills --skill hono"
 	const source = "https://hono.dev/migration"
 	const topic = toTestTopicResponse({
-		packageSkill: mark,
+		packageSkill,
 		publishedSkill: {
 			folder,
 			install,
@@ -214,7 +216,7 @@ test("render the shared Skill section in the public page with only confirmed adv
 			commit: "a".repeat(40),
 			entries: [
 				{
-					...mark,
+					...packageSkill,
 					range,
 					source,
 					api: "json",
@@ -229,7 +231,15 @@ test("render the shared Skill section in the public page with only confirmed adv
 			],
 		},
 	})
+	// Hide an empty publication after the last confirmed entry is retired.
+	const topicWithNoEntries = toTestTopicResponse({
+		packageSkill,
+		publishedSkill: { folder, install, ranges: [], commit: "a".repeat(40), entries: [] },
+	})
+	expect(renderToStaticMarkup(<SkillTopicSection topic={topicWithNoEntries} elements={elements} />)).toBe("")
 	const page = renderToStaticMarkup(<SkillTopicSection topic={topic} elements={elements} />)
+	expect(page).toContain('aria-label="Skill"')
+	expect(page).toContain(">hono<")
 	for (const part of [source, folder, install, "5.0.6", "Throws TypeError", "Use null", "Copy install command"]) {
 		expect(page).toContain(part)
 	}

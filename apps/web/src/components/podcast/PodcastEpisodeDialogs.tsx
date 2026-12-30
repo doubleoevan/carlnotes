@@ -59,8 +59,7 @@ export function PodcastEpisodeDialogs({
 			{openDialog === "add-topic-to-team" && (
 				<AddTopicToTeamDialog topic={topic} onTopicTeamsChanged={onPodcastEpisodePageChanged} onClose={handleClose} />
 			)}
-			{/* the actions menu's Edit topic choice, then the topic's form if the user picks it, which Edit inspection opens
-			    at once */}
+			{/* Offer Carl only when editing an ordinary Topic. */}
 			{openDialog === "edit-topic-choice" && (
 				<TopicEditorChoiceDialog
 					topicId={topic.id}

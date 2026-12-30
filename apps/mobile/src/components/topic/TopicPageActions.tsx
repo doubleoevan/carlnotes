@@ -3,7 +3,7 @@ import { authClient } from "@carlnotes/client/authClient"
 import { type FetchTopicPageOptions, sendDeleteTopic, sendTopicSubscription } from "@carlnotes/client/topicClient"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { type NewTopicPost, useNewTopicPost } from "@carlnotes/core/hooks/useNewTopicPost"
-import { isInspectionTopic, toTopicEditFormCalls } from "@carlnotes/core/lib/inspectionTopicPage"
+import { isInspectionTopic, toTopicEditAction } from "@carlnotes/core/lib/inspectionTopicPage"
 import { toTopicPageEditablePodcastEpisodes } from "@carlnotes/core/lib/podcastEpisodeEditor"
 import { PROFILE_RANK_OPTION_LABELS } from "@carlnotes/core/lib/rankDialog"
 import { isTeamJoinable, toTopicActionLayout } from "@carlnotes/core/lib/topicActions"
@@ -200,12 +200,11 @@ function toDeleteTopicOptions(
 	]
 }
 
-// Edit topic for the topic's editor, or Edit inspection on an inspection Topic, with Edit film for a ready film and
-// Edit podcast for a podcast episode
+// Keep the Topic's own edit action first, followed by any editable film and episode.
 function toTopicEditOptions(topic: TopicResponse, onOpenDialog: (dialog: TopicDialog) => void): PageActionOption[] {
 	const { topicVideoPodcastEpisode, latestPodcastEpisode } = toTopicPageEditablePodcastEpisodes(topic)
 	return toEditOptions({
-		...toTopicEditFormCalls(topic, topic.canEdit ? () => onOpenDialog("edit") : null),
+		editTopic: toTopicEditAction(topic, topic.canEdit ? () => onOpenDialog("edit") : null),
 		onEditTopicVideo: topicVideoPodcastEpisode ? () => onOpenDialog("edit-film") : null,
 		onEditPodcastEpisode: latestPodcastEpisode ? () => onOpenDialog("edit-podcast") : null,
 	})
