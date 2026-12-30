@@ -1,5 +1,6 @@
-import { scoreModel } from "@carlnotes/models/models"
-export const GRADER_MODEL = scoreModel()
+import { chatModel } from "@carlnotes/models/models"
+// Use the independent chat grader for both the voice examples and live suggestions.
+export const GRADER_MODEL = chatModel()
 // what every rubric tells the grader about the output
 export const OUTPUT_SHAPE_RUBRIC = [
 	"The output is the one short line a reader is most likely to send Carl next, shown as a hint in their empty chat box,",

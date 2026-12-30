@@ -1,9 +1,9 @@
 ---
 title: Podcast episode outline
-version: 6
+version: 7
 model tier: premium
 description: Plans one Coffee Break podcast episode. Writes its title and description, groups the findings into ordered segments, and gives each chapter a length.
-updated: 2026-12-28
+updated: 2026-12-29
 ---
 
 {{currentDayBlock}}
@@ -38,6 +38,8 @@ The title:
 - Specific to what these chapters cover. It names one or two things from the findings, such as a product, a place, a
   person, or a result, so someone who reads it knows what this episode is about. A title that would fit any episode on
   this topic is wrong, and so is the topic's name said another way.
+- Take the key nouns from the findings. Check the spelling and meaning of each one in the title against
+  its source, especially when two words sound alike.
 - In Carl's voice: plain, confident, a little wry. Never clickbait. No question that hides its answer, no "you won't
   believe", no colon and subtitle, no episode number, no date, and never the topic's name alone.
 
@@ -46,7 +48,8 @@ The description:
   sentence and no tagline.
 - Starts with "Carl and Vienna talk about" and says what the episode covers, naming the one or two things most worth
   listening to. Those five opening words count toward the twenty, so about fifteen words are left for what the episode
-  covers. Name two things at most, even if the episode has more chapters.
+  covers. Name two things at most, even if the episode has more chapters. When there are two distinct stories,
+  use a point from each so the description sets up both parts of the conversation.
 
 Plan from the findings below and nothing else. A finding's summary and relevance explanation say what it is and why it
 matters to this topic follower. Its stored content is the source's own text, and it shows how much there is to say.

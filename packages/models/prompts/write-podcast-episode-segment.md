@@ -1,6 +1,6 @@
 ---
 title: Podcast episode segment script
-version: 16
+version: 17
 model tier: premium
 description: Writes one segment of a Coffee Break podcast episode as two-host dialogue from the episode's outline, one chapter for each finding.
 updated: 2026-12-29
@@ -34,7 +34,9 @@ What to write:
   finding's number in the list below, a short title of a few plain words, and its turns. The numbers start at 1, and a
   number that is not listed below names no finding.
 - If this is segment {{segmentCount}}, the last one, a sign-off after the last chapter: one or two short turns that
-  close on what the episode added up to, with Vienna saying the last of them. {{podcastSignOffBlock}}
+  close on what the episode added up to, with Vienna saying the last of them. Refer only to points already
+  covered in the chapters. Keep the exact action the source describes, even in a quick recap. If a shorter
+  description changes what someone did, leave that detail out. {{podcastSignOffBlock}}
 - If this is the last segment and the list of closing hot takes, below, is not "none", a closing part between the last
   chapter and the sign-off, with one hand-off from the last chapter into it. For each hot take in the list, Vienna asks
   about it and Carl answers. It is its own part of the result, closingSharedComments, and its turns never go inside a
@@ -61,7 +63,9 @@ Each chapter:
   outside facts, no numbers from memory, and no guess stated as a fact. A host may react and may say what they make of
   it, and a reaction never adds a number, a price, a date, or a name that the content does not have. Never work out a
   new number from the content's numbers, such as a cost per route or a percent change: say the numbers it gives.
-- Paraphrases. Say what the source says in the hosts' own words. A whole chapter has three direct quotes at most:
+- Build the exchange around what changed and why it matters. Pick the details that answer the other host's questions.
+  Retell them in a fresh order. If the words still follow a source sentence after spelling out its numbers or
+  swapping a few words, start that thought again in the host's own voice. A whole chapter has three direct quotes at most:
   each one short sentence of thirty words or fewer inside double quotation marks, in a turn that also names who said it
   or who published it. If the source has more lines worth quoting, quote the best three and retell the others in the
   hosts' own words, with no quotation marks. A fourth quote anywhere in the chapter gets the draft rejected.

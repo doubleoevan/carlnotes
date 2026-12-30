@@ -58,7 +58,9 @@ export function separateRepeatedRecords(extract: string): { text: string; record
 		if (Array.from(idsByDescription.values()).some((ids) => ids.length >= 3)) {
 			moveHeadingToRecords(prose, records)
 			for (const [detail, ids] of idsByDescription) {
-				records.push(`${ids.join(", ")} — ${detail}`)
+				// Lead with the shared fact when the identifiers would fill a line by themselves.
+				const references = ids.join(", ")
+				records.push(references.length > 120 ? `${detail}\n${references}` : `${references} — ${detail}`)
 			}
 		} else {
 			// Preserve the order of distinct rows for the summary.

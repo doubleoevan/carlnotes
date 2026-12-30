@@ -36,3 +36,10 @@ test("keep the original passage when notes introduce a new document identifier",
 	expect(toGroundedDocumentNotes("P-34 replaces B-30.", passage)).toBe(passage)
 	expect(toGroundedDocumentNotes("P-34 replaces P-30.", passage)).toBe("P-34 replaces P-30.")
 })
+
+test("lead a long list of dates with its shared fact while preserving every date", () => {
+	const commonCheck = "The main doors were tested."
+	const days = Array.from({ length: 20 }, (_, day) => `2025-11-${String(day + 1).padStart(2, "0")}`)
+	const report = days.map((day) => `${day}  ${commonCheck}`).join("\n")
+	expect(separateRepeatedRecords(report).records).toBe(`${commonCheck}\n${days.join(", ")}`)
+})

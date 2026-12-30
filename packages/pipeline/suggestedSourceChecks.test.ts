@@ -19,8 +19,8 @@ test("a page's link tags advertise its rss or atom feed in either attribute orde
 	expect(toAdvertisedFeedHref('<link rel="icon" href="/favicon.ico">')).toBeUndefined()
 })
 
-test("a podcast suggestion matches a show if either name holds the other", () => {
-	// either name may hold the other, no matter the case or the punctuation
+test("a podcast suggestion matches a show title with an optional subtitle", () => {
+	// Allow a subtitle on either name without matching words buried in a different title.
 	expect(isSameShowName({ suggestedName: "Voxwomen", showName: "Voxwomen Cycling Show" })).toBe(true)
 	expect(isSameShowName({ suggestedName: "the cycling podcast", showName: "The Cycling Podcast" })).toBe(true)
 
@@ -29,6 +29,10 @@ test("a podcast suggestion matches a show if either name holds the other", () =>
 		isSameShowName({ suggestedName: "Women's Cycling Podcast", showName: "Star Trek The Next Conversation" }),
 	).toBe(false)
 	expect(isSameShowName({ suggestedName: "!!!", showName: "Voxwomen" })).toBe(false)
+	// Distinguish a series from another title sharing part of a phrase.
+	expect(isSameShowName({ suggestedName: "Garden News", showName: "Home and Garden News Weekly" })).toBe(false)
+	expect(isSameShowName({ suggestedName: "Garden", showName: "Gardening Weekly" })).toBe(false)
+	expect(isSameShowName({ suggestedName: "Garden News: Weekends", showName: "Garden News" })).toBe(true)
 })
 
 // reddit returns 403 to a blocked IP range and 404 to a subreddit that is not there

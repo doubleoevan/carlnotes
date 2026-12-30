@@ -211,40 +211,50 @@ test("release feeds follow distinct projects even on the same host", () => {
 })
 
 test("prefer confirmed reads, try another address and keep temporary failures out of the count", async () => {
-	const restore = saveEnvSettings(["EXA_API_KEY", "LITELLM_BASE_URL", "LITELLM_MASTER_KEY"])
+	const restoreEnvSettings = saveEnvSettings(["EXA_API_KEY", "LITELLM_BASE_URL", "LITELLM_MASTER_KEY"])
 	try {
 		// Exercise the same resolver and selection on two controlled replies, without sending a request.
 		delete Bun.env.EXA_API_KEY
 		Bun.env.LITELLM_BASE_URL = "http://litellm.test"
 		Bun.env.LITELLM_MASTER_KEY = "fixture"
-		const publisher = source("rss", "https://orchard.test/feed")
+		const brokenFeed = source("rss", "https://orchard.test/feed")
 		const unconfirmedSubreddit = source("reddit", "apples")
 		const correctedFeed = source("rss", "https://orchard.test/news.atom")
 		const existingFeed = source("rss", "https://trees.test/feed")
 		// Preserve a duplicate and an existing source to exercise both exclusions.
-		const batch = (sources: SuggestedSource[]) =>
+		const sourceBatch = (sources: SuggestedSource[]) =>
 			({
-				output: { sources: sources.map((candidate) => ({ ...candidate, coverage: "dedicated" })) },
+				output: {
+					// Include a general news publisher that covers this subject among many others.
+					sources: [
+						...sources.map((candidate) => ({ ...candidate, coverage: "dedicated" })),
+						{ ...source("googleNews", "national.test"), coverage: "regular" },
+						{ ...source("rss", "https://national.test/feed/"), coverage: "regular" },
+					],
+				},
 			}) as unknown as Awaited<ReturnType<typeof ai.generateText>>
 		// Simulate a second round with a working feed address.
-		const writer = spyOn(ai, "generateText")
-			.mockResolvedValueOnce(batch([unconfirmedSubreddit, publisher, existingFeed]))
-			.mockResolvedValueOnce(batch([correctedFeed, existingFeed, unconfirmedSubreddit]))
+		const sourceWriter = spyOn(ai, "generateText")
+			.mockResolvedValueOnce(sourceBatch([unconfirmedSubreddit, brokenFeed, existingFeed]))
+			.mockResolvedValueOnce(sourceBatch([correctedFeed, existingFeed, unconfirmedSubreddit]))
 		spyOn(checks, "toResolvedSource").mockImplementation(async (candidate) => candidate)
 		// Keep a provider that is refusing visits as a fallback.
-		const read = spyOn(checks, "checkSuggestedSource")
+		const checkSourceRead = spyOn(checks, "checkSuggestedSource")
 			.mockResolvedValueOnce("unconfirmed")
 			.mockResolvedValueOnce("unreadable")
 			.mockResolvedValueOnce("readable")
 		// Require a successful read before a fallback.
-		const result = await toSourceSuggestions(toSuggestionContext({ excludeSources: [existingFeed] }))
-		expect(result.suggestedSources).toEqual([correctedFeed, unconfirmedSubreddit])
-		expect(result.readableSuggestionCount).toBe(1)
+		const suggestions = await toSourceSuggestions(toSuggestionContext({ excludeSources: [existingFeed] }))
+		expect(suggestions.suggestedSources).toEqual([correctedFeed, unconfirmedSubreddit])
+		expect(suggestions.readableSuggestionCount).toBe(1)
+		// Ask for different addresses only on the second attempt.
+		expect(sourceWriter).toHaveBeenCalledTimes(2)
+		expect(sourceWriter.mock.calls[0]?.[0].prompt).toContain("tried in this request: 0")
+		expect(sourceWriter.mock.calls[1]?.[0].prompt).toContain("tried in this request: 3")
 		// Count only the reads that passed the exclusion checks.
-		expect(writer).toHaveBeenCalledTimes(2)
-		expect(read).toHaveBeenCalledTimes(3)
+		expect(checkSourceRead).toHaveBeenCalledTimes(3)
 	} finally {
 		mock.restore()
-		restore()
+		restoreEnvSettings()
 	}
 })

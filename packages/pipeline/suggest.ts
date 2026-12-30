@@ -15,7 +15,7 @@ import type { NewResource } from "./ingest/ingester"
 import { toCanonicalUrl } from "./ingest/normalize"
 import { toSubredditName } from "./ingest/reddit"
 import { parseResults, runSearch } from "./ingest/search"
-import { checkSuggestedSource, toResolvedSource } from "./suggestedSourceChecks"
+import { checkSuggestedSource, isSiteWideFeed, toResolvedSource } from "./suggestedSourceChecks"
 
 // one suggested Source: the custom source option it is added through, and its value
 export type SuggestedSource = { sourceOption: (typeof customSourceKeys)[number]; value: string; name?: string }
@@ -215,6 +215,7 @@ async function generateSourceSuggestions(
 			{ topicContext, excludedSources: excludedSources || "None.", webSearchPages },
 			{
 				maxSuggestions: String(maxSuggestions),
+				attemptCount: String(attempted.length),
 				sourceValueLines: toSourceValueLines(),
 			},
 		),
@@ -237,7 +238,17 @@ async function generateSourceSuggestions(
 		const isWebSearchResult = (suggestedSource: SuggestedSource): boolean =>
 			suggestedSource.sourceOption === "url" && webSearchUrls.has(toCanonicalUrl(suggestedSource.value))
 		const unprefixedSuggestedSources = output.sources
-			.filter((source) => source.coverage === "dedicated" || source.coverage === "regular")
+			// Require a specialist publisher when subscribing to its entire output.
+			.filter((source) => {
+				if (source.coverage === "dedicated") {
+					return true
+				}
+				if (source.coverage !== "regular" || source.sourceOption === "googleNews") {
+					return false
+				}
+				// A section feed can have a narrower focus than the site it belongs to.
+				return source.sourceOption !== "rss" || !isSiteWideFeed(toValueWithoutOption(source))
+			})
 			.toSorted((a, b) => Number(a.coverage !== "dedicated") - Number(b.coverage !== "dedicated"))
 			.slice(0, maxSuggestions)
 			.map((suggestedSource) => ({

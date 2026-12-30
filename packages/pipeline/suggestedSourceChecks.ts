@@ -72,7 +72,7 @@ async function toResolvedYoutubeSource(suggestedSource: SuggestedSource): Promis
 // a show suggestion as the id of the first iTunes show of that name that publishes a feed, or null if iTunes finds none
 async function toResolvedPodcastSource(suggestedSource: SuggestedSource): Promise<SuggestedSource | null> {
 	// search iTunes for the suggested name, and keep the show of that exact name that publishes a feed,
-	// or else the first show with a feed where either name holds the other
+	// or allow a subtitle after the same main title
 	const podcasts = await searchPodcasts(suggestedSource.value).catch(() => [])
 	const feedPodcasts = podcasts.filter((foundPodcast) => foundPodcast.feedUrl)
 	const comparableSuggestedName = toComparableShowName(suggestedSource.value)
@@ -97,7 +97,7 @@ async function toResolvedPodcastSource(suggestedSource: SuggestedSource): Promis
 type IsSameShowNameOptions = { suggestedName: string; showName: string }
 
 /**
- * Checks whether either show name holds the other, ignoring case and every character but ascii letters and digits.
+ * Match the start of a show title at a word boundary so an unrelated series cannot match in the middle.
  */
 export function isSameShowName({ suggestedName, showName }: IsSameShowNameOptions): boolean {
 	const comparableSuggestedName = toComparableShowName(suggestedName)
@@ -105,12 +105,22 @@ export function isSameShowName({ suggestedName, showName }: IsSameShowNameOption
 	if (!comparableSuggestedName || !comparableShowName) {
 		return false
 	}
-	return comparableShowName.includes(comparableSuggestedName) || comparableSuggestedName.includes(comparableShowName)
+	// Allow a subtitle after the complete name in either listing.
+	return (
+		comparableShowName === comparableSuggestedName ||
+		comparableShowName.startsWith(`${comparableSuggestedName} `) ||
+		comparableSuggestedName.startsWith(`${comparableShowName} `)
+	)
 }
 
-// a show name in lower case with only its ascii letters and digits
+// Separate words at punctuation and preserve names in every script.
 function toComparableShowName(showName: string): string {
-	return showName.toLowerCase().replace(/[^a-z0-9]+/g, "")
+	return showName
+		.normalize("NFKC")
+		.toLowerCase()
+		.replace(/[’']/g, "")
+		.replace(/[^\p{L}\p{M}\p{N}]+/gu, " ")
+		.trim()
 }
 
 // the feed that a page's link tags advertise, or the url itself if the url is not a readable html page with a feed link
@@ -120,6 +130,12 @@ async function toAdvertisedFeedUrl(url: string): Promise<string> {
 	return Promise.race([readAdvertisedFeedUrl(url), deadline])
 }
 
+/** Identify subscriptions to a whole site, leaving section paths and filtered feeds alone. */
+export function isSiteWideFeed(url: string): boolean {
+	const address = URL.parse(/^https?:\/\//i.test(url) ? url : `https://${url}`)
+	return !!address && !address.search && /^\/(?:(?:feed|rss|atom)(?:\.xml)?\/?)?$/i.test(address.pathname)
+}
+
 // Try the publisher's own feed link if a guessed top-level feed address is missing.
 // Never turn a section or project address into a site-wide subscription.
 async function fetchFeedPage(url: string) {
@@ -127,7 +143,7 @@ async function fetchFeedPage(url: string) {
 	const response = await fetchPublicUrl(url, { signal })
 	// Reuse the original deadline when looking up a replacement.
 	const address = new URL(url)
-	if (response.status === 404 && !address.search && /^\/(?:feed|rss|atom)(?:\.xml)?\/?$/i.test(address.pathname)) {
+	if (response.status === 404 && address.pathname !== "/" && isSiteWideFeed(url)) {
 		await response.body?.cancel()
 		const home = new URL("/", address).href
 		return { response: await fetchPublicUrl(home, { signal }), page: home }

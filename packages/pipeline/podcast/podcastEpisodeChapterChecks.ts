@@ -15,7 +15,7 @@ const QUOTED_TEXT_PATTERN = /["“]([^"“”]+)["”]/g
 const COPIED_WORD_COUNT = 12
 
 /**
- * Returns retry feedback for a chapter that invents a duration, overquotes or copies.
+ * Returns retry feedback for a chapter that invents an amount, overquotes or copies.
  */
 export function toChapterRejection(
 	chapter: PodcastEpisodeSegment["chapters"][number],
@@ -34,9 +34,9 @@ export function toChapterRejection(
 	}
 	// Return the unsupported detail as feedback only to this chapter's writer.
 	if (finding) {
-		const duration = unsupportedDurations(chapter.turns, [finding]).values().next().value
-		if (duration) {
-			return `the chapter "${chapter.title}" gives a duration (${duration}) absent from its finding. Omit that detail.`
+		const missingAmount = unsupportedAmounts(chapter.turns, [finding]).values().next().value
+		if (missingAmount) {
+			return `the chapter "${chapter.title}" gives an amount (${missingAmount}) absent from its finding. Omit that detail.`
 		}
 	}
 	return undefined
@@ -49,20 +49,21 @@ const SMALL_NUMBERS =
 	)
 const TENS_WORDS = "twenty thirty forty fifty sixty seventy eighty ninety".split(" ")
 const NUMBER_WORDS = [...SMALL_NUMBERS, ...TENS_WORDS, "hundred", "thousand", "million"].join("|")
-const DURATION_PATTERN = new RegExp(
-	`\\b(\\d+(?:[.,]\\d+)*|(?:${NUMBER_WORDS})(?:[ -](?:${NUMBER_WORDS})){0,5})[ -]?` +
-		"(millisecond|second|minute|hour|day|morning|afternoon|evening|night|week|month|year|ms|sec|min|hr)s?\\b",
+const SPOKEN_AMOUNT_PATTERN = new RegExp(
+	`\\b(\\d+(?:[.,]\\d+)*|(?:half )?an?(?= )|(?:${NUMBER_WORDS})(?:[ -](?:${NUMBER_WORDS})){0,5})[ -]?` +
+		"(millisecond|second|minute|hour|day|morning|afternoon|evening|night|week|month|year|ms|sec|min|hr|dollar|euro|cent)s?\\b",
 	"gi",
 )
 const TIME_UNITS: Record<string, string> = { ms: "millisecond", sec: "second", min: "minute", hr: "hour" }
 
 // Keep the unit with the number so a price or a count cannot become a duration.
-function durationKey(amount: string, unit: string): string {
-	const words = amount.split(/[ -]/)
+function amountKey(amount: string, unit: string): string {
+	// Count an hour as one hour without rounding up half an hour.
+	const words = amount.replace(/^an?$/, "one").split(/[ -]/)
 	const first = words[0] ?? ""
 	const tens = TENS_WORDS.indexOf(first)
 	const ones = SMALL_NUMBERS.indexOf(words[1] ?? "zero")
-	let count = amount.replaceAll(",", "")
+	let count = amount.replaceAll(",", "").replace(/\.0+$/, "")
 	// Read 24, twenty-four and twenty four alike.
 	if (words.length === 1 && SMALL_NUMBERS.includes(first)) {
 		count = String(SMALL_NUMBERS.indexOf(first))
@@ -72,18 +73,50 @@ function durationKey(amount: string, unit: string): string {
 	return `${count} ${TIME_UNITS[unit] ?? unit}`
 }
 
-function* spokenDurations(text: string) {
-	for (const [phrase, amount, unit] of text.toLowerCase().matchAll(DURATION_PATTERN)) {
-		if (amount && unit) {
-			yield { phrase, key: durationKey(amount, unit) }
+// Require a time expression so an ordinal or a description such as a morning paper stays intact.
+function describesDuration(unit: string, before: string, after: string): boolean {
+	// Accept explicit time phrases regardless of the verb before them.
+	if (/^(?:[’']s\s+worth|\s+(?:later|earlier|before|after|ago|apart|long|of|per)\b|[.!?,]|$)/.test(after)) {
+		return true
+	}
+	// Avoid mistaking a second item or a morning paper for time spent.
+	return (
+		!/^(?:second|morning|afternoon|evening|night)$/.test(unit) &&
+		/\b(?:took|takes|lasts?|lasted|spend|spent|need|needed|within|over|for|in|after)\s+$/.test(before)
+	)
+}
+
+function* spokenAmounts(text: string) {
+	// Read a price with a currency sign the same way a host says it.
+	const lowerText = text
+		.toLowerCase()
+		.replace(
+			/([$€])\s*(\d+(?:[.,]\d+)*)/g,
+			(_, currency: string, price: string) => `${price} ${currency === "$" ? "dollars" : "euros"}`,
+		)
+	// Compare amounts and units together, including those in casual remarks.
+	for (const match of lowerText.matchAll(SPOKEN_AMOUNT_PATTERN)) {
+		const [phrase, amount, unit] = match
+		if (!amount || !unit) {
+			continue
 		}
+		// Check the local wording only for indefinite quantities.
+		if (amount === "a" || amount === "an") {
+			const before = lowerText.slice(Math.max(0, match.index - 24), match.index)
+			const after = lowerText.slice(match.index + phrase.length)
+			if (!describesDuration(unit, before, after)) {
+				continue
+			}
+		}
+		// Preserve the spoken words for feedback and compare the amount in a common form.
+		yield { phrase, key: amountKey(amount, unit) }
 	}
 }
 
 // Read only the available evidence, keeping field boundaries intact.
-function unsupportedDurations(turns: PodcastEpisodeTurn[], findings: PodcastEpisodeFinding[]): Map<number, string> {
+function unsupportedAmounts(turns: PodcastEpisodeTurn[], findings: PodcastEpisodeFinding[]): Map<number, string> {
 	const spoken = turns.flatMap(({ text }, turnIndex) =>
-		Array.from(spokenDurations(toTranscriptText(text)), (duration) => ({ ...duration, turnIndex })),
+		Array.from(spokenAmounts(toTranscriptText(text)), (amount) => ({ ...amount, turnIndex })),
 	)
 	const missing = new Map<number, string>()
 	if (!spoken.length) {
@@ -91,7 +124,7 @@ function unsupportedDurations(turns: PodcastEpisodeTurn[], findings: PodcastEpis
 	}
 	// Accept the same quantity written with digits or in words.
 	const evidence = findings.flatMap((finding) => [finding.title, finding.content, finding.snippet]).join("\n")
-	const supported = new Set(Array.from(spokenDurations(evidence), (duration) => duration.key))
+	const supported = new Set(Array.from(spokenAmounts(evidence), (amount) => amount.key))
 	// Keep the matching sentence index for the final repair.
 	for (const { key, turnIndex, phrase } of spoken) {
 		if (!supported.has(key)) {
@@ -146,11 +179,27 @@ function* copiedPassages(turns: PodcastEpisodeTurn[], finding: PodcastEpisodeFin
 	}
 }
 
+// Match one- and two-digit counts to the words a host would speak.
+function toSpokenCount(digits: string): string {
+	const count = Number(digits)
+	const tens = TENS_WORDS[Math.floor(count / 10) - 2]
+	if (!tens) {
+		return SMALL_NUMBERS[count] ?? digits
+	}
+	// Leave off the ones place for exact tens.
+	const ones = count % 10
+	return ones ? `${tens} ${SMALL_NUMBERS[ones]}` : tens
+}
+
 function* wordSequences(parts: string[]): Generator<SpokenPassage> {
 	const recentWords: SpokenWord[] = []
 	for (const [partIndex, part] of parts.entries()) {
-		// ignore punctuation and case, keeping a boundary at each quotation
-		const text = part.normalize("NFKC").toLowerCase()
+		// Compare the spoken words even when the source uses digits.
+		const text = part
+			.normalize("NFKC")
+			.toLowerCase()
+			.replace(/\b(?:0|[1-9]\d?)\b/g, toSpokenCount)
+		// Break the run at a quote while ignoring other punctuation.
 		for (const [word] of text.matchAll(/[\p{L}\p{M}\p{N}]+|\n/gu)) {
 			if (word === "\n") {
 				recentWords.length = 0
@@ -175,7 +224,7 @@ const sentenceSplitter = new Intl.Segmenter("en", { granularity: "sentence" })
  * Check the hosts' introductions and closing lines against the segment's Findings together.
  * On the last draft keep the supported sentences, including those in the same turn.
  */
-export function checkSegmentDurations(
+export function checkSegmentAmounts(
 	segment: PodcastEpisodeSegment,
 	findings: PodcastEpisodeFinding[],
 	isLastDraft: boolean,
@@ -188,14 +237,14 @@ export function checkSegmentDurations(
 		}
 		// Inspect each sentence separately so a repair preserves nearby dialogue.
 		const sentences = splitTurns(turns)
-		const unsupported = unsupportedDurations(sentences, findings)
+		const unsupported = unsupportedAmounts(sentences, findings)
 		if (!unsupported.size) {
 			continue
 		}
 		// Send a precise reason while another draft remains.
 		if (!isLastDraft) {
 			return {
-				rejection: `The ${section} adds a duration (${unsupported.values().next().value}) missing from the findings. Remove that detail.`,
+				rejection: `The ${section} adds an amount (${unsupported.values().next().value}) missing from the findings. Remove that detail.`,
 				segment,
 			}
 		}
@@ -254,12 +303,12 @@ export function toRemainingChapter(
 	return turns.length && !toChapterRejection(repairedChapter, finding) ? repairedChapter : undefined
 }
 
-// locate every sentence that invents a duration, copies a passage or goes past the quote limit
+// locate every sentence that invents an amount, copies a passage or goes past the quote limit
 function rejectedSentenceIndexes(
 	remainingSentences: PodcastEpisodeTurn[],
 	finding: PodcastEpisodeFinding,
 ): Set<number> {
-	const excludedSentenceIndexes = new Set(unsupportedDurations(remainingSentences, [finding]).keys())
+	const excludedSentenceIndexes = new Set(unsupportedAmounts(remainingSentences, [finding]).keys())
 	for (const { firstPartIndex, lastPartIndex } of copiedPassages(remainingSentences, finding)) {
 		for (let sentenceIndex = firstPartIndex; sentenceIndex <= lastPartIndex; sentenceIndex++) {
 			excludedSentenceIndexes.add(sentenceIndex)

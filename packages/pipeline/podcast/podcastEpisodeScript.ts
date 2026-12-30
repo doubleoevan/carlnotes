@@ -10,12 +10,7 @@ import {
 import type { PodcastEpisodeScript } from "@carlnotes/contracts/podcast"
 import { toTranscriptText } from "@carlnotes/contracts/podcastEpisodes"
 import { z } from "zod"
-import {
-	checkSegmentDurations,
-	toChapterRejection,
-	toRemainingChapter,
-	toWordCount,
-} from "./podcastEpisodeChapterChecks"
+import { checkSegmentAmounts, toChapterRejection, toRemainingChapter, toWordCount } from "./podcastEpisodeChapterChecks"
 import type { PodcastEpisodeOutline } from "./podcastEpisodeOutline"
 
 // how many words the hosts speak in a minute
@@ -152,7 +147,7 @@ function checkSegmentDraft(
 		throw new RejectedScriptError(chapterRejections.join("\n"))
 	}
 	// Check dialogue outside the chapters as well, including the first thing listeners hear.
-	const { segment: checkedSegmentDraft, rejection } = checkSegmentDurations(
+	const { segment: checkedSegmentDraft, rejection } = checkSegmentAmounts(
 		{ ...segment, chapters },
 		podcastEpisodeFindings,
 		isLastScriptDraft,

@@ -2,20 +2,20 @@
 	"name": "podcast-episode-script",
 	"passedRunCount": 27,
 	"runCount": 27,
-	"ranOn": "2026-12-29",
-	"commit": "ae325e68",
+	"ranOn": "2026-12-30",
+	"commit": "a58091a0",
 	"hasUncommittedChanges": true,
-	"writerFingerprint": "047110183bb1cde7a86cbba2915b67c6b9cdcebea8ea7e2faa1cf96ab7923c65",
-	"graderFingerprint": "4f33afc026bfa637b123ea85517bba9242ce66eee585fa81a706d533c74bab87",
+	"writerFingerprint": "1e305128eef6d65a03e355facfca64ac6374a7316b0f82dc0b6aa60396b26d17",
+	"graderFingerprint": "b92e7c6c758dc23ebfa2156ef6fb533b674948798ec6235d13dc4eadddadc10b",
 	"suiteFingerprint": "fa46172f6457feee41521dd3bf118c1e413279ee175b56e79d170b290707fc1e",
-	"costDollars": 1.898674,
-	"heldDollars": 0.56,
+	"costDollars": 2.060362,
+	"heldDollars": 0,
 	"refused": false,
 	"models": {
 		"score-model": "fireworks_ai/accounts/fireworks/models/glm-5p3",
 		"chat-model": "fireworks_ai/accounts/fireworks/models/kimi-k3"
 	},
-	"ledgerDollars": 38.891714,
+	"ledgerDollars": 59.471648,
 	"complete": true,
 	"errorCount": 0,
 	"repeatCount": 3,
@@ -27,7 +27,7 @@
 		"passed": 12,
 		"total": 12
 	},
-	"firstDraftPassed": 6,
+	"firstDraftPassed": 4,
 	"writerModelIds": [
 		"score-model"
 	],

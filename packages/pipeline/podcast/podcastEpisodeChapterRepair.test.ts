@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import type { GeneratePodcastEpisodeSegmentOptions } from "./generatePodcastEpisodeScript"
-import { checkSegmentDurations, toChapterRejection, toRemainingChapter } from "./podcastEpisodeChapterChecks"
+import { checkSegmentAmounts, toChapterRejection, toRemainingChapter } from "./podcastEpisodeChapterChecks"
 import { toShortenedEpisodeSummary, writeCheckedPodcastEpisodeSegment } from "./podcastEpisodeChapterRepair"
 import { type PodcastEpisodeSegment, RejectedScriptError, toPodcastEpisodeScript } from "./podcastEpisodeScript"
 import { outline } from "./podcastEpisodeScriptFixtures"
@@ -211,9 +211,59 @@ test("a claim about age in the opening needs evidence even when no chapter repea
 		...segment,
 		coldOpen: [{ ...host, text: "The apples are ready. Look at the hundred-year-old apple tree." }],
 	}
-	expect(checkSegmentDurations(draft, [finding], false).rejection).toContain("hundred-year")
-	expect(checkSegmentDurations(draft, [finding], true).segment.coldOpen).toEqual([host])
+	expect(checkSegmentAmounts(draft, [finding], false).rejection).toContain("hundred-year")
+	expect(checkSegmentAmounts(draft, [finding], true).segment.coldOpen).toEqual([host])
 	// Keep a supported age inside an opening or a closing line.
-	const record = { ...finding, content: "The tree is a hundred years old." }
-	expect(checkSegmentDurations(draft, [record], false).rejection).toBeUndefined()
+	const findingWithAge = { ...finding, content: "The tree is a hundred years old." }
+	expect(checkSegmentAmounts(draft, [findingWithAge], false).rejection).toBeUndefined()
+})
+
+test("an indefinite duration needs evidence, while a second item is an ordinal", () => {
+	const segmentWithOpening = (text: string) => ({ ...segment, coldOpen: [{ ...host, text }] })
+	const episodeDraft = segmentWithOpening("The apples are ready. Packing took an evening’s worth of work.")
+	expect(checkSegmentAmounts(episodeDraft, [finding], false).rejection).toContain("an evening")
+	expect(checkSegmentAmounts(episodeDraft, [finding], true).segment.coldOpen).toEqual([host])
+	// Keep the same unit and allow an article in place of the number one.
+	const findingWithDuration = { ...finding, content: "Packing took one evening." }
+	expect(checkSegmentAmounts(episodeDraft, [findingWithDuration], false).rejection).toBeUndefined()
+	// Allow ordinary descriptions even right after a preposition.
+	for (const text of ["We saw a second basket.", "We put them in a second basket.", "It was in a morning paper."]) {
+		expect(checkSegmentAmounts(segmentWithOpening(text), [finding], false).rejection).toBeUndefined()
+	}
+	expect(checkSegmentAmounts(segmentWithOpening("That took a week."), [finding], false).rejection).toContain("a week")
+})
+
+test("reading a source sentence aloud with the numbers spelled out still copies it", () => {
+	// Keep the count in the middle of a twelve-word sentence.
+	const findingWithCount = { ...finding, content: "She picked 18 apples from the top branches before the sun rose." }
+	const asSpoken = "She picked eighteen apples from the top branches before the sun rose."
+	const chapterWithCount = { ...copiedChapter, turns: [{ ...host, text: asSpoken }, host] }
+	expect(toChapterRejection(chapterWithCount, findingWithCount)).toContain("repeats")
+	expect(toRemainingChapter(chapterWithCount, findingWithCount)?.turns).toEqual([host])
+	// Cover a round ten and a hyphenated number.
+	for (const [digits, spoken] of [
+		["30", "thirty"],
+		["43", "forty-three"],
+	] as const) {
+		const countedTurn = { ...host, text: asSpoken.replace("eighteen", spoken) }
+		const countedFinding = { ...finding, content: findingWithCount.content.replace("18", digits) }
+		expect(toChapterRejection({ ...copiedChapter, turns: [countedTurn] }, countedFinding)).toContain("repeats")
+	}
+	// Keep an attributed quote and a different sentence with the same count.
+	const quoted = { ...host, text: `Orchard News said, “${asSpoken}”` }
+	const retold = { ...host, text: "Before sunrise she had eighteen apples, all from the high branches." }
+	expect(toChapterRejection({ ...copiedChapter, turns: [quoted, retold] }, findingWithCount)).toBeUndefined()
+})
+
+test("keep a reported price and reject a different amount even inside a joke", () => {
+	const ticketFinding = { ...finding, content: "Tickets cost $36 at the gate." }
+	const joke = { ...host, text: "Here is the six-dollar question." }
+	const unsupportedChapter = { ...copiedChapter, turns: [joke, host] }
+	expect(toChapterRejection(unsupportedChapter, ticketFinding)).toContain("six-dollar")
+	expect(toRemainingChapter(unsupportedChapter, ticketFinding)?.turns).toEqual([host])
+	// Keep a matching amount in words and require its currency.
+	const priceLine = { ...host, text: "They charge thirty-six dollars at the gate." }
+	expect(toChapterRejection({ ...copiedChapter, turns: [priceLine] }, ticketFinding)).toBeUndefined()
+	const wrongCurrency = { ...segment, signOff: [{ ...host, text: "That will be €36." }, host] }
+	expect(checkSegmentAmounts(wrongCurrency, [ticketFinding], true).segment.signOff).toEqual([host])
 })
