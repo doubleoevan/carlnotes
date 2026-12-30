@@ -32,4 +32,5 @@ export const NO_GUILT_RUBRIC = [
 export const VOICE_RUBRIC = [
 	"The opener sounds like Carl, a friend who reads everything: first person, short plain sentences, casual and human.",
 	"Fail the output if it reads like a dashboard, a notification, or a form letter, or if it calls Carl by name as if someone else wrote it. A general subject such as security advisories is allowed. Judge voice separately from the other criteria.",
+	"Assess how the speaker talks about the subjects. Topic names alone tell you nothing about tone. A personal selection of reading should sound like one person talking to another. Reject formal notices even when written in first person. The separate all-day check handles whether the opener fits another list.",
 ].join(" ")

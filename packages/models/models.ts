@@ -317,57 +317,79 @@ function embedModel(litellmApiKey?: string): EmbeddingModel {
 }
 
 // the key an embedding call bills, and how many times the AI SDK retries it
-export type EmbedOptions = { litellmApiKey?: string; maxRetries?: number; abortSignal?: AbortSignal }
+type BatchEmbeddingOptions = {
+	litellmApiKey?: string
+	maxRetries?: number
+	abortSignal?: AbortSignal
+}
+
+// report usage only on a single metered query
+export type EmbedOptions = BatchEmbeddingOptions & { onUsage?: (embeddingTokenCount: number) => void }
 
 /**
  * Embeds one text and returns its vector, cut to the schema's width and scaled to unit length.
  */
 export async function embedVector(
-	text: string,
-	{ litellmApiKey, maxRetries, abortSignal }: EmbedOptions = {},
+	embeddingText: string,
+	{
+		litellmApiKey,
+		maxRetries: maxEmbeddingRetries,
+		abortSignal: embeddingAbortSignal,
+		onUsage: onEmbeddingUsage,
+	}: EmbedOptions = {},
 ): Promise<number[]> {
 	// embed through the proxy, then reduce to the schema's width
-	const { embedding } = await embed({
+	const { embedding: embeddingVector, usage: embeddingUsage } = await embed({
 		model: embedModel(litellmApiKey),
-		value: text,
-		maxRetries,
-		abortSignal,
+		value: embeddingText,
+		maxRetries: maxEmbeddingRetries,
+		abortSignal: embeddingAbortSignal,
 		...PRIVATE_MODEL_OPTIONS,
 	})
-	return toSchemaVector(embedding)
+	onEmbeddingUsage?.(embeddingUsage.tokens)
+	return toSchemaVector(embeddingVector)
 }
 
 /**
  * Embeds many texts in one embedMany call and returns each vector reduced like embedVector's, in the input order.
  */
 export async function embedVectors(
-	texts: string[],
-	{ litellmApiKey, maxRetries, abortSignal }: EmbedOptions = {},
+	embeddingTexts: string[],
+	{ litellmApiKey, maxRetries: maxEmbeddingRetries, abortSignal: embeddingAbortSignal }: BatchEmbeddingOptions = {},
 ): Promise<number[][]> {
 	// embed through the proxy, then reduce each vector to the schema's width
-	const { embeddings } = await embedMany({ model: embedModel(litellmApiKey), values: texts, maxRetries, abortSignal })
-	return embeddings.map(toSchemaVector)
+	const { embeddings: embeddingVectors } = await embedMany({
+		model: embedModel(litellmApiKey),
+		values: embeddingTexts,
+		maxRetries: maxEmbeddingRetries,
+		abortSignal: embeddingAbortSignal,
+	})
+	return embeddingVectors.map(toSchemaVector)
 }
 
 /**
  * Embeds private routing text on its owner's required key without recording input or vectors in telemetry.
  */
 export async function embedPrivateVectors(
-	texts: string[],
-	{ litellmApiKey, maxRetries, abortSignal }: EmbedOptions & { litellmApiKey: string },
+	privateEmbeddingTexts: string[],
+	{
+		litellmApiKey,
+		maxRetries: maxEmbeddingRetries,
+		abortSignal: embeddingAbortSignal,
+	}: BatchEmbeddingOptions & { litellmApiKey: string },
 ): Promise<number[][]> {
 	if (!litellmApiKey) {
 		throw new Error("Private embeddings require the owner's key")
 	}
 	// stable embedding input keeps relevance ordering consistent between pages
-	const { embeddings } = await embedMany({
+	const { embeddings: privateEmbeddingVectors } = await embedMany({
 		model: embedModel(litellmApiKey),
-		values: texts,
-		maxRetries,
-		abortSignal,
+		values: privateEmbeddingTexts,
+		maxRetries: maxEmbeddingRetries,
+		abortSignal: embeddingAbortSignal,
 		...PRIVATE_MODEL_OPTIONS,
 	})
-	return embeddings.map(toSchemaVector)
+	return privateEmbeddingVectors.map(toSchemaVector)
 }
 
 /**

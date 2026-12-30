@@ -14,7 +14,7 @@ export const apiTraceTarget =
 const dimensionNamePattern =
 	/^(?:kind|action|part|format|method|reason|outcome|status|provider|mode|origin|source|platform|browserPlatform|environment|ref|entryPoint|plan|fromPlan|checkoutPlan|interval|channel|cta|rating|row|window|role|face|stage|workflow|operation|trigger|selection|subject|client|clientName|tool|callerKind|botName|subscriptionSource|surface|[a-zA-Z]+(?:Kind|Type|Format|Reason))$/
 const measurementNamePattern =
-	/^(?:status|rank|total|position|count|page|rows|attempt|bytes|duration|[a-zA-Z]+(?:Count|Bytes|Ms|Seconds|Kept|Recorded))$/
+	/^(?:status|rank|total|position|count|page|rows|attempt|bytes|duration|embeddingTokens|[a-zA-Z]+(?:Count|Bytes|Ms|Seconds|Kept|Recorded))$/
 
 export function safeProperties(rawProperties: Record<string, unknown> = {}): Record<string, string | number | boolean> {
 	const allowedProperties: Record<string, string | number | boolean> = {}

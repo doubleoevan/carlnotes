@@ -3,6 +3,7 @@
 // records a keyed digest
 import { CANCEL_TOPIC_EDIT_TOOL, PROPOSE_NEW_TOPIC_TOOL, toStandingTopicEditCall } from "@carlnotes/contracts/chatTurns"
 import type { ChatToolCall, ChatTurnPayload } from "@carlnotes/contracts/payloads"
+import { toFrequencyLabel } from "@carlnotes/contracts/scheduleLabels"
 import {
 	type ProposeTopicEditPayload,
 	proposeTopicEditPayload,
@@ -12,6 +13,7 @@ import {
 import { db } from "@carlnotes/db"
 import { chatProposals } from "@carlnotes/db/schema/chat"
 import { checkAgreement } from "@carlnotes/pipeline/chat/agreement"
+import { isTopicMemoryHistoryQuestion } from "@carlnotes/pipeline/chat/topicMemoryHistory"
 import { isSameSignature, toAuthSecretSignature } from "@carlnotes/server/hmac"
 import { and, eq, isNull, type SQL } from "drizzle-orm"
 import { toCanonicalJson } from "../canonicalJson"
@@ -114,6 +116,8 @@ export async function recordChatProposal({
 
 // the turn whose message may answer a proposal, and what the save and create paths take
 type AnswerChatProposalOptions = ChatProposalRef & {
+	chatTurnSignal?: AbortSignal
+	onAgreementUsage?: (agreementTokens: number) => void
 	question: string
 	history: ChatTurnPayload["history"]
 	topicDraft?: TopicDraft
@@ -133,27 +137,41 @@ export async function answerChatProposal(
 	answerChatProposalOptions: AnswerChatProposalOptions,
 ): Promise<ChatProposalResult> {
 	// take the waiting proposal, and stop if none was waiting
-	const { userId, page, question, history, topicDraft, toolCalls, litellmApiKey } = answerChatProposalOptions
-	const recordedDigest = await takeChatProposalDigest({ userId, page })
-	if (!recordedDigest) {
+	const {
+		userId,
+		page: chatPage,
+		question: proposalReply,
+		history: chatHistory,
+		topicDraft,
+		toolCalls: chatToolCalls,
+		litellmApiKey,
+	} = answerChatProposalOptions
+	const recordedProposalDigest = await takeChatProposalDigest({ userId, page: chatPage })
+	if (!recordedProposalDigest) {
 		return NO_PROPOSAL_RESULT
 	}
 
 	// rebuild the proposal from what the browser sent, and apply nothing unless it matches what was recorded
-	const chatProposal = page.newTopic
+	const chatProposal = chatPage.newTopic
 		? toNewTopicChatProposal(topicDraft)
-		: toStandingChatProposal({ page, chatToolCalls: history.at(-1)?.toolCalls ?? [] })
-	const rebuiltDigest = chatProposal ? toChatProposalDigest({ userId, page }, chatProposal) : ""
-	if (!chatProposal || !isSameSignature({ expectedSignature: recordedDigest, signature: rebuiltDigest })) {
-		return cancelUnconfirmedProposal(toolCalls, page)
+		: toStandingChatProposal({ page: chatPage, chatToolCalls: chatHistory.at(-1)?.toolCalls ?? [] })
+	const rebuiltProposalDigest = chatProposal ? toChatProposalDigest({ userId, page: chatPage }, chatProposal) : ""
+	// reject a missing or altered preview before checking consent
+	if (
+		!chatProposal ||
+		!isSameSignature({ expectedSignature: recordedProposalDigest, signature: rebuiltProposalDigest })
+	) {
+		return cancelUnconfirmedProposal(chatToolCalls, chatPage)
 	}
 
 	// read only the user's words against the proposal, then act on the decision
 	return resolveChatProposal({
-		page,
+		chatTurnSignal: answerChatProposalOptions.chatTurnSignal,
+		onAgreementUsage: answerChatProposalOptions.onAgreementUsage,
+		page: chatPage,
 		chatProposal,
-		question,
-		toolCalls,
+		question: proposalReply,
+		toolCalls: chatToolCalls,
 		litellmApiKey,
 		applyProposal: (agreedChatProposal) => applyChatProposal(answerChatProposalOptions, agreedChatProposal),
 	})
@@ -162,6 +180,8 @@ export async function answerChatProposal(
 // a matched proposal, the message that answers it, the turn's tool call record, the key the check bills, and how an
 // agreed proposal is applied
 export type ResolveChatProposalOptions = {
+	chatTurnSignal?: AbortSignal
+	onAgreementUsage?: (agreementTokens: number) => void
 	page: ChatPage
 	chatProposal: ChatProposal
 	question: string
@@ -170,36 +190,123 @@ export type ResolveChatProposalOptions = {
 	applyProposal: (chatProposal: ChatProposal) => Promise<ChatToolCall[]>
 }
 
+// send a direct or polite request to the agreement check only for the pending change
+function namesPendingEdit(proposalReplyWords: string, chatProposal: ChatProposal): boolean {
+	const editRequestMatch =
+		/^(?:(?:can|could|would) you |(?:yes|ok|okay|sure)[,.!]?\s+)?(?:please )?(?:(?:apply|save|confirm) (?:it|that|this|(?:the|this|that) ([a-z0-9 ,]+))|(?:add|enable|turn on) (web search))[.!?]?$/i.exec(
+			proposalReplyWords.trim(),
+		)
+	if (!editRequestMatch || chatProposal.kind !== "topicEdit") {
+		return false
+	}
+	// accept references to the full preview without guessing at a particular field
+	const requestedEdit = (editRequestMatch[1] ?? editRequestMatch[2])?.toLowerCase()
+	if (!requestedEdit || /^(?:change|edit|update|changes|settings)$/.test(requestedEdit)) {
+		return true
+	}
+	// match field names and the displayed frequency against the actual preview
+	const proposedEditFields = Object.entries(chatProposal.topicEdit)
+		.filter(([editFieldName, editFieldValue]) => {
+			if (editFieldName === "addSources" || editFieldName === "removeSourceIds") {
+				return Array.isArray(editFieldValue) && editFieldValue.length > 0
+			}
+			return editFieldValue !== undefined
+		})
+		.map(([editFieldName]) => editFieldName)
+	// require a one-to-one match, including when a reader names several fields
+	const requestedEditFields = requestedEdit
+		.split(/, (?:and )?| and /)
+		.map((editFieldLabel) => editFieldLabel.replace(/^the /, ""))
+	if (requestedEditFields.length !== proposedEditFields.length) {
+		return false
+	}
+	// match the reader's labels against the proposed values
+	const { frequency: proposedFrequency, addSources: proposedSources } = chatProposal.topicEdit
+	return proposedEditFields.every((proposedEditField) => {
+		// keep agreement to web search from approving any other Source
+		if (proposedEditField === "addSources") {
+			return (
+				proposedSources?.length === 1 &&
+				proposedSources[0]?.sourceOption === "webSearch" &&
+				requestedEditFields.includes("web search")
+			)
+		}
+		// match both the saved value and the label shown in the preview
+		if (proposedEditField === "frequency" && proposedFrequency) {
+			return [
+				"frequency",
+				"schedule",
+				`${proposedFrequency} schedule`,
+				`${toFrequencyLabel(proposedFrequency).toLowerCase()} schedule`,
+			].some((scheduleLabel) => requestedEditFields.includes(scheduleLabel))
+		}
+		return requestedEditFields.includes(
+			proposedEditField.replace(/[A-Z]/g, (capitalLetter) => ` ${capitalLetter.toLowerCase()}`),
+		)
+	})
+}
+
 /**
  * Runs the agreement check over the user's words alone, then applies an agreed proposal, cancels a declined one, or
  * lets an unclear one lapse, returning the calls made and the line carl reads.
  */
 export async function resolveChatProposal({
-	page,
+	chatTurnSignal,
+	onAgreementUsage,
+	page: chatPage,
 	chatProposal,
-	question,
-	toolCalls,
+	question: proposalReply,
+	toolCalls: chatToolCalls,
 	litellmApiKey,
-	applyProposal,
+	applyProposal: applyAgreedProposal,
 }: ResolveChatProposalOptions): Promise<ChatProposalResult> {
-	const { decision, totalTokens: agreementTokens } = await checkAgreement({
-		userWords: question,
-		proposal: toChatProposalText(chatProposal),
-		litellmApiKey,
-	})
+	// never interpret an information request as consent, even after an opening yes
+	const proposalReplyWords = proposalReply
+		.trim()
+		.replace(/\bas before[.!\s]*$/i, "")
+		.replace(/(?:,?\s+(?:please|right now|now|for me|for us)){1,3}(?=[.!?]?$)/i, "")
+	// resolve explicit refusals locally, including ones that name a setting
+	const hasDeclinedEdit =
+		chatProposal.kind === "topicEdit" &&
+		/^(?:no[, ]+)?(?:please )?(?:do not|don['’]t|never) (?:apply|save|confirm)\b/i.test(proposalReplyWords)
+	// keep a request to read or compare records out of the agreement check
+	const isEditRequest = namesPendingEdit(proposalReplyWords, chatProposal)
+	if (
+		chatProposal.kind === "topicEdit" &&
+		!hasDeclinedEdit &&
+		!isEditRequest &&
+		(isTopicMemoryHistoryQuestion(proposalReplyWords) ||
+			/[?？]|\b(search|look up|find|show|tell|check|compare|trace|recall|remember|what|where|when|why|how|who|which|before|did we|can you|could you|would you|do we|(?:apply|save|confirm) (?:the|this|that))\b/i.test(
+				proposalReplyWords,
+			))
+	) {
+		cancelProposalPreview(chatToolCalls, chatPage)
+		return { serverToolCalls: [], proposalOutcome: PROPOSAL_OUTCOMES.unclear, agreementTokens: 0 }
+	}
+	const { decision: agreementDecision, totalTokens: agreementTokens } = hasDeclinedEdit
+		? { decision: "decline", totalTokens: 0 }
+		: await checkAgreement({
+				userWords: proposalReply,
+				chatTurnSignal,
+				proposal: toChatProposalText(chatProposal),
+				litellmApiKey,
+			})
 
+	// settle the agreement receipt even if the subsequent save fails
+	onAgreementUsage?.(agreementTokens)
+	chatTurnSignal?.throwIfAborted()
 	// apply an agreed proposal through the same paths a save tool takes
-	if (decision === "agree") {
-		const serverToolCalls = await applyProposal(chatProposal)
+	if (agreementDecision === "agree") {
+		const serverToolCalls = await applyAgreedProposal(chatProposal)
 		return { serverToolCalls, proposalOutcome: PROPOSAL_OUTCOMES.agreed, agreementTokens }
 	}
 
 	// a decline or an unclear message takes the preview off the card. carl previewing again in this turn puts it back
-	cancelProposalPreview(toolCalls, page)
+	cancelProposalPreview(chatToolCalls, chatPage)
 
 	// a decline records the cancel that cancelTopicEdit makes
-	if (decision === "decline") {
-		const serverToolCalls = page.newTopic
+	if (agreementDecision === "decline") {
+		const serverToolCalls = chatPage.newTopic
 			? []
 			: [{ toolName: CANCEL_TOPIC_EDIT_TOOL, input: {}, output: TOPIC_EDIT_CANCELLED_TEXT }]
 		return { serverToolCalls, proposalOutcome: PROPOSAL_OUTCOMES.declined, agreementTokens }
@@ -262,10 +369,13 @@ function toChatProposalText(chatProposal: ChatProposal): string {
 	return [
 		"Change the topic as follows.",
 		...Object.entries(topicFields)
-			.filter(([, value]) => value !== undefined)
-			.map(([fieldName, value]) => `${fieldName}: ${Array.isArray(value) ? value.join(", ") : String(value)}`),
+			.filter(([, editFieldValue]) => editFieldValue !== undefined)
+			.map(
+				([editFieldName, editFieldValue]) =>
+					`${editFieldName}: ${Array.isArray(editFieldValue) ? editFieldValue.join(", ") : String(editFieldValue)}`,
+			),
 		...addSources.map((topicSource) => `add source: ${topicSource.sourceOption} ${topicSource.value}`.trim()),
-		...removeSourceIds.map((sourceId) => `remove source: ${sourceId}`),
+		...removeSourceIds.map((topicSourceId) => `remove source: ${topicSourceId}`),
 	].join("\n")
 }
 

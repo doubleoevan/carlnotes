@@ -171,7 +171,10 @@ and audience places. `packages/pipeline/dashboardAiSummary.ts` builds the prompt
 `prompts/propose-topic-memories.md` proposes up to eight facts or corrections for a cluster of public Findings.
 `prompts/check-topic-memory-claims.md` checks atomic wording and extracts structured fields during dev repair.
 `prompts/judge-topic-memory-duplicates.md` independently labels pairs for the eval in `evals/topic-memories/`.
-The shared `topic-memory-background.md` fragment fences ranked topic memories and corrections.
+`chat-search-topic-memories.md` governs citations, historical uncertainty and the read-only tool for ordinary
+Topic chat. Its data is fenced before composition. The worker checks this fragment with the other chat templates.
+`scan-review-topic-memories.md` supplies the note-free Resource background. The shared
+`topic-memory-background.md` fragment fences ranked Topic Memories and corrections for the other consumers.
 `topic-memory-claim-context.md`, `topic-memory-claim-dates.md`, `topic-memory-claim-rules.md`, and
 `topic-memory-as-of-claims.md` hold the claim wording those prompts share, and `topicMemoryClaimBlocks.ts` loads
 the three that the propose and split prompts splice.

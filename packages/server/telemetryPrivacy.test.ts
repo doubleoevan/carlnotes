@@ -23,6 +23,30 @@ test("nested SDK context, error content and console lines cannot escape", () => 
 	expect(safeProperties({ query: "secret", kind: "a@b.com", file: "/secret", count: 0 })).toEqual({ count: 0 })
 })
 
+test("Topic Memory measurements keep numeric usage and drop chat content", () => {
+	// pass the measurements through the actual product event filter
+	const chatMeasurements = {
+		topicMemoryCount: 2,
+		topicMemorySearchCount: 1,
+		topicMemoryReadMs: 7,
+		isTopicMemoryReadUnavailable: false,
+		embeddingTokens: 11,
+	}
+	expect(
+		safeProperties({
+			...chatMeasurements,
+			query: "private",
+			notes: "private",
+			reference: "private",
+			tokens: "private",
+		}),
+	).toEqual(chatMeasurements)
+	// refuse free text and invalid measurements under the same field name
+	for (const invalidEmbeddingTokenCount of ["private", -1, Infinity, NaN]) {
+		expect(safeProperties({ embeddingTokens: invalidEmbeddingTokenCount })).toEqual({})
+	}
+})
+
 test("attempts on another queue use the same opaque trace and sampling bit", async () => {
 	const { workflowContext } = await import("./monitoringTracing")
 	const inspectionTraceContext = workflowContext("secret", "runInspectionWorkflow")

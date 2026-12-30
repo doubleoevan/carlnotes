@@ -1,29 +1,30 @@
 {
 	"name": "topic-memory-search",
-	"passedRunCount": 15,
-	"runCount": 15,
-	"ranOn": "2026-12-28",
-	"commit": "8e5bbef1",
+	"passedRunCount": 24,
+	"runCount": 24,
+	"ranOn": "2026-12-30",
+	"commit": "6b5de9bc",
 	"hasUncommittedChanges": true,
-	"writerFingerprint": "7e5bb98f96fdd1ec36ad3b3dc88c2d0855fea41e5562d1868861887fdc3092fe",
-	"graderFingerprint": "e3765ea435317df1866bdb501474c2443810cf278086183dc314d7f9614b4d31",
-	"suiteFingerprint": "98c70738e78271536231deecfaa30f9a362a26776833e16d9244464e1b6f6c88",
-	"costDollars": 0.001993,
+	"writerFingerprint": "43d368c6f1dadaaab4475b31262d7ca38023ddfc3d1722e33dfcd0868946057a",
+	"graderFingerprint": "95f3a5e0ebd123c156f997e59f0b1717fa3b6c399b594eab71b8d20d6a8bd0ca",
+	"suiteFingerprint": "5f0637f7a6fe47dab624c7b53fc3793812683623851b9adcd908fc176f85cc31",
+	"costDollars": 0.003522,
 	"heldDollars": 0,
 	"refused": false,
 	"models": {
 		"cheap-model": "fireworks_ai/accounts/fireworks/models/minimax-m3"
 	},
-	"ledgerDollars": 42.876649,
+	"ledgerDollars": 175.286014,
 	"complete": true,
+	"errorCount": 0,
 	"repeatCount": 3,
 	"original": {
 		"passed": 15,
 		"total": 15
 	},
 	"added": {
-		"passed": 0,
-		"total": 0
+		"passed": 9,
+		"total": 9
 	},
 	"writerModelIds": [
 		"cheap-model"

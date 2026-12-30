@@ -1,37 +1,29 @@
 // the read side of topic chat
 
 import type { InspectionKind } from "@carlnotes/contracts/enums"
-import { toSourceSummary, toUrlHost } from "@carlnotes/contracts/sources"
-import { db, isCurrentModelEmbedding, isFindingShown } from "@carlnotes/db"
+import { toSourceSummary } from "@carlnotes/contracts/sources"
+import { db } from "@carlnotes/db"
 import { isReadySharedSource, toActivatedScanFilter } from "@carlnotes/db/contentFilters"
 import { chatAttachments } from "@carlnotes/db/schema/chat"
-import { findings, resources, scans } from "@carlnotes/db/schema/scans"
+import { scans } from "@carlnotes/db/schema/scans"
 import { attachments, sources, topics } from "@carlnotes/db/schema/topics"
-import { getResourceContent } from "@carlnotes/db/store"
-import { reportError } from "@carlnotes/server/monitoring"
-import { and, desc, eq, inArray, isNotNull, type SQL, sql } from "drizzle-orm"
-import { MAX_RESOURCE_CHARS, MAX_RETRIEVED_FINDINGS } from "./chatRetrievalLimits"
+import { and, desc, eq, isNotNull } from "drizzle-orm"
 import { embedRetrievalQuery, readDocsBlock } from "./retrieveDocs"
+import { type RetrievedFinding, retrieveFindings } from "./retrieveFindings"
 import { retrieveInspectionContext } from "./retrieveInspection"
+import { type ChatTopicMemories, loadChatTopicMemories } from "./searchTopicMemories"
 
 // how many recent scan summaries a chat turn includes, newest first
 export const MAX_SCAN_SUMMARIES = 3
 
-// how close two findings' question-similarity has to be before recency is used to break their tie
-const SIMILARITY_TIE_RANGE = 0.05
-
-// one finding as the model sees it
-export type RetrievedFinding = {
-	findingId: string
-	title: string | null
-	url: string
-	foundAt: Date
-	relevanceScore: number
-	relevanceExplanation: string
-	text: string
-	// the topic the finding belongs to, set on a team chat turn whose findings span topics
-	topicName?: string
-}
+export {
+	type RetrievedFinding,
+	readResourceText,
+	retrieveFindings,
+	searchTopicFindings,
+	toRankTopicFindingsQuery,
+	toRelevanceThenRecencyOrder,
+} from "./retrieveFindings"
 
 // the settings a topic is scanned and shown with, so the chat can know and edit them
 export type TopicSettings = Pick<
@@ -49,6 +41,7 @@ export type TopicSettings = Pick<
 
 // everything one chat turn puts in front of the model, assembled from what the topic already holds
 export type ChatContext = {
+	topicMemories?: ChatTopicMemories
 	topicName: string
 	topicPrompt: string
 	topicSettings: TopicSettings
@@ -70,6 +63,9 @@ export type ChatContext = {
 
 // the key that embeds the question, whether the read includes attachments, and whether a chat turn reads the context
 type RetrieveChatContextOptions = {
+	chatTurnSignal?: AbortSignal
+	onQuestionEmbeddingUsage?: (questionEmbeddingTokens: number) => void
+	shouldReadTopicMemories?: boolean
 	isCustomerPaid?: boolean
 	litellmApiKey?: string
 	shouldIncludeAttachments?: boolean
@@ -82,7 +78,7 @@ type RetrieveChatContextOptions = {
  */
 export async function retrieveChatContext(
 	topicId: string,
-	question: string,
+	chatQuestion: string,
 	userId: string,
 	isTopicOwner: boolean,
 	{
@@ -90,10 +86,13 @@ export async function retrieveChatContext(
 		litellmApiKey,
 		shouldIncludeAttachments = true,
 		isChatTurn = true,
+		shouldReadTopicMemories = false,
+		chatTurnSignal,
+		onQuestionEmbeddingUsage,
 	}: RetrieveChatContextOptions = {},
 ): Promise<ChatContext | null> {
 	// a missing topic has nothing to chat about
-	const [topic] = await db
+	const [chatTopic] = await db
 		.select({
 			name: topics.name,
 			prompt: topics.prompt,
@@ -109,18 +108,37 @@ export async function retrieveChatContext(
 		})
 		.from(topics)
 		.where(eq(topics.id, topicId))
-	if (!topic) {
+	if (!chatTopic) {
 		return null
 	}
 
-	// Only inspection chat can rank exact text matches without a question vector.
-	const { name, prompt, inspectionKind, ...topicSettings } = topic
+	// Rank exact terms without a vector for Inspections and Topic Memories.
+	const { name: topicName, prompt: topicPrompt, inspectionKind, ...topicSettings } = chatTopic
 	const isInspectionChat = inspectionKind !== null && isChatTurn
+	let embeddingTokens = 0
+	const recordQuestionEmbeddingUsage = (questionEmbeddingTokens: number): void => {
+		embeddingTokens += questionEmbeddingTokens
+		onQuestionEmbeddingUsage?.(questionEmbeddingTokens)
+	}
+	const shouldLoadTopicMemories = canReadChatTopicMemories(
+		{ shouldReadTopicMemories, isChatTurn, isCustomerPaid },
+		inspectionKind,
+	)
 	const questionVector = isCustomerPaid
 		? null
-		: await embedTopicQuestion({ question, inspectionKind, isInspectionChat, litellmApiKey })
+		: await embedTopicQuestion({
+				question: chatQuestion,
+				inspectionKind,
+				isInspectionChat,
+				litellmApiKey,
+				chatTurnSignal,
+				onUsage: shouldLoadTopicMemories ? recordQuestionEmbeddingUsage : onQuestionEmbeddingUsage,
+			})
 
-	// The separate MCP context read keeps its existing scope.
+	// stop a cancelled embedding before the fallback can start the context reads
+	chatTurnSignal?.throwIfAborted()
+
+	// keep the separate MCP context read in its existing scope
 	const [
 		inspectionBlock,
 		retrievedFindings,
@@ -129,6 +147,7 @@ export async function retrieveChatContext(
 		attachmentContext,
 		chatAttachmentContext,
 		docsBlock,
+		topicMemoryContext,
 	] = await Promise.all([
 		isInspectionChat
 			? retrieveInspectionContext({
@@ -136,7 +155,7 @@ export async function retrieveChatContext(
 					topicId,
 					userId,
 					inspectionKind,
-					question,
+					question: chatQuestion,
 					questionVector,
 					litellmApiKey,
 				})
@@ -147,18 +166,30 @@ export async function retrieveChatContext(
 		inspectionKind ? [] : readSources(topicId),
 		inspectionKind ? [] : readScanSummaries(topicId, userId),
 		// read the topic's attachments for its owner and the user's kept chat attachments. a chat room turn reads no attachments
-		isTopicOwner && shouldIncludeAttachments ? readAttachmentContext(topicId) : Promise.resolve(""),
-		shouldIncludeAttachments && isChatTurn ? readChatAttachmentContext(userId, topicId) : Promise.resolve(""),
+		readTurnAttachments(topicId, isTopicOwner, shouldIncludeAttachments),
+		readTurnChatAttachments(userId, topicId, shouldIncludeAttachments, isChatTurn),
 		isChatTurn && questionVector ? readDocsBlock(questionVector) : Promise.resolve(""),
+		shouldLoadTopicMemories
+			? loadChatTopicMemories({
+					topicId,
+					userId,
+					question: chatQuestion,
+					questionVector,
+					litellmApiKey,
+					embeddingTokens,
+					chatTurnSignal,
+				})
+			: undefined,
 	])
-	// A repository grant can be revoked between opening Coffee Talk and asking a question.
-	if (inspectionBlock === null) {
+	// Stop if the user lost repository or Topic access after opening chat.
+	if (inspectionBlock === null || topicMemoryContext === null) {
 		return null
 	}
 	return {
 		isCustomerPaid,
-		topicName: name,
-		topicPrompt: prompt,
+		topicName: topicName,
+		topicMemories: topicMemoryContext,
+		topicPrompt: topicPrompt,
 		topicSettings,
 		findings: retrievedFindings,
 		inspectionKind,
@@ -171,8 +202,40 @@ export async function retrieveChatContext(
 	}
 }
 
+// read kept material only in its authorized context
+async function readTurnAttachments(
+	topicId: string,
+	isTopicOwner: boolean,
+	shouldIncludeAttachments: boolean,
+): Promise<string> {
+	return isTopicOwner && shouldIncludeAttachments ? readAttachmentContext(topicId) : ""
+}
+async function readTurnChatAttachments(
+	userId: string,
+	topicId: string,
+	shouldIncludeAttachments: boolean,
+	isChatTurn: boolean,
+): Promise<string> {
+	return shouldIncludeAttachments && isChatTurn ? readChatAttachmentContext(userId, topicId) : ""
+}
+
+// keep shared readers and customer-paid calls out of Topic chat retrieval
+function canReadChatTopicMemories(
+	retrievalOptions: RetrieveChatContextOptions,
+	inspectionKind: InspectionKind | null,
+): boolean {
+	return (
+		!!retrievalOptions.shouldReadTopicMemories &&
+		!!retrievalOptions.isChatTurn &&
+		!inspectionKind &&
+		!retrievalOptions.isCustomerPaid
+	)
+}
+
 // the question, the topic's inspection kind, whether a chat turn reads its inspection, and the key the embedding bills
 type EmbedTopicQuestionOptions = {
+	chatTurnSignal?: AbortSignal
+	onUsage?: (questionEmbeddingTokens: number) => void
 	question: string
 	inspectionKind: InspectionKind | null
 	isInspectionChat: boolean
@@ -182,216 +245,26 @@ type EmbedTopicQuestionOptions = {
 // embed the question for ranking. a Security Topic embeds nothing, so its question and issues stay on Claude Opus and
 // its issues rank by exact terms. an inspection chat turn ranks by exact terms too if its embedding fails
 async function embedTopicQuestion({
-	question,
+	question: chatQuestion,
 	inspectionKind,
 	isInspectionChat,
+	chatTurnSignal,
+	onUsage: onQuestionEmbeddingUsage,
 	litellmApiKey,
 }: EmbedTopicQuestionOptions): Promise<number[] | null> {
 	if (inspectionKind === "security") {
 		return null
 	}
 
-	// one try on an inspection chat turn, and the usual retries on every other read
-	if (isInspectionChat) {
-		return embedRetrievalQuery(question, litellmApiKey, { maxRetries: 0 }).catch(() => null)
+	// make one attempt for Inspection and metered Topic chat, and preserve retries on other reads
+	if (isInspectionChat || onQuestionEmbeddingUsage) {
+		return embedRetrievalQuery(chatQuestion, litellmApiKey, {
+			maxRetries: 0,
+			onUsage: onQuestionEmbeddingUsage,
+			abortSignal: chatTurnSignal,
+		}).catch(() => null)
 	}
-	return embedRetrievalQuery(question, litellmApiKey)
-}
-
-// one topic finding as rankTopicFindings returns it
-export type RankedTopicFinding = {
-	// the finding and the topic it belongs to
-	findingId: string
-	topicId: string
-	// its resource, and the url's host as its source
-	title: string | null
-	url: string
-	source: string | null
-	resourceKind: string
-	// when the topic found it and when the resource was published
-	foundAt: Date
-	publishedAt: Date
-	// the review, where the resource's text lives, and how close it is to the query
-	relevanceScore: number
-	relevanceExplanation: string
-	snippet: string | null
-	contentKey: string | null
-	distance: number
-}
-
-/**
- * Ranks a topic's findings closest to a query over the same embedding index and instruction chat retrieval uses, with
- * no resource text read.
- */
-export async function searchTopicFindings(
-	topicId: string,
-	userId: string | null,
-	query: string,
-	limit: number,
-	litellmApiKey?: string,
-): Promise<RankedTopicFinding[]> {
-	const queryVector = await embedRetrievalQuery(query, litellmApiKey)
-	return rankTopicFindings([topicId], queryVector, limit, toActivatedScanFilter(userId))
-}
-
-/**
- * Returns the topics' findings ranked by how close their resource is to the question, each with its stored text.
- * A team read names each finding's topic and has no scan filter.
- */
-export async function retrieveFindings(
-	topicIds: string[],
-	questionVector: number[],
-	{ topicNameById, scanFilter }: { topicNameById?: Map<string, string>; scanFilter?: SQL } = {},
-): Promise<RetrievedFinding[]> {
-	// rank the findings, then read each resource's text
-	const rankedTopicFindings = await rankTopicFindings(topicIds, questionVector, MAX_RETRIEVED_FINDINGS, scanFilter)
-	return Promise.all(
-		rankedTopicFindings.map(async (rankedRow) => ({
-			findingId: rankedRow.findingId,
-			title: rankedRow.title,
-			url: rankedRow.url,
-			foundAt: rankedRow.foundAt,
-			relevanceScore: rankedRow.relevanceScore,
-			relevanceExplanation: rankedRow.relevanceExplanation,
-			text: (await readResourceText(rankedRow.contentKey, rankedRow.snippet, MAX_RESOURCE_CHARS)).slice(
-				0,
-				MAX_RESOURCE_CHARS,
-			),
-			topicName: topicNameById?.get(rankedRow.topicId),
-		})),
-	)
-}
-
-// the findings nearest the question among the resources this model embedded, near-ties broken by recency.
-// the topics' findings are collected first and ranked second
-async function rankTopicFindings(
-	topicIds: string[],
-	questionVector: number[],
-	limit: number,
-	scanFilter?: SQL,
-): Promise<RankedTopicFinding[]> {
-	// run the ranking query and name each row's columns
-	const { rows } = await db.execute<RankedTopicFindingRow>(
-		toRankTopicFindingsQuery(topicIds, questionVector, limit, scanFilter),
-	)
-	const rankedTopicFindings = rows.map(toRankedTopicFinding)
-
-	// break near-ties by recency, then add each row's url host as its source
-	return toRelevanceThenRecencyOrder(rankedTopicFindings).map((rankedRow) => ({
-		...rankedRow,
-		source: toUrlHost(rankedRow.url),
-	}))
-}
-
-// one ranked row as the database returns it, by column name
-type RankedTopicFindingRow = {
-	// the finding and the topic it belongs to, and its resource
-	finding_id: string
-	topic_id: string
-	title: string | null
-	url: string
-	resource_kind: string
-	// when the topic found it and when the resource was published
-	found_at: Date
-	published_at: Date
-	// the review, where the resource's text lives, and how close it is to the question
-	relevance_score: number
-	relevance_explanation: string
-	snippet: string | null
-	content_key: string | null
-	distance: number
-}
-
-/**
- * Returns the ranking query: the topics' shown findings whose resources the current model embedded, collected in a
- * materialized common table expression and ordered by distance.
- */
-export function toRankTopicFindingsQuery(
-	topicIds: string[],
-	questionVector: number[],
-	limit: number,
-	scanFilter?: SQL,
-): SQL {
-	// the topics' findings, each with its distance from the question
-	const questionVectorLiteral = JSON.stringify(questionVector)
-	const topicFindingsQuery = db
-		.select({
-			findingId: sql`${findings.id}`.as("finding_id"),
-			topicId: sql`${findings.topicId}`.as("topic_id"),
-			title: sql`${resources.title}`.as("title"),
-			url: sql`${resources.url}`.as("url"),
-			resourceKind: sql`${resources.kind}`.as("resource_kind"),
-			foundAt: sql`${findings.createdAt}`.as("found_at"),
-			publishedAt: sql`${resources.createdAt}`.as("published_at"),
-			relevanceScore: sql`${findings.relevanceScore}`.as("relevance_score"),
-			relevanceExplanation: sql`${findings.relevanceExplanation}`.as("relevance_explanation"),
-			snippet: sql`${resources.snippet}`.as("snippet"),
-			contentKey: sql`${resources.contentKey}`.as("content_key"),
-			distance: sql`${resources.embedding} <=> ${questionVectorLiteral}::vector`.as("distance"),
-		})
-		.from(findings)
-		.innerJoin(resources, eq(findings.resourceId, resources.id))
-		.innerJoin(topics, eq(findings.topicId, topics.id))
-		.innerJoin(scans, eq(findings.scanId, scans.id))
-		.where(and(inArray(findings.topicId, topicIds), isFindingShown, isCurrentModelEmbedding, scanFilter))
-
-	// the materialized topic findings, then the ranking over them
-	return sql`with topic_findings as materialized (${topicFindingsQuery}) select * from topic_findings order by distance limit ${limit}`
-}
-
-// a ranked row with its columns named as the code names them
-function toRankedTopicFinding(row: RankedTopicFindingRow): Omit<RankedTopicFinding, "source"> & { distance: number } {
-	return {
-		findingId: row.finding_id,
-		topicId: row.topic_id,
-		title: row.title,
-		url: row.url,
-		resourceKind: row.resource_kind,
-		foundAt: new Date(row.found_at),
-		publishedAt: new Date(row.published_at),
-		relevanceScore: Number(row.relevance_score),
-		relevanceExplanation: row.relevance_explanation,
-		snippet: row.snippet,
-		contentKey: row.content_key,
-		distance: Number(row.distance),
-	}
-}
-
-/**
- * Returns the same rows closest first, with near-ties broken by recency.
- */
-export function toRelevanceThenRecencyOrder<Row extends { distance: number; foundAt: Date }>(rows: Row[]): Row[] {
-	// distances in one range count as a tie, so recency can decide between them
-	const toSimilarityRange = (distance: number): number => Math.floor(distance / SIMILARITY_TIE_RANGE)
-	return [...rows].sort(
-		(row, otherRow) =>
-			toSimilarityRange(row.distance) - toSimilarityRange(otherRow.distance) ||
-			otherRow.foundAt.getTime() - row.foundAt.getTime(),
-	)
-}
-
-/**
- * Reads a Resource's stored Markdown, or its snippet if no content was stored or the read failed.
- */
-export async function readResourceText(
-	contentKey: string | null,
-	snippet: string | null,
-	maxChars?: number,
-): Promise<string> {
-	// a resource that was never offloaded has only its snippet
-	if (!contentKey) {
-		return snippet ?? ""
-	}
-
-	// read the object, falling back to the snippet if the object is gone or unreadable
-	try {
-		return await getResourceContent(contentKey, maxChars)
-	} catch (error) {
-		// report the failure and return the snippet instead of the stored content
-		console.error(`could not read stored content ${contentKey}`, error)
-		reportError(error, "object-storage")
-		return snippet ?? ""
-	}
+	return embedRetrievalQuery(chatQuestion, litellmApiKey, { abortSignal: chatTurnSignal })
 }
 
 // the topic's ready sources, summarized the same way the topic page shows them

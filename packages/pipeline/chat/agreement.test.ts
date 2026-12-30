@@ -58,6 +58,33 @@ test("the check sees only the user's words and the proposal and returns the deci
 	expect(fencedValues).toContain("sounds good, do it")
 })
 
+test("deny a cancelled turn before dispatch and retain the receipt if it stops during agreement", async () => {
+	// Stop the first turn before it can send the approval message.
+	stubProxyReply('{"decision":"agree"}')
+	const pendingTopicEdit = { userWords: "yes", proposal: "frequency: daily" }
+	expect(await checkAgreement({ ...pendingTopicEdit, chatTurnSignal: AbortSignal.abort() })).toEqual({
+		decision: "unclear",
+		totalTokens: 0,
+	})
+	expect(sentRequestBodies).toHaveLength(0)
+
+	// Simulate a disconnect immediately after the next request reaches the model.
+	const chatTurnController = new AbortController()
+	const proxyFetch = globalThis.fetch
+	globalThis.fetch = (async (proxyUrl: string, proxyRequestOptions: RequestInit) => {
+		chatTurnController.abort()
+		proxyRequestOptions.signal?.throwIfAborted()
+		return proxyFetch(proxyUrl, proxyRequestOptions)
+	}) as unknown as typeof fetch
+	// Keep the reported spend without granting permission for an edit.
+	const interruptedAgreementCheck = await checkAgreement({
+		...pendingTopicEdit,
+		chatTurnSignal: chatTurnController.signal,
+	})
+	expect(interruptedAgreementCheck).toEqual({ decision: "unclear", totalTokens: 126 })
+	expect(sentRequestBodies).toHaveLength(1)
+})
+
 // a call that fails agrees to nothing
 test("a failed check is unclear", async () => {
 	// a proxy that cannot be reached, and a quiet error report

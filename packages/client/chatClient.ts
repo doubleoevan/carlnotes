@@ -52,19 +52,34 @@ export type ChatPage =
  */
 export async function fetchChatConversation(
 	chatPage: ChatPage,
-	history?: { before?: string },
-): Promise<ChatConversation> {
+	historyPage?: { before?: string },
+): Promise<ChatConversation & { hasLostChatAccess?: true }> {
 	// The default read returns recent history. A cursor loads earlier questions.
-	const query = history ? `?paged=1${history.before ? `&before=${encodeURIComponent(history.before)}` : ""}` : ""
-	const response = await fetchApi(toChatUrl(chatPage) + query)
+	const historyQuery = historyPage
+		? `?paged=1${historyPage.before ? `&before=${encodeURIComponent(historyPage.before)}` : ""}`
+		: ""
+	const chatHistoryResponse = await fetchApi(toChatUrl(chatPage) + historyQuery)
 
-	// a failed load raises an error instead of returning an empty conversation
-	if (!response.ok) {
+	// Clear a revoked conversation only when the server supplies the empty, disabled panel.
+	if (chatHistoryResponse.status === 404 && !chatPage.newTopic) {
+		const deniedConversation = await readApiResponse(chatConversationResponse, chatHistoryResponse)
+		const hasChatContent =
+			deniedConversation.chatTurns.length ||
+			deniedConversation.keptAttachments.length ||
+			deniedConversation.chatHistoryCursor ||
+			deniedConversation.topicDraft
+		// Never accept a failed read that includes private data or an active grant.
+		if (!deniedConversation.canChat && !deniedConversation.canEditTopic && !hasChatContent) {
+			return { ...deniedConversation, hasLostChatAccess: true, isVoiceChatConfigured: false, isSuggestedReplyOn: false }
+		}
+	}
+	// Keep unexpected responses on the failed-load path.
+	if (!chatHistoryResponse.ok) {
 		throw new Error(
-			`chat load for ${chatPage.topicId ?? chatPage.teamId ?? "the new topic"} returned ${response.status}`,
+			`chat load for ${chatPage.topicId ?? chatPage.teamId ?? "the new topic"} returned ${chatHistoryResponse.status}`,
 		)
 	}
-	return readApiResponse(chatConversationResponse, response)
+	return readApiResponse(chatConversationResponse, chatHistoryResponse)
 }
 
 // what a reply's stream calls back with: each text chunk, the tool calls, a podcast chat turn's speaker, the reply's

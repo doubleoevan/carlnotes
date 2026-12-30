@@ -46,6 +46,26 @@ function toTopicChatTurnRow(chatTurnRowOptions: Partial<ToChatTurnRowOptions>): 
 	return toChatTurnRow(toTopicChatTurnOptions(chatTurnRowOptions))
 }
 
+test("two local searches add only the embedding tokens to Chat Turn spend and disclose aggregate counts", async () => {
+	const topicMemoryUsage = {
+		topicMemoryCount: 4,
+		topicMemorySearchCount: 2,
+		topicMemoryReadMs: 27,
+		isTopicMemoryReadUnavailable: false,
+		embeddingTokens: 200,
+	}
+	const chatTurnOptions = toTopicChatTurnOptions({ isPersisted: false, topicMemoryUsage, totalTokens: 1000 })
+	const chatTurnRow = toChatTurnRow(chatTurnOptions)
+	expect(chatTurnRow.totalTokens).toBe(1200)
+	expect(Number(chatTurnRow.cost)).toBeCloseTo(0.00402, 6)
+	// ensure the event has no topic memory contents
+	stubConnectionPool(() => [["turn-1"]])
+	const trackEventSpy = spyOn(analytics, "trackEvent").mockImplementation(() => {})
+	await saveChatTurn({ ...chatTurnOptions, analyticsProperties: TEST_ANALYTICS_PROPERTIES })
+	expect(trackEventSpy.mock.calls[0]?.[2]).toMatchObject(topicMemoryUsage)
+	expect(JSON.stringify(trackEventSpy.mock.calls)).not.toContain(chatTurnOptions.question)
+})
+
 // a persisted chat turn stores what was said, so a signed-in user can reload the page and find their conversation
 test("a persisted chat turn keeps its question and answer", () => {
 	const chatTurnRow = toTopicChatTurnRow({})

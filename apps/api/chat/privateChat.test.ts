@@ -46,6 +46,32 @@ test("every private chat rejects invalid history cursors before reading messages
 	}
 })
 
+test("a user who lost Topic access cannot reopen Topic chat history or kept attachments", async () => {
+	// reject the Topic before either private read
+	spyOn(chatTurnAuthorization, "authorizeChatTurn").mockResolvedValue({ status: "forbidden" })
+	const loadChatTurnsSpy = spyOn(chatTurns, "loadChatTurns")
+	const loadKeptTopicAttachmentsSpy = spyOn(chatAttachmentReads, "loadKeptTopicAttachments")
+	const chatApp = toSignedInApp(privateChatRoute, "user-1")
+	const chatHistoryResponse = await chatApp.request("/topics/topic-1/chat")
+	// Hide the resource while clearing the conversation in the client.
+	expect(chatHistoryResponse.status).toBe(404)
+	expect(await chatHistoryResponse.json()).toMatchObject({ canChat: false, chatTurns: [], keptAttachments: [] })
+	expect(loadChatTurnsSpy).not.toHaveBeenCalled()
+	expect(loadKeptTopicAttachmentsSpy).not.toHaveBeenCalled()
+})
+
+test("a former member cannot reopen private Team chat", async () => {
+	// reject the former member before reading any history
+	spyOn(chatTurnAuthorization, "authorizeTeamChatTurn").mockResolvedValue({ status: "forbidden" })
+	const loadChatTurnsSpy = spyOn(chatTurns, "loadChatTurns")
+	const chatApp = toSignedInApp(privateChatRoute, "former-member")
+	const teamHistoryResponse = await chatApp.request("/teams/team-1/chat")
+	// return the disabled panel without decrypting a turn
+	expect(teamHistoryResponse.status).toBe(404)
+	expect(await teamHistoryResponse.json()).toMatchObject({ canChat: false, chatTurns: [] })
+	expect(loadChatTurnsSpy).not.toHaveBeenCalled()
+})
+
 // each rejection of a signed-in chat turn, with the status and the error of its response
 const CHAT_TURN_REJECTIONS = [
 	{ authorization: { status: "budget", userId: "user-1" }, status: 402, error: "budget exhausted" },

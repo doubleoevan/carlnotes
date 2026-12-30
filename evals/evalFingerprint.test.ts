@@ -30,6 +30,16 @@ test("dirty inputs, model identity and grading versions have distinct responses"
 	expect(compareInputs(hash, hash)).toBe("current")
 })
 
+test("mark both Topic chat writers stale when the reader's calendar limits change", () => {
+	// Include the same date filter in suite selection and saved writer inputs.
+	const topicMemoryDatesPath = "packages/pipeline/chat/topicMemoryDates.ts"
+	const affectedChatSuites = selectSuites([topicMemoryDatesPath])
+	for (const chatSuiteName of ["topic-chat", "topic-chat-tools"]) {
+		expect(affectedChatSuites).toContain(chatSuiteName)
+		expect(suiteInputs(chatSuiteName).writer).toContain(topicMemoryDatesPath)
+	}
+})
+
 test("follow shared fragments, tools, old paths and cases while leaving inspection releases separate", () => {
 	expect(selectSuites(["evals/evalHarness.ts"])).toEqual(["grader-calibration"])
 	expect(selectSuites(["packages/models/prompts/chat-team.md"])).toEqual(["grader-calibration", "team-chat"])

@@ -7,14 +7,17 @@ import { db } from "@carlnotes/db"
 import { chatTurns } from "@carlnotes/db/schema/chat"
 import {
 	CHAT_COST_PER_MILLION_TOKENS,
+	EMBED_COST_PER_MILLION_TOKENS,
 	EXA_COST_PER_SEARCH,
 	type SecurityChatSpend,
 	tokenCost,
 } from "@carlnotes/models/budget"
+import type { ChatReplyCompletion } from "@carlnotes/pipeline/chat/index"
 import { eq, sql } from "drizzle-orm"
 
 // what a completion spent: its tokens, the Security chat alias's share of them, and its web searches
 export type ChatTurnSpend = {
+	topicMemoryUsage?: ChatReplyCompletion["topicMemoryUsage"]
 	isCustomerPaid?: boolean
 	totalTokens: number
 	securityChatSpend?: SecurityChatSpend
@@ -94,14 +97,26 @@ function toChatRoomPageColumns(
  * Returns the platform cost of a chat turn including web searches and Security alias pricing.
  * Customer-paid turns record their cost on the owner's inspection chat attempts.
  */
-export function toChatTurnCost({ totalTokens, securityChatSpend, searchCount, isCustomerPaid }: ChatTurnSpend): number {
+export function toChatTurnCost({
+	totalTokens: chatTokenCount,
+	securityChatSpend,
+	searchCount: webSearchCount,
+	isCustomerPaid,
+	topicMemoryUsage,
+}: ChatTurnSpend): number {
 	if (isCustomerPaid) {
 		return 0
 	}
 	// the tokens the Security chat alias did not serve cost the chat rate
-	const chatRateTokens = Math.max(0, totalTokens - (securityChatSpend?.totalTokens ?? 0))
-	const modelDollars = tokenCost(chatRateTokens, CHAT_COST_PER_MILLION_TOKENS) + (securityChatSpend?.costDollars ?? 0)
-	return modelDollars + searchCount * EXA_COST_PER_SEARCH
+	const chatRateTokenCount = Math.max(0, chatTokenCount - (securityChatSpend?.totalTokens ?? 0))
+	const chatModelCostDollars =
+		tokenCost(chatRateTokenCount, CHAT_COST_PER_MILLION_TOKENS) + (securityChatSpend?.costDollars ?? 0)
+	// add only dispatched web searches and reported embeddings
+	return (
+		chatModelCostDollars +
+		webSearchCount * EXA_COST_PER_SEARCH +
+		tokenCost(topicMemoryUsage?.embeddingTokens ?? 0, EMBED_COST_PER_MILLION_TOKENS)
+	)
 }
 
 type ToSpendColumnsOptions = { totalTokens: number; cost: number }

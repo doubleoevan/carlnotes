@@ -3,22 +3,22 @@
 import { db } from "@carlnotes/db"
 import { findings, type scans } from "@carlnotes/db/schema/scans"
 import { loadSharedCommentTexts } from "@carlnotes/db/sharedComments"
-import type { Budget } from "@carlnotes/models/scanBudget"
+import { type Budget, canScoreResource, scoredResourcesCount } from "@carlnotes/models/scanBudget"
 import { traceStage } from "@carlnotes/models/telemetry"
 import { eq } from "drizzle-orm"
 import { buildTopicScanContext } from "../attach"
 import type { ResourceDiscovery } from "../ingest/ingester"
 import { considerReviewLinks, loadPersonalSourcesReviewLinks } from "../personalSources/linkQueue"
-import { loadTopicMemoryPrompt } from "../topicMemoryPrompt"
 import { dedupeResources } from "./dedupe"
 import { gateResources, loadResourcesToReview, loadUrlSourcePageUrls, rankBySimilarity } from "./filter"
 import { loadFilteredResourceIdsForContext } from "./filteredFindings"
 import { filterTopicFindings } from "./maxTopicFindings"
 import { isCarlNotesGeneratedContentUrl, isOwnTopicPageUrl } from "./ownTopicPages"
+import { loadResourceTopicMemories } from "./resourceTopicMemories"
 import { fetchAndScoreResources } from "./score"
 import { loadScoreExamplePages } from "./scoreExamplePages"
 import { type ScannedSource, summarizeTopicScan, toTopicScanSummary } from "./summarize"
-import { loadTopicContext, toReviewContextHash } from "./topicContext"
+import { loadTopicContext, type TopicContext, toReviewContextHash } from "./topicContext"
 import {
 	countAddedOrFilteredFindings,
 	countFilteredResources,
@@ -39,11 +39,11 @@ type Scan = typeof scans.$inferSelect
  * litellmApiKey bills the review's model calls to the virtual key of the user that the Scan bills.
  */
 export async function reviewScan(
-	scan: Scan,
+	topicScan: Scan,
 	topicId: string,
 	discoveredResources: ResourceDiscovery[],
 	scannedSources: ScannedSource[],
-	budget: Budget,
+	scanBudget: Budget,
 	litellmApiKey?: string,
 	stopSignal?: AbortSignal,
 ): Promise<ReviewSummary> {
@@ -54,11 +54,15 @@ export async function reviewScan(
 
 	// drop the topic's own pages on CarlNotes
 	discoveredResources = discoveredResources.filter(
-		({ url }) => !isOwnTopicPageUrl(url, topicId) && !isCarlNotesGeneratedContentUrl(url),
+		({ url: resourceUrl }) => !isOwnTopicPageUrl(resourceUrl, topicId) && !isCarlNotesGeneratedContentUrl(resourceUrl),
 	)
 
 	// read the topic's context once. its hash decides which Findings this Scan reviews again
-	const personalSourcesReview = await loadPersonalSourcesReviewLinks({ topicId, scanId: scan.id, discoveredResources })
+	const personalSourcesReview = await loadPersonalSourcesReviewLinks({
+		topicId,
+		scanId: topicScan.id,
+		discoveredResources,
+	})
 	discoveredResources = personalSourcesReview.discoveredResources
 	const topicScanContext = await buildTopicScanContext({ topicId, purpose: "review" })
 	const topicContextHash = toReviewContextHash(topicScanContext)
@@ -73,17 +77,20 @@ export async function reviewScan(
 			personalSourceScoreBonuses: personalSourcesReview.personalSourceScoreBonuses,
 		})
 	)
-		.filter(({ url }) => !isOwnTopicPageUrl(url, topicId) && !isCarlNotesGeneratedContentUrl(url))
-		.map((resource) => ({
-			...resource,
-			personalSourceScoreBonus: personalSourcesReview.personalSourceScoreBonuses.get(resource.url) ?? 0,
+		.filter(
+			({ url: resourceUrl }) =>
+				!isOwnTopicPageUrl(resourceUrl, topicId) && !isCarlNotesGeneratedContentUrl(resourceUrl),
+		)
+		.map((reviewResource) => ({
+			...reviewResource,
+			personalSourceScoreBonus: personalSourcesReview.personalSourceScoreBonuses.get(reviewResource.url) ?? 0,
 		}))
 	// existing durable Findings already considered these links against this exact context or an explicit down rating
-	const reviewUrls = new Set(resourcesToReview.map(({ url }) => url))
+	const reviewUrls = new Set(resourcesToReview.map(({ url: resourceUrl }) => resourceUrl))
 	await considerReviewLinks({
 		topicId,
-		scanId: scan.id,
-		urls: [...personalSourcesReview.claimedUrls].filter((url) => !reviewUrls.has(url)),
+		scanId: topicScan.id,
+		urls: [...personalSourcesReview.claimedUrls].filter((resourceUrl) => !reviewUrls.has(resourceUrl)),
 	})
 	if (resourcesToReview.length === 0) {
 		// filter anyway, so a lowered max topic findings takes effect even when a scan finds nothing new
@@ -92,8 +99,8 @@ export async function reviewScan(
 	}
 
 	// the Resources read again from the topic's earlier findings, which no Source returned this Scan
-	const discoveredUrls = new Set(discoveredResources.map((resource) => resource.url))
-	const earlierFoundCount = resourcesToReview.filter((resource) => !discoveredUrls.has(resource.url)).length
+	const discoveredUrls = new Set(discoveredResources.map((discoveredResource) => discoveredResource.url))
+	const earlierFoundCount = resourcesToReview.filter((reviewResource) => !discoveredUrls.has(reviewResource.url)).length
 
 	// the Resources the Topic already holds Findings for. they are in the feed, so they pass the gate and win a dedupe
 	const topicResourceRows = await db
@@ -104,7 +111,9 @@ export async function reviewScan(
 	// the url Sources' own pages pass the gate and skip the dedupe, so the model reads a page the user picked
 	const urlSourcePageUrls = new Set(await loadUrlSourcePageUrls(topicId))
 	const urlSourcePageIds = new Set(
-		resourcesToReview.filter((resource) => urlSourcePageUrls.has(resource.url)).map((resource) => resource.id),
+		resourcesToReview
+			.filter((reviewResource) => urlSourcePageUrls.has(reviewResource.url))
+			.map((reviewResource) => reviewResource.id),
 	)
 
 	// the Resources that pass the gate whatever they measure and rank ahead of the similarity-ranked candidates
@@ -115,7 +124,7 @@ export async function reviewScan(
 
 	// let a page that an earlier Scan scored against this same context pass the gate too. the embedding model returns a
 	// slightly different vector for the same text on each call, which can move a page across the relevance threshold
-	const resourceIdsToReview = resourcesToReview.map((resource) => resource.id)
+	const resourceIdsToReview = resourcesToReview.map((reviewResource) => reviewResource.id)
 	const filteredResourceIds = await loadFilteredResourceIdsForContext({
 		topicId,
 		topicContextHash,
@@ -126,9 +135,9 @@ export async function reviewScan(
 	// the running totals for this review. each stage below traces as its own span with what it spent
 	const reviewOutcome = emptyReviewOutcome()
 	if (personalSourcesReview.claimedUrls.size > 0) {
-		reviewOutcome.onResourceConsidered = async (url, outcome) => {
-			if (personalSourcesReview.claimedUrls.has(url)) {
-				await considerReviewLinks({ topicId, scanId: scan.id, urls: [url], ...outcome })
+		reviewOutcome.onResourceConsidered = async (resourceUrl, resourceOutcome) => {
+			if (personalSourcesReview.claimedUrls.has(resourceUrl)) {
+				await considerReviewLinks({ topicId, scanId: topicScan.id, urls: [resourceUrl], ...resourceOutcome })
 			}
 		}
 	}
@@ -138,31 +147,29 @@ export async function reviewScan(
 	if (stopSignal?.aborted) {
 		return emptyReviewSummary()
 	}
-	const [scoreExamplePages, sharedCommentTexts, topicMemoryPrompt] = await Promise.all([
+	const [scoreExamplePages, sharedCommentTexts] = await Promise.all([
 		loadScoreExamplePages(topicId),
 		loadSharedCommentTexts(topicId),
-		loadTopicMemoryPrompt({ topicId }),
 	])
 	const topicContext = await loadTopicContext({
 		topicScanContext,
 		scoreExamplePages,
 		sharedCommentTexts,
-		topicMemoryPrompt,
-		budget,
+		budget: scanBudget,
 		litellmApiKey,
-		shouldEmbed: resourcesToReview.some((resource) => !resource.personalSourceScoreBonus),
+		shouldEmbed: resourcesToReview.some((reviewResource) => !reviewResource.personalSourceScoreBonus),
 	})
 
 	// gate ordinary candidates by embedding while passing matched personal links directly to review
 	const relevantResources = await traceStage(
 		"embed-filter",
-		budget,
+		scanBudget,
 		() =>
 			gateResources(
 				resourcesToReview,
 				topicContext,
 				reviewOutcome,
-				budget,
+				scanBudget,
 				litellmApiKey,
 				stopSignal,
 				gateExemptResourceIds,
@@ -171,51 +178,104 @@ export async function reviewScan(
 	)
 
 	// dedupe personal links first, followed by priority Resources and remaining similarity-ranked candidates
-	const rankedResources = rankBySimilarity(relevantResources, priorityResourceIds)
+	const resourcesBySimilarity = rankBySimilarity(relevantResources, priorityResourceIds)
 	const resourcesToScore = await traceStage(
 		"dedupe",
-		budget,
+		scanBudget,
 		() =>
 			dedupeResources({
 				topicId,
-				relevantResources: rankedResources,
+				relevantResources: resourcesBySimilarity,
 				candidateIds: resourceIdsToReview,
 				reviewOutcome,
 				urlSourcePageIds,
 			}),
-		(toScore) => ({ relevantCount: relevantResources.length, toScoreCount: toScore.length }),
+		(deduplicatedResources) => ({
+			relevantCount: relevantResources.length,
+			toScoreCount: deduplicatedResources.length,
+		}),
 	)
 
-	// the paid stage: fetch each of those Resources and score it under the Scan's limits.
-	// persist the strongest source bonus on each Finding
+	// collect custom Source URLs so each Finding can receive the strongest applicable bonus
 	const customSourceUrls = new Set(
-		discoveredResources.filter(({ isFromCustomSource }) => isFromCustomSource).map(({ url }) => url),
+		discoveredResources
+			.filter(({ isFromCustomSource }) => isFromCustomSource)
+			.map(({ url: resourceUrl }) => resourceUrl),
 	)
-	const scoredResourceIds = await traceStage(
-		"score",
-		budget,
-		() =>
-			fetchAndScoreResources(
-				resourcesToScore,
-				scan,
-				topicId,
-				topicContext,
-				reviewOutcome,
-				budget,
-				customSourceUrls,
-				litellmApiKey,
-				stopSignal,
-			),
-		(scoredIds) => ({ toScoreCount: resourcesToScore.length, scoredCount: scoredIds.length }),
-	)
+	// reserve one slot per in-flight fetch and prepare a new batch only when failed fetches leave room
+	const scoredResourceIds: string[] = []
+	let resourceOffset = 0
+	while (resourceOffset < resourcesToScore.length && canScoreResource(scanBudget, stopSignal)) {
+		const remainingResourceCount = scanBudget.maxScoredResources - scoredResourcesCount(scanBudget)
+		const resourceBatch = resourcesToScore.slice(resourceOffset, resourceOffset + remainingResourceCount)
+		resourceOffset += resourceBatch.length
+		// share one read across concurrent scorers and skip batches where every fetch failed
+		let pageTextTopicMemoryCount = 0
+		let batchTopicMemories: ReturnType<typeof loadResourceTopicMemories> | undefined
+		const loadTopicMemoryPrompts: NonNullable<TopicContext["loadTopicMemoryPrompts"]> = async () => {
+			batchTopicMemories ??= traceStage(
+				"selectTopicMemories",
+				scanBudget,
+				() =>
+					loadResourceTopicMemories({
+						onPageTextClaim: () => {
+							pageTextTopicMemoryCount++
+						},
+						topicId,
+						userId: topicScan.ownerId,
+						scanId: topicScan.id,
+						resources: resourceBatch,
+						relevantResources,
+						stopSignal,
+					}),
+				({ topicMemoryCount }) => ({ topicMemoryCount }),
+			)
+			// rank a page without useful metadata on its public text from this same read
+			const { topicMemoryPromptsByResourceId, matchPageText } = await batchTopicMemories
+			return {
+				get: (resourceId, pageText) =>
+					topicMemoryPromptsByResourceId.get(resourceId) ??
+					(pageText ? matchPageText?.(resourceId, pageText) : undefined),
+			}
+		}
+		// fetch and score the surviving Resources under the Scan's limits
+		const completedResourceIds = await traceStage(
+			"score",
+			scanBudget,
+			() =>
+				fetchAndScoreResources(
+					resourceBatch,
+					topicScan,
+					topicId,
+					{ ...topicContext, loadTopicMemoryPrompts },
+					reviewOutcome,
+					scanBudget,
+					customSourceUrls,
+					litellmApiKey,
+					stopSignal,
+				),
+			(scoredBatchResourceIds) => ({
+				toScoreCount: resourceBatch.length,
+				scoredCount: scoredBatchResourceIds.length,
+				pageTextTopicMemoryCount,
+			}),
+		)
+		// leave deferred Resources in the queue once a reservation cannot be obtained
+		scoredResourceIds.push(...completedResourceIds)
+		if (completedResourceIds.length < resourceBatch.length) {
+			break
+		}
+	}
 
 	// count this scan's new findings, then keep only the topic's top maxTopicFindings
-	const newFindingCount = reviewOutcome.keptFindings.filter((finding) => finding.isNew).length
+	const newFindingCount = reviewOutcome.keptFindings.filter((topicFinding) => topicFinding.isNew).length
 	const { keptFindingUrls, filteredFindingCount } = await filterTopicFindings(topicId)
-	reviewOutcome.keptFindings = reviewOutcome.keptFindings.filter((finding) => keptFindingUrls.has(finding.url))
+	reviewOutcome.keptFindings = reviewOutcome.keptFindings.filter((topicFinding) =>
+		keptFindingUrls.has(topicFinding.url),
+	)
 
 	// count the findings this scan added and kept, plus the existing findings the filter removed
-	const keptNewFindingCount = reviewOutcome.keptFindings.filter((finding) => finding.isNew).length
+	const keptNewFindingCount = reviewOutcome.keptFindings.filter((topicFinding) => topicFinding.isNew).length
 	const addedOrFilteredFindingCount = countAddedOrFilteredFindings({
 		newFindingCount,
 		keptNewFindingCount,
@@ -227,12 +287,12 @@ export async function reviewScan(
 		? ""
 		: await traceStage(
 				"scan-report",
-				budget,
+				scanBudget,
 				() =>
-					toTopicScanSummary(scan.id, () =>
-						summarizeTopicScan(topicContext, reviewOutcome, scannedSources, budget, litellmApiKey),
+					toTopicScanSummary(topicScan.id, () =>
+						summarizeTopicScan(topicContext, reviewOutcome, scannedSources, scanBudget, litellmApiKey),
 					),
-				(report) => ({ isReportWritten: report.length > 0 }),
+				(scanReport) => ({ isReportWritten: scanReport.length > 0 }),
 			)
 
 	// merge the totals into the summary that the Scan records. the caller reads spend and fetch counts off the Budget
@@ -242,7 +302,7 @@ export async function reviewScan(
 		earlierFoundCount,
 		addedOrFilteredFindingCount,
 		scanSummary,
-		resourceIdsToScore: resourcesToScore.map((resource) => resource.id),
+		resourceIdsToScore: resourcesToScore.map((resourceToScore) => resourceToScore.id),
 		scoredResourceIds,
 	}
 }

@@ -210,7 +210,7 @@
 		"cross-spawn@7": "7.1.2",
 		"dompurify": "3.5.0",
 		"domutils@4": "4.1.2",
-		"eas-cli>tar": "8.0.2",
+		"eas-cli>tar": "8.1.5",
 		"engine.io@6": "6.6.13",
 		"exceljs>unzipper": "0.12.5",
 		"mongoose@9": "9.12.2",

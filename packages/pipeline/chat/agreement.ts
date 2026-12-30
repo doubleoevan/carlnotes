@@ -7,7 +7,7 @@ import { PRIVATE_MODEL_OPTIONS } from "@carlnotes/models/privateModelOptions"
 import { type BuiltPrompt, fetchPromptTemplate } from "@carlnotes/models/prompts/fetch"
 import { writePrompt } from "@carlnotes/models/prompts/write"
 import { reportError } from "@carlnotes/server/monitoring"
-import { generateText, Output } from "ai"
+import { generateText, NoObjectGeneratedError, Output } from "ai"
 import { z } from "zod"
 
 // how much of the user's message and of the proposal the check reads, which bounds what one check costs
@@ -24,7 +24,12 @@ export type AgreementDecision = z.infer<typeof agreementSchema>["decision"]
 
 // the user's own words from this message, typed or transcribed, the proposal as labeled lines, and the key the check
 // bills
-export type CheckAgreementOptions = { userWords: string; proposal: string; litellmApiKey?: string }
+export type CheckAgreementOptions = {
+	chatTurnSignal?: AbortSignal
+	userWords: string
+	proposal: string
+	litellmApiKey?: string
+}
 
 // what the check decided, and the tokens it spent
 export type CheckAgreementResult = { decision: AgreementDecision; totalTokens: number }
@@ -34,30 +39,43 @@ export type CheckAgreementResult = { decision: AgreementDecision; totalTokens: n
  * A message with no words is unclear with no call, and a check that fails or times out is unclear, so it fails closed.
  */
 export async function checkAgreement({
-	userWords,
-	proposal,
+	chatTurnSignal,
+	userWords: proposalReplyWords,
+	proposal: chatProposalText,
 	litellmApiKey,
 }: CheckAgreementOptions): Promise<CheckAgreementResult> {
 	// a message with no words agrees to nothing
-	if (!userWords.trim()) {
+	if (chatTurnSignal?.aborted || !proposalReplyWords.trim()) {
 		return { decision: "unclear", totalTokens: 0 }
 	}
 
 	// one cheap call that returns the decision through the schema
 	try {
-		const agreementPrompt = await buildAgreementPrompt(userWords, proposal)
-		const { output, usage } = await generateText({
+		const agreementPrompt = await buildAgreementPrompt(proposalReplyWords, chatProposalText)
+		// Cancel before dispatch. Once sent, collect the receipt within the existing deadline.
+		if (chatTurnSignal?.aborted) {
+			return { decision: "unclear", totalTokens: 0 }
+		}
+		const agreementDeadline = AbortSignal.timeout(AGREEMENT_CHECK_TIMEOUT_MS)
+		const { output: agreementResult, usage: agreementUsage } = await generateText({
+			maxRetries: chatTurnSignal ? 0 : undefined,
 			model: cheapModel(litellmApiKey),
 			output: Output.object({ schema: agreementSchema }),
 			prompt: agreementPrompt.prompt,
-			abortSignal: AbortSignal.timeout(AGREEMENT_CHECK_TIMEOUT_MS),
+			abortSignal: agreementDeadline,
 			...PRIVATE_MODEL_OPTIONS,
 		})
-		return { decision: output.decision, totalTokens: usage.totalTokens ?? 0 }
-	} catch (error) {
+		return {
+			decision: chatTurnSignal?.aborted ? "unclear" : agreementResult.decision,
+			totalTokens: agreementUsage.totalTokens ?? 0,
+		}
+	} catch (agreementError) {
 		// a check that fails agrees to nothing
-		reportError(toPrivateModelError(error), "chat")
-		return { decision: "unclear", totalTokens: 0 }
+		reportError(toPrivateModelError(agreementError), "chat")
+		const reportedAgreementTokens = NoObjectGeneratedError.isInstance(agreementError)
+			? agreementError.usage?.totalTokens
+			: undefined
+		return { decision: "unclear", totalTokens: reportedAgreementTokens ?? 0 }
 	}
 }
 

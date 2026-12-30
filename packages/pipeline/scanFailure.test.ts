@@ -9,15 +9,15 @@ import { ApplicationFailure } from "@temporalio/client"
  * A budget rejection mid-scan ends the whole Scan, and the stored reason names the budget.
  */
 test("a budget rejection ends the scan, not one resource", () => {
-	const scoreSource = readFileSync(join(import.meta.dir, "review", "score.ts"), "utf8")
+	const scoringSourceText = readFileSync(join(import.meta.dir, "review", "score.ts"), "utf8")
 	// the per-resource catch lets a budget rejection through instead of marking that one resource failed
-	expect(scoreSource).toContain("isBudgetRejection")
-	expect(scoreSource).toContain("throw error")
+	expect(scoringSourceText).toContain("isBudgetRejection(reviewStageError)")
+	expect(scoringSourceText).toContain("throw reviewStageError")
 
 	// and the reason that reaches the user is the budget one, with a way out of it
-	const budgetReason = "Budget has been exceeded! Current cost: 3.008, Max budget: 3.0"
+	const scanBudgetReason = "Budget has been exceeded! Current cost: 3.008, Max budget: 3.0"
 	expect(
-		isBudgetError(toWorkflowFailureReason(new Error("Activity task failed", { cause: new Error(budgetReason) }))),
+		isBudgetError(toWorkflowFailureReason(new Error("Activity task failed", { cause: new Error(scanBudgetReason) }))),
 	).toBe(true)
 })
 

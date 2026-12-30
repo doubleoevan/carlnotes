@@ -17,6 +17,9 @@ import type { TopicPostChatContext } from "./retrieveTopicPost"
 
 // everything one chat turn needs to answer a user's question about a topic, or about a team's whole topic set
 export type ChatTurnInput = {
+	chatTurnSignal?: AbortSignal
+	onQuestionEmbeddingUsage?: (embeddingTokens: number) => void
+	shouldReadTopicMemories?: boolean
 	customerChat?: CustomerChat
 	topicId?: string
 	// the team whose own chat room is asking, which reads across every topic the team holds
@@ -128,11 +131,16 @@ function toUserContent(question: string, attachments: ChatAttachment[]): string 
 // how a chat turn answered, its tool calls with what they returned, then its words. a chat turn that called no tool
 // is one assistant message. the stored calls keep no step of their own, so calls across steps replay as one batch
 function toAnswerModelMessages(chatTurn: ChatHistoryTurn, chatTurnIndex: number): ModelMessage[] {
-	const toolCalls = chatTurn.toolCalls ?? []
-	if (toolCalls.length === 0) {
+	const replayedChatToolCalls = (chatTurn.toolCalls ?? []).filter(
+		(chatToolCall) => chatToolCall.toolName !== "searchTopicMemories",
+	)
+	if (replayedChatToolCalls.length === 0) {
 		return [{ role: "assistant", content: chatTurn.answer }]
 	}
-	return [...toToolCallModelMessages(toolCalls, String(chatTurnIndex)), { role: "assistant", content: chatTurn.answer }]
+	return [
+		...toToolCallModelMessages(replayedChatToolCalls, String(chatTurnIndex)),
+		{ role: "assistant", content: chatTurn.answer },
+	]
 }
 
 // tool calls as one assistant message of calls and one tool message of their results

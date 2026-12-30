@@ -14,77 +14,118 @@ import {
 
 const TOPIC_MEMORY_SEARCH_TIMEOUT_MS = 12_000
 
-type SearchNote = Awaited<ReturnType<typeof loadTopicMemoryRatingNotes>>[number]
+type TopicMemoryRatingNote = Awaited<ReturnType<typeof loadTopicMemoryRatingNotes>>[number]
 
-/** Keeps the notes and the numbered choices inside the selector's private prompt. */
+/**
+ * Keeps the notes and the numbered choices inside the selector's private prompt.
+ */
 export async function buildTopicMemorySearchPrompt(
-	topic: string,
-	queryOptions: string[],
-	notes: SearchNote[],
+	topicContext: string,
+	publicQueryOptions: string[],
+	ratingNotes: TopicMemoryRatingNote[],
 ): Promise<BuiltPrompt> {
-	const { template, name, registryPrompt } = await fetchPromptTemplate("select-topic-memory-search")
-	const numberedOptions = queryOptions.map((query, index) => ({ number: index + 1, query }))
-	return {
-		name,
+	// number only the source-backed searches and fence the private feedback separately
+	const {
+		template: searchTemplate,
+		name: promptName,
 		registryPrompt,
-		prompt: writePrompt(template, {
-			topic: topic.slice(0, 2000),
-			options: JSON.stringify(numberedOptions),
-			feedback: JSON.stringify(notes),
+	} = await fetchPromptTemplate("select-topic-memory-search")
+	const numberedPublicQueries = publicQueryOptions.map((publicQuery, queryIndex) => ({
+		number: queryIndex + 1,
+		query: publicQuery,
+	}))
+	return {
+		name: promptName,
+		registryPrompt,
+		prompt: writePrompt(searchTemplate, {
+			topic: topicContext.slice(0, 2000),
+			options: JSON.stringify(numberedPublicQueries),
+			feedback: JSON.stringify(ratingNotes),
 		}),
 	}
 }
 
-type SearchOptions = { topicId: string; scanId: string; queries: string[]; topic: string; litellmApiKey?: string }
+type TopicMemorySearchOptions = {
+	topicId: string
+	scanId: string
+	queries: string[]
+	topic: string
+	litellmApiKey?: string
+}
 
-/** Falls back to the default searches when no public lead qualifies or selection fails. */
+/**
+ * Falls back to the default searches when no public lead qualifies or selection fails.
+ */
 export async function selectTopicMemorySearchQuery({
 	topicId,
 	scanId,
-	queries,
-	topic,
+	queries: defaultSearchQueries,
+	topic: topicContext,
 	litellmApiKey,
-}: SearchOptions): Promise<{ query?: string; costDollars: number }> {
+}: TopicMemorySearchOptions): Promise<{ query?: string; costDollars: number }> {
 	try {
 		// Avoid reading private notes or billing the owner until a distinct source-backed lead exists.
-		const queryOptions = toTopicMemorySearchQueries(queries, await loadTopicMemorySearchFindings(topicId, scanId))
-		if (!queryOptions.length) {
+		const citedFindings = await loadTopicMemorySearchFindings(topicId, scanId)
+		const publicQueryOptions = toTopicMemorySearchQueries(defaultSearchQueries, citedFindings)
+		if (!publicQueryOptions.length) {
 			return { costDollars: 0 }
 		}
-		const notes = await loadTopicMemoryRatingNotes(topicId)
-		if (!notes.length) {
-			return { query: queryOptions[0], costDollars: 0 }
+		// keep the first trusted lead when nobody has left feedback
+		const ratingNotes = await loadTopicMemoryRatingNotes(topicId)
+		if (!ratingNotes.length) {
+			return { query: publicQueryOptions[0], costDollars: 0 }
 		}
 
-		return await chooseTopicMemorySearchQuery(topic, queryOptions, notes, litellmApiKey)
-	} catch (error) {
-		// Provider errors may echo the prompt. Record only the Scan identifiers.
+		return await chooseTopicMemorySearchQuery(topicContext, publicQueryOptions, ratingNotes, litellmApiKey)
+	} catch (selectionError) {
+		// record only the Scan identifiers because a provider error may contain the prompt
 		reportError(new Error("Could not select a topic memory search query"), "ingest", { topicId, scanId })
-		const tokens = NoObjectGeneratedError.isInstance(error) ? error.usage?.totalTokens : 0
-		return { costDollars: tokenCost(tokens ?? 0, CHEAP_COST_PER_MILLION_TOKENS) }
+		const billedTokens = NoObjectGeneratedError.isInstance(selectionError) ? selectionError.usage?.totalTokens : 0
+		return { costDollars: tokenCost(billedTokens ?? 0, CHEAP_COST_PER_MILLION_TOKENS) }
 	}
 }
 
-/** Select only a supplied public query, without exposing feedback to the search engine. */
+/**
+ * Selects only a supplied public query, without exposing feedback to the search engine.
+ */
 export async function chooseTopicMemorySearchQuery(
-	topic: string,
-	queryOptions: string[],
-	notes: SearchNote[],
+	topicContext: string,
+	publicQueryOptions: string[],
+	ratingNotes: TopicMemoryRatingNote[],
 	litellmApiKey?: string,
 ): Promise<{ query: string | undefined; costDollars: number }> {
-	// A note may select or veto a public query. Model-authored text cannot enter the Exa request.
-	const prompt = await buildTopicMemorySearchPrompt(topic, queryOptions, notes)
-	const result = await generateText({
+	// allow a note to select or veto a public query without sending model text to the search engine
+	const querySelectionPrompt = await buildTopicMemorySearchPrompt(topicContext, publicQueryOptions, ratingNotes)
+	const searchChoiceSchema = z.object({
+		support: z.enum(["request", "upRating", "none"]),
+		number: z.number().int().min(0).max(publicQueryOptions.length),
+	})
+	// ask for the type of support before the choice so a veto can stand alone
+	const publicQuerySelection = await generateText({
 		model: cheapModel(litellmApiKey),
-		prompt: prompt.prompt,
-		output: Output.object({ schema: z.object({ number: z.number().int().min(0).max(queryOptions.length) }) }),
+		prompt: querySelectionPrompt.prompt,
+		temperature: 0,
+		output: Output.object({ schema: searchChoiceSchema }),
 		maxRetries: 0,
 		maxOutputTokens: 160,
 		abortSignal: AbortSignal.timeout(TOPIC_MEMORY_SEARCH_TIMEOUT_MS),
 		...PRIVATE_MODEL_OPTIONS,
 	})
-	// resolve the selected number against the original choices only
-	const costDollars = tokenCost(result.usage.totalTokens ?? 0, CHEAP_COST_PER_MILLION_TOKENS)
-	const queryNumber = result.output.number
-	return { query: queryNumber > 0 ? queryOptions[queryNumber - 1] : undefined, costDollars }
+	// count the selection cost even when the model vetoes every choice
+	const costDollars = tokenCost(publicQuerySelection.usage.totalTokens ?? 0, CHEAP_COST_PER_MILLION_TOKENS)
+	const { support: publicQuerySupport, number: publicQueryNumber } = publicQuerySelection.output
+	const hasPublicQuerySupport =
+		publicQuerySupport === "request" ||
+		(publicQuerySupport === "upRating" && ratingNotes.some((ratingNote) => ratingNote.rating === "up"))
+	// reject invalid choices even if the provider bypasses schema validation
+	if (
+		!hasPublicQuerySupport ||
+		!Number.isSafeInteger(publicQueryNumber) ||
+		publicQueryNumber < 1 ||
+		publicQueryNumber > publicQueryOptions.length
+	) {
+		return { query: undefined, costDollars }
+	}
+	// return the exact public string without including any model text
+	return { query: publicQueryOptions[publicQueryNumber - 1], costDollars }
 }

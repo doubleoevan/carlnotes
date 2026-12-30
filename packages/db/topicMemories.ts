@@ -219,10 +219,19 @@ function selectTopicMemoryRows({
 }
 
 /**
- * Fetches vectors only for comparable rows in the bounded grouping buckets. A row with no claim type or with another
- * embedding model stands alone in groupTopicMemories, so its vector is never read.
+ * Limits stored vectors to rows that can form a group.
  */
-export function topicMemoryGroupingColumns() {
+export function topicMemoryGroupingColumns(groupVectorLimit?: number): Pick<
+	typeof topicMemories,
+	"subject" | "claimType" | "value" | "embeddingModel"
+> & {
+	embedding: SQL.Aliased<number[] | null>
+} {
+	// include the whole group that starts at the boundary, up to the per-group candidate cap
+	const isWithinGroupVectorLimit =
+		groupVectorLimit === undefined
+			? sql`true`
+			: sql`rank() over (order by ${topicMemories.subject},${topicMemories.claimType},${topicMemories.value}) <= ${groupVectorLimit}`
 	return {
 		subject: topicMemories.subject,
 		claimType: topicMemories.claimType,
@@ -232,7 +241,7 @@ export function topicMemoryGroupingColumns() {
 			and ${topicMemories.claimType} is not null
 			and ${topicMemories.value} is not null
 			and ${topicMemories.embeddingModel} = ${TOPIC_MEMORY_EMBEDDING_MODEL}
-			and count(*) over (partition by ${topicMemories.subject}, ${topicMemories.claimType}, ${topicMemories.value}) > 1
+			and ${isWithinGroupVectorLimit} and count(*) over (partition by ${topicMemories.subject}, ${topicMemories.claimType}, ${topicMemories.value}) > 1
 			and row_number() over (partition by ${topicMemories.subject}, ${topicMemories.claimType}, ${topicMemories.value} order by ${topicMemories.id}) <= ${TOPIC_MEMORY_GROUP_CANDIDATE_LIMIT}
 			then ${topicMemories.embedding} end`
 			.mapWith(topicMemories.embedding)
@@ -326,10 +335,29 @@ function toVisibleTopicMemories({ topicId, userId, visibility }: VisibleTopicMem
 	)
 }
 
+/**
+ * Limits ordinary reads to active Topic Memories.
+ */
 export function toActiveTopicMemories(topicId: string): SQL | undefined {
+	return toEligibleTopicMemories(topicId, { shouldIncludeReplacedTopicMemories: false })
+}
+
+/**
+ * Includes superseded rows with replacement links only for an explicit historical read.
+ */
+export function toEligibleTopicMemories(
+	topicId: string,
+	{ shouldIncludeReplacedTopicMemories }: { shouldIncludeReplacedTopicMemories: boolean },
+): SQL | undefined {
 	return and(
 		eq(topicMemories.topicId, topicId),
-		eq(topicMemories.status, "active"),
+		shouldIncludeReplacedTopicMemories
+			? or(
+					eq(topicMemories.status, "active"),
+					and(eq(topicMemories.status, "outdated"), sql`${topicMemories.replacedById} is not null`),
+				)
+			: eq(topicMemories.status, "active"),
+		// require complete, atomic claims even for an explicit history read
 		eq(topicMemories.isAtomic, true),
 		sql`${topicMemories.text} !~* ${TOPIC_MEMORY_INCOMPLETE_CONTEXT_PATTERN}`,
 		or(

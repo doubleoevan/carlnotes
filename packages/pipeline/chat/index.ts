@@ -1,24 +1,23 @@
 // the streamed chat reply: the context and prompt one chat turn reads, and the text, tool results, and cost its
 // stream yields
 
-import { CANCEL_TOPIC_EDIT_TOOL, type ChatReplyLine, TOPIC_SAVE_TOOL_NAMES } from "@carlnotes/contracts/chatTurns"
+import { toWordsWithoutModelMention } from "@carlnotes/contracts/chatMentions"
+import {
+	CANCEL_TOPIC_EDIT_TOOL,
+	type ChatReplyLine,
+	PROPOSE_TOPIC_EDIT_TOOL,
+	TOPIC_SAVE_TOOL_NAMES,
+} from "@carlnotes/contracts/chatTurns"
 import type { InspectionKind, PodcastEpisodeSpeaker } from "@carlnotes/contracts/enums"
 import type { ModelTokenPrices } from "@carlnotes/contracts/inspectionModelCalls"
 import type { ChatToolCall } from "@carlnotes/contracts/payloads"
-import { type SecurityChatSpend, toSecurityChatSpend } from "@carlnotes/models/budget"
+import type { SecurityChatSpend } from "@carlnotes/models/budget"
 import { chatModel, customerChatModel, readSecurityChatPrices } from "@carlnotes/models/models"
 import { toPrivateModelError } from "@carlnotes/models/privateModelErrors"
 import { PRIVATE_MODEL_STREAM_OPTIONS } from "@carlnotes/models/privateModelOptions"
 import type { BuiltPrompt } from "@carlnotes/models/prompts/fetch"
 import { reportError } from "@carlnotes/server/monitoring"
-import {
-	type LanguageModelUsage,
-	type StreamTextTransform,
-	stepCountIs,
-	streamText,
-	type TextStreamPart,
-	type ToolSet,
-} from "ai"
+import { type StreamTextTransform, stepCountIs, streamText, type TextStreamPart, type ToolSet } from "ai"
 import { type ChatTurnInput, toModelMessages } from "./chatMessages"
 import {
 	buildNewTopicChatPrompt,
@@ -27,42 +26,19 @@ import {
 	canSearchWebForTopic,
 	toEditTopicBlock,
 } from "./chatPrompts"
+import { type CompletedChatStep, toChatReplyCompletion, toReplyParts } from "./chatReplyParts"
+import { MAX_TURN_STEPS } from "./chatRetrievalLimits"
 import { streamPodcastReply } from "./podcastReply"
 import { type ChatContext, retrieveChatContext } from "./retrieve"
 import { retrieveDocsBlock } from "./retrieveDocs"
 import { retrieveTeamChatContext, type TeamChatContext } from "./retrieveTeam"
 import { type SearchTotal, webSearchTool } from "./search"
+import type { ChatTopicMemories } from "./searchTopicMemories"
 import { checkTopicEditReplies } from "./topicEditReply"
+import { watchTopicMemoryAccess } from "./topicMemoryAccess"
 
-// Match the app’s successful save results before offering more Topic actions.
-function isSuccessfulTopicSave(call: ChatToolCall): boolean {
-	return TOPIC_SAVE_TOOL_NAMES.includes(call.toolName) && /^(?:Saved|Removed|Added) /i.test(call.output)
-}
-
-// Keep the result in the conversation while closing actions on a consumed preview.
-export function toAvailableTopicActions({
-	serverToolCalls = [],
-	openNewTopicChatTool,
-	proposeTopicEditTool,
-	cancelTopicEditTool,
-}: Pick<
-	ChatTurnInput,
-	"serverToolCalls" | "openNewTopicChatTool" | "proposeTopicEditTool" | "cancelTopicEditTool"
->): ToolSet {
-	if (serverToolCalls.some(isSuccessfulTopicSave)) {
-		return {}
-	}
-	// A decline already removed the preview but the reader can propose a different edit.
-	const cancelled = serverToolCalls.some((call) => call.toolName === CANCEL_TOPIC_EDIT_TOOL)
-	return {
-		...(openNewTopicChatTool ? { openNewTopicChat: openNewTopicChatTool } : {}),
-		...(proposeTopicEditTool ? { proposeTopicEdit: proposeTopicEditTool } : {}),
-		...(cancelTopicEditTool && !cancelled ? { cancelTopicEdit: cancelTopicEditTool } : {}),
-	}
-}
-
-// how many model steps one chat turn may take
-export const MAX_TURN_STEPS = 8
+export { toStepsText } from "./chatReplyParts"
+export { MAX_TURN_STEPS }
 
 // the reply's token limit, bounding what one chat turn can spend on expensive output tokens
 export const MAX_TURN_OUTPUT_TOKENS = 3000
@@ -76,6 +52,9 @@ export type ChatReplyPart =
 // what a reply wrote and cost, and on a podcast chat turn the host who answered it. a reply on a Security Topic also
 // has its tokens' cost at the Security chat alias's prices
 export type ChatReplyCompletion = {
+	hasCheckedTopicReply?: boolean
+	isReplyIncomplete?: boolean
+	topicMemoryUsage?: ChatTopicMemories["usage"]
 	text: string
 	totalTokens: number
 	searchCount: number
@@ -85,113 +64,228 @@ export type ChatReplyCompletion = {
 }
 
 // the streamed reply plus its completion, resolved once the stream is fully read
-export type ChatReplyStream = { replyParts: AsyncIterable<ChatReplyPart>; completion: Promise<ChatReplyCompletion> }
+export type ChatReplyStream = {
+	shouldSkipLinkPreviews?: boolean
+	checkAccess?: () => Promise<boolean>
+	replyParts: AsyncIterable<ChatReplyPart>
+	completion: Promise<ChatReplyCompletion>
+}
 
 /**
  * Streams one reply to a user's question about a topic, or null if the topic does not exist.
  */
-export async function streamChatReply(input: ChatTurnInput): Promise<ChatReplyStream | null> {
+export async function streamChatReply(chatTurnInput: ChatTurnInput): Promise<ChatReplyStream | null> {
 	// catch a failed read or a template drift here
 	let chatContext: ChatContext | TeamChatContext | NewTopicChatContext | null
 	let chatPrompt: BuiltPrompt
 	let securityChatPrices: ModelTokenPrices | null
 	try {
 		// return null when there is no topic or team to chat about
-		chatContext = await retrieveReplyContext(input)
+		chatContext = await retrieveReplyContext(chatTurnInput)
 		if (!chatContext) {
 			return null
 		}
-		chatPrompt = await buildReplyPrompt(input, chatContext)
+		chatPrompt = await buildReplyPrompt(chatTurnInput, chatContext)
 
 		// a Security Topic's reply is priced before its call, so a reply whose cost cannot be charged never starts
-		securityChatPrices = input.customerChat
+		securityChatPrices = chatTurnInput.customerChat
 			? null
 			: await readSecurityChatPrices(toChatContextInspectionKind(chatContext))
-	} catch (error) {
+	} catch (retrievalError) {
 		// keep the chat contents out of error reports
-		const privateModelError = toPrivateModelError(error)
-		reportError(privateModelError, "chat", { topicId: input.topicId ?? input.teamId ?? "" })
+		const privateModelError = toPrivateModelError(retrievalError)
+		reportError(privateModelError, "chat", { topicId: chatTurnInput.topicId ?? chatTurnInput.teamId ?? "" })
 		throw privateModelError
 	}
 	// Use the same privacy settings for typed and spoken answers. A Security Topic's reply runs on Claude Opus.
-	const maxRetries = toChatRetries(input)
+	const chatRetryLimit = toChatRetries(chatTurnInput)
 	const canSearchWeb = "topicSettings" in chatContext ? canSearchWebForTopic(chatContext) : true
-	const replyModel = input.customerChat
-		? customerChatModel(input.customerChat, "reply")
+	const chatReplyModel = chatTurnInput.customerChat
+		? customerChatModel(chatTurnInput.customerChat, "reply")
 		: chatModel({
-				litellmApiKey: input.litellmApiKey,
+				litellmApiKey: chatTurnInput.litellmApiKey,
 				inspectionKind: toChatContextInspectionKind(chatContext),
 			})
 	// a question asked from the podcast player is one structured call with no tools, whose speaker streams first
-	if (input.podcastEpisodeChapter) {
-		return streamPodcastReply({
-			maxRetries,
-			model: replyModel,
-			system: chatPrompt.prompt,
-			messages: toModelMessages(input.history, input.question, []),
-			securityChatPrices,
-		})
+	if (chatTurnInput.podcastEpisodeChapter) {
+		return {
+			shouldSkipLinkPreviews: hasPrivateChatMaterial(chatTurnInput, chatContext),
+			...streamPodcastReply({
+				maxRetries: chatRetryLimit,
+				model: chatReplyModel,
+				system: chatPrompt.prompt,
+				messages: toModelMessages(chatTurnInput.history, chatTurnInput.question, []),
+				securityChatPrices,
+			}),
+		}
 	}
 
 	// the system prompt is interpolated with the conversation sent as real messages
-	const searchTotal: SearchTotal = { count: 0 }
-	const serverToolCalls = input.serverToolCalls ?? []
-	// keep the edit guard ahead of both the streamed reply and the saved steps
-	const replyStream = streamText({
-		maxRetries,
-		model: replyModel,
-		system: chatPrompt.prompt,
-		messages: toModelMessages(input.history, input.question, input.chatAttachments ?? [], input.serverToolCalls),
-		tools: {
-			...(canSearchWeb ? { searchWeb: webSearchTool(searchTotal) } : {}),
-			...toAvailableTopicActions(input),
-			...(input.suggestSourcesTool ? { suggestSources: input.suggestSourcesTool } : {}),
-			...(input.proposeNewTopicTool ? { proposeNewTopic: input.proposeNewTopicTool } : {}),
-			...input.tools,
+	const webSearchTotal: SearchTotal = { count: 0 }
+	const { topicMemories, isMeteredTopicChat, chatReplySignal, checkTopicMemoryAccess, currentFindings } =
+		toTopicReplyContext(chatContext, chatTurnInput)
+	const replyTransforms = toReplyTransforms(chatTurnInput, chatContext)
+	const completedChatSteps: CompletedChatStep[] = []
+	// restrict outgoing requests whenever the writer has private material
+	const shouldRestrictWebSearch = hasPrivateChatMaterial(chatTurnInput, chatContext)
+	const availableChatTools = toChatTools({
+		chatTurnInput,
+		canSearchWeb,
+		webSearchTotal,
+		topicMemories,
+		checkTopicMemoryAccess,
+		shouldRestrictWebSearch,
+	})
+	// one streamed completion
+	const chatReplyStream = streamText({
+		maxRetries: chatRetryLimit,
+		abortSignal: chatReplySignal,
+		prepareStep: isMeteredTopicChat
+			? async ({ stepNumber: replyStepNumber }) => {
+					if (checkTopicMemoryAccess && !(await checkTopicMemoryAccess())) {
+						throw new Error("Topic access changed")
+					}
+					// reserve the last step for an answer
+					if (replyStepNumber >= MAX_TURN_STEPS - 1) {
+						return { toolChoice: "none" as const }
+					}
+					// Only the reader's own direct request may require a preview.
+					const promptPreview =
+						!chatTurnInput.customerChat &&
+						toPromptPreviewChoice({
+							chatQuestion: chatTurnInput.question,
+							availableChatTools,
+							replyStepNumber,
+						})
+					if (promptPreview) {
+						return { toolChoice: promptPreview }
+					}
+					if (topicMemories && !topicMemories.canSearch()) {
+						return {
+							activeTools: Object.keys(availableChatTools).filter(
+								(chatToolName) => chatToolName !== "searchTopicMemories",
+							),
+						}
+					}
+					return {}
+				}
+			: undefined,
+		onStepFinish: (completedChatStep) => {
+			completedChatSteps.push(completedChatStep)
 		},
+		model: chatReplyModel,
+		system: chatPrompt.prompt,
+		messages: toModelMessages(
+			chatTurnInput.history,
+			chatTurnInput.question,
+			chatTurnInput.chatAttachments ?? [],
+			chatTurnInput.serverToolCalls,
+		),
+		tools: availableChatTools,
 		maxOutputTokens: MAX_TURN_OUTPUT_TOKENS,
-		stopWhen: stepCountIs(MAX_TURN_STEPS),
+		stopWhen: topicMemories
+			? [stepCountIs(MAX_TURN_STEPS), topicMemories.canFinishHistory]
+			: stepCountIs(MAX_TURN_STEPS),
 		// a paragraph break between text a tool call separates, as the stored answer has it
-		experimental_transform: toReplyTransforms(input, chatContext),
+		experimental_transform: replyTransforms.transforms,
 		...PRIVATE_MODEL_STREAM_OPTIONS,
 	})
+	// the calls the server made before the reply
+	const serverToolCalls = chatTurnInput.serverToolCalls ?? []
 
 	// stops an early failure here from crashing the process. it's still handled properly further down
-	const completion = toChatReplyCompletion({ replyStream, searchTotal, serverToolCalls, securityChatPrices })
-	completion.catch(() => {})
-	return { replyParts: toReplyParts(replyStream.stream, serverToolCalls), completion }
+	const replyCompletion = toChatReplyCompletion({
+		chatReplySignal,
+		replyStream: chatReplyStream,
+		isMeteredTopicChat,
+		isSpoken: chatTurnInput.isSpoken ?? false,
+		webSearchTotal,
+		serverToolCalls,
+		securityChatPrices,
+		topicMemories,
+		currentFindings,
+		completedChatSteps,
+	})
+	replyCompletion.catch(() => {})
+	return {
+		replyParts: toReplyParts({
+			modelStream: chatReplyStream.stream,
+			serverToolCalls,
+			topicMemories,
+			checkAccess: checkTopicMemoryAccess,
+			hasCheckedEditSentences: replyTransforms.hasCheckedEditSentences,
+			completion: replyCompletion,
+		}),
+		completion: replyCompletion,
+		shouldSkipLinkPreviews: shouldRestrictWebSearch,
+		checkAccess: checkTopicMemoryAccess,
+	}
 }
 
-// Check claims before chat text reaches speech, storage or a reader.
-function toReplyTransforms(
-	input: ChatTurnInput,
+// keep the live grant independent of retrieval when an edit resolves before writing
+function toTopicReplyContext(
 	chatContext: ChatContext | TeamChatContext | NewTopicChatContext,
-): StreamTextTransform<ToolSet>[] {
-	const transforms = [breakTextAroundToolCalls()]
-	if (input.newTopic) {
-		transforms.unshift(
-			checkTopicEditReplies(input.serverToolCalls ?? [], {
+	chatTurnInput: ChatTurnInput,
+): {
+	topicMemories: ChatTopicMemories | undefined
+	isMeteredTopicChat: boolean
+	chatReplySignal: AbortSignal | undefined
+	checkTopicMemoryAccess: ChatTopicMemories["checkAccess"] | undefined
+	currentFindings: ChatContext["findings"]
+} {
+	const topicMemories = "topicMemories" in chatContext ? chatContext.topicMemories : undefined
+	const currentFindings = "topicSettings" in chatContext ? chatContext.findings : []
+	topicMemories?.watchCurrentFindings(currentFindings)
+	const isMeteredTopicChat = !!topicMemories || !!chatTurnInput.shouldReadTopicMemories
+	const editAccess =
+		isMeteredTopicChat && !topicMemories && chatTurnInput.topicId
+			? watchTopicMemoryAccess(
+					{ topicId: chatTurnInput.topicId, userId: chatTurnInput.userId, currentFindings },
+					new Map(),
+					chatTurnInput.chatTurnSignal,
+				)
+			: undefined
+	// apply the same grant to the model, tools, delivery and storage
+	return {
+		topicMemories,
+		isMeteredTopicChat,
+		chatReplySignal: topicMemories?.signal ?? editAccess?.signal ?? chatTurnInput.chatTurnSignal,
+		checkTopicMemoryAccess: topicMemories?.checkAccess ?? editAccess?.checkTopicMemoryAccess,
+		currentFindings,
+	}
+}
+
+// run the edit check before collecting steps for speech, history and the stored answer
+function toReplyTransforms(
+	chatTurnInput: ChatTurnInput,
+	chatContext: ChatContext | TeamChatContext | NewTopicChatContext,
+): { transforms: StreamTextTransform<ToolSet>[]; hasCheckedEditSentences: boolean } {
+	const chatReplyTransforms = [breakTextAroundToolCalls()]
+	const hasCheckedEditSentences = !!chatTurnInput.proposeTopicEditTool && "topicSettings" in chatContext
+	if (chatTurnInput.newTopic) {
+		chatReplyTransforms.unshift(
+			checkTopicEditReplies(chatTurnInput.serverToolCalls ?? [], {
 				newTopic: true,
-				question: input.question,
-				history: input.history,
-				topicDraft: input.topicDraft,
+				question: chatTurnInput.question,
+				history: chatTurnInput.history,
+				topicDraft: chatTurnInput.topicDraft,
 			}),
 		)
-	} else if (input.proposeTopicEditTool && "topicSettings" in chatContext) {
-		transforms.unshift(
-			checkTopicEditReplies(input.serverToolCalls ?? [], {
-				question: input.retrievalQuestion ?? input.question,
-				history: input.history,
+	} else if (hasCheckedEditSentences) {
+		chatReplyTransforms.unshift(
+			checkTopicEditReplies(chatTurnInput.serverToolCalls ?? [], {
+				question: chatTurnInput.retrievalQuestion ?? chatTurnInput.question,
+				history: chatTurnInput.history,
 				topicSettings: chatContext.topicSettings,
 			}),
 		)
 	}
-	return transforms
+	return { transforms: chatReplyTransforms, hasCheckedEditSentences }
 }
 
-// one physical call on the customer provider, the SDK default elsewhere
-function toChatRetries(input: ChatTurnInput): number | undefined {
-	return input.customerChat ? 0 : undefined
+// make one attempt for customer providers and override platform retries separately for Topic Memories
+function toChatRetries(chatTurnInput: ChatTurnInput): number | undefined {
+	return chatTurnInput.customerChat || chatTurnInput.shouldReadTopicMemories ? 0 : undefined
 }
 
 // the inspection kind of the Topic a reply reads, which picks its model. a team or new-topic chat reads no Topic
@@ -199,39 +293,6 @@ function toChatContextInspectionKind(
 	chatContext: ChatContext | TeamChatContext | NewTopicChatContext,
 ): InspectionKind | null {
 	return "inspectionKind" in chatContext ? (chatContext.inspectionKind ?? null) : null
-}
-
-// the calls the server made before the reply, then the text and the tool results out of the model's full stream, in
-// the order they arrive
-async function* toReplyParts(
-	modelStream: AsyncIterable<TextStreamPart<ToolSet>>,
-	serverToolCalls: ChatToolCall[],
-): AsyncGenerator<ChatReplyPart> {
-	// forward the server's calls first
-	for (const serverToolCall of serverToolCalls) {
-		yield { type: "tool-result", toolCall: serverToolCall }
-	}
-	for await (const streamPart of modelStream) {
-		// forward the text and each tool result
-		if (streamPart.type === "text-delta") {
-			yield { type: "text", text: streamPart.text }
-		} else if (streamPart.type === "tool-result") {
-			yield { type: "tool-result", toolCall: toChatToolCall(streamPart) }
-		}
-		// throw an error part. the full stream yields one instead of throwing
-		if (streamPart.type === "error") {
-			throw streamPart.error
-		}
-	}
-}
-
-// one tool result as the call it records. a tool that returned nothing records "null"
-function toChatToolCall(toolResult: { toolName: string; input: unknown; output: unknown }): ChatToolCall {
-	return {
-		toolName: toolResult.toolName,
-		input: toolResult.input,
-		output: typeof toolResult.output === "string" ? toolResult.output : (JSON.stringify(toolResult.output) ?? "null"),
-	}
 }
 
 /**
@@ -271,93 +332,209 @@ type NewTopicChatContext = { docsBlock: string }
 // what the reply reads: the topic's own material, every topic a team holds, or the docs alone for the new-topic chat.
 // null for a topic or team that does not exist
 async function retrieveReplyContext(
-	input: ChatTurnInput,
+	chatTurnInput: ChatTurnInput,
 ): Promise<ChatContext | TeamChatContext | NewTopicChatContext | null> {
-	if (input.newTopic) {
-		return { docsBlock: await retrieveDocsBlock(input.question, input.litellmApiKey) }
+	if (chatTurnInput.newTopic) {
+		return { docsBlock: await retrieveDocsBlock(chatTurnInput.question, chatTurnInput.litellmApiKey) }
 	}
-	if (input.teamId) {
-		return retrieveTeamChatContext(input.teamId, input.retrievalQuestion ?? input.question, input.litellmApiKey)
+	if (chatTurnInput.teamId) {
+		return retrieveTeamChatContext(
+			chatTurnInput.teamId,
+			chatTurnInput.retrievalQuestion ?? chatTurnInput.question,
+			chatTurnInput.litellmApiKey,
+		)
 	}
 	// retrieve the topic's context with its per-user reads
 	return retrieveChatContext(
-		input.topicId ?? "",
-		input.retrievalQuestion ?? input.question,
-		input.userId,
+		chatTurnInput.topicId ?? "",
+		chatTurnInput.retrievalQuestion ?? chatTurnInput.question,
+		chatTurnInput.userId,
 		// the owner flag scopes the topic's own attachments, and the keep flag the user's chat material
-		input.isTopicOwner,
+		chatTurnInput.isTopicOwner,
 		{
-			isCustomerPaid: !!input.customerChat,
-			litellmApiKey: input.litellmApiKey,
-			shouldIncludeAttachments: input.includeAttachments ?? true,
+			isCustomerPaid: !!chatTurnInput.customerChat,
+			litellmApiKey: chatTurnInput.litellmApiKey,
+			shouldIncludeAttachments: chatTurnInput.includeAttachments ?? true,
+			chatTurnSignal: chatTurnInput.chatTurnSignal,
+			onQuestionEmbeddingUsage: chatTurnInput.shouldReadTopicMemories
+				? chatTurnInput.onQuestionEmbeddingUsage
+				: undefined,
+			shouldReadTopicMemories:
+				chatTurnInput.shouldReadTopicMemories &&
+				!chatTurnInput.serverToolCalls?.length &&
+				!chatTurnInput.podcastEpisodeChapter &&
+				!chatTurnInput.topicPost &&
+				chatTurnInput.includeAttachments !== false,
 		},
 	)
 }
 
 // the system prompt over the context: the new-topic chat's own template, the team chat room's, or the topic's
 async function buildReplyPrompt(
-	input: ChatTurnInput,
+	chatTurnInput: ChatTurnInput,
 	chatContext: ChatContext | TeamChatContext | NewTopicChatContext,
 ): Promise<BuiltPrompt> {
-	const isSpoken = input.isSpoken ?? false
-	if (input.newTopic) {
-		return buildNewTopicChatPrompt(chatContext.docsBlock, input.topicDraft, input.topicsRemaining, input.leaderTeams, {
-			isSpoken,
-			proposalOutcome: input.proposalOutcome,
-		})
+	const isSpokenChatTurn = chatTurnInput.isSpoken ?? false
+	if (chatTurnInput.newTopic) {
+		return buildNewTopicChatPrompt(
+			chatContext.docsBlock,
+			chatTurnInput.topicDraft,
+			chatTurnInput.topicsRemaining,
+			chatTurnInput.leaderTeams,
+			{
+				isSpoken: isSpokenChatTurn,
+				proposalOutcome: chatTurnInput.proposalOutcome,
+			},
+		)
 	}
 	// retrieve every topic the team holds for the team chat room
-	if (input.teamId) {
-		return buildTeamChatPrompt(chatContext as TeamChatContext, { isSpoken })
+	if (chatTurnInput.teamId) {
+		return buildTeamChatPrompt(chatContext as TeamChatContext, { isSpoken: isSpokenChatTurn })
 	}
 	return buildTopicChatPrompt(chatContext as ChatContext, {
-		editTopicBlock: await toEditTopicBlock(input),
-		isSpoken,
-		podcastEpisodeChapter: input.podcastEpisodeChapter,
-		topicPost: input.topicPost,
+		editTopicBlock: await toEditTopicBlock(chatTurnInput),
+		isSpoken: isSpokenChatTurn,
+		podcastEpisodeChapter: chatTurnInput.podcastEpisodeChapter,
+		topicPost: chatTurnInput.topicPost,
 	})
 }
 
-/**
- * Returns the text of every model step in order, with a blank line between steps, the way the reply streamed. A
- * reply's own text is only its final step's.
- */
-export function toStepsText(steps: { text: string }[]): string {
-	return steps
-		.map((step) => step.text.trim())
-		.filter(Boolean)
-		.join("\n\n")
+// protect uploads, previously kept attachments and private details replayed through history
+function hasPrivateChatMaterial(
+	chatTurnInput: ChatTurnInput,
+	chatContext: ChatContext | TeamChatContext | NewTopicChatContext,
+): boolean {
+	// include both uploaded and previously stored files
+	return !!(
+		chatTurnInput.shouldReadTopicMemories ||
+		chatTurnInput.chatAttachments?.length ||
+		chatTurnInput.history.length ||
+		chatTurnInput.includeAttachments === false ||
+		// protect material loaded by the server even on the first turn
+		("topicSettings" in chatContext &&
+			(chatContext.attachmentContext || chatContext.chatAttachmentContext || chatContext.topicMemories))
+	)
 }
 
-// the reply's stream, its web searches, the calls the server made before it, and a Security Topic's prices
-type ToChatReplyCompletionOptions = {
-	replyStream: {
-		steps: PromiseLike<{ text: string }[]>
-		usage: PromiseLike<LanguageModelUsage>
-		toolResults: PromiseLike<{ toolName: string; input: unknown; output: unknown }[]>
-	}
-	// the searches, the server's calls, and the prices
-	searchTotal: SearchTotal
-	serverToolCalls: ChatToolCall[]
-	securityChatPrices: ModelTokenPrices | null
+type ChatToolsOptions = {
+	chatTurnInput: ChatTurnInput
+	canSearchWeb: boolean
+	webSearchTotal: SearchTotal
+	shouldRestrictWebSearch: boolean
+	topicMemories?: ChatTopicMemories
+	checkTopicMemoryAccess?: ChatTopicMemories["checkAccess"]
 }
 
-// the assembled reply with its token and search counts, all of which resolve only once the chat stream is read.
-// the server's calls lead the tool calls, in the order they ran
-async function toChatReplyCompletion({
-	replyStream,
-	searchTotal,
-	serverToolCalls,
-	securityChatPrices,
-}: ToChatReplyCompletionOptions): Promise<ChatReplyCompletion> {
-	const usage = await replyStream.usage
-	// collect every tool the chat turn called, with its input and output
-	const toolCalls = [...serverToolCalls, ...(await replyStream.toolResults).map(toChatToolCall)]
+// authorize a room search against the poster's words alone, never the assembled transcript
+function toChatTools({
+	chatTurnInput,
+	canSearchWeb,
+	webSearchTotal,
+	topicMemories,
+	checkTopicMemoryAccess,
+	shouldRestrictWebSearch,
+}: ChatToolsOptions): ToolSet {
+	const userQuestion =
+		chatTurnInput.includeAttachments === false ? (chatTurnInput.retrievalQuestion ?? "") : chatTurnInput.question
+	const canSendWebQuery = shouldRestrictWebSearch
+		? async (webSearchQuery: string) => {
+				// protect private attachments even on the first turn with no matching Topic Memories
+				if (chatTurnInput.chatTurnSignal?.aborted || !webSearchQuery.trim() || !userQuestion.includes(webSearchQuery)) {
+					return false
+				}
+				// refuse a revoked grant before dispatch
+				return !checkTopicMemoryAccess || checkTopicMemoryAccess()
+			}
+		: undefined
+
+	// assemble the tools available for this turn
 	return {
-		text: toStepsText(await replyStream.steps),
-		totalTokens: usage.totalTokens ?? 0,
-		searchCount: searchTotal.count,
-		toolCalls,
-		securityChatSpend: toSecurityChatSpend(usage, securityChatPrices),
+		...(canSearchWeb ? { searchWeb: webSearchTool(webSearchTotal, canSendWebQuery) } : {}),
+		...toAvailableTopicActions(chatTurnInput),
+		...(chatTurnInput.suggestSourcesTool ? { suggestSources: chatTurnInput.suggestSourcesTool } : {}),
+		...(chatTurnInput.proposeNewTopicTool ? { proposeNewTopic: chatTurnInput.proposeNewTopicTool } : {}),
+		...chatTurnInput.tools,
+		...(topicMemories ? { searchTopicMemories: topicMemories.searchTopicMemories } : {}),
+	}
+}
+
+// match both short private confirmations and full save messages
+function isSuccessfulTopicSave(serverToolCall: ChatToolCall, isPrivateTopicTurn: boolean): boolean {
+	const savedTopicPattern = isPrivateTopicTurn ? /^(?:Saved|Removed|Added)\b/i : /^(?:Saved|Removed|Added) /i
+	return TOPIC_SAVE_TOOL_NAMES.includes(serverToolCall.toolName) && savedTopicPattern.test(serverToolCall.output)
+}
+
+// Recognize a single instruction to revise the prompt for this Topic.
+const DIRECT_PROMPT_EDIT =
+	/^(?:(?:can|could|would) you )?(?:please )?(?:rewrite|revise|reword|change|update|replace) (?:the |this |my |our )?(?:topic(?:['’]s)? )?prompt (?:so (?:it(?:['’]s)?|that) |to |with |for |about )[^.!?\n]+[.!?]?$/i
+const NEEDS_PROMPT_EDIT_REVIEW =
+	/\b(?:if|unless|instead|maybe|before|after|without|whether|only|except|don't|don’t|not|another|new topic|separate topic|different topic|attachment|example|quote|quoted|search|compare|explain|summarize|findings?|also|then)\b|["“”\x60]/i
+
+/**
+ * Requires the preview tool for an explicit rewrite, only while the server offers it.
+ */
+export function toPromptPreviewChoice({
+	chatQuestion,
+	availableChatTools,
+	replyStepNumber,
+}: {
+	chatQuestion: string
+	availableChatTools: ToolSet
+	replyStepNumber: number
+}): { type: "tool"; toolName: typeof PROPOSE_TOPIC_EDIT_TOOL } | undefined {
+	if (replyStepNumber !== 0 || !availableChatTools[PROPOSE_TOPIC_EDIT_TOOL]) {
+		return
+	}
+	// Keep questions about a prompt and requests needing more context on the normal tool path.
+	if (DIRECT_PROMPT_EDIT.test(chatQuestion.trim()) && !NEEDS_PROMPT_EDIT_REVIEW.test(chatQuestion)) {
+		return { type: "tool", toolName: PROPOSE_TOPIC_EDIT_TOOL }
+	}
+}
+
+// Separate a refusal from a request to replace the declined change with a different one.
+function asksToKeepTopicSettings(readerReply: string): boolean {
+	const wordsAfterDecline = readerReply.trim().replace(/^(?:no(?: thanks| thank you)?|nope)\b[,!.]?\s*/i, "")
+	if (!wordsAfterDecline) {
+		return !!readerReply.trim()
+	}
+	return /^(?:please )?(?:leave|keep) (?:it|things|everything|that|the [\p{L}-]+) (?:as is|as (?:it is|they are)|alone|unchanged|the same|(?:on|at) [\p{L}\d:-]+)[.!]?$/iu.test(
+		wordsAfterDecline,
+	)
+}
+
+/**
+ * Keeps revisions available after a decline unless the reader asks to leave the Topic alone.
+ */
+export function toAvailableTopicActions({
+	question: chatQuestion = "",
+	retrievalQuestion: roomMemberQuestion,
+	serverToolCalls = [],
+	proposalOutcome,
+	shouldReadTopicMemories = false,
+	openNewTopicChatTool,
+	proposeTopicEditTool,
+	cancelTopicEditTool,
+}: Pick<
+	ChatTurnInput,
+	| "serverToolCalls"
+	| "openNewTopicChatTool"
+	| "proposeTopicEditTool"
+	| "cancelTopicEditTool"
+	| "proposalOutcome"
+	| "shouldReadTopicMemories"
+	| "retrievalQuestion"
+> & { question?: string }): ToolSet {
+	if (serverToolCalls.some((serverToolCall) => isSuccessfulTopicSave(serverToolCall, shouldReadTopicMemories))) {
+		return {}
+	}
+	// Keep a declined edit off the card when the reader wants the current settings.
+	const hasDeclinedEdit = serverToolCalls.some((serverToolCall) => serverToolCall.toolName === CANCEL_TOPIC_EDIT_TOOL)
+	const shouldKeepSettings =
+		hasDeclinedEdit && asksToKeepTopicSettings(toWordsWithoutModelMention(roomMemberQuestion ?? chatQuestion))
+	const hasClearedPreview = !!proposalOutcome || hasDeclinedEdit
+	return {
+		...(openNewTopicChatTool ? { openNewTopicChat: openNewTopicChatTool } : {}),
+		...(proposeTopicEditTool && !shouldKeepSettings ? { proposeTopicEdit: proposeTopicEditTool } : {}),
+		...(cancelTopicEditTool && !hasClearedPreview ? { cancelTopicEdit: cancelTopicEditTool } : {}),
 	}
 }

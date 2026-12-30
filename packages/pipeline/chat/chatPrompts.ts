@@ -49,19 +49,19 @@ export async function buildTopicChatPrompt(
 	chatContext: ChatContext,
 	{
 		editTopicBlock = EMPTY_EDIT_TOPIC_BLOCK,
-		isSpoken = false,
+		isSpoken: isSpokenChatTurn = false,
 		podcastEpisodeChapter,
 		topicPost,
 	}: TopicChatPromptOptions = {},
 ): Promise<BuiltPrompt> {
 	const [
-		{ template, name, registryPrompt },
-		glossaryBlock,
-		conductBlock,
+		{ template: topicChatTemplate, name: topicChatPromptName, registryPrompt },
+		chatGlossaryBlock,
+		chatConductBlock,
 		docsGuideBlock,
 		openNewTopicBlock,
 		searchWebBlock,
-		spokenBlock,
+		spokenChatBlock,
 		podcastQuestionBlock,
 		topicPostQuestionBlock,
 	] = await Promise.all([
@@ -71,14 +71,18 @@ export async function buildTopicChatPrompt(
 		loadPromptFragment("chat-docs-guide"),
 		loadPromptFragment("chat-open-new-topic"),
 		canSearchWebForTopic(chatContext) ? loadPromptFragment("chat-search-web") : "",
-		toSpokenBlock(isSpoken),
+		toSpokenBlock(isSpokenChatTurn),
 		toPodcastQuestionBlock(podcastEpisodeChapter),
 		toTopicPostQuestionBlock(topicPost),
 	])
 
+	// keep retrieved claims inside a fresh fence and splice only the finished fragment
+	const topicMemoryBlock = chatContext.topicMemories
+		? await loadPromptFragment("chat-search-topic-memories", { topicMemories: chatContext.topicMemories.background })
+		: ""
 	// fill the template, composing each list block first. the app's own blocks stay unfenced
-	const prompt = writePrompt(
-		template,
+	const topicChatPrompt = writePrompt(
+		topicChatTemplate,
 		{
 			topicName: chatContext.topicName,
 			topicPrompt: chatContext.topicPrompt || "Nothing written down yet.",
@@ -94,17 +98,22 @@ export async function buildTopicChatPrompt(
 		},
 		{
 			editTopicBlock,
-			glossaryBlock,
-			conductBlock,
+			glossaryBlock: chatGlossaryBlock,
+			conductBlock: chatConductBlock,
 			docsGuideBlock,
 			openNewTopicBlock,
 			podcastQuestionBlock,
 			searchWebBlock,
 			topicPostQuestionBlock,
-			spokenBlock,
+			spokenBlock: spokenChatBlock,
 		},
 	)
-	return { prompt, name, registryPrompt }
+	// keep the original prompt intact when the private Topic Memory fragment is absent
+	return {
+		prompt: topicMemoryBlock ? `${topicChatPrompt}\n\n${topicMemoryBlock}` : topicChatPrompt,
+		name: topicChatPromptName,
+		registryPrompt,
+	}
 }
 
 // the one glossary line each chat writes for itself

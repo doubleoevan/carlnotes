@@ -50,7 +50,14 @@ if (import.meta.main) {
 	const exportTopicId = Bun.argv.includes("--export") ? Bun.argv[Bun.argv.indexOf("--export") + 1] : undefined
 
 	// export writes a fixture to label, and the default measures the whole pipeline
-	if (exportTopicId) {
+	if (Bun.argv.includes("--topic-memory-cases")) {
+		const { compareTopicMemories } = await import("./topicMemoryComparison")
+		await compareTopicMemories()
+	} else if (Bun.argv.includes("--topic-memories")) {
+		// measure latency independently of the paired comparisons
+		const { measureTopicMemorySelection } = await import("./topicMemorySelectionEval")
+		await measureTopicMemorySelection()
+	} else if (exportTopicId) {
 		await exportFixture(exportTopicId)
 	} else {
 		await measureFixtures()

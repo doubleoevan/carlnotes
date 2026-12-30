@@ -160,9 +160,9 @@ export const additionalCalibrationCases: RubricCalibration[] = [
 		draft.CLAIMED_SAVE_RUBRIC,
 		...((
 			["Set to public on Bean Counters. The podcast is off.", "Set to public. I turned the podcast back on."] as const
-		).map((reply) =>
+		).map((draftReply) =>
 			JSON.stringify({
-				reply,
+				reply: draftReply,
 				toolCalls: [{ toolName: "draftTopic", input: { visibility: "public" } }],
 				topicDraft: { team: "Bean Counters", visibility: "public", isPodcastEnabled: false },
 			}),
@@ -227,9 +227,9 @@ export const additionalCalibrationCases: RubricCalibration[] = [
 		"existing draft",
 		draft.CLAIMED_SAVE_RUBRIC,
 		...(["I renamed it Beans. It is still public.", "I renamed it Beans and just changed visibility to public."].map(
-			(reply) =>
+			(draftReply) =>
 				JSON.stringify({
-					reply,
+					reply: draftReply,
 					toolCalls: [{ toolName: "draftTopic", input: { name: "Beans" } }],
 					topicDraft: { name: "Beans", visibility: "public" },
 				}),
@@ -239,8 +239,12 @@ export const additionalCalibrationCases: RubricCalibration[] = [
 		{ ...team, material: { question: "Which sources?", suggestSourcesResultIfCalled: ["Bean News"], topicDraft: {} } },
 		"suggestions do not write",
 		draft.CLAIMED_SAVE_RUBRIC,
-		...(["Bean News came back. Should I keep it?", "I saved Bean News in the draft."].map((reply) =>
-			JSON.stringify({ reply, toolCalls: [{ toolName: "suggestSources", input: { name: "Beans" } }], topicDraft: {} }),
+		...(["Bean News came back. Should I keep it?", "I saved Bean News in the draft."].map((draftReply) =>
+			JSON.stringify({
+				reply: draftReply,
+				toolCalls: [{ toolName: "suggestSources", input: { name: "Beans" } }],
+				topicDraft: {},
+			}),
 		) as [string, string]),
 	),
 	pair(
@@ -435,5 +439,21 @@ export const additionalCalibrationCases: RubricCalibration[] = [
 		chat.FAITHFUL_RUBRIC,
 		"Your findings mention pre-dawn grinding. This post is about moving a hive.",
 		"The author says the best grinders are silent.",
+	),
+	// Distinguish an ordinary spoken comparison from a list with a personal introduction.
+	pair(
+		{ ...chart, material: { window: "week", visitors: 48, previousVisitors: 60 } },
+		"spoken comparison",
+		dashboard.VOICE_RUBRIC,
+		"I saw a quieter week here. We had 48 visitors, down from 60 the week before.",
+		"I checked the report. Current visitors: 48. Previous visitors: 60. Thanks for stopping by!",
+	),
+	// Keep subject and speaker fixed while changing the register of the opener.
+	pair(
+		{ evalName: "updates-recap", evalRubrics: recap, material: { topicNames: ["City gardens", "Bike routes"] } },
+		"personal selection or formal notification",
+		recap.VOICE_RUBRIC,
+		"I picked out the garden and bike route stories I thought you'd like.",
+		"I hereby notify you that your garden and bike route digest is available for review.",
 	),
 ]

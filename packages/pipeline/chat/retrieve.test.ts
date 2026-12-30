@@ -2,6 +2,7 @@
 // and ranks that set, and recency breaks a near-tie in that order
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
+import * as topicMemorySelection from "@carlnotes/db/topicMemorySelection"
 import * as models from "@carlnotes/models/models"
 import { retrieveChatContext, searchTopicFindings, toRelevanceThenRecencyOrder } from "./retrieve"
 import { retrieveTeamChatContext } from "./retrieveTeam"
@@ -79,6 +80,82 @@ test("chat retrieval leaves personal Sources out and gates Scan summaries", asyn
 	const summariesQuery = sentQueries.find((query) => query.text.includes('"scan_summary"'))
 	expect(summariesQuery?.text).toContain('"scans"."started_at" > ((select min("created_at") from "subscriptions"')
 	expect(summariesQuery?.values).toContain("invited-reader")
+})
+
+test("pass cancellation to the question embedding even without a usage callback", async () => {
+	stubConnectionPool((retrievalQuery) =>
+		retrievalQuery.text.startsWith('select "name"')
+			? [["Topic", "Prompt", "daily", null, null, "first", "UTC", "private", [], 10, null]]
+			: [],
+	)
+	const chatTurnController = new AbortController()
+	const embedQuestionSpy = spyOn(models, "embedVector").mockResolvedValue([0.1, 0.2, 0.3])
+	await retrieveChatContext("topic-1", "edit", "owner", true, { chatTurnSignal: chatTurnController.signal })
+	// verify that cancellation reaches the same pending request
+	chatTurnController.abort()
+	expect(embedQuestionSpy.mock.calls[0]?.[1]?.abortSignal).toBe(chatTurnController.signal)
+	expect(embedQuestionSpy.mock.calls[0]?.[1]?.abortSignal?.aborted).toBeTrue()
+})
+
+test("stop before any context reads when the metered embedding is cancelled", async () => {
+	// cancel after reading the Topic and before reading Findings or Topic Memories
+	const retrievalQueries = stubConnectionPool((retrievalQuery) =>
+		retrievalQuery.text.startsWith('select "name"')
+			? [["Topic", "Prompt", "daily", null, null, "first", "UTC", "private", [], 10, null]]
+			: [],
+	)
+	const chatTurnController = new AbortController()
+	const loadSelectionSpy = spyOn(topicMemorySelection, "loadTopicMemorySelection").mockResolvedValue({
+		topicMemoryRows: [],
+		isPartial: false,
+	})
+	// simulate the provider stopping a single in-flight embedding
+	spyOn(models, "embedVector").mockImplementation(async () => {
+		chatTurnController.abort()
+		throw chatTurnController.signal.reason
+	})
+	const cancelledRetrieval = retrieveChatContext("topic-1", "earlier changes", "owner", true, {
+		shouldReadTopicMemories: true,
+		chatTurnSignal: chatTurnController.signal,
+	})
+	// require cancellation to survive the fallback for missing vectors
+	await expect(cancelledRetrieval).rejects.toMatchObject({ name: "AbortError" })
+	expect(loadSelectionSpy).not.toHaveBeenCalled()
+	expect(retrievalQueries).toHaveLength(1)
+})
+
+test("embed an ordinary Topic chat question once for both Findings and Topic Memories", async () => {
+	// return a Scan Topic and no other material
+	const retrievalQueries = stubConnectionPool((retrievalQuery) =>
+		retrievalQuery.text.startsWith('select "name"')
+			? [["Topic", "Prompt", "daily", null, null, "first", "UTC", "private", [], 10, null]]
+			: [],
+	)
+	const loadTopicMemorySelectionSpy = spyOn(topicMemorySelection, "loadTopicMemorySelection").mockResolvedValue({
+		topicMemoryRows: [],
+		isPartial: false,
+	})
+	spyOn(topicMemorySelection, "canReadTopicMemories").mockResolvedValue(true)
+	const questionVector = [0.1, 0.2, 0.3]
+	// report only one physical embedding attempt
+	const embedVectorSpy = spyOn(models, "embedVector").mockImplementation(async (_chatQuestion, embeddingOptions) => {
+		expect(embeddingOptions?.maxRetries).toBe(0)
+		embeddingOptions?.onUsage?.(13)
+		return questionVector
+	})
+	const recordEmbeddingUsage = mock((_embeddingTokens: number) => {})
+	const topicChatContext = await retrieveChatContext("topic-1", "what changed", "owner", true, {
+		shouldReadTopicMemories: true,
+		onQuestionEmbeddingUsage: recordEmbeddingUsage,
+	})
+	// compare the two consumers with the provider's usage
+	expect(loadTopicMemorySelectionSpy.mock.calls[0]?.[0].embeddings).toEqual([questionVector])
+	expect(retrievalQueries.find((retrievalQuery) => retrievalQuery.text.includes("as materialized"))?.values).toContain(
+		JSON.stringify(questionVector),
+	)
+	expect(topicChatContext?.topicMemories?.usage.embeddingTokens).toBe(13)
+	expect(recordEmbeddingUsage.mock.calls).toEqual([[13]])
+	expect(embedVectorSpy).toHaveBeenCalledTimes(1)
 })
 
 // findings that answer the question equally well are ordered by when this topic found them

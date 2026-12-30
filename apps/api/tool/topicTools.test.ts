@@ -8,12 +8,22 @@ import * as topicIndexing from "@carlnotes/pipeline/topicIndexing"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
 import * as authorization from "../authorization"
 import { savePromptVersion } from "../topic/promptVersions"
-import { toPodcastFieldDescription, toUpdateTopicFieldsShape, updateTopicFields } from "./topicTools"
+import { loadEditableTopic, toPodcastFieldDescription, toUpdateTopicFieldsShape, updateTopicFields } from "./topicTools"
 
 // the pool's own query and every spy, put back after each test
 afterEach(() => {
 	restoreConnectionPool()
 	mock.restore()
+})
+
+test("a cached editing role cannot authorize an edit after team membership ends", async () => {
+	// let the initial check succeed, then return no fresh grant
+	const sharedTopicRow = toTableRow(topics, { id: "topic-1", ownerId: "owner", teamId: "team", visibility: "private" })
+	stubConnectionPool(({ text: topicQueryText }) =>
+		topicQueryText.includes('from "topics"') && !topicQueryText.includes('"team_members"') ? [sharedTopicRow] : [],
+	)
+	spyOn(authorization, "isAllowed").mockResolvedValue(true)
+	expect(await loadEditableTopic("former-member", "topic-1")).toEqual({ status: "forbidden" })
 })
 
 // the unchecked images go back in the transaction that writes the visibility, before the Topic's row is written

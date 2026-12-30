@@ -1,14 +1,14 @@
 {
 	"name": "inspection-field-notes",
-	"passedRunCount": 17,
+	"passedRunCount": 18,
 	"runCount": 18,
-	"ranOn": "2026-12-28",
-	"commit": "8e5bbef1",
+	"ranOn": "2026-12-30",
+	"commit": "6b5de9bc",
 	"hasUncommittedChanges": true,
-	"writerFingerprint": "6b846c1fefe433684c56f07bc8bc5e37d999b0576abce05e971c804cf2dddf89",
-	"graderFingerprint": "e53a576e982929f6858e5d15186efbe46b9d96dd8a369238e3f12631d982be41",
+	"writerFingerprint": "76079a22ca0711b713aae424ec6518dcee95211b5f58f49b39da2bb50001c33e",
+	"graderFingerprint": "13d461bf401180dbe5fc830852e207f686492b7d56dade2d40ad673852570d37",
 	"suiteFingerprint": "23136169c83e263977666297a6849aa38b45e97f3737b1b206781f6d2b63a21d",
-	"costDollars": 1.475827,
+	"costDollars": 1.437479,
 	"heldDollars": 0,
 	"refused": false,
 	"models": {
@@ -17,11 +17,12 @@
 		"health-inspection-quality": "anthropic/claude-fable-5-2",
 		"health-inspection-security": "anthropic/claude-opus-5-6"
 	},
-	"ledgerDollars": 37.838658,
+	"ledgerDollars": 168.520705,
 	"complete": true,
+	"errorCount": 0,
 	"repeatCount": 3,
 	"original": {
-		"passed": 17,
+		"passed": 18,
 		"total": 18
 	},
 	"added": {

@@ -1,10 +1,8 @@
 // streaming a chat turn's reply to the user, then saving its row, the proposal it leaves standing, and its topic draft,
 // then marking the reply's end, writing its suggested reply, and storing its sent attachments
 
-import { withPodcastEpisodeNote } from "@carlnotes/contracts/chatQuestionNotes"
 import { toChatReplyLineText } from "@carlnotes/contracts/chatTurns"
-import type { InspectionKind, PodcastEpisodeSpeaker } from "@carlnotes/contracts/enums"
-import type { ChatToolCall } from "@carlnotes/contracts/payloads"
+import type { InspectionKind } from "@carlnotes/contracts/enums"
 import type { TopicDraft } from "@carlnotes/contracts/topicPayloads"
 import type { CustomerChat } from "@carlnotes/db/inspectionChat"
 import { isBudgetRejection, SPENT_BUDGET_REJECTION } from "@carlnotes/models/models"
@@ -26,10 +24,13 @@ import { saveTopicDraft } from "../topic/topicDrafts"
 import { storeTopicChatAttachments } from "./attachments"
 import type { StorableChatAttachment } from "./chatAttachmentParts"
 import { type ChatPage, toChatPageId } from "./chatPages"
-import { recordChatProposal } from "./chatProposals"
 import { addChatTurnSpend } from "./chatSpendRows"
-import { saveChatTurn } from "./chatTurns"
-import { saveLinkPreviews } from "./linkPreviews"
+import {
+	type SavedChatTurn,
+	type SaveFinishedChatTurnOptions,
+	saveChatSetupSpend,
+	saveFinishedChatTurn,
+} from "./chatTurnSave"
 import { writeReplyStream } from "./replyStream"
 
 // a chat turn's reply once its retrieval returned, and the tokens the agreement check spent before it
@@ -37,6 +38,9 @@ export type LoadedChatReply = { chatReply: ChatReplyStream; agreementTokens: num
 
 // one chat turn whose reply is streaming
 export type StreamedChatTurn = {
+	chatTurnSignal?: AbortSignal
+	chatTurnController?: AbortController
+	setupUsage?: { agreementTokens: number; embeddingTokens: number }
 	customerChat?: CustomerChat
 	// the reply, which loads after the response's headers are sent, or null if the page has nothing to chat about
 	loadedChatReply: Promise<LoadedChatReply | null>
@@ -72,14 +76,18 @@ export const OPENING_LINE = "\n"
 
 /**
  * Sends the response's headers, waits for the reply's retrieval, streams the reply to the user, then saves the chat
- * turn whether the stream finished or broke. A reply that never starts releases the reservation and saves nothing.
+ * turn whether the stream finished or broke. A failed setup keeps only the reported spend.
  */
-export function streamChatTurn(context: Context, chatTurn: StreamedChatTurn): Response {
+export function streamChatTurn(requestContext: Context, chatTurn: StreamedChatTurn): Response {
 	// a reply that fails before the stream reads it is read below, never left unhandled
 	chatTurn.loadedChatReply.catch(() => {})
-	return stream(context, async (writeStream) => {
+	return stream(requestContext, async (chatResponseStream) => {
+		// cancel private Topic work as soon as the response closes
+		if (chatTurn.chatTurnController) {
+			chatResponseStream.onAbort(() => chatTurn.chatTurnController?.abort())
+		}
 		// send the headers now with a blank line, which a reader skips. Bun sends no header before the first chunk
-		await writeStream.write(OPENING_LINE)
+		await chatResponseStream.write(OPENING_LINE)
 
 		// wait for the reply. one that never starts, or whose page has nothing to chat about, releases the reservation
 		// and closes with a failed line
@@ -88,14 +96,15 @@ export function streamChatTurn(context: Context, chatTurn: StreamedChatTurn): Re
 			loadedChatReply = await chatTurn.loadedChatReply
 			// a page with nothing to chat about closes with the failed line
 			if (!loadedChatReply) {
-				await writeClosingLine(writeStream, toChatReplyLineText({ type: "failed" }))
+				await writeClosingLine(chatResponseStream, toChatReplyLineText({ type: "failed" }))
 			}
-		} catch (error) {
-			await writeClosingLine(writeStream, toClosingLine(chatTurn, error))
+		} catch (replySetupError) {
+			await writeClosingLine(chatResponseStream, toClosingLine(chatTurn, replySetupError))
 		}
 
-		// a reply that never started, or failed to start, saves nothing
+		// save reported setup usage only when there is no completion to bill
 		if (!loadedChatReply) {
+			await saveChatSetupSpend(chatTurn)
 			await chatTurn.reservation?.release()
 			return
 		}
@@ -103,15 +112,15 @@ export function streamChatTurn(context: Context, chatTurn: StreamedChatTurn): Re
 		// forward the reply, with the tool calls as each tool returns. only a reply that finished leaves a proposal
 		let isReplyFinished = false
 		try {
-			await writeReplyStream(writeStream, loadedChatReply.chatReply, chatTurn.toolCalls)
+			await writeReplyStream(chatResponseStream, loadedChatReply.chatReply, chatTurn.toolCalls)
 			isReplyFinished = true
-		} catch (error) {
+		} catch (replyStreamError) {
 			// the stream still spent tokens, so the save below still runs
-			await writeClosingLine(writeStream, toClosingLine(chatTurn, error))
+			await writeClosingLine(chatResponseStream, toClosingLine(chatTurn, replyStreamError))
 		}
 
 		// save the turn, release its reservation, mark the reply's end, write its suggested reply, and store its files
-		await finishStreamedChatTurn({ writeStream, chatTurn, loadedChatReply, isReplyFinished })
+		await finishStreamedChatTurn({ writeStream: chatResponseStream, chatTurn, loadedChatReply, isReplyFinished })
 	})
 }
 
@@ -129,7 +138,7 @@ type FinishStreamedChatTurnOptions = SaveFinishedChatTurnOptions & { writeStream
 // what follows the reply: the save, the topic draft, the reservation's release, the saved line, the suggested reply, and the
 // sent attachments in the background
 async function finishStreamedChatTurn({
-	writeStream,
+	writeStream: chatResponseStream,
 	chatTurn,
 	loadedChatReply,
 	isReplyFinished,
@@ -138,9 +147,9 @@ async function finishStreamedChatTurn({
 	// created the topic already deleted it
 	const savedChatTurn = await saveFinishedChatTurn({ chatTurn, loadedChatReply, isReplyFinished })
 	if (chatTurn.toolCalls.topicDraft && !chatTurn.toolCalls.createdTopicId) {
-		await saveTopicDraft(chatTurn.userId, chatTurn.toolCalls.topicDraft).catch((error) => {
-			console.error("topic draft save failed", error)
-			reportError(error, "chat")
+		await saveTopicDraft(chatTurn.userId, chatTurn.toolCalls.topicDraft).catch((draftSaveError) => {
+			console.error("topic draft save failed", draftSaveError)
+			reportError(draftSaveError, "chat")
 		})
 	}
 
@@ -149,25 +158,43 @@ async function finishStreamedChatTurn({
 
 	// mark the reply's end, then write the suggested reply under its own reservation and add its spend to the row
 	if (isReplyFinished && savedChatTurn) {
-		await writeClosingLine(writeStream, toChatReplyLineText({ type: "saved" }))
-		await writeSuggestedReplyLine({ writeStream, chatTurn, savedChatTurn })
-	}
-
-	// store the sent attachments in the background once the reply has finished. their summaries take seconds.
-	// a team or new-topic conversation stores none
-	const storedTopicId = chatTurn.page.topicId
-	if (storedTopicId !== undefined) {
-		storeTopicChatAttachments(
-			chatTurn.userId,
-			storedTopicId,
-			savedChatTurn?.isPersisted ? savedChatTurn.chatTurnId : null,
-			chatTurn.attachments,
-			chatTurn.customerChat ?? chatTurn.litellmApiKey,
-		).catch((error) => {
-			console.error(`storing chat attachments failed for topic ${storedTopicId}`, error)
-			reportError(error, "chat", { topicId: storedTopicId })
+		await writeClosingLine(chatResponseStream, toChatReplyLineText({ type: "saved" }))
+		await writeSuggestedReplyLine({
+			writeStream: chatResponseStream,
+			chatTurn,
+			savedChatTurn,
+			checkAccess: loadedChatReply.chatReply.checkAccess,
 		})
 	}
+
+	// store attachments only on a Topic and after the turn has settled
+	const storedTopicId = chatTurn.page.topicId
+	if (storedTopicId === undefined || !chatTurn.attachments.length || chatTurn.chatTurnSignal?.aborted) {
+		return
+	}
+	// recheck after the suggestion wait before storing files or starting paid summaries
+	const checkTopicAccess = loadedChatReply.chatReply.checkAccess
+	async function canStoreAttachment(): Promise<boolean> {
+		if (chatResponseStream.aborted || chatTurn.chatTurnSignal?.aborted) {
+			return false
+		}
+		// stop later files and summaries when the turn ends during a grant check
+		const hasAttachmentAccess = !checkTopicAccess || (await checkTopicAccess().catch(() => false))
+		return hasAttachmentAccess && !chatResponseStream.aborted && !chatTurn.chatTurnSignal?.aborted
+	}
+	if (!savedChatTurn || !isReplyFinished || !(await canStoreAttachment())) {
+		return
+	}
+	storeTopicChatAttachments(
+		chatTurn.userId,
+		storedTopicId,
+		savedChatTurn.isPersisted ? savedChatTurn.chatTurnId : null,
+		chatTurn.attachments,
+		chatTurn.customerChat ?? chatTurn.litellmApiKey,
+		canStoreAttachment,
+	).catch(() => {
+		reportError(new Error("Chat attachment batch failed"), "chat", { topicId: storedTopicId })
+	})
 }
 
 // the closing line of a reply that failed. a spent budget closes with its text. any other failure is reported and closes with the failed line
@@ -191,89 +218,9 @@ async function writeClosingLine(
 	}
 }
 
-// the question as it is stored. a question asked from the podcast player ends with the note naming its podcast episode,
-// its chapter, and the speaker who answered, host if the chat turn stopped before a speaker was chosen
-function toStoredQuestion(chatTurn: StreamedChatTurn, speaker: PodcastEpisodeSpeaker | undefined): string {
-	const { podcastEpisodeChapter } = chatTurn
-	return podcastEpisodeChapter
-		? withPodcastEpisodeNote(chatTurn.question, { ...podcastEpisodeChapter, speaker: speaker ?? "host" })
-		: chatTurn.question
-}
-
-// the streamed chat turn, its loaded reply, and whether the reply finished
-type SaveFinishedChatTurnOptions = {
-	chatTurn: StreamedChatTurn
-	loadedChatReply: LoadedChatReply
-	isReplyFinished: boolean
-}
-
-// a saved chat turn: its row's id, whether the row kept its text, and what carl answered and called
-type SavedChatTurn = { chatTurnId: string; isPersisted: boolean; answer: string; chatToolCalls: ChatToolCall[] }
-
-// save the finished chat turn's spend and text, record the proposal a finished reply leaves standing, and fetch the
-// answer's link preview in the background. return null if the save failed
-async function saveFinishedChatTurn({
-	chatTurn,
-	loadedChatReply,
-	isReplyFinished,
-}: SaveFinishedChatTurnOptions): Promise<SavedChatTurn | null> {
-	try {
-		// save the chat turn, the agreement check's tokens included. a topic save keeps the chat turn's text even if the
-		// gate rejects persistence
-		const { text, totalTokens, searchCount, toolCalls, speaker, securityChatSpend } =
-			await loadedChatReply.chatReply.completion
-		const isChatTurnPersisted = chatTurn.isPersisted || chatTurn.toolCalls.count > 0
-		const savedChatTurnId = await saveChatTurn({
-			userId: chatTurn.userId,
-			page: chatTurn.page,
-			totalTokens: totalTokens + loadedChatReply.agreementTokens,
-			searchCount,
-			securityChatSpend,
-			isCustomerPaid: !!chatTurn.customerChat,
-			isPersisted: isChatTurnPersisted,
-			question: toStoredQuestion(chatTurn, speaker),
-			answer: text,
-			toolCalls,
-			isSpoken: chatTurn.isSpoken,
-			podcastEpisodeChapter: chatTurn.podcastEpisodeChapter,
-			podcastAnswerSpeaker: speaker,
-			topicPostId: chatTurn.topicPostId,
-			isTopicOwner: chatTurn.isTopicOwner,
-			analyticsProperties: chatTurn.analyticsProperties,
-		})
-
-		// record the proposal the turn leaves standing. a failed record is reported and the save goes on
-		if (isReplyFinished && savedChatTurnId) {
-			await recordChatProposal({
-				userId: chatTurn.userId,
-				page: chatTurn.page,
-				chatTurnId: savedChatTurnId,
-				chatToolCalls: toolCalls,
-				topicDraft: chatTurn.toolCalls.topicDraft ?? chatTurn.topicDraft,
-			}).catch((error: unknown) => {
-				console.error(`recording the proposal failed for ${toChatPageId(chatTurn.page)}`, error)
-				reportError(error, "chat", { topicId: toChatPageId(chatTurn.page) })
-			})
-		}
-
-		// fetch the answer's first link preview card in the background, like the question's
-		if (isChatTurnPersisted) {
-			void saveLinkPreviews(text).catch((error) => console.error("chat link preview failed", error))
-		}
-
-		// return the row's id, whether it kept its text, and what carl answered and called
-		return savedChatTurnId
-			? { chatTurnId: savedChatTurnId, isPersisted: isChatTurnPersisted, answer: text, chatToolCalls: toolCalls }
-			: null
-	} catch {
-		// a rejected completion can carry the full model request even after the stream has closed
-		reportError(new Error("Chat turn save failed"), "chat", { topicId: toChatPageId(chatTurn.page) })
-		return null
-	}
-}
-
 // the stream the suggested reply is written to, the chat turn it follows, and that chat turn's saved row
 type WriteSuggestedReplyLineOptions = {
+	checkAccess?: () => Promise<boolean>
 	writeStream: ChatTurnWriteStream
 	chatTurn: StreamedChatTurn
 	savedChatTurn: SavedChatTurn
@@ -282,62 +229,85 @@ type WriteSuggestedReplyLineOptions = {
 // write the suggested reply's line and add its spend to the saved row, if the chat turn may have one. a stopped,
 // spoken, podcast, or created turn and a chat the setting leaves off get none
 async function writeSuggestedReplyLine({
-	writeStream,
+	writeStream: chatResponseStream,
 	chatTurn,
 	savedChatTurn,
+	checkAccess: checkTopicAccess,
 }: WriteSuggestedReplyLineOptions): Promise<void> {
-	if (!isSuggestedReplyTurn(chatTurn) || writeStream.aborted) {
+	if (!isSuggestedReplyTurn(chatTurn) || chatResponseStream.aborted) {
 		return
 	}
 
 	// the call reserves its own largest cost, and a spent budget makes no call
-	const reservation = await reserveUserSpend({
+	const suggestedReplyReservation = await reserveUserSpend({
 		userId: chatTurn.userId,
 		kind: "suggestedReply",
 		maxDollars: MAX_SUGGESTED_REPLY_DOLLARS,
 	})
-	if (reservation === "rejected") {
+	if (suggestedReplyReservation === "rejected") {
 		return
 	}
 
-	// the call stops when the request aborts, and its reservation is released last, whatever happened
+	// cancel a pending suggestion on disconnect or when the turn reaches its deadline
 	const requestAbortController = new AbortController()
-	writeStream.onAbort(() => requestAbortController.abort())
+	chatResponseStream.onAbort(() => requestAbortController.abort())
+	const suggestedReplySignal = chatTurn.chatTurnSignal
+		? AbortSignal.any([requestAbortController.signal, chatTurn.chatTurnSignal])
+		: requestAbortController.signal
+	// recheck access before the call and release its reservation on every exit
 	try {
+		if (checkTopicAccess && !(await checkTopicAccess().catch(() => false))) {
+			return
+		}
+		// stop after the grant check if the turn ended while it was pending
+		if (suggestedReplySignal.aborted) {
+			return
+		}
 		await writeSuggestedReplyAndSpend({
-			writeStream,
+			checkAccess: checkTopicAccess,
+			writeStream: chatResponseStream,
 			chatTurn,
 			savedChatTurn,
-			requestAbortSignal: requestAbortController.signal,
+			requestAbortSignal: suggestedReplySignal,
 		})
 	} finally {
-		await reservation.release()
+		await suggestedReplyReservation.release()
 	}
 }
 
 // make one call over the recent turns and this one, write its line, and add its tokens to the turn's saved spend
 async function writeSuggestedReplyAndSpend({
-	writeStream,
+	writeStream: chatResponseStream,
 	chatTurn,
 	savedChatTurn,
 	requestAbortSignal,
+	checkAccess: checkTopicAccess,
 }: WriteSuggestedReplyLineOptions & { requestAbortSignal: AbortSignal }): Promise<void> {
-	const { suggestedReply, totalTokens } = await writeSuggestedReply({
+	const { suggestedReply, totalTokens: suggestedReplyTokenCount } = await writeSuggestedReply({
 		chatTurns: [...(chatTurn.recentChatTurns ?? []), { question: chatTurn.question, answer: savedChatTurn.answer }],
 		topicDraft: chatTurn.page.newTopic ? (chatTurn.toolCalls.topicDraft ?? chatTurn.topicDraft) : undefined,
 		litellmApiKey: chatTurn.litellmApiKey,
 		requestAbortSignal,
 	})
-	if (suggestedReply) {
-		await writeClosingLine(writeStream, toChatReplyLineText({ type: "suggestedReply", suggestedReply }))
+	if (
+		suggestedReply &&
+		(!checkTopicAccess || (await checkTopicAccess().catch(() => false))) &&
+		!requestAbortSignal.aborted
+	) {
+		await writeClosingLine(chatResponseStream, toChatReplyLineText({ type: "suggestedReply", suggestedReply }))
 	}
 
 	// add the call's tokens to the turn's saved spend, and report a failed add
-	if (totalTokens > 0) {
-		await addChatTurnSpend(savedChatTurn.chatTurnId, totalTokens).catch((error: unknown) => {
-			console.error(`adding the suggested reply's spend failed for ${toChatPageId(chatTurn.page)}`, error)
-			reportError(error, "chat", { topicId: toChatPageId(chatTurn.page) })
-		})
+	if (suggestedReplyTokenCount > 0) {
+		await addChatTurnSpend(savedChatTurn.chatTurnId, suggestedReplyTokenCount).catch(
+			(suggestionSpendError: unknown) => {
+				console.error(
+					`adding the suggested reply's spend failed for ${toChatPageId(chatTurn.page)}`,
+					suggestionSpendError,
+				)
+				reportError(suggestionSpendError, "chat", { topicId: toChatPageId(chatTurn.page) })
+			},
+		)
 	}
 }
 

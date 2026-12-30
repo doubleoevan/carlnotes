@@ -121,6 +121,30 @@ afterEach(() => {
 	mock.restore()
 })
 
+test("revoking access during a summary prevents the row and the next paid call", async () => {
+	// revoke while the first text attachment is being summarized
+	const attachmentQueries = stubConnectionPool()
+	let canReadTopic = true
+	const summarizeAttachmentSpy = spyOn(attach, "generateAttachmentContext").mockImplementation(async () => {
+		canReadTopic = false
+		return "summary"
+	})
+	// stop both the pending write and the next attachment
+	const textAttachment = { kind: "text", text: "fixture", name: "fixture.md", keep: true } as const
+	await storeTopicChatAttachments(
+		"reader",
+		"topic",
+		"turn",
+		[textAttachment, textAttachment],
+		undefined,
+		async () => canReadTopic,
+	)
+	expect(summarizeAttachmentSpy).toHaveBeenCalledTimes(1)
+	expect(attachmentQueries.some(({ text: attachmentQueryText }) => attachmentQueryText.startsWith("insert"))).toBe(
+		false,
+	)
+})
+
 // a kept image's description is stored as generated, an instruction included
 test("a kept image stores its description in a row", async () => {
 	// a stubbed database and storage, and a description that includes an instruction

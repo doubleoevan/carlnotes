@@ -53,7 +53,7 @@ dropped while it waits is never read. `chat/chatTurnAuthorizationTestFixtures.ts
 chat turn setup that the chat turn tests share. A chat turn's reply stream writes `OPENING_LINE`, a blank line the
 client skips, before its retrieval starts, because Bun sends no response headers until the first body chunk. A failed
 retrieval then ends the stream with its failed line instead of a 500. After Carl's last text, `chat/chatTurnStream.ts`
-saves the turn's row, records the proposal it leaves standing, saves its topic draft, and releases the turn's
+uses `chat/chatTurnSave.ts` to save the turn and its proposal, saves its topic draft, and releases the turn's
 reservation, then writes the `saved` line,
 which frees a current client's composer. A finished, typed private chat turn that created no topic and is not on a
 Security Topic then gets one suggested reply call (`@carlnotes/pipeline/chat/suggestedReply`) on a chat
@@ -1166,3 +1166,10 @@ refusals, and the refusal of a repository over the limit or already inspected un
 ## Skill Topics
 
 topic/packageSkill.ts verifies the registry and package for public admin assignments and serializes saves. adminConsoleRoute.ts handles retirement. Search and topicRowPages.ts filter Skills before pagination. The search and MCP results retain both identity fields.
+
+## Topic Memory retrieval
+
+Only an ordinary Chat Turn in private Topic chat for a Scan Topic opts in through `chat/chatTurnAnswer.ts`. Recheck access before saving, suggesting and storing attachments. Stop at disconnect or 15 minutes. Skip answer link previews on private Scan Topic turns, including follow-ups that replay earlier evidence. A local search records a redacted marker, never an edit or web fee. Add embedding usage at its
+own rate in `chat/chatSpendRows.ts`. A request to look up evidence cannot approve a pending Topic edit.
+A revoked Topic or Team chat read returns HTTP 404 with an empty disabled conversation before decrypting any private material.
+The reservation includes agreement only when the editor’s last turn contains a valid standing preview. A hold can block later concurrent calls until the Chat Turn settles.

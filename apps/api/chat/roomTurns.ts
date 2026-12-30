@@ -31,7 +31,7 @@ import { notifyChatRoomMessage } from "./roomStream"
 export async function runModelChatRoomTurn(
 	postingUserId: string,
 	// null is the team's own chat room, whose reply reads across every topic the team holds
-	topic: typeof topics.$inferSelect | null,
+	roomTopic: typeof topics.$inferSelect | null,
 	teamId: string,
 	promptChatMessageId: number,
 	customerChat?: CustomerChat,
@@ -41,14 +41,16 @@ export async function runModelChatRoomTurn(
 	// each customer attempt reserves against the owner's monthly limit
 	const litellmApiKey = await loadRoomChatKey({ postingUserId, teamId, customerChat })
 	if (litellmApiKey === null) {
-		await postModelRejection(topic?.id ?? null, teamId, promptChatMessageId, MODEL_CHAT_TURN_FAILED_REJECTION)
+		await postModelRejection(roomTopic?.id ?? null, teamId, promptChatMessageId, MODEL_CHAT_TURN_FAILED_REJECTION)
 		return
 	}
 
 	// the lock serializes the chat messages read and the summary roll
-	const question = await db.transaction(async (transaction) => {
-		await transaction.execute(sql`select pg_advisory_xact_lock(hashtext(${`${topic?.id ?? "team"}:${teamId}`}))`)
-		return buildModelRoomQuestion(transaction, topic?.id ?? null, teamId)
+	const roomQuestion = await db.transaction(async (roomTransaction) => {
+		await roomTransaction.execute(
+			sql`select pg_advisory_xact_lock(hashtext(${`${roomTopic?.id ?? "team"}:${teamId}`}))`,
+		)
+		return buildModelRoomQuestion(roomTransaction, roomTopic?.id ?? null, teamId)
 	})
 
 	// when retrieval uses embeddings it ranks by the mentioning chat message alone.
@@ -57,7 +59,7 @@ export async function runModelChatRoomTurn(
 		.select({ content: chatRoomMessages.content, isSpoken: chatRoomMessages.isSpoken })
 		.from(chatRoomMessages)
 		.where(eq(chatRoomMessages.id, promptChatMessageId))
-	const isSpoken = promptChatMessage?.isSpoken ?? false
+	const isSpokenRoomQuestion = promptChatMessage?.isSpoken ?? false
 
 	// the images shared with the prompt chat message, read back for carl's reply
 	const promptImages = await loadPromptMessageImages(promptChatMessageId)
@@ -69,7 +71,7 @@ export async function runModelChatRoomTurn(
 		: undefined
 	const { isTopicEditor, chatProposalResult } = await answerChatRoomTopicEdit({
 		postingUserId,
-		topic,
+		topic: roomTopic,
 		teamId,
 		question: promptChatMessageText ?? "",
 		toolCalls,
@@ -82,14 +84,14 @@ export async function runModelChatRoomTurn(
 		customerChat,
 		// the tools that put a proposed change on the topic's card and take it back off
 		...(isTopicEditor ? toTopicEditPreviewTools({ toolCalls }) : {}),
-		topicId: topic?.id,
-		teamId: topic ? undefined : teamId,
+		topicId: roomTopic?.id,
+		teamId: roomTopic ? undefined : teamId,
 		userId: postingUserId,
-		isTopicOwner: topic ? topic.ownerId === postingUserId : false,
+		isTopicOwner: roomTopic ? roomTopic.ownerId === postingUserId : false,
 		litellmApiKey,
-		question,
+		question: roomQuestion,
 		retrievalQuestion: promptChatMessageText,
-		isSpoken,
+		isSpoken: isSpokenRoomQuestion,
 		history: [],
 		chatAttachments: promptImages,
 		// the posting member's privately kept attachments stay out. this answer posts to the whole chat room
@@ -102,44 +104,56 @@ export async function runModelChatRoomTurn(
 	}
 
 	// read the whole stream into the one chat message the chat room posts
-	const reply = await toReplyText(replyStream.replyParts)
-	const completion = await replyStream.completion
+	const roomReplyText = await toReplyText(replyStream.replyParts)
+	const roomReplyCompletion = await replyStream.completion
 
 	// carl's answer is stored once the completion is done, marked spoken if the chat message it answers was
 	const [modelChatMessage] = await db
 		.insert(chatRoomMessages)
 		.values({
-			topicId: topic?.id ?? null,
+			topicId: roomTopic?.id ?? null,
 			teamId,
 			authorUsername: PODCAST_EPISODE_SPEAKER_NAMES.host,
 			replyToMessageId: promptChatMessageId,
-			content: encryptChatText(reply.trim()),
-			isSpoken,
+			content: encryptChatText(roomReplyText.trim()),
+			isSpoken: isSpokenRoomQuestion,
 		})
 		.returning({ id: chatRoomMessages.id })
 	if (!modelChatMessage) {
 		return
 	}
 
-	// carl's first link fetches its link preview card in the background, like a member's chat message
-	void saveLinkPreviews(reply, teamId).catch((error) => console.error("chat room link preview failed", error))
+	// keep URLs from the room transcript and attachments out of external preview requests
+	saveChatRoomReplyLinkPreviews({ replyStream, replyText: roomReplyText, teamId })
 
 	// save the chat turn row after carl's answer is stored, then the preview left standing for this member
 	await saveFinishedChatRoomTurn({
 		postingUserId,
-		topicId: topic?.id ?? null,
+		topicId: roomTopic?.id ?? null,
 		teamId,
 		promptChatMessageId,
-		completion: { ...completion, isCustomerPaid: !!customerChat },
+		completion: { ...roomReplyCompletion, isCustomerPaid: !!customerChat },
 		agreementTokens: chatProposalResult?.agreementTokens ?? 0,
 	})
 	// the fan-out runs only after the insert commits. every listener's re-read finds the chat message
 	await notifyChatRoomMessage(
-		topic?.id ?? null,
+		roomTopic?.id ?? null,
 		teamId,
 		modelChatMessage.id,
 		toChatRoomToolCalls(toolCalls, postingUserId),
 	)
+}
+
+type SaveChatRoomReplyLinkPreviewsOptions = {
+	replyStream: ChatReplyStream
+	replyText: string
+	teamId: string
+}
+
+function saveChatRoomReplyLinkPreviews({ replyStream, replyText, teamId }: SaveChatRoomReplyLinkPreviewsOptions): void {
+	if (!replyStream.shouldSkipLinkPreviews) {
+		void saveLinkPreviews(replyText, teamId).catch(() => console.error("chat room link preview failed"))
+	}
 }
 
 // only platform turns need a virtual key

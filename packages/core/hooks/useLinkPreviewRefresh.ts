@@ -19,11 +19,13 @@ const LINK_PREVIEW_REFRESH_ATTEMPTS = 6
  */
 export function useLinkPreviewRefresh(
 	chatPage: ChatPage,
+	accountId: string | null,
 	setChatTurns: React.Dispatch<React.SetStateAction<ChatTurn[]>>,
+	replaceConversation: (deniedConversation: Awaited<ReturnType<typeof fetchChatConversation>>) => void,
+	chatHistoryVersion: React.RefObject<number>,
 ): (spokenAnswerKey: string) => void {
 	// the refreshes left for each chat turn waiting on its cards, and the one timer that schedules them
 	const isMountedRef = useRef(true)
-	const generationRef = useRef(0)
 	const linkPreviewAttemptsRef = useRef(new Map<string, number>())
 	const linkPreviewTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -31,13 +33,20 @@ export function useLinkPreviewRefresh(
 	const refreshLinkPreviews = async (): Promise<void> => {
 		linkPreviewTimerRef.current = null
 		const isCurrentChat = toCurrentChatGuard()
-		const generation = generationRef.current
+		const previewHistoryVersion = chatHistoryVersion.current
 
 		// read the conversation back from the server, spending one attempt of every pending chat turn
 		const chatConversation = await fetchChatConversation(chatPage, {}).catch(() => null)
-		if (!isMountedRef.current || generation !== generationRef.current || !isCurrentChat()) {
+		if (!isMountedRef.current || previewHistoryVersion !== chatHistoryVersion.current || !isCurrentChat()) {
 			return
 		}
+		// End pending polls and close the panel if a preview read detects lost access.
+		if (chatConversation?.hasLostChatAccess) {
+			linkPreviewAttemptsRef.current.clear()
+			replaceConversation(chatConversation)
+			return
+		}
+		// Count the read once for each pending turn.
 		const linkPreviewAttempts = linkPreviewAttemptsRef.current
 		for (const [spokenAnswerKey, linkPreviewAttemptsLeft] of linkPreviewAttempts) {
 			linkPreviewAttempts.set(spokenAnswerKey, linkPreviewAttemptsLeft - 1)
@@ -72,13 +81,13 @@ export function useLinkPreviewRefresh(
 		linkPreviewTimerRef.current ??= setTimeout(() => void refreshLinkPreviews(), LINK_PREVIEW_REFRESH_MS)
 	}
 
-	// leaving the conversation clears the pending refresh timer
+	// Cancel the timer before it can read the previous chat under a new account.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: each identity change must release the previous timer
 	useEffect(() => {
 		isMountedRef.current = true
 		return () => {
 			// invalidate outstanding preview attempts
 			isMountedRef.current = false
-			generationRef.current += 1
 			linkPreviewAttemptsRef.current.clear()
 			// cancel the scheduled refresh
 			if (linkPreviewTimerRef.current) {
@@ -86,7 +95,7 @@ export function useLinkPreviewRefresh(
 				linkPreviewTimerRef.current = null
 			}
 		}
-	}, [])
+	}, [accountId, chatPage.topicId, chatPage.teamId, chatPage.newTopic])
 
 	// a completed chat turn that mentioned a link loads until its cards land
 	return (spokenAnswerKey: string): void => {

@@ -4,7 +4,50 @@ import { expect, test } from "bun:test"
 import { CHAT_PAUSED_ERROR } from "@carlnotes/contracts/chat"
 import { type TopicToolCalls, toChatReplyLineText } from "@carlnotes/contracts/chatTurns"
 import { configureApiClient } from "./apiClient"
-import { sendChatTurn, toChatRejection, toChatTurnRejection } from "./chatClient"
+import { fetchChatConversation, sendChatTurn, toChatRejection, toChatTurnRejection } from "./chatClient"
+
+import { stubFetch } from "./fetchTestFixtures"
+
+test.each([{ topicId: "topic" }, { teamId: "team" }] as const)(
+	"clear a revoked chat only for an empty 404 panel — %o",
+	async (chatPage) => {
+		const originalFetch = globalThis.fetch
+		const deniedConversation = {
+			chatTurns: [],
+			keptAttachments: [],
+			canChat: false,
+			isSignupRequired: false,
+			isBudgetExhausted: false,
+			isVoiceChatConfigured: false,
+			canEditTopic: false,
+		}
+		try {
+			// Clear the history immediately when a Topic or Team grant ends.
+			stubFetch(Response.json(deniedConversation, { status: 404 }))
+			expect(await fetchChatConversation(chatPage)).toEqual({
+				...deniedConversation,
+				hasLostChatAccess: true,
+				isSuggestedReplyOn: false,
+			})
+
+			// Refuse inconsistent permissions, remaining references and unrelated error responses.
+			for (const invalidChatPanel of [
+				{ canChat: true },
+				{ canEditTopic: true },
+				{ chatHistoryCursor: "older" },
+				{ keptAttachments: [{ id: "note", name: "Note", kind: "text", at: "2026-10-01" }] },
+			]) {
+				stubFetch(Response.json({ ...deniedConversation, ...invalidChatPanel }, { status: 404 }))
+				await expect(fetchChatConversation(chatPage)).rejects.toThrow()
+			}
+			// Treat an unrelated missing page as a failed load.
+			stubFetch(Response.json({ error: "not found" }, { status: 404 }))
+			await expect(fetchChatConversation(chatPage)).rejects.toThrow()
+		} finally {
+			globalThis.fetch = originalFetch
+		}
+	},
+)
 
 // a mock stream response built from the given chunks, which need not line up with the lines inside them
 function toStreamResponse(chunks: string[]): Response {

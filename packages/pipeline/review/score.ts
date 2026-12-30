@@ -21,6 +21,7 @@ import { toPositiveInteger } from "@carlnotes/server/envSettings"
 import { reportError } from "@carlnotes/server/monitoring"
 import { settleFaviconFetches } from "../favicons"
 import { toPrivateReviewError } from "../personalSources/reviewContext"
+import { TOPIC_MEMORY_PROMPT_BYTE_LIMIT } from "../topicMemoryPrompt"
 import { fetchResourceContent } from "./fetch"
 import type { Resource } from "./filter"
 import { deleteFilteredFinding } from "./filteredFindings"
@@ -39,7 +40,8 @@ import { type ResourceOutcome, type ReviewOutcome, trackOutcomes } from "./track
 export const REVIEW_CONCURRENCY = toPositiveInteger(Bun.env.REVIEW_CONCURRENCY, 4)
 
 // the largest cost of one Resource's paid section: a paid fetch, then a cheap and a premium score of the largest prompt
-const MAX_SCORE_TOKENS = toEstimatedTokens(MAX_SCORE_PROMPT_CHARS) + MAX_SCORE_OUTPUT_TOKENS
+const MAX_SCORE_TOKENS =
+	toEstimatedTokens(MAX_SCORE_PROMPT_CHARS) + TOPIC_MEMORY_PROMPT_BYTE_LIMIT + MAX_SCORE_OUTPUT_TOKENS
 export const MAX_SCORED_RESOURCE_DOLLARS =
 	FIRECRAWL_COST_PER_FETCH +
 	tokenCost(MAX_SCORE_TOKENS, CHEAP_COST_PER_MILLION_TOKENS) +
@@ -111,101 +113,133 @@ export async function fetchAndScoreResources(
 
 // the paid stages for one Resource: fetch its content, score it, and write the Finding
 async function fetchAndScoreResource(
-	resource: Resource,
-	scan: Scan,
+	resourceToScore: Resource,
+	topicScan: Scan,
 	topicId: string,
 	topicContext: TopicContext,
-	budget: Budget,
+	scanBudget: Budget,
 	customSourceUrls: ReadonlySet<string>,
 	litellmApiKey?: string,
 	stopSignal?: AbortSignal,
 ): Promise<ResourceOutcome> {
 	// defer the Resource once the Scan hits its scored-resource limit, once its spent and reserved dollars reach the
 	// dollar limit, or once the user stops the Scan
-	const reservedDollars = toScoredResourceReservation(topicContext.personalSources?.length ?? 0)
-	if (!canScoreResource(budget, stopSignal) || !reserveScanSpend(budget, reservedDollars)) {
+	const reservedResourceDollars = toScoredResourceReservation(topicContext.personalSources?.length ?? 0)
+	if (!canScoreResource(scanBudget, stopSignal) || !reserveScanSpend(scanBudget, reservedResourceDollars)) {
 		return { status: "deferred" }
 	}
 
 	let reviewStage: "fetch" | "score" | "save" = "fetch"
 	try {
-		// delete the page's filtered finding as its paid work starts, so a page that ends with no Finding holds no place on
-		// a later Scan. a deferred page keeps the row, which lets it pass the relevance gate again
-		await deleteFilteredFinding(topicId, resource.id)
-
-		// get the content by reuse, revalidation, or a paid fetch, then increment the FetchOutcome
-		const { content, fetchOutcome, isPageReadAgain } = await fetchResourceContent(resource, budget)
-		budget.fetchCounts[toFetchCountField(fetchOutcome)]++
-
-		// a Resource that resolved to no text at all, an episode with no transcript and no show notes, is dropped here
-		if (!content.trim()) {
+		// leave the last score available when a fetch returns no usable page or snippet
+		const {
+			content: resourceContent,
+			fetchOutcome,
+			isPageReadAgain,
+		} = await fetchResourceContent(resourceToScore, scanBudget)
+		const hasResourceText = !!resourceContent.trim()
+		// Keep a deferred page's relevance exemption if cancellation interrupts the shared read.
+		reviewStage = "score"
+		const topicMemoryPrompts = hasResourceText ? await topicContext.loadTopicMemoryPrompts?.() : undefined
+		if (stopSignal?.aborted) {
+			return { status: "deferred" }
+		}
+		// Retire the filtered Finding only for a completed no-text rejection or a page ready to score.
+		await deleteFilteredFinding(topicId, resourceToScore.id)
+		if (!hasResourceText) {
+			if (fetchOutcome !== "fetched") {
+				scanBudget.fetchCounts[toFetchCountField(fetchOutcome)]++
+			}
 			return { status: "filtered", reason: "no text to score" }
 		}
 
-		// score the content, then drop a Resource that a scoring call judged unsafe without writing its Finding
-		reviewStage = "score"
+		// count a score only when the worker can start it
+		scanBudget.fetchCounts[toFetchCountField(fetchOutcome)]++
+		// send only the evidence selected for this Resource
 		const scoredResource = await scoreResource(
-			content,
+			resourceContent,
 			topicContext.scoreText,
-			budget,
+			scanBudget,
 			litellmApiKey,
 			topicContext.personalSources,
-			topicContext.topicMemoryPrompt,
+			topicMemoryPrompts?.get(resourceToScore.id, resourceContent),
 		)
 		if (!topicContext.personalSourcesVersions) {
-			await markResourceSafety(resource.id, scoredResource.isUnsafe)
+			await markResourceSafety(resourceToScore.id, scoredResource.isUnsafe)
 		}
 
 		// a rejected score ends here, and a kept one is saved as a Finding
-		const rejection = toScoreRejection(scoredResource, Boolean(topicContext.personalSources?.length))
-		if (rejection) {
-			return rejection
+		const scoreRejection = toScoreRejection(scoredResource, Boolean(topicContext.personalSources?.length))
+		if (scoreRejection) {
+			return scoreRejection
 		}
 		reviewStage = "save"
 		const upsertFindingResult = await upsertFinding({
-			scan,
+			scan: topicScan,
 			topicId,
-			resource,
+			resource: resourceToScore,
 			score: scoredResource.score,
 			relevanceExplanation: scoredResource.relevanceExplanation,
 			topicContextHash: toReviewedContextHash(topicContext, isPageReadAgain),
-			isFromCustomSource: customSourceUrls.has(resource.url),
-			personalSourceScoreBonus: resource.personalSourceScoreBonus,
+			isFromCustomSource: customSourceUrls.has(resourceToScore.url),
+			personalSourceScoreBonus: resourceToScore.personalSourceScoreBonus,
 			personalSources: topicContext.personalSources,
 			annotations: scoredResource.annotations,
 		})
 
 		// the kept outcome includes the feed-facing details that the report cites
-		const keptFinding = {
-			title: resource.title,
-			url: resource.url,
+		const keptTopicFinding = {
+			title: resourceToScore.title,
+			url: resourceToScore.url,
 			// the stored score with its source bonus and the explanation from the scoring call
 			relevanceScore: upsertFindingResult.relevanceScore,
 			relevanceExplanation: scoredResource.relevanceExplanation,
 			isNew: upsertFindingResult.isNew,
 		}
-		return { status: "kept", finding: keptFinding }
-	} catch (error) {
-		// a spent budget ends the whole Scan. every Resource left would meet the same rejection
-		if (isBudgetRejection(error)) {
-			if (topicContext.personalSourcesVersions) {
-				throw toPrivateReviewError(error)
-			}
-			throw error
-		}
-
-		// private model failures cannot expose their request through logs or monitoring
-		const reviewError = topicContext.personalSourcesVersions
-			? new Error(`${toPrivateReviewError(error).message} (${reviewStage})`)
-			: error
-		// this Resource was paid for and produced nothing, so it is worth alerting on
-		console.error(`review failed for resource ${resource.id}`, reviewError)
-		reportError(reviewError, "score", { resourceId: resource.id, url: resource.url })
-		return { status: "failed" }
+		return { status: "kept", finding: keptTopicFinding }
+	} catch (reviewStageError) {
+		return handleReviewFailure({
+			reviewStageError,
+			reviewStage,
+			resource: resourceToScore,
+			hasPrivateSources: !!topicContext.personalSourcesVersions,
+		})
 	} finally {
 		// what the Resource spent was charged as it ran, so its reservation ends however the paid section ended
-		releaseScanSpend(budget, reservedDollars)
+		releaseScanSpend(scanBudget, reservedResourceDollars)
 	}
+}
+
+type HandleReviewFailureOptions = {
+	reviewStageError: unknown
+	reviewStage: "fetch" | "score" | "save"
+	resource: Resource
+	hasPrivateSources: boolean
+}
+
+// keep private source content out of errors and propagate budget rejections to the Scan
+function handleReviewFailure({
+	reviewStageError,
+	reviewStage,
+	resource: failedResource,
+	hasPrivateSources,
+}: HandleReviewFailureOptions): ResourceOutcome {
+	// propagate budget rejections to the whole Scan
+	if (isBudgetRejection(reviewStageError)) {
+		if (hasPrivateSources) {
+			throw toPrivateReviewError(reviewStageError)
+		}
+		throw reviewStageError
+	}
+
+	// redact private review errors before reporting them
+	const reviewError = hasPrivateSources
+		? new Error(`${toPrivateReviewError(reviewStageError).message} (${reviewStage})`)
+		: reviewStageError
+	// report the failed Resource review
+	console.error(`review failed for resource ${failedResource.id}`, reviewError)
+	reportError(reviewError, "score", { resourceId: failedResource.id, url: failedResource.url })
+	return { status: "failed" }
 }
 
 // the context hash that a Finding records: none for a Finding scored on its snippet after a fetch that failed for a
@@ -224,14 +258,15 @@ export function reserveScoredResource(budget: Budget, stopSignal?: AbortSignal):
 }
 
 // reserve bounded prompt input and one annotation output allowance for each sender
-function toScoredResourceReservation(senderCount: number): number {
-	if (senderCount === 0) {
+function toScoredResourceReservation(personalSourceSenderCount: number): number {
+	if (personalSourceSenderCount === 0) {
 		return MAX_SCORED_RESOURCE_DOLLARS
 	}
 
 	// one fetch and one premium call for each sender
 	return (
 		FIRECRAWL_COST_PER_FETCH +
-		senderCount * premiumModelCost({ inputTokens: 30_000, outputTokens: SCORE_OUTPUT_TOKENS })
+		personalSourceSenderCount *
+			premiumModelCost({ inputTokens: 30_000 + TOPIC_MEMORY_PROMPT_BYTE_LIMIT, outputTokens: SCORE_OUTPUT_TOKENS })
 	)
 }

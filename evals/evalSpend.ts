@@ -3,12 +3,12 @@ import { EXA_COST_PER_SEARCH } from "@carlnotes/models/budget"
 import { privatePath } from "./evalPrivate"
 import { createEvalSpendRecord, evalRound } from "./inspection-findings/inspectionEvalSpend"
 
-export function shipLimitDollars(setting = Bun.env.EVAL_LIMIT_DOLLARS): number {
-	const limit = Number(setting ?? 15)
-	if (!(limit > 0 && limit <= 200)) {
-		throw Error("EVAL_LIMIT_DOLLARS must be positive and at most 200")
+export function shipLimitDollars(configuredDollarLimit = Bun.env.EVAL_LIMIT_DOLLARS): number {
+	const cumulativeLimitDollars = Number(configuredDollarLimit ?? 15)
+	if (!(cumulativeLimitDollars > 0 && cumulativeLimitDollars <= 300)) {
+		throw Error("EVAL_LIMIT_DOLLARS must be positive and at most 300")
 	}
-	return limit
+	return cumulativeLimitDollars
 }
 
 type Deployment = {

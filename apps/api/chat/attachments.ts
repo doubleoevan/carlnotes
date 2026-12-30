@@ -37,11 +37,12 @@ export async function storeTopicChatAttachments(
 	userId: string,
 	topicId: string,
 	chatTurnId: string | null,
-	attachments: StorableChatAttachment[],
+	turnAttachments: StorableChatAttachment[],
 	chatRoute?: string | CustomerChat,
+	checkChatAccess?: () => Promise<boolean>,
 ): Promise<void> {
-	// most chat turns dont sent an attachment
-	if (attachments.length === 0) {
+	// skip turns without attachments
+	if (turnAttachments.length === 0) {
 		return
 	}
 
@@ -54,23 +55,36 @@ export async function storeTopicChatAttachments(
 		)
 	let remainingAttachmentSlots = CHAT_ATTACHMENT_KEEP_LIMIT - keptAttachments.length
 
-	for (const attachment of attachments) {
+	for (const chatAttachment of turnAttachments) {
+		// stop the whole batch when the reader loses access between attachments
+		if (checkChatAccess && !(await checkChatAccess())) {
+			return
+		}
 		// a kept attachment past the limit does not get stored
-		const isAttachmentKept = attachment.keep && remainingAttachmentSlots > 0
+		const isAttachmentKept = chatAttachment.keep && remainingAttachmentSlots > 0
 
 		// one failed attachment never stops the rest
 		try {
 			// only a kept attachment that actually stored uses up a limit slot
-			if (await storeTopicChatAttachment(userId, topicId, chatTurnId, attachment, isAttachmentKept, chatRoute)) {
+			if (
+				await storeTopicChatAttachment(
+					userId,
+					topicId,
+					chatTurnId,
+					chatAttachment,
+					isAttachmentKept,
+					chatRoute,
+					checkChatAccess,
+				)
+			) {
 				trackEvent("chat_attachment_added", userId, { entryPoint: "api", isKept: isAttachmentKept })
 				if (isAttachmentKept) {
 					remainingAttachmentSlots -= 1
 				}
 			}
-		} catch (error) {
-			// a failed store never surfaces to the user, so the log and the report are the only record of it
-			console.error(`storing a chat attachment failed for topic ${topicId}`, error)
-			reportError(error, "chat", { topicId, attachmentKind: attachment.kind })
+		} catch {
+			// keep private documents and provider messages out of error reports
+			reportError(new Error("Chat attachment storage failed"), "chat", { topicId, attachmentKind: chatAttachment.kind })
 		}
 	}
 }
@@ -80,12 +94,13 @@ async function storeTopicChatAttachment(
 	userId: string,
 	topicId: string,
 	chatTurnId: string | null,
-	attachment: StorableChatAttachment,
+	chatAttachment: StorableChatAttachment,
 	isAttachmentKept: boolean,
 	chatRoute?: string | CustomerChat,
+	checkChatAccess?: () => Promise<boolean>,
 ): Promise<boolean> {
 	// an unkept PDF or paste is already in the question's own words, so only an image is worth its bytes
-	if (!isAttachmentKept && attachment.kind !== "image") {
+	if (!isAttachmentKept && chatAttachment.kind !== "image") {
 		return false
 	}
 	// an unkept image is stored only under its own chat turn
@@ -94,74 +109,96 @@ async function storeTopicChatAttachment(
 	}
 
 	// a text attachment has no file, so its own words are what gets stored, encrypted like a chat turn's text
-	if (attachment.kind === "text") {
-		const text = clipAttachmentText(attachment.text)
+	if (chatAttachment.kind === "text") {
+		const clippedAttachmentText = clipAttachmentText(chatAttachment.text)
 
 		// summarize the attachment and store the row
-		const context = await generateAttachmentContext(text, chatRoute)
+		const attachmentContext = await generateAttachmentContext(clippedAttachmentText, chatRoute)
+		if (checkChatAccess && !(await checkChatAccess())) {
+			return false
+		}
 		await db.insert(chatAttachments).values({
 			userId,
 			topicId,
 			chatTurnId,
 			isKept: isAttachmentKept,
 			kind: "text",
-			name: attachment.name,
-			rawText: text,
-			context,
+			name: chatAttachment.name,
+			rawText: clippedAttachmentText,
+			context: attachmentContext,
 			status: "ready",
 		})
 		return true
 	}
 
 	// a kept PDF's text was extracted once for the chat turn
-	const bytes = decodeDataUrl(attachment.dataUrl)
-	const documentText =
-		attachment.kind === "pdf" || attachment.kind === "document" ? clipAttachmentText(attachment.extractedText) : ""
+	const attachmentBytes = decodeDataUrl(chatAttachment.dataUrl)
+	const attachmentDocumentText =
+		chatAttachment.kind === "pdf" || chatAttachment.kind === "document"
+			? clipAttachmentText(chatAttachment.extractedText)
+			: ""
 
 	// image, PDF, and video attachments keep their original bytes under a key namespaced to the user.
 	// the key is recorded as pending with the upload grace period first
 	const attachmentId = crypto.randomUUID()
-	const contentType = toCanonicalContentType(contentTypeFromDataUrl(attachment.dataUrl), attachment.name)
-	const objectKey = toChatAttachmentKey(userId, topicId, attachmentId, attachment.name)
-	await recordPendingObjectDeletionBeforeUpload(objectKey)
-	await uploadAttachment(objectKey, bytes, contentType)
+	const attachmentContentType = toCanonicalContentType(
+		contentTypeFromDataUrl(chatAttachment.dataUrl),
+		chatAttachment.name,
+	)
+	const attachmentObjectKey = toChatAttachmentKey(userId, topicId, attachmentId, chatAttachment.name)
+	await recordPendingObjectDeletionBeforeUpload(attachmentObjectKey)
+	if (checkChatAccess && !(await checkChatAccess())) {
+		return false
+	}
+	await uploadAttachment(attachmentObjectKey, attachmentBytes, attachmentContentType)
 
 	// summarize a kept attachment, then store the chat attachment row and clear the key's pending deletion in one
 	// transaction. a failure deletes the object
 	try {
-		// the kept attachment's context
-		const attachmentContext = isAttachmentKept ? await toKeptAttachmentContext(attachment, documentText, chatRoute) : ""
+		// discard a revoked upload before sending it for a summary
+		await requireAttachmentAccess(checkChatAccess)
+		const attachmentContext = isAttachmentKept
+			? await toKeptAttachmentContext(chatAttachment, attachmentDocumentText, chatRoute)
+			: ""
 
+		await requireAttachmentAccess(checkChatAccess)
 		// the row, with the key's pending deletion cleared
-		await db.transaction(async (transaction) => {
-			await transaction.insert(chatAttachments).values({
+		await db.transaction(async (attachmentTransaction) => {
+			await attachmentTransaction.insert(chatAttachments).values({
 				id: attachmentId,
 				userId,
 				topicId,
 				chatTurnId,
 				isKept: isAttachmentKept,
-				kind: attachment.kind,
-				name: attachment.name,
-				objectKey,
-				contentType,
-				byteSize: bytes.byteLength,
+				kind: chatAttachment.kind,
+				name: chatAttachment.name,
+				objectKey: attachmentObjectKey,
+				contentType: attachmentContentType,
+				byteSize: attachmentBytes.byteLength,
 				context: attachmentContext,
 				status: "ready",
 			})
-			await clearPendingObjectDeletion(objectKey, transaction)
+			await clearPendingObjectDeletion(attachmentObjectKey, attachmentTransaction)
 		})
-	} catch (error) {
+	} catch (attachmentWriteError) {
 		// delete the object, then pass the failure on
-		await discardUploadedObject(objectKey)
-		throw error
+		await discardUploadedObject(attachmentObjectKey)
+		throw attachmentWriteError
 	}
 	return true
 }
 
+// route a lost grant through the same cleanup as any other failed upload
+async function requireAttachmentAccess(checkChatAccess?: () => Promise<boolean>): Promise<void> {
+	if (checkChatAccess && !(await checkChatAccess())) {
+		throw new Error("Topic access changed")
+	}
+}
+
 // record an uploaded object's key as pending again, then delete the object
-async function discardUploadedObject(objectKey: string): Promise<void> {
-	await recordPendingObjectDeletions({ handle: db, objectKeys: [objectKey] }).catch(() => {})
-	await deleteStoredObject(objectKey)
+async function discardUploadedObject(attachmentObjectKey: string): Promise<void> {
+	await recordPendingObjectDeletions({ handle: db, objectKeys: [attachmentObjectKey] }).catch(() => {})
+	await deleteStoredObject(attachmentObjectKey)
 }
 
 /**

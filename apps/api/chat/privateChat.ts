@@ -131,60 +131,70 @@ async function clearChatConversation(context: Context, page: ChatPage): Promise<
 
 // the private chat routes on each page: the conversation, clearing it, and the streamed reply
 export const privateChatRoute = new Hono<AppEnv>()
-	.get(TOPIC_CHAT_PATH, zValidator("query", chatConversationQuery), async (context) => {
+	.get(TOPIC_CHAT_PATH, zValidator("query", chatConversationQuery), async (requestContext) => {
 		// load what the panel opens with: the user's stored conversation, their kept attachments, and whether they may chat
-		const userId = currentUser(context)
-		const topicId = context.req.param("id")
-		const [chatConversationPage, authorization, keptAttachments] = await Promise.all([
-			loadChatConversationPage(userId, { topicId }, context.req.valid("query")),
-			authorizeChatTurn(userId, topicId),
+		const userId = currentUser(requestContext)
+		const topicId = requestContext.req.param("id")
+		const chatAuthorization = await authorizeChatTurn(userId, topicId)
+		if (chatAuthorization.status === "forbidden") {
+			return requestContext.json(toChatConversation({ chatTurns: [] }, chatAuthorization, { topicId }), 404)
+		}
+		// decrypt prior answers and attachments only after the Topic grant succeeds
+		const [chatConversationPage, keptAttachments] = await Promise.all([
+			loadChatConversationPage(userId, { topicId }, requestContext.req.valid("query")),
 			loadKeptTopicAttachments(userId, topicId),
 		])
 
 		// return the conversation with its kept attachments
 		const chatConversation: ChatConversation = {
-			...toChatConversation(chatConversationPage, authorization, { topicId }),
+			...toChatConversation(chatConversationPage, chatAuthorization, { topicId }),
 			keptAttachments,
 		}
-		return context.json(chatConversation)
+		return requestContext.json(chatConversation)
 	})
-	.delete(TOPIC_CHAT_PATH, (context) => clearChatConversation(context, { topicId: context.req.param("id") }))
+	.delete(TOPIC_CHAT_PATH, (requestContext) =>
+		clearChatConversation(requestContext, { topicId: requestContext.req.param("id") }),
+	)
 	.post(
 		TOPIC_CHAT_PATH,
 		toolCallerRateLimiter,
 		chatSignedOutRejection,
 		// authorize the chat turn on the topic before the body limit lets the body be read
-		toChatTurnAuthorizer<typeof TOPIC_CHAT_PATH>((context) => ({ topicId: context.req.param("id") })),
+		toChatTurnAuthorizer<typeof TOPIC_CHAT_PATH>((requestContext) => ({ topicId: requestContext.req.param("id") })),
 		chatBodyLimit,
 		zValidator("json", topicChatTurnPayload),
-		(context) => answerAllowedChatTurn(context, context.req.valid("json")),
+		(requestContext) => answerAllowedChatTurn(requestContext, requestContext.req.valid("json")),
 	)
-	.get(TEAM_CHAT_PATH, zValidator("query", chatConversationQuery), async (context) => {
+	.get(TEAM_CHAT_PATH, zValidator("query", chatConversationQuery), async (requestContext) => {
 		// load the team-wide conversation that the panel opens with. a team chat keeps no attachments of its own
-		const userId = currentUser(context)
-		const teamId = context.req.param("id")
-		const [chatConversationPage, authorization] = await Promise.all([
-			loadChatConversationPage(userId, { teamId }, context.req.valid("query")),
-			authorizeTeamChatTurn(userId, teamId),
-		])
-		return context.json(toChatConversation(chatConversationPage, authorization, { teamId }))
+		const userId = currentUser(requestContext)
+		const teamId = requestContext.req.param("id")
+		const chatAuthorization = await authorizeTeamChatTurn(userId, teamId)
+		if (chatAuthorization.status === "forbidden") {
+			return requestContext.json(toChatConversation({ chatTurns: [] }, chatAuthorization, { teamId }), 404)
+		}
+		// decrypt the conversation only while the reader still belongs to the team
+		const chatConversationPage = await loadChatConversationPage(userId, { teamId }, requestContext.req.valid("query"))
+		return requestContext.json(toChatConversation(chatConversationPage, chatAuthorization, { teamId }))
 	})
-	.delete(TEAM_CHAT_PATH, (context) => clearChatConversation(context, { teamId: context.req.param("id") }))
+	.delete(TEAM_CHAT_PATH, (requestContext) =>
+		clearChatConversation(requestContext, { teamId: requestContext.req.param("id") }),
+	)
 	.post(
 		TEAM_CHAT_PATH,
 		toolCallerRateLimiter,
 		chatSignedOutRejection,
 		// authorize the chat turn by membership before the body limit lets the body be read
-		toChatTurnAuthorizer<typeof TEAM_CHAT_PATH>((context) => ({ teamId: context.req.param("id") })),
+		toChatTurnAuthorizer<typeof TEAM_CHAT_PATH>((requestContext) => ({ teamId: requestContext.req.param("id") })),
 		chatBodyLimit,
 		zValidator("json", chatTurnPayload),
-		(context) => answerAllowedChatTurn(context, context.req.valid("json")),
+		(requestContext) => answerAllowedChatTurn(requestContext, requestContext.req.valid("json")),
 	)
-	.get(NEW_TOPIC_CHAT_PATH, zValidator("query", chatConversationQuery), async (context) => {
+	.get(NEW_TOPIC_CHAT_PATH, zValidator("query", chatConversationQuery), async (requestContext) => {
 		// load the new-topic conversation and whether this is the user's first topic
-		const userId = currentUser(context)
-		const [chatConversationPage, authorization, isFirstTopic, planTopicLimit, topicDraft] = await Promise.all([
-			loadChatConversationPage(userId, { newTopic: true }, context.req.valid("query")),
+		const userId = currentUser(requestContext)
+		const [chatConversationPage, chatAuthorization, isFirstTopic, planTopicLimit, topicDraft] = await Promise.all([
+			loadChatConversationPage(userId, { newTopic: true }, requestContext.req.valid("query")),
 			authorizeNewTopicChatTurn(userId),
 			ownsNoTopic(userId),
 			userId ? topicLimit(userId) : Promise.resolve(undefined),
@@ -193,15 +203,15 @@ export const privateChatRoute = new Hono<AppEnv>()
 
 		// return the conversation with how many more topics the plan allows and the topic draft so far
 		const chatConversation: ChatConversation = {
-			...toChatConversation(chatConversationPage, authorization, { newTopic: true }),
+			...toChatConversation(chatConversationPage, chatAuthorization, { newTopic: true }),
 			isFirstTopic,
-			topicsRemaining: authorization.status === "allowed" ? authorization.topicsRemaining : undefined,
+			topicsRemaining: chatAuthorization.status === "allowed" ? chatAuthorization.topicsRemaining : undefined,
 			topicLimit: planTopicLimit,
 			topicDraft: topicDraft ?? undefined,
 		}
-		return context.json(chatConversation)
+		return requestContext.json(chatConversation)
 	})
-	.delete(NEW_TOPIC_CHAT_PATH, (context) => clearChatConversation(context, { newTopic: true }))
+	.delete(NEW_TOPIC_CHAT_PATH, (requestContext) => clearChatConversation(requestContext, { newTopic: true }))
 	.post(
 		NEW_TOPIC_CHAT_PATH,
 		toolCallerRateLimiter,
@@ -211,7 +221,7 @@ export const privateChatRoute = new Hono<AppEnv>()
 		chatBodyLimit,
 		zValidator("json", chatTurnPayload),
 		// answer the chat turn. its files are read for this chat turn and never stored
-		(context) => answerAllowedChatTurn(context, context.req.valid("json")),
+		(requestContext) => answerAllowedChatTurn(requestContext, requestContext.req.valid("json")),
 	)
 
 /**

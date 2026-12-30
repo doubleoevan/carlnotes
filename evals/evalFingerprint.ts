@@ -2,9 +2,63 @@ import { existsSync, readFileSync } from "node:fs"
 import { calibration, manualSuites, promptCoverage, promptfooSuites } from "./promptCoverage"
 
 const pipeline = "packages/pipeline/"
-const chat = ["chat/chatPrompts.ts", "chat/chatMessages.ts", "chat/index.ts", "chat/search.ts"]
-const actions = [...chat, "chat/agreement.ts", "apps/api/tool/chatTools.ts", "apps/api/chat/chatProposals.ts"]
-const inputs: Record<string, string[]> = {
+const chatInputs = [
+	"chat/chatPrompts.ts",
+	"chat/chatMessages.ts",
+	"chat/index.ts",
+	"chat/chatReplyParts.ts",
+	"chat/search.ts",
+]
+const topicMemoryInputs = [
+	"selectTopicMemories.ts",
+	"topicMemoryEvidence.ts",
+	"packages/db/topicMemorySelection.ts",
+	"packages/db/topicMemories.ts",
+	"packages/db/topicMemoryGroups.ts",
+	"packages/db/contentFilters.ts",
+	"packages/db/topicPermissions.ts",
+	"packages/db/personalSourcesAuthority.ts",
+	"packages/contracts/topicMemoryWork.ts",
+]
+const topicMemoryChatInputs = [
+	...topicMemoryInputs,
+	"chat/retrieve.ts",
+	"chat/retrieveFindings.ts",
+	"chat/retrieveDocs.ts",
+	"chat/topicMemoryContext.ts",
+	"chat/topicMemoryAccess.ts",
+	"chat/topicMemoryHistory.ts",
+	"chat/topicMemoryDates.ts",
+	"chat/topicMemoryAnswers.ts",
+	"chat/searchTopicMemories.ts",
+	"chat/chatTurnCost.ts",
+	"chat/chatRetrievalLimits.ts",
+	"apps/api/chat/chatTurnAnswer.ts",
+	"apps/api/chat/chatTurnStream.ts",
+	"apps/api/chat/chatTurnSave.ts",
+	"apps/api/chat/chatSpendRows.ts",
+	"apps/api/chat/privateChat.ts",
+	"apps/api/chat/chatTurns.ts",
+]
+const scanReviewTopicMemoryInputs = [
+	...topicMemoryInputs,
+	"topicMemoryPrompt.ts",
+	"review/resourceTopicMemories.ts",
+	"review/topicContext.ts",
+	"review/maxTopicFindings.ts",
+	"review/scorePolicy.ts",
+	"packages/models/scanBudget.ts",
+	"review/index.ts",
+	"review/score.ts",
+	"review/resourceScoring.ts",
+]
+const chatActionInputs = [
+	...chatInputs,
+	"chat/agreement.ts",
+	"apps/api/tool/chatTools.ts",
+	"apps/api/chat/chatProposals.ts",
+]
+const writerInputsBySuite: Record<string, string[]> = {
 	"package-skills": [
 		"packages/contracts/packageSkills.ts",
 		"packages/models/skillEntryWriter.ts",
@@ -38,7 +92,7 @@ const inputs: Record<string, string[]> = {
 		"apps/api/team/defaultTeam.ts",
 		"apps/api/tool/topicTools.ts",
 		"apps/api/tool/topicDraftTools.ts",
-		...actions,
+		...chatActionInputs,
 		"apps/api/tool/newTopicChatTools.ts",
 		"packages/contracts/topicPayloads.ts",
 		"packages/server/podcastEpisodeSettings.ts",
@@ -46,24 +100,30 @@ const inputs: Record<string, string[]> = {
 	"topic-chat-tools": [
 		"chat/topicEditReply.ts",
 		"packages/contracts/chatTurns.ts",
+		...topicMemoryChatInputs,
 		"apps/api/chat/roomQuestion.ts",
 		"apps/api/tool/topicEditSaves.ts",
 		"apps/api/tool/topicTools.ts",
 		"packages/contracts/chatMentions.ts",
 		"packages/contracts/topicPayloads.ts",
-		...actions,
+		...chatActionInputs,
 		"apps/api/chat/roomTurns.ts",
 	],
-	"team-chat": ["apps/api/tool/chatTools.ts", ...chat, "chat/retrieveTeam.ts"],
-	"topic-chat": chat,
+	"team-chat": ["apps/api/tool/chatTools.ts", ...chatInputs, "chat/retrieveTeam.ts"],
+	"topic-chat": [...chatInputs, ...topicMemoryChatInputs],
+	"review-pipeline": scanReviewTopicMemoryInputs,
 	"podcast-chat": [
 		"chat/podcastReply.ts",
-		...chat,
+		...chatInputs,
 		"chat/podcastEpisodeQuestionPrompt.ts",
 		"podcast/podcastEpisodeHosts.ts",
 	],
-	"topic-post-chat": [...chat, "chat/topicPostQuestionPrompt.ts"],
-	"personal-sources-scoring": ["personalSources/scoreResource.ts", "packages/db/personalSourcesContext.ts"],
+	"topic-post-chat": [...chatInputs, "chat/topicPostQuestionPrompt.ts"],
+	"personal-sources-scoring": [
+		...scanReviewTopicMemoryInputs,
+		"personalSources/scoreResource.ts",
+		"packages/db/personalSourcesContext.ts",
+	],
 	"personal-sources-context": ["personalSources/contextWriter.ts"],
 	"text-moderation": ["packages/models/moderation.ts", "packages/contracts/moderation.ts"],
 	"topic-memory-search": [
@@ -138,47 +198,58 @@ function expand(patterns: string[]): string[] {
 }
 
 // Resolve manual writers with the same package and crate paths used for fingerprints.
-function declaredWriterFiles(name: string) {
-	return expand((inputs[name] ?? []).map((path) => (/^(packages|apps|crates)\//.test(path) ? path : pipeline + path)))
+function declaredWriterFiles(suiteName: string): string[] {
+	return expand(
+		(writerInputsBySuite[suiteName] ?? []).map((writerInputPath) =>
+			/^(packages|apps|crates)\//.test(writerInputPath) ? writerInputPath : pipeline + writerInputPath,
+		),
+	)
 }
-export function manualWriterFiles(name: string) {
-	return manualSuites.includes(name) ? declaredWriterFiles(name) : []
+
+export function manualWriterFiles(suiteName: string): string[] {
+	return manualSuites.includes(suiteName) ? declaredWriterFiles(suiteName) : []
 }
-export function suiteInputs(name: string): { writer: string[]; checks: string[]; shared: string[] } {
+
+export function suiteInputs(suiteName: string): { writer: string[]; checks: string[]; shared: string[] } {
 	// split writer code from cases and grading logic
-	const templates = Object.entries(promptCoverage)
-		.filter(([, owners]) => Array.isArray(owners) && owners.includes(name))
-		.map(([stem]) => `packages/models/prompts/${stem}.md`)
-	const folder = `evals/${suiteDirectory(name)}`
-	const files = expand([`${folder}/*.ts`])
-	// Resolve the production writer independently of the case files.
-	const writer = declaredWriterFiles(name)
-	const builders = files.filter((file) => file.endsWith("Providers.ts"))
-	const checks = files.filter((file) => !builders.includes(file))
-	if (name === "package-skills") {
-		checks.push(...expand(["evals/package-skills/fixtures/*.txt"]))
+	const promptTemplatePaths = Object.entries(promptCoverage)
+		.filter(([, promptSuiteNames]) => Array.isArray(promptSuiteNames) && promptSuiteNames.includes(suiteName))
+		.map(([promptFileName]) => `packages/models/prompts/${promptFileName}.md`)
+	const suiteDirectoryPath = `evals/${suiteDirectory(suiteName)}`
+	const suiteFilePaths = expand([`${suiteDirectoryPath}/*.ts`])
+	// Count production providers as writer inputs even when they live beside a grader.
+	const writerInputPaths = declaredWriterFiles(suiteName)
+	const providerPaths = suiteFilePaths.filter((suiteFilePath) => suiteFilePath.endsWith("Providers.ts"))
+	const suiteCheckPaths = suiteFilePaths.filter((suiteFilePath) => !providerPaths.includes(suiteFilePath))
+	if (suiteName === "package-skills") {
+		suiteCheckPaths.push(...expand(["evals/package-skills/fixtures/*.txt"]))
 	}
 	// include the actual shared rubric modules in calibration
-	if (name === calibration) {
-		checks.push(...expand(["evals/*/*Rubrics.ts"]))
+	if (suiteName === calibration) {
+		suiteCheckPaths.push(...expand(["evals/*/*Rubrics.ts"]))
 	}
 	// track the shared deployment name as a grading input
-	if (name === "dashboard-ai-summary" || name === calibration) {
-		checks.push("packages/models/models.ts")
+	if (suiteName === "dashboard-ai-summary" || suiteName === calibration) {
+		suiteCheckPaths.push("packages/models/models.ts")
 	}
-	if (name.startsWith("topic-post-")) {
-		checks.push("evals/linkTopicPostArticles.ts")
+	if (suiteName.startsWith("topic-post-")) {
+		suiteCheckPaths.push("evals/linkTopicPostArticles.ts")
 	}
 	// follow the chat material reused by tool and post cases
-	if (name === "topic-post-chat" || name === "topic-chat-tools") {
-		checks.push("evals/topic-chat/topicChatCases.ts")
+	if (suiteName === "topic-post-chat" || suiteName === "topic-chat-tools") {
+		suiteCheckPaths.push("evals/topic-chat/topicChatCases.ts")
 	}
-	if (name === "topic-chat-tools") {
-		checks.push("evals/review-pipeline/images/topic-instruction.png")
+	if (suiteName === "topic-chat-tools") {
+		suiteCheckPaths.push("evals/review-pipeline/images/topic-instruction.png")
 	}
 	return {
-		writer: [...templates, ...writer, ...builders, ...(name === calibration ? [] : modelFiles)],
-		checks: [...checks, "evals/evalChecks.ts", "evals/evalReplies.ts"],
+		writer: [
+			...promptTemplatePaths,
+			...writerInputPaths,
+			...providerPaths,
+			...(suiteName === calibration ? [] : modelFiles),
+		],
+		checks: [...suiteCheckPaths, "evals/evalChecks.ts", "evals/evalReplies.ts"],
 		shared,
 	}
 }
@@ -312,63 +383,73 @@ export function previousCoverage(source: string): typeof promptCoverage {
 	return Bun.JSONC.parse(object.replace(/^(\s*)reason:/gm, '$1"reason":')) as typeof promptCoverage
 }
 
-function transferredOwners(previous: typeof promptCoverage): Set<string> {
-	const chosen = new Set<string>()
+function transferredOwners(previousCoverageByPrompt: typeof promptCoverage): Set<string> {
+	const affectedSuites = new Set<string>()
 	// Include both sides of a fragment transfer without selecting unrelated owners.
-	for (const stem of new Set([...Object.keys(previous), ...Object.keys(promptCoverage)])) {
-		const old = previous[stem]
-		const current = promptCoverage[stem]
+	for (const promptName of new Set([...Object.keys(previousCoverageByPrompt), ...Object.keys(promptCoverage)])) {
+		const previousPromptOwners = previousCoverageByPrompt[promptName]
+		const currentPromptOwners = promptCoverage[promptName]
 		// Leave manual suites to their own gates.
-		for (const name of promptfooSuites) {
-			if ((Array.isArray(old) && old.includes(name)) !== (Array.isArray(current) && current.includes(name))) {
-				chosen.add(name)
+		for (const suiteName of promptfooSuites) {
+			const wasPromptOwner = Array.isArray(previousPromptOwners) && previousPromptOwners.includes(suiteName)
+			const isPromptOwner = Array.isArray(currentPromptOwners) && currentPromptOwners.includes(suiteName)
+			// Recheck a suite whether it gained or lost the prompt.
+			if (wasPromptOwner !== isPromptOwner) {
+				affectedSuites.add(suiteName)
 			}
 		}
 	}
-	return chosen
+	return affectedSuites
 }
 
-function unknownWriter(path: string, manual: Set<string>) {
+function isUnknownWriter(changedPath: string, manualWriterPaths: Set<string>): boolean {
 	return (
-		!manual.has(path) &&
+		!manualWriterPaths.has(changedPath) &&
 		/^(evals\/|packages\/models\/|apps\/api\/tool\/|litellm-config.yaml|infra\/litellm\/|packages\/pipeline\/(chat\/|topicPosts\/|podcast\/|review\/|ingest\/search|suggest|attach|updatesRecap|.*[Dd]ashboard))/.test(
-			path,
+			changedPath,
 		)
 	)
 }
-export function selectSuites(changes: string[], previous = promptCoverage): string[] {
-	const paths = promptfooSuites.map((name) => ({ name, ...suiteInputs(name) }))
-	const chosen = transferredOwners(previous)
-	const manual = new Set(manualSuites.flatMap(manualWriterFiles))
+
+export function selectSuites(changedPaths: string[], previousCoverageByPrompt = promptCoverage): string[] {
+	// Resolve the files for automatic and manual checks separately.
+	const suiteInputPaths = promptfooSuites.map((suiteName) => ({ suiteName, ...suiteInputs(suiteName) }))
+	const affectedSuites = transferredOwners(previousCoverageByPrompt)
+	const manualWriterPaths = new Set(manualSuites.flatMap(manualWriterFiles))
 	// map each touched input to the suites it exercises
-	for (const path of changes.filter(measurementPaths)) {
+	for (const changedPath of changedPaths.filter(measurementPaths)) {
 		// compare every writer before reusing evidence after dependency edits
-		if (path === "bun.lock" || /^(?:packages\/(?:models|pipeline|contracts)\/)?package\.json$/.test(path)) {
+		if (
+			changedPath === "bun.lock" ||
+			/^(?:packages\/(?:models|pipeline|contracts)\/)?package\.json$/.test(changedPath)
+		) {
 			return promptfooSuites
 		}
 		// Recalibrate after a shared runner change without rerunning unrelated writers.
-		if (shared.includes(path)) {
-			chosen.add(calibration)
+		if (shared.includes(changedPath)) {
+			affectedSuites.add(calibration)
 			continue
 		}
 		// include both old and new names of renamed files
-		const matched = paths.filter((entry) => entry.writer.includes(path) || entry.checks.includes(path))
-		if (matched.length) {
-			for (const entry of matched) {
-				chosen.add(entry.name)
+		const matchingSuites = suiteInputPaths.filter(
+			(suiteInput) => suiteInput.writer.includes(changedPath) || suiteInput.checks.includes(changedPath),
+		)
+		if (matchingSuites.length) {
+			for (const matchingSuite of matchingSuites) {
+				affectedSuites.add(matchingSuite.suiteName)
 			}
 			continue
 		}
 		// Surface unknown builders after routing known manual writers and shared inputs.
-		if (unknownWriter(path, manual)) {
+		if (isUnknownWriter(changedPath, manualWriterPaths)) {
 			return promptfooSuites
 		}
 	}
 	// always verify calibration before a selected suite
-	if (chosen.size) {
-		chosen.add(calibration)
+	if (affectedSuites.size) {
+		affectedSuites.add(calibration)
 	}
-	return promptfooSuites.filter((name) => chosen.has(name))
+	return promptfooSuites.filter((suiteName) => affectedSuites.has(suiteName))
 }
 
 export function eligibleResult(

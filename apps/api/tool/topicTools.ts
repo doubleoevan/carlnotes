@@ -11,6 +11,7 @@ import { deletePodcastFeedCache } from "@carlnotes/db/podcastFeedCache"
 import { topics } from "@carlnotes/db/schema/topics"
 import { type ReleasedTopicFeaturedOrders, releaseTopicFeaturedOrders } from "@carlnotes/db/topicFeaturedOrders"
 import { clearVisitorTopicCaches } from "@carlnotes/db/topicFeedCaches"
+import { toEditableTopicFilter } from "@carlnotes/db/topicPermissions"
 import {
 	redrawUnpublishedImageFiles,
 	unpublishTopicUncheckedImages,
@@ -19,7 +20,7 @@ import { refreshChangedTopic } from "@carlnotes/pipeline/topicIndexing"
 import type { UncheckedImageHashSubject } from "@carlnotes/pipeline/uncheckedImages"
 import { trackEvent } from "@carlnotes/server/analytics"
 import { isPodcastEpisodeRecordingConfigured } from "@carlnotes/server/podcastEpisodeSettings"
-import { eq } from "drizzle-orm"
+import { and, eq } from "drizzle-orm"
 import { isAllowed } from "../authorization"
 import type { AnalyticsProperties } from "../currentUser"
 import { addTopicToDefaultTeamOnVisibilityChange } from "../team/defaultTeam"
@@ -288,18 +289,30 @@ export async function loadEditableTopic(
 	{ isScanEdit = false }: LoadEditableTopicOptions = {},
 ): Promise<{ status: "ok"; topic: typeof topics.$inferSelect; userId: string } | TopicToolRejection> {
 	// load the topic, and return missing when the user cannot see it
-	const [topic] = await db.select().from(topics).where(eq(topics.id, topicId))
-	if (!topic || !(await isAllowed(userId, "topic:view", topic))) {
+	const [storedTopic] = await db.select().from(topics).where(eq(topics.id, topicId))
+	if (!storedTopic || !(await isAllowed(userId, "topic:view", storedTopic))) {
 		return { status: "missing" }
 	}
 	// reject a visitor or a user without edit rights
-	if (!userId || !(await isAllowed(userId, "topic:edit", topic))) {
+	if (!userId || !(await isAllowed(userId, "topic:edit", storedTopic))) {
 		return { status: "forbidden" }
 	}
 
+	// recheck team membership after the reader's agreement without reusing the request's cached role
+	if (storedTopic.ownerId !== userId) {
+		const [editableTopic] = await db
+			.select({ id: topics.id })
+			.from(topics)
+			.where(and(eq(topics.id, topicId), toEditableTopicFilter(userId)))
+		// reject a grant that ended while the model was working
+		if (!editableTopic) {
+			return { status: "forbidden" }
+		}
+	}
+
 	// an inspection Topic's prompt and Sources are set by code
-	if (isScanEdit && topic.inspectionKind !== null) {
+	if (isScanEdit && storedTopic.inspectionKind !== null) {
 		return { status: "inspectionTopic" }
 	}
-	return { status: "ok", topic, userId }
+	return { status: "ok", topic: storedTopic, userId }
 }

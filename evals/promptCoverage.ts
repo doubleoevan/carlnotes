@@ -23,6 +23,7 @@ export const promptCoverage: Record<string, Coverage> = {
 	"chat-preview-topic-edit": ["topic-chat-tools"],
 	"chat-propose-topic-edit": ["topic-chat-tools"],
 	"chat-room-turn": ["topic-chat-tools"],
+	"chat-search-topic-memories": ["topic-chat", "topic-chat-tools"],
 	"chat-search-web": [
 		"topic-chat",
 		"topic-chat-tools",
@@ -138,6 +139,7 @@ export const promptCoverage: Record<string, Coverage> = {
 	"suggest-sources": ["source-suggestions"],
 	"summarize-link-topic-post": ["topic-post-summary"],
 	"summarize-personal-sources-context": ["personal-sources-context"],
+	"scan-review-topic-memories": ["review-pipeline", "personal-sources-scoring"],
 	"summarize-resource": ["review-pipeline"],
 	"summarize-topic-post": ["topic-post-summary"],
 	"summarize-topic-scan": ["scan-report"],

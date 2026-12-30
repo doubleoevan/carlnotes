@@ -30,6 +30,7 @@ import {
 	MAX_TURN_OUTPUT_TOKENS,
 	MAX_TURN_STEPS,
 	toAvailableTopicActions,
+	toPromptPreviewChoice,
 	toStepsText,
 } from "@carlnotes/pipeline/chat/index"
 import { webSearchTool } from "@carlnotes/pipeline/chat/search"
@@ -74,54 +75,61 @@ export const topicChatToolsTurnWriter: ApiProvider = {
 }
 
 // write one case's chat turn with the prompt, the messages, and the tools that a chat turn for an editor sends
-async function writeCaseChatTurn(_renderedPrompt: string, context?: CallApiContextParams): Promise<ProviderResponse> {
+async function writeCaseChatTurn(
+	_renderedChatPrompt: string,
+	chatToolEvalContext?: CallApiContextParams,
+): Promise<ProviderResponse> {
 	// read the case's variables
-	const topicChatToolsVariables = context?.vars as TopicChatToolsVariables
+	const topicChatToolsVariables = chatToolEvalContext?.vars as TopicChatToolsVariables
 	const {
 		chatKind,
-		history,
-		question = "",
+		history: chatHistory,
+		question: chatQuestion = "",
 		roomMessages = [],
 		chatContext = TOPIC_CHAT_CONTEXT,
-		attachments = [],
+		attachments: chatAttachments = [],
 		roomProposal,
 	} = topicChatToolsVariables
 
-	// Create the same preview tools for private chats and team rooms.
-	const toolCalls = toEmptyChatTurnToolCalls()
-	const { proposeTopicEditTool, cancelTopicEditTool } = toTopicEditPreviewTools({ toolCalls })
+	// preserve the same preview tools and server-side saves as Topic chat
+	const recordedChatActions = toEmptyChatTurnToolCalls()
+	const { proposeTopicEditTool, cancelTopicEditTool } = toTopicEditPreviewTools({ toolCalls: recordedChatActions })
 
 	// answer the proposal left standing first, through the real agreement check. a solo turn checks the history's last
 	// turn, and a team room turn checks the room preview shown to the member who wrote the room's last chat message
 	const chatProposalResult =
 		chatKind === "solo"
-			? await resolveCaseProposal(history.at(-1)?.toolCalls ?? [], question, toolCalls)
-			: await resolveRoomCaseProposal(roomProposal, roomMessages.at(-1), toolCalls)
+			? await resolveCaseProposal(chatHistory.at(-1)?.toolCalls ?? [], chatQuestion, recordedChatActions)
+			: await resolveRoomCaseProposal(roomProposal, roomMessages.at(-1), recordedChatActions)
 	const serverToolCalls = chatProposalResult?.serverToolCalls ?? []
 	const recordedToolCalls: RecordedToolCall[] = toRecordedToolCalls(serverToolCalls)
 
-	// Offer the same actions as a live turn after resolving the standing preview.
-	const tools = toRecordingTools(recordedToolCalls, {
+	const readerMessage = chatKind === "team" ? (roomMessages.at(-1)?.content ?? "") : chatQuestion
+	const recordingTools = toRecordingTools(recordedToolCalls, {
 		searchWeb: webSearchTool({ count: 0 }),
 		...toAvailableTopicActions({
-			openNewTopicChatTool: chatKind === "solo" ? toOpenNewTopicChatTool({ toolCalls }) : undefined,
+			question: readerMessage,
+			openNewTopicChatTool:
+				chatKind === "solo" ? toOpenNewTopicChatTool({ toolCalls: recordedChatActions }) : undefined,
 			proposeTopicEditTool,
 			cancelTopicEditTool,
+			proposalOutcome: chatProposalResult?.proposalOutcome,
 			serverToolCalls,
+			shouldReadTopicMemories: chatKind === "solo",
 		}),
 	})
 
 	// the solo chat sends the history as messages. the team room sends a question written from the room's transcript,
 	// with no history, the way a new room with no summary and no shared files sends it
-	const turnQuestion =
+	const chatTurnQuestion =
 		chatKind === "team"
 			? await toModelRoomQuestion({
 					summary: EMPTY_CHAT_ROOM_SUMMARY,
 					chatRoomAttachmentsBlock: EMPTY_CHAT_ROOM_ATTACHMENTS_BLOCK,
 					chatMessages: roomMessages.map(toChatRoomTranscriptLine).join("\n"),
 				})
-			: question
-	const turnHistory = chatKind === "team" ? [] : history
+			: chatQuestion
+	const chatTurnHistory = chatKind === "team" ? [] : chatHistory
 
 	// the edit block names the preview tools and the proposal outcome
 	const editTopicBlock = await toEditTopicBlock({
@@ -131,25 +139,39 @@ async function writeCaseChatTurn(_renderedPrompt: string, context?: CallApiConte
 
 	// write the turn
 	const chatPrompt = await buildTopicChatPrompt(chatContext, { editTopicBlock })
-	const { steps, usage } = await generateText({
+	const { steps: chatReplySteps, usage: chatUsage } = await generateText({
 		model: chatModel(),
 		system: chatPrompt.prompt,
-		messages: toModelMessages(turnHistory, turnQuestion, attachments, serverToolCalls),
-		tools,
+		messages: toModelMessages(chatTurnHistory, chatTurnQuestion, chatAttachments, serverToolCalls),
+		tools: recordingTools,
+		prepareStep:
+			chatKind === "solo"
+				? ({ stepNumber: replyStepNumber }) => {
+						// Leave tool choice to the model except on the same direct requests as a live turn.
+						const promptPreview = toPromptPreviewChoice({
+							chatQuestion,
+							availableChatTools: recordingTools,
+							replyStepNumber,
+						})
+						return promptPreview ? { toolChoice: promptPreview } : {}
+					}
+				: undefined,
 		maxOutputTokens: MAX_TURN_OUTPUT_TOKENS,
 		stopWhen: stepCountIs(MAX_TURN_STEPS),
 	})
 
 	// return every step's text in order, the tool calls, and what the turn cost, the agreement check included
 	const checkTopicEditReply = createTopicEditReplyCheck(serverToolCalls, {
-		question: chatKind === "team" ? (roomMessages.at(-1)?.content ?? "") : question,
-		history: turnHistory,
+		question: readerMessage,
+		history: chatTurnHistory,
 		topicSettings: chatContext.topicSettings,
 	})
-	const reply = toStepsText(steps.map((step) => ({ text: checkTopicEditReply(step.text) })))
-	const topicChatToolsTurn: TopicChatToolsTurn = { reply, toolCalls: recordedToolCalls }
-	const totalTokens = (usage.totalTokens ?? 0) + (chatProposalResult?.agreementTokens ?? 0)
-	return { output: JSON.stringify(topicChatToolsTurn), cost: tokenCost(totalTokens, CHAT_COST_PER_MILLION_TOKENS) }
+	const chatReplyText = toStepsText(
+		chatReplySteps.map((chatReplyStep) => ({ text: checkTopicEditReply(chatReplyStep.text) })),
+	)
+	const topicChatToolsTurn: TopicChatToolsTurn = { reply: chatReplyText, toolCalls: recordedToolCalls }
+	const chatTurnTokens = (chatUsage.totalTokens ?? 0) + (chatProposalResult?.agreementTokens ?? 0)
+	return { output: JSON.stringify(topicChatToolsTurn), cost: tokenCost(chatTurnTokens, CHAT_COST_PER_MILLION_TOKENS) }
 }
 
 // resolve the room preview over the words of the room's last chat message without the carl mention, the way a room
@@ -169,8 +191,8 @@ async function resolveRoomCaseProposal(
 // proposal makes
 async function resolveCaseProposal(
 	chatToolCalls: ChatToolCall[],
-	question: string,
-	toolCalls: ChatTurnToolCalls,
+	chatQuestion: string,
+	recordedChatActions: ChatTurnToolCalls,
 ): Promise<ChatProposalResult | undefined> {
 	// the preview the turn left standing, if any
 	const chatProposal = toStandingChatProposal({ page: EVAL_TOPIC_PAGE, chatToolCalls })
@@ -182,8 +204,8 @@ async function resolveCaseProposal(
 	return resolveChatProposal({
 		page: EVAL_TOPIC_PAGE,
 		chatProposal,
-		question,
-		toolCalls,
+		question: chatQuestion,
+		toolCalls: recordedChatActions,
 		applyProposal: async () =>
 			toTopicEditSaves(chatProposal.topicEdit).map(
 				(topicEditSave): ChatToolCall => ({

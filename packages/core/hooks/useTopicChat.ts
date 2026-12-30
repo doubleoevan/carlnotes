@@ -8,7 +8,7 @@ import type { KeptChatAttachment } from "@carlnotes/contracts/chat"
 import { toPodcastEpisodeNoteParts, withoutAttachmentNote } from "@carlnotes/contracts/chatQuestionNotes"
 import type { ChatAttachment, VoiceChatPage } from "@carlnotes/contracts/payloads"
 import { EMPTY_TOPIC_DRAFT, type TopicDraft } from "@carlnotes/contracts/topicPayloads"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { toChatHistoryTurns } from "../lib/chatHistoryTurns"
 import {
 	type ChatTurn,
@@ -22,11 +22,10 @@ import {
 import { applyTopicChatToolCalls } from "../lib/topicChatToolCalls"
 import { setChatId, toCurrentChatGuard } from "../stores/chatConversationStore"
 import { subscribeToPodcastEpisodeQuestionChatTurn } from "../stores/podcastEpisodeQuestionStore"
-import { stopSpokenAnswerKey } from "../stores/spokenAnswerStore"
+import { stopSpokenAnswerKey, toSpokenAnswerState } from "../stores/spokenAnswerStore"
 import { toPrivateChatStreamedSpokenAnswer } from "../stores/streamedSpokenAnswer"
 import { type ChatConversationGates, useChatConversationLoad } from "./useChatConversationLoad"
 import { type EditableTopicDraft, useEditableTopicDraft } from "./useEditableTopicDraft"
-import { useLinkPreviewRefresh } from "./useLinkPreviewRefresh"
 
 // how a question is sent: typed, or spoken with the timings its spoken question event reports
 type QuestionSendOptions = {
@@ -91,7 +90,7 @@ type UseTopicChatOptions = {
  * Manages loading, sending, streaming, stopping, and clearing a private conversation.
  */
 export function useTopicChat({
-	page,
+	page: chatPage,
 	attachmentState,
 	draftState,
 	onNotice = showClientError,
@@ -100,7 +99,7 @@ export function useTopicChat({
 	const [localKeptAttachments, setLocalKeptAttachments] = useState<KeptChatAttachment[]>([])
 	const [localTopicDraft, setLocalTopicDraft] = useState<TopicDraft>(EMPTY_TOPIC_DRAFT)
 	const {
-		attachments = [],
+		attachments: draftAttachments = [],
 		keptAttachments = localKeptAttachments,
 		setKeptAttachments = setLocalKeptAttachments,
 		clearDraft = () => {},
@@ -114,15 +113,20 @@ export function useTopicChat({
 	} = draftState ?? {}
 
 	const [chatTurns, setChatTurns] = useState<ChatTurn[]>([])
-	const [question, setQuestion] = useState("")
+	const [draftQuestion, setDraftQuestion] = useState("")
+	// let an older preview poll stop audio from any page loaded before access ended
+	const visibleChatTurnsRef = useRef(chatTurns)
+	useLayoutEffect(() => {
+		visibleChatTurnsRef.current = chatTurns
+	}, [chatTurns])
 
 	// whether a chat turn is streaming, and the controller that stops it
-	const [isStreaming, setIsStreaming] = useState(false)
+	const [isChatReplyStreaming, setIsChatReplyStreaming] = useState(false)
 	// the suggested reply the last finished chat turn's stream sent
 	const [receivedSuggestedReply, setReceivedSuggestedReply] = useState<ReceivedSuggestedReply | null>(null)
 	// the chat turn sent last, whose suggestion alone is kept, so an earlier turn's late one never replaces it
 	const latestSentChatTurnKeyRef = useRef<string | null>(null)
-	const abortRef = useRef<AbortController | null>(null)
+	const chatReplyAbortRef = useRef<AbortController | null>(null)
 	// the spoken answer key of the reply being spoken as it streams, which the panel's unmount stops
 	const streamingSpokenAnswerKeyRef = useRef<string | null>(null)
 	// whether to open the new-topic chat once the reply ends
@@ -132,41 +136,58 @@ export function useTopicChat({
 	// whether the conversation on screen was cleared on the server, so the next question starts a new one here too
 	const [isConversationEnded, setIsConversationEnded] = useState(false)
 	// the topic this chat may edit
-	const editableTopicDraft = useEditableTopicDraft(page.topicId ?? null)
+	const editableTopicDraft = useEditableTopicDraft(chatPage.topicId ?? null)
 	// the stored conversation, and the gates that its load resolves
-	const chatConversationGates = useChatConversationLoad({
-		page,
+	const { startLinkPreviewRefresh, hasLostChatAccess, ...chatConversationGates } = useChatConversationLoad({
+		page: chatPage,
 		setChatTurns,
 		setTopicDraft,
 		setKeptAttachments,
+		onAccessLost: () => {
+			// stop the live turn and discard late suggestions for the revoked conversation
+			chatReplyAbortRef.current?.abort()
+			chatReplyAbortRef.current = null
+			setIsChatReplyStreaming(false)
+			setReceivedSuggestedReply(null)
+			// audio can still be playing after the final text is saved
+			const latestSpokenAnswerKey = latestSentChatTurnKeyRef.current
+			latestSentChatTurnKeyRef.current = null
+			const playingChatTurn = visibleChatTurnsRef.current.find(
+				(chatTurn) => toSpokenAnswerState(chatTurn.spokenAnswerKey) !== "idle",
+			)
+			const revokedSpokenAnswerKey = playingChatTurn?.spokenAnswerKey ?? latestSpokenAnswerKey
+			if (revokedSpokenAnswerKey && toSpokenAnswerState(revokedSpokenAnswerKey) !== "idle") {
+				stopSpokenAnswerKey(revokedSpokenAnswerKey)
+			}
+		},
 		onLoadError: onNotice,
 	})
-	// each finished chat turn's link preview cards poll in the background until they complete
-	const startLinkPreviewRefresh = useLinkPreviewRefresh(page, setChatTurns)
 	// the page the voice routes name, once the load says voice is on
-	const voiceChatPage = chatConversationGates.isVoiceChatConfigured ? toVoiceChatPage(page) : null
+	const voiceChatPage = chatConversationGates.isVoiceChatConfigured ? toVoiceChatPage(chatPage) : null
 
 	// a question asked from the podcast player about this topic shows here as it streams, without speaking it again, and
 	// leaves if a stop before any text drops it
 	useEffect(() => {
-		if (page.topicId === undefined) {
+		if (hasLostChatAccess || chatPage.topicId === undefined) {
 			return
 		}
-		return subscribeToPodcastEpisodeQuestionChatTurn(page.topicId, ({ chatTurn, isDropped }) =>
-			setChatTurns((previousChatTurns) =>
-				isDropped
-					? withoutChatTurn(previousChatTurns, chatTurn.spokenAnswerKey)
-					: upsertChatTurn(previousChatTurns, chatTurn),
-			),
+		return subscribeToPodcastEpisodeQuestionChatTurn(
+			chatPage.topicId,
+			({ chatTurn, isDropped: isPodcastChatTurnDropped }) =>
+				setChatTurns((previousChatTurns) =>
+					isPodcastChatTurnDropped
+						? withoutChatTurn(previousChatTurns, chatTurn.spokenAnswerKey)
+						: upsertChatTurn(previousChatTurns, chatTurn),
+				),
 		)
-	}, [page.topicId])
+	}, [chatPage.topicId, hasLostChatAccess])
 
 	// another page's conversation holds none of this page's suggestion
 	// biome-ignore lint/correctness/useExhaustiveDependencies: the page's ids identify the conversation
 	useEffect(() => {
 		setReceivedSuggestedReply(null)
 		latestSentChatTurnKeyRef.current = null
-	}, [page.topicId, page.teamId, page.newTopic, page.topicPost?.id])
+	}, [chatPage.topicId, chatPage.teamId, chatPage.newTopic, chatPage.topicPost?.id])
 
 	// stop the streamed spoken answer on unmount
 	useEffect(
@@ -179,15 +200,19 @@ export function useTopicChat({
 	)
 
 	// whether a send may go: something to send and no reply streaming. a retry with only attachments to resend says why
-	type CanSendOptions = { askedQuestion: string; sendableAttachmentCount: number; isRetry: boolean }
-	function canSend({ askedQuestion, sendableAttachmentCount, isRetry }: CanSendOptions): boolean {
+	type CanSendChatTurnOptions = { askedQuestion: string; sendableAttachmentCount: number; isChatTurnRetry: boolean }
+	function canSendChatTurn({
+		askedQuestion,
+		sendableAttachmentCount,
+		isChatTurnRetry,
+	}: CanSendChatTurnOptions): boolean {
 		// nothing sends while a reply streams
-		if (isStreaming || abortRef.current) {
+		if (isChatReplyStreaming || chatReplyAbortRef.current) {
 			return false
 		}
 		// or before the conversation loads and allows chatting
-		const { isLoaded, canChat, hasLoadFailed } = chatConversationGates
-		if (!isLoaded || !canChat || hasLoadFailed) {
+		const { isLoaded: isChatHistoryLoaded, canChat, hasLoadFailed: hasChatHistoryLoadFailed } = chatConversationGates
+		if (!isChatHistoryLoaded || !canChat || hasChatHistoryLoadFailed) {
 			return false
 		}
 		// send when there is something to send
@@ -195,26 +220,26 @@ export function useTopicChat({
 			return true
 		}
 		// say why a retry with nothing left to resend stops
-		if (isRetry) {
+		if (isChatTurnRetry) {
 			onNotice("That turn sent attachments alone. Attach the files again to re-ask.")
 		}
 		return false
 	}
 
 	// send the user question, appending the reply to its own chat turn as each chunk arrives
-	async function send(questionText?: string, sendOptions: QuestionSendOptions = {}): Promise<void> {
-		const { isSpoken = false } = sendOptions
+	async function sendChatQuestion(questionText?: string, questionSendOptions: QuestionSendOptions = {}): Promise<void> {
+		const { isSpoken: isSpokenQuestion = false } = questionSendOptions
 
 		// a retry re-asks a finished chat turn's question, stripped of its notes. a spoken transcript is a new question,
 		// sent instead of the draft
-		const isRetry = questionText !== undefined && !isSpoken
-		const askedQuestion = toAskedQuestion(questionText ?? question)
+		const isChatTurnRetry = questionText !== undefined && !isSpokenQuestion
+		const askedQuestion = toAskedQuestion(questionText ?? draftQuestion)
 
 		// a chat turn may be attachments alone, but a retry does not resend attachments and needs its question. a spoken
 		// question sends its transcript alone and leaves the draft and its attachments in the composer
 		const isDraftSent = questionText === undefined
-		const sendableAttachmentCount = isDraftSent ? attachments.length : 0
-		if (!canSend({ askedQuestion, sendableAttachmentCount, isRetry })) {
+		const sendableAttachmentCount = isDraftSent ? draftAttachments.length : 0
+		if (!canSendChatTurn({ askedQuestion, sendableAttachmentCount, isChatTurnRetry })) {
 			return
 		}
 		// a created topic already cleared this conversation on the server, so the next question sends none of it
@@ -228,12 +253,12 @@ export function useTopicChat({
 			attachments: sentAttachments,
 			isMediaPreviewed: isSentMediaPreviewed,
 			// a question asked from a Topic Post's page shows the post's tag at once
-			topicPost: page.topicPost,
+			topicPost: chatPage.topicPost,
 		})
 		setChatTurns((previousChatTurns) => [...(isConversationEnded ? [] : previousChatTurns), sentChatTurn])
 		// this question is the new conversation, so the next one keeps it. clear the last suggestion
 		setIsConversationEnded(false)
-		setIsStreaming(true)
+		setIsChatReplyStreaming(true)
 		setReceivedSuggestedReply(null)
 		latestSentChatTurnKeyRef.current = sentChatTurn.spokenAnswerKey
 
@@ -241,15 +266,15 @@ export function useTopicChat({
 		const streamedSpokenAnswer = toPrivateChatStreamedSpokenAnswer({
 			spokenAnswerKey: sentChatTurn.spokenAnswerKey,
 			voiceChatPage,
-			...sendOptions,
+			...questionSendOptions,
 		})
 		let streamedAnswer = ""
 		streamingSpokenAnswerKeyRef.current = streamedSpokenAnswer ? sentChatTurn.spokenAnswerKey : null
 
 		// stream under a fresh abort controller, so the stop button can cut this chat turn and only this chat turn
 		const isCurrentChat = toCurrentChatGuard()
-		const controller = new AbortController()
-		abortRef.current = controller
+		const chatReplyController = new AbortController()
+		chatReplyAbortRef.current = chatReplyController
 
 		// the reply's end frees the composer while the stream reads on for the suggestion. a stream with no end frees it
 		// once it closes. either way the chat turn finishes once
@@ -260,40 +285,44 @@ export function useTopicChat({
 			}
 			// the stop button lets go of this stream
 			isSendFinished = true
-			if (abortRef.current === controller) {
-				abortRef.current = null
+			if (chatReplyAbortRef.current !== chatReplyController) {
+				return
 			}
+			chatReplyAbortRef.current = null
 			// the spoken answer and the chat turn finish
 			streamingSpokenAnswerKeyRef.current = null
-			streamedSpokenAnswer?.finish(streamedAnswer, chatSendResult)
+			streamedSpokenAnswer?.finish(streamedAnswer, chatReplyController.signal.aborted ? "stopped" : chatSendResult)
 			finishSend({ spokenAnswerKey: sentChatTurn.spokenAnswerKey, chatSendResult, isCurrentChat })
 		}
 
+		// A cancelled fetch can still deliver lines buffered by the client.
+		const canReceiveChatReply = (): boolean => !isSendFinished && !chatReplyController.signal.aborted && isCurrentChat()
+
 		// send, with each line's handler
 		const chatSendResult = await sendChatTurn({
-			page,
+			page: chatPage,
 			question: askedQuestion,
 			history: chatHistoryTurns,
 			attachments: sentAttachments,
-			onChunk: (chunk) => {
-				if (!isCurrentChat()) {
+			onChunk: (answerChunk) => {
+				if (!canReceiveChatReply()) {
 					return
 				}
-				streamedAnswer += chunk
+				streamedAnswer += answerChunk
 				streamedSpokenAnswer?.appendChunk(streamedAnswer)
 				setChatTurns((previousChatTurns) =>
 					replaceChatTurn(previousChatTurns, sentChatTurn.spokenAnswerKey, (chatTurn) => ({
 						...chatTurn,
-						answer: chatTurn.answer + chunk,
+						answer: chatTurn.answer + answerChunk,
 					})),
 				)
 			},
 			onToolCalls: (toolCalls) =>
-				isCurrentChat() &&
+				canReceiveChatReply() &&
 				applyTopicChatToolCalls({
 					spokenAnswerKey: sentChatTurn.spokenAnswerKey,
 					toolCalls,
-					topicId: page.topicId,
+					topicId: chatPage.topicId,
 					setChatTurns,
 					setTopicDraft,
 					onNotice,
@@ -307,14 +336,18 @@ export function useTopicChat({
 				}),
 			onSaved: () => finishSendOnce(null),
 			// a suggestion belongs to the chat turn it followed, in the account and conversation it arrived in
-			onSuggestedReply: (text) => {
+			onSuggestedReply: (suggestedReplyText) => {
 				if (isCurrentChat() && latestSentChatTurnKeyRef.current === sentChatTurn.spokenAnswerKey) {
-					setReceivedSuggestedReply({ spokenAnswerKey: sentChatTurn.spokenAnswerKey, text, isCurrentChat })
+					setReceivedSuggestedReply({
+						spokenAnswerKey: sentChatTurn.spokenAnswerKey,
+						text: suggestedReplyText,
+						isCurrentChat,
+					})
 				}
 			},
-			signal: controller.signal,
-			topicDraft: page.newTopic ? topicDraft : undefined,
-			isSpoken,
+			signal: chatReplyController.signal,
+			topicDraft: chatPage.newTopic ? topicDraft : undefined,
+			isSpoken: isSpokenQuestion,
 		})
 		finishSendOnce(chatSendResult)
 	}
@@ -322,15 +355,15 @@ export function useTopicChat({
 	// clear the draft from the composer and return its attachments. add them to the kept attachments right away on a
 	// topic's page
 	function takeDraftAttachments(): ChatAttachment[] {
-		setQuestion("")
+		setDraftQuestion("")
 		clearDraft()
-		if (page.topicId) {
+		if (chatPage.topicId) {
 			setKeptAttachments((previousKeptAttachments) => [
 				...previousKeptAttachments,
-				...toKeptAttachmentPlaceholders(attachments),
+				...toKeptAttachmentPlaceholders(draftAttachments),
 			])
 		}
-		return attachments
+		return draftAttachments
 	}
 
 	// complete the chat turn the reply filled, then follow wherever that reply pointed
@@ -341,7 +374,7 @@ export function useTopicChat({
 		}
 		// a stop before any text drops the whole chat turn, so the empty bubble never lingers
 		setChatTurns((previousChatTurns) => toFinishedChatTurns(previousChatTurns, { spokenAnswerKey, chatSendResult }))
-		setIsStreaming(false)
+		setIsChatReplyStreaming(false)
 		startLinkPreviewRefresh(spokenAnswerKey)
 		// open the new-topic chat the reply asked for
 		if (shouldOpenNewTopicChatRef.current) {
@@ -364,22 +397,22 @@ export function useTopicChat({
 	// screen until the next question, and a clear the server turned down leaves the conversation whole on both sides
 	async function endCreatedTopicConversation(): Promise<void> {
 		const isCurrentChat = toCurrentChatGuard()
-		if ((await sendClearChat(page)) && isCurrentChat()) {
+		if ((await sendClearChat(chatPage)) && isCurrentChat()) {
 			setIsConversationEnded(true)
 		}
 	}
 
 	// cut the chat turn in progress. the text already on screen stays there
-	function stop(): void {
+	function stopChatReply(): void {
 		visitAction("visit_chat_action", { action: "stop" })
-		abortRef.current?.abort()
+		chatReplyAbortRef.current?.abort()
 	}
 
 	// wipe the conversation and chat attachments server-side, then locally once the server confirms
-	async function clear(): Promise<boolean> {
+	async function clearChatConversation(): Promise<boolean> {
 		visitAction("visit_chat_action", { action: "clear" })
 		const isCurrentChat = toCurrentChatGuard()
-		if ((await sendClearChat(page)) && isCurrentChat()) {
+		if ((await sendClearChat(chatPage)) && isCurrentChat()) {
 			chatConversationGates.clearChatHistoryCursor()
 			setChatTurns([])
 			setKeptAttachments([])
@@ -393,19 +426,19 @@ export function useTopicChat({
 
 	return {
 		chatTurns,
-		question,
-		setQuestion,
-		attachments,
+		question: draftQuestion,
+		setQuestion: setDraftQuestion,
+		attachments: draftAttachments,
 		keptAttachments,
 		...chatConversationGates,
 		editableTopicDraft,
 		topicDraft,
-		isStreaming,
+		isStreaming: isChatReplyStreaming,
 		receivedSuggestedReply,
 		voiceChatPage,
-		send,
-		stop,
-		clear,
+		send: sendChatQuestion,
+		stop: stopChatReply,
+		clear: clearChatConversation,
 	}
 }
 

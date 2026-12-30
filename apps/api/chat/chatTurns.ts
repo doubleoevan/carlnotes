@@ -57,24 +57,25 @@ export async function saveChatTurn({
 	const [savedChatTurnRow] = await db.insert(chatTurns).values(chatTurnRow).returning({ id: chatTurns.id })
 
 	// a question asked from a Topic Post's page is counted by its post and its topic, with no text
-	const { userId, page, isSpoken, topicPostId } = chatTurnRowOptions
+	const { userId, page: chatPage, isSpoken: isSpokenChatTurn, topicPostId } = chatTurnRowOptions
 	if (topicPostId) {
 		trackEvent("social_topic_post_chat", userId, {
 			...analyticsProperties,
 			objectId: topicPostId,
-			topicId: toChatPageId(page),
+			topicId: toChatPageId(chatPage),
 			isOwner: isTopicOwner,
 		})
 	}
 
 	// count the chat turn exactly when its row is saved. a podcast chat turn names who answered it
 	trackEvent("chat_turn_sent", userId, {
+		...chatTurnRowOptions.topicMemoryUsage,
 		...analyticsProperties,
-		topicId: toChatPageId(page),
-		chatKind: toChatKind(page),
+		topicId: toChatPageId(chatPage),
+		chatKind: toChatKind(chatPage),
 		chatTurnKind: chatTurnRow.kind,
 		...(chatTurnRow.podcastAnswerSpeaker ? { speaker: chatTurnRow.podcastAnswerSpeaker } : {}),
-		isSpoken,
+		isSpoken: isSpokenChatTurn,
 	})
 	return savedChatTurnRow?.id ?? null
 }
@@ -84,16 +85,17 @@ export async function saveChatTurn({
  */
 export function toChatTurnRow({
 	userId,
-	page,
-	totalTokens,
+	page: chatPage,
+	totalTokens: chatModelTokenCount,
 	securityChatSpend,
+	topicMemoryUsage,
 	isCustomerPaid,
-	searchCount,
-	isPersisted,
-	question,
-	answer,
-	toolCalls,
-	isSpoken,
+	searchCount: webSearchCount,
+	isPersisted: isChatTurnPersisted,
+	question: chatQuestion,
+	answer: chatAnswer,
+	toolCalls: chatToolCalls,
+	isSpoken: isSpokenChatTurn,
 	podcastEpisodeChapter,
 	podcastAnswerSpeaker,
 	topicPostId,
@@ -104,17 +106,23 @@ export function toChatTurnRow({
 	return {
 		kind: toPrivateChatTurnKind({ podcastEpisodeChapter, topicPostId }),
 		userId,
-		topicId: page.topicId ?? null,
-		teamId: page.teamId ?? null,
+		topicId: chatPage.topicId ?? null,
+		teamId: chatPage.teamId ?? null,
 		...toSpendColumns({
-			totalTokens,
-			cost: toChatTurnCost({ totalTokens, securityChatSpend, searchCount, isCustomerPaid }),
+			totalTokens: chatModelTokenCount + (topicMemoryUsage?.embeddingTokens ?? 0),
+			cost: toChatTurnCost({
+				totalTokens: chatModelTokenCount,
+				securityChatSpend,
+				searchCount: webSearchCount,
+				isCustomerPaid,
+				topicMemoryUsage,
+			}),
 		}),
-		question: isPersisted ? encryptChatText(question) : null,
-		answer: isPersisted ? encryptChatText(answer) : null,
+		question: isChatTurnPersisted ? encryptChatText(chatQuestion) : null,
+		answer: isChatTurnPersisted ? encryptChatText(chatAnswer) : null,
 		// the tool calls as encrypted json
-		toolCalls: isPersisted && toolCalls.length > 0 ? encryptChatJson(toolCalls) : null,
-		isSpoken,
+		toolCalls: isChatTurnPersisted && chatToolCalls.length > 0 ? encryptChatJson(chatToolCalls) : null,
+		isSpoken: isSpokenChatTurn,
 		podcastEpisodeId: podcastEpisodeChapter?.podcastEpisodeId ?? null,
 		chapterPosition: podcastEpisodeChapter?.chapterPosition ?? null,
 		podcastAnswerSpeaker: podcastEpisodeChapter ? (podcastAnswerSpeaker ?? "host") : null,

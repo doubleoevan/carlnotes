@@ -12,38 +12,59 @@ test("reject shared databases and missing prices before work", () => {
 	expect(() => requireDisposableDatabase("postgres://postgres/carlnotes_smoke", "example.org:1/v1")).toThrow()
 	requireDisposableDatabase("postgres://postgres/carlnotes_smoke", "127.0.0.1:15487/v1")
 	expect(() => maximumCost(undefined, "{}")).toThrow()
-	// allow an approved increase while preserving the ceiling
+})
+
+test("accept approved cumulative limits through $300", () => {
+	// keep all charges on the same record when the approved limit increases
+	expect(shipLimitDollars("15")).toBe(15)
 	expect(shipLimitDollars("61")).toBe(61)
+	expect(shipLimitDollars("82.375")).toBe(82.375)
 	expect(shipLimitDollars("100")).toBe(100)
 	expect(shipLimitDollars("200")).toBe(200)
-	for (const bad of ["0", "-1", "200.01", "201", "Infinity", "NaN"]) {
-		expect(() => shipLimitDollars(bad)).toThrow()
+	// accept an increase above the previous ceiling and keep the new ceiling inclusive
+	expect(shipLimitDollars("200.000001")).toBe(200.000001)
+	expect(shipLimitDollars("200.01")).toBe(200.01)
+	expect(shipLimitDollars("201")).toBe(201)
+	expect(shipLimitDollars("210")).toBe(210)
+	expect(shipLimitDollars("300")).toBe(300)
+	// reject nonpositive, nonnumeric and over-limit settings before opening the record
+	for (const invalidDollarLimit of ["0", "-1", "invalid", "Infinity", "NaN", "300.01", "300.000001", "301"]) {
+		expect(() => shipLimitDollars(invalidDollarLimit)).toThrow()
 	}
-	expect(shipLimitDollars("15")).toBe(15)
 })
 
 test("unresolved attempts survive restart and simultaneous admissions cannot reach the cap", () => {
-	const dir = mkdtempSync(join(tmpdir(), "eval-hold-"))
+	const ledgerDirectory = mkdtempSync(join(tmpdir(), "eval-hold-"))
 	try {
-		// keep the final six dollars for owner follow-up
-		const file = join(dir, "spend.sqlite")
-		const first = createEvalSpendRecord(file, 54)
-		const second = createEvalSpendRecord(file, 54)
-		const hold = { id: "writer", costDollars: null, status: "pending" as const }
-		first.record(hold, 5300)
-		expect(() => second.record({ ...hold, id: "retry" }, 100)).toThrow()
-		first.close()
-		second.close()
+		// reserve the first request and keep overlapping attempts under the approved limit
+		const ledgerPath = join(ledgerDirectory, "spend.sqlite")
+		const writerSpendRecord = createEvalSpendRecord(ledgerPath, 54)
+		const concurrentSpendRecord = createEvalSpendRecord(ledgerPath, 54)
+		const pendingWriterCall = { id: "writer", costDollars: null, status: "pending" as const }
+		writerSpendRecord.record(pendingWriterCall, 5300)
+		expect(() => concurrentSpendRecord.record({ ...pendingWriterCall, id: "retry" }, 100)).toThrow()
+		writerSpendRecord.close()
+		concurrentSpendRecord.close()
 		// resume after the first process exits
-		const after = createEvalSpendRecord(file, 60)
-		expect(after.totalMicrodollars()).toBe(53e6)
-		expect(() => after.record({ ...hold, id: "judge" }, 700)).toThrow()
+		const resumedSpendRecord = createEvalSpendRecord(ledgerPath, 60)
+		expect(resumedSpendRecord.totalMicrodollars()).toBe(53e6)
+		expect(() => resumedSpendRecord.record({ ...pendingWriterCall, id: "judge" }, 700)).toThrow()
+		resumedSpendRecord.close()
+		// keep the original hold when raising the limit a second time
+		const increasedLimitRecord = createEvalSpendRecord(ledgerPath, 200)
+		expect(increasedLimitRecord.totalMicrodollars()).toBe(53e6)
+		expect(() => increasedLimitRecord.record({ ...pendingWriterCall, id: "judge-at-maximum" }, 14700)).toThrow()
+		increasedLimitRecord.close()
+		// check the same outstanding request at the new maximum
+		const maximumLimitRecord = createEvalSpendRecord(ledgerPath, shipLimitDollars("300"))
+		expect(maximumLimitRecord.totalMicrodollars()).toBe(53e6)
+		expect(() => maximumLimitRecord.record({ ...pendingWriterCall, id: "judge-at-new-maximum" }, 24700)).toThrow()
 		// settle the original attempt without counting it twice
-		after.record({ ...hold, status: "succeeded", costDollars: 1 })
-		expect(after.totalMicrodollars()).toBe(1e6)
-		after.close()
+		maximumLimitRecord.record({ ...pendingWriterCall, status: "succeeded", costDollars: 1 })
+		expect(maximumLimitRecord.totalMicrodollars()).toBe(1e6)
+		maximumLimitRecord.close()
 	} finally {
-		rmSync(dir, { recursive: true, force: true })
+		rmSync(ledgerDirectory, { recursive: true, force: true })
 	}
 })
 

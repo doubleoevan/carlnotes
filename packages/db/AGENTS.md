@@ -539,6 +539,9 @@ can join no group and returns only the rows that share a key with another row, a
 two. The grouping reads only the columns that group a row, and a page then reads its own rows whole. `topicMemories.ts`
 applies access filtering before grouping, and `loadRankedTopicMemories` in
 `rankedTopicMemories.ts` selects a bounded set of ranked claims for prompts.
+`topicMemorySelection.ts` binds Topic chat to a live grant and Scan review to the billed Scan and current owner.
+It checks both observations and each linked Finding against activation before grouping. It returns eligible rating
+flags, up to five public citations and one similarity score per input embedding. The pipeline supplies the public Finding predicate.
 The Topic's owner may rate every active topic memory, and so may a leader of the team that owns the Topic while the
 owner is an active member of it. A team that only holds a share of the Topic never rates. `canRateTopicMemories` in
 `findingPermissions.ts` is that rule, behind the `topicMemory:rate` capability, and `topicMemoryRaterCanRate` in

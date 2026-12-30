@@ -41,9 +41,19 @@ import { buildUpdatesRecapPrompt } from "@carlnotes/pipeline/updatesRecap"
 
 // write each extracted prompt with sample inputs and report whether the registry served them
 export async function writeSamplePrompts(): Promise<[string, boolean][]> {
+	// exercise the optional Topic chat search fragment with empty background
+	if (!(await loadPromptFragment("chat-search-topic-memories", { topicMemories: "" }))) {
+		throw new Error("Empty Topic Memory search prompt")
+	}
 	// the single-purpose prompts
-	const scoreResult = await buildScorePrompt("sample content", "sample topic context", true)
-	const topicMemoryResult = await buildTopicMemoryDraftPrompt({
+	const topicMemoryBackground = await loadPromptFragment("scan-review-topic-memories", { topicMemories: "" })
+	const resourceScorePrompt = await buildScorePrompt(
+		"sample content",
+		"sample topic context",
+		true,
+		topicMemoryBackground,
+	)
+	const topicMemoryDraftPrompt = await buildTopicMemoryDraftPrompt({
 		findings: [
 			{ title: "Sample finding", snippet: "Sample evidence", description: "", relevanceScore: 0.9, rating: null },
 		],
@@ -67,19 +77,19 @@ export async function writeSamplePrompts(): Promise<[string, boolean][]> {
 			},
 		},
 	])
-	const searchResult = await buildSearchPrompt("sample topic context", "sample topic")
-	const searchSelection = await buildTopicMemorySearchPrompt(
+	const searchQueryPrompt = await buildSearchPrompt("sample topic context", "sample topic")
+	const topicMemorySearchPrompt = await buildTopicMemorySearchPrompt(
 		"Coffee",
 		["cafe opening"],
 		[{ claim: "The cafe opened.", rating: "up", note: "Follow this cafe." }],
 	)
-	const contextResult = await buildContextPrompt("sample document text")
+	const attachmentContextPrompt = await buildContextPrompt("sample document text")
 	const personalSourcesContextResult = await buildPersonalSourcesContextPrompt({
 		topic: "Coffee",
 		entries: "Synthetic personal sources text",
 		hasIncompleteCoverage: false,
 	})
-	const agreementResult = await buildAgreementPrompt("sounds good", "frequency: daily")
+	const agreementPrompt = await buildAgreementPrompt("sounds good", "frequency: daily")
 	const suggestedReplyResult = await buildSuggestedReplyPrompt({
 		chatTurns: [{ question: "I want to follow espresso machines", answer: "How often should I look?" }],
 	})
@@ -88,7 +98,7 @@ export async function writeSamplePrompts(): Promise<[string, boolean][]> {
 		subjectTitles: ["Sample"],
 	})
 	// Exercise the same fenced chart facts as the nightly writer.
-	const summary = {
+	const sampleDashboardSummary = {
 		dashboardKind: "topicDashboard",
 		topicCount: 1,
 		findingCount: 2,
@@ -96,8 +106,8 @@ export async function writeSamplePrompts(): Promise<[string, boolean][]> {
 		viewerCount: 3,
 	} as const
 	const dashboardAiSummaryResult = await buildDashboardAiSummaryPrompt({
-		summary,
-		charts: [toDashboardAiSummaryLines({ summary, series: null })],
+		summary: sampleDashboardSummary,
+		charts: [toDashboardAiSummaryLines({ summary: sampleDashboardSummary, series: null })],
 	})
 	const topicPostSummaryResult = await buildTopicPostSummaryPrompt({
 		title: "Sample post",
@@ -134,20 +144,20 @@ export async function writeSamplePrompts(): Promise<[string, boolean][]> {
 	})
 
 	// the report prompt renders over a minimal sample scan
-	const sampleFinding = {
+	const sampleTopicFinding = {
 		title: "Sample",
 		url: "https://a.test",
 		relevanceScore: 0.9,
 		relevanceExplanation: "note",
 		isNew: true,
 	}
-	const reportResult = await buildScanReportPrompt({
+	const scanReportPrompt = await buildScanReportPrompt({
 		topicName: "sample topic",
 		topicContext: "sample topic context",
 		date: "January 1, 2026",
 		// a single kept finding with zeroed drop totals
 		reviewOutcome: {
-			keptFindings: [sampleFinding],
+			keptFindings: [sampleTopicFinding],
 			filteredCounts: {
 				"duplicate content": 0,
 				"near-duplicate": 0,
@@ -181,21 +191,25 @@ export async function writeSamplePrompts(): Promise<[string, boolean][]> {
 		relevanceExplanation: "note",
 		content: "sample content",
 	}
-	const scriptInput = {
+	const podcastEpisodeScriptInput = {
 		topicName: "sample topic",
 		topicPrompt: "sample topic prompt",
 		podcastEpisodeFindings: [samplePodcastEpisodeFinding],
 		maxMinutes: FULL_PODCAST_EPISODE_MINUTES,
 	}
 	const docsBlock = "Sample public guide excerpt."
-	const outlineResult = await buildOutlinePrompt({ ...scriptInput, docsBlock })
+	const podcastEpisodeOutlinePrompt = await buildOutlinePrompt({ ...podcastEpisodeScriptInput, docsBlock })
 	const sampleOutline = {
 		docsBlock,
 		title: "Sample episode",
 		description: "A sample.",
 		segments: [{ theme: "sample", chapters: [{ findingId: "finding-1", minutes: 2 }] }],
 	}
-	const segmentResult = await buildSegmentPrompt({ ...scriptInput, outline: sampleOutline, segmentIndex: 0 })
+	const podcastEpisodeSegmentPrompt = await buildSegmentPrompt({
+		...podcastEpisodeScriptInput,
+		outline: sampleOutline,
+		segmentIndex: 0,
+	})
 
 	// an Inspection's finding pass, architecture read, and recheck, over one sample file and one sample finding
 	const inspectionFindingsResult = await buildInspectionFindingsPrompt(["apps/api"])
@@ -354,23 +368,23 @@ export async function writeSamplePrompts(): Promise<[string, boolean][]> {
 
 	// report whether the registry actually served this run's prompts, or the worker ran on the bundled Markdown alone
 	const servedFromRegistry = [
-		scoreResult,
-		topicMemoryResult,
+		resourceScorePrompt,
+		topicMemoryDraftPrompt,
 		topicMemoryCheckResult,
 		topicMemorySplitResult,
 		topicMemoryReplacementResult,
-		searchResult,
-		searchSelection,
-		contextResult,
-		agreementResult,
+		searchQueryPrompt,
+		topicMemorySearchPrompt,
+		attachmentContextPrompt,
+		agreementPrompt,
 		suggestedReplyResult,
 		updatesRecapResult,
 		dashboardAiSummaryResult,
 		topicPostSummaryResult,
 		topicPostDiscussionResult,
-		reportResult,
-		outlineResult,
-		segmentResult,
+		scanReportPrompt,
+		podcastEpisodeOutlinePrompt,
+		podcastEpisodeSegmentPrompt,
 		inspectionFindingsResult,
 		architectureReadResult,
 		findingRecheckResult,
@@ -384,21 +398,21 @@ export async function writeSamplePrompts(): Promise<[string, boolean][]> {
 		securityInspectionFieldNotesResult,
 		securityInspectionFindingTitlesResult,
 		inspectionSubjectContinuationResult,
-	].some((result) => result.registryPrompt && !result.registryPrompt.isFallback)
+	].some((samplePrompt) => samplePrompt.registryPrompt && !samplePrompt.registryPrompt.isFallback)
 	console.log(`registry serving  : ${servedFromRegistry ? "prompts served from Langfuse" : "bundled markdown only"}`)
 
 	// each prompt renders to a non-empty string
-	const builtPrompts: [string, string][] = [
-		["score prompt", scoreResult.prompt],
-		["topic memory draft prompt", topicMemoryResult.prompt],
+	const samplePromptTexts: [string, string][] = [
+		["score prompt", resourceScorePrompt.prompt],
+		["topic memory draft prompt", topicMemoryDraftPrompt.prompt],
 		["topic memory claim check prompt", topicMemoryCheckResult.prompt],
 		["topic memory split prompt", topicMemorySplitResult.prompt],
 		["topic memory replacement prompt", topicMemoryReplacementResult.prompt],
-		["search prompt", searchResult.prompt],
-		["topic memory search selection", searchSelection.prompt],
-		["attachment context prompt", contextResult.prompt],
+		["search prompt", searchQueryPrompt.prompt],
+		["topic memory search selection", topicMemorySearchPrompt.prompt],
+		["attachment context prompt", attachmentContextPrompt.prompt],
 		["Personal sources context prompt", personalSourcesContextResult.prompt],
-		["agreement check prompt", agreementResult.prompt],
+		["agreement check prompt", agreementPrompt.prompt],
 		["suggested reply prompt", suggestedReplyResult.prompt],
 		["updates recap prompt", updatesRecapResult.prompt],
 		["dashboard AI summary prompt", dashboardAiSummaryResult.prompt],
@@ -406,9 +420,9 @@ export async function writeSamplePrompts(): Promise<[string, boolean][]> {
 		["topic post discussion prompt", topicPostDiscussionResult.prompt],
 		["link topic post summary prompt", linkTopicPostSummaryResult.prompt],
 		["link topic post discussion prompt", linkTopicPostDiscussionResult.prompt],
-		["scan report prompt", reportResult.prompt],
-		["episode outline prompt", outlineResult.prompt],
-		["episode segment prompt", segmentResult.prompt],
+		["scan report prompt", scanReportPrompt.prompt],
+		["episode outline prompt", podcastEpisodeOutlinePrompt.prompt],
+		["episode segment prompt", podcastEpisodeSegmentPrompt.prompt],
 		["inspection findings prompt", inspectionFindingsResult.prompt],
 		["inspection architecture read prompt", architectureReadResult.prompt],
 		["inspection finding recheck prompt", findingRecheckResult.prompt],
@@ -423,11 +437,11 @@ export async function writeSamplePrompts(): Promise<[string, boolean][]> {
 		["Security inspection finding titles prompt", securityInspectionFindingTitlesResult.prompt],
 		["inspection subject continuation prompt", inspectionSubjectContinuationResult.prompt],
 	]
-	const builtPromptChecks = builtPrompts.flatMap(([label, prompt]): [string, boolean][] => [
-		[`${label} renders`, prompt.length > 0],
-		[`${label} fences its untrusted inputs`, toUntrustedFences(prompt).length > 0],
+	const builtPromptChecks = samplePromptTexts.flatMap(([samplePromptLabel, samplePromptText]): [string, boolean][] => [
+		[`${samplePromptLabel} renders`, samplePromptText.length > 0],
+		[`${samplePromptLabel} fences its untrusted inputs`, toUntrustedFences(samplePromptText).length > 0],
 		// the fence closes above the final line, so a prompt ending on a closing tag ends on a value
-		[`${label} restates the task last`, !prompt.trimEnd().endsWith(">")],
+		[`${samplePromptLabel} restates the task last`, !samplePromptText.trimEnd().endsWith(">")],
 	])
 
 	// the film image prompt is a scene with the film house style after it, which takes no untrusted input
@@ -439,15 +453,15 @@ export async function writeSamplePrompts(): Promise<[string, boolean][]> {
 		[
 			"the Performance finder and recheck share the control checks",
 			performanceControlsBlock.length > 0 &&
-				[inspectionFindingsResult, findingRecheckResult].every(({ prompt }) =>
-					prompt.includes(performanceControlsBlock),
+				[inspectionFindingsResult, findingRecheckResult].every(({ prompt: inspectionPromptText }) =>
+					inspectionPromptText.includes(performanceControlsBlock),
 				),
 		],
 		[
 			"the Performance finder and recheck share the severity rule",
 			performanceSeverityBlock.length > 0 &&
-				[inspectionFindingsResult, findingRecheckResult].every(({ prompt }) =>
-					prompt.includes(performanceSeverityBlock),
+				[inspectionFindingsResult, findingRecheckResult].every(({ prompt: inspectionPromptText }) =>
+					inspectionPromptText.includes(performanceSeverityBlock),
 				),
 		],
 		[
@@ -462,7 +476,7 @@ export async function writeSamplePrompts(): Promise<[string, boolean][]> {
 		],
 		[
 			"episode guide excerpts render",
-			outlineResult.prompt.includes(docsBlock) && segmentResult.prompt.includes(docsBlock),
+			podcastEpisodeOutlinePrompt.prompt.includes(docsBlock) && podcastEpisodeSegmentPrompt.prompt.includes(docsBlock),
 		],
 		[
 			"Security inspection prompts splice the Security conduct rule",
@@ -471,7 +485,7 @@ export async function writeSamplePrompts(): Promise<[string, boolean][]> {
 					securityInspectionFindingsResult,
 					securityInspectionFieldNotesResult,
 					securityInspectionFindingTitlesResult,
-				].every(({ prompt: promptText }) => promptText.includes(securityConductBlock)),
+				].every(({ prompt: securityPromptText }) => securityPromptText.includes(securityConductBlock)),
 		],
 		["film image prompt renders", topicVideoImagePrompt.trim().length > sampleScene.length],
 		[

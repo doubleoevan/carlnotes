@@ -189,7 +189,7 @@ it; it imports `@carlnotes/models`, `@carlnotes/emails`, `@carlnotes/db`, `@carl
   web search and Suggested Replies, and send answers and kept attachment summaries through the owner's model.
   The tests use `chatModelTestFixtures.ts` for
   the fake models their tests stream from, and `chatContextTestFixtures.ts` and `podcastEpisodeChapterTestFixtures.ts`
-  for the chat context and the chapter their tests read) and their retrieval (`retrieve.ts`, whose topic ranking
+  for the chat context and the chapter their tests read) and their retrieval (`retrieve.ts` for the Topic context and `retrieveFindings.ts`, whose ranking
   collects the topics' findings in a materialized common table expression and ranks that set, `retrieveDocs.ts` for the
   docs sections a question about the app reads and `embedRetrievalQuery`, which embeds a question or a search query with
   the query instruction, `retrieveInspection.ts` for the report and relevant issues on a readable inspection Topic,
@@ -590,13 +590,26 @@ through eviction of unprotected rows. Saved topic memories and corrections stay 
 target. Queued repairs are outside the ready set. Exact matches require the same value. The write rechecks an approved
 replacement under the Topic lock before moving its predecessor to history. `packages/db/topicMemoryGroups.ts` owns the
 reversible grouping used by the Journal, MCP view, and label export. `topicMemoryPrompt.ts` builds the shared untrusted
-prompt slice from one ranked claim per group. Its `loadBackgroundTopicMemories` is the read behind the review's, the
-podcast script's, and the Topic Post Discussion script's slice and behind the podcast episode plan: a failed read is
+prompt slice from one ranked claim per group. Its `loadBackgroundTopicMemories` supplies podcast scripts, Topic Post
+Discussions and podcast episode plans. A failed read is
 reported and returns no topic memory, so the Journal never fails a Scan, a script, or a plan. That slice gives each
 claim's event date precision and last-seen Scan date. Each claim and each note is one line, and a claim too long for the
 slice is left out while the shorter ones after it stay in. Run `bun run smoke:topic-memories` against disposable
 Postgres with pgvector to exercise the write transaction and MCP membership gate. `evals/topic-memories/` replays dev
 Findings through the same production proposal and write paths.
+
+Topic chat and Scan review use `selectTopicMemories.ts` for direct evidence and relevance. The minimum similarities are
+0.55 for questions and 0.65 for Resources. Exact terms and public text work without a vector.
+`chat/searchTopicMemories.ts` owns the live grant, automatic page, cursor, tool and usage for one Chat Turn.
+`chat/topicMemoryContext.ts` counts complete UTF-8 lines including citations and fences.
+`chat/topicMemoryAccess.ts` rechecks each delivered claim and current Finding and stops a turn on denial.
+`chat/topicMemoryHistory.ts` quotes checked records and qualifies partial coverage.
+`chat/topicMemoryDates.ts` limits automatic and requested evidence to the reader’s calendar range.
+`chat/topicMemoryAnswers.ts` checks complete ordinary sentences before delivery and keeps advice beside checked history.
+`chat/chatReplyParts.ts` streams checked ordinary sentences even on a partial page. It holds historical answers, prices and text after tool calls for final validation. It matches streamed text to the saved answer.
+`chat/chatTurnCost.ts` reserves prior output on later steps and agreement only for a possible edit preview.
+`review/resourceTopicMemories.ts` batches up to 64 Resource vectors and returns one prompt per Resource ID.
+The first Resource with text starts the shared read. A batch with no usable page skips it. A sparse page can match on the first 500 characters of fetched public text using the same read. Both scoring tiers use the same prompt. The reader's feedback affects priority and qualification. Private notes never enter it.
 
 A version 4 Finding chapter saves the approved image hashes, reviewed animation file hashes, camera moves and exclusive
 frame endpoints in its private scene plan. `videoSceneStorage.ts` serializes writes under the episode’s film row

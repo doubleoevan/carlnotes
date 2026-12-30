@@ -35,7 +35,7 @@ import {
 import { loadTopicDraft } from "../topic/topicDrafts"
 import { resolveChatAttachments } from "./chatAttachmentParts"
 import type { ChatPage } from "./chatPages"
-import { answerChatProposal } from "./chatProposals"
+import { answerChatProposal, toStandingChatProposal } from "./chatProposals"
 import { type ChatTurnAuthorization, rejectChatTurn } from "./chatTurnAuthorization"
 import { type LoadedChatReply, streamChatTurn } from "./chatTurnStream"
 import { saveLinkPreviews } from "./linkPreviews"
@@ -65,121 +65,171 @@ export type AnswerChatTurnOptions = {
  * Customer turns reserve each model dispatch against the inspection owner's allowance.
  */
 export async function answerChatTurn(
-	context: Context,
-	{ page, authorization, chatTurnPayload }: AnswerChatTurnOptions,
+	requestContext: Context,
+	{ page: chatPage, authorization: chatAuthorization, chatTurnPayload }: AnswerChatTurnOptions,
 ): Promise<Response> {
 	// load what the question was asked from, if it names a podcast episode chapter or a Topic Post. one that is not on
 	// this topic rejects the chat turn before any model call
-	const { question, history, attachments, isSpoken } = chatTurnPayload
-	const chatTurnSubject = await loadChatTurnSubject({ page, chatTurnPayload, userId: authorization.userId })
+	const {
+		question: chatQuestion,
+		history: chatHistory,
+		attachments: chatAttachments,
+		isSpoken: isSpokenChatTurn,
+	} = chatTurnPayload
+	const chatTurnSubject = await loadChatTurnSubject({
+		page: chatPage,
+		chatTurnPayload,
+		userId: chatAuthorization.userId,
+	})
 	if (!chatTurnSubject) {
-		return context.json({ error: "not found" }, 404)
+		return requestContext.json({ error: "not found" }, 404)
 	}
 	const { podcastEpisodeChapter, topicPost } = chatTurnSubject
 
 	// read each attached file into its text, and reject the chat turn with why if a file cannot be read
-	const resolvedChatAttachments = await resolveChatAttachments(attachments, authorization.userId)
+	const resolvedChatAttachments = await resolveChatAttachments(chatAttachments, chatAuthorization.userId)
 	if (typeof resolvedChatAttachments === "string") {
-		return toAttachmentRejectionResponse(context, resolvedChatAttachments)
+		return toAttachmentRejectionResponse(requestContext, resolvedChatAttachments)
 	}
 
 	// load the topic draft that the new-topic chat's tools read and write
-	const { userId } = authorization
-	const topicDraft = page.newTopic
+	const { userId } = chatAuthorization
+	const topicDraft = chatPage.newTopic
 		? await loadNewTopicChatDraft({
 				userId,
 				browserTopicDraft: chatTurnPayload.topicDraft,
-				leaderTeams: authorization.leaderTeams,
+				leaderTeams: chatAuthorization.leaderTeams,
 			})
 		: undefined
 
 	// reserve platform turns against the poster's budget. customer calls reserve per attempt at dispatch
-	const messageChars = toChatTurnMessageChars({
-		question,
-		history,
+	const chatMessageChars = toChatTurnMessageChars({
+		question: chatQuestion,
+		history: chatHistory,
 		chatAttachments: resolvedChatAttachments.chatAttachments,
 	})
 	const customerChat = await loadCustomerChat(
-		page.topicId && authorization.inspectionOwnerId && authorization.inspectionKind
-			? { id: page.topicId, ownerId: authorization.inspectionOwnerId, inspectionKind: authorization.inspectionKind }
+		chatPage.topicId && chatAuthorization.inspectionOwnerId && chatAuthorization.inspectionKind
+			? {
+					id: chatPage.topicId,
+					ownerId: chatAuthorization.inspectionOwnerId,
+					inspectionKind: chatAuthorization.inspectionKind,
+				}
 			: null,
 	)
-	const securityChatPrices = customerChat ? null : await readSecurityChatPrices(authorization.inspectionKind)
-	const maxDollars = maxChatTurnDollars({
-		messageChars,
+	const securityChatPrices = customerChat ? null : await readSecurityChatPrices(chatAuthorization.inspectionKind)
+	// limit recall to ordinary Topic chat
+	const shouldReadTopicMemories =
+		!!chatPage.topicId &&
+		!chatPage.teamId &&
+		!podcastEpisodeChapter &&
+		!topicPost &&
+		!chatAuthorization.inspectionKind &&
+		!customerChat
+	// price agreement only when an editor can reconstruct the last preview
+	const canCheckAgreement = canAnswerTopicEdit({
+		page: chatPage,
+		canEditTopic: chatAuthorization.canEditTopic,
+		history: chatHistory,
+	})
+	const chatTurnHoldDollars = maxChatTurnDollars({
+		canCheckAgreement,
+		shouldReadTopicMemories,
+		messageChars: chatMessageChars,
 		isPodcastReply: podcastEpisodeChapter !== undefined,
 		securityChatPrices,
 	})
-	const reservation = customerChat ? null : await reserveUserSpend({ userId, kind: "chatTurn", maxDollars })
-	if (reservation === "rejected") {
-		return rejectChatTurn(context, { authorization: { status: "budget", userId }, page })
+	const chatTurnReservation = customerChat
+		? null
+		: await reserveUserSpend({ userId, kind: "chatTurn", maxDollars: chatTurnHoldDollars })
+	if (chatTurnReservation === "rejected") {
+		return rejectChatTurn(requestContext, { authorization: { status: "budget", userId }, page: chatPage })
 	}
 
+	// end metered work a minute before its sixteen-minute reservation expires
+	const { chatTurnController, chatTurnSignal } = toChatTurnDeadline(
+		shouldReadTopicMemories,
+		requestContext.req.raw.signal,
+	)
+
 	// release the reservation if the key cannot be loaded. once the response streams, the stream releases it
-	const releaseOnFailure = toReleaseOnFailure(reservation)
+	const releaseOnFailure = toReleaseOnFailure(chatTurnReservation)
 
 	// only a platform turn provisions a user key
 	const litellmApiKey = customerChat ? "" : await loadOrProvisionUserLiteLLMKey(userId).catch(releaseOnFailure)
 
 	// what the tools and the server record, and the request's analytics properties
-	const toolCalls = toEmptyChatTurnToolCalls()
-	const analyticsProperties = toAnalyticsProperties(context)
+	const chatToolCalls = toEmptyChatTurnToolCalls()
+	const analyticsProperties = toAnalyticsProperties(requestContext)
 
 	// whether the user is an editor on this page's topic, which both the proposals and the preview tools follow
-	const isTopicEditor = page.topicId !== undefined && authorization.canEditTopic
+	const isTopicEditor = chatPage.topicId !== undefined && chatAuthorization.canEditTopic
 
 	// take the proposal this message answers and apply it if the message agrees, then start the reply from the page's own
 	// material. both run once the response's headers are sent, so a slow retrieval shows as a slow first word.
 	// only the new-topic chat and a topic the user may edit hold proposals, and a question asked from the podcast player
 	// or from a Topic Post's page answers none
-	const isToolTurn = !customerChat && !podcastEpisodeChapter && !topicPost
-	const isProposalPage = isToolTurn && (page.newTopic || isTopicEditor)
+	const isChatToolTurn = !customerChat && !podcastEpisodeChapter && !topicPost
+	const isProposalPage = isChatToolTurn && (chatPage.newTopic || isTopicEditor)
+	const chatSetupUsage = { agreementTokens: 0, embeddingTokens: 0 }
 	const loadChatReply = async (): Promise<LoadedChatReply | null> => {
 		const chatProposalResult = isProposalPage
 			? await answerChatProposal({
 					userId,
-					page,
-					question,
-					history,
+					page: chatPage,
+					question: chatQuestion,
+					history: chatHistory,
 					topicDraft,
-					toolCalls,
+					toolCalls: chatToolCalls,
 					analyticsProperties,
 					litellmApiKey,
 					deviceTimeZone: chatTurnPayload.scheduledTimeZone,
+					chatTurnSignal,
+					onAgreementUsage: (agreementTokens) => {
+						chatSetupUsage.agreementTokens = agreementTokens
+					},
 				})
 			: undefined
 
+		// record setup usage even when no model stream follows
+		chatSetupUsage.agreementTokens = chatProposalResult?.agreementTokens ?? chatSetupUsage.agreementTokens
+		chatTurnSignal?.throwIfAborted()
 		// stream the reply from one topic, the team's held topics, or the topic draft. a podcast player question takes no
 		// tools and ranks findings against its chapter title and its words, and a question asked from a Topic Post's page
 		// takes no topic tool
 		const chatReply = await streamChatReply({
+			chatTurnSignal,
+			onQuestionEmbeddingUsage: (questionEmbeddingTokens) => {
+				chatSetupUsage.embeddingTokens += questionEmbeddingTokens
+			},
+			shouldReadTopicMemories,
 			customerChat,
-			...(!isToolTurn
+			...(!isChatToolTurn
 				? {}
 				: toChatTurnTools({
 						userId,
-						page,
+						page: chatPage,
 						isTopicEditor,
-						toolCalls,
+						toolCalls: chatToolCalls,
 						analyticsProperties,
 						topicDraft,
-						leaderTeams: authorization.leaderTeams,
+						leaderTeams: chatAuthorization.leaderTeams,
 					})),
 			podcastEpisodeChapter,
 			topicPost,
-			retrievalQuestion: podcastEpisodeChapter ? `${podcastEpisodeChapter.chapterTitle}\n${question}` : undefined,
-			topicId: page.topicId,
-			teamId: page.teamId,
-			newTopic: page.newTopic,
+			retrievalQuestion: podcastEpisodeChapter ? `${podcastEpisodeChapter.chapterTitle}\n${chatQuestion}` : undefined,
+			topicId: chatPage.topicId,
+			teamId: chatPage.teamId,
+			newTopic: chatPage.newTopic,
 			topicDraft,
-			topicsRemaining: toPromptTopicsRemaining(authorization.topicsRemaining),
-			leaderTeams: authorization.leaderTeams,
-			question,
-			history,
+			topicsRemaining: toPromptTopicsRemaining(chatAuthorization.topicsRemaining),
+			leaderTeams: chatAuthorization.leaderTeams,
+			question: chatQuestion,
+			history: chatHistory,
 			chatAttachments: resolvedChatAttachments.chatAttachments,
 			userId,
-			isTopicOwner: authorization.isTopicOwner,
-			isSpoken,
+			isTopicOwner: chatAuthorization.isTopicOwner,
+			isSpoken: isSpokenChatTurn,
 			litellmApiKey,
 			serverToolCalls: chatProposalResult?.serverToolCalls,
 			proposalOutcome: chatProposalResult?.proposalOutcome,
@@ -189,39 +239,80 @@ export async function answerChatTurn(
 		}
 
 		// fetch the question's first link preview card in the background, never delaying the reply
-		if (authorization.isPersisted) {
-			void saveLinkPreviews(question).catch((error) => console.error("chat link preview failed", error))
+		if (chatAuthorization.isPersisted) {
+			void saveLinkPreviews(chatQuestion).catch((chatPreviewError) =>
+				console.error("chat link preview failed", chatPreviewError),
+			)
 		}
-		return { chatReply, agreementTokens: chatProposalResult?.agreementTokens ?? 0 }
+		return { chatReply, agreementTokens: chatSetupUsage.agreementTokens }
 	}
 
 	// stream the reply to the user. the stored question names its attachments, and a withheld image is never stored
-	return streamChatTurn(context, {
+	return streamChatTurn(requestContext, {
 		loadedChatReply: loadChatReply(),
+		chatTurnController,
+		chatTurnSignal,
+		setupUsage: shouldReadTopicMemories ? chatSetupUsage : undefined,
 		customerChat,
 		userId,
-		page,
-		question: withAttachmentNote(question, attachments),
+		page: chatPage,
+		question: withAttachmentNote(chatQuestion, chatAttachments),
 		attachments: resolvedChatAttachments.storableAttachments,
-		isPersisted: authorization.isPersisted,
-		isSpoken,
+		isPersisted: chatAuthorization.isPersisted,
+		isSpoken: isSpokenChatTurn,
 		podcastEpisodeChapter,
 		topicPostId: topicPost?.topicPostId,
-		isTopicOwner: authorization.isTopicOwner,
-		toolCalls,
+		isTopicOwner: chatAuthorization.isTopicOwner,
+		toolCalls: chatToolCalls,
 		analyticsProperties,
 		litellmApiKey,
 		topicDraft,
-		reservation,
-		inspectionKind: authorization.inspectionKind,
+		reservation: chatTurnReservation,
+		inspectionKind: chatAuthorization.inspectionKind,
 		// the turns before this one that the suggested reply reads
-		recentChatTurns: history.slice(-2).map((chatTurn) => ({ question: chatTurn.question, answer: chatTurn.answer })),
+		recentChatTurns: chatHistory
+			.slice(-2)
+			.map((chatTurn) => ({ question: chatTurn.question, answer: chatTurn.answer })),
 	})
+}
+
+// bind the platform Topic reservation to disconnects and leave a minute to settle spend
+function toChatTurnDeadline(
+	shouldReadTopicMemories: boolean,
+	chatRequestSignal: AbortSignal,
+): { chatTurnController?: AbortController; chatTurnSignal?: AbortSignal } {
+	if (!shouldReadTopicMemories) {
+		return {}
+	}
+	const chatTurnController = new AbortController()
+	const chatTurnSignal = AbortSignal.any([
+		chatTurnController.signal,
+		chatRequestSignal,
+		AbortSignal.timeout(15 * 60_000),
+	])
+	return { chatTurnController, chatTurnSignal }
 }
 
 // what a topic chat turn was asked from: the podcast episode chapter that was playing, or the Topic Post whose page
 // it was asked from. neither for a question asked from the chat
 type ChatTurnSubject = { podcastEpisodeChapter?: PodcastEpisodeChapterContext; topicPost?: TopicPostChatContext }
+
+// check the same last preview that agreement would read
+function canAnswerTopicEdit({
+	page: chatPage,
+	canEditTopic,
+	history: chatHistory,
+}: {
+	page: ChatPage
+	canEditTopic: boolean
+	history: TopicChatTurnPayload["history"]
+}): boolean {
+	return (
+		!!chatPage.topicId &&
+		canEditTopic &&
+		!!toStandingChatProposal({ page: chatPage, chatToolCalls: chatHistory.at(-1)?.toolCalls ?? [] })
+	)
+}
 
 // the page, the chat turn, and who asks
 type LoadChatTurnSubjectOptions = { page: ChatPage; chatTurnPayload: TopicChatTurnPayload; userId: string }

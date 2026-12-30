@@ -1,5 +1,5 @@
 // score tests: score policy, model requests, a rate-limited scoring call, bounded concurrency, paid review, and the
-// filtered finding that a page loses as its paid work starts
+// filtered Finding a page keeps if the Scan stops before review
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { PERSONAL_SOURCE_SCORE_BONUS } from "@carlnotes/contracts/sourceScoring"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
@@ -10,6 +10,7 @@ import { canScoreResource, charge, newBudget, releaseScanSpend } from "@carlnote
 import { runWithConcurrency } from "@carlnotes/server/concurrency"
 import { quietErrorReports } from "@carlnotes/server/monitoringTestFixtures"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
+import * as resourceFetch from "./fetch"
 import { rankBySimilarity } from "./filter"
 import { findingIdsToFilter } from "./maxTopicFindings"
 import { buildScorePrompt, scoreResource } from "./resourceScoring"
@@ -192,11 +193,67 @@ const tweetResource = {
 const scoringScan = { id: "scan-1" } as typeof scans.$inferSelect
 const topicContext = { name: "t", text: "t", embedding: [], contextHash: "context-hash", scoreText: "topic" }
 
-test("a Resource reserves every sender's scoring cost before another Resource starts", async () => {
-	stubConnectionPool()
+test("worker shutdown during an empty fetch keeps the filtered Finding", async () => {
+	// Stop while the fetch is pending, before the empty response is processed.
+	const reviewQueries = stubConnectionPool()
+	const scanAbortController = new AbortController()
+	spyOn(resourceFetch, "fetchResourceContent").mockImplementation(async () => {
+		scanAbortController.abort()
+		return { content: "", fetchOutcome: "reused", isPageReadAgain: false }
+	})
+	// Defer without removing the exemption or settling the review.
+	const reviewedResourceIds = await fetchAndScoreResources(
+		[tweetResource],
+		scoringScan,
+		"topic",
+		topicContext,
+		emptyReviewOutcome(),
+		newBudget(),
+		new Set(),
+		undefined,
+		scanAbortController.signal,
+	)
+	expect(reviewedResourceIds).toEqual([])
+	expect(reviewQueries.some((reviewQuery) => reviewQuery.text.includes('"filtered_findings"'))).toBeFalse()
+})
 
-	// two senders require more than the ordinary single-Resource allowance
-	const budget = { ...newBudget(), limitDollars: MAX_SCORED_RESOURCE_DOLLARS * 1.5 }
+test("worker shutdown during the shared read preserves the final scoring slot", async () => {
+	// cancel after the fetch but before a scoring call can begin
+	const reviewQueries = stubConnectionPool()
+	const scanBudget = newBudget()
+	scanBudget.maxScoredResources = 1
+	const scanAbortController = new AbortController()
+	const stoppedTopicContext = {
+		...topicContext,
+		loadTopicMemoryPrompts: async () => {
+			scanAbortController.abort()
+			return new Map<string, string>()
+		},
+	}
+	// leave the Resource available for the next attempt
+	const reviewedResourceIds = await fetchAndScoreResources(
+		[tweetResource],
+		scoringScan,
+		"topic",
+		stoppedTopicContext,
+		emptyReviewOutcome(),
+		scanBudget,
+		new Set(),
+		undefined,
+		scanAbortController.signal,
+	)
+	expect(reviewedResourceIds).toEqual([])
+	expect(reviewQueries.some((reviewQuery) => reviewQuery.text.includes('"filtered_findings"'))).toBeFalse()
+	expect(scanBudget.fetchCounts.reusedCount).toBe(0)
+	expect(scanBudget.reservedDollars).toBe(0)
+	expect(scoringCallCount).toBe(0)
+})
+
+test("a Resource reserves every sender's scoring cost before another Resource starts", async () => {
+	const emptyPageQueries = stubConnectionPool()
+
+	// Exceed the single-Resource allowance with two senders.
+	const scanBudget = { ...newBudget(), limitDollars: MAX_SCORED_RESOURCE_DOLLARS * 1.5 }
 	const personalSources = ["alice", "bob"].map((userId) => ({
 		userId,
 		topicId: "topic-1",
@@ -206,34 +263,40 @@ test("a Resource reserves every sender's scoring cost before another Resource st
 		includedEntryCount: 1,
 		hasIncompleteCoverage: false,
 	}))
-	const emptyResources = ["one", "two"].map((id) => ({ ...tweetResource, id, snippet: "" }))
-	const reviewedIds = await fetchAndScoreResources(
+	const emptyResources = ["one", "two"].map((resourceId) => ({ ...tweetResource, id: resourceId, snippet: "" }))
+	const reviewedResourceIds = await fetchAndScoreResources(
 		emptyResources,
 		scoringScan,
 		"topic-1",
 		{ ...topicContext, personalSources },
 		emptyReviewOutcome(),
-		budget,
+		scanBudget,
 		new Set(),
 		"fixture-key",
 	)
-	expect(reviewedIds).toEqual(["one"])
-	expect(budget.fetchCounts.reusedCount).toBe(1)
-	expect(budget.reservedDollars).toBe(0)
+	expect(reviewedResourceIds).toEqual(["one"])
+	// Remove the completed no-text rejection while retaining the unstarted page.
+	expect(
+		emptyPageQueries.filter((emptyPageQuery) => emptyPageQuery.text.includes('"filtered_findings"')),
+	).toMatchObject([{ values: ["topic-1", "one"] }])
+	expect(scanBudget.fetchCounts.reusedCount).toBe(1)
+	expect(scanBudget.reservedDollars).toBe(0)
 	expect(scoringCallCount).toBe(0)
 })
 
-// a page judged again that ends with no Finding must leave no filtered finding, so its row goes first. a page that the
-// Scan has no room for was not judged again, so its row stays
-test("a page loses its filtered finding as its paid work starts, and a deferred page keeps it", async () => {
-	// the scoring model judges the page unsafe, so the page gets no Finding
+// Preserve a deferred page’s exemption and retire the one for a page reviewed again.
+test("a page loses its filtered finding as scoring starts, and a deferred page keeps it", async () => {
+	// Return an unsafe score to reject the page.
 	stubScoringReplies([{ score: 0.9, isUnsafe: true }])
-	const sentQueries = stubConnectionPool()
+	const reviewQueries = stubConnectionPool()
 
-	// the budget has room for the first page alone
-	const pages = ["scored-page", "deferred-page"].map((id) => ({ ...tweetResource, id }))
-	const scoredIds = await fetchAndScoreResources(
-		pages,
+	// Allow the first page alone to reach scoring.
+	const resourcesForScoring = ["scored-page", "deferred-page"].map((resourceId) => ({
+		...tweetResource,
+		id: resourceId,
+	}))
+	const scoredResourceIds = await fetchAndScoreResources(
+		resourcesForScoring,
 		scoringScan,
 		"topic-1",
 		topicContext,
@@ -241,12 +304,14 @@ test("a page loses its filtered finding as its paid work starts, and a deferred 
 		{ ...newBudget(), limitDollars: MAX_SCORED_RESOURCE_DOLLARS / 2 },
 		new Set(),
 	)
-	expect(scoredIds).toEqual(["scored-page"])
+	expect(scoredResourceIds).toEqual(["scored-page"])
 
-	// the scored page's row is deleted before any other query, and no other row is
-	expect(sentQueries[0]?.text).toStartWith('delete from "filtered_findings"')
-	expect(sentQueries[0]?.values).toEqual(["topic-1", "scored-page"])
-	expect(sentQueries.filter(({ text }) => text.includes('"filtered_findings"'))).toHaveLength(1)
+	// Delete only the first page’s previous rejection before scoring.
+	expect(reviewQueries[0]?.text).toStartWith('delete from "filtered_findings"')
+	expect(reviewQueries[0]?.values).toEqual(["topic-1", "scored-page"])
+	expect(
+		reviewQueries.filter(({ text: reviewQueryText }) => reviewQueryText.includes('"filtered_findings"')),
+	).toHaveLength(1)
 })
 
 // scores the tweet through the whole paid path and returns what the review counted and the queries sent

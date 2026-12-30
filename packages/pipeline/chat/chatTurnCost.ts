@@ -3,11 +3,22 @@
 import type { ModelTokenPrices } from "@carlnotes/contracts/inspectionModelCalls"
 import type { ChatAttachment, ChatHistoryTurn } from "@carlnotes/contracts/payloads"
 import { MAX_ATTACHMENT_CONTEXT_CHARS } from "@carlnotes/contracts/topics"
-import { EXA_COST_PER_SEARCH, maxChatCallDollars, toEstimatedTokens } from "@carlnotes/models/budget"
+import {
+	EMBED_COST_PER_MILLION_TOKENS,
+	EXA_COST_PER_SEARCH,
+	maxChatCallDollars,
+	toEstimatedTokens,
+	tokenCost,
+} from "@carlnotes/models/budget"
 import { toModelMessages } from "./chatMessages"
-import { MAX_RESOURCE_CHARS, MAX_RETRIEVED_FINDINGS } from "./chatRetrievalLimits"
+import { MAX_RESOURCE_CHARS, MAX_RETRIEVED_FINDINGS, MAX_WEB_RESULT_BYTES } from "./chatRetrievalLimits"
 import { MAX_TURN_OUTPUT_TOKENS, MAX_TURN_STEPS } from "./index"
 import { MAX_PODCAST_REPLY_OUTPUT_TOKENS } from "./podcastReply"
+import { TOPIC_MEMORY_QUERY_CHARS } from "./searchTopicMemories"
+import { AUTOMATIC_TOPIC_MEMORY_BYTES, CHAT_TOPIC_MEMORY_BYTES, TOPIC_MEMORY_SEARCH_LIMIT } from "./topicMemoryContext"
+
+// allow for the search schema, instructions and tool message formatting on every step
+const CHAT_TOOL_PROMPT_TOKENS = 3000
 
 // the system prompt's largest template with its blocks, the scan summaries, and the docs sections, in characters
 const MAX_CHAT_PROMPT_TEMPLATE_CHARS = 28_000
@@ -24,6 +35,8 @@ const IMAGE_ATTACHMENT_CHARS = 8000
 // asked from the podcast player, and the Security chat alias's prices on a Security Topic
 export type MaxChatTurnDollarsOptions = {
 	messageChars: number
+	shouldReadTopicMemories?: boolean
+	canCheckAgreement?: boolean
 	isPodcastReply?: boolean
 	securityChatPrices?: ModelTokenPrices | null
 }
@@ -36,24 +49,70 @@ export type ToChatTurnMessageCharsOptions = {
 }
 
 /**
- * Returns the largest cost of one chat turn at the chat rates, or on a Security Topic at the Security chat alias's
- * prices. A turn may take every step, and each step reads the largest system prompt with the user's words and writes
- * its full output. A turn with tools may also run a web search a step and the agreement check before its reply. A
- * question from the podcast player is one call with no tools.
+ * Estimates the full turn reservation at the rates for the selected chat model.
  */
 export function maxChatTurnDollars({
-	messageChars,
+	messageChars: chatMessageChars,
+	shouldReadTopicMemories = false,
+	canCheckAgreement = true,
 	isPodcastReply = false,
 	securityChatPrices = null,
 }: MaxChatTurnDollarsOptions): number {
-	// a podcast reply is one short call, and any other turn takes every step and the agreement check
-	const callCount = isPodcastReply ? 1 : MAX_TURN_STEPS + 1
-	const outputTokens = isPodcastReply ? MAX_PODCAST_REPLY_OUTPUT_TOKENS : MAX_TURN_OUTPUT_TOKENS
-	const inputTokens = toEstimatedTokens(MAX_CHAT_SYSTEM_PROMPT_CHARS + messageChars)
+	// keep the existing allowance for modes without Topic Memory search
+	const baseInputTokens = toEstimatedTokens(MAX_CHAT_SYSTEM_PROMPT_CHARS + chatMessageChars)
+	const maxReplyTokens = isPodcastReply ? MAX_PODCAST_REPLY_OUTPUT_TOKENS : MAX_TURN_OUTPUT_TOKENS
+	const baseCallDollars = maxChatCallDollars({
+		inputTokens: baseInputTokens,
+		outputTokens: maxReplyTokens,
+		securityChatPrices,
+	})
+	if (isPodcastReply) {
+		return baseCallDollars
+	}
 
-	// the calls' tokens at their prices, plus a web search a step on a turn with tools
-	const searchDollars = isPodcastReply ? 0 : MAX_TURN_STEPS * EXA_COST_PER_SEARCH
-	return callCount * maxChatCallDollars({ inputTokens, outputTokens, securityChatPrices }) + searchDollars
+	// reserve every possible external dispatch even if they all run in parallel
+	const webSearchDollars = MAX_TURN_STEPS * EXA_COST_PER_SEARCH
+	if (!shouldReadTopicMemories) {
+		return (MAX_TURN_STEPS + 1) * baseCallDollars + webSearchDollars
+	}
+
+	// reserve a separate agreement call only when the previous turn could supply a proposal
+	const agreementDollars = canCheckAgreement ? baseCallDollars : 0
+	const chatReplyDollars = toTopicChatReplyDollars({
+		inputTokens: baseInputTokens,
+		outputTokens: maxReplyTokens,
+		securityChatPrices,
+	})
+	return chatReplyDollars + agreementDollars + webSearchDollars + toChatEmbeddingDollars(chatMessageChars)
+}
+
+// count each prior output once per later step and allow every tool result as early as step two
+function toTopicChatReplyDollars({
+	inputTokens: baseInputTokens,
+	outputTokens: maxReplyTokens,
+	securityChatPrices,
+}: Parameters<typeof maxChatCallDollars>[0]): number {
+	const initialPromptTokens = baseInputTokens + AUTOMATIC_TOPIC_MEMORY_BYTES + CHAT_TOOL_PROMPT_TOKENS
+	const toolResultTokens = CHAT_TOPIC_MEMORY_BYTES - AUTOMATIC_TOPIC_MEMORY_BYTES + MAX_WEB_RESULT_BYTES
+	let chatReplyDollars = 0
+
+	// allow one token per byte of background and search results
+	for (let priorStepCount = 0; priorStepCount < MAX_TURN_STEPS; priorStepCount++) {
+		const priorStepTokens = priorStepCount * maxReplyTokens + (priorStepCount ? toolResultTokens : 0)
+		chatReplyDollars += maxChatCallDollars({
+			inputTokens: initialPromptTokens + priorStepTokens,
+			outputTokens: maxReplyTokens,
+			securityChatPrices,
+		})
+	}
+	return chatReplyDollars
+}
+
+// cover the question and both independent searches, including their embedding instructions
+function toChatEmbeddingDollars(chatMessageChars: number): number {
+	const questionEmbeddingTokens = 4 * chatMessageChars + 200
+	const searchEmbeddingTokens = TOPIC_MEMORY_SEARCH_LIMIT * (4 * TOPIC_MEMORY_QUERY_CHARS + 200)
+	return tokenCost(questionEmbeddingTokens + searchEmbeddingTokens, EMBED_COST_PER_MILLION_TOKENS)
 }
 
 /**

@@ -24,6 +24,7 @@ import chatPodcastEpisodeTemplate from "./chat-podcast-episode.md" with { type: 
 import chatPreviewTopicEditTemplate from "./chat-preview-topic-edit.md" with { type: "text" }
 import chatProposeTopicEditTemplate from "./chat-propose-topic-edit.md" with { type: "text" }
 import chatRoomTurnTemplate from "./chat-room-turn.md" with { type: "text" }
+import chatSearchTopicMemoriesTemplate from "./chat-search-topic-memories.md" with { type: "text" }
 import chatSearchWebTemplate from "./chat-search-web.md" with { type: "text" }
 import chatSpokenTemplate from "./chat-spoken.md" with { type: "text" }
 import chatTeamTemplate from "./chat-team.md" with { type: "text" }
@@ -87,6 +88,7 @@ import readInspectionSubjectTemplate from "./read-inspection-subject.md" with { 
 import readQualitySubjectTemplate from "./read-quality-subject.md" with { type: "text" }
 import readSecuritySubjectTemplate from "./read-security-subject.md" with { type: "text" }
 import reconcileTopicMemoryClaimsTemplate from "./reconcile-topic-memory-claims.md" with { type: "text" }
+import scanReviewTopicMemoriesTemplate from "./scan-review-topic-memories.md" with { type: "text" }
 import scorePersonalSourceResourceTemplate from "./score-personal-source-resource.md" with { type: "text" }
 import searchTopicTemplate from "./search-topic.md" with { type: "text" }
 import selectTopicMemorySearchTemplate from "./select-topic-memory-search.md" with { type: "text" }
@@ -155,6 +157,7 @@ export const FALLBACK_PROMPT_TEMPLATES = {
 	"inspection-performance-severity": inspectionPerformanceSeverityTemplate,
 	"current-day-context": currentDayContextTemplate,
 	"topic-memory-background": topicMemoryBackgroundTemplate,
+	"scan-review-topic-memories": scanReviewTopicMemoriesTemplate,
 	"topic-memory-claim-context": topicMemoryClaimContextTemplate,
 	"topic-memory-claim-rules": topicMemoryClaimRulesTemplate,
 	"topic-memory-claim-dates": topicMemoryClaimDatesTemplate,
@@ -187,6 +190,7 @@ export const FALLBACK_PROMPT_TEMPLATES = {
 	"chat-conduct": chatConductTemplate,
 	"chat-docs-guide": chatDocsGuideTemplate,
 	"chat-open-new-topic": chatOpenNewTopicTemplate,
+	"chat-search-topic-memories": chatSearchTopicMemoriesTemplate,
 	"chat-search-web": chatSearchWebTemplate,
 	"chat-spoken": chatSpokenTemplate,
 	"chat-podcast-episode": chatPodcastEpisodeTemplate,

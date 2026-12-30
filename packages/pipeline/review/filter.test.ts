@@ -169,17 +169,17 @@ test("a changed topic memory changes no context hash", async () => {
 		const topicContext = await loadTopicContext({
 			topicScanContext: { name: "Grinders", context: "Burr grinders under $200." },
 			scoreExamplePages: { likedOrBookmarkedPages: [], ratedDownPages: [] },
-			topicMemoryPrompt,
+			loadTopicMemoryPrompts: async () => new Map([["resource", topicMemoryPrompt]]),
 			budget: newBudget(),
 		})
 		return topicContext.contextHash
 	}
 
 	// the hash covers the Topic's own text, whatever the topic memories say
-	const contextHash = await loadContextHash("")
-	expect(await loadContextHash("The Baratza Encore launched in 2012.")).toBe(contextHash)
-	expect(await loadContextHash("The Encore ESP replaced it in 2023.")).toBe(contextHash)
-	expect(contextHash).toBe(toTopicContextHash("Grinders\n\nBurr grinders under $200."))
+	const topicContextHash = await loadContextHash("")
+	expect(await loadContextHash("The Baratza Encore launched in 2012.")).toBe(topicContextHash)
+	expect(await loadContextHash("The Encore ESP replaced it in 2023.")).toBe(topicContextHash)
+	expect(topicContextHash).toBe(toTopicContextHash("Grinders\n\nBurr grinders under $200."))
 })
 
 // a queued link has already passed Topic matching and needs no global embedding to reach scoring

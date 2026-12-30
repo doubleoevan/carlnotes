@@ -9,6 +9,7 @@ import {
 	toCreateTopicReason,
 	toCreateTopicText,
 	toNewTopicChatTools,
+	toProposeNewTopicTool,
 	toSuggestionsText,
 	toTopicDraftOnDefaultTeam,
 } from "./newTopicChatTools"
@@ -30,6 +31,12 @@ test("the new-topic chat offers draftTopic and no create tool, without the sugge
 		analyticsProperties: TEST_ANALYTICS_PROPERTIES,
 	})
 	expect(Object.keys(newTopicTools)).toEqual(["draftTopic"])
+})
+
+test("propose the settled draft before the final read-back and wait for approval", () => {
+	const proposalDescription = toProposeNewTopicTool().description
+	expect(proposalDescription).toContain("before reading")
+	expect(proposalDescription).toContain("next message agrees")
 })
 
 // a public or invite draft starts on the default team, another led team replaces it, and a private draft has none
@@ -77,10 +84,14 @@ test("draftTopic writes the named fields, leaves the rest, and clears on an empt
 		topicDraft,
 		analyticsProperties: TEST_ANALYTICS_PROPERTIES,
 	})
-	await newTopicTools.draftTopic?.execute?.(
+	// keep the draft receipt separate from a proposal to create the Topic
+	const draftWriteResult = await newTopicTools.draftTopic?.execute?.(
 		{ name: "Hoops", visibility: "public" },
 		{ toolCallId: "call-1", messages: [], context: undefined },
 	)
+	expect(draftWriteResult).toStartWith("The draft now reads:")
+	expect(draftWriteResult).toContain("Creation approval is unavailable until proposeNewTopic returns.")
+	// verify the write preserves every unmentioned choice
 	expect(topicDraft).toEqual({
 		...EMPTY_TOPIC_DRAFT,
 		name: "Hoops",

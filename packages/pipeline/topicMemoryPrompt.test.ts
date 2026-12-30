@@ -138,19 +138,37 @@ test("the prompt keeps the ranked rows that fit within both bounds", () => {
 	expect(toTopicMemoryPromptText(long)).not.toContain("item 1.")
 })
 
+test("an oversized prefix leaves room for twenty complete shorter observations", () => {
+	// rank twenty oversized claims ahead of the first usable observation
+	const longClaims = Array.from({ length: 20 }, () => ({ text: "word ".repeat(500), correction: null, lastSeenAt }))
+	const shortClaims = Array.from({ length: 21 }, (_unusedClaim, claimIndex) => ({
+		text: `Fact number ${claimIndex}.`,
+		correction: null,
+		lastSeenAt,
+	}))
+	const topicMemoryBackground = toTopicMemoryPromptText([...longClaims, ...shortClaims])
+	// enforce both limits on included claims
+	expect(topicMemoryBackground).toContain("Fact number 19.")
+	expect(topicMemoryBackground).not.toContain("Fact number 20.")
+	expect(topicMemoryBackground).not.toContain("word word")
+})
+
 test("topic memories do not invalidate the context hash or overwrite scoreText", async () => {
-	const options = {
+	const topicContextOptions = {
 		topicScanContext: { name: "Coffee", context: "Brew temperatures" },
 		scoreExamplePages: { likedOrBookmarkedPages: [], ratedDownPages: [] },
 		budget: newBudget(),
 		shouldEmbed: false,
 	}
-	const original = await loadTopicContext(options)
+	const originalTopicContext = await loadTopicContext(topicContextOptions)
 	const topicMemoryPrompt = toTopicMemoryPromptText([{ text: "Heat matters", correction: null, lastSeenAt }])
-	const revised = await loadTopicContext({ ...options, topicMemoryPrompt })
-	expect(revised.contextHash).toBe(original.contextHash)
-	expect(revised.scoreText).toBe(original.scoreText)
-	expect(revised.topicMemoryPrompt).toBe(topicMemoryPrompt)
+	const revisedTopicContext = await loadTopicContext({
+		...topicContextOptions,
+		loadTopicMemoryPrompts: async () => new Map([["r", topicMemoryPrompt]]),
+	})
+	expect(revisedTopicContext.contextHash).toBe(originalTopicContext.contextHash)
+	expect(revisedTopicContext.scoreText).toBe(originalTopicContext.scoreText)
+	expect((await revisedTopicContext.loadTopicMemoryPrompts?.())?.get("r")).toBe(topicMemoryPrompt)
 })
 
 test("a failed read of topic memories leaves a prompt with no memory block and is reported", async () => {

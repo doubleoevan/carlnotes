@@ -36,43 +36,70 @@ test("a chat room turn's standing preview is stored encrypted for the member it 
 })
 
 // the member it was shown to says yes, and the preview is applied under that member's rights
-test("the member a chat room preview was shown to agrees, and the edit is applied for them", async () => {
-	// the member's stored preview, taken back by the delete
-	const sentQueries = stubConnectionPool(() => [[encryptChatJson({ frequency: "daily" })]])
-	spyOn(saveTopicGate, "toTopicEditRejection").mockResolvedValue(null)
-	const checkAgreementSpy = spyOn(agreement, "checkAgreement").mockResolvedValue({ decision: "agree", totalTokens: 9 })
-	const updateTopicFieldsSpy = spyOn(topicTools, "updateTopicFields").mockResolvedValue({
-		status: "saved",
-		topicName: "Agents",
-		defaultTeamName: null,
-	})
-	const toolCalls = toEmptyChatTurnToolCalls()
-	const chatProposalResult = await answerChatRoomProposal({
-		userId: "maya",
-		topicId: "topic-1",
-		teamId: "team-1",
-		question: "@carl yes, do it",
-		toolCalls,
-	})
-
-	// the delete names this member's row in this team's chat room alone, and the check reads this member's words without
-	// the mention
-	expect(sentQueries[0]?.text).toStartWith('delete from "chat_proposals"')
-	expect(sentQueries[0]?.values).toEqual(["maya", "topic-1", "team-1"])
-	expect(checkAgreementSpy.mock.calls[0]?.[0].userWords).toBe("yes, do it")
-	expect(updateTopicFieldsSpy).toHaveBeenCalledWith(
-		expect.objectContaining({
+test.each(["yes, do it", "Can you apply the daily schedule?", "Please save the daily schedule for us now."])(
+	"apply the agreed room preview for its member: %s",
+	async (roomProposalReply) => {
+		// the member's stored preview, taken back by the delete
+		const roomProposalQueries = stubConnectionPool(() => [[encryptChatJson({ frequency: "daily" })]])
+		spyOn(saveTopicGate, "toTopicEditRejection").mockResolvedValue(null)
+		const checkAgreementSpy = spyOn(agreement, "checkAgreement").mockResolvedValue({
+			decision: "agree",
+			totalTokens: 9,
+		})
+		const updateTopicFieldsSpy = spyOn(topicTools, "updateTopicFields").mockResolvedValue({
+			status: "saved",
+			topicName: "Agents",
+			defaultTeamName: null,
+		})
+		const roomToolCalls = toEmptyChatTurnToolCalls()
+		const chatProposalResult = await answerChatRoomProposal({
 			userId: "maya",
 			topicId: "topic-1",
-			topicFields: { frequency: "daily" },
-			promptVersionOrigin: "chat",
-		}),
-	)
-	expect(chatProposalResult.agreementTokens).toBe(9)
-	expect(chatProposalResult.serverToolCalls.map((serverToolCall) => serverToolCall.toolName)).toEqual([
-		"updateTopicFields",
-	])
-})
+			teamId: "team-1",
+			question: `@carl ${roomProposalReply}`,
+			toolCalls: roomToolCalls,
+		})
+
+		// the delete names this member's row in this team's chat room alone, and the check reads this member's words without
+		// the mention
+		expect(roomProposalQueries[0]?.text).toStartWith('delete from "chat_proposals"')
+		expect(roomProposalQueries[0]?.values).toEqual(["maya", "topic-1", "team-1"])
+		expect(checkAgreementSpy.mock.calls[0]?.[0].userWords).toBe(roomProposalReply)
+		expect(updateTopicFieldsSpy).toHaveBeenCalledWith(
+			expect.objectContaining({
+				userId: "maya",
+				topicId: "topic-1",
+				topicFields: { frequency: "daily" },
+				promptVersionOrigin: "chat",
+			}),
+		)
+		expect(chatProposalResult.agreementTokens).toBe(9)
+		expect(chatProposalResult.serverToolCalls.map((serverToolCall) => serverToolCall.toolName)).toEqual([
+			"updateTopicFields",
+		])
+	},
+)
+
+test.each(["Yes, add web search", "Yes, compare the earlier prices", "What will the change do?"])(
+	"keep a question or a different request from approving the room schedule: %s",
+	async (roomProposalReply) => {
+		// Give the member a pending daily schedule and an overconfident classifier.
+		stubConnectionPool(() => [[encryptChatJson({ frequency: "daily" })]])
+		const agreementCheck = spyOn(agreement, "checkAgreement").mockResolvedValue({ decision: "agree", totalTokens: 9 })
+		const saveTopicFields = spyOn(topicTools, "updateTopicFields")
+		const roomProposalResult = await answerChatRoomProposal({
+			userId: "maya",
+			topicId: "topic-1",
+			teamId: "team-1",
+			question: `@carl ${roomProposalReply}`,
+			toolCalls: toEmptyChatTurnToolCalls(),
+		})
+		// Reject the unrelated reply before an agreement call can spend or save.
+		expect(agreementCheck).not.toHaveBeenCalled()
+		expect(saveTopicFields).not.toHaveBeenCalled()
+		expect(roomProposalResult.serverToolCalls).toEqual([])
+	},
+)
 
 // another member's yes finds no preview of their own, so nothing is checked or saved, and the first member's row is
 // never touched

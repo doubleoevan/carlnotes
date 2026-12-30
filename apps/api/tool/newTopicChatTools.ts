@@ -63,7 +63,7 @@ export function toNewTopicChatTools(newTopicToolBinding: NewTopicToolBinding): R
 export function toProposeNewTopicTool(): Tool {
 	return tool({
 		description:
-			"Propose creating the topic from the draft as it stands once this turn ends. Call this after you read the draft back, in the same turn, and again after any change to it. This creates nothing. The topic is created only if the reader's next message agrees.",
+			"Propose the settled draft before reading it back for confirmation. If the reader accepted the existing choices, call this immediately. If the draft changed, call this after the last draftTopic write in the same turn. This creates nothing. The topic is created only if the reader's next message agrees.",
 		inputSchema: z.object({}),
 		execute: async () =>
 			"The draft is proposed. Ask the reader whether to create it and wait. Nothing is created until their next message agrees.",
@@ -91,14 +91,16 @@ export function toTopicDraftOnDefaultTeam(topicDraft: TopicDraft, defaultTeam: T
 // the tool that writes the topic draft. each call replaces the fields it names and saves the whole of it for the card
 function toDraftTopicTool({ toolCalls, topicDraft, defaultTeam = null }: NewTopicToolBinding): Tool {
 	return tool({
-		description: `Write what the reader has settled into the topic draft shown beside this chat: the title, the prompt, the sources as option and value pairs, who may read it as public, invite, or private, the team it joins as the id and name from the reader's teams, which starts on the default team for a public or invite draft, the tags, how often it brews, the time of day it brews as HH:MM and the day a weekly brew runs, how many findings a brew keeps, or the invite emails.${toPodcastFieldDescription()} Name only the fields to change: a field you leave out keeps what the draft already holds, so clear one by naming it empty, sources, tags and invites as an empty list, and the title and prompt as an empty string. Call it as soon as an answer settles.`,
+		description: `Write what the reader has settled into the topic draft shown beside this chat: the title, the prompt, the sources as option and value pairs, preserving all prefixes such as @ on verified handles, who may read it as public, invite, or private, the team it joins as the id and name from the reader's teams, which starts on the default team for a public or invite draft, the tags, how often it brews, the time of day it brews as HH:MM and the day a weekly brew runs, how many findings a brew keeps, or the invite emails.${toPodcastFieldDescription()} Name only the fields to change: a field you leave out keeps what the draft already holds, so clear one by naming it empty, sources, tags and invites as an empty list, and the title and prompt as an empty string. Call it as soon as an answer settles.`,
 		inputSchema: topicDraftFieldsPayload.extend(toUpdateTopicFieldsShape()),
 		execute: async (topicDraftFields) => {
 			toolCalls.count += 1
 			// the named fields replace the topic draft's
 			Object.assign(
 				topicDraft,
-				Object.fromEntries(Object.entries(topicDraftFields).filter(([, value]) => value !== undefined)),
+				Object.fromEntries(
+					Object.entries(topicDraftFields).filter(([, draftFieldValue]) => draftFieldValue !== undefined),
+				),
 			)
 			// a public or invite draft goes on the default team unless it names another, and a private one on none
 			topicDraft.team = toTopicDraftOnDefaultTeam(topicDraft, defaultTeam).team
@@ -108,7 +110,7 @@ function toDraftTopicTool({ toolCalls, topicDraft, defaultTeam = null }: NewTopi
 				topicDraft.isPodcastEnabled = true
 			}
 			toolCalls.topicDraft = { ...topicDraft }
-			return `The draft now reads: ${toTopicDraftSummary(topicDraft)}`
+			return `The draft now reads: ${toTopicDraftSummary(topicDraft)}\nCreation approval is unavailable until proposeNewTopic returns.`
 		},
 	})
 }

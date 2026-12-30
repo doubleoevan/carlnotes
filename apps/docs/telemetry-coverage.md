@@ -12,6 +12,21 @@ They cannot tell whether a person completed a particular action.
 - Visitor and worker events disable person processing. Keep only approved identifiers, kinds, outcomes, public hostnames, counts and durations. Drop text, paths, prompts, code, symbols, private names, credentials, addresses and SDK request context. Never add a query, even for debugging. See [deployment settings](deployment.md#checking-telemetry).
 - Use `operation.count` for volume by outcome and `operation.duration` for latency in milliseconds. Use trace fields to explain a slow sample. The structured server log has the fixed body `operation`. PostHog owns web vitals. The default trace fraction is 0.1. Inspection workflows force sampling. A missing key disables its sender.
 
+## Topic Memories in Topic chat and Scan review
+
+On web and mobile, sending a typed or spoken message uses the existing Topic chat route. The server adds
+`topicMemoryCount`, `topicMemorySearchCount`, `topicMemoryReadMs`, `isTopicMemoryReadUnavailable` and
+`embeddingTokens` to `chat_turn_sent`. The local execution count includes a retry with the original question after a narrow history search. Only an external dispatch counts as a web call. Read time
+covers automatic selection and tool reads, excluding search embedding and delivery checks. The Chat Turn records model and embedding usage once. Revocation stops delivery,
+suppresses the suggestion and attachment storage, and permits only a spend row without text. A disconnect or the 15-minute deadline stops metered generation. Skip answer link previews on private Scan Topic turns, including follow-ups with no matches. Private model telemetry stays disabled.
+
+The worker's `selectTopicMemories` stage records elapsed time and the claim count selected from Resource metadata and vectors.
+The `score` stage adds `pageTextTopicMemoryCount` for claims matched later on sparse public pages using that same read. The first page with text starts selection. A batch of failed fetches starts no selection. The existing scoring stages record spend. A failed read reports a fixed error and omits optional
+background. Never send claim text, queries, vectors, notes, tool results, references or cursors as new event fields.
+Skip preview requests for chat replies that can contain uploads, kept files or earlier private messages. Recheck the reader’s grant before each attachment summary and write.
+Check the same question as viewer and editor, then revoke the viewer during a reply. Compare delivered claims,
+local executions, charged searches and the per-Resource backgrounds with the server outcomes.
+
 ## Security proof tests
 
 On web and mobile, open a fixed issue, read its Fix Prompt, copy each format and export a group. Verify the existing Inspection visit and action events once per action. A mark adds no action. Check allowed, missing and refused API and MCP responses. Neither a read nor a copy creates a model receipt. Verify recheck and guidance spans, provider errors, elapsed time and spend against the Inspection spend records. Keep source, paths, sentences, test names and diagnostics out of PostHog, logs and error reports. Local checks record operation.count and operation.duration under security_proof_all, security_proof_some, security_proof_none or security_proof_unjudged. Only the private report carries the count of fixes with full coverage.

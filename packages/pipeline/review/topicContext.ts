@@ -24,6 +24,8 @@ const MAX_SCORE_EXAMPLE_PAGES = 10
 // qwen3 is instruction-aware, so the query side is wrapped with this task instruction while documents stay plain
 const EMBED_QUERY_INSTRUCTION = "Given a topic's interest description, retrieve web resources relevant to it"
 
+type ResourceTopicMemoryPrompts = { get: (resourceId: string, pageText?: string) => string | undefined }
+
 // the topic's context. the hash covers all of the context, and the gate embeds the start of the context.
 // the score text adds the pages that the topic's users liked, bookmarked, or rated down
 export type TopicContext = {
@@ -32,7 +34,7 @@ export type TopicContext = {
 	embedding: number[]
 	contextHash: string
 	scoreText: string
-	topicMemoryPrompt?: string
+	loadTopicMemoryPrompts?: () => Promise<ResourceTopicMemoryPrompts>
 	// the private context of each sender, and the versions a private review checks are still current
 	personalSourcesVersions?: PersonalSourcesContextVersion[]
 	personalSources?: PersonalSourcesReviewContext[]
@@ -95,8 +97,8 @@ type LoadTopicContextOptions = {
 	topicScanContext: TopicScanContext
 	scoreExamplePages: ScoreExamplePages
 	sharedCommentTexts?: SharedCommentText[]
-	// callers supply Journal context independently of the score context
-	topicMemoryPrompt?: string
+	// keep per-Resource Topic Memories outside the hash
+	loadTopicMemoryPrompts?: () => Promise<ResourceTopicMemoryPrompts>
 	budget: Budget
 	litellmApiKey?: string
 }
@@ -109,34 +111,38 @@ export async function loadTopicContext({
 	topicScanContext,
 	scoreExamplePages,
 	sharedCommentTexts,
-	topicMemoryPrompt,
-	budget,
+	loadTopicMemoryPrompts,
+	budget: scanBudget,
 	litellmApiKey,
-	shouldEmbed = true,
+	shouldEmbed: shouldEmbedTopicContext = true,
 }: LoadTopicContextOptions): Promise<TopicContext> {
 	// always include the topic name in the scan context
-	const text = toTopicContextText(topicScanContext)
+	const topicContextText = toTopicContextText(topicScanContext)
 
 	// preserve both public and private context within the relevance input budget
-	const contextTextToEmbed = (topicScanContext.embeddingContext ?? text).slice(0, MAX_EMBED_CHARS)
-	const embedding = shouldEmbed
+	const contextTextToEmbed = (topicScanContext.embeddingContext ?? topicContextText).slice(0, MAX_EMBED_CHARS)
+	const topicContextEmbedding = shouldEmbedTopicContext
 		? await embedReviewContext({
 				text: contextTextToEmbed,
 				personalSourcesVersions: topicScanContext.personalSourcesVersions,
 				litellmApiKey,
-				waitDeadlineAt: budget.modelCallWaitDeadlineAt,
+				waitDeadlineAt: scanBudget.modelCallWaitDeadlineAt,
 			})
 		: []
-	if (shouldEmbed) {
-		charge(budget, "embedding", tokenCost(toEstimatedTokens(contextTextToEmbed.length), EMBED_COST_PER_MILLION_TOKENS))
+	if (shouldEmbedTopicContext) {
+		charge(
+			scanBudget,
+			"embedding",
+			tokenCost(toEstimatedTokens(contextTextToEmbed.length), EMBED_COST_PER_MILLION_TOKENS),
+		)
 	}
 	return {
 		name: topicScanContext.name,
-		text,
-		embedding,
+		text: topicContextText,
+		embedding: topicContextEmbedding,
 		contextHash: toReviewContextHash(topicScanContext),
-		topicMemoryPrompt,
-		scoreText: toScoreContextText(text, scoreExamplePages, sharedCommentTexts),
+		loadTopicMemoryPrompts,
+		scoreText: toScoreContextText(topicContextText, scoreExamplePages, sharedCommentTexts),
 		personalSources: topicScanContext.personalSources,
 		personalSourcesVersions: topicScanContext.personalSourcesVersions,
 	}

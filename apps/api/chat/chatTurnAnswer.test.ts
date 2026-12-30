@@ -13,7 +13,7 @@ import * as spendReservations from "@carlnotes/models/spendReservations"
 import { stubReservedUserSpend } from "@carlnotes/models/spendReservationTestFixtures"
 import { AttachmentValidationError } from "@carlnotes/pipeline/attachContentType"
 import * as attachExtraction from "@carlnotes/pipeline/attachExtraction"
-import { maxChatTurnDollars } from "@carlnotes/pipeline/chat/chatTurnCost"
+import { maxChatTurnDollars, toChatTurnMessageChars } from "@carlnotes/pipeline/chat/chatTurnCost"
 import type { ChatReplyStream } from "@carlnotes/pipeline/chat/index"
 import * as chat from "@carlnotes/pipeline/chat/index"
 import * as analytics from "@carlnotes/server/analytics"
@@ -60,15 +60,19 @@ test("a chat turn is rejected before it posts once the budget is reached", async
 	const trackEventSpy = spyOn(analytics, "trackEvent").mockImplementation(() => {})
 
 	// the turn is rejected with the spent budget's status
-	const response = await postTopicChatTurn("what changed this week?")
-	expect(response.status).toBe(402)
-	expect(await response.json()).toEqual({ error: "budget exhausted" })
+	const chatTurnResponse = await postTopicChatTurn("what changed this week?")
+	expect(chatTurnResponse.status).toBe(402)
+	expect(await chatTurnResponse.json()).toEqual({ error: "budget exhausted" })
 
 	// the reservation priced the turn, and nothing after it ran
 	expect(reserveUserSpendSpy).toHaveBeenCalledWith({
 		userId: "user-1",
 		kind: "chatTurn",
-		maxDollars: expect.any(Number),
+		maxDollars: maxChatTurnDollars({
+			messageChars: toChatTurnMessageChars({ question: "what changed this week?", history: [], chatAttachments: [] }),
+			shouldReadTopicMemories: true,
+			canCheckAgreement: false,
+		}),
 	})
 	expect(loadOrProvisionUserLiteLLMKeySpy).not.toHaveBeenCalled()
 	expect(streamChatReplySpy).not.toHaveBeenCalled()

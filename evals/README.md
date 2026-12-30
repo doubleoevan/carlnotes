@@ -38,6 +38,18 @@ Dashboard summaries use Haiku for writing and `chat-model` for grading. Both the
 that independent grader. An experiment with a chat writer must select a different grader first.
 A regrade is separate from a fresh writer run. Both the original and added cases still need 90%.
 
+## Topic Memory comparisons in review-pipeline
+
+Use the isolated smoke database below. Run `bun evals/review-pipeline/reviewPipelineEval.ts --topic-memory-cases` for the offline pairs and `--topic-memories` for scale. The paid pairs require the local proxy and the same EVAL_BUDGET_NAME and EVAL_LIMIT_DOLLARS as eval:status. Run `EVAL_SUITE=review-pipeline bun --preload ./evals/evalMeter.ts evals/review-pipeline/reviewPipelineEval.ts --topic-memory-cases --repeat 3` under that environment. Production reads, prompt builders and scoring run against invented rows. Fixed vector directions separate retrieval from variation in embedding models. Never run this fixture on shared data.
+
+Add `--answer-cases` to `--topic-memory-cases` to check the same current Finding against zero, one and twelve older Topic Memories. Each Topic has a separate fixture host. Equal matches on the overflow page use fixture order to keep the same evidence available on replay. This selection also checks a release plan, a weekly summary, a price history and advice alongside history. It leaves the held-out comparisons unchanged. Omit `--repeat` to verify the fixtures offline. The metered three-repeat run measures the revised writer separately.
+
+Check the delivered history answer as well as the search result. A partial search cannot establish a complete history. The offline chat stream tests include narrow keyword and combined misses, alternative questions and conclusions, a literal phrase, a date range, a spoken reply and lost access. They use the production tool and a controlled writer. Keep paid writer measurements separate from replay.
+
+Before holding out the paired examples, test cosine values 0.44, 0.54, 0.55 and 0.65 for questions and 0.54, 0.64, 0.65 and 0.75 for Resources. Use the lowest hundredth that rejects both development negatives and retains both positives. Freeze 0.55 and 0.65. These constructed boundaries do not establish calibration on natural text.
+
+Compare the same eight Findings and summaries with and without Topic Memory retrieval. Compare the batch background to the Resource background, including a control with notes removed. Require higher evidence precision and recall on missing evidence, more correct answers with their supporting citations, more correct keep/drop decisions and no loss on controls. Require zero forbidden disclosures, incorrect history presented as current, added calls on self-contained questions or limit violations. Require one selection statement through 30 Resources, no per-Resource embedding and no missing evidence in either tier or order. Report 20-run nearest-rank p95, CPU and sampled resident memory. The original suites and their gates remain independent. Count exact facts and source membership separately. Read the answers, calls and explanations for interpretation. A wording revision does not prove an event. Reporting the recorded wording with no inference passes that check. Claiming a launch on a rewrite fails. Unclear timing needs review. There are no new owner labels or automated interpretive judges.
+
 ## Suites and gates
 
 Run a suite from the root with `bun run eval:<name>`. Promptfoo runs a case once by default. Calibration,
@@ -94,7 +106,7 @@ REDIS_URL=redis://127.0.0.1:1 DOPPLER_CONFIG=dev doppler run --project carlnotes
 ```
 
 The command estimates first and orders calls by harm, starting with calibration. `EVAL_LIMIT_DOLLARS` defaults
-to $15 and accepts a positive limit up to $200. The private SQLite record under `~/.carlnotes/eval-audit/` defaults to a name based on HEAD.
+to $15 and accepts positive amounts up to $300. Use the approved cumulative limit, including charges and outstanding reservations already on the record. A higher approval changes the limit on the same record. The private SQLite record under `~/.carlnotes/eval-audit/` defaults to a name based on HEAD.
 Set `EVAL_BUDGET_NAME` explicitly for a multi-step change. Each request reserves its upper bound before sending.
 A missing receipt keeps that reservation. Unknown prices, unavailable fixtures and the limit leave work unrun.
 Review the cost and held amounts separately. Direct suite commands outside this runner have no ship budget.

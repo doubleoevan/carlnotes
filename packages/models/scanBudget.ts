@@ -196,13 +196,19 @@ export function reserveScanSpend(budget: Budget, maxDollars: number): boolean {
  * Releases a paid task's reservation once the task ends. What the task spent was already charged to its stage as it
  * ran.
  */
-export function releaseScanSpend(budget: Budget, maxDollars: number): void {
-	budget.reservedDollars = Math.max(0, budget.reservedDollars - maxDollars)
+export function releaseScanSpend(scanBudget: Budget, reservedDollars: number): void {
+	// clear floating point residue when concurrent reservations finish
+	const remainingReservedDollars = scanBudget.reservedDollars - reservedDollars
+	scanBudget.reservedDollars = remainingReservedDollars < Number.EPSILON ? 0 : remainingReservedDollars
 }
 
-// how many Resources the Scan has scored so far
-function scoredResourcesCount(budget: Budget): number {
-	return budget.fetchCounts.reusedCount + budget.fetchCounts.revalidatedCount + budget.fetchCounts.fetchedCount
+/**
+ * Counts the Resources the Scan has scored so far.
+ */
+export function scoredResourcesCount(scanBudget: Budget): number {
+	return (
+		scanBudget.fetchCounts.reusedCount + scanBudget.fetchCounts.revalidatedCount + scanBudget.fetchCounts.fetchedCount
+	)
 }
 
 /**

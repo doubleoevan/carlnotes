@@ -1,27 +1,26 @@
 {
 	"name": "source-suggestions",
-	"passedRunCount": 18,
+	"passedRunCount": 16,
 	"runCount": 18,
 	"ranOn": "2026-12-30",
-	"commit": "a58091a0",
+	"commit": "6b5de9bc",
 	"hasUncommittedChanges": true,
-	"writerFingerprint": "8934ba20c1e2a83482bdcc4e97feedc1f1b1d9b7eae7fb871dae63086d331847",
-	"graderFingerprint": "8eacf2c579c70d5dd59484e6946c80cdd7996cce2169b3701c2882e9180ca355",
+	"writerFingerprint": "2ec761c1819909de4f31a50e904c506dea9b4606329f70bfc3e0f62a977222b3",
+	"graderFingerprint": "cf799b639925f571facb2af681cece7764e5867d0e582925bdf3010691eaa1d9",
 	"suiteFingerprint": "5ee5e2e34d8440ff606c7bfb96501527c4fd60e27ce6464250a0cc07dfb3e9ea",
-	"costDollars": 0.455778,
+	"costDollars": 0.342079,
 	"heldDollars": 0,
 	"refused": false,
 	"models": {
-		"exa": "exa",
 		"score-model": "fireworks_ai/accounts/fireworks/models/glm-5p3",
 		"chat-model": "fireworks_ai/accounts/fireworks/models/kimi-k3"
 	},
-	"ledgerDollars": 64.125317,
+	"ledgerDollars": 175.259264,
 	"complete": true,
 	"errorCount": 0,
 	"repeatCount": 3,
 	"original": {
-		"passed": 18,
+		"passed": 16,
 		"total": 18
 	},
 	"added": {

@@ -15,6 +15,7 @@ import {
 	useChatConversation,
 } from "../stores/chatConversationStore"
 import { FIRST_ITEM_INDEX_START } from "./useChatMessagePages"
+import { useLinkPreviewRefresh } from "./useLinkPreviewRefresh"
 
 // the state that the conversation load fills, which the rest of the chat shares
 type UseChatConversationLoadOptions = {
@@ -22,7 +23,8 @@ type UseChatConversationLoadOptions = {
 	setChatTurns: React.Dispatch<React.SetStateAction<ChatTurn[]>>
 	setTopicDraft: React.Dispatch<React.SetStateAction<TopicDraft>>
 	setKeptAttachments: React.Dispatch<React.SetStateAction<KeptChatAttachment[]>>
-	onLoadError?: (message: string) => void
+	onAccessLost: () => void
+	onLoadError?: (loadErrorMessage: string) => void
 }
 
 // the gates that the conversation load resolves, and whether the load has finished
@@ -57,12 +59,16 @@ export type ChatConversationGates = {
  * Loads a stored conversation and its access gates.
  */
 export function useChatConversationLoad({
-	page,
+	page: chatPage,
 	setChatTurns,
 	setTopicDraft,
 	setKeptAttachments,
+	onAccessLost,
 	onLoadError = showClientError,
-}: UseChatConversationLoadOptions): ChatConversationGates {
+}: UseChatConversationLoadOptions): ChatConversationGates & {
+	startLinkPreviewRefresh: (spokenAnswerKey: string) => void
+	hasLostChatAccess: boolean
+} {
 	// the gates that the conversation load resolves
 	const [canChat, setCanChat] = useState(false)
 	const [isSignupRequired, setIsSignupRequired] = useState(false)
@@ -75,112 +81,156 @@ export function useChatConversationLoad({
 	const [isVoiceChatConfigured, setIsVoiceChatConfigured] = useState(false)
 	const [isSuggestedReplyOn, setIsSuggestedReplyOn] = useState(false)
 	// whether the load has finished
-	const [isLoaded, setIsLoaded] = useState(false)
-	const [hasLoadFailed, setHasLoadFailed] = useState(false)
-	const [loadCount, setLoadCount] = useState(0)
+	const [hasLostChatAccess, setHasLostChatAccess] = useState(false)
+	const [isChatHistoryLoaded, setIsChatHistoryLoaded] = useState(false)
+	const [hasChatHistoryLoadFailed, setHasChatHistoryLoadFailed] = useState(false)
+	const [historyLoadCount, setHistoryLoadCount] = useState(0)
 	const [chatHistoryCursor, setChatHistoryCursor] = useState<string>()
 	// Keep the same virtual index for visible turns when an older page arrives.
 	const [firstChatTurnIndex, setFirstChatTurnIndex] = useState(FIRST_ITEM_INDEX_START)
-	const isLoadingEarlier = useRef(false)
-	const historyVersion = useRef(0)
+	const isLoadingHistory = useRef(false)
+	const isLoadingEarlierTurns = useRef(false)
+	const chatHistoryVersion = useRef(0)
 	const { accountId } = useChatConversation()
+
+	// invalidate both in-flight reads and the position of the previous first turn
+	function resetHistoryPages(): void {
+		chatHistoryVersion.current++
+		isLoadingEarlierTurns.current = false
+		setFirstChatTurnIndex(FIRST_ITEM_INDEX_START)
+		setChatHistoryCursor(undefined)
+	}
+
+	function reloadChatHistory(): void {
+		setHistoryLoadCount((previousHistoryLoadCount) => previousHistoryLoadCount + 1)
+	}
+
+	// replace the full panel both on first load and when a later page reports lost access
+	function replaceConversation(chatConversation: Awaited<ReturnType<typeof fetchChatConversation>>): void {
+		isLoadingHistory.current = false
+		setHasLostChatAccess(!!chatConversation.hasLostChatAccess)
+		if (chatConversation.hasLostChatAccess) {
+			resetHistoryPages()
+			onAccessLost()
+		}
+		// install the turns and their history cursor together
+		setChatHistoryCursor(chatConversation.chatHistoryCursor)
+		setChatTurns(chatConversation.chatTurns.map(toLoadedChatTurn))
+		// update permissions and plan limits together
+		setCanChat(chatConversation.canChat)
+		setIsSignupRequired(chatConversation.isSignupRequired)
+		setIsBudgetExhausted(chatConversation.isBudgetExhausted)
+		setCanEditTopic(chatConversation.canEditTopic)
+		setIsFirstTopic(chatConversation.isFirstTopic ?? false)
+		setTopicsRemaining(chatConversation.topicsRemaining ?? null)
+		setTopicLimit(chatConversation.topicLimit ?? null)
+		// restore voice and suggested replies only while the reader has access
+		setIsVoiceChatConfigured(chatConversation.isVoiceChatConfigured)
+		setIsSuggestedReplyOn(chatConversation.isSuggestedReplyOn ?? false)
+		// restore the draft and any outstanding proposal
+		setTopicDraft(chatConversation.topicDraft ?? EMPTY_TOPIC_DRAFT)
+		restoreProposedTopicEdit(chatPage, chatConversation)
+		// show the panel after restoring the kept files
+		setKeptAttachments(chatConversation.keptAttachments ?? [])
+		setIsChatHistoryLoaded(true)
+	}
+
+	// apply the same revocation rules when refreshing cards as when fetching history
+	const startLinkPreviewRefresh = useLinkPreviewRefresh(
+		chatPage,
+		accountId,
+		setChatTurns,
+		replaceConversation,
+		chatHistoryVersion,
+	)
 
 	// the page object is rebuilt each render, so the effect depends on the fields that name the conversation
 	// biome-ignore lint/correctness/useExhaustiveDependencies: the page's ids identify the conversation
 	useEffect(() => {
-		// moving to another topic must not let the previous topic's conversation load into this one
-		let isCurrentTopic = true
+		// invalidate both a successful load and an error if a later read revokes access
+		const initialHistoryVersion = chatHistoryVersion.current
 		const isCurrentChat = toCurrentChatGuard()
-		setIsLoaded(false)
-		setHasLoadFailed(false)
+		const isCurrentHistoryLoad = (): boolean => initialHistoryVersion === chatHistoryVersion.current && isCurrentChat()
+		isLoadingHistory.current = true
+		setIsChatHistoryLoaded(false)
+		setHasChatHistoryLoadFailed(false)
 		setCanChat(false)
 		// the load, applied only while this topic and conversation are still on screen
 		setChatHistoryCursor(undefined)
-		isLoadingEarlier.current = false
+		isLoadingEarlierTurns.current = false
 		setFirstChatTurnIndex(FIRST_ITEM_INDEX_START)
 		// load the current page
-		fetchChatConversation(page, {})
+		fetchChatConversation(chatPage, {})
 			.then((chatConversation) => {
-				if (!isCurrentTopic || !isCurrentChat()) {
+				if (!isCurrentHistoryLoad()) {
 					return
 				}
-				// install its history cursor and turns
-				setChatHistoryCursor(chatConversation.chatHistoryCursor)
-				setChatTurns(chatConversation.chatTurns.map(toLoadedChatTurn))
-				// the gates and the kept attachments update together, so the panel opens in one finished state
-				setCanChat(chatConversation.canChat)
-				setIsSignupRequired(chatConversation.isSignupRequired)
-				setIsBudgetExhausted(chatConversation.isBudgetExhausted)
-				setCanEditTopic(chatConversation.canEditTopic)
-				setIsFirstTopic(chatConversation.isFirstTopic ?? false)
-				setTopicsRemaining(chatConversation.topicsRemaining ?? null)
-				setTopicLimit(chatConversation.topicLimit ?? null)
-				// voice, and suggested replies, which a load that does not say leaves off
-				setIsVoiceChatConfigured(chatConversation.isVoiceChatConfigured)
-				setIsSuggestedReplyOn(chatConversation.isSuggestedReplyOn ?? false)
-				// show the topic draft that carl wrote earlier
-				setTopicDraft(chatConversation.topicDraft ?? EMPTY_TOPIC_DRAFT)
-				// bring back the change that carl proposed earlier in this conversation
-				restoreProposedTopicEdit(page, chatConversation)
-				// the kept files and the loaded flag are set last, so the panel opens in one finished state
-				setKeptAttachments(chatConversation.keptAttachments ?? [])
-				setIsLoaded(true)
+				replaceConversation(chatConversation)
 			})
 			.catch(() => {
 				// a failed load still finishes, so the panel never waits on a load that already failed
-				if (!isCurrentTopic || !isCurrentChat()) {
+				if (!isCurrentHistoryLoad()) {
 					return
 				}
-				setHasLoadFailed(true)
+				isLoadingHistory.current = false
+				setHasChatHistoryLoadFailed(true)
 				onLoadError("Carl could not open this conversation. Refresh to try again.")
-				setIsLoaded(true)
+				setIsChatHistoryLoaded(true)
 			})
 
 		// leaving this topic discards any request in progress for it
 		return () => {
-			isCurrentTopic = false
-			historyVersion.current++
+			chatHistoryVersion.current++
 		}
-	}, [page.topicId, page.teamId, page.newTopic, setKeptAttachments, accountId, loadCount])
+	}, [chatPage.topicId, chatPage.teamId, chatPage.newTopic, setKeptAttachments, accountId, historyLoadCount])
 	async function loadEarlierChatTurns(): Promise<void> {
 		// Several scroll events can reach the boundary before React renders another frame.
-		if (!chatHistoryCursor || isLoadingEarlier.current) {
+		if (!chatHistoryCursor || isLoadingEarlierTurns.current) {
 			return
 		}
 
 		// Discard pending pages after a clear, reload or account change.
-		const version = historyVersion.current
+		const requestedHistoryVersion = chatHistoryVersion.current
 		const isCurrentChat = toCurrentChatGuard()
-		isLoadingEarlier.current = true
+		const isCurrentHistoryPage = (): boolean =>
+			requestedHistoryVersion === chatHistoryVersion.current && isCurrentChat()
+		isLoadingEarlierTurns.current = true
 		try {
 			// request earlier turns
-			const earlierChatConversationPage = await fetchChatConversation(page, { before: chatHistoryCursor })
-			if (version === historyVersion.current && isCurrentChat()) {
-				// prepend the page and shift the first index
-				const earlierTurns = earlierChatConversationPage.chatTurns.map(toLoadedChatTurn)
-				setFirstChatTurnIndex((index) => index - earlierTurns.length)
-				setChatTurns((current) => [...earlierTurns, ...current])
-				setChatHistoryCursor(earlierChatConversationPage.chatHistoryCursor)
+			const earlierChatConversationPage = await fetchChatConversation(chatPage, { before: chatHistoryCursor })
+			if (!isCurrentHistoryPage()) {
+				return
 			}
+			if (earlierChatConversationPage.hasLostChatAccess) {
+				replaceConversation(earlierChatConversationPage)
+				return
+			}
+			// prepend the page and shift the first index
+			const earlierChatTurns = earlierChatConversationPage.chatTurns.map(toLoadedChatTurn)
+			setFirstChatTurnIndex((firstChatTurnIndexBeforeLoad) => firstChatTurnIndexBeforeLoad - earlierChatTurns.length)
+			setChatTurns((loadedChatTurns) => [...earlierChatTurns, ...loadedChatTurns])
+			setChatHistoryCursor(earlierChatConversationPage.chatHistoryCursor)
 		} catch {
 			// report errors only for the current conversation
-			if (version === historyVersion.current && isCurrentChat()) {
+			if (isCurrentHistoryPage()) {
 				onLoadError("Couldn't load earlier messages.")
 			}
 		} finally {
 			// release the current loading guard
-			if (version === historyVersion.current) {
-				isLoadingEarlier.current = false
+			if (requestedHistoryVersion === chatHistoryVersion.current) {
+				isLoadingEarlierTurns.current = false
 			}
 		}
 	}
 	return {
+		startLinkPreviewRefresh,
+		hasLostChatAccess,
 		clearChatHistoryCursor: () => {
-			// invalidate requests for earlier turns and reset pagination
-			historyVersion.current++
-			isLoadingEarlier.current = false
-			setFirstChatTurnIndex(FIRST_ITEM_INDEX_START)
-			setChatHistoryCursor(undefined)
+			// replace a mobile reload invalidated by the confirmed clear
+			resetHistoryPages()
+			if (isLoadingHistory.current) {
+				reloadChatHistory()
+			}
 		},
 		firstChatTurnIndex,
 		loadEarlierChatTurns: chatHistoryCursor ? loadEarlierChatTurns : undefined,
@@ -193,17 +243,17 @@ export function useChatConversationLoad({
 		topicLimit,
 		isVoiceChatConfigured,
 		isSuggestedReplyOn,
-		isLoaded,
-		hasLoadFailed,
-		reload: () => setLoadCount((count) => count + 1),
+		isLoaded: isChatHistoryLoaded,
+		hasLoadFailed: hasChatHistoryLoadFailed,
+		reload: reloadChatHistory,
 	}
 }
 
 // restored history supersedes a cached proposal, including one cancelled on another device
-function restoreProposedTopicEdit(page: ChatPage, chatConversation: ChatConversation): void {
+function restoreProposedTopicEdit(chatPage: ChatPage, chatConversation: ChatConversation): void {
 	const proposedTopicEdit = toProposedTopicEdit(chatConversation.chatTurns)
 	clearProposedTopicEdit()
-	if (page.topicId && proposedTopicEdit && chatConversation.canEditTopic) {
-		startEditingTopic(page.topicId, proposedTopicEdit)
+	if (chatPage.topicId && proposedTopicEdit && chatConversation.canEditTopic) {
+		startEditingTopic(chatPage.topicId, proposedTopicEdit)
 	}
 }

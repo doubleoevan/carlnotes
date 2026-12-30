@@ -10,7 +10,7 @@ import { writeTopicMemoryBackground } from "@carlnotes/models/prompts/topicMemor
 import { reportError } from "@carlnotes/server/monitoring"
 
 // UTF-8 bytes provide a conservative bound for byte-pair tokenization, even for short non-English text
-const TOPIC_MEMORY_PROMPT_BYTE_LIMIT = 1800
+export const TOPIC_MEMORY_PROMPT_BYTE_LIMIT = 1800
 const encoder = new TextEncoder()
 
 type TopicMemoryPromptRow = {
@@ -25,7 +25,7 @@ type TopicMemoryPromptRow = {
 /** Reads ranked topic memories for one Topic. Published scripts request public Topics only. */
 export async function loadTopicMemoryPrompt({
 	topicId,
-	embeddings,
+	embeddings: topicMemoryEmbeddings,
 	isPublicOnly,
 }: {
 	topicId: string
@@ -33,12 +33,16 @@ export async function loadTopicMemoryPrompt({
 	isPublicOnly?: boolean
 }): Promise<string> {
 	// fetch the prompt fragment only when there is Journal material to render
-	const memories = await loadBackgroundTopicMemories({ topicId, embeddings, isPublicOnly })
-	if (memories.length === 0) {
+	const rankedTopicMemories = await loadBackgroundTopicMemories({
+		topicId,
+		embeddings: topicMemoryEmbeddings,
+		isPublicOnly,
+	})
+	if (rankedTopicMemories.length === 0) {
 		return ""
 	}
-	const { template } = await fetchPromptTemplate("topic-memory-background")
-	return toTopicMemoryPromptText(memories, template)
+	const { template: topicMemoryTemplate } = await fetchPromptTemplate("topic-memory-background")
+	return toTopicMemoryPromptText(rankedTopicMemories, { topicMemoryTemplate: topicMemoryTemplate })
 }
 
 /**
@@ -58,36 +62,52 @@ export async function loadBackgroundTopicMemories(
 	}
 }
 
+type ToTopicMemoryPromptTextOptions = {
+	topicMemoryTemplate?: string
+	onIncludedClaim?: (topicMemoryRow: TopicMemoryPromptRow) => void
+}
+
 /**
  * Renders the ranked rows that fit, with corrections inside the same fence as the claims.
  */
-export function toTopicMemoryPromptText(rows: TopicMemoryPromptRow[], template?: string): string {
+export function toTopicMemoryPromptText(
+	topicMemoryRows: TopicMemoryPromptRow[],
+	{ topicMemoryTemplate, onIncludedClaim }: ToTopicMemoryPromptTextOptions = {},
+): string {
 	// budget the formatted lines before fencing them with a fixed overhead
-	const lines: string[] = []
-	let remainingBytes = TOPIC_MEMORY_PROMPT_BYTE_LIMIT
+	const topicMemoryLines: string[] = []
+	let remainingPromptBytes = TOPIC_MEMORY_PROMPT_BYTE_LIMIT
 	// a longer correction can exhaust the remaining budget before the page limit
-	for (const row of rows.slice(0, TOPIC_MEMORY_PROMPT_LIMIT)) {
-		const line = toDatedClaimLine(row)
-		const lineBytes = encoder.encode(line).length + 1
+	let includedClaimCount = 0
+	for (const topicMemoryRow of topicMemoryRows) {
+		if (includedClaimCount === TOPIC_MEMORY_PROMPT_LIMIT) {
+			break
+		}
+		// skip an oversized claim without using a slot
+		const topicMemoryLine = toDatedClaimLine(topicMemoryRow)
+		const claimLineBytes = encoder.encode(topicMemoryLine).length + 1
 		// a dated claim is never split. one that does not fit is left out, and a shorter one after it still fits
-		if (lineBytes > remainingBytes) {
+		if (claimLineBytes > remainingPromptBytes) {
 			continue
 		}
-		lines.push(line)
-		remainingBytes -= lineBytes
+		// count only complete claims against the total
+		includedClaimCount++
+		topicMemoryLines.push(topicMemoryLine)
+		onIncludedClaim?.(topicMemoryRow)
+		remainingPromptBytes -= claimLineBytes
 		// each of the claim's notes follows it on a line of its own
-		for (const { rating, note } of row.feedback ?? []) {
-			const feedbackLine = toRatingNoteLine({ rating, note })
-			const bytes = encoder.encode(feedbackLine).length + 1
+		for (const { rating: topicMemoryRating, note: topicMemoryFeedbackNote } of topicMemoryRow.feedback ?? []) {
+			const topicMemoryFeedbackLine = toRatingNoteLine({ rating: topicMemoryRating, note: topicMemoryFeedbackNote })
+			const feedbackLineBytes = encoder.encode(topicMemoryFeedbackLine).length + 1
 			// a note past the remaining bytes is left out
-			if (bytes <= remainingBytes) {
-				lines.push(feedbackLine)
-				remainingBytes -= bytes
+			if (feedbackLineBytes <= remainingPromptBytes) {
+				topicMemoryLines.push(topicMemoryFeedbackLine)
+				remainingPromptBytes -= feedbackLineBytes
 			}
 		}
 	}
 
-	return lines.length > 0 ? writeTopicMemoryBackground(lines.join("\n"), template) : ""
+	return topicMemoryLines.length > 0 ? writeTopicMemoryBackground(topicMemoryLines.join("\n"), topicMemoryTemplate) : ""
 }
 
 /**
