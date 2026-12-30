@@ -75,11 +75,11 @@ async function toResolvedPodcastSource(suggestedSource: SuggestedSource): Promis
 	// or allow a subtitle after the same main title
 	const podcasts = await searchPodcasts(suggestedSource.value).catch(() => [])
 	const feedPodcasts = podcasts.filter((foundPodcast) => foundPodcast.feedUrl)
-	const comparableSuggestedName = toComparableShowName(suggestedSource.value)
+	const comparableSuggestedName = toComparableWords(suggestedSource.value)
 	const podcast =
 		feedPodcasts.find(
 			(foundPodcast) =>
-				comparableSuggestedName !== "" && toComparableShowName(foundPodcast.name) === comparableSuggestedName,
+				comparableSuggestedName !== "" && toComparableWords(foundPodcast.name) === comparableSuggestedName,
 		) ??
 		feedPodcasts.find((foundPodcast) =>
 			isSameShowName({ suggestedName: suggestedSource.value, showName: foundPodcast.name }),
@@ -100,8 +100,8 @@ type IsSameShowNameOptions = { suggestedName: string; showName: string }
  * Match the start of a show title at a word boundary so an unrelated series cannot match in the middle.
  */
 export function isSameShowName({ suggestedName, showName }: IsSameShowNameOptions): boolean {
-	const comparableSuggestedName = toComparableShowName(suggestedName)
-	const comparableShowName = toComparableShowName(showName)
+	const comparableSuggestedName = toComparableWords(suggestedName)
+	const comparableShowName = toComparableWords(showName)
 	if (!comparableSuggestedName || !comparableShowName) {
 		return false
 	}
@@ -114,8 +114,8 @@ export function isSameShowName({ suggestedName, showName }: IsSameShowNameOption
 }
 
 // Separate words at punctuation and preserve names in every script.
-function toComparableShowName(showName: string): string {
-	return showName
+function toComparableWords(text: string): string {
+	return text
 		.normalize("NFKC")
 		.toLowerCase()
 		.replace(/[’']/g, "")
@@ -131,9 +131,23 @@ async function toAdvertisedFeedUrl(url: string): Promise<string> {
 }
 
 /** Identify subscriptions to a whole site, leaving section paths and filtered feeds alone. */
-export function isSiteWideFeed(url: string): boolean {
+function isSiteWideFeed(url: string): boolean {
 	const address = URL.parse(/^https?:\/\//i.test(url) ? url : `https://${url}`)
 	return !!address && !address.search && /^\/(?:(?:feed|rss|atom)(?:\.xml)?\/?)?$/i.test(address.pathname)
+}
+
+/** Recognize an explicit section or search within a publication that covers several subjects. */
+export function isSectionFeed(url: string): boolean {
+	const feedUrl = URL.parse(/^https?:\/\//i.test(url) ? url : `https://${url}`)
+	if (!feedUrl) {
+		return false
+	}
+	// A tracking parameter or a blog directory alone does not narrow a publication.
+	const hasSection = /\/(?:tags?|topics?|category|categories|sections?|subjects?|search)\/[^/]+/i.test(feedUrl.pathname)
+	const hasFilter = ["q", "s", "query", "tag", "category", "topic", "subject", "search"].some((key) =>
+		feedUrl.searchParams.get(key)?.trim(),
+	)
+	return hasSection || hasFilter
 }
 
 // Try the publisher's own feed link if a guessed top-level feed address is missing.
@@ -193,15 +207,29 @@ export function toAdvertisedFeedHref(html: string): string | undefined {
  */
 export async function checkSuggestedSource(
 	suggestedSource: SuggestedSource,
-): Promise<"readable" | "unconfirmed" | "unreadable"> {
+	personOrOrganization: string,
+	publisherHeadlinesByDomain?: Map<string, string[]>,
+): Promise<"readable" | "unconfirmed" | "unreadable" | "off-topic"> {
 	try {
 		// a host that hangs counts as temporarily unconfirmed instead of keeping the response open
-		await withTimeLimit({
+		const publisherHeadlines = await withTimeLimit({
 			work: readSuggestedSource(suggestedSource),
 			timeLimitMs: VERIFY_TIMEOUT_MS,
 			toError: () => new DOMException("verification timed out", "TimeoutError"),
 		})
-		return "readable"
+		// Preserve the actual evidence separately from the suggested sources when requested.
+		if (publisherHeadlines) {
+			publisherHeadlinesByDomain?.set(suggestedSource.value, publisherHeadlines)
+		}
+		// A whole publication about one person or organization should name them in most headlines.
+		const subjectName = toComparableWords(personOrOrganization)
+		if (!publisherHeadlines || !subjectName) {
+			return "readable"
+		}
+		const matchingHeadlines = publisherHeadlines.filter((headline) =>
+			` ${toComparableWords(headline)} `.includes(` ${subjectName} `),
+		)
+		return matchingHeadlines.length * 2 > publisherHeadlines.length ? "readable" : "off-topic"
 	} catch (error) {
 		// Record only the outcome and status. The failed URL or handle can contain private input.
 		const status = isTemporaryFailure(error, suggestedSource.sourceOption) ? "unconfirmed" : "unreadable"
@@ -225,8 +253,8 @@ export function isTemporaryFailure(error: unknown, sourceOption: SuggestedSource
 	return isRedditBlock || isXCreditsDepleted || isRetryableFetchFailure(error)
 }
 
-// read the suggested source through the same helper its ingester uses
-async function readSuggestedSource(suggestedSource: SuggestedSource): Promise<void> {
+// Read each source the way its ingester does and keep headlines for whole news publications.
+async function readSuggestedSource(suggestedSource: SuggestedSource): Promise<string[] | undefined> {
 	// a subreddit is confirmed through the keyless feed the reddit ingester falls back to
 	if (suggestedSource.sourceOption === "reddit") {
 		const subreddit = toSubredditName(suggestedSource.value)
@@ -260,7 +288,7 @@ async function readSuggestedSource(suggestedSource: SuggestedSource): Promise<vo
 		if (publisherArticles.length === 0) {
 			throw new Error(`google news has nothing from ${suggestedSource.value}`)
 		}
-		return
+		return publisherArticles.map(({ title }) => title ?? "")
 	}
 
 	// a feed has to parse as a feed. a page that merely returns 200 is not a valid feed
@@ -286,4 +314,5 @@ async function readSuggestedSource(suggestedSource: SuggestedSource): Promise<vo
 	if (!response.ok) {
 		throw new FetchStatusError(suggestedSource.value, response.status)
 	}
+	return undefined
 }

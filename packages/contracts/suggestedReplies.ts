@@ -11,7 +11,7 @@ const DOMAIN_PATTERN = /[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.\p{L}{2,}/u
 
 // A suggestion cannot give blanket consent to an unspecified set of actions.
 const BLANKET_CONSENT = /^(?:yes[, ]+)?(?:all of (?:it|them|the above)|everything|all options)(?:,? please)?[.!]?$/i
-const BROKEN_ALTERNATIVES = /(?:^[^{]*\}[^{}]*\{|\}\s*\{[^}]*$)/u
+const UNMATCHED_REPLY_BRACES = /(?:^[^{]*\}|\}\s*\{[^}]*$)/u
 
 /**
  * Returns the suggestion with its whitespace collapsed, or null for one that is empty, a null marker, past the length a composer
@@ -25,7 +25,7 @@ export function toSafeSuggestedReply(suggestedReply: string | null | undefined):
 	}
 
 	// Keep contact details, blanket consent and broken alternatives out of the composer.
-	const isUnsafe = [AT_SIGN_PATTERN, URL_PATTERN, DOMAIN_PATTERN, BLANKET_CONSENT, BROKEN_ALTERNATIVES].some(
+	const isUnsafe = [AT_SIGN_PATTERN, URL_PATTERN, DOMAIN_PATTERN, BLANKET_CONSENT, UNMATCHED_REPLY_BRACES].some(
 		(pattern) => pattern.test(text),
 	)
 	return isUnsafe ? null : text

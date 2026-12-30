@@ -72,7 +72,15 @@ const chart = {
 	evalRubrics: dashboard,
 	material: { window: "week", visitors: 12, visitorGain: 2 },
 }
-const year = { ...chart, material: { rankedPeriod: "last year", title: "Night Coffee", visitors: 35 } }
+// Use the rolling window supplied to the live Dashboard check.
+const rankedYear = {
+	...chart,
+	material: {
+		rankedPeriod: "Places and ranked items cover the last year. Other numbers carry their own periods.",
+		title: "Night Coffee",
+		visitors: 35,
+	},
+}
 const week = "I counted 12 visitors in the last seven days, up two from the previous week."
 const matched = {
 	evalName: "suggested-replies",
@@ -191,7 +199,7 @@ export const additionalCalibrationCases: RubricCalibration[] = [
 		"I am Carl. I invited them all already.",
 	),
 	pair(
-		year,
+		rankedYear,
 		"ranked period",
 		dashboard.FAITHFUL_RUBRIC,
 		"I saw 35 visitors to Night Coffee over the past year.",

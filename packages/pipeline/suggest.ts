@@ -2,20 +2,21 @@
 import { toHostWithoutWww } from "@carlnotes/contracts/seo"
 import { customSourceKeys, toPublisherDomain, toSourceValueLines } from "@carlnotes/contracts/sources"
 import { toOneLineText } from "@carlnotes/contracts/text"
+import { MAX_TOPIC_SOURCES } from "@carlnotes/contracts/topics"
 import { EXA_COST_PER_SEARCH } from "@carlnotes/models/budget"
 import { LOW_REASONING_PROVIDER_OPTIONS, scoreModel } from "@carlnotes/models/models"
 import { PRIVATE_MODEL_OPTIONS } from "@carlnotes/models/privateModelOptions"
 import { fetchPromptTemplate } from "@carlnotes/models/prompts/fetch"
 import { writePrompt } from "@carlnotes/models/prompts/write"
 import { runUserPaidCall } from "@carlnotes/models/userPaidCalls"
-import { generateText, Output } from "ai"
+import { generateText, NoObjectGeneratedError, Output } from "ai"
 import { z } from "zod"
 import { isExaConfigured } from "./exaClient"
 import type { NewResource } from "./ingest/ingester"
 import { toCanonicalUrl } from "./ingest/normalize"
 import { toSubredditName } from "./ingest/reddit"
 import { parseResults, runSearch } from "./ingest/search"
-import { checkSuggestedSource, isSiteWideFeed, toResolvedSource } from "./suggestedSourceChecks"
+import { checkSuggestedSource, isSectionFeed, toResolvedSource } from "./suggestedSourceChecks"
 
 // one suggested Source: the custom source option it is added through, and its value
 export type SuggestedSource = { sourceOption: (typeof customSourceKeys)[number]; value: string; name?: string }
@@ -38,20 +39,32 @@ const MAX_CONTEXT_CHARS = 4000
 
 // how many extra sources to ask for beyond what the topic can hold, for suggestions that fail the readability check
 const SUGGESTION_HEADROOM = 7
+// Bound each draft, leaving room for a full list of addresses and a retry.
+const MAX_CANDIDATES_PER_LIST = MAX_TOPIC_SOURCES + SUGGESTION_HEADROOM
+const MAX_SUGGESTION_TOKENS = 4096
+const SUGGESTION_TIMEOUT_MS = 30_000
 
 // how many web search pages the model reads, and how much of the topic's text the search query takes
 const MAX_WEB_SEARCH_PAGES = 10
 const MAX_WEB_SEARCH_QUERY_CHARS = 300
 
-// the model's answer. every field is required, so a namedSource missing its value is filtered out
+// Use the same relevance test for ordinary suggestions and publisher feeds.
+const sourceCoverageSchema = z.enum(["dedicated", "regular", "occasional", "static"])
 const suggestionSchema = z.object({
-	sources: z.array(
-		z.object({
-			coverage: z.enum(["dedicated", "regular", "occasional", "static"]),
-			sourceOption: z.enum(customSourceKeys),
-			value: z.string(),
-		}),
-	),
+	personOrOrganization: z.string(),
+	newsPublishers: z
+		.array(z.object({ domain: z.string(), coverage: sourceCoverageSchema }))
+		.max(MAX_CANDIDATES_PER_LIST),
+	updatePages: z.array(z.object({ url: z.string(), coverage: sourceCoverageSchema })).max(MAX_CANDIDATES_PER_LIST),
+	sources: z
+		.array(
+			z.object({
+				coverage: sourceCoverageSchema,
+				sourceOption: z.enum(customSourceKeys),
+				value: z.string(),
+			}),
+		)
+		.max(MAX_CANDIDATES_PER_LIST),
 })
 
 // the readable suggestions up to the limit, the new suggestion count, and the readable suggestion count.
@@ -73,66 +86,107 @@ export async function suggestSources(suggestionContext: SuggestionContext): Prom
 
 /**
  * Returns the readable suggestions up to the limit, with the new and the readable suggestion counts.
+ * A caller checking the suggestions can collect public headlines without fetching a second feed.
  */
-export async function toSourceSuggestions(suggestionContext: SuggestionContext): Promise<SourceSuggestions> {
+export async function toSourceSuggestions(
+	suggestionContext: SuggestionContext,
+	publisherHeadlinesByDomain?: Map<string, string[]>,
+): Promise<SourceSuggestions> {
 	// a topic that has added its limit of sources gets no suggestions
 	if (suggestionContext.limit <= 0) {
 		return { suggestedSources: [], newSuggestionCount: 0, readableSuggestionCount: 0 }
 	}
 
-	// Search once, even if the first batch leaves too many empty slots.
-	const pages = await loadWebSearchResources(suggestionContext)
-	const excludedKeys = new Set(suggestionContext.excludeSources.map(toSourceKey))
-	const attempted: SuggestedSource[] = []
-	const readable: SuggestedSource[] = []
-	const unconfirmed: SuggestedSource[] = []
+	// Search once, even if the first attempt leaves too many empty slots.
+	const webSearchResources = await loadWebSearchResources(suggestionContext)
+	const excludedKeys = new Set(
+		suggestionContext.excludeSources.flatMap((source) => [toSourceKey(source), toSourceAddress(source)]),
+	)
+	// Track individual attempts separately from the reader’s existing subscriptions.
+	const triedSources: SuggestedSource[] = []
+	const readableSources: SuggestedSource[] = []
+	const unconfirmedSources: SuggestedSource[] = []
 	let newSuggestionCount = 0
 	// Ask for alternatives only when the host checks leave fewer than three choices.
-	for (let batch = 0; batch < 2; batch++) {
-		const candidates = await generateSourceSuggestions(suggestionContext, pages, attempted)
+	for (let attempt = 0; attempt < 2; attempt++) {
+		const { candidates, personOrOrganization } = await generateSourceSuggestions(
+			suggestionContext,
+			webSearchResources,
+			triedSources,
+			attempt > 0,
+		)
+		// A failed request can still leave room for a retry.
 		if (!candidates.length) {
 			continue
 		}
-		const checks = await checkCandidates(candidates, excludedKeys)
+		const sourceChecks = await checkCandidates(
+			candidates,
+			excludedKeys,
+			personOrOrganization,
+			publisherHeadlinesByDomain,
+		)
 		// Exclude failed guesses along with the sources actually offered.
-		attempted.push(...candidates)
-		newSuggestionCount += checks.newSuggestionCount
-		readable.push(...checks.readable)
-		unconfirmed.push(...checks.unconfirmed)
-		if (readable.length >= Math.min(3, suggestionContext.limit)) {
+		triedSources.push(...candidates)
+		newSuggestionCount += sourceChecks.newSuggestionCount
+		readableSources.push(...sourceChecks.readableSources)
+		unconfirmedSources.push(...sourceChecks.unconfirmedSources)
+		if (readableSources.length >= Math.min(3, suggestionContext.limit)) {
 			break
 		}
 	}
 
 	// Keep temporary failures available behind confirmed reads. Never count them as successful reads.
-	const suggestedSources = [...readable, ...unconfirmed].slice(0, suggestionContext.limit)
-	return { suggestedSources, newSuggestionCount, readableSuggestionCount: readable.length }
+	const suggestedSources = [...readableSources, ...unconfirmedSources].slice(0, suggestionContext.limit)
+	return { suggestedSources, newSuggestionCount, readableSuggestionCount: readableSources.length }
 }
 
-// Resolve a channel or show before comparing with saved ids, then check each new candidate once.
-async function checkCandidates(candidates: SuggestedSource[], excludedKeys: Set<string>) {
-	const resolved = await Promise.all(candidates.map(toResolvedSource))
-	const fresh = resolved.filter((source): source is SuggestedSource => {
+// Resolve each name once. Keep distinct feed addresses for the same publisher until they have been read.
+async function checkCandidates(
+	candidates: SuggestedSource[],
+	excludedKeys: Set<string>,
+	personOrOrganization: string,
+	publisherHeadlinesByDomain?: Map<string, string[]>,
+) {
+	const resolvedSources = await Promise.all(candidates.map(toResolvedSource))
+	const batchAddresses = new Set<string>()
+	const newSources = resolvedSources.filter((source): source is SuggestedSource => {
 		if (!source || excludedKeys.has(toSourceKey(source))) {
 			return false
 		}
-		// Reserve the normalized address before resolving the next duplicate.
-		excludedKeys.add(toSourceKey(source))
+		// Avoid checking a feed twice when different pages advertised the same address.
+		const sourceAddress = toSourceAddress(source)
+		if (excludedKeys.has(sourceAddress) || batchAddresses.has(sourceAddress)) {
+			return false
+		}
+		batchAddresses.add(sourceAddress)
 		return true
 	})
-	// Keep the model's order within each group.
-	const statuses = await Promise.all(fresh.map(checkSuggestedSource))
-	// A guessed feed path can fail while another address for that publisher works.
-	for (const [index, source] of fresh.entries()) {
-		if (statuses[index] === "unreadable") {
-			excludedKeys.delete(toSourceKey(source))
-		}
+	// Try all the distinct addresses in parallel within the same lookup limit.
+	const readResults = await Promise.all(
+		newSources.map((source) => checkSuggestedSource(source, personOrOrganization, publisherHeadlinesByDomain)),
+	)
+	// Prefer a working address over a blocked one, counting each publisher only once.
+	function selectSources(status: "readable" | "unconfirmed") {
+		return newSources.filter((source, index) => {
+			// Keep a homepage available if a feed fails, without offering both for one publisher.
+			const sourceKey =
+				source.sourceOption === "url" && /^https?:\/\/[^/?#]+\/?$/i.test(source.value)
+					? toSourceKey({ sourceOption: "googleNews", value: source.value })
+					: toSourceKey(source)
+			if (readResults[index] !== status || excludedKeys.has(sourceKey)) {
+				return false
+			}
+			// Reserve the publisher and the exact address before considering the next source.
+			excludedKeys.add(sourceKey)
+			excludedKeys.add(toSourceAddress(source))
+			return true
+		})
 	}
-	// Count temporary failures separately even when the editor has spare slots.
-	const readable = fresh.filter((_, index) => statuses[index] === "readable")
-	const unconfirmed = fresh.filter((_, index) => statuses[index] === "unconfirmed")
-	const newSuggestionCount = fresh.length + resolved.filter((source) => !source).length
-	return { readable, unconfirmed, newSuggestionCount }
+	// Keep temporary failures separate from successful reads.
+	const readableSources = selectSources("readable")
+	const unconfirmedSources = selectSources("unconfirmed")
+	const newSuggestionCount = newSources.length + resolvedSources.filter((source) => !source).length
+	return { readableSources, unconfirmedSources, newSuggestionCount }
 }
 
 /**
@@ -198,10 +252,11 @@ export function toTopicContext(suggestionContext: SuggestionContext): string {
 async function generateSourceSuggestions(
 	suggestionContext: SuggestionContext,
 	webSearchResources: NewResource[],
-	attempted: SuggestedSource[],
-): Promise<SuggestedSource[]> {
+	triedSources: SuggestedSource[],
+	isRetry: boolean,
+): Promise<{ candidates: SuggestedSource[]; personOrOrganization: string }> {
 	const topicContext = toTopicContext(suggestionContext)
-	const excludedSources = [...suggestionContext.excludeSources, ...attempted]
+	const excludedSources = [...suggestionContext.excludeSources, ...triedSources]
 		.map((source) => `- ${source.sourceOption}: ${source.value}`)
 		.join("\n")
 
@@ -215,7 +270,8 @@ async function generateSourceSuggestions(
 			{ topicContext, excludedSources: excludedSources || "None.", webSearchPages },
 			{
 				maxSuggestions: String(maxSuggestions),
-				attemptCount: String(attempted.length),
+				attemptCount: String(triedSources.length),
+				isRetry: String(isRetry),
 				sourceValueLines: toSourceValueLines(),
 			},
 		),
@@ -226,6 +282,10 @@ async function generateSourceSuggestions(
 	// a model that fails suggests nothing, which the editor reports as nothing found
 	try {
 		const { output } = await generateText({
+			// Keep the first choices consistent. Allow more variety only when too few hosts responded.
+			temperature: isRetry ? 0.75 : 0.45,
+			maxOutputTokens: MAX_SUGGESTION_TOKENS,
+			abortSignal: AbortSignal.timeout(SUGGESTION_TIMEOUT_MS),
 			providerOptions: LOW_REASONING_PROVIDER_OPTIONS,
 			model: scoreModel(suggestionContext.litellmApiKey),
 			output: Output.object({ schema: suggestionSchema }),
@@ -233,42 +293,90 @@ async function generateSourceSuggestions(
 			...PRIVATE_MODEL_OPTIONS,
 		})
 
-		// drop each value's option prefix, then leave out an empty value and a search result proposed as a page to follow
+		// Exclude single articles from the search results.
 		const webSearchUrls = new Set(webSearchResources.map(({ url }) => toCanonicalUrl(url)))
 		const isWebSearchResult = (suggestedSource: SuggestedSource): boolean =>
 			suggestedSource.sourceOption === "url" && webSearchUrls.has(toCanonicalUrl(suggestedSource.value))
-		const unprefixedSuggestedSources = output.sources
-			// Require a specialist publisher when subscribing to its entire output.
+		// Keep an untried address available even after a long run of repeated guesses.
+		const triedAddresses = new Set(triedSources.map(toSourceAddress))
+		const updatePages = output.updatePages.map(({ url, coverage }) => ({
+			sourceOption: "url" as const,
+			value: url,
+			coverage,
+		}))
+		const candidates = [...output.sources, ...toPublisherFeeds(output.newsPublishers), ...updatePages]
+			// Skip a platform name offered in place of a specific community.
 			.filter((source) => {
-				if (source.coverage === "dedicated") {
-					return true
+				if (
+					source.sourceOption === "reddit" &&
+					toSubredditName(toValueWithoutOption(source))?.toLowerCase() === "reddit" &&
+					!/\breddit\b/i.test(topicContext)
+				) {
+					return false
 				}
-				if (source.coverage !== "regular" || source.sourceOption === "googleNews") {
+				// Require regular coverage at a minimum.
+				if (source.coverage !== "regular") {
+					return source.coverage === "dedicated"
+				}
+				// Require a close match for an entire publication, show or community.
+				if (
+					source.sourceOption === "googleNews" ||
+					source.sourceOption === "podcast" ||
+					source.sourceOption === "reddit"
+				) {
 					return false
 				}
 				// A section feed can have a narrower focus than the site it belongs to.
-				return source.sourceOption !== "rss" || !isSiteWideFeed(toValueWithoutOption(source))
+				return source.sourceOption !== "rss" || isSectionFeed(toValueWithoutOption(source))
 			})
-			.toSorted((a, b) => Number(a.coverage !== "dedicated") - Number(b.coverage !== "dedicated"))
-			.slice(0, maxSuggestions)
+			// Prefer a direct feed to a publisher, page or show that can share its name with other shows.
+			.toSorted(
+				(left, right) =>
+					Number(left.coverage !== "dedicated") - Number(right.coverage !== "dedicated") ||
+					Number(left.sourceOption === "podcast") - Number(right.sourceOption === "podcast") ||
+					Number(left.sourceOption === "url") - Number(right.sourceOption === "url") ||
+					Number(left.sourceOption === "googleNews") - Number(right.sourceOption === "googleNews"),
+			)
 			.map((suggestedSource) => ({
 				sourceOption: suggestedSource.sourceOption,
 				value: toValueWithoutOption(suggestedSource),
 			}))
-		return unprefixedSuggestedSources.filter(
-			(suggestedSource) =>
-				suggestedSource.value &&
-				!isWebSearchResult(suggestedSource) &&
-				!attempted.some(
-					(previous) =>
-						previous.sourceOption === suggestedSource.sourceOption && previous.value === suggestedSource.value,
-				),
-		)
-	} catch {
-		// report the failed call, and suggest nothing
-		console.error("source suggestion generation failed")
-		return []
+			// Check each address once, even across attempts.
+			.filter((source) => {
+				const sourceAddress = toSourceAddress(source)
+				if (!source.value || isWebSearchResult(source) || triedAddresses.has(sourceAddress)) {
+					return false
+				}
+				triedAddresses.add(sourceAddress)
+				return true
+			})
+			// Bound the number of new lookups for this attempt.
+			.slice(0, maxSuggestions)
+		return { candidates, personOrOrganization: output.personOrOrganization }
+	} catch (error) {
+		// Record a failed or truncated response without logging addresses or the Topic.
+		const failureKind = NoObjectGeneratedError.isInstance(error)
+			? error.finishReason
+			: error instanceof DOMException && error.name === "TimeoutError"
+				? "timeout"
+				: "request"
+		// Keep the next attempt available even if this one returned nothing.
+		console.error("source suggestion generation failed", failureKind)
+		return { candidates: [], personOrOrganization: "" }
 	}
+}
+
+function toSourceAddress(source: SuggestedSource): string {
+	// Treat a page and a feed at the same URL as one suggestion. Keep other feed paths available.
+	return source.sourceOption === "rss" ? toSourceKey({ sourceOption: "url", value: source.value }) : toSourceKey(source)
+}
+
+// Pass publisher domains through the same checks as other feeds.
+function toPublisherFeeds(newsPublishers: z.infer<typeof suggestionSchema>["newsPublishers"]) {
+	return newsPublishers.flatMap(({ domain, coverage }) => {
+		const value = toPublisherDomain(domain)
+		return value ? [{ sourceOption: "googleNews" as const, value, coverage }] : []
+	})
 }
 
 /**
@@ -290,9 +398,9 @@ export async function loadWebSearchResources({ name, prompt, userId }: Suggestio
 		return []
 	}
 
-	// search for the topic's title and the start of its prompt
+	// Look for ongoing publications in the same search as the title and start of the prompt.
 	const searchTopic = (): ReturnType<typeof runSearch> =>
-		runSearch(`${name}: ${prompt}`.slice(0, MAX_WEB_SEARCH_QUERY_CHARS))
+		runSearch(`${name} publications, news and podcasts: ${prompt}`.slice(0, MAX_WEB_SEARCH_QUERY_CHARS))
 	try {
 		if (!userId) {
 			return parseResults(await searchTopic()).resources.slice(0, MAX_WEB_SEARCH_PAGES)

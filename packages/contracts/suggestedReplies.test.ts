@@ -50,6 +50,9 @@ test("a missing hint is never shown as the word null", () => {
 
 test("hide broken alternatives without dropping a single code sample", () => {
 	expect(toSafeSuggestedReply("Try the hike.} Alternative: {")).toBeNull()
+	expect(toSafeSuggestedReply("All of it}")).toBeNull()
+	expect(toSafeSuggestedReply("Use the latest number}")).toBeNull()
+	// Preserve paired braces used to talk about fields.
 	expect(toSafeSuggestedReply("How do I use {id}?")).toBe("How do I use {id}?")
 	expect(toSafeSuggestedReply("Compare {id} with {name}")).toBe("Compare {id} with {name}")
 })

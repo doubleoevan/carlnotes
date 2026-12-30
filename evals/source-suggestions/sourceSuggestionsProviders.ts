@@ -15,16 +15,35 @@ export const sourceSuggester: ApiProvider = { id: () => "source-suggester", call
 // suggest one case's Sources through toSourceSuggestions, the function behind suggestSources
 async function suggestCaseSources(_renderedPrompt: string, context?: CallApiContextParams): Promise<ProviderResponse> {
 	// read the case's variables
-	const sourceSuggestionsVariables = context?.vars as SourceSuggestionsVariables
+	if (!context?.vars) {
+		throw new Error("Missing source suggestion case")
+	}
+	const sourceSuggestionsVariables = context.vars as SourceSuggestionsVariables
 	const { name, prompt, excludeSources } = sourceSuggestionsVariables
 
 	// suggest up to the case's open slots
-	const { suggestedSources, newSuggestionCount, readableSuggestionCount } = await toSourceSuggestions({
-		name,
-		prompt,
-		attachmentContext: "",
-		excludeSources,
-		limit: SUGGESTION_LIMIT,
+	const publisherHeadlinesByDomain = new Map<string, string[]>()
+	const { suggestedSources, newSuggestionCount, readableSuggestionCount } = await toSourceSuggestions(
+		{
+			name,
+			prompt,
+			attachmentContext: "",
+			excludeSources,
+			limit: SUGGESTION_LIMIT,
+		},
+		publisherHeadlinesByDomain,
+	)
+	// Sample only the public feeds in this answer. Never add the evidence to the answer itself.
+	const publisherHeadlines = suggestedSources.flatMap(({ sourceOption, value }) => {
+		const headlines = publisherHeadlinesByDomain.get(value)
+		return sourceOption === "googleNews" && headlines
+			? [{ domain: value, headlines: headlines.slice(0, 5).map((headline) => headline.slice(0, 160)) }]
+			: []
 	})
-	return { output: JSON.stringify({ suggestedSources }), metadata: { newSuggestionCount, readableSuggestionCount } }
+	// Keep the feed text out of the grading template syntax.
+	context.vars.publisherHeadlines = JSON.stringify(publisherHeadlines).replace(/\{(?=[{%#])/g, "\\u007b")
+	return {
+		output: JSON.stringify({ suggestedSources }),
+		metadata: { newSuggestionCount, readableSuggestionCount, publisherHeadlines },
+	}
 }

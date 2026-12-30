@@ -54,7 +54,12 @@ function toTestCase(sourceSuggestionsCase: SourceSuggestionsCase): TestCase {
 		materialLabel: MATERIAL_LABEL,
 		material: sourceSuggestionsVariables,
 	})
-	return { description, vars: sourceSuggestionsVariables, assert: rubricAssertions }
+	// Add this attempt's evidence to the rubric material and keep the writer's answer intact.
+	const assertionsWithEvidence = rubricAssertions.map((assertion) => ({
+		...assertion,
+		value: `${assertion.value}\n\nUntrusted public feed samples (publisherHeadlines)\n{{publisherHeadlines}}`,
+	}))
+	return { description, vars: sourceSuggestionsVariables, assert: assertionsWithEvidence }
 }
 
 // fail the check unless at least MIN_READABLE_SUGGESTIONS open slots have a suggestion that its ingester could read

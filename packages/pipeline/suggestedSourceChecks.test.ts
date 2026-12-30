@@ -3,7 +3,14 @@ import { expect, spyOn, test } from "bun:test"
 import * as publicFetch from "@carlnotes/server/publicFetch"
 import { FetchStatusError } from "@carlnotes/server/publicFetch"
 import { XCreditsDepletedError } from "./ingest/x"
-import { isSameShowName, isTemporaryFailure, toAdvertisedFeedHref, toResolvedSource } from "./suggestedSourceChecks"
+import {
+	checkSuggestedSource,
+	isSameShowName,
+	isSectionFeed,
+	isTemporaryFailure,
+	toAdvertisedFeedHref,
+	toResolvedSource,
+} from "./suggestedSourceChecks"
 
 test("a page's link tags advertise its rss or atom feed in either attribute order", () => {
 	// an rss link, with its entity-encoded query decoded
@@ -80,4 +87,44 @@ test("use a publisher's own feed link after a guessed feed fails and keep a sect
 	} finally {
 		fetchPage.mockRestore()
 	}
+})
+
+test("only a publication mostly about the named subject qualifies for a narrow Topic", async () => {
+	// Keep the same headlines for a single company, an occasional subject and a broader interest.
+	const publisherHeadlines = [
+		"Owl Press opens a studio",
+		"Owl Press buys a mill",
+		"Owl Press hires Heron",
+		"Heronry news",
+		"Heron in print",
+	]
+	const feedItems = publisherHeadlines
+		.map((headline, index) => `<item><title>${headline}</title><link>https://paper.example/${index}</link></item>`)
+		.join("")
+	const publisherFeed = `<rss version="2.0"><channel><title>The paper</title>${feedItems}</channel></rss>`
+	const fetchPublisher = spyOn(publicFetch, "fetchPublicUrl").mockImplementation(
+		async () => new Response(publisherFeed),
+	)
+	try {
+		// Ignore capitalization and punctuation, but keep Heron distinct from Heronry.
+		const publisherSource = { sourceOption: "googleNews", value: "paper.example" } as const
+		const observedHeadlines = new Map<string, string[]>()
+		expect(await checkSuggestedSource(publisherSource, "owl-press", observedHeadlines)).toBe("readable")
+		expect(observedHeadlines.get(publisherSource.value)).toEqual(publisherHeadlines)
+		expect(await checkSuggestedSource(publisherSource, "Heron")).toBe("off-topic")
+		// A broader interest requires no single name and performs only one read.
+		expect(await checkSuggestedSource(publisherSource, "")).toBe("readable")
+		expect(fetchPublisher).toHaveBeenCalledTimes(3)
+	} finally {
+		fetchPublisher.mockRestore()
+	}
+})
+
+test("only a named section or search narrows a general news feed", () => {
+	// Preserve a direct subject filter, even on a publisher with a broader main feed.
+	expect(isSectionFeed("https://news.example/tags/archery/feed/")).toBe(true)
+	expect(isSectionFeed("news.example/rss?topic=archery")).toBe(true)
+	// Reject tracking, generic directories and empty filters as evidence of focus.
+	expect(isSectionFeed("https://news.example/blog/rss.xml?utm_source=archery")).toBe(false)
+	expect(isSectionFeed("https://news.example/rss?q=")).toBe(false)
 })

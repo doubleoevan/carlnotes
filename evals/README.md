@@ -353,6 +353,11 @@ checks grade fit and readability, never a named source.
 A second batch uses the same search only if fewer than three suggestions read successfully. A rate limit or an
 unavailable host can leave an unconfirmed suggestion at the end of the list. The check counts only confirmed reads.
 
+For a whole news publisher, the reader checks the returned headlines. When following one person or organization,
+a majority must mention their name. The eval saves up to five public headlines per suggested news domain in the
+response metadata. The grader receives them as untrusted evidence beside the Topic. The answer field contains
+only the suggestions the editor receives.
+
 Every case checks that the suggestions fill at least three of the five slots with readable sources, since a person or a
 narrow field may not have five worth following, and that every source fits the topic and keeps publishing. The cases
 cover a hobby, a technical subject, a company, a person, a research field, and a sport whose obvious sources the topic

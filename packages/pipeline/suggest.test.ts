@@ -179,7 +179,9 @@ test("toWebSearchPages lists each page the search found, and none without a sear
 test("a user's suggestion search is their spend, and a spent budget searches for nothing", async () => {
 	const realFetch = globalThis.fetch
 	const restoreEnvSettings = saveEnvSettings(["EXA_API_KEY"])
-	const searchFetch = mock(async () => new Response(JSON.stringify({ results: [] })))
+	const searchFetch = mock(
+		async (_searchUrl: string, _searchRequest: RequestInit) => new Response(JSON.stringify({ results: [] })),
+	)
 	try {
 		// a user with budget left: the search runs, and its cost is recorded for them
 		Bun.env.EXA_API_KEY = "test-search-key"
@@ -188,6 +190,8 @@ test("a user's suggestion search is their spend, and a spent budget searches for
 		const sentQueries = stubConnectionPool(() => [])
 		await loadWebSearchResources(toSuggestionContext({ userId: "user-1" }))
 		expect(searchFetch).toHaveBeenCalledTimes(1)
+		expect(JSON.parse(String(searchFetch.mock.calls[0]?.[1].body)).query).toContain("Raccoons publications")
+		// Verify the billed operation belongs to the reader.
 		expect(sentQueries[0]?.text).toStartWith('insert into "spends"')
 		expect(sentQueries[0]?.values).toEqual(expect.arrayContaining(["sourceSuggestionSearch", "user-1"]))
 
@@ -210,13 +214,19 @@ test("release feeds follow distinct projects even on the same host", () => {
 	expect(release("group/tools")).not.toBe(release("group/widgets"))
 })
 
-test("prefer confirmed reads, try another address and keep temporary failures out of the count", async () => {
+// Keep source selection tests offline while exercising both writer attempts.
+function stubSuggestionRequests() {
 	const restoreEnvSettings = saveEnvSettings(["EXA_API_KEY", "LITELLM_BASE_URL", "LITELLM_MASTER_KEY"])
+	delete Bun.env.EXA_API_KEY
+	Bun.env.LITELLM_BASE_URL = "http://litellm.test"
+	Bun.env.LITELLM_MASTER_KEY = "fixture"
+	spyOn(checks, "toResolvedSource").mockImplementation(async (candidate) => candidate)
+	return restoreEnvSettings
+}
+
+test("prefer confirmed reads, try another address and keep temporary failures out of the count", async () => {
+	const restoreEnvSettings = stubSuggestionRequests()
 	try {
-		// Exercise the same resolver and selection on two controlled replies, without sending a request.
-		delete Bun.env.EXA_API_KEY
-		Bun.env.LITELLM_BASE_URL = "http://litellm.test"
-		Bun.env.LITELLM_MASTER_KEY = "fixture"
 		const brokenFeed = source("rss", "https://orchard.test/feed")
 		const unconfirmedSubreddit = source("reddit", "apples")
 		const correctedFeed = source("rss", "https://orchard.test/news.atom")
@@ -225,11 +235,19 @@ test("prefer confirmed reads, try another address and keep temporary failures ou
 		const sourceBatch = (sources: SuggestedSource[]) =>
 			({
 				output: {
+					personOrOrganization: "",
+					updatePages: [],
+					newsPublishers: [],
 					// Include a general news publisher that covers this subject among many others.
 					sources: [
 						...sources.map((candidate) => ({ ...candidate, coverage: "dedicated" })),
 						{ ...source("googleNews", "national.test"), coverage: "regular" },
+						{ ...source("podcast", "News of the world"), coverage: "regular" },
+						{ ...source("reddit", "reddit"), coverage: "dedicated" },
+						{ ...source("reddit", "generalnews"), coverage: "regular" },
 						{ ...source("rss", "https://national.test/feed/"), coverage: "regular" },
+						{ ...source("rss", "https://general.test/blog/rss.xml"), coverage: "regular" },
+						{ ...source("rss", "https://journals.test/news.rss"), coverage: "regular" },
 					],
 				},
 			}) as unknown as Awaited<ReturnType<typeof ai.generateText>>
@@ -237,7 +255,6 @@ test("prefer confirmed reads, try another address and keep temporary failures ou
 		const sourceWriter = spyOn(ai, "generateText")
 			.mockResolvedValueOnce(sourceBatch([unconfirmedSubreddit, brokenFeed, existingFeed]))
 			.mockResolvedValueOnce(sourceBatch([correctedFeed, existingFeed, unconfirmedSubreddit]))
-		spyOn(checks, "toResolvedSource").mockImplementation(async (candidate) => candidate)
 		// Keep a provider that is refusing visits as a fallback.
 		const checkSourceRead = spyOn(checks, "checkSuggestedSource")
 			.mockResolvedValueOnce("unconfirmed")
@@ -249,10 +266,78 @@ test("prefer confirmed reads, try another address and keep temporary failures ou
 		expect(suggestions.readableSuggestionCount).toBe(1)
 		// Ask for different addresses only on the second attempt.
 		expect(sourceWriter).toHaveBeenCalledTimes(2)
+		expect(sourceWriter.mock.calls[0]?.[0].maxOutputTokens).toBe(4096)
+		expect(sourceWriter.mock.calls[0]?.[0].abortSignal).toBeDefined()
+		// Allow more variety after the initial attempt.
+		expect(sourceWriter.mock.calls[0]?.[0].temperature).toBeLessThan(sourceWriter.mock.calls[1]?.[0].temperature ?? 0)
 		expect(sourceWriter.mock.calls[0]?.[0].prompt).toContain("tried in this request: 0")
 		expect(sourceWriter.mock.calls[1]?.[0].prompt).toContain("tried in this request: 3")
 		// Count only the reads that passed the exclusion checks.
 		expect(checkSourceRead).toHaveBeenCalledTimes(3)
+	} finally {
+		mock.restore()
+		restoreEnvSettings()
+	}
+})
+
+test("a blocked site and repeated addresses leave room for verified publisher feeds and fresh sources", async () => {
+	const restoreEnvSettings = stubSuggestionRequests()
+	try {
+		// Model one inaccessible page and one usable subscription.
+		const blockedPage = { ...source("url", "https://orchards.test/news"), coverage: "dedicated" }
+		const workingFeed = { ...source("rss", "https://growers.test/feed"), coverage: "dedicated" }
+		// Try two publishers through both their own feeds and their news domains.
+		const firstSuggestions = {
+			personOrOrganization: "Orchard Co",
+			updatePages: [],
+			newsPublishers: [],
+			sources: [blockedPage],
+		}
+		const retrySuggestions = {
+			personOrOrganization: "Orchard Co",
+			updatePages: [
+				{ url: "https://growers.test/feed/?utm_source=list", coverage: "dedicated" },
+				{ url: "https://fruit.test/news", coverage: "dedicated" },
+				{ url: "https://fruit.test/story", coverage: "static" },
+				{ url: "https://trees.test/", coverage: "dedicated" },
+			],
+			newsPublishers: [
+				{ domain: "trees.test", coverage: "dedicated" },
+				{ domain: "growers.test", coverage: "dedicated" },
+				{ domain: "broad.test", coverage: "regular" },
+			],
+			sources: [
+				...Array(12).fill(blockedPage),
+				workingFeed,
+				{ ...source("rss", "https://trees.test/rss"), coverage: "dedicated" },
+			],
+		}
+		// Require the same read for a publisher as for any other new suggestion.
+		type SourceWriterResult = Awaited<ReturnType<typeof ai.generateText>>
+		const sourceWriter = spyOn(ai, "generateText")
+			.mockResolvedValueOnce({ output: firstSuggestions } as unknown as SourceWriterResult)
+			.mockResolvedValueOnce({ output: retrySuggestions } as unknown as SourceWriterResult)
+		// Let the second publisher work only through its news domain.
+		const checkSourceRead = spyOn(checks, "checkSuggestedSource")
+			.mockResolvedValueOnce("unreadable")
+			.mockResolvedValueOnce("readable")
+			.mockResolvedValueOnce("unreadable")
+			.mockResolvedValue("readable")
+		// Count only new, readable addresses and stay inside the two attempts.
+		const publisherHeadlines = new Map<string, string[]>()
+		const suggestions = await toSourceSuggestions(toSuggestionContext({ limit: 2 }), publisherHeadlines)
+		expect(suggestions.suggestedSources).toEqual([source("rss", workingFeed.value), source("googleNews", "trees.test")])
+		// Count the three distinct successes even when a publisher has two readable feeds.
+		expect(suggestions.readableSuggestionCount).toBe(3)
+		// Verify that repeated guesses and the same feed offered as a page never reach the network twice.
+		expect(sourceWriter).toHaveBeenCalledTimes(2)
+		expect(checkSourceRead).toHaveBeenCalledTimes(7)
+		expect(checkSourceRead).toHaveBeenCalledWith(
+			source("url", "https://fruit.test/news"),
+			"Orchard Co",
+			publisherHeadlines,
+		)
+		expect(checkSourceRead).toHaveBeenCalledWith(source("googleNews", "trees.test"), "Orchard Co", publisherHeadlines)
 	} finally {
 		mock.restore()
 		restoreEnvSettings()
