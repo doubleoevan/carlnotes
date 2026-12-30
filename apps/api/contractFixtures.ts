@@ -78,6 +78,7 @@ const USER_COLUMNS: ColumnValues = {
 // the user's own public topic
 const TOPIC_COLUMNS: ColumnValues = {
 	id: TOPIC_ID,
+	skill_version: 0,
 	owner_id: USER_ID,
 	visibility: "public",
 	team_id: null,

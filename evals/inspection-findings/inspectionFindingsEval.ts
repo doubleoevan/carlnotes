@@ -25,7 +25,8 @@ import {
 } from "./inspectionEvalPolicy"
 import { evaluationSpend } from "./inspectionEvalSpend"
 import { GO_FIXTURE_NAMES, PERFORMANCE_CONTROL_FIXTURE_NAMES } from "./inspectionFixtures"
-import { runTechStackEval, type TechStackFixtureName } from "./techStackEval"
+import { runTechStackEval } from "./techStackEval"
+import type { TechStackFixtureName } from "./techStackFixtures"
 
 // Schedule only fixtures that passed the offline selection checks.
 const { fixtureRuns, fixtureNames, requestedSuite, readMode, boundInspectionModel, measuredInspectionModel } =

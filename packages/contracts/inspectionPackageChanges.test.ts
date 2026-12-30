@@ -2,6 +2,7 @@ import { expect, test } from "bun:test"
 import {
 	inspectionPackageChange,
 	inspectionPathExclusion,
+	isPackagePageUrl,
 	toCurrentPackageVersionLabel,
 	toEcosystemManifestName,
 	toPackagePageUrl,
@@ -29,6 +30,17 @@ test("a stored change with no ecosystem still reads, and a Go or Cargo change na
 	expect(inspectionPackageChange.parse({ ...storedPackageChange, ecosystem: "go" }).ecosystem).toBe("go")
 	expect(inspectionPackageChange.parse({ ...storedPackageChange, ecosystem: "cargo" }).ecosystem).toBe("cargo")
 	expect(inspectionPackageChange.safeParse({ ...storedPackageChange, ecosystem: "floppy" }).success).toBe(false)
+})
+
+test("GitHub releases and changelog links stay distinct from the Swift package page", () => {
+	const home = toPackagePageUrl("swift", "github.com/example/order-kit")
+	expect(home).toBe("https://github.com/example/order-kit")
+	expect(isPackagePageUrl(home)).toBeTrue()
+	expect(isPackagePageUrl(home + "/#readme")).toBeTrue()
+	// Keep release links in every ecosystem, including CocoaPods.
+	expect(isPackagePageUrl(home + "/releases/tag/v2.0.0")).toBeFalse()
+	expect(isPackagePageUrl(home + "/blob/main/CHANGELOG.md")).toBeFalse()
+	expect(isPackagePageUrl(toPackagePageUrl("cocoapods", "OrderKit/Core"))).toBeTrue()
 })
 
 test("a Maven change names its group and artifact, links its page and can be declared only", () => {

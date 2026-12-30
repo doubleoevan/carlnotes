@@ -1,4 +1,4 @@
-//! Gives each name of the Java, Kotlin and C# rule lists its index among the read's names.
+//! Gives each name of the Java, Kotlin, C# and Swift rule lists its index among the read's names.
 //!
 //! The link compares indexes, never texts. A listed name that no file of the read wrote still gets an index.
 
@@ -15,6 +15,7 @@ use crate::jvm_syntax::rule_files::{JvmRuleFiles, OperandRule, RepositoryMapRule
 use crate::linked_checks::RuleNames;
 pub use crate::linked_checks::{CheckName, NameSet, OperationList};
 use crate::name_table::NameTable;
+use crate::swift_syntax::value_lists::{SwiftValueLists, SwiftValueRule};
 use crate::typed_languages::fact_builder::starts_with_uppercase;
 use crate::typed_languages::facts::{FactId, NO_FACT};
 pub use crate::typed_languages::linked_rules::performance_lists::PerformanceLists;
@@ -126,7 +127,7 @@ impl RuleNames for ListedNames {
 }
 
 /// Holds the rule lists of a read with the index of each name. The lists of another language are empty.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct LinkedRules {
     /// Finds a listed class or function by its package and its own name.
     pub listed_names: ListedNames,
@@ -154,6 +155,8 @@ pub struct LinkedRules {
     pub route_functions: NameSet,
     /// Holds what a member of a type outside the repository returns in C#.
     pub value_type_lists: ValueTypeLists,
+    /// Holds what a member of a type outside the repository returns in Swift.
+    pub swift_value_lists: SwiftValueLists,
     /// Holds the Performance checks of Java and Kotlin.
     pub performance_lists: Option<PerformanceLists>,
     /// Holds the Performance checks of C#.
@@ -217,11 +220,20 @@ impl LinkedRules {
             route_annotation_types: listed_names.add_names(name_table, route_annotation_types),
             route_functions: listed_names.add_names(name_table, route_functions),
             value_type_lists: ValueTypeLists::default(),
+            swift_value_lists: SwiftValueLists::default(),
             performance_lists,
             csharp_performance_lists: None,
             csharp_security_lists: None,
             security_checks,
             listed_names,
+        }
+    }
+
+    /// Gives every name of the Swift rule file its index.
+    pub fn of_swift(value_rule: &SwiftValueRule, name_table: &mut NameTable) -> Self {
+        Self {
+            swift_value_lists: SwiftValueLists::new(value_rule, name_table),
+            ..Self::default()
         }
     }
 
@@ -251,6 +263,7 @@ impl LinkedRules {
             route_annotation_types: NameSet::default(),
             route_functions: NameSet::default(),
             value_type_lists,
+            swift_value_lists: SwiftValueLists::default(),
             performance_lists: None,
             csharp_performance_lists,
             csharp_security_lists,

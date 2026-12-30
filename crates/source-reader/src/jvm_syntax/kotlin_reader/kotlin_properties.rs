@@ -37,6 +37,8 @@ impl KotlinReader<'_, '_> {
                 is_fixed_size_list: false,
                 is_unlimited_select: false,
                 is_loaded_on_read: false,
+                is_static: false,
+                has_code: false,
             };
             let expression_id = self.fact_builder.declared_value(written_type, UNKNOWN_EXPRESSION);
             self.fact_builder.add_field(field_fact, expression_id);
@@ -72,6 +74,8 @@ impl KotlinReader<'_, '_> {
                     is_fixed_size_list: false,
                     is_unlimited_select: false,
                     is_loaded_on_read: false,
+                    is_static: false,
+                    has_code: false,
                 };
                 let expression_id = self.unread_property_value(written_type, is_constant);
                 self.fact_builder.add_field(field_fact, expression_id);

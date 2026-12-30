@@ -50,12 +50,23 @@ afterEach(() => {
 
 // the feed as three package files write it, so that two steps can read another selection of the same repository
 const { writtenAddress, placeholderAddress, serverNames } = PRIVATE_FEED
+const swiftBuildFiles = new Map([
+	["Package.swift", 'let dependency = "https://reader:swiftCanary12@github.com/hidden-team/PrivateMailer.git"'],
+	["Config.xcconfig", "API_KEY = swiftCanary34"],
+	["App.plist", "<key>Token</key><string>swiftCanary56</string>"],
+	["App.xcodeproj/project.xcproj", '{"settings":{"API_KEY":"swiftCanary78"}}'],
+])
+const swiftSecrets = /swiftCanary|hidden-team|PrivateMailer/i
 const NUGET_FILES = new Map([
+	...swiftBuildFiles,
 	[
 		"nuget.config",
 		`<configuration>\n  <packageSources>\n    <add key="acme" value="${writtenAddress}" />\n  </packageSources>\n</configuration>`,
 	],
-	["src/orders.ts", "export const orders = []"],
+	[
+		"src/orders.ts",
+		"export const orders = [] // swiftCanary12 swiftCanary34 swiftCanary56 swiftCanary78 hidden-team/PrivateMailer",
+	],
 ])
 const MAVEN_FILES = new Map([
 	["pom.xml", `<project><repositories><repository><url>${writtenAddress}</url></repository></repositories></project>`],
@@ -107,6 +118,7 @@ async function sendFinderRequests(): Promise<string[]> {
 	const finderCheckpoint = await checkpointStore.read()
 	expect(finderCheckpoint?.pass.findings[0]?.privateServerPlaceholders).toEqual(serverNames)
 	expect(JSON.stringify(finderCheckpoint)).not.toMatch(/feedreader|kettle/)
+	expect(JSON.stringify(finderCheckpoint)).not.toMatch(swiftSecrets)
 	return modelRequests
 }
 
@@ -116,7 +128,7 @@ async function sendArchitectureRequests(): Promise<string[]> {
 	await readInspectionArchitecture({
 		inspectionKind: "performance",
 		treeEntries: [],
-		snapshotFiles: new Map([...MAVEN_FILES, ...BUNDLER_FILES]),
+		snapshotFiles: new Map([...MAVEN_FILES, ...BUNDLER_FILES, ...swiftBuildFiles]),
 		repository: PRIVATE_REPOSITORY,
 		findings: [FEED_FINDING],
 		riskPlaces: FEED_ARCHITECTURE.riskPlaces,
@@ -426,6 +438,7 @@ test.each(Object.entries(PLACEHOLDER_SENDERS_BY_FILE))(
 			expect(modelRequests.at(-1)).toContain(expectedText)
 		}
 		expect(modelRequests.join("\n")).not.toMatch(PRIVATE_FEED_PATTERN)
+		expect(modelRequests.join("\n")).not.toMatch(swiftSecrets)
 	},
 )
 
@@ -440,6 +453,7 @@ test.each(Object.entries(SPOKEN_NAME_SENDERS_BY_FILE))(
 			expect(modelRequest).toContain("your private package server")
 			expect(modelRequest).not.toMatch(SERVER_PLACEHOLDER_PATTERN)
 			expect(modelRequest).not.toMatch(PRIVATE_FEED_PATTERN)
+			expect(modelRequest).not.toMatch(swiftSecrets)
 		}
 	},
 )

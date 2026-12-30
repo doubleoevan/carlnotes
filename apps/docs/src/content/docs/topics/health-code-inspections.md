@@ -15,6 +15,8 @@ as often as you like. Carl prepares the guidance during the inspection, so openi
 
 Carl checks each workspace's direct dependencies against published [Skills](/docs/topics/skills/). The package, registry, exact installed version and kind of inspection must match. Carl looks up the entries in CarlNotes. A private package name stays out of the public Skills repository. The report card counts versions Carl couldn't determine.
 
+For Swift, include `Package.resolved`. Carl matches the full repository address and exact release in that workspace, then checks files that import the package’s modules. A branch, a commit without a release or conflicting pins leave the version unknown.
+
 Carl checks the code first. Then he reviews matching entries against the files that use the package. An entry can reveal a missed issue or improve a fix. An upgrade that changes the behavior can't clear an issue on the installed version. Tech Stack shows today's problem at its line and lists the changes an upgrade needs beside the affected lines.
 
 On the web and in the app, open the report card for the Skills used, their packages and installed versions. Each public Skill links to its Topic. Your agent can read the same list with `read_inspection_report_card`. A Security report stays inside its Topic. A Fix Prompt names the Skill and cites the original source. Opening the prompt still costs nothing.
@@ -48,7 +50,7 @@ When an issue makes the episode, Carl explains which work slows down or repeats.
 Carl checks for new releases every week, even if your repository hasn’t changed. Inspections start invite-only and include a podcast and film.
 
 Each package change has a row in **Issues**. Select the package name to open its GitHub repository. If the package has
-none, the name opens the file in your repository that declares it. For a Java, Kotlin, PHP, .NET or Ruby package it
+none, the name opens the file in your repository that declares it. For a Java, Kotlin, PHP, .NET, Ruby or Swift package it
 opens the line that decides the version. Older reports may link to the release evidence. Select the issue title for
 versions, affected workspaces, code links and evidence. The line under the title shows the issue type and links to any
 podcast or film chapter about it. For a deprecated tool, Carl can link to its declaration in `package.json`, `go.mod`,
@@ -315,6 +317,15 @@ Tech Stack has these limits for Ruby:
 - He checks no advisory database. `bundle audit` does.
 - Carl sends RubyGems.org five requests a second, and all inspections share them. One inspection looks up at most 1,000
   gems. If RubyGems.org stays down, the report keeps the changes Carl could verify.
+
+### Swift packages and CocoaPods
+
+Select the Swift source and its `Package.swift`, Xcode project or `Podfile`. Include `Package.resolved` or `Podfile.lock` so Carl can check the installed version. He reads these files as text and never runs a build or a manifest.
+
+Carl matches a Swift package by its GitHub owner and repository. He checks stable release tags, with or without a leading `v`, and looks for release notes and a changelog. For a pod, he needs public metadata that links the release to its source repository. A matching name alone cannot identify a library. When the release evidence and your call agree, the Fix Prompt points to the code that needs to change.
+
+- A branch, a commit without a release and conflicting pins leave a gap. Carl also calls out imports with more than one possible owner.
+- For private repositories Carl checks an independent list of public packages and their modules before any lookup. He skips an unconfirmed address. A failed lookup leaves the rest of the report available.
 
 ### How Carl checks a replacement
 
@@ -593,8 +604,8 @@ on the language.
 
 | Support | Languages | What Carl's local checks do |
 | --- | --- | --- |
-| Full | TypeScript, JavaScript, Vue, Svelte, Go, Python, Rust, Java, Kotlin, PHP, C# and Ruby, with JSX and TSX and with ERB, Haml and Slim templates | Parse each file. They list its functions and types, follow imports and calls between files, and point Carl to code worth checking, such as a query in a loop, an unsafe call or an overgrown function. Tech Stack reads npm packages, Go modules, Python packages on PyPI, Rust crates on crates.io, Java and Kotlin packages on Maven Central, PHP packages on Packagist, .NET packages on nuget.org, and Ruby gems on RubyGems.org. |
-| Read-only | Scala, C, C++, F#, Objective-C, Swift, Elixir, Erlang, Clojure, Dart, Lua, Zig and shell scripts, plus Astro files, Blade and Twig templates, Razor, WebForms and XAML pages, HTML, stylesheets, SQL, schemas and configuration | Match patterns in the text. They find secrets, repeated code and likely queries, but they can miss how files connect. Tech Stack doesn’t check these languages’ packages. |
+| Full | TypeScript, JavaScript, Vue, Svelte, Go, Python, Rust, Java, Kotlin, PHP, C#, Ruby and Swift, with JSX and TSX and with ERB, Haml and Slim templates | Parse each file. They list its functions and types, follow imports and calls between files, and point Carl to code worth checking, such as a query in a loop, an unsafe call or an overgrown function. Tech Stack reads npm packages, Go modules, Python packages on PyPI, Rust crates on crates.io, Java and Kotlin packages on Maven Central, PHP packages on Packagist, .NET packages on nuget.org, and Ruby gems on RubyGems.org. |
+| Read-only | Scala, C, C++, F#, Objective-C, Elixir, Erlang, Clojure, Dart, Lua, Zig and shell scripts, plus Astro files, Blade and Twig templates, Razor, WebForms and XAML pages, HTML, stylesheets, SQL, schemas and configuration | Match patterns in the text. They find secrets, repeated code and likely queries, but they can miss how files connect. Tech Stack doesn’t check these languages’ packages. |
 
 Carl reads the code itself in both groups and reports the Performance, Code Quality and Security issues he finds. He
 checks that each issue points at real lines in your repo. In a fully supported language, he also checks that those lines
@@ -612,6 +623,16 @@ frontend code. A backend with no frontend code gets no grade for **Frontend rend
 
 If the local checks can't read a file, Carl inspects the rest. **Report** lists the file with **Files Carl could not
 read**.
+
+### Swift
+
+Carl reads iOS and macOS apps, Swift packages and server code. He follows calls between files in the same target even when neither file imports the other. He also follows extensions, protocol implementations, type aliases and exported imports. An overload, key path, dynamic call or Objective-C bridge can leave several possible callers. Carl keeps the matching uses in scope and reports the uncertainty.
+
+Carl takes targets from Swift Package Manager or Xcode, including synchronized folders and files in several targets. The file limits are 4 MB for `project.pbxproj` and 2 MB for `project.xcproj` (JSON). For a missing or unreadable project, XcodeGen or Tuist, he uses the folders and tells you where that limits the read.
+
+Build products, downloaded dependencies, generated Swift, asset catalogs, storyboards and interface files stay out. Test targets, `Tests/`, UI tests and `*Tests.swift` follow the test rules for each inspection. A first read after Swift support can add the missing links without rereading files whose notes still apply.
+
+On a shared read Opus writes one note per Swift file with facts and leads for all inspection kinds. A model using the ordinary finder follows the same source map. See [Swift packages and CocoaPods](#swift-packages-and-cocoapods) for upgrade coverage.
 
 ### Vue and Svelte
 
@@ -781,7 +802,7 @@ inspection read Python as plain text, Carl reads the selected code in full once 
 If an earlier inspection read Rust, Java, Kotlin, PHP, C#, Ruby, Vue or Svelte as plain text, Carl also reads the
 selected code in full once. Files ending in `.svelte.ts` or `.svelte.js` alone keep the existing read mode. A Gradle
 build script in Kotlin, such as `build.gradle.kts`, counts as Kotlin here. [Rust](#rust),
-[Java and Kotlin](#java-and-kotlin), [PHP](#php), [C#](#c), [Ruby](#ruby) and [Vue and Svelte](#vue-and-svelte) list
+[Java and Kotlin](#java-and-kotlin), [PHP](#php), [C#](#c), [Ruby](#ruby), [Swift](#swift) and [Vue and Svelte](#vue-and-svelte) list
 what the local checks look for.
 
 The first complete inspection sets the baseline for your selection. A narrower check can reuse a previous complete

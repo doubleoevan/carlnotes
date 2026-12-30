@@ -126,6 +126,7 @@ export type RepositoryReader = {
 	readFileAtTag?(repository: RepositoryName, tag: string, path: string): Promise<string | undefined>
 	// the commit that a tag names, or undefined if the repository has no such tag
 	readTagCommit?(repository: RepositoryName, tag: string): Promise<string | undefined>
+	readTags?(repository: RepositoryName, page: number): Promise<{ name: string; commit: { sha: string } }[]>
 	readReleases(repository: RepositoryName, limit: number, page?: number): Promise<RepositoryRelease[]>
 }
 

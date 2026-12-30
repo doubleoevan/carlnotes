@@ -132,12 +132,15 @@ pub struct OperationFact {
     pub is_id_read: bool,
     /// Marks an operation that the code gives more arguments than the operation keeps.
     pub has_more_arguments: bool,
-    /// Marks a C# call that the code waits for with `await`.
+    /// Marks a call of C# or Swift that the code waits for with `await`.
     pub is_awaited: bool,
     /// Says what the first argument of a C# call is.
     pub first_argument_kind: FirstArgumentKind,
-    /// Marks the first written type between the angle brackets of a C# call.
+    /// Marks the first written type between the angle brackets of a C# call, or the type that an argument of a Swift
+    /// call names.
     pub type_argument: FactId,
+    /// Holds the labels that a Swift call writes, such as `id:from:`, or nothing.
+    pub labels: FactId,
 }
 
 /// Says what the first argument of a C# call is, where the value of the argument does not tell.

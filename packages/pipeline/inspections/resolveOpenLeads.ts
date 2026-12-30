@@ -164,7 +164,7 @@ function verifySessionReply(
 	// Require a tool turn when a correction produces the same invalid answer without new evidence.
 	const citations = new Set(evidence.seen.map((site) => JSON.stringify(site)))
 	const progress = evidenceDigest([failure, [...citations], evidence.searchScope])
-	session.corrected = session.lastFailure === progress
+	session.corrected = session.corrected || session.lastFailure === progress
 	session.lastFailure = progress
 	// Resume from the tool history, replacing the correction instead of growing the request with failed reports.
 	const lastMessage = pass.messages.at(-1)
@@ -213,7 +213,7 @@ function processSessionTurn(
 	} else {
 		// Never trust a refusal, partial generation or a citation outside this session.
 		const text =
-			!unexpectedModel && message.stop_reason === "end_turn"
+			!unexpectedModel && !pass.leadSession?.corrected && message.stop_reason === "end_turn"
 				? message.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("")
 				: ""
 		verifySessionReply(input, visible, evidence, text)

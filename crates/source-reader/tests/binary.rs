@@ -26,13 +26,17 @@ fn prints_its_versions() {
 fn refuses_an_invalid_request_and_names_both_rules_versions() {
     let stream_path = write_stream("refused", &[]);
     let mut request = to_request(&stream_path, &[]);
-    request["rulesVersion"] = json!(9);
+    let requested_version = RULES_VERSION + 1;
+    request["rulesVersion"] = json!(requested_version);
     let output = run_reader(&request);
+    // Check the rejected version at the binary boundary.
     assert_eq!(output.status.code(), Some(2));
     let error: Value = serde_json::from_slice(&output.stderr).unwrap();
     assert_eq!(
         error["error"],
-        format!("requested rules version 9 does not match the reader's rules version {RULES_VERSION}")
+        format!(
+            "requested rules version {requested_version} does not match the reader's rules version {RULES_VERSION}"
+        )
     );
     assert_eq!(run_reader(&json!({ "version": 1 })).status.code(), Some(2));
 }

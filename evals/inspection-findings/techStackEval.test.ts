@@ -6,7 +6,8 @@ import { EMPTY_ARCHITECTURE } from "@carlnotes/pipeline/inspections/readInspecti
 import { UNLISTED_GEM_REASON } from "@carlnotes/pipeline/inspections/rubyDependencies"
 import { UNVERIFIED_CRATE_REASON } from "@carlnotes/pipeline/inspections/rustDependencies"
 import * as inspectionEvalSpend from "./inspectionEvalSpend"
-import { runTechStackEval, TECH_STACK_FIXTURES, type TechStackFixtureName } from "./techStackEval"
+import { runTechStackEval } from "./techStackEval"
+import { TECH_STACK_FIXTURES, type TechStackFixtureName } from "./techStackFixtures"
 
 afterEach(() => {
 	mock.restore()
@@ -90,6 +91,7 @@ test.each<[TechStackFixtureName, number, number]>([
 	["tech-stack-php", 3, 5],
 	["tech-stack-dotnet", 3, 5],
 	["tech-stack-ruby", 2, 5],
+	["tech-stack-swift", 3, 1],
 ])("the %s fixture scores every label with no request", async (fixtureName, plantedCount, cleanCount) => {
 	refuseRankingAlone()
 	const { report } = await readOffline(fixtureName)

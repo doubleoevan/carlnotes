@@ -244,6 +244,9 @@ type ReleaseEngines = PackageReleaseEvidence["packageMetadataByVersion"][string]
 const RUNTIME_RULES: Partial<
 	Record<PackageEcosystem, (dependency: PackageDependency, engines: ReleaseEngines) => boolean>
 > = {
+	// Swift tags and verified podspecs supply no Node runtime. Refuse unknown engine requirements.
+	swift: (_dependency, engines) => !engines,
+	cocoapods: (_dependency, engines) => !engines,
 	pypi: (packageDependency, releaseEngines) => supportsPythonVersion(packageDependency, releaseEngines?.python),
 	go: (packageDependency, releaseEngines) => supportsGoVersion(packageDependency, releaseEngines?.go),
 	cargo: (packageDependency, releaseEngines) => supportsRustVersion(packageDependency, releaseEngines?.rust),

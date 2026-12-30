@@ -6,6 +6,7 @@ import { type PackageRepository, toModelPackageTexts } from "./dependencyAddress
 import { isPlainWordSecret } from "./namedSecrets"
 import { readPackageText } from "./packageServerFiles"
 import { findSecretValues, maskPlainWords, maskSourceSecret, sortLongestFirst } from "./secretValues"
+import { swiftMasks } from "./swiftSettings"
 
 // a snapshot's package files as a model may read them, and the real name of each placeholder in them
 type ModelPackageFiles = { packageFiles: ReadonlyMap<string, string>; realNames: ReadonlyMap<string, string> }
@@ -93,8 +94,15 @@ function toPackageFileView({
 	repository: packageRepository,
 }: Omit<RedactInspectionModelFilesOptions, "inspectionKind">): Map<string, string> {
 	const { packageFiles } = readModelPackageFiles(snapshotFiles, packageRepository)
+	const masks = swiftMasks(snapshotFiles)
 	const changedFiles = [...packageFiles].filter(([filePath]) => selectionFiles.has(filePath))
-	return changedFiles.length ? new Map([...selectionFiles, ...changedFiles]) : selectionFiles
+	if (!masks.length) {
+		// Preserve the selection when no credential changed.
+		return changedFiles.length ? new Map([...selectionFiles, ...changedFiles]) : selectionFiles
+	}
+	const result = new Map([...selectionFiles, ...changedFiles])
+	maskKnownValues(result, masks)
+	return result
 }
 
 // read the package files of a snapshot once, and keep the ones that a model reads differently

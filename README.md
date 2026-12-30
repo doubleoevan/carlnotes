@@ -197,6 +197,7 @@ bun run eval:inspection-findings:php-release --plan # rehearse the PHP release p
 bun run eval:inspection-findings:csharp-release --plan # rehearse the C# release plan with no paid call: print every release plan with each suite's estimate. drop --plan for the paid run. evals/README.md has its spend record, price history and limit settings
 bun run eval:inspection-findings:component-release --plan # compare the recordings and quote only new or changed suites (see evals/README.md)
 bun run eval:inspection-findings:ruby-release --plan # rehearse the Ruby release plan with no paid call: print every release plan with each suite's estimate. drop --plan for the paid run. evals/README.md has its spend record, price history and limit settings
+bun run eval:inspection-findings:swift-release --plan # price the Swift full, Tech Stack and incremental checks without paying
 bun run smoke:topic-memories # verify the Journal write and MCP membership paths on a migrated disposable journal_test_* Postgres database with pgvector
 doppler run --project carlnotes --config dev -- bun run topic-memories:backfill # apply the Journal migration and start the worker first
 doppler run --project carlnotes --config dev -- bun run topic-memories:repair-dev # check stored topic memories, split compound claims and preserve feedback before replaying the dev brews

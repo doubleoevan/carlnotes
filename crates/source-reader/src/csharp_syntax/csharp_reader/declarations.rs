@@ -105,6 +105,7 @@ impl<'source, 'tree> CSharpReader<'source, 'tree, '_> {
             is_private: false,
             is_companion: false,
             is_partial: false,
+            is_constrained: false,
         };
 
         // open the type outside every function and every loop

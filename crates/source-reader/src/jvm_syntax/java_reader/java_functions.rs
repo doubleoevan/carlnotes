@@ -37,6 +37,8 @@ impl<'tree> JavaReader<'_, 'tree> {
             has_no_code: false,
             is_public: false,
             has_fixed_result: false,
+            is_static: false,
+            labels: NO_FACT,
         };
         self.fact_builder.enter_function(function_node, function_fact);
         declare_parameters(&mut self.fact_builder, &jvm_parameters);

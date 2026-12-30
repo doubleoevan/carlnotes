@@ -1,7 +1,7 @@
 import { posix } from "node:path"
 import { toGitHubRepositoryUrl } from "@carlnotes/contracts/inspectionFindings"
 import type { PackageCoverageGap } from "@carlnotes/contracts/inspectionPackageChanges"
-import { INSPECTABLE_FILE_SIZE_LIMIT_BYTES, INSPECTION_SIZE_LIMIT_BYTES } from "@carlnotes/contracts/inspections"
+import { INSPECTION_SIZE_LIMIT_BYTES } from "@carlnotes/contracts/inspections"
 import { db } from "@carlnotes/db"
 import { inspections } from "@carlnotes/db/schema/inspections"
 import { readInspectionRankIdentity } from "@carlnotes/models/inspectionModelAliases"
@@ -9,7 +9,7 @@ import { isRetryableHttpStatus, OversizedBodyError } from "@carlnotes/server/pub
 import { and, eq, isNull } from "drizzle-orm"
 import { isDotnetProject, isUnreadDotnetManifest, toDotnetLockPath } from "./dotnetManifestPaths"
 import { listFoldersAbove } from "./folderChain"
-import { sharedExclusion } from "./inspectionFileRules"
+import { sharedExclusion, toFileSizeLimitBytes } from "./inspectionFileRules"
 import type { InspectionCommit, PinnedInspectionRow } from "./inspectionStages"
 import { inspectionRepositoryReader } from "./installedRepositoryReader"
 import { oversizedPackageManifests } from "./measureRepository"
@@ -35,6 +35,8 @@ import {
 	type RepositoryTreeEntry,
 } from "./repositoryReader"
 import { createGemMetadataCheck, isGemLock, isGemManifest } from "./rubyFilePaths"
+import { swiftMetadataPattern, swiftProjectPattern, swiftWorkspace } from "./swiftPaths"
+import { swiftLockFolder } from "./swiftPins"
 
 /**
  * Reads bounded lock metadata directly into the finder, outside workflow history.
@@ -271,7 +273,7 @@ function selectRootMetadata(
 			continue
 		}
 		// Reject metadata that would exceed the remaining budget.
-		if (size > remaining || size > INSPECTABLE_FILE_SIZE_LIMIT_BYTES) {
+		if (size > remaining || size > toFileSizeLimitBytes(path)) {
 			gaps.push({ filePath: path, packageCoverageReason: "The manifest exceeds the available inspection size." })
 			continue
 		}
@@ -304,6 +306,12 @@ export function selectPackageMetadata(
 	const readPaths = [...snapshotFiles.keys(), ...paths]
 	const manifestPaths = new Set(readPaths.filter(isPackageManifestPath))
 	const projects = pythonManifestPathsByProject(manifestPaths)
+	// Match Swift locks with their own project, including locks inside an Xcode workspace.
+	const swiftWorkspaces = new Set(
+		[...manifestPaths]
+			.filter((path) => swiftProjectPattern.test(path) || posix.basename(path) === "Podfile")
+			.map(swiftWorkspace),
+	)
 	const names = new Set([...manifestPaths].map((path) => posix.basename(path)))
 	const manifestNames = Object.keys(METADATA_FILE_NAMES).filter((name) => names.has(name))
 	// the folders of the Gradle scripts read, the lock of each .NET project read, the lock and the version files of each
@@ -329,7 +337,9 @@ export function selectPackageMetadata(
 		const isGradleMetadata = gradleFolders.has(gradleMetadataFolder(path))
 
 		// skip a file outside the picked workspaces
-		const isListedMetadata = isPythonLock || isGradleMetadata || dotnetLockPaths.has(path) || isGemMetadata(path)
+		const isSwiftLock = matchesSwiftLock(path, swiftWorkspaces)
+		const isListedMetadata =
+			isSwiftLock || isPythonLock || isGradleMetadata || dotnetLockPaths.has(path) || isGemMetadata(path)
 		if (!isListedMetadata && !hasLocalManifest(manifestPaths, directory, manifestName)) {
 			continue
 		}
@@ -349,4 +359,9 @@ export function selectPackageMetadata(
 		remaining -= size
 	}
 	return { paths, packageMetadataGaps }
+}
+
+// Require a Swift lock to share a workspace with a selected manifest.
+function matchesSwiftLock(path: string, workspaces: Set<string>) {
+	return swiftMetadataPattern.test(path) && workspaces.has(swiftLockFolder(path))
 }

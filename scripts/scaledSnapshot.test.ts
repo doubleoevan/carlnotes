@@ -303,3 +303,21 @@ test("a scaled read without Rust prepares the same files as before", () => {
 		"copy-0/package.json",
 	])
 })
+
+test("complete Swift targets and package declarations even in the last scaled copy", () => {
+	// Copy source with its manifest and release pin.
+	const swiftFiles = new Map([
+		["Package.swift", "import PackageDescription\n"],
+		["Sources/Mail/Send.swift", "import Mailer\nfunc deliver() {}\n"],
+		["Package.resolved", "{}"],
+	])
+	const copies = scaleSnapshot(swiftFiles, 125)
+	// Require every path in each copy, including the last one.
+	expect(copies.size).toBeGreaterThan(0)
+	expect(copies.size % swiftFiles.size).toBe(0)
+	for (let index = 0; index < copies.size / swiftFiles.size; index++) {
+		for (const [path, source] of swiftFiles) {
+			expect(copies.get("copy-" + index + "/" + path)).toBe(source)
+		}
+	}
+})

@@ -26,6 +26,7 @@ impl<'tree> JavaReader<'_, 'tree> {
             is_private,
             is_companion: false,
             is_partial: false,
+            is_constrained: false,
         };
 
         // open the type and add its fields before the walk reads its methods
@@ -50,6 +51,7 @@ impl<'tree> JavaReader<'_, 'tree> {
             is_private: true,
             is_companion: false,
             is_partial: false,
+            is_constrained: false,
         };
         let type_id = self.fact_builder.enter_type(body_node, type_fact);
         self.add_fields(body_node, type_id);

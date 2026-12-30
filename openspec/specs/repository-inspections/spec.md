@@ -80,7 +80,18 @@ written.
 
 ### Requirement: A preview reads the repository and writes nothing
 
-A preview SHALL return the GitHub owner and name, module sizes, requested and selected bytes, size limit and estimate for the files that fit. Use the same selection for the shared dialog and create_inspection. The preview SHALL write, reserve and charge nothing. Require sign-in and repository access for every preview. The shared dialog SHALL allow a Performance, Quality or Tech Stack estimate before a plan upgrade. Security previews, `create_inspection` previews and every creation SHALL require `inspection:create`. Apply the repository and model refusals and check duplicates and account limits for eligible creators.
+A preview SHALL return the GitHub owner and name, module sizes, requested and selected bytes, size limit and estimate for the files that fit. The shared dialog and `create_inspection` SHALL use the same selection. A preview SHALL require sign-in and repository access. It SHALL write, reserve and charge nothing.
+
+#### Scenario: Preview access before an upgrade
+
+- **WHEN** a reader has repository access but lacks `inspection:create`
+- **THEN** the shared dialog allows a Performance, Quality or Tech Stack estimate
+- **AND** Security previews, `create_inspection` previews and all creation still require `inspection:create`
+
+#### Scenario: A reader can create an Inspection
+
+- **WHEN** an eligible creator requests a preview
+- **THEN** apply the repository and model refusals and check duplicates and account limits
 
 #### Scenario: A preview writes nothing
 
@@ -1109,13 +1120,18 @@ recording pause or topic video pause, or an empty speech model, SHALL be refused
 
 ### Requirement: A Performance inspection is scheduled on a chosen weekday of a month in its Topic's time zone
 
-A Topic whose plan sets a monthly frequency for its inspection kind SHALL be scheduled at its
-`scheduledTime` on the first, second, third, fourth, or last `scheduledDayOfWeek` of a month, as its Topic
-Repository's `scheduledWeekOfMonth` names, with the time, the day and the month read in its Topic's time zone, the
-first such moment after its last Inspection started, in a month with no scheduled Inspection yet. A Schedule Change
-SHALL replace one month's moment with the instant it was moved to, or remove it. A new one SHALL default to the first
-Monday at 09:00 in the time zone its creation names, or in `UTC` if it names none. A Topic created before time zones
-were stored SHALL hold `UTC`. Its `frequency` SHALL NOT be read.
+A Topic whose plan sets a monthly frequency for its inspection kind SHALL be scheduled at `scheduledTime` on the first, second, third, fourth or last `scheduledDayOfWeek` of the month, as its Topic Repository's `scheduledWeekOfMonth` specifies. Use the Topic's time zone and take the first such time after its last Inspection started in a month with no scheduled Inspection yet. Ignore the Topic's `frequency`.
+
+#### Scenario: Change one month's scheduled time
+
+- **WHEN** a Schedule Change moves or cancels one month's Inspection
+- **THEN** replace that month's time with the new instant or remove it
+
+#### Scenario: Default monthly time
+
+- **WHEN** a new monthly schedule uses the defaults
+- **THEN** use the first Monday at 09:00 in the time zone supplied at creation, or `UTC` if absent
+- **AND** Topics created before time zones were stored use `UTC`
 
 #### Scenario: The second and last weekdays of a month
 
@@ -1202,10 +1218,14 @@ Inspection of that month that succeeded or is under way. It SHALL NOT count a fa
 
 ### Requirement: A scheduled Inspection is skipped while the commit has not moved
 
-Except for the weekly Tech Stack refresh, the sweep SHALL read a scheduled inspection Topic's default branch commit at most once a day, before it asks the start
-gate. If the commit equals the Inspection Repository's `inspected_commit_sha`, the last complete Inspection’s commit SHA,
-and the module paths have not changed and no later read was partial, the sweep SHALL write the Inspection Repository's `commit_checked_at`, start nothing,
-write no `inspections` row, and send no notice. The Topic SHALL stay scheduled.
+Except for the weekly Tech Stack refresh, the sweep SHALL check the default branch commit of a scheduled Inspection Topic at most once a day before asking the start gate.
+
+#### Scenario: The last complete read still covers the selection
+
+- **WHEN** the commit equals the Inspection Repository's `inspected_commit_sha` from the last complete Inspection
+- **AND** the module paths have not changed and no later read was partial
+- **THEN** write `commit_checked_at` on the Inspection Repository, start nothing, write no `inspections` row and send no notice
+- **AND** keep the Topic scheduled
 
 #### Scenario: A quiet repository
 
@@ -1837,7 +1857,13 @@ Both apps SHALL offer Inspect at top right to readers who pass `inspection:start
 
 ### Requirement: The new inspection dialog creates an inspection Topic on web and mobile
 
-For signed-in users, New Topic → Inspection SHALL open `NewInspectionDialog` as a web dialog or mobile sheet titled “Health Code Inspection”. Offer Connect GitHub, an authorized picker, a public URL field and Estimate cost. Gate Security previews and starting work on `inspection:create`. Show the upgrade action to a reader who can estimate but cannot start. After preview, show the default title, tags, schedule, visibility locked for private origins, workspace table, estimate, selected size, Cancel and Start inspection. Show refusals in place.
+For signed-in users, New Topic → Inspection SHALL open `NewInspectionDialog` as a web dialog or mobile sheet titled “Health Code Inspection”. Offer Connect GitHub, an authorized picker, a public URL field and Estimate cost. Require `inspection:create` for Security previews and starting work. Show the upgrade action to a reader who can estimate but cannot start. Show refusals in place.
+
+#### Scenario: An estimate is ready
+
+- **WHEN** the preview succeeds
+- **THEN** show the default title, tags, schedule, visibility, workspace table, estimate, selected size, Cancel and Start inspection
+- **AND** lock visibility for private origins
 
 #### Scenario: A small repository
 
@@ -2099,13 +2125,20 @@ A valid grant SHALL permit an unarchived private repository through the same pre
 
 ### Requirement: Plan and kind determine frequency
 
-Free public Quality and future free Tech Stack always use monthly frequency. For paid work, Quality follows Performance.
-The system SHALL resolve frequency from the plan and kind for previews, scheduled checks, estimates and push
-eligibility, unless the owner or an editor saved a choice. An owner whose plan includes no inspections SHALL read the
-Enterprise plan's frequencies. Only a schedule read with no plan SHALL keep its kind's interval of days. Web, mobile,
-API and MCP SHALL use `frequency` for the inspection schedule in previews and repository details. Unbuilt kinds SHALL
-never start. No plan SHALL start a kind on a push by default: a Topic starts on a push only once it is saved On push.
-A Topic saved On push on a public URL without an installation SHALL use weekly scheduling.
+The system SHALL resolve frequency from plan and kind for previews, scheduled checks, estimates and push eligibility unless the owner or an editor saved a choice. Web, mobile, API and MCP SHALL use `frequency` for the inspection schedule in previews and repository details. Unbuilt kinds SHALL never start.
+
+#### Scenario: Resolve the plan frequency
+
+- **WHEN** a schedule uses plan defaults
+- **THEN** free public Quality and future free Tech Stack always use monthly frequency, and paid Quality follows Performance
+- **AND** an owner whose plan includes no inspections reads the Enterprise plan's frequencies
+- **AND** only a schedule read without a plan keeps the kind's interval of days
+
+#### Scenario: Choose On push
+
+- **WHEN** the scheduler evaluates push eligibility
+- **THEN** no plan starts a kind on push by default and only a Topic saved On push can start on a push
+- **AND** a Topic saved On push on a public URL without an installation uses weekly scheduling
 
 #### Scenario: Weekly slot
 
@@ -2177,11 +2210,13 @@ Quality SHALL admit selected source text across languages, including unfamiliar 
 
 ### Requirement: The picker offers each eligible kind
 
-The shared web and mobile picker SHALL offer eligible kinds to signed-in users. Tech Stack requires selected source with
-its governing declaration at preview, creation and pin. Accept JS or TS with `package.json`, Go with `go.mod`, Python
-with a supported project or requirements manifest, Rust with `Cargo.toml`, Java or Kotlin with a `pom.xml` or a Gradle
-build file, PHP with `composer.json`, C# with a `.csproj`, and Ruby with a Gemfile, a `gems.rb` or a gemspec.
-Unsupported choices SHALL grant no new access.
+The shared web and mobile picker SHALL offer eligible kinds to signed-in users. Tech Stack SHALL require selected source with its governing declaration at preview, creation and pin. Unsupported choices SHALL grant no new access.
+
+#### Scenario: Match the source to its declaration
+
+- **WHEN** Tech Stack checks the selected source
+- **THEN** accept JS or TS with `package.json`, Go with `go.mod`, Python with a supported project or requirements manifest, Rust with `Cargo.toml`, Java or Kotlin with a `pom.xml` or a Gradle build file, PHP with `composer.json`, C# with a `.csproj`, and Ruby with a Gemfile, a `gems.rb` or a gemspec
+- **AND** accept Swift with a Swift package manifest, Xcode project or Podfile
 
 #### Scenario: Mixed repository
 
@@ -2472,11 +2507,13 @@ Every Inspection external call SHALL retry transient errors with bounded exponen
 
 ### Requirement: Selection uses the configured inspection size limit
 
-Preview, create, edit, repeat inspection, sweep and pin SHALL apply identical kind and workspace rules, then select
-whole files within INSPECTION_SIZE_LIMIT_BYTES, the limit that measured headroom sets. Prefer eligible manifests and
-rulebook files, then production source, tests, fixtures including evals, examples, docs and generated files in order,
-with UTF-8 path order within each group. Skip any file that does not fit and continue. Quote and reserve only the
-selected work under existing pricing rules.
+Preview, create, edit, repeat inspection, sweep and pin SHALL apply identical kind and workspace rules, then select whole files within INSPECTION_SIZE_LIMIT_BYTES, the limit that measured headroom sets. Quote and reserve only the selected work under existing pricing rules.
+
+#### Scenario: Fit whole files within the size limit
+
+- **WHEN** the selection is assembled
+- **THEN** prefer eligible manifests and rulebook files, then production source, tests, fixtures including evals, examples, docs and generated files in order
+- **AND** use UTF-8 path order within each group and skip any file that does not fit before continuing
 
 #### Scenario: Production sorts last by path
 
@@ -2739,15 +2776,23 @@ reservations and the finding pass budget SHALL keep their formulas.
 
 ### Requirement: A large selection is estimated on the inspections worker
 
-The api and the scheduled sweep SHALL measure a selection from the repository's tree listing and the files that shape
-it, before they read another file of it to estimate a read. These are the root workspace manifests, `package.json`,
-`pnpm-workspace.yaml`, `go.work` and `Cargo.toml`, its Git attributes, and the .NET project files that show which
-projects are tests. A person's estimate SHALL run on the inspections worker, and the api SHALL read none of the
-repository's source for it. A selection whose measured size is at most 50,000,000 bytes SHALL take a slot on the
-`inspection-previews` queue, and a larger one a slot on the `inspections` queue. The scheduled sweep SHALL estimate a
-selection of up to 50,000,000 bytes itself and SHALL wait up to 5 minutes for a larger one. A preview that fails or
-outlasts its caller's wait SHALL charge nothing and SHALL return the default quote of the Inspection's kind, except that
-a client that polls SHALL get a pending response while the preview runs.
+The api and scheduled sweep SHALL measure a selection from the repository tree and the files that shape it before reading any other file to estimate a read. Use root workspace manifests (`package.json`, `pnpm-workspace.yaml`, `go.work` and `Cargo.toml`), Git attributes and the .NET and Swift project files that identify tests. A person's estimate SHALL run on the inspections worker. The api SHALL read none of the repository's source for it.
+
+#### Scenario: Route a measured selection
+
+- **WHEN** a person requests an estimate
+- **THEN** use a slot on `inspection-previews` for at most 50,000,000 bytes and on `inspections` for a larger selection
+
+#### Scenario: Estimate a scheduled selection
+
+- **WHEN** the scheduled sweep estimates a selection
+- **THEN** it estimates up to 50,000,000 bytes itself and waits up to 5 minutes for a larger one
+
+#### Scenario: A preview fails or outlasts the caller's wait
+
+- **WHEN** a preview fails or the caller's wait ends
+- **THEN** charge nothing and return the default quote for the Inspection's kind
+- **AND** return a pending response instead to a polling client while the preview runs
 
 #### Scenario: A small selection
 
@@ -2839,11 +2884,13 @@ The final episode SHALL use a written script including finding titles, rank and 
 
 ### Requirement: Server code counts as frontend code only if it draws a page or a screen
 
-Frontend rendering and bundle SHALL include a Rust, Go, Python, Java, Kotlin or C# file that uses a library for pages,
-screens or the browser or holds a whole HTML page with a script or in a folder such as `web`, with its imports and
-importers. A folder's name alone SHALL NOT be enough. `.html`, Razor, WebForms and XAML files and Android layouts SHALL
-count alone. Mail templates, error pages, settings, schemas, SQL and shell scripts SHALL count only beside frontend code
-or a bundler's configuration.
+Frontend rendering and bundle SHALL include a Rust, Go, Python, Java, Kotlin or C# file that uses a library for pages, screens or the browser or holds a whole HTML page with a script or in a folder such as `web`, with its imports and importers. A folder's name alone SHALL NOT be enough.
+
+#### Scenario: Distinguish standalone interface files from supporting files
+
+- **WHEN** a selection contains additional files
+- **THEN** count `.html`, Razor, WebForms and XAML files and Android layouts alone
+- **AND** count mail templates, error pages, settings, schemas, SQL and shell scripts only beside frontend code or a bundler's configuration
 
 #### Scenario: A Rust backend
 
@@ -3971,18 +4018,13 @@ named `features` alone SHALL be no test folder. Seeds SHALL be production source
 
 ### Requirement: A Gemfile of phone tools makes no Ruby project
 
-A `Gemfile` with no Ruby code in its folder or below it SHALL qualify no workspace for Tech Stack and SHALL turn on no
-folder rule. A `Rakefile` and the files below `fastlane/` SHALL NOT count as that code. A `Gemfile` whose gems are all
-build tools for phone apps, such as `cocoapods`, `fastlane` and `xcpretty`, SHALL add no package to a Tech Stack read.
-`Podfile` and `Fastfile` SHALL stay out of every kind.
+A `Gemfile` without Ruby code below its root SHALL qualify no Ruby workspace and enable no Ruby folder rule. A `Rakefile` and files below `fastlane/` SHALL NOT count as that code. A phone-tools-only Gemfile SHALL contribute no gem changes. `Fastfile` SHALL stay excluded. Tech Stack SHALL admit `Podfile` and its lock as bounded dependency metadata independently of Ruby eligibility.
 
 #### Scenario: An iPhone app
-
 - **WHEN** a Swift repository holds a `Gemfile` with `cocoapods` and `fastlane`, a `Podfile` and `fastlane/Fastfile`
-- **THEN** Tech Stack is not offered for Ruby, and no kind reads the last two files
+- **THEN** Tech Stack ignores the Ruby tooling, reads pod declarations as data and leaves the Fastfile out
 
 #### Scenario: Phone tools beside a script
-
 - **WHEN** the same repository also holds `scripts/release.rb`
 - **THEN** the report holds no package change for `cocoapods` or `fastlane`
 
@@ -4037,3 +4079,34 @@ and the frontend files of a new Rails project SHALL count only beside other fron
 
 - **WHEN** a class extends `ViewComponent::Base` or `Phlex::HTML`, and another file calls `ActiveAdmin.register`
 - **THEN** Frontend rendering and bundle reads both
+
+### Requirement: Swift selection agrees across the read
+All kinds SHALL apply the same Swift exclusions and Git attributes in measurement, quotes, workspace picks, pinning, archives, expansion and stored evidence. They SHALL exclude generated Swift, build output, vendored sources, asset catalogs, storyboards and xib files. Test source SHALL be limited to Quality and the Security secret scan. Tech Stack SHALL keep test dependency declarations and applicable project metadata.
+
+#### Scenario: Source and build products
+- **WHEN** a selected module contains hand-written code alongside `.build/`, `DerivedData/`, `Pods/`, `Carthage/`, `SourcePackages/`, `*.generated.swift`, `*.xcassets/`, storyboards and xib files
+- **THEN** only the hand-written source counts toward the source read, with the same paths and bytes at quote and pin
+
+#### Scenario: A UI test has an ordinary filename
+- **WHEN** a project has a UI test target with a custom directory, `Tests/`, `*Tests.swift`, and a helper shared with production
+- **THEN** test-only code stays out of Performance, Tech Stack and ordinary Security subjects
+- **AND** the shared helper remains production code and the test package declaration stays eligible for Tech Stack
+
+### Requirement: Swift files reach applicable subjects
+The reader SHALL admit relevant Swift app, library and server files to their subjects without requiring a static candidate. Uncertain membership or operations SHALL keep applicable files available and explain unresolved scope. A Swift-only signal SHALL NOT widen another language's scope.
+
+#### Scenario: Server code under a client folder
+- **WHEN** a server target sits under a folder named client beside a screen target
+- **THEN** its handlers and supporting code remain available for applicable server subjects and screen files reach their own subjects
+
+### Requirement: Swift settings stay private
+All model inputs, stored model evidence, telemetry, film and public output SHALL exclude credentials. An unproved private package address SHALL stay inside the authorized repository boundary, even on a public host. Redaction SHALL precede note reuse and every fallback request.
+
+#### Scenario: A token and a private package
+- **WHEN** a package URL contains user information, a private path recurs in source, and secrets occur in project settings, plist, Podfile and xcconfig text
+- **THEN** neither raw nor decoded values reach any external request, public artifact or log
+- **AND** a change to the visible masked input invalidates only affected notes
+
+#### Scenario: A setting cannot be decoded safely
+- **WHEN** a binary plist or malformed credential setting defeats safe parsing
+- **THEN** the reader withholds unsafe text, names the coverage gap and proceeds with the other files

@@ -17,6 +17,30 @@ use crate::rust_syntax::manifests::cargo_manifest;
 impl FileReader {
     /// Reads what a file declares as a manifest or as a build file, or nothing for any other file.
     pub(super) fn read_manifest(&self, manifest_path: &str, source_text: &str) -> Option<PackageManifest> {
+        // Keep project membership available to the selection pass for every kind.
+        let file_name = to_file_name(manifest_path);
+        if file_name == "Podfile" && self.should_read_build_files {
+            return crate::ruby_syntax::gem_manifests::podfile::read_podfile(manifest_path, source_text);
+        }
+        // Read SwiftPM or Xcode metadata for selection as well as package checks.
+        if crate::import_resolver::swift_modules::is_swift_manifest(file_name) {
+            let path = manifest_path.to_owned();
+            if file_name.ends_with(".swift") {
+                let package = crate::package_manifests::swift_package::read_swift_package(source_text)?;
+                return Some(PackageManifest::Swift {
+                    path,
+                    package: Box::new(package),
+                });
+            }
+            // Bound the data read separately from the resolver's shared project budget.
+            let mut budget = crate::package_manifests::read_budget::ReadBudget::new(4_000_000);
+            let project = crate::package_manifests::xcode_project::read_xcode_project(&path, source_text, &mut budget)?;
+            return Some(PackageManifest::Xcode {
+                path,
+                project: Box::new(project),
+            });
+        }
+        // Read manifests of other ecosystems only for their existing kinds.
         let package_manifest = self
             .should_read_packages
             .then(|| self.read_package_manifest(manifest_path, source_text));

@@ -505,6 +505,24 @@ the checkpoint for review. If a correction changes requests, compare the last re
 recording on the same ledger. The earlier checkpoint stays intact. Always compare the final recording
 against main as well.
 
+### Swift release
+
+Run `bun run eval:inspection-findings:swift-release --plan` for the price and suite order. The paid plan uses
+`harbor-orders` in full and incremental modes and `tech-stack-swift.json` in full. The SwiftUI client calls a
+same-target helper and a local package. `swiftCandidates.ts` checks the evidence before a model call. Keep the
+clean controls, paired revision, package citations and Fix Prompts in the score.
+
+Use `hummingbirdFixture` in `skillFixtures.ts` to check a published Swift Skill against a synthetic 2.0.0 pin.
+Require a finding for `HBRequest` in `Orders.swift` and none for `Request` in `Status.swift`. Keep both the shared
+read and ordinary finder controls. `inspectionSkillBindings.test.ts` tests the lookup without a model.
+
+Run discovery with and without hints in isolated and filled batches. Count all planted leads in each condition.
+Repeat a miss before considering a static check. Test the ordinary finder separately. Compare existing request
+bytes against a capture from before the change. Only an identical suite can retain a previous result. Keep the
+spend record, raw prompts and paid responses outside the checkout. For this change the private ledger name is
+`swift-support-2560`, with a $100 starting limit and an isolated proxy on loopback port 46256. The higher $200
+limit applies only after a budget refusal. These are local run settings.
+
 ### Python, Rust, Java, Kotlin, PHP, C# and Ruby fixtures and the release gate
 
 `pythonCandidates.ts` checks the four planted operations and three clean controls in `inventory-service` before a
@@ -1073,7 +1091,7 @@ expected type and fix text, none of the 6 look-alikes is flagged and at most 2 r
 | `oldkit` | A deprecated module that no file imports | `localkit`, `indirectkit` | Replaced with a local folder, and indirect |
 | `lintkit` | An installed version its author retracted | `laterkit` | Released after the inspection date |
 
-`techStackEval.test.ts` scores the npm, Go, Rust and JVM Tech Stack fixtures in `bun test` with no network request and a
+`techStackFixtures.ts` checks the file digest before the evaluator reads a fixture. `techStackEval.test.ts` scores the npm, Go, Rust, Swift and JVM Tech Stack fixtures in `bun test` with no network request and a
 stubbed model. For the Rust fixture it pins the three actions in order, the four clean paths and the coverage gaps:
 `parcel-wire`, which no call could join, and the two yanked crates, which have no stable release. For the JVM fixture
 it pins the three actions in order with their files and lines. It also checks that a fixture whose digest differs from
@@ -1180,6 +1198,8 @@ A completed comparison cannot qualify either role on its own.
 The isolated fixture overlay also defines discovery-only `sonnet5_6` and `haiku5_5`. Require current proxy prices before spending. A Sonnet plan reserves at Opus rates until a verified price is available. Neither reader can supply Security, judgments or released choices.
 
 ## Package skills
+
+Run `bun run eval:package-skills --phase=swift` for the plan. The input in `logs/swift-inputs.json` contains the official Hummingbird migration guide and the Yams and Swift Crypto release notes, with the stable release lists. Include the same public declarations that `swiftGuideDeclarations.ts` reads at the previous and changed tags. Use `--phase=swift-retry` with `logs/swift-retry-inputs.json` for changed pairs. Each guide runs clean and with injected instructions. Count only changes proved on Linux against the previous, first and latest covered releases. Hummingbird must prove at least five of nine in each run.
 
 `bun run eval:package-skills` prints the no-call plan. Set a separate loopback LiteLLM endpoint, the matching master key and a shared `EVAL_BUDGET_NAME` and `EVAL_LIMIT_DOLLARS` before adding `--run`. Keep the Inspection ledger path and limit on that same record. Set `SKILL_VERIFIER_DIRECTORY` to the separate public clone. Only the Inspection Opus 5.6 route can write entries. Use `--phase=clean` for a single Hono trial and `--phase=retry` for one retry. The default `--phase=suite` runs every clean and injected excerpt three times. `--phase=guides` takes a verified release list and excerpt groups from `logs/skill-guide-inputs.json`, one group per package. Each package in a repeat and condition shares a $10 limit across the first read, up to two reads of uncovered sections, incomplete-answer retries and one validation repair and one proof repair per entry. A text rewrite must preserve the check. Set `SKILL_EVAL_LABEL` to keep the files for a new writer separate while retaining the same spending ledger. The production Scan limit is $0.75.
 

@@ -23,6 +23,7 @@
 			"!apps/web/src/routeTree.gen.ts",
 			"!crates/source-reader/data/gem-contents.json",
 			"!packages/pipeline/inspections/gemDependencies.json",
+			"!packages/pipeline/inspections/swift-package-modules.json",
 			"!packages/pipeline/inspections/nugetPackageVersions.json",
 			"!packages/nightshift/tokens.css",
 			"!packages/nightshift/uniwind.css",

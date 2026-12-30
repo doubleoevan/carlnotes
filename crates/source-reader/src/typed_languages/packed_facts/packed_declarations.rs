@@ -2,7 +2,8 @@
 
 use crate::packed_numbers::{FactReader, FactWriter};
 use crate::typed_languages::facts::{
-    AnnotationFact, FactId, FetchMode, FieldFact, FunctionFact, ImportFact, TypeAliasFact, TypeFact, WrittenType,
+    AnnotationFact, FactId, FetchMode, FieldFact, FunctionFact, ImportFact, NO_FACT, TypeAliasFact, TypeFact,
+    WrittenType,
 };
 
 /// Writes an import.
@@ -65,6 +66,7 @@ pub(super) fn write_type(fact_writer: &mut FactWriter, type_fact: &TypeFact, fil
         type_fact.is_private,
         type_fact.is_companion,
         type_fact.is_partial,
+        type_fact.is_constrained,
         has_own_package,
     ]);
     if has_own_package {
@@ -77,7 +79,7 @@ pub(super) fn read_type(fact_reader: &mut FactReader<'_>, file_package: FactId) 
     let (type_name, container_id) = (fact_reader.read_id(), fact_reader.read_id());
     let supertype_ids = fact_reader.read_ids();
     let annotation_facts = read_annotations(fact_reader);
-    let [is_private, is_companion, is_partial, has_own_package] = fact_reader.read_flags();
+    let [is_private, is_companion, is_partial, is_constrained, has_own_package] = fact_reader.read_flags();
     TypeFact {
         name: type_name,
         container: container_id,
@@ -91,6 +93,7 @@ pub(super) fn read_type(fact_reader: &mut FactReader<'_>, file_package: FactId) 
         is_private,
         is_companion,
         is_partial,
+        is_constrained,
     }
 }
 
@@ -157,6 +160,8 @@ pub(super) fn write_field(fact_writer: &mut FactWriter, field_fact: &FieldFact) 
         field_fact.is_fixed_size_list,
         field_fact.is_unlimited_select,
         field_fact.is_loaded_on_read,
+        field_fact.is_static,
+        field_fact.has_code,
     ]);
 }
 
@@ -176,6 +181,8 @@ pub(super) fn read_field(fact_reader: &mut FactReader<'_>) -> FieldFact {
         is_fixed_size_list,
         is_unlimited_select,
         is_loaded_on_read,
+        is_static,
+        has_code,
     ] = fact_reader.read_flags();
     FieldFact {
         name: field_name,
@@ -189,6 +196,8 @@ pub(super) fn read_field(fact_reader: &mut FactReader<'_>) -> FieldFact {
         is_fixed_size_list,
         is_unlimited_select,
         is_loaded_on_read,
+        is_static,
+        has_code,
     }
 }
 
@@ -204,6 +213,7 @@ pub(super) fn write_function(fact_writer: &mut FactWriter, function_fact: &Funct
     // write where the function sits and how it is marked
     fact_writer.write_line(function_fact.line);
     write_annotations(fact_writer, &function_fact.annotations);
+    let has_labels = function_fact.labels != NO_FACT;
     fact_writer.write_flags(&[
         function_fact.is_private,
         function_fact.is_suspend,
@@ -212,7 +222,12 @@ pub(super) fn write_function(fact_writer: &mut FactWriter, function_fact: &Funct
         function_fact.has_no_code,
         function_fact.is_public,
         function_fact.has_fixed_result,
+        function_fact.is_static,
+        has_labels,
     ]);
+    if has_labels {
+        fact_writer.write_id(function_fact.labels);
+    }
     fact_writer.write_count(usize::from(function_fact.required_count));
 }
 
@@ -235,7 +250,14 @@ pub(super) fn read_function(fact_reader: &mut FactReader<'_>) -> FunctionFact {
         has_no_code,
         is_public,
         has_fixed_result,
+        is_static,
+        has_labels,
     ] = fact_reader.read_flags();
+    let labels = if has_labels {
+        fact_reader.read_id()
+    } else {
+        NO_FACT
+    };
     let required_count = u8::try_from(fact_reader.read_count()).unwrap_or(u8::MAX);
     FunctionFact {
         name: function_name,
@@ -253,6 +275,8 @@ pub(super) fn read_function(fact_reader: &mut FactReader<'_>) -> FunctionFact {
         has_no_code,
         is_public,
         has_fixed_result,
+        is_static,
+        labels,
     }
 }
 

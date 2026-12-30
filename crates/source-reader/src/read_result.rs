@@ -147,6 +147,9 @@ pub struct SourceFile {
     /// Lists the imports that a manifest or the platform accounts for.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub resolved_packages: Vec<SharedText>,
+    /// Keep imported module names separate from discovery and resolved package calls.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub swift_imports: Option<Box<[String]>>,
     /// Keep script facts separate from discovery calls.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub script_uses: Option<Box<ScriptUses>>,

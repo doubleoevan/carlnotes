@@ -1,7 +1,8 @@
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import type { RepositoryModule } from "@carlnotes/contracts/inspections"
 import { isDotnetProject } from "./dotnetManifestPaths"
-import { INSPECTABLE_FILE_SIZE_LIMIT_BYTES, toFileModulePath, toInspectableFiles } from "./inspectableFiles"
+import { toFileModulePath, toInspectableFiles } from "./inspectableFiles"
+import { toFileSizeLimitBytes } from "./inspectionFileRules"
 import {
 	findPackageManifestPath,
 	findPythonManifestPaths,
@@ -171,7 +172,7 @@ function stackSelection(
 export function oversizedPackageManifests(entries: { path: string; size: number }[]): Set<string> {
 	return new Set(
 		entries
-			.filter(({ path, size }) => size > INSPECTABLE_FILE_SIZE_LIMIT_BYTES && isPackageManifestPath(path))
+			.filter(({ path, size }) => size > toFileSizeLimitBytes(path) && isPackageManifestPath(path))
 			.map(({ path }) => path),
 	)
 }

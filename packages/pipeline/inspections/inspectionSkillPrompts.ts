@@ -14,12 +14,12 @@ import { toJsonSchema } from "./snapshotReadTools"
 import type { VerifiedInspectionFinding } from "./verifyInspectionFinding"
 
 // Capture the effective policy before looking up any reusable pair.
-export async function skillReviewPrompts(kind: InspectionKind, components = false) {
+export async function skillReviewPrompts(kind: InspectionKind, components = false, hasSwift = false) {
 	const [background, task] = await Promise.all([
 		fetchPromptTemplate("inspection-skill-background"),
 		fetchPromptTemplate("review-inspection-skill"),
 	])
-	const verdicts = kind === "upgrades" ? undefined : await inspectionVerdictRules(kind, components)
+	const verdicts = kind === "upgrades" ? undefined : await inspectionVerdictRules(kind, components, hasSwift)
 	const rules = verdicts?.verdictBlock ?? ""
 	const checks = verdicts?.checks ?? "reviewPackageChange (stackHealth)"
 	const schema = JSON.stringify(toJsonSchema(toFindingReportSchema(kind)))

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { InspectionModelAttempt } from "@carlnotes/contracts/inspectionModelCalls"
 import { privatePath } from "../evalPrivate"
-import { checkSharedLedger, createEvalSpendRecord, evalRound } from "./inspectionEvalSpend"
+import { checkSharedLedger, checkSwiftLedger, createEvalSpendRecord, evalRound } from "./inspectionEvalSpend"
 import { judgmentCosts } from "./judgmentCosts"
 
 test("check the ledger directory independently of a pre-push hook's checkout", () => {
@@ -131,4 +131,24 @@ test("preserve numeric usage and step costs through private receipt settlement",
 		ledger.close()
 		rmSync(dir, { recursive: true })
 	}
+})
+
+test("bind Swift discovery, judgment and writing to a stopped ledger before raising its cap", () => {
+	// Start with the authorized development ledger and its first spending limit.
+	const env = {
+		INSPECTION_EVAL_LEDGER: privatePath("swift-support-2560.sqlite"),
+		LITELLM_BASE_URL: "http://127.0.0.1:46256",
+		INSPECTION_EVAL_LIMIT_DOLLARS: "100",
+		EVAL_LIMIT_DOLLARS: "100",
+		REDIS_URL: "redis://127.0.0.1:1",
+	}
+	expect(() => checkSwiftLedger(env, false)).not.toThrow()
+	for (const key of Object.keys(env)) {
+		expect(() => checkSwiftLedger({ ...env, [key]: "wrong" }, true)).toThrow()
+	}
+	// Reject attempts to change the account, route or cap.
+	const raised = { ...env, EVAL_LIMIT_DOLLARS: "200", INSPECTION_EVAL_LIMIT_DOLLARS: "200" }
+	expect(() => checkSwiftLedger(raised, false)).toThrow()
+	expect(() => checkSwiftLedger(raised, true)).not.toThrow()
+	expect(() => checkSwiftLedger({ ...raised, DATABASE_URL: "unavailable" }, true)).toThrow()
 })

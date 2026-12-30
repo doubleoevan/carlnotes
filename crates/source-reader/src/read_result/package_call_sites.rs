@@ -27,6 +27,8 @@ pub enum PackageEcosystem {
     NuGet,
     /// Marks a gem that a Ruby file uses by a constant or a method.
     Rubygems,
+    /// Marks a Swift package that a Swift file uses by a module's name.
+    Swift,
 }
 
 /// Holds one use of an imported package.

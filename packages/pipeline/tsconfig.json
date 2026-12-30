@@ -24,6 +24,7 @@
 		"**/*.ts",
 		"fixtures/*.json",
 		"inspections/gemDependencies.json",
+		"inspections/swift-package-modules.json",
 		"inspections/javaPackageArtifacts.json",
 		"inspections/nugetPackageVersions.json"
 	]

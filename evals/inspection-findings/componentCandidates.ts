@@ -6,7 +6,7 @@ import { readSnapshotSource } from "@carlnotes/pipeline/inspections/readAvailabl
 import { fixtureReadPlan } from "./inspectionEvalPolicy"
 import { loadNamedFixture } from "./inspectionFixtures"
 import { checkLabelledCandidates, type ExpectedCandidate } from "./labelledCandidates"
-import { readStackFixture } from "./techStackEval"
+import { readStackFixture } from "./techStackFixtures"
 
 const subject = "frontendRenderingAndBundle"
 const ticketCandidates = new Map<string, ExpectedCandidate>([

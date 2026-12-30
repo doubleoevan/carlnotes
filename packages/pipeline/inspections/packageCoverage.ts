@@ -48,6 +48,16 @@ const REGISTRY_NAMES: Record<PackageEcosystem, RegistryNames> = {
 		metadataName: "NuGet metadata",
 		toStatusReason: (status) => toRegistryStatusReason("NuGet", status),
 	},
+	swift: {
+		registryName: "GitHub",
+		metadataName: "Swift release tags",
+		toStatusReason: (status) => toRegistryStatusReason("GitHub", status),
+	},
+	cocoapods: {
+		registryName: "CocoaPods",
+		metadataName: "public pod specification",
+		toStatusReason: (status) => toRegistryStatusReason("CocoaPods", status),
+	},
 	rubygems: {
 		registryName: "RubyGems.org",
 		metadataName: "RubyGems.org metadata",

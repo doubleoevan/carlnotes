@@ -1009,6 +1009,11 @@ Bundler project. So each copy resolves its own imports and path dependencies.
 `ingest/selectTopicMemorySearchQuery.ts` shares `chooseTopicMemoryLead` with the isolated Memory search eval.
 The episode script eval uses the pipeline's own checked drafting and repair loop before checking the listener's script.
 
+The Inspection guide covers Swift project files, release and pod sources, module ownership and private packages.
+`packageSkills/skillPackageReleases.ts` uses the same Swift release evidence for public Skill Topics.
+`packageSkills/swiftGuideDeclarations.ts` reads the names and enum labels a public guide discusses at both tagged commits.
+`packageSkills/languageSkillChecks.ts` checks Swift entry text. Only the separate Skills repository runs Swift.
+
 ## Skill Topics
 
 In `packageSkills/`, `skillPackageReleases.ts` and `skillGuideSources.ts` reuse Inspection metadata, release order and source links. `skillGuideDiscovery.ts` checks shared Topic sources, registry sites and public release files. `skillGuideSections.ts` groups excerpts by published release. `languageSkillChecks.ts` limits example inputs before the source reader parses them. `skillAdviceChecks.ts` binds wording and literals to the observed result. `skillMigrationAdvice.ts` excludes source fixes and test values. `skillEvidenceRules.ts` binds each fact to the release text. `proposeSkillEntries.ts` builds the request. `skillWriterResponse.ts` reads complete values from a cut-off reply. `skillGuideReads.ts` selects missing sections and identifies repeated proofs. `skillGuideAttempts.ts` resumes incomplete calls from the last priced receipt. `refreshSkillGuides.ts` schedules one guide job per registry, package and writer version and revalidates existing entries. `extractSkillEntries.ts` and `skillWriterReceipts.ts` account for each change, attempt and hold. `syncSkillPublications.ts`, `publishSkillFolder.ts`, `skillCheckReport.ts` and `renderSkillFiles.ts` manage the checked folder. `skillReleaseFixes.ts` checks release corrections before publication. `renderSkillPublication.ts` writes the verified Topic credit, version summary, index and linked details without changing the paid writer revision. `skillReleaseChecks.ts` applies the version observations and narrows a regressed range. The public repository alone executes examples.

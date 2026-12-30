@@ -11,7 +11,7 @@ import { repairFailedChecks, type SkillCheckResult, type SkillTrial, writeSkillT
 
 const phase = Bun.argv.find((value) => value.startsWith("--phase="))?.slice(8) ?? "suite"
 // Separate one-off trials from the repeated suite.
-const isRegistryRun = phase === "registries" || phase === "registry-retry"
+const isRegistryRun = ["registries", "registry-retry", "swift", "swift-retry"].includes(phase)
 const isGuideRun = phase === "guides" || isRegistryRun
 const isUpgradeRun = phase === "upgrades" || phase === "upgrade-retry"
 const clean = phase === "clean" || phase === "retry"

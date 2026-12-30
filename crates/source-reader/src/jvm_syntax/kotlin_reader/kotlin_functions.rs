@@ -8,7 +8,7 @@ use crate::jvm_syntax::kotlin_reader::KotlinReader;
 use crate::jvm_syntax::kotlin_reader::kotlin_written_types::{first_type_child, is_type_node};
 use crate::jvm_syntax::symbols::{first_child_of_kind, has_modifier, to_declared_name};
 use crate::syntax_tree::list_syntax_children;
-use crate::typed_languages::facts::{FactId, FunctionFact, UNKNOWN_EXPRESSION};
+use crate::typed_languages::facts::{FactId, FunctionFact, NO_FACT, UNKNOWN_EXPRESSION};
 use crate::typed_languages::to_line_id;
 
 impl<'tree> KotlinReader<'_, 'tree> {
@@ -92,6 +92,8 @@ impl<'tree> KotlinReader<'_, 'tree> {
             has_no_code: false,
             is_public: false,
             has_fixed_result: false,
+            is_static: false,
+            labels: NO_FACT,
         }
     }
 

@@ -85,6 +85,7 @@ const LATER_SYNTAX_LANGUAGE_PATH_PATTERNS: Record<string, RegExp> = {
 	vue: /\.vue$/i,
 	svelte: /\.svelte$/i,
 	ruby: RUBY_PATH_PATTERN,
+	swift: /\.swift$/i,
 }
 
 // the base list of languages, which every reader of map version 2 parsed as syntax

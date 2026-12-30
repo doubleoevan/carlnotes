@@ -132,6 +132,8 @@ export function verifyInspectionFinding({
 			// A partial map can omit a component that still enables the loader's finding type.
 			(snapshotFiles.keys().some((filePath) => COMPONENT_PATH_PATTERN.test(filePath)) ||
 				!!mapFilesByPath?.keys().some((filePath) => COMPONENT_PATH_PATTERN.test(filePath))),
+		snapshotFiles.keys().some((path) => path.endsWith(".swift")) ||
+			mapFilesByPath?.keys().some((path) => path.endsWith(".swift")),
 	)
 	if (!isInspectionFindingType(findingType, kindFindingTypes)) {
 		return { status: "refused", reason: `findingType must be one of: ${kindFindingTypes.join(", ")}` }
@@ -176,7 +178,56 @@ function verifyFindingEvidence(options: VerifyPerformanceOptions): InspectionFin
 	}
 
 	// Performance and Tech Stack check their supporting sites. a release finding also checks its rollout
-	return findingType === "deployInterruptsLongWork" ? verifyReleaseLocation(options) : verifyPerformance(options)
+	return findingType === "deployInterruptsLongWork"
+		? verifyReleaseLocation(options)
+		: verifyPerformance(locateSwiftOperation(options))
+}
+
+// Require one direct call with no separate loop or competing operation on this line.
+function forwardsSwiftCall(line: string, name: string): boolean {
+	if (!/^[a-zA-Z_]\w*$/.test(name)) {
+		return false
+	}
+	// Permit a collection projection in an argument, but keep a caller's own loop or other call separate.
+	const statement = line.replaceAll(/\.map\(\s*\\\.\w+\s*\)/g, "")
+	const calls = [...statement.matchAll(/([.\w]+)\s*\(/g)].filter((match) => match[1] !== "try")
+	return (
+		calls.length === 1 &&
+		calls[0]?.[1] === name &&
+		!/\b(?:for|while|repeat|map|flatMap|forEach|async)\b|[/;"]/.test(statement)
+	)
+}
+
+// Derive one identity at the verified implementation even when a later read sees only its caller.
+function locateSwiftOperation(options: VerifyPerformanceOptions): VerifyPerformanceOptions {
+	const { report, snapshotFiles, findingType, mapFilesByPath } = options
+	const { filePath, focusLine, symbolName, startLine, endLine, supportingSites = [] } = report
+	if (!filePath.endsWith(".swift") || !["synchronousIoOnHotPath", "unboundedFanOut"].includes(findingType)) {
+		return options
+	}
+	// Trust only a unique source-reader edge and an independently verified citation at its destination.
+	const calls = mapFilesByPath?.get(filePath)?.calls.filter((call) => call.line === focusLine && call.path !== filePath)
+	const call = calls?.[0]
+	// Require a single forwarding expression on the cited line.
+	if (
+		!call ||
+		calls?.length !== 1 ||
+		!forwardsSwiftCall(toCitedLine(toFileLines(snapshotFiles.get(filePath) ?? ""), focusLine), call.name)
+	) {
+		return options
+	}
+	// Leave ambiguous calls at the original site.
+	const targets = supportingSites.filter((site) => site.filePath === call.path && site.symbolName === call.name)
+	const target = targets[0]
+	if (!target || targets.length !== 1) {
+		return options
+	}
+	// Keep the original verified line as the evidence for how often the operation runs.
+	const caller = { filePath, focusLine, symbolName, startLine, endLine }
+	return {
+		...options,
+		report: { ...report, ...target, supportingSites: [caller, ...supportingSites.filter((site) => site !== target)] },
+	}
 }
 
 // Only promote an explicit rollout in the submitted evidence. A deployment definition alone need not replace a worker.
@@ -240,6 +291,9 @@ function performanceFocusLine(
 	mapFile: InspectionRepositoryMapFile | undefined,
 	lines: string[],
 ): number {
+	if (report.filePath.endsWith(".swift")) {
+		return swiftDispatchLine(report, lines)
+	}
 	if (report.subject !== "aiCalls" || !candidates) {
 		return report.focusLine
 	}
@@ -363,4 +417,20 @@ function isInspectionFindingType(
 // check whether a reported subject is one of the inspection kind's
 function isInspectionSubject(subject: string, kindSubjects: readonly string[]): subject is InspectionSubject {
 	return kindSubjects.includes(subject)
+}
+
+function swiftDispatchLine(report: PerformanceFindingReport, lines: string[]) {
+	// Cite the dispatch itself when the submitted line starts work inside its trailing closure.
+	if (report.findingType === "unboundedFanOut" && report.startLine < report.focusLine) {
+		const submitted = toCitedLine(lines, report.focusLine)
+		if (/\{\s*$/.test(submitted)) {
+			return report.focusLine
+		}
+		// Move a citation only when the submitted line lies inside the dispatch.
+		const opening = toCitedLine(lines, report.focusLine - 1)
+		if (/^\s*(?:try\s+)?(?:await\s+)?\w+(?:\.\w+)+(?:\([^{}]*\))?\s*\{\s*$/.test(opening)) {
+			return report.focusLine - 1
+		}
+	}
+	return report.focusLine
 }

@@ -170,7 +170,12 @@ function isSubjectEvidence(
 	// Decide by its libraries and its text whether a file of a server language draws a page or a screen.
 	const screenLibraryPattern = findScreenLibraryPattern(filePath)
 	if (inspectionSubject === "frontendRenderingAndBundle" && screenLibraryPattern) {
-		return screenLibraryPattern.test(fileText) || hasInlinePage(filePath, fileText) || isCodeBehind(filePath)
+		// Include possible sequential page requests in Swift data sources used by a screen.
+		const readsInLoop =
+			filePath.endsWith(".swift") && /\b(?:for|while|repeat)\b/.test(fileText) && /\bawait\b/.test(fileText)
+		return (
+			readsInLoop || screenLibraryPattern.test(fileText) || hasInlinePage(filePath, fileText) || isCodeBehind(filePath)
+		)
 	}
 	// Accept a matching path, and then look for operations in source alone.
 	if (matchesSubjectPath(inspectionSubject, mapFile, fileText)) {

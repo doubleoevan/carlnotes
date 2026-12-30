@@ -6,6 +6,7 @@ import { isGradleScript, isJvmBuildFile, isPythonPackageFile } from "./packageMa
 import { isGemLock, isRubyPath } from "./rubyFilePaths"
 import { findSecretValues, maskSourceSecret, redactSecretValues } from "./secretValues"
 import { HIDDEN_CREDENTIAL } from "./serverPlaceholders"
+import { isSwiftSettingFile, maskSwiftSettings } from "./swiftSettings"
 
 // a value that only says where the credential comes from: a variable of a shell, of PowerShell or of MSBuild, a function
 // of MSBuild, and a flag that says that the credential is needed
@@ -204,6 +205,7 @@ type PackageFileKind = {
 }
 
 const PACKAGE_FILE_KINDS: PackageFileKind[] = [
+	{ isPackageFile: isSwiftSettingFile, maskCredentials: maskSwiftSettings },
 	{ isPackageFile: (filePath) => NPM_FILE_PATTERN.test(filePath), maskCredentials: maskNpmCredentials },
 	{
 		isPackageFile: (filePath) => isPythonPackageFile(filePath) || PYTHON_SETTINGS_FILE_PATTERN.test(filePath),

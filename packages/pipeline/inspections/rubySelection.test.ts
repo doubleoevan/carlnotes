@@ -141,7 +141,7 @@ describe("the endings and names of Ruby code", () => {
 
 	test("tells Ruby code from a page in Russian, a translation of a Flutter app and a Dockerfile", () => {
 		const otherPaths = ["lib/l10n/app_en.arb", "public/index.html.ru", "Podfile", "fastlane/Fastfile"]
-		expectSelectedPaths(otherPaths, [])
+		expectSelectedPaths(otherPaths, ["Podfile"])
 		expect([...otherPaths, "Dockerfile.builder"].filter(isRubyPath)).toEqual([])
 	})
 
@@ -270,7 +270,7 @@ describe("Bundler projects in Tech Stack", () => {
 		expect(await measureTestTree("upgrades", templatePaths)).toMatchObject({ supportsPackageChanges: false })
 	})
 
-	test("takes a Gemfile of an iPhone app for no Ruby project", async () => {
+	test("reads iPhone pods without treating a tool Gemfile as a Ruby project", async () => {
 		const filePaths = [
 			"Gemfile",
 			"Podfile",
@@ -281,9 +281,13 @@ describe("Bundler projects in Tech Stack", () => {
 			"log/Writer.swift",
 			"vendor/bundle/ruby/3.4.0/gems/fastlane-2.230.0/lib/fastlane.rb",
 		]
-		expect(await measureTestTree("upgrades", filePaths)).toMatchObject({ supportsPackageChanges: false })
+		expect(await measureTestTree("upgrades", filePaths)).toMatchObject({ supportsPackageChanges: true })
+		// Removing the pod manifest leaves only mobile build tools.
+		const withoutPods = filePaths.filter((path) => path !== "Podfile")
+		expect(await measureTestTree("upgrades", withoutPods)).toMatchObject({ supportsPackageChanges: false })
 		expect(toSelectedPaths("quality", toTestTreeEntries(filePaths))).toEqual([
 			"Gemfile",
+			"Podfile",
 			"Rakefile",
 			"Rides/Ride.swift",
 			"fastlane/actions/upload_symbols.rb",

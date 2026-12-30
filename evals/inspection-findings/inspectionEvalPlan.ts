@@ -18,7 +18,7 @@ import { runOpusRelease } from "./opusRelease"
 import { checkInventoryCandidates } from "./pythonCandidates"
 import { runRelease } from "./pythonRelease"
 import { RELEASE_PLAN_NAMES } from "./releasePlans"
-import { readStackFixture } from "./techStackEval"
+import { readStackFixture } from "./techStackFixtures"
 
 // Read model and suite flags before reserving any calls.
 function evalSelection(): Selection {

@@ -104,6 +104,7 @@ fn parse_skill_example(grammar_key: &str, expression: &str) -> bool {
         "nuget" => (Language::CSharp, "class Proof { object value = (", "); }"),
         "composer" => (Language::Php, "<?php $value = (", ");"),
         "rubygems" => (Language::Ruby, "value = (", ")"),
+        "swift" => (Language::Swift, "let value = (", ")\n"),
         _ => return false,
     };
 
@@ -112,8 +113,16 @@ fn parse_skill_example(grammar_key: &str, expression: &str) -> bool {
     if parser.set_language(&language.to_parser_language()).is_err() {
         return false;
     }
+    // Apply the same Swift grammar preparation used for files, including incomplete examples.
+    let source = format!("{prefix}{expression}{suffix}");
+    let input = if grammar_key == "swift" {
+        source_reader::swift_syntax::swift_parse_text::prepare_swift_text(&source)
+    } else {
+        std::borrow::Cow::Borrowed(source.as_str())
+    };
+    // Require a complete syntax tree.
     parser
-        .parse(format!("{prefix}{expression}{suffix}"), None)
+        .parse(input.as_bytes(), None)
         .is_some_and(|tree| !tree.root_node().has_error())
 }
 
@@ -125,11 +134,14 @@ mod tests {
     fn parses_only_well_formed_examples_in_supported_languages() {
         // Include every grammar and a deliberately incomplete expression.
         for grammar_key in [
-            "go", "pypi", "cargo", "nuget", "maven", "kotlin", "composer", "rubygems",
+            "go", "pypi", "cargo", "nuget", "maven", "kotlin", "composer", "rubygems", "swift",
         ] {
             assert!(parse_skill_example(grammar_key, "1 + 2"));
             assert!(!parse_skill_example(grammar_key, "1 +"));
         }
-        assert!(!parse_skill_example("swift", "1 + 2"));
+        // Check a qualified Swift name and reject unsupported grammars.
+        assert!(parse_skill_example("swift", "Vapor.Request.make(1)"));
+        assert!(!parse_skill_example("swift", "Vapor.Request.make("));
+        assert!(!parse_skill_example("unknown", "1 + 2"));
     }
 }

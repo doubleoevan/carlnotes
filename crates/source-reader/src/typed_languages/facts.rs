@@ -191,6 +191,11 @@ impl FileFacts {
     pub fn is_csharp(&self) -> bool {
         self.language == SyntaxLanguage::CSharp
     }
+
+    /// Says whether the file is Swift.
+    pub fn is_swift(&self) -> bool {
+        self.language == SyntaxLanguage::Swift
+    }
 }
 
 /// Returns a count as an index in a list. A count past the limit is the missing index.

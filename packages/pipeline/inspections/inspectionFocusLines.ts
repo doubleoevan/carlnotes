@@ -46,6 +46,15 @@ export function isActionableLine(focusLineText: string, filePath: string): boole
 		return isActionableTemplateLine(focusLineText)
 	}
 
+	// Reject an empty Swift declaration while retaining an expression on the same line.
+	if (
+		filePath.endsWith(".swift") &&
+		/^(?:(?:@[\w.]+|private|fileprivate|internal|package|public|open|static|final|mutating|nonmutating|class|override|required|convenience|indirect|distributed|nonisolated)\s+)*(?:(?:func|struct|class|actor|enum|protocol|extension|typealias)\s+[\w`]+|init[?!]?\s*\()[^{}]*(?:\{\s*)?$/.test(
+			focusLineText,
+		)
+	) {
+		return false
+	}
 	// match a declaration with its modifiers up to the start of its body
 	const functionDeclarationPattern =
 		/^(?:(?:export|default|async|public|private|static)\s+)*(?:function|def|func|fn)\s+\w+\s*\([^)]*\)\s*(?:[:{;]|$)\s*$/

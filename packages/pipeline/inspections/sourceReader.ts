@@ -25,7 +25,7 @@ const STANDARD_INPUT_PATH = "-"
 // the files that imports and the names of packages resolve against, beside the files that declare gems. these files lead
 // every stream. a bundler's settings hold import aliases
 const RESOLVER_MANIFEST_PATTERN =
-	/(?:^|\/)(?:[Pp]ackages\.config|package\.json|pnpm-workspace\.yaml|tsconfig[^/]*\.json|go\.mod|go\.work|pyproject\.toml|__init__\.py|Cargo\.toml|composer\.json|pom\.xml|(?:settings|build)\.gradle(?:\.kts)?|[^/]+\.(?:csproj|props|targets|projitems|slnx?)|config\/application\.rb|config\/initializers\/[^/]*(?:zeitwerk|autoload)[^/]*\.rb)$/
+	/(?:^|\/)(?:Package(?:@swift-[^/]+)?\.swift|project\.(?:pbxproj|xcproj)|[Pp]ackages\.config|package\.json|pnpm-workspace\.yaml|tsconfig[^/]*\.json|go\.mod|go\.work|pyproject\.toml|__init__\.py|Cargo\.toml|composer\.json|pom\.xml|(?:settings|build)\.gradle(?:\.kts)?|[^/]+\.(?:csproj|props|targets|projitems|slnx?)|config\/application\.rb|config\/initializers\/[^/]*(?:zeitwerk|autoload)[^/]*\.rb)$/
 
 // the files that can name a type of a C# file: C# code, and the pages and windows of .NET
 const CSHARP_TYPE_USER_PATTERN = /\.(?:ascx|aspx|axaml|cs|cshtml|master|razor|xaml)$/i
@@ -161,10 +161,21 @@ export function toDeclarationFiles(
 	batchFiles: Map<string, string>,
 	selectedFiles: Map<string, string>,
 ): Map<string, string> {
-	if (!batchFiles.keys().some((filePath) => CSHARP_TYPE_USER_PATTERN.test(filePath))) {
+	// Send only declarations needed by languages in this batch.
+	const needsCsharp = batchFiles.keys().some((path) => CSHARP_TYPE_USER_PATTERN.test(path))
+	const needsSwift = batchFiles.keys().some((path) => path.endsWith(".swift"))
+	if (!needsCsharp && !needsSwift) {
 		return new Map()
 	}
-	return new Map([...selectedFiles].filter(([filePath]) => isCsharpPath(filePath) && !batchFiles.has(filePath)))
+	// Include declarations from the other batches in this project.
+	return new Map(
+		[...selectedFiles].filter(
+			([path]) =>
+				!batchFiles.has(path) &&
+				((needsCsharp && isCsharpPath(path)) ||
+					(needsSwift && path.endsWith(".swift") && !isResolverManifestPath(path))),
+		),
+	)
 }
 
 /**

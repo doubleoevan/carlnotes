@@ -177,7 +177,9 @@ impl<'link, 'paths> FileScope<'link, 'paths> {
         let mut local_types = HashMap::new();
         for (type_index, type_fact) in file_facts.types.iter().enumerate() {
             let type_id = to_global_id(first_type_id, to_fact_id(type_index));
-            if type_fact.name != NO_FACT {
+            // the name of a Swift extension leads to the type that it extends, wherever that type stands
+            let is_extension = type_fact.is_partial && file_facts.is_swift();
+            if type_fact.name != NO_FACT && !is_extension {
                 // ponytail: a nested type's name resolves anywhere in its file. scope it to its container if two
                 // types of one file ever nest types of the same name
                 local_types.entry(type_fact.name).or_insert(type_id);

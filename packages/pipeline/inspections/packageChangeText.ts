@@ -66,6 +66,8 @@ const VERSION_URL_SEPARATORS = {
 	cargo: "/",
 	nuget: "/",
 	rubygems: "/versions/",
+	swift: "/releases/tag/",
+	cocoapods: "?version=",
 } as const
 
 /**

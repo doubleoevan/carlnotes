@@ -67,6 +67,7 @@ import inspectionSecurityRecheckTemplate from "./inspection-security-recheck.md"
 import inspectionSecurityTaskTemplate from "./inspection-security-task.md" with { type: "text" }
 import inspectionServerPlaceholdersTemplate from "./inspection-server-placeholders.md" with { type: "text" }
 import inspectionSessionEndTemplate from "./inspection-session-end.md" with { type: "text" }
+import inspectionSwiftFindingsTemplate from "./inspection-swift-findings.md" with { type: "text" }
 import judgeTopicMemoryDuplicatesTemplate from "./judge-topic-memory-duplicates.md" with { type: "text" }
 import moderateUserTextTemplate from "./moderate-user-text.md" with { type: "text" }
 import outlinePodcastEpisodeTemplate from "./outline-podcast-episode.md" with { type: "text" }
@@ -158,6 +159,7 @@ export const FALLBACK_PROMPT_TEMPLATES = {
 	"inspection-performance-controls": inspectionPerformanceControlsTemplate,
 	"inspection-hot-path": inspectionHotPathTemplate,
 	"inspection-component-findings": inspectionComponentFindingsTemplate,
+	"inspection-swift-findings": inspectionSwiftFindingsTemplate,
 	"inspection-performance-severity": inspectionPerformanceSeverityTemplate,
 	"current-day-context": currentDayContextTemplate,
 	"topic-memory-background": topicMemoryBackgroundTemplate,

@@ -1,10 +1,11 @@
-//! Link framework calls and cross-file PHP, Ruby, C#, Java and Kotlin references after parsing.
+//! Link framework calls and cross-file PHP, Ruby, C#, Swift, Java and Kotlin references after parsing.
 
 use crate::csharp_syntax::csharp_file_reader::CSharpFileReader;
 use crate::file_reading::FileReading;
 use crate::import_resolver::composer_projects::ComposerProjects;
 use crate::import_resolver::dotnet_projects::DotnetProjects;
 use crate::import_resolver::ruby_projects::RubyProjects;
+use crate::import_resolver::swift_modules::SwiftModules;
 use crate::import_resolver::workspace_builds::WorkspaceBuilds;
 use crate::jvm_syntax::rule_files::JvmRuleFiles;
 use crate::name_table::SharedNames;
@@ -12,6 +13,7 @@ use crate::packed_readings::PackedReadings;
 use crate::php_syntax::php_file_reader::PhpFileReader;
 use crate::repository_map::typed_references::{LinkedPlatform, TypedLinkInput, add_typed_references};
 use crate::ruby_syntax::ruby_file_reader::RubyFileReader;
+use crate::swift_syntax::swift_file_reader::SwiftFileReader;
 
 /// Holds what the links read. The rest of the file reader is dropped first to free its memory, because a link holds
 /// the declarations of every file.
@@ -28,6 +30,10 @@ pub struct ReadingLinker {
     pub csharp_file_reader: CSharpFileReader,
     /// Holds the .NET projects with their usings.
     pub dotnet_projects: DotnetProjects,
+    /// Holds what the Swift files share.
+    pub swift_file_reader: SwiftFileReader,
+    /// Holds the modules of the Swift packages and the Xcode projects.
+    pub swift_modules: SwiftModules,
     /// Holds each name of the Java and Kotlin files once.
     pub jvm_names: SharedNames,
     /// Holds the rule files that the link of the Java and Kotlin files reads.
@@ -39,8 +45,8 @@ pub struct ReadingLinker {
 }
 
 impl ReadingLinker {
-    /// Links the component files, whose readings are not packed, and then the PHP, Ruby, C# and JVM files, whose
-    /// readings are. The PHP and the Ruby files are linked on several threads. Returns the indexes of the packed
+    /// Links the component files, whose readings are not packed, and then the PHP, Ruby, C#, Swift and JVM
+    /// files, whose readings are. The PHP and the Ruby files are linked on several threads. Returns the indexes of the packed
     /// readings whose link failed.
     pub fn link_readings(
         self,
@@ -72,6 +78,12 @@ impl ReadingLinker {
             self.csharp_file_reader
                 .add_references(request_paths, &self.dotnet_projects, packed_readings);
         failed_indexes.extend(failed_csharp_indexes);
+
+        // link the Swift files
+        let failed_swift_indexes =
+            self.swift_file_reader
+                .add_references(request_paths, &self.swift_modules, packed_readings);
+        failed_indexes.extend(failed_swift_indexes);
 
         // link the Java and Kotlin files last
         let jvm_link = TypedLinkInput {

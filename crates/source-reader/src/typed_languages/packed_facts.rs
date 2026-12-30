@@ -1,5 +1,5 @@
-//! Packs a file's facts into one run of bytes. A read keeps the facts of every Java, Kotlin and C# file until it links
-//! the files, and the packed facts take a fraction of the lists' memory.
+//! Packs a file's facts into one run of bytes. A read keeps the facts of every Java, Kotlin, C# and Swift file until it
+//! links the files, and the packed facts take a fraction of the lists' memory.
 
 // what a file declares, then what its code uses
 mod packed_declarations;
@@ -33,6 +33,7 @@ pub fn pack_facts(file_facts: &FileFacts) -> Box<[u8]> {
         SyntaxLanguage::Kotlin => 1,
         SyntaxLanguage::CSharp if file_facts.has_declared_names_only => 3,
         SyntaxLanguage::CSharp => 2,
+        SyntaxLanguage::Swift => 4,
         _ => 0,
     });
     fact_writer.write_id(file_facts.package_name);
@@ -71,6 +72,7 @@ pub fn unpack_facts(packed_facts: &[u8], fact_scope: FactScope) -> FileFacts {
     let language = match language_number {
         1 => SyntaxLanguage::Kotlin,
         2 | 3 => SyntaxLanguage::CSharp,
+        4 => SyntaxLanguage::Swift,
         _ => SyntaxLanguage::Java,
     };
 

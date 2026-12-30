@@ -24,12 +24,21 @@ import {
 	passesComparisonBar,
 } from "./analyzerChoice"
 import { fixtureLeads, readEvidenceKey } from "./fileReadScores"
-import { evalRound, evaluationSpend, recordEvalSpend, remainingInspectionDollars } from "./inspectionEvalSpend"
+import {
+	evalRound,
+	evaluationSpend,
+	proofAccount,
+	proofDirectory,
+	proofProxy,
+	recordEvalSpend,
+	remainingInspectionDollars,
+} from "./inspectionEvalSpend"
 import { scoreInspectionFindings } from "./inspectionFixtureScores"
 import { loadNamedFixture, refuseRepositoryRequests, runFixtureInspectionFindingPass } from "./inspectionFixtures"
 import { toInspectionModelCallReport } from "./inspectionModelCallReport"
 import { judgmentCosts } from "./judgmentCosts"
-import { readStackFixture, runTechStackEval, TECH_STACK_FIXTURES, type TechStackFixtureName } from "./techStackEval"
+import { runTechStackEval } from "./techStackEval"
+import { readStackFixture, TECH_STACK_FIXTURES, type TechStackFixtureName } from "./techStackFixtures"
 
 type Summary = AnalyzerScore & {
 	costs?: ReturnType<typeof judgmentCosts>
@@ -38,8 +47,8 @@ type Summary = AnalyzerScore & {
 	duration: number
 }
 const reader = "anthropicStandard"
-const ledger = privatePath("shared-reads-proof.sqlite")
-const directory = join(ledger, "..", "file-read-evidence")
+const ledger = privatePath(proofAccount + ".sqlite")
+const directory = join(ledger, "..", proofDirectory)
 const runPaidEval = Bun.argv.includes("--run")
 const analyzer: Analyzer = Bun.argv.includes("--fable") ? "anthropicPremium" : "anthropicStandard"
 const single = Bun.argv.find((value) => value.startsWith("--fixture="))?.slice(10)
@@ -51,8 +60,8 @@ delete Bun.env.LANGFUSE_SECRET_KEY
 if (
 	(runPaidEval && analyzer !== "anthropicStandard") ||
 	Bun.env.INSPECTION_EVAL_LEDGER !== ledger ||
-	Bun.env.EVAL_BUDGET_NAME !== "shared-reads-proof" ||
-	Bun.env.LITELLM_BASE_URL !== "http://127.0.0.1:46192"
+	Bun.env.EVAL_BUDGET_NAME !== proofAccount ||
+	Bun.env.LITELLM_BASE_URL !== proofProxy
 ) {
 	// Reject symlinks and group-readable evidence.
 	throw Error("Unmetered comparison")
@@ -86,6 +95,7 @@ const dependencies = [
 	"evals/inspection-findings/inspectionFixtures.ts",
 	"evals/inspection-findings/inspectionFixtureScores.ts",
 	"evals/inspection-findings/techStackEval.ts",
+	"evals/inspection-findings/techStackFixtures.ts",
 	"evals/inspection-findings/analyzerComparison.ts",
 	"evals/inspection-findings/analyzerChoice.ts",
 	"evals/inspection-findings/judgmentCosts.ts",

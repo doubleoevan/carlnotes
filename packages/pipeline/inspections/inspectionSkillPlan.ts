@@ -104,6 +104,10 @@ const runtimeFile =
 function usePaths(binding: SkillBinding, row: PublishedInspectionEntry, { files, inputs }: PlanOptions) {
 	const paths = new Set([...binding.paths].filter((path) => files.has(path)))
 	if (row.runtime) {
+		// Include the Swift tools version only from the declaring manifest.
+		if (row.entry.registry === "swift" && binding.declarationPath && files.has(binding.declarationPath)) {
+			paths.add(binding.declarationPath)
+		}
 		for (const path of files.keys().filter((item) => runtimeMatches(binding, item))) {
 			paths.add(path)
 		}

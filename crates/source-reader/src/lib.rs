@@ -39,6 +39,8 @@ pub mod python_syntax;
 pub mod ruby_syntax;
 pub mod rust_syntax;
 pub mod script_syntax;
+// Prepare Swift source before parsing and linking it.
+pub mod swift_syntax;
 
 // the components of Vue and Svelte, whose scripts are read as script syntax
 pub mod component_syntax;

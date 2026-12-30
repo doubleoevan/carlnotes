@@ -2,6 +2,7 @@
 // version that a release tag ends in
 
 import type { PackageEcosystem } from "@carlnotes/contracts/inspectionPackageChanges"
+import { swiftVersion } from "@carlnotes/contracts/swiftPackage"
 import { compareComposerVersions, isStableComposerVersion } from "./composerVersions"
 import { compareMavenVersions, isStableMavenVersion } from "./mavenVersions"
 import { compareNugetVersions, isStableNugetVersion } from "./nugetVersions"
@@ -16,6 +17,9 @@ type VersionRules = {
 const SEMVER_RULES: VersionRules = { compareVersions: Bun.semver.order, isStableVersion }
 const VERSION_RULES: Record<PackageEcosystem, VersionRules> = {
 	npm: SEMVER_RULES,
+	// Normalize a tag before it enters this list. A stored Swift release must match the offline verifier exactly.
+	swift: { compareVersions: Bun.semver.order, isStableVersion: (version) => swiftVersion(version) === version },
+	cocoapods: { compareVersions: comparePodVersions, isStableVersion: (version) => podVersion(version) === version },
 	go: SEMVER_RULES,
 	pypi: { compareVersions: comparePythonVersions, isStableVersion: isStablePythonVersion },
 	cargo: SEMVER_RULES,
@@ -187,4 +191,14 @@ export function toVersionTag(
 		}
 	}
 	return undefined
+}
+
+// Keep two-component releases addressable by the exact registry spelling.
+export function podVersion(tag: string) {
+	return /^v?(?:0|[1-9]\d{0,8})\.(?:0|[1-9]\d{0,8})$/.test(tag) ? tag.replace(/^v/, "") : swiftVersion(tag)
+}
+
+export function comparePodVersions(first: string, second: string) {
+	const complete = (value: string) => (/^\d+\.\d+$/.test(value) ? value + ".0" : value)
+	return Bun.semver.order(complete(first), complete(second))
 }

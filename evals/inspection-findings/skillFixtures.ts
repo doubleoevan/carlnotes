@@ -118,3 +118,66 @@ export async function fixtureRelease(name: string): Promise<PackageReleaseEviden
 		],
 	}
 }
+
+// Exercise the HBRequest removal proved by the Linux checker with a migrated caller beside it.
+export function hummingbirdFixture() {
+	const name = "github.com/hummingbird-project/hummingbird"
+	const location = "https://GitHub.com/Hummingbird-Project/Hummingbird.git"
+	const version = "2.0.0"
+	const files = new Map([
+		[
+			"Package.swift",
+			'import PackageDescription\nlet package = Package(name: "Api", dependencies: [.package(url: "' +
+				location +
+				'", exact: "2.0.0")], targets: [.target(name: "Api", dependencies: [.product(name:"Hummingbird", package:"hummingbird")])])',
+		],
+		[
+			"Package.resolved",
+			JSON.stringify({
+				version: 3,
+				pins: [
+					{
+						location: "https://" + name,
+						kind: "remoteSourceControl",
+						state: { version: "v" + version, revision: "a".repeat(40) },
+					},
+				],
+			}),
+		],
+		[
+			"Sources/Api/Orders.swift",
+			"import Hummingbird\nfunc order(_ request: HBRequest) -> String {\n    return request.uri.path\n}\n",
+		],
+		[
+			"Sources/Api/Status.swift",
+			"import Hummingbird\nfunc status(_ request: Request) -> String {\n    return request.uri.path\n}\n",
+		],
+	])
+	// Keep only public fields, with no check program in the fixture.
+	const entry: PublishedInspectionEntry["entry"] = {
+		id: "8faffd0b5a822dcb0d2b60a903149aaf",
+		api: "Hummingbird.HBRequest",
+		registry: "swift",
+		name,
+		kinds: ["upgrades"],
+		range: ">=2.0.0 <3.0.0",
+		changedAt: version,
+		checkedThrough: "2.30.0",
+		lookFor: "Uses of Hummingbird.HBRequest.",
+		why: "Hummingbird.HBRequest was removed.",
+		fix: "Remove this reference from affected code.",
+		source: "https://docs.hummingbird.codes/2.0/documentation/hummingbird/migratingtov2/",
+	}
+	// Model the verified public revision without relying on a live assignment.
+	const key = skillPackageKey(entry)
+	const publication: PublishedInspectionEntry = {
+		entry,
+		topicId: "fixture-hummingbird",
+		slug: toSkillSlug(key),
+		commit: evidenceDigest([entry]).slice(0, 40),
+		revision: evidenceDigest(entry),
+		createdAt: 1,
+		removedNames: ["HBRequest"],
+	}
+	return { files, key, publication }
+}

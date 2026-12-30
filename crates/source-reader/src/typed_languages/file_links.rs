@@ -10,6 +10,7 @@ use crate::jvm_syntax::full_names::to_package_text;
 use crate::jvm_syntax::selected_files::MAXIMUM_FOLDER_FILES;
 use crate::repository_map::file_imports::{MAXIMUM_CALLS, MISSING_TYPE_REASON};
 use crate::repository_path::to_folder;
+use crate::swift_syntax::swift_links::add_swift_name_links;
 use crate::typed_languages::declared_names::{DeclaredName, FileId, MAXIMUM_CANDIDATE_FILES, list_declaring_files};
 use crate::typed_languages::fact_builder::starts_with_uppercase;
 use crate::typed_languages::facts::{AnnotationFact, FactId, NO_FACT};
@@ -49,6 +50,9 @@ pub fn link_file<'paths>(file_typing: &mut FileTyping<'_, 'paths>) -> FileLinks<
     let mut file_links = FileLinks::default();
     if file_typing.file_facts().is_csharp() {
         add_csharp_name_links(file_typing, &mut file_links);
+        add_use_links(file_typing, &mut file_links);
+    } else if file_typing.file_facts().is_swift() {
+        add_swift_name_links(file_typing, &mut file_links);
         add_use_links(file_typing, &mut file_links);
     } else {
         // add what the imports, names, operations and folder of any other file lead to
@@ -182,6 +186,15 @@ fn add_use_links<'paths>(file_typing: &mut FileTyping<'_, 'paths>, file_links: &
             file_links.referenced_paths.insert(link_index.type_path(type_id));
         }
 
+        // Keep an uncertain Swift use separate from a proved call. Revisit matching declarations on edits.
+        if file_facts.is_swift()
+            && operation_resolution.call_file == NO_FACT
+            && link_index.swift_names.declared_members.contains(&operation_fact.name)
+            && file_links.unresolved_names.len() < MAXIMUM_CALLS
+        {
+            let name = link_index.name_table.text(operation_fact.name);
+            file_links.unresolved_names.insert(format!("Swift dispatch: {name}"));
+        }
         // record the call only if its declaration was found in another file
         if operation_resolution.call_file == NO_FACT || operation_resolution.call_file == own_file {
             continue;

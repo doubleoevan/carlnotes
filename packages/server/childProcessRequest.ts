@@ -12,6 +12,7 @@ type RunChildProcessRequestOptions<Request, Reply, Result> = {
 	scriptPath: string
 	request: Request
 	requestParts?: Iterable<unknown>
+	preferSmallHeap?: boolean
 	stdin?: ReadableStream<Uint8Array>
 	env: Record<string, string>
 	timeLimitMs: number
@@ -83,29 +84,32 @@ export function runChildProcessRequest<Request, Reply, Result>(
 			})
 
 		// the child process says it is ready, then replies, or exits without a reply
-		const childProcess = Bun.spawn([process.execPath, runOptions.scriptPath], {
-			env: runOptions.env,
-			detached: runOptions.separateProcessGroup ?? false,
-			stdio: [
-				runOptions.stdin ?? "ignore",
-				runOptions.readOutput ? "pipe" : runOptions.silent ? "ignore" : "inherit",
-				runOptions.silent ? "ignore" : "inherit",
-			],
-			serialization: "advanced",
-			ipc: (childMessage: ReadyReply | Reply): void => {
-				// ignore late replies and let the caller consume progress updates
-				if (isSettled || runOptions.onProgress?.(childMessage)) {
-					return
-				}
+		const childProcess = Bun.spawn(
+			[process.execPath, ...(runOptions.preferSmallHeap ? ["--smol"] : []), runOptions.scriptPath],
+			{
+				env: runOptions.env,
+				detached: runOptions.separateProcessGroup ?? false,
+				stdio: [
+					runOptions.stdin ?? "ignore",
+					runOptions.readOutput ? "pipe" : runOptions.silent ? "ignore" : "inherit",
+					runOptions.silent ? "ignore" : "inherit",
+				],
+				serialization: "advanced",
+				ipc: (childMessage: ReadyReply | Reply): void => {
+					// ignore late replies and let the caller consume progress updates
+					if (isSettled || runOptions.onProgress?.(childMessage)) {
+						return
+					}
 
-				// send the request on readiness and settle on the final reply
-				if (isReadyReply(childMessage)) {
-					sendRequest()
-				} else {
-					settleWithReply(childMessage)
-				}
+					// send the request on readiness and settle on the final reply
+					if (isReadyReply(childMessage)) {
+						sendRequest()
+					} else {
+						settleWithReply(childMessage)
+					}
+				},
 			},
-		})
+		)
 
 		// a child process still running at its time limit is stopped
 		const timeLimitTimer = setTimeout(() => settle(() => reject(toTimeLimitError())), runOptions.timeLimitMs)

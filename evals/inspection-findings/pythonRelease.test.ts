@@ -12,7 +12,7 @@ import { checkInventoryCandidates } from "./pythonCandidates"
 import { resumeResults, saveReleaseProgress } from "./pythonRelease"
 import { priceSuites } from "./releasePlans"
 import { failedSuites } from "./releaseScores"
-import { TECH_STACK_FIXTURES } from "./techStackEval"
+import { TECH_STACK_FIXTURES } from "./techStackFixtures"
 
 test("quote each worker mode from its costliest attempt including the paired read", () => {
 	const runs = ["full/worker-deploys", "incremental/worker-deploys"].flatMap((key, index) =>

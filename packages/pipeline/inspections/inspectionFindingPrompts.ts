@@ -133,6 +133,9 @@ export async function buildInspectionFindingPassPrompts({
 			modelFiles.keys().some((path) => COMPONENT_PATH_PATTERN.test(path)) ||
 				map?.files.some((file) => COMPONENT_PATH_PATTERN.test(file.path)) ||
 				snapshotFiles.keys().some((path) => COMPONENT_PATH_PATTERN.test(path)),
+			modelFiles.keys().some((path) => path.endsWith(".swift")) ||
+				snapshotFiles.keys().some((path) => path.endsWith(".swift")) ||
+				map?.files.some((file) => file.path.endsWith(".swift")),
 		),
 		writeInspectionFieldNotesBlock(fieldNotes, pass.nonce),
 		loadServerPlaceholderExplanation(modelFiles.values()),
@@ -166,10 +169,11 @@ export async function buildInspectionFindingsPrompt(
 	modulePaths: string[] | null,
 	inspectionKind: InspectionKind = "performance",
 	hasComponents = false,
+	hasSwift = false,
 ): Promise<BuiltPrompt> {
 	const [{ template: promptTemplate, name: promptName, registryPrompt }, rules] = await Promise.all([
 		fetchPromptTemplate(toFindingPass(inspectionKind).findingsPromptName),
-		inspectionVerdictRules(inspectionKind, hasComponents),
+		inspectionVerdictRules(inspectionKind, hasComponents, hasSwift),
 	])
 
 	// write it with the module paths fenced as data and the kind's checks named
@@ -272,7 +276,7 @@ function toScopeCandidate(
 }
 
 // Use one set of evidence thresholds for subject sessions and shared file judgments.
-export async function inspectionVerdictRules(inspectionKind: InspectionKind, hasComponents: boolean) {
+export async function inspectionVerdictRules(inspectionKind: InspectionKind, hasComponents: boolean, hasSwift = false) {
 	// the kind's system prompt and the fragments it splices
 	const [
 		inspectionHotPathBlock,
@@ -298,10 +302,13 @@ export async function inspectionVerdictRules(inspectionKind: InspectionKind, has
 		performanceSeverityBlock,
 		findingResponseBlock,
 		componentFindingsBlock:
-			hasComponents && inspectionKind === "performance"
-				? `\n${await loadPromptFragment("inspection-component-findings")}`
+			inspectionKind === "performance"
+				? [
+						hasComponents ? `\n${await loadPromptFragment("inspection-component-findings")}` : "",
+						hasSwift ? `\n${await loadPromptFragment("inspection-swift-findings")}` : "",
+					].join("")
 				: "",
-		checks: listSnapshotFindingTypes(inspectionKind, hasComponents)
+		checks: listSnapshotFindingTypes(inspectionKind, hasComponents, hasSwift)
 			.map((findingType) => `${findingType} (${FINDING_TYPE_SUBJECTS[findingType]})`)
 			.join(", "),
 	}

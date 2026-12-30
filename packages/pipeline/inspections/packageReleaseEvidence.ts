@@ -32,8 +32,9 @@ type PackageVersionMetadata = Omit<NpmPackageMetadata["versions"][string], "engi
 }
 
 export type PackageReleaseEvidence = {
+	swiftCommits?: Record<string, string>
 	// the ecosystem whose version rules order the releases. an npm package and a Go module share one set of rules
-	ecosystem?: "pypi" | "maven" | "composer" | "nuget" | "rubygems"
+	ecosystem?: "pypi" | "maven" | "composer" | "nuget" | "rubygems" | "swift" | "cocoapods"
 	// describe release history and coverage
 	packageRepositoryUrl?: string
 	packageDocumentationUrl?: string

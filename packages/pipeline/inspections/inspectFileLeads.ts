@@ -110,6 +110,7 @@ async function runLeadPass(options: InspectionFinderOptions): Promise<Inspection
 				...(await inspectionVerdictRules(
 					kind,
 					files.keys().some((path) => COMPONENT_PATH_PATTERN.test(path)),
+					files.keys().some((path) => path.endsWith(".swift")),
 				)),
 				reportSchema: JSON.stringify(toJsonSchema(toFindingReportSchema(kind))),
 			},

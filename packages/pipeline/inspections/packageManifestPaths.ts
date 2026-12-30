@@ -1,12 +1,12 @@
 // Resolve declarations within the nearest workspace of the same ecosystem.
 import { posix } from "node:path"
-import { INSPECTABLE_FILE_SIZE_LIMIT_BYTES } from "@carlnotes/contracts/inspections"
 import { findDotnetProjectPath, isDotnetBuildFile, isDotnetProject, listDotnetCandidates } from "./dotnetManifestPaths"
 import { findNearestFile, listFolderChain, listFoldersAbove, listProjectFolders } from "./folderChain"
 import { isGoPath } from "./goModules"
-import { isCsharpPath, isPhpPath, sharedExclusion } from "./inspectionFileRules"
+import { isCsharpPath, isPhpPath, sharedExclusion, toFileSizeLimitBytes } from "./inspectionFileRules"
 import type { RepositoryTreeEntry } from "./repositoryReader"
 import { isGemManifest, isRubySourcePath, listGemManifestPaths } from "./rubyFilePaths"
+import { swiftProjectPattern } from "./swiftPaths"
 
 // pom.xml names the build file of a Maven module or a Gradle project, whose own file is one of three. a .NET project
 // file has the name of its project. Gemfile names each file that declares gems, a gemspec among them
@@ -19,6 +19,7 @@ type PackageManifestName =
 	| "composer.json"
 	| "*.csproj"
 	| "Gemfile"
+	| "Package.swift"
 
 export const pythonLockfileNames = ["uv.lock", "poetry.lock", "Pipfile.lock"]
 
@@ -153,6 +154,9 @@ export function isPackageManifestPath(path: string): boolean {
 		isPythonManifest(path) ||
 		isJvmManifest(path) ||
 		isDotnetProject(path) ||
+		swiftProjectPattern.test(path) ||
+		/(?:^|\/)Podfile$/.test(path) ||
+		// Retain Ruby and conventional package names.
 		isGemManifest(path) ||
 		/(?:^|\/)(?:package\.json|go\.mod|Cargo\.toml|composer\.json)$/.test(path)
 	)
@@ -184,8 +188,12 @@ export function isComposerManifest(filePath: string): boolean {
  * between them is a workspace member. A root package.json or go.mod governs no member.
  */
 export function isInheritedManifest(filePath: string): boolean {
-	return [isPythonManifest, isCargoManifest, isJvmBuildFile, isComposerManifest, isDotnetBuildFile, isGemManifest].some(
-		(isManifest) => isManifest(filePath),
+	return (
+		swiftProjectPattern.test(filePath) ||
+		/(?:^|\/)Podfile$/.test(filePath) ||
+		[isPythonManifest, isCargoManifest, isJvmBuildFile, isComposerManifest, isDotnetBuildFile, isGemManifest].some(
+			(isManifest) => isManifest(filePath),
+		)
 	)
 }
 
@@ -193,6 +201,10 @@ export function isInheritedManifest(filePath: string): boolean {
  * Returns the manifest of a source file's language, or undefined for a language that Tech Stack does not read.
  */
 export function toPackageManifestName(filePath: string): PackageManifestName | undefined {
+	if (filePath.endsWith(".swift")) {
+		return "Package.swift"
+	}
+
 	if (/\.(?:[cm]?[jt]sx?|vue|svelte)$/.test(filePath)) {
 		return "package.json"
 	}
@@ -240,9 +252,13 @@ export function findPackageManifestPath(
 	}
 
 	// a .NET project file and a gemspec have a name of their own
+	if (manifestName === "Package.swift") {
+		return listSwiftProjects([filePath], manifestPaths)[0]
+	}
 	if (manifestName === "*.csproj") {
 		return findDotnetProjectPath(filePath, manifestPaths)
 	}
+	// Recognize Ruby package declarations.
 	if (manifestName === "Gemfile") {
 		return findNearestFile(filePath, manifestPaths, isGemManifest)
 	}
@@ -332,6 +348,7 @@ export function findRootManifestPaths(selectedPaths: string[], treeEntries: Repo
 	)
 	const manifestPaths = new Set(entries.keys())
 	const rootManifestPaths = new Set([
+		...listSwiftProjects(selectedPaths, manifestPaths),
 		...listCargoRootCandidates(selectedPaths),
 		...listComposerCandidates(selectedPaths, treeEntries),
 		...listDotnetCandidates(selectedPaths, manifestPaths),
@@ -374,7 +391,7 @@ export function findRootManifestPaths(selectedPaths: string[], treeEntries: Repo
 	// keep the root manifests that the tree holds at a size that an Inspection reads
 	return [...rootManifestPaths].filter((name) => {
 		const entry = entries.get(name)
-		return entry && entry.size <= INSPECTABLE_FILE_SIZE_LIMIT_BYTES && !sharedExclusion(entry)
+		return entry && entry.size <= toFileSizeLimitBytes(entry.path) && !sharedExclusion(entry)
 	})
 }
 
@@ -399,4 +416,29 @@ function findJvmInheritedPaths(selectedPaths: string[], buildFilePaths: Readonly
 			(inheritedPath) => buildFilePaths.has(inheritedPath),
 		),
 	)
+}
+
+// Index each project once. Xcode keeps the project file one level below its source root.
+const swiftProjects = new WeakMap<object, Map<string, string[]>>()
+function listSwiftProjects(paths: string[], manifests: ReadonlySet<string> | ReadonlyMap<string, string>): string[] {
+	const folders = new Set(
+		paths.filter((path) => path.endsWith(".swift")).flatMap((path) => listFolderChain(posix.dirname(path))),
+	)
+	if (!folders.size) {
+		return []
+	}
+	// Reuse the same index for each source file during measurement.
+	const byFolder = swiftProjects.getOrInsertComputed(manifests, () => {
+		const result = new Map<string, string[]>()
+		for (const path of manifests.keys()) {
+			if (!swiftProjectPattern.test(path) && !/(?:^|\/)Podfile$/.test(path)) {
+				continue
+			}
+			// Group project files by the enclosing workspace.
+			const folder = posix.dirname(path).replace(/(?:^|\/)[^/]+\.xcodeproj$/, "") || "."
+			result.getOrInsertComputed(folder, () => []).push(path)
+		}
+		return result
+	})
+	return [...folders].flatMap((folder) => byFolder.get(folder) ?? [])
 }

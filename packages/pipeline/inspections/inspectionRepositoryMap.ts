@@ -25,6 +25,10 @@ export type StoredInspectionMap = Omit<InspectionRepositoryMap, "files"> & { fil
 
 // An unchanged symbol alone is insufficient. Follow both versions of every edge, including deleted callers.
 // Invalidate the entire package on ambiguous local imports or file changes within its directory tree.
+function isSwiftSource(path: string): boolean {
+	return path.endsWith(".swift") && !/(?:^|\/)Package(?:@swift-[^/]+)?\.swift$/.test(path)
+}
+
 export function unchangedInspectionFiles(previous: StoredInspectionMap, current: StoredInspectionMap): Set<string> {
 	// index both versions by path
 	const prior = new Map(previous.files.map((file) => [file.path, file]))
@@ -47,11 +51,11 @@ export function unchangedInspectionFiles(previous: StoredInspectionMap, current:
 		}
 	}
 	// Changes outside a module (including a shared manifest) require fresh judgments throughout the selection.
-	if ([...dirty].some((path) => !path.includes("/"))) {
+	if ([...dirty].some((path) => !path.includes("/") && !isSwiftSource(path))) {
 		return new Set()
 	}
 	// include every file in an affected top-level folder
-	const modules = new Set([...dirty].map((path) => path.split("/")[0]))
+	const modules = new Set([...dirty].filter((path) => !isSwiftSource(path)).map((path) => path.split("/")[0]))
 	for (const path of neighbors.keys()) {
 		if (modules.has(path.split("/")[0])) {
 			dirty.add(path)

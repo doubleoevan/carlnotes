@@ -25,7 +25,7 @@ test("Rust operations keep their files in scope under the names that only Rust g
 		const sourceText = `fn run() {\n    ${operation};\n}\n`
 		const snapshotFiles = new Map([
 			["src/run.rs", sourceText],
-			["src/run.swift", sourceText],
+			["src/run.dart", sourceText],
 			["src/total.rs", "fn total(items: &[i64]) -> i64 {\n    items.iter().sum()\n}\n"],
 		])
 		const subjectPaths = inspectionSubjectPaths({

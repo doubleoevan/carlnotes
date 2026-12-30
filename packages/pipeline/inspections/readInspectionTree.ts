@@ -10,6 +10,7 @@ import {
 	type RepositoryReader,
 	type RepositoryTreeEntry,
 } from "./repositoryReader"
+import { markSwiftTestProjects } from "./swiftProjects"
 
 // Apply the deepest matching Git attribute last, including explicit resets.
 type AttributeRule = { folderPrefix: string; pathGlob: Bun.Glob; attributeValues: [string, boolean][] }
@@ -146,7 +147,8 @@ export async function readInspectionTree(
 	commitSha: string,
 ): Promise<RepositoryTreeEntry[]> {
 	const treeEntries = await readAttributedTree(repositoryReader, repository, commitSha)
-	return markDotnetTestProjects(treeEntries, (paths) => repositoryReader.readFiles(repository, commitSha, paths))
+	const readFiles = (paths: string[]) => repositoryReader.readFiles(repository, commitSha, paths)
+	return markSwiftTestProjects(await markDotnetTestProjects(treeEntries, readFiles), readFiles)
 }
 
 // apply Git attributes at the pinned commit. mark folders with unreadable rules, and each file that the limit on checks

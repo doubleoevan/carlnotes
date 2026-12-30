@@ -69,6 +69,10 @@ const RUBY_DATA_LINE = /^__END__\r?$/m
 // Ruby file that declares gems or holds data and a PHP file that opens with code and ends with HTML, or the reverse,
 // stay as written
 function isRepeatableModule(filePath: string, sourceText: string): boolean {
+	// Repeat complete Swift declarations and keep both manifests and file-level imports once.
+	if (filePath.endsWith(".swift")) {
+		return !/(?:^|\/)Package(?:@swift-[^/]+)?\.swift$/.test(filePath)
+	}
 	if (filePath.endsWith(".py")) {
 		return !filePath.endsWith("__init__.py")
 	}
@@ -150,12 +154,13 @@ function scaleComponent(path: string, source: string): string {
 
 // the header that a file of each language holds once
 const FILE_HEADERS: [isLanguagePath: (path: string) => boolean, headerPattern: RegExp][] = [
+	[(path) => path.endsWith(".swift"), /^(?:import [^\n]+\n|\s*\n)*/],
 	[isPhpPath, PHP_FILE_HEADER],
 	[isJvmSourcePath, JVM_FILE_HEADER],
 	[isCsharpPath, CSHARP_FILE_HEADER],
 ]
 
-// Keep tiny Python, Rust, Java, Kotlin, PHP, C# and Ruby projects inside the archive's entry limit at 345 MB.
+// Keep tiny Python, Rust, Java, Kotlin, PHP, C#, Ruby and Swift projects inside the archive's entry limit at 345 MB.
 // Repeat complete module bodies within one file so the grammar still parses every operation.
 function scaledModules(files: SnapshotFiles, targetBytes: number): SnapshotFiles {
 	const { inspectableBytes } = measureSnapshotSize(files)
@@ -223,13 +228,13 @@ export function scaleSnapshot(snapshotFiles: SnapshotFiles, targetBytes: number,
 		scaledFiles.set(`copy-${copyIndex}/${sourceFile.path}`, sourceFile.sourceText)
 	}
 
-	// finish the last copy of a Maven, Gradle, Composer, .NET or Bundler project. a module can need the files of another
+	// finish the last copy of a Maven, Gradle, Composer, .NET, Swift or Bundler project. a module can need the files of another
 	// one
 	const mustFinishLastCopy = sourceFiles.some(
 		(sourceFile) =>
 			[isJvmManifest, isComposerManifest, isDotnetProject, isGemManifest].some((isManifest) =>
 				isManifest(sourceFile.path),
-			) || /\.(vue|svelte)$/.test(sourceFile.path),
+			) || /(?:\.swift|project\.(?:pbxproj|xcproj)|\.(?:vue|svelte))$/.test(sourceFile.path),
 	)
 
 	// add complete copies in input order until the target is reached

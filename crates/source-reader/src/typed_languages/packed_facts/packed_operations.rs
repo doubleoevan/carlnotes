@@ -33,6 +33,9 @@ const LAMBDA_BIT: u32 = 1 << 12;
 /// Marks a call whose first argument is a text with values inside.
 const INTERPOLATED_TEXT_BIT: u32 = 1 << 13;
 
+/// Marks a Swift call that writes labels.
+const LABELS_BIT: u32 = 1 << 14;
+
 /// Writes an expression as its kind and the ids that the kind holds.
 pub(super) fn write_expression(fact_writer: &mut FactWriter, file_expression: &Expression) {
     match *file_expression {
@@ -295,6 +298,7 @@ pub(super) fn write_operation(fact_writer: &mut FactWriter, operation_fact: &Ope
     let argument_ids = file_facts.list_arguments(operation_fact);
     let argument_count = u32::try_from(argument_ids.len()).unwrap_or(0);
     let has_type_argument = operation_fact.type_argument != NO_FACT;
+    let has_labels = operation_fact.labels != NO_FACT;
     let mark_bits = [
         (operation_fact.is_id_read, ID_READ_BIT),
         (operation_fact.has_more_arguments, MORE_ARGUMENTS_BIT),
@@ -308,6 +312,7 @@ pub(super) fn write_operation(fact_writer: &mut FactWriter, operation_fact: &Ope
             INTERPOLATED_TEXT_BIT,
         ),
         (has_type_argument, TYPE_ARGUMENT_BIT),
+        (has_labels, LABELS_BIT),
     ]
     .into_iter()
     .filter_map(|(is_marked, mark_bit)| is_marked.then_some(mark_bit))
@@ -320,6 +325,11 @@ pub(super) fn write_operation(fact_writer: &mut FactWriter, operation_fact: &Ope
     if has_type_argument {
         fact_writer.write_id(operation_fact.type_argument);
     }
+    if has_labels {
+        fact_writer.write_id(operation_fact.labels);
+    }
+
+    // write where the operation stands
     fact_writer.write_id(operation_fact.function);
     fact_writer.write_id(operation_fact.context);
     fact_writer.write_line(operation_fact.line);
@@ -356,6 +366,13 @@ pub(super) fn read_operation(fact_reader: &mut FactReader<'_>, file_arguments: &
         fact_reader.read_id()
     };
 
+    // and the labels only if the call has any
+    let labels = if head_number & LABELS_BIT == 0 {
+        NO_FACT
+    } else {
+        fact_reader.read_id()
+    };
+
     // read the code around the operation, and then its arguments
     let function_id = fact_reader.read_id();
     let context_id = fact_reader.read_id();
@@ -376,6 +393,7 @@ pub(super) fn read_operation(fact_reader: &mut FactReader<'_>, file_arguments: &
         is_awaited: head_number & AWAITED_BIT != 0,
         first_argument_kind,
         type_argument,
+        labels,
     }
 }
 

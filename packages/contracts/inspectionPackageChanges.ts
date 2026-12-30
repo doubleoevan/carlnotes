@@ -1,5 +1,6 @@
 import { z } from "zod"
 import { inspectionSkillEntry } from "./inspectionSkills"
+import { swiftRepository } from "./swiftPackage"
 
 // Share the file policy with older package rows that predate the current snapshot rules.
 const exclusions: [string, RegExp][] = [
@@ -12,11 +13,11 @@ const exclusions: [string, RegExp][] = [
 	["editor", /(^|\/)\.(claude|codex|cursor|vscode|idea|worktrees?)\//i],
 	[
 		"generated",
-		/(^|\/)(vendor(?:ed)?|third[-_]?party|dist|target|build|node_modules|__generated__|generated|generated-(?:test-)?sources|coverage|out|__pycache__|\.?venv|env|site-packages|\.(?:tox|nox|mypy_cache|pytest_cache|ruff_cache|gradle)|[^/]+\.egg-info|\.next|\.nuxt|\.output|\.svelte-kit|\.cache|bootstrap\/cache|\.phpstorm\.meta\.php)\/|\.(?:min|gen|generated|pb)\.|_pb2\.|(^|\/)(?:_ide_helper[^/]*|\.phpstorm\.meta)\.php$|\.(?:designer|g(?:\.i)?)\.cs$|(?:(?:context|db)|(^|\/)migrations\/[^/]+)modelsnapshot\.cs$|(^|\/)(?:bin|obj)\/.*\.cs$/i,
+		/(^|\/)(\.build|DerivedData|Pods|Carthage|SourcePackages|[^/]+\.xcassets|vendor(?:ed)?|third[-_]?party|dist|target|build|node_modules|__generated__|generated|generated-(?:test-)?sources|coverage|out|__pycache__|\.?venv|env|site-packages|\.(?:tox|nox|mypy_cache|pytest_cache|ruff_cache|gradle)|[^/]+\.egg-info|\.next|\.nuxt|\.output|\.svelte-kit|\.cache|bootstrap\/cache|\.phpstorm\.meta\.php)\/|\.(?:min|gen|generated|pb)\.|_pb2\.|(^|\/)(?:_ide_helper[^/]*|\.phpstorm\.meta)\.php$|\.(?:designer|g(?:\.i)?)\.cs$|(?:(?:context|db)|(^|\/)migrations\/[^/]+)modelsnapshot\.cs$|(^|\/)(?:bin|obj)\/.*\.cs$/i,
 	],
 	[
 		"data",
-		/\.(?:csv|tsv|ndjson|jsonl|dump|sqlite3?|db|bin|map|zip|gz|pdf|png|webp|svg|ico|jpe?g|gif|avif|mp[34]|ogg|wav|webm|mov|ttf|otf|woff2?)$/i,
+		/\.(?:storyboard|xib|csv|tsv|ndjson|jsonl|dump|sqlite3?|db|bin|map|zip|gz|pdf|png|webp|svg|ico|jpe?g|gif|avif|mp[34]|ogg|wav|webm|mov|ttf|otf|woff2?)$/i,
 	],
 	["docs", /(^|\/)(docs?|documentation)\/.*\.(?:mdx?|rst|txt|adoc)$/i],
 ]
@@ -131,7 +132,18 @@ export function inspectionPathExclusion(path: string): string | undefined {
 }
 
 // where a package is published. the ecosystem decides the package's manifest, registry and commands
-export const packageEcosystems = ["npm", "go", "pypi", "cargo", "maven", "composer", "nuget", "rubygems"] as const
+export const packageEcosystems = [
+	"npm",
+	"go",
+	"pypi",
+	"cargo",
+	"maven",
+	"composer",
+	"nuget",
+	"rubygems",
+	"swift",
+	"cocoapods",
+] as const
 export type PackageEcosystem = (typeof packageEcosystems)[number]
 
 // the manifest that declares a package of each ecosystem and the start of each package's page on the registry's site.
@@ -145,8 +157,10 @@ const ECOSYSTEM_MANIFEST_NAMES = {
 	composer: "composer.json",
 	nuget: "Directory.Packages.props",
 	rubygems: "Gemfile",
+	swift: "Package.swift",
+	cocoapods: "Podfile",
 } as const
-export const PACKAGE_PAGE_URL_PREFIXES = {
+const PACKAGE_PAGE_URL_PREFIXES = {
 	npm: "https://www.npmjs.com/package/",
 	go: "https://pkg.go.dev/",
 	pypi: "https://pypi.org/project/",
@@ -155,6 +169,8 @@ export const PACKAGE_PAGE_URL_PREFIXES = {
 	composer: "https://packagist.org/packages/",
 	nuget: "https://www.nuget.org/packages/",
 	rubygems: "https://rubygems.org/gems/",
+	swift: "https://github.com/",
+	cocoapods: "https://cocoapods.org/pods/",
 } as const
 
 /**
@@ -168,9 +184,23 @@ export function toEcosystemManifestName(ecosystem: PackageEcosystem = "npm"): st
  * Returns the url of a package's page on its registry's site.
  */
 export function toPackagePageUrl(ecosystem: PackageEcosystem, packageName: string): string {
+	if (ecosystem === "swift") {
+		return PACKAGE_PAGE_URL_PREFIXES.swift + packageName.replace(/^github\.com\//, "")
+	}
+	if (ecosystem === "cocoapods") {
+		return PACKAGE_PAGE_URL_PREFIXES.cocoapods + packageName.split("/")[0]
+	}
 	// a Maven package is named group:artifact and its page is at group/artifact
 	const pagePath = ecosystem === "maven" ? packageName.replace(":", "/") : packageName
 	return `${PACKAGE_PAGE_URL_PREFIXES[ecosystem]}${pagePath}`
+}
+
+// Distinguish a package's home page from release notes hosted on the same site.
+export function isPackagePageUrl(url: string): boolean {
+	if (url.startsWith(PACKAGE_PAGE_URL_PREFIXES.swift)) {
+		return !!swiftRepository(url.replace(/[?#].*$/, "").replace(/\/$/, ""))
+	}
+	return Object.values(PACKAGE_PAGE_URL_PREFIXES).some((prefix) => url.startsWith(prefix))
 }
 
 // a failed check can identify a package, a file, or both

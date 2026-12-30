@@ -1,0 +1,11 @@
+{
+	"githubRepositoryId": 910091,
+	"githubOwner": "carlnotes-fixtures",
+	"githubName": "harbor-orders",
+	"defaultBranch": "main",
+	"homepage": null,
+	"description": "Dock staff search arrivals, download receipts and refresh a harbor schedule.",
+	"commitSha": "b6d57aa26e2cb8545e3b5a1aca624ff2267490bbd31169b62f3a54092a91b0bb",
+	"releases": [],
+	"contextPages": []
+}

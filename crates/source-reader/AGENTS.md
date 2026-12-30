@@ -266,6 +266,7 @@ opens sockets joins `Cargo.lock`.
     gets. `file_roles.rs` says which paths hold code that runs outside a request, and `request_parameters.rs` which
     parameters a visitor fills.
   - `gem_manifests.rs` reads a Gemfile and a gemspec with the grammar and never runs one.
+    `gem_manifests/podfile.rs` uses the same Ruby literals for CocoaPods and skips private indexes.
   - `gem_contents.rs` finds the gems that declare a constant, a `require` path or a class body method in
     `data/gem-contents.json`, and `ruby_language/package_uses.rs` lists the uses with every gem that has the name. The
     pipeline picks the one that the project has. A name that no list has is no use. `bun run gem:contents` writes the
@@ -380,6 +381,26 @@ in `tests/component_files/page_requests.rs` and `tests/component_files/crafted_f
 `rules/component-library-tags.json` holds published names and registrations. Prefer a unique declared
 owner to a dependency one level below it. Test components in `tests/component_files/` and individual
 reads in `src/file_reader/tests.rs`.
+
+### Swift
+
+`src/swift_syntax/` prepares the text for tree-sitter-swift 0.7.4. Keep line positions and the original bytes
+for citations. `swift_parse_text/` preserves declarations after grammar trouble such as `if try` and `if await`.
+The Swift reader records types, member labels, calls and extensions. Keep `swift_imports` on the live result
+through packing and repeated file reads so Skill checks can resolve unqualified uses. In `src/swift_syntax/`,
+`swift_reader/declarations/type_parameters.rs` reads aliases and constraints, `swift_names/module_imports.rs`
+bounds module searches and `outside_members/initializers.rs` matches initializers on imported types. The lists under `rules/swift/` disambiguate
+members and values. They do not identify queries, requests or jobs.
+
+`src/package_manifests/swift_package/` reads SwiftPM literals without compiling or executing the manifest.
+Its `manifest_code/assignments.rs` follows changes to package members.
+`xcode_project/` reads OpenStep and JSON targets, source phases and synchronized folders.
+`src/import_resolver/swift_modules/` assigns targets before resolving members. Keep the edges of every target a
+file belongs to. `tests/swift_files/` covers dispatch, access control, target ownership and extension methods.
+
+`src/file_reader/source_copies.rs` shares bounded syntax facts within a read. Never reuse a linked file or an
+old path. Rebind local observations before linking them against the new file's project. No Swift toolchain is
+required in the image. Run the golden tests with the crate tests.
 
 ## Commands
 

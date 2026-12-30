@@ -30,10 +30,18 @@ type BindPackageCallSitesOptions = {
 }
 
 // the ecosystems with a module of their own for their package uses, such as dotnetCallSites.ts for NuGet
-const SEPARATELY_BOUND_ECOSYSTEMS: PackageEcosystem[] = ["maven", "composer", "nuget", "rubygems"]
+const SEPARATELY_BOUND_ECOSYSTEMS: PackageEcosystem[] = ["maven", "composer", "nuget", "rubygems", "swift", "cocoapods"]
 
 // the ecosystems whose packages have the ecosystem at the start of their key
-const PREFIXED_ECOSYSTEMS: (PackageEcosystem | undefined)[] = ["pypi", "cargo", "composer", "nuget", "rubygems"]
+const PREFIXED_ECOSYSTEMS: (PackageEcosystem | undefined)[] = [
+	"pypi",
+	"cargo",
+	"composer",
+	"nuget",
+	"rubygems",
+	"swift",
+	"cocoapods",
+]
 
 /**
  * Returns the key of a workspace's dependency. The key of a crate, a gem, a Composer or NuGet package or a Python

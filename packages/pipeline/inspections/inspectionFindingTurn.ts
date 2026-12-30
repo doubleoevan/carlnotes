@@ -65,7 +65,7 @@ export function sendInspectionFindingPassTurn({
 			...(isLastStep
 				? { tool_choice: { type: "none" as const } }
 				: requireRead
-					? { tool_choice: { type: "any" as const } }
+					? { tool_choice: { type: "auto" as const } }
 					: {}),
 		},
 		{ signal },

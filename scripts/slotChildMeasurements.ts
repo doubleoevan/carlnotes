@@ -44,8 +44,9 @@ function measureSpawnedChildren(): void {
 	Bun.spawn = ((spawnCommand: string[], spawnOptions: Parameters<typeof Bun.spawn>[1]) => {
 		const childProcess = spawnProcess(spawnCommand, spawnOptions)
 
-		// name the child by its script
-		const childName = MEASURED_CHILD_NAMES[basename(spawnCommand[1] ?? "")]
+		// Match the script after Bun's optional heap flag so a compact child is still measured.
+		const script = spawnCommand[spawnCommand[1] === "--smol" ? 2 : 1]
+		const childName = MEASURED_CHILD_NAMES[basename(script ?? "")]
 		if (childName) {
 			slotChildMeasurements.getStore()?.push(measureChild(childProcess, childName))
 		}

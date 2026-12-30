@@ -108,6 +108,12 @@ export function createGitHubRepositoryReader({
 			const textByPath = await readFiles({ fetchUrl, repository, ref: tag, paths: [path] })
 			return textByPath.get(path)
 		},
+		readTags: async (repository, page) => {
+			if (!Number.isSafeInteger(page) || page < 1) {
+				throw new RepositoryReadError("failed", "Invalid tag page")
+			}
+			return readJson(`${toRepositoryPath(repository)}/tags?per_page=100&page=${page}`)
+		},
 		readReleases: async (repository, limit, page = 1) => {
 			// GitHub lists at most 100 releases a page
 			if (!Number.isInteger(limit) || limit < 1 || limit > 100) {

@@ -154,6 +154,14 @@ export function hasSubjectOperation(
 	sourceCode: string,
 ): boolean {
 	// Leave out what misleads the shared words in C#.
+	// Keep possible subjects for Swift calls even where dispatch or an imported implementation hides the work.
+	if (
+		filePath.endsWith(".swift") &&
+		/\b(?:func|init|actor|await|async|subscript|extension)\b|\w+\s*\(/.test(sourceCode)
+	) {
+		return true
+	}
+	// Strip C# comments and strings before classifying screen code.
 	if (isCsharpPath(filePath) || isDotnetPagePath(filePath)) {
 		const csharpCode = sourceCode.replace(csharpNoisePattern, "")
 		return [operationPatternsBySubject, csharpOperationPatternsBySubject].some((patternsBySubject) =>
@@ -184,9 +192,14 @@ export function hasSubjectOperation(
  * Finds the screen libraries of a language whose files do not count as frontend code by their folder or their words.
  */
 export function findScreenLibraryPattern(filePath: string): RegExp | undefined {
+	// Match screen declarations without assigning behavior to framework calls.
+	if (filePath.endsWith(".swift")) {
+		return /\b(?:SwiftUI|UIKit|AppKit|View|Scene|WindowGroup|ViewController)\b|\bvar\s+body\s*:/
+	}
 	if (isRustPath(filePath)) {
 		return rustScreenLibraryPattern
 	}
+	// Use the JVM screen imports for Java and Kotlin.
 	if (isJvmSourcePath(filePath)) {
 		return jvmScreenLibraryPattern
 	}

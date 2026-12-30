@@ -11,6 +11,11 @@ import { PERFORMANCE_CONTROL_FIXTURE_NAMES } from "./inspectionFixtures"
 
 // Apply edits to the locked target without reading its labels. These are older implementations.
 const predecessorEdits: Record<string, [string, string, string]> = {
+	"harbor-orders": [
+		"Sources/Harbor/MatchingOrders.swift",
+		"let bytes = try Data(contentsOf: archive)",
+		"guard let bytes = URLCache.shared.cachedResponse(for: URLRequest(url: archive))?.data else { return [] }",
+	],
 	"orders-api": [
 		"src/templates/order.html",
 		"Thanks for your order. Your total is",
@@ -121,8 +126,10 @@ export async function fixtureReadPlan(
 	if (
 		readDecision.mode !== "incremental" ||
 		!readDecision.paths.includes(changedPath) ||
+		(fixtureName === "harbor-orders" && !readDecision.paths.includes("Sources/Harbor/Orders.swift")) ||
 		readDecision.paths.length >= snapshotFiles.size
 	) {
+		// Reject an incremental pair with no verifiable edit.
 		throw new Error(`Invalid incremental decision for ${fixtureName} ${readDecision.reasons.join(",")}`)
 	}
 	return {

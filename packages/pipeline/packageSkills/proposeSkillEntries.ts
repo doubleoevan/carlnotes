@@ -98,7 +98,7 @@ function qualifySkillApi(fact: z.infer<typeof skillFact>, evidence: SkillEvidenc
 
 function toSkillEntry(value: unknown, evidence: SkillEvidence, changeLine: string): SkillEntry {
 	const structural = isStructuralDraft(value)
-	const input = structural ? structuralSkillAdvice(value) : value
+	const input = structural ? structuralSkillAdvice(value, evidence.registry) : value
 	if (!input || typeof input !== "object") {
 		throw Error("Missing proposal for this change")
 	}

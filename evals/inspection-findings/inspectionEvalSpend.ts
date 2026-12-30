@@ -318,6 +318,49 @@ export function checkSharedLedger(
 	}
 }
 
+// Keep every Swift role, including guide writing, on the same private development account.
+export const swiftProof = Bun.env.EVAL_BUDGET_NAME === "swift-support-2560"
+export const proofAccount = swiftProof ? "swift-support-2560" : "shared-reads-proof"
+export const proofProxy = swiftProof ? "http://127.0.0.1:46256" : "http://127.0.0.1:46192"
+export const proofDirectory = swiftProof ? "swift-support-2560-discovery" : "file-read-evidence"
+
+export function checkSwiftLedger(env: Partial<Record<string, string | undefined>>, hasStopped: boolean) {
+	// Check both spending limits against the same ledger and proxy.
+	const limit = env.EVAL_LIMIT_DOLLARS
+	if (
+		env.INSPECTION_EVAL_LEDGER !== privatePath("swift-support-2560.sqlite") ||
+		// Require a recorded stop before increasing the cap.
+		env.LITELLM_BASE_URL !== "http://127.0.0.1:46256" ||
+		env.INSPECTION_EVAL_LIMIT_DOLLARS !== limit ||
+		(limit !== "100" && !(limit === "200" && hasStopped)) ||
+		env.DATABASE_URL ||
+		env.REDIS_URL !== "redis://127.0.0.1:1"
+	) {
+		throw Error(
+			"Swift evaluations require the isolated proxy and one private ledger. Start at $100 and raise to $200 only after a stop.",
+		)
+	}
+}
+
+// Confirm a durable reservation refusal before accepting the higher allowance.
+function stoppedAtFirstLimit() {
+	const db = openSpendDatabase(privatePath("swift-support-2560.sqlite"))
+	try {
+		return (
+			db
+				.query(
+					"SELECT 1 FROM refused_reservations WHERE json_extract(details,'$.limitMicrodollars') = 100000000 LIMIT 1",
+				)
+				.get() !== null
+		)
+	} finally {
+		db.close()
+	}
+}
+
+if (swiftProof) {
+	checkSwiftLedger(Bun.env, Bun.env.EVAL_LIMIT_DOLLARS === "200" && stoppedAtFirstLimit())
+}
 if (Bun.env.EVAL_BUDGET_NAME === "shared-reads-proof") {
 	checkSharedLedger(spendRecordPath, Bun.env.INSPECTION_EVAL_LIMIT_DOLLARS, Bun.env.EVAL_LIMIT_DOLLARS)
 }
@@ -345,7 +388,7 @@ export async function recordEvalSpend(
 	pendingCents?: number,
 ): Promise<void> {
 	const recorder = fixtureRecorder.getStore()
-	if (recorder && Bun.env.EVAL_BUDGET_NAME === "shared-reads-proof") {
+	if (recorder && Bun.env.EVAL_BUDGET_NAME === proofAccount) {
 		return recorder(modelAttempt, pendingCents, () => recordPhysicalAttempt(modelAttempt, pendingCents))
 	}
 	return recordPhysicalAttempt(modelAttempt, pendingCents)
@@ -405,7 +448,7 @@ export async function withReleaseLedger(path: string, run: () => Promise<number>
 
 // Bind the private qualification run to the same Opus pair on every arm, including predecessors.
 export function proofAnalyzer(reader: InspectionModel | undefined): InspectionModel | undefined {
-	if (Bun.env.EVAL_BUDGET_NAME !== "shared-reads-proof") {
+	if (Bun.env.EVAL_BUDGET_NAME !== proofAccount) {
 		return undefined
 	}
 	// Require the exact authorized reader even before the first receipt.

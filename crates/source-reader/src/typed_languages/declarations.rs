@@ -2,17 +2,21 @@
 
 pub mod performance_marks;
 
+use crate::swift_syntax::FUNCTION_TYPE_NAME;
+use crate::swift_syntax::function_inputs::{SwiftParameter, SwiftSignatures};
+use crate::swift_syntax::swift_names::OpenProperty;
 use crate::typed_languages::declarations::performance_marks::{
     fetches_relations, has_bound_parameter, has_listed_annotation, is_lazy_relation, share_relation_marks,
 };
 use crate::typed_languages::declared_names::FileId;
-use crate::typed_languages::facts::{FactId, FileFacts, NO_FACT, to_fact_id};
+use crate::typed_languages::facts::{FactId, FileFacts, FunctionFact, NO_FACT, to_fact_id};
 use crate::typed_languages::file_scope::FileScope;
 use crate::typed_languages::link_index::{ExtensionReceiver, LinkIndex};
 use crate::typed_languages::project_types::{
     MAXIMUM_OVERLOADS, MEMBER_BOUNDED, MEMBER_CONSTANT, MEMBER_EXTENSION, MEMBER_FETCHES_RELATIONS,
-    MEMBER_FIXED_RESULT, MEMBER_FIXED_SIZE_LIST, MEMBER_LAZY_RELATION, MEMBER_METHOD, MEMBER_NO_CODE, MEMBER_SUSPEND,
-    MEMBER_UNLIMITED_SELECT, MEMBER_VARIABLE_ARGUMENTS, MEMBER_VIRTUAL, TYPE_ENTITY, TypeMember, to_global_id,
+    MEMBER_FIXED_RESULT, MEMBER_FIXED_SIZE_LIST, MEMBER_INTERNAL, MEMBER_LAZY_RELATION, MEMBER_METHOD, MEMBER_NO_CODE,
+    MEMBER_PRIVATE, MEMBER_STATIC, MEMBER_SUSPEND, MEMBER_UNLIMITED_SELECT, MEMBER_VARIABLE_ARGUMENTS, MEMBER_VIRTUAL,
+    TYPE_ENTITY, TypeMember, to_global_id,
 };
 use crate::typed_languages::value_types::ValueType;
 
@@ -27,6 +31,10 @@ struct FileDeclarations {
     /// Lists the extensions that a call can find by their name alone: those of a Kotlin file's top level and of a C#
     /// static class.
     extensions: Vec<DeclaredExtension>,
+    /// Lists the Swift properties that start as the member of another type.
+    open_properties: Vec<OpenProperty>,
+    /// Holds the parameters of the Swift functions.
+    signatures: SwiftSignatures,
 }
 
 /// Holds one extension with the type that it extends.
@@ -52,19 +60,24 @@ impl FileDeclarations {
 /// another alias here, so the order of the files never changes a type.
 pub fn add_aliased_types(link_index: &mut LinkIndex<'_>, file_id: FileId, file_facts: &FileFacts) {
     // resolve each alias in a scope that follows no alias
-    let aliased_types: Vec<(FactId, ValueType)> = {
-        let mut file_scope = FileScope::new(link_index, file_id, file_facts).without_aliases();
-        file_facts
-            .type_aliases
-            .iter()
-            .map(|type_alias| (type_alias.name, file_scope.type_of_written(type_alias.written_type)))
-            .collect()
-    };
+    let mut file_scope = FileScope::new(link_index, file_id, file_facts).without_aliases();
+    let aliased_types = list_aliased_types(&mut file_scope);
 
     // keep the type of each alias for its file
-    for (alias_name, aliased_type) in aliased_types {
-        link_index.aliased_types.insert((file_id, alias_name), aliased_type);
-    }
+    link_index.aliased_types.extend(aliased_types);
+}
+
+/// Lists the type that each type alias of a file stands for, by the file and the alias's name.
+pub fn list_aliased_types(file_scope: &mut FileScope<'_, '_>) -> Vec<((FileId, FactId), ValueType)> {
+    let file_id = file_scope.file_id;
+    let type_aliases = file_scope.file_facts.type_aliases.iter();
+    type_aliases
+        // keep each alias under its file and its name
+        .map(|type_alias| {
+            let aliased_type = file_scope.type_of_written(type_alias.written_type);
+            ((file_id, type_alias.name), aliased_type)
+        })
+        .collect()
 }
 
 /// Gives each type of a file its resolved supertypes and members.
@@ -84,7 +97,13 @@ pub fn add_declarations(link_index: &mut LinkIndex<'_>, file_id: FileId, file_fa
         type_members,
         type_flags,
         extensions: declared_extensions,
+        open_properties,
+        signatures,
     } = file_declarations;
+    link_index.swift_names.open_properties.extend(open_properties);
+    link_index.swift_names.signatures.append(signatures);
+
+    // go through the types with their members in the order of the file
     let type_declarations = type_supertypes
         .into_iter()
         .zip(type_members)
@@ -99,6 +118,12 @@ pub fn add_declarations(link_index: &mut LinkIndex<'_>, file_id: FileId, file_fa
 
         // find the type among every type of the read
         let type_id = to_global_id(linked_file.first_type_id, to_fact_id(type_index));
+        if file_facts.is_swift() && !is_top_level {
+            let swift_names = &mut link_index.swift_names;
+            swift_names.add_declarations(type_id, &type_members, &type_supertypes);
+        }
+
+        // give the type everything that it declares
         link_index
             .project_types
             .set_declarations(type_id, &type_supertypes, type_members, type_flags);
@@ -129,12 +154,14 @@ fn read_declarations(file_scope: &mut FileScope<'_, '_>) -> FileDeclarations {
         type_members: vec![Vec::new(); type_count + 1],
         type_flags: vec![0; type_count + 1],
         extensions: Vec::new(),
+        open_properties: Vec::new(),
+        signatures: SwiftSignatures::default(),
     };
 
-    // read the types before their members. a member's marks depend on the marks of its type, and a member of a C# type
-    // can name a type that a base type nests
+    // read the types before their members. a member's marks depend on the marks of its type, and a member of a C# or a
+    // Swift type can name a type that a base type nests
     read_supertypes(file_scope, &mut file_declarations);
-    if file_facts.is_csharp() {
+    if file_facts.is_csharp() || file_facts.is_swift() {
         let every_supertype = file_declarations.type_supertypes.iter().flatten();
         file_scope
             .add_nesting_types(every_supertype.filter_map(|linked_supertype| linked_supertype.base_type.to_project()));
@@ -190,6 +217,8 @@ fn read_fields(file_scope: &mut FileScope<'_, '_>, file_declarations: &mut FileD
             (field_fact.is_unlimited_select, MEMBER_UNLIMITED_SELECT),
             (field_fact.is_virtual, MEMBER_VIRTUAL),
             (field_fact.is_loaded_on_read, MEMBER_LAZY_RELATION),
+            (field_fact.is_static, MEMBER_STATIC),
+            (field_fact.is_private && file_facts.is_swift(), MEMBER_PRIVATE),
         ] {
             if has_mark {
                 member_flags |= member_mark;
@@ -208,7 +237,15 @@ fn read_fields(file_scope: &mut FileScope<'_, '_>, file_declarations: &mut FileD
             flags: member_flags,
             parameter_count: 0,
             required_count: 0,
+            labels: NO_FACT,
         };
+
+        // the type of a Swift property can wait for the members of every type
+        if file_facts.is_swift() {
+            let owner_id = file_scope.to_type_id(to_fact_id(owner_index));
+            let open_property = file_scope.find_open_property(owner_id, &type_member, field_fact.written_type);
+            file_declarations.open_properties.extend(open_property);
+        }
         add_member(
             file_scope,
             file_declarations,
@@ -272,6 +309,18 @@ fn read_functions(file_scope: &mut FileScope<'_, '_>, file_declarations: &mut Fi
             member_flags |= MEMBER_EXTENSION;
         }
 
+        // mark who can call a Swift function and what the call is on
+        if function_fact.is_static {
+            member_flags |= MEMBER_STATIC;
+        }
+        // Keep private and module visibility separate for Swift.
+        if function_fact.is_private && file_facts.is_swift() {
+            member_flags |= MEMBER_PRIVATE;
+        }
+        if !function_fact.is_public && file_facts.is_swift() {
+            member_flags |= MEMBER_INTERNAL;
+        }
+
         // add the method to its type with its declared return type
         let type_member = TypeMember {
             name: function_fact.name,
@@ -279,6 +328,7 @@ fn read_functions(file_scope: &mut FileScope<'_, '_>, file_declarations: &mut Fi
             flags: member_flags,
             parameter_count: u8::try_from(function_fact.parameters.len()).unwrap_or(u8::MAX),
             required_count: function_fact.required_count,
+            labels: add_signature(file_scope, &mut file_declarations.signatures, function_fact),
         };
         add_member(
             file_scope,
@@ -288,6 +338,36 @@ fn read_functions(file_scope: &mut FileScope<'_, '_>, file_declarations: &mut Fi
             function_fact.extension_receiver,
         );
     }
+}
+
+/// Adds the parameters of a Swift function. Returns the index of the function's signature among those of every file.
+fn add_signature(
+    file_scope: &mut FileScope<'_, '_>,
+    signatures: &mut SwiftSignatures,
+    function_fact: &FunctionFact,
+) -> FactId {
+    let (link_index, file_facts) = (file_scope.link_index, file_scope.file_facts);
+    if !file_facts.is_swift() {
+        return NO_FACT;
+    }
+    let swift_parameters = function_fact.parameters.iter().map(|written_type| {
+        // the type of a function lists what the function returns and then what it gets
+        let type_fact = file_facts.written_types.get(*written_type as usize);
+        let function_type =
+            type_fact.filter(|type_fact| link_index.name_table.text(type_fact.name) == FUNCTION_TYPE_NAME);
+        let input_types = function_type
+            .map_or(&[][..], |type_fact| &type_fact.arguments)
+            .iter()
+            .skip(1);
+        SwiftParameter {
+            value_type: file_scope.type_of_written(*written_type),
+            function_inputs: input_types
+                .map(|input_type| file_scope.type_of_written(*input_type))
+                .collect(),
+        }
+    });
+    let swift_parameters = swift_parameters.collect();
+    link_index.swift_names.signatures.len() + signatures.add(function_fact.labels, swift_parameters)
 }
 
 /// Returns the index of the type that declares a member. A member of no type belongs to the file's top level, the

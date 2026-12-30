@@ -100,6 +100,26 @@ async function commitFixtureFiles(treeFiles: Record<string, string>): Promise<Fi
 	return createFixtureRepositoryReader(folderPath)
 }
 
+test("report unsafe Swift settings as gaps and keep the other files at the same pin", async () => {
+	reader = await commitFixtureFiles({
+		"Info.plist": "bplist00opaque-value",
+		"App.xcconfig": 'AUTH_TOKEN = "unfinished',
+		"Keys.plist": "<key>ApiKey</key><string>unfinished",
+		"App.swift": "struct App {}",
+	})
+	const onMissing = mock()
+	const selectedPaths = ["App.swift", "Info.plist", "App.xcconfig", "Keys.plist"]
+	// Withdraw unsafe bytes before snapshot reuse or film excerpts.
+	const files = await prepareInspectionSnapshot({
+		...(await toSnapshotOptions(null)),
+		selectedPaths,
+		onMissing,
+		inspectionKind: "security",
+	})
+	expect([...files.keys()]).toEqual(["App.swift"])
+	expect(onMissing).toHaveBeenCalledWith(selectedPaths.slice(1))
+})
+
 test("historical Quality grading requires the exact file rules even when only a different archive survives", async () => {
 	// Retain an archive on the checkpoint key, which used a different version from the source files.
 	const pinned = {

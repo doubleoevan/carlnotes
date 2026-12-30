@@ -21,6 +21,7 @@ import { toVersionRules } from "../inspections/packageVersions"
 import { createPackagistEvidenceReader } from "../inspections/packagistRegistry"
 import { createPythonEvidenceReader } from "../inspections/pythonRegistry"
 import { createRustEvidenceReader } from "../inspections/rustRegistry"
+import { createSwiftRegistry } from "../inspections/swiftRegistry"
 
 // Read published metadata for an explicitly public assignment.
 async function registryEvidence(
@@ -29,6 +30,11 @@ async function registryEvidence(
 ): Promise<PackageReleaseEvidence> {
 	const options = { isPublicRepository: false, signal }
 	switch (registry) {
+		case "swift":
+			return createSwiftRegistry({ isPrivate: false, metadata: new Map(), save: async () => {} }, signal).readEvidence(
+				name,
+				[],
+			)
 		case "pypi":
 			return createPythonEvidenceReader(new Date(), signal)(name, [])
 		case "cargo":
@@ -109,7 +115,13 @@ export function skillReleaseMetadata(
 	if (!latest || !stableVersions.includes(latest)) {
 		throw new PackageRegistryError(404)
 	}
-	const versions = Object.fromEntries(stableVersions.map((pin) => [pin, { version: pin, name }]))
+	// Read a Swift guide at the verified release commit, even when the default branch has moved.
+	const versions = Object.fromEntries(
+		stableVersions.map((pin) => {
+			const gitHead = registry === "swift" ? evidence.swiftCommits?.[pin] : undefined
+			return [pin, gitHead ? { version: pin, name, gitHead } : { version: pin, name }]
+		}),
+	)
 	// Include only notes that the Inspection reader tied to these releases.
 	const notes = evidence.changes
 		.filter((note) => stableVersions.includes(note.version) && note.text && note.url.startsWith("https://"))

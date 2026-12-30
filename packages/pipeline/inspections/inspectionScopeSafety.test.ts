@@ -135,10 +135,10 @@ test("every kind's policy key holds the source reader's rules version", () => {
 	}
 })
 
-test("the Ruby selection rules change every kind's policy key and keep the map version", () => {
+test("the Swift selection rules change every kind's policy key and keep the map version", () => {
 	// compare each key with the key that the file rules version before these rules gives
-	const earlierFileRulesVersions = { performance: 11, security: 11, quality: 11, upgrades: 14 }
-	expect(INSPECTABLE_FILE_RULES_VERSION).toEqual({ performance: 12, security: 12, quality: 12, upgrades: 15 })
+	const earlierFileRulesVersions = { performance: 12, security: 12, quality: 12, upgrades: 15 }
+	expect(INSPECTABLE_FILE_RULES_VERSION).toEqual({ performance: 13, security: 13, quality: 13, upgrades: 16 })
 	for (const inspectionKind of inspectionKinds) {
 		const [scopeVersion, fileRulesVersion, ...otherVersions] = inspectionPolicyKey(inspectionKind).split(".")
 		const earlierPolicyKey = [scopeVersion, earlierFileRulesVersions[inspectionKind], ...otherVersions].join(".")

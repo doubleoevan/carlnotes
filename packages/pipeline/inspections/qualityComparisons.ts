@@ -20,8 +20,9 @@ type FunctionRanges = Pick<InspectionRepositoryMapFile["symbols"][number], "line
 /**
  * Selects distinct function and method ranges for comparison.
  */
-export function functionRanges(files: InspectionRepositoryMapFile[]): [string, FunctionRanges][] {
-	const entries: [string, FunctionRanges][] = []
+export function functionRanges(files: InspectionRepositoryMapFile[]): [string | string[], FunctionRanges][] {
+	const entries: [string | string[], FunctionRanges][] = []
+	const pathsByRanges = new Map<string, string[]>()
 	for (const file of files) {
 		// restrict comparisons to function and method declarations
 		const functions = file.symbols.filter(({ kind }) => kind === "function" || kind === "method")
@@ -36,7 +37,13 @@ export function functionRanges(files: InspectionRepositoryMapFile[]): [string, F
 		}
 		// send no entry for a file without comparable functions
 		if (symbols.length) {
-			entries.push([file.path, symbols])
+			// Share the immutable ranges of identical declarations across the child process boundary.
+			const paths = pathsByRanges.getOrInsertComputed(JSON.stringify(symbols), () => [])
+			if (!paths.length) {
+				entries.push([paths, symbols])
+			}
+			// Associate every copy with the same immutable ranges.
+			paths.push(file.path)
 		}
 	}
 	return entries
@@ -46,18 +53,25 @@ export function functionRanges(files: InspectionRepositoryMapFile[]): [string, F
  * Compares mapped implementations and applicable output rules across files.
  */
 export function createQualityComparisons(
-	ranges: [string, FunctionRanges][],
+	ranges: ReturnType<typeof functionRanges>,
 	rulebook: InspectionRulebook,
 	candidateLimit = MAX_SUBJECT_CANDIDATES,
 ): {
 	inspectFile: (path: string, text: string) => void
 	report: (add: ReportInspectionFindingCandidate, clones: InspectionClones) => void
 } {
-	const byPath = new Map(ranges)
+	const byPath = new Map<string, FunctionRanges>()
+	for (const [paths, functions] of ranges) {
+		for (const path of typeof paths === "string" ? [paths] : paths) {
+			byPath.set(path, functions)
+		}
+	}
+	// Keep only rules that constrain the output.
 	const rules = rulebook
 		.map(({ path, scope, text }) => ({ path, scope, statements: outputRules(text) }))
 		.filter((rule) => rule.statements.length > 0)
 	const declarations: FunctionComparison[] = []
+	const sharedKeys = new Map<string, string>()
 	const conflicts: { site: CitedSite; guide: CitedSite }[] = []
 	// reduce this file to declaration facts before processing the next one
 	function inspectFile(path: string, text: string): void {
@@ -72,7 +86,7 @@ export function createQualityComparisons(
 			const body = lines.slice(line - 1, endLine).join("\n")
 			const currentFunction = { path, line, name, body }
 			// match output rules separately from implementation pairs
-			const keys = peerKeys(currentFunction)
+			const keys = peerKeys(currentFunction).map((key) => sharedKeys.getOrInsert(key, key))
 			if (guides.length && conflicts.length < candidateLimit) {
 				linkOutput(currentFunction, guides, (site, guide) => conflicts.push({ site, guide }) < candidateLimit)
 			}
@@ -96,9 +110,13 @@ export function createQualityComparisons(
 	}
 	// keep deterministic evidence independent of clone search order
 	function report(add: ReportInspectionFindingCandidate, clones: InspectionClones): void {
+		// Free the per-file lookup tables before joining declarations by key.
+		sharedKeys.clear()
+		byPath.clear()
 		for (const { site, guide } of conflicts) {
 			add("conventions", site.path, site.line, "writtenRule", "Governing rule and output site", guide)
 		}
+		// Compare implementations after reporting their governing rules.
 		linkImplementations(declarations, add, clones)
 	}
 	return { inspectFile, report }

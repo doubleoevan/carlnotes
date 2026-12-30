@@ -68,7 +68,7 @@ export type InspectionFindingCandidate<Kind extends InspectionKind = InspectionK
 export const SCRIPT_PATH_PATTERN = /\.(?:[cm]?[jt]sx?|vue|svelte)$/i
 
 // a settings file. the source reader's settingsPath pattern names the same files
-export const SETTINGS_PATH_PATTERN = /\.(?:jsonc?|ya?ml|toml|properties)$/i
+export const SETTINGS_PATH_PATTERN = /\.(?:jsonc?|ya?ml|toml|properties|xcconfig|plist|pbxproj|xcproj)$/i
 
 // the most candidates the Quality and Security checks keep for one subject
 export const MAX_SUBJECT_CANDIDATES = 1000

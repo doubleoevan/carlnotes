@@ -1,6 +1,9 @@
 import { z } from "zod"
 import { inspectionKinds } from "./enums"
-import { packageEcosystems as skillRegistryIds } from "./inspectionPackageChanges"
+import { packageEcosystems } from "./inspectionPackageChanges"
+import { swiftRepository } from "./swiftPackage"
+
+const skillRegistryIds = packageEcosystems.filter((registry) => registry !== "cocoapods")
 
 // Accept one literal npm identity with an optional scope.
 export const npmPackageName = z
@@ -20,6 +23,7 @@ export const skillLanguages = {
 	nuget: "C#",
 	composer: "PHP",
 	rubygems: "Ruby",
+	swift: "Swift",
 } as const
 export type SkillRegistry = keyof typeof skillLanguages
 export type SkillEvidence = {
@@ -31,7 +35,7 @@ export type SkillEvidence = {
 	versions: string[]
 }
 const skillRegistry = z.enum(skillRegistryIds)
-const packageNamePatterns: Record<Exclude<SkillRegistry, "npm">, RegExp> = {
+const packageNamePatterns: Record<Exclude<SkillRegistry, "npm" | "swift">, RegExp> = {
 	pypi: /^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$/,
 	go: /^[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:\/[a-zA-Z0-9][\w.-]*)+$/,
 	cargo: /^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/,
@@ -58,12 +62,14 @@ const registryPackageName = z.string().trim().min(1).max(240)
 export const packageSkill = z.strictObject({ registry: skillRegistry, name: registryPackageName }).refine(
 	// Reject versions and paths outside this registry.
 	({ registry, name }) =>
-		registry === "npm"
-			? npmPackageName.safeParse(name).success
-			: hasValidPackageNameLength(registry, name) &&
-				packageNamePatterns[registry].test(name) &&
-				!name.includes("..") &&
-				!/(?:^|\/)v(?:0|1|0\d+)$/.test(registry === "go" ? name : ""),
+		registry === "swift"
+			? !!swiftRepository(name)
+			: registry === "npm"
+				? npmPackageName.safeParse(name).success
+				: hasValidPackageNameLength(registry, name) &&
+					packageNamePatterns[registry].test(name) &&
+					!name.includes("..") &&
+					!/(?:^|\/)v(?:0|1|0\d+)$/.test(registry === "go" ? name : ""),
 	"Enter the package name for this registry, without a version.",
 )
 export type PackageSkill = z.infer<typeof packageSkill>
@@ -72,6 +78,14 @@ export type PackageSkill = z.infer<typeof packageSkill>
  * Normalizes aliases only when the registry treats them as the same package.
  */
 export function canonicalSkillPackage({ registry, name }: PackageSkill): PackageSkill {
+	if (registry === "swift") {
+		const coordinate = swiftRepository(name)
+		if (!coordinate) {
+			throw Error("Enter owner/repository or its public GitHub HTTPS address.")
+		}
+		// Return the full canonical repository.
+		return { registry, name: coordinate }
+	}
 	const canonicalName =
 		registry === "pypi" ? name.toLowerCase().replace(/[._-]+/g, "-") : registry === "nuget" ? name.toLowerCase() : name
 	return packageSkill.parse({ registry, name: canonicalName })
@@ -108,6 +122,7 @@ const languagePrefix = {
 	nuget: "csharp",
 	composer: "php",
 	rubygems: "ruby",
+	swift: "swift",
 } as const
 /**
  * Builds a stable language-prefixed folder or preserves the existing npm slug.
@@ -118,6 +133,24 @@ export function toSkillSlug(key: string): string {
 		return npmSkillSlug(name)
 	}
 	// Prefix non-npm folders with the public language name.
+	if (registry === "swift") {
+		if (name === "github.com/hummingbird-project/hummingbird") {
+			return "swift-hummingbird"
+		}
+		const readable =
+			"swift-" +
+			// Keep both repository components in the install name.
+			name
+				.slice("github.com/".length)
+				.replace(/[^a-z0-9]+/g, "-")
+				.replace(/^-|-$/g, "")
+		if (readable.length <= 64) {
+			return readable
+		}
+		// Reserve room for a stable suffix only when truncating.
+		const suffix = skillNameHash(key)
+		return readable.slice(0, 63 - suffix.length).replace(/-+$/, "") + "-" + suffix
+	}
 	const prefix = languagePrefix[registry]
 	const stem = name
 		.toLowerCase()
@@ -296,5 +329,6 @@ export const enabledSkillRegistries: readonly SkillRegistry[] = [
 	"nuget",
 	"composer",
 	"rubygems",
+	"swift",
 ]
 export const skillLanguageOptions = enabledSkillRegistries.map((value) => ({ value, label: skillLanguages[value] }))

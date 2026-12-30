@@ -28,6 +28,7 @@ import {
 	RUBY_SUITE_KEYS,
 	RUST_SUITE_KEYS,
 	runStubRelease,
+	SWIFT_SUITE_KEYS,
 	toFinishedReport,
 } from "./releaseRunTestFixtures"
 
@@ -74,6 +75,7 @@ const languagePlans: [ReleasePlanName, string[]][] = [
 	["php-release", PHP_SUITE_KEYS],
 	["csharp-release", CSHARP_SUITE_KEYS],
 	["ruby-release", RUBY_SUITE_KEYS],
+	["swift-release", SWIFT_SUITE_KEYS],
 ]
 
 test.each(languagePlans)(
@@ -150,7 +152,7 @@ test("recent prices: a suite takes a later run's charges and each call counts th
 	// Price the Rust pair from the costliest committed Performance pair, with that pair's predecessor.
 	expect([suiteEstimates["incremental/parcel-tracker"]]).toEqual(estimateCommittedCost("model-calls"))
 	// Price the suites of the other languages from the same references.
-	for (const planName of ["jvm-release", "php-release", "csharp-release", "ruby-release"] as const) {
+	for (const planName of ["jvm-release", "php-release", "csharp-release", "ruby-release", "swift-release"] as const) {
 		const [fullReadSuite, , incrementalPairSuite] = await priceReleasePlan(planName, priceHistoryPath)
 		expect([fullReadSuite?.estimate, incrementalPairSuite?.estimate]).toEqual([
 			4.5,
@@ -273,7 +275,7 @@ test("a rehearsal prints every plan with its estimates and makes no paid call", 
 	expect(await runStubRelease({ releaseRunPaths, limitSetting: "100", suiteStub, isPlanOnly: true })).toBe(0)
 	// Print the Python plan's 21 suites and the 24 of each other plan, each plan with its total.
 	const [pythonPlan, ...printedLanguagePlans] = printedOutput.loggedTables as ReleaseSuite[][]
-	expect(printedOutput.loggedLines.slice(0, 14)).toEqual([
+	expect(printedOutput.loggedLines.slice(0, 16)).toEqual([
 		"Plan python-release",
 		"Estimated total 21.00",
 		"Plan rust-release",
@@ -285,6 +287,8 @@ test("a rehearsal prints every plan with its estimates and makes no paid call", 
 		"Plan csharp-release",
 		"Estimated total 24.00",
 		"Plan ruby-release",
+		"Estimated total 24.00",
+		"Plan swift-release",
 		"Estimated total 24.00",
 		"Plan component-release",
 		"Estimated total 24.00",

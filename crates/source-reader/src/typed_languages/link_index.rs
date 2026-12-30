@@ -11,6 +11,7 @@ use crate::import_resolver::workspace_builds::{
 };
 use crate::jvm_syntax::selected_files::{SelectedFiles, to_stem};
 use crate::name_table::NameTable;
+use crate::swift_syntax::swift_names::SwiftNames;
 use crate::typed_languages::declared_names::{DeclaredNames, FileId};
 use crate::typed_languages::facts::{FactId, FileFacts, NO_FACT};
 use crate::typed_languages::linked_rules::LinkedRules;
@@ -68,6 +69,8 @@ pub struct LinkIndex<'paths> {
     pub package_types: PackageTypes,
     /// Holds what the members of package types return and give to lambdas. Only a Tech Stack read fills it.
     pub package_members: PackageMembers,
+    /// Holds the modules of the Swift files and what their extensions add to other types.
+    pub swift_names: SwiftNames<'paths>,
     /// Finds a file of the read by its path.
     file_ids: HashMap<&'paths str, FileId>,
     /// Holds the first and the last file of each workspace, by the workspace's index.
@@ -107,6 +110,7 @@ impl<'paths> LinkIndex<'paths> {
             project_names: ProjectNames::default(),
             package_types: PackageTypes::default(),
             package_members: PackageMembers::default(),
+            swift_names: SwiftNames::default(),
             file_ids: HashMap::new(),
             workspace_files: Vec::new(),
             declared_names: DeclaredNames::default(),
@@ -142,6 +146,12 @@ impl<'paths> LinkIndex<'paths> {
         let has_top_level_members = if is_csharp {
             declared_names.add_csharp_file(file_id, first_type_id, file_facts);
             false
+        } else if file_facts.is_swift() {
+            // a file declares its names in each of its modules
+            let own_modules =
+                self.swift_names
+                    .add_file(&mut self.name_table, (path, file_id, first_type_id), file_facts);
+            declared_names.add_swift_file(file_id, first_type_id, file_facts, &own_modules)
         } else {
             declared_names.add_file(file_id, first_type_id, file_facts, &facade_names)
         };

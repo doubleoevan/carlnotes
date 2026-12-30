@@ -9,6 +9,10 @@ A Skill Topic follows one public package in one registry. Its news, podcast and 
 
 When creating or editing a Skill, admins choose **Language** beside **Package**. JavaScript, TypeScript, Vue and Svelte use npm by default. Enter a Go module's full path including its major suffix, or a Maven group and artifact separated by a colon. Search by registry and package together, such as `npm:hono`. Only languages that passed the release checks appear in the form.
 
+For Swift, enter `owner/repository` or the public GitHub address in **Package**. A fork has its own Skill. A stable release tag such as `v2.0.0` identifies a version. A branch or commit alone does not. Install Hummingbird as `swift-hummingbird` and Vapor as `swift-vapor-vapor`. Copy the name from the Skill for a long repository name.
+
+The verifier downloads exact Git revisions before it starts Swift. It compiles the examples offline on Linux. A package that needs Xcode, an Apple framework, a simulator or a dependency that the verifier cannot pin gets a coverage note. Only entries with a verified result can appear in the installed Skill.
+
 Choose **Edit skill** on the Topic or one of its episodes to open the form directly. New Skills start with the highest available Findings limit. You can change it in the Topic form.
 
 The line below the installed skill's title shows how many listed changes have a verified entry. Follow the guide link to check for gaps. A proved difference that fixes a bug does not by itself require changes to your code.
@@ -30,6 +34,8 @@ CarlNotes proposes changes from the package publisher's sources. The [public rep
 ## See where a Skill applies
 
 An [Inspection](/docs/topics/health-code-inspections/) checks each workspace's installed versions against published entries. You don't need to install the Skill first. Carl checks the files that use the package. Tech Stack also shows the places to change before an upgrade.
+
+For Swift, Carl looks for a release in `Package.resolved` for the same GitHub owner and repository. A version range in `Package.swift` alone won’t select a Skill. Neither will a branch or a commit without a release.
 
 Open the report card on the web or in the app, or ask your agent to read the report card. It lists the Skills Carl used, the packages and the installed versions. Follow a link to the public Skill Topic. A Security report stays inside its Topic.
 

@@ -13,6 +13,7 @@ import {
 import { isRulebookPath } from "./inspectionRulebook"
 import type { RepositoryTreeEntry } from "./repositoryReader"
 import { isRubyTest } from "./rubyFilePaths"
+import { isSwiftTest } from "./swiftPaths"
 
 // the whole files that fit the limit, their total size, and the paths that did not fit
 type InspectionFileSelection = { files: RepositoryTreeEntry[]; inspectableBytes: number; omittedPaths: string[] }
@@ -76,7 +77,9 @@ function supportGroup(filePath: string): number {
 	// Keep unit and integration tests behind production code.
 	const isLanguageTest =
 		isDotnetTest(filePath) ||
-		[isPythonTest, isRustTest, isJvmTest, isPhpTest, isRubyTest].some((isTestPath) => isTestPath(sourceRootPath))
+		[isPythonTest, isRustTest, isJvmTest, isPhpTest, isRubyTest, isSwiftTest].some((isTestPath) =>
+			isTestPath(sourceRootPath),
+		)
 	// Count a story as a test, except a page below a route folder that is named stories.
 	if (
 		isLanguageTest ||

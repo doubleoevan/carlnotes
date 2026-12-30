@@ -9,7 +9,8 @@ import {
 } from "@carlnotes/contracts/packageSkills"
 import { assertLanguageCheck } from "./languageSkillChecks"
 import { readSkillProposals } from "./proposeSkillEntries"
-import { renderSkillFiles, skillContainsVersion, verifiedSkillEntry } from "./renderSkillFiles"
+import { renderSkillFiles, skillContainsVersion, skillDigest, verifiedSkillEntry } from "./renderSkillFiles"
+import { renderSkillPublication } from "./renderSkillPublication"
 import { githubDirectoryTreeSha } from "./skillCheckReport"
 import { packageGuideUrls, type SkillEvidence, skillSourceLocation, stablePackageVersions } from "./skillGuideSources"
 import { skillReleaseMetadata } from "./skillPackageReleases"
@@ -24,6 +25,7 @@ const pairs = [
 	["maven", "org.demo:demo"],
 	["go", "example.org/demo/v3"],
 	["composer", "demo/demo"],
+	["swift", "github.com/owner/demo"],
 ] as const
 
 test("round-trip registry keys without interpreting the Maven colon or dropping a Go suffix", () => {
@@ -75,6 +77,51 @@ function removal(source: SkillEvidence, member = "OldThing") {
 	}
 	return result.entry
 }
+test("derive the Swift tools requirement from a release with a predecessor", () => {
+	const source = {
+		...evidence("swift", "github.com/apple/swift-crypto"),
+		version: "5.0.0",
+		versions: ["4.5.2", "5.0.0", "5.4.0"],
+		url: "https://github.com/apple/swift-crypto/releases/tag/5.0.0",
+		text: "Swift Crypto 5.0.0 requires Swift 6.2 or later.",
+	}
+	const reply = JSON.stringify({
+		changes: ["Requires Swift 6.2"],
+		entries: [{ check: { mode: "minimum", minimum: "6.2" } }],
+	})
+	const result = readSkillProposals(reply, source)[0]
+	expect(result?.entry?.why).toBe("The package requires Swift tools version 6.2.")
+	expect(result?.entry?.checkedThrough).toBe("5.4.0")
+	// Keep the public fact identical to the one in the external verifier's versioned folder.
+	const expected = verifiedSkillEntry({
+		api: "minimum",
+		range: ">=5.0.0 <6.0.0",
+		changedAt: "5.0.0",
+		lookFor: "Builds using an older Swift toolchain.",
+		why: "The package requires Swift tools version 6.2.",
+		fix: "Use a Swift toolchain that supports the required tools version.",
+		kinds: ["upgrades"],
+		check: { mode: "minimum", minimum: "6.2" },
+		id: "2c9c5deb9dc45d8798cea41a50b26d36",
+		name: "github.com/apple/swift-crypto",
+		registry: "swift",
+		source: "https://github.com/apple/swift-crypto/releases/tag/5.0.0",
+		checkedThrough: "5.4.0",
+	})
+	expect(result?.entry).toEqual(expected)
+	// Pin the exact folder bytes accepted by the independent verifier.
+	const topicId = "019253f3-4444-4555-8777-123456789abc"
+	const files = renderSkillPublication(skillPackageKey(expected), [expected], topicId)
+	expect(skillDigest(files)).toBe("48bc03fe2419fe2dd4be0878689aaf644cb13ef4e88b7c54387c2825f1daa7a5")
+	expect(skillContainsVersion(expected, "5.0.0")).toBeTrue()
+	for (const version of ["main", "f".repeat(40), "6.0.0", "v5.1.0+incompatible", "5.00.1"]) {
+		expect(skillContainsVersion(expected, version)).toBeFalse()
+	}
+	// Reject an unsupported minimum and an unverified change boundary.
+	expect(readSkillProposals(reply, { ...source, text: "Bug fixes only." })[0]?.entry).toBeUndefined()
+	expect(readSkillProposals(reply, { ...source, versions: ["5.0.0"] })[0]?.entry).toBeUndefined()
+})
+
 // Prove identical names and APIs have independent revisions.
 test("bind advice, retirement and the publication folder to one registry", () => {
 	const python = removal(evidence("pypi", "demo"))

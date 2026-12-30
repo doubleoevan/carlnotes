@@ -33,7 +33,7 @@ async function prepare(name: string) {
 	return { name, labels, source, snapshotFiles, context, modelFiles, inspectionKind, inputs }
 }
 
-test("retain every frozen plant and require real fixture lines in all 100 classifications", async () => {
+test("retain every frozen plant and require real fixture lines in all 103 classifications", async () => {
 	const fingerprints = new Set<string>()
 	for (const name of new Set(evidence.map((row) => row.fixture))) {
 		const fixture = await prepare(name)
@@ -44,8 +44,8 @@ test("retain every frozen plant and require real fixture lines in all 100 classi
 			fingerprints.add(plant.fingerprint)
 		}
 	}
-	expect(fingerprints.size).toBe(100)
-	expect(evidence.filter((row) => row.visibility === "visible in its own file")).toHaveLength(82)
+	expect(fingerprints.size).toBe(103)
+	expect(evidence.filter((row) => row.visibility === "visible in its own file")).toHaveLength(84)
 }, 30000)
 
 test("accept a nested whole-file lead and reject wrong type, path, kind and named function", async () => {

@@ -325,8 +325,12 @@ defines the rows that the result holds for each package manifest and build file.
 
 Use `fileReadEstimate` in `inspectionEstimates.ts` to price missing files and due leads before the minimum. Keep the quote and receipt counters in `inspectionFindings.ts` free of file contents.
 
+Swift and CocoaPods have separate Tech Stack ecosystems. Only Swift has a Skill registry. `swiftPackage.ts`
+normalizes GitHub identities and stable versions for both uses. The source reader returns Swift and Xcode
+manifests through `sourceReaderManifests.ts`. The syntax list changes independently of the stored map version.
+
 ## Skill Topics
 
 packageSkills.ts defines registry and package identity, eligibility and folder names, native examples and removed names, fixed compiler options, stored value and module format checks and the published projection. Editor assignments belong to the manual save payload only.
 
-In `sourceReader.ts`, `scriptUses` carries script helpers and top-level receivers outside the discovery map. Use `inspectionSkills.ts` for the historical Skill references on a report, issue or migration. Keep the recovery data private. `inspectionEstimates.ts` computes optional display bounds. Confirmation, holds and Budget use the single amount.
+In `sourceReader.ts`, `scriptUses` carries script helpers and top-level receivers outside the discovery map. `swiftImports` carries Swift module names for the same live review. Use `inspectionSkills.ts` for the historical Skill references on a report, issue or migration. Keep the recovery data private. `inspectionEstimates.ts` computes optional display bounds. Confirmation, holds and Budget use the single amount.

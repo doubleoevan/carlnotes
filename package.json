@@ -125,6 +125,7 @@
 		"eval:inspection-findings:csharp-release": "doppler run -- bun evals/inspection-findings/inspectionFindingsEval.ts --suite csharp-release",
 		"eval:inspection-findings:component-release": "doppler run -- bun evals/inspection-findings/inspectionFindingsEval.ts --suite component-release",
 		"eval:inspection-findings:ruby-release": "doppler run -- bun evals/inspection-findings/inspectionFindingsEval.ts --suite ruby-release",
+		"eval:inspection-findings:swift-release": "doppler run -- bun evals/inspection-findings/inspectionFindingsEval.ts --suite swift-release",
 		"visual:select": "bun ui-tests/selection/selectImageCaptures.ts",
 		"visual:web": "bun ui-tests/capture/webImageCaptures.ts",
 		"visual:report": "bun ui-tests/report/writeRunReport.ts",

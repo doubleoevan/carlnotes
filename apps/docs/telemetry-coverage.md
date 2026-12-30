@@ -946,3 +946,11 @@ Check the existing Skills table for separate counts of refused, disproved and un
 Trace the extraction activity and the monitored `skills-publish` job. Check that the next scheduled sweep queues each eligible Skill once after a writer update. Compare complete and cut-off receipt counts, targeted follow-up reads, Scan stage costs and platform receipts, per-package coverage gaps, rejected proposals, validation and check repair counts, unknown receipts, failed versus unavailable observations and the confirmed commit. Keep program text, source bodies, credentials, signed download URLs and model output out of telemetry.
 
 Check a registry-only change as well as a change of name. Both go through the existing save and rejection events. Confirm that search and MCP results include both parts and that a failure or release for one registry cannot change another. Keep package programs, build output and registry requests out of telemetry.
+
+## Swift Inspections and Skills
+
+The existing Inspection estimate, run, report and Fix Prompt events cover Swift in the browser, mobile and connected tools. Trace the repository read, file notes, judgments and package evidence through the existing Inspection ID. Compare selected files, reused notes, unparsed files, elapsed time, reader memory and incomplete package coverage. Report a failed project read under `testProjects` with no project text. Keep private coordinates, settings, source and model text out of analytics and logs.
+
+Check the report card’s existing Skills used and unknown version counts against a Swift release pin and a branch pin. Confirm that only the release links to a Skill. Keep module names and pin addresses out of telemetry.
+
+The Topic form uses the existing language and package controls. Test creation, edits, refused input and retry on both clients against the server outcome. Count a Skill entry as published only after its main-branch receipt. Check proof gaps and upstream outages separately from validation failures. No Swift-specific PostHog event or new identifying property is needed.

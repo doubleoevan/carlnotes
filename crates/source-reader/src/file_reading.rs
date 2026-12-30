@@ -22,6 +22,8 @@ pub enum LinkGroup {
     CSharpPage,
     /// Marks the Ruby files and their templates.
     Ruby,
+    /// Marks the Swift files.
+    Swift,
 }
 
 /// Holds what links a file to other files once every file is read.
@@ -50,7 +52,7 @@ pub struct FileReading {
     pub go_names: Option<Box<GoFileNames>>,
     /// Holds what links a Rust file to the other files of its batch.
     pub rust_links: Option<Box<RustLinks>>,
-    /// Holds what links a Java, Kotlin, PHP, C# or Ruby file, a template or a page to other files.
+    /// Holds what links a Java, Kotlin, PHP, C#, Ruby or Swift file, a template or a page to other files.
     pub link_facts: Option<LinkFacts>,
     /// Marks a file of another part of a split read. The link takes its declared names and the read returns nothing of
     /// it.

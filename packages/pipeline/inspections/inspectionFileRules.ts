@@ -2,6 +2,7 @@ import { inspectionPathExclusion, isDotnetPath, toSourceRootPath } from "@carlno
 import { INSPECTABLE_FILE_SIZE_LIMIT_BYTES } from "@carlnotes/contracts/inspections"
 import type { RepositoryTreeEntry } from "./repositoryReader"
 import { isGemManifest, isRubyPath, isRubyTest } from "./rubyFilePaths"
+import { isSwiftTest, swiftProjectLimit, swiftProjectPattern } from "./swiftPaths"
 
 // Match the reader’s supported source and configuration formats.
 const sourceExtensions = new Set([
@@ -121,7 +122,10 @@ export function isDesignerFile(filePath: string): boolean {
  * Returns the size of the largest file that a snapshot keeps at the path.
  */
 export function toFileSizeLimitBytes(filePath: string): number {
-	return isDesignerFile(filePath) ? DESIGNER_FILE_SIZE_LIMIT_BYTES : INSPECTABLE_FILE_SIZE_LIMIT_BYTES
+	return (
+		swiftProjectLimit(filePath) ??
+		(isDesignerFile(filePath) ? DESIGNER_FILE_SIZE_LIMIT_BYTES : INSPECTABLE_FILE_SIZE_LIMIT_BYTES)
+	)
 }
 
 export const INSPECTABLE_EXTENSIONS = new Set([
@@ -129,6 +133,8 @@ export const INSPECTABLE_EXTENSIONS = new Set([
 	// Configuration
 	"json",
 	"jsonc",
+	"plist",
+	"xcconfig",
 	"yaml",
 	"yml",
 	"toml",
@@ -310,7 +316,7 @@ export function isExcludedByName({ folderPath, fileName }: SplitPath, shouldIncl
 	const isTestByName =
 		isPythonTest(fileName) ||
 		isJvmTest(fileName) ||
-		[isRustTest, isPhpTest, isDotnetTest, isRubyTest].some((isTest) => isTest(filePath))
+		[isRustTest, isPhpTest, isDotnetTest, isRubyTest, isSwiftTest].some((isTest) => isTest(filePath))
 	if (!shouldIncludeTests && isTestByName) {
 		return true
 	}
@@ -325,7 +331,7 @@ export function isExcludedByName({ folderPath, fileName }: SplitPath, shouldIncl
  * Checks whether an Inspection reads a file by its extension, or by the name of a file with Ruby code.
  */
 export function hasInspectableName({ folderPath, fileName }: SplitPath): boolean {
-	if (isRubyPath(`${folderPath}/${fileName}`)) {
+	if (isRubyPath(`${folderPath}/${fileName}`) || swiftProjectPattern.test(fileName) || fileName === "Podfile") {
 		return true
 	}
 	// Ignore a leading dot when finding the extension.
@@ -370,6 +376,8 @@ export function isReadmePath(path: string): boolean {
 // Keep the same manifest names for scope selection and priority.
 export function isProjectManifest(path: string): boolean {
 	return (
+		swiftProjectPattern.test(path) ||
+		/(?:^|\/)Podfile$/.test(path) ||
 		isGemManifest(path) ||
 		/(^|\/)(package\.json|pnpm-workspace\.yaml|go\.work|go\.mod|pom\.xml|Cargo\.toml|pyproject\.toml|composer\.json|(build|settings)\.gradle(\.kts)?|[^/]+\.csproj)$/.test(
 			path,

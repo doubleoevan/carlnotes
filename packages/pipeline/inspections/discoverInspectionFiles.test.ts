@@ -15,13 +15,28 @@ afterEach(() => {
 	restoreReaderTestSettings()
 })
 
-test("bill the reader once across three kinds, then only for an edited route", async () => {
+test.each([
+	[
+		"src/work.ts",
+		"export function work() {return 1}",
+		"api/route.ts",
+		"import {work} from '../src/work'\nexport const GET = () => work()",
+		"export const GET=()=>null",
+	],
+	[
+		"Sources/App/Work.swift",
+		"func work() -> Int {1}",
+		"Sources/App/Route.swift",
+		"func get() -> Int {work()}",
+		"func get() -> Int {0}",
+	],
+])("bill %s once across three kinds, then only for the edited route", async (path, text, route, code, edited) => {
 	useFixtureBinary()
 	const deployment = spyOn(proxy, "configuredModelId").mockReturnValue("claude-opus-5-6")
 	const fixturePair = { notes: new Map() }
 	const files = new Map([
-		["src/work.ts", "export function work() {return 1}"],
-		["api/route.ts", "import {work} from '../src/work'\nexport const GET = () => work()"],
+		[path, text],
+		[route, code],
 	])
 	// Count physical inputs and accepted receipts, including a second kind's zero spend.
 	const observed: number[] = []
@@ -87,7 +102,7 @@ test("bill the reader once across three kinds, then only for an edited route", a
 	expect((await read("security")).reusedNotes).toBe(2)
 	expect(dollars).toBe(spent)
 	// Change the route alone and repeat the Full read.
-	files.set("api/route.ts", "export const GET=()=>null")
+	files.set(route, edited)
 	expect((await read("performance")).writtenNotes).toBe(1)
 	expect(observed).toEqual([2, 1])
 	// Refuse even a complete non-Opus cache for Security.

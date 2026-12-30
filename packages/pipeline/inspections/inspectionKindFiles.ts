@@ -28,6 +28,7 @@ import type { RepositoryTreeEntry } from "./repositoryReader"
 import type { RepositoryTreeRules } from "./repositoryTreeRules"
 import { isRailsSchema, isRubyPath, isRubyTemplate } from "./rubyFilePaths"
 import { isRailsOutput } from "./rubyTreeRules"
+import { swiftMetadataPattern, swiftProjectLimit } from "./swiftPaths"
 
 // one file, the picked module paths and the path rules of the whole tree
 type IsInspectableFileOptions = {
@@ -47,7 +48,7 @@ export function isInspectableFile(
 	const { path: filePath, size: fileSize } = treeEntry
 	const isExcludedByTree =
 		isBuildOutput(filePath, treeRules) || isExcludedByPhpTree(filePath, treeRules) || isRailsOutput(filePath, treeRules)
-	if (fileSize > INSPECTABLE_FILE_SIZE_LIMIT_BYTES || isExcludedByTree) {
+	if (fileSize > (swiftProjectLimit(filePath) ?? INSPECTABLE_FILE_SIZE_LIMIT_BYTES) || isExcludedByTree) {
 		return false
 	}
 
@@ -57,13 +58,14 @@ export function isInspectableFile(
 		return false
 	}
 
-	// read a Tech Stack file by its own rules
+	// Use target membership only for Swift sources.
+	const sharedSwift = filePath.endsWith(".swift") && treeEntry.isTestProject === false
 	if (inspectionKind === "upgrades") {
-		return isTechStackFile(splitPath, treeEntry.path)
+		return isTechStackFile(splitPath, treeEntry.path, sharedSwift)
 	}
 
 	// include test files for Quality and Security
-	const shouldIncludeTests = inspectionKind === "quality" || inspectionKind === "security"
+	const shouldIncludeTests = sharedSwift || inspectionKind === "quality" || inspectionKind === "security"
 
 	// leave out a file by its folders, then by its name
 	if (isExcludedByFolder(splitPath, shouldIncludeTests)) {
@@ -155,6 +157,9 @@ function shouldSkipTestCode(
 ): boolean {
 	const shouldSkipTests =
 		inspectionKind === "performance" || (inspectionKind === "upgrades" && !isManifestEvidence(filePath))
+	if (filePath.endsWith(".swift") && isTestProject !== undefined) {
+		return shouldSkipTests && isTestProject
+	}
 	return shouldSkipTests && (isTestProject || isInspectionSupportPath(filePath))
 }
 
@@ -183,6 +188,7 @@ function isManifestEvidence(filePath: string): boolean {
 	}
 	// Keep existing package and test configuration evidence.
 	return (
+		swiftMetadataPattern.test(filePath) ||
 		COMPONENT_SETTINGS_PATTERN.test(fileName) ||
 		isProjectManifest(fileName) ||
 		packageLockfileNames.includes(fileName) ||
@@ -193,9 +199,9 @@ function isManifestEvidence(filePath: string): boolean {
 }
 
 // Accept only tooling, manifests and production call sites.
-function isTechStackFile(splitPath: SplitPath, filePath: string): boolean {
+function isTechStackFile(splitPath: SplitPath, filePath: string, sharedSwift = false): boolean {
 	const isManifest = isManifestEvidence(filePath)
-	if (isExcludedByFolder(splitPath, isManifest)) {
+	if (isExcludedByFolder(splitPath, isManifest || sharedSwift)) {
 		return false
 	}
 	// Retain dependency metadata even for test-only packages.
@@ -203,7 +209,7 @@ function isTechStackFile(splitPath: SplitPath, filePath: string): boolean {
 		return true
 	}
 	// Keep executable call sites and project configuration only.
-	if (isExcludedByName(splitPath, false)) {
+	if (isExcludedByName(splitPath, sharedSwift)) {
 		return false
 	}
 	return (

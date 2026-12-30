@@ -1,6 +1,6 @@
 {
 	"appVersion": "0.1.0",
-	"frozenAt": "2026-12-25",
+	"frozenAt": "2026-12-30",
 	"routes": {
 		"activityClient.fetchActivity": {
 			"method": "GET",
@@ -118,6 +118,14 @@
 										"weekly",
 										"biweekly",
 										"monthly"
+									]
+								},
+								"inspectionFrequency": {
+									"type": "string",
+									"enum": [
+										"monthly",
+										"weekly",
+										"push"
 									]
 								},
 								"monthScanCount": {
@@ -324,6 +332,41 @@
 																"upgrades",
 																"security",
 																"unknown"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
+												"packageSkill": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"registry": {
+																	"type": "string",
+																	"enum": [
+																		"npm",
+																		"go",
+																		"pypi",
+																		"cargo",
+																		"maven",
+																		"composer",
+																		"nuget",
+																		"rubygems",
+																		"swift"
+																	]
+																},
+																"name": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 240
+																}
+															},
+															"required": [
+																"registry",
+																"name"
 															]
 														},
 														{
@@ -645,6 +688,41 @@
 																"upgrades",
 																"security",
 																"unknown"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
+												"packageSkill": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"registry": {
+																	"type": "string",
+																	"enum": [
+																		"npm",
+																		"go",
+																		"pypi",
+																		"cargo",
+																		"maven",
+																		"composer",
+																		"nuget",
+																		"rubygems",
+																		"swift"
+																	]
+																},
+																"name": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 240
+																}
+															},
+															"required": [
+																"registry",
+																"name"
 															]
 														},
 														{
@@ -1230,6 +1308,41 @@
 																"upgrades",
 																"security",
 																"unknown"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
+												"packageSkill": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"registry": {
+																	"type": "string",
+																	"enum": [
+																		"npm",
+																		"go",
+																		"pypi",
+																		"cargo",
+																		"maven",
+																		"composer",
+																		"nuget",
+																		"rubygems",
+																		"swift"
+																	]
+																},
+																"name": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 240
+																}
+															},
+															"required": [
+																"registry",
+																"name"
 															]
 														},
 														{
@@ -10552,6 +10665,102 @@
 			"response": {
 				"type": "object",
 				"properties": {
+					"expectedBehavior": {
+						"type": "object",
+						"properties": {
+							"sentence": {
+								"type": "string"
+							},
+							"cases": {
+								"type": "array",
+								"items": {
+									"type": "object",
+									"properties": {
+										"inputClass": {
+											"type": "string"
+										},
+										"outcome": {
+											"type": "string",
+											"enum": [
+												"refuse",
+												"keep"
+											]
+										},
+										"expectedResult": {
+											"type": "string"
+										}
+									},
+									"required": [
+										"inputClass",
+										"outcome",
+										"expectedResult"
+									]
+								}
+							}
+						},
+						"required": [
+							"sentence",
+							"cases"
+						]
+					},
+					"testForm": {
+						"type": "string",
+						"enum": [
+							"propertyBased",
+							"testCases"
+						]
+					},
+					"proofTest": {
+						"oneOf": [
+							{
+								"type": "object",
+								"properties": {
+									"coverage": {
+										"type": "string",
+										"const": "all"
+									}
+								},
+								"required": [
+									"coverage"
+								]
+							},
+							{
+								"type": "object",
+								"properties": {
+									"coverage": {
+										"type": "string",
+										"const": "some"
+									},
+									"missingCaseIndexes": {
+										"minItems": 1,
+										"maxItems": 5,
+										"type": "array",
+										"items": {
+											"type": "integer",
+											"minimum": 0,
+											"maximum": 5
+										}
+									}
+								},
+								"required": [
+									"coverage",
+									"missingCaseIndexes"
+								]
+							},
+							{
+								"type": "object",
+								"properties": {
+									"coverage": {
+										"type": "string",
+										"const": "none"
+									}
+								},
+								"required": [
+									"coverage"
+								]
+							}
+						]
+					},
 					"commitSha": {
 						"type": "string"
 					},
@@ -11119,6 +11328,41 @@
 														}
 													]
 												},
+												"packageSkill": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"registry": {
+																	"type": "string",
+																	"enum": [
+																		"npm",
+																		"go",
+																		"pypi",
+																		"cargo",
+																		"maven",
+																		"composer",
+																		"nuget",
+																		"rubygems",
+																		"swift"
+																	]
+																},
+																"name": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 240
+																}
+															},
+															"required": [
+																"registry",
+																"name"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
 												"audioUrl": {
 													"type": [
 														"string",
@@ -11320,6 +11564,41 @@
 											"type": "null"
 										}
 									]
+								},
+								"packageSkill": {
+									"anyOf": [
+										{
+											"type": "object",
+											"properties": {
+												"registry": {
+													"type": "string",
+													"enum": [
+														"npm",
+														"go",
+														"pypi",
+														"cargo",
+														"maven",
+														"composer",
+														"nuget",
+														"rubygems",
+														"swift"
+													]
+												},
+												"name": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 240
+												}
+											},
+											"required": [
+												"registry",
+												"name"
+											]
+										},
+										{
+											"type": "null"
+										}
+									]
 								}
 							},
 							"required": [
@@ -11353,6 +11632,41 @@
 														"upgrades",
 														"security",
 														"unknown"
+													]
+												},
+												{
+													"type": "null"
+												}
+											]
+										},
+										"packageSkill": {
+											"anyOf": [
+												{
+													"type": "object",
+													"properties": {
+														"registry": {
+															"type": "string",
+															"enum": [
+																"npm",
+																"go",
+																"pypi",
+																"cargo",
+																"maven",
+																"composer",
+																"nuget",
+																"rubygems",
+																"swift"
+															]
+														},
+														"name": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 240
+														}
+													},
+													"required": [
+														"registry",
+														"name"
 													]
 												},
 												{
@@ -11660,6 +11974,41 @@
 												}
 											]
 										},
+										"packageSkill": {
+											"anyOf": [
+												{
+													"type": "object",
+													"properties": {
+														"registry": {
+															"type": "string",
+															"enum": [
+																"npm",
+																"go",
+																"pypi",
+																"cargo",
+																"maven",
+																"composer",
+																"nuget",
+																"rubygems",
+																"swift"
+															]
+														},
+														"name": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 240
+														}
+													},
+													"required": [
+														"registry",
+														"name"
+													]
+												},
+												{
+													"type": "null"
+												}
+											]
+										},
 										"audioUrl": {
 											"type": [
 												"string",
@@ -11960,6 +12309,41 @@
 												}
 											]
 										},
+										"packageSkill": {
+											"anyOf": [
+												{
+													"type": "object",
+													"properties": {
+														"registry": {
+															"type": "string",
+															"enum": [
+																"npm",
+																"go",
+																"pypi",
+																"cargo",
+																"maven",
+																"composer",
+																"nuget",
+																"rubygems",
+																"swift"
+															]
+														},
+														"name": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 240
+														}
+													},
+													"required": [
+														"registry",
+														"name"
+													]
+												},
+												{
+													"type": "null"
+												}
+											]
+										},
 										"audioUrl": {
 											"type": [
 												"string",
@@ -12253,6 +12637,41 @@
 														"upgrades",
 														"security",
 														"unknown"
+													]
+												},
+												{
+													"type": "null"
+												}
+											]
+										},
+										"packageSkill": {
+											"anyOf": [
+												{
+													"type": "object",
+													"properties": {
+														"registry": {
+															"type": "string",
+															"enum": [
+																"npm",
+																"go",
+																"pypi",
+																"cargo",
+																"maven",
+																"composer",
+																"nuget",
+																"rubygems",
+																"swift"
+															]
+														},
+														"name": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 240
+														}
+													},
+													"required": [
+														"registry",
+														"name"
 													]
 												},
 												{
@@ -13044,6 +13463,41 @@
 																		}
 																	]
 																},
+																"packageSkill": {
+																	"anyOf": [
+																		{
+																			"type": "object",
+																			"properties": {
+																				"registry": {
+																					"type": "string",
+																					"enum": [
+																						"npm",
+																						"go",
+																						"pypi",
+																						"cargo",
+																						"maven",
+																						"composer",
+																						"nuget",
+																						"rubygems",
+																						"swift"
+																					]
+																				},
+																				"name": {
+																					"type": "string",
+																					"minLength": 1,
+																					"maxLength": 240
+																				}
+																			},
+																			"required": [
+																				"registry",
+																				"name"
+																			]
+																		},
+																		{
+																			"type": "null"
+																		}
+																	]
+																},
 																"audioUrl": {
 																	"type": [
 																		"string",
@@ -13245,6 +13699,41 @@
 															"type": "null"
 														}
 													]
+												},
+												"packageSkill": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"registry": {
+																	"type": "string",
+																	"enum": [
+																		"npm",
+																		"go",
+																		"pypi",
+																		"cargo",
+																		"maven",
+																		"composer",
+																		"nuget",
+																		"rubygems",
+																		"swift"
+																	]
+																},
+																"name": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 240
+																}
+															},
+															"required": [
+																"registry",
+																"name"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
 												}
 											},
 											"required": [
@@ -13324,6 +13813,41 @@
 																"quality",
 																"upgrades",
 																"security"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
+												"topicPackageSkill": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"registry": {
+																	"type": "string",
+																	"enum": [
+																		"npm",
+																		"go",
+																		"pypi",
+																		"cargo",
+																		"maven",
+																		"composer",
+																		"nuget",
+																		"rubygems",
+																		"swift"
+																	]
+																},
+																"name": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 240
+																}
+															},
+															"required": [
+																"registry",
+																"name"
 															]
 														},
 														{
@@ -13631,6 +14155,41 @@
 														"topic": {
 															"type": "object",
 															"properties": {
+																"packageSkill": {
+																	"anyOf": [
+																		{
+																			"type": "object",
+																			"properties": {
+																				"registry": {
+																					"type": "string",
+																					"enum": [
+																						"npm",
+																						"go",
+																						"pypi",
+																						"cargo",
+																						"maven",
+																						"composer",
+																						"nuget",
+																						"rubygems",
+																						"swift"
+																					]
+																				},
+																				"name": {
+																					"type": "string",
+																					"minLength": 1,
+																					"maxLength": 240
+																				}
+																			},
+																			"required": [
+																				"registry",
+																				"name"
+																			]
+																		},
+																		{
+																			"type": "null"
+																		}
+																	]
+																},
 																"image": {
 																	"anyOf": [
 																		{
@@ -13904,6 +14463,41 @@
 																"upgrades",
 																"security",
 																"unknown"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
+												"packageSkill": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"registry": {
+																	"type": "string",
+																	"enum": [
+																		"npm",
+																		"go",
+																		"pypi",
+																		"cargo",
+																		"maven",
+																		"composer",
+																		"nuget",
+																		"rubygems",
+																		"swift"
+																	]
+																},
+																"name": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 240
+																}
+															},
+															"required": [
+																"registry",
+																"name"
 															]
 														},
 														{
@@ -14316,6 +14910,41 @@
 														}
 													]
 												},
+												"topicPackageSkill": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"registry": {
+																	"type": "string",
+																	"enum": [
+																		"npm",
+																		"go",
+																		"pypi",
+																		"cargo",
+																		"maven",
+																		"composer",
+																		"nuget",
+																		"rubygems",
+																		"swift"
+																	]
+																},
+																"name": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 240
+																}
+															},
+															"required": [
+																"registry",
+																"name"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
 												"image": {
 													"anyOf": [
 														{
@@ -14616,6 +15245,41 @@
 														"topic": {
 															"type": "object",
 															"properties": {
+																"packageSkill": {
+																	"anyOf": [
+																		{
+																			"type": "object",
+																			"properties": {
+																				"registry": {
+																					"type": "string",
+																					"enum": [
+																						"npm",
+																						"go",
+																						"pypi",
+																						"cargo",
+																						"maven",
+																						"composer",
+																						"nuget",
+																						"rubygems",
+																						"swift"
+																					]
+																				},
+																				"name": {
+																					"type": "string",
+																					"minLength": 1,
+																					"maxLength": 240
+																				}
+																			},
+																			"required": [
+																				"registry",
+																				"name"
+																			]
+																		},
+																		{
+																			"type": "null"
+																		}
+																	]
+																},
 																"image": {
 																	"anyOf": [
 																		{
@@ -14889,6 +15553,41 @@
 																"upgrades",
 																"security",
 																"unknown"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
+												"packageSkill": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"registry": {
+																	"type": "string",
+																	"enum": [
+																		"npm",
+																		"go",
+																		"pypi",
+																		"cargo",
+																		"maven",
+																		"composer",
+																		"nuget",
+																		"rubygems",
+																		"swift"
+																	]
+																},
+																"name": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 240
+																}
+															},
+															"required": [
+																"registry",
+																"name"
 															]
 														},
 														{
@@ -15369,6 +16068,41 @@
 												}
 											]
 										},
+										"packageSkill": {
+											"anyOf": [
+												{
+													"type": "object",
+													"properties": {
+														"registry": {
+															"type": "string",
+															"enum": [
+																"npm",
+																"go",
+																"pypi",
+																"cargo",
+																"maven",
+																"composer",
+																"nuget",
+																"rubygems",
+																"swift"
+															]
+														},
+														"name": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 240
+														}
+													},
+													"required": [
+														"registry",
+														"name"
+													]
+												},
+												{
+													"type": "null"
+												}
+											]
+										},
 										"audioUrl": {
 											"type": [
 												"string",
@@ -15695,6 +16429,41 @@
 														"upgrades",
 														"security",
 														"unknown"
+													]
+												},
+												{
+													"type": "null"
+												}
+											]
+										},
+										"packageSkill": {
+											"anyOf": [
+												{
+													"type": "object",
+													"properties": {
+														"registry": {
+															"type": "string",
+															"enum": [
+																"npm",
+																"go",
+																"pypi",
+																"cargo",
+																"maven",
+																"composer",
+																"nuget",
+																"rubygems",
+																"swift"
+															]
+														},
+														"name": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 240
+														}
+													},
+													"required": [
+														"registry",
+														"name"
 													]
 												},
 												{
@@ -16203,7 +16972,11 @@
 							"type": "string",
 							"enum": [
 								"topics",
-								"inspections"
+								"inspections",
+								"skills",
+								"topics,inspections",
+								"topics,skills",
+								"inspections,skills"
 							]
 						}
 					},
@@ -16382,6 +17155,41 @@
 																"upgrades",
 																"security",
 																"unknown"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
+												"packageSkill": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"registry": {
+																	"type": "string",
+																	"enum": [
+																		"npm",
+																		"go",
+																		"pypi",
+																		"cargo",
+																		"maven",
+																		"composer",
+																		"nuget",
+																		"rubygems",
+																		"swift"
+																	]
+																},
+																"name": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 240
+																}
+															},
+															"required": [
+																"registry",
+																"name"
 															]
 														},
 														{
@@ -16584,6 +17392,41 @@
 												"upgrades",
 												"security",
 												"unknown"
+											]
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
+								"packageSkill": {
+									"anyOf": [
+										{
+											"type": "object",
+											"properties": {
+												"registry": {
+													"type": "string",
+													"enum": [
+														"npm",
+														"go",
+														"pypi",
+														"cargo",
+														"maven",
+														"composer",
+														"nuget",
+														"rubygems",
+														"swift"
+													]
+												},
+												"name": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 240
+												}
+											},
+											"required": [
+												"registry",
+												"name"
 											]
 										},
 										{
@@ -16802,7 +17645,9 @@
 											"maven",
 											"composer",
 											"nuget",
-											"rubygems"
+											"rubygems",
+											"swift",
+											"cocoapods"
 										]
 									},
 									"packageName": {
@@ -16959,6 +17804,102 @@
 							"fix": {
 								"type": "string",
 								"maxLength": 1000
+							},
+							"expectedBehavior": {
+								"type": "object",
+								"properties": {
+									"sentence": {
+										"type": "string"
+									},
+									"cases": {
+										"type": "array",
+										"items": {
+											"type": "object",
+											"properties": {
+												"inputClass": {
+													"type": "string"
+												},
+												"outcome": {
+													"type": "string",
+													"enum": [
+														"refuse",
+														"keep"
+													]
+												},
+												"expectedResult": {
+													"type": "string"
+												}
+											},
+											"required": [
+												"inputClass",
+												"outcome",
+												"expectedResult"
+											]
+										}
+									}
+								},
+								"required": [
+									"sentence",
+									"cases"
+								]
+							},
+							"testForm": {
+								"type": "string",
+								"enum": [
+									"propertyBased",
+									"testCases"
+								]
+							},
+							"proofTest": {
+								"oneOf": [
+									{
+										"type": "object",
+										"properties": {
+											"coverage": {
+												"type": "string",
+												"const": "all"
+											}
+										},
+										"required": [
+											"coverage"
+										]
+									},
+									{
+										"type": "object",
+										"properties": {
+											"coverage": {
+												"type": "string",
+												"const": "some"
+											},
+											"missingCaseIndexes": {
+												"minItems": 1,
+												"maxItems": 5,
+												"type": "array",
+												"items": {
+													"type": "integer",
+													"minimum": 0,
+													"maximum": 5
+												}
+											}
+										},
+										"required": [
+											"coverage",
+											"missingCaseIndexes"
+										]
+									},
+									{
+										"type": "object",
+										"properties": {
+											"coverage": {
+												"type": "string",
+												"const": "none"
+											}
+										},
+										"required": [
+											"coverage"
+										]
+									}
+								]
 							},
 							"impact": {
 								"type": "string",
@@ -17193,7 +18134,9 @@
 										"maven",
 										"composer",
 										"nuget",
-										"rubygems"
+										"rubygems",
+										"swift",
+										"cocoapods"
 									]
 								},
 								"packageName": {
@@ -17523,7 +18466,9 @@
 												"maven",
 												"composer",
 												"nuget",
-												"rubygems"
+												"rubygems",
+												"swift",
+												"cocoapods"
 											]
 										},
 										"packageName": {
@@ -17680,6 +18625,102 @@
 								"fix": {
 									"type": "string",
 									"maxLength": 1000
+								},
+								"expectedBehavior": {
+									"type": "object",
+									"properties": {
+										"sentence": {
+											"type": "string"
+										},
+										"cases": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"inputClass": {
+														"type": "string"
+													},
+													"outcome": {
+														"type": "string",
+														"enum": [
+															"refuse",
+															"keep"
+														]
+													},
+													"expectedResult": {
+														"type": "string"
+													}
+												},
+												"required": [
+													"inputClass",
+													"outcome",
+													"expectedResult"
+												]
+											}
+										}
+									},
+									"required": [
+										"sentence",
+										"cases"
+									]
+								},
+								"testForm": {
+									"type": "string",
+									"enum": [
+										"propertyBased",
+										"testCases"
+									]
+								},
+								"proofTest": {
+									"oneOf": [
+										{
+											"type": "object",
+											"properties": {
+												"coverage": {
+													"type": "string",
+													"const": "all"
+												}
+											},
+											"required": [
+												"coverage"
+											]
+										},
+										{
+											"type": "object",
+											"properties": {
+												"coverage": {
+													"type": "string",
+													"const": "some"
+												},
+												"missingCaseIndexes": {
+													"minItems": 1,
+													"maxItems": 5,
+													"type": "array",
+													"items": {
+														"type": "integer",
+														"minimum": 0,
+														"maximum": 5
+													}
+												}
+											},
+											"required": [
+												"coverage",
+												"missingCaseIndexes"
+											]
+										},
+										{
+											"type": "object",
+											"properties": {
+												"coverage": {
+													"type": "string",
+													"const": "none"
+												}
+											},
+											"required": [
+												"coverage"
+											]
+										}
+									]
 								},
 								"impact": {
 									"type": "string",
@@ -18061,7 +19102,9 @@
 												"maven",
 												"composer",
 												"nuget",
-												"rubygems"
+												"rubygems",
+												"swift",
+												"cocoapods"
 											]
 										},
 										"packageName": {
@@ -18218,6 +19261,102 @@
 								"fix": {
 									"type": "string",
 									"maxLength": 1000
+								},
+								"expectedBehavior": {
+									"type": "object",
+									"properties": {
+										"sentence": {
+											"type": "string"
+										},
+										"cases": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"inputClass": {
+														"type": "string"
+													},
+													"outcome": {
+														"type": "string",
+														"enum": [
+															"refuse",
+															"keep"
+														]
+													},
+													"expectedResult": {
+														"type": "string"
+													}
+												},
+												"required": [
+													"inputClass",
+													"outcome",
+													"expectedResult"
+												]
+											}
+										}
+									},
+									"required": [
+										"sentence",
+										"cases"
+									]
+								},
+								"testForm": {
+									"type": "string",
+									"enum": [
+										"propertyBased",
+										"testCases"
+									]
+								},
+								"proofTest": {
+									"oneOf": [
+										{
+											"type": "object",
+											"properties": {
+												"coverage": {
+													"type": "string",
+													"const": "all"
+												}
+											},
+											"required": [
+												"coverage"
+											]
+										},
+										{
+											"type": "object",
+											"properties": {
+												"coverage": {
+													"type": "string",
+													"const": "some"
+												},
+												"missingCaseIndexes": {
+													"minItems": 1,
+													"maxItems": 5,
+													"type": "array",
+													"items": {
+														"type": "integer",
+														"minimum": 0,
+														"maximum": 5
+													}
+												}
+											},
+											"required": [
+												"coverage",
+												"missingCaseIndexes"
+											]
+										},
+										{
+											"type": "object",
+											"properties": {
+												"coverage": {
+													"type": "string",
+													"const": "none"
+												}
+											},
+											"required": [
+												"coverage"
+											]
+										}
+									]
 								},
 								"impact": {
 									"type": "string",
@@ -18418,6 +19557,11 @@
 										]
 									},
 									"fixedCount": {
+										"type": "integer",
+										"minimum": 0,
+										"maximum": 9007199254740991
+									},
+									"fixedWithProofTestCount": {
 										"type": "integer",
 										"minimum": 0,
 										"maximum": 9007199254740991
@@ -19179,7 +20323,9 @@
 											"maven",
 											"composer",
 											"nuget",
-											"rubygems"
+											"rubygems",
+											"swift",
+											"cocoapods"
 										]
 									},
 									"packageName": {
@@ -19336,6 +20482,102 @@
 							"fix": {
 								"type": "string",
 								"maxLength": 1000
+							},
+							"expectedBehavior": {
+								"type": "object",
+								"properties": {
+									"sentence": {
+										"type": "string"
+									},
+									"cases": {
+										"type": "array",
+										"items": {
+											"type": "object",
+											"properties": {
+												"inputClass": {
+													"type": "string"
+												},
+												"outcome": {
+													"type": "string",
+													"enum": [
+														"refuse",
+														"keep"
+													]
+												},
+												"expectedResult": {
+													"type": "string"
+												}
+											},
+											"required": [
+												"inputClass",
+												"outcome",
+												"expectedResult"
+											]
+										}
+									}
+								},
+								"required": [
+									"sentence",
+									"cases"
+								]
+							},
+							"testForm": {
+								"type": "string",
+								"enum": [
+									"propertyBased",
+									"testCases"
+								]
+							},
+							"proofTest": {
+								"oneOf": [
+									{
+										"type": "object",
+										"properties": {
+											"coverage": {
+												"type": "string",
+												"const": "all"
+											}
+										},
+										"required": [
+											"coverage"
+										]
+									},
+									{
+										"type": "object",
+										"properties": {
+											"coverage": {
+												"type": "string",
+												"const": "some"
+											},
+											"missingCaseIndexes": {
+												"minItems": 1,
+												"maxItems": 5,
+												"type": "array",
+												"items": {
+													"type": "integer",
+													"minimum": 0,
+													"maximum": 5
+												}
+											}
+										},
+										"required": [
+											"coverage",
+											"missingCaseIndexes"
+										]
+									},
+									{
+										"type": "object",
+										"properties": {
+											"coverage": {
+												"type": "string",
+												"const": "none"
+											}
+										},
+										"required": [
+											"coverage"
+										]
+									}
+								]
 							},
 							"impact": {
 								"type": "string",
@@ -19648,7 +20890,9 @@
 											"maven",
 											"composer",
 											"nuget",
-											"rubygems"
+											"rubygems",
+											"swift",
+											"cocoapods"
 										]
 									},
 									"packageName": {
@@ -19805,6 +21049,102 @@
 							"fix": {
 								"type": "string",
 								"maxLength": 1000
+							},
+							"expectedBehavior": {
+								"type": "object",
+								"properties": {
+									"sentence": {
+										"type": "string"
+									},
+									"cases": {
+										"type": "array",
+										"items": {
+											"type": "object",
+											"properties": {
+												"inputClass": {
+													"type": "string"
+												},
+												"outcome": {
+													"type": "string",
+													"enum": [
+														"refuse",
+														"keep"
+													]
+												},
+												"expectedResult": {
+													"type": "string"
+												}
+											},
+											"required": [
+												"inputClass",
+												"outcome",
+												"expectedResult"
+											]
+										}
+									}
+								},
+								"required": [
+									"sentence",
+									"cases"
+								]
+							},
+							"testForm": {
+								"type": "string",
+								"enum": [
+									"propertyBased",
+									"testCases"
+								]
+							},
+							"proofTest": {
+								"oneOf": [
+									{
+										"type": "object",
+										"properties": {
+											"coverage": {
+												"type": "string",
+												"const": "all"
+											}
+										},
+										"required": [
+											"coverage"
+										]
+									},
+									{
+										"type": "object",
+										"properties": {
+											"coverage": {
+												"type": "string",
+												"const": "some"
+											},
+											"missingCaseIndexes": {
+												"minItems": 1,
+												"maxItems": 5,
+												"type": "array",
+												"items": {
+													"type": "integer",
+													"minimum": 0,
+													"maximum": 5
+												}
+											}
+										},
+										"required": [
+											"coverage",
+											"missingCaseIndexes"
+										]
+									},
+									{
+										"type": "object",
+										"properties": {
+											"coverage": {
+												"type": "string",
+												"const": "none"
+											}
+										},
+										"required": [
+											"coverage"
+										]
+									}
+								]
 							},
 							"impact": {
 								"type": "string",
@@ -20143,7 +21483,9 @@
 											"maven",
 											"composer",
 											"nuget",
-											"rubygems"
+											"rubygems",
+											"swift",
+											"cocoapods"
 										]
 									},
 									"packageName": {
@@ -20300,6 +21642,102 @@
 							"fix": {
 								"type": "string",
 								"maxLength": 1000
+							},
+							"expectedBehavior": {
+								"type": "object",
+								"properties": {
+									"sentence": {
+										"type": "string"
+									},
+									"cases": {
+										"type": "array",
+										"items": {
+											"type": "object",
+											"properties": {
+												"inputClass": {
+													"type": "string"
+												},
+												"outcome": {
+													"type": "string",
+													"enum": [
+														"refuse",
+														"keep"
+													]
+												},
+												"expectedResult": {
+													"type": "string"
+												}
+											},
+											"required": [
+												"inputClass",
+												"outcome",
+												"expectedResult"
+											]
+										}
+									}
+								},
+								"required": [
+									"sentence",
+									"cases"
+								]
+							},
+							"testForm": {
+								"type": "string",
+								"enum": [
+									"propertyBased",
+									"testCases"
+								]
+							},
+							"proofTest": {
+								"oneOf": [
+									{
+										"type": "object",
+										"properties": {
+											"coverage": {
+												"type": "string",
+												"const": "all"
+											}
+										},
+										"required": [
+											"coverage"
+										]
+									},
+									{
+										"type": "object",
+										"properties": {
+											"coverage": {
+												"type": "string",
+												"const": "some"
+											},
+											"missingCaseIndexes": {
+												"minItems": 1,
+												"maxItems": 5,
+												"type": "array",
+												"items": {
+													"type": "integer",
+													"minimum": 0,
+													"maximum": 5
+												}
+											}
+										},
+										"required": [
+											"coverage",
+											"missingCaseIndexes"
+										]
+									},
+									{
+										"type": "object",
+										"properties": {
+											"coverage": {
+												"type": "string",
+												"const": "none"
+											}
+										},
+										"required": [
+											"coverage"
+										]
+									}
+								]
 							},
 							"impact": {
 								"type": "string",
@@ -20612,7 +22050,9 @@
 											"maven",
 											"composer",
 											"nuget",
-											"rubygems"
+											"rubygems",
+											"swift",
+											"cocoapods"
 										]
 									},
 									"packageName": {
@@ -20769,6 +22209,102 @@
 							"fix": {
 								"type": "string",
 								"maxLength": 1000
+							},
+							"expectedBehavior": {
+								"type": "object",
+								"properties": {
+									"sentence": {
+										"type": "string"
+									},
+									"cases": {
+										"type": "array",
+										"items": {
+											"type": "object",
+											"properties": {
+												"inputClass": {
+													"type": "string"
+												},
+												"outcome": {
+													"type": "string",
+													"enum": [
+														"refuse",
+														"keep"
+													]
+												},
+												"expectedResult": {
+													"type": "string"
+												}
+											},
+											"required": [
+												"inputClass",
+												"outcome",
+												"expectedResult"
+											]
+										}
+									}
+								},
+								"required": [
+									"sentence",
+									"cases"
+								]
+							},
+							"testForm": {
+								"type": "string",
+								"enum": [
+									"propertyBased",
+									"testCases"
+								]
+							},
+							"proofTest": {
+								"oneOf": [
+									{
+										"type": "object",
+										"properties": {
+											"coverage": {
+												"type": "string",
+												"const": "all"
+											}
+										},
+										"required": [
+											"coverage"
+										]
+									},
+									{
+										"type": "object",
+										"properties": {
+											"coverage": {
+												"type": "string",
+												"const": "some"
+											},
+											"missingCaseIndexes": {
+												"minItems": 1,
+												"maxItems": 5,
+												"type": "array",
+												"items": {
+													"type": "integer",
+													"minimum": 0,
+													"maximum": 5
+												}
+											}
+										},
+										"required": [
+											"coverage",
+											"missingCaseIndexes"
+										]
+									},
+									{
+										"type": "object",
+										"properties": {
+											"coverage": {
+												"type": "string",
+												"const": "none"
+											}
+										},
+										"required": [
+											"coverage"
+										]
+									}
+								]
 							},
 							"impact": {
 								"type": "string",
@@ -23057,6 +24593,41 @@
 													}
 												]
 											},
+											"packageSkill": {
+												"anyOf": [
+													{
+														"type": "object",
+														"properties": {
+															"registry": {
+																"type": "string",
+																"enum": [
+																	"npm",
+																	"go",
+																	"pypi",
+																	"cargo",
+																	"maven",
+																	"composer",
+																	"nuget",
+																	"rubygems",
+																	"swift"
+																]
+															},
+															"name": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 240
+															}
+														},
+														"required": [
+															"registry",
+															"name"
+														]
+													},
+													{
+														"type": "null"
+													}
+												]
+											},
 											"audioUrl": {
 												"type": [
 													"string",
@@ -23536,11 +25107,53 @@
 													}
 												]
 											},
+											"packageSkill": {
+												"anyOf": [
+													{
+														"type": "object",
+														"properties": {
+															"registry": {
+																"type": "string",
+																"enum": [
+																	"npm",
+																	"go",
+																	"pypi",
+																	"cargo",
+																	"maven",
+																	"composer",
+																	"nuget",
+																	"rubygems",
+																	"swift"
+																]
+															},
+															"name": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 240
+															}
+														},
+														"required": [
+															"registry",
+															"name"
+														]
+													},
+													{
+														"type": "null"
+													}
+												]
+											},
 											"inspectionRepository": {
 												"anyOf": [
 													{
 														"type": "object",
 														"properties": {
+															"accessChange": {
+																"type": "string",
+																"enum": [
+																	"moved",
+																	"removed"
+																]
+															},
 															"isVisibilityLocked": {
 																"type": "boolean"
 															},
@@ -24259,6 +25872,41 @@
 														}
 													]
 												},
+												"packageSkill": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"registry": {
+																	"type": "string",
+																	"enum": [
+																		"npm",
+																		"go",
+																		"pypi",
+																		"cargo",
+																		"maven",
+																		"composer",
+																		"nuget",
+																		"rubygems",
+																		"swift"
+																	]
+																},
+																"name": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 240
+																}
+															},
+															"required": [
+																"registry",
+																"name"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
 												"audioUrl": {
 													"type": [
 														"string",
@@ -24455,6 +26103,41 @@
 																"upgrades",
 																"security",
 																"unknown"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
+												"packageSkill": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"registry": {
+																	"type": "string",
+																	"enum": [
+																		"npm",
+																		"go",
+																		"pypi",
+																		"cargo",
+																		"maven",
+																		"composer",
+																		"nuget",
+																		"rubygems",
+																		"swift"
+																	]
+																},
+																"name": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 240
+																}
+															},
+															"required": [
+																"registry",
+																"name"
 															]
 														},
 														{
@@ -25229,22 +26912,22 @@
 										"type": "string",
 										"const": "forbidden"
 									},
-									"gatedVisibility": {
-										"type": "string",
-										"const": "invite"
-									},
 									"topicName": {
 										"default": null,
 										"type": [
 											"string",
 											"null"
 										]
+									},
+									"gatedVisibility": {
+										"type": "string",
+										"const": "invite"
 									}
 								},
 								"required": [
 									"error",
-									"gatedVisibility",
-									"topicName"
+									"topicName",
+									"gatedVisibility"
 								]
 							},
 							{
@@ -25449,6 +27132,41 @@
 																		"upgrades",
 																		"security",
 																		"unknown"
+																	]
+																},
+																{
+																	"type": "null"
+																}
+															]
+														},
+														"packageSkill": {
+															"anyOf": [
+																{
+																	"type": "object",
+																	"properties": {
+																		"registry": {
+																			"type": "string",
+																			"enum": [
+																				"npm",
+																				"go",
+																				"pypi",
+																				"cargo",
+																				"maven",
+																				"composer",
+																				"nuget",
+																				"rubygems",
+																				"swift"
+																			]
+																		},
+																		"name": {
+																			"type": "string",
+																			"minLength": 1,
+																			"maxLength": 240
+																		}
+																	},
+																	"required": [
+																		"registry",
+																		"name"
 																	]
 																},
 																{
@@ -25766,6 +27484,14 @@
 														"monthly"
 													]
 												},
+												"inspectionFrequency": {
+													"type": "string",
+													"enum": [
+														"monthly",
+														"weekly",
+														"push"
+													]
+												},
 												"monthScanCount": {
 													"type": "number"
 												},
@@ -25970,6 +27696,41 @@
 																				"upgrades",
 																				"security",
 																				"unknown"
+																			]
+																		},
+																		{
+																			"type": "null"
+																		}
+																	]
+																},
+																"packageSkill": {
+																	"anyOf": [
+																		{
+																			"type": "object",
+																			"properties": {
+																				"registry": {
+																					"type": "string",
+																					"enum": [
+																						"npm",
+																						"go",
+																						"pypi",
+																						"cargo",
+																						"maven",
+																						"composer",
+																						"nuget",
+																						"rubygems",
+																						"swift"
+																					]
+																				},
+																				"name": {
+																					"type": "string",
+																					"minLength": 1,
+																					"maxLength": 240
+																				}
+																			},
+																			"required": [
+																				"registry",
+																				"name"
 																			]
 																		},
 																		{
@@ -26508,6 +28269,41 @@
 																}
 															]
 														},
+														"packageSkill": {
+															"anyOf": [
+																{
+																	"type": "object",
+																	"properties": {
+																		"registry": {
+																			"type": "string",
+																			"enum": [
+																				"npm",
+																				"go",
+																				"pypi",
+																				"cargo",
+																				"maven",
+																				"composer",
+																				"nuget",
+																				"rubygems",
+																				"swift"
+																			]
+																		},
+																		"name": {
+																			"type": "string",
+																			"minLength": 1,
+																			"maxLength": 240
+																		}
+																	},
+																	"required": [
+																		"registry",
+																		"name"
+																	]
+																},
+																{
+																	"type": "null"
+																}
+															]
+														},
 														"audioUrl": {
 															"type": [
 																"string",
@@ -26710,6 +28506,41 @@
 												}
 											]
 										},
+										"packageSkill": {
+											"anyOf": [
+												{
+													"type": "object",
+													"properties": {
+														"registry": {
+															"type": "string",
+															"enum": [
+																"npm",
+																"go",
+																"pypi",
+																"cargo",
+																"maven",
+																"composer",
+																"nuget",
+																"rubygems",
+																"swift"
+															]
+														},
+														"name": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 240
+														}
+													},
+													"required": [
+														"registry",
+														"name"
+													]
+												},
+												{
+													"type": "null"
+												}
+											]
+										},
 										"isPublic": {
 											"type": "boolean"
 										},
@@ -26774,6 +28605,41 @@
 																"upgrades",
 																"security",
 																"unknown"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
+												"packageSkill": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"registry": {
+																	"type": "string",
+																	"enum": [
+																		"npm",
+																		"go",
+																		"pypi",
+																		"cargo",
+																		"maven",
+																		"composer",
+																		"nuget",
+																		"rubygems",
+																		"swift"
+																	]
+																},
+																"name": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 240
+																}
+															},
+															"required": [
+																"registry",
+																"name"
 															]
 														},
 														{
@@ -27087,6 +28953,41 @@
 																"upgrades",
 																"security",
 																"unknown"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
+												"packageSkill": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"registry": {
+																	"type": "string",
+																	"enum": [
+																		"npm",
+																		"go",
+																		"pypi",
+																		"cargo",
+																		"maven",
+																		"composer",
+																		"nuget",
+																		"rubygems",
+																		"swift"
+																	]
+																},
+																"name": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 240
+																}
+															},
+															"required": [
+																"registry",
+																"name"
 															]
 														},
 														{
@@ -27652,6 +29553,41 @@
 														}
 													]
 												},
+												"topicPackageSkill": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"registry": {
+																	"type": "string",
+																	"enum": [
+																		"npm",
+																		"go",
+																		"pypi",
+																		"cargo",
+																		"maven",
+																		"composer",
+																		"nuget",
+																		"rubygems",
+																		"swift"
+																	]
+																},
+																"name": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 240
+																}
+															},
+															"required": [
+																"registry",
+																"name"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
 												"image": {
 													"anyOf": [
 														{
@@ -27952,6 +29888,41 @@
 														"topic": {
 															"type": "object",
 															"properties": {
+																"packageSkill": {
+																	"anyOf": [
+																		{
+																			"type": "object",
+																			"properties": {
+																				"registry": {
+																					"type": "string",
+																					"enum": [
+																						"npm",
+																						"go",
+																						"pypi",
+																						"cargo",
+																						"maven",
+																						"composer",
+																						"nuget",
+																						"rubygems",
+																						"swift"
+																					]
+																				},
+																				"name": {
+																					"type": "string",
+																					"minLength": 1,
+																					"maxLength": 240
+																				}
+																			},
+																			"required": [
+																				"registry",
+																				"name"
+																			]
+																		},
+																		{
+																			"type": "null"
+																		}
+																	]
+																},
 																"image": {
 																	"anyOf": [
 																		{
@@ -28225,6 +30196,41 @@
 																"upgrades",
 																"security",
 																"unknown"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
+												"packageSkill": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"registry": {
+																	"type": "string",
+																	"enum": [
+																		"npm",
+																		"go",
+																		"pypi",
+																		"cargo",
+																		"maven",
+																		"composer",
+																		"nuget",
+																		"rubygems",
+																		"swift"
+																	]
+																},
+																"name": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 240
+																}
+															},
+															"required": [
+																"registry",
+																"name"
 															]
 														},
 														{
@@ -28637,6 +30643,41 @@
 														}
 													]
 												},
+												"topicPackageSkill": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"registry": {
+																	"type": "string",
+																	"enum": [
+																		"npm",
+																		"go",
+																		"pypi",
+																		"cargo",
+																		"maven",
+																		"composer",
+																		"nuget",
+																		"rubygems",
+																		"swift"
+																	]
+																},
+																"name": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 240
+																}
+															},
+															"required": [
+																"registry",
+																"name"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
 												"image": {
 													"anyOf": [
 														{
@@ -28937,6 +30978,41 @@
 														"topic": {
 															"type": "object",
 															"properties": {
+																"packageSkill": {
+																	"anyOf": [
+																		{
+																			"type": "object",
+																			"properties": {
+																				"registry": {
+																					"type": "string",
+																					"enum": [
+																						"npm",
+																						"go",
+																						"pypi",
+																						"cargo",
+																						"maven",
+																						"composer",
+																						"nuget",
+																						"rubygems",
+																						"swift"
+																					]
+																				},
+																				"name": {
+																					"type": "string",
+																					"minLength": 1,
+																					"maxLength": 240
+																				}
+																			},
+																			"required": [
+																				"registry",
+																				"name"
+																			]
+																		},
+																		{
+																			"type": "null"
+																		}
+																	]
+																},
 																"image": {
 																	"anyOf": [
 																		{
@@ -29210,6 +31286,41 @@
 																"upgrades",
 																"security",
 																"unknown"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
+												"packageSkill": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"registry": {
+																	"type": "string",
+																	"enum": [
+																		"npm",
+																		"go",
+																		"pypi",
+																		"cargo",
+																		"maven",
+																		"composer",
+																		"nuget",
+																		"rubygems",
+																		"swift"
+																	]
+																},
+																"name": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 240
+																}
+															},
+															"required": [
+																"registry",
+																"name"
 															]
 														},
 														{
@@ -29838,6 +31949,41 @@
 											}
 										]
 									},
+									"packageSkill": {
+										"anyOf": [
+											{
+												"type": "object",
+												"properties": {
+													"registry": {
+														"type": "string",
+														"enum": [
+															"npm",
+															"go",
+															"pypi",
+															"cargo",
+															"maven",
+															"composer",
+															"nuget",
+															"rubygems",
+															"swift"
+														]
+													},
+													"name": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 240
+													}
+												},
+												"required": [
+													"registry",
+													"name"
+												]
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
 									"owner": {
 										"anyOf": [
 											{
@@ -30358,6 +32504,41 @@
 															}
 														]
 													},
+													"packageSkill": {
+														"anyOf": [
+															{
+																"type": "object",
+																"properties": {
+																	"registry": {
+																		"type": "string",
+																		"enum": [
+																			"npm",
+																			"go",
+																			"pypi",
+																			"cargo",
+																			"maven",
+																			"composer",
+																			"nuget",
+																			"rubygems",
+																			"swift"
+																		]
+																	},
+																	"name": {
+																		"type": "string",
+																		"minLength": 1,
+																		"maxLength": 240
+																	}
+																},
+																"required": [
+																	"registry",
+																	"name"
+																]
+															},
+															{
+																"type": "null"
+															}
+														]
+													},
 													"audioUrl": {
 														"type": [
 															"string",
@@ -30841,6 +33022,151 @@
 											}
 										]
 									},
+									"skillVersion": {
+										"type": "integer",
+										"minimum": -9007199254740991,
+										"maximum": 9007199254740991
+									},
+									"publishedSkill": {
+										"anyOf": [
+											{
+												"type": "object",
+												"properties": {
+													"commit": {
+														"type": "string"
+													},
+													"folder": {
+														"type": "string"
+													},
+													"install": {
+														"type": "string"
+													},
+													"ranges": {
+														"type": "array",
+														"items": {
+															"type": "string"
+														}
+													},
+													"entries": {
+														"type": "array",
+														"items": {
+															"type": "object",
+															"properties": {
+																"api": {
+																	"type": "string",
+																	"maxLength": 100,
+																	"pattern": "^[\\w$@./:-]+$"
+																},
+																"range": {
+																	"type": "string",
+																	"maxLength": 90,
+																	"pattern": "^>=v?[0-9][a-zA-Z0-9.+-]* <v?[0-9][a-zA-Z0-9.+-]*$"
+																},
+																"changedAt": {
+																	"anyOf": [
+																		{
+																			"type": "string",
+																			"maxLength": 55,
+																			"pattern": "^v?[0-9]+(?:[.][0-9]+){0,7}(?:[.-](?:Final|RELEASE|post[0-9]+)|[+]incompatible)?$"
+																		},
+																		{
+																			"type": "null"
+																		}
+																	]
+																},
+																"lookFor": {
+																	"type": "string",
+																	"minLength": 3,
+																	"maxLength": 300
+																},
+																"why": {
+																	"type": "string",
+																	"minLength": 3,
+																	"maxLength": 300
+																},
+																"fix": {
+																	"type": "string",
+																	"minLength": 3,
+																	"maxLength": 300
+																},
+																"kinds": {
+																	"minItems": 1,
+																	"maxItems": 4,
+																	"type": "array",
+																	"items": {
+																		"type": "string",
+																		"enum": [
+																			"performance",
+																			"quality",
+																			"upgrades",
+																			"security"
+																		]
+																	}
+																},
+																"id": {
+																	"type": "string",
+																	"pattern": "^[a-z0-9-]{1,64}$"
+																},
+																"name": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 240
+																},
+																"registry": {
+																	"type": "string",
+																	"enum": [
+																		"npm",
+																		"go",
+																		"pypi",
+																		"cargo",
+																		"maven",
+																		"composer",
+																		"nuget",
+																		"rubygems",
+																		"swift"
+																	]
+																},
+																"source": {
+																	"type": "string",
+																	"maxLength": 1024,
+																	"format": "uri"
+																},
+																"checkedThrough": {
+																	"type": "string",
+																	"maxLength": 55,
+																	"pattern": "^v?[0-9]+(?:[.][0-9]+){0,7}(?:[.-](?:Final|RELEASE|post[0-9]+)|[+]incompatible)?$"
+																}
+															},
+															"required": [
+																"api",
+																"range",
+																"changedAt",
+																"lookFor",
+																"why",
+																"fix",
+																"kinds",
+																"id",
+																"name",
+																"registry",
+																"source",
+																"checkedThrough"
+															]
+														}
+													}
+												},
+												"required": [
+													"commit",
+													"folder",
+													"install",
+													"ranges",
+													"entries"
+												]
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
 									"podcast": {
 										"anyOf": [
 											{
@@ -30873,6 +33199,41 @@
 																					"upgrades",
 																					"security",
 																					"unknown"
+																				]
+																			},
+																			{
+																				"type": "null"
+																			}
+																		]
+																	},
+																	"packageSkill": {
+																		"anyOf": [
+																			{
+																				"type": "object",
+																				"properties": {
+																					"registry": {
+																						"type": "string",
+																						"enum": [
+																							"npm",
+																							"go",
+																							"pypi",
+																							"cargo",
+																							"maven",
+																							"composer",
+																							"nuget",
+																							"rubygems",
+																							"swift"
+																						]
+																					},
+																					"name": {
+																						"type": "string",
+																						"minLength": 1,
+																						"maxLength": 240
+																					}
+																				},
+																				"required": [
+																					"registry",
+																					"name"
 																				]
 																			},
 																			{
@@ -31242,6 +33603,41 @@
 																						"upgrades",
 																						"security",
 																						"unknown"
+																					]
+																				},
+																				{
+																					"type": "null"
+																				}
+																			]
+																		},
+																		"packageSkill": {
+																			"anyOf": [
+																				{
+																					"type": "object",
+																					"properties": {
+																						"registry": {
+																							"type": "string",
+																							"enum": [
+																								"npm",
+																								"go",
+																								"pypi",
+																								"cargo",
+																								"maven",
+																								"composer",
+																								"nuget",
+																								"rubygems",
+																								"swift"
+																							]
+																						},
+																						"name": {
+																							"type": "string",
+																							"minLength": 1,
+																							"maxLength": 240
+																						}
+																					},
+																					"required": [
+																						"registry",
+																						"name"
 																					]
 																				},
 																				{
@@ -31628,6 +34024,41 @@
 																							"upgrades",
 																							"security",
 																							"unknown"
+																						]
+																					},
+																					{
+																						"type": "null"
+																					}
+																				]
+																			},
+																			"packageSkill": {
+																				"anyOf": [
+																					{
+																						"type": "object",
+																						"properties": {
+																							"registry": {
+																								"type": "string",
+																								"enum": [
+																									"npm",
+																									"go",
+																									"pypi",
+																									"cargo",
+																									"maven",
+																									"composer",
+																									"nuget",
+																									"rubygems",
+																									"swift"
+																								]
+																							},
+																							"name": {
+																								"type": "string",
+																								"minLength": 1,
+																								"maxLength": 240
+																							}
+																						},
+																						"required": [
+																							"registry",
+																							"name"
 																						]
 																					},
 																					{
@@ -32023,6 +34454,41 @@
 																}
 															]
 														},
+														"packageSkill": {
+															"anyOf": [
+																{
+																	"type": "object",
+																	"properties": {
+																		"registry": {
+																			"type": "string",
+																			"enum": [
+																				"npm",
+																				"go",
+																				"pypi",
+																				"cargo",
+																				"maven",
+																				"composer",
+																				"nuget",
+																				"rubygems",
+																				"swift"
+																			]
+																		},
+																		"name": {
+																			"type": "string",
+																			"minLength": 1,
+																			"maxLength": 240
+																		}
+																	},
+																	"required": [
+																		"registry",
+																		"name"
+																	]
+																},
+																{
+																	"type": "null"
+																}
+															]
+														},
 														"audioUrl": {
 															"type": [
 																"string",
@@ -32369,6 +34835,41 @@
 																				"upgrades",
 																				"security",
 																				"unknown"
+																			]
+																		},
+																		{
+																			"type": "null"
+																		}
+																	]
+																},
+																"packageSkill": {
+																	"anyOf": [
+																		{
+																			"type": "object",
+																			"properties": {
+																				"registry": {
+																					"type": "string",
+																					"enum": [
+																						"npm",
+																						"go",
+																						"pypi",
+																						"cargo",
+																						"maven",
+																						"composer",
+																						"nuget",
+																						"rubygems",
+																						"swift"
+																					]
+																				},
+																				"name": {
+																					"type": "string",
+																					"minLength": 1,
+																					"maxLength": 240
+																				}
+																			},
+																			"required": [
+																				"registry",
+																				"name"
 																			]
 																		},
 																		{
@@ -32782,6 +35283,41 @@
 																				"upgrades",
 																				"security",
 																				"unknown"
+																			]
+																		},
+																		{
+																			"type": "null"
+																		}
+																	]
+																},
+																"packageSkill": {
+																	"anyOf": [
+																		{
+																			"type": "object",
+																			"properties": {
+																				"registry": {
+																					"type": "string",
+																					"enum": [
+																						"npm",
+																						"go",
+																						"pypi",
+																						"cargo",
+																						"maven",
+																						"composer",
+																						"nuget",
+																						"rubygems",
+																						"swift"
+																					]
+																				},
+																				"name": {
+																					"type": "string",
+																					"minLength": 1,
+																					"maxLength": 240
+																				}
+																			},
+																			"required": [
+																				"registry",
+																				"name"
 																			]
 																		},
 																		{
@@ -33693,6 +36229,13 @@
 											{
 												"type": "object",
 												"properties": {
+													"accessChange": {
+														"type": "string",
+														"enum": [
+															"moved",
+															"removed"
+														]
+													},
 													"isVisibilityLocked": {
 														"type": "boolean"
 													},
@@ -34060,6 +36603,41 @@
 																		}
 																	]
 																},
+																"packageSkill": {
+																	"anyOf": [
+																		{
+																			"type": "object",
+																			"properties": {
+																				"registry": {
+																					"type": "string",
+																					"enum": [
+																						"npm",
+																						"go",
+																						"pypi",
+																						"cargo",
+																						"maven",
+																						"composer",
+																						"nuget",
+																						"rubygems",
+																						"swift"
+																					]
+																				},
+																				"name": {
+																					"type": "string",
+																					"minLength": 1,
+																					"maxLength": 240
+																				}
+																			},
+																			"required": [
+																				"registry",
+																				"name"
+																			]
+																		},
+																		{
+																			"type": "null"
+																		}
+																	]
+																},
 																"audioUrl": {
 																	"type": [
 																		"string",
@@ -34322,27 +36900,48 @@
 										"type": "string",
 										"const": "forbidden"
 									},
-									"gatedVisibility": {
-										"type": "string",
-										"const": "invite"
-									},
 									"topicName": {
 										"default": null,
 										"type": [
 											"string",
 											"null"
 										]
+									},
+									"gatedVisibility": {
+										"type": "string",
+										"const": "invite"
 									}
 								},
 								"required": [
 									"error",
-									"gatedVisibility",
-									"topicName"
+									"topicName",
+									"gatedVisibility"
 								]
 							},
 							{
 								"type": "null"
 							}
+						]
+					},
+					"inspectionRecovery": {
+						"type": "object",
+						"properties": {
+							"reason": {
+								"type": "string",
+								"enum": [
+									"lost",
+									"private",
+									"deleted",
+									"unavailable"
+								]
+							},
+							"canCheck": {
+								"type": "boolean"
+							}
+						},
+						"required": [
+							"reason",
+							"canCheck"
 						]
 					},
 					"isTopicWidgetShown": {
@@ -36194,6 +38793,41 @@
 											}
 										]
 									},
+									"packageSkill": {
+										"anyOf": [
+											{
+												"type": "object",
+												"properties": {
+													"registry": {
+														"type": "string",
+														"enum": [
+															"npm",
+															"go",
+															"pypi",
+															"cargo",
+															"maven",
+															"composer",
+															"nuget",
+															"rubygems",
+															"swift"
+														]
+													},
+													"name": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 240
+													}
+												},
+												"required": [
+													"registry",
+													"name"
+												]
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
 									"audioUrl": {
 										"type": [
 											"string",
@@ -36564,6 +39198,41 @@
 									"upgrades",
 									"security",
 									"unknown"
+								]
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"packageSkill": {
+						"anyOf": [
+							{
+								"type": "object",
+								"properties": {
+									"registry": {
+										"type": "string",
+										"enum": [
+											"npm",
+											"go",
+											"pypi",
+											"cargo",
+											"maven",
+											"composer",
+											"nuget",
+											"rubygems",
+											"swift"
+										]
+									},
+									"name": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 240
+									}
+								},
+								"required": [
+									"registry",
+									"name"
 								]
 							},
 							{
@@ -36977,6 +39646,41 @@
 											"upgrades",
 											"security",
 											"unknown"
+										]
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"packageSkill": {
+								"anyOf": [
+									{
+										"type": "object",
+										"properties": {
+											"registry": {
+												"type": "string",
+												"enum": [
+													"npm",
+													"go",
+													"pypi",
+													"cargo",
+													"maven",
+													"composer",
+													"nuget",
+													"rubygems",
+													"swift"
+												]
+											},
+											"name": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 240
+											}
+										},
+										"required": [
+											"registry",
+											"name"
 										]
 									},
 									{
@@ -37463,11 +40167,53 @@
 									}
 								]
 							},
+							"packageSkill": {
+								"anyOf": [
+									{
+										"type": "object",
+										"properties": {
+											"registry": {
+												"type": "string",
+												"enum": [
+													"npm",
+													"go",
+													"pypi",
+													"cargo",
+													"maven",
+													"composer",
+													"nuget",
+													"rubygems",
+													"swift"
+												]
+											},
+											"name": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 240
+											}
+										},
+										"required": [
+											"registry",
+											"name"
+										]
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
 							"inspectionRepository": {
 								"anyOf": [
 									{
 										"type": "object",
 										"properties": {
+											"accessChange": {
+												"type": "string",
+												"enum": [
+													"moved",
+													"removed"
+												]
+											},
 											"isVisibilityLocked": {
 												"type": "boolean"
 											},
@@ -38186,6 +40932,41 @@
 										}
 									]
 								},
+								"packageSkill": {
+									"anyOf": [
+										{
+											"type": "object",
+											"properties": {
+												"registry": {
+													"type": "string",
+													"enum": [
+														"npm",
+														"go",
+														"pypi",
+														"cargo",
+														"maven",
+														"composer",
+														"nuget",
+														"rubygems",
+														"swift"
+													]
+												},
+												"name": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 240
+												}
+											},
+											"required": [
+												"registry",
+												"name"
+											]
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
 								"audioUrl": {
 									"type": [
 										"string",
@@ -38382,6 +41163,41 @@
 												"upgrades",
 												"security",
 												"unknown"
+											]
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
+								"packageSkill": {
+									"anyOf": [
+										{
+											"type": "object",
+											"properties": {
+												"registry": {
+													"type": "string",
+													"enum": [
+														"npm",
+														"go",
+														"pypi",
+														"cargo",
+														"maven",
+														"composer",
+														"nuget",
+														"rubygems",
+														"swift"
+													]
+												},
+												"name": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 240
+												}
+											},
+											"required": [
+												"registry",
+												"name"
 											]
 										},
 										{
@@ -39244,6 +42060,41 @@
 										}
 									]
 								},
+								"packageSkill": {
+									"anyOf": [
+										{
+											"type": "object",
+											"properties": {
+												"registry": {
+													"type": "string",
+													"enum": [
+														"npm",
+														"go",
+														"pypi",
+														"cargo",
+														"maven",
+														"composer",
+														"nuget",
+														"rubygems",
+														"swift"
+													]
+												},
+												"name": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 240
+												}
+											},
+											"required": [
+												"registry",
+												"name"
+											]
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
 								"audioUrl": {
 									"type": [
 										"string",
@@ -39663,6 +42514,41 @@
 												"upgrades",
 												"security",
 												"unknown"
+											]
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
+								"packageSkill": {
+									"anyOf": [
+										{
+											"type": "object",
+											"properties": {
+												"registry": {
+													"type": "string",
+													"enum": [
+														"npm",
+														"go",
+														"pypi",
+														"cargo",
+														"maven",
+														"composer",
+														"nuget",
+														"rubygems",
+														"swift"
+													]
+												},
+												"name": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 240
+												}
+											},
+											"required": [
+												"registry",
+												"name"
 											]
 										},
 										{
@@ -40625,6 +43511,41 @@
 														}
 													]
 												},
+												"packageSkill": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"registry": {
+																	"type": "string",
+																	"enum": [
+																		"npm",
+																		"go",
+																		"pypi",
+																		"cargo",
+																		"maven",
+																		"composer",
+																		"nuget",
+																		"rubygems",
+																		"swift"
+																	]
+																},
+																"name": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 240
+																}
+															},
+															"required": [
+																"registry",
+																"name"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
 												"audioUrl": {
 													"type": [
 														"string",
@@ -40935,6 +43856,14 @@
 												"monthly"
 											]
 										},
+										"inspectionFrequency": {
+											"type": "string",
+											"enum": [
+												"monthly",
+												"weekly",
+												"push"
+											]
+										},
 										"monthScanCount": {
 											"type": "number"
 										},
@@ -41139,6 +44068,41 @@
 																		"upgrades",
 																		"security",
 																		"unknown"
+																	]
+																},
+																{
+																	"type": "null"
+																}
+															]
+														},
+														"packageSkill": {
+															"anyOf": [
+																{
+																	"type": "object",
+																	"properties": {
+																		"registry": {
+																			"type": "string",
+																			"enum": [
+																				"npm",
+																				"go",
+																				"pypi",
+																				"cargo",
+																				"maven",
+																				"composer",
+																				"nuget",
+																				"rubygems",
+																				"swift"
+																			]
+																		},
+																		"name": {
+																			"type": "string",
+																			"minLength": 1,
+																			"maxLength": 240
+																		}
+																	},
+																	"required": [
+																		"registry",
+																		"name"
 																	]
 																},
 																{
@@ -41677,6 +44641,41 @@
 														}
 													]
 												},
+												"packageSkill": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"registry": {
+																	"type": "string",
+																	"enum": [
+																		"npm",
+																		"go",
+																		"pypi",
+																		"cargo",
+																		"maven",
+																		"composer",
+																		"nuget",
+																		"rubygems",
+																		"swift"
+																	]
+																},
+																"name": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 240
+																}
+															},
+															"required": [
+																"registry",
+																"name"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
 												"audioUrl": {
 													"type": [
 														"string",
@@ -41879,6 +44878,41 @@
 										}
 									]
 								},
+								"packageSkill": {
+									"anyOf": [
+										{
+											"type": "object",
+											"properties": {
+												"registry": {
+													"type": "string",
+													"enum": [
+														"npm",
+														"go",
+														"pypi",
+														"cargo",
+														"maven",
+														"composer",
+														"nuget",
+														"rubygems",
+														"swift"
+													]
+												},
+												"name": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 240
+												}
+											},
+											"required": [
+												"registry",
+												"name"
+											]
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
 								"isPublic": {
 									"type": "boolean"
 								},
@@ -41943,6 +44977,41 @@
 														"upgrades",
 														"security",
 														"unknown"
+													]
+												},
+												{
+													"type": "null"
+												}
+											]
+										},
+										"packageSkill": {
+											"anyOf": [
+												{
+													"type": "object",
+													"properties": {
+														"registry": {
+															"type": "string",
+															"enum": [
+																"npm",
+																"go",
+																"pypi",
+																"cargo",
+																"maven",
+																"composer",
+																"nuget",
+																"rubygems",
+																"swift"
+															]
+														},
+														"name": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 240
+														}
+													},
+													"required": [
+														"registry",
+														"name"
 													]
 												},
 												{
@@ -42256,6 +45325,41 @@
 														"upgrades",
 														"security",
 														"unknown"
+													]
+												},
+												{
+													"type": "null"
+												}
+											]
+										},
+										"packageSkill": {
+											"anyOf": [
+												{
+													"type": "object",
+													"properties": {
+														"registry": {
+															"type": "string",
+															"enum": [
+																"npm",
+																"go",
+																"pypi",
+																"cargo",
+																"maven",
+																"composer",
+																"nuget",
+																"rubygems",
+																"swift"
+															]
+														},
+														"name": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 240
+														}
+													},
+													"required": [
+														"registry",
+														"name"
 													]
 												},
 												{
@@ -42957,7 +46061,11 @@
 							"type": "string",
 							"enum": [
 								"topics",
-								"inspections"
+								"inspections",
+								"skills",
+								"topics,inspections",
+								"topics,skills",
+								"inspections,skills"
 							]
 						}
 					},
@@ -43136,6 +46244,41 @@
 																"upgrades",
 																"security",
 																"unknown"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
+												"packageSkill": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"registry": {
+																	"type": "string",
+																	"enum": [
+																		"npm",
+																		"go",
+																		"pypi",
+																		"cargo",
+																		"maven",
+																		"composer",
+																		"nuget",
+																		"rubygems",
+																		"swift"
+																	]
+																},
+																"name": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 240
+																}
+															},
+															"required": [
+																"registry",
+																"name"
 															]
 														},
 														{
@@ -43338,6 +46481,41 @@
 												"upgrades",
 												"security",
 												"unknown"
+											]
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
+								"packageSkill": {
+									"anyOf": [
+										{
+											"type": "object",
+											"properties": {
+												"registry": {
+													"type": "string",
+													"enum": [
+														"npm",
+														"go",
+														"pypi",
+														"cargo",
+														"maven",
+														"composer",
+														"nuget",
+														"rubygems",
+														"swift"
+													]
+												},
+												"name": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 240
+												}
+											},
+											"required": [
+												"registry",
+												"name"
 											]
 										},
 										{
@@ -43698,6 +46876,41 @@
 														}
 													]
 												},
+												"packageSkill": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"registry": {
+																	"type": "string",
+																	"enum": [
+																		"npm",
+																		"go",
+																		"pypi",
+																		"cargo",
+																		"maven",
+																		"composer",
+																		"nuget",
+																		"rubygems",
+																		"swift"
+																	]
+																},
+																"name": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 240
+																}
+															},
+															"required": [
+																"registry",
+																"name"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
 												"audioUrl": {
 													"type": [
 														"string",
@@ -43994,6 +47207,14 @@
 												"monthly"
 											]
 										},
+										"inspectionFrequency": {
+											"type": "string",
+											"enum": [
+												"monthly",
+												"weekly",
+												"push"
+											]
+										},
 										"monthScanCount": {
 											"type": "number"
 										},
@@ -44198,6 +47419,41 @@
 																		"upgrades",
 																		"security",
 																		"unknown"
+																	]
+																},
+																{
+																	"type": "null"
+																}
+															]
+														},
+														"packageSkill": {
+															"anyOf": [
+																{
+																	"type": "object",
+																	"properties": {
+																		"registry": {
+																			"type": "string",
+																			"enum": [
+																				"npm",
+																				"go",
+																				"pypi",
+																				"cargo",
+																				"maven",
+																				"composer",
+																				"nuget",
+																				"rubygems",
+																				"swift"
+																			]
+																		},
+																		"name": {
+																			"type": "string",
+																			"minLength": 1,
+																			"maxLength": 240
+																		}
+																	},
+																	"required": [
+																		"registry",
+																		"name"
 																	]
 																},
 																{
@@ -45667,6 +48923,41 @@
 										}
 									]
 								},
+								"packageSkill": {
+									"anyOf": [
+										{
+											"type": "object",
+											"properties": {
+												"registry": {
+													"type": "string",
+													"enum": [
+														"npm",
+														"go",
+														"pypi",
+														"cargo",
+														"maven",
+														"composer",
+														"nuget",
+														"rubygems",
+														"swift"
+													]
+												},
+												"name": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 240
+												}
+											},
+											"required": [
+												"registry",
+												"name"
+											]
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
 								"image": {
 									"anyOf": [
 										{
@@ -45754,6 +49045,41 @@
 																"upgrades",
 																"security",
 																"unknown"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
+												"packageSkill": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"registry": {
+																	"type": "string",
+																	"enum": [
+																		"npm",
+																		"go",
+																		"pypi",
+																		"cargo",
+																		"maven",
+																		"composer",
+																		"nuget",
+																		"rubygems",
+																		"swift"
+																	]
+																},
+																"name": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 240
+																}
+															},
+															"required": [
+																"registry",
+																"name"
 															]
 														},
 														{
@@ -46234,6 +49560,11 @@
 						"minimum": 0,
 						"maximum": 9007199254740991
 					},
+					"skillsLeftCount": {
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 9007199254740991
+					},
 					"estimate": {
 						"anyOf": [
 							{
@@ -46630,6 +49961,41 @@
 															"upgrades",
 															"security",
 															"unknown"
+														]
+													},
+													{
+														"type": "null"
+													}
+												]
+											},
+											"packageSkill": {
+												"anyOf": [
+													{
+														"type": "object",
+														"properties": {
+															"registry": {
+																"type": "string",
+																"enum": [
+																	"npm",
+																	"go",
+																	"pypi",
+																	"cargo",
+																	"maven",
+																	"composer",
+																	"nuget",
+																	"rubygems",
+																	"swift"
+																]
+															},
+															"name": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 240
+															}
+														},
+														"required": [
+															"registry",
+															"name"
 														]
 													},
 													{
@@ -47249,27 +50615,29 @@
 							"default": "",
 							"description": "The text to search for.",
 							"type": "string",
-							"maxLength": 200
+							"maxLength": 249
 						},
 						"kinds": {
 							"default": [
 								"topics",
 								"inspections",
+								"skills",
 								"podcastEpisodes",
 								"topicPosts",
 								"findings",
 								"teams",
 								"users"
 							],
-							"description": "The kinds of results to find. All of them if left out. inspections finds Health Code Inspections, topics finds the other topics, users finds profiles, and topicPosts finds posts.",
+							"description": "The kinds of results to find. All of them if left out. inspections finds Health Code Inspections, skills finds Skill Topics, topics finds the other topics, users finds profiles, and topicPosts finds posts.",
 							"minItems": 1,
-							"maxItems": 7,
+							"maxItems": 8,
 							"type": "array",
 							"items": {
 								"type": "string",
 								"enum": [
 									"topics",
 									"inspections",
+									"skills",
 									"podcastEpisodes",
 									"topicPosts",
 									"findings",
@@ -47416,6 +50784,41 @@
 														}
 													]
 												},
+												"packageSkill": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"registry": {
+																	"type": "string",
+																	"enum": [
+																		"npm",
+																		"go",
+																		"pypi",
+																		"cargo",
+																		"maven",
+																		"composer",
+																		"nuget",
+																		"rubygems",
+																		"swift"
+																	]
+																},
+																"name": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 240
+																}
+															},
+															"required": [
+																"registry",
+																"name"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
 												"latestPodcastEpisode": {
 													"anyOf": [
 														{
@@ -47431,6 +50834,41 @@
 																				"upgrades",
 																				"security",
 																				"unknown"
+																			]
+																		},
+																		{
+																			"type": "null"
+																		}
+																	]
+																},
+																"packageSkill": {
+																	"anyOf": [
+																		{
+																			"type": "object",
+																			"properties": {
+																				"registry": {
+																					"type": "string",
+																					"enum": [
+																						"npm",
+																						"go",
+																						"pypi",
+																						"cargo",
+																						"maven",
+																						"composer",
+																						"nuget",
+																						"rubygems",
+																						"swift"
+																					]
+																				},
+																				"name": {
+																					"type": "string",
+																					"minLength": 1,
+																					"maxLength": 240
+																				}
+																			},
+																			"required": [
+																				"registry",
+																				"name"
 																			]
 																		},
 																		{
@@ -47763,6 +51201,41 @@
 														}
 													]
 												},
+												"packageSkill": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"registry": {
+																	"type": "string",
+																	"enum": [
+																		"npm",
+																		"go",
+																		"pypi",
+																		"cargo",
+																		"maven",
+																		"composer",
+																		"nuget",
+																		"rubygems",
+																		"swift"
+																	]
+																},
+																"name": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 240
+																}
+															},
+															"required": [
+																"registry",
+																"name"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
 												"audioUrl": {
 													"type": [
 														"string",
@@ -47961,6 +51434,41 @@
 																"quality",
 																"upgrades",
 																"security"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
+												"packageSkill": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"registry": {
+																	"type": "string",
+																	"enum": [
+																		"npm",
+																		"go",
+																		"pypi",
+																		"cargo",
+																		"maven",
+																		"composer",
+																		"nuget",
+																		"rubygems",
+																		"swift"
+																	]
+																},
+																"name": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 240
+																}
+															},
+															"required": [
+																"registry",
+																"name"
 															]
 														},
 														{
@@ -48402,6 +51910,41 @@
 										"topic": {
 											"type": "object",
 											"properties": {
+												"packageSkill": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"registry": {
+																	"type": "string",
+																	"enum": [
+																		"npm",
+																		"go",
+																		"pypi",
+																		"cargo",
+																		"maven",
+																		"composer",
+																		"nuget",
+																		"rubygems",
+																		"swift"
+																	]
+																},
+																"name": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 240
+																}
+															},
+															"required": [
+																"registry",
+																"name"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
 												"image": {
 													"anyOf": [
 														{
@@ -48679,6 +52222,41 @@
 												"upgrades",
 												"security",
 												"unknown"
+											]
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
+								"packageSkill": {
+									"anyOf": [
+										{
+											"type": "object",
+											"properties": {
+												"registry": {
+													"type": "string",
+													"enum": [
+														"npm",
+														"go",
+														"pypi",
+														"cargo",
+														"maven",
+														"composer",
+														"nuget",
+														"rubygems",
+														"swift"
+													]
+												},
+												"name": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 240
+												}
+											},
+											"required": [
+												"registry",
+												"name"
 											]
 										},
 										{
@@ -51712,6 +55290,41 @@
 														}
 													]
 												},
+												"topicPackageSkill": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"registry": {
+																	"type": "string",
+																	"enum": [
+																		"npm",
+																		"go",
+																		"pypi",
+																		"cargo",
+																		"maven",
+																		"composer",
+																		"nuget",
+																		"rubygems",
+																		"swift"
+																	]
+																},
+																"name": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 240
+																}
+															},
+															"required": [
+																"registry",
+																"name"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
 												"image": {
 													"anyOf": [
 														{
@@ -52012,6 +55625,41 @@
 														"topic": {
 															"type": "object",
 															"properties": {
+																"packageSkill": {
+																	"anyOf": [
+																		{
+																			"type": "object",
+																			"properties": {
+																				"registry": {
+																					"type": "string",
+																					"enum": [
+																						"npm",
+																						"go",
+																						"pypi",
+																						"cargo",
+																						"maven",
+																						"composer",
+																						"nuget",
+																						"rubygems",
+																						"swift"
+																					]
+																				},
+																				"name": {
+																					"type": "string",
+																					"minLength": 1,
+																					"maxLength": 240
+																				}
+																			},
+																			"required": [
+																				"registry",
+																				"name"
+																			]
+																		},
+																		{
+																			"type": "null"
+																		}
+																	]
+																},
 																"image": {
 																	"anyOf": [
 																		{
@@ -52285,6 +55933,41 @@
 																"upgrades",
 																"security",
 																"unknown"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
+												"packageSkill": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"registry": {
+																	"type": "string",
+																	"enum": [
+																		"npm",
+																		"go",
+																		"pypi",
+																		"cargo",
+																		"maven",
+																		"composer",
+																		"nuget",
+																		"rubygems",
+																		"swift"
+																	]
+																},
+																"name": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 240
+																}
+															},
+															"required": [
+																"registry",
+																"name"
 															]
 														},
 														{
@@ -52834,6 +56517,41 @@
 														}
 													]
 												},
+												"packageSkill": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"registry": {
+																	"type": "string",
+																	"enum": [
+																		"npm",
+																		"go",
+																		"pypi",
+																		"cargo",
+																		"maven",
+																		"composer",
+																		"nuget",
+																		"rubygems",
+																		"swift"
+																	]
+																},
+																"name": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 240
+																}
+															},
+															"required": [
+																"registry",
+																"name"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
 												"audioUrl": {
 													"type": [
 														"string",
@@ -53287,6 +57005,41 @@
 														}
 													]
 												},
+												"packageSkill": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"registry": {
+																	"type": "string",
+																	"enum": [
+																		"npm",
+																		"go",
+																		"pypi",
+																		"cargo",
+																		"maven",
+																		"composer",
+																		"nuget",
+																		"rubygems",
+																		"swift"
+																	]
+																},
+																"name": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 240
+																}
+															},
+															"required": [
+																"registry",
+																"name"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
 												"audioUrl": {
 													"type": [
 														"string",
@@ -53488,6 +57241,41 @@
 											"type": "null"
 										}
 									]
+								},
+								"packageSkill": {
+									"anyOf": [
+										{
+											"type": "object",
+											"properties": {
+												"registry": {
+													"type": "string",
+													"enum": [
+														"npm",
+														"go",
+														"pypi",
+														"cargo",
+														"maven",
+														"composer",
+														"nuget",
+														"rubygems",
+														"swift"
+													]
+												},
+												"name": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 240
+												}
+											},
+											"required": [
+												"registry",
+												"name"
+											]
+										},
+										{
+											"type": "null"
+										}
+									]
 								}
 							},
 							"required": [
@@ -53540,6 +57328,41 @@
 														"upgrades",
 														"security",
 														"unknown"
+													]
+												},
+												{
+													"type": "null"
+												}
+											]
+										},
+										"packageSkill": {
+											"anyOf": [
+												{
+													"type": "object",
+													"properties": {
+														"registry": {
+															"type": "string",
+															"enum": [
+																"npm",
+																"go",
+																"pypi",
+																"cargo",
+																"maven",
+																"composer",
+																"nuget",
+																"rubygems",
+																"swift"
+															]
+														},
+														"name": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 240
+														}
+													},
+													"required": [
+														"registry",
+														"name"
 													]
 												},
 												{
@@ -53840,6 +57663,41 @@
 														"upgrades",
 														"security",
 														"unknown"
+													]
+												},
+												{
+													"type": "null"
+												}
+											]
+										},
+										"packageSkill": {
+											"anyOf": [
+												{
+													"type": "object",
+													"properties": {
+														"registry": {
+															"type": "string",
+															"enum": [
+																"npm",
+																"go",
+																"pypi",
+																"cargo",
+																"maven",
+																"composer",
+																"nuget",
+																"rubygems",
+																"swift"
+															]
+														},
+														"name": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 240
+														}
+													},
+													"required": [
+														"registry",
+														"name"
 													]
 												},
 												{
@@ -54527,7 +58385,11 @@
 							"type": "string",
 							"enum": [
 								"topics",
-								"inspections"
+								"inspections",
+								"skills",
+								"topics,inspections",
+								"topics,skills",
+								"inspections,skills"
 							]
 						}
 					},
@@ -54706,6 +58568,41 @@
 																"upgrades",
 																"security",
 																"unknown"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
+												"packageSkill": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"registry": {
+																	"type": "string",
+																	"enum": [
+																		"npm",
+																		"go",
+																		"pypi",
+																		"cargo",
+																		"maven",
+																		"composer",
+																		"nuget",
+																		"rubygems",
+																		"swift"
+																	]
+																},
+																"name": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 240
+																}
+															},
+															"required": [
+																"registry",
+																"name"
 															]
 														},
 														{
@@ -54908,6 +58805,41 @@
 												"upgrades",
 												"security",
 												"unknown"
+											]
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
+								"packageSkill": {
+									"anyOf": [
+										{
+											"type": "object",
+											"properties": {
+												"registry": {
+													"type": "string",
+													"enum": [
+														"npm",
+														"go",
+														"pypi",
+														"cargo",
+														"maven",
+														"composer",
+														"nuget",
+														"rubygems",
+														"swift"
+													]
+												},
+												"name": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 240
+												}
+											},
+											"required": [
+												"registry",
+												"name"
 											]
 										},
 										{
@@ -55237,6 +59169,41 @@
 																"upgrades",
 																"security",
 																"unknown"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
+												"packageSkill": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"registry": {
+																	"type": "string",
+																	"enum": [
+																		"npm",
+																		"go",
+																		"pypi",
+																		"cargo",
+																		"maven",
+																		"composer",
+																		"nuget",
+																		"rubygems",
+																		"swift"
+																	]
+																},
+																"name": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 240
+																}
+															},
+															"required": [
+																"registry",
+																"name"
 															]
 														},
 														{
@@ -57002,7 +60969,11 @@
 							"type": "string",
 							"enum": [
 								"topics",
-								"inspections"
+								"inspections",
+								"skills",
+								"topics,inspections",
+								"topics,skills",
+								"inspections,skills"
 							]
 						}
 					}
@@ -57151,6 +61122,41 @@
 															"upgrades",
 															"security",
 															"unknown"
+														]
+													},
+													{
+														"type": "null"
+													}
+												]
+											},
+											"packageSkill": {
+												"anyOf": [
+													{
+														"type": "object",
+														"properties": {
+															"registry": {
+																"type": "string",
+																"enum": [
+																	"npm",
+																	"go",
+																	"pypi",
+																	"cargo",
+																	"maven",
+																	"composer",
+																	"nuget",
+																	"rubygems",
+																	"swift"
+																]
+															},
+															"name": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 240
+															}
+														},
+														"required": [
+															"registry",
+															"name"
 														]
 													},
 													{
@@ -57671,6 +61677,41 @@
 																			"upgrades",
 																			"security",
 																			"unknown"
+																		]
+																	},
+																	{
+																		"type": "null"
+																	}
+																]
+															},
+															"packageSkill": {
+																"anyOf": [
+																	{
+																		"type": "object",
+																		"properties": {
+																			"registry": {
+																				"type": "string",
+																				"enum": [
+																					"npm",
+																					"go",
+																					"pypi",
+																					"cargo",
+																					"maven",
+																					"composer",
+																					"nuget",
+																					"rubygems",
+																					"swift"
+																				]
+																			},
+																			"name": {
+																				"type": "string",
+																				"minLength": 1,
+																				"maxLength": 240
+																			}
+																		},
+																		"required": [
+																			"registry",
+																			"name"
 																		]
 																	},
 																	{
@@ -58362,6 +62403,41 @@
 							}
 						]
 					},
+					"packageSkill": {
+						"anyOf": [
+							{
+								"type": "object",
+								"properties": {
+									"registry": {
+										"type": "string",
+										"enum": [
+											"npm",
+											"go",
+											"pypi",
+											"cargo",
+											"maven",
+											"composer",
+											"nuget",
+											"rubygems",
+											"swift"
+										]
+									},
+									"name": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 240
+									}
+								},
+								"required": [
+									"registry",
+									"name"
+								]
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
 					"owner": {
 						"anyOf": [
 							{
@@ -58882,6 +62958,41 @@
 											}
 										]
 									},
+									"packageSkill": {
+										"anyOf": [
+											{
+												"type": "object",
+												"properties": {
+													"registry": {
+														"type": "string",
+														"enum": [
+															"npm",
+															"go",
+															"pypi",
+															"cargo",
+															"maven",
+															"composer",
+															"nuget",
+															"rubygems",
+															"swift"
+														]
+													},
+													"name": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 240
+													}
+												},
+												"required": [
+													"registry",
+													"name"
+												]
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
 									"audioUrl": {
 										"type": [
 											"string",
@@ -59365,6 +63476,151 @@
 							}
 						]
 					},
+					"skillVersion": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991
+					},
+					"publishedSkill": {
+						"anyOf": [
+							{
+								"type": "object",
+								"properties": {
+									"commit": {
+										"type": "string"
+									},
+									"folder": {
+										"type": "string"
+									},
+									"install": {
+										"type": "string"
+									},
+									"ranges": {
+										"type": "array",
+										"items": {
+											"type": "string"
+										}
+									},
+									"entries": {
+										"type": "array",
+										"items": {
+											"type": "object",
+											"properties": {
+												"api": {
+													"type": "string",
+													"maxLength": 100,
+													"pattern": "^[\\w$@./:-]+$"
+												},
+												"range": {
+													"type": "string",
+													"maxLength": 90,
+													"pattern": "^>=v?[0-9][a-zA-Z0-9.+-]* <v?[0-9][a-zA-Z0-9.+-]*$"
+												},
+												"changedAt": {
+													"anyOf": [
+														{
+															"type": "string",
+															"maxLength": 55,
+															"pattern": "^v?[0-9]+(?:[.][0-9]+){0,7}(?:[.-](?:Final|RELEASE|post[0-9]+)|[+]incompatible)?$"
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
+												"lookFor": {
+													"type": "string",
+													"minLength": 3,
+													"maxLength": 300
+												},
+												"why": {
+													"type": "string",
+													"minLength": 3,
+													"maxLength": 300
+												},
+												"fix": {
+													"type": "string",
+													"minLength": 3,
+													"maxLength": 300
+												},
+												"kinds": {
+													"minItems": 1,
+													"maxItems": 4,
+													"type": "array",
+													"items": {
+														"type": "string",
+														"enum": [
+															"performance",
+															"quality",
+															"upgrades",
+															"security"
+														]
+													}
+												},
+												"id": {
+													"type": "string",
+													"pattern": "^[a-z0-9-]{1,64}$"
+												},
+												"name": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 240
+												},
+												"registry": {
+													"type": "string",
+													"enum": [
+														"npm",
+														"go",
+														"pypi",
+														"cargo",
+														"maven",
+														"composer",
+														"nuget",
+														"rubygems",
+														"swift"
+													]
+												},
+												"source": {
+													"type": "string",
+													"maxLength": 1024,
+													"format": "uri"
+												},
+												"checkedThrough": {
+													"type": "string",
+													"maxLength": 55,
+													"pattern": "^v?[0-9]+(?:[.][0-9]+){0,7}(?:[.-](?:Final|RELEASE|post[0-9]+)|[+]incompatible)?$"
+												}
+											},
+											"required": [
+												"api",
+												"range",
+												"changedAt",
+												"lookFor",
+												"why",
+												"fix",
+												"kinds",
+												"id",
+												"name",
+												"registry",
+												"source",
+												"checkedThrough"
+											]
+										}
+									}
+								},
+								"required": [
+									"commit",
+									"folder",
+									"install",
+									"ranges",
+									"entries"
+								]
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
 					"podcast": {
 						"anyOf": [
 							{
@@ -59397,6 +63653,41 @@
 																	"upgrades",
 																	"security",
 																	"unknown"
+																]
+															},
+															{
+																"type": "null"
+															}
+														]
+													},
+													"packageSkill": {
+														"anyOf": [
+															{
+																"type": "object",
+																"properties": {
+																	"registry": {
+																		"type": "string",
+																		"enum": [
+																			"npm",
+																			"go",
+																			"pypi",
+																			"cargo",
+																			"maven",
+																			"composer",
+																			"nuget",
+																			"rubygems",
+																			"swift"
+																		]
+																	},
+																	"name": {
+																		"type": "string",
+																		"minLength": 1,
+																		"maxLength": 240
+																	}
+																},
+																"required": [
+																	"registry",
+																	"name"
 																]
 															},
 															{
@@ -59766,6 +64057,41 @@
 																		"upgrades",
 																		"security",
 																		"unknown"
+																	]
+																},
+																{
+																	"type": "null"
+																}
+															]
+														},
+														"packageSkill": {
+															"anyOf": [
+																{
+																	"type": "object",
+																	"properties": {
+																		"registry": {
+																			"type": "string",
+																			"enum": [
+																				"npm",
+																				"go",
+																				"pypi",
+																				"cargo",
+																				"maven",
+																				"composer",
+																				"nuget",
+																				"rubygems",
+																				"swift"
+																			]
+																		},
+																		"name": {
+																			"type": "string",
+																			"minLength": 1,
+																			"maxLength": 240
+																		}
+																	},
+																	"required": [
+																		"registry",
+																		"name"
 																	]
 																},
 																{
@@ -60152,6 +64478,41 @@
 																			"upgrades",
 																			"security",
 																			"unknown"
+																		]
+																	},
+																	{
+																		"type": "null"
+																	}
+																]
+															},
+															"packageSkill": {
+																"anyOf": [
+																	{
+																		"type": "object",
+																		"properties": {
+																			"registry": {
+																				"type": "string",
+																				"enum": [
+																					"npm",
+																					"go",
+																					"pypi",
+																					"cargo",
+																					"maven",
+																					"composer",
+																					"nuget",
+																					"rubygems",
+																					"swift"
+																				]
+																			},
+																			"name": {
+																				"type": "string",
+																				"minLength": 1,
+																				"maxLength": 240
+																			}
+																		},
+																		"required": [
+																			"registry",
+																			"name"
 																		]
 																	},
 																	{
@@ -60547,6 +64908,41 @@
 												}
 											]
 										},
+										"packageSkill": {
+											"anyOf": [
+												{
+													"type": "object",
+													"properties": {
+														"registry": {
+															"type": "string",
+															"enum": [
+																"npm",
+																"go",
+																"pypi",
+																"cargo",
+																"maven",
+																"composer",
+																"nuget",
+																"rubygems",
+																"swift"
+															]
+														},
+														"name": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 240
+														}
+													},
+													"required": [
+														"registry",
+														"name"
+													]
+												},
+												{
+													"type": "null"
+												}
+											]
+										},
 										"audioUrl": {
 											"type": [
 												"string",
@@ -60893,6 +65289,41 @@
 																"upgrades",
 																"security",
 																"unknown"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
+												"packageSkill": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"registry": {
+																	"type": "string",
+																	"enum": [
+																		"npm",
+																		"go",
+																		"pypi",
+																		"cargo",
+																		"maven",
+																		"composer",
+																		"nuget",
+																		"rubygems",
+																		"swift"
+																	]
+																},
+																"name": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 240
+																}
+															},
+															"required": [
+																"registry",
+																"name"
 															]
 														},
 														{
@@ -61306,6 +65737,41 @@
 																"upgrades",
 																"security",
 																"unknown"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
+												"packageSkill": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"registry": {
+																	"type": "string",
+																	"enum": [
+																		"npm",
+																		"go",
+																		"pypi",
+																		"cargo",
+																		"maven",
+																		"composer",
+																		"nuget",
+																		"rubygems",
+																		"swift"
+																	]
+																},
+																"name": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 240
+																}
+															},
+															"required": [
+																"registry",
+																"name"
 															]
 														},
 														{
@@ -62217,6 +66683,13 @@
 							{
 								"type": "object",
 								"properties": {
+									"accessChange": {
+										"type": "string",
+										"enum": [
+											"moved",
+											"removed"
+										]
+									},
 									"isVisibilityLocked": {
 										"type": "boolean"
 									},
@@ -62577,6 +67050,41 @@
 																"upgrades",
 																"security",
 																"unknown"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
+												"packageSkill": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"registry": {
+																	"type": "string",
+																	"enum": [
+																		"npm",
+																		"go",
+																		"pypi",
+																		"cargo",
+																		"maven",
+																		"composer",
+																		"nuget",
+																		"rubygems",
+																		"swift"
+																	]
+																},
+																"name": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 240
+																}
+															},
+															"required": [
+																"registry",
+																"name"
 															]
 														},
 														{
@@ -62956,6 +67464,41 @@
 																"upgrades",
 																"security",
 																"unknown"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
+												"packageSkill": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"registry": {
+																	"type": "string",
+																	"enum": [
+																		"npm",
+																		"go",
+																		"pypi",
+																		"cargo",
+																		"maven",
+																		"composer",
+																		"nuget",
+																		"rubygems",
+																		"swift"
+																	]
+																},
+																"name": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 240
+																}
+															},
+															"required": [
+																"registry",
+																"name"
 															]
 														},
 														{
@@ -63371,6 +67914,47 @@
 				"body": {
 					"type": "object",
 					"properties": {
+						"packageSkill": {
+							"anyOf": [
+								{
+									"type": "object",
+									"properties": {
+										"registry": {
+											"type": "string",
+											"enum": [
+												"npm",
+												"go",
+												"pypi",
+												"cargo",
+												"maven",
+												"composer",
+												"nuget",
+												"rubygems",
+												"swift"
+											]
+										},
+										"name": {
+											"type": "string",
+											"minLength": 1,
+											"maxLength": 240
+										}
+									},
+									"required": [
+										"registry",
+										"name"
+									],
+									"additionalProperties": false
+								},
+								{
+									"type": "null"
+								}
+							]
+						},
+						"expectedSkillVersion": {
+							"type": "integer",
+							"minimum": 0,
+							"maximum": 9007199254740991
+						},
 						"name": {
 							"type": "string",
 							"minLength": 1
@@ -63909,6 +68493,47 @@
 				"body": {
 					"type": "object",
 					"properties": {
+						"packageSkill": {
+							"anyOf": [
+								{
+									"type": "object",
+									"properties": {
+										"registry": {
+											"type": "string",
+											"enum": [
+												"npm",
+												"go",
+												"pypi",
+												"cargo",
+												"maven",
+												"composer",
+												"nuget",
+												"rubygems",
+												"swift"
+											]
+										},
+										"name": {
+											"type": "string",
+											"minLength": 1,
+											"maxLength": 240
+										}
+									},
+									"required": [
+										"registry",
+										"name"
+									],
+									"additionalProperties": false
+								},
+								{
+									"type": "null"
+								}
+							]
+						},
+						"expectedSkillVersion": {
+							"type": "integer",
+							"minimum": 0,
+							"maximum": 9007199254740991
+						},
 						"name": {
 							"type": "string",
 							"minLength": 1
@@ -69135,6 +73760,41 @@
 										}
 									]
 								},
+								"topicPackageSkill": {
+									"anyOf": [
+										{
+											"type": "object",
+											"properties": {
+												"registry": {
+													"type": "string",
+													"enum": [
+														"npm",
+														"go",
+														"pypi",
+														"cargo",
+														"maven",
+														"composer",
+														"nuget",
+														"rubygems",
+														"swift"
+													]
+												},
+												"name": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 240
+												}
+											},
+											"required": [
+												"registry",
+												"name"
+											]
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
 								"image": {
 									"anyOf": [
 										{
@@ -69435,6 +74095,41 @@
 										"topic": {
 											"type": "object",
 											"properties": {
+												"packageSkill": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"registry": {
+																	"type": "string",
+																	"enum": [
+																		"npm",
+																		"go",
+																		"pypi",
+																		"cargo",
+																		"maven",
+																		"composer",
+																		"nuget",
+																		"rubygems",
+																		"swift"
+																	]
+																},
+																"name": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 240
+																}
+															},
+															"required": [
+																"registry",
+																"name"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
 												"image": {
 													"anyOf": [
 														{
@@ -69708,6 +74403,41 @@
 												"upgrades",
 												"security",
 												"unknown"
+											]
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
+								"packageSkill": {
+									"anyOf": [
+										{
+											"type": "object",
+											"properties": {
+												"registry": {
+													"type": "string",
+													"enum": [
+														"npm",
+														"go",
+														"pypi",
+														"cargo",
+														"maven",
+														"composer",
+														"nuget",
+														"rubygems",
+														"swift"
+													]
+												},
+												"name": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 240
+												}
+											},
+											"required": [
+												"registry",
+												"name"
 											]
 										},
 										{
@@ -70162,6 +74892,41 @@
 										}
 									]
 								},
+								"topicPackageSkill": {
+									"anyOf": [
+										{
+											"type": "object",
+											"properties": {
+												"registry": {
+													"type": "string",
+													"enum": [
+														"npm",
+														"go",
+														"pypi",
+														"cargo",
+														"maven",
+														"composer",
+														"nuget",
+														"rubygems",
+														"swift"
+													]
+												},
+												"name": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 240
+												}
+											},
+											"required": [
+												"registry",
+												"name"
+											]
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
 								"image": {
 									"anyOf": [
 										{
@@ -70462,6 +75227,41 @@
 										"topic": {
 											"type": "object",
 											"properties": {
+												"packageSkill": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"registry": {
+																	"type": "string",
+																	"enum": [
+																		"npm",
+																		"go",
+																		"pypi",
+																		"cargo",
+																		"maven",
+																		"composer",
+																		"nuget",
+																		"rubygems",
+																		"swift"
+																	]
+																},
+																"name": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 240
+																}
+															},
+															"required": [
+																"registry",
+																"name"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
 												"image": {
 													"anyOf": [
 														{
@@ -70735,6 +75535,41 @@
 												"upgrades",
 												"security",
 												"unknown"
+											]
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
+								"packageSkill": {
+									"anyOf": [
+										{
+											"type": "object",
+											"properties": {
+												"registry": {
+													"type": "string",
+													"enum": [
+														"npm",
+														"go",
+														"pypi",
+														"cargo",
+														"maven",
+														"composer",
+														"nuget",
+														"rubygems",
+														"swift"
+													]
+												},
+												"name": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 240
+												}
+											},
+											"required": [
+												"registry",
+												"name"
 											]
 										},
 										{
@@ -71181,6 +76016,41 @@
 										}
 									]
 								},
+								"topicPackageSkill": {
+									"anyOf": [
+										{
+											"type": "object",
+											"properties": {
+												"registry": {
+													"type": "string",
+													"enum": [
+														"npm",
+														"go",
+														"pypi",
+														"cargo",
+														"maven",
+														"composer",
+														"nuget",
+														"rubygems",
+														"swift"
+													]
+												},
+												"name": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 240
+												}
+											},
+											"required": [
+												"registry",
+												"name"
+											]
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
 								"image": {
 									"anyOf": [
 										{
@@ -71481,6 +76351,41 @@
 										"topic": {
 											"type": "object",
 											"properties": {
+												"packageSkill": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"registry": {
+																	"type": "string",
+																	"enum": [
+																		"npm",
+																		"go",
+																		"pypi",
+																		"cargo",
+																		"maven",
+																		"composer",
+																		"nuget",
+																		"rubygems",
+																		"swift"
+																	]
+																},
+																"name": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 240
+																}
+															},
+															"required": [
+																"registry",
+																"name"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
 												"image": {
 													"anyOf": [
 														{
@@ -71754,6 +76659,41 @@
 												"upgrades",
 												"security",
 												"unknown"
+											]
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
+								"packageSkill": {
+									"anyOf": [
+										{
+											"type": "object",
+											"properties": {
+												"registry": {
+													"type": "string",
+													"enum": [
+														"npm",
+														"go",
+														"pypi",
+														"cargo",
+														"maven",
+														"composer",
+														"nuget",
+														"rubygems",
+														"swift"
+													]
+												},
+												"name": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 240
+												}
+											},
+											"required": [
+												"registry",
+												"name"
 											]
 										},
 										{

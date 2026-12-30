@@ -23,7 +23,7 @@ const SYMBOL_KINDS: [SymbolKind; 11] = [
 
 /// Lists the registries in the order of their declaration. A packed use of a package names its registry by the index in
 /// this list.
-const PACKAGE_ECOSYSTEMS: [PackageEcosystem; 8] = [
+const PACKAGE_ECOSYSTEMS: [PackageEcosystem; 9] = [
     PackageEcosystem::Npm,
     PackageEcosystem::Go,
     PackageEcosystem::Pypi,
@@ -32,6 +32,7 @@ const PACKAGE_ECOSYSTEMS: [PackageEcosystem; 8] = [
     PackageEcosystem::Composer,
     PackageEcosystem::NuGet,
     PackageEcosystem::Rubygems,
+    PackageEcosystem::Swift,
 ];
 
 impl PackedRow for SourceSymbol {

@@ -51,6 +51,14 @@ async function repositoryGuides(meta: SkillPackageMetadata, reader: RepositoryRe
 	}
 	// Follow only repository renames resolved by the GitHub reader.
 	const root = `https://github.com/${repository.githubOwner}/${repository.githubName}`
+	// Bind Swift guides to the same owner as the public package and its exact release.
+	if (
+		meta.registry === "swift" &&
+		(root.toLowerCase() !== repo.root.toLowerCase() || !meta.versions[latest]?.gitHead)
+	) {
+		return
+	}
+	// Match the project directory to the package's release.
 	const { prefix } = repo
 	const label = meta.name
 		.replace(/\/v\d+$/, "")

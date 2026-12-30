@@ -31,6 +31,7 @@ export type QualityStaticChecksRequest = {
 	paths: string[]
 	sourceRead: InspectionSourceRead
 	rulebook: InspectionRulebook
+	symbolCopies?: [number, number][]
 	functionRangesByPath?: ReturnType<typeof functionRanges>
 	missingGuides?: {
 		firstEntrySite: { path: string; line: number }
@@ -152,6 +153,7 @@ export function toQualityStaticChecksInput(
 		[...files].filter(
 			([filePath]) =>
 				SCRIPT_PATH_PATTERN.test(filePath) ||
+				filePath.endsWith(".swift") ||
 				filePath.endsWith(".py") ||
 				[isGoPath, isRustPath, isJvmSourcePath, isPhpPath, isCsharpPath].some((isSourcePath) =>
 					isSourcePath(filePath),
@@ -232,6 +234,7 @@ export async function runQualityStaticChecks(
 		sourceRead,
 		rulebook,
 		functionRangesByPath = [],
+		symbolCopies = [],
 		missingGuides = [],
 		allLeads = false,
 	}: QualityStaticChecksRequest,
@@ -241,6 +244,7 @@ export async function runQualityStaticChecks(
 	hasCompleteDuplicatePairs: boolean
 }> {
 	const repositoryMap = sourceRead.map
+	restoreSymbols(repositoryMap.files, symbolCopies)
 	const comparisons = createQualityComparisons(functionRangesByPath, rulebook, qualityCandidateLimit(allLeads))
 	const fileFacts = await readQualityFileFacts({ files, paths, sourceRead, inspectFile: comparisons.inspectFile })
 
@@ -391,5 +395,12 @@ export async function runQualityStaticChecks(
 	return {
 		inspectionFindingCandidates,
 		hasCompleteDuplicatePairs: hasCompleteDuplicatePairs && inspectionClones.complete,
+	}
+}
+
+function restoreSymbols(files: InspectionRepositoryMapFile[], symbolCopies: [number, number][]) {
+	// Expand only the references to repeated immutable declarations.
+	for (const [index, original] of symbolCopies) {
+		files[index]!.symbols = files[original]!.symbols
 	}
 }

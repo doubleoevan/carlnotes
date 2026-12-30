@@ -231,6 +231,7 @@ impl<'source> DeclarationScanner<'source, '_> {
             is_private: declaration_head.is_file_local_type,
             is_companion: false,
             is_partial: declaration_head.is_partial,
+            is_constrained: false,
         });
         type_index
     }
@@ -254,6 +255,8 @@ impl<'source> DeclarationScanner<'source, '_> {
             has_no_code: false,
             is_public: false,
             has_fixed_result: false,
+            is_static: false,
+            labels: NO_FACT,
         });
     }
 

@@ -8,6 +8,9 @@ import { readJvmDependencies } from "./mavenPackageChanges"
 import { type PackageDependency, readDependencies } from "./packageDependencies"
 import { toVersionRules } from "./packageVersions"
 import { readSnapshotSource } from "./readAvailableSource"
+import { swiftImportPaths } from "./swiftCalls"
+import { swiftWorkspaceLocks } from "./swiftDependencies"
+import { swiftProjectPattern } from "./swiftPaths"
 
 type Dependency = Pick<
 	PackageDependency,
@@ -65,7 +68,7 @@ async function readLocalDependencies(files: Map<string, string>, packageUsage: I
 		jvmDependencies.unknownVersionKeys.size +
 		packageCoverageGaps.filter(
 			(gap) =>
-				gap.packageName &&
+				(gap.packageName || (gap.filePath && swiftProjectPattern.test(gap.filePath))) &&
 				!gap.packageCoverageReason.includes("for compatibility checks") &&
 				/version|lockfile|pin|go\.sum/i.test(gap.packageCoverageReason),
 		).length
@@ -131,13 +134,18 @@ export async function inspectionSkillInputs({
 	const usage =
 		source ?? (await readSnapshotSource({ snapshotFiles: new Map(files), inspectionKind: "upgrades", signal }))
 	const local = dependencies ? { dependencies, unknownVersions: 0 } : await readLocalDependencies(files, usage)
-	const { resolved, unknownVersions } = exactDependencies(local)
+	const { resolved, unknownVersions } = exactDependencies(local, files)
 	// Index only entries serving this Inspection kind.
 	const names = [...new Set(resolved.map((row) => row.key))]
 	const entries = names.length ? await load(names) : []
 	const published = Map.groupBy(
 		entries.filter((row) => row.entry.kinds.includes(kind)),
 		(row) => skillPackageKey(row.entry),
+	)
+	// Match unqualified Swift uses to one direct dependency in the importing project.
+	const swiftPathsByDependency = swiftImportPaths(
+		usage,
+		resolved.map((row) => row.dependency).filter((row) => row.ecosystem === "swift"),
 	)
 	const aliases = new Map<string, SkillBinding>()
 	const bindings: SkillBinding[] = []
@@ -149,6 +157,10 @@ export async function inspectionSkillInputs({
 		// Keep workspace aliases apart from public coordinates.
 		const { workspace, installedPackageVersion: version, packageCallSites } = dependency
 		const paths = new Set(packageCallSites.map((site) => site.filePath).filter((path) => files.has(path)))
+		for (const path of swiftPathsByDependency.get(dependency) ?? []) {
+			paths.add(path)
+		}
+		// Retain the original workspace when several projects use one published Skill.
 		const binding = { key, workspace, version, paths, entries: matching, declarationPath: dependency.declarationPath }
 		bindings.push(binding)
 		if ((dependency.ecosystem ?? "npm") === "npm") {
@@ -187,7 +199,13 @@ function localHelpers(usage: InspectionSourceRead) {
 	return references
 }
 
-function exactDependencies(local: { dependencies: Dependency[]; unknownVersions: number }) {
+function exactDependencies(
+	local: { dependencies: Dependency[]; unknownVersions: number },
+	files: ReadonlyMap<string, string>,
+) {
+	const swiftLocks = local.dependencies.some((row) => row.ecosystem === "swift")
+		? swiftWorkspaceLocks(files)
+		: undefined
 	let unknownVersions = local.unknownVersions
 	const direct = local.dependencies.filter((dependency) => !dependency.isParentOrBom)
 	const groups = Map.groupBy(direct, (dependency) =>
@@ -206,6 +224,9 @@ function exactDependencies(local: { dependencies: Dependency[]; unknownVersions:
 		if (
 			!key ||
 			!rules.isStableVersion(first.installedPackageVersion) ||
+			// An exact manifest requirement alone does not prove what the project installed.
+			(first.ecosystem === "swift" &&
+				swiftLocks?.get(first.workspace)?.get(first.packageName)?.version !== first.installedPackageVersion) ||
 			group.some(
 				(dependency) =>
 					dependency.isDeclaredPackageVersion || dependency.installedPackageVersion !== first.installedPackageVersion,

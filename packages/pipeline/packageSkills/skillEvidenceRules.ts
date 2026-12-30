@@ -14,7 +14,7 @@ export function isStructuralDraft(value: unknown) {
 }
 
 // Derive both phrases from exactly the fact that the verifier will read.
-export function structuralSkillAdvice(value: unknown) {
+export function structuralSkillAdvice(value: unknown, registry?: SkillEvidence["registry"]) {
 	const { check, replacement } = structuralInput.parse(value)
 	const isMeasuredCheck = ["removed", "minimum", "modifier"].includes(check.mode)
 	if (isMeasuredCheck ? replacement !== undefined : !replacement) {
@@ -22,7 +22,7 @@ export function structuralSkillAdvice(value: unknown) {
 	}
 	// Generate the public language advice from the check alone.
 	const common = { fix: replacement, check, kinds: ["upgrades"] }
-	const measured = measuredSkillAdvice(check)
+	const measured = measuredSkillAdvice(check, registry)
 	if (measured) {
 		return { ...common, ...measured }
 	}

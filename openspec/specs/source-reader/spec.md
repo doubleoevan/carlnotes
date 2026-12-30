@@ -48,7 +48,7 @@ its caller.
 
 ### Requirement: Languages have full or read-only support
 
-TypeScript, JavaScript, Go, Python, Rust, Java, Kotlin, PHP, C#, Vue, Svelte and Ruby SHALL have full support. The map
+TypeScript, JavaScript, Go, Python, Rust, Java, Kotlin, PHP, C#, Vue, Svelte, Ruby and Swift SHALL have full support. The map
 SHALL include named symbols with kinds and line ranges, resolved imports and calls. Syntax rules SHALL apply alongside
 shared checks. Other inspectable languages SHALL retain read-only support with their existing declarations, imports and
 signals.
@@ -345,12 +345,28 @@ selection's text, never more than 345,000,000 bytes. Every batch of one read sha
 
 ### Requirement: A file the source reader cannot read is isolated
 
-A crash or a limit SHALL split the failing batch down to one file, record that file as unread and read the rest of the
-snapshot. The Inspection SHALL report what was found and mark the read partial. Every read of an Inspection that records
-its gaps SHALL split, on every attempt. An estimate SHALL make one read and fall back to the default quote, and an
-Inspection on the older workflow, which records no gap, SHALL make one read that stops on a failure. A read of the whole
-selection that ends on a time limit or a killed child SHALL be read once more before it is split. A memory limit or a
-crash SHALL split at once. A source reader that fails on a one-line check file SHALL not split the selection.
+A crash or limit SHALL split the failing batch down to one file, record that file as unread and read the rest of the snapshot. The Inspection SHALL report what was found and mark the read partial. Every attempt of an Inspection that records gaps SHALL split on failure.
+
+#### Scenario: Retry before splitting
+
+- **WHEN** a read of the whole selection reaches its time limit or its child is killed
+- **THEN** retry once before splitting
+- **AND** split immediately for a memory limit or crash
+
+#### Scenario: An estimate fails
+
+- **WHEN** an estimate fails on its one read
+- **THEN** fall back to the default quote
+
+#### Scenario: Run the older workflow
+
+- **WHEN** an Inspection uses the older workflow that records no gap
+- **THEN** make one read and stop on failure
+
+#### Scenario: The reader fails its own check
+
+- **WHEN** the reader fails on a one-line check file
+- **THEN** do not split the selection
 
 #### Scenario: One file crashes the source reader
 
@@ -544,8 +560,8 @@ unread. Carl SHALL read it, and the rules that apply to every language SHALL run
 
 #### Scenario: A mixed TypeScript, Go and Rust repository
 
-- **WHEN** a selection holds TypeScript, Go and Rust files beside Scala and Swift files
-- **THEN** the Scala and Swift files are mapped with their language, hash, size and line count
+- **WHEN** a selection holds TypeScript, Go and Rust files beside Scala and Dart files
+- **THEN** the Scala and Dart files are mapped with their language, hash, size and line count
 - **AND** no file is unread and no reader gap is recorded
 - **AND** a rule for every language that matches a Scala file gives a candidate for it
 
@@ -4965,3 +4981,53 @@ every language.
 
 - **WHEN** a selected file holds 5 MB of nested texts, heredocs or operators
 - **THEN** the read reports that file as unread if it passes the parse limit, and the other files keep their results
+
+### Requirement: Swift symbols span their declarations
+For iOS, macOS, package and server code the reader SHALL record names, kinds, containing symbols and inclusive ranges for functions, methods, initializers, computed properties, classes, structs, enums, actors, protocols and extensions. Attributes and leading documentation belong to the range. A malformed declaration SHALL NOT hide independent symbols.
+
+#### Scenario: A computed property inside an extension
+- **WHEN** an extension adds a documented property with a getter followed by a method
+- **THEN** a citation inside the getter selects that property and its container without including the next method
+
+#### Scenario: Declarations with the same base name
+- **WHEN** two initializers use different argument labels and one has attributes
+- **THEN** each keeps its own lines and container even if a call cannot be disambiguated
+
+### Requirement: Swift resolves names within selected targets
+The reader SHALL use prepared text with tree-sitter-swift 0.7.4, retain original ranges and derive membership from literal package targets and Xcode source membership including synchronized groups, exceptions and shared files. It SHALL resolve references within each target without explicit imports, local imports and proven package products. Missing project data SHALL use directory boundaries with uncertainty recorded. No repository code SHALL execute.
+
+#### Scenario: Two targets have a Store
+- **WHEN** the app calls Store without an import and another target defines its own Store
+- **THEN** the app references its own declaration and records the call with a line, even across split batches
+- **AND** a file shared by both targets keeps separate resolutions without joining those two types
+
+#### Scenario: Membership changes
+- **WHEN** a package uses custom paths, explicit sources and excludes, or a synchronized Xcode directory removes an exception
+- **THEN** each selected file belongs only to the resulting targets and an excluded path cannot supply an edge
+
+#### Scenario: Unreadable metadata
+- **WHEN** neither target description can be read
+- **THEN** separate package roots and source directories remain separate and the coverage note identifies the fallback
+
+### Requirement: Swift relationships retain uncertain callers
+The map SHALL connect extensions to their owners and requirements to proved implementations. It SHALL emit file references, callers, calls and forwarders for explicit re-exports and type aliases. A possible use with no unique destination SHALL remain in scope with an explanation. No framework call list SHALL classify Swift operations or changes between releases.
+
+#### Scenario: A protocol default and an override
+- **WHEN** an extension supplies a default and a conforming type supplies its own implementation
+- **THEN** the related declarations remain reachable and an existential call with no unique receiver has no invented destination
+
+#### Scenario: An uncertain dispatch
+- **WHEN** overloads, key paths, Objective-C bridging, missing files or a split prevent proof of a link
+- **THEN** the read names the limitation, retains plausible callers and refuses to claim a precise edge or a proved unused declaration
+
+### Requirement: Swift fits the existing reader envelope
+At the current inspection size limit every kind SHALL meet the existing time, memory and output budgets with two worker slots on both Swift-only and mixed scaled selections. CarlNotes builds and tests SHALL need neither Swift nor Xcode.
+
+#### Scenario: Large repeated projects
+- **WHEN** the two selections reach 345,000,000 bytes
+- **THEN** each copied target resolves within its project, each measured limit retains at least half its headroom and the report records elapsed time, peak memory and binary sizes before and after
+
+#### Scenario: Large project metadata
+- **WHEN** an OpenStep project up to 4 MB or Xcode 27 JSON project up to 2 MB assigns a file to two targets
+- **THEN** keep both memberships without increasing ordinary source limits
+- **AND** XcodeGen or Tuist inputs without a usable project yield folder membership and a note

@@ -998,5 +998,35 @@
 		"visibility": "needs other files",
 		"line": 8,
 		"proof": "The rollout restarts a deployment. src/render.js and src/services.yaml establish long work and short grace."
+	},
+	{
+		"fixture": "harbor-orders",
+		"filePath": "Sources/Harbor/MatchingOrders.swift",
+		"symbolName": "matchingOrders",
+		"findingType": "synchronousIoOnHotPath",
+		"fingerprint": "3396935d4ed42817acfa28c2eba033b6c3c3c71eaedadb50942606a358f6b186",
+		"visibility": "needs other files",
+		"line": 5,
+		"proof": "Every search change in Orders reads and decodes the entire archive on the UI thread."
+	},
+	{
+		"fixture": "harbor-orders",
+		"filePath": "Sources/Harbor/Receipts.swift",
+		"symbolName": "exportReceipts",
+		"findingType": "unboundedFanOut",
+		"fingerprint": "e54cb68ef2516911e547e17be118a85bcf2b26f0ab8ac712b3e3e745a9525c77",
+		"visibility": "visible in its own file",
+		"line": 6,
+		"proof": "Export starts a child download for every receipt without a bound."
+	},
+	{
+		"fixture": "harbor-orders",
+		"filePath": "CargoRecords/Sources/CargoRecords/Search.swift",
+		"symbolName": "arrivalPages",
+		"findingType": "sequentialPageRequests",
+		"fingerprint": "f53dbbee3377ba2f68d945176b88e161ba4778a924c9d146bb9221bca4605c91",
+		"visibility": "visible in its own file",
+		"line": 7,
+		"proof": "The request loop awaits independent numbered pages in sequence."
 	}
 ]

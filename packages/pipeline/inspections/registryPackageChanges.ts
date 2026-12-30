@@ -94,7 +94,7 @@ export async function loadRegistryPackageChanges({
 		)
 		if (dependenciesToCheck.length !== packageDependencies.length) {
 			const packageCoverageReason = unconfirmedPackageReason(packageEcosystem, versionLabel)
-			packageCoverageGaps.push({ packageName, packageCoverageReason })
+			packageCoverageGaps.push(privatePackageGap(packageEcosystem, packageCoverageReason, packageName))
 		}
 		if (!dependenciesToCheck.length) {
 			continue
@@ -208,6 +208,17 @@ async function findPackageChanges({
 	packageChangeRead: { asOf, isPrivate },
 	packageCoverageGaps,
 }: FindPackageChangesOptions): Promise<InspectionPackageChange[] | null> {
+	if (
+		packageEcosystem === "swift" &&
+		packageDependency.lockCommit &&
+		releaseEvidence.swiftCommits?.[packageDependency.installedPackageVersion] !== packageDependency.lockCommit
+	) {
+		packageCoverageGaps.push({
+			filePath: packageDependency.declarationPath,
+			packageCoverageReason: "The locked Swift revision does not match its release tag.",
+		})
+		return null
+	}
 	// skip a version that the registry does not list, which has no release to compare with
 	const installedMetadata = releaseEvidence.packageMetadataByVersion[packageDependency.installedPackageVersion]
 	if (!installedMetadata) {
@@ -272,4 +283,14 @@ function createPackageEvidenceLoader({
 		}
 		return releaseEvidence
 	}
+}
+
+function privatePackageGap(
+	ecosystem: PackageEcosystem,
+	packageCoverageReason: string,
+	packageName: string,
+): PackageCoverageGap {
+	return ecosystem === "swift" || ecosystem === "cocoapods"
+		? { packageCoverageReason }
+		: { packageName, packageCoverageReason }
 }

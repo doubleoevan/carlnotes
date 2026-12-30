@@ -17,6 +17,7 @@ import { findWorkspaceMemberPaths, REPOSITORY_MODULE_MANIFEST_PATHS } from "./re
 import type { RepositoryName, RepositoryReader } from "./repositoryReader"
 import { findSecretValues, redactSecretValues } from "./secretValues"
 import { readSnapshotStream } from "./snapshotStream"
+import { hasUnreadableSwiftSettings } from "./swiftSettings"
 
 // identify configuration files that may supply excerpts to prompts and films
 const PERFORMANCE_CONFIG_PATH =
@@ -118,8 +119,14 @@ export async function prepareInspectionSnapshot(
 	if (!archiveFiles.size && filePaths.length) {
 		throw failure ?? new Error("Inspection source unavailable")
 	}
-	// record only paths still missing after recovery.
-	const omittedFilePaths = missingFilePaths.filter((path) => !archiveFiles.has(path))
+	// Report unreadable settings with missing paths before anything enters a reusable snapshot.
+	for (const [path, text] of archiveFiles) {
+		if (hasUnreadableSwiftSettings(path, text)) {
+			archiveFiles.delete(path)
+		}
+	}
+	// Report only paths that remain missing after recovery.
+	const omittedFilePaths = filePaths.filter((path) => !archiveFiles.has(path))
 	if (omittedFilePaths.length) {
 		snapshotOptions.onMissing?.(omittedFilePaths)
 	}

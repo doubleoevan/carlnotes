@@ -262,6 +262,7 @@ async function prepareReview(options: FindInspectionFindingsOptions, finder: Ins
 	const prompts = await skillReviewPrompts(
 		inspectionKind,
 		options.snapshotFiles.keys().some((path) => /\.(svelte|vue)$/.test(path)),
+		files.keys().some((path) => path.endsWith(".swift")),
 	)
 	const scope = skillReviewScope(inspectionKind, source.identity, prompts.policy)
 	const review: InspectionSkillReview = resumed ?? {

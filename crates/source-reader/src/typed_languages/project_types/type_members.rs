@@ -13,7 +13,7 @@ pub const MEMBER_FETCHES_RELATIONS: u16 = 1 << 2;
 pub const MEMBER_BOUNDED: u16 = 1 << 3;
 /// Marks a compile-time constant.
 pub const MEMBER_CONSTANT: u16 = 1 << 4;
-/// Marks a Kotlin suspending function or a C# async one.
+/// Marks a Kotlin suspending function or an async one of C# or Swift.
 pub const MEMBER_SUSPEND: u16 = 1 << 5;
 /// Marks a C# list that holds as many items as the code writes.
 pub const MEMBER_FIXED_SIZE_LIST: u16 = 1 << 6;
@@ -29,6 +29,12 @@ pub const MEMBER_EXTENSION: u16 = 1 << 10;
 pub const MEMBER_NO_CODE: u16 = 1 << 11;
 /// Marks a C# method that returns only values that its code writes. Only a Security read marks one.
 pub const MEMBER_FIXED_RESULT: u16 = 1 << 12;
+/// Marks a Swift member of a type itself and not of its values.
+pub const MEMBER_STATIC: u16 = 1 << 13;
+/// Marks a Swift member that only its own file can use.
+pub const MEMBER_PRIVATE: u16 = 1 << 14;
+/// Marks a Swift function that only its own module can use.
+pub const MEMBER_INTERNAL: u16 = 1 << 15;
 
 /// Holds one method, field or property of a type.
 #[derive(Clone, Copy, Debug)]
@@ -43,6 +49,8 @@ pub struct TypeMember {
     pub parameter_count: u8,
     /// Counts the parameters that every call of a C# method gives a value.
     pub required_count: u8,
+    /// Marks the signature of a Swift function. The labels of the parameters belong to the function's name.
+    pub labels: FactId,
 }
 
 impl TypeMember {

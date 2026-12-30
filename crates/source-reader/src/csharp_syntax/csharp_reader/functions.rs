@@ -53,6 +53,8 @@ impl<'source, 'tree> CSharpReader<'source, 'tree, '_> {
             has_no_code: false,
             is_public: false,
             has_fixed_result: false,
+            is_static: false,
+            labels: NO_FACT,
         });
         self.fact_builder.current_function = function_id;
         self.fact_builder.current_context = NO_FACT;

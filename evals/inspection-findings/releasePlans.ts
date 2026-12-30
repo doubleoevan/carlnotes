@@ -19,6 +19,7 @@ export const RELEASE_PLAN_NAMES = [
 	"php-release",
 	"csharp-release",
 	"ruby-release",
+	"swift-release",
 	"component-release",
 ] as const
 export type ReleasePlanName = (typeof RELEASE_PLAN_NAMES)[number]
@@ -57,6 +58,11 @@ export const CSHARP_SUITES: typeof RUST_SUITES = [
 	["tech-stack-dotnet", "full"],
 	["clinic-scheduling", "incremental"],
 ]
+export const SWIFT_SUITES: typeof RUST_SUITES = [
+	["harbor-orders", "full"],
+	["tech-stack-swift", "full"],
+	["harbor-orders", "incremental"],
+]
 export const RUBY_SUITES: typeof RUST_SUITES = [
 	["bike-rental", "full"],
 	["tech-stack-ruby", "full"],
@@ -83,6 +89,9 @@ export const PRICE_REFERENCE_NAMES: Record<string, string> = {
 	"incremental/recipe-marketplace": "model-calls",
 	"full/clinic-scheduling": "freight-gateway/performance",
 	"incremental/clinic-scheduling": "model-calls",
+	"full/harbor-orders": "freight-gateway/performance",
+	"incremental/harbor-orders": "model-calls",
+	"full/tech-stack-swift": "tech-stack",
 	"full/bike-rental": "freight-gateway/performance",
 	"incremental/bike-rental": "model-calls",
 }
@@ -128,6 +137,7 @@ export function priceSuites(
 		"csharp-release": CSHARP_SUITES,
 		"component-release": COMPONENT_SUITES,
 		"ruby-release": RUBY_SUITES,
+		"swift-release": SWIFT_SUITES,
 	}[planName]
 	// Give Python the next three reads and reserve the original release bars for their original fixtures.
 	return [

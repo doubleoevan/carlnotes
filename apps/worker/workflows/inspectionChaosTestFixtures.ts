@@ -1,7 +1,7 @@
 import { type InspectionKind, inspectionKinds } from "@carlnotes/contracts/enums"
 import { INSPECTION_TASK_QUEUE, INSPECTION_WRITE_TASK_QUEUE } from "@carlnotes/contracts/inspectionWork"
 import { inspectionCallContext } from "@carlnotes/models/inspectionCallContext"
-import { isFindingDecision } from "@carlnotes/models/inspectionDecisionModel"
+import { findingDecisionModel, isFindingDecision } from "@carlnotes/models/inspectionDecisionModel"
 import {
 	inspectionFetch,
 	withInspectionCalls,
@@ -87,12 +87,17 @@ async function storeFixtureSnapshot(scope: InspectionChaosScope): Promise<void> 
 }
 
 /**
- * Returns the model that serves the current call. Outside Security only Fable may judge a finding.
+ * Price the offline receipt on the same deployment that may judge this kind of finding.
  */
 export function toFixtureModelId(): string {
 	const callContext = inspectionCallContext.getStore()
-	const needsFable = !!callContext && callContext.inspectionKind !== "security" && isFindingDecision(callContext.role)
-	return needsFable ? "claude-fable-5-2" : "claude-opus-5-5"
+	if (callContext?.inspectionKind && isFindingDecision(callContext.role)) {
+		return findingDecisionModel(callContext.inspectionKind) === "anthropicPremium"
+			? "claude-fable-5-2"
+			: "claude-opus-5-6"
+	}
+	// Use the discovery deployment for other roles.
+	return "claude-opus-5-6"
 }
 
 // exercise real pre-dispatch holds and token receipts with an offline provider.

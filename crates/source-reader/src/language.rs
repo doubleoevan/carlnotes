@@ -62,6 +62,8 @@ pub enum SyntaxLanguage {
     CSharp,
     /// Reads `.rb`, the other endings of Ruby code, such as `.rake`, and files such as `Gemfile`.
     Ruby,
+    /// Reads `.swift`.
+    Swift,
 }
 
 impl SyntaxLanguage {
@@ -79,6 +81,7 @@ impl SyntaxLanguage {
             Self::Kotlin => Some(SupportLang::Kotlin),
             Self::Php => Some(SupportLang::Php),
             Self::CSharp | Self::Ruby => None,
+            Self::Swift => Some(SupportLang::Swift),
         }
     }
 
@@ -142,6 +145,7 @@ pub fn to_file_language(path: &str) -> FileLanguage {
             Some(("php", SyntaxLanguage::Php))
         }
         "cs" => Some(("csharp", SyntaxLanguage::CSharp)),
+        "swift" => Some(("swift", SyntaxLanguage::Swift)),
         _ if is_ruby_file(path, &file_name, extension) => Some(("ruby", SyntaxLanguage::Ruby)),
         _ => None,
     };
@@ -202,7 +206,6 @@ fn to_line_language_name(file_name: &str, extension: &str) -> &'static str {
     match extension {
         // programming languages
         "scala" => "scala",
-        "swift" => "swift",
         "m" | "mm" => "objective-c",
         "c" | "h" => "c",
         "cc" | "cpp" | "cxx" | "hpp" => "cpp",
@@ -287,6 +290,7 @@ mod tests {
             ("gems.rb", SyntaxLanguage::Ruby),
             ("engines/billing/Rakefile", SyntaxLanguage::Ruby),
             ("Capfile", SyntaxLanguage::Ruby),
+            ("Sources/App/Order.swift", SyntaxLanguage::Swift),
         ] {
             assert_eq!(
                 to_file_language(path).support,

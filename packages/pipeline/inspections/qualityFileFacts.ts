@@ -44,6 +44,8 @@ const PACKAGE_FILE_NAMES = new Set([
 	"go.work.sum",
 	".bun-version",
 	".nvmrc",
+	"Package.resolved",
+	"Podfile.lock",
 	...packageLockfileNames,
 ])
 
@@ -136,7 +138,10 @@ function recordComponentLoader(
  * framework can use a class that no selected file imports.
  */
 export function isLoadedByClassName(filePath: string): boolean {
-	return [isJvmPath, isPhpPath, isCsharpPath, isRubyPath].some((isLanguagePath) => isLanguagePath(filePath))
+	return (
+		filePath.endsWith(".swift") ||
+		[isJvmPath, isPhpPath, isCsharpPath, isRubyPath].some((isLanguagePath) => isLanguagePath(filePath))
+	)
 }
 
 /**

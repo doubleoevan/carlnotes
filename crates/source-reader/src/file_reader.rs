@@ -3,11 +3,13 @@
 mod manifest_files;
 mod script_files;
 mod script_uses;
+mod source_copies;
 
 use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use self::source_copies::SourceCopies;
 use crate::component_syntax::component_script::ComponentScript;
 use crate::component_syntax::security_checks::path_is_framework_script;
 use crate::content_hash::ContentHash;
@@ -42,12 +44,16 @@ use crate::ruby_syntax::template_code::read_template_code;
 use crate::rules::RuleError;
 use crate::rust_syntax::{RustChecks, RustReadOptions, read_rust};
 use crate::static_checks::{ParsedFile, StaticChecks};
+use crate::swift_syntax::parse_swift;
+use crate::swift_syntax::swift_file_reader::SwiftFileReader;
 use crate::syntax_tree::{parse_file, to_tree};
 use crate::text_rules::text_patterns::TextPatterns;
 use crate::typed_languages::packed_facts::pack_facts;
 
 /// Holds what every file is read with.
 pub struct FileReader {
+    /// Reuse identical syntax across the workers of this read.
+    copies: SourceCopies,
     /// Holds the inspection kind's static checks.
     static_checks: StaticChecks,
     /// Check Python operations with their resolved bindings.
@@ -62,6 +68,8 @@ pub struct FileReader {
     import_resolver: ImportResolver,
     /// Reads the C# files and the pages that name their types.
     csharp_file_reader: CSharpFileReader,
+    /// Reads the Swift files.
+    swift_file_reader: SwiftFileReader,
     /// Holds each name of the Java and Kotlin files once.
     jvm_names: SharedNames,
     /// Holds the rule files that the link of the Java and Kotlin files reads.
@@ -95,6 +103,7 @@ impl FileReader {
         // load the rules
         let text_patterns = TextPatterns::load()?;
         Ok(Self {
+            copies: SourceCopies::default(),
             static_checks: StaticChecks::load(inspection_kind, &text_patterns)?,
             python_checks: PythonChecks::load(inspection_kind)?,
             rust_checks: RustChecks::load(inspection_kind)?,
@@ -102,6 +111,7 @@ impl FileReader {
             line_symbols: LineSymbols::load(&text_patterns)?,
             import_resolver,
             csharp_file_reader: CSharpFileReader::load(inspection_kind, &text_patterns)?,
+            swift_file_reader: SwiftFileReader::load()?,
             jvm_names: SharedNames::default(),
             jvm_rule_files: JvmRuleFiles::load(inspection_kind)?,
             php_file_reader: PhpFileReader::load(inspection_kind)?,
@@ -114,7 +124,7 @@ impl FileReader {
         })
     }
 
-    /// Keeps what a file of another part of a split read declares. Only the link of the C# files asks for it.
+    /// Keeps what a file of another part of a split read declares. Keep the shared target index across batches.
     fn read_declarations(&self, path: String, source_text: &str) -> FileReading {
         let is_csharp = to_file_language(&path).support == LanguageSupport::Syntax(SyntaxLanguage::CSharp);
         let mut file_reading = FileReading {
@@ -150,6 +160,8 @@ impl FileReader {
             dotnet_projects: self.import_resolver.dotnet_projects,
             ruby_file_reader: self.ruby_file_reader,
             ruby_projects: self.import_resolver.ruby_projects,
+            swift_file_reader: self.swift_file_reader,
+            swift_modules: self.import_resolver.swift_modules,
             jvm_names: self.jvm_names,
             jvm_rule_files: self.jvm_rule_files,
             jvm_workspace_builds: self.import_resolver.jvm_workspace_builds,
@@ -159,11 +171,14 @@ impl FileReader {
 
     /// Reads one file or says why the file cannot be read.
     pub fn read(&self, path: String, source_text: &str) -> Result<FileReading, UnreadReason> {
-        if self.declaration_paths.contains(&path) {
+        // Collect Swift declarations with the same prepared syntax tree as a full read.
+        let declarations_only = self.declaration_paths.contains(&path);
+        if declarations_only && !path.ends_with(".swift") {
             return Ok(self.read_declarations(path, source_text));
         }
         let FileLanguage { name, support } = to_file_language(&path);
         let mut file_reading = FileReading {
+            has_declared_names_only: declarations_only,
             source_file: SourceFile {
                 hash: ContentHash::new(source_text),
                 bytes: source_text.len(),
@@ -186,6 +201,19 @@ impl FileReader {
             _ => None,
         };
         let is_generator_template = name == "ruby" && is_generator_template(path, source_text);
+        // Resolve shared syntax separately for each path after the file pass.
+        let binding = SourceCopies::binding(support, path, is_generator_template, declarations_only);
+        if let Some(key) = binding
+            && self.copies.apply(key, &mut file_reading)
+        {
+            self.static_checks.add_release(
+                &mut file_reading.candidates,
+                &file_reading.source_file.path,
+                source_text,
+            );
+            return Ok(file_reading);
+        }
+        // Parse prepared text before resolving names for this path.
         let parsed_root = match support {
             _ if is_generator_template => None,
             LanguageSupport::Syntax(SyntaxLanguage::CSharp) => {
@@ -194,6 +222,10 @@ impl FileReader {
             LanguageSupport::Syntax(SyntaxLanguage::Ruby) => {
                 let parsed_text = to_parsed_text(source_text);
                 Some((SyntaxLanguage::Ruby, parse_file(&parsed_text, SyntaxLanguage::Ruby)?))
+            }
+            // Preserve byte positions while preparing Swift control flow.
+            LanguageSupport::Syntax(SyntaxLanguage::Swift) => {
+                Some((SyntaxLanguage::Swift, Rc::new(parse_swift(source_text)?)))
             }
             LanguageSupport::Syntax(language) => Some((language, parse_file(source_text, language)?)),
             LanguageSupport::Component(_) => component_script
@@ -238,7 +270,7 @@ impl FileReader {
                 };
                 read_rust(root_node, source_text, &mut file_reading, &read_options);
             }
-            // read a Java, Kotlin or C# file, whose names are linked after the last file
+            // read a Java, Kotlin, C# or Swift file, whose names are linked after the last file
             Some(parsed_file) if parsed_file.language.is_jvm() => {
                 self.read_jvm(source_text, parsed_file, &mut file_reading);
             }
@@ -252,6 +284,17 @@ impl FileReader {
                 let root_node = to_tree(parsed_file.syntax_root).root_node();
                 self.ruby_file_reader
                     .read_file(root_node, source_text, &mut file_reading)?;
+            }
+
+            // the reader keeps the facts of a Swift file for the links
+            Some(parsed_file) if parsed_file.language == SyntaxLanguage::Swift => {
+                let root_node = to_tree(parsed_file.syntax_root).root_node();
+                self.swift_file_reader.read_file(
+                    root_node,
+                    source_text,
+                    &mut file_reading,
+                    self.should_read_build_files && !declarations_only,
+                );
             }
             // read a PHP file
             Some(parsed_file) if parsed_file.language == SyntaxLanguage::Php => {
@@ -286,12 +329,12 @@ impl FileReader {
                 .unpacked_rows
                 .retain(|site| seen.insert((site.package_name.clone(), site.api.clone())));
         }
-        // Trace literal job submissions in parsed code only. The trace reads no Java, Kotlin, PHP, C# or Ruby call.
+        // Trace literal job submissions in parsed code only. The trace reads no Java, Kotlin, PHP, C#, Ruby or Swift call.
         let has_traced_jobs = |parsed: &ParsedFile<'_>| {
             !parsed.language.is_jvm()
                 && !matches!(
                     parsed.language,
-                    SyntaxLanguage::Php | SyntaxLanguage::CSharp | SyntaxLanguage::Ruby
+                    SyntaxLanguage::Php | SyntaxLanguage::CSharp | SyntaxLanguage::Ruby | SyntaxLanguage::Swift
                 )
         };
 
@@ -335,6 +378,10 @@ impl FileReader {
         // Use the existing deduplication rules for other languages.
         if is_python_or_rust {
             remove_repeated_candidates(&mut file_reading.candidates);
+        }
+        // Save path-independent facts only after a successful, complete walk.
+        if let Some(key) = binding {
+            self.copies.remember(key, &file_reading);
         }
         Ok(file_reading)
     }

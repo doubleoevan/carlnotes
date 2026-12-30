@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use crate::typed_languages::facts::{FactId, FileFacts, NO_FACT};
+use crate::typed_languages::facts::{FactId, FileFacts, NO_FACT, to_fact_id};
 
 /// Limits the files that one name with several candidates references.
 pub const MAXIMUM_CANDIDATE_FILES: usize = 8;
@@ -170,6 +170,75 @@ impl DeclaredNames {
                 );
             }
         }
+    }
+
+    /// Adds what a Swift file declares at its top level to each module of the file. Returns whether the file declares a
+    /// function or a variable there, which a type of their own holds.
+    pub fn add_swift_file(
+        &mut self,
+        file_id: FileId,
+        first_type_id: u32,
+        file_facts: &FileFacts,
+        own_modules: &[FactId],
+    ) -> bool {
+        // list the types that other files can name. an extension declares no name of its own
+        let mut added_names: Vec<(FactId, DeclaredName)> = Vec::new();
+        let mut add_name = |own_name: FactId, declared_kind: DeclaredKind, type_id: u32| {
+            let declared_name = DeclaredName {
+                file_id,
+                kind: declared_kind,
+                type_id,
+            };
+            added_names.push((own_name, declared_name));
+        };
+        for (type_id, type_fact) in (first_type_id..).zip(&file_facts.types) {
+            if type_fact.container == NO_FACT && !type_fact.is_private && !type_fact.is_partial {
+                add_name(type_fact.name, DeclaredKind::Type, type_id);
+            }
+        }
+
+        // the type after the file's own types holds the functions and the variables
+        let top_level_type = first_type_id.saturating_add(to_fact_id(file_facts.types.len()));
+        let type_aliases = file_facts.type_aliases.iter();
+        for type_alias in type_aliases.filter(|type_alias| !type_alias.is_private) {
+            add_name(type_alias.name, DeclaredKind::TypeAlias, top_level_type);
+        }
+
+        // only a function outside every type is a name of the module
+        let file_functions = file_facts.functions.iter();
+        for function_fact in file_functions.filter(|function_fact| function_fact.owner == NO_FACT) {
+            if !function_fact.is_private && !function_fact.is_local {
+                add_name(function_fact.name, DeclaredKind::Function, top_level_type);
+            }
+        }
+
+        // and so is only such a variable
+        let file_fields = file_facts.fields.iter();
+        for field_fact in file_fields.filter(|field_fact| field_fact.owner == NO_FACT) {
+            if !field_fact.is_private {
+                add_name(field_fact.name, DeclaredKind::Property, top_level_type);
+            }
+        }
+
+        // add each name once to each module. functions with one name are one entry
+        for own_module in own_modules {
+            let module_names = self.packages.entry(*own_module).or_default();
+            for (own_name, declared_name) in &added_names {
+                let declared_names = module_names.entry(*own_name).or_default();
+
+                // a name that stands for several functions of the file counts once
+                if *own_name != NO_FACT && declared_names.last() != Some(declared_name) {
+                    declared_names.push(*declared_name);
+                }
+            }
+        }
+
+        // say whether the file has a top level of its own
+        file_facts
+            .functions
+            .iter()
+            .any(|function_fact| function_fact.owner == NO_FACT)
+            || file_facts.fields.iter().any(|field_fact| field_fact.owner == NO_FACT)
     }
 
     /// Lists the declarations of a name at the top level of a package.

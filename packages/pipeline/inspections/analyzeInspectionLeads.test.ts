@@ -427,7 +427,7 @@ test("resume an open lead with read tools and require a visible citation before 
 		}
 		// Require fresh evidence even after three identical rejected submissions.
 		if (turns === 5) {
-			expect(request).toMatchObject({ tool_choice: { type: "any" } })
+			expect(request).toMatchObject({ tool_choice: { type: "auto" } })
 			return toToolTurn("readFile", { path, repeat: true })
 		}
 		// Refuse a forged line before accepting the visible one.

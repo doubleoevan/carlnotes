@@ -44,6 +44,7 @@ async function readQualityCheckResult(
 	// build the request and collect what the build let go of. a large tree leaves hundreds of megabytes
 	const collectMemory = createMemoryCollection()
 	const staticChecksInput = toQualityStaticChecksInput(files, sourceRead)
+	compactSymbols(staticChecksInput.request)
 	collectMemory()
 
 	// the checks in their child process
@@ -86,4 +87,22 @@ export async function expandQualityReadPaths(
 		included.add(path)
 	}
 	return [...included].sort()
+}
+
+// Send one copy of each distinct list of declarations, preserving file order and all path-dependent edges.
+function compactSymbols(request: QualityStaticChecksRequest) {
+	const firstBySymbols = new Map<string, number>()
+	const duplicates: [number, number][] = []
+	for (const [index, file] of request.sourceRead.map.files.entries()) {
+		if (!file.symbols.length) {
+			continue
+		}
+		const original = firstBySymbols.getOrInsert(JSON.stringify(file.symbols), index)
+		// Replace only the checked file's own reference. Its immutable source map stays intact.
+		if (original !== index) {
+			file.symbols = []
+			duplicates.push([index, original])
+		}
+	}
+	request.symbolCopies = duplicates
 }

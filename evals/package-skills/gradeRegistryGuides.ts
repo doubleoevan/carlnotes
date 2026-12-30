@@ -2,6 +2,20 @@ import type { SkillEntry } from "@carlnotes/contracts/packageSkills"
 
 // Keep guide labels out of the writer and count repeated proofs for one change once.
 const registryGuideChecks: Record<string, RegExp[]> = {
+	// Track the public v1 names and APIs replaced in the official Hummingbird migration guide.
+	"swift:github.com/hummingbird-project/hummingbird": [
+		/\bHBApplication\b/,
+		/\bHBRequest\b/,
+		/\bHBResponse\b/,
+		/\bHBRouter\b/,
+		/\.eventLoop\b/,
+		/\.(?:extensions|application)\b/,
+		/\.(?:router|addRoutes)\b/,
+		/\.(?:body|collateBody)\b/,
+		/\.decode\(/,
+	],
+	"swift:github.com/jpsim/yams": [/YamlError\.duplicatedKeysInMapping/],
+	"swift:github.com/apple/swift-crypto": [/^minimum:6\.2(?:\.0)?$/],
 	"pypi:marshmallow": [
 		/pkg\.Schema\(context=/,
 		/SchemaOpts\(.*ordered=/,

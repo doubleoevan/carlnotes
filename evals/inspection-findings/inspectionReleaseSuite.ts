@@ -5,7 +5,8 @@ import { evaluateFixture, fixtureLabelsDigest } from "./evaluateInspectionFixtur
 import { fixtureReadPlan } from "./inspectionEvalPolicy"
 import { loadNamedFixture } from "./inspectionFixtures"
 import type { ReleaseSuite, ReleaseSuiteResult } from "./releasePlans"
-import { readStackFixture, runTechStackEval, TECH_STACK_FIXTURES, type TechStackFixtureName } from "./techStackEval"
+import { runTechStackEval } from "./techStackEval"
+import { readStackFixture, TECH_STACK_FIXTURES, type TechStackFixtureName } from "./techStackFixtures"
 
 // Reject stale or misplaced reports before treating a checkpoint as complete.
 function checkRevision(

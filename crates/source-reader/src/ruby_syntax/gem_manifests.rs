@@ -4,6 +4,7 @@
 // the values that the code writes out, and the blocks and conditions around a gem
 mod literal_values;
 mod open_blocks;
+pub(crate) mod podfile;
 
 #[cfg(test)]
 mod tests;

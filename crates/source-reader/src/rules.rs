@@ -7,7 +7,7 @@ use thiserror::Error;
 use crate::read_request::InspectionKind;
 
 /// Names the version of the embedded static check rules. `packages/contracts/sourceReader.ts` pins the same version.
-pub const RULES_VERSION: u32 = 8;
+pub const RULES_VERSION: u32 = 9;
 
 /// Holds one embedded rule file.
 #[derive(Clone, Copy, Debug)]
@@ -51,6 +51,8 @@ const RULE_FILES: &[RuleFile] = embed_rules![
     "performance/text/unboundedRead.yml",
     "csharp/repositoryMap.yml",
     "csharp/valueTypes.yml",
+    "swift/valueTypes.yml",
+    "swift/platformMembers.yml",
     "performance/csharp/operations.yml",
     "security/csharp/operations.yml",
     "jvm/repositoryMap.yml",
@@ -164,7 +166,7 @@ mod tests {
     use super::*;
 
     /// Pins the rule files of the current rules version.
-    const RULES_DIGEST: &str = "cc86c0bb67a613d559ff1f8f75f8a5eca376f2e2c04e3f5f4de2a16c7982b1d0";
+    const RULES_DIGEST: &str = "d1672cb56dec566be1888b3e280d12d7f7c9cd237a50d221ef9964f1fac6c0fb";
 
     /// Lists the files on disk below a folder of `rules/`.
     fn list_files_on_disk(folder: &Path) -> Vec<String> {

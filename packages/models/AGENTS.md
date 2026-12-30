@@ -242,6 +242,10 @@ Register templates and fragments in `evals/promptCoverage.ts`. The offline check
 applies the verdict rules for one kind. `inspection-incomplete-verdict.md` requests a correction.
 `inspection-lead-session.md` guides the existing read tools when the lead remains open. Security always uses Opus.
 
+The Swift performance finder includes `prompts/inspection-swift-findings.md` when it reads Swift. Keep the shared
+file prompt independent of the language. `skillEntryWriter.ts` includes the Swift section of
+`prompts/extract-skill-entries.md` only for Swift guides. Compare the bytes for all other languages.
+
 ## Skill Topics
 
 `skillEntryWriter.ts` pins the Inspection Opus 5.6 route, prices the full request and measures the provider receipt. `prompts/extract-skill-entries.md` uses the supplied language, skips bug fixes and lists the consumer migrations before drafting one entry per line. Use the bundled writer while the published prompt differs, so a rolling release cannot charge for the wrong rules. Target unproved sections on later reads. A repair receives a single rejected draft and its validation error or per-release observations. spendReservations.ts bounds the live step independently of Journal updates.

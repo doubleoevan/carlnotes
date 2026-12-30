@@ -7,6 +7,7 @@ import { isCsharpPath, isPhpPath } from "./inspectionFileRules"
 import { createLiteralRangeReader } from "./literalRanges"
 import { isRubyPath, isRubyTemplate } from "./rubyFilePaths"
 import { findRubySettings } from "./rubySettings"
+import { isSwiftSettingFile, swiftSettings } from "./swiftSettings"
 import { isTranslationPath } from "./translationPaths"
 
 export type NamedSetting = {
@@ -170,6 +171,7 @@ export function findNamedSettings(searchedText: string, filePath = ""): NamedSet
 	// the forms in which another text can take a credential's place, such as a field's name or a translation
 	const possibleCredentials: NamedSetting[] = [
 		...findCredentialSettings(searchedText, filePath),
+		...(filePath.endsWith(".swift") || isSwiftSettingFile(filePath) ? swiftSettings(searchedText, filePath) : []),
 		...toNamedSettings(searchedText.matchAll(PLACEHOLDER_DEFAULT_PATTERN)),
 		...Array.from(searchedText.matchAll(SHORT_NAME_PATTERN), ([, , settingValue = ""]) => ({
 			settingName: "password",

@@ -43,7 +43,7 @@ impl FileTyping<'_, '_> {
 
     /// Lists the types whose members an operation can name. The receiver's type comes first. Code inside a type can
     /// also name a member of the types around that type.
-    fn list_owner_types(&self, member_lookup: MemberLookup) -> Vec<u32> {
+    pub(crate) fn list_owner_types(&self, member_lookup: MemberLookup) -> Vec<u32> {
         // start at the receiver's type. only a declared type of the read has members to name
         let project_types = &self.file_scope.link_index.project_types;
         let mut owner_types = Vec::new();

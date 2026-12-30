@@ -18,6 +18,7 @@ export const RUST_SUITE_KEYS = ["full/parcel-tracker", "full/tech-stack-rust", "
 export const JVM_SUITE_KEYS = ["full/order-fulfillment", "full/tech-stack-jvm", "incremental/order-fulfillment"]
 export const PHP_SUITE_KEYS = ["full/recipe-marketplace", "full/tech-stack-php", "incremental/recipe-marketplace"]
 export const CSHARP_SUITE_KEYS = ["full/clinic-scheduling", "full/tech-stack-dotnet", "incremental/clinic-scheduling"]
+export const SWIFT_SUITE_KEYS = ["full/harbor-orders", "full/tech-stack-swift", "incremental/harbor-orders"]
 export const RUBY_SUITE_KEYS = ["full/bike-rental", "full/tech-stack-ruby", "incremental/bike-rental"]
 
 // the files of one release run, all in a temporary folder

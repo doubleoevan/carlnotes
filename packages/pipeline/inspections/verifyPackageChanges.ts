@@ -9,12 +9,21 @@ import { toDotnetUpgradeSteps } from "./dotnetUpgradeSteps"
 import { toCodeLabel, toFolderLabel } from "./fixPromptLabels"
 import { toGoModulePath } from "./goModules"
 import { type InspectionDecision, verificationRejection } from "./inspectionDecisions"
+import type { InspectionRepositoryMapFile } from "./inspectionRepositoryMap"
 import { toMavenUpgradeSteps } from "./mavenUpgradeSteps"
 import { type PackageDependency, toPackageVersionKey } from "./packageDependencies"
 import { satisfiesCargoRequirement } from "./packageVersions"
 import { type VerifiedInspectionFinding, verifyInspectionFinding } from "./verifyInspectionFinding"
 
+// Verify Swift calls inside the named function even when the use is on a different line.
+function swiftCallMap(
+	ecosystem: PackageEcosystem | undefined,
+	mapped?: ReadonlyMap<string, InspectionRepositoryMapFile>,
+) {
+	return ecosystem === "swift" || ecosystem === "cocoapods" ? mapped : undefined
+}
 type VerifyPackageChangesOptions = {
+	mapFilesByPath?: ReadonlyMap<string, InspectionRepositoryMapFile>
 	onRefusal?: (decision: InspectionDecision) => void
 	orderedPackageChanges: InspectionPackageChange[]
 	dependencies: PackageDependency[]
@@ -27,6 +36,7 @@ type VerifyPackageChangesOptions = {
  * Links each action to its workspace checks and a stable Inspection Finding fingerprint.
  */
 export function verifyPackageChanges({
+	mapFilesByPath,
 	onRefusal,
 	orderedPackageChanges,
 	dependencies,
@@ -63,7 +73,12 @@ export function verifyPackageChanges({
 			? toPackageDeclarationReport({ row, dependency, snapshotFiles, packageManifests })
 			: toPackageChangeReport(row, dependency)
 		// verify the resulting finding
-		const verifyInspectionFindingResult = verifyInspectionFinding({ inspectionKind: "upgrades", report, snapshotFiles })
+		const verifyInspectionFindingResult = verifyInspectionFinding({
+			inspectionKind: "upgrades",
+			report,
+			snapshotFiles,
+			mapFilesByPath: swiftCallMap(row.ecosystem, mapFilesByPath),
+		})
 		if (verifyInspectionFindingResult.status !== "verified") {
 			onRefusal?.(packageRefusal(row, dependency, report, verifyInspectionFindingResult.reason))
 			continue
@@ -258,11 +273,21 @@ const RUNTIME_LABELS: Partial<Record<NonNullable<InspectionPackageChange["ecosys
 }
 
 // the ecosystems with a file of steps of their own
-const UPGRADE_STEPS: Partial<Record<PackageEcosystem, typeof toMavenUpgradeSteps>> = {
+const UPGRADE_STEPS: Partial<
+	Record<PackageEcosystem, (...args: Parameters<typeof toMavenUpgradeSteps>) => string | undefined>
+> = {
 	composer: toComposerUpgradeSteps,
 	maven: toMavenUpgradeSteps,
 	nuget: toDotnetUpgradeSteps,
 	rubygems: toBundlerUpgradeSteps,
+	swift: (row, dependency) =>
+		!row.targetPackageVersion
+			? undefined
+			: `Update the requirement in ${dependency.declarationPath} to ${row.targetPackageVersion}. Resolve dependencies, check Package.resolved and test the affected targets.`,
+	cocoapods: (row, dependency) =>
+		!row.targetPackageVersion
+			? undefined
+			: `Update ${row.packageName} in ${dependency.declarationPath} to ${row.targetPackageVersion}. Check Podfile.lock and test the affected targets.`,
 }
 
 // the steps of an ecosystem, or undefined if it has no file of its own

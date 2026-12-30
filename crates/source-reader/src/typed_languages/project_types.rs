@@ -17,8 +17,9 @@ use crate::typed_languages::value_types::ValueType;
 pub use crate::typed_languages::project_types::type_lineage::MAXIMUM_SUPERTYPES;
 pub use crate::typed_languages::project_types::type_members::{
     FoundMember, MEMBER_BOUNDED, MEMBER_CONSTANT, MEMBER_EXTENSION, MEMBER_FETCHES_RELATIONS, MEMBER_FIXED_RESULT,
-    MEMBER_FIXED_SIZE_LIST, MEMBER_LAZY_RELATION, MEMBER_METHOD, MEMBER_NO_CODE, MEMBER_SUSPEND,
-    MEMBER_UNLIMITED_SELECT, MEMBER_VARIABLE_ARGUMENTS, MEMBER_VIRTUAL, TypeMember, WantedMember,
+    MEMBER_FIXED_SIZE_LIST, MEMBER_INTERNAL, MEMBER_LAZY_RELATION, MEMBER_METHOD, MEMBER_NO_CODE, MEMBER_PRIVATE,
+    MEMBER_STATIC, MEMBER_SUSPEND, MEMBER_UNLIMITED_SELECT, MEMBER_VARIABLE_ARGUMENTS, MEMBER_VIRTUAL, TypeMember,
+    WantedMember,
 };
 pub use crate::typed_languages::project_types::type_parts::MAXIMUM_TYPE_PARTS;
 
@@ -149,7 +150,49 @@ impl ProjectTypes {
         }
     }
 
-    /// Adds the type that holds a Kotlin file's top-level functions and properties. Returns the type's index.
+    /// Joins a Swift extension with the type that it extends. The type's own declaration stays the first part.
+    pub fn join_extension(&mut self, extended_type: u32, extension_type: u32) {
+        self.type_parts.add_later_part(extended_type, extension_type);
+        for part_id in [extended_type, extension_type] {
+            if let Some(part_type) = self.types.get_mut(part_id as usize) {
+                part_type.flags |= TYPE_PART;
+            }
+        }
+    }
+
+    /// Adds a Swift extension to one more type that it extends. Another target of the extension's file declares that type
+    /// in a file of its own.
+    pub fn share_extension(&mut self, extended_type: u32, extension_type: u32) {
+        self.type_parts.add_shared_part(extended_type, extension_type);
+        if let Some(part_type) = self.types.get_mut(extended_type as usize) {
+            part_type.flags |= TYPE_PART;
+        }
+    }
+
+    /// Gives a member the type that a later pass has found for it.
+    pub fn set_member_type(&mut self, type_id: u32, member_name: FactId, value_type: ValueType) {
+        let Some(project_type) = self.get(type_id).copied() else {
+            return;
+        };
+
+        // find the members of the type in the list of all members
+        let first_index = project_type.first_member as usize;
+        let member_range = first_index..first_index + project_type.member_count as usize;
+        let type_members = self.members.get_mut(member_range).unwrap_or_default();
+        // Seek directly to this name in the sorted declarations.
+        let first = type_members.partition_point(|member| member.name < member_name);
+        let named_members = type_members[first..]
+            .iter_mut()
+            .take_while(|member| member.name == member_name);
+
+        // only a property has a type of its own
+        for type_member in named_members.filter(|type_member| !type_member.is_method()) {
+            type_member.value_type = value_type;
+        }
+    }
+
+    /// Adds the type that holds a Kotlin or a Swift file's top-level functions and properties. Returns the type's
+    /// index.
     pub fn add_facade(&mut self, file_id: FileId) -> u32 {
         let facade_type = to_type_id(self.types.len());
         self.push_type(file_id, NO_FACT, NO_FACT, TYPE_FACADE);

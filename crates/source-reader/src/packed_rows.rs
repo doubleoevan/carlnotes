@@ -70,7 +70,7 @@ impl RowReader<'_> {
 }
 
 /// Lists the rows of one file. The packed rows stand before the open ones.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct RowList<Row> {
     /// Holds the number of packed rows and then the rows.
     packed_rows: Box<[u8]>,

@@ -1,4 +1,4 @@
-//! Links each Java, Kotlin and C# file of a read to the other selected files once every file is read.
+//! Links each Java, Kotlin, C# and Swift file of a read to the other selected files once every file is read.
 //!
 //! The link also lists the candidates of the Performance and Security checks, the lines that register a route and the
 //! uses of packages outside the selection. All of them need the types of other files.
@@ -19,6 +19,7 @@ use crate::csharp_syntax::rule_files::CSharpRuleFiles;
 use crate::csharp_syntax::security_checks::list_csharp_security_candidates;
 use crate::file_reading::{FileReading, LinkFacts, LinkGroup};
 use crate::import_resolver::dotnet_projects::DotnetProjects;
+use crate::import_resolver::swift_modules::SwiftModules;
 use crate::import_resolver::workspace_builds::WorkspaceBuilds;
 use crate::jvm_syntax::rule_files::JvmRuleFiles;
 use crate::jvm_syntax::selected_files::SelectedFiles;
@@ -29,7 +30,12 @@ use crate::packed_readings::{PackedReading, PackedReadings};
 use crate::read_result::{PackageEcosystem, SourceCall};
 use crate::repository_map::linked_results::{add_candidates, add_edges, add_package_uses, list_linked_readings};
 use crate::shared_text::{SharedText, TextPool};
-use crate::typed_languages::declarations::{add_aliased_types, add_declarations};
+use crate::swift_syntax::settled_names::{
+    add_nested_aliases, settle_aliased_extensions, settle_extensions, settle_properties,
+};
+use crate::swift_syntax::value_lists::SwiftValueRule;
+use crate::typed_languages::declarations::{add_aliased_types, add_declarations, list_aliased_types};
+use crate::typed_languages::declared_names::FileId;
 use crate::typed_languages::file_links::{FileLinks, link_file};
 use crate::typed_languages::file_scope::FileScope;
 use crate::typed_languages::link_index::LinkIndex;
@@ -81,6 +87,13 @@ pub enum LinkedPlatform<'read> {
         /// Holds the usings and the packages that the project files name.
         dotnet_projects: &'read DotnetProjects,
     },
+    /// Links the Swift files.
+    Swift {
+        /// Says what the members of types outside the repository return.
+        value_rule: &'read SwiftValueRule,
+        /// Finds the modules of a file and of an import.
+        swift_modules: &'read SwiftModules,
+    },
 }
 
 impl<'read> LinkedPlatform<'read> {
@@ -89,6 +102,7 @@ impl<'read> LinkedPlatform<'read> {
         match self {
             Self::Jvm { .. } => LinkGroup::Jvm,
             Self::Dotnet { .. } => LinkGroup::CSharp,
+            Self::Swift { .. } => LinkGroup::Swift,
         }
     }
 
@@ -139,6 +153,18 @@ impl<'read> LinkedPlatform<'read> {
                 link_index.package_members = package_members;
                 link_index
             }
+            Self::Swift {
+                value_rule,
+                swift_modules,
+            } => {
+                let linked_rules = LinkedRules::of_swift(value_rule, &mut name_table);
+                let no_selected_files = SelectedFiles::new(iter::empty());
+                let mut link_index = LinkIndex::new(name_table, linked_rules, no_selected_files, workspace_builds);
+
+                // the modules say which files can use a name
+                link_index.swift_names.swift_modules = Some(swift_modules);
+                link_index
+            }
         }
     }
 }
@@ -177,20 +203,57 @@ pub fn add_typed_references(link_input: TypedLinkInput<'_>, packed_readings: &mu
         link_index.add_file(file_path, *reading_index, &read_declarations(*reading_index));
     }
 
-    // settle what each alias names before a declaration uses an alias
-    for (file_id, (reading_index, _)) in (0..).zip(&linked_readings) {
-        if link_index
-            .linked_file(file_id)
-            .is_some_and(|linked_file| linked_file.has_type_aliases)
-        {
-            add_aliased_types(&mut link_index, file_id, &read_declarations(*reading_index));
+    // join each Swift extension with its type. an alias can stand inside a type, so its place comes first
+    let is_swift = matches!(linked_platform, LinkedPlatform::Swift { .. });
+    let alias_files: Vec<(FileId, usize)> = (0..)
+        .zip(&linked_readings)
+        .map(|(file_id, (reading_index, _))| (file_id, *reading_index))
+        // leave out the files that declare no alias
+        .filter(|(file_id, _)| {
+            let linked_file = link_index.linked_file(*file_id);
+            linked_file.is_some_and(|linked_file| linked_file.has_type_aliases)
+        })
+        .collect();
+    if is_swift {
+        settle_extensions(&mut link_index);
+
+        // an alias inside a type needs the types of every file
+        for (file_id, reading_index) in &alias_files {
+            let file_facts = read_declarations(*reading_index);
+            add_nested_aliases(&mut link_index, *file_id, &file_facts);
         }
+    }
+
+    // settle what each alias names before a declaration uses an alias
+    for (file_id, reading_index) in &alias_files {
+        let file_facts = read_declarations(*reading_index);
+        add_aliased_types(&mut link_index, *file_id, &file_facts);
+    }
+
+    // a Swift alias can stand for one of another module, and an extension can continue the type behind an alias
+    if is_swift {
+        let mut aliased_types = Vec::new();
+        for (file_id, reading_index) in &alias_files {
+            let file_facts = read_declarations(*reading_index);
+            aliased_types.extend(list_aliased_types(&mut FileScope::new(
+                &link_index,
+                *file_id,
+                &file_facts,
+            )));
+        }
+        link_index.aliased_types.extend(aliased_types.iter().copied());
+        settle_aliased_extensions(&mut link_index, &aliased_types);
     }
 
     // add the declarations of each file once every alias is settled
     link_index.project_types.reserve_members();
     for (file_id, (reading_index, _)) in (0..).zip(&linked_readings) {
         add_declarations(&mut link_index, file_id, &read_declarations(*reading_index));
+    }
+
+    // a Swift property can have the type of a member that another file declares
+    if is_swift {
+        settle_properties(&mut link_index);
     }
 
     // find the entities whose relations load late, once every declaration is known
@@ -341,6 +404,7 @@ fn link_reading(
     let (language_name, package_ecosystem) = match file_language {
         SyntaxLanguage::CSharp => (CSHARP_NAME, PackageEcosystem::NuGet),
         SyntaxLanguage::Kotlin => ("Kotlin", PackageEcosystem::Maven),
+        SyntaxLanguage::Swift => ("Swift", PackageEcosystem::Swift),
         _ => ("Java", PackageEcosystem::Maven),
     };
 

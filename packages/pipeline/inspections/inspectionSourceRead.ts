@@ -13,6 +13,7 @@ export type InspectionSourceRead = Pick<
 	"localHints" | "candidates" | "packageCallSites" | "incompletePackages" | "packageManifests" | "peakResidentBytes"
 > & {
 	map: InspectionRepositoryMap
+	swiftImports?: Map<string, string[]>
 	scriptUses?: Map<string, ScriptUses>
 	// the selected files with no entry in the map, or every selected file of a degraded read
 	unreadPaths: string[]
@@ -29,21 +30,29 @@ export function joinSourceReads(
 ): InspectionSourceRead {
 	// Strip review evidence before deriving discovery inputs or storing the repository map.
 	const scriptUses = new Map<string, ScriptUses>()
+	const swiftImports = new Map<string, string[]>()
 	const files = readerResults
 		.flatMap((result) => result.files)
 		.map((file) => {
-			if (!file.scriptUses) {
+			if (!file.scriptUses && !file.swiftImports) {
 				return file
 			}
 			// Keep the live syntax facts only for this selection.
-			const { scriptUses: uses, ...mapped } = file
-			scriptUses.set(file.path, uses)
+			const { scriptUses: uses, swiftImports: modules, ...mapped } = file
+			if (modules) {
+				swiftImports.set(file.path, modules)
+			}
+			// Keep script facts independent of Swift imports.
+			if (uses) {
+				scriptUses.set(file.path, uses)
+			}
 			return mapped
 		})
 	// Drop edges to unread files while joining batches.
 	return {
 		localHints: readerResults.flatMap((result) => result.localHints ?? []),
 		map: toInspectionMap(files),
+		...(swiftImports.size ? { swiftImports } : {}),
 		...(scriptUses.size ? { scriptUses } : {}),
 		candidates: readerResults.flatMap((readerResult) => readerResult.candidates).sort(orderByPath("path")),
 		packageCallSites: readerResults

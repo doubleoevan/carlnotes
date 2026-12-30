@@ -48,6 +48,8 @@ export function readStaticChecksInChildProcess<Result, Request>({
 		scriptPath: Bun.fileURLToPath(childScriptUrl),
 		request: staticChecksMessage,
 		requestParts: listParts,
+		// Collect the transient comparison and clone data sooner on large Quality reads.
+		preferSmallHeap: readerName === "Quality" && staticChecksMessage.fileCount > 10000,
 		stdin: toSnapshotStream(files),
 		env: toChildProcessEnvironment(tmpdir(), []),
 		timeLimitMs: READER_TIME_LIMIT_MS,
@@ -82,6 +84,11 @@ export function serveStaticChecksInChildProcess<Result, Request>(
 
 		// the request is whole. read the files and send the result back
 		const { request, fileCount } = staticChecksMessage
+		// Release the message envelope and decoded IPC buffers before the source stream.
+		staticChecksMessage = undefined
+		if (fileCount > 10000) {
+			Bun.gc(true)
+		}
 		await startMemoryWatchdog(READER_MEMORY_LIMIT_BYTES)
 		process.send?.(await runStaticChecks(request, readEveryFile(fileCount)))
 	})

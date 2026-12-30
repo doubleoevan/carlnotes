@@ -32,6 +32,10 @@ function validateLanguageExpression(registry: string, expression: string) {
 
 // Require a qualified API from each language that lacks the package alias.
 function checkLanguageBinding(registry: string, code: string) {
+	if (registry === "swift" && !/^(?:try\??\s+)?[A-Z][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*/.test(code.trim())) {
+		throw Error("Use a module-qualified Swift API")
+	}
+	// Require a qualified PHP package name.
 	if (registry === "composer" && !/\\[A-Za-z_]\w*\\[A-Za-z_]/.test(code)) {
 		throw Error("Use a package namespace")
 	}
@@ -135,6 +139,7 @@ function checkRemovedMember(entry: SkillEntry) {
 		const valid = {
 			pypi: /^[a-zA-Z]\w*(?:\.\w+)*$/,
 			go: /^[A-Z]\w*(?:\.[A-Z]\w*)?$/,
+			swift: /^[A-Z]\w*(?:\.\w+)+$/,
 			cargo: /^\w+(?:(?:::|\.)\w+)*$/,
 			maven: /^[a-zA-Z]\w*(?:\.\w+)+(?:::\w+)?$/,
 			nuget: /^\w+(?:\.\w+)+(?:::\w+)?$/,
@@ -155,7 +160,7 @@ function checkRemovedMember(entry: SkillEntry) {
 }
 
 // Describe only the fact the verifier observes. Never offer an untested replacement.
-export function measuredSkillAdvice(check: SkillEntry["check"]) {
+export function measuredSkillAdvice(check: SkillEntry["check"], registry?: SkillEntry["registry"]) {
 	switch (check.mode) {
 		case "modifier": {
 			const isFinalClass = check.modifier === "final"
@@ -174,6 +179,14 @@ export function measuredSkillAdvice(check: SkillEntry["check"]) {
 				fix: "Remove this reference from affected code.",
 			}
 		case "minimum":
+			if (registry === "swift") {
+				return {
+					api: "minimum",
+					fix: "Use a Swift toolchain that supports the required tools version.",
+					lookFor: "Builds using an older Swift toolchain.",
+					why: "The package requires Swift tools version " + check.minimum + ".",
+				}
+			}
 			return {
 				api: "minimum",
 				fix: "Use a runtime that meets the version requirement.",
@@ -187,7 +200,7 @@ export function measuredSkillAdvice(check: SkillEntry["check"]) {
 }
 // Check the publisher's text independently before a file can be rendered.
 function checkMeasuredAdvice(entry: SkillEntry) {
-	const expected = measuredSkillAdvice(entry.check)
+	const expected = measuredSkillAdvice(entry.check, entry.registry)
 	if (!expected) {
 		return
 	}

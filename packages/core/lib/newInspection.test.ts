@@ -255,9 +255,9 @@ test("Tech Stack previews preserve the selected type and identify unsupported wo
 	const state = { ...EMPTY_NEW_INSPECTION, inspectionKind: "upgrades" as const }
 	expect(toInspectionPreviewPayload(state)).toEqual({ repositoryUrl: "", inspectionKind: "upgrades" })
 	expect(toInspectionRefusalLine({ refusal: "unsupportedStack" })).toBe(
-		"Choose a JavaScript, TypeScript, Vue, Svelte, Go, Python, Rust, Java, Kotlin, PHP, C# or Ruby workspace with a package.json, go.mod, " +
+		"Choose a JavaScript, TypeScript, Vue, Svelte, Go, Python, Rust, Java, Kotlin, PHP, C#, Ruby or Swift workspace with a package.json, go.mod, " +
 			"pyproject.toml, Pipfile, requirements file, Cargo.toml, pom.xml, build.gradle, build.gradle.kts, " +
-			"composer.json, .csproj, Gemfile or .gemspec file no larger than 200 KB.",
+			"composer.json, .csproj, Gemfile, .gemspec, Package.swift or Podfile no larger than 200 KB. Swift also accepts project.pbxproj up to 4 MB or project.xcproj up to 2 MB.",
 	)
 	expect(toInspectionRefusalLine({ refusal: "unsupportedStack", unsupportedWorkspaces: ["apps/legacy"] })).toContain(
 		"apps/legacy",

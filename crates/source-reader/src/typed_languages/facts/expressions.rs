@@ -43,7 +43,8 @@ pub enum Expression {
     },
     /// Holds one element of a value.
     Element(FactId),
-    /// Holds what the code around a C# lambda gives one of its parameters. Only a read of package uses keeps it.
+    /// Holds what the code around a C# lambda or a Swift closure gives one of its parameters. Only a read of package
+    /// uses keeps the one of a lambda. A Swift value with no parameters has the type of the parameter that takes it.
     LambdaInput {
         /// Marks the value that takes the lambda.
         receiver_id: FactId,

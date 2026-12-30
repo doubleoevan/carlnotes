@@ -93,6 +93,9 @@ Beside them at the root:
   `nugetPackageTypes.ts`, `nugetShippedTypes.ts`, `nugetMemberTexts.ts`, `nugetMembersTable.ts` and
   `nugetPackageTables.ts` read a package and write the tables. Their tests read `scripts/fixtures/AcmeKettle.dll`, whose
   source is beside it.
+- `packages/pipeline/inspections/swift-package-modules.json` records the public Swift Package Index packages and
+  their modules. The Inspection guide documents the source, ownership rules and privacy checks.
+  `bun run eval:inspection-findings:swift-release --plan` prices the Swift release suites.
 - `scripts/write-gem-contents.ts` — `bun run gem:contents` reads the listed gems from RubyGems.org and writes the
   constants, the `require` paths and the methods that tell each gem apart, for the source reader, and the gems that each
   one brings in, for the pipeline. `gemFile.ts` reads a gem, `gemDeclarations.ts` runs the source reader on its files,
@@ -121,15 +124,16 @@ Beside them at the root:
 - `patches/` — the dependency patches `bun install` applies, named in the root package.json's `patchedDependencies`.
 - `evals/` — the evals that measure the model-facing prompts, their graders, and the review pipeline, one folder each,
   the inspection findings eval under `inspection-findings/` with `inspectionFindingsEval.ts` as the entry and
-  `inspectionEvalPlan.ts` for selection. `securityProofEval.ts` runs the Security proof suite. `proofOffline.ts`
+  `inspectionEvalPlan.ts` for selection. `techStackFixtures.ts` holds the frozen Tech Stack digests and expected scores. `securityProofEval.ts` runs the Security proof suite. `proofOffline.ts`
   checks its fixtures offline. The fixture repositories include `model-calls`,
   `worker-deploys`, the Python `inventory-service` and `tech-stack-python.json` fixtures, the Rust `parcel-tracker` and
   `tech-stack-rust.json` fixtures, the Java and Kotlin `order-fulfillment` and `tech-stack-jvm.json` fixtures, the PHP
   `recipe-marketplace` and `tech-stack-php.json` fixtures, the C# `clinic-scheduling` and `tech-stack-dotnet.json`
-  fixtures, the Ruby `bike-rental` and `tech-stack-ruby.json` fixtures, the Go `freight-gateway`, and the Vue and
+  fixtures, the Swift `harbor-orders` and `tech-stack-swift.json` fixtures,
+  the Ruby `bike-rental` and `tech-stack-ruby.json` fixtures, the Go `freight-gateway`, and the Vue and
   Svelte `event-tickets` and `library-loans`.
   The eval has the ordered `python-release`, `rust-release`, `jvm-release`, `php-release`, `csharp-release`,
-  `ruby-release` and `component-release` plans in `releasePlans.ts`, their runner in `pythonRelease.ts`, their scores in
+  `ruby-release`, `swift-release` and `component-release` plans in `releasePlans.ts`, their runner in `pythonRelease.ts`, their scores in
   `releaseScores.ts`, fixture revision checks in `inspectionReleaseSuite.ts`, repeat rules in `reliabilityRules.ts`,
   request comparisons in `componentRelease.ts`, component evidence in `componentCandidates.ts`, repeated fixture checks
   in `inspectionReliability.ts`, the guidance gate in

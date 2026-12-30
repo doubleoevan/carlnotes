@@ -13,10 +13,15 @@ export const COMPONENT_SETTINGS_PATTERN =
 /**
  * Lists the finding types available to this snapshot in both prompts and verification feedback.
  */
-export function listSnapshotFindingTypes(kind: InspectionKind, hasComponents: boolean): InspectionFindingType[] {
+export function listSnapshotFindingTypes(
+	kind: InspectionKind,
+	hasComponents: boolean,
+	hasSwift = false,
+): InspectionFindingType[] {
 	return INSPECTION_KINDS[kind].findingTypes.filter(
 		(findingType) =>
-			hasComponents || (findingType !== "deepWatchOnGrowingData" && findingType !== "sequentialPageRequests"),
+			hasComponents ||
+			(findingType !== "deepWatchOnGrowingData" && (hasSwift || findingType !== "sequentialPageRequests")),
 	)
 }
 

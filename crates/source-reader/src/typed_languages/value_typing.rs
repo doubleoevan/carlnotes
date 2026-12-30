@@ -245,6 +245,7 @@ impl<'link, 'paths> FileTyping<'link, 'paths> {
             return;
         };
         let operation_resolution = match operation_fact.kind {
+            OperationKind::Construct if file_facts.is_swift() => self.find_swift_construction(&operation_fact),
             OperationKind::Construct => self.find_construction(operation_fact.name),
             OperationKind::Call | OperationKind::BareCall => self.find_call_resolution(&operation_fact),
             OperationKind::Read | OperationKind::Write => {
@@ -268,6 +269,8 @@ impl<'link, 'paths> FileTyping<'link, 'paths> {
                 argument_count,
                 type_argument: operation_fact.type_argument,
             })
+        } else if self.file_facts().is_swift() {
+            self.find_swift_call(member_lookup, operation_fact)
         } else {
             self.find_call(member_lookup, argument_count)
         }
@@ -276,8 +279,12 @@ impl<'link, 'paths> FileTyping<'link, 'paths> {
     /// Finds what a read names, by the rules of the file's language.
     fn find_read_resolution(&mut self, receiver_id: FactId, member_name: FactId) -> OperationResolution {
         let member_lookup = self.to_member_lookup(receiver_id, member_name);
+
+        // each language finds its members in its own way
         if self.file_facts().is_csharp() {
             self.find_csharp_read(member_lookup, receiver_id)
+        } else if self.file_facts().is_swift() {
+            self.find_swift_read(member_lookup)
         } else {
             self.find_read(member_lookup)
         }
@@ -307,6 +314,9 @@ impl<'link, 'paths> FileTyping<'link, 'paths> {
                 }
             }
             Expression::Value(written_type) => self.file_scope.type_of_written(written_type),
+
+            // Swift code can leave out the name of a type that nothing in the file says
+            Expression::TypeName(NO_FACT) => ValueType::type_name(TypeRef::NONE),
             Expression::TypeName(type_name) => {
                 let mut named_type = self.file_scope.type_of_name(type_name).base_type;
                 if named_type.is_none() {
@@ -355,11 +365,28 @@ impl<'link, 'paths> FileTyping<'link, 'paths> {
                 self.find_call(self.to_member_lookup(receiver_id, member_name), None)
                     .value_type
             }
+
+            // a member with no name stands for the type of a value, as Swift's `.sample()` needs it
+            Expression::Member {
+                receiver_id,
+                member_name: NO_FACT,
+            } => ValueType {
+                is_type_name: true,
+                ..self.resolved_type(receiver_id)
+            },
             Expression::Member {
                 receiver_id,
                 member_name,
             } => self.find_read_resolution(receiver_id, member_name).value_type,
             Expression::Element(collection_id) => self.find_row_type(self.resolved_type(collection_id)),
+            Expression::LambdaInput {
+                receiver_id,
+                member_name,
+                parameter_position,
+                ..
+            } if self.file_facts().is_swift() => {
+                self.find_swift_input(self.to_member_lookup(receiver_id, member_name), parameter_position)
+            }
             Expression::LambdaInput {
                 receiver_id,
                 member_name,

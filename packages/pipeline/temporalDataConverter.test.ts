@@ -10,6 +10,7 @@ import {
 	loadDataConverter,
 } from "@temporalio/common/internal/internal-non-workflow"
 import { encryptedPayloadCodec, TEMPORAL_DATA_CONVERTER } from "./temporalDataConverter"
+import { failureConverter } from "./temporalFailureConverter"
 
 // the data converter as the client and the Worker load it, and an activity's input that holds a repository's text
 const dataConverter = loadDataConverter(TEMPORAL_DATA_CONVERTER)
@@ -44,7 +45,9 @@ test("a payload written before the codec reads as it is", async () => {
 })
 
 test("a failure's message and stack trace are stored encrypted and read back", async () => {
-	// the stored failure holds a placeholder message, and none of its bytes hold the error's text
+	// Verify the worker loads the privacy converter named by path before serializing repository errors.
+	expect(dataConverter.failureConverter).toBe(failureConverter)
+	// Check the stored failure for both the message and the trace.
 	const storedFailure = await encodeErrorToFailure(dataConverter, new Error("listOrders runs a query per order"))
 	expect(storedFailure.message).toBe("Encoded failure")
 	expect(storedFailure.stackTrace).toBe("")

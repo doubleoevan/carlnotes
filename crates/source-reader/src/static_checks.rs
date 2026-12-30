@@ -38,6 +38,19 @@ pub struct ParsedFile<'file> {
 }
 
 impl StaticChecks {
+    /// Rerun the only path-dependent check for a linked file whose syntax was already read.
+    pub fn add_release(&self, candidates: &mut Vec<SourceCandidate>, path: &str, source: &str) {
+        let mut release = self.text_rules.list_candidates(path, source, Some("release"));
+        if !release.is_empty() {
+            release.append(candidates);
+            release.sort_by_key(|candidate| candidate.line);
+            // Keep one copy of a hint seen by both passes.
+            let mut seen = HashSet::new();
+            release.retain(|candidate| seen.insert(candidate.clone()));
+            *candidates = release;
+        }
+    }
+
     /// Loads the rules of an inspection kind.
     pub fn load(inspection_kind: InspectionKind, text_patterns: &TextPatterns) -> Result<Self, RuleError> {
         let rules_folder = to_rules_folder(inspection_kind);
@@ -64,6 +77,7 @@ impl StaticChecks {
                     | SyntaxLanguage::Php
                     | SyntaxLanguage::CSharp
                     | SyntaxLanguage::Ruby
+                    | SyntaxLanguage::Swift
             );
             is_walked_language || parsed_file.language.is_jvm()
         });

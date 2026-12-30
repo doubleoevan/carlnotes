@@ -176,7 +176,74 @@ export type GradleBuild = z.infer<typeof gradleBuild>
 const catalogVersion = { version: z.string().optional(), versionRef: z.string().optional() }
 
 // a manifest's dependencies with their lines. the shape depends on the kind of file that the manifest was read from
+// Preserve the origin separately from the release requirement. Only a repository can supply release tags.
+const swiftSource = z.union([
+	z.strictObject({ repository: z.string() }),
+	z.strictObject({ folder: z.string() }),
+	z.strictObject({ registry: z.string() }),
+])
+const swiftRequirement = z.union([
+	z.strictObject({ upToNextMajor: z.string() }),
+	z.strictObject({ upToNextMinor: z.string() }),
+	z.strictObject({ exact: z.string() }),
+	z.strictObject({ range: z.tuple([z.string(), z.string(), z.boolean()]) }),
+	z.strictObject({ branch: z.string() }),
+	z.strictObject({ revision: z.string() }),
+	z.literal("unknown"),
+])
+// Keep only data from the bounded project readers.
+const swiftDependency = z.strictObject({ source: swiftSource, requirement: swiftRequirement, line: lineNumber })
+const swiftNames = z.array(z.string())
+const swiftManifest = z.strictObject({
+	manifestKind: z.literal("swift"),
+	path: z.string(),
+	package: z.strictObject({
+		toolsVersion: z.string().nullable(),
+		name: z.string().nullable(),
+		hasUnknownParts: z.boolean(),
+		dependencies: z.array(swiftDependency.extend({ name: z.string().nullable() })),
+		products: z.array(z.strictObject({ name: z.string(), kind: z.string(), targets: swiftNames })),
+		targets: z.array(
+			z.strictObject({
+				name: z.string(),
+				kind: z.string(),
+				path: z.string().nullable(),
+				sources: swiftNames,
+				exclude: swiftNames,
+				dependencies: z.array(z.strictObject({ name: z.string(), package: z.string().nullable() })),
+			}),
+		),
+	}),
+})
+// Retain all memberships, including exceptions to synchronized folders.
+const xcodeManifest = z.strictObject({
+	manifestKind: z.literal("xcode"),
+	path: z.string(),
+	project: z.strictObject({
+		packages: z.array(swiftDependency),
+		targets: z.array(
+			z.strictObject({
+				name: z.string(),
+				moduleNames: swiftNames,
+				productType: z.string().nullable(),
+				swiftFiles: swiftNames,
+				sourceFolders: z.array(z.strictObject({ path: z.string(), excludedPaths: swiftNames })),
+				packageProducts: z.array(z.strictObject({ name: z.string(), packageIndex: z.int().nonnegative().nullable() })),
+				targetNames: swiftNames,
+			}),
+		),
+	}),
+})
+
 export const sourceReaderPackageManifest = z.discriminatedUnion("manifestKind", [
+	z.strictObject({
+		manifestKind: z.literal("podfile"),
+		path: z.string(),
+		pods: z.array(z.strictObject({ name: z.string(), requirements: z.array(z.string()), line: lineNumber })),
+		isIncomplete: z.boolean(),
+	}),
+	swiftManifest,
+	xcodeManifest,
 	z.strictObject({
 		manifestKind: z.literal("python"),
 		path: z.string(),

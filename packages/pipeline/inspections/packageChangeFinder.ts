@@ -29,6 +29,8 @@ import { isCargoManifest, isJvmBuildFile, isPackageManifestPath } from "./packag
 import type { PackageReleaseEvidence } from "./packageReleaseEvidence"
 import type { PerformanceSite } from "./packageReplacementReviews"
 import { createPackagistRegistry, type PackagistEvidenceReader } from "./packagistRegistry"
+import { bindPodImports } from "./podImports"
+import { createPodSourceReader } from "./podSource"
 import { loadPythonPackageChanges } from "./pythonPackageChanges"
 import type { PythonEvidenceReader } from "./pythonRegistry"
 import { rankPackageFeatureAdoptions, readSavedRanking } from "./rankPackageFeatureAdoptions"
@@ -36,6 +38,7 @@ import { loadRegistryPackageChanges } from "./registryPackageChanges"
 import { UNVERIFIED_CRATE_REASON } from "./rustDependencies"
 import { createCratesIoRegistry, type RustEvidenceReader } from "./rustRegistry"
 import { addCandidates } from "./staticCheckCounts"
+import { createPodRegistry, createSwiftRegistry, type SwiftEvidenceReader } from "./swiftRegistry"
 import { toUniqueInspectionFindings } from "./verifyInspectionFinding"
 import { verifyPackageChanges } from "./verifyPackageChanges"
 
@@ -55,6 +58,8 @@ export type PackageChangeRead = {
 	loadPackagistEvidence?: PackagistEvidenceReader
 	loadNugetEvidence?: NugetEvidenceReader
 	loadGemEvidence?: GemEvidenceReader
+	loadSwiftEvidence?: SwiftEvidenceReader
+	loadPodEvidence?: SwiftEvidenceReader
 	// a Maven or Gradle build needs published POMs to decide its versions before any release is read
 	mavenCentralReader?: MavenCentralReader
 	loadMavenEvidence?: MavenEvidenceReader
@@ -73,6 +78,8 @@ const UNVERIFIED_ACTION_REASONS: Partial<Record<PackageEcosystem, string>> = {
 	maven: "Couldn’t verify the line that declares this package or its call site.",
 	composer: "Couldn’t verify the line that requires this package or its call site.",
 	nuget: "Couldn’t verify the line that decides this package’s version or its call site.",
+	swift: "Could not verify the Swift declaration or its use.",
+	cocoapods: "Could not verify the pod declaration or its use.",
 	rubygems: "Couldn’t verify the line that declares this package or its call site.",
 }
 
@@ -92,6 +99,9 @@ export async function findPackageChangeFindings(
 	const packageManifests = [...sourceRead.packageManifests, ...metadataManifests]
 	const packageUsage = { ...sourceRead, packageManifests }
 	const { dependencies, packageCoverageGaps } = readDependencies(packageFiles, packageUsage)
+	// Reuse the same podspec for import ownership and version evidence.
+	const readPodSource = createPodSourceReader()
+	await bindPodImports(packageUsage, dependencies, packageChangeRead, packageCoverageGaps, signal, readPodSource)
 	// Dispatch only legacy and npm dependencies to npm.
 	const npmDependencies = dependencies.filter(({ ecosystem }) => (ecosystem ?? "npm") === "npm")
 	const goDependencies = dependencies.filter(({ ecosystem }) => ecosystem === "go")
@@ -118,6 +128,8 @@ export async function findPackageChangeFindings(
 		createPackagistRegistry,
 		createNugetRegistry,
 		createRubyGemsRegistry,
+		createSwiftRegistry,
+		() => createPodRegistry(packageChangeRead, readPodSource, signal),
 	]
 	for (const createPackageRegistry of packageRegistries) {
 		const registryPackageChanges = await loadRegistryPackageChanges({
@@ -182,6 +194,7 @@ export async function findPackageChangeFindings(
 	// Attach verified Inspection Finding fingerprints to the ordered actions.
 	const orderedPackageChanges = listReportedChanges(rankedPackageChanges, packageCoverageGaps)
 	const { inspectionFindings, fixGuidanceByPackageChangeActionId } = verifyPackageChanges({
+		mapFilesByPath: new Map(sourceRead.map.files.map((file) => [file.path, file])),
 		orderedPackageChanges,
 		onRefusal: (decision) => recordDecision(pass, decision),
 		dependencies: allDependencies,
@@ -194,7 +207,10 @@ export async function findPackageChangeFindings(
 		if (!unverifiedReason || row.inspectionFindingFingerprint) {
 			return true
 		}
-		packageCoverageGaps.push({ packageName: row.packageName, packageCoverageReason: unverifiedReason })
+		packageCoverageGaps.push({
+			packageName: row.ecosystem === "swift" || row.ecosystem === "cocoapods" ? undefined : row.packageName,
+			packageCoverageReason: unverifiedReason,
+		})
 		return false
 	})
 

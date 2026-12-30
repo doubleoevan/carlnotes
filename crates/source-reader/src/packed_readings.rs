@@ -39,6 +39,8 @@ pub struct PackedReading {
 /// Holds the parts of a reading that few files have.
 #[derive(Clone, Debug, Default)]
 struct RareParts {
+    /// Preserve Swift module names for entry reviews.
+    swift_imports: Option<Box<[String]>>,
     /// Carry script evidence through the linking pass.
     script_uses: Option<Box<crate::read_result::ScriptUses>>,
     /// Holds the jobs that the file starts or handles by a key.
@@ -112,6 +114,7 @@ impl PackedReading {
 
         // keep the other parts as they are
         let rare_parts = RareParts {
+            swift_imports: file_reading.source_file.swift_imports,
             script_uses: file_reading.source_file.script_uses,
             jobs_by_key: file_reading.source_file.jobs_by_key,
             shared_controls: file_reading.source_file.shared_controls,
@@ -149,6 +152,7 @@ impl PackedReading {
 
         // add the parts that few files have
         let RareParts {
+            swift_imports,
             script_uses,
             jobs_by_key,
             shared_controls,
@@ -166,6 +170,7 @@ impl PackedReading {
                 references: reference_paths,
                 unresolved: unresolved_imports,
                 resolved_packages,
+                swift_imports,
                 script_uses,
                 has_unknown_package_use,
                 calls: source_calls,
@@ -221,7 +226,9 @@ impl PackedReading {
 impl RareParts {
     /// Says whether the file has any of the parts.
     fn has_rare_parts(&self) -> bool {
-        self.script_uses.is_some()
+        self.swift_imports.is_some()
+            || self.script_uses.is_some()
+            // Retain job links, repository controls and package metadata.
             || self.jobs_by_key.is_some()
             || self.shared_controls.is_some()
             || self.package_manifest.is_some()

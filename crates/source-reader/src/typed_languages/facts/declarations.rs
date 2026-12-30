@@ -41,6 +41,9 @@ pub struct TypeFact {
     pub is_companion: bool,
     /// Marks one part of a C# type that other files can continue.
     pub is_partial: bool,
+    /// Marks a Swift extension that only some values of its type have, as `extension Array where Element == Order`
+    /// does.
+    pub is_constrained: bool,
 }
 
 /// Holds one annotation of a declaration.
@@ -88,7 +91,7 @@ pub struct FunctionFact {
     pub line: u32,
     /// Marks a function that only its own file or type can use.
     pub is_private: bool,
-    /// Marks a Kotlin suspending function or a C# async one.
+    /// Marks a Kotlin suspending function or an async one of C# or Swift.
     pub is_suspend: bool,
     /// Marks a C# local function. Only the function around it can call it.
     pub is_local: bool,
@@ -102,6 +105,10 @@ pub struct FunctionFact {
     pub is_public: bool,
     /// Marks a C# function that returns only values that its code writes. Only a Security read marks one.
     pub has_fixed_result: bool,
+    /// Marks a Swift function of the type itself and not of its values.
+    pub is_static: bool,
+    /// Holds the parameters of a Swift function as a call writes them, such as `id:limit=:`, or nothing.
+    pub labels: FactId,
 }
 
 /// Holds one field, property or record component.
@@ -130,6 +137,10 @@ pub struct FieldFact {
     pub is_unlimited_select: bool,
     /// Marks a C# property whose own code loads a relation on its first read.
     pub is_loaded_on_read: bool,
+    /// Marks a Swift property of the type itself and not of its values.
+    pub is_static: bool,
+    /// Marks a Swift property with code of its own.
+    pub has_code: bool,
 }
 
 /// Holds one Kotlin type alias or the alias of a C# using.

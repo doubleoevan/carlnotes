@@ -1,0 +1,461 @@
+# names what the link of the Swift files needs to give a value its type if a member of a type outside the repository
+# returns the value
+
+# these members of a list or of a query return one with the same rows
+sameTypeOperations:
+  - distinct
+  - dropFirst
+  - dropLast
+  # Bind the second element of each pair. The loop reader separates the index.
+  - enumerated
+  - filter
+  - include
+  - including
+  - join
+  - lazy
+  - limit
+  - offset
+  - order
+  - prefix
+  - range
+  - reversed
+  - shuffled
+  - sorted
+  - suffix
+  - values
+  - with
+# these members return a list in memory with the rows of the receiver
+listOperations: [all, collect, fetchAll, fetchSet]
+# these members return one row
+elementMembers:
+  - fetchOne
+  - first
+  - get
+  - last
+  - max
+  - min
+  - next
+  - popFirst
+  - popLast
+  - randomElement
+  - remove
+  - removeFirst
+  - removeLast
+  - removeValue
+  - updateValue
+
+# these members of a type's name return a value of the type
+typeMembers:
+  - current
+  - default
+  - find
+  - fetchOne
+  - general
+  - main
+  - processInfo
+  - shared
+  - sharedInstance
+  - standard
+# these return a list of the type's values
+typeListOperations: [fetchAll, fetchSet]
+# these return a query for the type's rows, with the type of the query
+typeQueryOperations:
+  fetchRequest: NSFetchRequest
+  query: QueryBuilder
+# these return a list with the rows of the query that is their first argument
+argumentListOperations: [fetch]
+
+# names that values outside the repository often have. an extension of the repository with one of these names counts only
+# for a value whose type it extends
+commonMembers:
+  - add
+  - append
+  - cancel
+  - compactMap
+  - contains
+  - count
+  - data
+  - decode
+  - delete
+  - description
+  - encode
+  - filter
+  - first
+  - flatMap
+  - forEach
+  - get
+  - hash
+  - index
+  - insert
+  - isEmpty
+  - last
+  - load
+  - map
+  - max
+  - min
+  - name
+  - next
+  - reduce
+  - remove
+  - removeAll
+  - replacingOccurrences
+  - reversed
+  - save
+  - send
+  - set
+  - sorted
+  - start
+  - stop
+  - string
+  - sum
+  - update
+  - value
+  - write
+
+# lists the types of the language and of Apple's frameworks that extend another one or conform to it. an extension of a
+# listed type counts for a value of another listed one only if the list says so
+platformSubtypes:
+  # the language
+  AsyncSequence: [AsyncStream, AsyncThrowingStream, TaskGroup, ThrowingTaskGroup]
+  Sequence: [AnySequence, Collection, LazySequence]
+  Collection: [BidirectionalCollection, Dictionary, MutableCollection, RangeReplaceableCollection, Set]
+  BidirectionalCollection: [RandomAccessCollection, StringProtocol]
+  RandomAccessCollection: [Array, ArraySlice, ContiguousArray, Data, Range]
+  MutableCollection: [Array, ArraySlice, ContiguousArray, Data]
+  RangeReplaceableCollection: [Array, ArraySlice, ContiguousArray, Data, String]
+  StringProtocol: [String, Substring]
+  Numeric: [BinaryFloatingPoint, BinaryInteger, Decimal]
+  BinaryInteger: [FixedWidthInteger]
+  FixedWidthInteger: [Int, Int16, Int32, Int64, Int8, UInt, UInt16, UInt32, UInt64, UInt8]
+  FloatingPoint: [BinaryFloatingPoint]
+  BinaryFloatingPoint: [CGFloat, Double, Float]
+  Comparable: [BinaryFloatingPoint, BinaryInteger, Character, Date, Decimal, Double, Float, Int, String]
+  Equatable:
+    - Bool
+    - CGAffineTransform
+    - CGPoint
+    - CGRect
+    - CGSize
+    - CGVector
+    - CMTime
+    - Calendar
+    - DateComponents
+    - DateInterval
+    - EdgeInsets
+    - IndexPath
+    - IndexSet
+    - Locale
+    - NSDirectionalEdgeInsets
+    - NSEdgeInsets
+    - NSRange
+    - TimeZone
+    - UIEdgeInsets
+    - UIOffset
+    - URL
+    - UUID
+    - UnitPoint
+  Error: [CocoaError, DecodingError, EncodingError, NSError, POSIXError, URLError]
+  # Foundation, Combine, Core Data and Core Animation
+  NSObject:
+    - AVAsset
+    - AVPlayer
+    - AVPlayerItem
+    - Bundle
+    - CALayer
+    - FileManager
+    - Formatter
+    - NSAttributedString
+    - NSCell
+    - NSCollectionViewLayout
+    - NSColor
+    - NSError
+    - NSFetchRequest
+    - NSFont
+    - NSImage
+    - NSLayoutConstraint
+    - NSLock
+    - NSManagedObject
+    - NSManagedObjectContext
+    - NSMenu
+    - NSMenuItem
+    - NSParagraphStyle
+    - NSPersistentContainer
+    - NSPopover
+    - NSPredicate
+    - NSRecursiveLock
+    - NSRegularExpression
+    - NSResponder
+    - NSStatusItem
+    - NSString
+    - NSTextStorage
+    - NSToolbar
+    - NSToolbarItem
+    - NSURL
+    - NSUserActivity
+    - NSWorkspace
+    - NotificationCenter
+    - Operation
+    - OperationQueue
+    - Process
+    - ProcessInfo
+    - Timer
+    - UIBarItem
+    - UICollectionViewLayout
+    - UIColor
+    - UIDevice
+    - UIFont
+    - UIGestureRecognizer
+    - UIImage
+    - UINavigationItem
+    - UIPasteboard
+    - UIResponder
+    - UIScreen
+    - UNNotificationContent
+    - UNUserNotificationCenter
+    - URLResponse
+    - URLSession
+    - URLSessionTask
+    - UserDefaults
+    - WKNavigationAction
+    - WKWebViewConfiguration
+    - XCTestCase
+    - XCUIElement
+  AVAsset: [AVURLAsset]
+  CALayer: [CAGradientLayer, CAShapeLayer, CATextLayer]
+  Cancellable: [AnyCancellable]
+  Formatter: [ByteCountFormatter, DateFormatter, ISO8601DateFormatter, NumberFormatter]
+  NSAttributedString: [NSMutableAttributedString]
+  NSMutableAttributedString: [NSTextStorage]
+  NSLocking: [NSCondition, NSConditionLock, NSLock, NSRecursiveLock]
+  NSParagraphStyle: [NSMutableParagraphStyle]
+  NSPersistentContainer: [NSPersistentCloudKitContainer]
+  NSString: [NSMutableString]
+  Operation: [BlockOperation]
+  Publisher:
+    - AnyPublisher
+    - CurrentValueSubject
+    - Deferred
+    - Empty
+    - Fail
+    - Future
+    - Just
+    - NotificationCenter.Publisher
+    - PassthroughSubject
+    - Published.Publisher
+    - Subject
+    - Timer.TimerPublisher
+    - URLSession.DataTaskPublisher
+  Subject: [CurrentValueSubject, PassthroughSubject]
+  UNNotificationContent: [UNMutableNotificationContent]
+  URLResponse: [HTTPURLResponse]
+  URLSessionTask: [URLSessionDataTask, URLSessionDownloadTask]
+  # UIKit
+  UIBarItem: [UIBarButtonItem, UITabBarItem]
+  UIGestureRecognizer:
+    - UILongPressGestureRecognizer
+    - UIPanGestureRecognizer
+    - UIPinchGestureRecognizer
+    - UISwipeGestureRecognizer
+    - UITapGestureRecognizer
+  UIResponder: [UIApplication, UIScene, UIView, UIViewController]
+  UIScene: [UIWindowScene]
+  UIView:
+    - MKMapView
+    - UIActivityIndicatorView
+    - UICalendarView
+    - UICollectionReusableView
+    - UIControl
+    - UIImageView
+    - UILabel
+    - UINavigationBar
+    - UIPickerView
+    - UIProgressView
+    - UIScrollView
+    - UISearchBar
+    - UIStackView
+    - UITabBar
+    - UITableViewCell
+    - UITableViewHeaderFooterView
+    - UIToolbar
+    - UIVisualEffectView
+    - UIWindow
+    - WKWebView
+  UICollectionReusableView: [UICollectionViewCell]
+  UICollectionViewCell: [UICollectionViewListCell]
+  UIControl:
+    - UIButton
+    - UIDatePicker
+    - UIPageControl
+    - UIRefreshControl
+    - UISegmentedControl
+    - UISlider
+    - UIStepper
+    - UISwitch
+    - UITextField
+  UIScrollView: [UICollectionView, UITableView, UITextView]
+  UIViewController:
+    - UIActivityViewController
+    - UIAlertController
+    - UICollectionViewController
+    - UIHostingController
+    - UIImagePickerController
+    - UINavigationController
+    - UIPageViewController
+    - UISearchController
+    - UISplitViewController
+    - UITabBarController
+    - UITableViewController
+  # AppKit
+  NSAccessibilityProtocol: [NSApplication, NSCell, NSMenuItem, NSPopover, NSView, NSWindow]
+  NSResponder: [NSApplication, NSView, NSViewController, NSWindow, NSWindowController]
+  NSView:
+    - NSBox
+    - NSClipView
+    - NSCollectionView
+    - NSControl
+    - NSGridView
+    - NSHostingView
+    - NSOutlineView
+    - NSProgressIndicator
+    - NSScrollView
+    - NSSplitView
+    - NSStackView
+    - NSTabView
+    - NSTableCellView
+    - NSTableHeaderView
+    - NSTableRowView
+    - NSText
+    - NSVisualEffectView
+    - WKWebView
+  NSText: [NSTextView]
+  NSControl:
+    - NSButton
+    - NSColorWell
+    - NSDatePicker
+    - NSImageView
+    - NSLevelIndicator
+    - NSPathControl
+    - NSSegmentedControl
+    - NSSlider
+    - NSStepper
+    - NSSwitch
+    - NSTableView
+    - NSTextField
+  NSButton: [NSPopUpButton]
+  NSTableView: [NSOutlineView]
+  NSTextField: [NSComboBox, NSSearchField, NSSecureTextField, NSTokenField]
+  NSValidatedUserInterfaceItem: [NSMenuItem, NSToolbarItem]
+  NSWindow: [NSPanel]
+  NSPanel: [NSSavePanel]
+  NSSavePanel: [NSOpenPanel]
+  NSViewController: [NSHostingController, NSSplitViewController, NSTabViewController]
+  # SwiftUI and its widgets
+  Shape: [AnyShape, Capsule, Circle, Ellipse, InsettableShape, Path, Rectangle, RoundedRectangle]
+  InsettableShape:
+    - Capsule
+    - Circle
+    - ContainerRelativeShape
+    - Ellipse
+    - Rectangle
+    - RoundedRectangle
+    - UnevenRoundedRectangle
+  ShapeStyle:
+    - AngularGradient
+    - AnyShapeStyle
+    - Color
+    - EllipticalGradient
+    - Gradient
+    - HierarchicalShapeStyle
+    - ImagePaint
+    - LinearGradient
+    - Material
+    - RadialGradient
+  ToolbarContent: [ToolbarItem, ToolbarItemGroup]
+  View:
+    - AngularGradient
+    - AnyView
+    - AsyncImage
+    - Button
+    - Canvas
+    - Chart
+    - Color
+    - ColorPicker
+    - ContentUnavailableView
+    - ControlGroup
+    - DatePicker
+    - DisclosureGroup
+    - Divider
+    - EllipticalGradient
+    - EmptyView
+    - ForEach
+    - Form
+    - Gauge
+    - GeometryReader
+    - Grid
+    - GridRow
+    - Group
+    - GroupBox
+    - HStack
+    - Image
+    - Label
+    - LabeledContent
+    - LazyHGrid
+    - LazyHStack
+    - LazyVGrid
+    - LazyVStack
+    - LinearGradient
+    - Link
+    - List
+    - Map
+    - Menu
+    - NavigationLink
+    - NavigationSplitView
+    - NavigationStack
+    - NavigationView
+    - OutlineGroup
+    - PhotosPicker
+    - Picker
+    - ProgressView
+    - RadialGradient
+    - ScrollView
+    - Section
+    - SecureField
+    - Shape
+    - ShareLink
+    - Slider
+    - Spacer
+    - Stepper
+    - TabView
+    - Table
+    - Text
+    - TextEditor
+    - TextField
+    - TimelineView
+    - Toggle
+    - VStack
+    - VideoPlayer
+    - ViewThatFits
+    - WebView
+    - ZStack
+  WidgetConfiguration: [ActivityConfiguration, AppIntentConfiguration, IntentConfiguration, StaticConfiguration]
+  # the tests of Xcode and of Vapor
+  XCTApplicationTester: [Application]
+  XCUIElement: [XCUIApplication]
+
+# names that stand for another type of the platform
+platformAliases:
+  CFAbsoluteTime: Double
+  CFTimeInterval: Double
+  NSNotification.Name: Notification.Name
+  NSPoint: CGPoint
+  NSRect: CGRect
+  NSSize: CGSize
+  TimeInterval: Double
+  UTF8.CodeUnit: UInt8
+  Unicode.UTF8.CodeUnit: UInt8
+
+# the type of what an operator adds to a value of each type, as in `Date() + .hours(2)`
+addedTypes:
+  ContinuousClock.Instant: Duration
+  Date: Double
+  DispatchTime: DispatchTimeInterval

@@ -45,6 +45,7 @@ export async function estimateSkillReviews(
 	const prompts = await skillReviewPrompts(
 		kind,
 		files.keys().some((path) => /\.(vue|svelte)$/.test(path)),
+		files.keys().some((path) => path.endsWith(".swift")),
 	)
 	const scope = skillReviewScope(kind, identity, prompts.policy)
 	const pairs = planSkillPairs({ inputs, files, kind, scope, preview: true })

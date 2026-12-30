@@ -22,6 +22,7 @@ import { readRubyDependencies } from "./rubyDependencies"
 import type { RubyProjectGroup } from "./rubyProjects"
 import { readRustDependencies } from "./rustDependencies"
 import { countCandidates } from "./staticCheckCounts"
+import { readSwiftDependencies } from "./swiftDependencies"
 
 export type PackageDependency = {
 	// describe the review and its coverage limits
@@ -168,7 +169,11 @@ export function readDependencies(
 	}
 	collectMemory()
 
-	// Bind each Python project’s uses once across its runtime-specific pins.
+	// Preserve each Swift declaration even when a workspace shares the same package.
+	for (const swift of readSwiftDependencies(files, packageUsage, packageCoverageGaps)) {
+		dependencies.set(toWorkspacePackageKey(swift) + ":" + swift.declarationPath + ":" + swift.declarationLine, swift)
+	}
+	// Group Python requirements by environment.
 	const distributions = readPythonDependencies(files, packageUsage.packageManifests, packageCoverageGaps)
 	const environments = Map.groupBy(
 		distributions,

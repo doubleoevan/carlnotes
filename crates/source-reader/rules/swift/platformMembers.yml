@@ -1,0 +1,856 @@
+# lists the members of the Swift language and of Apple's frameworks that apps use, by the type that declares each one.
+# an extension of an app can have a member of the same name, so a call on a value of no known type doesn't mean it
+# without a proof. Apple's compiler wrote the ones of the language, Foundation and Dispatch from 13 public apps. the
+# ones of the other frameworks are those that the extensions of 129 public repositories repeat
+
+AVAudioSession: ["setActive(_:options=:)"]
+AdditiveArithmetic: [zero]
+AnyRegexOutput.Element: [substring]
+Array:
+  [
+    "append(_:)",
+    "append(contentsOf:)",
+    count,
+    description,
+    endIndex,
+    "index(after:)",
+    "index(before:)",
+    "insert(_:at:)",
+    "remove(at:)",
+    "removeAll(keepingCapacity=:)",
+    "reserveCapacity(_:)",
+    startIndex,
+  ]
+AttributeScopes.FoundationAttributes: [link]
+AttributedStringProtocol: ["range(of:options=:locale=:)"]
+BidirectionalCollection:
+  [
+    "contains(_:)",
+    "dropLast(_:)",
+    "firstMatch(of:)",
+    "joined(separator=:)",
+    last,
+    "last(where{:)",
+    "lastIndex(of:)",
+    "lastIndex(where{:)",
+    "matches(of:)",
+    "reversed()",
+    "suffix(_:)",
+  ]
+BinaryInteger: [description]
+Binding: ["constant(_:)"]
+Bool: [description, "toggle()"]
+Bundle:
+  [
+    appStoreReceiptURL,
+    bundleIdentifier,
+    bundlePath,
+    bundleURL,
+    infoDictionary,
+    "loadAndReturnError()",
+    "localizedString(forKey:value:table:)",
+    main,
+    "object(forInfoDictionaryKey:)",
+    "path(forResource:ofType:)",
+    preferredLocalizations,
+    "url(forResource:withExtension:)",
+  ]
+ByteCountFormatter:
+  [allowedUnits, allowsNonnumericFormatting, countStyle, "string(fromByteCount:)", "string(fromByteCount:countStyle:)"]
+ByteCountFormatter.CountStyle: [binary, file]
+ByteCountFormatter.Units: [useAll, useGB, useKB, useMB]
+CGFloat: [greatestFiniteMagnitude, infinity, isFinite, leastNonzeroMagnitude, leastNormalMagnitude, pi]
+CGPoint: [x, "y", zero]
+CGRect:
+  [
+    "contains(_:)",
+    height,
+    "insetBy(dx:dy:)",
+    "intersection(_:)",
+    "intersects(_:)",
+    isEmpty,
+    maxX,
+    maxY,
+    midX,
+    midY,
+    minX,
+    minY,
+    "null",
+    origin,
+    size,
+    "union(_:)",
+    width,
+    zero,
+  ]
+CGSize: [height, width, zero]
+CachedURLResponse: [response]
+Calendar:
+  [
+    "component(_:from:)",
+    current,
+    "date(byAdding:to:wrappingComponents=:)",
+    "date(byAdding:value:to:wrappingComponents=:)",
+    "date(bySettingHour:minute:second:of:matchingPolicy=:repeatedTimePolicy=:direction=:)",
+    "date(from:)",
+    "dateComponents(_:from:)",
+    "dateComponents(_:from:to:)",
+    "dateInterval(of:for:)",
+    firstWeekday,
+    "isDate(_:equalTo:toGranularity:)",
+    "isDate(_:inSameDayAs:)",
+    "isDateInToday(_:)",
+    "isDateInYesterday(_:)",
+    locale,
+    minimumDaysInFirstWeek,
+    "nextDate(after:matching:matchingPolicy:repeatedTimePolicy=:direction=:)",
+    "range(of:in:for:)",
+    "startOfDay(for:)",
+    timeZone,
+  ]
+Calendar.Component: [day, hour, minute, month, nanosecond, second, weekOfMonth, weekOfYear, year, yearForWeekOfYear]
+Calendar.Identifier: [gregorian, iso8601]
+Calendar.MatchingPolicy: [nextTime]
+Cancellable: ["cancel()", "store(in:)"]
+Character:
+  [
+    hexDigitValue,
+    isASCII,
+    isCurrencySymbol,
+    isHexDigit,
+    isLetter,
+    isNewline,
+    isNumber,
+    isUppercase,
+    isWhitespace,
+    "lowercased()",
+    unicodeScalars,
+    "uppercased()",
+    wholeNumberValue,
+  ]
+CharacterSet:
+  [
+    alphanumerics,
+    "contains(_:)",
+    controlCharacters,
+    decimalDigits,
+    "hasMember(inPlane:)",
+    illegalCharacters,
+    "insert(_:)",
+    inverted,
+    letters,
+    newlines,
+    "remove(_:)",
+    "remove(charactersIn:)",
+    "subtracting(_:)",
+    "union(_:)",
+    urlPathAllowed,
+    urlQueryAllowed,
+    whitespaces,
+    whitespacesAndNewlines,
+  ]
+CheckedContinuation: ["resume()", "resume(returning:)", "resume(throwing:)", "resume(with:)"]
+ClosedRange: ["contains(_:)", lowerBound, upperBound]
+CocoaError: [fileReadNoSuchFile, fileWriteNoPermission]
+CocoaError.Code: [featureUnsupported, fileNoSuchFile, fileReadCorruptFile, fileReadUnknown]
+CodingKey: [stringValue]
+Collection:
+  [
+    count,
+    "dropFirst(_=:)",
+    "dropLast(_=:)",
+    endIndex,
+    first,
+    "firstIndex(of:)",
+    "firstIndex(where{:)",
+    "formIndex(after:)",
+    "index(after:)",
+    indices,
+    isEmpty,
+    "makeIterator()",
+    "map(_{:)",
+    "prefix(_:)",
+    "prefix(while{:)",
+    "randomElement()",
+    "split(maxSplits=:omittingEmptySubsequences=:whereSeparator{:)",
+    "split(separator:maxSplits=:omittingEmptySubsequences=:)",
+    startIndex,
+  ]
+CommandLine: [arguments]
+ComparisonResult: [orderedAscending, orderedDescending, orderedSame]
+ContinuousClock: [now]
+ContinuousClock.Instant: ["advanced(by:)", "duration(to:)"]
+Data: ["append(_:)", "base64EncodedString(options=:)", count, "subdata(in:)", "write(to:options=:)"]
+Data.Base64DecodingOptions: [ignoreUnknownCharacters]
+Data.WritingOptions: [atomic]
+Date:
+  [
+    "addingTimeInterval(_:)",
+    "compare(_:)",
+    description,
+    "distance(to:)",
+    distantFuture,
+    distantPast,
+    "formatted(_:)",
+    now,
+    "timeIntervalSince(_:)",
+    timeIntervalSince1970,
+    timeIntervalSinceNow,
+    timeIntervalSinceReferenceDate,
+  ]
+Date.ISO8601FormatStyle: ["parse(_:)"]
+DateComponents:
+  [
+    calendar,
+    day,
+    hour,
+    minute,
+    month,
+    second,
+    "setValue(_:for:)",
+    timeZone,
+    "value(for:)",
+    weekOfMonth,
+    weekOfYear,
+    year,
+  ]
+DateFormatter:
+  [
+    calendar,
+    "date(from:)",
+    dateFormat,
+    "dateFormat(fromTemplate:options:locale:)",
+    dateStyle,
+    doesRelativeDateFormatting,
+    isLenient,
+    locale,
+    "localizedString(from:dateStyle:timeStyle:)",
+    monthSymbols,
+    "setLocalizedDateFormatFromTemplate(_:)",
+    "string(for:)",
+    "string(from:)",
+    timeStyle,
+    timeZone,
+  ]
+DateFormatter.Style: [long, medium, none, short]
+DateInterval: [start]
+DateIntervalFormatter: [calendar, dateTemplate, locale, "string(from:to:)"]
+Decimal: [description, isNaN, isZero]
+Decimal.RoundingMode: [plain]
+Decoder: [codingPath, "container(keyedBy:)", "singleValueContainer()", "unkeyedContainer()", userInfo]
+DecodingError:
+  [
+    "dataCorrupted(DecodingError.Context:)",
+    "dataCorruptedError(forKey:in:debugDescription:)",
+    "dataCorruptedError(in:debugDescription:)",
+    "keyNotFound(any:DecodingError.Context:)",
+    "typeMismatch(any:DecodingError.Context:)",
+  ]
+Dictionary:
+  [
+    "compactMapValues(_{:)",
+    count,
+    endIndex,
+    "filter(_{:)",
+    "index(after:)",
+    isEmpty,
+    keys,
+    "mapValues(_{:)",
+    "merge(_:uniquingKeysWith{:)",
+    "merging(_:uniquingKeysWith{:)",
+    "removeAll(keepingCapacity=:)",
+    "removeValue(forKey:)",
+    startIndex,
+    "updateValue(_:forKey:)",
+    values,
+  ]
+DispatchGroup: ["enter()", "leave()", "notify(qos=:flags=:queue:execute{:)"]
+DispatchPredicate: ["onQueue(_:)"]
+DispatchQoS: [background, default, userInitiated, userInteractive, utility]
+DispatchQoS.QoSClass: [userInitiated, utility]
+DispatchQueue:
+  [
+    "async(group=:qos=:flags=:execute{:)",
+    "asyncAfter(deadline:execute:)",
+    "asyncAfter(deadline:qos=:flags=:execute{:)",
+    "getSpecific(key:)",
+    "global(qos=:)",
+    main,
+    qos,
+    "setSpecific(key:value:)",
+    "sync(execute{:)",
+    "sync(flags:execute{:)",
+  ]
+DispatchQueue.Attributes: [concurrent]
+DispatchQueue.AutoreleaseFrequency: [workItem]
+DispatchSemaphore: ["signal()", "wait()", "wait(timeout:)"]
+DispatchSource: ["makeTimerSource(flags=:queue=:)"]
+DispatchSourceProtocol: ["cancel()", "resume()", "setEventHandler(qos=:flags=:handler:)"]
+DispatchSourceTimer: ["schedule(deadline:repeating:leeway=:)"]
+DispatchTime: ["now()"]
+DispatchTimeInterval: ["microseconds(_:)", "milliseconds(_:)", "nanoseconds(_:)", "seconds(_:)"]
+DispatchTimeoutResult: [success]
+DispatchWorkItem: ["cancel()"]
+DispatchWorkItemFlags: [barrier, enforceQoS]
+Double: [infinity, isFinite, isInfinite, isNaN, pi]
+Duration: ["microseconds(_:)", "milliseconds(_:)", "nanoseconds(_:)", "seconds(_:)", zero]
+Encoder: ["container(keyedBy:)", "singleValueContainer()"]
+Error: [localizedDescription]
+FileAttributeKey: [creationDate, modificationDate, protectionKey, size, type]
+FileAttributeType: [typeDirectory]
+FileHandle:
+  [
+    "close()",
+    "read(upToCount:)",
+    "readDataToEndOfFile()",
+    "seek(toOffset:)",
+    "seekToEnd()",
+    standardError,
+    "synchronize()",
+    "write(_:)",
+    "write(contentsOf:)",
+  ]
+FileManager:
+  [
+    "attributesOfItem(atPath:)",
+    "contents(atPath:)",
+    "contentsOfDirectory(at:includingPropertiesForKeys:options=:)",
+    "contentsOfDirectory(atPath:)",
+    "copyItem(at:to:)",
+    "copyItem(atPath:toPath:)",
+    "createDirectory(at:withIntermediateDirectories:attributes=:)",
+    "createDirectory(atPath:withIntermediateDirectories:attributes=:)",
+    "createFile(atPath:contents:attributes=:)",
+    default,
+    "enumerator(at:includingPropertiesForKeys:options=:errorHandler{=:)",
+    "fileExists(atPath:)",
+    "fileExists(atPath:isDirectory:)",
+    "linkItem(atPath:toPath:)",
+    "moveItem(at:to:)",
+    "moveItem(atPath:toPath:)",
+    "removeItem(at:)",
+    "removeItem(atPath:)",
+    "replaceItemAt(_:withItemAt:backupItemName=:options=:)",
+    "setAttributes(_:ofItemAtPath:)",
+    temporaryDirectory,
+    "url(for:in:appropriateFor:create:)",
+    "urls(for:in:)",
+  ]
+FileManager.DirectoryEnumerationOptions: [skipsHiddenFiles, skipsPackageDescendants, skipsSubdirectoryDescendants]
+FileManager.SearchPathDirectory:
+  [applicationSupportDirectory, cachesDirectory, documentDirectory, itemReplacementDirectory]
+FileManager.SearchPathDomainMask: [userDomainMask]
+FileProtectionType: [none]
+FixedWidthInteger: ["random(in:)"]
+FloatingPoint: ["rounded()", "rounded(_:)", "truncatingRemainder(dividingBy:)"]
+FloatingPointRoundingRule: [down, up]
+HTTPCookieStorage: ["deleteCookie(_:)", shared]
+HTTPURLResponse: [allHeaderFields, statusCode, "value(forHTTPHeaderField:)"]
+Hasher: ["combine(_:)"]
+ISO8601DateFormatter: ["date(from:)", formatOptions, "string(from:)", timeZone]
+ISO8601DateFormatter.Options: [withDashSeparatorInDate, withFractionalSeconds, withFullDate, withInternetDateTime]
+IndexingIterator: ["next()"]
+InsettableShape: ["inset(by:)"]
+JSONDecoder: [dateDecodingStrategy, "decode(_:from:)", keyDecodingStrategy, userInfo]
+JSONDecoder.DateDecodingStrategy: ["custom((any:)", deferredToDate, iso8601]
+JSONDecoder.KeyDecodingStrategy: [convertFromSnakeCase, useDefaultKeys]
+JSONEncoder: [dateEncodingStrategy, "encode(_:)", keyEncodingStrategy, outputFormatting]
+JSONEncoder.DateEncodingStrategy: ["formatted(_:)", iso8601]
+JSONEncoder.KeyEncodingStrategy: [convertToSnakeCase]
+JSONEncoder.OutputFormatting: [sortedKeys]
+JSONSerialization: ["data(withJSONObject:options=:)", "jsonObject(with:options=:)"]
+JSONSerialization.ReadingOptions: [allowFragments, mutableContainers]
+JSONSerialization.WritingOptions: [prettyPrinted, sortedKeys, withoutEscapingSlashes]
+KeyedDecodingContainer:
+  [
+    allKeys,
+    codingPath,
+    "contains(_:)",
+    "decode(_:forKey:)",
+    "decodeIfPresent(_:forKey:)",
+    "decodeNil(forKey:)",
+    "nestedContainer(keyedBy:forKey:)",
+    "nestedUnkeyedContainer(forKey:)",
+    "superDecoder(forKey:)",
+  ]
+KeyedEncodingContainer: ["encode(_:forKey:)", "encodeIfPresent(_:forKey:)"]
+LazySequence: [underestimatedCount]
+LazySequenceProtocol: ["compactMap(_{:)", "filter(_{:)", "map(_{:)"]
+Locale:
+  [
+    autoupdatingCurrent,
+    currencyCode,
+    currencySymbol,
+    current,
+    decimalSeparator,
+    identifier,
+    "identifier(fromComponents:)",
+    language,
+    languageCode,
+    "localizedString(forCurrencyCode:)",
+    "localizedString(forLanguageCode:)",
+    preferredLanguages,
+    regionCode,
+    usesMetricSystem,
+  ]
+Locale.LanguageCode: [english, german, identifier]
+LocalizedError: [errorDescription, failureReason, recoverySuggestion]
+Logger:
+  [
+    "critical(_:metadata=:source=:file=:function=:line=:)",
+    "debug(_:metadata=:source=:file=:function=:line=:)",
+    "error(_:metadata=:source=:file=:function=:line=:)",
+    "fault(_:metadata=:source=:file=:function=:line=:)",
+    "info(_:metadata=:source=:file=:function=:line=:)",
+    "log(_:)",
+    "log(level:_:metadata=:source=:file=:function=:line=:)",
+    "notice(_:metadata=:source=:file=:function=:line=:)",
+    "trace(_:metadata=:source=:file=:function=:line=:)",
+    "warning(_:metadata=:source=:file=:function=:line=:)",
+  ]
+MainActor: ["assumeIsolated(_{:file=:line=:)", "run(resultType=:body{:)"]
+MemoryLayout: [size]
+Mirror: [children]
+MutableCollection: ["sort(by{:)", "swapAt(_:_:)"]
+NSAlert: ["runModal()"]
+NSArray: ["contains(_:)", count, "object(at:)"]
+NSAttributedString: ["attributedSubstring(from:)", length, "size()", string]
+NSCache:
+  [
+    countLimit,
+    "object(forKey:)",
+    "removeAllObjects()",
+    "setObject(_:forKey:)",
+    "setObject(_:forKey:cost:)",
+    totalCostLimit,
+  ]
+NSCalendar: ["components(_:from:to:options=:)", "date(byAdding:to:options=:)"]
+NSCalendar.Identifier: [gregorian]
+NSCalendar.Options: [wrapComponents]
+NSCalendar.Unit: [day, hour, minute, month, second, weekOfMonth, year]
+NSCharacterSet: [urlFragmentAllowed, urlQueryAllowed]
+NSCollectionView: ["reloadData()"]
+NSCompoundPredicate.LogicalType: [and, or]
+NSData: ["isEqual(_:)"]
+NSDate: ["compare(_:)"]
+NSDecimalNumber: [doubleValue]
+NSDictionary: [allValues]
+NSError:
+  [
+    code,
+    domain,
+    localizedDescription,
+    localizedFailureReason,
+    localizedRecoverySuggestion,
+    "setUserInfoValueProvider(forDomain:provider{:)",
+    userInfo,
+    "userInfoValueProvider(forDomain:)",
+  ]
+NSKeyedArchiver: ["archivedData(withRootObject:requiringSecureCoding:)"]
+NSKeyedUnarchiver: ["unarchivedObject(ofClass:from:)"]
+NSLayoutAnchor:
+  [
+    "constraint(equalTo:constant=:)",
+    "constraint(greaterThanOrEqualTo:constant=:)",
+    "constraint(lessThanOrEqualTo:constant=:)",
+  ]
+NSLayoutDimension:
+  [
+    "constraint(equalTo:multiplier:constant=:)",
+    "constraint(equalToConstant:)",
+    "constraint(greaterThanOrEqualTo:multiplier:constant=:)",
+    "constraint(greaterThanOrEqualToConstant:)",
+    "constraint(lessThanOrEqualTo:multiplier:constant=:)",
+    "constraint(lessThanOrEqualToConstant:)",
+  ]
+NSLocale: [commonISOCurrencyCodes, current, currentLocaleDidChangeNotification, preferredLanguages]
+NSLocale.Key: [countryCode, currencyCode, languageCode, rawValue]
+NSLock: ["lock()", "unlock()"]
+NSLocking: ["withLock(_{:)"]
+NSManagedObjectContext: ["perform(_{:)", "perform(schedule=:_{:)", "performAndWait(_{:)"]
+NSMutableArray: ["addObjects(from:)", "removeAllObjects()", "removeObject(at:)"]
+NSMutableAttributedString:
+  [
+    "addAttribute(_:value:range:)",
+    "addAttributes(_:range:)",
+    "append(_:)",
+    mutableString,
+    "replaceCharacters(in:with:)",
+  ]
+NSMutableData: ["append(_:)"]
+NSMutableURLRequest: ["addValue(_:forHTTPHeaderField:)", httpBody, httpMethod, url]
+NSNotification: [userInfo]
+NSNotification.Name: [NSSystemTimeZoneDidChange]
+NSNumber: [boolValue, doubleValue, floatValue, int16Value, int32Value, int64Value, intValue, uint64Value]
+NSObject: ["copy()", "isEqual(_:)"]
+NSOrderedSet: [array, "contains(_:)", firstObject]
+NSPredicate: ["evaluate(with:)"]
+NSRegularExpression:
+  [
+    "enumerateMatches(in:options=:range:using{:)",
+    "firstMatch(in:options=:range:)",
+    "matches(in:options=:range:)",
+    "stringByReplacingMatches(in:options=:range:withTemplate:)",
+  ]
+NSRegularExpression.Options: [anchorsMatchLines, caseInsensitive]
+NSSavePanel: ["runModal()"]
+NSStackView: ["addArrangedSubview(_:)"]
+NSString:
+  [
+    "addingPercentEncoding(withAllowedCharacters:)",
+    "appendingPathComponent(_:)",
+    boolValue,
+    "character(at:)",
+    deletingLastPathComponent,
+    deletingPathExtension,
+    doubleValue,
+    "enumerateSubstrings(in:options=:using{:)",
+    intValue,
+    lastPathComponent,
+    length,
+    pathExtension,
+    precomposedStringWithCanonicalMapping,
+    "range(of:)",
+    "range(of:options=:)",
+    "replacingCharacters(in:with:)",
+    "substring(with:)",
+  ]
+NSString.EnumerationOptions: [byComposedCharacterSequences, localized, substringNotRequired]
+NSTableView: ["reloadData()"]
+NSTextCheckingResult: [numberOfRanges, range, "range(at:)"]
+NSURL: [host, path, scheme]
+NSURLComponents: [queryItems]
+NSURLRequest.CachePolicy: [reloadIgnoringLocalAndRemoteCacheData, reloadIgnoringLocalCacheData, useProtocolCachePolicy]
+NSUUID: [uuidString]
+Notification: [object, userInfo]
+NotificationCenter:
+  [
+    "addObserver(forName:object:queue:using{:)",
+    default,
+    "notifications(named:object=:)",
+    "post(name:object:userInfo=:)",
+    "publisher(for:object=:)",
+    "removeObserver(_:)",
+    "removeObserver(_:name:object:)",
+  ]
+NumberFormatter:
+  [
+    currencyCode,
+    currencySymbol,
+    locale,
+    "localizedString(from:number:)",
+    maximumFractionDigits,
+    maximumSignificantDigits,
+    minimumFractionDigits,
+    minimumIntegerDigits,
+    minimumSignificantDigits,
+    numberStyle,
+    "string(from:)",
+    usesGroupingSeparator,
+    usesSignificantDigits,
+  ]
+NumberFormatter.Style: [currency, decimal, none, ordinal, percent]
+ObjCBool: [boolValue]
+OperatingSystemVersion: [majorVersion, minorVersion, patchVersion]
+OperationQueue: [main, name]
+OptionSet: ["contains(_:)", "insert(_:)"]
+Optional: ["flatMap(_{:)", "map(_{:)", none, "some(_:)"]
+OutputStream: ["close()"]
+PersonNameComponents: [familyName, givenName]
+PersonNameComponentsFormatter.Style: [default]
+Pipe: [fileHandleForReading]
+Process:
+  [
+    arguments,
+    environment,
+    executableURL,
+    "launch()",
+    launchPath,
+    "run()",
+    standardError,
+    standardInput,
+    standardOutput,
+    terminationHandler,
+    terminationStatus,
+  ]
+ProcessInfo:
+  [
+    arguments,
+    environment,
+    "isOperatingSystemAtLeast(_:)",
+    operatingSystemVersion,
+    operatingSystemVersionString,
+    physicalMemory,
+    processInfo,
+    systemUptime,
+  ]
+PropertyListDecoder: ["decode(_:from:)"]
+PropertyListEncoder: ["encode(_:)"]
+Publisher: ["removeDuplicates()"]
+QualityOfService: [userInitiated]
+RandomAccessCollection: [indices]
+Range: ["contains(_:)", lowerBound, upperBound]
+RangeReplaceableCollection:
+  [
+    "filter(_{:)",
+    "popLast()",
+    "removeAll(keepingCapacity=:)",
+    "removeAll(where{:)",
+    "removeFirst()",
+    "removeFirst(_:)",
+    "removeLast()",
+    "removeLast(_:)",
+    "removeSubrange(_:)",
+    "replace(_:with:maxReplacements=:)",
+    "replacing(_:with:maxReplacements=:)",
+  ]
+RawRepresentable: [rawValue]
+Regex.Match: [output, range]
+Result: ["failure(_:)", "get()", "mapError(_{:)", "success(_:)"]
+RunLoop: ["add(_:forMode:)", main, "run()"]
+RunLoop.Mode: [common]
+Scanner: [charactersToBeSkipped, "scanHexInt64(_:)", "scanInt32(representation=:)"]
+Scanner.NumberRepresentation: [hexadecimal]
+Sequence:
+  [
+    "allSatisfy(_{:)",
+    "compactMap(_{:)",
+    "contains(_:)",
+    "contains(where{:)",
+    "enumerated()",
+    "filter(_{:)",
+    "first(where{:)",
+    "flatMap(_{:)",
+    "forEach(_{:)",
+    "joined(separator=:)",
+    lazy,
+    "map(_{:)",
+    "max()",
+    "max(by{:)",
+    "min()",
+    "min(by{:)",
+    "reduce(_:_{:)",
+    "reduce(into:_{:)",
+    "reversed()",
+    "sorted()",
+    "sorted(by{:)",
+    "starts(with:)",
+  ]
+Set:
+  [
+    "contains(_:)",
+    count,
+    "filter(_{:)",
+    "formUnion(_:)",
+    "insert(_:)",
+    "intersection(_:)",
+    isEmpty,
+    "remove(_:)",
+    "removeAll(keepingCapacity=:)",
+    "subtracting(_:)",
+    "union(_:)",
+  ]
+SetAlgebra: ["formUnion(_:)"]
+SignedInteger: [max]
+SingleValueDecodingContainer: ["decode(_:)"]
+SingleValueEncodingContainer: ["encode(_:)", "encodeNil()"]
+SortOrder: [forward, reverse]
+Stream.Event: [errorOccurred, hasSpaceAvailable]
+String:
+  [
+    "append(_:)",
+    count,
+    "data(using:allowLossyConversion=:)",
+    "distance(from:to:)",
+    endIndex,
+    "hasPrefix(_:)",
+    "hasSuffix(_:)",
+    "index(_:offsetBy:)",
+    "index(after:)",
+    "index(before:)",
+    isEmpty,
+    "localizedStringWithFormat(_:_...:)",
+    "lowercased()",
+    "makeIterator()",
+    "replaceSubrange(_:with:)",
+    startIndex,
+    unicodeScalars,
+    "uppercased()",
+    utf8,
+  ]
+String.CompareOptions: [backwards, caseInsensitive, diacriticInsensitive, literal, numeric, regularExpression]
+String.Encoding: [ascii, rawValue, utf16, utf8]
+String.Iterator: ["next()"]
+String.UTF8View: [count]
+StringProtocol:
+  [
+    "addingPercentEncoding(withAllowedCharacters:)",
+    "appending(_:)",
+    capitalized,
+    "caseInsensitiveCompare(_:)",
+    "compare(_:options=:range=:locale=:)",
+    "components(separatedBy:)",
+    "contains(_:)",
+    "enumerateSubstrings(in:options=:_{:)",
+    "folding(options=:locale:)",
+    "lengthOfBytes(using:)",
+    "localizedCaseInsensitiveContains(_:)",
+    "localizedStandardCompare(_:)",
+    "lowercased()",
+    "padding(toLength:withPad:startingAt:)",
+    "range(of:options=:range=:locale=:)",
+    "rangeOfCharacter(from:options=:range=:)",
+    removingPercentEncoding,
+    "replacingCharacters(in:with:)",
+    "replacingOccurrences(of:with:options=:range=:)",
+    "trimmingCharacters(in:)",
+    "uppercased()",
+    "write(to:atomically:encoding:)",
+    "write(toFile:atomically:encoding:)",
+  ]
+Substring: ["filter(_{:)", "lowercased()", "uppercased()"]
+Task:
+  [
+    "cancel()",
+    "checkCancellation()",
+    "detached(priority=:operation{:)",
+    isCancelled,
+    "sleep(for:tolerance=:clock=:)",
+    "sleep(nanoseconds:)",
+    value,
+    "yield()",
+  ]
+TaskGroup: ["addTask(priority=:operation{:)", "cancelAll()", "next(isolation=:)"]
+TaskPriority: [userInitiated, utility]
+Thread: [isMainThread, name, qualityOfService, "sleep(forTimeInterval:)", "start()"]
+ThrowingTaskGroup: ["addTask(priority=:operation{:)", "next(isolation=:)"]
+TimeZone: [current, identifier, "secondsFromGMT(for=:)"]
+Timer: ["invalidate()", "scheduledTimer(withTimeInterval:repeats:block{:)"]
+UIApplication: ["canOpenURL(_:)", "open(_:options=:completionHandler=:)"]
+UICollectionView: ["reloadData()"]
+UIHostingController: ["sizeThatFits(in:)"]
+UINavigationController:
+  [
+    "popToRootViewController(animated:)",
+    "popViewController(animated:)",
+    "pushViewController(_:animated:)",
+    "setViewControllers(_:animated:)",
+  ]
+UIStackView: ["addArrangedSubview(_:)"]
+UITableView: ["reloadData()"]
+UIView: ["endEditing(_:)"]
+UIViewController: ["dismiss(animated:completion=:)", "present(_:animated:completion=:)"]
+URL:
+  [
+    absoluteString,
+    "append(path:directoryHint=:)",
+    "appendPathExtension(_:)",
+    "appending(components...:directoryHint=:)",
+    "appending(path:directoryHint=:)",
+    "appendingPathComponent(_:)",
+    "appendingPathComponent(_:isDirectory:)",
+    "appendingPathExtension(_:)",
+    "deleteLastPathComponent()",
+    "deletingLastPathComponent()",
+    "deletingPathExtension()",
+    host,
+    "host(percentEncoded=:)",
+    isFileURL,
+    lastPathComponent,
+    path,
+    "path(percentEncoded=:)",
+    pathExtension,
+    port,
+    "query(percentEncoded=:)",
+    "resourceValues(forKeys:)",
+    scheme,
+    "setResourceValues(_:)",
+  ]
+URLAuthenticationChallenge: [protectionSpace]
+URLCache: [currentDiskUsage, "removeAllCachedResponses()", shared]
+URLComponents: [host, path, port, queryItems, scheme, url, "url(relativeTo:)"]
+URLError.Code: [badServerResponse, badURL, cancelled, cannotFindHost, notConnectedToInternet, unsupportedURL]
+URLProtectionSpace: [authenticationMethod, host]
+URLQueryItem: [name, value]
+URLRequest:
+  [
+    "addValue(_:forHTTPHeaderField:)",
+    allHTTPHeaderFields,
+    cachePolicy,
+    httpBody,
+    httpBodyStream,
+    httpMethod,
+    "setValue(_:forHTTPHeaderField:)",
+    timeoutInterval,
+    url,
+  ]
+URLResourceKey:
+  [
+    attributeModificationDateKey,
+    contentModificationDateKey,
+    creationDateKey,
+    fileSizeKey,
+    isDirectoryKey,
+    isRegularFileKey,
+    totalFileAllocatedSizeKey,
+    volumeAvailableCapacityKey,
+    volumeTotalCapacityKey,
+  ]
+URLResourceValues:
+  [
+    contentModificationDate,
+    creationDate,
+    fileSize,
+    isDirectory,
+    isExcludedFromBackup,
+    isRegularFile,
+    totalFileAllocatedSize,
+    volumeAvailableCapacity,
+    volumeTotalCapacity,
+  ]
+URLResponse: [mimeType, suggestedFilename, url]
+URLSession:
+  [
+    "data(for:delegate=:)",
+    "dataTask(with:completionHandler{:)",
+    "download(for:delegate=:)",
+    "downloadTask(with:completionHandler{:)",
+    shared,
+    "upload(for:from:delegate=:)",
+    "webSocketTask(with:protocols:)",
+  ]
+URLSession.AuthChallengeDisposition: [cancelAuthenticationChallenge, performDefaultHandling, useCredential]
+URLSessionConfiguration: [default, ephemeral, requestCachePolicy, urlCache]
+URLSessionTask: ["cancel()", currentRequest, response, "resume()", state, taskDescription]
+URLSessionTask.State: [canceling, completed, running, suspended]
+URLSessionTaskMetrics: [transactionMetrics]
+URLSessionTaskTransactionMetrics: [isCellular]
+UTType: ["conforms(to:)"]
+UUID: [uuidString]
+Unicode.GeneralCategory: [format]
+Unicode.Scalar: [properties, value]
+Unicode.Scalar.Properties: [generalCategory, isEmoji, isEmojiPresentation, isWhitespace]
+UnkeyedDecodingContainer: ["decode(_:)", "decodeNil()", isAtEnd, "nestedContainer(keyedBy:)"]
+Unmanaged: ["passUnretained(_:)", "toOpaque()"]
+UnsafeMutablePointer: ["allocate(capacity:)", "initialize(repeating:count:)", pointee]
+UserDefaults:
+  [
+    "array(forKey:)",
+    "bool(forKey:)",
+    "data(forKey:)",
+    "dictionary(forKey:)",
+    "dictionaryRepresentation()",
+    "double(forKey:)",
+    "integer(forKey:)",
+    "object(forKey:)",
+    "persistentDomain(forName:)",
+    "register(defaults:)",
+    "removeObject(forKey:)",
+    "removePersistentDomain(forName:)",
+    "set(_:forKey:)",
+    standard,
+    "string(forKey:)",
+    "stringArray(forKey:)",
+    "synchronize()",
+  ]
+View: ["buttonStyle(_:)", "padding(_=:_=:)", "pickerStyle(_:)"]
+WKWebView: ["evaluateJavaScript(_:completionHandler{=:)"]

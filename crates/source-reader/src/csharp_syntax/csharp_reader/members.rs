@@ -36,6 +36,8 @@ impl<'source, 'tree> CSharpReader<'source, 'tree, '_> {
             is_fixed_size_list: false,
             is_unlimited_select: false,
             is_loaded_on_read: false,
+            is_static: false,
+            has_code: false,
         }
     }
 
@@ -219,6 +221,8 @@ impl<'source, 'tree> CSharpReader<'source, 'tree, '_> {
             is_private: self.has_child_of_kind(open_node, CSharpKind::ExplicitInterface),
             is_virtual: self.has_modifier(open_node, "virtual"),
             is_loaded_on_read: has_relation_attribute || self.is_relation_loader(open_node),
+            is_static: false,
+            has_code: false,
             ..self.start_field_fact(self.node_text(name_child.node), written_type)
         };
         let is_fixed = !has_setter && (has_arrow_body || self.has_modifier(open_node, "static"));

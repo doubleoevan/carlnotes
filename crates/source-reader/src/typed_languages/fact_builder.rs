@@ -287,6 +287,7 @@ impl<'names> FactBuilder<'names> {
             is_awaited: false,
             first_argument_kind: FirstArgumentKind::Other,
             type_argument: NO_FACT,
+            labels: NO_FACT,
         });
         OPERATION_RESULT | operation_index
     }

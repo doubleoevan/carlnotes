@@ -187,6 +187,37 @@ test("save a public Skill through the normal form, change the mark and clear it"
 	expect(toUpdateTopicPayload(fields)).toMatchObject({ packageSkill: null, expectedSkillVersion: 1 })
 })
 
+test("the shared editor accepts Swift and keeps the owner when switching forks", () => {
+	function Fields() {
+		const fields = useTopicFields(undefined, false, { isAdmin: true, isNewSkill: true })
+		const packageField = fields.packageField
+		if (!packageField) {
+			throw Error("Missing Package field for a new Skill")
+		}
+		if (packageField.registry === "npm") {
+			// Exercise the same language and package handlers on web and mobile.
+			packageField.setRegistry("swift")
+			packageField.setName("https://github.com/Apple/Swift-Crypto.git")
+			return null
+		}
+		// Compare equivalent inputs without losing a deliberate change of owner.
+		expect(toUpdateTopicPayload(fields).packageSkill).toEqual({
+			registry: "swift",
+			name: "github.com/apple/swift-crypto",
+		})
+		const saved = {
+			...packageField,
+			previousRegistry: packageField.registry,
+			previous: "github.com/apple/swift-crypto",
+		}
+		const edit = (name: string) => toUpdateTopicPayload({ ...fields, packageField: { ...saved, name } })
+		expect(edit("apple/swift-crypto").packageSkill).toBeUndefined()
+		expect(edit("fork/swift-crypto").packageSkill?.name).toBe("github.com/fork/swift-crypto")
+		return <span>{packageField.registry}</span>
+	}
+	expect(renderToStaticMarkup(<Fields />)).toBe("<span>swift</span>")
+})
+
 test("render the shared Skill section in the public page with only confirmed advice", () => {
 	const packageSkill = { registry: "npm" as const, name: "hono" }
 	const ordinaryTopic = toTestTopicResponse()

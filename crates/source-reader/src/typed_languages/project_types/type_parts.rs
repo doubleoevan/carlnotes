@@ -49,6 +49,25 @@ impl TypeParts {
         Some(first_part)
     }
 
+    /// Adds a part to a type whose first part is known.
+    pub(super) fn add_later_part(&mut self, first_part: u32, type_id: u32) {
+        self.first_part_by_later.insert(type_id, first_part);
+        self.add_shared_part(first_part, type_id);
+    }
+
+    /// Adds a part that still belongs to another type to a type whose first part is known.
+    pub(super) fn add_shared_part(&mut self, first_part: u32, type_id: u32) {
+        let type_parts = self
+            .parts_by_first
+            .entry(first_part)
+            .or_insert_with(|| vec![first_part]);
+
+        // stop at the limit, so that no type has endless parts
+        if type_parts.len() < MAXIMUM_TYPE_PARTS {
+            type_parts.push(type_id);
+        }
+    }
+
     /// Returns the first part of the type that a part belongs to.
     pub(super) fn to_first_type_part(&self, type_id: u32) -> u32 {
         self.first_part_by_later.get(&type_id).copied().unwrap_or(type_id)

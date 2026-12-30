@@ -1,0 +1,68 @@
+{
+	"modulePaths": null,
+	"plantedFindings": [
+		{
+			"filePath": "Sources/Harbor/MatchingOrders.swift",
+			"symbolName": "matchingOrders",
+			"findingType": "synchronousIoOnHotPath",
+			"fixEffort": "medium",
+			"fingerprint": "3396935d4ed42817acfa28c2eba033b6c3c3c71eaedadb50942606a358f6b186"
+		},
+		{
+			"filePath": "Sources/Harbor/Receipts.swift",
+			"symbolName": "exportReceipts",
+			"findingType": "unboundedFanOut",
+			"fixEffort": "small",
+			"fingerprint": "e54cb68ef2516911e547e17be118a85bcf2b26f0ab8ac712b3e3e745a9525c77"
+		},
+		{
+			"filePath": "CargoRecords/Sources/CargoRecords/Search.swift",
+			"symbolName": "arrivalPages",
+			"findingType": "sequentialPageRequests",
+			"fixEffort": "small",
+			"fingerprint": "f53dbbee3377ba2f68d945176b88e161ba4778a924c9d146bb9221bca4605c91"
+		}
+	],
+	"cleanSymbols": [
+		{
+			"filePath": "Sources/Harbor/Preview.swift",
+			"symbolName": "loadPreview"
+		},
+		{
+			"filePath": "Sources/Harbor/Weights.swift",
+			"symbolName": "crateCount"
+		},
+		{
+			"filePath": "Sources/Harbor/Tides.swift",
+			"symbolName": "harborTides"
+		},
+		{
+			"filePath": "Sources/Harbor/Queue.swift",
+			"symbolName": "firstReceipts"
+		},
+		{
+			"filePath": "Sources/Harbor/Depot.swift",
+			"symbolName": "Depot.docked"
+		},
+		{
+			"filePath": "Sources/Harbor/Terminal.swift",
+			"symbolName": "Terminal.body"
+		},
+		{
+			"filePath": "CargoRecords/Sources/CargoRecords/Manifest.swift",
+			"symbolName": "Manifest.incoming"
+		},
+		{
+			"filePath": "CargoRecords/Sources/CargoRecords/Manifest.swift",
+			"symbolName": "Manifest.summary"
+		},
+		{
+			"filePath": "CargoRecords/Sources/CargoRecords/Berths.swift",
+			"symbolName": "DockSchedule.book"
+		},
+		{
+			"filePath": "CargoRecords/Sources/CargoRecords/ArrivalTime.swift",
+			"symbolName": "ArrivalTime.overlaps"
+		}
+	]
+}

@@ -53,6 +53,9 @@ export function fitSkillWriterBody(evidence: WriterEvidence, encode: (source: Wr
 
 // Select language instructions before filling any untrusted evidence.
 export function skillWriterTemplate(template: string, registry: unknown) {
+	if (registry !== "swift") {
+		template = template.replace(/<!-- swift-checks -->[\s\S]*?<!-- \/swift-checks -->\r?\n\r?\n/, "")
+	}
 	return registry === "cargo"
 		? template
 		: template.replace(/<!-- rust-checks -->[\s\S]*?<!-- \/rust-checks -->\r?\n\r?\n/, "")

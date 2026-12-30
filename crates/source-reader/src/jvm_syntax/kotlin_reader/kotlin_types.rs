@@ -40,6 +40,7 @@ impl<'tree> KotlinReader<'_, 'tree> {
             is_private,
             is_companion: type_node.kind() == "companion_object",
             is_partial: false,
+            is_constrained: false,
         };
 
         // open the type and add its properties before the walk reads its functions

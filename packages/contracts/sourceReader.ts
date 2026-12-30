@@ -7,7 +7,7 @@ import { packageEcosystems } from "./inspectionPackageChanges"
 import { lineNumber, sourceReaderPackageManifest } from "./sourceReaderManifests"
 
 // the version of the static check rules that the source reader embeds
-export const SOURCE_READER_RULES_VERSION = 8
+export const SOURCE_READER_RULES_VERSION = 9
 
 // the exit codes that say why the source reader ended with no result. any other exit is a crash
 export const SOURCE_READER_EXIT_CODES = { invalidRequest: 2, timeLimit: 3, memoryLimit: 4 } as const
@@ -42,6 +42,7 @@ export const SYNTAX_LANGUAGES: readonly string[] = [
 	"vue",
 	"svelte",
 	"ruby",
+	"swift",
 ]
 
 // why one file has no entry while the rest of the run continues
@@ -101,6 +102,7 @@ const sourceReaderFile = z.strictObject({
 	references: z.array(z.string()),
 	unresolved: z.array(z.string()),
 	resolvedPackages: z.array(z.string()).optional(),
+	swiftImports: z.array(z.string()).optional(),
 	scriptUses: scriptUses.optional(),
 	// a Rust file that names a crate which no declaration accounts for, or that includes build script output
 	hasUnknownPackageUse: z.boolean().optional(),

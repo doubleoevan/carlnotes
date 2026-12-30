@@ -1,0 +1,123 @@
+{
+	"files": {
+		"Sources/Port/LoggingFactory.swift": "import Logging\n\nfunc buildLogger() -> Logging.Logger {\n    Logging.Logger(label: \"Harbor\")\n}\n",
+		"Sources/Port/VaporFactory.swift": "import Vapor\n\nfunc buildApplication() -> Vapor.Application {\n    Vapor.Application(.testing)\n}\n",
+		"Sources/Port/NIOCoreFactory.swift": "import NIOCore\n\nfunc buildByteBuffer() -> NIOCore.ByteBuffer {\n    NIOCore.ByteBuffer()\n}\n",
+		"Package.swift": "// swift-tools-version: 6.0\nimport PackageDescription\nlet package = Package(\n    name: \"Port\",\n    dependencies: [\n        .package(url: \"https://github.com/apple/swift-log.git\", from: \"1.5.0\"),\n        .package(url: \"https://github.com/vapor/vapor.git\", from: \"4.0.0\"),\n        .package(url: \"https://github.com/apple/swift-nio.git\", from: \"2.60.0\")\n    ],\n    targets: [.target(name:\"Port\", dependencies:[.product(name:\"Logging\",package:\"swift-log\"),.product(name:\"Vapor\",package:\"vapor\"),.product(name:\"NIOCore\",package:\"swift-nio\")])]\n)\n",
+		"Sources/Port/Line.swift": "struct Line {\n    func Logger(label: String) -> String { label }\n    func comment() -> String { Logger(label: \"Vapor.Application\") }\n}\n"
+	},
+	"metadata": {
+		"Package.resolved": "{\n  \"version\": 3,\n  \"pins\": [\n    {\n      \"identity\": \"swift-log\",\n      \"kind\": \"remoteSourceControl\",\n      \"location\": \"https://github.com/apple/swift-log.git\",\n      \"state\": {\n        \"revision\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n        \"version\": \"1.5.0\"\n      }\n    },\n    {\n      \"identity\": \"vapor\",\n      \"kind\": \"remoteSourceControl\",\n      \"location\": \"https://github.com/vapor/vapor.git\",\n      \"state\": {\n        \"revision\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\n        \"version\": \"4.0.0\"\n      }\n    },\n    {\n      \"identity\": \"swift-nio\",\n      \"kind\": \"remoteSourceControl\",\n      \"location\": \"https://github.com/apple/swift-nio.git\",\n      \"state\": {\n        \"revision\": \"cccccccccccccccccccccccccccccccccccccccc\",\n        \"version\": \"2.60.0\"\n      }\n    }\n  ]\n}\n"
+	},
+	"sources": {
+		"github.com/apple/swift-log": {
+			"ecosystem": "swift",
+			"url": "https://github.com/apple/swift-log",
+			"packageRepositoryUrl": "https://github.com/apple/swift-log",
+			"latest": "1.6.0",
+			"versions": {
+				"1.5.0": {},
+				"1.6.0": {}
+			},
+			"dates": {
+				"1.5.0": "2026-03-01T00:00:00Z",
+				"1.6.0": "2026-11-05T00:00:00Z"
+			},
+			"swiftCommits": {
+				"1.5.0": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+				"1.6.0": "dddddddddddddddddddddddddddddddddddddddd"
+			},
+			"changes": [
+				{
+					"version": "1.6.0",
+					"text": "## New features\n- `Logger` now supports new metadata providers.",
+					"url": "https://github.com/apple/swift-log/releases/tag/v1.6.0"
+				}
+			],
+			"archived": false
+		},
+		"github.com/vapor/vapor": {
+			"ecosystem": "swift",
+			"url": "https://github.com/vapor/vapor",
+			"packageRepositoryUrl": "https://github.com/vapor/vapor",
+			"latest": "5.0.0",
+			"versions": {
+				"4.0.0": {},
+				"5.0.0": {}
+			},
+			"dates": {
+				"4.0.0": "2026-03-01T00:00:00Z",
+				"5.0.0": "2026-11-05T00:00:00Z"
+			},
+			"swiftCommits": {
+				"4.0.0": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+				"5.0.0": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+			},
+			"changes": [
+				{
+					"version": "5.0.0",
+					"text": "Breaking: `Application` now requires a new server configuration.",
+					"url": "https://github.com/vapor/vapor/releases/tag/v5.0.0"
+				}
+			],
+			"archived": false
+		},
+		"github.com/apple/swift-nio": {
+			"ecosystem": "swift",
+			"url": "https://github.com/apple/swift-nio",
+			"packageRepositoryUrl": "https://github.com/apple/swift-nio",
+			"latest": "2.61.0",
+			"versions": {
+				"2.60.0": {},
+				"2.61.0": {}
+			},
+			"dates": {
+				"2.60.0": "2026-03-01T00:00:00Z",
+				"2.61.0": "2026-11-05T00:00:00Z"
+			},
+			"swiftCommits": {
+				"2.60.0": "cccccccccccccccccccccccccccccccccccccccc",
+				"2.61.0": "ffffffffffffffffffffffffffffffffffffffff"
+			},
+			"changes": [
+				{
+					"version": "2.61.0",
+					"text": "## New features\n- `ByteBuffer` now supports a new storage limit.",
+					"url": "https://github.com/apple/swift-nio/releases/tag/v2.61.0"
+				}
+			],
+			"archived": false
+		}
+	},
+	"planted": [
+		"Sources/Port/LoggingFactory.swift",
+		"Sources/Port/VaporFactory.swift",
+		"Sources/Port/NIOCoreFactory.swift"
+	],
+	"clean": ["Sources/Port/Line.swift"],
+	"expected": {
+		"Sources/Port/LoggingFactory.swift": [
+			"adopt",
+			"Move github.com/apple/swift-log to 1.6.0",
+			"- `Logger` now supports new metadata providers.",
+			"https://github.com/apple/swift-log/releases/tag/v1.6.0",
+			"Update the requirement in Package.swift to 1.6.0. Resolve dependencies, check Package.resolved and test the affected targets.",
+			"Sources/Port/LoggingFactory.swift:4"
+		],
+		"Sources/Port/VaporFactory.swift": [
+			"review",
+			"Check github.com/vapor/vapor 5.0.0 for compatibility with the affected uses. Plan the necessary changes before upgrading.",
+			"https://github.com/vapor/vapor/releases/tag/v5.0.0",
+			"Update the requirement in Package.swift to 5.0.0. Resolve dependencies, check Package.resolved and test the affected targets.",
+			"Sources/Port/VaporFactory.swift:4"
+		],
+		"Sources/Port/NIOCoreFactory.swift": [
+			"adopt",
+			"Move github.com/apple/swift-nio to 2.61.0",
+			"- `ByteBuffer` now supports a new storage limit.",
+			"https://github.com/apple/swift-nio/releases/tag/v2.61.0",
+			"Update the requirement in Package.swift to 2.61.0. Resolve dependencies, check Package.resolved and test the affected targets.",
+			"Sources/Port/NIOCoreFactory.swift:4"
+		]
+	}
+}

@@ -9,20 +9,19 @@ import {
 } from "@carlnotes/pipeline/inspections/inspectionSkillMetadata"
 import { entryApplies, groupSkillPairs, planSkillPairs } from "@carlnotes/pipeline/inspections/inspectionSkillPlan"
 import { readSnapshotSource } from "@carlnotes/pipeline/inspections/readAvailableSource"
-import { fixtureEntries, skillFixtureFiles } from "./skillFixtures"
+import { fixtureEntries, hummingbirdFixture, skillFixtureFiles } from "./skillFixtures"
 
 // Exercise every registry in the publisher's own roster.
 for (const registry of Object.keys(skillLanguages) as SkillRegistry[]) {
 	test(`bind an exact direct dependency only within its published interval on ${registry}`, async () => {
 		// Use valid registry coordinates.
-		const packageName =
-			registry === "go"
-				? "example.org/kit"
-				: registry === "maven"
-					? "org.example:kit"
-					: registry === "composer"
-						? "example/kit"
-						: "kit"
+		const examples: Partial<Record<SkillRegistry, string>> = {
+			swift: "github.com/example/kit",
+			go: "example.org/kit",
+			maven: "org.example:kit",
+			composer: "example/kit",
+		}
+		const packageName = examples[registry] ?? "kit"
 		// Keep the Go version prefix.
 		const version = (value: string) => (registry === "go" ? `v${value}` : value)
 		const samplePublication = fixtureEntries("zod")[0] as PublishedInspectionEntry
@@ -61,6 +60,15 @@ for (const registry of Object.keys(skillLanguages) as SkillRegistry[]) {
 			packageCallSites: [],
 		}
 		const files = new Map([["use", "kit()"]])
+		if (registry === "swift") {
+			files.set(
+				"Package.resolved",
+				JSON.stringify({
+					version: 3,
+					pins: [{ location: "https://github.com/Example/Kit.git", state: { version: binding.version } }],
+				}),
+			)
+		}
 		const source = await readSnapshotSource({ snapshotFiles: files, inspectionKind: "upgrades" })
 		const readBindings = (dependencies: Parameters<typeof inspectionSkillInputs>[0]["dependencies"]) =>
 			inspectionSkillInputs({
@@ -179,4 +187,100 @@ test("split a large catalog newest first without dropping a file or a pair", asy
 	expect(groups.flatMap((group) => group.pairs.map((pair) => pair.key)).sort()).toEqual(
 		pairs.map((pair) => pair.key).sort(),
 	)
+})
+
+test("bind the Swift release to the removed request type and clear the migrated handler", async () => {
+	const { files, key, publication } = hummingbirdFixture()
+	const kind = "upgrades"
+	const source = await readSnapshotSource({ snapshotFiles: files, inspectionKind: kind })
+	// Record every package key requested for this review.
+	const requested: string[] = []
+	const load = async (keys: string[]) => {
+		requested.push(...keys)
+		return [publication]
+	}
+	// Review only matching imports and keep this evidence separate from discovery.
+	const inputs = await inspectionSkillInputs({ kind, files, source, load })
+	expect(requested).toEqual([key])
+	expect(JSON.stringify(source.map)).not.toContain("swiftImports")
+	expect(inputs.bindings[0]?.version).toBe("2.0.0")
+	const pairs = planSkillPairs({ inputs, files, kind, scope: "swift" })
+	expect(pairs.map((pair) => [pair.path, pair.unused])).toEqual([
+		["Sources/Api/Orders.swift", false],
+		["Sources/Api/Status.swift", true],
+	])
+	// Require the same advice for a quote and the subsequent review.
+	expect(planSkillPairs({ inputs, files, kind, scope: "swift", preview: true }).map((pair) => pair.key)).toEqual(
+		pairs.map((pair) => pair.key),
+	)
+})
+
+test("never load Swift advice for a branch, revision, fork, conflicting version or manifest alone", async () => {
+	const { files } = hummingbirdFixture()
+	const source = await readSnapshotSource({ snapshotFiles: files, inspectionKind: "upgrades" })
+	const location = "https://github.com/hummingbird-project/hummingbird"
+	const revision = "b".repeat(40)
+	const requests: string[] = []
+	// Reuse the source parse but replace the independent lock for every case.
+	for (const pins of [
+		[{ location, state: { branch: "main", revision } }],
+		[{ location, state: { revision } }],
+		[{ location: "https://github.com/fork/hummingbird", state: { version: "2.0.0" } }],
+		[{ location, state: { version: "2.0.1" } }],
+		[
+			{ location, state: { version: "2.0.0" } },
+			{ location, state: { version: "2.1.0" } },
+		],
+		[],
+	]) {
+		if (pins.length) {
+			files.set("Package.resolved", JSON.stringify({ version: 3, pins }))
+		} else {
+			files.delete("Package.resolved")
+		}
+		// Refuse to query even a local catalog for an unconfirmed installation.
+		const inputs = await inspectionSkillInputs({
+			files,
+			source,
+			kind: "upgrades",
+			load: async (keys) => {
+				requests.push(...keys)
+				return []
+			},
+		})
+		expect(inputs.bindings).toHaveLength(0)
+	}
+	expect(requests).toEqual([])
+})
+
+test("select SwiftPM and Xcode locks only for the requested project", () => {
+	const selected = ["Phone/Sources/Api/Orders.swift"]
+	const project = "Phone/Phone.xcodeproj/project.pbxproj"
+	const lock = "Phone/Phone.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
+	const paths = [
+		...selected,
+		project,
+		lock,
+		"Phone/Package.swift",
+		"Phone/Package.resolved",
+		"Other/Package.swift",
+		"Other/Package.resolved",
+	]
+	// Keep large Xcode metadata inside its own supported bound.
+	const tree = paths.map((path) => ({ path, size: path === project ? 250000 : 60 }))
+	expect(skillMetadataPaths(tree, selected)).toEqual([project, lock, "Phone/Package.swift", "Phone/Package.resolved"])
+})
+
+test("keep a nested Swift project's imports and explicit calls out of its parent's Skill", async () => {
+	const { files, publication } = hummingbirdFixture()
+	const nested = "Library/Sources/Other/Server.swift"
+	files.set(
+		"Library/Package.swift",
+		'import PackageDescription\nlet package = Package(name:"Other",targets:[.target(name:"Other")])',
+	)
+	files.set(nested, "import Hummingbird\nfunc server(){ Hummingbird.HBRequest.init() }")
+	// Give only the parent a release pin.
+	const inputs = await inspectionSkillInputs({ kind: "upgrades", files, load: async () => [publication] })
+	expect(inputs.bindings).toHaveLength(1)
+	expect(inputs.bindings[0]?.paths.has(nested)).toBe(false)
 })

@@ -30,6 +30,15 @@ export type ReleaseNaming = {
  */
 export async function toReleaseNaming(options: SharedEvidenceOptions): Promise<ReleaseNaming> {
 	const { releaseEvidence, upstream, sharedReleases } = options
+	if (upstream.ecosystem === "swift" || upstream.ecosystem === "cocoapods") {
+		const releaseVersion = (tag: string): string => tag.replace(/^v/, "")
+		return {
+			toTagVersion: releaseVersion,
+			toHeadingVersion: releaseVersion,
+			latestTagName: upstream.linkedTagName ?? releaseEvidence.latestStablePackageVersion,
+			isChangelogShared: false,
+		}
+	}
 	if (upstream.ecosystem === "go") {
 		return toGoReleaseNaming(releaseEvidence, upstream, sharedReleases)
 	}

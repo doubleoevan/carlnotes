@@ -14,6 +14,29 @@ use crate::read_result::gem_manifest::GemManifest;
 #[derive(Debug, Serialize)]
 #[serde(tag = "manifestKind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum PackageManifest {
+    /// Read Podfile calls without evaluating Ruby.
+    Podfile {
+        /// Locate the original Ruby declarations.
+        path: String,
+        /// Retain literal dependencies from public sources.
+        pods: Vec<crate::ruby_syntax::gem_manifests::podfile::PodDeclaration>,
+        /// Signal unsupported sources and computed declarations.
+        is_incomplete: bool,
+    },
+    /// Preserve declarations without executing any SwiftPM or Xcode code.
+    Swift {
+        /// Identify the governing manifest.
+        path: String,
+        /// Retain exact source lines, constraints, products and target paths.
+        package: Box<crate::package_manifests::swift_package::SwiftPackage>,
+    },
+    /// Preserve target membership and package product assignments for both project formats.
+    Xcode {
+        /// Identify the project.
+        path: String,
+        /// Keep file paths relative to the repository.
+        project: Box<crate::package_manifests::xcode_project::XcodeProject>,
+    },
     /// Holds direct dependencies from Python manifests and requirements files.
     Python {
         /// Locate declarations in the selected file.

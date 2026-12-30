@@ -16,7 +16,15 @@ import { readFileBatch } from "@carlnotes/pipeline/inspections/readFileBatch"
 import { redactInspectionModelFiles } from "@carlnotes/pipeline/inspections/redactInspectionModelFiles"
 import { privatePath } from "../evalPrivate"
 import { readEvidenceKey, scoreFileRead } from "./fileReadScores"
-import { evalRound, evaluationSpend, recordEvalSpend, remainingInspectionDollars } from "./inspectionEvalSpend"
+import {
+	evalRound,
+	evaluationSpend,
+	proofAccount,
+	proofDirectory,
+	proofProxy,
+	recordEvalSpend,
+	remainingInspectionDollars,
+} from "./inspectionEvalSpend"
 import { FIXTURE_REPOSITORIES_PATH, loadNamedFixture, refuseRepositoryRequests } from "./inspectionFixtures"
 
 // Refuse all live sources and bind the meter before any model call.
@@ -30,9 +38,9 @@ if (
 	!preview &&
 	!Bun.argv.includes("--score") &&
 	(reader !== "anthropicStandard" ||
-		Bun.env.INSPECTION_EVAL_LEDGER !== privatePath("shared-reads-proof.sqlite") ||
-		Bun.env.EVAL_BUDGET_NAME !== "shared-reads-proof" ||
-		Bun.env.LITELLM_BASE_URL !== "http://127.0.0.1:46192")
+		Bun.env.INSPECTION_EVAL_LEDGER !== privatePath(proofAccount + ".sqlite") ||
+		Bun.env.EVAL_BUDGET_NAME !== proofAccount ||
+		Bun.env.LITELLM_BASE_URL !== proofProxy)
 ) {
 	// Prevent accidental unmetered execution.
 	throw Error("Check the private ledger and isolated proxy")
@@ -75,13 +83,14 @@ for (const label of [...new Bun.Glob("*/labels*.json").scanSync({ cwd: FIXTURE_R
 		revision: fixture.commitSha,
 	})
 }
+const swiftOnly = Bun.argv.includes("--swift")
 const runs = []
 const hintedOnly = Bun.argv.includes("--hinted")
 for (const hints of hintedOnly ? [true] : [true, false]) {
 	for (const mixed of [false, true]) {
 		// Plan each condition separately from the answer key.
 		for (const fixture of cases) {
-			if (single && (!hints || fixture.name !== single)) {
+			if ((swiftOnly && fixture.name !== "harbor-orders") || (single && (!hints || fixture.name !== single))) {
 				continue
 			}
 			// Select planted paths without showing their labels to the reader.
@@ -94,7 +103,8 @@ for (const hints of hintedOnly ? [true] : [true, false]) {
 			if (mixed) {
 				let bytes = target.reduce((total, input) => total + Buffer.byteLength(input.text) + 1, 0)
 				for (const other of cases) {
-					if (other.name.split("/")[0] === fixture.name.split("/")[0]) {
+					// Preserve every earlier request by keeping Swift out of older batches.
+					if (other.name === "harbor-orders" || other.name.split("/")[0] === fixture.name.split("/")[0]) {
 						continue
 					}
 					// Fill the remaining bytes without repeating the target repository.
@@ -151,7 +161,7 @@ if (
 }
 // Use the same cache identity for pricing and execution.
 type Condition = (typeof matrix)[number]
-const directory = join(privatePath("shared-reads-proof.sqlite"), "..", "file-read-evidence")
+const directory = join(privatePath(proofAccount + ".sqlite"), "..", proofDirectory)
 function batchResultPath({ fixture, hints, mixed }: Condition, batch: Condition["batches"][number]): string {
 	const key = readEvidenceKey(reader, fixture.selected.identity, fixture.revision, fixture.name, mixed, hints, batch)
 	return join(directory, `${key}.json`)
@@ -187,18 +197,21 @@ if (
 ) {
 	throw Error("Unsafe evidence folder")
 }
-// Count a failed batch only against the production hint condition.
+// Count every Swift condition and preserve the older production bar.
 let missed = 0
-const totals = [false, true].map((mixed) => ({
-	mixed,
-	plants: 0,
-	local: 0,
-	read: 0,
-	delivered: 0,
-	changed: 0,
-	failed: 0,
-	empty: 0,
-}))
+const totals = (swiftOnly ? [true, false] : [true]).flatMap((hints) =>
+	[false, true].map((mixed) => ({
+		hints,
+		mixed,
+		plants: 0,
+		local: 0,
+		read: 0,
+		delivered: 0,
+		changed: 0,
+		failed: 0,
+		empty: 0,
+	})),
+)
 async function measureRead(
 	condition: Condition,
 	batch: Condition["batches"][number],
@@ -331,8 +344,8 @@ async function measureCondition(condition: Condition): Promise<void> {
 	// Gate only production conditions. Report all denominators and failures.
 	const size = target.reduce((sum, input) => sum + Buffer.byteLength(input.text), 0)
 	const plants = fixture.labels.plantedFindings.length
-	if (hints) {
-		const total = totals[Number(mixed)]
+	if (hints || swiftOnly) {
+		const total = totals.find((item) => item.mixed === mixed && item.hints === hints)
 		if (!total) {
 			throw Error("Missing batch condition")
 		}
@@ -398,9 +411,10 @@ export async function runFileReadEval(): Promise<number> {
 		offset ||
 		selection ||
 		single ||
+		(swiftOnly && hintedOnly) ||
 		stride !== 1 ||
 		// Keep the complete Opus denominator fixed.
-		(reader === "anthropicStandard" && totals.some((total) => total.plants !== 100))
+		(reader === "anthropicStandard" && totals.some((total) => total.plants !== (swiftOnly ? 3 : 103)))
 	) {
 		return 1
 	}

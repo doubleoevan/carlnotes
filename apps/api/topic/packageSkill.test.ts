@@ -1,5 +1,5 @@
-import { afterEach, expect, test } from "bun:test"
-import { type SkillRegistry, skillLanguages } from "@carlnotes/contracts/packageSkills"
+import { afterEach, expect, spyOn, test } from "bun:test"
+import { type SkillRegistry, skillLanguageOptions, skillLanguages } from "@carlnotes/contracts/packageSkills"
 import { updateTopicFieldsPayload } from "@carlnotes/contracts/topicPayloads"
 import { db } from "@carlnotes/db"
 import { restoreConnectionPool, stubConnectionPool, toTableRow } from "@carlnotes/db/connectionPoolStub"
@@ -7,6 +7,7 @@ import { loadAdminSkills, loadPublishedSkill, retireSkillEntry } from "@carlnote
 import { packageSkills, skillEntries, skillPublications } from "@carlnotes/db/schema/packageSkills"
 import { topics } from "@carlnotes/db/schema/topics"
 import { queueSkillScan } from "@carlnotes/pipeline/packageSkills/extractSkillEntries"
+import * as skillReleases from "@carlnotes/pipeline/packageSkills/skillPackageReleases"
 import { canSetSkillVisibility, savePackageSkill, verifySkillSave } from "./packageSkill"
 
 const npmAssignment = { registry: "npm", name: "hono" } as const
@@ -23,7 +24,7 @@ test("a forged package assignment is denied before contacting any registry", asy
 	await expect(verifySkillSave("user", { ...payload, packageSkill: null })).rejects.toThrow("Only an admin")
 })
 
-function editor(hasAssignment = false, duplicate = false) {
+function editor(hasAssignment = false, duplicate = false, collision = false) {
 	return stubConnectionPool(({ text }) => {
 		if (text.includes('from "users"')) {
 			return [["admin", "free", null]]
@@ -40,11 +41,51 @@ function editor(hasAssignment = false, duplicate = false) {
 		}
 		// Simulate a concurrent assignment after the Topic row is locked.
 		if (text.includes('from "package_skills"')) {
+			if (collision) {
+				return []
+			}
 			return [toTableRow(packageSkills, { name: "hono", generation: 1, topicId: duplicate ? "other" : null })]
 		}
+		// Leave unrelated queries empty.
 		return []
 	})
 }
+test("the shared form and the API save a Swift package by its full repository identity", async () => {
+	const queries = editor()
+	const packageSkill = { registry: "swift" as const, name: "https://github.com/Apple/Swift-Crypto.git" }
+	const key = "swift:github.com/apple/swift-crypto"
+	expect(skillLanguageOptions).toContainEqual({ value: "swift", label: "Swift" })
+	// Keep this authorization check independent of GitHub availability.
+	const lookup = spyOn(skillReleases, "readSkillPackage").mockResolvedValue({
+		registry: "swift",
+		name: "github.com/apple/swift-crypto",
+		"dist-tags": { latest: "5.4.0" },
+		versions: { "5.4.0": { version: "5.4.0" } },
+	})
+	try {
+		// Verify the canonical key before saving the public assignment.
+		await verifySkillSave("admin", { ...payload, packageSkill })
+		expect(lookup).toHaveBeenCalledWith(key)
+		await db.transaction((tx) => savePackageSkill(tx, "t", "admin", { ...payload, packageSkill }, true))
+	} finally {
+		lookup.mockRestore()
+	}
+	// Queue the same package whose folder the verifier will check.
+	const insert = queries.find((query) => query.text.includes('insert into "package_skills"'))
+	expect(insert?.values).toContain(key)
+	expect(insert?.values).toContain("swift-apple-swift-crypto")
+	expect(queries.some((query) => query.text.includes('insert into "skill_extractions"'))).toBeTrue()
+})
+
+test("refuse an existing folder even when the Swift package key is new", async () => {
+	const queries = editor(false, false, true)
+	const packageSkill = { registry: "swift" as const, name: "github.com/acme-kit/demo" }
+	await expect(db.transaction((tx) => savePackageSkill(tx, "t", "a", { ...payload, packageSkill }))).rejects.toThrow(
+		"Another package already uses this Skill folder.",
+	)
+	expect(queries.some((query) => query.text.includes('insert into "skill_extractions"'))).toBeFalse()
+})
+
 // Exercise both creation and later edits under the same authorization.
 test("admin creates, converts and clears a public Topic", async () => {
 	for (const create of [true, false]) {

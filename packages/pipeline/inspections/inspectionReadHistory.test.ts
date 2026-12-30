@@ -176,7 +176,7 @@ test("a recheck compares a usable baseline and treats an outdated or unreadable 
 // the languages that a read under the current policy lists, and the languages that a read parsed before Python
 const CURRENT_SYNTAX_LANGUAGES = [
 	...["typescript", "tsx", "javascript", "go", "python", "rust", "java", "kotlin"],
-	...["php", "csharp", "vue", "svelte", "ruby"],
+	...["php", "csharp", "vue", "svelte", "ruby", "swift"],
 ]
 const BASE_SYNTAX_LANGUAGES = ["typescript", "tsx", "javascript", "go"]
 
@@ -308,6 +308,12 @@ test("a Java or Kotlin path needs a baseline unless the evidence lists its langu
 
 test.each([
 	{
+		languageName: "Swift",
+		syntaxLanguage: "swift",
+		syntaxPaths: ["Sources/App/Order.swift", "Package.swift", "LEGACY.SWIFT"],
+		textPaths: ["App.xcodeproj/project.xcproj", "App.swift.txt", "Package.resolved", "Views.storyboard"],
+	},
+	{
 		languageName: "PHP",
 		syntaxLanguage: "php",
 		// each ending that the source reader parses as PHP, in any letter case
@@ -393,6 +399,7 @@ test.each([
 	{ path: "src/Order.vue", language: "vue" },
 	{ path: "routes/+page.svelte", language: "svelte" },
 	{ path: "app/models/order.rb", language: "ruby" },
+	{ path: "Sources/Orders/Order.swift", language: "swift" },
 ])(
 	"a line-based $language baseline supplies no shortcut for rechecks, and a baseline that lists $language compares again",
 	async (laterLanguageFile) => {

@@ -58,6 +58,9 @@ export function toInspectionReadNeighbors({
 			}
 		}
 	}
+	// Preserve old implementations after a deletion or a change of protocol.
+	addSwiftImplementations(neighborPaths, previousCallerIndex, seedPaths)
+	addSwiftImplementations(neighborPaths, currentCallerIndex, seedPaths)
 	// add the second edge, the current callers of each contract's callers. each caller is read once
 	for (const callerPath of contractCallerPaths) {
 		addPaths(neighborPaths, currentCallerIndex.toDirectCallerPaths(callerPath))
@@ -67,19 +70,103 @@ export function toInspectionReadNeighbors({
 
 // a map's files by path and a lookup of each file's direct callers
 type CallerIndex = {
+	swiftCallers: Map<string, Set<string>>
 	filesByPath: Map<string, StoredInspectionMapFile>
 	toDirectCallerPaths: (filePath: string) => string[]
+}
+
+function swiftDispatchNames(file: StoredInspectionMapFile): string[] {
+	const prefix = "Swift dispatch: "
+	return file.unresolved.filter((name) => name.startsWith(prefix)).map((name) => name.slice(prefix.length))
+}
+
+// Follow possible methods in the reverse direction without recording a speculative call.
+function addSwiftImplementations(paths: Set<string>, index: CallerIndex, seedPaths: readonly string[]): void {
+	// Group the changed references and methods before searching the entire map.
+	const { filesByPath } = index
+	const references = new Set<string>()
+	const methods = new Set<string>()
+	for (const seedPath of seedPaths) {
+		const seed = filesByPath.get(seedPath)
+		if (seed?.language !== "swift") {
+			continue
+		}
+		// A conformance and a call through a protocol both reference its declaration.
+		addPaths(references, seed.references)
+		addPaths(methods, swiftDispatchNames(seed))
+	}
+	// Read the protocol's callers and conforming types once, even for several changed methods.
+	for (const path of references) {
+		const declaration = filesByPath.get(path)
+		if (declaration?.language === "swift" && declaration.symbols.some((symbol) => symbol.kind === "interface")) {
+			addPaths(paths, declaration.callers)
+		}
+	}
+	// Skip the map scan when every changed call was resolved.
+	if (methods.size) {
+		addSwiftMethodPaths(paths, index, methods)
+	}
+}
+
+function addSwiftMethodPaths(
+	paths: Set<string>,
+	{ filesByPath, swiftCallers }: CallerIndex,
+	methods: Set<string>,
+): void {
+	// Match all changed dispatch names in one pass over the compact map.
+	const matchedNames = new Set<string>()
+	for (const file of filesByPath.values()) {
+		if (file.language !== "swift") {
+			continue
+		}
+		// A shared field name alone does not identify a method or computed property.
+		for (const symbol of file.symbols) {
+			if (methods.has(symbol.name)) {
+				paths.add(file.path)
+				matchedNames.add(symbol.name)
+			}
+		}
+	}
+	// Visit a name's callers once even if many types implement that method.
+	for (const name of matchedNames) {
+		addPaths(paths, swiftCallers.get(name) ?? [])
+	}
+}
+
+function swiftDispatchPaths(map: StoredInspectionMap): Map<string, Set<string>> {
+	const callers = new Map<string, Set<string>>()
+	for (const file of map.files) {
+		if (file.language !== "swift") {
+			continue
+		}
+		// Follow unresolved names without claiming a resolved call.
+		for (const name of swiftDispatchNames(file)) {
+			callers.getOrInsertComputed(name, () => new Set()).add(file.path)
+		}
+	}
+	return callers
+}
+
+function possibleSwiftCallers(file: StoredInspectionMapFile | undefined, uses: Map<string, Set<string>>): string[] {
+	if (file?.language !== "swift" || !uses.size) {
+		return []
+	}
+	return file.symbols.flatMap((symbol) => [...(uses.get(symbol.name) ?? [])])
 }
 
 function toCallerIndex(map: StoredInspectionMap): CallerIndex {
 	// index the map's files and their callers through re-exports
 	const filesByPath = new Map(map.files.map((mapFile) => [mapFile.path, mapFile]))
 	const reexportCallersByPath = toReexportCallersByPath(map, filesByPath)
+	// Index possible dispatch separately so no ambiguous call becomes verification evidence.
+	const swiftCallers = swiftDispatchPaths(map)
 	return {
+		swiftCallers,
 		filesByPath,
 		toDirectCallerPaths: (filePath) => [
 			...(filesByPath.get(filePath)?.callers ?? []),
 			...(reexportCallersByPath.get(filePath) ?? []),
+			...possibleSwiftCallers(filesByPath.get(filePath), swiftCallers),
 		],
 	}
 }

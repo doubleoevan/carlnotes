@@ -17,9 +17,13 @@ impl<'paths> FileScope<'_, 'paths> {
         if !self.resolved_types.contains_key(&written_name) {
             let resolved_type = if self.file_facts.is_csharp() {
                 self.find_csharp_type(written_name)
+            } else if self.file_facts.is_swift() {
+                self.find_swift_type(written_name)
             } else {
                 self.find_type(written_name)
             };
+
+            // keep the answer for the next time
             self.resolved_types.insert(written_name, resolved_type);
         }
 
@@ -102,6 +106,11 @@ impl<'paths> FileScope<'_, 'paths> {
     /// `object`, because such a value can be of any type, and nothing for a name that a using gives to a namespace.
     pub(crate) fn find_unlisted_type(&mut self, written_name: FactId) -> TypeRef {
         let link_index = self.link_index;
+        if self.file_facts.is_swift() {
+            return self.find_outside_swift_type(written_name);
+        }
+
+        // a C# name counts only if no file of the read declares it
         let is_unlisted = self.file_facts.is_csharp()
             && !OBJECT_TYPE_NAMES.contains(&link_index.name_table.text(written_name))
             && !link_index.project_names.has_mark(written_name, NAMESPACE_NAME)

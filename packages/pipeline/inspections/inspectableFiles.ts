@@ -21,7 +21,7 @@ import type { RepositoryTreeEntry } from "./repositoryReader"
 import { type RepositoryTreeRules, toRepositoryTreeRules } from "./repositoryTreeRules"
 
 // Change only the affected snapshot keys when an inspection kind changes its file selection.
-export const INSPECTABLE_FILE_RULES_VERSION = { performance: 12, security: 12, quality: 12, upgrades: 15 } as const
+export const INSPECTABLE_FILE_RULES_VERSION = { performance: 13, security: 13, quality: 13, upgrades: 16 } as const
 
 export { INSPECTABLE_FILE_SIZE_LIMIT_BYTES }
 

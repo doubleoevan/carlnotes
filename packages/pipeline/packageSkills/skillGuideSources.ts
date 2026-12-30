@@ -1,8 +1,10 @@
 import type { SkillEvidence } from "@carlnotes/contracts/packageSkills"
+import { runWithConcurrency } from "@carlnotes/server/concurrency"
 import { fetchPublicUrl, readBoundedBody } from "@carlnotes/server/publicFetch"
 import { toVersionRules } from "../inspections/packageVersions"
 import { releaseGuideSections } from "./skillGuideSections"
 import type { SkillPackageMetadata } from "./skillPackageReleases"
+import { swiftGuideDeclarations, swiftGuideReader } from "./swiftGuideDeclarations"
 
 export type { SkillEvidence } from "@carlnotes/contracts/packageSkills"
 
@@ -201,6 +203,28 @@ export function packageGuideUrls(packageMetadata: SkillPackageMetadata, download
 
 /** Refetch verified bytes, ignoring all redirect targets and Finding summaries. */
 export async function readSkillEvidence(
+	packageMetadata: SkillPackageMetadata,
+	raw: string,
+	signal: AbortSignal,
+): Promise<SkillEvidence[]> {
+	const sections = await readGuideSections(packageMetadata, raw, signal)
+	if (packageMetadata.registry !== "swift") {
+		return sections
+	}
+	// Preserve the original excerpt if a release tree or declaration is unavailable.
+	const reader = swiftGuideReader(signal)
+	return runWithConcurrency(sections, 2, async (section) => {
+		try {
+			return await swiftGuideDeclarations(packageMetadata, section, signal, reader)
+		} catch {
+			// Propagate cancellation before falling back to the original guide.
+			signal.throwIfAborted()
+			return section
+		}
+	})
+}
+
+async function readGuideSections(
 	packageMetadata: SkillPackageMetadata,
 	raw: string,
 	signal: AbortSignal,

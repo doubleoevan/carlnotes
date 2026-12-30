@@ -430,6 +430,34 @@ with a space after it can be a call. A value of one or two words is masked in it
 `rubyReadEdges.test.ts` what an incremental read follows, `rubyFindingLocations.test.ts` the lines that a finding can
 cite and `rubyQualityChecks.test.ts` the Quality leads.
 
+### Swift selection and packages
+
+Use `swiftPaths.ts` and `swiftProjects.ts` for the common selection. The decimal limits are 4 MB for
+`project.pbxproj` and 2 MB for `project.xcproj`. Custom test folders count as tests only when all their targets
+are tests. Include literal package and Xcode declarations in the reader. Use the folder fallback and report its
+limits for XcodeGen, Tuist or an unreadable project. Keep Apple resource files and generated sources out.
+`swiftSettings.ts` masks build credentials and private coordinates before preparing evidence.
+
+Keep `Swift dispatch: ` names separate from resolved calls. `inspectionReadNeighbors.ts` follows only matching
+names and implementation links in both maps. A pre-Swift baseline on a selection with Swift needs new syntax
+evidence. Preserve valid file notes. A worker retry resumes the same pinned read, price and model from its last
+saved step. The ordinary finder stays available when the selected model cannot share file reads.
+
+`swiftDependencies.ts` and `swiftPins.ts` pair direct dependencies with workspace locks by full address.
+`swiftCalls.ts` uses `swift-package-modules.json`, the modules of 13,591 public repositories from the Swift Package
+Index. Refresh from public manifests only. Review the owner and repository of each entry before accepting it as
+public proof. A matching module alone never proves a private dependency public. Bind a use only to a unique owner
+among the declared packages. `podSource.ts` and `podImports.ts` verify CocoaPods sources and module names.
+
+`inspectionSkillInputs.ts` requires the exact release from `swiftWorkspaceLocks` before looking up a Swift Skill.
+`swiftImportPaths` joins live module imports to their sole owner in the nearest project. Keep `swiftImports`
+out of the stored map. Reject a branch, a bare revision, an absent pin or conflicting versions on both read paths.
+
+`swiftRegistry.ts` reads Git tags and release evidence through the GitHub client. Treat outages, conflicting pins
+and unsupported sources as gaps. A gap for one package must leave all other evidence available. Never leak a
+private address in the gap. `swiftPackages.test.ts` and `swiftSupport.test.ts` cover the joins, calls, scope and
+masking. Run `bun run eval:inspection-findings:swift-release --plan` before a paid release run.
+
 ### Maven and Gradle packages
 
 The source reader returns the rows of each build file, and nothing in TypeScript parses a `pom.xml`, a Gradle script or

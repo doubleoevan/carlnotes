@@ -28,8 +28,8 @@ type Fixture = {
 
 // Require a unique classification tied to the original fixture, fingerprint and line.
 const proofs = new Map(evidence.map((plant) => [plant.fingerprint, plant]))
-if (proofs.size !== 100 || evidence.length !== 100) {
-	throw Error("Expected 100 distinct read labels")
+if (proofs.size !== 103 || evidence.length !== 103) {
+	throw Error("Expected 103 distinct read labels")
 }
 
 export function scorePlant(
@@ -100,7 +100,8 @@ export async function scoreFileRead(
 	const read = [...notes].flatMap(([path, note]) => note.leads.map((lead) => ({ ...lead, path })))
 	const delivered = await fixtureLeads(fixture, notes)
 	const rows = fixture.labels.plantedFindings.map((plant) => scorePlant(fixture, plant, read, delivered))
-	const visiblePlants = rows.filter((score) => score.visible)
+	// Require a raw Swift lead even where proving it needs the calling file.
+	const visiblePlants = fixture.name === "harbor-orders" ? rows : rows.filter((score) => score.visible)
 	// Keep read misses independent of map rescues.
 	return {
 		local: visiblePlants.length,
