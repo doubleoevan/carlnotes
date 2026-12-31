@@ -103,6 +103,14 @@ test("distinguish a withdrawal from an untestable change or a rejected draft", (
 	expect(nextCoverageState(undefined, absent, prior)).toBe("disproved")
 	expect(nextCoverageState(undefined, { ...absent, reason: "Invalid response" }, prior)).toBe("refused")
 	expect(nextCoverageState(undefined, rejected, prior)).toBe("refused")
+	expect(nextCoverageState(undefined, draft(advice)!, prior)).toBe("refused")
+	// Close a change without a result if its repair gives no other program.
+	const unrunLine = { state: "repair" as const, observations: null, digest: "unrun", validationUsed: false }
+	expect(nextCoverageState(undefined, absent, unrunLine)).toBe("notTestable")
+	expect(nextCoverageState(undefined, draft(advice)!, unrunLine)).toBe("notTestable")
+	const validatedLine = { ...unrunLine, state: "validation" as const, checkUsed: true }
+	expect(nextCoverageState(undefined, draft(advice)!, validatedLine)).toBe("notTestable")
+	expect(nextCoverageState(undefined, rejected, unrunLine)).toBe("validation")
 	// Reuse the table columns and leave retirement unavailable for a gap.
 	for (const state of ["disproved", "refused", "notTestable"] as const) {
 		const row = toAdminSkillCoverageRow({ state, count: 2, name: "kit" })

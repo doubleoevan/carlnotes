@@ -9,28 +9,35 @@ import { clearVisitorTopicCaches } from "@carlnotes/db/topicFeedCaches"
 import { appBaseUrl } from "@carlnotes/server/appUrl"
 import { authorizeSkills, PublicationWait, skillPublisherConfigured } from "@carlnotes/server/skillGithub"
 import { and, eq, isNull, lte, or, sql } from "drizzle-orm"
+import { alias } from "drizzle-orm/pg-core"
 import { notifyIndexNow } from "../indexNow"
+import { chooseSkillFolderEntries, type SkillFolderEntry } from "./chooseSkillFolderEntries"
 import { repairWaitingSkillChecks } from "./extractSkillEntries"
-import { publishSkillFolder } from "./publishSkillFolder"
+import { publishSkillFolder, type SkillPublicationResult } from "./publishSkillFolder"
 import { skillDigest } from "./renderSkillFiles"
+import { repeatUnrunSkillChecks } from "./repeatUnrunSkillChecks"
+import { saveSkillCheckResults } from "./saveSkillCheckResults"
 import { discoverSkillGuides, isSkillGuideCurrent } from "./skillGuideDiscovery"
 import { skillSourceLocation, stablePackageVersions } from "./skillGuideSources"
 import { readSkillPackage } from "./skillPackageReleases"
-import { applySkillCheckResult, recheckSkillRange, reviseSkillRange } from "./skillReleaseChecks"
+import { recheckSkillRange, reviseSkillRange } from "./skillReleaseChecks"
 
 import { excludeSkillReleaseFixes } from "./skillReleaseFixes"
 
 type SkillPublication = typeof skillPublications.$inferSelect
 type SkillAssignment = typeof packageSkills.$inferSelect
-type SkillPublicationResult = Awaited<ReturnType<typeof publishSkillFolder>>
 const millisecondsPerMinute = 60000
 const minutesFromNow = (minutes: number) => new Date(Date.now() + minutes * millisecondsPerMinute)
 
-async function desiredSkillEntries(name: string) {
+// Load each change with the revision for its next check and with the one that a reader sees.
+async function desiredSkillEntries(name: string): Promise<SkillFolderEntry[]> {
+	const publicRevisions = alias(skillEntryRevisions, "public_revisions")
+	// Leave out the changes that an admin retired.
 	return db
-		.select({ row: skillEntries, revision: skillEntryRevisions })
+		.select({ row: skillEntries, revision: skillEntryRevisions, publicRevision: publicRevisions })
 		.from(skillEntries)
 		.innerJoin(skillEntryRevisions, eq(skillEntryRevisions.digest, skillEntries.desired))
+		.leftJoin(publicRevisions, eq(publicRevisions.digest, skillEntries.published))
 		.where(and(eq(skillEntries.name, name), isNull(skillEntries.retiredAt)))
 		.orderBy(skillEntries.id)
 }
@@ -63,6 +70,11 @@ async function syncSkillFolder(
 	if (assignment.topicId && !sameSkillRevisions(candidates, snapshot)) {
 		throw new PublicationWait("Entry changed during release check")
 	}
+	// Publish the passed changes first. Count each change that this folder leaves out as one that it does not cover.
+	const folderEntries = chooseSkillFolderEntries(entries, snapshot)
+	const omittedChangeCount = entries.length - folderEntries.length
+	const hasUncheckedRevision =
+		omittedChangeCount > 0 || folderEntries.some(({ row, revision }) => row.desired !== revision.digest)
 	const beforeWrite = async (move?: { from: string | null; to: string }) => {
 		signal.throwIfAborted()
 		const [current] = await db
@@ -93,8 +105,8 @@ async function syncSkillFolder(
 	const result = await publishSkillFolder(access, {
 		topicId: assignment.topicId,
 		name,
-		entries,
-		missingChangeCount,
+		entries: folderEntries.map(({ revision }) => revision.entry),
+		missingChangeCount: missingChangeCount + omittedChangeCount,
 		previousHead: job.head,
 		confirmed: job.confirmed,
 		invalidate: () => invalidateSkillFolder(job, assignment),
@@ -105,32 +117,39 @@ async function syncSkillFolder(
 	if ((await loadMissingSkillChangeCount(name)) !== missingChangeCount) {
 		throw new PublicationWait("Coverage changed during publication")
 	}
+	// Check the same folder once more if nothing but a missing result holds it back.
+	const { head, endedDigests } = await repeatUnrunSkillChecks(access, {
+		name,
+		result,
+		folderEntries,
+		pins,
+		beforeWrite,
+	})
 	// Swap the confirmed projection and the reconciliation cursor atomically.
 	const changed = await db.transaction(async (tx) => {
 		await lockSkillPublication(tx, job, assignment)
 		// Replace the old reader pointers only on confirmed changes.
 		const confirmed = result.confirmed
-		const withdrawn = !entries.length && !result.pr
+		const withdrawn = !folderEntries.length && !result.pr
 		const didChange = withdrawn || publishedHeadChanged(job.confirmed, confirmed)
 		const regressed = result.checks?.results.some((row) => row.status === "failed")
 		if (didChange) {
 			await tx.update(skillEntries).set({ published: null }).where(eq(skillEntries.name, name))
 		}
-		// Apply individual results to their expected revisions.
-		for (const row of result.checks?.results ?? []) {
-			await applySkillCheckResult(tx, result, row, pins)
-		}
+		// Start the next folder at once if an outcome changes it, or if a confirmed folder left a revision unchecked.
+		const isFolderOutdated = await saveSkillCheckResults(tx, { result, folderEntries, pins, endedDigests })
+		const hasNextFolder = isFolderOutdated || Boolean(confirmed && hasUncheckedRevision)
 		// Keep pending and blocked work on the five-minute schedule.
 		await tx
 			.update(skillPublications)
 			.set({
 				base: result.base,
-				head: result.head,
+				head,
 				repositoryId: access.id,
 				pullRequest: result.pr,
 				blocker: publicationBlocker(result),
 				confirmed: withdrawn ? null : (confirmed ?? job.confirmed),
-				nextRun: nextPublicationRun(result, regressed),
+				nextRun: nextPublicationRun(result, hasNextFolder),
 			})
 			.where(eq(skillPublications.name, name))
 		if ((!didChange && !regressed) || !assignment.topicId) {
@@ -229,7 +248,7 @@ async function lockSkillPublication(tx: DbTransaction, job: SkillPublication, as
 	}
 }
 // Compare all active revisions before accepting the proposed folder.
-function sameSkillRevisions(entries: SkillEntry[], snapshot: Awaited<ReturnType<typeof desiredSkillEntries>>): boolean {
+function sameSkillRevisions(entries: SkillEntry[], snapshot: SkillFolderEntry[]): boolean {
 	const live = snapshot.filter(({ revision }) => !revision.failure)
 	return (
 		entries.length === live.length && entries.every((entry, index) => skillDigest(entry) === live[index]?.row.desired)
@@ -327,8 +346,8 @@ export async function publishSkills(settings: unknown, signal: AbortSignal) {
 	return due.length
 }
 
-function nextPublicationRun(result: SkillPublicationResult, regressed: boolean | undefined) {
-	if (regressed) {
+function nextPublicationRun(result: SkillPublicationResult, hasNextFolder: boolean) {
+	if (hasNextFolder) {
 		return minutesFromNow(1)
 	}
 	return minutesFromNow(result.pr || publicationBlocker(result) ? 5 : 1440)

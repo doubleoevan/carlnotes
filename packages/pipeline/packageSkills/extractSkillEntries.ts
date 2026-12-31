@@ -27,7 +27,12 @@ import {
 } from "./skillGuideAttempts"
 import { focusOnUncoveredChanges, publishedChangesInSection, skillGuideReads } from "./skillGuideReads"
 import type { SkillEvidence } from "./skillGuideSources"
-import { releaseRefusedSkillHold, type SkillExtraction } from "./skillWriterReceipts"
+import {
+	isUnrunCheckRepair,
+	releaseRefusedSkillHold,
+	type SkillCoverageLine,
+	type SkillExtraction,
+} from "./skillWriterReceipts"
 
 // The gap that a job saves before its guides are collected a second time, so that no third time follows.
 const SECOND_COLLECTION_GAP = "Guides collected a second time"
@@ -90,12 +95,20 @@ async function repairSkillLines(job: SkillExtraction, ownerId: string, signal: A
 			// Keep an unavailable, unaffordable or already dispatched repair out of the folder.
 			await db
 				.update(skillCoverageLines)
-				.set({ state: "refused", reason: "No further repair available" })
+				.set(toUnrepairedLine(line))
 				.where(and(eq(skillCoverageLines.id, line.id), eq(skillCoverageLines.state, state)))
 			// Refresh the published count when a repair cannot run.
 			await db.update(skillPublications).set({ nextRun: new Date() }).where(eq(skillPublications.name, job.name))
 		}
 	}
+}
+
+// End a line without its repair. A check without a result keeps its reason, because no check can show that change.
+function toUnrepairedLine(line: SkillCoverageLine): Pick<SkillCoverageLine, "state" | "reason"> {
+	const reason = "No further repair available"
+	return isUnrunCheckRepair(line)
+		? { state: "notTestable", reason: `${reason}. ${line.reason}` }
+		: { state: "refused", reason }
 }
 
 async function readGuidePass({

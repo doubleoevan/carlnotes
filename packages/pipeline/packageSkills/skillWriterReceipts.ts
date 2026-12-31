@@ -191,10 +191,14 @@ async function saveSkillCandidate(
 export function nextCoverageState(
 	saved: { proved: boolean } | undefined,
 	proposal: SkillProposal,
-	prior?: Pick<SkillCoverageLine, "state" | "observations" | "validationUsed" | "digest">,
+	prior?: Pick<SkillCoverageLine, "state" | "observations" | "validationUsed" | "digest"> & { checkUsed?: boolean },
 ): SkillCoverageLine["state"] {
 	if (saved) {
 		return saved.proved ? "proved" : "checking"
+	}
+	// Close a change whose repair repeats a program that gave no result.
+	if (proposal.entry && isUnrunCheckRepair(prior)) {
+		return "notTestable"
 	}
 	if (proposal.entry) {
 		return prior?.digest && prior.observations ? "refused" : "superseded"
@@ -204,6 +208,13 @@ export function nextCoverageState(
 		return missingSkillProposalState(proposal, prior)
 	}
 	return prior?.validationUsed || prior?.state === "validation" ? "refused" : "validation"
+}
+
+/** Recognize the repair of a check without a result. A failed check leaves its observations. */
+export function isUnrunCheckRepair(
+	line?: Pick<SkillCoverageLine, "state" | "observations"> & { checkUsed?: boolean },
+): boolean {
+	return Boolean(line && (line.state === "repair" || line.checkUsed) && !line.observations)
 }
 
 // Count only an explicit withdrawal after the runner observed a contradiction.
@@ -219,7 +230,16 @@ function missingSkillProposalState(proposal: SkillProposal, prior?: Pick<SkillCo
 }
 
 // Explain only a genuine switch to another API as a changed subject.
-function skillCoverageReason(state: SkillCoverageLine["state"], proposal: SkillProposal, hasChangedSubject: boolean) {
+function skillCoverageReason(
+	state: SkillCoverageLine["state"],
+	proposal: SkillProposal,
+	hasChangedSubject: boolean,
+	priorReason?: string | null,
+) {
+	// Keep the reason of a check without a result, because it says why no check can show this change.
+	if (state === "notTestable" && priorReason) {
+		return priorReason
+	}
 	if (state === "disproved") {
 		return "The check contradicted this change"
 	}
@@ -261,7 +281,7 @@ export async function saveSkillCoverageLine(
 	// Retain the failed digest when a check repair still needs its validation pass.
 	const update = {
 		state,
-		reason: saved ? null : skillCoverageReason(state, proposal, Boolean(proposal.entry && !entry)),
+		reason: saved ? null : skillCoverageReason(state, proposal, Boolean(proposal.entry && !entry), prior?.reason),
 		proposal: proposal.proposal,
 		digest: saved?.digest ?? prior?.digest ?? null,
 		validationUsed,

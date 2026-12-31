@@ -960,6 +960,8 @@ Trace the extraction activity and the monitored `skills-publish` job. Check that
 
 Check a registry-only change as well as a change of name. Both go through the existing save and rejection events. Confirm that search and MCP results include both parts and that a failure or release for one registry cannot change another. Keep package programs, build output and registry requests out of telemetry.
 
+Check that a passed change becomes public while another change of its Skill has failed or has no result, and that the public changes stay public until main's next check ends. In the admin console the existing Skills table shows why a Skill waits, such as `A check did not run`. It shows `The check gave no result` beside a change that ends without one and counts that change as Not testable. The repair of such a change uses the existing check repair receipts, and the `skills-publish` monitor covers each run. Neither needs a new event.
+
 ## Swift Inspections and Skills
 
 The existing Inspection estimate, run, report and Fix Prompt events cover Swift in the browser, mobile and connected tools. Trace the repository read, file notes, judgments and package evidence through the existing Inspection ID. Compare selected files, reused notes, unparsed files, elapsed time, reader memory and incomplete package coverage. Report a failed project read under `testProjects` with no project text. Keep private coordinates, settings, source and model text out of analytics and logs.

@@ -1,14 +1,9 @@
 import { expect, test } from "bun:test"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import { authorizeSkills, github, type SkillAccess } from "@carlnotes/server/skillGithub"
-import {
-	diffSkillFolder,
-	enableSkillAutoMerge,
-	publishSkillFolder,
-	skillBranchFor,
-	skillPullRequestText,
-} from "./publishSkillFolder"
+import { enableSkillAutoMerge, publishSkillFolder, skillBranchFor, skillPullRequestText } from "./publishSkillFolder"
 import { validateSkillReport } from "./skillCheckReport"
+import { diffSkillFolder } from "./skillFolderFiles"
 import { publishSkills } from "./syncSkillPublications"
 
 const grants = { metadata: "read", actions: "read", contents: "write", pull_requests: "write" }

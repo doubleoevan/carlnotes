@@ -4,14 +4,11 @@ import { z } from "zod"
 import { skillDigest } from "./renderSkillFiles"
 import { renderSkillPublication } from "./renderSkillPublication"
 import { readSkillChecks } from "./skillCheckReport"
+import { diffSkillFolder, type GitTree, type SkillFolderFiles, skillFolderAt } from "./skillFolderFiles"
 
 const sha = z.string().regex(/^[a-f0-9]{40}$/)
 const ref = z.object({ object: z.object({ sha }) })
 const commit = z.object({ sha })
-const tree = z.object({
-	truncated: z.literal(false),
-	tree: z.array(z.object({ path: z.string(), mode: z.string(), type: z.string(), sha })),
-})
 const pull = z.object({
 	number: z.number().positive().int(),
 	node_id: z.string(),
@@ -21,9 +18,7 @@ const pull = z.object({
 	auto_merge: z.unknown().nullable(),
 })
 type SkillPullRequest = z.infer<typeof pull>
-type SkillFolderFiles = Record<string, string>
-type GitTree = Record<string, string>
-type SkillPublishTarget = {
+export type SkillPublishTarget = {
 	topicId: string | null
 	name: string
 	entries: SkillEntry[]
@@ -33,6 +28,9 @@ type SkillPublishTarget = {
 	invalidate?: () => Promise<void>
 	beforeWrite: (move?: { from: string | null; to: string }) => Promise<void>
 }
+// the state of a package's folder after one run, and one change's part of a finished check
+export type SkillPublicationResult = Awaited<ReturnType<typeof publishSkillFolder>>
+export type SkillCheckResult = NonNullable<SkillPublicationResult["checks"]>["results"][number]
 const checkName = "Verify package skills"
 
 export function skillBranchFor(name: string): string {
@@ -51,65 +49,6 @@ export function skillPullRequestText(name: string, entries: SkillEntry[]) {
 	}
 }
 
-/** Compare exact Git blob identifiers without interpreting repository content. */
-export function diffSkillFolder(current: GitTree, files: SkillFolderFiles, slug: string) {
-	const paths = new Set([...Object.keys(current), ...Object.keys(files)])
-	return [...paths].sort().flatMap((path) => {
-		const relative = path.slice(`skills/${slug}/`.length)
-		// Restrict additions and deletions to canonical package paths.
-		if (
-			!path.startsWith(`skills/${slug}/`) ||
-			!/^(?:SKILL\.md|coverage\.json|references\/changes-[1-7]\.md|(?:checks|entries)\/[a-z0-9-]{1,64}\.json)$/.test(
-				relative,
-			)
-		) {
-			throw Error("Foreign path")
-		}
-		// Skip byte-identical blobs.
-		const content = files[path]
-		if (
-			content !== undefined &&
-			current[path] ===
-				new Bun.CryptoHasher("sha1").update(`blob ${Buffer.byteLength(content)}\0${content}`).digest("hex")
-		) {
-			return []
-		}
-		// Represent a removal with a null blob SHA.
-		return [{ path, mode: "100644", type: "blob", ...(content === undefined ? { sha: null } : { content }) }]
-	})
-}
-
-async function skillFolderAt(access: SkillAccess, head: string, slug: string): Promise<GitTree> {
-	const listing = tree.parse(await github(access, `/git/trees/${head}?recursive=1`))
-	const result: GitTree = {}
-	for (const item of listing.tree) {
-		// Reject symlinks in each ancestor of the package folder.
-		if (item.path === "skills" || item.path === `skills/${slug}`) {
-			if (!isDirectory(item)) {
-				throw Error("Bad parent")
-			}
-			continue
-		}
-		// Leave every unrelated package alone.
-		if (!item.path.startsWith(`skills/${slug}/`)) {
-			continue
-		}
-		if (
-			item.type === "tree" &&
-			item.mode === "040000" &&
-			["entries", "checks", "references"].includes(item.path.slice(`skills/${slug}/`.length))
-		) {
-			// Skip the allowed subdirectories.
-			continue
-		}
-		if (item.type !== "blob" || item.mode !== "100644" || item.path in result) {
-			throw Error("Unexpected folder")
-		}
-		// Remember only regular files.
-		result[item.path] = item.sha
-	}
-	return result
-}
 async function skillBranchHead(access: SkillAccess, branch: string) {
 	const response = await github(access, `/git/ref/heads/${branch}`, "GET", undefined, true)
 	return response ? ref.parse(response).object.sha : null
@@ -184,12 +123,13 @@ export async function publishSkillFolder(
 	}
 	// Read the immutable base before proposing changes.
 	const defaultFiles = await skillFolderAt(access, base, slug)
-	// Withdraw a changed default folder until its new proof arrives.
+	// Withdraw a default folder that this publisher did not propose until its new proof arrives.
 	if (
 		confirmed &&
 		confirmed !== base &&
 		invalidate &&
-		skillDigest(defaultFiles) !== skillDigest(await skillFolderAt(access, confirmed, slug))
+		skillDigest(defaultFiles) !== skillDigest(await skillFolderAt(access, confirmed, slug)) &&
+		!(await isProposedFolder(access, previousHead, slug, defaultFiles))
 	) {
 		// Invalidate only the assignment read for this reconciliation.
 		await beforeWrite()
@@ -244,8 +184,14 @@ export async function publishSkillFolder(
 	return { base, head, pr: pr.number, confirmed: null, checks, blocker }
 }
 
-function isDirectory(item: { mode: string; type: string }): boolean {
-	return item.type === "tree" && item.mode === "040000"
+// Recognize the merge of this publisher's own proposal. The confirmed changes stay public until its check on main ends.
+async function isProposedFolder(access: SkillAccess, previousHead: string | null, slug: string, folder: GitTree) {
+	for (const head of previousHead?.split(":") ?? []) {
+		if (skillDigest(await skillFolderAt(access, head, slug)) === skillDigest(folder)) {
+			return true
+		}
+	}
+	return false
 }
 
 async function managedSkillPullRequest(access: SkillAccess, branch: string, base: string, previousHead: string | null) {
@@ -344,26 +290,15 @@ async function updateSkillBranch(
 		const created = commit.parse(
 			await github(access, "/git/trees", "POST", { base_tree: parentCommit.tree.sha, tree: changes }),
 		)
-		const next = commit.parse(
-			await github(access, "/git/commits", "POST", {
-				tree: created.sha,
-				parents: head && parent !== head ? [parent, head] : [parent],
-				message: skillPullRequestText(name, entries).title,
-			}),
-		)
-		// Reject concurrent branch changes before moving the ref.
-		if (head !== (await skillBranchHead(access, branch))) {
-			throw new PublicationWait("Publication branch moved")
-		}
-		// Persist the intended head before the first ref change can succeed remotely.
-		await beforeWrite({ from: head, to: next.sha })
-		if (head) {
-			await github(access, `/git/refs/heads/${branch}`, "PATCH", { sha: next.sha, force: false })
-		} else {
-			await github(access, "/git/refs", "POST", { ref: `refs/heads/${branch}`, sha: next.sha })
-		}
 		// Keep the newly written head for the PR.
-		head = next.sha
+		head = await commitToSkillBranch(access, {
+			branch,
+			head,
+			tree: created.sha,
+			parents: head && parent !== head ? [parent, head] : [parent],
+			message: skillPullRequestText(name, entries).title,
+			beforeWrite,
+		})
 	}
 	if (!head) {
 		throw Error("No managed head")
@@ -381,6 +316,38 @@ async function updateSkillBranch(
 	validateSkillPullRequest(pr, head, access)
 
 	return { pr, head, changes }
+}
+
+// a commit on a package's branch: the branch, its head before the commit, and the commit's tree, parents and message
+type SkillBranchCommit = {
+	branch: string
+	head: string | null
+	tree: string
+	parents: string[]
+	message: string
+	beforeWrite: SkillPublishTarget["beforeWrite"]
+}
+
+/**
+ * Commits a tree and moves the package's branch to the commit. Returns the new head.
+ */
+export async function commitToSkillBranch(
+	access: SkillAccess,
+	{ branch, head, tree, parents, message, beforeWrite }: SkillBranchCommit,
+): Promise<string> {
+	const next = commit.parse(await github(access, "/git/commits", "POST", { tree, parents, message }))
+	// Reject concurrent branch changes before moving the ref.
+	if (head !== (await skillBranchHead(access, branch))) {
+		throw new PublicationWait("Publication branch moved")
+	}
+	// Persist the intended head before the first ref change can succeed remotely.
+	await beforeWrite({ from: head, to: next.sha })
+	if (head) {
+		await github(access, `/git/refs/heads/${branch}`, "PATCH", { sha: next.sha, force: false })
+	} else {
+		await github(access, "/git/refs", "POST", { ref: `refs/heads/${branch}`, sha: next.sha })
+	}
+	return next.sha
 }
 
 function validateSkillPullRequest(pr: SkillPullRequest, head: string, access: SkillAccess): void {
