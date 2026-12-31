@@ -80,7 +80,8 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   numbers and the cache keys that missed. `queryBudgets.test.ts` holds the cached routes' query budgets, each a route
   requested twice against the connection pool and Redis stubs, and `dailySpendCutoffBudgets.test.ts` the manual scan
   route's daily spend cutoff reads. `queryBudgetsTestFixtures.ts` holds the stubbed connection pool, the counted
-  request, the page read fixture, and the concurrent query tracker that the query budget tests share. `index.ts` also
+  request, the page read fixture, and the concurrent query tracker that the query budget tests share, and
+  `topic/createTopicTestFixtures.ts` the stubbed steps around a topic create's writes. `index.ts` also
   serves `/api/health`, which the platform polls and which sends no query and names the process that answered, so a
   request on the public domain shows which service a path route reached, `/api/health/deep`, which runs one query and
   returns the connection pool's counts for a monitor, sharing one query's result with every check in the same second,
@@ -1168,7 +1169,7 @@ refusals, and the refusal of a repository over the limit or already inspected un
 
 ## Skill Topics
 
-topic/packageSkill.ts verifies the registry and package for public admin assignments and serializes saves. adminConsoleRoute.ts handles retirement. Search and topicRowPages.ts filter Skills before pagination. The search and MCP results retain both identity fields.
+topic/packageSkill.ts verifies the registry and package for public admin assignments, serializes saves and starts the package's guide once the save is committed. adminConsoleRoute.ts handles retirement. Search and topicRowPages.ts filter Skills before pagination. The search and MCP results retain both identity fields.
 
 ## Topic Memory retrieval
 

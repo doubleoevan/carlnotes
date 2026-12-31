@@ -174,6 +174,8 @@ Personal sources add a placeholder **0.10 score bonus** to a Finding for a delib
 A **Skill Topic** is a public Scan Topic following one package in one registry. Readers see **Skill** or **Skills**.
 `PackageSkill` identifies that package by its registry and canonical name. A `SkillEntry` gives versioned advice, a `SkillEntryRevision`
 preserves one immutable proposal, and a `SkillCheck` tests the claim in the public skills repository.
+A **Skill job** is one row of `skill_extractions`. A **guide job** reads a package's official upgrade guides, and a
+**Scan's job** reads the public Findings of one Scan. One run of a job reads a few sections.
 Keep the source-supported range separate from the newest version checked. The default branch determines publication.
 An **entry review** checks a file against the Skill entries for its direct dependencies after the ordinary Inspection.
 A **migration entry** describes a change between the installed release and a verified Tech Stack target.

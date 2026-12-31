@@ -899,7 +899,9 @@ filled in by hand.
    - Fireworks, and Gemini speech and images: the spend limit and the requests a minute on each key.
    - Anthropic and OpenAI each set spending and throughput limits. Check both providers for the inspection
      models configured in `litellm-config.yaml`.
-   - GitHub: the REST api's rate limit on `GITHUB_PUBLIC_TOKEN`, 5,000 requests an hour, shared by every inspection.
+   - GitHub: the REST api's rate limit on `GITHUB_PUBLIC_TOKEN`, 5,000 requests an hour, shared by every inspection and
+     every Skill guide. A guide's sections take 4 to 102 requests. A worker keeps them until the guide is read, for a
+     day at most.
    - crates.io: one request a second, shared by every inspection. It has no key and no plan. More worker replicas do not
      make the lookups of Rust crates faster.
    - Packagist: one request every 1.2 seconds, shared by every inspection. It allows ten requests at once and has no
@@ -975,6 +977,7 @@ The worker's minute line, from each `temporal-worker` replica, adds the queues i
 | `scheduledChapterQueue.oldestBacklogAgeMs` | no lines before this release | `scheduled-chapter-backlog` past an hour | it passes 15 minutes: raise `PODCAST_SCHEDULED_CHAPTER_CONCURRENCY` or add a replica |
 | `podcastEncodeQueue.oldestBacklogAgeMs` | no lines before this release | `podcast-encode-backlog` past 15 minutes | it passes 5 minutes: add a replica, and keep `PODCAST_ENCODE_CONCURRENCY` at the replica's cores |
 | `topicMemoryQueue.oldestBacklogAgeMs` | no lines before this release | `topic-memory-backlog` past 15 minutes | it passes 5 minutes: raise `TOPIC_MEMORY_CONCURRENCY` |
+| `skillExtractionQueue.oldestBacklogAgeMs` | no lines before this release | none: Skill jobs take turns for a slot | it stays past 15 minutes: raise `SKILL_EXTRACTION_CONCURRENCY` in `apps/worker/mainWorkers.ts`, which also spends faster and takes more of the provider's and GitHub's limits that the inspections share |
 | a queue's field reads `null` | never | the worker's "could not read a task queue" error | never: the worker cannot reach Temporal |
 | `pool.waitingCount` | 0, 0, 16: one minute of the week, with the pool full at 81 | `pool-waiting` above 0 | it is above 0 for more than a minute |
 | `eventLoopDelayMs.p99Ms`, `maxMs` | 0, 21, 50 and 10, 76, 2,393 | none for the worker | never by itself |
@@ -997,9 +1000,9 @@ A `temporal-inspections` replica's line has the inspection queue alone:
 | `inspectionQueue.oldestBacklogAgeMs` | no lines before this release | `inspection-backlog` past an hour | it passes 15 minutes: add a `temporal-inspections` replica |
 | `inspectionQueue.pollerCount` | one for each inspection replica | the sweep's "no temporal worker is polling the inspection queue" error at 0 | never: at 0 no inspection replica runs, and every Inspection waits |
 
-The minute lines have the `topic-scans`, `episode-scheduled-chapters`, `topic-memories`, `episode-videos`,
-`episode-video-writes`, and `inspections` queues. Read every other queue's backlog in the Temporal UI, or with
-`temporal task-queue describe --task-queue <name>`.
+The minute lines have the `topic-scans`, `episode-scheduled-chapters`, `topic-memories`, `skill-extractions`,
+`episode-videos`, `episode-video-writes`, and `inspections` queues. Read every other queue's backlog in the Temporal UI,
+or with `temporal task-queue describe --task-queue <name>`.
 
 The sweep's lines, every 15 minutes:
 
@@ -1079,6 +1082,7 @@ restarts inside one review fail that Scan.
 | `episode-scheduled-chapters` | `temporal-worker` | 32 | `PODCAST_SCHEDULED_CHAPTER_CONCURRENCY` |
 | `episode-encodes` | `temporal-worker` | 2, one for each of the replica's cores | `PODCAST_ENCODE_CONCURRENCY` |
 | `topic-memories` | `temporal-worker` | 2 | `TOPIC_MEMORY_CONCURRENCY` |
+| `skill-extractions` | `temporal-worker` | 3 | fixed |
 | `dashboard-snapshots` | `temporal-worker` | 2 | fixed |
 | `inspections` | `temporal-inspections` | 2 | `INSPECTION_CONCURRENCY` |
 | `inspection-previews` | `temporal-inspections` | 2 | fixed |
@@ -1427,4 +1431,4 @@ Use the [telemetry coverage table](telemetry-coverage.md) to check each release.
 4. Create a separate [GitHub App](https://github.com/organizations/carlnotes/settings/apps/new). Disable webhooks. Grant Contents and Pull requests read/write, Actions read for reports, Metadata read, and nothing else. Install it on the selected public repository only. Generate its private key.
 5. In [Doppler](https://dashboard.doppler.com/) create a dedicated publisher config with production database, monitoring and cache invalidation settings. Include the worker’s `LITELLM_BASE_URL` and `LITELLM_MASTER_KEY` for bounded repairs. Verify the Inspection full-read alias `health-inspection-security-full` resolves only to `anthropic/claude-opus-5-6` and advertises all four token prices. Keep the job suspended until the entry suite meets the recall target. Set `SKILLS_REPOSITORY=carlnotes/skills`, `SKILLS_GITHUB_APP_CLIENT_ID` to the new client ID and `SKILLS_GITHUB_APP_PRIVATE_KEY` to its multiline PEM. Keep these keys out of shared configs. Bind a config-scoped service token to the new job only.
 6. Create the [Northflank](https://app.northflank.com/) cron job `skills-publish` from the worker image. Use `bun run skills:publish`, UTC `*/5 * * * *`, one concurrent run and a four-minute timeout. Add the job to worker releases. After the first Sentry check-in add `skills-publish` to **prd: monitors (uptime + error spike)**. Verify notification routing and an idle run before assigning packages.
-7. Edit Hono and Zod through the ordinary Topic form. Review the resulting PRs, failed entries and readback. Disable the job and revoke the dedicated App token to stop publication. Keep the additive data for recovery.
+7. Edit Hono and Zod through the ordinary Topic form. Review the resulting PRs, failed entries and readback. Disable the job and revoke the dedicated App token to stop publication. That stops no guide that a worker is reading, and neither does pausing `scan-sweep`. Clear the package from its Topic to stop its guide. To stop every guide, pause `scan-sweep` and terminate the `skills-guide:` workflows in Temporal, which takes up to a minute to reach a running guide. Keep the additive data for recovery.

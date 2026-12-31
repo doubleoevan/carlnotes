@@ -14,6 +14,7 @@ test.each([
 	"inspections/inspectionSnapshotChild.ts",
 	"inspections/qualityReaderChild.ts",
 	"inspections/securityReaderChild.ts",
+	"packageSkills/collectSkillEvidenceChild.ts",
 ])(
 	"%s outlives a SIGTERM and ends with its parent",
 	async (scriptPath) => {

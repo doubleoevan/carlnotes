@@ -22,7 +22,7 @@ main group's scan Worker takes its concurrency from `SCAN_CONCURRENCY`, with a s
 `topic-scans-scheduled` for the sweep's scheduled Scans with `SCHEDULED_SCAN_CONCURRENCY` slots, 8 by default, so a
 person's first or manual Scan never waits behind them, the concurrency of each of its attachment and Source screening
 Workers by `SCREEN_CONCURRENCY`, and a Worker of its own for the `scan-closing` queue that records a scan's outcome
-apart from the scan slots. The main queue group starts 19 Workers, the film group three, and the inspections group one,
+apart from the scan slots. The main queue group starts 20 Workers, the film group three, and the inspections group one,
 on `INSPECTION_CONCURRENCY` slots (2 by default, read through `@carlnotes/server/inspectionSettings`, which throws on
 anything but a whole number above zero). `inspectionWorkers.ts` checks the source reader's binary and its rules version
 first, so a replica that could read no file never polls. An inspection replica computes its inspection worker hash
@@ -200,9 +200,10 @@ job, `migrate`, `docs-sync`, or `edge-purge`, is reported in the `job` stage).
   `deliveryRetryPolicy.ts` holding the send retry policy that the email and push workflows share. Temporal bundles a
   workflow file with webpack, so a workflow file imports only `@carlnotes/contracts/scanFailure`,
   `@carlnotes/contracts/podcastEpisodeWork`, `@carlnotes/contracts/topicVideoWork`,
-  `@carlnotes/contracts/topicMemoryWork`, `@carlnotes/contracts/accountCloseWork`,
-  `@carlnotes/pipeline/stageTimeouts`, `@carlnotes/pipeline/pushWorkflows`, types, and its sibling files, and the
-  activities file beside it imports the rest. Each queue group's module names each workflow by a literal
+  `@carlnotes/contracts/topicMemoryWork`, `@carlnotes/contracts/skillExtractionWork`,
+  `@carlnotes/contracts/accountCloseWork`, `@carlnotes/pipeline/stageTimeouts`, `@carlnotes/pipeline/pushWorkflows`,
+  types, and its sibling files, and the activities file beside it imports the rest. Each queue group's module names each
+  workflow by a literal
   `new URL("./workflows/<name>.ts", import.meta.url)`, and `createWorker` in `temporalWorkers.ts` gives every Worker
   the data converter of
   `@carlnotes/pipeline/temporalDataConverter`, which encrypts each payload and bundles its failure converter into each
@@ -389,9 +390,10 @@ job, `migrate`, `docs-sync`, or `edge-purge`, is reported in the `job` stage).
   script recovery. Other histories cover a film
   that rendered, failed, was cancelled, and was still rendering, a backfill's first page, last page, and a page
   with a render under way, a recording that published and started its film, a scheduled recording with its encode
-  under way, a discussion, a Scan that succeeded, a scheduled Scan in review, and a topic memory backfill with
-  failures in a row. A change that adds a command to a workflow or moves a step to another queue sits behind
-  `patched` and adds a history recorded before it, so a workflow under way at the deploy goes on.
+  under way, a discussion, a Scan that succeeded, a scheduled Scan in review, a Scan that started its Skill job on the
+  Journal's queue, a topic memory backfill with failures in a row, and two Skill jobs from before the Skill job queue,
+  one finished and one still reading. A change that adds a command to a workflow or moves a step to another queue sits
+  behind `patched` and adds a history recorded before it, so a workflow under way at the deploy goes on.
 - `workerDemand.ts` serves a replica's demand at `/metrics` on `WORKER_METRICS_PORT`, 9464 by default, for the
   platform's autoscaling: `carlnotes_film_demand` on a film replica, the renders its film Workers have taken plus the
   film queue's backlog divided by its pollers, `carlnotes_scan_demand` on a main worker, over both scan queues, and
@@ -527,6 +529,8 @@ A worker that is told to stop sends no new finding request and saves the open an
 
 ## Skill Topics
 
-The Scan closure queues work by registry and package on successful marked Scans. The Journal worker runs the separate extraction child. The sweep recovers pending entries. Only the monitored publishSkills.ts job receives the publishing App configuration.
+The Scan closure queues work by registry and package on successful marked Scans. Each job runs in its own `extractSkillEntriesWorkflow` in `workflows/topicMemories.ts`, which calls `extractSkillEntriesActivity` until the job needs no other run. Both run on the `skill-extractions` queue, with `SKILL_EXTRACTION_CONCURRENCY` activity slots on a replica, 3 in `mainWorkers.ts`, so a guide never takes a Journal slot. The sweep starts every unfinished job that no workflow runs. Only the monitored publishSkills.ts job receives the publishing App configuration.
+
+A run starts requests in its first 55 seconds and ends within four minutes. On a worker's stop it saves the request in flight and starts no other one, and the workflow goes on at another worker. A failed run is tried again after 15 minutes, then after longer waits up to four hours. `workflows/topicMemoriesSkillExtraction.test.ts` runs the workflow on the Temporal test server.
 
 The Inspection finding activity passes the selected snapshot's local Skill metadata and owner, Topic, repository, selection, model and payer scope to the finder. Keep Skill inputs out of the notes and Temporal arguments. A completed entry review can join a complete read baseline.

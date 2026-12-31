@@ -1,18 +1,32 @@
-import { afterEach, expect, spyOn, test } from "bun:test"
+import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { type SkillRegistry, skillLanguageOptions, skillLanguages } from "@carlnotes/contracts/packageSkills"
-import { updateTopicFieldsPayload } from "@carlnotes/contracts/topicPayloads"
+import { updateTopicFieldsPayload, updateTopicPayload } from "@carlnotes/contracts/topicPayloads"
 import { db } from "@carlnotes/db"
 import { restoreConnectionPool, stubConnectionPool, toTableRow } from "@carlnotes/db/connectionPoolStub"
+import * as dailySpendCutoffs from "@carlnotes/db/dailySpendCutoffs"
 import { loadAdminSkills, loadPublishedSkill, retireSkillEntry } from "@carlnotes/db/packageSkills"
 import { packageSkills, skillEntries, skillPublications } from "@carlnotes/db/schema/packageSkills"
 import { topics } from "@carlnotes/db/schema/topics"
 import { queueSkillScan } from "@carlnotes/pipeline/packageSkills/extractSkillEntries"
 import * as skillReleases from "@carlnotes/pipeline/packageSkills/skillPackageReleases"
-import { canSetSkillVisibility, savePackageSkill, verifySkillSave } from "./packageSkill"
+import * as skillExtractionStarts from "@carlnotes/pipeline/packageSkills/startSkillExtractions"
+import * as publishedUncheckedImages from "@carlnotes/pipeline/publishedUncheckedImages"
+import * as topicIndexing from "@carlnotes/pipeline/topicIndexing"
+import * as monitoring from "@carlnotes/server/monitoring"
+import * as authorization from "../authorization"
+import { createTopic } from "./createTopic"
+import { stubTopicCreate } from "./createTopicTestFixtures"
+import * as packageSkill from "./packageSkill"
+import { canSetSkillVisibility, savePackageSkill, startSkillGuide, verifySkillSave } from "./packageSkill"
+import * as saveTopicGate from "./saveTopicGate"
+import { updateTopic } from "./updateTopic"
 
 const npmAssignment = { registry: "npm", name: "hono" } as const
 const payload = { visibility: "public", packageSkill: npmAssignment, expectedSkillVersion: 0 } as const
-afterEach(restoreConnectionPool)
+afterEach(() => {
+	restoreConnectionPool()
+	mock.restore()
+})
 
 test("a forged package assignment is denied before contacting any registry", async () => {
 	stubConnectionPool(() => [["user", "free", null]])
@@ -198,4 +212,92 @@ test("a confirmed entry is readable without its executable check", async () => {
 	expect(published?.entries[0]?.id).toBe("adapter")
 	expect(published?.entries[0]).not.toHaveProperty("check")
 	expect(published?.ranges).toEqual([entry.range])
+})
+
+// record a save's commit and the start of its guide in the order that they happen
+function recordSaveSteps(): string[] {
+	// note each commit once the stubbed transaction ends
+	const saveSteps: string[] = []
+	const runStubbedTransaction = db.transaction
+	db.transaction = (async (runTransaction: Parameters<typeof db.transaction>[0]) => {
+		const transactionResult = await runStubbedTransaction(runTransaction)
+		saveSteps.push("committed")
+		return transactionResult
+	}) as typeof db.transaction
+
+	// note the start in place of a call to Temporal
+	spyOn(skillExtractionStarts, "startSkillExtractions").mockImplementation(async (topicId) => {
+		saveSteps.push(`started ${topicId}`)
+	})
+	return saveSteps
+}
+
+// a Topic as its editor saves it, with a package
+const skillTopicPayload = updateTopicPayload.parse({
+	name: "Hono",
+	prompt: "hono",
+	tags: [],
+	frequency: "daily",
+	scheduledTime: "09:00",
+	scheduledDayOfWeek: "monday",
+	visibility: "public",
+	maxTopicFindings: 10,
+	inviteEmails: [],
+	sources: [],
+	packageSkill: npmAssignment,
+})
+
+test("creating a Skill starts its guide after the commit", async () => {
+	stubTopicCreate()
+	spyOn(dailySpendCutoffs, "isFirstScanWaiting").mockResolvedValue(true)
+	spyOn(packageSkill, "verifySkillSave").mockResolvedValue(undefined)
+	spyOn(packageSkill, "savePackageSkill").mockResolvedValue(undefined)
+
+	// the start comes after the rows are committed
+	const saveSteps = recordSaveSteps()
+	expect((await createTopic("user-1", skillTopicPayload, {} as never)).status).toBe("created")
+	expect(saveSteps).toEqual(["committed", "started topic-2"])
+})
+
+test("adding a package to a Topic starts its guide after the commit", async () => {
+	const topicRow = toTableRow(topics, { ...skillTopicPayload, id: "topic-1", ownerId: "user-1", packageSkill: null })
+	stubConnectionPool(({ text }) => {
+		if (text.startsWith('update "topics" set "frequency"')) {
+			return [[1]]
+		}
+		return text.includes('from "topics"') ? [topicRow] : []
+	})
+
+	// the save passes its checks, and the steps after it do nothing
+	spyOn(authorization, "isAllowed").mockImplementation(async (_userId, capability) => capability !== "topic:invite")
+	spyOn(saveTopicGate, "toTopicSaveRejection").mockResolvedValue(null)
+	spyOn(publishedUncheckedImages, "unpublishTopicUncheckedImages").mockResolvedValue([])
+	spyOn(publishedUncheckedImages, "redrawUnpublishedImageFiles").mockResolvedValue(undefined)
+	spyOn(topicIndexing, "refreshChangedTopic").mockResolvedValue(undefined)
+	spyOn(packageSkill, "verifySkillSave").mockResolvedValue(undefined)
+	spyOn(packageSkill, "savePackageSkill").mockResolvedValue(undefined)
+
+	// the start comes after the rows are committed
+	const saveSteps = recordSaveSteps()
+	expect((await updateTopic("user-1", "topic-1", skillTopicPayload, {} as never)).status).toBe("saved")
+	expect(saveSteps).toEqual(["committed", "started topic-1"])
+})
+
+test("a save without a package starts nothing, and a start that fails is reported and never fails the save", async () => {
+	const startSkillExtractionsSpy = spyOn(skillExtractionStarts, "startSkillExtractions")
+	startSkillGuide("topic-1", { visibility: "public" })
+	startSkillGuide("topic-1", { visibility: "public", packageSkill: null })
+	expect(startSkillExtractionsSpy).not.toHaveBeenCalled()
+
+	// the jobs of the Topic cannot be read
+	const databaseError = new Error("the database is down")
+	const reportErrorSpy = spyOn(monitoring, "reportError").mockImplementation(() => {})
+	spyOn(console, "error").mockImplementation(() => {})
+	startSkillExtractionsSpy.mockRejectedValue(databaseError)
+	startSkillGuide("topic-1", { visibility: "public", packageSkill: npmAssignment })
+	await Bun.sleep(0)
+	expect(reportErrorSpy).toHaveBeenCalledWith(databaseError, "worker", {
+		operation: "skillEntries",
+		topicId: "topic-1",
+	})
 })

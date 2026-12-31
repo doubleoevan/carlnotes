@@ -1,4 +1,4 @@
-// the Journal model work and the bounded historical scan listing
+// the Journal model work, the bounded historical scan listing, and one run of a Skill job
 import {
 	TOPIC_MEMORY_ACTIVITY_TIMEOUT_MS,
 	TOPIC_MEMORY_ATTEMPT_DEADLINE_MS,
@@ -9,6 +9,7 @@ import { db } from "@carlnotes/db"
 import { scans } from "@carlnotes/db/schema/scans"
 import { topics } from "@carlnotes/db/schema/topics"
 import { toErrorCauses } from "@carlnotes/models/models"
+import { skillWriterTimeoutMs } from "@carlnotes/models/skillEntryWriter"
 import { extractSkillEntries } from "@carlnotes/pipeline/packageSkills/extractSkillEntries"
 import {
 	TopicMemoryAuthenticationError,
@@ -19,6 +20,7 @@ import { reportError } from "@carlnotes/server/monitoring"
 import { ApplicationFailure, Context } from "@temporalio/activity"
 import { and, desc, eq, gt, isNull, lte, sql } from "drizzle-orm"
 import { runWithHeartbeat } from "../activityHeartbeat"
+import { workerStopSignal } from "../temporalWorkers"
 
 /**
  * Runs one idempotent topic memory update outside the workflow sandbox. The backfill's update is the platform's to pay
@@ -130,11 +132,45 @@ export async function listTopicMemoryBackfillPage({
 	return { scanIdsByTopic: [...scanIdsByTopic.values()], afterTopicId: rows.at(-1)?.topicId }
 }
 
-/** Keep the worker heartbeat live through registry and model requests. */
-export async function extractSkillEntriesActivity(id: string): Promise<void> {
+// how long the last request of a run may take to save its receipt
+const SKILL_RECEIPT_SAVE_MS = 5 * 1000
+
+// how long a run waits for another run of its job to give up the job's lease
+const SKILL_LEASE_WAIT_MS = 60 * 1000
+
+/**
+ * Runs a Skill job for a few minutes, and returns whether the job needs another run. It starts no request that could not
+ * end and save its receipt before the deadline, and none once the worker is told to stop.
+ */
+export async function extractSkillEntriesActivity(skillExtractionId: string): Promise<boolean> {
+	const startRequestsBeforeMs =
+		Date.now() + TOPIC_MEMORY_ATTEMPT_DEADLINE_MS - skillWriterTimeoutMs - SKILL_RECEIPT_SAVE_MS
 	const signal = AbortSignal.any([
 		Context.current().cancellationSignal,
 		AbortSignal.timeout(TOPIC_MEMORY_ATTEMPT_DEADLINE_MS),
 	])
-	await runWithHeartbeat(() => extractSkillEntries(id, signal))
+	const stopSignal = workerStopSignal()
+	let shouldRunAgain: boolean | null
+	try {
+		// keep the worker's heartbeat live through the registry and model requests
+		shouldRunAgain = await runWithHeartbeat(() =>
+			extractSkillEntries({ skillExtractionId, signal, startRequestsBeforeMs, stopSignal }),
+		)
+	} catch (error) {
+		// a worker's stop is no fault of the job, so another worker goes on with it at once
+		if (stopSignal.aborted) {
+			return true
+		}
+		throw error
+	}
+
+	// another run still holds the job's lease, so this one waits for it to end
+	if (shouldRunAgain === null) {
+		throw ApplicationFailure.create({
+			message: "another run holds the Skill job's lease",
+			type: "SkillExtractionLeaseHeld",
+			nextRetryDelay: SKILL_LEASE_WAIT_MS,
+		})
+	}
+	return shouldRunAgain
 }

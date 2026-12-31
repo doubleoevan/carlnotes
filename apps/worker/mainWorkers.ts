@@ -12,6 +12,7 @@ import {
 	PODCAST_EPISODE_SCHEDULED_CHAPTER_TASK_QUEUE,
 	PODCAST_EPISODE_TASK_QUEUE,
 } from "@carlnotes/contracts/podcastEpisodeWork"
+import { SKILL_EXTRACTION_TASK_QUEUE } from "@carlnotes/contracts/skillExtractionWork"
 import { TOPIC_MEMORY_TASK_QUEUE } from "@carlnotes/contracts/topicMemoryWork"
 import { TOPIC_VIDEO_WRITE_TASK_QUEUE } from "@carlnotes/contracts/topicVideoWork"
 import { DASHBOARD_TASK_QUEUE } from "@carlnotes/pipeline/dashboardWorkflowClient"
@@ -87,6 +88,10 @@ const ACCOUNT_CLOSE_CONCURRENCY = 2
 // failure mark
 const TOPIC_VIDEO_WRITE_CONCURRENCY = 8
 
+// how many Skill jobs run at once on this replica: six in all on production's two replicas, and twelve at its most, four.
+// each job waits on one model call at a time, and the calls share the provider's rate limit with the Inspections
+const SKILL_EXTRACTION_CONCURRENCY = 3
+
 /**
  * Creates the main queue group's Workers through the create function and returns them: recording dispatch, the scans,
  * an Inspection's short writes, and every queue outside films and an Inspection's long steps.
@@ -147,6 +152,13 @@ export function createMainWorkers<CreatedWorker>(
 			activities: topicMemoryActivities,
 			taskQueue: TOPIC_MEMORY_TASK_QUEUE,
 			maxConcurrentActivityTaskExecutions: topicMemoryConcurrency(),
+		}),
+		// runs the Skill jobs on a queue of their own, so a topic memory update never waits behind a guide
+		createWorker({
+			workflowsUrl: new URL("./workflows/topicMemories.ts", import.meta.url),
+			activities: { extractSkillEntriesActivity: topicMemoryActivities.extractSkillEntriesActivity },
+			taskQueue: SKILL_EXTRACTION_TASK_QUEUE,
+			maxConcurrentActivityTaskExecutions: SKILL_EXTRACTION_CONCURRENCY,
 		}),
 		// records a Scan's outcome: the closing writes on their own queue, with every scan activity registered
 		createWorker({

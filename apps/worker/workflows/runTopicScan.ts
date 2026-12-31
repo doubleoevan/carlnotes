@@ -2,6 +2,7 @@
 
 import { PODCAST_EPISODE_TASK_QUEUE, toPodcastEpisodeWorkflowId } from "@carlnotes/contracts/podcastEpisodeWork"
 import { isWorkflowAlreadyStarted, toWorkflowFailureReason } from "@carlnotes/contracts/scanFailure"
+import { SKILL_EXTRACTION_TASK_QUEUE, toSkillExtractionWorkflowId } from "@carlnotes/contracts/skillExtractionWork"
 import { TOPIC_MEMORY_TASK_QUEUE } from "@carlnotes/contracts/topicMemoryWork"
 import { PUSH_TASK_QUEUE } from "@carlnotes/pipeline/pushWorkflows"
 import type { ScanTrigger } from "@carlnotes/pipeline/scanWorkflowClient"
@@ -127,7 +128,7 @@ export async function runTopicScanWorkflow(
 
 	// start the Journal separately after success. older histories replay without its child
 	await startTopicMemories(scanId, finishedScanStatus)
-	await startSkillEntries(scanId, extractionId, finishedScanStatus)
+	await startSkillEntries(extractionId, finishedScanStatus)
 
 	// a succeeded Scan starts its podcast episode recording in its own workflow.
 	// a Scan replaying from before the patch started no podcast episode workflow
@@ -302,16 +303,16 @@ async function reportTopicMemoriesStartFailure(scanId: string, error: unknown): 
 }
 
 async function startSkillEntries(
-	scanId: string,
 	extractionId: string | undefined,
 	finishedScanStatus: scanActivities.IngestStageResult["status"] | undefined,
 ): Promise<void> {
 	// Let the durable sweep recover a start that Temporal could not accept.
 	if (extractionId && finishedScanStatus === "succeeded" && patched("skill-entries-1")) {
 		try {
+			// A replay compares the child's id and type, so a history that recorded the Journal's queue still replays.
 			await startChild(extractSkillEntriesWorkflow, {
-				workflowId: `skills-${scanId}`,
-				taskQueue: TOPIC_MEMORY_TASK_QUEUE,
+				workflowId: toSkillExtractionWorkflowId(extractionId),
+				taskQueue: SKILL_EXTRACTION_TASK_QUEUE,
 				parentClosePolicy: ParentClosePolicy.ABANDON,
 				args: [extractionId],
 			})

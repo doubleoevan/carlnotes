@@ -1,4 +1,6 @@
-// updates topic memories after a successful Scan and backfills a bounded history on operator request
+// updates topic memories after a successful Scan, backfills a bounded history on operator request, and runs each Skill
+// job until the job ends
+import { SKILL_EXTRACTION_TASK_QUEUE } from "@carlnotes/contracts/skillExtractionWork"
 import {
 	TOPIC_MEMORY_ACTIVITY_TIMEOUT_MS,
 	TOPIC_MEMORY_UPDATE_ATTEMPTS,
@@ -16,6 +18,16 @@ const { updateTopicMemoriesActivity, extractSkillEntriesActivity } = proxyActivi
 const { listTopicMemoryBackfillPage } = proxyActivities<typeof activities>({
 	startToCloseTimeout: "1 minute",
 	retry: { maximumAttempts: 3 },
+})
+
+// one run of a Skill job, on a queue of its own so that a long guide never takes a Journal slot. a failed request keeps
+// its hold on the job's allowance unless the provider refused it for its rate limit. the attempts wait long enough that
+// an outage of a few hours uses up only a few holds
+const { extractSkillEntriesActivity: extractOnSkillJobQueue } = proxyActivities<typeof activities>({
+	taskQueue: SKILL_EXTRACTION_TASK_QUEUE,
+	startToCloseTimeout: TOPIC_MEMORY_ACTIVITY_TIMEOUT_MS,
+	heartbeatTimeout: HEARTBEAT_TIMEOUT_MS,
+	retry: { initialInterval: "15 minutes", maximumInterval: "4 hours" },
 })
 
 /** Maintains the Journal after the Scan's closing write. */
@@ -92,7 +104,25 @@ async function updateScanTopicMemories(scanId: string): Promise<keyof TopicMemor
 	}
 }
 
-/** Run the package extraction independently of Journal and podcast delivery. */
-export async function extractSkillEntriesWorkflow(id: string): Promise<void> {
-	await extractSkillEntriesActivity(id)
+// how many runs of a job one workflow history holds before a new one starts
+const SKILL_EXTRACTION_RUNS_PER_HISTORY = 100
+
+/**
+ * Runs one Skill job until it needs no other run, independently of Journal and podcast delivery.
+ */
+export async function extractSkillEntriesWorkflow(skillExtractionId: string): Promise<void> {
+	// a workflow from before the Skill job queue ends after its one activity, and the next sweep starts its job again
+	if (!patched("skill-extraction-queue")) {
+		await extractSkillEntriesActivity(skillExtractionId)
+		return
+	}
+
+	// go on until the job ends, then bound the history of a job that needs more runs
+	for (let runCount = 0; runCount < SKILL_EXTRACTION_RUNS_PER_HISTORY; runCount++) {
+		const shouldRunAgain = await extractOnSkillJobQueue(skillExtractionId)
+		if (!shouldRunAgain) {
+			return
+		}
+	}
+	await continueAsNew<typeof extractSkillEntriesWorkflow>(skillExtractionId)
 }

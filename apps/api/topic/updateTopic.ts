@@ -29,7 +29,7 @@ import {
 	type RepositoryUnavailableRejection,
 	type SecurityVisibilityRejection,
 } from "./inspectionTopicEdits"
-import { savePackageSkill, verifySkillSave } from "./packageSkill"
+import { savePackageSkill, startSkillGuide, verifySkillSave } from "./packageSkill"
 import { savePromptVersion } from "./promptVersions"
 import { authorizeNewDailyTopic, startPendingSourceScreens, toResolvedPayloadSources } from "./saveHelpers"
 import { toTopicSaveRejection } from "./saveTopicGate"
@@ -254,6 +254,9 @@ export async function updateTopic(
 
 	// check whatever url Sources this edit added, now that the rows are committed
 	startPendingSourceScreens(topicId)
+
+	// read the guide of a package that this edit added
+	startSkillGuide(topicId, payload)
 
 	// email only the newly added invites. a re-invited decliner counts as newly invited
 	startInviteEmails({ id: topicId, name, ownerId: topic.ownerId }, [

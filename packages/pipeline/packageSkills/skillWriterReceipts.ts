@@ -11,7 +11,8 @@ import {
 } from "@carlnotes/db/schema/packageSkills"
 import { scans } from "@carlnotes/db/schema/scans"
 import { spends } from "@carlnotes/db/schema/spends"
-import { and, eq, isNotNull, isNull, sql } from "drizzle-orm"
+import { topics } from "@carlnotes/db/schema/topics"
+import { and, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm"
 import { type SkillProposal, skillEntrySubject } from "./proposeSkillEntries"
 import { skillDigest } from "./renderSkillFiles"
 import type { SkillEvidence } from "./skillGuideSources"
@@ -67,6 +68,27 @@ export async function reserveSkillCall(
 			.returning()
 		return Boolean(held)
 	})
+}
+
+/**
+ * Deletes the hold of a request that the provider refused for its rate limit, because a refusal costs nothing. Any other
+ * failed request keeps its hold.
+ */
+export async function releaseRefusedSkillHold(skillExtractionId: string, requestError: unknown): Promise<void> {
+	if (!(requestError instanceof Error) || requestError.message !== "Skill writer HTTP 429") {
+		return
+	}
+	// Take the job's newest call, which is the refused one, because a job sends one request at a time.
+	const newestCallId = db
+		.select({ id: skillExtractionCalls.id })
+		.from(skillExtractionCalls)
+		.where(eq(skillExtractionCalls.extractionId, skillExtractionId))
+		.orderBy(desc(skillExtractionCalls.createdAt))
+		.limit(1)
+	// Leave a call that has its cost.
+	await db
+		.delete(skillExtractionCalls)
+		.where(and(inArray(skillExtractionCalls.id, newestCallId), isNull(skillExtractionCalls.cost)))
 }
 
 // Reuse existing proofs across changes in wording and across the old API-only identities.
@@ -290,7 +312,9 @@ export async function settleSkillCall(
 				})
 				.where(eq(scans.id, job.scanId))
 		} else if (cost > 0) {
-			await tx.insert(spends).values({ kind: "skillBackfill", cost, topicId: job.topicId })
+			// Save the spend without its Topic if the Topic was deleted during the request.
+			const topicId = sql`(select ${topics.id} from ${topics} where ${topics.id} = ${job.topicId})`
+			await tx.insert(spends).values({ kind: "skillBackfill", cost, topicId })
 		}
 		// Save only if the same public assignment is still current.
 		const [active] = await tx

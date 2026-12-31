@@ -1,6 +1,6 @@
 // what the worker starts: the Worker on the film queue and the film backfill at each film setting, the task queues
-// each queue group polls, and how many activities the Workers on some queues have in progress. a stop signal that
-// arrives twice leaves the process to finish
+// each queue group polls, what runs on the Skill job queue, and how many activities the Workers on some queues have in
+// progress. a stop signal that arrives twice leaves the process to finish
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test"
 import {
 	INSPECTION_READ_PREVIEW_TASK_QUEUE,
@@ -9,6 +9,7 @@ import {
 	INSPECTION_WRITE_TASK_QUEUE,
 } from "@carlnotes/contracts/inspectionWork"
 import { WORKER_SHUTDOWN_FAILURE_TYPE } from "@carlnotes/contracts/scanFailure"
+import { SKILL_EXTRACTION_TASK_QUEUE } from "@carlnotes/contracts/skillExtractionWork"
 import {
 	TOPIC_VIDEO_BACKFILL_TASK_QUEUE,
 	TOPIC_VIDEO_REBUILD_TASK_QUEUE,
@@ -107,6 +108,18 @@ test("each queue group polls only its own task queues, and a worker with no queu
 		INSPECTION_TASK_QUEUE,
 		INSPECTION_READ_PREVIEW_TASK_QUEUE,
 	])
+})
+
+// a Skill job's workflow waits on its own queue, so a Worker without the workflow's bundle would leave every job waiting
+test("a main worker runs a Skill job's workflow and activity on the Skill job queue", async () => {
+	const workerOptionsList = await createQueueGroupWorkers({
+		queueGroup: "main",
+		topicVideoStartup: { isTopicVideoQueuePolled: false, isTopicVideoBackfillStarted: false },
+		createWorker: (workerOptions) => workerOptions,
+	})
+	const skillJobWorkerOptions = workerOptionsList.find(({ taskQueue }) => taskQueue === SKILL_EXTRACTION_TASK_QUEUE)
+	expect(skillJobWorkerOptions?.workflowsUrl?.pathname).toEndWith("/workflows/topicMemories.ts")
+	expect(Object.keys(skillJobWorkerOptions?.activities ?? {})).toEqual(["extractSkillEntriesActivity"])
 })
 
 // a render that waits for a film slot has already been taken by its Worker, so it counts as demand

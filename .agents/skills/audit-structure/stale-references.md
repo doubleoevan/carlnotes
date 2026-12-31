@@ -1281,3 +1281,6 @@
   `read_result/listed_parts.rs`, and `read_result/package_call_sites.rs`), and `read_script`, `read_package_manifest`
   and `read_jvm_build_file` in `file_reader.rs` (now `file_reader/script_files.rs` and `file_reader/manifest_files.rs`)
 - `packages/pipeline/packageSkills/npmSkillPackage.ts` moved to `packages/pipeline/packageSkills/skillPackageReleases.ts` when other registries joined npm.
+- `recoverSkillExtractions` and `collectSkillEvidence` in `packages/pipeline/packageSkills/extractSkillEntries.ts` (now
+  in `startSkillExtractions.ts` and `collectSkillEvidence.ts`), and `publicGuideLinks` (now `loadPublicSourceUrls` in
+  `loadSkillEvidence.ts`)

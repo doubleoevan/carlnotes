@@ -77,16 +77,16 @@ process `web`, and a worker started in a queue group SHALL name that queue group
 are told apart from a main worker's and an inspection replica's. The worker's line SHALL also include the scan queue's
 poller count, backlog depth, and the oldest pending task's age, and the same three numbers for the scheduled scan queue
 `topic-scans-scheduled`, the scheduled chapter queue `episode-scheduled-chapters`, the encode queue `episode-encodes`,
-the topic memory queue `topic-memories`, the film queue `episode-videos`, the queue of the films' short writes,
-`episode-video-writes`, and the inspection queue `inspections`. A worker in a queue group SHALL include only the queues
-that its queue group's work waits on: a main worker the scan, scheduled scan, scheduled chapter, encode, and topic
-memory queues, a film replica the film queue and the short writes' queue, which a main worker polls, and an inspection
-replica the inspection queue. A worker that renders films SHALL also include how many films are left to render. The
-api's and the web service's lines SHALL also include whether the Redis client is connected and the minute's cache hits,
-cache misses, and Redis errors, after which those counts reset, the page renders the minute started and the renders it
-shed, after which those counts reset too, and how many podcast cover draws wait in the process's cover chain. The minute
-timer SHALL NOT keep a process alive, and the scheduled sweep SHALL NOT start one. The log line SHALL be written whether
-or not any telemetry key is set.
+the topic memory queue `topic-memories`, the Skill job queue `skill-extractions`, the film queue `episode-videos`, the
+queue of the films' short writes, `episode-video-writes`, and the inspection queue `inspections`. A worker in a queue
+group SHALL include only the queues that its queue group's work waits on: a main worker the scan, scheduled scan,
+scheduled chapter, encode, topic memory, and Skill job queues, a film replica the film queue and the short writes'
+queue, which a main worker polls, and an inspection replica the inspection queue. A worker that renders films SHALL also
+include how many films are left to render. The api's and the web service's lines SHALL also include whether the Redis
+client is connected and the minute's cache hits, cache misses, and Redis errors, after which those counts reset, the
+page renders the minute started and the renders it shed, after which those counts reset too, and how many podcast cover
+draws wait in the process's cover chain. The minute timer SHALL NOT keep a process alive, and the scheduled sweep SHALL
+NOT start one. The log line SHALL be written whether or not any telemetry key is set.
 
 #### Scenario: The worker reports the queue every minute
 
@@ -120,7 +120,8 @@ or not any telemetry key is set.
 
 - **WHEN** a worker in the `main` queue group writes its minute line
 - **THEN** the line names the queue group and has the pollers, depth, and oldest age of the scan queue, the scheduled
-  scan queue, the scheduled chapter queue, and the topic memory queue, and no inspection queue's numbers
+  scan queue, the scheduled chapter queue, the topic memory queue, and the Skill job queue, and no inspection queue's
+  numbers
 
 #### Scenario: Waiting cover draws show in the line
 
@@ -137,14 +138,14 @@ or not any telemetry key is set.
 
 Describing the scan queue SHALL return its poller count, its activity backlog depth, and the age of its oldest pending
 activity task, from Temporal's queue stats. The scheduled scan queue, the scheduled chapter queue, the topic memory
-queue, the film queue, the films' short writes' queue, and the inspection queue SHALL be described the same way. When
-the server returns no stats, the depth SHALL fall back to the queue status's backlog count hint and the age SHALL be
-reported as unknown, and neither case SHALL fail the caller. The describe call SHALL keep its existing time limit. A
-describe call that fails SHALL NOT fail the caller either: the sweep SHALL report the failed read, at most once an hour
-across runs as the monitoring-analytics capability states for a report from the sweep, and SHALL go on to its next
-stage. The scheduled sweep SHALL keep reporting a queue with no poller, and SHALL also report a backlog whose oldest
-task has waited longer than the backlog age limit. The sweep SHALL report a film queue that no Worker polls too, unless
-films are off, and an inspection queue that no Worker polls.
+queue, the Skill job queue, the film queue, the films' short writes' queue, and the inspection queue SHALL be described
+the same way. When the server returns no stats, the depth SHALL fall back to the queue status's backlog count hint and
+the age SHALL be reported as unknown, and neither case SHALL fail the caller. The describe call SHALL keep its existing
+time limit. A describe call that fails SHALL NOT fail the caller either: the sweep SHALL report the failed read, at most
+once an hour across runs as the monitoring-analytics capability states for a report from the sweep, and SHALL go on to
+its next stage. The scheduled sweep SHALL keep reporting a queue with no poller, and SHALL also report a backlog whose
+oldest task has waited longer than the backlog age limit. The sweep SHALL report a film queue that no Worker polls too,
+unless films are off, and an inspection queue that no Worker polls.
 
 #### Scenario: A backed-up queue is reported by the sweep
 

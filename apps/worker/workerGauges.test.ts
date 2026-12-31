@@ -41,6 +41,7 @@ test("a main worker gauges the two scan queues, the scheduled chapter queue, and
 		"episode-scheduled-chapters",
 		"episode-encodes",
 		"topic-memories",
+		"skill-extractions",
 	])
 	expect(gauges).toEqual({
 		queueGroup: "main",
@@ -49,6 +50,7 @@ test("a main worker gauges the two scan queues, the scheduled chapter queue, and
 		scheduledChapterQueue: { ...IDLE_QUEUE, backlogCount: 7 },
 		podcastEncodeQueue: IDLE_QUEUE,
 		topicMemoryQueue: IDLE_QUEUE,
+		skillExtractionQueue: IDLE_QUEUE,
 		redis: { isConnected: true },
 	})
 	expect(thresholdCrossings).toEqual([])
@@ -93,6 +95,7 @@ test("a worker with no queue group hosts every Worker and gauges every queue", (
 		"episode-scheduled-chapters",
 		"episode-encodes",
 		"topic-memories",
+		"skill-extractions",
 		"episode-videos",
 		"episode-video-writes",
 		"inspections",
@@ -209,6 +212,7 @@ test("a queue that cannot be read is reported with its name, and the other queue
 		scheduledChapterQueue: IDLE_QUEUE,
 		podcastEncodeQueue: IDLE_QUEUE,
 		topicMemoryQueue: IDLE_QUEUE,
+		skillExtractionQueue: IDLE_QUEUE,
 		redis: { isConnected: true },
 	})
 	expect(reportSpy).toHaveBeenCalledTimes(1)

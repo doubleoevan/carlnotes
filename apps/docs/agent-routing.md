@@ -5,7 +5,7 @@ Read paths from the repository root. Follow [the shared rules](../../AGENTS.md) 
 | Task | Open | Skill | Skip |
 |---|---|---|---|
 | New or changed ingester | `packages/pipeline/ingest/` (`ingester.ts` is the interface) | ingester-authoring | `apps/api/`, `apps/web/` |
-| Skill Topics and publication | `packages/pipeline/packageSkills/`, `apps/api/topic/packageSkill.ts`, `apps/worker/publishSkills.ts` | domain-model, prompt-authoring | customer GitHub App |
+| Skill Topics and publication | `packages/pipeline/packageSkills/`, `apps/api/topic/packageSkill.ts`, `apps/worker/workflows/topicMemories.ts`, `apps/worker/publishSkills.ts` | domain-model, prompt-authoring | customer GitHub App |
 | Model-facing prompt | `packages/models/prompts/*.md` + its thin builder | prompt-authoring | everything outside `packages/models/prompts/` and the builder's own folder |
 | Schema or migration | `packages/db/schema/<domain>.ts`, then `bun run db:generate` | domain-model | `packages/db/migrations/` (generated) |
 | UI screen or component | `apps/web/src/routes/` for the route and its head, `apps/web/src/pages/`, `apps/web/src/components/<area>/`; the Storybook MCP server's catalog (`bun run dev:storybook`) before writing a component; a story beside every primitive and shared component | jsx-conventions | `apps/api/`; the request and response types are in `packages/contracts/` (`payloads.ts`, `topicPayloads.ts`, and the contracts) |

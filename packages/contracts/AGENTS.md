@@ -247,7 +247,8 @@ teams in alphabetical order by name, and `mcpViews.ts` holds the dashboard MCP v
 the `read_dashboard` tool's `dashboardKind` value for each Dashboard kind.
 
 `topicMemories.ts` defines the paginated Journal and feedback contracts. `topicMemoryWork.ts` holds the worker queue
-and deterministic similarity, cleanup, pin, and recency policy.
+and deterministic similarity, cleanup, pin, and recency policy. `skillExtractionWork.ts` holds the Skill job queue, the
+name of a Skill job's workflow, and that workflow's id.
 
 `topicUpdates.ts` defines read-only home, profile and Team updates. `recentUpdatesVideo.ts` defines the recent updates video’s
 authorized window, ordered chapters and host bookends.

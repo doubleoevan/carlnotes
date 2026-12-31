@@ -1,10 +1,16 @@
 import { afterEach, expect, spyOn, test } from "bun:test"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
+import * as skillExtraction from "@carlnotes/pipeline/packageSkills/extractSkillEntries"
 import { HEARTBEAT_INTERVAL_MS } from "@carlnotes/pipeline/stageTimeouts"
 import * as topicMemories from "@carlnotes/pipeline/updateTopicMemories"
 import * as monitoring from "@carlnotes/server/monitoring"
 import { MockActivityEnvironment } from "@temporalio/testing"
-import { listTopicMemoryBackfillPage, updateTopicMemoriesActivity } from "./topicMemoriesActivities"
+import * as temporalWorkers from "../temporalWorkers"
+import {
+	extractSkillEntriesActivity,
+	listTopicMemoryBackfillPage,
+	updateTopicMemoriesActivity,
+} from "./topicMemoriesActivities"
 
 afterEach(restoreConnectionPool)
 
@@ -186,4 +192,54 @@ test("backfill picks the last five succeeded brews before its cutoff and runs ol
 	expect(queryText).toContain('"scans"."stopped_at" is null')
 	expect(queryText).toContain('order by "scans"."started_at" desc, "scans"."id" desc limit')
 	expect(queryText).toContain('order by "topic_page"."id", "latest_scans"."started_at", "latest_scans"."id"')
+})
+
+test("a Skill job's run starts no request that could not end and save its receipt before the deadline", async () => {
+	const extractSkillEntriesSpy = spyOn(skillExtraction, "extractSkillEntries").mockResolvedValue(true)
+	try {
+		// the four minutes of a run leave 55 seconds once three minutes for a request and its save are taken off
+		const environment = new MockActivityEnvironment()
+		expect(await environment.run(extractSkillEntriesActivity, "guide:v1:hono")).toBe(true)
+		const extractionOptions = extractSkillEntriesSpy.mock.calls[0]?.[0]
+		const requestWindowMs = (extractionOptions?.startRequestsBeforeMs ?? 0) - Date.now()
+		expect(extractionOptions?.skillExtractionId).toBe("guide:v1:hono")
+		expect(requestWindowMs).toBeGreaterThan(50_000)
+		expect(requestWindowMs).toBeLessThanOrEqual(55_000)
+
+		// a cancelled run ends its request too
+		environment.cancel()
+		expect(extractionOptions?.signal.aborted).toBe(true)
+	} finally {
+		extractSkillEntriesSpy.mockRestore()
+	}
+})
+
+test("a Skill job that another run holds is tried again a minute later", async () => {
+	const extractSkillEntriesSpy = spyOn(skillExtraction, "extractSkillEntries").mockResolvedValue(null)
+	try {
+		await expect(new MockActivityEnvironment().run(extractSkillEntriesActivity, "guide:v1:hono")).rejects.toMatchObject(
+			{ type: "SkillExtractionLeaseHeld", nextRetryDelay: 60_000 },
+		)
+	} finally {
+		extractSkillEntriesSpy.mockRestore()
+	}
+})
+
+test("a stopping worker leaves a Skill job to another worker at once, and any other failure backs off", async () => {
+	const extractSkillEntriesSpy = spyOn(skillExtraction, "extractSkillEntries").mockRejectedValue(new Error("cut off"))
+	const workerStop = new AbortController()
+	const workerStopSignalSpy = spyOn(temporalWorkers, "workerStopSignal").mockReturnValue(workerStop.signal)
+	try {
+		// a failure on a running worker stays a failure, which Temporal tries again after a wait
+		const environment = new MockActivityEnvironment()
+		await expect(environment.run(extractSkillEntriesActivity, "guide:v1:hono")).rejects.toThrow("cut off")
+
+		// the same failure on a stopping worker leaves sections for the next run, and the stop reached the job
+		workerStop.abort()
+		expect(await environment.run(extractSkillEntriesActivity, "guide:v1:hono")).toBe(true)
+		expect(extractSkillEntriesSpy.mock.calls[1]?.[0].stopSignal?.aborted).toBe(true)
+	} finally {
+		extractSkillEntriesSpy.mockRestore()
+		workerStopSignalSpy.mockRestore()
+	}
 })

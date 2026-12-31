@@ -6,6 +6,7 @@ import {
 	PODCAST_EPISODE_ENCODE_TASK_QUEUE,
 	PODCAST_EPISODE_SCHEDULED_CHAPTER_TASK_QUEUE,
 } from "@carlnotes/contracts/podcastEpisodeWork"
+import { SKILL_EXTRACTION_TASK_QUEUE } from "@carlnotes/contracts/skillExtractionWork"
 import { HOUR_MS, MINUTE_MS } from "@carlnotes/contracts/time"
 import { TOPIC_MEMORY_TASK_QUEUE } from "@carlnotes/contracts/topicMemoryWork"
 import { TOPIC_VIDEO_TASK_QUEUE, TOPIC_VIDEO_WRITE_TASK_QUEUE } from "@carlnotes/contracts/topicVideoWork"
@@ -63,8 +64,9 @@ const TOPIC_VIDEO_BACKLOG_CROSSING: BacklogCrossing = {
 }
 
 // the queues that a main worker gauges: a Scan's ingest and review, a scheduled Scan's, a scheduled Scan's chapters,
-// a podcast episode's encode, and a Scan's topic memory update. the scheduled Scans' backlog is the sweep's own dispatch, which its dispatch limit
-// bounds, so its wait is gauged and never reported
+// a podcast episode's encode, a Scan's topic memory update, and a Skill job. the scheduled Scans' backlog is the sweep's
+// own dispatch, which its dispatch limit bounds, and many new Skills may wait for a slot together, so neither wait is
+// reported
 const MAIN_GAUGED_QUEUES: GaugedQueue[] = [
 	{ field: "scanQueue", taskQueue: SCAN_TASK_QUEUE, backlogCrossing: SCAN_BACKLOG_CROSSING },
 	{ field: "scheduledScanQueue", taskQueue: SCHEDULED_SCAN_TASK_QUEUE },
@@ -79,6 +81,7 @@ const MAIN_GAUGED_QUEUES: GaugedQueue[] = [
 		backlogCrossing: PODCAST_ENCODE_BACKLOG_CROSSING,
 	},
 	{ field: "topicMemoryQueue", taskQueue: TOPIC_MEMORY_TASK_QUEUE, backlogCrossing: TOPIC_MEMORY_BACKLOG_CROSSING },
+	{ field: "skillExtractionQueue", taskQueue: SKILL_EXTRACTION_TASK_QUEUE },
 ]
 
 // a film's row at queue time and its failure mark are short writes that a main worker runs, so one that waited

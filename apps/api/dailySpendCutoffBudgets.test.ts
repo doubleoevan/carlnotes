@@ -10,28 +10,17 @@ import {
 	toTableRow,
 } from "@carlnotes/db/connectionPoolStub"
 import * as dailySpendCutoffs from "@carlnotes/db/dailySpendCutoffs"
-import * as monthlyBudgetCutoffs from "@carlnotes/db/monthlyBudgetCutoffs"
 import * as redis from "@carlnotes/db/redis"
 import { runWithRequestMemo } from "@carlnotes/db/requestMemo"
-import { scans } from "@carlnotes/db/schema/scans"
 import { topics } from "@carlnotes/db/schema/topics"
-import * as viewerCounts from "@carlnotes/db/viewerCounts"
 import * as litellm from "@carlnotes/models/litellm"
 import * as scan from "@carlnotes/pipeline/scan"
 import * as screen from "@carlnotes/pipeline/screen"
-import * as topicImageRenders from "@carlnotes/pipeline/topicImages/topicImageRenders"
-import * as topicIndexing from "@carlnotes/pipeline/topicIndexing"
-import * as analytics from "@carlnotes/server/analytics"
 import { apiRoute } from "./api"
-import * as authorization from "./authorization"
-import * as inviteEmails from "./invite/emails"
-import * as userInvites from "./invite/userInvites"
 import { endQueryBudgetTest, startQueryBudgetTest, stubBudgetConnectionPool } from "./queryBudgetsTestFixtures"
 import { signInAs } from "./testSession"
 import { createTopic } from "./topic/createTopic"
-import * as promptVersions from "./topic/promptVersions"
-import * as saveHelpers from "./topic/saveHelpers"
-import * as saveTopicGate from "./topic/saveTopicGate"
+import { stubTopicCreate } from "./topic/createTopicTestFixtures"
 import { isTopicWithOwnerRead, toTopicWithOwnerRow } from "./topic/topicTestFixtures"
 
 // the queries the stubbed connection pool was sent, from the start of the test
@@ -128,50 +117,9 @@ test("a bypassed cache fails the manual scan's cache hit maximum", async () => {
 	expect(secondRequest.dailySpendCutoffQueryCount).toBeGreaterThan(0)
 })
 
-// the new topic's row and its first scan's row, as the create's inserts return them
-const CREATED_TOPIC_ROW = toTableRow(topics, { id: "topic-2", ownerId: "user-1", name: "Agents", visibility: "public" })
-const FIRST_SCAN_ROW = toTableRow(scans, { id: "scan-2", topicId: "topic-2", ownerId: "user-1", status: "running" })
-
-// stub every step of a topic create around its writes, and the first scan's budget reads, all passing
-function stubTopicCreate(): void {
-	restoreConnectionPool()
-	sentQueries = stubBudgetConnectionPool((sentQuery) => {
-		if (sentQuery.text.startsWith('insert into "topics"')) {
-			return [CREATED_TOPIC_ROW]
-		}
-		return sentQuery.text.startsWith('insert into "scans"') ? [FIRST_SCAN_ROW] : []
-	})
-
-	// the gates and checks before the writes
-	spyOn(authorization, "isAllowed").mockResolvedValue(true)
-	spyOn(authorization, "topicsRemaining").mockResolvedValue(5)
-	spyOn(saveHelpers, "authorizeNewDailyTopic").mockResolvedValue(null)
-	spyOn(saveTopicGate, "toTopicSaveRejection").mockResolvedValue(null)
-	spyOn(userInvites, "checkTopicInvitees").mockResolvedValue({
-		status: "ok",
-		invitedUserIdByEmail: new Map(),
-		newInvites: [],
-		reinvitedEmails: [],
-	})
-	spyOn(promptVersions, "savePromptVersion").mockResolvedValue(undefined as never)
-
-	// the work that follows the response
-	spyOn(topicImageRenders, "startTopicImageRender").mockResolvedValue(undefined as never)
-	spyOn(viewerCounts, "addViewer").mockResolvedValue(undefined)
-	spyOn(inviteEmails, "startInviteEmails").mockImplementation(() => {})
-	spyOn(topicIndexing, "notifyIndexNowOfTopicChange").mockImplementation(() => {})
-	spyOn(analytics, "trackEvent").mockImplementation(() => {})
-
-	// the first scan's budget reads, all under their limits, and the source screens
-	spyOn(litellm, "isUserLiteLLMKeyBudgetExhausted").mockResolvedValue(false)
-	spyOn(authorization, "isMonthlySpendExhausted").mockResolvedValue(false)
-	spyOn(monthlyBudgetCutoffs, "isMonthlyBudgetCutoffPassed").mockResolvedValue(false)
-	spyOn(screen, "screenPendingSources").mockResolvedValue(undefined)
-}
-
 // a topic create returns while its first scan's daily spend cutoff read is still open
 test("a topic create returns without waiting for the first scan's daily spend cutoff read", async () => {
-	stubTopicCreate()
+	sentQueries = stubTopicCreate()
 	const firstScanWaitingRead = Promise.withResolvers<boolean>()
 	const isFirstScanWaitingSpy = spyOn(dailySpendCutoffs, "isFirstScanWaiting").mockReturnValue(
 		firstScanWaitingRead.promise,

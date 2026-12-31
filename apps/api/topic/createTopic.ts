@@ -18,7 +18,7 @@ import { isAllowed, topicsRemaining } from "../authorization"
 import type { AnalyticsProperties } from "../currentUser"
 import { startInviteEmails } from "../invite/emails"
 import { checkTopicInvitees } from "../invite/userInvites"
-import { savePackageSkill, verifySkillSave } from "./packageSkill"
+import { savePackageSkill, startSkillGuide, verifySkillSave } from "./packageSkill"
 import { type PromptVersionOrigin, savePromptVersion } from "./promptVersions"
 import {
 	attachDraftTeam,
@@ -206,6 +206,9 @@ export async function createTopic(
 		console.error(`could not start first scan for topic ${topicId}`, error)
 		reportError(error, "first-scan", { topicId, userId })
 	})
+
+	// read the package's guide at once
+	startSkillGuide(topicId, payload)
 
 	// draw the topic's image on the owner's budget, without delaying the response. the drawn covers show until it lands
 	startTopicImageRender({ topicId, userId, kind: "create", model: topicImageModel() }).catch((error) => {

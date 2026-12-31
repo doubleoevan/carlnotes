@@ -10,7 +10,7 @@ import {
 	skillPublications,
 } from "@carlnotes/db/schema/packageSkills"
 import { topics } from "@carlnotes/db/schema/topics"
-import { and, eq, isNull, or, sql } from "drizzle-orm"
+import { and, eq, isNotNull, isNull, or, type SQL, type SQLWrapper, sql } from "drizzle-orm"
 import { skillMigrationText } from "./proposeSkillEntries"
 import { skillDigest, verifiedSkillEntry } from "./renderSkillFiles"
 import { checkSkillLiterals } from "./skillAdviceChecks"
@@ -50,6 +50,21 @@ export function guideExtractionId(name: string, version: string) {
 	return `guide:${version}:${name}`
 }
 
+// Build the id of a package's guide job inside a query, for the current writer version.
+async function currentGuideExtractionId(packageName: SQLWrapper): Promise<SQL<string>> {
+	return sql<string>`${guideExtractionId("", await currentWriterVersion())}||${packageName}`
+}
+
+/**
+ * Returns the filter for the jobs that still count: a Scan's job, and a guide job of the current writer version.
+ */
+export async function currentSkillJobFilter(): Promise<SQL | undefined> {
+	return or(
+		isNotNull(skillExtractions.scanId),
+		eq(skillExtractions.id, await currentGuideExtractionId(skillExtractions.name)),
+	)
+}
+
 // Preserve settled calls and the original budget when a package changes hands.
 export async function scheduleSkillGuide(tx: DbTransaction, topicId: string, name: string, generation: number) {
 	const id = guideExtractionId(name, await currentWriterVersion())
@@ -60,8 +75,8 @@ export async function scheduleSkillGuide(tx: DbTransaction, topicId: string, nam
 }
 
 // Enqueue existing Skills even when no admin has touched their Topic since deployment.
-export async function queueSkillGuideRefreshes() {
-	const prefix = guideExtractionId("", await currentWriterVersion())
+export async function queueSkillGuideRefreshes(): Promise<void> {
+	const currentGuideId = await currentGuideExtractionId(packageSkills.name)
 	await db.transaction(async (tx) => {
 		// Lock only package assignments that still need this writer.
 		const missing = await tx
@@ -69,7 +84,7 @@ export async function queueSkillGuideRefreshes() {
 			.from(packageSkills)
 			.innerJoin(topics, eq(topics.id, packageSkills.topicId))
 			// Match the writer revision and canonical registry key together.
-			.leftJoin(skillExtractions, eq(skillExtractions.id, sql<string>`${prefix}||${packageSkills.name}`))
+			.leftJoin(skillExtractions, eq(skillExtractions.id, currentGuideId))
 			.where(and(isNull(skillExtractions.id), eq(topics.visibility, "public")))
 			.limit(50)
 			.for("update", { of: packageSkills, skipLocked: true })
@@ -80,7 +95,6 @@ export async function queueSkillGuideRefreshes() {
 			}
 		}
 	})
-	return prefix
 }
 
 // Recheck the stored evidence without executing a package or changing the original proof.

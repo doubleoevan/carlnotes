@@ -14,6 +14,8 @@ import { users } from "@carlnotes/db/schema/users"
 import { PackageRegistryError } from "@carlnotes/pipeline/inspections/packageRegistryFetch"
 import { scheduleSkillGuide } from "@carlnotes/pipeline/packageSkills/refreshSkillGuides"
 import { readSkillPackage } from "@carlnotes/pipeline/packageSkills/skillPackageReleases"
+import { startSkillExtractions } from "@carlnotes/pipeline/packageSkills/startSkillExtractions"
+import { reportError } from "@carlnotes/server/monitoring"
 import { eq, sql } from "drizzle-orm"
 
 function isMissingPackage(error: unknown, registry: string) {
@@ -159,6 +161,22 @@ export async function savePackageSkill(
 			skillContentChangedAt: new Date(),
 		})
 		.where(eq(topics.id, topicId))
+}
+
+/**
+ * Starts reading the guide of a package once its save is committed, without delaying the response. The sweep starts a
+ * guide whose start fails here.
+ */
+export function startSkillGuide(topicId: string, { packageSkill }: EditorSave): void {
+	if (!packageSkill) {
+		return
+	}
+
+	// report a job that could not be read. a job that could not start is reported where it starts
+	startSkillExtractions(topicId).catch((error) => {
+		console.error(`could not start the Skill guide for topic ${topicId}`, error)
+		reportError(error, "worker", { operation: "skillEntries", topicId })
+	})
 }
 
 async function attachPackage(transaction: DbTransaction, topicId: string, packageKey: string): Promise<void> {

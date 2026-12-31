@@ -1,6 +1,5 @@
 import { type PublishedSkill, skillPackageKey } from "@carlnotes/contracts/packageSkills"
 import { db } from "@carlnotes/db"
-import { isReadySharedSource } from "@carlnotes/db/contentFilters"
 import { runWithJobLease } from "@carlnotes/db/jobLease"
 import { currentSkillAssignmentFilter, loadPublishedSkill } from "@carlnotes/db/packageSkills"
 import { hasUnconvertedPersonalSources } from "@carlnotes/db/personalSourcesAuthority"
@@ -11,18 +10,12 @@ import {
 	skillExtractions,
 	skillPublications,
 } from "@carlnotes/db/schema/packageSkills"
-import { findings, resources, scans } from "@carlnotes/db/schema/scans"
-import { sources, topics } from "@carlnotes/db/schema/topics"
-import { skillWriterTimeoutMs } from "@carlnotes/models/skillEntryWriter"
-import { and, eq, gte, inArray, isNull, or, sql } from "drizzle-orm"
-import { toTopicMemoryFindingFilter } from "../topicMemoryEvidence"
+import { scans } from "@carlnotes/db/schema/scans"
+import { topics } from "@carlnotes/db/schema/topics"
+import { and, eq, exists, getTableColumns, inArray, isNull, or, type SQL, sql } from "drizzle-orm"
+import { forgetSkillEvidence, loadSkillEvidence } from "./loadSkillEvidence"
 import { skillMigrationText } from "./proposeSkillEntries"
-import {
-	currentWriterVersion,
-	guideExtractionId,
-	queueSkillGuideRefreshes,
-	reviewPreviousSkills,
-} from "./refreshSkillGuides"
+import { currentSkillJobFilter, reviewPreviousSkills } from "./refreshSkillGuides"
 import { skillDigest } from "./renderSkillFiles"
 import {
 	isSkillExtractionPaused,
@@ -31,11 +24,12 @@ import {
 	requestSkillEntries,
 	SkillReadDeadlineReached,
 } from "./skillGuideAttempts"
-import { discoverSkillGuides } from "./skillGuideDiscovery"
 import { focusOnUncoveredChanges, publishedChangesInSection, skillGuideReads } from "./skillGuideReads"
-import { readSkillEvidence, type SkillEvidence } from "./skillGuideSources"
-import { downloadedPackageVersions, readSkillPackage } from "./skillPackageReleases"
-import type { SkillExtraction } from "./skillWriterReceipts"
+import type { SkillEvidence } from "./skillGuideSources"
+import { releaseRefusedSkillHold, type SkillExtraction } from "./skillWriterReceipts"
+
+// The gap that a job saves before its guides are collected a second time, so that no third time follows.
+const SECOND_COLLECTION_GAP = "Guides collected a second time"
 
 /** Keep the Scan and the guide backfill on separate receipts. */
 export async function queueSkillScan(scanId: string, topicId: string, name: string) {
@@ -53,55 +47,6 @@ export async function queueSkillScan(scanId: string, topicId: string, name: stri
 		.values({ id, topicId, name, generation: assignment.generation, scanId, budget: 0.75 })
 		.onConflictDoNothing()
 	return id
-}
-
-// Use public, ready Topic Sources only as hints for the registry's authority check.
-async function publicGuideLinks(topicId: string) {
-	// Ignore private Sources and unfinished conversions.
-	const links = await db
-		.select({ config: sources.config })
-		.from(sources)
-		.where(and(eq(sources.topicId, topicId), isReadySharedSource, inArray(sources.kind, ["url", "rss"])))
-	return links.flatMap(({ config }) => (typeof config.url === "string" ? [config.url] : []))
-}
-async function collectSkillEvidence(job: SkillExtraction, signal: AbortSignal, gaps: string[]) {
-	const packageMetadata = await readSkillPackage(job.name, signal)
-	// Retain stable distribution tags when download counts are unavailable.
-	const downloaded =
-		job.scanId || (packageMetadata.registry && packageMetadata.registry !== "npm")
-			? []
-			: await downloadedPackageVersions(job.name, signal).catch(() => {
-					gaps.push("Weekly npm usage unavailable")
-					return []
-				})
-	// Choose public Finding links or the verified guide list.
-	const urls = job.scanId
-		? (
-				await db
-					.select({ url: resources.url })
-					.from(findings)
-					.innerJoin(resources, eq(resources.id, findings.resourceId))
-					.where(
-						and(
-							toTopicMemoryFindingFilter(job.topicId),
-							or(eq(findings.scanId, job.scanId), eq(findings.foundScanId, job.scanId)),
-						),
-					)
-					.orderBy(findings.id)
-			).map((row) => row.url)
-		: await discoverSkillGuides(packageMetadata, downloaded, signal, await publicGuideLinks(job.topicId))
-	const evidence: SkillEvidence[] = []
-	// Reject each unrelated origin before any request.
-	for (const url of new Set(urls)) {
-		signal.throwIfAborted()
-		const sections = await readSkillEvidence(packageMetadata, url, signal).catch(() => [])
-		// Record a missing guide without using an unverified alternative.
-		if (!job.scanId && !sections.length) {
-			gaps.push(`Missing guide ${gaps.length + 1}`)
-		}
-		evidence.push(...sections.map((section) => ({ ...section, text: section.text.replaceAll("\u0000", "") })))
-	}
-	return evidence
 }
 
 /** Match receipts to immutable excerpts even when upstream pages move. */
@@ -196,11 +141,11 @@ async function readGuidePass({
 	}
 	return true
 }
-// Resume unfinished repairs before reading another section.
-async function dispatchSkillExtraction(job: SkillExtraction, ownerId: string, signal: AbortSignal) {
+// Resume unfinished repairs before reading another section. Return whether the job is still open for another run.
+async function dispatchSkillExtraction(job: SkillExtraction, ownerId: string, signal: AbortSignal): Promise<boolean> {
 	await repairSkillLines(job, ownerId, signal, false)
 	if (await isSkillExtractionPaused(job, ownerId)) {
-		return
+		return false
 	}
 	// Recheck historical rules once before dispatching the first read of a new version.
 	if (!job.scanId && job.cursor === 0) {
@@ -208,11 +153,10 @@ async function dispatchSkillExtraction(job: SkillExtraction, ownerId: string, si
 		await repairSkillLines(job, ownerId, signal, false)
 	}
 	// Discover eligible excerpts before reserving any new call.
-	const selections = await collectSkillEvidence(job, signal, job.gaps)
-	const evidence = selectUnpaidSkillSections(job.id, selections, []) ?? []
-	if (!evidence.length) {
-		job.gaps.push("No verified public release guide")
-	}
+	const { guideSections, gaps } = await loadSkillEvidence(job, signal)
+	const evidence = selectUnpaidSkillSections(job.id, guideSections, []) ?? []
+	const guideGaps = evidence.length ? gaps : [...gaps, "No verified public release guide"]
+	job.gaps = [...new Set([...job.gaps, ...guideGaps])]
 	// Give every section a first read before paying for a second or third pass.
 	// Use the same confirmed revision as the public Topic and Inspection readers.
 	const published = job.scanId ? [] : ((await loadPublishedSkill(job.topicId, job.name))?.entries ?? [])
@@ -222,18 +166,40 @@ async function dispatchSkillExtraction(job: SkillExtraction, ownerId: string, si
 		if (!completed) {
 			// Leave paused work pending without closing the job.
 			if (await isSkillExtractionPaused(job, ownerId)) {
-				return
+				return false
 			}
 			// Record the first section that could not be funded.
 			job.gaps.push(`No remaining allowance at section ${job.cursor}`)
 			break
 		}
 	}
-	await db.update(skillExtractions).set({ doneAt: new Date(), gaps: job.gaps }).where(eq(skillExtractions.id, job.id))
+	// Collect the guides once more in another run if one could not be read, before the job ends without it.
+	forgetSkillEvidence(job.id)
+	if (gaps.length && !job.gaps.includes(SECOND_COLLECTION_GAP)) {
+		// Leave it to the second collection to name the guides that are still missing.
+		const sectionGaps = job.gaps.filter((gap) => !guideGaps.includes(gap))
+		await db
+			.update(skillExtractions)
+			.set({ gaps: [...sectionGaps, SECOND_COLLECTION_GAP] })
+			.where(eq(skillExtractions.id, job.id))
+		return true
+	}
+	// Leave the job open if its package left the Topic during the run, so that the next Topic's run finishes it.
+	const closedSkillJobs = await db
+		.update(skillExtractions)
+		.set({ doneAt: new Date(), gaps: [...new Set(job.gaps)] })
+		.where(
+			and(
+				eq(skillExtractions.id, job.id),
+				eq(skillExtractions.generation, job.generation),
+				exists(db.select().from(packageSkills).where(currentSkillAssignmentFilter)),
+			),
+		)
+		.returning({ id: skillExtractions.id })
+	return !closedSkillJobs.length
 }
 
 export async function repairWaitingSkillChecks(signal: AbortSignal) {
-	const prefix = guideExtractionId("", await currentWriterVersion())
 	const pending = await db
 		.selectDistinct({ id: skillExtractions.id })
 		.from(skillCoverageLines)
@@ -242,126 +208,126 @@ export async function repairWaitingSkillChecks(signal: AbortSignal) {
 		// Skip repairs from an earlier writer version.
 		.where(
 			and(
-				sql`(${skillExtractions.scanId} is not null or ${skillExtractions.id}=${prefix}||${skillExtractions.name})`,
+				await currentSkillJobFilter(),
 				inArray(skillCoverageLines.state, ["repair", "validation"]),
 				sql`${skillExtractions.doneAt} is not null`,
 			),
 		)
 		.limit(10)
 	for (const row of pending) {
-		await extractSkillEntries(row.id, signal, true)
+		await extractSkillEntries({ skillExtractionId: row.id, signal, isCheckRepair: true })
 	}
 	return pending.length
 }
 
-/** Recheck the stored Scan result and audience at execution time. */
-export async function extractSkillEntries(
-	id: string,
-	signal: AbortSignal,
-	checks = false,
-	startRequestsBeforeMs?: number,
-) {
-	await runWithJobLease({
-		jobName: `skill-extraction:${id}`,
+/**
+ * Loads the jobs that match a filter and may run: the ones of the public Topics whose package is still theirs. Returns
+ * them oldest first, each with its Topic's owner.
+ */
+export function loadAssignedSkillJobs(skillJobFilter: SQL | undefined) {
+	// Count a job's Scan only if it succeeded and belongs to the Topic's owner, who pays for the job.
+	const isCurrentSkillScan = exists(
+		db
+			.select({ id: scans.id })
+			.from(scans)
+			.where(
+				and(
+					eq(scans.id, skillExtractions.scanId),
+					eq(scans.topicId, skillExtractions.topicId),
+					eq(scans.ownerId, topics.ownerId),
+					eq(scans.status, "succeeded"),
+					isNull(scans.stoppedAt),
+				),
+			),
+	)
+	// Take the Topic's own id, which is never null.
+	const skillJobColumns = { ...getTableColumns(skillExtractions), topicId: topics.id }
+	return (
+		db
+			.select({ skillJob: skillJobColumns, ownerId: topics.ownerId })
+			.from(skillExtractions)
+			.innerJoin(packageSkills, currentSkillAssignmentFilter)
+			.innerJoin(topics, eq(topics.id, skillExtractions.topicId))
+			// Leave out a private Topic whatever the filter matches.
+			.where(
+				and(eq(topics.visibility, "public"), or(isNull(skillExtractions.scanId), isCurrentSkillScan), skillJobFilter),
+			)
+			.orderBy(skillExtractions.createdAt)
+	)
+}
+
+// one run of a job: the job, the signal that ends the run, whether the run only repairs failed checks, the time after
+// which it starts no request, and a signal that stops new requests but lets the running one end
+type ExtractSkillEntriesOptions = {
+	skillExtractionId: string
+	signal: AbortSignal
+	isCheckRepair?: boolean
+	startRequestsBeforeMs?: number
+	stopSignal?: AbortSignal
+}
+
+/**
+ * Runs a job until it ends or its time for new requests is over, after checking the stored Scan and audience again.
+ * Returns whether the job needs another run, or null if another run holds the job's lease. A run that could not read
+ * one section in its time throws an error.
+ */
+export function extractSkillEntries({
+	skillExtractionId,
+	signal,
+	isCheckRepair = false,
+	startRequestsBeforeMs,
+	stopSignal,
+}: ExtractSkillEntriesOptions): Promise<boolean | null> {
+	return runWithJobLease({
+		jobName: `skill-extraction:${skillExtractionId}`,
 		runTask: async (lease) => {
-			const [row] = await db
-				.select({ job: skillExtractions, ownerId: topics.ownerId })
-				.from(skillExtractions)
-				.innerJoin(packageSkills, currentSkillAssignmentFilter)
-				.innerJoin(topics, eq(topics.id, skillExtractions.topicId))
-				.where(
-					and(
-						eq(skillExtractions.id, id),
-						checks ? undefined : isNull(skillExtractions.doneAt),
-						eq(topics.visibility, "public"),
-					),
-				)
-			if (!row?.job.topicId || (await hasUnconvertedPersonalSources(row.job.topicId))) {
-				return
+			const runnableSkillJob = await loadRunnableSkillJob({ skillExtractionId, isCheckRepair })
+			if (!runnableSkillJob) {
+				return false
 			}
-			// Refuse an obsolete guide job even if another worker scheduled it before deployment.
-			const job = { ...row.job, topicId: row.job.topicId, startRequestsBeforeMs }
-			if (!job.scanId && job.id !== guideExtractionId(job.name, await currentWriterVersion())) {
-				return
-			}
-			// Check the saved Scan owner and final state before spending.
-			if (job.scanId && !(await isCurrentSkillScan(job.scanId, job.topicId, row.ownerId))) {
-				return
+			// Read the stop signal before each request, so that a stopping worker starts no other one.
+			const { skillJob, ownerId } = runnableSkillJob
+			const job: SkillExtraction = {
+				...skillJob,
+				get startRequestsBeforeMs() {
+					return stopSignal?.aborted ? 0 : startRequestsBeforeMs
+				},
 			}
 			const deadline = AbortSignal.any([signal, lease])
-			// Keep proof repairs independent of new section discovery.
-			if (checks) {
-				await repairSkillLines(job, row.ownerId, deadline, true)
-			} else {
-				await dispatchSkillExtraction(job, row.ownerId, deadline)
+			try {
+				// Keep proof repairs independent of new section discovery.
+				if (isCheckRepair) {
+					await repairSkillLines(job, ownerId, deadline, true)
+					return false
+				}
+				return await dispatchSkillExtraction(job, ownerId, deadline)
+			} catch (error) {
+				// Go on in another run only if this one read a section, so that a job without progress backs off.
+				if (error instanceof SkillReadDeadlineReached && job.spent > skillJob.spent) {
+					return true
+				}
+				await releaseRefusedSkillHold(job.id, error)
+				throw error
 			}
 		},
 	})
 }
 
-/** Recover a missed child and process one guide backfill within the sweep deadline. */
-async function queueMissedSkillScan() {
-	// Select successful Scans only from the current assignment.
-	const [missed] = await db
-		.select({ scanId: scans.id, topicId: packageSkills.topicId, name: packageSkills.name })
-		.from(packageSkills)
-		.innerJoin(scans, and(eq(scans.topicId, packageSkills.topicId), gte(scans.startedAt, packageSkills.updatedAt)))
-		.leftJoin(skillExtractions, eq(skillExtractions.scanId, scans.id))
-		.where(and(isNull(skillExtractions.id), eq(scans.status, "succeeded"), isNull(scans.stoppedAt)))
-		.orderBy(scans.startedAt)
-		.limit(1)
-	// Let the Scan key absorb a simultaneous completion.
-	if (missed?.topicId) {
-		await queueSkillScan(missed.scanId, missed.topicId, missed.name)
-	}
-}
+// A job, and whether its run only repairs failed checks.
+type LoadRunnableSkillJobOptions = { skillExtractionId: string; isCheckRepair: boolean }
 
-export async function recoverSkillExtractions() {
-	await queueMissedSkillScan()
-	const prefix = await queueSkillGuideRefreshes()
-	// Pick one current job after queuing newly eligible guides.
-	const pending = await db
-		.select({ id: skillExtractions.id })
-		.from(skillExtractions)
-		.innerJoin(packageSkills, currentSkillAssignmentFilter)
-		.where(
-			and(
-				isNull(skillExtractions.doneAt),
-				sql`(${skillExtractions.scanId} is not null or ${skillExtractions.id}=${prefix}||${skillExtractions.name})`,
-				sql`not exists (select 1 from ${skillExtractionCalls} where ${skillExtractionCalls.extractionId}=${skillExtractions.id} and ${skillExtractionCalls.cost} is null and ${skillExtractionCalls.createdAt}>now()-interval '4 minutes')`,
-			),
-		)
-		.orderBy(skillExtractions.updatedAt)
-		.limit(1)
-	for (const job of pending) {
-		// Give another Topic the next turn if a cutoff pauses this one.
-		await db.update(skillExtractions).set({ updatedAt: new Date() }).where(eq(skillExtractions.id, job.id))
-		// Reserve the writer's full three minutes plus five seconds to settle the receipt.
-		try {
-			const sweepWindowMs = 210_000
-			const startRequestsBeforeMs = Date.now() + sweepWindowMs - skillWriterTimeoutMs - 5000
-			await extractSkillEntries(job.id, AbortSignal.timeout(sweepWindowMs), false, startRequestsBeforeMs)
-		} catch (error) {
-			// Leave the unfinished job pending. Report any other failure to the sweep.
-			if (!(error instanceof SkillReadDeadlineReached)) {
-				throw error
-			}
-		}
+// Load a job that may run now: an open one, or any one for the repair of its checks.
+async function loadRunnableSkillJob({ skillExtractionId, isCheckRepair }: LoadRunnableSkillJobOptions) {
+	// Refuse an obsolete guide job even if another worker scheduled it before deployment.
+	const [assignedSkillJob] = await loadAssignedSkillJobs(
+		and(
+			eq(skillExtractions.id, skillExtractionId),
+			await currentSkillJobFilter(),
+			isCheckRepair ? undefined : isNull(skillExtractions.doneAt),
+		),
+	)
+	if (!assignedSkillJob || (await hasUnconvertedPersonalSources(assignedSkillJob.skillJob.topicId))) {
+		return
 	}
-}
-
-async function isCurrentSkillScan(scanId: string, topicId: string, ownerId: string) {
-	const [scan] = await db
-		.select({ id: scans.id })
-		.from(scans)
-		.where(
-			and(
-				eq(scans.id, scanId),
-				eq(scans.topicId, topicId),
-				eq(scans.ownerId, ownerId),
-				eq(scans.status, "succeeded"),
-				isNull(scans.stoppedAt),
-			),
-		)
-	return !!scan
+	return assignedSkillJob
 }
