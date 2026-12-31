@@ -1,9 +1,9 @@
 ---
 title: Score a page with sender-private context
-version: 5
-model tier: premium
+version: 6
+model tier: MiniMax M4
 description: Selects page-only public evidence and writes one sender's private annotation together.
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 {{currentDayBlock}}

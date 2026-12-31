@@ -1,7 +1,7 @@
 // extracts a group of similar public Findings into source-linked topic memory drafts
 import { toUtcDay } from "@carlnotes/contracts/time"
 import { toNamedTopicMemoryText, topicMemoryClaimTypes } from "@carlnotes/contracts/topicMemories"
-import { CHEAP_COST_PER_MILLION_TOKENS, premiumModelCost, tokenCost } from "@carlnotes/models/budget"
+import { cheapModelCost, premiumModelCost } from "@carlnotes/models/budget"
 import { isRetryableModelCallError } from "@carlnotes/models/modelCallRetry"
 import {
 	cheapModel,
@@ -15,7 +15,7 @@ import { type BuiltPrompt, fetchPromptTemplate, promptTelemetry } from "@carlnot
 import { loadTopicMemoryClaimBlocks } from "@carlnotes/models/prompts/topicMemoryClaimBlocks"
 import { writePrompt } from "@carlnotes/models/prompts/write"
 import { generateText, NoObjectGeneratedError, NoOutputGeneratedError, Output } from "ai"
-import { isPromoted } from "./review/scorePolicy"
+import { meetsMemoryScore } from "./review/scorePolicy"
 import { loadTopicMemoryNeighbors, type TopicMemoryFinding } from "./topicMemoryEvidence"
 import { runTopicMemoryModelCall, type TopicMemoryModelInput } from "./topicMemoryModelCall"
 import { type TopicMemoryWrite, topicMemoryDraftResponse, toTopicMemoryDraft } from "./topicMemoryOperations"
@@ -96,7 +96,7 @@ export async function draftTopicMemoriesFromFindings({
 	// the first drafts stand if there are any, if no Finding was rated up or promoted, or if no retry can be paid for
 	if (
 		drafts.length ||
-		!relatedFindings.some(({ rating, relevanceScore }) => rating === "up" || isPromoted(relevanceScore)) ||
+		!relatedFindings.some(({ rating, relevanceScore }) => rating === "up" || meetsMemoryScore(relevanceScore)) ||
 		!canSpendOnTopicMemories(spend) ||
 		!reservePremiumRetry()
 	) {
@@ -125,7 +125,7 @@ async function generateTopicMemoryDrafts(
 ): Promise<TopicMemoryDraft[]> {
 	// charge failed structured outputs when they report usage
 	const cost = (usage: Parameters<typeof premiumModelCost>[0]): number =>
-		usePremiumModel ? premiumModelCost(usage) : tokenCost(usage.totalTokens ?? 0, CHEAP_COST_PER_MILLION_TOKENS)
+		usePremiumModel ? premiumModelCost(usage) : cheapModelCost(usage)
 	// a rate limit waits and tries the extraction again. the optional premium pass gets a wait deadline that has
 	// passed, so it makes one attempt, because its transient failure is skipped below
 	const extraction = runTopicMemoryModelCall({ signal, waitDeadlineAt: usePremiumModel ? 0 : waitDeadlineAt }, () =>

@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test"
-import { streamText } from "ai"
+import { streamText, tool } from "ai"
+import { z } from "zod"
 import { toFinishStreamPart, toStepsModel, toTextStreamParts } from "./chatModelTestFixtures"
-import { breakTextAroundToolCalls, toStepsText } from "./index"
+import { breakTextAroundToolCalls, toStepsText, toTopicEditPreviewChoice } from "./index"
 import { checkTopicEditReplies, createTopicEditReplyCheck } from "./topicEditReply"
 
 const editRequest: Parameters<typeof createTopicEditReplyCheck>[1] = {
@@ -167,6 +168,58 @@ test.each([
 	const checkDraftReply = createTopicEditReplyCheck([], { newTopic: true, history: [], question })
 	expect(checkEditReply(text)).toBe(text)
 	expect(checkDraftReply(text)).toBe(text)
+})
+
+test("use a preview for direct edit requests and preserve questions and access checks", () => {
+	const availableChatTools = { proposeTopicEdit: tool({ inputSchema: z.object({}), execute: async () => "Preview" }) }
+	const request = (chatQuestion: string, replyStepNumber = 0): ReturnType<typeof toTopicEditPreviewChoice> =>
+		toTopicEditPreviewChoice({ chatQuestion, availableChatTools, replyStepNumber })
+	for (const question of [
+		"Please remove the dairy feed, it stopped updating.",
+		"Could this topic scan weekly instead of monthly?",
+		"Switch my schedule to daily.",
+	]) {
+		expect(request(question)?.toolName).toBe("proposeTopicEdit")
+		expect(request(question, 1)).toBeUndefined()
+		expect(
+			toTopicEditPreviewChoice({ chatQuestion: question, availableChatTools: {}, replyStepNumber: 0 }),
+		).toBeUndefined()
+	}
+	// Leave ambiguous and conditional actions to the writer.
+	for (const question of [
+		"Can this brew daily?",
+		"Remove the dairy feed if it is broken.",
+		"Which source should I drop?",
+		"Can this scan weekly instead of leaving it alone?",
+	]) {
+		expect(request(question)).toBeUndefined()
+	}
+})
+
+test("an old preview cannot prove a save while answering an unrelated question", () => {
+	const history = [
+		{
+			question: "Change the limit.",
+			answer: "Save this?",
+			toolCalls: [{ toolName: "proposeTopicEdit", input: { maxTopicFindings: 12 }, output: "Preview" }],
+		},
+	]
+	const context = { ...editRequest, question: "What did the source say?", history }
+	const check = createTopicEditReplyCheck([], context)
+
+	// Block the fresh save only with the unresolved preview and preserve surrounding material.
+	expect(check("The report covers a storm. The limit change is saved now, as requested.")).toBe(
+		`The report covers a storm. ${noChangesMessage}`,
+	)
+	for (const text of [
+		"The upstream change was saved in April.",
+		"The limit was removed.",
+		"The limit change is saved now in Hono.",
+		"- The change is now saved.",
+	]) {
+		expect(check(text)).toBe(text)
+	}
+	expect(createTopicEditReplyCheck([], editRequest)("The change is now saved.")).toBe("The change is now saved.")
 })
 
 test("a previous save can answer a follow-up even if the setting changed again", () => {

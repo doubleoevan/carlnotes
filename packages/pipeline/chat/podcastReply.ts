@@ -5,6 +5,7 @@ import { isPodcastEpisodeSpeaker, type PodcastEpisodeSpeaker, podcastEpisodeSpea
 import type { ModelTokenPrices } from "@carlnotes/contracts/inspectionModelCalls"
 import { toSecurityChatSpend } from "@carlnotes/models/budget"
 import { PRIVATE_MODEL_STREAM_OPTIONS } from "@carlnotes/models/privateModelOptions"
+import { writingCost } from "@carlnotes/models/writingModels"
 import {
 	type LanguageModel,
 	type LanguageModelUsage,
@@ -216,5 +217,8 @@ async function toPodcastReplyCompletion({
 		searchCount: 0,
 		toolCalls: [],
 		securityChatSpend: toSecurityChatSpend(usage, securityChatPrices),
+		writerSpend: securityChatPrices
+			? undefined
+			: { totalTokens: usage.totalTokens ?? 0, costDollars: writingCost("topicChat", usage) },
 	}
 }

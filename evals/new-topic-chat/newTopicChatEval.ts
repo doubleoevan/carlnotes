@@ -1,6 +1,7 @@
 // the promptfoo eval of the new-topic chat, which makes real model calls. run the eval with: bun run eval:new-topic-chat
 
-import { chatModel, cheapModel } from "@carlnotes/models/models"
+import { cheapModel } from "@carlnotes/models/models"
+import { writingModel } from "@carlnotes/models/writingModels"
 import { isPodcastEpisodeRecordingConfigured } from "@carlnotes/server/podcastEpisodeSettings"
 import type { Assertion, EvaluateResult, GradingResult, TestCase } from "promptfoo"
 import { toGradingResult } from "../evalChecks"
@@ -25,7 +26,7 @@ await runEval({
 	name: "new-topic-chat",
 	description: "new-topic chat turn",
 	provider: newTopicChatTurnWriter,
-	writerModels: [chatModel(), cheapModel()],
+	writerModels: [writingModel("newTopicChat"), cheapModel()],
 	grader: toRubricGrader(GRADER_MODEL),
 	gatePassRate: 1,
 	defaultAssertions: [],

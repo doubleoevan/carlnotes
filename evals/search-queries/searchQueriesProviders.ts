@@ -20,6 +20,6 @@ async function writeCaseSearchQueries(
 	const { topicName, topicContext } = searchQueriesVariables
 
 	// write the queries. generateSearchQueries returns no token usage, so the run reports no cost
-	const searchQueries = await generateSearchQueries({ topicContext, topicName })
+	const { queries: searchQueries } = await generateSearchQueries({ topicContext, topicName })
 	return { output: JSON.stringify({ queries: searchQueries }) }
 }

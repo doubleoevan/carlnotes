@@ -71,6 +71,7 @@ test("the call returns the line and its tokens, within the output limit", async 
 	expect(await writeSuggestedReply({ chatTurns: CHAT_TURNS, litellmApiKey: "key" })).toEqual({
 		suggestedReply: "Weekly is fine",
 		totalTokens: 126,
+		costDollars: (120 / 1e6) * 0.8 + (6 / 1e6) * 3.1,
 	})
 	// Keep a single, short prediction on the wire.
 	expect(sentRequestBodies[0]?.temperature).toBe(0)
@@ -83,6 +84,7 @@ test("an unsafe line is dropped but its tokens still count", async () => {
 	expect(await writeSuggestedReply({ chatTurns: CHAT_TURNS, litellmApiKey: "key" })).toEqual({
 		suggestedReply: null,
 		totalTokens: 126,
+		costDollars: (120 / 1e6) * 0.8 + (6 / 1e6) * 3.1,
 	})
 })
 

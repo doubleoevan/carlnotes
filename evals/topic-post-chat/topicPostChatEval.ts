@@ -2,7 +2,7 @@ import { TOPIC_CHAT_CONTEXT } from "../topic-chat/topicChatCases"
 // the promptfoo eval of the topic chat's reply to a question asked from a Topic Post's page, which makes real model
 // calls. run the eval with: bun run eval:topic-post-chat
 
-import { chatModel } from "@carlnotes/models/models"
+import { writingModel } from "@carlnotes/models/writingModels"
 import type { EvaluateResult, TestCase } from "promptfoo"
 import { runEval, toRubricAssertions, toRubricGrader } from "../evalHarness"
 import { toWriteCostLabel } from "../evalLabels"
@@ -15,7 +15,7 @@ await runEval({
 	name: "topic-post-chat",
 	description: "topic post chat reply",
 	provider: topicPostChatReplyWriter,
-	writerModels: [chatModel()],
+	writerModels: [writingModel("topicPostChat")],
 	grader: toRubricGrader(GRADER_MODEL),
 	gatePassRate: 0.9,
 	defaultAssertions: [],

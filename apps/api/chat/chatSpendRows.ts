@@ -7,28 +7,29 @@ import { db } from "@carlnotes/db"
 import { chatTurns } from "@carlnotes/db/schema/chat"
 import {
 	CHAT_COST_PER_MILLION_TOKENS,
+	type ChatReplySpend,
 	EMBED_COST_PER_MILLION_TOKENS,
 	EXA_COST_PER_SEARCH,
-	type SecurityChatSpend,
 	tokenCost,
 } from "@carlnotes/models/budget"
 import type { ChatReplyCompletion } from "@carlnotes/pipeline/chat/index"
 import { eq, sql } from "drizzle-orm"
 
-// what a completion spent: its tokens, the Security chat alias's share of them, and its web searches
+// Track the reply price separately from other token charges and web searches.
 export type ChatTurnSpend = {
 	topicMemoryUsage?: ChatReplyCompletion["topicMemoryUsage"]
 	isCustomerPaid?: boolean
 	totalTokens: number
-	securityChatSpend?: SecurityChatSpend
+	securityChatSpend?: ChatReplySpend
+	writerSpend?: ChatReplySpend
 	searchCount: number
 }
 
 /**
  * Adds tokens and their cost at the chat rate to a saved chat turn's row.
  */
-export async function addChatTurnSpend(chatTurnId: string, totalTokens: number): Promise<void> {
-	const cost = toChatTurnCost({ totalTokens, searchCount: 0 }).toFixed(6)
+export async function addChatTurnSpend(chatTurnId: string, totalTokens: number, costDollars?: number): Promise<void> {
+	const cost = (costDollars ?? toChatTurnCost({ totalTokens, searchCount: 0 })).toFixed(6)
 	await db
 		.update(chatTurns)
 		.set({
@@ -100,6 +101,7 @@ function toChatRoomPageColumns(
 export function toChatTurnCost({
 	totalTokens: chatTokenCount,
 	securityChatSpend,
+	writerSpend,
 	searchCount: webSearchCount,
 	isCustomerPaid,
 	topicMemoryUsage,
@@ -107,10 +109,11 @@ export function toChatTurnCost({
 	if (isCustomerPaid) {
 		return 0
 	}
-	// the tokens the Security chat alias did not serve cost the chat rate
-	const chatRateTokenCount = Math.max(0, chatTokenCount - (securityChatSpend?.totalTokens ?? 0))
+	// Use the served reply price and keep the estimate only for leftover setup tokens.
+	const replySpend = securityChatSpend ?? writerSpend
+	const chatRateTokenCount = Math.max(0, chatTokenCount - (replySpend?.totalTokens ?? 0))
 	const chatModelCostDollars =
-		tokenCost(chatRateTokenCount, CHAT_COST_PER_MILLION_TOKENS) + (securityChatSpend?.costDollars ?? 0)
+		tokenCost(chatRateTokenCount, CHAT_COST_PER_MILLION_TOKENS) + (replySpend?.costDollars ?? 0)
 	// add only dispatched web searches and reported embeddings
 	return (
 		chatModelCostDollars +

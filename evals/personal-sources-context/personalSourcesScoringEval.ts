@@ -5,11 +5,11 @@ import { topicPersonalSourceContexts } from "@carlnotes/db/schema/personalSource
 import { teamMembers, teams } from "@carlnotes/db/schema/teams"
 import { topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
-import { premiumModelCost } from "@carlnotes/models/budget"
 import { deleteUserLiteLLMKey, loadOrProvisionUserLiteLLMKey } from "@carlnotes/models/litellm"
-import { SCORE_OUTPUT_TOKENS, scoreModel } from "@carlnotes/models/models"
+import { SCORE_OUTPUT_TOKENS } from "@carlnotes/models/models"
 import { writeTopicMemoryBackground } from "@carlnotes/models/prompts/topicMemoryBackground"
 import { newBudget, releaseScanSpend, reserveScanSpend } from "@carlnotes/models/scanBudget"
+import { writingCost, writingModel } from "@carlnotes/models/writingModels"
 import {
 	type PersonalSourceScore,
 	scorePersonalSourceResource,
@@ -130,7 +130,8 @@ async function runScoringEval(litellmApiKey: string): Promise<void> {
 			// estimate the scoring cost for the supplied sources
 			const budget = { ...newBudget(), limitDollars: 0.2 }
 			const reservedDollars =
-				personalSources.length * premiumModelCost({ inputTokens: 30_000, outputTokens: SCORE_OUTPUT_TOKENS })
+				personalSources.length *
+				writingCost("personalScore", { inputTokens: 30_000, outputTokens: SCORE_OUTPUT_TOKENS })
 			// reserve the required budget before scoring
 			if (!reserveScanSpend(budget, reservedDollars)) {
 				throw new Error("Scoring eval budget unavailable")
@@ -158,7 +159,7 @@ async function runScoringEval(litellmApiKey: string): Promise<void> {
 		name: "personal-sources-scoring",
 		description: "page-grounded public text and sender-private annotations",
 		provider,
-		writerModels: [scoreModel(litellmApiKey)],
+		writerModels: [writingModel("personalScore", litellmApiKey)],
 		grader: codeOnly,
 		gatePassRate: 1,
 		defaultAssertions: [

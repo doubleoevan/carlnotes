@@ -88,6 +88,7 @@ export function toChatTurnRow({
 	page: chatPage,
 	totalTokens: chatModelTokenCount,
 	securityChatSpend,
+	writerSpend,
 	topicMemoryUsage,
 	isCustomerPaid,
 	searchCount: webSearchCount,
@@ -113,6 +114,7 @@ export function toChatTurnRow({
 			cost: toChatTurnCost({
 				totalTokens: chatModelTokenCount,
 				securityChatSpend,
+				writerSpend,
 				searchCount: webSearchCount,
 				isCustomerPaid,
 				topicMemoryUsage,

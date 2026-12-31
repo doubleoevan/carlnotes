@@ -23,8 +23,14 @@ if (!proofLoader.includes(`"packages/models/prompts/${proofTemplate}.md"`) || re
 	issues.push("Check the Security proof grader's local template")
 }
 // check registration in both directions
+const reviewTemplate = "grade-review-evidence"
+const reviewLoader = await Bun.file("evals/review-pipeline/reviewJudges.ts").text()
+if (!reviewLoader.includes("packages/models/prompts/grade-review-evidence.md") || registry.includes(reviewTemplate)) {
+	issues.push("Check the local review panel template")
+}
+// Verify every production template and require both local judge files.
 for (const stem of new Set([...registry, ...files])) {
-	if (!files.includes(stem) || (stem !== proofTemplate && !registry.includes(stem))) {
+	if (!files.includes(stem) || (stem !== proofTemplate && stem !== reviewTemplate && !registry.includes(stem))) {
 		issues.push(`${stem} registry mismatch`)
 	}
 }

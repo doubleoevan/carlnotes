@@ -156,11 +156,11 @@ it; it imports `@carlnotes/models`, `@carlnotes/emails`, `@carlnotes/db`, `@carl
   stored, `fetch.ts` the content fetch for a Resource to score, which scores the snippet after a failed fetch and
   marks a fault on Firecrawl's side so the Finding records no context hash and the next Scan reads the page again,
   `score.ts` the paid stage that fetches, scores, and writes each Finding, each Resource reserving its largest cost
-  before its paid section, `resourceScoring.ts` the cheap and premium scoring calls, a page's safety judgment alone,
-  the score prompt, and the unsafe mark, `maxTopicFindings.ts` the max-results filter that closes
+  before its paid section, `resourceScoring.ts` the single score, safety verdict and Finding note,
+  the separate link safety call and the unsafe mark, `maxTopicFindings.ts` the max-results filter that closes
   a Scan and the open places a Scan fills, `filteredFindings.ts` the row a removed Finding leaves and whether it still
   holds, `track.ts` what became of each Resource, `summarize.ts` the scan report, and `index.ts` the stage over them,
-  with `reviewTestFixtures.ts` beside their tests). `filterTopicFindings` writes a `filtered_findings` row for each
+  with `reviewTestFixtures.ts` and `scoreTestFixtures.ts` beside their tests. `resourceScoring.test.ts` checks the actual model requests, `score.test.ts` checks dispatch and storage). `filterTopicFindings` writes a `filtered_findings` row for each
   Finding it removes, in the transaction that deletes it. After a removal commits, the filter requests a rebuild
   of the affected Dashboards, including both public windows. `loadResourcesToReview` skips a rediscovered page whose row
   still holds: the same Topic context hash, the same content hash, at least the bonus that the Scan requires, and no
@@ -518,8 +518,8 @@ labels.
   title and cut at the longest extract, and a link Topic Post as its summary and its note. `linkTopicPostScreen.ts`
   screens a link Topic Post's page at publish and at a published Topic Post's link change: a Resource already marked
   unsafe is unsafe with no fetch, and otherwise `loadStoredPage` or a 20 second `fetchContent`, whose Firecrawl request
-  a 20 second signal ends, gives the first 8,000 characters (`MAX_SCORE_CHARS`) that `judgeResourceSafety`, the cheap
-  scoring call alone, judges on the author's key. The page joins the Resources through `ingest/storeResources.ts`'s
+  a 20 second signal ends, gives the first 8,000 characters (`MAX_SCORE_CHARS`) that `judgeResourceSafety` checks with MiniMax M3
+  on the author's key using `judge-resource-safety.md`. The page joins the Resources through `ingest/storeResources.ts`'s
   `insertResources`, and a safe page keeps its body through `storeFetchedBody`. A page with no text or a timeout is
   unread, a failed judgment is unchecked, and a spent budget is its own outcome. `temporalClient.ts` starts the publish
   and the summary workflows on the `topic-posts` queue. `topicPostBodyImageFiles.ts` reads a body image upload's type by
@@ -557,7 +557,7 @@ update is given and `runTopicMemoryModelCall`, which sends a call through the re
 `packages/models/modelCallRetry.ts`: a rate limit, a failing provider, or a timeout waits and tries again inside the
 attempt, no wait ends past the activity's wait deadline, and a cancelled update ends its wait at once.
 `topicMemoryDrafts.ts` builds the extraction prompt and bills each attempt with reported usage. The prompt gets a rated
-topic memory's thumbs and never its note. An empty result for a positively rated or promoted Finding can use one
+topic memory's thumbs and never its note. An empty result for a positively rated Finding or one meeting `meetsMemoryScore` can use one
 20-second premium attempt, up to three per Scan, and that optional pass is never tried again. `topicMemoryOperations.ts`
 keeps a claim's wording, subject, value, and person on one line. `topicMemoryClaimReview.ts` checks one claim per topic
 memory and verifies split claims against their public Findings. `topicMemoryClaimPrompts.ts` builds its
@@ -584,8 +584,9 @@ cents it reserved starts no further model call, commits what it checked, and rep
 `applyTopicMemoryWrite.ts` applies a checked claim and can reactivate matching history. A row keeps its newest
 `TOPIC_MEMORY_FINDING_LIMIT` Finding ids, and a statement is archived as an outdated row only if its wording or its date
 is new: the same wording and date again adds its evidence alone, as does a model-confirmed update that only adds
-evidence. `topicMemoryReplacements.ts` asks the model whether a newer runtime or air date corrects the same event and
-edition. `topicMemoryCleanup.ts` limits ready active rows and copies feedback for splits. The 100-row target applies
+evidence. `topicMemoryReplacements.ts` checks for a single eligible predecessor before the update takes the Topic lock.
+It asks MiniMax M4 whether a later runtime or air date corrects the same event and edition. The write checks the
+predecessor again under the lock, including new ratings. Saved and corrected facts stay active. `topicMemoryCleanup.ts` limits ready active rows and copies feedback for splits. The 100-row target applies
 through eviction of unprotected rows. Saved topic memories and corrections stay active even if they alone exceed the
 target. Queued repairs are outside the ready set. Exact matches require the same value. The write rechecks an approved
 replacement under the Topic lock before moving its predecessor to history. `packages/db/topicMemoryGroups.ts` owns the
@@ -606,7 +607,7 @@ Topic chat and Scan review use `selectTopicMemories.ts` for direct evidence and 
 `chat/topicMemoryHistory.ts` quotes checked records and qualifies partial coverage.
 `chat/topicMemoryDates.ts` limits automatic and requested evidence to the reader’s calendar range.
 `chat/topicMemoryAnswers.ts` checks complete ordinary sentences before delivery and keeps advice beside checked history.
-`chat/chatReplyParts.ts` streams checked ordinary sentences even on a partial page. It holds historical answers, prices and text after tool calls for final validation. It matches streamed text to the saved answer.
+`chat/chatReplyTools.ts` binds the tools and controls edit previews. `chat/chatWritingTask.ts` selects the same writer for the budget and stream. Its tests check each page and protected route. `chat/chatReplyParts.ts` streams checked ordinary sentences even on a partial page. It holds historical answers, prices and text after tool calls for final validation. It matches streamed text to the saved answer.
 `chat/chatTurnCost.ts` reserves prior output on later steps and agreement only for a possible edit preview.
 `review/resourceTopicMemories.ts` batches up to 64 Resource vectors and returns one prompt per Resource ID.
 The first Resource with text starts the shared read. A batch with no usable page skips it. A sparse page can match on the first 500 characters of fetched public text using the same read. Both scoring tiers use the same prompt. The reader's feedback affects priority and qualification. Private notes never enter it.

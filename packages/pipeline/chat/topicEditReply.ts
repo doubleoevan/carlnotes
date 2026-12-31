@@ -201,6 +201,7 @@ export function createTopicEditReplyCheck(
 			/\b(?:draft|title|podcast|team)\b/i.test(context.question))
 	// keep cancellation and prior Topic saves separate from draft edits
 	const canAcknowledgeEdit = isEditRequest && !isEditCancelled
+	const pendingPreview = !isDraft && toStandingTopicEditCall(context.history.at(-1)?.toolCalls ?? [])
 	const earlierTopicSaves = currentSaveMessages.length || isDraft ? [] : toEarlierTopicSaves(context)
 	let isListLine = false
 
@@ -247,7 +248,13 @@ export function createTopicEditReplyCheck(
 		const claimedSave =
 			"topicSettings" in context &&
 			claimsTopicSave(normalizedSentence, context.topicSettings, isEditRequest, earlierTopicSaves)
-		if (!isConfirmation && !claimedSave) {
+		// A pending preview alone cannot confirm a fresh save, even after reading a Finding.
+		const claimsPreviewSaved =
+			pendingPreview &&
+			/^(?:the |your |this )?(?:(?:finding |findings )?(?:limit|schedule|frequency|visibility|prompt|source) )?(?:change|edit|proposal|update) (?:is|was|has been) (?:(?:now |just )saved|saved (?:now|just now))(?=[,!.]|$)/.test(
+				normalizedSentence,
+			)
+		if (!isConfirmation && !claimedSave && !claimsPreviewSaved) {
 			return checkSaveConfirmation(sentence, normalizedSentence)
 		}
 		// report the actual outcome only once

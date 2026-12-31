@@ -30,8 +30,8 @@ import {
 	MAX_TURN_OUTPUT_TOKENS,
 	MAX_TURN_STEPS,
 	toAvailableTopicActions,
-	toPromptPreviewChoice,
 	toStepsText,
+	toTopicEditPreviewChoice,
 } from "@carlnotes/pipeline/chat/index"
 import { webSearchTool } from "@carlnotes/pipeline/chat/search"
 import { createTopicEditReplyCheck } from "@carlnotes/pipeline/chat/topicEditReply"
@@ -148,12 +148,12 @@ async function writeCaseChatTurn(
 			chatKind === "solo"
 				? ({ stepNumber: replyStepNumber }) => {
 						// Leave tool choice to the model except on the same direct requests as a live turn.
-						const promptPreview = toPromptPreviewChoice({
+						const editPreview = toTopicEditPreviewChoice({
 							chatQuestion,
 							availableChatTools: recordingTools,
 							replyStepNumber,
 						})
-						return promptPreview ? { toolChoice: promptPreview } : {}
+						return editPreview ? { toolChoice: editPreview } : {}
 					}
 				: undefined,
 		maxOutputTokens: MAX_TURN_OUTPUT_TOKENS,

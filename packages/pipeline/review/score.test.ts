@@ -1,29 +1,21 @@
-// score tests: score policy, model requests, a rate-limited scoring call, bounded concurrency, paid review, and the
-// filtered Finding a page keeps if the Scan stops before review
-import { afterEach, expect, mock, spyOn, test } from "bun:test"
+import { afterEach, expect, spyOn, test } from "bun:test"
 import { PERSONAL_SOURCE_SCORE_BONUS } from "@carlnotes/contracts/sourceScoring"
-import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
+import { stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import type { scans } from "@carlnotes/db/schema/scans"
-import { toChatCompletionResponse } from "@carlnotes/models/chatCompletionTestFixtures"
 import { SCORE_OUTPUT_TOKENS } from "@carlnotes/models/models"
 import { canScoreResource, charge, newBudget, releaseScanSpend } from "@carlnotes/models/scanBudget"
+import { writingCost } from "@carlnotes/models/writingModels"
 import { runWithConcurrency } from "@carlnotes/server/concurrency"
 import { quietErrorReports } from "@carlnotes/server/monitoringTestFixtures"
-import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
+import { TOPIC_MEMORY_PROMPT_BYTE_LIMIT } from "../topicMemoryPrompt"
 import * as resourceFetch from "./fetch"
 import { rankBySimilarity } from "./filter"
 import { findingIdsToFilter } from "./maxTopicFindings"
-import { buildScorePrompt, scoreResource } from "./resourceScoring"
 import { fetchAndScoreResources, MAX_SCORED_RESOURCE_DOLLARS, reserveScoredResource } from "./score"
-import { isPromoted } from "./scorePolicy"
+import { type ProxyFailure, restoreScoringTest, scoringRequests, stubScoringReplies } from "./scoreTestFixtures"
 import { emptyReviewOutcome } from "./track"
 
-// a high cheap-model score earns promotion to the premium score-model's re-score
-test("isPromoted gates on the promotion threshold", () => {
-	expect(isPromoted(0.9)).toBe(true)
-	expect(isPromoted(0.2)).toBe(false)
-})
-
+afterEach(restoreScoringTest)
 // the paid section runs concurrently but bounded. an unbounded burst draws Firecrawl 429s
 test("runWithConcurrency never exceeds its limit and returns results in order", async () => {
 	// track how many tasks run at once, recording the high-water mark
@@ -92,95 +84,6 @@ test("four parallel Resources against a nearly spent Scan budget start only whil
 	expect(budget.reservedDollars).toBe(0)
 })
 
-// buildScorePrompt writes the prompt from summarize-resource.md. only the premium tier asks for the relevance explanation
-test("buildScorePrompt includes content and context and gates the relevance explanation", async () => {
-	// the cheap model only asks for a score
-	const cheapModelResult = await buildScorePrompt("article body", "topic context", false)
-	expect(cheapModelResult.prompt).toMatch(/Today is \d{4}-\d{2}-\d{2} \(UTC\)\./)
-	expect(cheapModelResult.prompt).toContain("article body")
-	expect(cheapModelResult.prompt).toContain("topic context")
-	expect(cheapModelResult.prompt).not.toContain("relevanceExplanation")
-
-	// the premium model also asks for the relevance explanation, with no markers or placeholders leaking through
-	const premiumModelResult = await buildScorePrompt("body", "ctx", true)
-	expect(premiumModelResult.prompt).toContain("relevanceExplanation")
-	expect(premiumModelResult.prompt).toContain("Never describe the reader's activity in the app")
-	expect(cheapModelResult.prompt).toContain("Content close to the strong examples")
-	expect(cheapModelResult.prompt).toContain("Content close to the weak examples scores lower")
-	expect(premiumModelResult.prompt).not.toContain("premium-tier")
-	expect(premiumModelResult.prompt).not.toContain("{{")
-
-	// without Langfuse keys, no registry prompt is attached
-	expect(cheapModelResult.registryPrompt).toBeUndefined()
-})
-
-// the proxy settings a scoring call needs, the real fetch, and the scoring replies a stubbed proxy returns in order
-const restoreEnvSettings = saveEnvSettings(["LITELLM_BASE_URL", "LITELLM_MASTER_KEY"])
-const originalFetch = globalThis.fetch
-const scoringReplies: ScoringReply[] = []
-const scoringRequests: Record<string, unknown>[] = []
-let scoringCallCount = 0
-
-// a scoring reply: the structured output a call returns, or a failed proxy response with its status and body
-type ScoringReply = object | ProxyFailure
-type ProxyFailure = { proxyStatus: number; proxyBody: string }
-
-// stub the proxy so each scoring call gets the next reply as its structured output or its failed response
-function stubScoringReplies(replies: ScoringReply[]): void {
-	Bun.env.LITELLM_BASE_URL = "http://litellm.test"
-	Bun.env.LITELLM_MASTER_KEY = "master"
-	scoringReplies.splice(0, scoringReplies.length, ...replies)
-	globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
-		scoringRequests.push(JSON.parse(String(init?.body)))
-		// one completion whose content is the next reply, repeating the last one past the end
-		const scoringReply = scoringReplies[Math.min(scoringCallCount, scoringReplies.length - 1)]
-		scoringCallCount++
-		if (scoringReply && "proxyStatus" in scoringReply) {
-			return new Response(scoringReply.proxyBody, { status: scoringReply.proxyStatus })
-		}
-		return toChatCompletionResponse(JSON.stringify(scoringReply))
-	}) as unknown as typeof fetch
-}
-
-// put back the spies, the proxy settings, fetch, the call count, and the connection pool
-afterEach(() => {
-	mock.restore()
-	restoreEnvSettings()
-	globalThis.fetch = originalFetch
-	scoringCallCount = 0
-	scoringRequests.length = 0
-	restoreConnectionPool()
-})
-
-// a cheap-tier unsafe judgment ends the scoring before the premium tier, however high the score
-test("a cheap-tier unsafe judgment skips the premium tier", async () => {
-	stubScoringReplies([{ score: 0.9, isUnsafe: true }])
-	const scoredResource = await scoreResource("explicit page", "topic", newBudget())
-	expect(scoredResource.isUnsafe).toBe(true)
-	expect(scoringCallCount).toBe(1)
-})
-
-// the premium tier's unsafe judgment is the one returned after a safe cheap score promotes the Resource
-test("a premium-tier unsafe judgment is returned", async () => {
-	stubScoringReplies([
-		{ score: 0.9, isUnsafe: false },
-		{ score: 0.9, relevanceExplanation: "x", isUnsafe: true },
-	])
-	const scoredResource = await scoreResource("page", "topic", newBudget())
-	expect(scoredResource.isUnsafe).toBe(true)
-	expect(scoringCallCount).toBe(2)
-})
-
-// a model that leaves the safety judgment out is read as judging the content safe
-test("a missing safety judgment reads as safe", async () => {
-	stubScoringReplies([{ score: 0.2 }])
-	expect(await scoreResource("page", "topic", newBudget())).toEqual({
-		score: 0.2,
-		relevanceExplanation: "",
-		isUnsafe: false,
-	})
-})
-
 // the tweet, the Scan, and the topic context the scoring path tests share. a tweet's snippet is its whole text, so the
 // path makes no paid fetch
 const tweetResource = {
@@ -246,14 +149,18 @@ test("worker shutdown during the shared read preserves the final scoring slot", 
 	expect(reviewQueries.some((reviewQuery) => reviewQuery.text.includes('"filtered_findings"'))).toBeFalse()
 	expect(scanBudget.fetchCounts.reusedCount).toBe(0)
 	expect(scanBudget.reservedDollars).toBe(0)
-	expect(scoringCallCount).toBe(0)
+	expect(scoringRequests.length).toBe(0)
 })
 
 test("a Resource reserves every sender's scoring cost before another Resource starts", async () => {
 	const emptyPageQueries = stubConnectionPool()
 
 	// Exceed the single-Resource allowance with two senders.
-	const scanBudget = { ...newBudget(), limitDollars: MAX_SCORED_RESOURCE_DOLLARS * 1.5 }
+	const senderCost = writingCost("personalScore", {
+		inputTokens: 30000 + TOPIC_MEMORY_PROMPT_BYTE_LIMIT,
+		outputTokens: SCORE_OUTPUT_TOKENS,
+	})
+	const scanBudget = { ...newBudget(), limitDollars: senderCost * 1.5 }
 	const personalSources = ["alice", "bob"].map((userId) => ({
 		userId,
 		topicId: "topic-1",
@@ -281,13 +188,13 @@ test("a Resource reserves every sender's scoring cost before another Resource st
 	).toMatchObject([{ values: ["topic-1", "one"] }])
 	expect(scanBudget.fetchCounts.reusedCount).toBe(1)
 	expect(scanBudget.reservedDollars).toBe(0)
-	expect(scoringCallCount).toBe(0)
+	expect(scoringRequests.length).toBe(0)
 })
 
 // Preserve a deferred page’s exemption and retire the one for a page reviewed again.
 test("a page loses its filtered finding as scoring starts, and a deferred page keeps it", async () => {
 	// Return an unsafe score to reject the page.
-	stubScoringReplies([{ score: 0.9, isUnsafe: true }])
+	stubScoringReplies([{ score: 0.9, isUnsafe: true, relevanceExplanation: "" }])
 	const reviewQueries = stubConnectionPool()
 
 	// Allow the first page alone to reach scoring.
@@ -341,7 +248,7 @@ async function scoreTweet(
 // an unsafe Resource is marked, counted under its own drop reason, and gets no Finding, so a kept Finding and the
 // notes on it are never touched
 test("an unsafe personal Resource is marked and writes no Finding despite its bonus", async () => {
-	stubScoringReplies([{ score: 0.9, isUnsafe: true }])
+	stubScoringReplies([{ score: 0.9, isUnsafe: true, relevanceExplanation: "" }])
 	const { filteredCount, keptCount, queryTexts } = await scoreTweet(0.1)
 	expect(filteredCount).toBe(1)
 	expect(keptCount).toBe(0)
@@ -351,42 +258,16 @@ test("an unsafe personal Resource is marked and writes no Finding despite its bo
 
 // a safe score clears the mark an earlier score left, and the Resource becomes a Finding
 test("a safe score clears the unsafe mark and keeps the Finding", async () => {
-	stubScoringReplies([{ score: 0.3, isUnsafe: false }])
+	stubScoringReplies([{ score: 0.3, isUnsafe: false, relevanceExplanation: "A minor update." }])
 	const { filteredCount, keptCount, queryTexts } = await scoreTweet(0.1)
 	expect(filteredCount).toBe(0)
 	expect(keptCount).toBe(1)
 	expect(queryTexts.some((queryText) => queryText.startsWith('update "resources" set "is_unsafe"'))).toBe(true)
 })
 
-// enforce the same output bound that the paid section reserves
-test("ordinary scoring bounds both model calls and charges invalid premium output", async () => {
-	stubScoringReplies([{ score: 0.9, isUnsafe: false }, {}])
-	const budget = newBudget()
-	await expect(scoreResource("page", "topic", budget)).rejects.toThrow()
-
-	// both calls ask for the same output limit, and the premium one is charged
-	expect(scoringRequests).toHaveLength(2)
-	for (const request of scoringRequests) {
-		expect(request.max_tokens ?? request.max_completion_tokens).toBe(SCORE_OUTPUT_TOKENS)
-	}
-	expect(scoringRequests[1]?.reasoning_effort).toBe("low")
-	expect(budget.stageCosts.scoringPremium).toBeGreaterThan(0)
-})
-
-// large example titles cannot exceed the reserved prompt input
-test("scoring bounds long Topic examples while retaining the full attachment context", async () => {
-	const content = "x".repeat(8000)
-	const context = `${"a".repeat(24_000)}attachment-end${"example title ".repeat(4000)}outside-boundary`
-	const result = await buildScorePrompt(content, context, true)
-	expect(result.prompt).toContain("attachment-end")
-	expect(result.prompt).not.toContain("outside-boundary")
-	expect(result.prompt.length).toBeLessThanOrEqual(48_000)
-})
-
-// bonus-bearing candidates still call the scoring models and record their page-grounded explanation
 test("personal priority spends the final scoring slot before ordinary links and leaves deferred work unsettled", async () => {
 	// reserve enough for one concurrent Resource while keeping the ordinary candidate first in discovery order
-	stubScoringReplies([{ score: 0.9 }, { score: 0.7, relevanceExplanation: "The page compares evaluation methods." }])
+	stubScoringReplies([{ score: 0.7, isUnsafe: false, relevanceExplanation: "The page compares evaluation methods." }])
 	const sentQueries = stubConnectionPool(({ text }) =>
 		text.startsWith('insert into "findings"') ? [["personal-finding", false, 0.8]] : [],
 	)
@@ -418,7 +299,7 @@ test("personal priority spends the final scoring slot before ordinary links and 
 	expect(reviewed).toEqual(["personal"])
 	expect(considered).toEqual([personal.url])
 	expect(outcome.deferredCount).toBe(1)
-	expect(scoringCallCount).toBe(2)
+	expect(scoringRequests.length).toBe(1)
 	expect(outcome.keptFindings[0]?.relevanceExplanation).toBe("The page compares evaluation methods.")
 	expect(sentQueries.find(({ text }) => text.startsWith('insert into "findings"'))?.text).toContain(
 		'"personal_source_score_bonus"',
@@ -468,21 +349,24 @@ async function scoreTweetWithWaits(
 
 test("a scoring rate limit followed by a success keeps the Finding and charges one call", async () => {
 	// a clean score's charge to compare against
-	stubScoringReplies([{ score: 0.3 }])
+	stubScoringReplies([{ score: 0.3, isUnsafe: false, relevanceExplanation: "The update covers another topic." }])
 	const cleanBudget = newBudget()
 	await scoreTweetWithWaits(cleanBudget)
 
 	// a 429, then the same score
-	scoringCallCount = 0
-	stubScoringReplies([RATE_LIMIT, { score: 0.3 }])
+	scoringRequests.length = 0
+	stubScoringReplies([
+		RATE_LIMIT,
+		{ score: 0.3, isUnsafe: false, relevanceExplanation: "The update covers another topic." },
+	])
 	const reportErrorSpy = quietErrorReports()
 	const budget = newBudget()
 	const scoreTweetResult = await scoreTweetWithWaits(budget)
 
 	// two calls, one sleep, one Finding, the clean charge, and no error report
-	expect(scoringCallCount).toBe(2)
+	expect(scoringRequests.length).toBe(2)
 	expect(scoreTweetResult).toMatchObject({ keptCount: 1, failedCount: 0, findingWriteCount: 1, sleepCount: 1 })
-	expect(budget.stageCosts.scoringCheap).toBe(cleanBudget.stageCosts.scoringCheap)
+	expect(budget.stageCosts.scoringPremium).toBe(cleanBudget.stageCosts.scoringPremium)
 	expect(reportErrorSpy).not.toHaveBeenCalled()
 })
 
@@ -494,18 +378,18 @@ test("a scoring rate limit that outlasts the waits fails the Resource once and r
 	const scoreTweetResult = await scoreTweetWithWaits(budget)
 
 	// five attempts, four waits, one report, no Finding, and nothing left reserved or charged
-	expect(scoringCallCount).toBe(5)
+	expect(scoringRequests.length).toBe(5)
 	expect(scoreTweetResult).toMatchObject({ keptCount: 0, failedCount: 1, findingWriteCount: 0, sleepCount: 4 })
 	expect(reportErrorSpy).toHaveBeenCalledTimes(1)
 	expect(budget.reservedDollars).toBe(0)
-	expect(budget.stageCosts.scoringCheap).toBe(0)
+	expect(budget.stageCosts.scoringPremium).toBe(0)
 })
 
 test("a rejected scoring request fails the Resource after one attempt", async () => {
 	stubScoringReplies([REJECTION])
 	const reportErrorSpy = quietErrorReports()
 	const scoreTweetResult = await scoreTweetWithWaits()
-	expect(scoringCallCount).toBe(1)
+	expect(scoringRequests.length).toBe(1)
 	expect(scoreTweetResult).toMatchObject({ keptCount: 0, failedCount: 1, sleepCount: 0 })
 	expect(reportErrorSpy).toHaveBeenCalledTimes(1)
 })

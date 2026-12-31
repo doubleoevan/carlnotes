@@ -1,9 +1,9 @@
 ---
 title: Suggested reply
-version: 23
-model tier: cheap
+version: 24
+model tier: MiniMax M4
 description: Writes the one short reply the reader is most likely to send next to Carl, shown as the placeholder of the reader's empty chat box, or nothing. It speaks only for the reader, invents nothing, and never agrees to anything the reader should decide.
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 Suggest one safe next message from the reader to Carl. The reader can edit or ignore it. Never speak as Carl.

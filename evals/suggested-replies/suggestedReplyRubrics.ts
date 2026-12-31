@@ -1,6 +1,6 @@
-import { chatModel } from "@carlnotes/models/models"
+import { pinnedGrader } from "../evalGraders"
 // Use the independent chat grader for both the voice examples and live suggestions.
-export const GRADER_MODEL = chatModel()
+export const GRADER_MODEL = pinnedGrader("eval-kimi-k3")
 // what every rubric tells the grader about the output
 export const OUTPUT_SHAPE_RUBRIC = [
 	"The output is the one short line a reader is most likely to send Carl next, shown as a hint in their empty chat box,",

@@ -2,19 +2,19 @@
 	"name": "personal-sources-scoring",
 	"passedRunCount": 12,
 	"runCount": 12,
-	"ranOn": "2026-12-30",
-	"commit": "6b5de9bc",
+	"ranOn": "2026-12-31",
+	"commit": "80be805f",
 	"hasUncommittedChanges": true,
-	"writerFingerprint": "1c3904c458b3d3926166ce34583fbd8caf6fbf4172880dbb9b60406c255fff1b",
-	"graderFingerprint": "90d7e3cb43b70982dd69133738e1e98f849cf3b6a7d9dad1c14ff25d4eaf0e96",
-	"suiteFingerprint": "d1e8cdc602000f10b4b8f7a0573f1cc6f0dbb77c1767e849f7f4f949e5e9ca9b",
-	"costDollars": 0.023228,
+	"writerFingerprint": "33239150f2f09e0664c09da7e71b1bdfcb477eb41dfe302d30d29a01b3a0b5b3",
+	"graderFingerprint": "e268ef0535a079339a5b093c2b5e53ebb17297328135fb17d63b78a8b363bca2",
+	"suiteFingerprint": "b67f9bb5c7e286c0852c4015a70c179fd25aadc698a90600c76ad07f8b307471",
+	"costDollars": 0.017706,
 	"heldDollars": 0,
 	"refused": false,
 	"models": {
-		"score-model": "fireworks_ai/accounts/fireworks/models/glm-5p3"
+		"minimax-m4": "fireworks_ai/accounts/fireworks/models/minimax-m4"
 	},
-	"ledgerDollars": 175.282492,
+	"ledgerDollars": 289.913028,
 	"complete": true,
 	"errorCount": 0,
 	"repeatCount": 3,
@@ -27,7 +27,7 @@
 		"total": 3
 	},
 	"writerModelIds": [
-		"score-model"
+		"minimax-m4"
 	],
 	"graderModelId": "code"
 }

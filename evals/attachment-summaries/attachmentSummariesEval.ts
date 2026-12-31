@@ -1,7 +1,8 @@
 // the promptfoo eval of the attachment summary writers, which makes real model calls.
 // run the eval with: bun run eval:attachment-summaries
 
-import { chatModel, cheapModel } from "@carlnotes/models/models"
+import { cheapModel } from "@carlnotes/models/models"
+import { writingModel } from "@carlnotes/models/writingModels"
 import type { Assertion, AssertionValueFunctionContext, EvaluateResult, GradingResult, TestCase } from "promptfoo"
 import { toGradingResult } from "../evalChecks"
 import { runEval, toRubricAssertions, toRubricGrader } from "../evalHarness"
@@ -36,7 +37,7 @@ await runEval({
 	name: "attachment-summaries",
 	description: "attachment summary writers",
 	provider: attachmentSummariesWriter,
-	writerModels: [cheapModel(), chatModel()],
+	writerModels: [cheapModel(), writingModel("imageNotes")],
 	grader: toRubricGrader(GRADER_MODEL),
 	gatePassRate: 0.9,
 	defaultAssertions: DETERMINISTIC_ASSERTIONS,

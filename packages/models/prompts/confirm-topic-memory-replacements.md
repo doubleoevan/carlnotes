@@ -1,9 +1,9 @@
 ---
 title: Confirm Topic Memory Replacements
-version: 1
-model tier: cheap
+version: 2
+model tier: MiniMax M4
 description: Confirms a newer observation corrects the same single-valued event fact.
-updated: 2026-11-16
+updated: 2026-12-30
 ---
 
 Review each earlier and newer claim independently. Confirm a pair only when both texts identify the same event, edition, and single-valued property, and the newer observation corrects that property's value. Use the event dates and observation dates as context. A newer observation alone does not prove a correction.

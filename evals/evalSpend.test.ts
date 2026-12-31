@@ -3,7 +3,8 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { requireDisposableDatabase } from "./evalPrivate"
-import { maximumCost, readUsage, shipLimitDollars } from "./evalSpend"
+import { measureStream, readUsage, usageDollars } from "./evalReceipts"
+import { maximumCost, shipLimitDollars } from "./evalSpend"
 import { createEvalSpendRecord } from "./inspection-findings/inspectionEvalSpend"
 
 test("reject shared databases and missing prices before work", () => {
@@ -14,7 +15,7 @@ test("reject shared databases and missing prices before work", () => {
 	expect(() => maximumCost(undefined, "{}")).toThrow()
 })
 
-test("accept approved cumulative limits through $300", () => {
+test("accept approved cumulative limits through $390", () => {
 	// keep all charges on the same record when the approved limit increases
 	expect(shipLimitDollars("15")).toBe(15)
 	expect(shipLimitDollars("61")).toBe(61)
@@ -27,8 +28,13 @@ test("accept approved cumulative limits through $300", () => {
 	expect(shipLimitDollars("201")).toBe(201)
 	expect(shipLimitDollars("210")).toBe(210)
 	expect(shipLimitDollars("300")).toBe(300)
+	// Preserve the old boundary and cover the new cumulative ceiling.
+	expect(shipLimitDollars("300.000001")).toBe(300.000001)
+	expect(shipLimitDollars("300.01")).toBe(300.01)
+	expect(shipLimitDollars("301")).toBe(301)
+	expect(shipLimitDollars("390")).toBe(390)
 	// reject nonpositive, nonnumeric and over-limit settings before opening the record
-	for (const invalidDollarLimit of ["0", "-1", "invalid", "Infinity", "NaN", "300.01", "300.000001", "301"]) {
+	for (const invalidDollarLimit of ["0", "-1", "invalid", "Infinity", "NaN", "390.01", "390.000001", "391"]) {
 		expect(() => shipLimitDollars(invalidDollarLimit)).toThrow()
 	}
 })
@@ -56,9 +62,9 @@ test("unresolved attempts survive restart and simultaneous admissions cannot rea
 		expect(() => increasedLimitRecord.record({ ...pendingWriterCall, id: "judge-at-maximum" }, 14700)).toThrow()
 		increasedLimitRecord.close()
 		// check the same outstanding request at the new maximum
-		const maximumLimitRecord = createEvalSpendRecord(ledgerPath, shipLimitDollars("300"))
+		const maximumLimitRecord = createEvalSpendRecord(ledgerPath, shipLimitDollars("390"))
 		expect(maximumLimitRecord.totalMicrodollars()).toBe(53e6)
-		expect(() => maximumLimitRecord.record({ ...pendingWriterCall, id: "judge-at-new-maximum" }, 24700)).toThrow()
+		expect(() => maximumLimitRecord.record({ ...pendingWriterCall, id: "judge-at-new-maximum" }, 33700)).toThrow()
 		// settle the original attempt without counting it twice
 		maximumLimitRecord.record({ ...pendingWriterCall, status: "succeeded", costDollars: 1 })
 		expect(maximumLimitRecord.totalMicrodollars()).toBe(1e6)
@@ -73,4 +79,87 @@ test("usage receipts cover event streams and missing prices stay reserved", () =
 	expect(readUsage(`data: {}\n\ndata: ${receipt}\n\ndata: [DONE]\n`)).toEqual(readUsage(receipt))
 	expect(readUsage("data: [DONE]")).toBeUndefined()
 	expect(readUsage("data: not-json")).toBeUndefined()
+})
+
+test("charge the cached subset once and include reasoning inside output", () => {
+	// Include the same usage in a streamed receipt and reject impossible counts.
+	const usage = {
+		prompt_tokens: 100,
+		prompt_tokens_details: { cached_tokens: 80 },
+		completion_tokens: 12,
+		completion_tokens_details: { reasoning_tokens: 10 },
+	}
+	const price = { input: 3, cachedInput: 1, output: 5 }
+	expect(usageDollars(JSON.stringify({ usage }), price)).toBe(200)
+	expect(usageDollars(`data: ${JSON.stringify({ usage })}\n\ndata: [DONE]`, price)).toBe(200)
+	expect(usageDollars(JSON.stringify({ usage: { ...usage, prompt_tokens: 50 } }), price)).toBeNull()
+})
+
+test("settle the last receipt even when a long stream starts outside the retained tail", () => {
+	// Start midway through an earlier event and keep the final charge before cancellation.
+	const tail = 'previous"}\n\ndata: {"usage":{"prompt_tokens":12,"completion_tokens":45}}\n\ndata: [DONE]'
+	expect(usageDollars(tail, { input: 1, output: 2 })).toBe(102)
+})
+
+test("keep a complete receipt when the provider breaks after its last usage frame", async () => {
+	// Read the final receipt before simulating a connection error.
+	let provider: ReadableStreamDefaultController<Uint8Array> | undefined
+	const charges: (number | null)[] = []
+	const source = new ReadableStream<Uint8Array>({
+		start(controller) {
+			provider = controller
+		},
+	})
+	const response = measureStream(new Response(source), { input: 1, output: 2 }, async (cost) => {
+		charges.push(cost)
+	})
+	const reader = response.body?.getReader()
+	if (!reader || !provider) {
+		throw Error("Missing stream")
+	}
+	// Count one receipt even when the error interrupts the next read.
+	provider.enqueue(new TextEncoder().encode('data: {"usage":{"prompt_tokens":3,"completion_tokens":5}}\n\n'))
+	await reader.read()
+	provider.error(new Error("truncated"))
+	await expect(reader.read()).rejects.toThrow("truncated")
+	expect(charges).toEqual([13])
+})
+
+test("return the first token before the receipt and keep interrupted streams reserved", async () => {
+	for (const interrupt of [false, true]) {
+		// Leave the provider open until the reader confirms the first token.
+		const charges: (number | null)[] = []
+		let provider: ReadableStreamDefaultController<Uint8Array> | undefined
+		const source = new ReadableStream<Uint8Array>({
+			start(controller) {
+				provider = controller
+			},
+		})
+		const response = measureStream(new Response(source), { input: 1, output: 2 }, async (cost) => {
+			charges.push(cost)
+		})
+		const stream = response.body?.getReader()
+		if (!provider || !stream) {
+			throw Error("No stream")
+		}
+
+		// Verify a second chunk can be split across network packets.
+		provider.enqueue(new TextEncoder().encode("data: {}\n\n"))
+		expect((await stream.read()).done).toBeFalse()
+		expect(charges).toHaveLength(0)
+		if (interrupt) {
+			await stream.cancel()
+			expect(charges).toEqual([null])
+			continue
+		}
+		// Settle exactly once before returning the final result.
+		provider.enqueue(new TextEncoder().encode('data: {"usage":{"prompt_tokens":3,'))
+		provider.enqueue(new TextEncoder().encode('"completion_tokens":5}}\n\ndata: [DONE]'))
+		provider.close()
+		// Read both chunks before checking the final charge.
+		await stream.read()
+		await stream.read()
+		expect((await stream.read()).done).toBeTrue()
+		expect(charges).toEqual([13])
+	}
 })

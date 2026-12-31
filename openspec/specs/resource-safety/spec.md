@@ -39,17 +39,29 @@ flag, such as Reddit's RSS fallback, SHALL leave the scorer's safety judgment as
 
 Every relevance scoring call SHALL return, beside its score, whether the content is sexually explicit, hateful,
 harassing, or violent. The judgment SHALL cover content that does harm itself, never a hard subject reported or
-discussed, and SHALL add no model call. A missing safety field SHALL read as safe, like a missing note.
+discussed, and SHALL add no model call. A missing safety field in an ordinary Scan's single full assessment SHALL make the result incomplete. Existing historical decisions SHALL remain unchanged. Evaluation SHALL count any omitted judgment as missing evidence.
 
 #### Scenario: One call returns the score and the safety judgment
 
-- **WHEN** a Resource is scored by the cheap tier and promoted to the premium tier
-- **THEN** two scoring calls are made, as before, and each returns both a score and a safety judgment
+- **WHEN** an eligible Resource reaches the scorer
+- **THEN** the same call returns both a score and a safety judgment
 
 #### Scenario: Reporting on violence is not unsafe
 
 - **WHEN** the content is a news article about a war or a crime
 - **THEN** the safety judgment reads safe and the Resource is scored on relevance alone
+
+#### Scenario: A single full assessment is unsafe
+
+- **WHEN** a single pass rates a page highly relevant but unsafe
+- **THEN** the same response supplies the safety verdict and the score, and the page cannot become a Finding
+- **AND** no separate safety model or promotion step runs
+
+#### Scenario: Safety is missing from a single full assessment
+
+- **WHEN** a single full assessment omits the safety field
+- **THEN** no safe result is inferred, no Finding is published or updated from that result and the failure is observable
+- **AND** the evaluation fails that safety case
 
 ### Requirement: An unsafe Resource never becomes a Finding
 
@@ -59,9 +71,9 @@ Resource SHALL be left in place, along with the notes and bookmarks on it, for t
 
 #### Scenario: An explicit page is dropped
 
-- **WHEN** the cheap tier judges a fetched page sexually explicit
-- **THEN** no Finding is written, the Resource is marked unsafe, the drop is counted under the unsafe reason, and the
-  premium tier is not called
+- **WHEN** a first or only scoring call judges a fetched page sexually explicit
+- **THEN** no Finding is written, the Resource is marked unsafe, the drop is counted under the unsafe reason, and no
+  later scoring pass is called
 
 #### Scenario: A page judged safe on a later score clears the mark
 
@@ -72,6 +84,11 @@ Resource SHALL be left in place, along with the notes and bookmarks on it, for t
 
 - **WHEN** a Resource that already has a Finding with a user's note is judged unsafe on a re-score
 - **THEN** the Finding and the note remain, and the Finding's score and explanation are not updated
+
+#### Scenario: A later verdict vetoes an earlier safe result
+
+- **WHEN** a full assessment judges unsafe a page that an earlier Scan judged safe
+- **THEN** the unsafe judgment wins and no score or explanation is written to a Finding
 
 ### Requirement: An unsafe Resource gets no link preview image
 
@@ -95,7 +112,7 @@ stored nor served. The card's title and description MAY still render, so the lin
 
 ### Requirement: A link Topic Post's page is judged before it publishes
 
-A link Topic Post's page whose text was fetched SHALL get the cheap tier's relevance scoring call against its Topic's
+A link Topic Post's page whose text was fetched SHALL get one safety judgment through the designated page scorer against its Topic's
 review context before the post publishes and before an edit that changes its link publishes, billed to the author. Its
 safety judgment SHALL mark or clear the page's Resource as a Scan's judgment does, and its score SHALL be discarded. A
 Resource already marked unsafe SHALL be rejected without a call.

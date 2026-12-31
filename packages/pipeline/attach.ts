@@ -19,13 +19,14 @@ import {
 	toAttachmentKey,
 } from "@carlnotes/db/store"
 import { FIRECRAWL_COST_PER_FETCH } from "@carlnotes/models/budget"
-import { chatModel, cheapModel, customerChatModel } from "@carlnotes/models/models"
+import { cheapModel, customerChatModel } from "@carlnotes/models/models"
 import { throwPrivateModelError } from "@carlnotes/models/privateModelErrors"
 import { PRIVATE_MODEL_OPTIONS } from "@carlnotes/models/privateModelOptions"
 // the prompt loader fetches the registry version first, falling back to the bundled markdown
 import { type BuiltPrompt, fetchPromptTemplate } from "@carlnotes/models/prompts/fetch"
 import { writePrompt } from "@carlnotes/models/prompts/write"
 import { type PaidCallResult, runUserPaidCall } from "@carlnotes/models/userPaidCalls"
+import { writingModel } from "@carlnotes/models/writingModels"
 import { isHostRejection, toFetchableUrl } from "@carlnotes/server/publicFetch"
 import { generateText } from "ai"
 import { and, desc, eq, isNotNull } from "drizzle-orm"
@@ -225,7 +226,7 @@ function toCutExtract(text: string, noun: string): string {
 	return `${text.slice(0, end)}\n\n[The ${noun} is cut here. It runs ${text.length.toLocaleString("en-US")} characters and only the first ${end.toLocaleString("en-US")} are included.]`
 }
 
-// generate a context string from any attachment's text with the cheap model, billed to the given key
+// Summarize document text on the supplied billing route.
 export async function generateAttachmentContext(text: string, chatRoute?: string | CustomerChat): Promise<string> {
 	// Separate repeated records only inside the exact input limit.
 	const { text: prose, records } = separateRepeatedRecords(toCutExtract(text, "document"))
@@ -249,7 +250,7 @@ export async function generateAttachmentContext(text: string, chatRoute?: string
 	return [toGroundedDocumentNotes(context.trim(), prose), records].filter(Boolean).join("\n")
 }
 
-// describe an attached image with the chat model, billed to the user's own key
+// Describe an attached image on the reader’s billing route.
 export async function generateImageContext(dataUrl: string, chatRoute?: string | CustomerChat): Promise<string> {
 	// fetch and write the prompt. it takes no variables, and the image includes everything the model reads
 	const { template } = await fetchPromptTemplate("attach-image-context")
@@ -260,7 +261,7 @@ export async function generateImageContext(dataUrl: string, chatRoute?: string |
 		model:
 			typeof chatRoute === "object"
 				? customerChatModel(chatRoute, "attachment")
-				: chatModel({ litellmApiKey: chatRoute }),
+				: writingModel("imageNotes", chatRoute),
 		...(typeof chatRoute === "object" ? { maxRetries: 0, maxOutputTokens: 3000 } : {}),
 		messages: [
 			{

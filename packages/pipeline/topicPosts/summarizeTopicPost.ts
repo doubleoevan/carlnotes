@@ -4,7 +4,7 @@
 import { toHostWithoutWww } from "@carlnotes/contracts/seo"
 import { toHtmlText, toOneLineText } from "@carlnotes/contracts/text"
 import { TOPIC_POST_SUMMARY_MAX_CHARS } from "@carlnotes/contracts/topicPosts"
-import { CHEAP_COST_PER_MILLION_TOKENS, premiumModelCost, tokenCost } from "@carlnotes/models/budget"
+import { cheapModelCost, premiumModelCost } from "@carlnotes/models/budget"
 import { cheapModel, scoreModel } from "@carlnotes/models/models"
 import { type BuiltPrompt, fetchPromptTemplate, promptTelemetry } from "@carlnotes/models/prompts/fetch"
 import { loadPromptFragment } from "@carlnotes/models/prompts/fragment"
@@ -255,10 +255,7 @@ async function writeSummaryDraft({
 	}
 	return {
 		summary,
-		costDollars:
-			topicPostSummaryInput.kind === "link"
-				? premiumModelCost(usage)
-				: tokenCost(usage.totalTokens ?? 0, CHEAP_COST_PER_MILLION_TOKENS),
+		costDollars: topicPostSummaryInput.kind === "link" ? premiumModelCost(usage) : cheapModelCost(usage),
 	}
 }
 

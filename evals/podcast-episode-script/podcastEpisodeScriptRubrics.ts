@@ -1,8 +1,8 @@
 // the podcast episode script eval's grader and rubrics, and the label of the source material after each rubric
-import { chatModel } from "@carlnotes/models/models"
+import { pinnedGrader } from "../evalGraders"
 
 // the model that grades every rubric
-export const GRADER_MODEL = chatModel()
+export const GRADER_MODEL = pinnedGrader("eval-kimi-k3")
 
 // what every rubric tells the grader about the writer's output
 export const OUTPUT_SHAPE_RUBRIC =

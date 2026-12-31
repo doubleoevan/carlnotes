@@ -1,8 +1,5 @@
 // each sender has a separate context. The Topic owner pays for summarization, as for a Scan.
-import {
-	PERSONAL_SOURCES_CONTEXT_INPUT_CHARS,
-	PERSONAL_SOURCES_CONTEXT_OUTPUT_CHARS,
-} from "@carlnotes/contracts/personalSources"
+import { PERSONAL_SOURCES_CONTEXT_INPUT_CHARS } from "@carlnotes/contracts/personalSources"
 import { db } from "@carlnotes/db"
 import { runWithJobLease } from "@carlnotes/db/jobLease"
 import {
@@ -13,18 +10,18 @@ import {
 	startPersonalSourcesSummarySpend,
 } from "@carlnotes/db/personalSourcesContext"
 import { personalSourcesSummarySpends } from "@carlnotes/db/schema/personalSources"
-import { CHEAP_COST_PER_MILLION_TOKENS, tokenCost } from "@carlnotes/models/budget"
 import { isBudgetRejection } from "@carlnotes/models/models"
 import { reserveUserSpend } from "@carlnotes/models/spendReservations"
+import { writingCost } from "@carlnotes/models/writingModels"
 import { trackEvent } from "@carlnotes/server/analytics"
 import { eq } from "drizzle-orm"
 import { writePersonalSourcesContext } from "./contextWriter"
 
 // a conservative reservation covers non-Latin text, template overhead, and the bounded output
-const MAX_SUMMARIZATION_DOLLARS = tokenCost(
-	PERSONAL_SOURCES_CONTEXT_INPUT_CHARS + PERSONAL_SOURCES_CONTEXT_OUTPUT_CHARS + 4000,
-	CHEAP_COST_PER_MILLION_TOKENS,
-)
+const MAX_SUMMARIZATION_DOLLARS = writingCost("personalContext", {
+	inputTokens: PERSONAL_SOURCES_CONTEXT_INPUT_CHARS + 4000,
+	outputTokens: 4096,
+})
 type SummarizationOutcome = "settled" | "stale" | "retry" | "busy" | "idle"
 
 /**
@@ -100,9 +97,9 @@ async function generatePersonalSourcesContext(
 		})
 		const context = generated.text
 		const cost =
-			generated.totalTokens === undefined
+			generated.usage.totalTokens === undefined
 				? MAX_SUMMARIZATION_DOLLARS
-				: tokenCost(generated.totalTokens, CHEAP_COST_PER_MILLION_TOKENS)
+				: writingCost("personalContext", generated.usage)
 
 		// a stale snapshot saves nothing and reports nothing
 		if (!(await commitPersonalSourcesContext({ snapshot, context, spendId, cost }))) {

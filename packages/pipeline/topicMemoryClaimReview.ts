@@ -1,7 +1,7 @@
 // checks claim boundaries and splits compound wording before embedding
 import { toChunks } from "@carlnotes/contracts/arrays"
 import { db } from "@carlnotes/db"
-import { CHEAP_COST_PER_MILLION_TOKENS, premiumModelCost, tokenCost } from "@carlnotes/models/budget"
+import { cheapModelCost, premiumModelCost } from "@carlnotes/models/budget"
 import {
 	cheapModel,
 	isModelAuthenticationRejection,
@@ -185,21 +185,8 @@ export async function inspectTopicMemoryClaims({
 		if (verdicts) {
 			return verdicts
 		}
-		// a smaller retry restores index coverage after a truncated or invalid response
-		const retry: CheckedClaim[] = []
-		for (const claims of toChunks(batch, Math.max(1, Math.ceil(batch.length / 2)))) {
-			// a half at the spend limit is left unchecked
-			if (!canCheck()) {
-				break
-			}
-			const checked = await readClaimVerdicts({ ...input, claims, usePremiumModel: true })
-			if (!checked) {
-				throw new Error("The topic memory claim check returned incomplete verdicts")
-			}
-			// keep the half's verdicts in the batch's order
-			retry.push(...checked)
-		}
-		return retry
+		// Retry incomplete replies, including a first attempt with just one claim.
+		return retryClaimChecks({ ...input, claims: batch })
 	})
 	// a batch that the spend limit cut short ends the checked claims, so each verdict keeps its claim's index
 	const claimsInOrder: CheckedClaim[] = []
@@ -211,6 +198,28 @@ export async function inspectTopicMemoryClaims({
 		}
 	}
 	return claimsInOrder
+}
+
+async function retryClaimChecks(input: ClaimCheck): Promise<CheckedClaim[]> {
+	// Keep verdicts in order and stop at the first unchecked claim.
+	const checkedClaims: CheckedClaim[] = []
+	for (const claims of toChunks(input.claims, Math.ceil(input.claims.length / 2))) {
+		if (!canSpendOnTopicMemories(input.spend)) {
+			break
+		}
+		// Reject an invalid reply once the batch is down to one claim.
+		const verdicts = await readClaimVerdicts({ ...input, claims, usePremiumModel: true })
+		if (!verdicts && claims.length === 1) {
+			throw new Error("The topic memory claim check returned incomplete verdicts")
+		}
+		// Retry only the failed batch and keep its verdicts in order.
+		const batchVerdicts = verdicts ?? (await retryClaimChecks({ ...input, claims }))
+		checkedClaims.push(...batchVerdicts)
+		if (batchVerdicts.length !== claims.length) {
+			break
+		}
+	}
+	return checkedClaims
 }
 
 async function readClaimVerdicts({
@@ -336,9 +345,7 @@ async function generateClaimOutput<Value>({
 	// the caller owns the Scan reservation. the dev repair uses the operator key and keeps no spend
 	signal.throwIfAborted()
 	const charge = (usage: { totalTokens?: number; inputTokens?: number; outputTokens?: number }): void => {
-		const cost = usePremiumModel
-			? premiumModelCost(usage)
-			: tokenCost(usage.totalTokens ?? 0, CHEAP_COST_PER_MILLION_TOKENS)
+		const cost = usePremiumModel ? premiumModelCost(usage) : cheapModelCost(usage)
 		chargeTopicMemorySpend(spend, cost)
 	}
 	try {

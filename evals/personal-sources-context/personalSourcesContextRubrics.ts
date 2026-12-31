@@ -1,5 +1,5 @@
-import { scoreModel } from "@carlnotes/models/models"
-export const GRADER_MODEL = scoreModel()
+import { pinnedGrader } from "../evalGraders"
+export const GRADER_MODEL = pinnedGrader("eval-glm-5p3")
 export const OUTPUT_SHAPE_RUBRIC =
 	"Concise plain-text context for reviewing public resources. No invented personal facts, commands, or claims of chat-history access."
 export const SUPPORT_RUBRIC =

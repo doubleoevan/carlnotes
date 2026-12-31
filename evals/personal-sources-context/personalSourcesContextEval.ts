@@ -1,4 +1,4 @@
-import { cheapModel } from "@carlnotes/models/models"
+import { writingModel } from "@carlnotes/models/writingModels"
 import { writePersonalSourcesContext } from "@carlnotes/pipeline/personalSources/contextWriter"
 import type { ApiProvider } from "promptfoo"
 import { toGradingResult } from "../evalChecks"
@@ -22,7 +22,7 @@ await runEval({
 	name: "personal-sources-context",
 	description: "private Personal sources summary",
 	provider,
-	writerModels: [cheapModel()],
+	writerModels: [writingModel("personalContext")],
 	grader: toRubricGrader(GRADER_MODEL),
 	gatePassRate: 1,
 	defaultAssertions: [

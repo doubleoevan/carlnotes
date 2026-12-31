@@ -454,7 +454,7 @@ Selection SHALL establish relevance before using importance, freshness or eligib
 
 ### Requirement: Resource-specific Scan review
 
-A Scan SHALL select relevant Topic Memories per Resource before any global prompt cutoff and use the same background in both scoring tiers. Each Resource SHALL receive at most 20 active claims within 1,800 UTF-8 bytes of formatted lines.
+A Scan SHALL select relevant Topic Memories per Resource before any global prompt cutoff and use the same background in every scoring pass, including a single full assessment. Each Resource SHALL receive at most 20 active claims within 1,800 UTF-8 bytes of formatted lines.
 
 #### Scenario: Mixed Scan
 
@@ -490,3 +490,16 @@ A Scan SHALL select relevant Topic Memories per Resource before any global promp
 
 - **WHEN** selection changes or fails
 - **THEN** preserve the Topic prompt, discovery queries, relevance gate, deduplication, cache behavior and scoring limits.
+
+#### Scenario: Promotion disappears from ordinary review
+
+- **WHEN** a scoring policy changes the number of passes
+- **THEN** the same evidence, rating, score and configured cutoff yield the same Memory drafting and identity decisions
+- **AND** the change neither suppresses corrections nor introduces private notes into public explanations
+
+#### Scenario: A later observation may correct one edition
+
+- **WHEN** one dated air time or runtime has a unique replacement candidate
+- **THEN** the chosen writer compares the same edition and property regardless of order in its batch
+- **AND** it confirms explicit corrections and keeps separate versions and channels distinct
+- **AND** an unsuccessful call leaves the prior observation active

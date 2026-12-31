@@ -152,7 +152,11 @@ async function reserveModelChatRoomTurn({
 	const storedQuestionChars = await loadModelRoomQuestionChars(topicId, teamId)
 	const messageChars = storedQuestionChars + content.length + toAttachmentChars(attachments)
 	const securityChatPrices = await readSecurityChatPrices(inspectionKind)
-	const maxDollars = maxChatTurnDollars({ messageChars, securityChatPrices })
+	const maxDollars = maxChatTurnDollars({
+		messageChars,
+		securityChatPrices,
+		writer: topicId ? "topicChat" : "teamChat",
+	})
 	return reserveUserSpend({ userId, kind: "chatTurn", maxDollars })
 }
 

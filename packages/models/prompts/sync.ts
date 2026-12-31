@@ -44,7 +44,7 @@ async function syncPrompts(): Promise<void> {
 
 // sync one prompt, creating it if missing, pushing a new version if the body changed, or reporting it unchanged
 async function syncPrompt(name: PromptName): Promise<"created" | "updated" | "unchanged"> {
-	// the body Langfuse stores drops the frontmatter but keeps the premium-tier markers which matches what the worker fetches
+	// Keep the same template body the prompt loader compares with the bundled copy.
 	const template = FALLBACK_PROMPT_TEMPLATES[name]
 	const body = stripFrontmatter(template)
 

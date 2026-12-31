@@ -16,6 +16,7 @@ import * as topicMemoryDrafts from "./topicMemoryDrafts"
 import * as topicMemoryEmbeddings from "./topicMemoryEmbeddings"
 import * as topicMemoryEvidence from "./topicMemoryEvidence"
 import * as topicMemoryReconciliation from "./topicMemoryReconciliation"
+import * as topicMemoryReplacements from "./topicMemoryReplacements"
 import { chargeTopicMemorySpend } from "./topicMemorySpend"
 import * as topicMemorySubjects from "./topicMemorySubjects"
 import * as topicMemoryWrites from "./topicMemoryWrites"
@@ -210,13 +211,13 @@ test("an update past its spend limit starts no further model call and still comm
 	expect(generate).toHaveBeenCalledTimes(4)
 	expect(calls.embedVectors).not.toHaveBeenCalled()
 
-	// the Scan row took the spend in one write, the update still committed, and the stop was reported
+	// Price four calls without a token breakdown at the M3 output rate of $1.20 per million.
 	const spendWrites = queries.filter(({ text }) => text.startsWith('update "scans" set "cost"'))
 	expect(spendWrites).toHaveLength(1)
-	expect(spendWrites[0]?.values).toContain("0.800000")
+	expect(spendWrites[0]?.values).toContain("4.800000")
 	expect(calls.saveUpdates).toHaveBeenCalledTimes(1)
 	expect(calls.saveUpdates.mock.calls[0]?.[0]).toMatchObject({ scanId: "scan-1", writes: [] })
-	expect(report.mock.calls[0]?.[2]).toEqual({ scanId: "scan-1", spentDollars: "0.8000" })
+	expect(report.mock.calls[0]?.[2]).toEqual({ scanId: "scan-1", spentDollars: "4.8000" })
 })
 
 test("the match's spend reaches the Scan row before the write marks the Scan updated", async () => {
@@ -258,4 +259,58 @@ test("the match's spend reaches the Scan row before the write marks the Scan upd
 	// the update commits with the match's five cents already on the Scan row
 	expect(await updateTopicMemories("scan-1", signal)).toBe("updated")
 	expect(spendWritesBeforeCompletion).toContain("0.050000")
+})
+
+test("a scheduled update checks the correction on the owner key and passes the paid decision to the write", async () => {
+	// Supply a dated claim linked to an eligible Finding.
+	const calls = stubUpdate()
+	const finding = { ...FINDING, embedding: [1, 0], embeddingModel: EMBED_MODEL_NAME }
+	calls.loadFindings.mockResolvedValue([finding] as unknown as Awaited<
+		ReturnType<typeof topicMemoryEvidence.loadTopicMemoryFindings>
+	>)
+	spyOn(topicMemorySubjects, "loadTopicMemorySubjects").mockResolvedValue([])
+	spyOn(topicMemoryReconciliation, "loadTopicMemoryReconciliationJournal").mockResolvedValue([])
+	// Skip model generation and pass a single checked runtime through reconciliation.
+	const claim = {
+		operation: "add",
+		kind: "fact",
+		subject: "Festival cut",
+		claimType: "runtime",
+		person: null,
+		text: "The festival cut ran for 95 minutes.",
+		value: "95 minutes",
+		factDate: "2026-10-01",
+		importance: 0.8,
+		findingIds: [finding.id],
+	} satisfies topicMemoryDrafts.TopicMemoryDraft
+	// Keep the real update orchestration and billing.
+	spyOn(topicMemoryDrafts, "draftTopicMemoriesFromFindings").mockResolvedValue([claim])
+	spyOn(topicMemoryClaimReview, "validateTopicMemoryClaims").mockResolvedValue({
+		writes: [claim],
+		counts: { checked: 1, split: 0, rejected: 0 },
+	})
+	spyOn(topicMemoryEmbeddings, "embedTopicMemoryClaims").mockResolvedValue([[1, 0]])
+	spyOn(topicMemoryReconciliation, "reconcileTopicMemoryClaims").mockResolvedValue([{ operation: "add" }])
+	// Track the same decision map through the write.
+	const decisions = new Map()
+	const review = spyOn(topicMemoryReplacements, "reviewTopicMemoryReplacements").mockImplementation(
+		async ({ spend }) => {
+			chargeTopicMemorySpend(spend, 0.003)
+			return decisions
+		},
+	)
+	const queries = stubConnectionPool(() => [])
+	// Check that review, charge and write use the same Scan and the same proposal.
+	expect(await updateTopicMemories(SCAN.id, signal)).toBe("updated")
+	expect(review).toHaveBeenCalledTimes(1)
+	const request = review.mock.calls[0]?.[0]
+	expect(request).toMatchObject({ topicId: SCAN.topicId, scanStartedAt: SCAN.startedAt, litellmApiKey: "sk-owner" })
+	expect(request?.writes[0]).toMatchObject({ claimType: "runtime", value: "95 minutes" })
+	// Match the write's object identities and bill the correction exactly once.
+	const saved = calls.saveUpdates.mock.calls[0]?.[0]
+	expect(saved?.writes).toBe(request?.writes)
+	expect(saved?.replacements).toBe(decisions)
+	const spendWrites = queries.filter((query) => query.text.startsWith('update "scans" set "cost"'))
+	expect(spendWrites).toHaveLength(1)
+	expect(spendWrites[0]?.values).toContain("0.003000")
 })

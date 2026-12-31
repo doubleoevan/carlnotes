@@ -122,6 +122,7 @@ export async function saveFinishedChatTurn({
 			toolCalls: completedToolCalls,
 			speaker: podcastSpeaker,
 			securityChatSpend,
+			writerSpend,
 			topicMemoryUsage,
 		} = chatCompletion
 		// keep a partial draft out of history even when the stream closed without an error
@@ -139,6 +140,7 @@ export async function saveFinishedChatTurn({
 			topicMemoryUsage: topicMemoryUsage ?? toSetupEmbeddingUsage({ chatSetupUsage: chatTurn.setupUsage }),
 			searchCount: webSearchCount,
 			securityChatSpend,
+			writerSpend,
 			isCustomerPaid: !!chatTurn.customerChat,
 			isPersisted: isChatTurnPersisted,
 			// discard the revoked payload before constructing even a spend-only row

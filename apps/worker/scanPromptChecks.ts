@@ -25,7 +25,7 @@ import { buildInspectionFieldNotesPrompt } from "@carlnotes/pipeline/inspections
 import { buildInspectionFindingTitlesPrompt } from "@carlnotes/pipeline/inspections/writeInspectionFindingTitles"
 import { buildPersonalSourcesContextPrompt } from "@carlnotes/pipeline/personalSources/contextPrompt"
 import { buildOutlinePrompt, buildSegmentPrompt } from "@carlnotes/pipeline/podcast/generatePodcastEpisodeScript"
-import { buildScorePrompt } from "@carlnotes/pipeline/review/resourceScoring"
+import { buildLinkSafetyPrompt, buildScorePrompt } from "@carlnotes/pipeline/review/resourceScoring"
 import { buildScanReportPrompt } from "@carlnotes/pipeline/review/summarize"
 import { toTopicImagePrompt } from "@carlnotes/pipeline/topicImages/writeTopicImageScene"
 import {
@@ -47,12 +47,8 @@ export async function writeSamplePrompts(): Promise<[string, boolean][]> {
 	}
 	// the single-purpose prompts
 	const topicMemoryBackground = await loadPromptFragment("scan-review-topic-memories", { topicMemories: "" })
-	const resourceScorePrompt = await buildScorePrompt(
-		"sample content",
-		"sample topic context",
-		true,
-		topicMemoryBackground,
-	)
+	const resourceScorePrompt = await buildScorePrompt("sample content", "sample topic context", topicMemoryBackground)
+	const linkSafetyPrompt = await buildLinkSafetyPrompt("sample content", "sample topic context")
 	const topicMemoryDraftPrompt = await buildTopicMemoryDraftPrompt({
 		findings: [
 			{ title: "Sample finding", snippet: "Sample evidence", description: "", relevanceScore: 0.9, rating: null },
@@ -369,6 +365,7 @@ export async function writeSamplePrompts(): Promise<[string, boolean][]> {
 	// report whether the registry actually served this run's prompts, or the worker ran on the bundled Markdown alone
 	const servedFromRegistry = [
 		resourceScorePrompt,
+		linkSafetyPrompt,
 		topicMemoryDraftPrompt,
 		topicMemoryCheckResult,
 		topicMemorySplitResult,
@@ -404,6 +401,7 @@ export async function writeSamplePrompts(): Promise<[string, boolean][]> {
 	// each prompt renders to a non-empty string
 	const samplePromptTexts: [string, string][] = [
 		["score prompt", resourceScorePrompt.prompt],
+		["link safety prompt", linkSafetyPrompt.prompt],
 		["topic memory draft prompt", topicMemoryDraftPrompt.prompt],
 		["topic memory claim check prompt", topicMemoryCheckResult.prompt],
 		["topic memory split prompt", topicMemorySplitResult.prompt],

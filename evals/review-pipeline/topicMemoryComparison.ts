@@ -6,7 +6,7 @@ import { MAX_TURN_OUTPUT_TOKENS, MAX_TURN_STEPS, toStepsText } from "@carlnotes/
 import { webSearchTool } from "@carlnotes/pipeline/chat/search"
 import { findingIdsToFilter } from "@carlnotes/pipeline/review/maxTopicFindings"
 import { scoreResource } from "@carlnotes/pipeline/review/resourceScoring"
-import { isPromoted as meetsPromotionThreshold } from "@carlnotes/pipeline/review/scorePolicy"
+import { meetsMemoryScore } from "@carlnotes/pipeline/review/scorePolicy"
 import { withTopic } from "@carlnotes/pipeline/topicMemorySmokeFixtures"
 import { generateText, stepCountIs } from "ai"
 import { requireDisposableDatabase } from "../evalPrivate"
@@ -313,8 +313,7 @@ async function compareResourceScores(
 				scoringBackground,
 			)
 			// compare the final score with the threshold after any premium rescore
-			const hasQualifyingFinalScore =
-				meetsPromotionThreshold(scoreResourceResult.score) && !scoreResourceResult.isUnsafe
+			const hasQualifyingFinalScore = meetsMemoryScore(scoreResourceResult.score) && !scoreResourceResult.isUnsafe
 			resourceScores.push({
 				version: comparisonVersion,
 				id: scanResource.id,

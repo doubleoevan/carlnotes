@@ -1,7 +1,6 @@
+// Write a short report of what the Scan found, filtered and spent.
 import { personalSourceKinds } from "@carlnotes/contracts/enums"
-// the scan report: a short write-up of what one Scan found, filtered, and spent
-
-import { CHEAP_COST_PER_MILLION_TOKENS, tokenCost } from "@carlnotes/models/budget"
+import { cheapModelCost } from "@carlnotes/models/budget"
 import { runModelCall } from "@carlnotes/models/modelCallRetry"
 import { cheapModel } from "@carlnotes/models/models"
 import { throwPrivateModelError } from "@carlnotes/models/privateModelErrors"
@@ -71,7 +70,7 @@ export async function summarizeTopicScan(
 		budget,
 	})
 
-	// ask the cheap model for the write-up, waiting out a rate limit, then charge what it cost
+	// ask the report writer for the write-up, waiting out a rate limit, then charge what it cost
 	const { text, usage } = await runModelCall({
 		runAttempt: () =>
 			generateText({
@@ -84,7 +83,7 @@ export async function summarizeTopicScan(
 		waitDeadlineAt: budget.modelCallWaitDeadlineAt,
 		label: "scan-report",
 	}).catch(throwPrivateModelError)
-	charge(budget, "scoringCheap", tokenCost(usage.totalTokens ?? 0, CHEAP_COST_PER_MILLION_TOKENS))
+	charge(budget, "scoringCheap", cheapModelCost(usage))
 
 	// a blank answer is a failed call, so it throws an error instead of returning an empty report
 	const reportText = withoutEmptyFindingsHeading(text.trim())

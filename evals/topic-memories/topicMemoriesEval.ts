@@ -9,6 +9,7 @@ import type { EmbeddedTopicMemoryWrite, TopicMemoryMergedPair } from "@carlnotes
 import { repairTopicMemoryClaims } from "@carlnotes/pipeline/repairTopicMemoryClaims"
 import { checkTopicMemoryClaims, type TopicMemoryClaimCounts } from "@carlnotes/pipeline/topicMemoryClaimReview"
 import { loadTopicMemoryFindings } from "@carlnotes/pipeline/topicMemoryEvidence"
+import { reviewTopicMemoryReplacements } from "@carlnotes/pipeline/topicMemoryReplacements"
 import { saveTopicMemoryUpdates } from "@carlnotes/pipeline/topicMemoryWrites"
 import { prepareTopicMemoryWrites } from "@carlnotes/pipeline/updateTopicMemories"
 import { runWithConcurrency } from "@carlnotes/server/concurrency"
@@ -237,8 +238,10 @@ async function replayTopic(topic: TopicMemorySnapshot, apiKey: string): Promise<
 			claimChecks.split += counts.split
 			claimChecks.rejected += counts.rejected
 			proposals.push(...writes)
-			// save the topic memory updates
+			// Check corrections under the same conditions as a scheduled update.
+			const replacements = await reviewTopicMemoryReplacements({ ...input, writes, litellmApiKey: apiKey })
 			await saveTopicMemoryUpdates({
+				replacements,
 				...input,
 				writes,
 				writeResults,

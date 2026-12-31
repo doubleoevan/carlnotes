@@ -47,7 +47,7 @@ show a play button, whatever `CHAT_TRANSCRIPTION_MODEL` says.
 
 ### Requirement: The script is written from each Finding's summary, relevance, and stored content
 
-A script writer on `score-model`, through LiteLLM on the billed user's virtual key, SHALL write a Podcast Episode of a
+The verified Scan episode script writer, through LiteLLM on the billed user's virtual key, SHALL write a Podcast Episode of a
 Scan from the picked Findings and the Topic's name and prompt. It SHALL never be given context derived from the Topic's
 attachments. An attachment stays its owner's alone, and a Podcast Episode reaches every subscriber and, on a public
 Topic, the open web through its feed and its transcript. For each Finding it SHALL be given the title, the summary, the
@@ -146,6 +146,12 @@ transcript. They SHALL never appear in the schema or in identifiers.
 - **WHEN** a Podcast Episode's script is built from its segments
 - **THEN** it ends on the last segment's sign-off, then Carl's and Vienna's two fixed lines, each said by its own host,
   then the last segment's own goodbye
+
+#### Scenario: A scoring deployment changes
+
+- **WHEN** a different deployment wins Resource scoring
+- **THEN** the script writer changes only if it independently qualifies on complete scripts, including repaired chapters, coverage, natural dialogue and support for factual claims
+- **AND** the same ranked inputs keep their existing selection order and neither speech nor video generation changes
 
 ### Requirement: The script is schema-checked and rejected past its limits
 

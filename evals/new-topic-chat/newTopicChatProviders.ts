@@ -13,7 +13,7 @@ import {
 } from "@carlnotes/api/tool/newTopicChatTools"
 import { toScheduleSentence } from "@carlnotes/contracts/scheduleLabels"
 import { CHAT_COST_PER_MILLION_TOKENS, tokenCost } from "@carlnotes/models/budget"
-import { chatModel } from "@carlnotes/models/models"
+import { writingCost, writingModel } from "@carlnotes/models/writingModels"
 import { toModelMessages } from "@carlnotes/pipeline/chat/chatMessages"
 import { buildNewTopicChatPrompt } from "@carlnotes/pipeline/chat/chatPrompts"
 import {
@@ -90,7 +90,7 @@ async function writeCaseChatTurn(_renderedPrompt: string, context?: CallApiConte
 		proposalOutcome: chatProposalResult?.proposalOutcome,
 	})
 	const replyStream = streamText({
-		model: chatModel(),
+		model: writingModel("newTopicChat"),
 		system: chatPrompt.prompt,
 		messages: toModelMessages(history, question, [], serverToolCalls),
 		tools,
@@ -112,8 +112,8 @@ async function writeCaseChatTurn(_renderedPrompt: string, context?: CallApiConte
 	// include every generation step and the agreement check in the turn cost
 	const usage = await replyStream.totalUsage
 	const newTopicChatTurn: NewTopicChatTurn = { reply, toolCalls: recordedToolCalls, topicDraft }
-	const totalTokens = (usage.totalTokens ?? 0) + (chatProposalResult?.agreementTokens ?? 0)
-	return { output: JSON.stringify(newTopicChatTurn), cost: tokenCost(totalTokens, CHAT_COST_PER_MILLION_TOKENS) }
+	const agreementCost = tokenCost(chatProposalResult?.agreementTokens ?? 0, CHAT_COST_PER_MILLION_TOKENS)
+	return { output: JSON.stringify(newTopicChatTurn), cost: writingCost("newTopicChat", usage) + agreementCost }
 }
 
 // resolve the new topic the last history turn proposed, through the real agreement check, with a stand-in for the

@@ -68,6 +68,7 @@ import inspectionSecurityTaskTemplate from "./inspection-security-task.md" with 
 import inspectionServerPlaceholdersTemplate from "./inspection-server-placeholders.md" with { type: "text" }
 import inspectionSessionEndTemplate from "./inspection-session-end.md" with { type: "text" }
 import inspectionSwiftFindingsTemplate from "./inspection-swift-findings.md" with { type: "text" }
+import judgeResourceSafetyTemplate from "./judge-resource-safety.md" with { type: "text" }
 import judgeTopicMemoryDuplicatesTemplate from "./judge-topic-memory-duplicates.md" with { type: "text" }
 import moderateUserTextTemplate from "./moderate-user-text.md" with { type: "text" }
 import outlinePodcastEpisodeTemplate from "./outline-podcast-episode.md" with { type: "text" }
@@ -178,6 +179,7 @@ export const FALLBACK_PROMPT_TEMPLATES = {
 	"score-personal-source-resource": scorePersonalSourceResourceTemplate,
 	"summarize-personal-sources-context": summarizePersonalSourcesContextTemplate,
 	"summarize-resource": summarizeResourceTemplate,
+	"judge-resource-safety": judgeResourceSafetyTemplate,
 	"summarize-topic-scan": summarizeTopicScanTemplate,
 	"summarize-topic-post": summarizeTopicPostTemplate,
 	"summarize-link-topic-post": summarizeLinkTopicPostTemplate,
@@ -319,6 +321,11 @@ export async function fetchPromptTemplate(
 			fallback: fallbackPromptTemplate,
 			fetchTimeoutMs: FETCH_TIMEOUT_MS,
 		})
+
+		// Keep an older registry version from restoring the two-pass instructions during a release.
+		if (name === "summarize-resource" && prompt.prompt.includes("<!-- premium-tier -->")) {
+			return { template: fallbackPromptTemplate, name }
+		}
 
 		// a registry template asking for different variables than the bundled one has drifted from the code that fills
 		if (!hasSameVariables(prompt.prompt, fallbackPromptTemplate)) {

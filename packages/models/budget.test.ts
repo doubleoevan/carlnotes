@@ -2,6 +2,7 @@
 import { describe, expect, test } from "bun:test"
 import {
 	aliasModelCost,
+	cheapModelCost,
 	inspectModelCost,
 	maxChatCallDollars,
 	premiumModelCost,
@@ -15,6 +16,39 @@ test("premium scoring prices input and output at the configured model rates", ()
 	expect(premiumModelCost({ inputTokens: 7500, outputTokens: 8192 })).toBeCloseTo(0.0465448, 7)
 	expect(premiumModelCost({ inputTokens: 30_000, outputTokens: 8192 })).toBeGreaterThan(0.046544)
 	expect(premiumModelCost({ totalTokens: 15692 })).toBeCloseTo(0.0690448, 7)
+})
+
+test("price all input, cached input and output tokens against each deployed alias", async () => {
+	const config = Bun.YAML.parse(await Bun.file(new URL("../../litellm-config.yaml", import.meta.url)).text()) as {
+		model_list: Array<{
+			model_name: string
+			litellm_params: {
+				input_cost_per_token: number
+				cache_read_input_token_cost: number
+				output_cost_per_token: number
+			}
+		}>
+	}
+	for (const [alias, price] of [
+		["cheap-model", cheapModelCost],
+		["score-model", premiumModelCost],
+	] as const) {
+		// Read the deployed rates independently of the app estimate.
+		const route = config.model_list.find((row) => row.model_name === alias)?.litellm_params
+		if (!route) {
+			throw Error("Missing model")
+		}
+		const usage = {
+			inputTokens: 1000,
+			inputTokenDetails: { cacheReadTokens: 600 },
+			outputTokens: 200,
+			outputTokenDetails: { reasoningTokens: 150 },
+		}
+		const expected =
+			400 * route.input_cost_per_token + 600 * route.cache_read_input_token_cost + 200 * route.output_cost_per_token
+		expect(price(usage)).toBeCloseTo(expected, 12)
+		expect(price({ totalTokens: 1200 })).toBeCloseTo(1200 * route.output_cost_per_token, 12)
+	}
 })
 
 describe("a speech call's cost", () => {
@@ -148,7 +182,7 @@ describe("a chat call", () => {
 
 	test("reserves its tokens at the chat rate, or on a Security Topic at the Security chat alias's prices", () => {
 		// a million tokens in and out at the $4 chat rate
-		expect(maxChatCallDollars({ inputTokens: 1_000_000, outputTokens: 1_000_000 })).toBeCloseTo(8, 6)
+		expect(maxChatCallDollars({ inputTokens: 1_000_000, outputTokens: 1_000_000 })).toBeCloseTo(18, 6)
 
 		// the same tokens with each input token at the cache write price, the higher input price
 		expect(maxChatCallDollars({ inputTokens: 1_000_000, outputTokens: 1_000_000, securityChatPrices })).toBeCloseTo(

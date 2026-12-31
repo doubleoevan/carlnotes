@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto"
 import { readdirSync } from "node:fs"
-import { chatModel, LOW_REASONING_PROVIDER_OPTIONS } from "@carlnotes/models/models"
+import { LOW_REASONING_PROVIDER_OPTIONS } from "@carlnotes/models/models"
 import { PRIVATE_MODEL_OPTIONS } from "@carlnotes/models/privateModelOptions"
 import { generateText, Output } from "ai"
 import { z } from "zod"
+import { pinnedGrader } from "../evalGraders"
 import { privatePath } from "../evalPrivate"
 import { currentMeasurement } from "../evalSpend"
 import { SUPPORT_RUBRIC as scan } from "../scan-report/scanReportRubrics"
@@ -76,9 +77,9 @@ export async function prepareCards(): Promise<void> {
 	// verify the private grader differs from both writers
 	const meter = currentMeasurement()
 	if (
-		!meter?.prices.has("chat-model") ||
+		!meter?.prices.has("eval-kimi-k3") ||
 		!meter.prices.has("cheap-model") ||
-		meter.prices.get("chat-model")?.model === meter.prices.get("cheap-model")?.model
+		meter.prices.get("eval-kimi-k3")?.model === meter.prices.get("cheap-model")?.model
 	) {
 		throw Error("Use the metered independent grader")
 	}
@@ -89,7 +90,7 @@ export async function prepareCards(): Promise<void> {
 			item.kind === "scan-report" ? scan : post.slice(0, post.indexOf("Fail the output if it addresses"))
 		try {
 			const { output } = await generateText({
-				model: chatModel(),
+				model: pinnedGrader("eval-kimi-k3"),
 				system: criterion,
 				prompt: JSON.stringify({ source: item.source, answer: item.answer }),
 				output: Output.object({ schema: z.object({ reason: z.string(), pass: z.boolean() }) }),

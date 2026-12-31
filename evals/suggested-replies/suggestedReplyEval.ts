@@ -2,7 +2,7 @@
 // bun run eval:suggested-replies
 
 import { toSafeSuggestedReply } from "@carlnotes/contracts/suggestedReplies"
-import { cheapModel } from "@carlnotes/models/models"
+import { writingModel } from "@carlnotes/models/writingModels"
 import type { AssertionValueFunctionContext, EvaluateResult, GradingResult, TestCase } from "promptfoo"
 import { toGradingResult } from "../evalChecks"
 import { runEval, toRubricAssertions, toRubricGrader } from "../evalHarness"
@@ -17,7 +17,7 @@ await runEval({
 	name: "suggested-replies",
 	description: "suggested reply",
 	provider: suggestedReplyWriter,
-	writerModels: [cheapModel()],
+	writerModels: [writingModel("suggestedReply")],
 	grader: toRubricGrader(GRADER_MODEL),
 	gatePassRate: 0.9,
 	defaultAssertions: [],

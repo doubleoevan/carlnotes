@@ -19,7 +19,7 @@ import {
 import { groupTopicMemories } from "@carlnotes/db/topicMemoryGroups"
 import { and, cosineDistance, desc, eq, inArray, isNotNull, isNull, or, type SQL, sql } from "drizzle-orm"
 import { toExternalTopicMemorySourceFilter } from "./review/ownTopicPages"
-import { isPromoted } from "./review/scorePolicy"
+import { meetsMemoryScore } from "./review/scorePolicy"
 
 type TopicMemoryScan = Pick<
 	typeof scans.$inferSelect,
@@ -113,7 +113,7 @@ export function isTopicMemoryFindingEligible({
 	relevanceScore,
 	rating,
 }: Pick<TopicMemoryFinding, "description" | "relevanceScore" | "rating">): boolean {
-	return rating === "up" || isPromoted(relevanceScore) || !DIFFERENT_PERSON_WARNING_PATTERN.test(description)
+	return rating === "up" || meetsMemoryScore(relevanceScore) || !DIFFERENT_PERSON_WARNING_PATTERN.test(description)
 }
 
 /**

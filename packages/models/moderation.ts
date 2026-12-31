@@ -14,7 +14,7 @@ import type { CustomerChat } from "@carlnotes/db/inspectionChat"
 import { readRedisJson, saveRedisJson } from "@carlnotes/db/redis"
 import { recordSpend } from "@carlnotes/db/spends"
 import { APICallError, generateText, Output } from "ai"
-import { CHEAP_COST_PER_MILLION_TOKENS, tokenCost } from "./budget"
+import { cheapModelCost } from "./budget"
 import { cheapModel, customerChatModel, fetchLiteLLMModel } from "./models"
 import { type BuiltPrompt, fetchPromptTemplate } from "./prompts/fetch"
 import { writePrompt } from "./prompts/write"
@@ -93,7 +93,7 @@ export async function classifyUserText({
 		}
 
 		// the call is the platform's spend, so the day's total shows what moderation costs. a failed write is logged
-		const dollars = tokenCost(usage.totalTokens ?? 0, CHEAP_COST_PER_MILLION_TOKENS)
+		const dollars = cheapModelCost(usage)
 		await recordSpend({ kind: "textModeration", dollars }).catch((error: unknown) =>
 			console.error("could not record a text moderation's spend", error),
 		)

@@ -1,5 +1,5 @@
 // One bounded vision call selects animation for the public pictures a chapter actually shows.
-import { CHAT_COST_PER_MILLION_TOKENS, tokenCost } from "@carlnotes/models/budget"
+import { generationCost, TOPIC_CHAT_RATES } from "@carlnotes/models/budget"
 import { loadOrProvisionUserLiteLLMKey } from "@carlnotes/models/litellm"
 import { chatModel as animationModel, LOW_REASONING_PROVIDER_OPTIONS } from "@carlnotes/models/models"
 import { PRIVATE_MODEL_OPTIONS } from "@carlnotes/models/privateModelOptions"
@@ -78,11 +78,11 @@ export async function planPictureAnimation(
 	}).catch(async (error: unknown) => {
 		// Account for a completed response even when its structured selection was invalid.
 		if (NoObjectGeneratedError.isInstance(error) && error.usage) {
-			await billing.recordCost?.(tokenCost(error.usage.totalTokens ?? 0, CHAT_COST_PER_MILLION_TOKENS))
+			await billing.recordCost?.(generationCost(error.usage, TOPIC_CHAT_RATES))
 		}
 		throw error
 	})
-	await billing.recordCost?.(tokenCost(usage.totalTokens ?? 0, CHAT_COST_PER_MILLION_TOKENS))
+	await billing.recordCost?.(generationCost(usage, TOPIC_CHAT_RATES))
 
 	// Bind proposed regions to supplied bytes and discard duplications and unsupported selections.
 	const proposed = output.regions.flatMap(({ crop, picture }) => {

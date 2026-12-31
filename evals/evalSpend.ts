@@ -1,12 +1,13 @@
 import { chmodSync } from "node:fs"
 import { EXA_COST_PER_SEARCH } from "@carlnotes/models/budget"
 import { privatePath } from "./evalPrivate"
+import { measureStream, usageDollars } from "./evalReceipts"
 import { createEvalSpendRecord, evalRound } from "./inspection-findings/inspectionEvalSpend"
 
 export function shipLimitDollars(configuredDollarLimit = Bun.env.EVAL_LIMIT_DOLLARS): number {
 	const cumulativeLimitDollars = Number(configuredDollarLimit ?? 15)
-	if (!(cumulativeLimitDollars > 0 && cumulativeLimitDollars <= 300)) {
-		throw Error("EVAL_LIMIT_DOLLARS must be positive and at most 300")
+	if (!(cumulativeLimitDollars > 0 && cumulativeLimitDollars <= 390)) {
+		throw Error("EVAL_LIMIT_DOLLARS must be positive and at most 390")
 	}
 	return cumulativeLimitDollars
 }
@@ -19,10 +20,11 @@ type Deployment = {
 		input_cost_per_token: number
 		output_cost_per_token: number
 		cache_creation_input_token_cost?: number
+		cache_read_input_token_cost?: number
 		max_output_tokens: number
 	}
 }
-type Price = { model: string; id: string; input: number; output: number; maxOutput: number }
+type Price = { cachedInput?: number; model: string; id: string; input: number; output: number; maxOutput: number }
 
 export function maximumCost(price: Price | undefined, body: string): number {
 	if (!price || !(price.input > 0 && price.output >= 0 && price.maxOutput > 0)) {
@@ -64,6 +66,7 @@ async function startMeasurement(suite: string): Promise<Measurement> {
 			id: info.id,
 			input: Math.max(info.input_cost_per_token, info.cache_creation_input_token_cost ?? 0),
 			output: info.output_cost_per_token,
+			cachedInput: info.cache_read_input_token_cost,
 			maxOutput: info.max_output_tokens,
 		})
 	}
@@ -77,16 +80,34 @@ async function startMeasurement(suite: string): Promise<Measurement> {
 	let refused = false
 	// keep raw data out of the spending record
 	async function meteredFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+		// let the isolated runner own the timeout retry and reserve both attempts separately
+		const response = await measureAttempt(input, init)
+		const retryTimeout = Bun.env.EVAL_RETRY_TIMEOUT === "1" && response.status === 408
+		const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined)
+		const replayable = !(input instanceof Request && input.bodyUsed) && !signal?.aborted
+		// Charge only the one proxy retry for a repeatable model request.
+		if (retryTimeout && isModelCall(toRequestUrl(input), base) && replayable) {
+			return measureAttempt(input, init)
+		}
+		return response
+	}
+
+	async function measureAttempt(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
 		const url = toRequestUrl(input)
 		const search = url.hostname === "api.exa.ai"
+		// Pass through only unrelated, unpaid requests.
 		if (!search && !isModelCall(url, base)) {
+			if (isPaidEndpoint(url)) {
+				throw Error("Unmetered model destination")
+			}
 			return nativeFetch(input, init)
 		}
 		// identify the charged alias from the actual API request
 		const body = await requestText(input, init)
 		const { alias, price, cents } = priceRequest(search, body, prices)
 		const id = crypto.randomUUID()
-		const call = { id, alias, modelId: price?.model }
+		const startedAt = Date.now()
+		const call = { id, alias, modelId: price?.model, startedAt }
 
 		// wait for concurrent calls before refusing a reservation
 		const round = { suite, round: 1 }
@@ -98,20 +119,7 @@ async function startMeasurement(suite: string): Promise<Measurement> {
 		}
 		// charge the reservation until the proxy returns a receipt
 		held += cents / 100
-		let costDollars: number | null = null
-		try {
-			// settle only a known cost and verify the actual deployment
-			const result = await nativeFetch(input, init)
-			const served = result.headers.get("x-litellm-model-id")
-			if (changedDeployment(price, served)) {
-				refused = true
-				throw Error("Model route changed during measurement")
-			}
-			// reconcile this attempt before returning to the caller
-			costDollars = await receipt(result, price, search)
-			used.add(alias)
-			return result
-		} finally {
+		async function settle(costDollars: number | null): Promise<void> {
 			// leave timed out and otherwise unresolved attempts reserved
 			if (validCost(costDollars)) {
 				held -= cents / 100
@@ -120,10 +128,41 @@ async function startMeasurement(suite: string): Promise<Measurement> {
 				costDollars = null
 			}
 			await evalRound.run(round, () =>
-				ledger.recordWhenReady({ ...call, costDollars, status: costDollars === null ? "failed" : "succeeded" }),
+				ledger.recordWhenReady({
+					...call,
+					durationMs: Date.now() - startedAt,
+					costDollars,
+					status: costDollars === null ? "failed" : "succeeded",
+				}),
 			)
 		}
+
+		// Require a receipt per attempt, including rejected requests and partial streams.
+		let result: Response
+		try {
+			result = await nativeFetch(input, init)
+			// Check identity before consuming a response or allowing a retry.
+			if (changedDeployment(price, result.headers.get("x-litellm-model-id"))) {
+				refused = true
+				throw Error("Model route changed during measurement")
+			}
+			used.add(alias)
+		} catch (error) {
+			// Retain the charge if the network or deployment check fails.
+			await settle(null)
+			throw error
+		}
+		// Preserve real streaming latency when billing arrives with the last token.
+		const streams = result.headers.get("content-type")?.includes("text/event-stream")
+		if (price && result.ok && result.body && streams && !(Number(result.headers.get("x-litellm-response-cost")) > 0)) {
+			return measureStream(result, price, settle)
+		}
+		// Settle a single response from the header or usage counts.
+		const cost = await receipt(result, price, search).catch(() => null)
+		await settle(cost)
+		return result
 	}
+	// Keep the native preconnect helper available.
 	globalThis.fetch = Object.assign(meteredFetch, nativeFetch) as typeof fetch
 	return {
 		prices,
@@ -141,37 +180,11 @@ async function startMeasurement(suite: string): Promise<Measurement> {
 	}
 }
 
-// streaming podcast chats end with an SSE usage frame, never a single JSON document
-export function readUsage(body: string): { prompt_tokens: number; completion_tokens: number } | undefined {
-	// split the event stream without decoding the user-visible output
-	const parts =
-		body.trimStart().startsWith("data:") || body.startsWith(":")
-			? body
-					.split("\n")
-					.filter((line) => line.startsWith("data:"))
-					.map((line) => line.slice(5).trim())
-					.reverse()
-			: [body]
-	// look for the final provider receipt
-	for (const part of parts) {
-		if (!part || part === "[DONE]") {
-			continue
-		}
-		try {
-			const { usage } = JSON.parse(part)
-			// require valid counts for both sides of the call
-			if (
-				Number.isSafeInteger(usage?.prompt_tokens) &&
-				usage.prompt_tokens > 0 &&
-				Number.isSafeInteger(usage.completion_tokens ?? 0) &&
-				(usage.completion_tokens ?? 0) >= 0
-			) {
-				return { prompt_tokens: usage.prompt_tokens, completion_tokens: usage.completion_tokens ?? 0 }
-			}
-			// ignore non-JSON stream control frames
-		} catch {}
-	}
-	return undefined
+function isPaidEndpoint(url: URL): boolean {
+	return (
+		/\/(chat\/completions|embeddings|responses|messages)\/?$/.test(url.pathname) ||
+		url.hostname.endsWith(".fireworks.ai")
+	)
 }
 
 function isModelCall(url: URL, base: URL): boolean {
@@ -190,9 +203,13 @@ async function requestText(input: RequestInfo | URL, init?: RequestInit): Promis
 }
 
 async function receipt(result: Response, price: Price | undefined, search: boolean): Promise<number | null> {
-	// prefer a receipt, then count the uncached input and output conservatively
+	// bill the actual Exa search or contents request, keeping unknown receipts reserved
 	if (search) {
-		return EXA_COST_PER_SEARCH
+		if (!result.ok) {
+			return null
+		}
+		const data = (await result.clone().json()) as { costDollars?: { total?: number } }
+		return data.costDollars?.total ?? null
 	}
 	// use the provider receipt when one exists
 	const header = Number(result.headers.get("x-litellm-response-cost"))
@@ -203,8 +220,7 @@ async function receipt(result: Response, price: Price | undefined, search: boole
 		return null
 	}
 	// keep unpriced failures held even after restart
-	const usage = readUsage(await result.clone().text())
-	return usage ? usage.prompt_tokens * price.input + usage.completion_tokens * price.output : null
+	return usageDollars(await result.clone().text(), price)
 }
 
 type Measurement = {
@@ -244,7 +260,13 @@ function priceRequest(
 	// admit only known deployments with a bounded charge
 	const alias = search ? "exa" : String(JSON.parse(body).model)
 	const price = prices.get(alias)
-	const cents = Math.ceil(100 * (search ? EXA_COST_PER_SEARCH : maximumCost(price, body)))
+	// cover a distinct search or contents lookup for every requested page
+	const request = JSON.parse(body)
+	const pages = request.urls?.length ?? request.numResults ?? 1
+	if (search && (!Number.isSafeInteger(pages) || pages < 1)) {
+		throw Error("Unbounded external search")
+	}
+	const cents = Math.ceil(100 * (search ? pages * Math.max(0.01, EXA_COST_PER_SEARCH) : maximumCost(price, body)))
 	return { alias, price, cents }
 }
 // normalize SDK request wrappers before inspecting the destination

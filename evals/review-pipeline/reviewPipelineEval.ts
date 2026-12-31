@@ -12,7 +12,7 @@ import { charge, newBudget } from "@carlnotes/models/scanBudget"
 import { shutdownTelemetry, startTelemetry } from "@carlnotes/models/telemetry"
 import { isRelevant, type Resource } from "@carlnotes/pipeline/review/filter"
 import { scoreResource } from "@carlnotes/pipeline/review/resourceScoring"
-import { isPromoted } from "@carlnotes/pipeline/review/scorePolicy"
+import { meetsMemoryScore } from "@carlnotes/pipeline/review/scorePolicy"
 import { embedQuery, type ScoreExamplePage, toScoreContextText } from "@carlnotes/pipeline/review/topicContext"
 import { toPercentLabel } from "../evalLabels"
 import { type CachedPage, exportFixture, FIXTURES_DIRECTORY, PAGE_CACHE_DIRECTORY } from "./reviewPipelineExport"
@@ -50,7 +50,18 @@ if (import.meta.main) {
 	const exportTopicId = Bun.argv.includes("--export") ? Bun.argv[Bun.argv.indexOf("--export") + 1] : undefined
 
 	// export writes a fixture to label, and the default measures the whole pipeline
-	if (Bun.argv.includes("--topic-memory-cases")) {
+	if (Bun.argv.includes("--compare-reviews")) {
+		const { printReviewMatrix } = await import("./reviewMatrix")
+		await printReviewMatrix(Bun.argv[Bun.argv.indexOf("--compare-reviews") + 1])
+	} else if (Bun.argv.includes("--writer-controls")) {
+		// Keep synthetic controls separate from full reviews and export.
+		const { checkReviewWriters } = await import("./reviewWriterControls")
+		await checkReviewWriters(Bun.argv[Bun.argv.indexOf("--writer-controls") + 1])
+	} else if (Bun.argv.includes("--panel-controls")) {
+		const { checkReviewPanel } = await import("./reviewPanelControls")
+		await checkReviewPanel()
+	} else if (Bun.argv.includes("--topic-memory-cases")) {
+		// Use the matched synthetic Memory cases.
 		const { compareTopicMemories } = await import("./topicMemoryComparison")
 		await compareTopicMemories()
 	} else if (Bun.argv.includes("--topic-memories")) {
@@ -99,7 +110,7 @@ async function measureFixtures(): Promise<void> {
 }
 
 /**
- * Runs one fixture's Resources through the real embed-filter and tiered scoring.
+ * Runs one fixture's Resources through the real embed-filter and full scoring.
  * Exported so the eval smoke can exercise the eval on a tiny inline fixture before a real corpus is labeled.
  */
 export async function measureFixture({
@@ -124,7 +135,7 @@ export async function measureFixture({
 	// the text that the score prompt reads. the topic's text, plus the rated and bookmarked pages with --with-examples
 	const topicScoreText = isScoredWithExamples ? toExampleScoreText(topicText, labeledResources) : topicText
 
-	// each Resource goes through the access gate, then the tiered scoring the gate's survivors would get
+	// each Resource goes through the access gate, then the same full score as a Scan
 	const predictions: boolean[] = []
 	for (const labeledResource of labeledResources) {
 		predictions.push(await isPredictedRelevant(labeledResource, topicEmbedding, topicScoreText, budget))
@@ -153,15 +164,14 @@ async function isPredictedRelevant(
 	charge(budget, "embedding", tokenCost(Math.ceil(documentText.length / 4), EMBED_COST_PER_MILLION_TOKENS))
 	const similarity = toCosineSimilarity(embedding, topicEmbedding)
 
-	// filter with the cheap model against the bar for this resource kind, since a video clears a lower bar than an article
+	// filter with the embedding against the bar for this resource kind, since a video clears a lower bar than an article
 	if (!isRelevant(similarity, resource.kind ?? "read")) {
 		return false
 	}
 
-	// then the paid tiered scoring promotion threshold separates a kept Finding from a filtered one, and a Resource
-	// judged unsafe is filtered whatever its score
+	// Preserve the historic score metric. The delivered comparison measures actual pruning separately.
 	const { score, isUnsafe } = await scoreResource(resource.content ?? "", topicScoreText, budget)
-	return !isUnsafe && isPromoted(score)
+	return !isUnsafe && meetsMemoryScore(score)
 }
 
 /**

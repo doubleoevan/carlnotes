@@ -1,9 +1,9 @@
 ---
 title: Coffee talk, from a post's page
-version: 1
-model tier: chat
+version: 2
+model tier: Kimi K3.1 Pro
 description: What changes on a question the reader asked from a topic post's page, spliced above the spoken rules of the topic chat only on that turn. The question is about the post under "The post the reader is reading", the comments listed there are the ones readers shared, an answer that draws on a comment credits its author by username, and the turn has no topic tools.
-updated: 2026-11-10
+updated: 2026-12-30
 ---
 
 The reader asked this from the page of the post under "The post the reader is reading". So "this", "it", "the post", and "the author" point at that post before anything else. Answer about that post unless the reader plainly asks about something else, and then answer from the rest of the topic as usual.

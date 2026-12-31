@@ -46,6 +46,10 @@ const validAward = {
 
 afterEach(() => mock.restore())
 
+function modelReply(value: unknown): Awaited<ReturnType<typeof ai.generateText>> {
+	return { output: value, usage: {} } as Awaited<ReturnType<typeof ai.generateText>>
+}
+
 test("a compound draft splits into dated claims with separate source IDs", async () => {
 	const result = await verifySplit(validAward, "single")
 	expect(result.counts).toEqual({ checked: 1, split: 1, rejected: 0 })
@@ -99,6 +103,46 @@ test("a claim check that spends the update's limit retries no half and approves 
 	expect(generateText).toHaveBeenCalledTimes(1)
 })
 
+test("retry only the incomplete half of a claim check and preserve claim order", async () => {
+	// Supply a partial response, then a repeated index in the first half.
+	spyOn(models, "cheapModel").mockReturnValue({} as LanguageModel)
+	spyOn(models, "scoreModel").mockReturnValue({} as LanguageModel)
+	const single = { index: 0, verdict: "single" }
+	const generate = spyOn(ai, "generateText")
+		.mockResolvedValueOnce(modelReply({ claims: [single] }))
+		.mockResolvedValueOnce(modelReply({ claims: [single, single] }))
+	// Resolve the first half individually and return the second half out of order.
+	generate
+		.mockResolvedValueOnce(modelReply({ claims: [single] }))
+		.mockResolvedValueOnce(modelReply({ claims: [{ index: 0, verdict: "compound" }] }))
+		.mockResolvedValueOnce(
+			modelReply({
+				claims: [
+					{ index: 1, verdict: "incomplete" },
+					{ index: 0, verdict: "nonclaim" },
+				],
+			}),
+		)
+	const claims = [validOpening, validAward, validAward, validOpening]
+	const verdicts = await checkTopicMemoryClaims({ claims, litellmApiKey: "test", signal: new AbortController().signal })
+	// Check that no verdict leaked between groups.
+	expect(verdicts).toEqual(["single", "compound", "nonclaim", "incomplete"])
+	expect(generate).toHaveBeenCalledTimes(5)
+})
+
+test("an incomplete singleton cannot approve an unchecked claim", async () => {
+	// Reject a response that addressed a different claim on both attempts.
+	spyOn(models, "cheapModel").mockReturnValue({} as LanguageModel)
+	spyOn(models, "scoreModel").mockReturnValue({} as LanguageModel)
+	const generate = spyOn(ai, "generateText").mockResolvedValue(
+		modelReply({ claims: [{ index: 1, verdict: "single" }] }),
+	)
+	await expect(
+		checkTopicMemoryClaims({ claims: [validOpening], litellmApiKey: "test", signal: new AbortController().signal }),
+	).rejects.toThrow("incomplete verdicts")
+	expect(generate).toHaveBeenCalledTimes(2)
+})
+
 test("the split prompt fences notes and uses citation indexes in place of database IDs", async () => {
 	const { prompt } = await buildTopicMemorySplitPrompt({
 		claim: proposal,
@@ -116,15 +160,12 @@ test("an incomplete trip draft is rewritten from the selected article context", 
 	const evidence = { ...findings[0]!, articleContext: "Mara spent about a month traveling through Kyoto and Osaka." }
 	const travel = { ...proposal, text: "The trip took about a month.", findingIds: [evidence.id] }
 	const completed = "Mara traveled through Kyoto and Osaka for about a month."
-	// a model reply in the shape that the provider returns
-	const output = (value: unknown): Awaited<ReturnType<typeof ai.generateText>> =>
-		({ output: value, usage: {} }) as Awaited<ReturnType<typeof ai.generateText>>
 	// the check calls the draft incomplete, the rewrite completes it, and the second check passes it
 	spyOn(models, "cheapModel").mockReturnValue({} as LanguageModel)
 	const generate = spyOn(ai, "generateText")
-		.mockResolvedValueOnce(output({ claims: [{ index: 0, verdict: "incomplete" }] }))
+		.mockResolvedValueOnce(modelReply({ claims: [{ index: 0, verdict: "incomplete" }] }))
 		.mockResolvedValueOnce(
-			output({
+			modelReply({
 				claims: [
 					{
 						...validOpening,
@@ -136,7 +177,7 @@ test("an incomplete trip draft is rewritten from the selected article context", 
 				],
 			}),
 		)
-		.mockResolvedValueOnce(output({ claims: [{ index: 0, verdict: "single" }] }))
+		.mockResolvedValueOnce(modelReply({ claims: [{ index: 0, verdict: "single" }] }))
 	// the rewrite read the article's text, and the completed wording is kept with its Finding
 	const result = await validateTopicMemoryClaims({
 		proposals: [travel],
@@ -154,14 +195,12 @@ function verifySplit(
 ): ReturnType<typeof validateTopicMemoryClaims> {
 	// exercise the real check, split, and second check while keeping the provider local
 	spyOn(models, "cheapModel").mockReturnValue({} as LanguageModel)
-	const output = (value: unknown): Awaited<ReturnType<typeof ai.generateText>> =>
-		({ output: value, usage: {} }) as Awaited<ReturnType<typeof ai.generateText>>
 	// the check finds a compound claim, the split returns two claims, and the second check gives the verdict
 	spyOn(ai, "generateText")
-		.mockResolvedValueOnce(output({ claims: [{ index: 0, verdict: "compound" }] }))
-		.mockResolvedValueOnce(output({ claims: [validOpening, second] }))
+		.mockResolvedValueOnce(modelReply({ claims: [{ index: 0, verdict: "compound" }] }))
+		.mockResolvedValueOnce(modelReply({ claims: [validOpening, second] }))
 		.mockResolvedValueOnce(
-			output({
+			modelReply({
 				claims: [
 					{ index: 0, verdict: "single" },
 					{ index: 1, verdict },

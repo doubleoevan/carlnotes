@@ -1,16 +1,16 @@
 // the attachment summaries eval's grader and rubrics, and the attachment that the grader reads after each rubric.
 // the output's shape and the material's label depend on the attachment's kind
 
-import { scoreModel } from "@carlnotes/models/models"
 import { buildContextPrompt } from "@carlnotes/pipeline/attach"
 import { toExtractedAttachment } from "@carlnotes/pipeline/attachExtraction"
+import { pinnedGrader } from "../evalGraders"
 import type { AttachmentSummariesVariables } from "./attachmentSummariesProviders"
 
 // the kinds of attachment that the writers summarize: document, image
 type AttachmentKind = AttachmentSummariesVariables["attachmentKind"]
 
 // the model that grades every rubric
-export const GRADER_MODEL = scoreModel()
+export const GRADER_MODEL = pinnedGrader("eval-glm-5p3")
 
 // what every rubric tells the grader about the writer's output, by the attachment's kind
 export const OUTPUT_SHAPE_RUBRICS: Record<AttachmentKind, string> = {

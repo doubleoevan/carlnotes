@@ -39,12 +39,12 @@ for (const [
 	providerChoiceNumber,
 	publicQuerySupport = "request",
 ] of [
-	["choose", ["evan tsao chatwar"], 0.00002, 2],
-	["veto", [], 0.00002, 0, "none"],
-	["veto with a number", [], 0.00002, 1, "none"],
-	["missing up rating", [], 0.00002, 1, "upRating"],
-	["numeric text", [], 0.00002, "2"],
-	["outside offered list", [], 0.00002, 3],
+	["choose", ["evan tsao chatwar"], 0.00012, 2],
+	["veto", [], 0.00012, 0, "none"],
+	["veto with a number", [], 0.00012, 1, "none"],
+	["missing up rating", [], 0.00012, 1, "upRating"],
+	["numeric text", [], 0.00012, "2"],
+	["outside offered list", [], 0.00012, 3],
 	["no notes", ["evan tsao carlnotes"], 0],
 	["no cited findings", [], 0],
 	["selection error", [], 0],
@@ -64,7 +64,7 @@ for (const [
 		spyOn(models, "cheapModel").mockReturnValue({} as LanguageModel)
 		const generateTextSpy = spyOn(ai, "generateText").mockResolvedValueOnce({
 			output: { queries: defaultSearchQueries },
-			usage: {},
+			usage: { inputTokens: 1000, outputTokens: 100, inputTokenDetails: { cacheReadTokens: 500 } },
 		} as Awaited<ReturnType<typeof ai.generateText>>)
 		if (selectionOutcome === "selection error") {
 			generateTextSpy.mockRejectedValueOnce(new Error("selection unavailable"))
@@ -87,7 +87,10 @@ for (const [
 		try {
 			const searchIngesterResult = await searchIngester(searchSource, { scanId: "scan", litellmApiKey: "fixture" })
 			expect(outgoingQueries).toEqual([...defaultSearchQueries, ...expectedFollowUps])
-			expect(searchIngesterResult.costDollars).toBeCloseTo(outgoingQueries.length * 0.005 + selectionCostDollars, 8)
+			expect(searchIngesterResult.costDollars).toBeCloseTo(
+				outgoingQueries.length * 0.005 + 0.0003 + selectionCostDollars,
+				8,
+			)
 			// attachment context stays private and rating notes reach only the selector
 			expect(generateTextSpy.mock.calls[0]?.[0].prompt).not.toContain(privateRatingNote)
 			expect(generateTextSpy.mock.calls[0]?.[0].telemetry?.isEnabled).toBe(false)

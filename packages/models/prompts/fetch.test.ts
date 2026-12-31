@@ -68,7 +68,30 @@ test("fetchPromptTemplate reports a prompt's variable drift once per process and
 	}
 })
 
-// the prompt registry is for editing wording between deploys, not for changing which variables a prompt takes
+test("use the bundled full score while the registry still has the old marked prompt", async () => {
+	// Keep all variable names the same to exercise the release transition alone.
+	const restore = saveEnvSettings(["LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY"])
+	Bun.env.LANGFUSE_PUBLIC_KEY = "pk-test"
+	Bun.env.LANGFUSE_SECRET_KEY = "sk-test"
+	const name = "summarize-resource"
+	const template = FALLBACK_PROMPT_TEMPLATES[name]
+	const registry = spyOn(PromptManager.prototype, "get").mockResolvedValue({
+		name,
+		version: 9,
+		prompt: `<!-- premium-tier -->\n${template}\n<!-- /premium-tier -->`,
+		isFallback: false,
+	} as unknown as Awaited<ReturnType<PromptManager["get"]>>)
+
+	// Remove the registry link as well as the obsolete wording.
+	try {
+		expect(await fetchPromptTemplate(name)).toEqual({ name, template })
+	} finally {
+		registry.mockRestore()
+		restore()
+	}
+})
+
+// Keep the variable contract stable across changes to registry wording.
 test("hasSameVariables spots a renamed prompt variable", () => {
 	expect(hasSameVariables("Kept:\n{{keptFindingsBlock}}", "Kept:\n{{keptResourcesBlock}}")).toBe(false)
 })

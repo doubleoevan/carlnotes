@@ -10,9 +10,11 @@ flowchart
     Review -->|third workflow| Episode[Record the podcast episode · Gemini speech + ffmpeg]
 ```
 
-Each step costs more but handles fewer Resources. Embeddings (`embed-model`) filter and rank what the Sources found. A
-cheap model (`cheap-model`) scores what passes. A more expensive model (`score-model`) re-scores the best Findings and
-writes each Finding's relevance explanation. The cheap model then writes the scan report.
+Embeddings (`embed-model`) filter and rank what the Sources found. GLM 5.4 scores every eligible ordinary Resource once,
+judges safety and writes a note for every safe Finding, including a low score. The review applies Source bonuses and
+prunes the saved Findings to the Topic's limit. Personal sources use a separate MiniMax M4 call per sender. M4 also
+checks whether a new air time or runtime corrects the same edition in Topic Memories. MiniMax M3 writes the Scan report and checks the safety of a shared link outside a Scan.
+See the [comparison and release checks](../../evals/review-pipeline/fireworks-selection.md).
 
 Temporal persists every step and retries failed activities, so the app needs no outbox table of pending sends. Once a
 Scan is complete, its workflow starts the email workflow on the `scan-emails` queue. That workflow runs one activity per

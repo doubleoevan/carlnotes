@@ -7,7 +7,7 @@ Turn live Personal sources content into bounded reusable scoring context, with d
 
 ### Requirement: Bursts produce one bounded rewrite per sender and Topic
 
-The system SHALL coalesce changes separately for each (Topic, sender) and rewrite only that sender's context with one cheap-model call per nonempty processed revision. Work SHALL start after 30 seconds of quiet or at the five-minute debounce ceiling. A sender with no live Personal Source Entries on that Topic SHALL clear only their context without a model call.
+The system SHALL coalesce changes separately for each (Topic, sender) and rewrite only that sender's context with one call to the verified private context writer per nonempty processed revision. Work SHALL start after 30 seconds of quiet or at the five-minute debounce ceiling. A sender with no live Personal Source Entries on that Topic SHALL clear only their context without a model call.
 
 #### Scenario: Several entries arrive together
 - **WHEN** ten entries arrive within one quiet window
@@ -29,6 +29,11 @@ The system SHALL coalesce changes separately for each (Topic, sender) and rewrit
 #### Scenario: Every entry is removed
 - **WHEN** the live set becomes empty
 - **THEN** context is cleared and no model call is made
+
+#### Scenario: A new writer processes two senders
+
+- **WHEN** two senders on one Topic each have a nonempty revision
+- **THEN** each call sees only that sender's authorized context and preserves the same access checks, private handling, spend attribution and bounded output
 
 ### Requirement: Context size does not grow with Personal sources history
 

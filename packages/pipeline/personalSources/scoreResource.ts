@@ -1,14 +1,14 @@
 // each sender's scoring call writes a page-only explanation and their private annotation
 import type { PersonalSourcesReviewContext } from "@carlnotes/db/personalSourcesContext"
-import { premiumModelCost } from "@carlnotes/models/budget"
 import { runModelCall } from "@carlnotes/models/modelCallRetry"
-import { LOW_REASONING_PROVIDER_OPTIONS, SCORE_OUTPUT_TOKENS, scoreModel } from "@carlnotes/models/models"
+import { LOW_REASONING_PROVIDER_OPTIONS, SCORE_OUTPUT_TOKENS } from "@carlnotes/models/models"
 import { PRIVATE_MODEL_OPTIONS } from "@carlnotes/models/privateModelOptions"
 import { loadCurrentDayContext } from "@carlnotes/models/prompts/currentDayContext"
 import { type BuiltPrompt, fetchPromptTemplate } from "@carlnotes/models/prompts/fetch"
 import { toTopicMemoryPromptTemplate } from "@carlnotes/models/prompts/topicMemoryBackground"
 import { toUntrustedPromptText, writePrompt } from "@carlnotes/models/prompts/write"
 import { type Budget, charge, chargeScoringFailure } from "@carlnotes/models/scanBudget"
+import { writingCost, writingModel } from "@carlnotes/models/writingModels"
 import { generateText, Output } from "ai"
 import { z } from "zod"
 import { assertPersonalSourcesReviewCurrent, PersonalSourcesReviewError } from "./reviewContext"
@@ -63,14 +63,16 @@ export async function scorePersonalSourceResource(
 			runAttempt: async () => {
 				await assertPersonalSourcesReviewCurrent([personalSource])
 				return generateText({
-					model: scoreModel(options.litellmApiKey),
+					model: writingModel("personalScore", options.litellmApiKey),
 					prompt: scorePrompt.prompt,
 					output: Output.object({ schema: personalScoreSchema }),
 					maxOutputTokens: SCORE_OUTPUT_TOKENS,
 					maxRetries: 0,
 					providerOptions: LOW_REASONING_PROVIDER_OPTIONS,
 					...PRIVATE_MODEL_OPTIONS,
-				}).catch((error: unknown) => chargeScoringFailure(options.budget, "scoringPremium", error))
+				}).catch((error: unknown) =>
+					chargeScoringFailure(options.budget, "scoringPremium", error, (usage) => writingCost("personalScore", usage)),
+				)
 			},
 			waitDeadlineAt: options.budget.modelCallWaitDeadlineAt,
 			label: "scoringPremium",
@@ -78,7 +80,7 @@ export async function scorePersonalSourceResource(
 		})
 
 		// account for paid output before reading a structured result that may be missing
-		charge(options.budget, "scoringPremium", premiumModelCost(generated.usage))
+		charge(options.budget, "scoringPremium", writingCost("personalScore", generated.usage))
 		if (generated.finishReason === "length") {
 			throw new PersonalSourcesReviewError("model_output_truncated")
 		}

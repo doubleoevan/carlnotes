@@ -1,26 +1,26 @@
 {
 	"name": "search-queries",
-	"passedRunCount": 14,
+	"passedRunCount": 15,
 	"runCount": 15,
-	"ranOn": "2026-12-30",
-	"commit": "6b5de9bc",
+	"ranOn": "2026-12-31",
+	"commit": "7aa8bcbb",
 	"hasUncommittedChanges": true,
-	"writerFingerprint": "130e7e8d997f3bcc6b7c60105da88ac3041f26b2a937feeaec464698d0c9ee91",
-	"graderFingerprint": "dcbc40c4df9d832fdc3207fd837ac14a872cac04151831d47403270d0c0abe99",
-	"suiteFingerprint": "0620dfaf8af58b57f2ab68e87278e985845a1bac3f41186b98e6fe59d83ba1f6",
-	"costDollars": 0.087362,
+	"writerFingerprint": "b25ca3ff61ce17a2ddc6f4681e0cc0c6fd367b5c411cab6d099e0ad04668c058",
+	"graderFingerprint": "ce656c3b2a6406fbfc08e5e7588c73c9c6122e7cceaed565db0f5392ac8ca1c3",
+	"suiteFingerprint": "9e1715a713f409220f09015d00978757678ec5f17d5b6e246ce1e4aa027c60fe",
+	"costDollars": 0.081489,
 	"heldDollars": 0,
 	"refused": false,
 	"models": {
 		"cheap-model": "fireworks_ai/accounts/fireworks/models/minimax-m3",
-		"chat-model": "fireworks_ai/accounts/fireworks/models/kimi-k3"
+		"eval-kimi-k3": "fireworks_ai/accounts/fireworks/models/kimi-k3"
 	},
-	"ledgerDollars": 173.321965,
+	"ledgerDollars": 322.227446,
 	"complete": true,
 	"errorCount": 0,
 	"repeatCount": 3,
 	"original": {
-		"passed": 14,
+		"passed": 15,
 		"total": 15
 	},
 	"added": {
@@ -30,5 +30,5 @@
 	"writerModelIds": [
 		"cheap-model"
 	],
-	"graderModelId": "chat-model"
+	"graderModelId": "eval-kimi-k3"
 }

@@ -176,41 +176,55 @@ test("keep a migration answer about the original implementation on the ordinary 
 	expect(topicMemories.usage.topicMemorySearchCount).toBe(0)
 })
 
-test("check an unsupported edit confirmation before delivering and saving a private Topic reply", async () => {
-	// grant the editor access to the same private Topic as the retrieval path
-	const editQuestion = "Switch my topic to daily."
-	spyOn(topicMemorySelection, "loadTopicMemorySelection").mockResolvedValue({ topicMemoryRows: [], isPartial: false })
-	spyOn(topicMemorySelection, "canReadTopicMemories").mockResolvedValue(true)
-	const topicMemories = await loadChatTopicMemories({ ...topicAccess, question: editQuestion, questionVector: null })
-	if (!topicMemories) {
-		throw Error("No Topic access")
-	}
-	spyOn(chatRetrieval, "retrieveChatContext").mockResolvedValue(toTestChatContext({ topicMemories }))
+const editPreviewCall = {
+	type: "tool-call",
+	toolCallId: "preview",
+	toolName: "proposeTopicEdit",
+	input: "{}",
+}
 
-	// split the false confirmation across two deltas in the metered writer
-	const editModel = toStepsModel([
-		[...toTextStreamParts("1", ["I changed the ", "schedule and saved it."]), toFinishStreamPart("stop")],
-	])
-	spyOn(aiModels, "chatModel").mockImplementation(() => editModel)
-	const editReply = await streamChatReply({
-		...topicAccess,
-		question: editQuestion,
-		history: [],
-		isTopicOwner: true,
-		shouldReadTopicMemories: true,
-		proposeTopicEditTool: tool({ inputSchema: z.object({}), execute: async () => "Preview" }),
-	})
-	if (!editReply) {
-		throw Error("No edit reply")
-	}
-	// keep the same correction in the transcript and the user’s answer
-	const editReplyParts = await Array.fromAsync(editReply.replyParts)
-	const editReplyText = editReplyParts
-		.map((editReplyPart) => (editReplyPart.type === "text" ? editReplyPart.text : ""))
-		.join("")
-	expect(editReplyText).toBe("I didn’t save any changes to this topic.")
-	expect((await editReply.completion).text).toBe(editReplyText)
-})
+test.each([
+	["Switch my topic to daily.", true],
+	["Should I switch the schedule?", false],
+] as const)(
+	"check an unsupported edit confirmation before delivering and saving a private Topic reply • %s",
+	async (editQuestion, requiresPreview) => {
+		// grant the editor access to the same private Topic as the retrieval path
+		spyOn(topicMemorySelection, "loadTopicMemorySelection").mockResolvedValue({ topicMemoryRows: [], isPartial: false })
+		spyOn(topicMemorySelection, "canReadTopicMemories").mockResolvedValue(true)
+		const topicMemories = await loadChatTopicMemories({ ...topicAccess, question: editQuestion, questionVector: null })
+		if (!topicMemories) {
+			throw Error("No Topic access")
+		}
+		spyOn(chatRetrieval, "retrieveChatContext").mockResolvedValue(toTestChatContext({ topicMemories }))
+
+		// split the false confirmation across two deltas in the metered writer
+		const editModel = toStepsModel([
+			...(requiresPreview ? [[editPreviewCall, toFinishStreamPart("tool-calls")]] : []),
+			[...toTextStreamParts("1", ["I changed the ", "schedule and saved it."]), toFinishStreamPart("stop")],
+		])
+		spyOn(aiModels, "chatModel").mockImplementation(() => editModel)
+		const editReply = await streamChatReply({
+			...topicAccess,
+			question: editQuestion,
+			history: [],
+			isTopicOwner: true,
+			shouldReadTopicMemories: true,
+			proposeTopicEditTool: tool({ inputSchema: z.object({}), execute: async () => "Preview" }),
+		})
+		if (!editReply) {
+			throw Error("No edit reply")
+		}
+		// keep the same correction in the transcript and the user’s answer
+		const editReplyParts = await Array.fromAsync(editReply.replyParts)
+		const editReplyText = editReplyParts
+			.map((editReplyPart) => (editReplyPart.type === "text" ? editReplyPart.text : ""))
+			.join("")
+		expect(editModel.doStreamCalls).toHaveLength(requiresPreview ? 2 : 1)
+		expect(editReplyText).toBe("I didn’t save any changes to this topic.")
+		expect((await editReply.completion).text).toBe(editReplyText)
+	},
+)
 
 test.each([
 	["Rewrite the prompt so it covers regional trains.", true, true],
@@ -234,14 +248,8 @@ test.each([
 		}
 		// Observe the first tool choice sent to the model without performing a save.
 		spyOn(chatRetrieval, "retrieveChatContext").mockResolvedValue(toTestChatContext({ topicMemories }))
-		const previewCall = {
-			type: "tool-call",
-			toolCallId: "preview",
-			toolName: "proposeTopicEdit",
-			input: "{}",
-		}
 		const previewModel = toStepsModel([
-			...(expectsPreview ? [[previewCall, toFinishStreamPart("tool-calls")]] : []),
+			...(expectsPreview ? [[editPreviewCall, toFinishStreamPart("tool-calls")]] : []),
 			[...toTextStreamParts("1", ["Here’s a draft."]), toFinishStreamPart("stop")],
 		])
 		spyOn(aiModels, "chatModel").mockImplementation(() => previewModel)

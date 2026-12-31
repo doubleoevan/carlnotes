@@ -12,6 +12,7 @@ import { readSecurityChatPrices } from "@carlnotes/models/models"
 import { reserveUserSpend, toReleaseOnFailure } from "@carlnotes/models/spendReservations"
 import type { ChatTurnInput } from "@carlnotes/pipeline/chat/chatMessages"
 import { maxChatTurnDollars, toChatTurnMessageChars } from "@carlnotes/pipeline/chat/chatTurnCost"
+import { chatWritingTask } from "@carlnotes/pipeline/chat/chatWritingTask"
 import { streamChatReply } from "@carlnotes/pipeline/chat/index"
 import {
 	loadPodcastEpisodeChapterContext,
@@ -133,6 +134,7 @@ export async function answerChatTurn(
 		history: chatHistory,
 	})
 	const chatTurnHoldDollars = maxChatTurnDollars({
+		writer: chatWritingTask({ ...chatPage, topicPost, podcastEpisodeChapter }, chatAuthorization.inspectionKind),
 		canCheckAgreement,
 		shouldReadTopicMemories,
 		messageChars: chatMessageChars,

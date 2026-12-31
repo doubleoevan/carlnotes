@@ -1,4 +1,4 @@
-import { CHEAP_COST_PER_MILLION_TOKENS, tokenCost } from "@carlnotes/models/budget"
+import { cheapModelCost } from "@carlnotes/models/budget"
 import { cheapModel } from "@carlnotes/models/models"
 import { PRIVATE_MODEL_OPTIONS } from "@carlnotes/models/privateModelOptions"
 import { type BuiltPrompt, fetchPromptTemplate } from "@carlnotes/models/prompts/fetch"
@@ -80,8 +80,8 @@ export async function selectTopicMemorySearchQuery({
 	} catch (selectionError) {
 		// record only the Scan identifiers because a provider error may contain the prompt
 		reportError(new Error("Could not select a topic memory search query"), "ingest", { topicId, scanId })
-		const billedTokens = NoObjectGeneratedError.isInstance(selectionError) ? selectionError.usage?.totalTokens : 0
-		return { costDollars: tokenCost(billedTokens ?? 0, CHEAP_COST_PER_MILLION_TOKENS) }
+		const usage = NoObjectGeneratedError.isInstance(selectionError) ? selectionError.usage : undefined
+		return { costDollars: cheapModelCost(usage ?? {}) }
 	}
 }
 
@@ -112,7 +112,7 @@ export async function chooseTopicMemorySearchQuery(
 		...PRIVATE_MODEL_OPTIONS,
 	})
 	// count the selection cost even when the model vetoes every choice
-	const costDollars = tokenCost(publicQuerySelection.usage.totalTokens ?? 0, CHEAP_COST_PER_MILLION_TOKENS)
+	const costDollars = cheapModelCost(publicQuerySelection.usage)
 	const { support: publicQuerySupport, number: publicQueryNumber } = publicQuerySelection.output
 	const hasPublicQuerySupport =
 		publicQuerySupport === "request" ||

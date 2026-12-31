@@ -1,188 +1,13 @@
 import { existsSync, readFileSync } from "node:fs"
+import { writerInputsBySuite } from "./evalWriterInputs"
 import { calibration, manualSuites, promptCoverage, promptfooSuites } from "./promptCoverage"
 
 const pipeline = "packages/pipeline/"
-const chatInputs = [
-	"chat/chatPrompts.ts",
-	"chat/chatMessages.ts",
-	"chat/index.ts",
-	"chat/chatReplyParts.ts",
-	"chat/search.ts",
-]
-const topicMemoryInputs = [
-	"selectTopicMemories.ts",
-	"topicMemoryEvidence.ts",
-	"packages/db/topicMemorySelection.ts",
-	"packages/db/topicMemories.ts",
-	"packages/db/topicMemoryGroups.ts",
-	"packages/db/contentFilters.ts",
-	"packages/db/topicPermissions.ts",
-	"packages/db/personalSourcesAuthority.ts",
-	"packages/contracts/topicMemoryWork.ts",
-]
-const topicMemoryChatInputs = [
-	...topicMemoryInputs,
-	"chat/retrieve.ts",
-	"chat/retrieveFindings.ts",
-	"chat/retrieveDocs.ts",
-	"chat/topicMemoryContext.ts",
-	"chat/topicMemoryAccess.ts",
-	"chat/topicMemoryHistory.ts",
-	"chat/topicMemoryDates.ts",
-	"chat/topicMemoryAnswers.ts",
-	"chat/searchTopicMemories.ts",
-	"chat/chatTurnCost.ts",
-	"chat/chatRetrievalLimits.ts",
-	"apps/api/chat/chatTurnAnswer.ts",
-	"apps/api/chat/chatTurnStream.ts",
-	"apps/api/chat/chatTurnSave.ts",
-	"apps/api/chat/chatSpendRows.ts",
-	"apps/api/chat/privateChat.ts",
-	"apps/api/chat/chatTurns.ts",
-]
-const scanReviewTopicMemoryInputs = [
-	...topicMemoryInputs,
-	"topicMemoryPrompt.ts",
-	"review/resourceTopicMemories.ts",
-	"review/topicContext.ts",
-	"review/maxTopicFindings.ts",
-	"review/scorePolicy.ts",
-	"packages/models/scanBudget.ts",
-	"review/index.ts",
-	"review/score.ts",
-	"review/resourceScoring.ts",
-]
-const chatActionInputs = [
-	...chatInputs,
-	"chat/agreement.ts",
-	"apps/api/tool/chatTools.ts",
-	"apps/api/chat/chatProposals.ts",
-]
-const writerInputsBySuite: Record<string, string[]> = {
-	"inspection-findings": [
-		"inspections/inspectionSkillInputs.ts",
-		"inspections/inspectionSkillPlan.ts",
-		"inspections/inspectionSkillPrompts.ts",
-		"inspections/inspectionSkillAnswers.ts",
-		"inspections/reviewInspectionSkills.ts",
-		"inspections/inspectionSkillTurn.ts",
-		"inspections/inspectionSkillMetadata.ts",
-		"inspections/inspectionSkillHistory.ts",
-		"packages/db/packageSkills.ts",
-		"packages/contracts/inspectionSkills.ts",
-	],
-	"package-skills": [
-		"packages/contracts/packageSkills.ts",
-		"packages/models/skillEntryWriter.ts",
-		"packageSkills/proposeSkillEntries.ts",
-		"packageSkills/skillMigrationAdvice.ts",
-		"packageSkills/skillGuideSources.ts",
-		"packageSkills/skillGuideReads.ts",
-		"packageSkills/skillGuideSections.ts",
-		"packageSkills/skillWriterResponse.ts",
-		"packageSkills/renderSkillFiles.ts",
-		"packageSkills/skillAdviceChecks.ts",
-		"packageSkills/skillPackageReleases.ts",
-		"packageSkills/languageSkillChecks.ts",
-		"packageSkills/skillEvidenceRules.ts",
-		"inspections/packageVersions.ts",
-		"crates/source-reader/src/main.rs",
-	],
-	"suggested-replies": [
-		"chat/chatPrompts.ts",
-		"packages/contracts/topicPayloads.ts",
-		"chat/suggestedReply.ts",
-		"packages/contracts/suggestedReplies.ts",
-	],
-	"new-topic-chat": [
-		"chat/topicEditReply.ts",
-		"chat/draftEditReply.ts",
-		"packages/contracts/chatMentions.ts",
-		"packages/contracts/chatTurns.ts",
-		"packages/contracts/scheduleLabels.ts",
-		"packages/contracts/topics.ts",
-		"apps/api/team/defaultTeam.ts",
-		"apps/api/tool/topicTools.ts",
-		"apps/api/tool/topicDraftTools.ts",
-		...chatActionInputs,
-		"apps/api/tool/newTopicChatTools.ts",
-		"packages/contracts/topicPayloads.ts",
-		"packages/server/podcastEpisodeSettings.ts",
-	],
-	"topic-chat-tools": [
-		"chat/topicEditReply.ts",
-		"packages/contracts/chatTurns.ts",
-		...topicMemoryChatInputs,
-		"apps/api/chat/roomQuestion.ts",
-		"apps/api/tool/topicEditSaves.ts",
-		"apps/api/tool/topicTools.ts",
-		"packages/contracts/chatMentions.ts",
-		"packages/contracts/topicPayloads.ts",
-		...chatActionInputs,
-		"apps/api/chat/roomTurns.ts",
-	],
-	"team-chat": ["apps/api/tool/chatTools.ts", ...chatInputs, "chat/retrieveTeam.ts"],
-	"topic-chat": [...chatInputs, ...topicMemoryChatInputs],
-	"review-pipeline": scanReviewTopicMemoryInputs,
-	"podcast-chat": [
-		"chat/podcastReply.ts",
-		...chatInputs,
-		"chat/podcastEpisodeQuestionPrompt.ts",
-		"podcast/podcastEpisodeHosts.ts",
-	],
-	"topic-post-chat": [...chatInputs, "chat/topicPostQuestionPrompt.ts"],
-	"personal-sources-scoring": [
-		...scanReviewTopicMemoryInputs,
-		"personalSources/scoreResource.ts",
-		"packages/db/personalSourcesContext.ts",
-	],
-	"personal-sources-context": ["personalSources/contextWriter.ts"],
-	"text-moderation": ["packages/models/moderation.ts", "packages/contracts/moderation.ts"],
-	"topic-memory-search": [
-		"packages/contracts/topicMemories.ts",
-		"topicMemoryEvidence.ts",
-		"topicMemorySubjects.ts",
-		"ingest/selectTopicMemorySearchQuery.ts",
-		"topicMemorySearch.ts",
-	],
-	"search-queries": ["ingest/search.ts"],
-	"source-suggestions": ["suggest.ts", "suggestedSourceChecks.ts", "packages/contracts/sources.ts"],
-	"updates-recap": ["updatesRecap.ts"],
-	"scan-report": ["review/summarize.ts", "review/track.ts"],
-	"topic-post-summary": [
-		"topicPosts/summarizeTopicPost.ts",
-		"topicPosts/topicPostSummaries.ts",
-		"topicPosts/pageTextRuns.ts",
-		"packages/contracts/topicPosts.ts",
-	],
-	"topic-post-discussion": ["topicPosts/topicPostDiscussionScript.ts", "packages/contracts/topicPosts.ts"],
-	"podcast-episode-script": ["podcast/*Script*.ts", "podcast/podcastEpisode*.ts", "packages/contracts/podcast*.ts"],
-	"dashboard-ai-summary": [
-		"*ashboard*Summary*.ts",
-		"packages/models/inspectionModelAliases.ts",
-		"packages/contracts/*ashboard*.ts",
-		"packages/models/modelCallRetry.ts",
-	],
-	"attachment-summaries": [
-		"attach*.ts",
-		"chunk.ts",
-		"packages/contracts/topics.ts",
-		"apps/worker/workflows/processAttachmentActivities.ts",
-		"packages/contracts/attachment*.ts",
-		"assets/fonts/Karla-*.ttf",
-	],
-	"inspection-field-notes": [
-		"packages/contracts/inspectionProviders.ts",
-		"packages/models/inspectionModelCalls.ts",
-		"inspections/updateInspectionFieldNotes.ts",
-		"packages/models/inspectionModelAliases.ts",
-		"packages/models/inspectionModelRouting.ts",
-	],
-	"topic-matching": ["personalSources/topicRelevance.ts"],
-}
 const shared = [
 	"evals/evalHarness.ts",
+	"evals/writerComparison.ts",
 	"evals/evalSpend.ts",
+	"evals/evalReceipts.ts",
 	"evals/evalMeter.ts",
 	"evals/evalPrivate.ts",
 	"evals/evalLabels.ts",
@@ -190,6 +15,7 @@ const shared = [
 ]
 const modelFiles = [
 	"packages/models/models.ts",
+	"packages/models/writingModels.ts",
 	"packages/models/privateModelOptions.ts",
 	"packages/models/prompts/write.ts",
 	"packages/models/prompts/fragment.ts",
@@ -233,6 +59,22 @@ export function suiteInputs(suiteName: string): { writer: string[]; checks: stri
 	const writerInputPaths = declaredWriterFiles(suiteName)
 	const providerPaths = suiteFilePaths.filter((suiteFilePath) => suiteFilePath.endsWith("Providers.ts"))
 	const suiteCheckPaths = suiteFilePaths.filter((suiteFilePath) => !providerPaths.includes(suiteFilePath))
+	// Treat the independent review judge as grading evidence.
+	if (suiteName === "review-pipeline") {
+		const index = promptTemplatePaths.indexOf("packages/models/prompts/grade-review-evidence.md")
+		if (index >= 0) {
+			suiteCheckPaths.push(...promptTemplatePaths.splice(index, 1))
+		}
+	}
+	// Invalidate the appropriate suite when a grader binding changes.
+	if (
+		suiteName === "topic-memories" ||
+		suiteName === calibration ||
+		suiteCheckPaths.some((path) => path.endsWith("Rubrics.ts"))
+	) {
+		suiteCheckPaths.push("evals/evalGraders.ts")
+	}
+	// Include registry examples read at test time.
 	if (suiteName === "package-skills") {
 		suiteCheckPaths.push(...expand(["evals/package-skills/fixtures/*.txt"]))
 	}
@@ -306,8 +148,11 @@ export function modelRoutes(): Map<string, ModelRoute> {
 	}
 	return new Map(
 		config.model_list.map((row) => {
-			const { model, reasoning_effort, max_tokens, temperature, top_p, extra_body } = row.litellm_params
-			return [row.model_name, { model, reasoning_effort, max_tokens, temperature, top_p, extra_body }] as const
+			const { model, reasoning_effort, max_tokens, temperature, top_p, service_tier, extra_body } = row.litellm_params
+			return [
+				row.model_name,
+				{ model, reasoning_effort, max_tokens, temperature, top_p, service_tier, extra_body },
+			] as const
 		}),
 	)
 }
@@ -361,6 +206,7 @@ function measurementPaths(path: string): boolean {
 	if (
 		[
 			"evals/evalFingerprint.ts",
+			"evals/evalWriterInputs.ts",
 			"evals/promptCoverage.ts",
 			"packages/models/prompts/fetch.ts",
 			"packages/models/AGENTS.md",

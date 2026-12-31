@@ -1,7 +1,7 @@
 import { PERSONAL_SOURCES_CONTEXT_OUTPUT_CHARS } from "@carlnotes/contracts/personalSources"
-import { cheapModel } from "@carlnotes/models/models"
 import { PRIVATE_MODEL_OPTIONS } from "@carlnotes/models/privateModelOptions"
-import { generateText } from "ai"
+import { writingModel } from "@carlnotes/models/writingModels"
+import { generateText, type LanguageModelUsage } from "ai"
 import { buildPersonalSourcesContextPrompt } from "./contextPrompt"
 
 type WritePersonalSourcesContextOptions = Parameters<typeof buildPersonalSourcesContextPrompt>[0] & {
@@ -16,11 +16,11 @@ export async function writePersonalSourcesContext({
 	litellmApiKey,
 	signal,
 	...input
-}: WritePersonalSourcesContextOptions): Promise<{ text: string; totalTokens: number | undefined }> {
+}: WritePersonalSourcesContextOptions): Promise<{ text: string; usage: LanguageModelUsage }> {
 	// the same fenced prompt and private provider settings serve production and synthetic evaluations
 	const prompt = await buildPersonalSourcesContextPrompt(input)
 	const generated = await generateText({
-		model: cheapModel(litellmApiKey),
+		model: writingModel("personalContext", litellmApiKey),
 		prompt: prompt.prompt,
 		maxOutputTokens: 4096,
 		maxRetries: 0,
@@ -32,5 +32,5 @@ export async function writePersonalSourcesContext({
 		throw new Error("Empty Personal sources context")
 	}
 	signal?.throwIfAborted()
-	return { text, totalTokens: generated.usage.totalTokens }
+	return { text, usage: generated.usage }
 }

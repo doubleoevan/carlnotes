@@ -2,22 +2,22 @@
 	"name": "inspection-field-notes",
 	"passedRunCount": 18,
 	"runCount": 18,
-	"ranOn": "2026-12-30",
-	"commit": "6b5de9bc",
+	"ranOn": "2026-12-31",
+	"commit": "7aa8bcbb",
 	"hasUncommittedChanges": true,
-	"writerFingerprint": "76079a22ca0711b713aae424ec6518dcee95211b5f58f49b39da2bb50001c33e",
-	"graderFingerprint": "13d461bf401180dbe5fc830852e207f686492b7d56dade2d40ad673852570d37",
-	"suiteFingerprint": "23136169c83e263977666297a6849aa38b45e97f3737b1b206781f6d2b63a21d",
-	"costDollars": 1.437479,
+	"writerFingerprint": "fd6bc95619ecf5a01ea4ed7235570a0ce996e6d4c39f56af97c94ea7c5f763e4",
+	"graderFingerprint": "91601186f4a28015b0cc2fa370f89cc1d3e100767b78ddb160bcfffedfdfb7eb",
+	"suiteFingerprint": "26fb106aa05c515caa089c7f768f51a2a16015369187a1a7c11ff53b698f5a1a",
+	"costDollars": 1.446351,
 	"heldDollars": 0,
 	"refused": false,
 	"models": {
 		"health-inspection-performance": "anthropic/claude-fable-5-2",
-		"chat-model": "fireworks_ai/accounts/fireworks/models/kimi-k3",
+		"eval-kimi-k3": "fireworks_ai/accounts/fireworks/models/kimi-k3",
 		"health-inspection-quality": "anthropic/claude-fable-5-2",
 		"health-inspection-security": "anthropic/claude-opus-5-6"
 	},
-	"ledgerDollars": 168.520705,
+	"ledgerDollars": 317.007849,
 	"complete": true,
 	"errorCount": 0,
 	"repeatCount": 3,
@@ -34,5 +34,5 @@
 		"health-inspection-quality",
 		"health-inspection-security"
 	],
-	"graderModelId": "chat-model"
+	"graderModelId": "eval-kimi-k3"
 }

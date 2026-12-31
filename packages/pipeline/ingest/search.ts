@@ -1,5 +1,6 @@
 // the search ingester
 
+import { cheapModelCost } from "@carlnotes/models/budget"
 import { cheapModel } from "@carlnotes/models/models"
 import { throwPrivateModelError } from "@carlnotes/models/privateModelErrors"
 import { PRIVATE_MODEL_OPTIONS } from "@carlnotes/models/privateModelOptions"
@@ -33,7 +34,11 @@ export const searchIngester: SourceIngester = async (source: Source, ingestConte
 
 	// generate search queries from the context on the Scan owner's key, then run them and keep whichever succeeds
 	const litellmApiKey = ingestContext?.litellmApiKey
-	const searchQueries = await generateSearchQueries({ topicContext, topicName, litellmApiKey })
+	const { queries: searchQueries, costDollars: queryCost } = await generateSearchQueries({
+		topicContext,
+		topicName,
+		litellmApiKey,
+	})
 	const defaultSearches = Promise.allSettled(searchQueries.map(runSearch))
 
 	// The default requests run while Carl selects the optional sixth query.
@@ -51,11 +56,12 @@ export const searchIngester: SourceIngester = async (source: Source, ingestConte
 		defaultSearches,
 		Promise.allSettled(followUp.query ? [runSearch(followUp.query)] : []),
 	])
-	const searchResponses = toSearchResponses([...defaultResults, ...followUpResults], followUp.costDollars)
+	const modelCost = queryCost + followUp.costDollars
+	const searchResponses = toSearchResponses([...defaultResults, ...followUpResults], modelCost)
 
 	// merge search query results. sum the per-search cost and collect the Resources
 	const resourceByUrl = new Map<string, NewResource>()
-	let costDollars = followUp.costDollars
+	let costDollars = modelCost
 	for (const response of searchResponses) {
 		const searchResults = parseResults(response)
 		costDollars += searchResults.costDollars
@@ -98,12 +104,12 @@ export async function generateSearchQueries({
 	topicContext,
 	topicName,
 	litellmApiKey,
-}: GenerateSearchQueriesOptions): Promise<string[]> {
+}: GenerateSearchQueriesOptions): Promise<{ queries: string[]; costDollars: number }> {
 	// fetch and write the prompt
 	const searchPrompt = await buildSearchPrompt(topicContext, topicName)
 
 	// the search context can include the owner’s extracted attachment text
-	const { output } = await generateText({
+	const { output, usage } = await generateText({
 		model: cheapModel(litellmApiKey),
 		output: Output.object({ schema: z.object({ queries: z.array(z.string()) }) }),
 		prompt: searchPrompt.prompt,
@@ -111,7 +117,10 @@ export async function generateSearchQueries({
 	}).catch(throwPrivateModelError)
 
 	// trim, drop blanks, and dedupe the model output, then limit it so a chatty model doesn't inflate the search call count
-	return toSearchQueries(output.queries, `${topicName} ${topicContext.slice(0, MAX_CONTEXT_CHARS)}`)
+	return {
+		queries: toSearchQueries(output.queries, `${topicName} ${topicContext.slice(0, MAX_CONTEXT_CHARS)}`),
+		costDollars: cheapModelCost(usage),
+	}
 }
 
 /**

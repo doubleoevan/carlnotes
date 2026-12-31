@@ -1,9 +1,9 @@
 ---
 title: Summarize private Topic Personal sources context
-version: 2
-model tier: cheap
+version: 3
+model tier: GLM 5.3 Flash
 description: Summarizes deliberately saved Personal sources text into bounded private Topic context.
-updated: 2026-11-02
+updated: 2026-12-30
 ---
 
 Summarize the supplied Personal sources excerpts into useful context for reviewing public resources for this reader's Topic.

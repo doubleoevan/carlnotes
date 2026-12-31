@@ -153,17 +153,12 @@ export async function buildScanComparison({
 			resources: resourceBatch,
 			relevantResources: [],
 		})
-		// compare each full scoring prompt with the expected exact claim set
+		// compare each scoring prompt with the expected exact claim set
 		for (const scanResource of resourceOrder) {
 			const topicMemoryPrompt = resourceTopicMemories.topicMemoryPromptsByResourceId.get(scanResource.id) ?? ""
 			checkTopicMemoryCase(!forbiddenTopicMemoryPattern.test(topicMemoryPrompt), "Forbidden evidence in Scan")
-			for (const isPremiumScore of [false, true]) {
-				const scoringPrompt = await buildScorePrompt(
-					scanResource.title,
-					reviewContext,
-					isPremiumScore,
-					topicMemoryPrompt,
-				)
+			{
+				const scoringPrompt = await buildScorePrompt(scanResource.title, reviewContext, topicMemoryPrompt)
 				// check the visible assertion set after interpolation
 				const suppliedClaimKeys = seededTopicMemories
 					.filter(

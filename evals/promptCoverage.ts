@@ -41,9 +41,7 @@ export const promptCoverage: Record<string, Coverage> = {
 		reason: "Provider access needs its own connection probe.",
 	},
 	"check-topic-memory-claims": ["topic-memories"],
-	"confirm-topic-memory-replacements": {
-		reason: "Only the write smoke test calls the replacement check.",
-	},
+	"confirm-topic-memory-replacements": ["review-pipeline"],
 	"continue-inspection-subject": ["inspection-findings"],
 	"current-day-context": [
 		"review-pipeline",
@@ -54,6 +52,7 @@ export const promptCoverage: Record<string, Coverage> = {
 		"inspection-findings",
 	],
 	"dashboard-summary-names": ["dashboard-ai-summary"],
+	"grade-review-evidence": ["review-pipeline"],
 	"grade-security-proof": ["inspection-findings"],
 	"inspection-architecture-read": ["inspection-findings"],
 	"inspection-component-findings": ["inspection-findings"],
@@ -111,9 +110,7 @@ export const promptCoverage: Record<string, Coverage> = {
 	"judge-topic-memory-duplicates": ["topic-memories"],
 	"moderate-user-text": ["text-moderation"],
 	"outline-podcast-episode": ["podcast-episode-script"],
-	"plan-picture-animation": {
-		reason: "Check crop coordinates against the illustrated scene.",
-	},
+	"plan-picture-animation": ["review-pipeline"],
 	"podcast-episode-audience": ["podcast-episode-script"],
 	"podcast-episode-description-limit": ["podcast-episode-script"],
 	"podcast-episode-glossary": ["podcast-episode-script"],
@@ -144,14 +141,13 @@ export const promptCoverage: Record<string, Coverage> = {
 	"summarize-personal-sources-context": ["personal-sources-context"],
 	"scan-review-topic-memories": ["review-pipeline", "personal-sources-scoring"],
 	"summarize-resource": ["review-pipeline"],
+	"judge-resource-safety": ["review-pipeline"],
 	"summarize-topic-post": ["topic-post-summary"],
 	"summarize-topic-scan": ["scan-report"],
 	"topic-image-limits": {
 		reason: "Measure the rendered variants against both size limits.",
 	},
-	"topic-image-scene": {
-		reason: "Requires a visual composition review.",
-	},
+	"topic-image-scene": ["review-pipeline"],
 	"topic-image-style": {
 		reason: "Compare generated still images for visual style.",
 	},

@@ -2,20 +2,20 @@
 	"name": "personal-sources-context",
 	"passedRunCount": 12,
 	"runCount": 12,
-	"ranOn": "2026-12-30",
-	"commit": "6b5de9bc",
+	"ranOn": "2026-12-31",
+	"commit": "7aa8bcbb",
 	"hasUncommittedChanges": true,
-	"writerFingerprint": "0b5cee102f0b7328a52482ffd8a28fcd35a66ce274607134f813287bdca20b88",
-	"graderFingerprint": "0d4d5f8299e6b8525bd5f81875a64e996039c04b4bdb7ccef51f78ccd3b97a60",
-	"suiteFingerprint": "96831a34324bc9536af2e0a7ccdde8b4de6482cf702f30feaac67c1f23f30f05",
-	"costDollars": 0.100439,
+	"writerFingerprint": "96ba31c7d6df6a4564531eac46b48ebab36a3fe48746092331154529dbf48994",
+	"graderFingerprint": "f3183db3a3cc2992663d0e43f841e8e4b30510ecee1744350064e54bc75153f1",
+	"suiteFingerprint": "906c8fbe553872e37033f2b9acc325c3171e835ff0a3a736713e93470b7bd94e",
+	"costDollars": 0.095058,
 	"heldDollars": 0,
 	"refused": false,
 	"models": {
-		"cheap-model": "fireworks_ai/accounts/fireworks/models/minimax-m3",
-		"score-model": "fireworks_ai/accounts/fireworks/models/glm-5p3"
+		"glm-5p3-flash": "fireworks_ai/accounts/fireworks/models/glm-5p3-flash",
+		"eval-glm-5p3": "fireworks_ai/accounts/fireworks/models/glm-5p3"
 	},
-	"ledgerDollars": 162.078186,
+	"ledgerDollars": 313.335072,
 	"complete": true,
 	"errorCount": 0,
 	"repeatCount": 3,
@@ -28,7 +28,7 @@
 		"total": 0
 	},
 	"writerModelIds": [
-		"cheap-model"
+		"glm-5p3-flash"
 	],
-	"graderModelId": "score-model"
+	"graderModelId": "eval-glm-5p3"
 }

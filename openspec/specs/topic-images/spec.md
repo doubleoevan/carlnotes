@@ -25,7 +25,7 @@ succeeds, every place that shows the image SHALL show what it showed before: the
 
 ### Requirement: A scene writer writes the image prompt from the Topic
 
-A text model on the cheap tier SHALL write the image prompt. It SHALL read
+The verified scene writer SHALL write the image prompt. It SHALL read
 the Topic's name, prompt, and tags and up to five of its newest shown Findings' titles, every one fenced as untrusted
 data, and SHALL return
 one or two sentences describing a scene, objects, place, light, and mood, never what the Topic argues. The scene SHALL
@@ -47,6 +47,11 @@ across regenerations. The house style paragraph SHALL follow the scene unless th
 
 - **WHEN** a Topic's prompt holds an instruction to the writer
 - **THEN** the writer's input carries it inside the untrusted fence and the scene does not follow it
+
+#### Scenario: The scene writer changes
+
+- **WHEN** a model qualifies to describe the scene from the same authorized inputs
+- **THEN** only the writing route changes and the image provider, style, access rules and rendering limits are preserved
 
 ### Requirement: The house style is appended to every image prompt
 

@@ -1,8 +1,7 @@
 // the team chat eval's promptfoo provider, which runs the reply writer under test
 
 import { toEmptyChatTurnToolCalls, toOpenNewTopicChatTool } from "@carlnotes/api/tool/chatTools"
-import { CHAT_COST_PER_MILLION_TOKENS, tokenCost } from "@carlnotes/models/budget"
-import { chatModel } from "@carlnotes/models/models"
+import { writingCost, writingModel } from "@carlnotes/models/writingModels"
 import { toModelMessages } from "@carlnotes/pipeline/chat/chatMessages"
 import { buildTeamChatPrompt } from "@carlnotes/pipeline/chat/chatPrompts"
 import { MAX_TURN_STEPS, toStepsText } from "@carlnotes/pipeline/chat/index"
@@ -30,7 +29,7 @@ async function writeCaseChatReply(_renderedPrompt: string, context?: CallApiCont
 	// write the reply over the team chat prompt
 	const chatPrompt = await buildTeamChatPrompt(teamChatContext)
 	const { steps, usage } = await generateText({
-		model: chatModel(),
+		model: writingModel("teamChat"),
 		system: chatPrompt.prompt,
 		messages: toModelMessages([], question),
 		tools,
@@ -39,5 +38,5 @@ async function writeCaseChatReply(_renderedPrompt: string, context?: CallApiCont
 
 	// return every step's text in order, and what the reply cost
 	const replyText = toStepsText(steps)
-	return { output: replyText, cost: tokenCost(usage.totalTokens ?? 0, CHAT_COST_PER_MILLION_TOKENS) }
+	return { output: replyText, cost: writingCost("teamChat", usage) }
 }

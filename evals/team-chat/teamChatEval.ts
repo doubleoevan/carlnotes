@@ -1,7 +1,7 @@
 // the promptfoo eval of the team chat reply, read across every topic a team holds, which makes real model calls.
 // run the eval with: bun run eval:team-chat
 
-import { chatModel } from "@carlnotes/models/models"
+import { writingModel } from "@carlnotes/models/writingModels"
 import type { TestCase } from "promptfoo"
 import { toChatReplyAssertions, toChatReplyCaseLine } from "../evalChecks"
 import { runEval, toRubricAssertions, toRubricGrader } from "../evalHarness"
@@ -24,7 +24,7 @@ await runEval({
 	name: "team-chat",
 	description: "team chat reply",
 	provider: teamChatReplyWriter,
-	writerModels: [chatModel()],
+	writerModels: [writingModel("teamChat")],
 	grader: toRubricGrader(GRADER_MODEL),
 	gatePassRate: 0.9,
 	defaultAssertions: toChatReplyAssertions((context) => (context.vars as TeamChatVariables).teamChatContext),

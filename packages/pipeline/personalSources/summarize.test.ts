@@ -75,7 +75,7 @@ test("a rewrite uses only the owner's key, records one attempt, and redacts prox
 	// verify the committed summary
 	expect(commits).toHaveBeenCalledTimes(1)
 	expect(commits.mock.calls[0]?.[0]).toMatchObject({ spendId: "spend", context: "Useful bounded private context" })
-	expect(commits.mock.calls[0]?.[0].cost).toBeCloseTo(0.0000252, 10)
+	expect(commits.mock.calls[0]?.[0].cost).toBeCloseTo(0.000021, 10)
 })
 
 test("settled and empty revisions need no model call", async () => {

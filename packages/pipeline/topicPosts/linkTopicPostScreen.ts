@@ -31,7 +31,7 @@ export type ScreenLinkTopicPostPageOptions = { userId: string; topicId: string; 
 
 /**
  * Screens a link Topic Post's page. A Resource already marked unsafe is unsafe with no fetch. Otherwise the stored text
- * that the judgment reads, or a fetch within 20 seconds on the author's budget, is judged by the cheap scoring call on
+ * that the judgment reads, or a fetch within 20 seconds on the author's budget, is judged by the link safety check on
  * the author's key.
  */
 export async function screenLinkTopicPostPage({

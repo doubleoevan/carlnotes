@@ -1,13 +1,7 @@
-// the paid stages: fetch each Resource, score it against the topic context with tiered models, and write its Finding
+// the paid stages: fetch each Resource, score it against the topic context, and write its Finding
 
 import type { scans } from "@carlnotes/db/schema/scans"
-import {
-	CHEAP_COST_PER_MILLION_TOKENS,
-	FIRECRAWL_COST_PER_FETCH,
-	premiumModelCost,
-	toEstimatedTokens,
-	tokenCost,
-} from "@carlnotes/models/budget"
+import { FIRECRAWL_COST_PER_FETCH, premiumModelCost, toEstimatedTokens } from "@carlnotes/models/budget"
 import { isBudgetRejection, SCORE_OUTPUT_TOKENS } from "@carlnotes/models/models"
 import {
 	type Budget,
@@ -16,6 +10,7 @@ import {
 	reserveScanSpend,
 	toFetchCountField,
 } from "@carlnotes/models/scanBudget"
+import { writingCost } from "@carlnotes/models/writingModels"
 import { runWithConcurrency } from "@carlnotes/server/concurrency"
 import { toPositiveInteger } from "@carlnotes/server/envSettings"
 import { reportError } from "@carlnotes/server/monitoring"
@@ -39,13 +34,13 @@ import { type ResourceOutcome, type ReviewOutcome, trackOutcomes } from "./track
 // how many resources the paid fetch-and-scoring section works concurrently
 export const REVIEW_CONCURRENCY = toPositiveInteger(Bun.env.REVIEW_CONCURRENCY, 4)
 
-// the largest cost of one Resource's paid section: a paid fetch, then a cheap and a premium score of the largest prompt
-const MAX_SCORE_TOKENS =
-	toEstimatedTokens(MAX_SCORE_PROMPT_CHARS) + TOPIC_MEMORY_PROMPT_BYTE_LIMIT + MAX_SCORE_OUTPUT_TOKENS
+// Reserve one paid fetch and one full score at the largest allowed input.
 export const MAX_SCORED_RESOURCE_DOLLARS =
 	FIRECRAWL_COST_PER_FETCH +
-	tokenCost(MAX_SCORE_TOKENS, CHEAP_COST_PER_MILLION_TOKENS) +
-	premiumModelCost({ inputTokens: MAX_SCORE_TOKENS - MAX_SCORE_OUTPUT_TOKENS, outputTokens: MAX_SCORE_OUTPUT_TOKENS })
+	premiumModelCost({
+		inputTokens: toEstimatedTokens(MAX_SCORE_PROMPT_CHARS) + TOPIC_MEMORY_PROMPT_BYTE_LIMIT,
+		outputTokens: MAX_SCORE_OUTPUT_TOKENS,
+	})
 
 // an empty public evidence selection settles this link without producing a Finding or retrying the paid call
 function toScoreRejection(
@@ -263,10 +258,13 @@ function toScoredResourceReservation(personalSourceSenderCount: number): number 
 		return MAX_SCORED_RESOURCE_DOLLARS
 	}
 
-	// one fetch and one premium call for each sender
+	// one fetch and one private score for each sender
 	return (
 		FIRECRAWL_COST_PER_FETCH +
 		personalSourceSenderCount *
-			premiumModelCost({ inputTokens: 30_000 + TOPIC_MEMORY_PROMPT_BYTE_LIMIT, outputTokens: SCORE_OUTPUT_TOKENS })
+			writingCost("personalScore", {
+				inputTokens: 30_000 + TOPIC_MEMORY_PROMPT_BYTE_LIMIT,
+				outputTokens: SCORE_OUTPUT_TOKENS,
+			})
 	)
 }

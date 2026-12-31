@@ -283,7 +283,11 @@ async function writeSuggestedReplyAndSpend({
 	requestAbortSignal,
 	checkAccess: checkTopicAccess,
 }: WriteSuggestedReplyLineOptions & { requestAbortSignal: AbortSignal }): Promise<void> {
-	const { suggestedReply, totalTokens: suggestedReplyTokenCount } = await writeSuggestedReply({
+	const {
+		suggestedReply,
+		totalTokens: suggestedReplyTokenCount,
+		costDollars,
+	} = await writeSuggestedReply({
 		chatTurns: [...(chatTurn.recentChatTurns ?? []), { question: chatTurn.question, answer: savedChatTurn.answer }],
 		topicDraft: chatTurn.page.newTopic ? (chatTurn.toolCalls.topicDraft ?? chatTurn.topicDraft) : undefined,
 		litellmApiKey: chatTurn.litellmApiKey,
@@ -299,7 +303,7 @@ async function writeSuggestedReplyAndSpend({
 
 	// add the call's tokens to the turn's saved spend, and report a failed add
 	if (suggestedReplyTokenCount > 0) {
-		await addChatTurnSpend(savedChatTurn.chatTurnId, suggestedReplyTokenCount).catch(
+		await addChatTurnSpend(savedChatTurn.chatTurnId, suggestedReplyTokenCount, costDollars).catch(
 			(suggestionSpendError: unknown) => {
 				console.error(
 					`adding the suggested reply's spend failed for ${toChatPageId(chatTurn.page)}`,

@@ -1,15 +1,16 @@
-// the suggested reply: the one short line the user is most likely to send carl next. one cheap call after carl's reply
+// the suggested reply: the one short line the user is most likely to send carl next. one bounded call after carl's reply
 // ends writes it, and any failure leaves none
 
 import type { ChatHistoryTurn } from "@carlnotes/contracts/payloads"
 import { toSafeSuggestedReply } from "@carlnotes/contracts/suggestedReplies"
 import type { TopicDraft } from "@carlnotes/contracts/topicPayloads"
-import { CHAT_COST_PER_MILLION_TOKENS, toEstimatedTokens, tokenCost } from "@carlnotes/models/budget"
-import { cheapModel, isBudgetRejection } from "@carlnotes/models/models"
+import { toEstimatedTokens } from "@carlnotes/models/budget"
+import { isBudgetRejection } from "@carlnotes/models/models"
 import { toPrivateModelError } from "@carlnotes/models/privateModelErrors"
 import { PRIVATE_MODEL_OPTIONS } from "@carlnotes/models/privateModelOptions"
 import { type BuiltPrompt, fetchPromptTemplate } from "@carlnotes/models/prompts/fetch"
 import { writePrompt } from "@carlnotes/models/prompts/write"
+import { writingCost, writingModel } from "@carlnotes/models/writingModels"
 import { reportError } from "@carlnotes/server/monitoring"
 import { generateText, Output } from "ai"
 import { z } from "zod"
@@ -33,12 +34,12 @@ const MAX_SUGGESTED_REPLY_PROMPT_CHARS =
 const MAX_SUGGESTED_REPLY_OUTPUT_TOKENS = 60
 
 /**
- * The call's largest cost at the chat rate, which it reserves against the user's budget before it runs.
+ * The reply writer's maximum cost, which it reserves against the user's budget before it runs.
  */
-export const MAX_SUGGESTED_REPLY_DOLLARS = tokenCost(
-	toEstimatedTokens(MAX_SUGGESTED_REPLY_PROMPT_CHARS) + MAX_SUGGESTED_REPLY_OUTPUT_TOKENS,
-	CHAT_COST_PER_MILLION_TOKENS,
-)
+export const MAX_SUGGESTED_REPLY_DOLLARS = writingCost("suggestedReply", {
+	inputTokens: toEstimatedTokens(MAX_SUGGESTED_REPLY_PROMPT_CHARS),
+	outputTokens: MAX_SUGGESTED_REPLY_OUTPUT_TOKENS,
+})
 
 // how long the call may take before the turn ends with no suggestion
 const SUGGESTED_REPLY_TIMEOUT_MS = 2000
@@ -172,7 +173,7 @@ export function toSuggestedReplyCallSettings(
 }
 
 // the suggestion, or null for none, and the tokens the call spent
-export type SuggestedReplyResult = { suggestedReply: string | null; totalTokens: number }
+export type SuggestedReplyResult = { suggestedReply: string | null; totalTokens: number; costDollars?: number }
 
 /**
  * Writes the user's likely next message to carl, or none. A call that fails, times out, or runs into a spent budget
@@ -189,16 +190,20 @@ export async function writeSuggestedReply({
 	const timeLimit = AbortSignal.timeout(SUGGESTED_REPLY_TIMEOUT_MS)
 	const abortSignal = requestAbortSignal ? AbortSignal.any([timeLimit, requestAbortSignal]) : timeLimit
 
-	// one cheap call that returns the line through the schema, then the code's own filter
+	// one bounded call that returns the line through the schema, then the code's own filter
 	try {
 		const suggestedReplyPrompt = await buildSuggestedReplyPrompt({ chatTurns, topicDraft })
 		const { output, usage } = await generateText({
-			model: cheapModel(litellmApiKey),
+			model: writingModel("suggestedReply", litellmApiKey),
 			prompt: suggestedReplyPrompt.prompt,
 			...toSuggestedReplyCallSettings(abortSignal, toSuggestedReplyKind({ chatTurns, topicDraft })),
 			...PRIVATE_MODEL_OPTIONS,
 		})
-		return { suggestedReply: toSafeSuggestedReply(output.suggestedReply), totalTokens: usage.totalTokens ?? 0 }
+		return {
+			suggestedReply: toSafeSuggestedReply(output.suggestedReply),
+			totalTokens: usage.totalTokens ?? 0,
+			costDollars: writingCost("suggestedReply", usage),
+		}
 	} catch (error) {
 		// a spent budget and an aborted request are an ordinary none, and any other failure is reported
 		if (!isBudgetRejection(error) && !requestAbortSignal?.aborted) {

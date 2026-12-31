@@ -1,13 +1,13 @@
 // the scan report eval's grader and rubrics, and the scan data that the grader reads after each rubric
 
-import { chatModel } from "@carlnotes/models/models"
 import { newBudget } from "@carlnotes/models/scanBudget"
 import { toCostLine } from "@carlnotes/pipeline/review/summarize"
 import { emptyReviewOutcome, type FilterReason } from "@carlnotes/pipeline/review/track"
+import { pinnedGrader } from "../evalGraders"
 import type { ScanReportVariables } from "./scanReportProviders"
 
 // the model that grades every rubric
-export const GRADER_MODEL = chatModel()
+export const GRADER_MODEL = pinnedGrader("eval-kimi-k3")
 
 // what every rubric tells the grader about the writer's output
 export const OUTPUT_SHAPE_RUBRIC =

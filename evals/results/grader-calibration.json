@@ -2,20 +2,20 @@
 	"name": "grader-calibration",
 	"passedRunCount": 450,
 	"runCount": 450,
-	"ranOn": "2026-12-30",
-	"commit": "465ba659",
+	"ranOn": "2026-12-31",
+	"commit": "7aa8bcbb",
 	"hasUncommittedChanges": true,
 	"writerFingerprint": "e102307d1bce91f74f18d66135f75c99b2ab3dbde6a1795e517c5c489f119c98",
-	"graderFingerprint": "b364d223c250bb16f3c8173168754b633c5296abfd33176584b3bb8d137f5e5f",
-	"suiteFingerprint": "6b30a494c0d6658e44c6e20a332b17907f062ab67d565955aea086cfb5a13602",
-	"costDollars": 0.797233,
+	"graderFingerprint": "aeb4c70f04ee7ba5394db70597d3dc7796189bd2073f3778507cd09d896fc1cf",
+	"suiteFingerprint": "2983ea5b50786af45167e8439e2f42bee6ad9d444dd684283fee5a22b7a5e1db",
+	"costDollars": 0.904492,
 	"heldDollars": 0,
 	"refused": false,
 	"models": {
-		"chat-model": "fireworks_ai/accounts/fireworks/models/kimi-k3",
-		"score-model": "fireworks_ai/accounts/fireworks/models/glm-5p3"
+		"eval-kimi-k3": "fireworks_ai/accounts/fireworks/models/kimi-k3",
+		"eval-glm-5p3": "fireworks_ai/accounts/fireworks/models/glm-5p3"
 	},
-	"ledgerDollars": 63.883212,
+	"ledgerDollars": 313.240014,
 	"complete": true,
 	"errorCount": 0,
 	"repeatCount": 3,
@@ -28,5 +28,5 @@
 		"total": 306
 	},
 	"writerModelIds": [],
-	"graderModelId": "chat-model, score-model"
+	"graderModelId": "eval-kimi-k3, eval-glm-5p3"
 }

@@ -1,12 +1,10 @@
 // applies exact structured facts under the Topic lock
 import {
 	areTopicMemoryDatesCompatible,
-	canModelCombineTopicMemories,
-	hasExactTopicMemoryKey,
 	toMostPreciseTopicMemoryDate,
 	toNewestTopicMemoryFindingIds,
 } from "@carlnotes/contracts/topicMemoryWork"
-import { type DbHandle, type DbTransaction, db } from "@carlnotes/db"
+import type { DbTransaction } from "@carlnotes/db"
 import { scans } from "@carlnotes/db/schema/scans"
 import { TOPIC_MEMORY_EMBEDDING_MODEL, topicMemories, topicMemoryDecisions } from "@carlnotes/db/schema/topicMemories"
 import { topicMemoryCorrection } from "@carlnotes/db/topicMemories"
@@ -21,6 +19,7 @@ import {
 	toTopicMemorySubject,
 } from "./topicMemoryOperations"
 import type { TopicMemoryReconciliation } from "./topicMemoryReconciliation"
+import { loadTopicMemoryReplacementCandidate } from "./topicMemoryReplacements"
 
 const TOPIC_MEMORY_EXACT_CANDIDATE_LIMIT = 128
 
@@ -104,67 +103,6 @@ type TopicMemoryReplacementCandidate = Pick<
 	ExactTopicMemory,
 	"id" | "text" | "factDate" | "value" | "lastSeenScanId" | "lastSeenAt" | "updatedAt" | "embedding" | "embeddingModel"
 >
-type ReplacementInput = Pick<ApplyTopicMemoryWriteOptions, "write" | "topicId" | "startedAt">
-
-/** Finds the only active predecessor for an edition-specific runtime or air date. */
-export async function loadTopicMemoryReplacementCandidate(
-	{ write, topicId, startedAt }: ReplacementInput,
-	handle: DbHandle = db,
-): Promise<TopicMemoryReplacementCandidate | undefined> {
-	// only a dated runtime or air date names one edition's single value
-	const { claimType, factDate } = write
-	if (
-		(claimType !== "runtime" && claimType !== "airDate") ||
-		!factDate ||
-		!hasExactTopicMemoryKey(factDate, claimType)
-	) {
-		return
-	}
-	// the stored forms of the claim's subject and value
-	const subject = toTopicMemorySubject(write.subject, write.person)
-	const value = normalizeTopicMemoryValue(write.value)
-
-	// ambiguous slots stay separate when there is more than one plausible predecessor
-	const candidates = await handle
-		.select({
-			id: topicMemories.id,
-			text: topicMemories.text,
-			factDate: topicMemories.factDate,
-			subject: topicMemories.subject,
-			claimType: topicMemories.claimType,
-			value: topicMemories.value,
-			lastSeenScanId: topicMemories.lastSeenScanId,
-			lastSeenAt: scans.startedAt,
-			updatedAt: topicMemories.updatedAt,
-			embedding: topicMemories.embedding,
-			embeddingModel: topicMemories.embeddingModel,
-		})
-		.from(topicMemories)
-		.innerJoin(scans, eq(scans.id, topicMemories.lastSeenScanId))
-		.where(
-			and(
-				eq(topicMemories.topicId, topicId),
-				eq(topicMemories.subject, subject),
-				eq(topicMemories.claimType, claimType),
-				eq(topicMemories.factDate, factDate),
-				eq(topicMemories.status, "active"),
-				eq(topicMemories.isAtomic, true),
-				eq(topicMemories.needsReview, false),
-				isNull(topicMemories.replacedById),
-			),
-		)
-		.limit(2)
-	// the one predecessor qualifies if its value differs, the two may combine, and this Scan is the newer one
-	const [candidate] = candidates
-	const isPredecessor =
-		candidates.length === 1 &&
-		candidate &&
-		candidate.value !== value &&
-		canModelCombineTopicMemories(candidate, { subject, claimType, value }) &&
-		startedAt > candidate.lastSeenAt
-	// any other claim is added beside the stored rows
-	return isPredecessor ? candidate : undefined
-}
 
 function isNewerTopicMemoryObservation(
 	{ scanId, startedAt }: Pick<ApplyTopicMemoryWriteOptions, "scanId" | "startedAt">,

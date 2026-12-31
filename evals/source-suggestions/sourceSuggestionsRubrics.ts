@@ -1,8 +1,8 @@
 // the source suggestions eval's grader and rubrics, and the label of the topic after each rubric
-import { chatModel } from "@carlnotes/models/models"
+import { pinnedGrader } from "../evalGraders"
 
 // the model that grades every rubric
-export const GRADER_MODEL = chatModel()
+export const GRADER_MODEL = pinnedGrader("eval-kimi-k3")
 
 // what every rubric tells the grader about the suggester's output
 export const OUTPUT_SHAPE_RUBRIC =

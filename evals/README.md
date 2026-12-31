@@ -34,7 +34,7 @@ example cannot tell you how often readers encounter that example.
 Use the four vendored skills for auditing, validating graders, writing judgment criteria and writing code checks.
 CarlNotes uses a different deployed model for grading than for writing, TypeScript for checks and invented case
 data only. Never paste a reader's answer into a fixture. Keep local owner review separate from promptfoo.
-Dashboard summaries use Haiku for writing and `chat-model` for grading. Both the suite and calibration use
+Dashboard summaries use Haiku for writing and `eval-kimi-k3` for grading. Both the suite and calibration use
 that independent grader. An experiment with a chat writer must select a different grader first.
 A regrade is separate from a fresh writer run. Both the original and added cases still need 90%.
 
@@ -106,7 +106,7 @@ REDIS_URL=redis://127.0.0.1:1 DOPPLER_CONFIG=dev doppler run --project carlnotes
 ```
 
 The command estimates first and orders calls by harm, starting with calibration. `EVAL_LIMIT_DOLLARS` defaults
-to $15 and accepts positive amounts up to $300. Use the approved cumulative limit, including charges and outstanding reservations already on the record. A higher approval changes the limit on the same record. The private SQLite record under `~/.carlnotes/eval-audit/` defaults to a name based on HEAD.
+to $15 and accepts positive amounts up to $390. Use the approved cumulative limit, including charges and outstanding reservations already on the record. A higher approval changes the limit on the same record. The private SQLite record under `~/.carlnotes/eval-audit/` defaults to a name based on HEAD.
 Set `EVAL_BUDGET_NAME` explicitly for a multi-step change. Each request reserves its upper bound before sending.
 A missing receipt keeps that reservation. Unknown prices, unavailable fixtures and the limit leave work unrun.
 Review the cost and held amounts separately. Direct suite commands outside this runner have no ship budget.
@@ -159,10 +159,41 @@ The server reads owner-only files under `~/.carlnotes/eval-audit/`. The reviewer
 and unanswered cards. Share only aggregate counts. A small sample points to cases to investigate.
 For each confirmed mistake write an invented pair, fix the rule, recalibrate and rerun the affected suites.
 
+## Compare model deployments
+
+[Fireworks measurements and release checks](review-pipeline/fireworks-selection.md) explains the selected routes,
+the ledger and the private replay files. The rubric aliases are `eval-kimi-k3` and `eval-glm-5p3`.
+`eval-muse-spark-open` grades Memory pairs independently of the GLM fallback. A name change cannot make a
+writer eligible to judge itself. Calibration and the measured suite use the same pinned judge.
+
+To compare a candidate, configure an isolated loopback LiteLLM with an alias like `test-glm-5p4` mapped to
+the matching Fireworks model. Copy only the required settings and credentials into the process. Turn off the
+router's hidden retries there. Set `EVAL_RETRY_TIMEOUT=1` to meter one retry for an HTTP 408. Set the same
+`EVAL_BUDGET_NAME` and approved cumulative `EVAL_LIMIT_DOLLARS` before every process. For example, run
+
+```sh
+REDIS_URL=redis://127.0.0.1:1 EVAL_SUITE=compare-recap EVAL_COMPARISON=recap-glm54 \
+  EVAL_WRITERS=score-model=test-glm-5p4 bun --preload ./evals/evalMeter.ts evals/updates-recap/updatesRecapEval.ts --repeat 3
+```
+
+Use a new comparison name for each attempt. Keep the old file, including failed attempts. The meter reserves the
+input and maximum output before dispatch and settles from the receipt or complete usage. Cache reads are part of
+input and reasoning is part of output. A canceled stream or missing usage keeps the reservation. Compare the
+private ledger with dated receipts before reconciling a refusal. Never reset the ledger to recover space.
+The comparison writes under `~/.carlnotes/eval-audit/` and leaves the normal badge alone. Run `eval:status --run`
+without comparison settings for the final measurement. Use the disposable database guard above for private cases.
+
 ## Review pipeline eval
 
+In a metered local run with the isolated smoke database, add `--writer-controls` to the review pipeline entry point.
+`reviewWriterControls.ts` repeats paired Memory, link, illustration and animation checks three times. To repeat
+a group, add `memory`, `links`, `scenes` or `animation` immediately after the flag. A group result describes only that
+group. The Memory cases compare matching air dates and runtimes on the same dated event. The image tests supply
+synthetic thumbnails and check the planner without rendering a film. Reviewing a scene's actual appearance still
+requires a visual check. A missing database, meter or response leaves the check incomplete.
+
 One JSON fixture per topic, in `review-pipeline/` beside the eval. `bun run eval:review-pipeline` runs each one through
-the real review path, with the same query-side embedding, relevance gate, and tiered scoring, and reports precision,
+the real review path, with the same query-side embedding, relevance gate and single full score, and reports precision,
 recall, and cost per topic. A Resource the scorer judges unsafe counts as not kept, the way a Scan drops it.
 
 ### Writing a fixture
@@ -219,8 +250,8 @@ show whether the examples raise precision.
 
 - **precision**: of the Resources the pipeline would keep, the share the label calls relevant.
 - **recall**: of the Resources the label calls relevant, the share the pipeline would keep. "Would keep" means it
-  cleared the relevance gate and then scored at or above the promotion threshold.
-- **cost**: what that fixture's run charged into a Scan Budget, embedding plus both scoring tiers.
+  cleared the relevance gate and reached the historical evaluation threshold. The delivered comparison instead uses actual saving and pruning.
+- **cost**: what that fixture's run charged into a Scan Budget, embedding plus scoring.
 
 ### Baseline
 
@@ -249,7 +280,7 @@ sign-offs and exhausted repairs can still fail. The eval generates no audio.
 ## Scan report eval
 
 Each case gives one Scan’s kept Findings, filter counts and Source outcomes. `scanReportCounts.ts` checks the kept, filtered and total figures independently. Two harbour cases have the same filter reasons with and without a kept Finding. Neither permits guessing what discarded pages covered. The
-provider calls `summarizeTopicScan` on `cheap-model`, and the rubrics are graded on `chat-model`.
+provider calls `summarizeTopicScan` on `cheap-model`. The grader is `eval-kimi-k3`.
 
 Every case checks that the report links only to the kept findings' urls and links every one of them, that a scan that
 kept nothing has no findings heading, that the report opens without a title of its own, that it runs 200 words or less,
@@ -265,7 +296,7 @@ Each case is a question and the topic material that Carl answers the question fr
 material with `buildTopicChatPrompt` and `toModelMessages`. The provider offers the chat's own search tool with web
 search turned off,
 so every link a reply has can be checked against the case's material. Replies are written on `chat-model` and graded on
-`score-model`.
+`eval-glm-5p3`.
 
 Every case checks that the reply links only to the findings' urls, the docs root, and the docs pages that the chat was
 given, that it has three paragraphs or fewer apart from its lists and headings, that it credits the findings only with
@@ -281,7 +312,7 @@ Each case is a question asked out loud from the podcast player during one chapte
 has to answer it. The provider builds the topic chat prompt with `buildTopicChatPrompt`, the chapter, and the spoken
 fragment, and reads the reply through the app's own `streamPodcastReply`, so the speaker comes from the same structured
 output the app streams. The answer is the output, and the speaker is in the response's metadata. Answers are written on
-`chat-model` and graded on `score-model`.
+`chat-model` and graded on `eval-glm-5p3`.
 
 Every case checks in code that the speaker is the one it expects and that the answer has no markdown. The cases cover a
 vague question during a chapter, graded by a rubric that passes only an answer about that chapter's finding, a question
@@ -294,7 +325,7 @@ the question like a call-in, in a few words, with no name, greeting, or praise. 
 
 Each case is a question on a team's page, read across the topics that the team holds, built with `buildTeamChatPrompt`
 and `toModelMessages`. The turn gets the tools that the team page chat binds. They are the chat's own search, with web
-search off, and `openNewTopicChat`. Replies are written on `chat-model` and graded on `score-model`.
+search off, and `openNewTopicChat`. Replies are written on `kimi-k3p1-pro` and graded on `eval-glm-5p3`.
 
 Every case checks that the reply links only to the findings' urls and the docs, that it has three paragraphs or fewer
 apart from its lists and headings, that it credits the findings only with what they say, and that it names the right
@@ -313,7 +344,7 @@ recorded as calls of the saving tools, before the turn writes its reply. A solo 
 `toModelRoomQuestion`. It gets the preview tools alone, as a room turn does. If the case's room preview was shown to the
 member who wrote the room's last chat message, the same agreement check reads that chat message's words without its Carl
 mention, and a preview shown to another member is not answered at all. Turns are written on `chat-model` and graded on
-`score-model`.
+`eval-glm-5p3`.
 
 Every case checks that the turn called or applied the expected tool with the expected input and nothing else but a
 search, or called no tool at all, or, where the case allows a preview, saved nothing. A rubric fails a reply that claims
@@ -334,7 +365,7 @@ draft in memory, the real `proposeNewTopic` tool, and `suggestSources` with its 
 stand-in for the search. If the last history turn called `proposeNewTopic`, the real agreement check reads the case's
 message, and an agreed draft is created through a stand-in for the database write and recorded as a `createTopic` call.
 Every tool call and every create is recorded, and the checks read the recorded calls and the draft after the turn, never
-what the reply claims about them. Turns are written on `chat-model` and graded on `score-model`.
+what the reply claims about them. Turns are written on `kimi-k3p1-pro` and graded on `eval-glm-5p3`.
 
 Every case checks that a `createTopic` call is recorded once if the user agreed to the proposed draft and never
 otherwise, that the reply claims no save that no tool made, and that it asks at most two questions. The cases cover a
@@ -347,7 +378,7 @@ the user already said yes, where the turn also has to call `suggestSources`.
 Each case is a Topic, the Sources it already follows, and five open slots. The provider calls `toSourceSuggestions`,
 the function behind `suggestSources`, end to end, with the Exa search, the suggestion call on `score-model`, and the
 readability check that reads each suggestion the way its
-ingester will. The rubrics are graded on `chat-model`. Live search means the suggestions change as the web does, so the
+ingester will. The rubrics are graded on `eval-kimi-k3`. Live search means the suggestions change as the web does, so the
 checks grade fit and readability, never a named source.
 
 A second batch uses the same search only if fewer than three suggestions read successfully. A rate limit or an
@@ -369,7 +400,7 @@ that share across every run. It is the number that a change to the prompt or the
 ## Search queries eval
 
 Each case is a topic's name and text, and the provider calls `generateSearchQueries`, the function that a Scan calls, on
-`cheap-model`. The rubrics are graded on `chat-model`. No search runs, so the eval spends nothing on Exa.
+`cheap-model`. The rubrics are graded on `eval-kimi-k3`. No search runs, so the eval spends nothing on Exa.
 
 Every case checks that the queries number at least one and at most the limit, that no two are the same once case and
 spacing are ignored, that each is plain text with no search operators, and that every query searches for the topic and
@@ -1128,7 +1159,7 @@ fixture fails that test, whose message names the tree's new hash and each label'
 Each case is a made-up Topic Post with the Comments readers shared on it and, in some, the starter's note. The provider
 writes the script through the app's own `writeTopicPostDiscussion`, with its checks in code and its retries, and the
 output is the script as a transcript, one turn to a line under its host's name. Scripts are written on `score-model`
-and graded on `chat-model`.
+and graded on `eval-kimi-k3`.
 
 Every case checks in code that both hosts speak and that the script stays inside seven minutes. Every case is graded
 for covering the post's key facts, for stating only what the post and its Comments say, and for reading as two hosts
@@ -1141,7 +1172,7 @@ writer.
 Each case is a question asked from a Topic Post's page, with the post and the Comments readers shared on it. The
 provider builds the topic chat prompt with `buildTopicChatPrompt` and the post, which splices the `chat-topic-post`
 fragment, and writes the reply with no tool, as the app's own turn binds no topic tool. Replies are written on
-`chat-model` and graded on `score-model`.
+`kimi-k3p1-pro` and graded on `eval-glm-5p3`.
 
 Every case is graded for reporting only what the post and its Comments say. The cases cover a vague question answered
 from the post, an answer that draws on a Comment and credits its author by username, a post with no shared Comment,

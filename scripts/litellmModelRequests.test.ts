@@ -45,5 +45,14 @@ test("model SDKs and direct inference requests use the shared LiteLLM transport"
 
 test("the local OpenCode client sends LiteLLM redaction for all of its models", async () => {
 	const config = await Bun.file("opencode.json").json()
-	expect(config.provider.litellm.options.headers["x-litellm-enable-message-redaction"]).toBe("true")
+	// Require message redaction whenever a LiteLLM client is configured.
+	if (config.provider?.litellm) {
+		expect(config.provider.litellm.options.headers["x-litellm-enable-message-redaction"]).toBe("true")
+	}
+	// Preserve both integrations when retiring the OpenCode defaults.
+	expect(config.mcp).toHaveProperty("notion")
+	expect(config.mcp).toHaveProperty("storybook")
+	expect(config).not.toHaveProperty("model")
+	expect(config.provider?.litellm).toBeUndefined()
+	expect(config.agent?.plan?.model).toBeUndefined()
 })

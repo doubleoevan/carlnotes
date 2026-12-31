@@ -29,6 +29,7 @@ import {
 import type { TopicMemoryModelInput } from "./topicMemoryModelCall"
 import { groupSimilarFindings } from "./topicMemoryOperations"
 import { loadTopicMemoryReconciliationJournal, reconcileTopicMemoryClaims } from "./topicMemoryReconciliation"
+import { reviewTopicMemoryReplacements } from "./topicMemoryReplacements"
 import {
 	canSpendOnTopicMemories,
 	newTopicMemorySpend,
@@ -166,12 +167,14 @@ async function proposeAndSaveTopicMemories({
 		const proposed = findings.length
 			? await prepareTopicMemoryWrites({ ...input, spend, findings, litellmApiKey: await loadModelKey() })
 			: undefined
-		// a Scan with nothing to write is still marked updated
+		// Review corrections on the same key before taking the Topic lock.
 		const writes = proposed?.writes ?? []
-		await saveTopicMemoryUpdates({
-			...input,
-			writes,
-		})
+		const replacements = writes.length
+			? await reviewTopicMemoryReplacements({ ...input, writes, spend, litellmApiKey: apiKey })
+			: undefined
+		await saveSpend(spend)
+		// Mark a completed Scan even when it contributed no claims.
+		await saveTopicMemoryUpdates({ ...input, writes, replacements })
 		return "updated"
 	} catch (error) {
 		// report cancellation or lease loss before classifying a provider failure

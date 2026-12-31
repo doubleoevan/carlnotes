@@ -66,7 +66,7 @@ Packages, private `@carlnotes/<name>` workspaces that export source, in dependen
 - `packages/db/` — Drizzle schema, migrations, quotas, the Redis store, object storage, and the job lease. Neon
   Postgres, Redis, and R2.
 - `packages/emails/` — the react-email templates, the send every email goes through, and unsubscribe.
-- `packages/models/` — LiteLLM, the model roles, budgets, moderation, telemetry, speech, transcription,
+- `packages/models/` — LiteLLM, `writingModels.ts` for routes and prices, `inspectionKeyResponse.ts`, budgets, moderation, telemetry, speech, transcription,
   ffmpeg, and the prompts under `prompts/`.
 - `packages/pipeline/` — the scan pipeline: ingesters, review, chat replies and retrieval, attachments, link previews,
 	  private Personal sources confirmation and Topic matching under `personalSources/`,
@@ -139,8 +139,8 @@ Beside them at the root:
   in `inspectionReliability.ts`, the guidance gate in
   `decisionRelease.ts`, the fresh Opus gate in `opusRelease.ts`, a pinned `--dogfood-carlnotes` check and model and
   read-mode comparisons in `evals/results/scoped-reads/`.
-  The promptfoo evals share `evalHarness.ts` and `evalResults.ts`. Register templates in `promptCoverage.ts`
-  and dependencies in `evalFingerprint.ts`. `bun run check:eval-coverage` runs `checkCoverage.ts` offline.
+  Evals share `evalHarness.ts` and `evalResults.ts`. See `review-pipeline/fireworks-selection.md` and `reviewWriterControls.ts`. Register templates in `promptCoverage.ts`
+  and dependencies in `evalFingerprint.ts`. `bun run check:eval-coverage` checks them offline.
   `bun run eval:status` estimates changes. Its paid `--run` uses `evalMeter.ts` and `evalSpend.ts`.
   `text-moderation/` and `topic-memory-search/` check safety and privacy. The latter and both suites under
   `personal-sources-context/` require isolated fixtures. `evalPrivate.ts` guards the destination and private files.

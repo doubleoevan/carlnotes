@@ -191,6 +191,21 @@ test("a spoken duration needs the same number and unit in this Finding", () => {
 	)
 })
 
+test("half units need support even in a casual aside", () => {
+	// Check the amount against this chapter, including different ways to say the same thing.
+	const supported = { ...finding, content: "The pickers spent half an hour at the orchard." }
+	for (const duration of ["a half hour", "a half-hour", "half an hour", "half-hour"]) {
+		const text = `It was a basket and ${duration}. The fruit is ripe.`
+		const chapter = { ...copiedChapter, turns: [{ ...host, text }] }
+		expect(toChapterRejection(chapter, finding)).toContain(duration)
+		expect(toRemainingChapter(chapter, finding)?.turns[0]?.text).toBe("The fruit is ripe.")
+		expect(toChapterRejection(chapter, supported)).toBeUndefined()
+	}
+	// Keep the fraction distinct from a whole unit.
+	const wholeHour = { ...copiedChapter, turns: [{ ...host, text: "They picked for an hour." }] }
+	expect(toChapterRejection(wholeHour, supported)).toContain("an hour")
+})
+
 test("a made-up duration goes through chapter repair without losing either story", async () => {
 	const invented = { ...copiedChapter, turns: [{ ...host, text: "Wait 40 minutes." }, host] }
 	const draft = { ...segment, chapters: [invented, otherChapter] }

@@ -1,8 +1,8 @@
 // the topic chat tools eval's grader and rubric, and the label of the conversation after the rubric
-import { scoreModel } from "@carlnotes/models/models"
+import { pinnedGrader } from "../evalGraders"
 
 // the model that grades the rubric
-export const GRADER_MODEL = scoreModel()
+export const GRADER_MODEL = pinnedGrader("eval-glm-5p3")
 
 // what the rubric tells the grader about the chat turn's output
 export const OUTPUT_SHAPE_RUBRIC = [

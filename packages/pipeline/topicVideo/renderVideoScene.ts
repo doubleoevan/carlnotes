@@ -255,6 +255,8 @@ export function toVideoSceneBuildHash(fileHash: string): string {
 	// the inspection film's chapter markers, the inspection renderers' dependencies, and the Temporal data converter's
 	// dependencies leave a Scan's frames the same
 	if (
+		// Reuse the same frames when only the price of the animation call changes.
+		fileHash === "2c4e383345c276ef74a924a61957b693bbbc42e7a88dda316ca2313c05712265" ||
 		// reuse saved animation plans after adding group comments to the renderer
 		fileHash === "658740eb2e6635285c93208d8ca89c97c0cdd7d8fd5940e756710f2e74637290" ||
 		// Resolving Tech Stack imports also leaves the renderer unchanged.

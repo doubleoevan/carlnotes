@@ -50,7 +50,7 @@ const SMALL_NUMBERS =
 const TENS_WORDS = "twenty thirty forty fifty sixty seventy eighty ninety".split(" ")
 const NUMBER_WORDS = [...SMALL_NUMBERS, ...TENS_WORDS, "hundred", "thousand", "million"].join("|")
 const SPOKEN_AMOUNT_PATTERN = new RegExp(
-	`\\b(\\d+(?:[.,]\\d+)*|(?:half )?an?(?= )|(?:${NUMBER_WORDS})(?:[ -](?:${NUMBER_WORDS})){0,5})[ -]?` +
+	`\\b(\\d+(?:[.,]\\d+)*|(?:a[ -])?half(?:[ -]an?)?|an?(?= )|(?:${NUMBER_WORDS})(?:[ -](?:${NUMBER_WORDS})){0,5})[ -]?` +
 		"(millisecond|second|minute|hour|day|morning|afternoon|evening|night|week|month|year|ms|sec|min|hr|dollar|euro|cent)s?\\b",
 	"gi",
 )
@@ -58,7 +58,11 @@ const TIME_UNITS: Record<string, string> = { ms: "millisecond", sec: "second", m
 
 // Keep the unit with the number so a price or a count cannot become a duration.
 function amountKey(amount: string, unit: string): string {
-	// Count an hour as one hour without rounding up half an hour.
+	// Treat “a half hour”, “half an hour” and “half-hour” as the same duration.
+	if (amount.includes("half")) {
+		return `0.5 ${TIME_UNITS[unit] ?? unit}`
+	}
+	// Count an hour as one hour.
 	const words = amount.replace(/^an?$/, "one").split(/[ -]/)
 	const first = words[0] ?? ""
 	const tens = TENS_WORDS.indexOf(first)

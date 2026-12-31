@@ -1,7 +1,9 @@
 import type { ModelTokenPrices } from "@carlnotes/contracts/inspectionModelCalls"
 import type { ChatToolCall } from "@carlnotes/contracts/payloads"
 import { toSecurityChatSpend } from "@carlnotes/models/budget"
+import { writingCost } from "@carlnotes/models/writingModels"
 import type { LanguageModelUsage, TextStreamPart, ToolSet } from "ai"
+import type { ChatWritingTask } from "./chatWritingTask"
 import type { ChatReplyCompletion, ChatReplyPart } from "./index"
 import type { RetrievedFinding } from "./retrieveFindings"
 import type { SearchTotal } from "./search"
@@ -234,6 +236,7 @@ function toChatToolCall(chatToolResult: { toolName: string; input: unknown; outp
 
 // the reply's stream, its web searches, the calls the server made before it, and a Security Topic's prices
 type ToChatReplyCompletionOptions = {
+	writer?: ChatWritingTask
 	chatReplySignal?: AbortSignal
 	isMeteredTopicChat: boolean
 	isSpoken: boolean
@@ -255,6 +258,7 @@ type ToChatReplyCompletionOptions = {
  * Records completed steps and uses the same checked answer for streaming and storage.
  */
 export async function toChatReplyCompletion({
+	writer,
 	chatReplySignal,
 	isMeteredTopicChat,
 	isSpoken: isSpokenChatTurn,
@@ -266,13 +270,20 @@ export async function toChatReplyCompletion({
 	completedChatSteps,
 	currentFindings,
 }: ToChatReplyCompletionOptions): Promise<ChatReplyCompletion> {
-	// count every completed step exactly once even if a subsequent step aborts
+	// Wait for the SDK to publish usage before reading the completed steps.
+	const finishedReplySteps = isMeteredTopicChat
+		? await Promise.resolve(chatReplyStream.steps).catch(() => null)
+		: await chatReplyStream.steps
+	// Include steps completed before a tool call or interruption.
+	const completedStepTokens = completedChatSteps.reduce((total, step) => total + (step.usage.totalTokens ?? 0), 0)
+	const writerSpend =
+		writer && completedChatSteps.length
+			? {
+					totalTokens: completedStepTokens,
+					costDollars: completedChatSteps.reduce((total, step) => total + writingCost(writer, step.usage), 0),
+				}
+			: undefined
 	if (isMeteredTopicChat) {
-		const finishedReplySteps = await Promise.resolve(chatReplyStream.steps).catch(() => null)
-		const completedStepTokens = completedChatSteps.reduce(
-			(totalStepTokens, chatReplyStep) => totalStepTokens + (chatReplyStep.usage.totalTokens ?? 0),
-			0,
-		)
 		const completedToolCalls = [
 			...serverToolCalls,
 			...completedChatSteps.flatMap((chatReplyStep) => chatReplyStep.toolResults.map(toChatToolCall)),
@@ -294,6 +305,7 @@ export async function toChatReplyCompletion({
 			hasCheckedTopicReply: !!checkedTopicReply,
 			text: isReplyIncomplete ? "" : (checkedTopicReply?.text ?? writerAnswer),
 			totalTokens: completedStepTokens,
+			writerSpend,
 			toolCalls: completedToolCalls,
 			searchCount: webSearchTotal.count,
 			topicMemoryUsage: topicMemories?.usage,
@@ -303,8 +315,9 @@ export async function toChatReplyCompletion({
 	// collect every tool the chat turn called, with its input and output
 	const completedToolCalls = [...serverToolCalls, ...(await chatReplyStream.toolResults).map(toChatToolCall)]
 	return {
-		text: toStepsText(await chatReplyStream.steps),
-		totalTokens: chatReplyUsage.totalTokens ?? 0,
+		text: toStepsText(finishedReplySteps ?? []),
+		totalTokens: writerSpend?.totalTokens ?? chatReplyUsage.totalTokens ?? 0,
+		writerSpend,
 		searchCount: webSearchTotal.count,
 		toolCalls: completedToolCalls,
 		securityChatSpend: toSecurityChatSpend(chatReplyUsage, securityChatPrices),

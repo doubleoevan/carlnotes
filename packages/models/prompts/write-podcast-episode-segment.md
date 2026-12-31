@@ -1,9 +1,9 @@
 ---
 title: Podcast episode segment script
-version: 17
+version: 18
 model tier: premium
 description: Writes one segment of a Coffee Break podcast episode as two-host dialogue from the episode's outline, one chapter for each finding.
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 {{currentDayBlock}}
@@ -58,7 +58,8 @@ Each chapter:
 - Opens by saying where the finding comes from, in speech. Say the source's name the way a person would. Never read out
   a url.
 - Is built on the finding's summary and its relevance explanation. They decide what the chapter says and why it matters.
-  The stored content supplies the specifics: the names, the numbers, the dates.
+  Use that finding's stored content for names, numbers and dates. Keep each measurement with the person,
+  project or test it describes. Never carry a name or result across from another story to explain it.
 - Takes a specific only from that finding's own stored content. If the content does not say it, neither host says it. No
   outside facts, no numbers from memory, and no guess stated as a fact. A host may react and may say what they make of
   it, and a reaction never adds a number, a price, a date, or a name that the content does not have. Never work out a
@@ -140,7 +141,7 @@ finding's place in the whole episode, each built on its summary and relevance ex
 from its own stored content, no more than three quotes in a whole chapter, and an ending on why it matters to this
 topic follower. The first segment opens with the cold open, and the last segment closes with the sign-off and the
 goodbye.
-Save the goodbye for the final turn of the final segment. Check that neither host has already said it, even in slightly different words.
+Write only the farewell that comes after the show's recorded exchange. Never repeat either recorded line, even as part of a longer turn. Save the farewell for the last turn of the last segment.
 
 Open each chapter by naming its source naturally. Either host can do that. Let the material guide their exchange.
 Paraphrase each source in the hosts' own voices. Outside attributed quotes, rewrite any borrowed clause while
@@ -148,7 +149,7 @@ keeping technical names and measurements accurate.
 
 Give dates as the source reports them. A date without a year gives no basis for saying an event has passed or
 still lies ahead. Before returning any dialogue, check each detail against the passage that supports it.
-Keep the source's level of precision. An order of events gives no duration. A capacity gives no rule about
+Keep the source's level of precision. Give a duration, even a rough one, only when the source states it. A capacity gives no rule about
 who gets a place. An outcome tells you neither the work nor the people it took. A description gives no precise age. Leave gaps open, including in
 questions, jokes, the opening and the last line. Let the hosts react to what is there without making up a scene.
 

@@ -17,9 +17,11 @@ import {
 	type TestCase,
 } from "promptfoo"
 import { z } from "zod"
-import { compareInputs, type Fingerprints, fingerprints, modelRoutes } from "./evalFingerprint"
+import { compareInputs } from "./evalFingerprint"
+import { verifyBindings } from "./evalGraders"
 import { toPercentLabel } from "./evalLabels"
 import { currentMeasurement } from "./evalSpend"
+import { startWriterComparison } from "./writerComparison"
 
 // turn the prompt registry off as soon as an eval imports the harness, before any case builds a prompt.
 // every eval measures the bundled templates in git
@@ -112,6 +114,10 @@ function toVerdict(complete: boolean, groupMiss: boolean, gate: GateResult): str
 	return groupMiss && !gate.isBelowGate ? "group below gate" : gate.gateText
 }
 
+function evalConcurrency(name: string): number {
+	return ["suggested-replies", "text-moderation"].includes(name) ? 1 : 4
+}
+
 /**
  * Runs every case, saves and prints the results, and sets a failing exit code below the eval's gate.
  */
@@ -120,7 +126,12 @@ export async function runEval(runEvalOptions: RunEvalOptions): Promise<void> {
 	Bun.env.PROMPTFOO_DISABLE_TELEMETRY = "true"
 
 	// run every case with nothing saved to promptfoo's own database
-	const { writerAliases, identity, before } = verifyBindings(runEvalOptions)
+	const { writerAliases, identity, before } = verifyBindings(
+		runEvalOptions.name,
+		runEvalOptions.writerModels.map(toModelId),
+		runEvalOptions.grader.id(),
+	)
+	const comparison = startWriterComparison(writerAliases, runEvalOptions.grader.id())
 	// run the complete test matrix
 	const evalRecord = await evaluate(
 		{
@@ -138,15 +149,17 @@ export async function runEval(runEvalOptions: RunEvalOptions): Promise<void> {
 		},
 		{
 			cache: false,
-			maxConcurrency: runEvalOptions.name === "suggested-replies" || runEvalOptions.name === "text-moderation" ? 1 : 4,
+			maxConcurrency: evalConcurrency(runEvalOptions.name),
 			repeat: REPEAT_COUNT,
 		},
 	)
 
 	// save the full results for reading an output after a check fails. logs/ is gitignored
 	const evaluateSummary = await evalRecord.toEvaluateSummary()
-	const resultsPath = `logs/eval-${runEvalOptions.name}.json`
-	await Bun.write(resultsPath, JSON.stringify(evaluateSummary, null, 2))
+	const resultsPath = comparison?.resultPath ?? `logs/eval-${runEvalOptions.name}.json`
+	if (!comparison) {
+		await Bun.write(resultsPath, JSON.stringify(evaluateSummary, null, 2))
+	}
 
 	// measure the eval's pass rate against its gate
 	const { successes: successCount, failures: failureCount, errors: errorCount, tokenUsage } = evaluateSummary.stats
@@ -161,7 +174,7 @@ export async function runEval(runEvalOptions: RunEvalOptions): Promise<void> {
 	const spend = currentMeasurement()?.report()
 	const complete =
 		compareInputs(before, identity()) === "current" &&
-		!spend?.refused &&
+		hasSettledSpend(spend) &&
 		errorCount === 0 &&
 		runCount === runEvalOptions.testCases.length * REPEAT_COUNT &&
 		runCount > 0
@@ -179,7 +192,21 @@ export async function runEval(runEvalOptions: RunEvalOptions): Promise<void> {
 		console.log("First drafts", firstDraftPassed, "of", runCount, toPercentLabel(firstDraftPassed / runCount))
 	}
 	// save the pass count for the README badge, with the commit and the models. CI saves nothing
-	if (!Bun.env.CI) {
+	if (comparison) {
+		comparison.save({
+			name: runEvalOptions.name,
+			...before,
+			writerAliases,
+			grader: runEvalOptions.grader.id(),
+			repeatCount: REPEAT_COUNT,
+			complete,
+			original: counts(true),
+			added: counts(false),
+			firstDraftPassed,
+			gate: runEvalOptions.gatePassRate,
+			evaluateSummary,
+		})
+	} else if (!Bun.env.CI) {
 		await saveEvalResult({
 			name: runEvalOptions.name,
 			passedRunCount: successCount,
@@ -378,28 +405,7 @@ export const codeOnly: ApiProvider = {
 	callApi: async () => ({ error: "No model grader configured" }),
 }
 
-function verifyBindings(runEvalOptions: RunEvalOptions): {
-	writerAliases: string[]
-	identity: () => Fingerprints
-	before: Fingerprints
-} {
-	const writerAliases = runEvalOptions.writerModels.map(toModelId)
-	const price = currentMeasurement()?.prices
-	const grader = runEvalOptions.grader.id()
-	const routes = modelRoutes()
-	const route = (alias: string): string => price?.get(alias)?.model ?? routes.get(alias)?.model ?? alias
-	// verify served model identities before a billable request
-	for (const alias of [...writerAliases, ...grader.split(", ")]) {
-		if (price && alias !== "code" && (!price.has(alias) || price.get(alias)?.model !== routes.get(alias)?.model)) {
-			throw Error(`Unverified deployment: ${alias}`)
-		}
-	}
-	// capture the dirty tree and prevent self grading
-	const identity = (): Fingerprints => fingerprints(runEvalOptions.name, writerAliases, grader)
-	const before = identity()
-	if (writerAliases.some((alias) => grader.split(", ").some((id) => route(alias) === route(id)))) {
-		throw Error("The grader and writer must be independent")
-	}
-
-	return { writerAliases, identity, before }
+// Never accept an unresolved charge as a completed measurement.
+function hasSettledSpend(spend: { refused: boolean; heldDollars: number } | undefined): boolean {
+	return !spend?.refused && (spend?.heldDollars ?? 0) === 0
 }

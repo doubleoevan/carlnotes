@@ -1,8 +1,7 @@
 // the Topic Post chat eval's promptfoo provider, which runs the topic chat's reply under test on a question asked
 // from a Topic Post's page
 
-import { CHAT_COST_PER_MILLION_TOKENS, tokenCost } from "@carlnotes/models/budget"
-import { chatModel } from "@carlnotes/models/models"
+import { writingCost, writingModel } from "@carlnotes/models/writingModels"
 import { toModelMessages } from "@carlnotes/pipeline/chat/chatMessages"
 import { buildTopicChatPrompt } from "@carlnotes/pipeline/chat/chatPrompts"
 import { generateText } from "ai"
@@ -29,9 +28,9 @@ async function writeCaseTopicPostReply(
 	const { question, topicPost } = topicPostChatVariables
 	const chatPrompt = await buildTopicChatPrompt(TOPIC_CHAT_CONTEXT, { topicPost })
 	const { text, usage } = await generateText({
-		model: chatModel(),
+		model: writingModel("topicPostChat"),
 		system: chatPrompt.prompt,
 		messages: toModelMessages([], question),
 	})
-	return { output: text, cost: tokenCost(usage.totalTokens ?? 0, CHAT_COST_PER_MILLION_TOKENS) }
+	return { output: text, cost: writingCost("topicPostChat", usage) }
 }

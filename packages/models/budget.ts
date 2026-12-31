@@ -6,23 +6,41 @@ import { toCallCostDollars, toCallTokenPrices } from "./litellmProxy"
 
 // best-effort dollar rates for the soft limit and the per-stage breakdown. LiteLLM meters the authoritative spend
 export const EMBED_COST_PER_MILLION_TOKENS = 0.1
-export const CHEAP_COST_PER_MILLION_TOKENS = 0.2
-const PREMIUM_INPUT_COST_PER_MILLION_TOKENS = 1.4
-const PREMIUM_OUTPUT_COST_PER_MILLION_TOKENS = 4.4
 export const FIRECRAWL_COST_PER_FETCH = 0.001
 
-/**
- * Prices score-model usage at its configured uncached input and output rates.
- */
-export function premiumModelCost(usage: { inputTokens?: number; outputTokens?: number; totalTokens?: number }): number {
+type TokenUsage = {
+	inputTokens?: number
+	outputTokens?: number
+	totalTokens?: number
+	inputTokenDetails?: { cacheReadTokens?: number }
+}
+type TokenRates = { input: number; cached: number; output: number }
+
+// Price cache reads once. The output total already includes billed reasoning.
+export function generationCost(usage: TokenUsage, rates: TokenRates): number {
 	if (usage.inputTokens === undefined || usage.outputTokens === undefined) {
-		return tokenCost(usage.totalTokens ?? 0, PREMIUM_OUTPUT_COST_PER_MILLION_TOKENS)
+		return tokenCost(usage.totalTokens ?? (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0), rates.output)
 	}
-	// price the input and the output at their own rates
+
+	// Bound the discount by the actual input.
+	const cached = Math.min(usage.inputTokens, Math.max(0, usage.inputTokenDetails?.cacheReadTokens ?? 0))
 	return (
-		tokenCost(usage.inputTokens, PREMIUM_INPUT_COST_PER_MILLION_TOKENS) +
-		tokenCost(usage.outputTokens, PREMIUM_OUTPUT_COST_PER_MILLION_TOKENS)
+		tokenCost(usage.inputTokens - cached, rates.input) +
+		tokenCost(cached, rates.cached) +
+		tokenCost(usage.outputTokens, rates.output)
 	)
+}
+
+/** Price high-volume requests at the Standard rates configured for MiniMax M3. */
+export function cheapModelCost(usage: TokenUsage): number {
+	return generationCost(usage, { input: 0.3, cached: 0.06, output: 1.2 })
+}
+
+export const GLM_STANDARD_RATES = { input: 1.4, cached: 0.26, output: 4.4 }
+
+/** Price GLM calls, including structured responses rejected after generation. */
+export function premiumModelCost(usage: TokenUsage): number {
+	return generationCost(usage, GLM_STANDARD_RATES)
 }
 
 // what the X API's pay-per-use plan bills for each resource a read returns: a post, or a user from a lookup or an
@@ -32,6 +50,7 @@ export const X_COST_PER_USER_READ = 0.01
 
 // a chat turn's rates, one for the reply's tokens and one for each live web search the turn runs
 export const CHAT_COST_PER_MILLION_TOKENS = 4.0
+export const TOPIC_CHAT_RATES = { input: 3, cached: 0.3, output: 15 }
 export const EXA_COST_PER_SEARCH = 0.007
 
 // the Gemini tiers that a speech call can run on.
@@ -182,8 +201,8 @@ export function aliasModelCost(usage: LanguageModelUsage, prices: ModelTokenPric
 	)
 }
 
-// the tokens of the chat calls that the Security chat alias served, and what they cost at its prices
-export type SecurityChatSpend = { totalTokens: number; costDollars: number }
+// Preserve the served price separately from the estimate for unpriced setup tokens.
+export type ChatReplySpend = { totalTokens: number; costDollars: number }
 
 /**
  * Returns what a chat call spent at the Security chat alias's prices, or undefined for a call with no Security chat
@@ -192,7 +211,7 @@ export type SecurityChatSpend = { totalTokens: number; costDollars: number }
 export function toSecurityChatSpend(
 	usage: LanguageModelUsage,
 	securityChatPrices: ModelTokenPrices | null,
-): SecurityChatSpend | undefined {
+): ChatReplySpend | undefined {
 	if (!securityChatPrices) {
 		return undefined
 	}
@@ -215,9 +234,9 @@ export function maxChatCallDollars({
 	outputTokens,
 	securityChatPrices,
 }: MaxChatCallDollarsOptions): number {
-	// a call with no Security chat prices costs the chat rate
+	// Allow the full Topic chat output price even on a short input.
 	if (!securityChatPrices) {
-		return tokenCost(inputTokens + outputTokens, CHAT_COST_PER_MILLION_TOKENS)
+		return generationCost({ inputTokens, outputTokens }, TOPIC_CHAT_RATES)
 	}
 
 	// the input at its higher price and the output at its own, at the prices the input's size pays

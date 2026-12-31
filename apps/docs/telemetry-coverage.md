@@ -961,3 +961,18 @@ The existing Inspection estimate, run, report and Fix Prompt events cover Swift 
 Check the report card’s existing Skills used and unknown version counts against a Swift release pin and a branch pin. Confirm that only the release links to a Skill. Keep module names and pin addresses out of telemetry.
 
 The Topic form uses the existing language and package controls. Test creation, edits, refused input and retry on both clients against the server outcome. Count a Skill entry as published only after its main-branch receipt. Check proof gaps and upstream outages separately from validation failures. No Swift-specific PostHog event or new identifying property is needed.
+
+## Finding review and writer routes
+
+A Scan records its ordinary GLM 5.4 score under `scoringPremium` and keeps `scoringCheap` for Scan reports and prior checkpoints.
+A safe page must receive a note. The worker charges an empty answer before its bounded retry. Missing safety,
+an invalid object, an exhausted allowance and provider failure remain distinct from a negative relevance decision.
+Compare completed Scans, deferrals, latency, attempts per Resource, unsafe flags, missing notes and cost per Finding
+with the same hour and workload. Use LiteLLM spend by deployment for cache, output, errors and charged retries.
+Use only aggregate counters and opaque IDs. Never log page bodies, reader messages, notes, private annotations or keys.
+
+Chat keeps the current budget and failure events. Stream completion records every finished step at the writer's rate,
+including a step before an interruption. Security and customer-paid turns retain their own pricing and permissions.
+This server change adds no client event or PostHog property. The same API supplies web, mobile and room responses.
+The existing private call options keep model content out of telemetry. See the
+[release checks and rollback](../../evals/review-pipeline/fireworks-selection.md).

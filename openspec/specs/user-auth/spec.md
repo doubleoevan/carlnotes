@@ -467,7 +467,7 @@ stores.
 - **THEN** that link is deleted from Postgres and from Redis, and it resets nothing
 
 ### Requirement: Each user gets a budgeted LiteLLM virtual key at signup or before their first model call
-The system SHALL try to create a LiteLLM virtual key for every new user during signup, with a per-key spend budget equal to the user's effective monthly budget: their plan's monthly backstop, or their per-user override if one is set, sourced from the plans catalog. Every call to the proxy's admin API SHALL time out after five seconds. If the proxy responds to a key creation or deletion with a failure, the thrown error SHALL name the response status and leave out the proxy's response body. If the key creation fails or times out, signup SHALL still create the user, with no key, and SHALL report the failure. Before any model call made for a user, the system SHALL load the user's key, and SHALL first create and store one at the user's effective monthly budget if the user has none. If the key cannot be created, the model call SHALL fail, and a user's model call SHALL NEVER be billed to the master key. The search Source's query generation during ingest is ingest spend, so it stays on the master key. If two first model calls race, one key SHALL be stored and the other created key SHALL be deleted. A Scan SHALL create its owner's missing key before any of its Sources run. The key's budget SHALL be resized when the user's plan changes or their budget override changes.
+The system SHALL try to create a LiteLLM virtual key for every new user during signup, with a per-key spend budget equal to the user's effective monthly budget: their plan's monthly backstop, or their per-user override if one is set, sourced from the plans catalog. Every call to the proxy's admin API SHALL time out after five seconds. If the proxy responds to a key creation or deletion with a failure, the thrown error SHALL name the response status and leave out the proxy's response body. If the key creation fails or times out, signup SHALL still create the user, with no key, and SHALL report the failure. Before any model call made for a user, the system SHALL load the user's key, and SHALL first create and store one at the user's effective monthly budget if the user has none. If the key cannot be created, the model call SHALL fail, and a user's model call SHALL NEVER be billed to the master key. The search Source's query generation during ingestion SHALL use the Scan owner's virtual key, including any Memory-based query selection. If two first model calls race, one key SHALL be stored and the other created key SHALL be deleted. A Scan SHALL create its owner's missing key before any of its Sources run. The key's budget SHALL be resized when the user's plan changes or their budget override changes.
 
 #### Scenario: A successful signup stores a virtual key
 - **WHEN** a new user completes signup by any path and the proxy creates their key
@@ -492,6 +492,12 @@ The system SHALL try to create a LiteLLM virtual key for every new user during s
 #### Scenario: A plan or override change resizes the budget
 - **WHEN** a user's plan changes through billing, or an admin sets or clears their budget override
 - **THEN** their LiteLLM key budget is resized to the new effective monthly budget
+
+#### Scenario: A Scan changes its query writer
+
+- **WHEN** a scheduled or manual Scan generates search queries with a different writer
+- **THEN** both default queries and any optional Memory selection use the Scan owner's key and preserve the existing monthly limit
+- **AND** no failing key lookup falls back to a platform charge
 
 ### Requirement: A key created before a first model call is stored at the user's current budget
 When the system creates a missing LiteLLM key before a user's model call, it SHALL store the key only if the user's row still has no key and still has the role, plan, and budget override that the key's budget was computed from. If the row no longer matches, the system SHALL delete the created key from the proxy and SHALL load the user's key again, which creates a key at the user's current budget if the row still has none.

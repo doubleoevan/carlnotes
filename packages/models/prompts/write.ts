@@ -6,9 +6,6 @@ export const FRONTMATTER_PATTERN = /^---\r?\n[\s\S]*?\r?\n---\r?\n/
 // author-facing template comments. they never reach the model
 const TEMPLATE_COMMENT_PATTERN = /<!--[\s\S]*?-->\r?\n?/g
 
-// the premium-tier span with its markers and wording. not added to the prompt for the cheap tier
-const PREMIUM_TIER_PATTERN = /<!-- premium-tier -->[\s\S]*?<!-- \/premium-tier -->\r?\n?/
-
 // one {{variable}} placeholder in a template body
 const PLACEHOLDER_PATTERN = /\{\{(\w+)\}\}/g
 
@@ -107,13 +104,6 @@ export function toStablePromptIdentity(prompt: string): string {
 // a text between this call's open and close tags, on its own lines
 function toFence(text: string, nonce: string): string {
 	return `<${UNTRUSTED_DATA_TAG}-${nonce}>\n${text}\n</${UNTRUSTED_DATA_TAG}-${nonce}>`
-}
-
-/**
- * Removes a template's premium-tier content. Run it before writePrompt, which strips the markers it looks for.
- */
-export function filterPremiumPrompt(template: string): string {
-	return template.replace(PREMIUM_TIER_PATTERN, "")
 }
 
 /**

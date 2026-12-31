@@ -6,7 +6,7 @@ import { scans } from "@carlnotes/db/schema/scans"
 import { topicMemories, topicMemoryFeedback } from "@carlnotes/db/schema/topicMemories"
 import { loadMemberTopicMemoriesPage, loadTopicMemoriesPage } from "@carlnotes/db/topicMemories"
 import { saveTopicMemoryFeedback } from "@carlnotes/db/topicMemoryFeedback"
-import * as models from "@carlnotes/models/models"
+import * as writingModels from "@carlnotes/models/writingModels"
 import type { LanguageModel } from "ai"
 import * as ai from "ai"
 import { eq, sql } from "drizzle-orm"
@@ -146,10 +146,35 @@ test("The Marsh founding and its Monday series stay active on the same founding 
 	})
 })
 
-test.each(["confirmed", "declined", "stale", "tied"] as const)(
+async function changeReviewedMemory(review: string, topicId: string, ownerId: string): Promise<void> {
+	// a stale review finds the earlier wording changed before the save
+	if (review === "stale") {
+		await db
+			.update(topicMemories)
+			.set({ text: "The original festival cut's runtime was reported as 92 minutes." })
+			.where(eq(topicMemories.topicId, topicId))
+	}
+	// Preserve a rating that arrived after the model reviewed the earlier wording.
+	if (review === "saved" || review === "corrected") {
+		const [previous] = await loadMemories(topicId)
+		if (!previous) {
+			throw Error("Missing predecessor")
+		}
+		// Exercise both kinds of protected Memory.
+		const rating = review === "saved" ? "up" : "down"
+		await saveTopicMemoryFeedback({
+			topicId,
+			userId: ownerId,
+			topicMemoryId: previous.id,
+			feedback: { rating, note: "Check the edition." },
+		})
+	}
+}
+
+test.each(["confirmed", "declined", "stale", "tied", "saved", "corrected"] as const)(
 	"a %s model review controls an edition-specific runtime replacement",
 	async (review) => {
-		await withTopic(async ({ topicId }) => {
+		await withTopic(async ({ topicId, ownerId }) => {
 			// two Scans, and a runtime claim that the second Scan corrects
 			const first = await insertBrew(topicId, 1)
 			const second = await insertBrew(topicId, 2)
@@ -182,7 +207,7 @@ test.each(["confirmed", "declined", "stale", "tied"] as const)(
 			}
 
 			// stub only the paid model. nomination, locking, and both writes use real Postgres
-			spyOn(models, "cheapModel").mockReturnValue({} as LanguageModel)
+			const writer = spyOn(writingModels, "writingModel").mockReturnValue({} as LanguageModel)
 			const generate = spyOn(ai, "generateText").mockResolvedValue({
 				output: { confirmedIndexes: review === "declined" ? [] : [0] },
 				usage: {},
@@ -195,23 +220,20 @@ test.each(["confirmed", "declined", "stale", "tied"] as const)(
 					signal,
 					litellmApiKey: "fixture",
 				})
-				// a tied pair asks no model, and any other review reads both wordings with their dates
+				// Skip ambiguous matches and check the writer for each unique match.
 				if (review === "tied") {
 					expect(generate).not.toHaveBeenCalled()
 				} else {
+					expect(writer).toHaveBeenCalledWith("memoryReplacement", "fixture")
+					// Check that the reviewer sees both wordings with their dates.
 					const prompt = generate.mock.calls[0]?.[0].prompt
 					expect(prompt).toContain(earlier)
 					expect(prompt).toContain(newer)
 					expect(String(prompt).match(/"factDate":"2026-10-01"/g)).toHaveLength(2)
 				}
-				// a stale review finds the earlier wording changed before the save
-				if (review === "stale") {
-					await db
-						.update(topicMemories)
-						.set({ text: "The original festival cut's runtime was reported as 92 minutes." })
-						.where(eq(topicMemories.topicId, topicId))
-				}
-				// only a confirmed review replaces the earlier wording, and it records one decision
+				// Simulate changes during the time between the review and the write.
+				await changeReviewedMemory(review, topicId, ownerId)
+				// Replace only a confirmed match and record one decision.
 				await saveTopicMemoryUpdates({ topicId, scanId: second.scanId, writes: [write], signal, replacements })
 				const rows = await loadMemories(topicId)
 				expect(rows.filter(({ status }) => status === "active")).toHaveLength(review === "confirmed" ? 1 : 2)

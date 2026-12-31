@@ -1,9 +1,10 @@
+import { pinnedGrader } from "../evalGraders"
 // labels pairs without exposing any cosine scores or cutoff values to the grader
 
 import { toChunks } from "@carlnotes/contracts/arrays"
 import type { TopicMemoryPerson } from "@carlnotes/contracts/topicMemories"
 import { toTopicMemorySimilarity } from "@carlnotes/db/topicMemoryGroups"
-import { LOW_REASONING_PROVIDER_OPTIONS, SCORE_OUTPUT_TOKENS, scoreModel } from "@carlnotes/models/models"
+import { LOW_REASONING_PROVIDER_OPTIONS, SCORE_OUTPUT_TOKENS } from "@carlnotes/models/models"
 import { PRIVATE_MODEL_OPTIONS } from "@carlnotes/models/privateModelOptions"
 import { fetchPromptTemplate, promptTelemetry } from "@carlnotes/models/prompts/fetch"
 import { writePrompt } from "@carlnotes/models/prompts/write"
@@ -126,7 +127,7 @@ export async function labelTopicMemoryPairs(
 	async function readBatch(pairs: typeof texts): Promise<z.infer<typeof verdicts>["pairs"]> {
 		const prompt = writePrompt(template, { pairs: JSON.stringify(pairs) })
 		const { output } = await generateText({
-			model: scoreModel(apiKey),
+			model: pinnedGrader("eval-muse-spark-open", apiKey),
 			prompt,
 			output: Output.object({ schema: verdicts }),
 			maxOutputTokens: SCORE_OUTPUT_TOKENS,

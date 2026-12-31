@@ -189,6 +189,7 @@ test("accumulate usage across model steps, protect the search record and never c
 	expect(deliveredReply).toBe(chatCompletion.text)
 	// check total step usage and the redacted tool marker
 	expect(chatCompletion.totalTokens).toBe(104)
+	expect(chatCompletion.writerSpend?.costDollars).toBeCloseTo((80 * 3 + 24 * 15) / 1_000_000, 10)
 	expect(chatCompletion.searchCount).toBe(0)
 	expect(chatCompletion.toolCalls).toEqual([{ toolName: "searchTopicMemories", input: {}, output: "null" }])
 	expect(JSON.stringify(chatReplyParts)).not.toContain("$15")
@@ -238,6 +239,7 @@ test("a failed second step keeps the first step's spend without retrying or repl
 	// bill the completed step only
 	const chatCompletion = await chatReply.completion
 	expect(chatCompletion.totalTokens).toBe(52)
+	expect(chatCompletion.writerSpend?.costDollars).toBeCloseTo((40 * 3 + 12 * 15) / 1_000_000, 10)
 	expect(chatCompletion.searchCount).toBe(0)
 	expect(chatCompletion.toolCalls).toEqual([{ toolName: "searchTopicMemories", input: {}, output: "null" }])
 	expect(chatModel.doStreamCalls.length).toBe(2)

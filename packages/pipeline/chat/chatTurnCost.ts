@@ -10,8 +10,10 @@ import {
 	toEstimatedTokens,
 	tokenCost,
 } from "@carlnotes/models/budget"
+import { writingCost } from "@carlnotes/models/writingModels"
 import { toModelMessages } from "./chatMessages"
 import { MAX_RESOURCE_CHARS, MAX_RETRIEVED_FINDINGS, MAX_WEB_RESULT_BYTES } from "./chatRetrievalLimits"
+import type { ChatWritingTask } from "./chatWritingTask"
 import { MAX_TURN_OUTPUT_TOKENS, MAX_TURN_STEPS } from "./index"
 import { MAX_PODCAST_REPLY_OUTPUT_TOKENS } from "./podcastReply"
 import { TOPIC_MEMORY_QUERY_CHARS } from "./searchTopicMemories"
@@ -34,6 +36,7 @@ const IMAGE_ATTACHMENT_CHARS = 8000
 // the user's words that a chat turn sends beside its system prompt, in characters, whether the turn is a question
 // asked from the podcast player, and the Security chat alias's prices on a Security Topic
 export type MaxChatTurnDollarsOptions = {
+	writer?: ChatWritingTask
 	messageChars: number
 	shouldReadTopicMemories?: boolean
 	canCheckAgreement?: boolean
@@ -52,13 +55,14 @@ export type ToChatTurnMessageCharsOptions = {
  * Estimates the full turn reservation at the rates for the selected chat model.
  */
 export function maxChatTurnDollars({
+	writer = "topicChat",
 	messageChars: chatMessageChars,
 	shouldReadTopicMemories = false,
 	canCheckAgreement = true,
 	isPodcastReply = false,
 	securityChatPrices = null,
 }: MaxChatTurnDollarsOptions): number {
-	// keep the existing allowance for modes without Topic Memory search
+	// Price the largest possible reply separately from the agreement check.
 	const baseInputTokens = toEstimatedTokens(MAX_CHAT_SYSTEM_PROMPT_CHARS + chatMessageChars)
 	const maxReplyTokens = isPodcastReply ? MAX_PODCAST_REPLY_OUTPUT_TOKENS : MAX_TURN_OUTPUT_TOKENS
 	const baseCallDollars = maxChatCallDollars({
@@ -73,7 +77,11 @@ export function maxChatTurnDollars({
 	// reserve every possible external dispatch even if they all run in parallel
 	const webSearchDollars = MAX_TURN_STEPS * EXA_COST_PER_SEARCH
 	if (!shouldReadTopicMemories) {
-		return (MAX_TURN_STEPS + 1) * baseCallDollars + webSearchDollars
+		const replyDollars =
+			writer === "topicChat" || securityChatPrices
+				? baseCallDollars
+				: writingCost(writer, { inputTokens: baseInputTokens, outputTokens: maxReplyTokens })
+		return MAX_TURN_STEPS * replyDollars + baseCallDollars + webSearchDollars
 	}
 
 	// reserve a separate agreement call only when the previous turn could supply a proposal

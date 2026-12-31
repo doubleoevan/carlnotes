@@ -16,6 +16,9 @@ preserving a spent budget.
 worker, and the evals all start. It imports `@carlnotes/db`, `@carlnotes/server`, and `@carlnotes/contracts`, with `ai`,
 `@ai-sdk/openai`, and the Langfuse and OpenTelemetry packages.
 
+- `writingModels.ts` maps writing tasks to the measured Standard deployments and prices their reported tokens.
+  `writingModels.test.ts` compares each task's real SDK route and rates with `litellm-config.yaml`.
+  `inspectionKeyResponse.ts` handles Inspection key rejection in the shared transport.
 - `models.ts` — the AI SDK model factories and `fetchLiteLLMModel`, the HTTP transport that sends the message redaction
   header on every inference request. Use the same transport for direct HTTP calls. The request tests cover the SDK and
   its direct HTTP callers, and `scripts/litellmModelRequests.test.ts` checks for transport bypasses.
@@ -46,7 +49,7 @@ worker, and the evals all start. It imports `@carlnotes/db`, `@carlnotes/server`
 - `scanBudget.ts` — a Scan's one Budget, which every scan stage charges; nothing spends outside it. A Resource reserves
   its largest cost in the Budget's `reservedDollars` with `reserveScanSpend` before its paid section and releases it
   with `releaseScanSpend` after. A Resource starts while the spent and reserved dollars are below the Scan's limit, so
-  parallel review passes it by at most one Resource's largest cost. The heartbeat checkpoints
+  a final Resource can take spend past the soft limit. A billed failure and a retry both count. The heartbeat checkpoints
   `toCheckpointBudget`, the settled spend without the reservations or the wait deadline, and `toResumedBudget` starts
   a retried attempt with neither. `modelCallWaitDeadlineAt` is the moment after which no model call in the review
   attempt waits to try again, and `canScoreResource` starts no new Resource. `chargeLimitExempt` charges the X reads,

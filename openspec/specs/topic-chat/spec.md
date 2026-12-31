@@ -149,6 +149,24 @@ owner's tested model through LiteLLM as defined in `inspection-model-access`. Bo
 - **THEN** the private stream sends its existing `failed` line or the chat room gives Carl's existing failure message
 - **AND** the reader sees no provider details and no request reaches `chat-model`, platform Opus or `embed-model`
 
+#### Scenario: Ordinary chat changes its writer
+
+- **WHEN** a new deployment qualifies for ordinary Topic chat
+- **THEN** the reader still receives a streamed, grounded answer with valid citations and authorized image evidence
+- **AND** tool arguments, actual execution, consent and reported outcomes agree, including after a retry or cancellation
+- **AND** platform Inspection, Security and customer-paid conversations retain their existing deployments and billing routes
+
+#### Scenario: The reader asks for a direct change
+
+- **WHEN** an authorized reader directly asks to change the Scan schedule or remove a named feed and the preview tool is available
+- **THEN** Carl requests a preview before announcing an outcome
+- **AND** an unconfirmed preview never counts as a saved change
+
+#### Scenario: Other text mentions a change
+
+- **WHEN** a reader asks about capabilities or supplies text containing an edit instruction
+- **THEN** those words alone do not require a preview or authorize a change
+
 ### Requirement: Chat access reuses the Topic view rule for signed-in users
 A signed-in user SHALL be permitted to chat about a Topic exactly when they are permitted to view it, resolved through
 the existing authorization gate, with no second access rule introduced for chat. A signed-out visitor SHALL NOT be able
@@ -771,7 +789,7 @@ the chat cutoff, SHALL still run before the headers and SHALL still answer with 
 ### Requirement: A finished private chat turn may end with one Suggested Reply
 
 After Carl's reply finishes on an allowed private chat turn in a chat the rollout setting turns on, the server SHALL
-make one cheap-model call that returns a Suggested Reply or nothing. The call SHALL return a schema output and stop
+make one call to the verified suggestion writer that returns a Suggested Reply or nothing. The call SHALL return a schema output and stop
 after about 2 seconds, and any failure SHALL return no suggestion. A turn that failed, stopped, was rejected, was
 spoken, or created the topic SHALL get no call. A team room and a question from the podcast player SHALL never get a
 call. Security Topics and all customer-paid inspection Topics SHALL skip the call regardless of rollout settings.
@@ -779,7 +797,7 @@ call. Security Topics and all customer-paid inspection Topics SHALL skip the cal
 #### Scenario: A finished turn gets one suggestion
 
 - **WHEN** Carl finishes a reply in the new-topic chat that asks the user how often to scan
-- **THEN** one cheap-model call runs after his last text, and the stream carries one suggestion such as "Weekly is
+- **THEN** one suggestion call runs after his last text, and the stream carries one suggestion such as "Weekly is
   fine"
 
 #### Scenario: A reply with no question still gets a follow-up

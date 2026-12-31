@@ -14,7 +14,7 @@ Topic that has never been saved and reflects what the editor holds right now ins
 The route SHALL require a signed-in caller. It SHALL NOT draw on the daily scan quota, the monthly spend budget, or any
 metered allowance, because suggesting is not scanning and a reader setting a Topic up has not asked for a Scan.
 
-A cheap-tier model SHALL generate the candidates from a versioned prompt under `packages/models/prompts`, with
+The verified Source suggestion model SHALL generate the candidates from a versioned prompt under `packages/models/prompts`, with
 structured output, so what comes back is a typed list instead of prose to parse. The Topic's name and prompt SHALL be
 interpolated as untrusted data, as every model-facing prompt already requires.
 
@@ -57,6 +57,12 @@ web search when the Topic does not currently have it.
 
 - **WHEN** the deployment has no search key, or the web search fails
 - **THEN** the prompt says that the web search found nothing, and the model proposes from the Topic's words alone
+
+#### Scenario: A different writer proposes Sources
+
+- **WHEN** the selected writer changes
+- **THEN** the same typed output, search evidence, source exclusions and readability verification apply to every suggestion
+- **AND** successful generation alone cannot establish that a Source is readable
 
 ### Requirement: Every suggestion is verified before it is offered
 

@@ -1,9 +1,9 @@
 // the team chat eval's grader and rubrics, and the label of the question and the team material after each rubric
-import { scoreModel } from "@carlnotes/models/models"
+import { pinnedGrader } from "../evalGraders"
 import { toChatSupportRubric } from "../topic-chat/topicChatRubrics"
 
 // the model that grades every rubric
-export const GRADER_MODEL = scoreModel()
+export const GRADER_MODEL = pinnedGrader("eval-glm-5p3")
 
 // what every rubric tells the grader about the reply
 export const OUTPUT_SHAPE_RUBRIC = [

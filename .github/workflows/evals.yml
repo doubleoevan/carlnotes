@@ -45,6 +45,7 @@ on:
       - "packages/pipeline/topicMemorySubjects.ts"
       - "packages/contracts/inspectionProviders.ts"
       - "packages/contracts/suggestedReplies.ts"
+      - "packages/models/writingModels.ts"
       - "packages/models/privateModelOptions.ts"
       - "apps/api/chat/chatProposals.ts"
       - "packages/contracts/topicPayloads.ts"

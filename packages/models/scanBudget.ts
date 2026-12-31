@@ -2,7 +2,7 @@
 
 import { readDollarSetting, toPositiveInteger } from "@carlnotes/server/envSettings"
 import { NoObjectGeneratedError } from "ai"
-import { CHEAP_COST_PER_MILLION_TOKENS, premiumModelCost, tokenCost } from "./budget"
+import { cheapModelCost, premiumModelCost } from "./budget"
 
 // the per-Scan spend limit, covering everything that the Scan charges during ingestion, embedding, fetch, and scoring
 const SCAN_BUDGET_USD = readDollarSetting("SCAN_BUDGET_USD", 0.5)
@@ -13,15 +13,14 @@ export const MAX_SCORED_RESOURCES_PER_SCAN = toPositiveInteger(Bun.env.MAX_SCORE
 /**
  * Records billed structured-output failures before passing the error to its caller.
  */
-export function chargeScoringFailure(budget: Budget, stage: "scoringCheap" | "scoringPremium", error: unknown): never {
+export function chargeScoringFailure(
+	budget: Budget,
+	stage: "scoringCheap" | "scoringPremium",
+	error: unknown,
+	price = stage === "scoringPremium" ? premiumModelCost : cheapModelCost,
+): never {
 	if (NoObjectGeneratedError.isInstance(error) && error.usage) {
-		charge(
-			budget,
-			stage,
-			stage === "scoringPremium"
-				? premiumModelCost(error.usage)
-				: tokenCost(error.usage.totalTokens ?? 0, CHEAP_COST_PER_MILLION_TOKENS),
-		)
+		charge(budget, stage, price(error.usage))
 	}
 	throw error
 }

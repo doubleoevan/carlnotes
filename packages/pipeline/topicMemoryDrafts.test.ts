@@ -85,7 +85,8 @@ test("an update at its spend limit makes no premium retry, and each extraction a
 	// the positively rated Finding would have earned the retry
 	expect(drafts).toEqual([])
 	expect(generate).toHaveBeenCalledTimes(1)
-	expect(spend.spentDollars).toBeCloseTo(0.2)
+	// Charge the output rate when only a token total is available.
+	expect(spend.spentDollars).toBeCloseTo(1.2)
 })
 
 test("an extraction whose output fails its schema costs what it used and drafts nothing", async () => {
@@ -117,7 +118,8 @@ test("an extraction whose output fails its schema costs what it used and drafts 
 	// the other Finding groups go on, the call is not tried again, and its tokens are charged
 	expect(drafts).toEqual([])
 	expect(generate).toHaveBeenCalledTimes(1)
-	expect(spend.spentDollars).toBeCloseTo(0.2)
+	// Charge the rejected call at the recorded input and output rates.
+	expect(spend.spentDollars).toBeCloseTo(0.9 * 0.3 + 0.1 * 1.2)
 })
 
 test("a draft that cites a Finding outside its request is dropped, and its sibling is kept", async () => {
