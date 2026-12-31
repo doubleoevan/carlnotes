@@ -128,7 +128,8 @@ The PageSkeleton stories mirror the web story names, including the separately lo
 
 `search/PageActionMenu.tsx` and web's same-named adapter render core's `PageActionMenu`: page options, New topic
 when the page has no equivalent button, Add to AI, then Report issue. Pull-to-refresh remains on the page.
-`layout/UserMenu.tsx` uses core's `UserMenuItems` for destinations, grouping, selection, and Admin visibility.
+`layout/UserMenu.tsx` uses core's `UserMenuItems` for destinations, grouping, selection, row updates and Admin visibility.
+Visitors can open Plans, log in or sign up and return to the page they left. Sign up includes the web menu's CTA tag.
 `common/AddToAiDialog.tsx` uses core's `AddToAi` for provider ordering, instructions, and copy feedback. Platform
 adapters supply icons, storage, clipboard, and presentation. Cursor and VS Code offer copyable setup on a phone;
 the web retains desktop install links. The production MCP URL is used on mobile.
@@ -144,10 +145,13 @@ into `chatRoomStore` when the count changes, and drops a response from a replace
 own 45-second poll in `NoteDraftProvider`. `common/UpdateCountBadge.tsx` adapts core's `updateCounts`: one summed
 count on `common/CountBadge.tsx`, the web's screen reader text as the accessible label, a press that follows the
 badge's destination, and a long press that lists each group under its heading in a sheet, the tooltip's native
-replacement. `MenuTriggerUpdateCountBadge` sits on the hamburger, decorative, with the button's name reading the
-count. `PageUpdateCountBadge` sits beside a Topic or Team name and opens its chat room through `chatNavigation.ts`'s
+replacement. The menu button announces all groups. Each `MenuLink` announces its own updates and draws one
+decorative count. Tap anywhere on the row to navigate or hold it to see details. In the Activity table each
+invited Topic counts its own pending invitation alongside its other updates. A confirmed answer clears the
+invitation from the menu right away. Expired invitations show the rejection and reload the table. `PageUpdateCountBadge` sits
+beside a Topic or Team name and opens its chat room through `chatNavigation.ts`'s
 `toChatRoomHref`, which names the team room with `chatTeamId`. The placements are the web's: the menu button, the
-Profile, Teams, and Activity items, the chat launcher pill, the room choice list, the Topic and Team headers, the Feed's
+Café, Teams, Activity and permission-gated Admin items, the chat launcher pill, the room choice list, the Topic and Team headers, the Feed's
 Topic cards, the name links in tables, the Activity and Teams titles, and the profile avatar. `appIconBadge.ts` puts
 the same sum on the app icon, the web tab title's counterpart. It never asks for a permission: iOS badges the icon
 once the notification permission allows the badge, and a push never sets the count. A signed-in, focused Topic screen

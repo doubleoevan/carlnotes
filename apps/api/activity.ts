@@ -22,7 +22,7 @@ import { desc, eq } from "drizzle-orm"
 import { type Context, Hono } from "hono"
 import { loadMonthScansPage } from "./activityScans"
 import { loadSentInviteCounts, loadSentInviteRowsPage } from "./activitySentInvites"
-import { loadSubscriptionCounts, loadSubscriptionRowsPage } from "./activitySubscriptions"
+import { loadSubscriptionCounts, loadSubscriptionRowsPage, topicInviters } from "./activitySubscriptions"
 import { loadOwnedTopics } from "./activityTopics"
 import { isAllowed, loadUserAccess, monthlySpendDollars, userBudgetCents } from "./authorization"
 import { toTeamIdentity, withAvatarVersion } from "./avatars"
@@ -147,7 +147,7 @@ export async function loadPendingTopicInviteRows(
 		return { subscriptions: [], expiresAt: null }
 	}
 
-	// the pending invitations, each with the topic it opens and the owner who sent it
+	// read the sender and owner separately to match the Activity table
 	const invitedRows = await db
 		.select({
 			inviteId: invites.id,
@@ -158,10 +158,12 @@ export async function loadPendingTopicInviteRows(
 			imageHash: topics.imageHash,
 			invitedAt: invites.invitedAt,
 			expiresAt: invites.expiresAt,
+			inviterUsername: topicInviters.username,
 		})
 		.from(invites)
 		.innerJoin(topics, eq(topics.id, invites.topicId))
 		.innerJoin(users, eq(users.id, topics.ownerId))
+		.leftJoin(topicInviters, eq(topicInviters.id, invites.invitedByUserId))
 		.leftJoin(teams, eq(teams.id, topics.teamId))
 		// whether this user belongs to the owning team, which decides if a private one may be named
 		.leftJoin(teamMembers, toActiveMembershipJoinCondition(userId))
@@ -186,6 +188,7 @@ export async function loadPendingTopicInviteRows(
 		isActive: false,
 		isEmailEnabled: false,
 		inviteId: inviteRow.inviteId,
+		inviterUsername: inviteRow.inviterUsername,
 	}))
 	const expiresAt = invitedRows.reduce<number | null>((earliest, row) => {
 		return row.expiresAt ? Math.min(earliest ?? Infinity, row.expiresAt.getTime()) : earliest

@@ -3,7 +3,7 @@
 import { z } from "zod"
 import { chatMention } from "./chat"
 import { frequencies, scanStatuses, scheduledInspectionFrequencies, type TopicFrequency, visibilities } from "./enums"
-import { inviteRow } from "./invites"
+import { inviteRow, type TopicInviteBadge } from "./invites"
 import { tableQuery } from "./pagination"
 import { monthlyBudgetCutoff } from "./plans"
 import { podcastEpisodeSummary } from "./podcast"
@@ -90,11 +90,32 @@ const subscriptionRow = z.object({
 	isEmailEnabled: z.boolean(),
 	// the invite this row stands for, when the user was invited and has not answered
 	inviteId: z.string().nullable(),
+	// allow cached rows from before Activity included the sender
+	inviterUsername: z.string().nullish(),
 	// the topic's latest published podcast episode that the user may listen to, null without one
 	latestPodcastEpisode: podcastEpisodeSummary.nullable(),
 })
 
 export type SubscriptionRow = z.infer<typeof subscriptionRow>
+
+/**
+ * Builds the same pending invitation for the Activity row and the account's badge poll.
+ */
+export function toTopicInviteBadge(
+	subscription: Pick<SubscriptionRow, "inviteId" | "topicId" | "name" | "owner" | "inviterUsername">,
+): TopicInviteBadge | null {
+	if (!subscription.inviteId) {
+		return null
+	}
+	// use the old byline only for older responses, and leave a deleted sender anonymous
+	const { inviteId, topicId, name, owner, inviterUsername } = subscription
+	return {
+		inviteId,
+		topicId,
+		topicName: name,
+		inviterUsername: inviterUsername === undefined ? owner.username : (inviterUsername ?? "Someone"),
+	}
+}
 
 // how many rows the Activity payload holds of each of its tables, which is also the largest page a table may ask for
 export const ACTIVITY_TABLE_PAGE_SIZE = 50

@@ -2,6 +2,7 @@ import { MonitorSmartphone, Moon, Sun } from "lucide-react-native"
 import { Button } from "@/components/primitives/button"
 import { Icon } from "@/components/primitives/icon"
 import { Text } from "@/components/primitives/text"
+import { USER_MENU_BUTTON_CLASS } from "@/pageButtonClasses"
 import { setThemePreference, useColorMode, useThemePreference } from "@/theme"
 import type { ThemePreference } from "@/themePreference"
 
@@ -26,7 +27,8 @@ export function ThemeMenu({ onClose }: { onClose: () => void }) {
 		<>
 			<Button
 				variant="ghost"
-				className="min-h-12 justify-start gap-2 px-2"
+				hasFullTouchTarget
+				className={USER_MENU_BUTTON_CLASS}
 				accessibilityLabel={label}
 				onPress={() => handleChange(isDark ? "light" : "dark")}
 			>
@@ -36,7 +38,8 @@ export function ThemeMenu({ onClose }: { onClose: () => void }) {
 			{themePreference !== "system" && (
 				<Button
 					variant="ghost"
-					className="min-h-12 justify-start gap-2 px-2"
+					hasFullTouchTarget
+					className={USER_MENU_BUTTON_CLASS}
 					accessibilityLabel={SYSTEM_APPEARANCE_LABEL}
 					onPress={() => handleChange("system")}
 				>

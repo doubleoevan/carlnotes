@@ -1,6 +1,7 @@
 // activity tests for the payload assembly, the pending invitations an unverified address never matches, and the 404 a
 // non-admin gets for another user's activity
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
+import { toTopicInviteBadge } from "@carlnotes/contracts/activity"
 import type { PodcastEpisodeSummary } from "@carlnotes/contracts/podcast"
 import {
 	FREE_USER_ACCESS_ROW,
@@ -250,14 +251,36 @@ function stubSubscriptionAndInviteRows(memberUserId: string | null): SentQuery[]
 			return []
 		}
 		// a subscription to the public team's topic, and a pending invitation to the private team's
-		const subscribedColumns = ["public", null, "2026-07-02 00:00:00+00", true, true, null]
-		const invitedColumns = ["private", null, "2026-07-01 00:00:00+00", false, false, "invite-1"]
+		const subscribedColumns = ["public", null, "2026-07-02 00:00:00+00", true, true, null, null]
+		const invitedColumns = ["private", null, "2026-07-01 00:00:00+00", false, false, "invite-1", "sender"]
 		return [
 			["topic-public", "Espresso", ...toOwnerAndTeamColumns("topic-public", memberUserId), ...subscribedColumns],
 			["topic-private", "Pour over", ...toOwnerAndTeamColumns("topic-private", memberUserId), ...invitedColumns],
 		]
 	})
 }
+
+test("Activity and the badge poll credit the invitation sender and keep the Topic owner as the byline", async () => {
+	// check both reads against the recorded sender
+	const badgeQuery = await readPendingInvitationsQuery(true)
+	expect(badgeQuery?.text).toContain('"topic_inviters"."id" = "invites"."invited_by_user_id"')
+	const activityQueries = stubSubscriptionAndInviteRows(null)
+	const { subscriptions } = await loadActivity("user-1", "user-1")
+	expect(activityQueries.some(({ text }) => text.includes('"topic_inviters"."id" = "invited_by_user_id"'))).toBe(true)
+
+	// distinguish the invitation sender from the Topic owner
+	const invitedTopic = subscriptions.find((subscription) => subscription.inviteId)
+	if (!invitedTopic) {
+		throw new Error("Missing pending invitation")
+	}
+	expect(invitedTopic.owner.username).toBe("owner")
+	expect(toTopicInviteBadge(invitedTopic)?.inviterUsername).toBe("sender")
+
+	// keep account closures and cached rows distinct
+	expect(toTopicInviteBadge({ ...invitedTopic, inviterUsername: null })?.inviterUsername).toBe("Someone")
+	expect(toTopicInviteBadge({ ...invitedTopic, inviterUsername: undefined })?.inviterUsername).toBe("owner")
+	expect(toTopicInviteBadge({ ...invitedTopic, inviteId: null })).toBeNull()
+})
 
 // a subscription and a pending invitation name a public team to anyone and a private team to its active members alone
 test("loadActivity names a private team on a subscription row only for its active members", async () => {

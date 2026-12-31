@@ -10,11 +10,14 @@ import { teamMembers, teams } from "@carlnotes/db/schema/teams"
 import { subscriptions, topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
 import { and, count, desc, eq, ne, type SQL, sql } from "drizzle-orm"
-import { unionAll } from "drizzle-orm/pg-core"
+import { alias, unionAll } from "drizzle-orm/pg-core"
 import type { SubscriptionRowFields } from "./activity"
 import { toTeamIdentity, withAvatarVersion } from "./avatars"
 import { toMillisecondSortColumn, toNameSortColumn, toPageWindow, toSortOrder } from "./tableSorts"
 import { OWNER_AND_TEAM_COLUMNS, toActiveMembershipJoinCondition } from "./topic/ownerAndTeamColumns"
+
+// keep the sender separate from the owner when an admin invites someone
+export const topicInviters = alias(users, "topic_inviters")
 
 /**
  * Loads one page of the topics a user follows and the topic invites waiting for their answer, in the order the table
@@ -38,10 +41,12 @@ export async function loadSubscriptionRowsPage(
 			isActive: subscribedAndInvitedTopics.isActive,
 			isEmailEnabled: subscribedAndInvitedTopics.isEmailEnabled,
 			inviteId: subscribedAndInvitedTopics.inviteId,
+			inviterUsername: topicInviters.username,
 		})
 		.from(subscribedAndInvitedTopics)
 		.innerJoin(topics, eq(topics.id, subscribedAndInvitedTopics.topicId))
 		.innerJoin(users, eq(topics.ownerId, users.id))
+		.leftJoin(topicInviters, eq(topicInviters.id, subscribedAndInvitedTopics.invitedByUserId))
 		.leftJoin(teams, eq(teams.id, topics.teamId))
 		// whether this user belongs to the owning team, which decides if a private one may be named
 		.leftJoin(teamMembers, toActiveMembershipJoinCondition(userId))
@@ -82,6 +87,7 @@ async function toSubscribedAndInvitedTopicsQuery(userId: string) {
 		.select({
 			topicId: subscriptions.topicId,
 			inviteId: sql<string | null>`null::text`.as("invite_id"),
+			invitedByUserId: sql<string | null>`null::text`.as("invited_by_user_id"),
 			subscribedAt: subscriptions.createdAt,
 			isActive: subscriptions.isActive,
 			isEmailEnabled: subscriptions.isEmailEnabled,
@@ -93,6 +99,7 @@ async function toSubscribedAndInvitedTopicsQuery(userId: string) {
 		.selectDistinctOn([invites.topicId], {
 			topicId: sql<string>`${invites.topicId}`.as("topic_id"),
 			inviteId: sql<string | null>`${invites.id}`.as("invite_id"),
+			invitedByUserId: invites.invitedByUserId,
 			subscribedAt: invites.invitedAt,
 			isActive: sql<boolean>`false`.as("is_active"),
 			isEmailEnabled: sql<boolean>`false`.as("is_email_enabled"),

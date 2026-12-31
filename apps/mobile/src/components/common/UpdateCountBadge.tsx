@@ -1,4 +1,5 @@
 import {
+	type UsePageUpdateBadgesOptions,
 	type UserMenuBadgeLabel,
 	usePageUpdateBadges,
 	useUserMenuUpdateBadges,
@@ -14,7 +15,7 @@ import {
 } from "@carlnotes/core/lib/updateCounts"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { type Href, router } from "expo-router"
-import { type ComponentRef, type RefObject, useRef, useState } from "react"
+import { type ComponentRef, type ReactNode, type RefObject, useEffect, useRef, useState } from "react"
 import { Pressable, View } from "react-native"
 import { toChatRoomHref } from "@/components/chat/chatNavigation"
 import { toTouchTargetHitSlop } from "@/components/primitives/button"
@@ -50,11 +51,10 @@ export function UpdateCountBadge({
 	className?: string
 	countBadgeClassName?: string
 }) {
-	// the updates sheet's open state and the badge it returns focus to, and the summed count
-	const [isUpdatesSheetOpen, setIsUpdatesSheetOpen] = useState(false)
-	const triggerRef = useRef<ComponentRef<typeof View>>(null)
+	// share the long press and focus return with menu controls
 	const updateBadges = { chatMentions, commentMentions, noteBadges, invites, openReportCount }
-	const unreadCount = toUpdateCount(updateBadges)
+	const { triggerRef, unreadCount, handleOpenUpdatesSheet, updatesSheetHint, updatesSheet } =
+		useUpdatesSheet(updateBadges)
 	if (unreadCount === 0) {
 		return null
 	}
@@ -67,14 +67,13 @@ export function UpdateCountBadge({
 	}
 
 	// a press runs the badge's own press, follows the destination, or opens the sheet if the badge goes nowhere
-	const openUpdatesSheet = (): void => setIsUpdatesSheetOpen(true)
 	const handlePress = (): void => {
 		if (onPress) {
 			onPress()
 		} else if (href) {
 			router.push(href)
 		} else {
-			openUpdatesSheet()
+			handleOpenUpdatesSheet?.()
 		}
 	}
 	return (
@@ -83,21 +82,15 @@ export function UpdateCountBadge({
 				ref={triggerRef}
 				accessibilityRole="button"
 				accessibilityLabel={`${unreadCount}${toUpdateAccessibleLabel(updateBadges)}`}
-				accessibilityHint="Long press to see what is waiting"
+				accessibilityHint={updatesSheetHint}
 				hitSlop={toTouchTargetHitSlop(24)}
 				className={cn("min-h-6 min-w-6 items-center justify-center", className)}
 				onPress={handlePress}
-				onLongPress={openUpdatesSheet}
+				onLongPress={handleOpenUpdatesSheet}
 			>
 				<CountBadge count={unreadCount} className={countBadgeClassName} />
 			</Pressable>
-			{isUpdatesSheetOpen ? (
-				<UpdatesSheet
-					sections={toUpdateSections(updateBadges)}
-					triggerRef={triggerRef}
-					onClose={() => setIsUpdatesSheetOpen(false)}
-				/>
-			) : null}
+			{updatesSheet}
 		</>
 	)
 }
@@ -110,20 +103,17 @@ export function UserMenuUpdateCountBadge({ label, className }: { label: UserMenu
 }
 
 /**
- * Shows one page's unread chat mentions, unseen Comment Mentions, and note changes as one badge beside its name. Its
+ * Sums a page's mentions, note changes and any invitation on its Activity row beside its name. Its
  * press opens the chat room if a chat mention waits, else the mentions list in a sheet if a Comment Mention waits,
  * else the page.
  */
 export function PageUpdateCountBadge({
 	topicId,
 	teamId,
+	pendingTopicInvite,
 	href,
 	className,
-}: {
-	// the chat room's topic, or null for a team's own chat room
-	topicId: string | null
-	// the team, for a team's own chat room instead of a topic's
-	teamId?: string
+}: UsePageUpdateBadgesOptions & {
 	// where the badge's press goes instead of the page
 	href?: Href
 	className?: string
@@ -133,9 +123,10 @@ export function PageUpdateCountBadge({
 		chatMentions,
 		commentMentions = [],
 		noteBadges,
+		invites,
 		hasChatMention,
 		chatTeamId,
-	} = usePageUpdateBadges(topicId, teamId)
+	} = usePageUpdateBadges({ topicId, teamId, pendingTopicInvite })
 
 	// a waiting chat mention sends the press to its chat room, else it goes to the page
 	const pageHref: Href = href ?? (topicId ? `/topics/${topicId}` : `/teams/${teamId}`)
@@ -153,6 +144,8 @@ export function PageUpdateCountBadge({
 				chatMentions={chatMentions}
 				commentMentions={commentMentions}
 				noteBadges={noteBadges}
+				invites={invites}
+				countBadgeClassName={pendingTopicInvite ? "min-w-5 text-xs leading-5" : undefined}
 				href={hasChatMention ? toChatRoomHref({ topicId, teamId, chatTeamId }) : pageHref}
 				onPress={hasMentionList ? handleOpenMentionList : undefined}
 				className={className}
@@ -167,25 +160,39 @@ export function PageUpdateCountBadge({
 	)
 }
 
-// the web tooltip's groups as a sheet: each heading over its first listed lines, the rest counted, names bold
-function UpdatesSheet({
-	sections,
-	triggerRef,
-	onClose,
-}: {
-	sections: UpdateSection[]
+/**
+ * Gives the control that owns the badge a long press while updates wait, and restores focus on dismissal.
+ */
+export function useUpdatesSheet(updateBadges?: UpdateBadges): {
 	triggerRef: RefObject<ComponentRef<typeof View> | null>
-	onClose: () => void
-}) {
-	return (
-		<Sheet title="Updates" triggerRef={triggerRef} onClose={onClose}>
-			<View className="gap-3 px-2 pb-2">
-				{sections.map((section) => (
-					<UpdatesSheetSection key={section.heading} section={section} />
-				))}
-			</View>
-		</Sheet>
-	)
+	unreadCount: number
+	handleOpenUpdatesSheet: (() => void) | undefined
+	updatesSheetHint: string | undefined
+	updatesSheet: ReactNode
+} {
+	// allow a long press to navigate when there are no updates
+	const triggerRef = useRef<ComponentRef<typeof View>>(null)
+	const [isUpdatesSheetOpen, setIsUpdatesSheetOpen] = useState(false)
+	const unreadCount = updateBadges ? toUpdateCount(updateBadges) : 0
+	const updatesSheetHint = unreadCount > 0 ? "Long press to see what is waiting" : undefined
+	const handleOpenUpdatesSheet = unreadCount > 0 ? () => setIsUpdatesSheetOpen(true) : undefined
+	// prevent later updates from reopening a sheet that cleared during a refresh
+	useEffect(() => {
+		if (unreadCount === 0) {
+			setIsUpdatesSheetOpen(false)
+		}
+	}, [unreadCount])
+	const updatesSheet =
+		isUpdatesSheetOpen && updateBadges && unreadCount > 0 ? (
+			<Sheet title="Updates" triggerRef={triggerRef} onClose={() => setIsUpdatesSheetOpen(false)}>
+				<View className="gap-3 px-2 pb-2">
+					{toUpdateSections(updateBadges).map((section) => (
+						<UpdatesSheetSection key={section.heading} section={section} />
+					))}
+				</View>
+			</Sheet>
+		) : null
+	return { triggerRef, unreadCount, handleOpenUpdatesSheet, updatesSheetHint, updatesSheet }
 }
 
 // one group of the sheet: its heading, its first listed lines, and the count of the rest

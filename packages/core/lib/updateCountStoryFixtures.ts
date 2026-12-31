@@ -74,3 +74,15 @@ export const UPDATE_STORY_TOPIC_CHAT_ROOM: ChatRoom = {
 	chatMentions: UPDATE_STORY_CHAT_MENTIONS,
 	chatRoomMembers: [],
 }
+
+// show distinct counts for each menu destination in the mobile story and the shared menu test
+export const UPDATE_STORY_MENU_BADGES = {
+	Profile: { chatMentions: UPDATE_STORY_CHAT_MENTIONS, noteBadges: [], invites: [] },
+	Teams: {
+		chatMentions: [],
+		noteBadges: UPDATE_STORY_NOTE_BADGES.filter((noteBadge) => noteBadge.teamId !== null),
+		invites: [],
+	},
+	Activity: { chatMentions: [], noteBadges: [], invites: UPDATE_STORY_TOPIC_INVITES },
+	Admin: { chatMentions: [], noteBadges: [], invites: [], openReportCount: 12 },
+}

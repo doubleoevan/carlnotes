@@ -1,10 +1,9 @@
 // a user menu row: a visitor or account destination with its icon, or the signed-in user's own avatar on the
 // profile row
-import { authClient } from "@carlnotes/client/authClient"
 import { toValuesByDashboardPageName } from "@carlnotes/contracts/dashboards"
-import { toSessionProfileIdentity } from "@carlnotes/contracts/profiles"
 import { SITE_URL } from "@carlnotes/contracts/site"
 import type { UserMenuLinkProps } from "@carlnotes/core/components/UserMenuItems"
+import { toMenuTriggerLabel } from "@carlnotes/core/lib/updateCounts"
 import { cn } from "@carlnotes/nightshift/classNames"
 import {
 	Activity,
@@ -23,6 +22,8 @@ import { View } from "react-native"
 import { toUserAvatarImagePath } from "@/apiImages"
 import { Avatar } from "@/components/branding/Avatar"
 import { AnchorLink } from "@/components/common/AnchorLink"
+import { MenuCountBadge } from "@/components/common/CountBadge"
+import { useUpdatesSheet } from "@/components/common/UpdateCountBadge"
 import { DASHBOARD_PAGE_ICONS } from "@/components/dashboard/dashboardPageIcons"
 import { Icon } from "@/components/primitives/icon"
 import { Text } from "@/components/primitives/text"
@@ -50,41 +51,57 @@ const MENU_ICONS = {
 export function MenuLink({
 	label,
 	text,
+	profile,
 	href,
 	isSelected,
 	onSelect,
+	updateBadges,
+	accessibilityHint,
 }: Omit<UserMenuLinkProps, "label" | "onSelect"> & {
 	label: UserMenuLinkProps["label"] | "Log in" | "Sign up"
 	onSelect?: () => void
+	accessibilityHint?: string
 }) {
+	// give the label and the count one touch target
 	const MenuIcon = MENU_ICONS[label as keyof typeof MENU_ICONS]
+	const menuLabel = text ?? label
+	const isSignUpLink = label === "Sign up"
+	const { triggerRef, unreadCount, handleOpenUpdatesSheet, updatesSheetHint, updatesSheet } =
+		useUpdatesSheet(updateBadges)
 	return (
-		<AnchorLink
-			href={href === "/docs" || href === "/admin" ? `${SITE_URL}${href}` : href}
-			accessibilityLabel={text ?? label}
-			onPress={onSelect}
-			accessibilityState={{ selected: isSelected }}
-			className={cn("min-h-12 flex-row items-center gap-2 rounded-md px-2 active:bg-accent", isSelected && "bg-accent")}
-		>
-			{/* the Café row draws the user's own avatar, a size up so its circle matches the other icons */}
-			{label === "Café" ? <CafeMenuAvatar /> : <Icon as={MenuIcon} className="size-4 text-foreground" />}
-			<Text numberOfLines={1} className="shrink text-sm">
-				{text ?? label}
-			</Text>
-		</AnchorLink>
-	)
-}
-
-// the signed-in user's own avatar, the Café row's icon
-function CafeMenuAvatar() {
-	const { data: session } = authClient().useSession()
-	if (!session) {
-		return null
-	}
-	const { userId, username, avatarVersion } = toSessionProfileIdentity(session.user)
-	return (
-		<View className="-m-0.5">
-			<Avatar size={20} ownerId={userId} name={username} imageUrl={toUserAvatarImagePath(userId, avatarVersion)} />
-		</View>
+		<>
+			<AnchorLink
+				ref={triggerRef}
+				href={href === "/docs" || href === "/admin" ? `${SITE_URL}${href}` : href}
+				accessibilityLabel={updateBadges ? toMenuTriggerLabel(menuLabel, updateBadges) : menuLabel}
+				accessibilityHint={updatesSheetHint ?? accessibilityHint}
+				onLongPress={handleOpenUpdatesSheet}
+				onPress={onSelect}
+				accessibilityState={{ selected: isSelected }}
+				className={cn(
+					"min-h-12 flex-row items-center gap-2 rounded-md px-2 active:bg-accent",
+					isSelected && "bg-accent",
+					isSignUpLink && "bg-primary active:bg-primary/90",
+				)}
+			>
+				{profile ? (
+					<View className="-m-0.5">
+						<Avatar
+							size={20}
+							ownerId={profile.userId}
+							name={profile.username}
+							imageUrl={toUserAvatarImagePath(profile.userId, profile.avatarVersion)}
+						/>
+					</View>
+				) : (
+					<Icon as={MenuIcon} className={cn("size-4 text-foreground", isSignUpLink && "text-primary-foreground")} />
+				)}
+				<Text numberOfLines={1} className={cn("min-w-0 flex-1 text-sm", isSignUpLink && "text-primary-foreground")}>
+					{menuLabel}
+				</Text>
+				{unreadCount > 0 && <MenuCountBadge count={unreadCount} />}
+			</AnchorLink>
+			{updatesSheet}
+		</>
 	)
 }

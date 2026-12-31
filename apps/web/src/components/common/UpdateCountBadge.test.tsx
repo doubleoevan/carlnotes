@@ -24,6 +24,6 @@ test("a tooltip bullet bolds the inviter and the topic", () => {
 	const tooltipLine = updateLine && toTooltipLine(updateLine)
 	expect(tooltipLine?.key).toBe("invite-1")
 	expect(renderToStaticMarkup(tooltipLine?.line)).toBe(
-		'<span class="font-semibold">Silky-Brew</span> invited you to subscribe to <span class="font-semibold">Screenwriting contests worth entering</span>',
+		'<span class="font-semibold">Silky-Brew</span> invited you to follow <span class="font-semibold">Screenwriting contests worth entering</span>',
 	)
 })

@@ -1,0 +1,27 @@
+appId: com.carlnotes.app
+name: User menu counts and invitation details
+---
+- openLink: "carlnotes://storybook?story=layout-usermenu--with-updates"
+- runFlow:
+    when:
+      visible: "Open"
+    commands:
+      - tapOn: "Open"
+- extendedWaitUntil:
+    visible: "Activity, 1 topic invite"
+    timeout: 20000
+- assertVisible: "vienna Café, 2 chats for you"
+- assertVisible: "Teams, 1 unread note change"
+- longPressOn: "Activity, 1 topic invite"
+- assertVisible: "Updates"
+- assertVisible: ".*carlos invited you to follow Rust in production.*"
+- waitForAnimationToEnd
+# Avoid the development tools button over the close control.
+- tapOn:
+    point: "50%, 40%"
+- assertNotVisible: "Close Updates"
+- swipe:
+    start: 40%, 80%
+    end: 40%, 25%
+    duration: 450
+- assertVisible: "Admin, 12 open reports"

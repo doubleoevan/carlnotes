@@ -442,6 +442,14 @@ mention acknowledgment and message reads, including earlier pages. A failed page
 the existing addable Topics read, attach action and New Topic flow. A failed list read keeps retry available.
 These paths retain existing server measurements and traces without additional PostHog events. Spacing and keyboard dismissal are local and record no input.
 
+Menu counts and long-press details use the existing badge poll and keep the last confirmed counts on a failed read.
+They add no request, event, trace, log or measurement. A row keeps its destination's screen visit. Sign up from the
+mobile menu uses the existing `visit_cta_clicked` event with `cta=menu`. Keep update details out of analytics.
+
+Each Activity row counts its pending invitation from the table response. Showing the count and its details
+adds no request, event, trace, log or measurement. Topic visits and invitation responses keep their existing telemetry.
+A confirmed answer or expired invitation clears its own count before the refresh. Failed writes keep the count for retry.
+
 ## Coverage inventory
 
 This is one table for the feature author and reviewer. Its first four groups come from `apps/web/src/routes`, `apps/mobile/app`, the Hono registrations and `apps/api/mcp`. Cross-checking those sources gives 30 TanStack route files, 28 production Expo screens, 179 explicit POST/PUT/PATCH/DELETE registrations and 53 tool names. Auth dispatch, state-changing GETs, Hono HTML, 30 Starlight pages, deliveries and jobs appear separately. Count each concrete pattern in a grouped row. Ignore layouts, redirects without rendering, dev Storybook, test helpers, polls as a user action and static file variants. An automatic read inherits API measurements but never fakes a product view.

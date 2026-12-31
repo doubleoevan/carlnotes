@@ -59,6 +59,8 @@ export function Header({ isHome = false, isHeroShown = false, isReheating = fals
 					<Button
 						ref={tutorialTriggerRef}
 						variant="ghost"
+						hasFullTouchTarget
+						size="icon-lg"
 						accessibilityLabel={TOPIC_TUTORIAL_WATCH_LABEL}
 						onPress={() => setIsTutorialOpen(true)}
 					>

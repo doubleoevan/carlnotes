@@ -106,47 +106,23 @@ export function UserMenuItems({
 	// what the last poll read, split into each row's own. each row sums its own into one badge
 	const userMenuUpdateBadges = useUserMenuUpdateBadges()
 
-	// the open page's row shows the selected tint, and the Café row names the signed-in user
+	// keep the menu and its profile link on the same account during a session change
 	const pathname = useLocation({ select: (location) => location.pathname })
 	const { data: session } = authClient().useSession()
-	if (!session) {
+	if (!session || session.user.id !== userId) {
 		return null
 	}
 	return (
 		<SharedUserMenuItems
 			elements={USER_MENU_ELEMENTS}
-			userId={userId}
-			username={toSessionProfileIdentity(session.user).username}
+			profile={toSessionProfileIdentity(session.user)}
 			isAdmin={isAdmin}
 			pathname={pathname}
 			onNavigate={onNavigate}
 			onPlayTutorial={onPlayTopicTutorialVideo}
 			onSignOut={onSignOut}
 			mentionsRow={<CommentMentionMenuRow onNavigate={onNavigate} />}
-			renderBadge={(label) => (
-				<UpdateCountBadge
-					{...userMenuUpdateBadges[label]}
-					className="shrink-0"
-					countBadgeClassName="h-5 min-w-5 text-xs"
-				/>
-			)}
-		/>
-	)
-}
-
-// the Café row's icon: the user's own avatar, drawn a size up so its circle matches the other icons
-function CafeMenuIcon({ className }: { className?: string }) {
-	const { data: session } = authClient().useSession()
-	if (!session) {
-		return null
-	}
-	const { userId, username, avatarVersion } = toSessionProfileIdentity(session.user)
-	return (
-		<UserAvatar
-			userId={userId}
-			username={username}
-			avatarVersion={avatarVersion}
-			className={cn(className, "-m-0.5 size-5")}
+			updateBadges={userMenuUpdateBadges}
 		/>
 	)
 }
@@ -156,7 +132,6 @@ const MENU_ICONS = {
 	Home: Laptop,
 	Topics: Coffee,
 	Specials: DASHBOARD_PAGE_ICONS.topicDashboard,
-	Café: CafeMenuIcon,
 	Teams: Users,
 	Activity,
 	Account: User,
@@ -167,8 +142,8 @@ const MENU_ICONS = {
 	Admin: ShieldUser,
 }
 const USER_MENU_ELEMENTS: UserMenuElements = {
-	Link: ({ label, text, href, isSelected, onSelect, children }) => {
-		const Icon = MENU_ICONS[label as keyof typeof MENU_ICONS]
+	Link: ({ label, text, profile, href, isSelected, onSelect, updateBadges }) => {
+		const MenuIcon = MENU_ICONS[label as keyof typeof MENU_ICONS]
 		return (
 			<AnchorLink
 				href={href}
@@ -177,9 +152,20 @@ const USER_MENU_ELEMENTS: UserMenuElements = {
 				aria-current={isSelected ? "page" : undefined}
 				className={cn(MENU_OPTION_CLASS, isSelected && MENU_OPTION_SELECTED_CLASS)}
 			>
-				<Icon className="size-4" />
+				{profile ? (
+					<UserAvatar
+						userId={profile.userId}
+						username={profile.username}
+						avatarVersion={profile.avatarVersion}
+						className="-m-0.5 size-5"
+					/>
+				) : (
+					<MenuIcon className="size-4" />
+				)}
 				<span className="min-w-0 flex-1 truncate">{text ?? label}</span>
-				{children}
+				{updateBadges && (
+					<UpdateCountBadge {...updateBadges} className="shrink-0" countBadgeClassName="h-5 min-w-5 text-xs" />
+				)}
 			</AnchorLink>
 		)
 	},

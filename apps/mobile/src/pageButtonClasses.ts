@@ -19,3 +19,6 @@ export const PAGE_BUTTON_ROW_CLASS = "flex-row flex-wrap items-start justify-bet
 // the row of buttons above an avatar header, loaded or loading. the negative margin leaves 16 points above the row,
 // under the search bar's margin and the screen's top padding, as the row's margin leaves below it
 export const AVATAR_HEADER_BUTTON_ROW_CLASS = `-mt-1 mb-4 ${PAGE_BUTTON_ROW_CLASS}`
+
+// align menu actions with the icon and text in each destination link
+export const USER_MENU_BUTTON_CLASS = "justify-start gap-2 px-2"

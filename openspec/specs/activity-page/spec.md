@@ -1,7 +1,7 @@
 # activity-page Specification
 
 ## Purpose
-TBD - created by archiving change add-activity-page-and-subscriptions. Update Purpose after archive.
+Activity lets a signed-in user review their Topics, see what they follow and answer invitations. It also supplies the monthly spend shown on Account.
 
 ## Requirements
 
@@ -23,13 +23,19 @@ budget — the plan's backstop, or the per-user override when set — fed by the
 same per-user figure the Scan budget records and the admin page reports, never a second computed cost. All figures
 SHALL reset with the budget period. The Account page SHALL share the Activity page's width.
 
-The section SHALL read as the product's own fund rather than as an account balance, because the money is what the
+#### Scenario: The fund shows how much CarlNotes has spent this month
+
+- **WHEN** a user opens Account
+- **THEN** the section SHALL read as the product's own fund rather than as an account balance, because the money is what the
 product spends serving the user and never what the user owes.
 
 The heading SHALL NOT repeat the spend as a percentage. The money figures beside it and the bar below it already carry
 the proportion, and a third statement of it says nothing new.
 
-The Activity payload SHALL include the user's monthly budget cutoffs, lowest share first. Each cutoff SHALL show as a
+#### Scenario: The meter shows the budget cutoffs in order
+
+- **WHEN** the meter loads
+- **THEN** the Activity payload SHALL include the user's monthly budget cutoffs, lowest share first. Each cutoff SHALL show as a
 circle above the bar that holds its percent, with a line from the circle down through the bar that stops at the bar's
 bottom edge. A cutoff closer than 9 percentage points to the circle before it SHALL share that circle. Each circle SHALL
 have a tooltip with a heading per cutoff, such as "At 75%: new podcast episodes pause", over bullets that say what it
@@ -49,7 +55,10 @@ The manual Inspections cutoff's tooltip heading SHALL follow the form of the oth
 pause" at its fixed share, over the bullets "Scheduled inspections keep running" and "Manual inspections come back on
 the 1st". The heading SHALL show the lowered percent if the reserve has lowered the cutoff.
 
-In place of a static disclaimer, the section SHALL show a state line that changes as the month goes on. While a cutoff
+#### Scenario: The remaining budget changes during the month
+
+- **WHEN** the recorded spend changes
+- **THEN** the section SHALL show a state line that changes as the month goes on. While a cutoff
 is still ahead, it SHALL name the next one, such as "Next at 75%: new podcast episodes pause." For the manual
 Inspections cutoff it SHALL read "Next at 80%: manual inspections pause.", with the lowered percent if the reserve has
 lowered that cutoff. Once every cutoff is passed, or for a budget with none, it SHALL be keyed on the fraction of the
@@ -64,7 +73,10 @@ budget spent:
 The 100% line SHALL carry an inline upgrade link, because a user who has just run out is at the highest-intent moment
 the page offers.
 
-The bar's segments SHALL keep their labels: Brews, Coffee Break podcast, and Coffee Talk. The bar SHALL have a fourth
+#### Scenario: The bar groups spending by service
+
+- **WHEN** a user reads the monthly totals
+- **THEN** the bar's segments SHALL keep their labels: Brews, Coffee Break podcast, and Coffee Talk. The bar SHALL have a fourth
 segment labelled "Inspections" for the user's recorded Inspection cost this month, against the same budget total
 and in a color of its own. The segment SHALL show if the month has Inspection cost, whatever the user's plan is now and
 whether or not the inspection Topic still exists, and the Activity payload SHALL include that cost. A month with no
@@ -196,9 +208,13 @@ topic video SHALL show in the "Coffee Break podcast" segment and never in "Inspe
 Every data table on the Activity and Admin pages SHALL sit on a card background and SHALL offer sortable column headers
 on its data columns — a new column sorts ascending, a repeat click flips the direction, and sorting reorders the full
 row set — plus a page-size dropdown and previous/next pagination over every row — the whole control row hidden while the
-rows fit under the smallest page size. Null cells SHALL sort last in either direction, so a descending sort never leads
-with the rows that have no value. A table with more than 50 rows SHALL read later pages and other orders from the api,
-SHALL keep the last page shown while the next loads, and SHALL offer "Try again" if the read fails.
+rows fit under the smallest page size. Null cells SHALL sort last in either direction.
+
+#### Scenario: A large table changes page or order
+
+- **WHEN** a user changes page or sort order in a table with more than 50 rows
+- **THEN** the table SHALL read the new page or order from the API and keep the last page visible while it loads
+- **AND** the table SHALL offer "Try again" if the read fails
 
 #### Scenario: Sorting spans every page
 - **WHEN** the user sorts a column and pages forward
@@ -217,7 +233,11 @@ The Activity page's content SHALL live in accordions. A topics accordion, defaul
 the user owns with columns: topic name, scan count this month under a "Scans" header whose tooltip reads "Scans this
 month", created date, last updated date, a link to the topic page, an email toggle (display-only until the delivery
 branch lands), and month-to-date cost as the last column under a "Cost" header whose tooltip reads "Cost this month".
-Activating a topic's cost cell SHALL expand that Topic's scan history beneath the row: one row per Scan this month, read
+
+#### Scenario: A user checks the cost of individual Scans
+
+- **WHEN** a user activates a Topic's cost cell
+- **THEN** the table SHALL expand that Topic's scan history beneath the row with one row per Scan this month, read
 50 at a time with totals over all of them, with columns date, resources kept, and the Scan's cost as the last column.
 Every cost column on the page SHALL be the last column of its table, every table SHALL be followed by a summary line
 carrying the column totals over the full row set, and cost SHALL render through the shared cents-to-dollars helper the
@@ -245,7 +265,11 @@ The delete control on a subscription row and on an invitation row SHALL be an ic
 
 The topics accordion SHALL carry a Followers column holding each Topic's active subscriber count, and its footer SHALL total that column. The count SHALL match how the feed and Topic page already count subscribers: only active subscriptions count, and the owner's own subscription to their Topic never counts.
 
-The column SHALL be worded Followers, and the Subscribed columns on the subscriptions and invitations tables SHALL be worded Followed. The domain noun stays Subscription in the code, and Follow is already the word the Topic page's own button shows a reader, so the tables say what the buttons say. It is also the shorter word, which is what lets these tables carry another column.
+#### Scenario: The column headings match the Follow button
+
+- **WHEN** a user reads their Activity tables
+- **THEN** the owned Topics table SHALL label the count Followers
+- **AND** the subscriptions and invitations tables SHALL label the date Followed
 
 The accordion SHALL carry a Visibility column naming who may see each Topic, with the same icon and label the Topic page's info card uses, so a reader can tell at a glance which of their Topics are public without opening each one.
 
@@ -275,7 +299,10 @@ A subscriptions accordion, titled "Topics you follow", SHALL show the Topics the
 
 A subscription row SHALL persist once created: switching it off deactivates it and cascades its email preference off, instead of deleting the row, and the row SHALL stay listed — active or not — until the user explicitly deletes it.
 
-Each row SHALL include the topic link, the Topic owner, the date the subscription was created, an Active on/off switch (off deactivates and cascades Emails off, on reactivates without changing Emails), an Emails on/off switch independent of Active, and a delete button that asks for confirmation before permanently removing the row.
+#### Scenario: A user manages a Topic they follow
+
+- **WHEN** a user opens the list of Topics they follow
+- **THEN** each row SHALL include the topic link, the Topic owner, the date the subscription was created, an Active on/off switch (off deactivates and cascades Emails off, on reactivates without changing Emails), an Emails on/off switch independent of Active, and a delete button that asks for confirmation before permanently removing the row.
 
 Switching Active back on for an invite Topic SHALL tell the user that findings appear from the next scan onward, the same disclaimer the Topic page gives on a fresh subscribe, because an invite Topic gates its findings on when the subscription activated.
 
@@ -346,7 +373,10 @@ Deactivating SHALL NOT remove the invite, which is what keeps a deactivated subs
 
 Every email a Topic sends that Resend accepts — a scan delivery, a manual-scan report, an invitation — SHALL be recorded as one send row for that Topic with its recipient's user id, null for an invitee with no account. A send Resend refuses or that is skipped SHALL record nothing, so the log only says what actually went out. A deleted Topic's send rows go with it, and a closed recipient account leaves the row without naming anyone.
 
-The topics table SHALL carry a sortable `Emailed` column beside the Emails toggle: the sends the Topic's owner received this month, on the same month grain as Brews and Cost, with a tooltip saying so and its sum on the totals line as `N sent`. A send to anyone else — a subscriber's scan delivery, an invitation, a report to an admin who ran the scan — stays in the log and out of the column. The column SHALL stay a count and the Emails cell a control, never merged into one cell. The admin page's per-user subtable shows the same column through the same table.
+#### Scenario: A user checks their email deliveries for the month
+
+- **WHEN** a Topic owner reads their Activity page
+- **THEN** the topics table SHALL carry a sortable `Emailed` column beside the Emails toggle: the sends the Topic's owner received this month, on the same month grain as Brews and Cost, with a tooltip saying so and its sum on the totals line as `N sent`. A send to anyone else — a subscriber's scan delivery, an invitation, a report to an admin who ran the scan — stays in the log and out of the column. The column SHALL stay a count and the Emails cell a control, never merged into one cell. The admin page's per-user subtable shows the same column through the same table.
 
 Every totals-row figure on the page's tables SHALL carry its noun, so a footer reads without its headers: `16 brews`, `0 followers`, `300 read`, `182 kept`, `4 invited`, `1 subscribed`. A toggle column's total SHALL read as its on-share of the rows — `N/M on` under Emails, `N/M active` on the subscriptions table — and the topics totals line also counts `N public` under Visibility beside the existing `N daily` under Schedule. Money keeps its bare dollar figure, which labels itself.
 
@@ -374,7 +404,10 @@ Every totals-row figure on the page's tables SHALL carry its noun, so a footer r
 
 The Activity page SHALL carry an identity row under its heading — the subject's avatar and username, linking to their profile — and the payload SHALL name whose activity it holds. The Account page SHALL carry the same row.
 
-An admin reading another user's page SHALL get every figure and table read-only: the email and active toggles disabled, the delete and withdraw controls absent, the empty-state calls to action replaced with plain lines, and the account page's portal buttons and settings absent, since every one of those controls only ever acts on the caller's own rows.
+#### Scenario: An admin views another account
+
+- **WHEN** an admin opens another user's page
+- **THEN** the admin SHALL get every figure and table read-only with the email and active toggles disabled, the delete and withdraw controls absent, the empty-state calls to action replaced with plain lines, and the account page's portal buttons and settings absent, since every one of those controls only ever acts on the caller's own rows.
 
 The invitations table's Invitee cell SHALL show the invitee's avatar and username once the invited address has an account — opening their profile in a new tab, tooltip `<username>'s profile` — and the bare address until then.
 
@@ -397,7 +430,10 @@ The invitations table's Invitee cell SHALL show the invitee's avatar and usernam
 
 An invitations accordion, titled "Your topic invitations", SHALL hold both directions of the user's Topic invitations, and SHALL render only when either list is non-empty. Received invitations render first, each with the Topic, who invited them, when, and accept and decline buttons — accepting does exactly what accepting the invitation's token does, and declining stamps the row, drops it from both directions' lists, and notifies nobody.
 
-The user's sent invitations render below, one row per invitation. Each row SHALL include the topic link, the invitee, the date of the invitation, a Followed column holding the date the invitee subscribed or Pending when they have not, and an Active toggle that withdraws the invitation, in the sent-invitations table the Teams page shares. Sorting by that column SHALL order by date, with every pending row sorting ahead of every date: last when descending and first when ascending. A footer SHALL total how many were invited and how many subscribed. The row identity, the withdraw target, and the query widen to cover username rows; declined rows leave the list while their stamp survives for reputation.
+#### Scenario: A sender reviews invitations
+
+- **WHEN** a user has sent invitations
+- **THEN** their sent invitations SHALL appear below any received invitations, one row per invitation. Each row SHALL include the topic link, the invitee, the date of the invitation, a Followed column holding the date the invitee subscribed or Pending when they have not, and an Active toggle that withdraws the invitation, in the sent-invitations table the Teams page shares. Sorting by that column SHALL order by date, with every pending row sorting ahead of every date: last when descending and first when ascending. A footer SHALL total how many were invited and how many subscribed. The row identity, the withdraw target, and the query widen to cover username rows; declined rows leave the list while their stamp survives for reputation.
 
 The invitee cell SHALL render the identifier the sender used — the address for an email invitation, the username for a username one — gaining the avatar and profile link whenever the invitee has an account, as invitee cells do today.
 
@@ -454,26 +490,48 @@ Withdrawing a sent invitation SHALL ask for confirmation, and SHALL remove that 
 - **THEN** its footer reports how many invitations were sent and how many of those invitees subscribed
 
 ### Requirement: A waiting topic invitation shows as a badge on the Activity row, the Activity title, the avatar, and the tab title
-The user menu's Activity row and the Activity page's own title SHALL show a count of the topic invitations waiting for
-the signed-in user's answer, and the tab title's leading unread count SHALL include them beside the unread chats and
-notes. The mobile app SHALL show the same count on its menu button, its Activity menu item, and its Activity title, read
-by the same poll and the same query, and SHALL badge its app icon with the summed count the tab title shows, cleared for
-a visitor and on sign-out. Every badge SHALL be one count in one filled style, never two pills side by side: the
-header's avatar and the mobile menu button sum the unread chats, the unread notes, and the waiting invitations, the
-Profile row and the profile page's avatar sum the topics' chats and notes, the Teams row and the Teams title sum the
-teams' own, a topic or team name's badge sums that page's chats and notes, and each badge's tooltip SHALL list its
-groups under their own headings, chats, then notes, then invitations, as bullets. A page name's badge SHALL open the
-chat while a chat mention waits, else the notes' page. Every badge tooltip SHALL bold the names it holds, a user, a
-topic, a team, or a note. The count SHALL come from the same query the Activity page's "Invited" rows come from, which
-the badges read and `GET /api/invites/topics/pending` both return, so the badge and the page always agree. The badge's
-tooltip SHALL list the invitations as bullets reading "{user} invited you to subscribe to {topic}", the first four in
-full and the rest as a count. The badge SHALL be read with the other badges on their poll and again the moment the user
-accepts or declines an invitation on the Activity page.
+The Activity menu item and page title SHALL count the signed-in user's pending Topic invitations. The web tab title,
+header avatar, mobile menu button and app icon SHALL include those invitations in the total unread count. Both clients
+SHALL use the same poll and query. The app SHALL clear its icon badge for visitors and on sign-out.
+
+#### Scenario: Several types of update are waiting
+
+- **WHEN** a destination has several kinds of update
+- **THEN** it SHALL show one filled badge with their combined count
+- **AND** the header avatar and mobile menu button SHALL include unread chats, unread notes and pending invitations
+- **AND** the Profile row and profile avatar SHALL include Topic chats and notes
+- **AND** the Teams row and Teams title SHALL include Team chats and notes
+- **AND** a Topic or Team badge SHALL include that page's chats and notes
+- **AND** the badge SHALL open chat first for a waiting chat mention, otherwise the mentions list or page
+- **AND** the details SHALL group chats, Comment Mentions, notes and invitations in order under separate headings
+  with bold names for users, Topics, Teams and notes
+
+#### Scenario: The menu and table agree on pending invitations
+
+- **WHEN** the app reads the pending count
+- **THEN** the badge poll and `GET /api/invites/topics/pending` SHALL use the same query as the Invited rows
+- **AND** the details SHALL show the first four invitations as bullets reading "{user} invited you to follow {topic}"
+  and count any others
+- **AND** the app SHALL refresh the count immediately after the user accepts or declines an invitation on Activity
+
+#### Scenario: The user finds an invited Topic on Activity
+- **WHEN** the user opens Activity on the web or in the app
+- **THEN** each Invited row counts its own invitation once beside the Topic name, even before the next badge poll
+- **AND** other updates for that Topic share the same badge
+- **AND** a hover or long press names the sender and the Topic, even when the sender differs from the owner
+
+#### Scenario: An admin checks someone else's invitations
+- **WHEN** an admin views another user's Activity page
+- **THEN** an Invited row shows its status without counting that invitation as the admin's own
+
+#### Scenario: An answer fails to reach the server
+- **WHEN** a user tries to accept or decline an invitation while offline
+- **THEN** the invitation stays visible with its count and the user sees an error
 
 #### Scenario: An invitation arrives while the user is elsewhere
 - **WHEN** a user with no waiting invitation is invited to a topic and the badge poll next runs
 - **THEN** the Activity row and the Activity title show a count of 1, the avatar badge and the tab title's leading count
-  rise by 1, and the tooltip reads "{inviter} invited you to subscribe to {topic}" with both names bold
+  rise by 1, and the tooltip reads "{inviter} invited you to follow {topic}" with both names bold
 
 #### Scenario: Answering the invitation clears it
 - **WHEN** the user accepts or declines that invitation on the Activity page
@@ -486,5 +544,5 @@ accepts or declines an invitation on the Activity page.
 #### Scenario: An invitation waits in the app
 - **WHEN** a user of the mobile app is invited to a topic and the badge poll next runs
 - **THEN** the menu button, the Activity item, and the Activity title show a count of 1, the app icon's badge rises
-  by 1, and a long press on the badge reads "{inviter} invited you to subscribe to {topic}" under an "invitations"
+  by 1, and a long press on the badge reads "{inviter} invited you to follow {topic}" under an "invitations"
   heading

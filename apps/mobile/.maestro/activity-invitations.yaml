@@ -1,0 +1,28 @@
+appId: com.carlnotes.app
+name: Activity invitation badge in the fixed Topic column
+---
+- openLink: "carlnotes://storybook?story=table-topicsubscriptionstable--default"
+- runFlow:
+    when:
+      visible: "Open"
+    commands:
+      - tapOn: "Open"
+- extendedWaitUntil:
+    visible: "Open Home espresso"
+    timeout: 20000
+- assertVisible: "Invited"
+- assertVisible: "Open Design systems"
+- assertVisible: "Open Robot vacuums"
+- assertVisible: "1 update, 1 topic invite"
+- swipe:
+    start: 85%, 20%
+    end: 12%, 20%
+    duration: 400
+- assertVisible: "Open Home espresso"
+- longPressOn: "1 update, 1 topic invite"
+- assertVisible: "Updates"
+- assertVisible: ".*evan invited you to follow Home espresso.*"
+- waitForAnimationToEnd
+- tapOn:
+    point: "50%, 40%"
+- assertNotVisible: "Close Updates"

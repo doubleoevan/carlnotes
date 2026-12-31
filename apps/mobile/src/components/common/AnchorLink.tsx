@@ -7,13 +7,14 @@ import { Slot } from "@rn-primitives/slot"
 import * as Linking from "expo-linking"
 import { type Href, Link } from "expo-router"
 import * as WebBrowser from "expo-web-browser"
+import type { ComponentPropsWithRef } from "react"
 import { type GestureResponderEvent, Pressable, type PressableProps } from "react-native"
 import { useCardGlow } from "@/hooks/useCardGlow"
 import { toPlatformPath } from "@/platformPath"
 import { captureVisitEvent } from "@/visitAnalytics"
 
 // every mobile link supplies a destination and an accessible name, and a card link glows while pressed
-export type AnchorLinkProps = PressableProps & {
+export type AnchorLinkProps = ComponentPropsWithRef<typeof Pressable> & {
 	href: Href
 	accessibilityLabel: string
 	shouldReplace?: boolean

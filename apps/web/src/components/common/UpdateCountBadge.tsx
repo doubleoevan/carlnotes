@@ -1,4 +1,8 @@
-import { useAllUpdateBadges, usePageUpdateBadges } from "@carlnotes/core/hooks/useUpdateCounts"
+import {
+	type UsePageUpdateBadgesOptions,
+	useAllUpdateBadges,
+	usePageUpdateBadges,
+} from "@carlnotes/core/hooks/useUpdateCounts"
 import {
 	toListedLines,
 	toMenuTriggerLabel,
@@ -174,22 +178,18 @@ export function MenuTriggerUpdateCountBadge({
 }
 
 /**
- * Shows one page's unread chat mentions, unseen Comment Mentions, and note changes as one badge at its name's
- * top-right corner. Its click opens the chat while a chat mention waits, else the mentions list while a Comment
- * Mention waits, else the notes' page.
+ * Sums a page's mentions, note changes and any invitation on its Activity row.
+ * A click opens chat for chat mentions, the list for other mentions, or the page for everything else.
  */
 export function PageUpdateCountBadge({
 	topicId,
 	teamId,
+	pendingTopicInvite,
 	href,
 	onClick,
 	onMouseEnter,
 	className,
-}: {
-	// the chat room's topic, or null for a team's own chat room
-	topicId: string | null
-	// the team, for a badge that stands for a team's own chat room instead of a topic's
-	teamId?: string
+}: UsePageUpdateBadgesOptions & {
 	// where the badge's click goes instead of the topic's chat room
 	href?: string
 	// a page title's badge opens the chat here instead of following the link
@@ -202,9 +202,10 @@ export function PageUpdateCountBadge({
 		chatMentions,
 		commentMentions = [],
 		noteBadges,
+		invites,
 		hasChatMention,
 		chatTeamId,
-	} = usePageUpdateBadges(topicId, teamId)
+	} = usePageUpdateBadges({ topicId, teamId, pendingTopicInvite })
 
 	// a waiting chat mention sends the click to the chat, else it goes to the notes' page
 	const pageHref = href ?? (topicId ? `/topics/${topicId}` : `/teams/${teamId}`)
@@ -225,13 +226,15 @@ export function PageUpdateCountBadge({
 	}
 	return (
 		<Popover open={isMentionListOpen} onOpenChange={setIsMentionListOpen}>
-			{/* the badge at the name's top-right corner, which the list opens from. flex sizes the box to the badge alone */}
+			{/* Give an invitation its own space beside the Topic name in the fixed column. */}
 			<PopoverAnchor asChild>
-				<span className={cn("absolute -top-2 -right-3.5 z-10 flex", className)}>
+				<span className={cn("z-10 flex", pendingTopicInvite ? "shrink-0" : "absolute -top-2 -right-3.5", className)}>
 					<UpdateCountBadge
 						chatMentions={chatMentions}
 						commentMentions={commentMentions}
 						noteBadges={noteBadges}
+						invites={invites}
+						className={pendingTopicInvite ? "m-0 flex items-center justify-center pointer-coarse:size-12" : undefined}
 						href={hasChatMention ? chatHref : pageHref}
 						onClick={handleClick}
 						onMouseEnter={onMouseEnter}

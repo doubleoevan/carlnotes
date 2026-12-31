@@ -1,11 +1,10 @@
-import { sendAcceptInvite, sendDeclineInvite } from "@carlnotes/client/activityClient"
 import { sendDeleteSubscription, sendSubscriptionEmail, sendTopicSubscription } from "@carlnotes/client/topicClient"
 import type { SubscriptionRow } from "@carlnotes/contracts/activity"
 import {
 	TopicSubscriptionsTable as SharedTopicSubscriptionsTable,
 	type TopicSubscriptionsTableElements,
 } from "@carlnotes/core/components/TopicSubscriptionsTable"
-import { refreshTopicInviteBadges } from "@carlnotes/core/stores/topicInviteStore"
+import { acceptTopicInvite, declineTopicInvite } from "@carlnotes/core/stores/topicInviteStore"
 import { X } from "lucide-react-native"
 import { View } from "react-native"
 import { PreferenceSwitch } from "@/components/common/PreferenceSwitch"
@@ -34,15 +33,15 @@ export function TopicSubscriptionsTable({
 	const mutation = usePageMutation(onReloadPage)
 
 	// accept a pending invite or flip a follow, leaving its Emails switch as it is, and explain the notifications a followed topic can send
-	async function handleActiveChange(row: SubscriptionRow, isActive: boolean): Promise<void> {
-		if (row.inviteId) {
-			const acceptedInvite = await sendAcceptInvite(row.inviteId)
-			if (acceptedInvite.status !== "joined") {
-				throw new Error("That invite couldn't be accepted. Try again.")
+	async function handleActiveChange(subscription: SubscriptionRow, isActive: boolean): Promise<void> {
+		if (subscription.inviteId) {
+			const inviteError = await acceptTopicInvite(subscription.inviteId)
+			if (inviteError) {
+				onReloadPage()
+				throw new Error(inviteError)
 			}
-			refreshTopicInviteBadges()
 		} else {
-			await sendTopicSubscription(row.topicId, isActive, { isEmailPreferenceKept: true })
+			await sendTopicSubscription(subscription.topicId, isActive, { isEmailPreferenceKept: true })
 		}
 		if (isActive) {
 			void offerPushPermission()
@@ -53,16 +52,16 @@ export function TopicSubscriptionsTable({
 			<SharedTopicSubscriptionsTable
 				subscriptions={subscriptions}
 				isDisabled={mutation.isPending}
-				onActiveChange={(row, isActive) => void mutation.run(() => handleActiveChange(row, isActive))}
-				onEmailChange={(row, isEnabled) => void mutation.run(() => sendSubscriptionEmail(row.topicId, isEnabled))}
-				onDelete={(row) =>
-					mutation.run(async () => {
-						if (!row.inviteId) {
-							return sendDeleteSubscription(row.topicId)
-						}
-						await sendDeclineInvite(row.inviteId)
-						refreshTopicInviteBadges()
-					})
+				onActiveChange={(subscription, isActive) => void mutation.run(() => handleActiveChange(subscription, isActive))}
+				onEmailChange={(subscription, isEnabled) =>
+					void mutation.run(() => sendSubscriptionEmail(subscription.topicId, isEnabled))
+				}
+				onDelete={(subscription) =>
+					mutation.run(() =>
+						subscription.inviteId
+							? declineTopicInvite(subscription.inviteId)
+							: sendDeleteSubscription(subscription.topicId),
+					)
 				}
 				elements={TOPIC_SUBSCRIPTIONS_TABLE_ELEMENTS}
 			/>
@@ -75,9 +74,9 @@ export function TopicSubscriptionsTable({
 const TOPIC_SUBSCRIPTIONS_TABLE_ELEMENTS: TopicSubscriptionsTableElements = {
 	Table: DataTable,
 	Text: ({ children }) => <Text className="text-sm text-muted-foreground">{children}</Text>,
-	TopicName: ({ row, invitedLabel }) => (
+	TopicName: ({ topic, invitedLabel }) => (
 		<View>
-			<TopicNameLink topic={{ ...row, id: row.topicId }} />
+			<TopicNameLink topic={topic} />
 			{invitedLabel && <Text className="text-sm">{invitedLabel}</Text>}
 		</View>
 	),

@@ -2,6 +2,7 @@ import { readBadgeCache } from "@carlnotes/db/badgeCache"
 // the invitations a user received: the recipient check, the pending ones, and accepting or declining one from the
 // page it renders on
 
+import { toTopicInviteBadge } from "@carlnotes/contracts/activity"
 import type { TopicInviteBadge } from "@carlnotes/contracts/invites"
 import { db } from "@carlnotes/db"
 import { loadUserEmail } from "@carlnotes/db/inviteFilters"
@@ -99,19 +100,8 @@ export async function loadTopicInviteBadges(userId: string, version?: string): P
 		userId,
 		async () => {
 			const { subscriptions: invitedRows, expiresAt } = await loadPendingTopicInviteRows(userId)
-			// shape each row as a badge
-			const topicInviteBadges: TopicInviteBadge[] = invitedRows.flatMap((invitedRow) =>
-				invitedRow.inviteId
-					? [
-							{
-								inviteId: invitedRow.inviteId,
-								topicId: invitedRow.topicId,
-								topicName: invitedRow.name,
-								inviterUsername: invitedRow.owner.username,
-							},
-						]
-					: [],
-			)
+			// match each badge to its Activity row
+			const topicInviteBadges = invitedRows.map(toTopicInviteBadge).filter((invite) => invite !== null)
 			return { topicInviteBadges, expiresAt }
 		},
 		version,

@@ -7,11 +7,12 @@ import { useCommentMentions } from "@carlnotes/core/stores/commentMentionStore"
 import { AtSign } from "lucide-react-native"
 import { type ComponentProps, useState } from "react"
 import { Pressable } from "react-native"
-import { CountBadge } from "@/components/common/CountBadge"
+import { CountBadge, MenuCountBadge } from "@/components/common/CountBadge"
 import { Sheet } from "@/components/common/Sheet"
 import { Button, toTouchTargetHitSlop } from "@/components/primitives/button"
 import { Icon } from "@/components/primitives/icon"
 import { Text } from "@/components/primitives/text"
+import { USER_MENU_BUTTON_CLASS } from "@/pageButtonClasses"
 import { captureVisitEvent } from "@/visitAnalytics"
 import { COMMENT_MENTION_LIST_ELEMENTS, CommentMentionList } from "./CommentMentionList"
 
@@ -74,13 +75,14 @@ export function CommentMentionMenuRow({ onNavigate }: { onNavigate: () => void }
 		<>
 			<Button
 				variant="ghost"
-				className="min-h-12 justify-start gap-2 px-2"
+				hasFullTouchTarget
+				className={USER_MENU_BUTTON_CLASS}
 				accessibilityLabel={`${COMMENT_MENTIONS_TITLE}, ${commentMentions.length}`}
 				onPress={handleOpen}
 			>
 				<Icon as={AtSign} className="size-4 text-foreground" />
 				<Text className="flex-1 text-left">{COMMENT_MENTIONS_TITLE}</Text>
-				<CountBadge count={commentMentions.length} className="text-xs" />
+				<MenuCountBadge count={commentMentions.length} />
 			</Button>
 			{isOpen ? (
 				<Sheet title={COMMENT_MENTIONS_TITLE} onClose={() => setIsOpen(false)}>

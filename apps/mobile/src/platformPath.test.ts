@@ -51,6 +51,7 @@ test("hasNativeRoute is true for a native route path and false for any other", (
 		"/",
 		"/search?q=x",
 		"/calendar",
+		"/topics",
 		"/topics/t1",
 		"/topics/t1/episodes/2026/7",
 		"/topics/t1/posts/p1",
@@ -62,21 +63,18 @@ test("hasNativeRoute is true for a native route path and false for any other", (
 	]) {
 		expect(hasNativeRoute(path)).toBe(true)
 	}
-	for (const path of [
-		"/terms",
-		"/docs/quickstart",
-		"/topics",
-		"/topics/t1/something",
-		"/admin",
-		"/profiles/u1/specials",
-	]) {
+	for (const path of ["/terms", "/docs/quickstart", "/topics/t1/something", "/admin", "/profiles/u1/specials"]) {
 		expect(hasNativeRoute(path)).toBe(false)
 	}
 })
 
+test("the Topics menu destination opens in the app from a public link and retains the query", () => {
+	expect(toPlatformPath("https://carlnotes.com/topics?tag=coffee")).toBe("/topics?tag=coffee")
+})
+
 test("both Weekly and Daily Specials cold links retain their window and creation intent, and chart links retain their destination", () => {
 	for (const path of ["/specials", "/specials/day", "/specials/day?createTopic=1"]) {
-		expect(toPlatformPath("https://carlnotes.com" + path)).toBe(path)
+		expect(toPlatformPath(`https://carlnotes.com${path}`)).toBe(path)
 		expect(hasNativeRoute(path)).toBe(true)
 	}
 	expect(toPlatformPath("https://carlnotes.com/specials/")).toBe("/specials")

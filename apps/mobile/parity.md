@@ -391,7 +391,8 @@ has a React Native Storybook story; the device comparison runs on the rebuilt de
 
 | State | Story | Compared |
 | --- | --- | --- |
-| The update badges, each group and the overflow | `Common/UpdateCountBadge` | not yet, stories only |
+| Menu updates and overflow | `Layout/UserMenu`, `Common/UpdateCountBadge` | 2026-12-31. Compared web `Layout/HeaderMenu` at 375 px with iOS and Android. Checked Café, Teams, Activity, Admin, long-press details, navigation from the count, clearing an invitation and visitor links with local fixtures. Live account changes and invitation responses were not exercised. |
+| Activity invitations | `Table/TopicSubscriptionsTable`, `Table/TopicNameLink` | 2026-12-31. Compared web at 375 and 1280 px with iOS and Android. The shared table passes each row's pending invitation to its Topic badge. Checked Topic names and counts after horizontal scrolling, native long-press details, web tooltips and the read-only web view. Tests cover accepted and declined rows with fixtures. No live invitations changed. |
 | The topic screen's loading state with a row of film cards, the player card, and the empty section cards, and its player card with and without the podcast feed button | `Topic/TopicSkeleton`, Default, FilmCard, PlayerCard, PlayerCardWithFeedButton | not yet, stories only |
 | A team's loading state with its four card sections over its three tables | `Layout/PageSkeleton`, Team | not yet, stories only |
 | The visitor hero | `Layout/HomeHero`, Visitor | The 375 px dark web preview and iPhone SE Home share the image size, search icon alignment, and toolbar overlap. The note opens a web popover and a native sheet. |

@@ -1,3 +1,5 @@
+import type { TopicInviteBadge } from "@carlnotes/contracts/invites"
+import type { Topic } from "@carlnotes/contracts/profiles"
 import type { ReactNode } from "react"
 import type { TableColumn } from "../components/DataTable"
 import type { RowSortOptions } from "../hooks/useRowSort"
@@ -8,6 +10,11 @@ export type SortedTableProps<Row> = RowSortOptions<Row> & {
 	getRowId: (row: Row) => string
 }
 export type SortedTableElement = <Row>(props: SortedTableProps<Row>) => ReactNode
+
+// include the reader's invitation only on its own Activity row
+export type TableTopic = Pick<Topic, "id" | "name" | "latestPodcastEpisode"> & {
+	pendingTopicInvite?: TopicInviteBadge | null
+}
 
 // what a delete confirmation says, with the name it acts on apart
 export type ConfirmationBody = {

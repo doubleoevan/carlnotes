@@ -10,6 +10,7 @@ import * as videoButtonStories from "@/components/podcast/PodcastEpisodeVideoBut
 import * as videoStories from "@/components/podcast/TopicVideoDialog.stories"
 import * as shareTopicStories from "@/components/share/ShareTopic.stories"
 import * as topicUpdatesListStories from "@/components/social/TopicUpdatesList.stories"
+import * as topicSubscriptionsTableStories from "@/components/table/TopicSubscriptionsTable.stories"
 import * as teamStories from "@/components/team/TeamSections.stories"
 import * as editTopicStories from "@/components/topic/EditTopicModal.stories"
 import * as skillStories from "@/components/topic/SkillTopicSection.stories"
@@ -50,6 +51,12 @@ const files = [
 		stories: inspectionTopicSectionStories,
 	},
 	{ prefix: "share-sharetopic", name: "ShareTopic", directory: "share", stories: shareTopicStories },
+	{
+		prefix: "table-topicsubscriptionstable",
+		name: "TopicSubscriptionsTable",
+		directory: "table",
+		stories: topicSubscriptionsTableStories,
+	},
 	{ prefix: "layout-usermenu", name: "UserMenu", directory: "layout", stories: menuStories },
 	{
 		prefix: "social-topicupdateslist",

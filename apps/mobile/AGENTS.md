@@ -163,9 +163,13 @@ metadata to tar 8. Check those paths when updating EAS CLI.
 
 - `bun run dev:mobile` — the Expo dev server under Doppler's dev config, with the expo-mcp server on, from the repo
   root. In a development build connected to it, `carlnotes:///storybook` opens the component browser.
-- `maestro test apps/mobile/.maestro` — open the Journal's Owner, ReadOnly, and Empty Nightshift stories in an iOS
-  development build already connected to Metro. The flows use `carlnotes://storybook?story=<owner|read-only|empty>` to open the
-  story through `.rnstorybook/topicMemoriesStorybook.ts`. The story client keeps reads and feedback submissions local.
+- `maestro test apps/mobile/.maestro` — check the Journal, user menu and Activity table in a development build connected to Metro.
+  The Journal flows use `carlnotes://storybook?story=<owner|read-only|empty>` through `.rnstorybook/topicMemoriesStorybook.ts`.
+  The story client keeps reads and feedback submissions local. The menu and Activity flows use
+  `.rnstorybook/focusedStorybook.ts` to load one story at a time. The menu flow opens
+  `layout-usermenu--with-updates` to check row counts and long-press invitation details.
+  The Activity flow opens `table-topicsubscriptionstable--default` to check Topic names, the invitation count
+  and its details after horizontal scrolling.
 - `bun run mobile:build -- --profile development-simulator` — an EAS cloud build; profiles: development,
   development-simulator, preview, android-install, production.
 - `bun run mobile:build -- --platform android --profile android-install` — builds a signed APK for direct installation

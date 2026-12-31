@@ -85,8 +85,8 @@ export function toUpdateAccessibleLabel(updateBadges: UpdateBadges): string {
 /**
  * Returns a menu trigger's accessible name: its own name, then each waiting group's label.
  */
-export function toMenuTriggerLabel(name: string, updateBadges: UpdateBadges): string {
-	return [name, toUpdateLabel(updateBadges)].filter(Boolean).join(", ")
+export function toMenuTriggerLabel(menuLabel: string, updateBadges: UpdateBadges): string {
+	return [menuLabel, toUpdateLabel(updateBadges)].filter(Boolean).join(", ")
 }
 
 /**
@@ -139,7 +139,7 @@ export function toTopicInviteLines(topicInviteBadges: TopicInviteBadge[]): Updat
 	return topicInviteBadges.map((topicInviteBadge) =>
 		toUpdateLine(topicInviteBadge.inviteId, [
 			toLabelPart(topicInviteBadge.inviterUsername),
-			toTextPart(" invited you to subscribe to "),
+			toTextPart(" invited you to follow "),
 			toLabelPart(topicInviteBadge.topicName),
 		]),
 	)

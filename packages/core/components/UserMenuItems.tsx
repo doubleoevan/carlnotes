@@ -1,16 +1,19 @@
 import { type DashboardPageName, isTeamDashboardPath, toDashboardPageLinks } from "@carlnotes/contracts/dashboards"
 import { toPlatformDashboardWindow } from "@carlnotes/contracts/platformDashboard"
 import { toProfilePageTitle } from "@carlnotes/contracts/profilePage"
+import type { ProfileIdentity } from "@carlnotes/contracts/profiles"
 import { SCAN_CALENDAR_PATH } from "@carlnotes/contracts/scanCalendar"
 import { toProfilePath } from "@carlnotes/contracts/seo"
 import type { ComponentType, ReactNode } from "react"
+import type { UserMenuBadgeLabel } from "../hooks/useUpdateCounts"
+import type { UpdateBadges } from "../lib/updateCounts"
 
 // the same destination labels double as stable icon names in both platform adapters
 type UserMenuIcon =
 	| "Home"
 	| "Topics"
 	| "Specials"
-	| "Café"
+	| "Profile"
 	| "Teams"
 	| "Activity"
 	| "Account"
@@ -23,17 +26,15 @@ type UserMenuIcon =
 	| "Sign out"
 export type UserMenuLinkProps = {
 	label: UserMenuIcon
-	// the row's words where they differ from its label, as the Café row's name the user
+	// show the user's profile title in place of the fixed menu label
 	text?: string
+	profile?: ProfileIdentity
 	href: string
 	isSelected: boolean
 	onSelect: () => void
-	children?: ReactNode
+	updateBadges?: UpdateBadges
 }
-// one account destination: its stable name, its words if they differ, its page, and the row whose badge it shows
-type UserMenuDestination = Pick<UserMenuLinkProps, "label" | "text" | "href"> & {
-	badgeLabel: "Profile" | "Teams" | "Activity" | null
-}
+type UserMenuDestination = Pick<UserMenuLinkProps, "label" | "text" | "href" | "profile" | "updateBadges">
 export type UserMenuElements = {
 	Link: ComponentType<UserMenuLinkProps>
 	Action: ComponentType<{ label: UserMenuIcon; onSelect: () => void; isDisabled?: boolean }>
@@ -45,43 +46,47 @@ export type UserMenuElements = {
  */
 export function UserMenuItems({
 	elements,
-	userId,
-	username,
+	profile,
 	isAdmin,
 	pathname,
 	onNavigate,
 	onPlayTutorial,
 	onSignOut,
 	isSigningOut,
-	renderBadge,
+	updateBadges,
 	mentionsRow,
 }: {
 	elements: UserMenuElements
-	userId: string
-	username: string
+	profile: ProfileIdentity
 	isAdmin: boolean
 	pathname: string
 	onNavigate: () => void
 	onPlayTutorial: () => void
 	onSignOut: () => void
 	isSigningOut?: boolean
-	renderBadge?: (label: "Profile" | "Teams" | "Activity" | "Admin") => ReactNode
+	updateBadges?: Record<UserMenuBadgeLabel, UpdateBadges>
 	// the row that opens the user's unseen Comment Mentions, after the account destinations
 	mentionsRow?: ReactNode
 }) {
 	const { Link, Action, Divider } = elements
-	// each destination with the row whose badge it shows. the profile page reads as the user's own Café
-	const destinations: UserMenuDestination[] = [
-		{ label: "Café", text: toProfilePageTitle(username), href: toProfilePath(userId), badgeLabel: "Profile" },
-		{ label: "Teams", href: "/teams", badgeLabel: "Teams" },
-		{ label: "Activity", href: "/activity", badgeLabel: "Activity" },
-		{ label: "Account", href: "/account", badgeLabel: null },
-		{ label: "Calendar", href: SCAN_CALENDAR_PATH, badgeLabel: null },
+	// match each account link to its updates, including the profile under the user's name
+	const accountDestinations: UserMenuDestination[] = [
+		{
+			label: "Profile",
+			profile,
+			text: toProfilePageTitle(profile.username),
+			href: toProfilePath(profile.userId),
+			updateBadges: updateBadges?.Profile,
+		},
+		{ label: "Teams", href: "/teams", updateBadges: updateBadges?.Teams },
+		{ label: "Activity", href: "/activity", updateBadges: updateBadges?.Activity },
+		{ label: "Account", href: "/account" },
+		{ label: "Calendar", href: SCAN_CALENDAR_PATH },
 	]
 	// the Dashboard pages: the user's own Topic and Podcast Dashboards, and Team Dashboard, which opens their first team's
 	// and stays selected on any team's
 	const dashboardDestinations: Pick<UserMenuLinkProps, "label" | "href" | "isSelected">[] = toDashboardPageLinks(
-		userId,
+		profile.userId,
 	).map(({ dashboardKind, label, path }) => ({
 		label,
 		href: path,
@@ -100,10 +105,13 @@ export function UserMenuItems({
 			/>
 			<Divider />
 			{/* account destinations and their optional live counts */}
-			{destinations.map(({ label, text, href, badgeLabel }) => (
-				<Link key={label} label={label} text={text} href={href} isSelected={pathname === href} onSelect={onNavigate}>
-					{badgeLabel && renderBadge?.(badgeLabel)}
-				</Link>
+			{accountDestinations.map((accountDestination) => (
+				<Link
+					key={accountDestination.label}
+					{...accountDestination}
+					isSelected={pathname === accountDestination.href}
+					onSelect={onNavigate}
+				/>
 			))}
 			{mentionsRow}
 			<Divider />
@@ -125,9 +133,13 @@ export function UserMenuItems({
 			<Divider />
 			{/* admin and session controls */}
 			{isAdmin && (
-				<Link label="Admin" href="/admin" isSelected={pathname === "/admin"} onSelect={onNavigate}>
-					{renderBadge?.("Admin")}
-				</Link>
+				<Link
+					label="Admin"
+					href="/admin"
+					isSelected={pathname === "/admin"}
+					onSelect={onNavigate}
+					updateBadges={updateBadges?.Admin}
+				/>
 			)}
 			<Action label="Sign out" isDisabled={isSigningOut} onSelect={onSignOut} />
 		</>

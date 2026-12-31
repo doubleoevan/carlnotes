@@ -1,10 +1,10 @@
-import { fetchTopicInviteBadges } from "@carlnotes/client/activityClient"
-// the topic invitations waiting for the user's answer, as the badge poll last read them
+import { fetchTopicInviteBadges, sendAcceptInvite, sendDeclineInvite } from "@carlnotes/client/activityClient"
 import type { TopicInviteBadge } from "@carlnotes/contracts/invites"
+import { INVITE_REJECTIONS, toInviteDestination } from "../lib/inviteRejections"
 import { toStoreListeners } from "./storeListeners"
 
 // what the poll last read
-let revision = 0
+let inviteBadgeRevision = 0
 let topicInviteBadges: TopicInviteBadge[] = []
 const { publish, useStoreVersion } = toStoreListeners()
 
@@ -12,21 +12,21 @@ const { publish, useStoreVersion } = toStoreListeners()
  * Replaces the waiting invitations with what the poll last read, and publishes only a changed read.
  */
 export function setTopicInviteBadges(updatedTopicInviteBadges: TopicInviteBadge[]): void {
-	revision++
-	// A changed topic or sender label must update an existing invitation.
-	const isUnchanged = JSON.stringify(updatedTopicInviteBadges) === JSON.stringify(topicInviteBadges)
+	inviteBadgeRevision++
+	// include changes to the Topic name and the sender in the comparison
+	const isInviteListUnchanged = JSON.stringify(updatedTopicInviteBadges) === JSON.stringify(topicInviteBadges)
 	topicInviteBadges = updatedTopicInviteBadges
-	if (!isUnchanged) {
+	if (!isInviteListUnchanged) {
 		publish()
 	}
 }
 
 /** A poll that started before an invitation was accepted cannot put that badge back. */
-export function beginTopicInviteBadgeRead(): (badges: TopicInviteBadge[]) => void {
-	const version = ++revision
-	return (badges) => {
-		if (version === revision) {
-			setTopicInviteBadges(badges)
+export function beginTopicInviteBadgeRead(): (pendingTopicInvites: TopicInviteBadge[]) => void {
+	const readRevision = ++inviteBadgeRevision
+	return (pendingTopicInvites) => {
+		if (readRevision === inviteBadgeRevision) {
+			setTopicInviteBadges(pendingTopicInvites)
 		}
 	}
 }
@@ -37,10 +37,33 @@ export function useTopicInviteBadges(): TopicInviteBadge[] {
 	return topicInviteBadges
 }
 
-/** Refreshes an accepted or declined invitation without overwriting a newer account or write. */
-export function refreshTopicInviteBadges(): void {
-	const apply = beginTopicInviteBadgeRead()
+/**
+ * Returns the reason a Topic invitation could not be accepted, or null on success.
+ */
+export async function acceptTopicInvite(inviteId: string): Promise<string | null> {
+	// refresh even when an invitation expired while the Activity table was open
+	const inviteResponse = await sendAcceptInvite(inviteId)
+	refreshTopicInviteBadges(inviteId)
+	const inviteDestination = toInviteDestination(inviteResponse)
+	if (inviteDestination.kind === "rejection") {
+		return INVITE_REJECTIONS[inviteDestination.rejection]
+	}
+	return inviteDestination.kind === "team" ? INVITE_REJECTIONS.unknown : null
+}
+
+/**
+ * Clears a Topic invitation after the server records the decline.
+ */
+export async function declineTopicInvite(inviteId: string): Promise<void> {
+	await sendDeclineInvite(inviteId)
+	refreshTopicInviteBadges(inviteId)
+}
+
+// clear only the answered invitation before checking for any others on the same Topic
+function refreshTopicInviteBadges(inviteId: string): void {
+	setTopicInviteBadges(topicInviteBadges.filter((invite) => invite.inviteId !== inviteId))
+	const applyTopicInviteBadges = beginTopicInviteBadgeRead()
 	void fetchTopicInviteBadges()
-		.then(apply)
+		.then(applyTopicInviteBadges)
 		.catch(() => {})
 }

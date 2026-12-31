@@ -1,17 +1,17 @@
-import type { SubscriptionRow } from "@carlnotes/contracts/activity"
+import { type SubscriptionRow, toTopicInviteBadge } from "@carlnotes/contracts/activity"
 import type { ProfileIdentity } from "@carlnotes/contracts/profiles"
 import { toTopicPath } from "@carlnotes/contracts/seo"
 import type { TeamIdentity } from "@carlnotes/contracts/teamIdentity"
 import { type ComponentType, useContext, useState } from "react"
 import { TablePageContext } from "../hooks/useTablePage"
-import type { ConfirmationProps, SortedTableElement } from "../lib/tableElements"
+import type { ConfirmationProps, SortedTableElement, TableTopic } from "../lib/tableElements"
 import { subscriptionSortValues, toTopicSubscriptionsTableColumns } from "../lib/topicSubscriptionsTableColumns"
 
 export type TopicSubscriptionsTableElements = {
 	Table: SortedTableElement
 	Text: ComponentType<{ children: string }>
 	// the topic's name linked to its page, with the Invited line under a pending invite's
-	TopicName: ComponentType<{ row: SubscriptionRow; invitedLabel: string | null }>
+	TopicName: ComponentType<{ topic: TableTopic; invitedLabel: string | null }>
 	TeamLink: ComponentType<{ team: TeamIdentity }>
 	UserProfileLink: ComponentType<{ user: ProfileIdentity }>
 	Switch: ComponentType<{
@@ -44,17 +44,17 @@ export function TopicSubscriptionsTable({
 	isReadOnly?: boolean
 	// true while a change is on its way
 	isDisabled?: boolean
-	onActiveChange: (row: SubscriptionRow, isActive: boolean) => void
+	onActiveChange: (subscription: SubscriptionRow, isActive: boolean) => void
 	// flips a row's emails, or undefined for a table without the Emails column
-	onEmailChange?: (row: SubscriptionRow, isEnabled: boolean) => void
+	onEmailChange?: (subscription: SubscriptionRow, isEnabled: boolean) => void
 	// deletes a subscription, or declines a pending invite
-	onDelete: (row: SubscriptionRow) => Promise<void>
+	onDelete: (subscription: SubscriptionRow) => Promise<void>
 	// whether a row shows its delete button, every row's by default
-	isRemovable?: (row: SubscriptionRow) => boolean
+	isRemovable?: (subscription: SubscriptionRow) => boolean
 	elements: TopicSubscriptionsTableElements
 }) {
 	// the row waiting for its delete confirmation, or null
-	const [rowToDelete, setRowToDelete] = useState<SubscriptionRow | null>(null)
+	const [subscriptionToDelete, setSubscriptionToDelete] = useState<SubscriptionRow | null>(null)
 
 	// the shared column composition and totals
 	const table = useContext(TablePageContext)
@@ -62,34 +62,45 @@ export function TopicSubscriptionsTable({
 		table,
 		subscriptions,
 		renderText: (text) => <Text>{text}</Text>,
-		renderName: (row) => <TopicName row={row} invitedLabel={row.inviteId ? "Invited" : null} />,
-		renderOwner: (row) => (row.team ? <TeamLink team={row.team} /> : <UserProfileLink user={row.owner} />),
-		renderActive: (row) => (
+		renderName: (subscription) => (
+			<TopicName
+				topic={{
+					id: subscription.topicId,
+					name: subscription.name,
+					latestPodcastEpisode: subscription.latestPodcastEpisode,
+					pendingTopicInvite: isReadOnly ? null : toTopicInviteBadge(subscription),
+				}}
+				invitedLabel={subscription.inviteId ? "Invited" : null}
+			/>
+		),
+		renderOwner: (subscription) =>
+			subscription.team ? <TeamLink team={subscription.team} /> : <UserProfileLink user={subscription.owner} />,
+		renderActive: (subscription) => (
 			<Switch
-				label={row.inviteId ? `Accept the invite to ${row.name}` : `Follow ${row.name}`}
-				isChecked={row.isActive}
+				label={subscription.inviteId ? `Accept the invite to ${subscription.name}` : `Follow ${subscription.name}`}
+				isChecked={subscription.isActive}
 				isDisabled={isReadOnly || isDisabled}
-				onChange={(isActive) => onActiveChange(row, isActive)}
+				onChange={(isActive) => onActiveChange(subscription, isActive)}
 			/>
 		),
 		renderEmails:
 			onEmailChange &&
-			((row) => (
+			((subscription) => (
 				<Switch
-					label={`${row.name} emails`}
-					isChecked={row.isEmailEnabled}
-					isDisabled={isReadOnly || isDisabled || Boolean(row.inviteId)}
-					onChange={(isEnabled) => onEmailChange(row, isEnabled)}
+					label={`${subscription.name} emails`}
+					isChecked={subscription.isEmailEnabled}
+					isDisabled={isReadOnly || isDisabled || Boolean(subscription.inviteId)}
+					onChange={(isEnabled) => onEmailChange(subscription, isEnabled)}
 				/>
 			)),
-		renderRemove: (row) =>
+		renderRemove: (subscription) =>
 			!isReadOnly &&
-			isRemovable(row) && (
+			isRemovable(subscription) && (
 				<RemoveButton
-					action={row.inviteId ? "Delete the invite to" : "Unfollow"}
-					topicName={row.name}
+					action={subscription.inviteId ? "Delete the invite to" : "Unfollow"}
+					topicName={subscription.name}
 					isDisabled={isDisabled}
-					onPress={() => setRowToDelete(row)}
+					onPress={() => setSubscriptionToDelete(subscription)}
 				/>
 			),
 	})
@@ -101,17 +112,17 @@ export function TopicSubscriptionsTable({
 				columns={columns}
 				valueByKey={subscriptionSortValues}
 				initialSort={{ key: "subscribed", isDescending: true }}
-				getRowId={(row) => row.topicId}
+				getRowId={(subscription) => subscription.topicId}
 			/>
 			{/* the delete confirmation, mounted only while a row waits for it */}
-			{rowToDelete && (
+			{subscriptionToDelete && (
 				<Confirmation
-					{...toSubscriptionDeleteConfirmation(rowToDelete)}
+					{...toSubscriptionDeleteConfirmation(subscriptionToDelete)}
 					onConfirm={async () => {
-						await onDelete(rowToDelete)
-						setRowToDelete(null)
+						await onDelete(subscriptionToDelete)
+						setSubscriptionToDelete(null)
 					}}
-					onClose={() => setRowToDelete(null)}
+					onClose={() => setSubscriptionToDelete(null)}
 				/>
 			)}
 		</>
@@ -119,17 +130,19 @@ export function TopicSubscriptionsTable({
 }
 
 // what unfollowing a topic or deleting a pending invite says before it goes
-function toSubscriptionDeleteConfirmation(row: SubscriptionRow): Omit<ConfirmationProps, "onConfirm" | "onClose"> {
-	const isInvite = row.inviteId !== null
+function toSubscriptionDeleteConfirmation(
+	subscription: SubscriptionRow,
+): Omit<ConfirmationProps, "onConfirm" | "onClose"> {
+	const isInvite = subscription.inviteId !== null
 	return {
 		title: isInvite ? "Delete this invite?" : "Unfollow this topic?",
 		confirmLabel: isInvite ? "Delete invite" : "Unfollow",
 		cancelLabel: "Keep it",
 		body: {
 			beforeTarget: isInvite ? "Your invite to " : "You stop following ",
-			target: row.name,
+			target: subscription.name,
 			afterTarget: isInvite ? " goes away, and whoever sent it is not told." : ".",
-			targetHref: toTopicPath({ id: row.topicId, name: row.name }),
+			targetHref: toTopicPath({ id: subscription.topicId, name: subscription.name }),
 		},
 	}
 }

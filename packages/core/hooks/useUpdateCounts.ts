@@ -1,5 +1,6 @@
 // the update counts a badge reads from the shared stores: every waiting group for a menu trigger, and one page's own
 
+import type { TopicInviteBadge } from "@carlnotes/contracts/invites"
 import type { UpdateBadges } from "../lib/updateCounts"
 import {
 	useAllChatMentions,
@@ -65,11 +66,21 @@ export type PageUpdateBadges = UpdateBadges & {
 	chatTeamId: string | undefined
 }
 
+export type UsePageUpdateBadgesOptions = {
+	topicId: string | null
+	teamId?: string
+	pendingTopicInvite?: TopicInviteBadge | null
+}
+
 /**
- * Reads one page's unread chat mentions, unseen Comment Mentions, and note changes: a topic's, or a team's own when
- * topicId is null. A team's page holds no comment thread.
+ * Reads a page's mentions and note changes. An Activity row supplies its own pending Topic invitation
+ * so the count follows the row even while the account's badge poll is catching up.
  */
-export function usePageUpdateBadges(topicId: string | null, teamId: string | undefined): PageUpdateBadges {
+export function usePageUpdateBadges({
+	topicId,
+	teamId,
+	pendingTopicInvite,
+}: UsePageUpdateBadgesOptions): PageUpdateBadges {
 	// the unread chat mentions for this page, already minus the chat rooms opened this session
 	const topicMentions = useTopicMentions(topicId ?? "")
 	const teamMentions = useTeamMentions(teamId ?? "")
@@ -85,7 +96,7 @@ export function usePageUpdateBadges(topicId: string | null, teamId: string | und
 		chatMentions,
 		commentMentions,
 		noteBadges,
-		invites: [],
+		invites: pendingTopicInvite && pendingTopicInvite.topicId === topicId ? [pendingTopicInvite] : [],
 		hasChatMention: chatMentions.length > 0,
 		chatTeamId: chatMentions[0]?.teamId,
 	}
