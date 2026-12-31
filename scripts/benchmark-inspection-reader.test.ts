@@ -37,9 +37,12 @@ test("the fixture runs offline and the reports agree", () => {
 	for (const [metricName, metricValue] of Object.entries(fixtureReport)) {
 		expect(benchmarkOutput).toContain(`| ${metricName} | ${metricValue ?? "—"} |`)
 	}
+})
 
-	// repeat the local read for each remaining inspection kind
-	for (const inspectionKind of ["quality", "security", "upgrades"]) {
+// Give each independent reader process its own test and the same checks.
+test.each(["quality", "security", "upgrades"])(
+	"the %s fixture reports its files, candidates and peak memory offline",
+	(inspectionKind) => {
 		const kindResult = Bun.spawnSync([...fixtureArguments, "--kind", inspectionKind, "--json"], {
 			env: { PATH: process.env.PATH },
 		})
@@ -55,8 +58,8 @@ test("the fixture runs offline and the reports agree", () => {
 		// check for a positive peak below one GiB
 		expect(kindReport.peakResidentBytes).toBeGreaterThan(0)
 		expect(kindReport.peakResidentBytes).toBeLessThan(1024 ** 3)
-	}
-})
+	},
+)
 
 test("prepared bytes, physical lines and medians are independent of input order", async () => {
 	const fixtureFiles = new Map([

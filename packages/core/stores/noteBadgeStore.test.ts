@@ -1,9 +1,10 @@
 // the note badge store's rules. the two numbers stay apart on a note and sum on a page, and opening a note clears it
 
-import { expect, test } from "bun:test"
+import { afterEach, expect, test } from "bun:test"
 import type { NoteBadge } from "@carlnotes/contracts/notes"
 import {
 	markNoteOpened,
+	resetNoteBadges,
 	setNoteBadges,
 	toAllNoteCount,
 	toAllTeamNoteCount,
@@ -11,6 +12,11 @@ import {
 	toPageNoteBadges,
 	toTopicNoteCount,
 } from "./noteBadgeStore"
+
+// Clear unread badges and opened notes before another test renders the user menu.
+afterEach(() => {
+	resetNoteBadges(null)
+})
 
 // two notes on one topic and one on a team, each with something waiting
 const TOPIC_EDIT: NoteBadge = {
