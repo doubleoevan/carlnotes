@@ -188,39 +188,33 @@ test("the counts survive a restart, and a saved session without counts starts at
 })
 
 test("a session that the version without limits saved after hundreds of refusals ends after six more", async () => {
-	// Repeat a page report that no React repository allows, and a Quality report with too many lines.
-	for (const [inspectionKind, subject, findingType, failedRule] of [
-		["performance", "frontendRenderingAndBundle", "sequentialPageRequests", "unknownFindingType"],
-		["quality", "structure", "mixedResponsibilities", "rangeTooLong"],
-	] as const) {
-		const input = openLeads("app")
-		const { options, group, decisions } = input
-		options.inspectionKind = inspectionKind
-		options.pass.scopePathsBySubject = { [subject]: [APP_PATH, STORE_PATH] }
-		Object.assign(group[0] ?? {}, { kind: inspectionKind, subject, findingType })
-
-		// Save what that version kept after 460 responses: no count, and a correction that names no rule.
-		const correction = { verificationFailure: "invalidDecision", repeated: true, correctionStep: 459 }
-		const savedMessages = [
-			{ role: "user", content: "The first message" },
-			{ role: "user", content: JSON.stringify(correction) },
-		]
-		const evidence = { hashes: {}, queries: [], seen: [{ path: APP_PATH, line: 285 }] }
-		const identity = Bun.SHA256.hash(JSON.stringify(["app"]), "hex")
-		const leadSession = { identity, evidence, lastFailure: identity, corrected: true }
-		Object.assign(options.pass, { step: 460, messages: [...savedMessages], leadSession })
-
+	// Repeat a report with too many lines, about a page and about a file's structure.
+	for (const leadType of [PAGE_LEAD_TYPE, STRUCTURE_LEAD_TYPE]) {
+		const { input, savedMessages } = openOlderSession(leadType)
+		const { options, decisions } = input
+		const { subject, findingType } = leadType
 		// Go on from the saved conversation, and end without a new read.
 		const requests = answerWith(() => toReportTurn({ ...LONG_REPORT, subject, findingType }))
 		await resolveOpenLeads(input)
 		expect(requests).toHaveLength(6)
 		// Expect the saved conversation first and the exact rule from the next request on.
 		expect(requests[0]?.messages).toEqual(savedMessages)
-		expect(requests[1]?.messages[1]?.content).toStartWith(`{"verificationFailure":"${failedRule}"`)
+		expect(requests[1]?.messages[1]?.content).toStartWith('{"verificationFailure":"rangeTooLong"')
 		expect(decisions.app).toMatchObject({ outcome: "unresolved", isLeadSessionEnded: true })
-		expect(options.pass.usage.endedLeadSessions).toEqual({ [`other/${failedRule}`]: 1 })
+		expect(options.pass.usage.endedLeadSessions).toEqual({ "other/rangeTooLong": 1 })
 		expect(options.pass.step).toBe(466)
 	}
+})
+
+test("a session accepts a page report in a project without components", async () => {
+	const { input } = openOlderSession(PAGE_LEAD_TYPE)
+	const { subject, findingType } = PAGE_LEAD_TYPE
+	const requests = answerWith(() => toReportTurn({ ...REPORT, subject, findingType }))
+	await resolveOpenLeads(input)
+	// Expect one more answer to settle the lead.
+	expect(requests).toHaveLength(1)
+	expect(input.decisions.app?.outcome).toBe("accepted")
+	expect(input.options.pass.findings[0]).toMatchObject({ filePath: APP_PATH, findingType })
 })
 
 test("the next Inspection asks once more about a lead that a session left open", async () => {
@@ -330,6 +324,37 @@ function openLeads(...ids: ("app" | "store")[]): SessionInput {
 			savePass: async () => {},
 		},
 	}
+}
+
+type LeadType = Pick<LocatedLead, "kind" | "subject" | "findingType">
+
+const PAGE_LEAD_TYPE: LeadType = {
+	kind: "performance",
+	subject: "frontendRenderingAndBundle",
+	findingType: "sequentialPageRequests",
+}
+const STRUCTURE_LEAD_TYPE: LeadType = { kind: "quality", subject: "structure", findingType: "mixedResponsibilities" }
+
+// Open a session as the version without limits saved it after 460 responses: no count, and a correction that names no
+// rule.
+function openOlderSession(leadType: LeadType): { input: SessionInput; savedMessages: Request["messages"] } {
+	const input = openLeads("app")
+	const { options, group } = input
+	options.inspectionKind = leadType.kind
+	options.pass.scopePathsBySubject = { [leadType.subject]: [APP_PATH, STORE_PATH] }
+	Object.assign(group[0] ?? {}, leadType)
+
+	// Save the first message and the last correction.
+	const correction = { verificationFailure: "invalidDecision", repeated: true, correctionStep: 459 }
+	const savedMessages = [
+		{ role: "user", content: "The first message" },
+		{ role: "user", content: JSON.stringify(correction) },
+	]
+	const evidence = { hashes: {}, queries: [], seen: [{ path: APP_PATH, line: 285 }] }
+	const identity = Bun.SHA256.hash(JSON.stringify(["app"]), "hex")
+	const leadSession = { identity, evidence, lastFailure: identity, corrected: true }
+	Object.assign(options.pass, { step: 460, messages: [...savedMessages], leadSession })
+	return { input, savedMessages }
 }
 
 // Answer each request by its number and return the requests as the model received them.

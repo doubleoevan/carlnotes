@@ -187,6 +187,33 @@ test("resume at only the unsettled weak mechanism after a saved file judgment", 
 	expect(pass.activeAnalysis).toBeUndefined()
 })
 
+test("ask only about a new lead beside a settled one, and name the rule that its own answer failed", async () => {
+	const input = scenario()
+	const lead = input.group[0]
+	if (!lead) {
+		throw Error("Missing lead")
+	}
+	// Settle the first lead before the file's first request.
+	const settledDecision = { outcome: "rejected" as const, evidence: { hashes: {}, queries: [], seen: [] } }
+	input.decisions.site = settledDecision
+	input.group.push({ ...lead, id: "new", reason: "Second mechanism" })
+	// Cite a line past the end first, and the only line in the follow-up.
+	const contents: string[] = []
+	stubInspectModel(async (request) => {
+		contents.push(JSON.stringify(request.messages))
+		const lines = [{ path: lead.path, line: contents.length === 1 ? 2 : 1 }]
+		return toStubTextTurn(JSON.stringify([{ id: 0, reason: "The input is bounded", lines }]))
+	})
+	await analyzeLeads(input)
+
+	// Expect the new lead alone in both requests, and the failed rule in the second one.
+	expect(contents).toHaveLength(2)
+	expect(contents.filter((content) => content.includes(lead.reason))).toEqual([])
+	expect(contents[1]).toContain("unseenCitation")
+	expect(input.decisions.new?.outcome).toBe("rejected")
+	expect(input.decisions.site).toBe(settledDecision)
+})
+
 test("resume a follow-up that waits with a correction of the version without rule names", async () => {
 	const symbolRange = { field: "symbolRange", site: 0, focusLine: 1, allowedStartLine: 1, allowedEndLine: 1 }
 	for (const correction of ["reportEvidence", "unreadControl", symbolRange]) {

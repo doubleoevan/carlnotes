@@ -51,6 +51,7 @@ import findingResponseTemplate from "./inspection-finding-response.md" with { ty
 import inspectionFindingTitlesTemplate from "./inspection-finding-titles.md" with { type: "text" }
 import inspectionFixGuidanceTemplate from "./inspection-fix-guidance.md" with { type: "text" }
 import inspectionHotPathTemplate from "./inspection-hot-path.md" with { type: "text" }
+import inspectionPageFindingsTemplate from "./inspection-page-findings.md" with { type: "text" }
 import inspectionPerformanceControlsTemplate from "./inspection-performance-controls.md" with { type: "text" }
 import inspectionPerformanceFindingsTemplate from "./inspection-performance-findings.md" with { type: "text" }
 import inspectionPerformanceSeverityTemplate from "./inspection-performance-severity.md" with { type: "text" }
@@ -160,6 +161,7 @@ export const FALLBACK_PROMPT_TEMPLATES = {
 	"inspection-performance-controls": inspectionPerformanceControlsTemplate,
 	"inspection-hot-path": inspectionHotPathTemplate,
 	"inspection-component-findings": inspectionComponentFindingsTemplate,
+	"inspection-page-findings": inspectionPageFindingsTemplate,
 	"inspection-swift-findings": inspectionSwiftFindingsTemplate,
 	"inspection-performance-severity": inspectionPerformanceSeverityTemplate,
 	"current-day-context": currentDayContextTemplate,

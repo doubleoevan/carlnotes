@@ -303,9 +303,15 @@ Security checks test secrets, Quality reads tests after application code, and Pe
 omit test source. A component alone can establish an npm workspace.
 
 Use the selected repository's file names for the Performance prompt even when a small session omits the
-directory. Include the extra types and the component fragment together. An older baseline without the
-matching syntax needs a full read with reason `baseline` only on a selected component path. Resume before
-pinning with that full plan. After pinning finish the selection, record the gap and keep the last good
+directory. Include the extra types and the component fragment together.
+
+The file reader can name `sequentialPageRequests` and `deepWatchOnGrowingData` in every project, so the verifier accepts
+both everywhere. If the shared rules leave a lead's type out, as in a React project, `collectLeads` gives the lead
+`inspection-page-findings.md` and adds that text to the lead's id. `judgmentInstructions` puts it in front of the lead's
+requests. It is not part of the policy digest, so a change of the prompt judges only those leads again.
+
+An older baseline without the matching syntax needs a full read with reason `baseline` only on a selected component
+path. Resume before pinning with that full plan. After pinning finish the selection, record the gap and keep the last good
 baseline. A successful refresh retains the existing distinct calls through re-exports. Recheck component
 names against the file's map entry because the filename can supply the name.
 

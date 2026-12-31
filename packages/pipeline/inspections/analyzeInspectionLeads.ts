@@ -10,7 +10,7 @@ import { inspectModel, readInspectionModelPrices } from "@carlnotes/models/model
 import { evidenceDigest } from "./inspectionFileNotes"
 import type { InspectionFinderOptions } from "./inspectionFinderOptions"
 import { addInspectionFindingTurnUsage } from "./inspectionFindingTurn"
-import type { AnalysisEvidence, LeadDecisions } from "./inspectionLeads"
+import type { AnalysisEvidence, LeadDecisions, LocatedLead } from "./inspectionLeads"
 import { createLeadVerifier, type LineRange } from "./inspectionLeadVerdicts"
 import { groupMatchingLeads, type Judgment, leadJudgmentMessage, permittedLeadFiles } from "./inspectionLeadWindow"
 import type { FailedRule } from "./verificationRules"
@@ -66,6 +66,9 @@ export async function analyzeLeads(input: GroupOptions): Promise<void> {
 	// Bind one replay identity to this ordered file request.
 	const leadGroups = groupMatchingLeads(group, files)
 	const identity = evidenceDigest(group.map((lead) => lead.id))
+	// Skip a mechanism that has a verdict.
+	const isLeadGroupUndecided = (relatedLeads: LocatedLead[]): boolean =>
+		relatedLeads.some((lead) => !decisions[lead.id])
 	// Keep each pending range with the checkpoint that paid for the first reply.
 	function startAnalysis(
 		cursor: number,
@@ -85,8 +88,8 @@ export async function analyzeLeads(input: GroupOptions): Promise<void> {
 		if (!isFirstJudgment && !followUp) {
 			throw Error("Missing analysis cursor")
 		}
-		// Send just the outstanding mechanism on its single follow-up.
-		const groupsToJudge = selectLeadGroups(leadGroups, followUp)
+		// Send every undecided mechanism first, then just the outstanding one on its single follow-up.
+		const groupsToJudge = selectLeadGroups(leadGroups.filter(isLeadGroupUndecided), followUp)
 		const needsCorrection = pendingRanges(active)?.length === 0 && input.retryRule
 		const system = needsCorrection ? [input.retryRule, input.system].join("\n\n") : input.system
 		const judgment = {
@@ -156,11 +159,18 @@ export async function analyzeLeads(input: GroupOptions): Promise<void> {
 			}
 			// Checkpoint only dependency hashes and concrete rejection sites on closed judgments.
 			active.evidence.seen = []
-			const nextGroupIndex = leadGroups.findIndex((relatedLeads) => relatedLeads.some((lead) => !decisions[lead.id]))
+			const nextGroupIndex = leadGroups.findIndex(isLeadGroupUndecided)
 			// Bind each correction to the unit that received it in the first turn.
-			const followUps = isFirstJudgment ? { requests: requested, corrections } : active
+			const followUps = isFirstJudgment
+				? { requests: toAnswersByGroupPosition(requested), corrections: toAnswersByGroupPosition(corrections) }
+				: active
 			pass.activeAnalysis = nextGroupIndex === -1 ? undefined : startAnalysis(nextGroupIndex, followUps)
 			pass.messages = []
+		}
+		// Key each answer by its mechanism's place in the file, because a first request can leave mechanisms out.
+		function toAnswersByGroupPosition<T>(answers: Record<number, T>): Record<number, T> {
+			const groupPositions = groupsToJudge.map((relatedLeads) => leadGroups.indexOf(relatedLeads))
+			return Object.fromEntries(Object.entries(answers).map(([id, answer]) => [groupPositions[Number(id)], answer]))
 		}
 		const subject = judgment.group[0]?.subject
 		await sendFileRequest(options, (step) =>

@@ -13,7 +13,6 @@ import {
 } from "@carlnotes/contracts/inspections"
 import type { SecurityProof } from "@carlnotes/contracts/securityProof"
 import type { SourceReaderCandidate } from "@carlnotes/contracts/sourceReader"
-import { COMPONENT_PATH_PATTERN, listSnapshotFindingTypes } from "./componentFiles"
 import type { InspectionDecision } from "./inspectionDecisions"
 import { toFileLines, toInspectionFindingFingerprint } from "./inspectionFindingFingerprint"
 import { verifyFindingLocations } from "./inspectionFindingLocations"
@@ -132,15 +131,7 @@ export function verifyInspectionFinding({
 
 	// refuse a finding type outside the kind's
 	const { findingType, subject } = parsedReport.data
-	const kindFindingTypes: readonly string[] = listSnapshotFindingTypes(
-		inspectionKind,
-		inspectionKind === "performance" &&
-			// A partial map can omit a component that still enables the loader's finding type.
-			(snapshotFiles.keys().some((filePath) => COMPONENT_PATH_PATTERN.test(filePath)) ||
-				!!mapFilesByPath?.keys().some((filePath) => COMPONENT_PATH_PATTERN.test(filePath))),
-		snapshotFiles.keys().some((path) => path.endsWith(".swift")) ||
-			mapFilesByPath?.keys().some((path) => path.endsWith(".swift")),
-	)
+	const kindFindingTypes: readonly string[] = INSPECTION_KINDS[inspectionKind].findingTypes
 	if (!isInspectionFindingType(findingType, kindFindingTypes)) {
 		return {
 			status: "refused",

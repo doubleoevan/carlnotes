@@ -9,7 +9,7 @@ import { loadPromptFragment } from "@carlnotes/models/prompts/fragment"
 import { writePrompt } from "@carlnotes/models/prompts/write"
 import { inspectionScriptModel } from "@carlnotes/server/inspectionSettings"
 import { shouldStopFindingPass } from "./analyzeInspectionLeads"
-import { COMPONENT_PATH_PATTERN } from "./componentFiles"
+import { COMPONENT_PATH_PATTERN, listSnapshotFindingTypes } from "./componentFiles"
 import { discoverInspectionFiles } from "./discoverInspectionFiles"
 import { findMissingFiles } from "./findMissingFiles"
 import type { InspectionFindingPassCheckpoint } from "./inspectionCheckpoint"
@@ -100,17 +100,15 @@ async function runLeadPass(options: InspectionFinderOptions): Promise<Inspection
 	// Decide freshness separately from discovery identity.
 	const { template } = await fetchPromptTemplate("analyze-inspection-leads")
 	const explanation = await loadServerPlaceholderExplanation(options.modelFiles.values())
+	const hasComponents = files.keys().some((path) => COMPONENT_PATH_PATTERN.test(path))
+	const hasSwift = files.keys().some((path) => path.endsWith(".swift"))
 	const system = [
 		explanation,
 		writePrompt(
 			template,
 			{},
 			{
-				...(await inspectionVerdictRules(
-					kind,
-					files.keys().some((path) => COMPONENT_PATH_PATTERN.test(path)),
-					files.keys().some((path) => path.endsWith(".swift")),
-				)),
+				...(await inspectionVerdictRules(kind, hasComponents, hasSwift)),
 				reportSchema: JSON.stringify(toJsonSchema(toFindingReportSchema(kind))),
 			},
 		),
@@ -132,7 +130,20 @@ async function runLeadPass(options: InspectionFinderOptions): Promise<Inspection
 		findingDecisionModel(kind),
 		pass.usage.fileRoute,
 	])
-	const available = await collectLeads({ kind, files, notes, digests, candidates, policy, pass, snapshotFiles, stored })
+	const available = await collectLeads({
+		kind,
+		files,
+		notes,
+		digests,
+		candidates,
+		policy,
+		pass,
+		snapshotFiles,
+		stored,
+		// Send the page rule with a lead whose type the shared instructions leave out, as in a React project.
+		explainedFindingTypes: listSnapshotFindingTypes(kind, hasComponents, hasSwift),
+		pageFindingRule: await loadPromptFragment("inspection-page-findings"),
+	})
 	const leads = available.filter((lead) => targets.has(lead.path))
 	const priorDecisions = prior?.leadDecisions ?? pair?.decisions ?? {}
 	pass.leadDecisions ??= {}

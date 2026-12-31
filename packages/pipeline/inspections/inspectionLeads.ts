@@ -24,6 +24,8 @@ export type LocatedLead = InspectionLead & {
 	priority: number
 	context?: string[]
 	peers?: Line[]
+	// the rule that goes with this lead's requests if the shared instructions leave its type out
+	pageFindingRule?: string
 }
 type Line = { path: string; line: number }
 export type AnalysisEvidence = {
@@ -52,6 +54,9 @@ type LeadOptions = {
 	pass: InspectionFindingPassCheckpoint
 	snapshotFiles: Map<string, string>
 	stored: RecheckableInspectionFinding[]
+	// the types that the shared instructions explain, and the rule for a lead of any other type
+	explainedFindingTypes?: readonly InspectionFindingType[]
+	pageFindingRule?: string
 }
 
 /** Use the same authorized map in discovery scoring and production. */
@@ -205,17 +210,25 @@ export async function collectLeads(options: LeadOptions): Promise<LocatedLead[]>
 			)
 		}
 	}
-	return [...sites.values()].map((lead) => ({
-		...lead,
-		id: evidenceDigest([
-			lead.id,
-			lead.context,
-			lead.peers,
-			lead.reason,
-			files.get(lead.path)?.callers,
-			files.get(lead.path)?.calls,
-		]),
-	}))
+	return [...sites.values()].map((lead) => {
+		// Add the page rule to the id of each lead that brings it, so that a new rule judges only those leads again.
+		const pageFindingRule = options.explainedFindingTypes?.includes(lead.findingType)
+			? undefined
+			: options.pageFindingRule
+		return {
+			...lead,
+			pageFindingRule,
+			id: evidenceDigest([
+				lead.id,
+				lead.context,
+				lead.peers,
+				lead.reason,
+				files.get(lead.path)?.callers,
+				files.get(lead.path)?.calls,
+				...(pageFindingRule ? [pageFindingRule] : []),
+			]),
+		}
+	})
 }
 
 type AddLead = (path: string, lead: InspectionLead, rank: number, context?: string[], peers?: Line[]) => void

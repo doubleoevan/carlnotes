@@ -11,7 +11,7 @@ export const COMPONENT_SETTINGS_PATTERN =
 	/(?:^|\/)(?:(?:components|auto-imports)\.d\.ts|jsconfig\.json|(?:(?:(?:electron\.)?vite|svelte|nuxt|vue|quasar|wxt|rsbuild)\.config\.|quasar\.conf\.|webpack\.)(?:[^/]*\.)?[cm]?[jt]s)$/
 
 /**
- * Lists the finding types available to this snapshot in both prompts and verification feedback.
+ * Lists the finding types that the shared prompts explain for this snapshot.
  */
 export function listSnapshotFindingTypes(
 	kind: InspectionKind,

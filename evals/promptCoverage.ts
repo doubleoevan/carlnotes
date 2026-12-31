@@ -56,6 +56,9 @@ export const promptCoverage: Record<string, Coverage> = {
 	"grade-security-proof": ["inspection-findings"],
 	"inspection-architecture-read": ["inspection-findings"],
 	"inspection-component-findings": ["inspection-findings"],
+	"inspection-page-findings": {
+		reason: "No fixture holds a page problem in a project without components.",
+	},
 	"inspection-swift-findings": ["inspection-findings"],
 	"inspection-field-notes-background": {
 		reason: "No fixture proves the downstream branch with saved notes.",

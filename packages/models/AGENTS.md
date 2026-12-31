@@ -1,8 +1,9 @@
 # packages/models/
 
 Use `prompts/inspection-authentication-evidence.md` to check the observable effect of an authentication claim.
-Shared Inspection judgments use `prompts/inspection-collection-growth.md` for weak filtered collections and
-`prompts/inspection-incomplete-verdict.md` for the final attempt after an invalid answer. Both are versioned fragments.
+Shared Inspection judgments use `prompts/inspection-collection-growth.md` for weak filtered collections,
+`prompts/inspection-page-findings.md` for a page lead in a project without components and
+`prompts/inspection-incomplete-verdict.md` for the final attempt after an invalid answer. All are versioned fragments.
 
 `prompts/summarize-personal-sources-context.md` defines the bounded private rewrite. Its pipeline builder fences all received text.
 `spendReservations.ts` includes Personal sources context calls, whose costs live in DB spend rows instead of later Scan costs.

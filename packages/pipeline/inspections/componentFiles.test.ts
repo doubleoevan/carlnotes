@@ -295,8 +295,8 @@ test("a component named after its file remains available for recheck", () => {
 	).toBeUndefined()
 })
 
-test("a component outside a partial symbol map still enables verification of a loader", () => {
-	// Keep the loader mapped and simulate an unread component beside it.
+test("a loader is verified with and without a component in the project", () => {
+	// Map the loader alone.
 	const filePath = "src/routes/+page.ts"
 	const snapshotFiles = new Map([
 		[filePath, "export async function load() {\n await fetch('/stock')\n return await fetch('/prices')\n}"],
@@ -310,15 +310,15 @@ test("a component outside a partial symbol map still enables verification of a l
 		startLine: 1,
 		endLine: 4,
 		focusLine: 3,
-		// Select the component-only finding type.
+		// Select a type that the shared rules explain only beside a component.
 		subject: "frontendRenderingAndBundle",
 		findingType: "sequentialPageRequests",
 		mechanism: "The two independent GETs run in sequence.",
 		fix: "Read prices and stock together.",
 	}
-	// Keep the component vocabulary out of feedback until the snapshot includes a component.
+	// Accept the report in both projects, because the file reader names this type in each of them.
 	const verificationInput = { inspectionKind: "performance", report, snapshotFiles, mapFilesByPath } as const
-	expect(verifyInspectionFinding(verificationInput).status).toBe("refused")
+	expect(verifyInspectionFinding(verificationInput).status).toBe("verified")
 	snapshotFiles.set("src/routes/+page.svelte", "<p>{data.stock}</p>")
 	expect(verifyInspectionFinding(verificationInput).status).toBe("verified")
 })

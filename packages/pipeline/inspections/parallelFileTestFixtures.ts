@@ -80,6 +80,13 @@ export function toFileRequest(body: Record<string, unknown>): FileRequest {
 }
 
 /**
+ * Returns the leads and the file that a request about leads shows.
+ */
+export function readSentJudgment(body: Record<string, unknown>): SentJudgment {
+	return JSON.parse(findLine(toFirstText(body), '{"leads":') ?? "")
+}
+
+/**
  * Returns the reply to a request: the text of the answer, or the tools that it calls.
  */
 export function toFileReply({ kind, file, body }: FileRequest): FileReply {
@@ -92,7 +99,7 @@ export function toFileReply({ kind, file, body }: FileRequest): FileReply {
 		return JSON.stringify(toFileNotes(findLine(requestText, '[{"id":') ?? "[]"))
 	}
 	// Settle the worker, its rollout and the page's loop on their first judgment.
-	const judgment = JSON.parse(findLine(requestText, '{"leads":') ?? "") as SentJudgment
+	const judgment = readSentJudgment(body)
 	if (file === "src/page" || file === "src/prices") {
 		return JSON.stringify(judgment.leads.map((lead) => ({ id: lead.id, report: toLoopReport(lead) })))
 	}
@@ -151,11 +158,21 @@ function toWorkerVerdict(
 	return toRejection(lead.id, `The worker has ${otherReportsAtAnchor.length} report at this line`, anchor.path)
 }
 
-function toRejection(id: number, reason: string, path: string): Record<string, unknown> {
+/**
+ * Returns a rejection that cites the first line of a file.
+ */
+export function toRejection(id: number, reason: string, path: string): Record<string, unknown> {
 	return { id, reason, lines: [{ path, line: 1 }] }
 }
 
-function toReport({ findingType, subject }: SentLead, filePath: string, symbolName: string): Record<string, unknown> {
+/**
+ * Returns a report of a lead at the first line of a file.
+ */
+export function toReport(
+	{ findingType, subject }: SentLead,
+	filePath: string,
+	symbolName: string,
+): Record<string, unknown> {
 	return {
 		filePath,
 		symbolName,
@@ -173,22 +190,31 @@ function toReport({ findingType, subject }: SentLead, filePath: string, symbolNa
 	}
 }
 
-// Describe every declaration and report one lead for each file: a query in a loop, or work that a rollout interrupts.
+// Describe every declaration and report one lead for each file.
 function toFileNotes(filesJson: string): Record<string, unknown>[] {
 	const files = JSON.parse(filesJson) as { id: number; declarations: number[]; source: string }[]
 	return files.map(({ id, declarations, source }) => {
-		const hasQuery = source.includes("db.query") || source.includes("items.map")
-		const lead = hasQuery
-			? { findingType: "nPlusOneQuery", subject: "databaseQueries", reason: "One query for each order" }
-			: { findingType: "deployInterruptsLongWork", subject: "capacityAndDeploys", reason: "A restart stops the work" }
 		// Judge the rollout after every other file.
 		const strength = source.includes("kubectl") ? "weak" : "strong"
+		const line = /items\.map|await fetch/.test(source) ? 2 : 1
 		return {
 			id,
 			facts: declarations.map((line) => ({ line, purpose: "List orders", operations: [], flows: [], packages: [] })),
-			leads: [{ kind: "performance", ...lead, strength, line: source.includes("items.map") ? 2 : 1 }],
+			leads: [{ kind: "performance", ...toLead(source), strength, line }],
 		}
 	})
+}
+
+// Find a query in a loop, two requests in order, or work that a rollout interrupts.
+function toLead(source: string): { findingType: string; subject: string; reason: string } {
+	if (source.includes("db.query") || source.includes("items.map")) {
+		return { findingType: "nPlusOneQuery", subject: "databaseQueries", reason: "One query for each order" }
+	}
+	// Tell a page from a rollout by its requests.
+	if (source.includes("await fetch")) {
+		return { findingType: "sequentialPageRequests", subject: "frontendRenderingAndBundle", reason: "Two waits" }
+	}
+	return { findingType: "deployInterruptsLongWork", subject: "capacityAndDeploys", reason: "A restart stops the work" }
 }
 
 function toFileNumber(file: string): number {

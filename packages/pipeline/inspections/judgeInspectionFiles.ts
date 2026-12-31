@@ -308,7 +308,9 @@ function judgmentInstructions(
 	})
 	// Ask for the identity evidence only for an authentication lead.
 	const shouldVerifyIdentity = group.some((lead) => lead.findingType === "brokenAuthentication")
-	return [shouldVerifyGrowth && growthRule, shouldVerifyIdentity && authenticationRule, system]
+	// Explain a page finding once if a lead brings its rule.
+	const pageFindingRule = group.find((lead) => lead.pageFindingRule)?.pageFindingRule
+	return [shouldVerifyGrowth && growthRule, shouldVerifyIdentity && authenticationRule, pageFindingRule, system]
 		.filter(Boolean)
 		.join("\n\n")
 }
