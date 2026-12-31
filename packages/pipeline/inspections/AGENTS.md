@@ -821,6 +821,10 @@ map checks and rechecks. `analyzeInspectionLeads.ts` groups the work by file. Af
 `resolveOpenLeads.ts` keeps the remaining mechanisms in scoped tool sessions. Both paths checkpoint every charge
 and require visible evidence. Use the same read and analysis permissions on activity retries.
 
+Two Inspections of one repository wait for each other's files. A file that failed twice is given up (`isFileGivenUp`).
+Once the reads have ended, `discoverInspectionFiles.ts` releases its claim, so that the other Inspection can read it. A
+restart releases it again and never claims it again, so its judgments do not wait for the new reader.
+
 A tool session starts once more after three refused answers in a row without new evidence, in a fresh conversation that
 shows the lines it has read. It ends after three more, or at its 30th response. The lead of an ended session stays
 unresolved with `isLeadSessionEnded`, and the next Inspection asks about it once more. The checkpoint keeps the counts
@@ -836,7 +840,8 @@ and not in `inspection-lead-session.md`, which is part of the policy digest of e
 The response shape in `inspectionFindingPrompts.ts` and the evidence reminder in `inspectionRecheckModel.ts`
 come from shared prompt fragments. Performance and Security share the response format and recheck evidence rule.
 
-`inspectionFileNotes.integration.test.ts` races file claims on isolated Postgres and checks lost replies, independent takeover, owner isolation and the last snapshot unlink.
+`inspectionFileNotes.integration.test.ts` races file claims on isolated Postgres. It checks lost replies, independent
+takeover, released claims, a save beside a claim, owner isolation and the last snapshot unlink.
 
 ## Skill entries
 

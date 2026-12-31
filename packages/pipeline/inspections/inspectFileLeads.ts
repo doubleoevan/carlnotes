@@ -10,7 +10,7 @@ import { writePrompt } from "@carlnotes/models/prompts/write"
 import { inspectionScriptModel } from "@carlnotes/server/inspectionSettings"
 import { shouldStopFindingPass } from "./analyzeInspectionLeads"
 import { COMPONENT_PATH_PATTERN, listSnapshotFindingTypes } from "./componentFiles"
-import { discoverInspectionFiles } from "./discoverInspectionFiles"
+import { discoverInspectionFiles, isFileGivenUp } from "./discoverInspectionFiles"
 import { findMissingFiles } from "./findMissingFiles"
 import type { InspectionFindingPassCheckpoint } from "./inspectionCheckpoint"
 import { evidenceDigest } from "./inspectionFileNotes"
@@ -78,9 +78,7 @@ async function runLeadPass(options: InspectionFinderOptions): Promise<Inspection
 		)
 		// Give the ordinary package finder only settled failures. A Stop leaves unstarted work due.
 		const missingNotes = [...digests].flatMap(([path, digest]) =>
-			!notes.has(path) && Object.values(pass.fileFailures?.[digest] ?? {}).some((attempts) => attempts >= 2)
-				? [path]
-				: [],
+			!notes.has(path) && isFileGivenUp(pass, digest) ? [path] : [],
 		)
 		return withFindingDecision(kind, "analysis", () =>
 			findPackageChangeFindings({ ...options, missingNotes, fieldNotes: [...context, ...(options.fieldNotes ?? [])] }),

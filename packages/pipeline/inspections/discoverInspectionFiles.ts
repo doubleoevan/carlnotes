@@ -1,6 +1,11 @@
 import { inspectionOpusVersion } from "@carlnotes/contracts/inspectionProviders"
 import { inspectionGrant } from "@carlnotes/db/inspectionExecution"
-import { claimFileNotes, type FileClaim, type FileNoteScope } from "@carlnotes/db/inspectionFileNotes"
+import {
+	claimFileNotes,
+	type FileClaim,
+	type FileNoteScope,
+	releaseFileClaims,
+} from "@carlnotes/db/inspectionFileNotes"
 import { listStoredObjectPage } from "@carlnotes/db/store"
 import { inspectionCallContext } from "@carlnotes/models/inspectionCallContext"
 import { findingDecisionModel } from "@carlnotes/models/inspectionDecisionModel"
@@ -84,6 +89,7 @@ export async function discoverInspectionFiles(options: InspectionFinderOptions):
 	pass.usage.missingBytes ??= missing.reduce((total, file) => total + file.file.bytes, 0)
 	pass.usage.reusedNotes ??= notesByKey.size
 	await readMissing(state, missing)
+	await releaseGivenUpFiles(state)
 	// Make accepted notes available to this pair's next revision.
 	if (!options.pinned && options.fixturePair) {
 		options.fixturePair.notes = new Map([...options.fixturePair.notes, ...notesByKey])
@@ -148,8 +154,8 @@ async function claimMissing(
 	const deadline = new Date(
 		Math.min(inspectionAttempt.getStore()?.deadline ?? Infinity, pass.passDeadlineAt ?? Infinity),
 	)
-	// Claim in stable order. Wait only for the other Inspection's active attempt.
-	const digests = [...inputsByDigest.keys()].sort()
+	// Claim in stable order. Wait only for the other Inspection's active attempt, and never for a file given up before.
+	const digests = [...inputsByDigest.keys()].filter((digest) => !isFileGivenUp(pass, digest)).sort()
 	// Release the transaction between a wait and the next claim.
 	const firstPollMs = 250
 	let delayMs = firstPollMs
@@ -192,10 +198,24 @@ async function readMissing(state: ReadState, missing: FileInput[]): Promise<void
 	await runFileRequests(state.options, batches, (batch, requests) => readBatch(state, batch, requests))
 }
 
-// Exclude finished files, paid ranges and ranges that failed twice.
+// Exclude finished files, paid ranges and files that the pass has given up.
 function needsRead({ options: { pass }, notesByKey }: ReadState, { input: { digest }, start }: FileRange): boolean {
-	const failedAttemptCount = pass.fileFailures?.[digest]?.[start] ?? 0
-	return !notesByKey.has(digest) && !pass.fileParts?.[digest]?.[start] && failedAttemptCount < 2
+	return !notesByKey.has(digest) && !pass.fileParts?.[digest]?.[start] && !isFileGivenUp(pass, digest)
+}
+
+/**
+ * Returns whether the pass has given up a file, because one of its ranges failed twice.
+ */
+export function isFileGivenUp({ fileFailures }: InspectionFindingPassCheckpoint, digest: string): boolean {
+	return Object.values(fileFailures?.[digest] ?? {}).some((failedAttemptCount) => failedAttemptCount >= 2)
+}
+
+// Let another Inspection read the files that this pass has given up. None of their requests is open after the read.
+async function releaseGivenUpFiles({ scope, options: { pass } }: ReadState): Promise<void> {
+	const givenUpDigests = Object.keys(pass.fileFailures ?? {}).filter((digest) => isFileGivenUp(pass, digest))
+	if (scope && givenUpDigests.length) {
+		await releaseFileClaims(scope, givenUpDigests)
+	}
 }
 
 // Retry only omissions after the previous receipt settled.

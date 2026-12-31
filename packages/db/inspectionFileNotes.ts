@@ -89,6 +89,7 @@ export async function claimFileNotes(
 		// Serialize simultaneous cold inserts for this numeric repository and owner.
 		const ownerKey = JSON.stringify([ownerId, githubRepositoryId])
 		await handle.execute(sql`select pg_advisory_xact_lock(hashtextextended(${ownerKey},0))`)
+		// Lock the rows in digest order, as a publication does. Another order lets the two block each other.
 		const rows = await handle
 			.select()
 			.from(notes)
@@ -99,6 +100,7 @@ export async function claimFileNotes(
 					inArray(notes.inputDigest, digests),
 				),
 			)
+			.orderBy(notes.inputDigest)
 			.for("update")
 		const notesByDigest = new Map(rows.map((row) => [row.inputDigest, row]))
 		const activeNoteIds = await authorizedNoteIds(
@@ -163,7 +165,11 @@ async function saveClaimRows(
 
 /** Publish in the same transaction as the original receipt. Fence any late result. */
 export async function publishFileNotes(handle: DbTransaction, writes: FileNoteWrite[]): Promise<void> {
-	for (const { scope, claim, note } of writes) {
+	// Lock the rows in digest order, as a claim does.
+	const sortedWrites = writes.toSorted((firstWrite, secondWrite) =>
+		firstWrite.claim.digest < secondWrite.claim.digest ? -1 : 1,
+	)
+	for (const { scope, claim, note } of sortedWrites) {
 		const { id, generation, digest } = claim
 		const { ownerId: owner, githubRepositoryId: repository } = scope
 		// Revalidate the snapshot link at commit time.
@@ -197,6 +203,31 @@ export async function publishFileNotes(handle: DbTransaction, writes: FileNoteWr
 					eq(notes.generation, generation),
 					eq(notes.ownerId, owner),
 					eq(notes.githubRepositoryId, repository),
+					eq(notes.inputDigest, digest),
+					isNull(notes.payload),
+				),
+			)
+	}
+}
+
+/**
+ * Releases the claims on files that an Inspection has given up, so that another Inspection can read them.
+ */
+export async function releaseFileClaims(
+	{ ownerId, githubRepositoryId, inspectionId }: FileNoteScope,
+	digests: string[],
+): Promise<void> {
+	// Lock one row at a time. Several locks at once could block the claim or the save of another Inspection.
+	for (const digest of digests) {
+		// End the claim now and keep its generation. The next claim counts it up, which fences a late answer.
+		await db
+			.update(notes)
+			.set({ deadline: new Date() })
+			.where(
+				and(
+					eq(notes.ownerId, ownerId),
+					eq(notes.githubRepositoryId, githubRepositoryId),
+					eq(notes.writer, inspectionId),
 					eq(notes.inputDigest, digest),
 					isNull(notes.payload),
 				),

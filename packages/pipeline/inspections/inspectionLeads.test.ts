@@ -1,8 +1,10 @@
 import { expect, test } from "bun:test"
 import { toInspectionCoverageGroups } from "@carlnotes/contracts/inspectionReportCards"
+import { toFreshInspectionFindingPass } from "./inspectionCheckpoint"
 import type { InspectionFileNote } from "./inspectionFileNotes"
 import {
 	canCarryDecision,
+	collectLeads,
 	groupLeads,
 	groupLeadsByFile,
 	hasEnoughLeadDecisions,
@@ -104,4 +106,28 @@ test("pack functions of one file into a single call and preserve every weak over
 	expect(groups[0]?.map((item) => item.id)).toEqual(["urgent"])
 	expect(groups.map((group) => group.length)).toEqual([1, 16, 16, 3])
 	expect(new Set(groups.flat().map((item) => item.id)).size).toBe(36)
+})
+
+test("keep the id of every lead whose type the shared instructions explain", async () => {
+	const pass = toFreshInspectionFindingPass(10)
+	pass.scopePathsBySubject = { databaseQueries: ["a.ts"] }
+	const leadOptions = {
+		kind: "performance" as const,
+		notes: new Map([["a.ts", note]]),
+		digests: new Map([["a.ts", "source"]]),
+		policy: "policy",
+		files: new Map(),
+		snapshotFiles: new Map(),
+		stored: [],
+		pass,
+		pageFindingRule: "The rule",
+	}
+	const [explainedLead] = await collectLeads({ ...leadOptions, explainedFindingTypes: ["nPlusOneQuery"] })
+	const [leadWithRule] = await collectLeads({ ...leadOptions, explainedFindingTypes: [] })
+
+	// Pin the id that saved verdicts are stored under. Another id asks and pays for each of them again.
+	expect(explainedLead?.id).toBe("45b20a742a4eb6199903ecf43cfe110fd6e4e39dcd4888d1a3d8406893538b0d")
+	expect(explainedLead?.pageFindingRule).toBeUndefined()
+	expect(leadWithRule?.pageFindingRule).toBe("The rule")
+	expect(leadWithRule?.id).not.toBe(explainedLead?.id)
 })

@@ -310,7 +310,10 @@ export async function loadStoredCheckpoint(options: StoredCheckpointOptions): Pr
 	return checkpoint
 }
 
-function toMessageResponse(reply: FileReply): Response {
+/**
+ * Returns the provider's response with this reply.
+ */
+export function toMessageResponse(reply: FileReply): Response {
 	return Response.json({
 		id: crypto.randomUUID(),
 		model: FIXTURE_MODEL_ID,

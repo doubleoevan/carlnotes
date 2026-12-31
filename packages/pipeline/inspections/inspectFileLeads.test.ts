@@ -156,11 +156,13 @@ test("a page lead that was rejected without its rule is asked again alone, and n
 	}
 })
 
-test("two page leads that were stuck without their rule start fresh and end, and another session goes on", async () => {
+test("two page leads that were stuck without their rule start fresh and end, and every other session goes on", async () => {
 	const pageRequests = ["judgment src/page sequentialPageRequests", "judgment src/prices sequentialPageRequests"]
-	for (const [openFindingType, openSessionCount, expectedRequests] of [
-		["sequentialPageRequests", 2, pageRequests],
-		["nPlusOneQuery", 1, [...pageRequests, "session orders1 nPlusOneQuery"]],
+	const querySessions = ["orders1", "src/page", "src/prices"].map((file) => `session ${file} unboundedQuery`)
+	for (const [openFindingType, openSessionCount, sessionRequests] of [
+		["sequentialPageRequests", 2, []],
+		["nPlusOneQuery", 1, ["session orders1 nPlusOneQuery"]],
+		["unboundedQuery", 3, querySessions],
 	] as const) {
 		// Stop the version without the rule after hundreds of refused answers.
 		const { checkpointStore, stopAtOpenSession } = createOlderCheckpointStore(openSessionCount)
@@ -171,7 +173,7 @@ test("two page leads that were stuck without their rule start fresh and end, and
 
 		// Expect one more answer for each open lead and a finding for each page.
 		const { requests, usage, inspectionFindings } = await judgePages({ checkpointStore })
-		expect(listLeadRequests(requests)).toEqual([...expectedRequests])
+		expect(listLeadRequests(requests)).toEqual([...pageRequests, ...sessionRequests])
 		expect(usage).toMatchObject({ dueLeads: 6, unresolvedLeads: 0 })
 		expect(countPageFindings(inspectionFindings)).toBe(2)
 		// Expect no message of the refused conversation in a page's request.
