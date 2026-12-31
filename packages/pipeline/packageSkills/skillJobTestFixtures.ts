@@ -12,12 +12,15 @@ import { currentWriterVersion, guideExtractionId, scheduleSkillGuide } from "./r
 type GuideJobFixture = { skillExtractionId: string; packageName: string; topicId: string; ownerId: string }
 
 /**
- * Runs a test on a new owner, Topic, package and guide job, and deletes them after it.
+ * Runs a test on a new owner, Topic, package and guide job, and deletes them after it. The package gets a name of its own
+ * unless the test gives one.
  */
-export async function runWithGuideJob(runTest: (fixture: GuideJobFixture) => Promise<void>): Promise<void> {
+export async function runWithGuideJob(
+	runTest: (fixture: GuideJobFixture) => Promise<void>,
+	packageName = `lib-${crypto.randomUUID()}`,
+): Promise<void> {
 	const ownerId = crypto.randomUUID()
 	const username = ownerId.slice(0, 10)
-	const packageName = `lib-${ownerId}`
 	try {
 		await db.insert(users).values({
 			id: ownerId,

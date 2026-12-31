@@ -17,6 +17,7 @@ import { extractSkillEntries } from "./extractSkillEntries"
 import { forgetSkillEvidence } from "./loadSkillEvidence"
 import * as proposeSkillEntries from "./proposeSkillEntries"
 import { scheduleSkillGuide } from "./refreshSkillGuides"
+import { UNREAD_CHANGELOG_GAP } from "./reopenSkillGuideJobs"
 import { SkillReadDeadlineReached } from "./skillGuideAttempts"
 import { insertSkillTopic, runWithGuideJob } from "./skillJobTestFixtures"
 
@@ -255,6 +256,31 @@ test.skipIf(!isIsolatedInspectionDatabase)("a job ends once its allowance is use
 		expect(skillJob?.doneAt).toBeInstanceOf(Date)
 	})
 })
+
+test.skipIf(!isIsolatedInspectionDatabase)(
+	"a reopened job reads what its first allowance could not pay for, and ends for good",
+	async () => {
+		await runWithGuideJob(async ({ skillExtractionId }) => {
+			// the job ended with nothing left of its first $10
+			const finishedAt = new Date("2026-01-02T03:04:05Z")
+			const reopenedSkillJob = { doneAt: finishedAt, spent: 10, budget: 20, gaps: [UNREAD_CHANGELOG_GAP] }
+			await db.update(skillExtractions).set(reopenedSkillJob).where(eq(skillExtractions.id, skillExtractionId))
+
+			// its next run reads each of the three sections three times
+			const sentRequests = stubGuideAndWriter(GUIDE_SECTION_TEXTS)
+			const { signal } = new AbortController()
+			expect(await extractSkillEntries({ skillExtractionId, signal })).toBe(false)
+			expect(sentRequests).toHaveLength(9)
+
+			// the job has a new end and misses nothing, and another run sends no request
+			const { skillJob } = await loadStoredSkillJob(skillExtractionId)
+			expect(skillJob).toMatchObject({ gaps: [], budget: 20 })
+			expect(skillJob?.doneAt?.getTime()).toBeGreaterThan(finishedAt.getTime())
+			expect(await extractSkillEntries({ skillExtractionId, signal })).toBe(false)
+			expect(sentRequests).toHaveLength(9)
+		})
+	},
+)
 
 test.skipIf(!isIsolatedInspectionDatabase)(
 	"a run without time for one request fails, so that the job waits",

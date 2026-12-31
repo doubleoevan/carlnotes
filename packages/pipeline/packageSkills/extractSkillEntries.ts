@@ -17,6 +17,7 @@ import { forgetSkillEvidence, loadSkillEvidence } from "./loadSkillEvidence"
 import { skillMigrationText } from "./proposeSkillEntries"
 import { currentSkillJobFilter, reviewPreviousSkills } from "./refreshSkillGuides"
 import { skillDigest } from "./renderSkillFiles"
+import { UNREAD_CHANGELOG_GAP, unfinishedSkillJobFilter } from "./reopenSkillGuideJobs"
 import {
 	isSkillExtractionPaused,
 	nextGuideFocus,
@@ -187,7 +188,7 @@ async function dispatchSkillExtraction(job: SkillExtraction, ownerId: string, si
 	// Leave the job open if its package left the Topic during the run, so that the next Topic's run finishes it.
 	const closedSkillJobs = await db
 		.update(skillExtractions)
-		.set({ doneAt: new Date(), gaps: [...new Set(job.gaps)] })
+		.set({ doneAt: new Date(), gaps: [...new Set(job.gaps)].filter((gap) => gap !== UNREAD_CHANGELOG_GAP) })
 		.where(
 			and(
 				eq(skillExtractions.id, job.id),
@@ -316,14 +317,14 @@ export function extractSkillEntries({
 // A job, and whether its run only repairs failed checks.
 type LoadRunnableSkillJobOptions = { skillExtractionId: string; isCheckRepair: boolean }
 
-// Load a job that may run now: an open one, or any one for the repair of its checks.
+// Load a job that may run now: an unfinished one, or any one for the repair of its checks.
 async function loadRunnableSkillJob({ skillExtractionId, isCheckRepair }: LoadRunnableSkillJobOptions) {
 	// Refuse an obsolete guide job even if another worker scheduled it before deployment.
 	const [assignedSkillJob] = await loadAssignedSkillJobs(
 		and(
 			eq(skillExtractions.id, skillExtractionId),
 			await currentSkillJobFilter(),
-			isCheckRepair ? undefined : isNull(skillExtractions.doneAt),
+			isCheckRepair ? undefined : unfinishedSkillJobFilter,
 		),
 	)
 	if (!assignedSkillJob || (await hasUnconvertedPersonalSources(assignedSkillJob.skillJob.topicId))) {

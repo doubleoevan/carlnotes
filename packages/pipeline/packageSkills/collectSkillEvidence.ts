@@ -5,6 +5,7 @@ import { throwIfTransientResponse } from "@carlnotes/server/inspectionRetry"
 import { fetchPublicUrl } from "@carlnotes/server/publicFetch"
 import { createGitHubRepositoryReader } from "../inspections/githubRepositoryReader"
 import type { RepositoryReader } from "../inspections/repositoryReader"
+import { hasNamedRelease, isReleasePage } from "./hasNamedRelease"
 import { discoverSkillGuides } from "./skillGuideDiscovery"
 import { readSkillEvidence, type SkillEvidence } from "./skillGuideSources"
 import { downloadedPackageVersions, readSkillPackage, type SkillPackageMetadata } from "./skillPackageReleases"
@@ -26,8 +27,8 @@ export type SkillEvidenceRequest =
 export type SkillJobEvidence = { guideSections: SkillEvidence[]; gaps: string[] }
 
 /**
- * Collects the guide sections that a job can read. Throws an error if the registry's record of the package could not be
- * read, or if GitHub could not be read and the job requires it.
+ * Collects the guide sections that a job can read, which are the ones that name their release. Throws an error if the
+ * registry's record of the package could not be read, or if GitHub could not be read and the job requires it.
  */
 export async function collectSkillEvidence(skillEvidenceRequest: SkillEvidenceRequest): Promise<SkillJobEvidence> {
 	// read the registry's record of the package. the signal never aborts, because the time limit stops the whole process
@@ -44,6 +45,7 @@ export async function collectSkillEvidence(skillEvidenceRequest: SkillEvidenceRe
 	// read each guide once. a guide that cannot be read is a gap, and nothing unverified takes its place. most links of a
 	// Scan lead to no guide, so only a read that throws an error is a gap there
 	const guideSections: SkillEvidence[] = []
+	let hasReleasePage = false
 	for (const evidenceUrl of new Set(evidenceUrls)) {
 		const readSections = await readSkillEvidence(packageMetadata, evidenceUrl, signal).catch(() => undefined)
 		if (!readSections || (skillEvidenceRequest.kind === "guide" && !readSections.length)) {
@@ -51,9 +53,22 @@ export async function collectSkillEvidence(skillEvidenceRequest: SkillEvidenceRe
 		}
 
 		// drop the null characters and mend an emoji that a cut split in half, because Postgres refuses both
-		for (const readSection of readSections ?? []) {
-			guideSections.push({ ...readSection, text: readSection.text.replaceAll("\u0000", "").toWellFormed() })
-		}
+		const pageSections = (readSections ?? []).map((readSection) => ({
+			...readSection,
+			text: readSection.text.replaceAll("\u0000", "").toWellFormed(),
+		}))
+
+		// leave out a section that names no release, so that nobody pays for entries that are all refused
+		guideSections.push(...pageSections.filter(hasNamedRelease))
+		hasReleasePage ||= isReleasePage(pageSections)
+	}
+
+	// a page among the Topic's Sources takes the place of the package's changelog in the discovery. read the changelog too
+	// if no page names its releases
+	if (skillEvidenceRequest.kind === "guide" && skillEvidenceRequest.topicSourceUrls.length && !hasReleasePage) {
+		const changelogEvidence = await collectSkillEvidence({ ...skillEvidenceRequest, topicSourceUrls: [] })
+		guideSections.push(...changelogEvidence.guideSections)
+		gaps.push(...changelogEvidence.gaps)
 	}
 	return { guideSections, gaps }
 }
