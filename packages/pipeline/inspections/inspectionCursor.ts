@@ -2,6 +2,7 @@ import type { DbTransaction } from "@carlnotes/db"
 import { inspectionSteps } from "@carlnotes/db/schema/inspections"
 import { and, eq } from "drizzle-orm"
 import type { InspectionCheckpoint, InspectionFindingPassCheckpoint } from "./inspectionCheckpoint"
+import { packLeadDecisions, unpackLeadDecisions } from "./leadDecisionFiles"
 
 type SubjectPaths = Record<string, string[]>
 type ScopePathIndex = number | string
@@ -51,13 +52,14 @@ export function prepareInspectionCursor(
 	saveScope: (transaction: DbTransaction) => Promise<void>
 	committed: () => void
 } {
-	const { scopePathsBySubject, readRanges, subjectReads, coveredPaths, ...findingPass } = checkpoint.pass
+	const packedFindingPass = packLeadDecisions(checkpoint.pass)
+	const { scopePathsBySubject, readRanges, subjectReads, coveredPaths, ...findingPass } = packedFindingPass
 	const scopeDictionary = scopePathsBySubject ? indexScope(scopePathsBySubject) : undefined
 	const cursorPayload: StoredInspectionCursor = {
 		...checkpoint,
 		inspectionId,
 		revision,
-		pass: { ...checkpoint.pass, findings: [] },
+		pass: { ...packedFindingPass, findings: [] },
 	}
 	if (scopeDictionary) {
 		const pathId = (filePath: string): ScopePathIndex => scopeDictionary.ids.get(filePath) ?? filePath
@@ -105,6 +107,7 @@ export async function restoreInspectionCursor(
 	cursor: StoredInspectionCursor,
 ): Promise<InspectionCheckpoint> {
 	const { coverage: cursorCoverage, ...checkpoint } = cursor
+	checkpoint.pass = unpackLeadDecisions(checkpoint.pass)
 	if (!cursorCoverage) {
 		return checkpoint
 	}

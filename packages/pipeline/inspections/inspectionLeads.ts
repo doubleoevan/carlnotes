@@ -30,7 +30,10 @@ export type LocatedLead = InspectionLead & {
 type Line = { path: string; line: number }
 export type AnalysisEvidence = {
 	searchScope?: string
+	// the content hash of each file that the judgment read, by path
 	hashes: Record<string, string>
+	// the number of its file list in storage, where the hashes are empty
+	fileListNumber?: number
 	queries: { name: string; input: unknown; digest: string }[]
 	seen: Line[]
 }

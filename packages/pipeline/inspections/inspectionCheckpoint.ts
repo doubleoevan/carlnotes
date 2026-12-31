@@ -19,6 +19,7 @@ import { findInspectionResumeSource } from "./inspectionResumeSource"
 import { toModulePathsHash } from "./inspectionSnapshot"
 import type { InspectionSubjectSession } from "./inspectionSubjectPool"
 import { emptyInspectionTurnUsage } from "./inspectionSubjectUsage"
+import { packLeadDecisions, unpackLeadDecisions } from "./leadDecisionFiles"
 import type { PackageFeatureAdoptionRanking } from "./rankPackageFeatureAdoptions"
 import type { InspectionArchitecture, RiskPlace } from "./readInspectionArchitecture"
 import {
@@ -252,7 +253,8 @@ function createDurableCheckpointStore(options: StoredCheckpointOptions): Inspect
 	const checkpointWriter = createInspectionCheckpointWriter({
 		save: async (entry) => {
 			// use an independent drain so activity cancellation cannot discard queued work
-			const bytes = encryptPrivateBytes(new TextEncoder().encode(JSON.stringify(entry.checkpoint)))
+			const storedCheckpoint = { ...entry.checkpoint, pass: packLeadDecisions(entry.checkpoint.pass) }
+			const bytes = encryptPrivateBytes(new TextEncoder().encode(JSON.stringify(storedCheckpoint)))
 			const uploadCheckpoint = () =>
 				uploadAttachment(objectKey(inspectionId, entry.revision), bytes, "application/octet-stream")
 			// keep the upload within its own retry window.
@@ -289,7 +291,7 @@ function createDurableCheckpointStore(options: StoredCheckpointOptions): Inspect
 			const checkpoint = JSON.parse(new TextDecoder().decode(decryptPrivateBytes(bytes))) as InspectionCheckpoint
 			// reject cached messages from another Inspection or revision
 			return checkpoint.inspectionId === sourceInspectionId && checkpoint.revision === checkpointRevision
-				? checkpoint
+				? { ...checkpoint, pass: unpackLeadDecisions(checkpoint.pass) }
 				: null
 		} catch {
 			return null

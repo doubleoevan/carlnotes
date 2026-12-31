@@ -39,6 +39,8 @@ import * as temporalWorkers from "./temporalWorkers"
 // ten files, so one request still waits while eight are in flight after the first
 export const ORDER_FILE_COUNT = 10
 export const ORDER_FILES = toOrderFiles(ORDER_FILE_COUNT)
+// one architecture read, ten file reads, ten judgments, and a follow-up and two session turns for three files
+export const WHOLE_READ_REQUEST_COUNT = 30
 // the kinds of requests that a file read keeps open side by side
 export const OPEN_REQUEST_KINDS = ["fileRead", "judgment"] as const
 // the model behind every alias, at one price for each kind of token

@@ -107,6 +107,7 @@ test("a stored baseline decodes as usable, missing, outdated or unreadable, and 
 	const reportWarningSpy = spyOn(monitoring, "reportWarning").mockImplementation(() => {})
 	const usableEvidence = toReadEvidence("a".repeat(40))
 	const malformedEvidence = { ...usableEvidence, map: { version: INSPECTION_MAP_VERSION, files: [{ path: "a.ts" }] } }
+	const evidenceWithoutFileLists = { ...usableEvidence, leadDecisions: {}, leadDecisionFiles: { files: [] } }
 
 	// each stored value and the state that it decodes to. a version 2 map stored before calls is usable
 	const decodedStates = [
@@ -116,14 +117,25 @@ test("a stored baseline decodes as usable, missing, outdated or unreadable, and 
 		toStoredEvidence(toReadEvidence("a".repeat(40), 1)),
 		toStoredEvidence(toReadEvidence("a".repeat(40), INSPECTION_MAP_VERSION + 1)),
 		toStoredEvidence(malformedEvidence),
+		toStoredEvidence(evidenceWithoutFileLists),
 		toStoredEvidence(usableEvidence),
 	].map((storedReadEvidence) => decodeReadEvidence(storedReadEvidence, "topic-1").state)
-	expect(decodedStates).toEqual(["missing", "unreadable", "missing", "outdated", "missing", "unreadable", "usable"])
+	expect(decodedStates).toEqual([
+		"missing",
+		"unreadable",
+		"missing",
+		"outdated",
+		"missing",
+		"unreadable",
+		"unreadable",
+		"usable",
+	])
 
 	// the warnings name the Topic and the step that failed, and never a path
 	expect(reportWarningSpy.mock.calls).toEqual([
 		["Inspection read evidence unreadable", { topicId: "topic-1", failedStep: "decode" }],
 		["Inspection read evidence unreadable", { topicId: "topic-1", failedStep: "check" }],
+		["Inspection read evidence unreadable", { topicId: "topic-1", failedStep: "decode" }],
 	])
 	expect(decodeReadEvidence(toStoredEvidence(usableEvidence), "topic-1").evidence).toEqual(usableEvidence)
 })

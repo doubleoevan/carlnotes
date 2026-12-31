@@ -17,6 +17,7 @@ import {
 import { INSPECTION_SCANNER_VERSIONS, INSPECTION_SCOPE_VERSION, inspectionPolicyKey } from "./inspectionScopes"
 import type { InspectionSourceRead } from "./inspectionSourceRead"
 import type { PinnedInspectionRow } from "./inspectionStages"
+import { packLeadDecisions, unpackLeadDecisions } from "./leadDecisionFiles"
 import type { InspectionArchitecture } from "./readInspectionArchitecture"
 import { RUBY_PATH_PATTERN } from "./rubyFilePaths"
 
@@ -309,14 +310,17 @@ export function decodeReadEvidence(
 	if (storedReadEvidence == null) {
 		return { state: "missing" }
 	}
-	// decrypt, unzip and parse the stored value. both read evidence columns have one codec
+	// decrypt, unzip and parse the stored value, and restore the files of its lead decisions. both read evidence columns
+	// have one codec
 	let readEvidence: {
 		activeInspectionId?: string
 		modelChanged?: boolean
 		map?: { version?: unknown; files?: unknown }
+		leadDecisions?: InspectionReadEvidence["leadDecisions"]
 	} | null
 	try {
-		readEvidence = inspections.readEvidence.mapFromDriverValue(storedReadEvidence) as typeof readEvidence
+		const packedReadEvidence = inspections.readEvidence.mapFromDriverValue(storedReadEvidence) as typeof readEvidence
+		readEvidence = packedReadEvidence && unpackLeadDecisions(packedReadEvidence)
 	} catch {
 		reportWarning("Inspection read evidence unreadable", { topicId, failedStep: "decode" })
 		return { state: "unreadable" }
@@ -416,7 +420,7 @@ export async function stageInspectionEvidence(
 			baseCommitSha: readDecision.mode === "incremental" ? priorEvidence?.commitSha : null,
 			readAlias: aiModelAlias,
 			readReasons: readDecision.reasons,
-			readEvidence: evidence,
+			readEvidence: packLeadDecisions(evidence),
 			skillsUsed: skillReview?.used,
 		})
 		.where(runningInspection(pinnedInspection))

@@ -47,6 +47,12 @@
   helpers and query results. A full pass repeats judgments and reuses matching file notes. Unstarted work always
   leaves a gap. Retry unresolved leads first. Keep a subject complete if at most 5% of its due leads remain
   unresolved after an attempt. The coverage note still reports the count.
+- `leadDecisionFiles.ts` stores the files that the lead decisions depend on once for all of them, because a saved
+  position holds every decision made so far. `packLeadDecisions` converts the pass before the position, its object
+  storage copy and the read's evidence are stored, and `unpackLeadDecisions` converts it back. In memory every decision
+  has its `hashes` again. Decisions that depend on the same files share one object, so never change it in place. Read
+  the two columns only through `restoreInspectionCursor` and `decodeReadEvidence`. A decision read another way seems to
+  depend on no file, and the next Inspection asks it again.
 - `previewInspectionLeads.ts` counts the same file and map leads for warm estimates and offline scoring.
 - Use `estimateFileNotes.ts` for qualified quotes and price missing bytes separately from due leads in `fileReadEstimate`. Use actual counts
   after discovery without increasing the hold. Retain the reservation and hard cutoff when a user presses Stop.

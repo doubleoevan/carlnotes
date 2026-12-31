@@ -33,13 +33,12 @@ import {
 	startFindingActivity,
 	stubSharedReadServices,
 	testOnDatabase,
+	WHOLE_READ_REQUEST_COUNT,
 	withStoredRevision,
 } from "./parallelFileReadTestFixtures"
 
 setUpInspectionRecoveryTests()
 
-// one architecture read, ten file reads, ten judgments, and a follow-up and two session turns for three files
-const WHOLE_READ_REQUEST_COUNT = 30
 // a response that never arrives, one that breaks off after its headers, and the failures of a gateway that lost it
 const LOST_REPLIES: Record<string, () => Response> = {
 	"a closed connection": () => {
