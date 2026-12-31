@@ -9,6 +9,9 @@ import { matchStoredInspectionFindings } from "./inspectionFindingFingerprint"
 import type { RecheckableInspectionFinding } from "./recheckInspectionFindings"
 import type { VerifiedInspectionFinding } from "./verifyInspectionFinding"
 
+// how many findings an Inspection checks at once, as many as the files it reads at once
+export const MAX_PARALLEL_CHECKS = 8
+
 /**
  * Returns a finding's place in the order of the checks, lowest first: a critical one, then one that an earlier
  * Inspection left without its second check, then the rest by severity.

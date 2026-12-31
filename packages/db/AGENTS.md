@@ -589,11 +589,13 @@ The two nullable numeric documents in `schema/inspections.ts` hold stage millise
 also rechecks the owner's current plan before each dispatch. `inspectionDispatchLimits.ts` allows sibling
 chapters from one edition and blocks unresolved attempts for the same position across model routes. It also lets the
 finder, file read and analysis requests of one batch hold reservations beside each other.
-In `inspectionModelCalls.ts`, `closeInterruptedInspectionAttempts` closes the finding requests that a stopped worker
-left open and keeps their holds in the committed amount. Each row remembers its hold in `unbilledHoldCents`, so a bill
-that arrives late replaces it. `saveInspectionAttempt` closes a request marked `isResponseLost` the same way if the
-platform pays for it. The owner is never charged for such a request. The `MAX_LOST_RESPONSES`th one of an Inspection
-stays open and ends its pass, and so does each one on a customer's key.
+In `inspectionModelCalls.ts`, `closeInterruptedInspectionAttempts` closes the platform's requests that an earlier
+attempt left open, for the roles in `repeatableInspectionCallRoles`: the finding pass, the architecture read, the checks
+and the titles. It keeps the holds of the finding pass in the committed amount. Each row remembers its hold in
+`unbilledHoldCents`, so a bill that arrives late replaces it. `saveInspectionAttempt` closes a request marked
+`isResponseLost` the same way if the platform pays for it. The owner is never charged for such a request, nor for a
+closed one outside the finding pass whose answer arrives late. The `MAX_LOST_RESPONSES`th one of an Inspection stays
+open and ends its pass, and so does each one on a customer's key.
 
 For an Opus retry, `inspectionDispatchLimits.ts` checks the earlier receipts under the Inspection lock.
 Only a confirmed, settled 5.6 rejection can admit the next request. A successful or unresolved receipt blocks

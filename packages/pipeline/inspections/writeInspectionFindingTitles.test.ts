@@ -59,7 +59,8 @@ async function runFindingTitlesStep({
 	untitledFindings = UNTITLED_FINDINGS,
 	modelText,
 	inspectionKind = "performance",
-}: {
+	reportSavedBatch,
+}: Pick<Parameters<typeof writeInspectionFindingTitles>[0], "reportSavedBatch"> & {
 	untitledFindings?: UntitledInspectionFinding[]
 	modelText: string | ((request: Record<string, unknown>) => string)
 	inspectionKind?: InspectionKind
@@ -93,7 +94,7 @@ async function runFindingTitlesStep({
 	})
 
 	// the step
-	const writeTitlesResult = await writeInspectionFindingTitles({ topicId: "topic-1", inspectionKind })
+	const writeTitlesResult = await writeInspectionFindingTitles({ topicId: "topic-1", inspectionKind, reportSavedBatch })
 	return { result: writeTitlesResult, sentQueries, modelRequests, clearSpy }
 }
 
@@ -235,20 +236,22 @@ test("250 findings are titled in three batches, and one whose title fails holds 
 
 test("a batch that titles nothing ends the step, and a call that fails keeps the batches before it", async () => {
 	// the second batch gets no usable title
-	const stopped = await runFindingTitlesStep({
+	const stoppedRun = await runFindingTitlesStep({
 		untitledFindings: LARGE_READ_FINDINGS,
 		modelText: (request) =>
 			readRequestedIds(request).includes("finding-100") ? "{}" : titleRequestedFindings(request),
 	})
-	expect(stopped.modelRequests).toHaveLength(2)
-	expect(stopped.result).toMatchObject({ titledCount: 100, untitledCount: 250 })
+	expect(stoppedRun.modelRequests).toHaveLength(2)
+	expect(stoppedRun.result).toMatchObject({ titledCount: 100, untitledCount: 250 })
 	restoreConnectionPool()
 	mock.restore()
 
 	// a retry loads the findings that still have no title, so the first batch is not asked again
 	const requestedIds: string[] = []
-	const failed = runFindingTitlesStep({
+	const savedBatches: { titledCount: number; dollars: number }[] = []
+	const failedRun = runFindingTitlesStep({
 		untitledFindings: LARGE_READ_FINDINGS,
+		reportSavedBatch: (savedBatch) => savedBatches.push(savedBatch),
 		modelText: (request) => {
 			if (readRequestedIds(request).includes("finding-100")) {
 				throw new Error("The worker stopped")
@@ -257,16 +260,20 @@ test("a batch that titles nothing ends the step, and a call that fails keeps the
 			return titleRequestedFindings(request)
 		},
 	})
-	await expect(failed).rejects.toThrow("The worker stopped")
+	await expect(failedRun).rejects.toThrow("The worker stopped")
 	expect(requestedIds).toHaveLength(100)
+	expect(savedBatches).toEqual([{ titledCount: 100, dollars: expect.closeTo(0.00121) }])
 	restoreConnectionPool()
 	mock.restore()
-	const resumed = await runFindingTitlesStep({
+	const resumedRun = await runFindingTitlesStep({
 		untitledFindings: LARGE_READ_FINDINGS.slice(100),
 		modelText: titleRequestedFindings,
 	})
-	expect(resumed.modelRequests.map((request) => readRequestedIds(request)[0])).toEqual(["finding-100", "finding-200"])
-	expect(resumed.result).toMatchObject({ titledCount: 150, untitledCount: 150 })
+	expect(resumedRun.modelRequests.map((request) => readRequestedIds(request)[0])).toEqual([
+		"finding-100",
+		"finding-200",
+	])
+	expect(resumedRun.result).toMatchObject({ titledCount: 150, untitledCount: 150 })
 })
 
 test("a stopped read titles every one of its reports", async () => {

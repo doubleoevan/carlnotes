@@ -128,7 +128,8 @@ worker, and the evals all start. It imports `@carlnotes/db`, `@carlnotes/server`
   `inspectionGrantTestFixtures.ts` supplies the shared grant in `inspectionProviderFallback.test.ts` and the call tests.
   `inspectionCallContext.ts` keeps the payer and model separate for each call. `inspectionModelCalls.ts` records each
   physical call. `markLostResponse` in `inspectionProviderRequest.ts` marks one whose response was lost while its worker
-  ran: a closed connection, a 500, 502 or 504, or a body that broke off or names no usage. `inspectionModelCallUsage.ts`
+  ran: a closed connection, a 500, 502 or 504, or a body that broke off or names no usage. It leaves out the roles that
+  are not in `repeatableInspectionCallRoles`, such as the field notes and the ranks. `inspectionModelCallUsage.ts`
   reads its response's token counts and cost and keeps the returned model ID beside the routing alias on each
   Inspection model call. A call without a usable provider ID can use its single configured deployment at the time of
   the request. The admin table labels that value as configured and never resolves an old call's model against the

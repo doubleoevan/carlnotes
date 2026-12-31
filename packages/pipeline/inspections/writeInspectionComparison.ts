@@ -23,6 +23,9 @@ import {
 } from "./planInspectionPodcastEpisode"
 import { recoverInspectionEvidence } from "./recoverInspectionEvidence"
 
+// how many new findings one insert saves. each takes up to 29 of the 65,535 parameters that a statement can hold
+const FINDING_INSERT_BATCH_SIZE = 500
+
 // Load the most recent owner and verification events per finding.
 export async function readInspectionFindingMarks(
 	transaction: Pick<typeof db, "selectDistinctOn">,
@@ -122,14 +125,16 @@ export async function applyFindingChanges(
 	recoveredReports: ChapterEvidence[] = [],
 ): Promise<void> {
 	const lastSeenFields = { lastSeenInspectionId: inspectionId, lastSeenCommitSha: commitSha }
-	if (findingChanges.inserts.length) {
-		const insertedRows = findingChanges.inserts.map((findingInsert) => ({
-			...findingInsert,
-			topicId,
-			firstInspectionId: inspectionId,
-			...lastSeenFields,
-		}))
-		await transaction.insert(inspectionFindings).values(insertedRows)
+	const insertedRows = findingChanges.inserts.map((findingInsert) => ({
+		...findingInsert,
+		topicId,
+		firstInspectionId: inspectionId,
+		...lastSeenFields,
+	}))
+	// Save the new findings in batches that one statement can hold.
+	for (let batchOffset = 0; batchOffset < insertedRows.length; batchOffset += FINDING_INSERT_BATCH_SIZE) {
+		const insertBatch = insertedRows.slice(batchOffset, batchOffset + FINDING_INSERT_BATCH_SIZE)
+		await transaction.insert(inspectionFindings).values(insertBatch)
 	}
 
 	// Preserve columns outside the current patch.

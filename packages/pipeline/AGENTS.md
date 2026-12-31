@@ -918,11 +918,13 @@ keeps its stored evidence like the other kinds, and a Security recheck of an inc
 changed files that import the finding's file or that it imports. Its recheck can clear the hot path flag but never set
 it. `loadRecheckableInspectionFindings` reads the Topic's open, reopened, and fixed unverified findings.
 `inspections/inspectionCheckOrder.ts` orders the rechecks and the second checks: critical findings first, then the ones
-an earlier Inspection left without a second check, then the rest by severity. A check whose highest price no longer
+an earlier Inspection left without a second check, then the rest by severity. The rechecks take the fixed unverified
+ones before all of these. Its `MAX_PARALLEL_CHECKS` lets eight checks run at once. A check whose highest price no longer
 fits the limit is left to the next Inspection and reports no error.
 `inspections/inspectionFindingChanges.ts` is the comparison's table as one pure function over the reports, the
 recheck results, and the stored rows, and `inspections/compareInspectionFindings.ts` applies it in one transaction
-under the Topic's row lock: the rows, the events, the four counts, the inspected line count, the report card, and
+under the Topic's row lock: the rows, new ones in batches of 500, the events, the four counts, the inspected line count,
+the report card, and
 `findings_written_at`, which a second call finds and writes nothing. `inspections/inspectionReportCard.ts` computes the
 report card in code from the findings as the comparison writes them: penalty points by severity, half again on the hot
 path and half again once reopened, over the inspected lines in units of 10,000 raised to 0.8, mapped to a score as a

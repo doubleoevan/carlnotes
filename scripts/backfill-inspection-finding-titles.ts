@@ -24,10 +24,16 @@ for (const { id: topicId, inspectionKind } of topicRows) {
 		continue
 	}
 	try {
-		// the Topic's titles, and what they cost
-		const writeTitlesResult = await writeInspectionFindingTitles({ topicId, inspectionKind, isBackfill: true })
-		titledCount += writeTitlesResult.titledCount
-		dollars += writeTitlesResult.dollars
+		// the Topic's titles, with each saved batch in the totals even if a later one fails
+		const writeTitlesResult = await writeInspectionFindingTitles({
+			topicId,
+			inspectionKind,
+			isBackfill: true,
+			reportSavedBatch: (savedBatch) => {
+				titledCount += savedBatch.titledCount
+				dollars += savedBatch.dollars
+			},
+		})
 
 		// the Topic's count, and how many it left untitled
 		const stillUntitledCount = writeTitlesResult.untitledCount - writeTitlesResult.titledCount

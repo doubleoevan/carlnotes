@@ -934,8 +934,9 @@ written and reused inputs, strong and weak due leads, resolved and unresolved co
 in microdollars, original and revised estimates, and matched, missed or unavailable unchanged open issues.
 Count each file judgment and each follow-up as a single physical attempt. Up to eight attempts of one pass overlap, so
 their summed durations are longer than the pass. An attempt that a stopped worker left open or whose response was lost
-counts as failed without a cost, and its repeat is an attempt of its own. `lostResponses` in the recovery metrics
-counts the lost ones. The private fixture ledger retains
+counts as failed without a cost, and its repeat is an attempt of its own. The same holds for the rechecks, the second
+checks and the titles, of which up to eight checks overlap. `lostResponses` in the recovery metrics counts the lost
+ones. The private fixture ledger retains
 numeric token counts, rates, tool sizes and duration by stage. Report costs per reader lead and per resolved
 lead separately. Missing receipt details leave the token split unknown.
 Count every fallback finder turn and lead session in analysis costs. Count a failed attempt in discovery

@@ -1168,6 +1168,9 @@ one SHALL be in no count. A present result from such a read SHALL act as any pre
 ### Requirement: The rechecks are made by their own activity before the comparison and each result is stored
 
 Recheck after finding and before comparison in a separate activity on the inspections queue. Persist each judgment and spend independently of cache uploads. A retry SHALL skip completed judgments. Retry transient failures, keep the pass reports on failure, continue remaining checks and record missed rechecks.
+The activity SHALL make the rechecks and then the second checks, at most eight at once. Each SHALL hold its highest
+price in the limit before it is sent. An attempt that ran out of time, was stopped or lost a response SHALL NOT keep
+the next one from making the checks that remain.
 
 #### Scenario: The rechecks come before the comparison
 
@@ -1192,6 +1195,19 @@ Recheck after finding and before comparison in a separate activity on the inspec
 
 - **WHEN** no recheck can finish after retries
 - **THEN** retain every verified report, mark unrechecked issues and preserve prior statuses
+
+#### Scenario: The second checks run out of time
+
+- **GIVEN** 20 findings to check and an attempt whose time ends with 4 of them checked and 8 requests open
+- **WHEN** the activity is tried again
+- **THEN** it SHALL keep the 4 results and make the second checks of the other 16
+- **AND** the report SHALL name no gap for its checks
+
+#### Scenario: An attempt gets its answers after its time ended
+
+- **GIVEN** an attempt past its time whose open requests are answered while the next attempt runs
+- **WHEN** the answers arrive
+- **THEN** it SHALL save none of them and send no other request
 
 ### Requirement: The next Inspection confirms or reopens an Inspection Finding marked fixed
 
@@ -1282,8 +1298,8 @@ call.
 
 A successful comparison SHALL apply the pass's reports and the stored recheck results in one transaction under the Topic's row
 lock, taken `for no key update`. It SHALL read each stored status again under the lock before it applies them. It SHALL
-write its rows and its Inspection Finding Events and set `inspections.findings_written_at` in that transaction. A retry
-that finds the mark set SHALL write nothing.
+write its rows and its Inspection Finding Events and set `inspections.findings_written_at` in that transaction, the new
+findings in batches of 500. A retry that finds the mark set SHALL write nothing.
 
 #### Scenario: The activity is tried again after its write
 
@@ -1302,6 +1318,11 @@ that finds the mark set SHALL write nothing.
 - **WHEN** the comparison's transaction is open
 - **THEN** it SHALL apply the recheck results that `recheckInspectionFindings` stored
 - **AND** it SHALL make no model call
+
+#### Scenario: A report has more new findings than one statement holds
+
+- **WHEN** a read reports 3,200 new findings
+- **THEN** the comparison SHALL store every one of them, and the report card SHALL count them all
 
 ### Requirement: A member's action during an Inspection is never overwritten
 
@@ -1671,15 +1692,16 @@ spent its whole Budget.
 ### Requirement: The architecture read comes before the rechecks and a recheck not made waits for the next Inspection
 
 The Inspection SHALL read the architecture first, then recheck stored findings, and then make the second checks of new
-and stored findings in one queue. Both steps SHALL take critical findings first, then the ones that an earlier
-Inspection left without a second check, then high, medium and low severity. The rechecks SHALL take `fixedUnverified`
-findings before all others, and the queue a new finding before a stored one of the same place. The queue SHALL place a
-rechecked finding by the severity that its recheck found. The rechecks SHALL leave half of the remaining limit to the
-second checks for Security, and for every other kind if one of the findings to check is critical. At the limit the
-Inspection SHALL stop making these calls without failing or reporting an error, and the later steps SHALL go on. Keep
-each deferred finding's status and retry it in the next Inspection. Incremental reads must checkpoint deferred judgments
-before advancing the baseline. Confirmed removals can become `fixed` without a call, even at the limit. A possible move
-alone does not prove removal.
+and stored findings in one queue. The rechecks SHALL take `fixedUnverified` findings before all others, critical ones
+included. Otherwise both steps SHALL take critical findings first, then the ones that an earlier Inspection left without
+a second check, then high, medium and low severity. The queue SHALL take a new finding before a stored one of the same
+place, and the stored finding of a rejected report right after that report. The queue SHALL place a rechecked finding by
+the severity that its recheck found. The rechecks SHALL leave half of the remaining limit to the second checks for
+Security, and for every other kind if one of the findings to check is critical. At the limit the Inspection SHALL stop
+making these calls without failing or reporting an error, and the later steps SHALL go on. Keep each deferred finding's
+status and retry it in the next Inspection. Incremental reads must checkpoint deferred judgments before advancing the
+baseline. Confirmed removals can become `fixed` without a call, even at the limit. A possible move alone does not prove
+removal.
 
 #### Scenario: The architecture read comes first
 
@@ -1727,15 +1749,21 @@ alone does not prove removal.
 
 #### Scenario: A new critical finding waits beside many stored ones
 
-- **GIVEN** a limit with 120 cents left, 40 stored findings to recheck and one new critical finding
+- **GIVEN** a limit with 1,200 cents left, 400 stored findings to recheck and one new critical finding
 - **WHEN** the rechecks start
-- **THEN** they SHALL spend at most 60 cents, and the critical finding SHALL get its second check
+- **THEN** they SHALL spend at most 600 cents, and the critical finding SHALL get its second check
 
 #### Scenario: The highest price of a check no longer fits
 
 - **WHEN** the highest price of a check is more than the limit has left
 - **THEN** the check SHALL not be sent, its finding SHALL stay as it was and the report SHALL be partial
 - **AND** the next Inspection SHALL make the check
+
+#### Scenario: A second check rejects the report of a stored finding
+
+- **GIVEN** a rechecked critical finding that a shared read reported again, and 20 new findings of high severity
+- **WHEN** the second check rejects that report
+- **THEN** the stored finding SHALL get its own second check next, before the new ones that still wait
 
 ### Requirement: Inspection Findings are returned only through the Topic's access check
 

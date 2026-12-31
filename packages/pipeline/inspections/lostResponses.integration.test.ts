@@ -1,11 +1,17 @@
 // how a request whose response was lost keeps its hold, waits for its bill and lets the pass send it again
 import { expect, test } from "bun:test"
-import type { InspectionModelAttempt } from "@carlnotes/contracts/inspectionModelCalls"
+import {
+	type InspectionModelAttempt,
+	isFindingPassRole,
+	repeatableInspectionCallRoles,
+} from "@carlnotes/contracts/inspectionModelCalls"
 import { db } from "@carlnotes/db"
 import {
 	closeInterruptedInspectionAttempts,
 	MAX_LOST_RESPONSES,
+	readInspectionResult,
 	saveInspectionAttempt,
+	saveInspectionResult,
 } from "@carlnotes/db/inspectionModelCalls"
 import { inspectionModelCalls, inspections } from "@carlnotes/db/schema/inspections"
 import { eq } from "drizzle-orm"
@@ -19,7 +25,7 @@ import {
 
 setUpInspectionRecoveryTests()
 
-for (const role of ["finder", "architecture"] as const) {
+for (const role of repeatableInspectionCallRoles) {
 	test.skipIf(!isIsolatedInspectionDatabase)(
 		`a lost ${role} request is sent again, keeps its hold until its bill and never charges the owner`,
 		async () => {
@@ -27,7 +33,7 @@ for (const role of ["finder", "architecture"] as const) {
 				await openFindingPass(inspectionId)
 				// lose the response while its worker runs, and save the loss twice
 				const attempt = toRoleAttempt(inspectionId, role)
-				const holdCents = role === "finder" ? 250 : 0
+				const holdCents = role === "architecture" ? 0 : 250
 				await saveInspectionAttempt(attempt, holdCents)
 				const lostAttempt = { ...attempt, durationMs: 100, isResponseLost: true }
 				await Promise.all([saveInspectionAttempt(lostAttempt), saveInspectionAttempt(lostAttempt)])
@@ -45,11 +51,35 @@ for (const role of ["finder", "architecture"] as const) {
 
 				// expect the bill in place of the first hold, the new hold and no charge
 				expect((await loadLostCalls(inspectionId)).map((lostCall) => lostCall.costDollars)).toEqual([1])
-				if (role === "finder") {
+				if (isFindingPassRole(role)) {
 					expect(await loadCommittedCents(inspectionId)).toBe(100 + holdCents)
 				}
 				const [inspectionRow] = await db.select().from(inspections).where(eq(inspections.id, inspectionId))
 				expect(Number(inspectionRow?.cost)).toBe(0)
+			})
+		},
+	)
+}
+
+for (const role of ["architecture", "recheck", "guidance", "findingTitles"] as const) {
+	test.skipIf(!isIsolatedInspectionDatabase)(
+		`the owner pays once if the ${role} request of an earlier attempt is answered after its repeat was sent`,
+		async () => {
+			await withInspectionFixture("performance", async ({ charge: { inspectionId } }) => {
+				// close the open request of an attempt that still runs, and send it again
+				const closedAttempt = toRoleAttempt(inspectionId, role)
+				await saveInspectionAttempt(closedAttempt, 250)
+				await closeInterruptedInspectionAttempts(inspectionId)
+				const repeatedAttempt = toRoleAttempt(inspectionId, role)
+				await saveInspectionAttempt(repeatedAttempt, 250)
+
+				// answer both, the closed one first
+				for (const attempt of [closedAttempt, repeatedAttempt]) {
+					await saveInspectionResult(paidInspectionModelAttempt(attempt), { answeredBy: attempt.id })
+				}
+				expect(await readInspectionResult(inspectionId, `result:${role}`)).toEqual({ answeredBy: closedAttempt.id })
+				const [inspectionRow] = await db.select().from(inspections).where(eq(inspections.id, inspectionId))
+				expect(Number(inspectionRow?.cost)).toBe(1)
 			})
 		},
 	)
@@ -127,10 +157,10 @@ async function openFindingPass(inspectionId: string): Promise<void> {
 		.where(eq(inspections.id, inspectionId))
 }
 
-// return a new attempt at the same finding step or the same architecture read
-function toRoleAttempt(inspectionId: string, role: "finder" | "architecture"): InspectionModelAttempt {
-	const attempt = pendingInspectionModelAttempt(inspectionId, "platform", 1)
-	return role === "finder" ? attempt : { ...attempt, role, step: null, logicalCallId: "result:architecture" }
+// return a new attempt at the same finding step or the same schema-locked request
+function toRoleAttempt(inspectionId: string, role: InspectionModelAttempt["role"]): InspectionModelAttempt {
+	const attempt = { ...pendingInspectionModelAttempt(inspectionId, "platform", 1), role }
+	return isFindingPassRole(role) ? attempt : { ...attempt, step: null, logicalCallId: `result:${role}` }
 }
 
 type LostCall = Pick<InspectionModelAttempt, "status" | "costDollars" | "unbilledHoldCents"> & { pendingCents: number }

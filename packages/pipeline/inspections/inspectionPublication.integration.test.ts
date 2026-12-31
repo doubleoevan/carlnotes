@@ -354,6 +354,27 @@ test.skipIf(!isIsolatedInspectionDatabase)("a superseded stop cannot leave a gap
 	})
 })
 
+test.skipIf(!isIsolatedInspectionDatabase)("a report saves 3,200 new findings", async () => {
+	await withInspectionFixture("quality", async (options) => {
+		const {
+			topicId,
+			charge: { inspectionId },
+		} = options
+		// report one finding in each file, more than one statement can hold
+		const checkpoint = toInspectionCheckpointFixture("quality", 1)
+		checkpoint.pass.findings = Array.from({ length: 3200 }, (_, i) =>
+			toInspectionCheckpointFixture("quality", i).pass.findings.slice(0, 1),
+		).flat()
+		checkpoint.pass.ending = { status: "finished", riskPlaces: [] }
+		await commitInspectionProgress({ options, previous: 0, checkpoint, dollars: 1 })
+		// expect every finding on the Topic and in the report card
+		expect(await publishRecoveredInspection({ inspectionId })).toBe("published")
+		expect(await db.$count(inspectionFindings, eq(inspectionFindings.topicId, topicId))).toBe(3200)
+		const [published] = await db.select().from(inspections).where(eq(inspections.id, inspectionId))
+		expect(published?.reportCard?.issueCount).toBe(3200)
+	})
+})
+
 test.skipIf(!isIsolatedInspectionDatabase)(
 	"publication locks package coverage and rejects a late metadata writer",
 	async () => {

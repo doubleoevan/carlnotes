@@ -82,7 +82,7 @@ export async function findInspectionFindingsActivity({
 	// restore the cursor before requesting any paid work.
 	let activityContext: Context | undefined
 	try {
-		await prepareFindingDispatch({ inspectionId, isDurable, outageWaitMs })
+		await prepareInspectionRequests({ inspectionId, isDurable, outageWaitMs })
 		const storedCheckpoint = await checkpointStore.read()
 		// skip the source read when all required results survived.
 		if (
@@ -311,16 +311,19 @@ export async function findInspectionFindingsActivity({
 	}
 }
 
-type PrepareFindingDispatchOptions = Pick<InspectionActivityInput, "inspectionId" | "outageWaitMs"> & {
+type PrepareInspectionRequestsOptions = Pick<InspectionActivityInput, "inspectionId" | "outageWaitMs"> & {
 	isDurable: boolean
 }
 
-// wait for a paused provider, then close the requests that a stopped worker left open
-async function prepareFindingDispatch({
+/**
+ * Checks a paused provider again, then closes the requests that an earlier attempt left open, so that this one can send
+ * them again.
+ */
+export async function prepareInspectionRequests({
 	inspectionId,
 	isDurable,
 	outageWaitMs,
-}: PrepareFindingDispatchOptions): Promise<void> {
+}: PrepareInspectionRequestsOptions): Promise<void> {
 	await retryPausedProvider(inspectionId, outageWaitMs)
 	if (isDurable) {
 		await closeInterruptedInspectionAttempts(inspectionId)

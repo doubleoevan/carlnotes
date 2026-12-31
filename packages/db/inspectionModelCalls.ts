@@ -1,6 +1,10 @@
 import type { InspectionModelAttempt } from "@carlnotes/contracts/inspectionModelCalls"
-import { canSendLostRequestAgain, isFindingPassRole } from "@carlnotes/contracts/inspectionModelCalls"
-import { and, count, eq, ne, sql } from "drizzle-orm"
+import {
+	canSendLostRequestAgain,
+	isFindingPassRole,
+	repeatableInspectionCallRoles,
+} from "@carlnotes/contracts/inspectionModelCalls"
+import { and, count, eq, inArray, ne, sql } from "drizzle-orm"
 import { type DbHandle, type DbTransaction, db } from "./index"
 import { InspectionLimitError, inspectionLineage, reserveInspectionModelAttempt } from "./inspectionDispatchLimits"
 import { pauseInspectionProvider } from "./inspectionExecution"
@@ -139,12 +143,11 @@ export async function settleInspectionAttempt(
 			pendingCents: measurement.costDollars === null && !closedRequestFields ? undefined : 0,
 		})
 		.where(and(eq(inspectionModelCalls.inspectionId, inspectionId), eq(inspectionModelCalls.id, modelAttemptId)))
-	// Apply each platform debit at the same boundary, including receipts that arrive before a result. The owner never pays
-	// for a lost request.
+	// Apply each platform debit at the same boundary, including receipts that arrive before a result.
 	if (
 		inspectionRow?.revision != null &&
 		!isSettledWithStep &&
-		!isLostRequest &&
+		!isPaidByPlatformAlone(storedModelAttempt.recorded) &&
 		measurement.payer === "platform" &&
 		measurement.costDollars
 	) {
@@ -166,6 +169,13 @@ export async function settleInspectionAttempt(
 			.where(eq(inspections.id, inspectionId))
 	}
 	return { status: measurement.costDollars === null ? "pending" : "settled", costDollars: measurement.costDollars ?? 0 }
+}
+
+// check whether the owner never pays for this request: a lost one, or a closed one outside the finding pass. the owner
+// pays for its repeat
+function isPaidByPlatformAlone(recorded: InspectionModelAttempt): boolean {
+	const isRequestClosed = recorded.unbilledHoldCents !== undefined
+	return canSendLostRequestAgain(recorded) || (isRequestClosed && !isFindingPassRole(recorded.role))
 }
 
 // return the fields that close a lost request, so the pass can send it again. its hold stays in the committed amount
@@ -297,9 +307,9 @@ export async function saveInspectionTools(
 }
 
 /**
- * Closes the platform's finding requests that a stopped worker left open, so the next worker can send them again. Their
- * holds stay in the committed amount, because the provider may bill them. A request that lost its response while its
- * worker ran is left as its settlement stored it.
+ * Closes the platform's repeatable requests that an earlier attempt left open, so the next one can send them again. The
+ * holds of the finding pass stay in the committed amount, because the provider may bill them. A request that lost its
+ * response while its worker ran is left as its settlement stored it.
  */
 export async function closeInterruptedInspectionAttempts(inspectionId: string): Promise<void> {
 	const { measurement, pendingCents } = inspectionModelCalls
@@ -314,7 +324,7 @@ export async function closeInterruptedInspectionAttempts(inspectionId: string): 
 			and(
 				eq(inspectionModelCalls.inspectionId, inspectionId),
 				sql`${measurement}->>'payer'='platform' and ${measurement}->>'costDollars' is null`,
-				sql`${measurement}->>'role' in ('architecture','finder','fileRead','analysis')`,
+				inArray(sql`${measurement}->>'role'`, repeatableInspectionCallRoles),
 				sql`(${measurement}->>'status'='pending' or ${pendingCents}>0)`,
 				sql`(${measurement}->>'isResponseLost')::boolean is not true`,
 			),

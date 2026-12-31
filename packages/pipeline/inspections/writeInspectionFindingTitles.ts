@@ -58,22 +58,28 @@ export type UntitledInspectionFinding = Pick<
 // how many findings the calls titled, how many had no title before them, and what they cost
 export type InspectionFindingTitlesResult = { titledCount: number; untitledCount: number; dollars: number }
 
+// one call's saved titles and its cost
+type SavedTitleBatch = Pick<InspectionFindingTitlesResult, "titledCount" | "dollars">
+
 /**
  * Titles a Topic's untitled findings, oldest first, and returns how many it titled with the cost of its calls. A Topic
- * with no untitled finding makes no call.
+ * with no untitled finding makes no call. Reports each saved batch, so a caller knows them if a later call fails.
  */
 export async function writeInspectionFindingTitles({
 	topicId,
 	inspectionKind,
 	isBackfill = false,
+	reportSavedBatch,
 }: {
 	isBackfill?: boolean
 	topicId: string
 	inspectionKind: InspectionKind
+	reportSavedBatch?: (savedBatch: SavedTitleBatch) => void
 }): Promise<InspectionFindingTitlesResult> {
 	return requestTitleBatches({
 		inspectionKind,
 		inspectionFindings: await loadUntitledInspectionFindings(topicId, isBackfill),
+		reportSavedBatch,
 		saveTitles: async (batchTitles) => {
 			// no visitor's copy of the Topic's page shows the findings untitled
 			const savedTitleCount = await saveInspectionFindingTitles(topicId, batchTitles)
@@ -85,16 +91,17 @@ export async function writeInspectionFindingTitles({
 	})
 }
 
-// Request titles for every finding, one batch in each call, and save each batch before the next. Stop after a batch
-// that saves no title.
+// Request titles for every finding, one batch in each call, and save each batch before the next.
 async function requestTitleBatches({
 	inspectionKind,
 	inspectionFindings,
 	saveTitles,
+	reportSavedBatch,
 }: {
 	inspectionKind: InspectionKind
 	inspectionFindings: UntitledInspectionFinding[]
 	saveTitles: (batchTitles: Map<string, string>) => Promise<number>
+	reportSavedBatch?: (savedBatch: SavedTitleBatch) => void
 }): Promise<InspectionFindingTitlesResult> {
 	let titledCount = 0
 	let dollars = 0
@@ -106,6 +113,9 @@ async function requestTitleBatches({
 		// save its titles before the next call
 		const savedTitleCount = await saveTitles(titleBatch.titles)
 		titledCount += savedTitleCount
+		reportSavedBatch?.({ titledCount: savedTitleCount, dollars: titleBatch.dollars })
+
+		// stop after a batch that saves no title
 		if (!savedTitleCount) {
 			break
 		}

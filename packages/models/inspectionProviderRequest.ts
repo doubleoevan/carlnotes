@@ -1,5 +1,9 @@
 import type { InspectionModelAttempt } from "@carlnotes/contracts/inspectionModelCalls"
-import { canSendLostRequestAgain, isFindingPassRole } from "@carlnotes/contracts/inspectionModelCalls"
+import {
+	canSendLostRequestAgain,
+	isFindingPassRole,
+	repeatableInspectionCallRoles,
+} from "@carlnotes/contracts/inspectionModelCalls"
 import {
 	type InspectionRole,
 	inspectionEffort,
@@ -283,12 +287,12 @@ function isSafeDispatchRetry(error: unknown): boolean {
 }
 
 /**
- * Marks a finding request whose response was lost while its worker still waited for it.
+ * Marks a repeatable request whose response was lost while its worker still waited for it.
  */
 export function markLostResponse(modelAttempt: InspectionModelAttempt): void {
-	const isFindingRequest = isFindingPassRole(modelAttempt.role) || modelAttempt.role === "architecture"
+	const isRepeatable = repeatableInspectionCallRoles.includes(modelAttempt.role)
 	// Leave out a response that a stopped worker no longer waited for.
-	if (isFindingRequest && modelAttempt.status === "pending" && !isActivityAttemptOver()) {
+	if (isRepeatable && modelAttempt.status === "pending" && !isActivityAttemptOver()) {
 		modelAttempt.isResponseLost = true
 	}
 }

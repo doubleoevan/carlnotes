@@ -2,7 +2,7 @@ import { FINDING_TYPE_SUBJECTS, isPerformanceControlSubject } from "@carlnotes/c
 import { withInspectionBatch } from "@carlnotes/models/inspectionModelCalls"
 import { runWithConcurrency } from "@carlnotes/server/concurrency"
 import { reportError } from "@carlnotes/server/monitoring"
-import { toCheckOrder } from "./inspectionCheckOrder"
+import { MAX_PARALLEL_CHECKS, toCheckOrder } from "./inspectionCheckOrder"
 import type { InspectionCheckpoint, InspectionRecheckResult } from "./inspectionCheckpoint"
 import { findingDecision, recordDecision } from "./inspectionDecisions"
 import { matchStoredInspectionFindings } from "./inspectionFindingFingerprint"
@@ -200,24 +200,26 @@ async function makeSecondChecks(
 			await refreshRecheck(options, checkpoint, inspectionFinding, recheckResult, queueCheckpointWrite)
 		}
 	}
-	// Run four checks at a time within what the allowance has left.
-	const runChecks = async (checks: (() => Promise<void>)[]): Promise<void> => {
-		await withInspectionBatch(
-			() =>
-				runWithConcurrency(checks, 4, async (runCheck) => {
-					options.signal?.throwIfAborted()
-					await runCheck()
-				}),
-			remainingGuidanceDollars(checkpoint),
-		)
+	// Let a stored finding that a shared read reported again wait for the verdict on its report. A confirmed report
+	// already has the guidance of its repair.
+	const reportedFingerprints = new Set(checkpoint.pass.leadDecisions ? reports.map((row) => row.fingerprint) : [])
+	const checkReportThenStoredFinding = async (findingReport: (typeof reports)[number]): Promise<void> => {
+		await checkReport(findingReport)
+
+		// check the stored finding only if its report was rejected
+		const { fingerprint } = findingReport
+		const storedFinding = storedFindingsByFingerprint.get(fingerprint)
+		const isReportKept = checkpoint.pass.findings.some((report) => report.fingerprint === fingerprint)
+		if (storedFinding && reportedFingerprints.has(fingerprint) && !isReportKept) {
+			await checkStoredFinding(storedFinding)
+		}
 	}
 
-	// Let a stored finding that a shared read reported again wait for the verdict on its report.
-	const reportedFingerprints = new Set(checkpoint.pass.leadDecisions ? reports.map((row) => row.fingerprint) : [])
+	// Put both in one order.
 	const orderedChecks = [
 		...reports.map((report) => ({
 			checkOrder: toCheckOrder(report.severity, storedFindingsByFingerprint.get(report.fingerprint)),
-			runCheck: () => checkReport(report),
+			runCheck: () => checkReportThenStoredFinding(report),
 		})),
 		...storedFindings
 			.filter((inspectionFinding) => !reportedFingerprints.has(inspectionFinding.fingerprint))
@@ -229,14 +231,16 @@ async function makeSecondChecks(
 				runCheck: () => checkStoredFinding(inspectionFinding),
 			})),
 	].toSorted((firstCheck, secondCheck) => firstCheck.checkOrder - secondCheck.checkOrder)
-	await runChecks(orderedChecks.map(({ runCheck }) => runCheck))
 
-	// Check the stored findings whose report was rejected. A confirmed report already has the guidance of its repair.
-	const keptFingerprints = new Set(checkpoint.pass.findings.map((report) => report.fingerprint))
-	const findingsWithRejectedReport = storedFindings.filter(
-		({ fingerprint }) => reportedFingerprints.has(fingerprint) && !keptFingerprints.has(fingerprint),
+	// Run the checks side by side within what the allowance has left.
+	await withInspectionBatch(
+		() =>
+			runWithConcurrency(orderedChecks, MAX_PARALLEL_CHECKS, async ({ runCheck }) => {
+				options.signal?.throwIfAborted()
+				await runCheck()
+			}),
+		remainingGuidanceDollars(checkpoint),
 	)
-	await runChecks(findingsWithRejectedReport.map((inspectionFinding) => () => checkStoredFinding(inspectionFinding)))
 }
 
 // Preserve the original verified fix unless the judgment disproves it at a pinned location.

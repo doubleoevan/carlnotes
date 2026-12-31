@@ -8,6 +8,7 @@ import { FABLE_PRICES } from "@carlnotes/models/modelPriceTestFixtures"
 import { inspectionAttempt } from "@carlnotes/server/inspectionRetry"
 import * as monitoring from "@carlnotes/server/monitoring"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
+import { MAX_PARALLEL_CHECKS } from "./inspectionCheckOrder"
 import {
 	type InspectionCheckpoint,
 	type InspectionCheckpointStore,
@@ -29,11 +30,22 @@ import {
 import { toTestCheckpointStore } from "./repositoryReaderTestFixtures"
 import { toTestSnapshotEvidence } from "./sourceReadTestFixtures"
 
-// each check's request, in the order the model got them
+// each check's request, in the order the model got them, and the most that were open at once
 const checkRequests: string[] = []
+let openCheckCount = 0
+let mostOpenChecks = 0
+
+// the line that a rejecting second check cites
+const SHORT_LIST_LINE = {
+	filePath: "api/orders.ts",
+	line: 2,
+	exactSourceLine: SNAPSHOT_FILES.get("api/orders.ts")?.split("\n")[1],
+}
 
 beforeEach(() => {
 	checkRequests.length = 0
+	openCheckCount = 0
+	mostOpenChecks = 0
 	stubChecks()
 	spyOn(monitoring, "reportError").mockImplementation(() => undefined)
 })
@@ -53,12 +65,22 @@ function stubChecks(failedRequestNumber?: number): void {
 		if (checkRequests.length === failedRequestNumber) {
 			throw new Error("The worker stopped")
 		}
+		// keep the check open until the ones beside it have started
+		openCheckCount++
+		mostOpenChecks = Math.max(mostOpenChecks, openCheckCount)
+		await Bun.sleep(0)
+		openCheckCount--
 
-		// a recheck finds the problem still there at the severity its text names, and a second check confirms it
+		// confirm the finding in a second check, unless its text names the wrong list
+		const secondCheckAnswer = requestText.includes("Loads the wrong list")
+			? { confirmed: false, reason: "The list is short.", contradiction: SHORT_LIST_LINE, guidance: "" }
+			: { confirmed: true, guidance: "Load one page at a time." }
+
+		// find the problem still there in a recheck, at the severity its text names
 		const recheckedSeverity = /Loads the (critical|high|low) list/.exec(requestText)?.[1] ?? "medium"
 		const answer = requestText.includes("mechanismStatus")
 			? { mechanismStatus: "present", severity: recheckedSeverity, isOnHotPath: false }
-			: { confirmed: true, guidance: "Load one page at a time." }
+			: secondCheckAnswer
 		return { ...toStubTextTurn(JSON.stringify(answer)), usage: toStubUsage(3000) }
 	})
 }
@@ -240,6 +262,56 @@ test("findings that an earlier Inspection left unchecked go before all but the c
 	expect(await hasCompleteRechecks(options)).toBe(true)
 })
 
+test("eight rechecks run at once, and then eight second checks", async () => {
+	// recheck 20 stored findings
+	const storedFindings = Array.from({ length: 20 }, (_, findingIndex) =>
+		toStoredInspectionFinding(`stored-${findingIndex}`, { mechanism: `Reads page ${findingIndex}.` }),
+	)
+	const options = await toCheckOptions({
+		reservedCents: 50_000,
+		severities: new Array(20).fill("high"),
+		storedFindings,
+	})
+	await recheckInspectionFindings(options)
+	expect(checkRequests).toHaveLength(20)
+	expect(mostOpenChecks).toBe(MAX_PARALLEL_CHECKS)
+
+	// make the second checks of all 40 findings
+	mostOpenChecks = 0
+	await prepareInspectionGuidance(options)
+	expect(checkRequests).toHaveLength(60)
+	expect(mostOpenChecks).toBe(MAX_PARALLEL_CHECKS)
+})
+
+test("the stored finding of a rejected report gets its second check in the place of that report", async () => {
+	// a shared read reported a rechecked critical finding again, before 20 new high ones
+	const storedFinding = toStoredInspectionFinding("stored", {
+		severity: "critical",
+		mechanism: "Loads the critical list.",
+	})
+	const pass = toReportedPass(["critical", ...new Array<InspectionFindingSeverity>(20).fill("high")])
+	const { fingerprint } = storedFinding
+	const findings = pass.findings.map((report, reportIndex) =>
+		reportIndex ? report : { ...report, fingerprint, mechanism: "Loads the wrong list." },
+	)
+	const checkpointStore = await toTestCheckpointStore({
+		pass: { ...pass, findings, leadDecisions: {} },
+		sharedLimitDollars: 15,
+		rechecks: { limitDollars: 5, spentDollars: 0, results: { stored: { mechanismStatus: "present", isCut: false } } },
+	})
+	const options = await toCheckOptions({ reservedCents: 50_000, severities: [], storedFindings: [storedFinding] })
+	await prepareInspectionGuidance({ ...options, checkpointStore })
+
+	// the report goes first, and the stored finding follows it before most of the new ones
+	expect(checkRequests).toHaveLength(22)
+	expect(checkRequests[0]).toContain("Loads the wrong list.")
+	const storedCheckIndex = checkRequests.findIndex((request) => request.includes("Loads the critical list."))
+	expect(storedCheckIndex).toBeLessThan(2 * MAX_PARALLEL_CHECKS)
+	const savedCheckpoint = await checkpointStore.read()
+	expect(savedCheckpoint?.excludedFindingFingerprints).toEqual([fingerprint])
+	expect(savedCheckpoint?.rechecks?.results.stored?.fixGuidance).toBe("Load one page at a time.")
+})
+
 test("rechecks leave half of a small allowance for a new critical finding", async () => {
 	// $1.20 for 40 stored findings and one critical report
 	const storedFindings = Array.from({ length: 40 }, (_, findingIndex) =>
@@ -267,11 +339,12 @@ test("a stored critical finding and earlier unchecked ones get their second chec
 	const options = await toCheckOptions({ reservedCents: 1800, severities: new Array(60).fill("high"), storedFindings })
 	const savedCheckpoint = await checkFindings(options)
 
-	// all six have their guidance, and the limit ends among the new findings
+	// all six have their guidance, and the limit ends among the new findings. it pays for 13 of them, and the stubbed
+	// client lets the checks that are open beside the last one go past it
 	const recheckResults = Object.values(savedCheckpoint.rechecks?.results ?? {})
 	expect(recheckResults.map((result) => result.fixGuidance)).toEqual(new Array(6).fill("Load one page at a time."))
 	expect(savedCheckpoint.architecture?.sharedLimitDollars).toBe(3)
-	expect(countCheckedSeverities(savedCheckpoint).high).toBeLessThan(20)
+	expect(countCheckedSeverities(savedCheckpoint).high).toBeLessThan(13 + MAX_PARALLEL_CHECKS)
 	expect(await hasCompleteRechecks(options)).toBe(false)
 })
 

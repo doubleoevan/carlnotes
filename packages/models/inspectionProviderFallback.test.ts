@@ -1,7 +1,8 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
-import type { InspectionModelAttempt } from "@carlnotes/contracts/inspectionModelCalls"
+import { type InspectionModelAttempt, repeatableInspectionCallRoles } from "@carlnotes/contracts/inspectionModelCalls"
 import * as execution from "@carlnotes/db/inspectionExecution"
 import * as modelCallRows from "@carlnotes/db/inspectionModelCalls"
+import { runWithConcurrency } from "@carlnotes/server/concurrency"
 import * as adapter from "@carlnotes/server/inspectionProviderProbe"
 import { inspectionAttempt } from "@carlnotes/server/inspectionRetry"
 import { customerGrant } from "./inspectionGrantTestFixtures"
@@ -26,10 +27,10 @@ const LOST_RESPONSES: Record<string, () => Response> = {
 		new Response(new ReadableStream({ pull: (stream) => stream.error(new Error("socket closed")) })),
 	"a response without usage": () => Response.json({ id: "unpriced" }),
 }
-// lose the response of each role that the finding pass sends
+// lose the response of each role whose requests are sent again
 for (const [lossKind, loseResponse] of Object.entries(LOST_RESPONSES)) {
-	test(`${lossKind} marks a platform's finding request as lost with an unknown cost`, async () => {
-		for (const modelRole of ["finder", "fileRead", "analysis", "architecture"] as const) {
+	test(`${lossKind} marks a platform's repeatable request as lost with an unknown cost`, async () => {
+		for (const modelRole of repeatableInspectionCallRoles) {
 			const { call, send, savedAttempts, metrics } = sendPlatformRequest(modelRole, loseResponse)
 			// expect one request, whose bill is unknown
 			await expect(call).rejects.toThrow("Inspection response lost")
@@ -40,9 +41,9 @@ for (const [lossKind, loseResponse] of Object.entries(LOST_RESPONSES)) {
 	})
 }
 
-test("a lost response outside the finding pass stays unconfirmed", async () => {
+test("a lost response of a step after the report stays unconfirmed", async () => {
 	// keep the rule of every other role
-	for (const modelRole of ["recheck", "guidance"] as const) {
+	for (const modelRole of ["fieldNotes", "findingRanks"] as const) {
 		const { call, send, savedAttempts } = sendPlatformRequest(modelRole, () => new Response("", { status: 502 }))
 		await expect(call).rejects.toThrow("unconfirmed")
 		expect(send).toHaveBeenCalledTimes(1)
@@ -254,6 +255,34 @@ test("wait for a concurrent verification to return its unused allowance", async 
 	const blocked = reserveVerificationCost(budget, 20)
 	next(null)
 	await expect(blocked).rejects.toThrow("allowance exhausted")
+})
+
+test("eight checks at a time never spend more than their limit", async () => {
+	// $3 are left for 60 checks. each holds $1.30 before it is sent and costs six cents
+	const budget = { remainingDollars: 3 }
+	let mostHeldDollars = 0
+	let paidCheckCount = 0
+	const runCheck = async (): Promise<void> => {
+		// hold the highest price, and return the rest once the check is paid for
+		const settleCheck = await reserveVerificationCost(budget, 130)
+		mostHeldDollars = Math.max(mostHeldDollars, 3 - budget.remainingDollars)
+		await Bun.sleep(0)
+		paidCheckCount++
+		settleCheck(0.06)
+	}
+
+	// leave out the checks whose hold no longer fits
+	const checks = Array.from({ length: 60 }, () => runCheck)
+	let refusedCheckCount = 0
+	await runWithConcurrency(checks, 8, (run) =>
+		run().catch(() => {
+			refusedCheckCount++
+		}),
+	)
+	expect(paidCheckCount).toBe(29)
+	expect(refusedCheckCount).toBe(31)
+	expect(mostHeldDollars).toBeLessThanOrEqual(3)
+	expect(budget.remainingDollars).toBeCloseTo(3 - 29 * 0.06)
 })
 
 test.each(["guidance", "recheck"] as const)(

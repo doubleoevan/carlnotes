@@ -22,10 +22,7 @@ import { prepareInspectionGuidance } from "@carlnotes/pipeline/inspections/inspe
 import { loadInspectionMediaOwnerId } from "@carlnotes/pipeline/inspections/inspectionMediaAccess"
 import { InspectionOutage } from "@carlnotes/pipeline/inspections/inspectionPassEnding"
 import { recordInspectionGap } from "@carlnotes/pipeline/inspections/inspectionProgress"
-import {
-	preserveProviderCheckpoint,
-	retryPausedProvider,
-} from "@carlnotes/pipeline/inspections/inspectionProviderRecovery"
+import { preserveProviderCheckpoint } from "@carlnotes/pipeline/inspections/inspectionProviderRecovery"
 import {
 	notifyInspectionEnding,
 	publishRecoveredInspection,
@@ -62,6 +59,7 @@ import { countInspectionMetric } from "@carlnotes/server/inspectionRetry"
 import { reportError } from "@carlnotes/server/monitoring"
 import { Context } from "@temporalio/activity"
 import { runWithHeartbeat } from "../activityHeartbeat"
+import { prepareInspectionRequests } from "../inspectionFindingActivity"
 import { storeSnapshotWithHeartbeat } from "../inspectionSnapshotStep"
 
 // how many comparisons run at once on this replica. fallback publications have a limit of their own.
@@ -233,7 +231,7 @@ export async function recheckInspectionFindingsActivity({
 		loadRecheckableInspectionFindings(pinned.topicId, pinned.inspectionKind),
 	])
 	const checkpointStore = toPinnedCheckpointStore(pinned, reservedCents)
-	await retryPausedProvider(inspectionId, outageWaitMs)
+	await prepareInspectionRequests({ inspectionId, isDurable: pinned.progressRevision != null, outageWaitMs })
 
 	// the rechecks, heartbeating between calls
 	const recheckOptions = {

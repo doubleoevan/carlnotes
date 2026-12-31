@@ -83,6 +83,17 @@ export function isFindingPassRole(role: string | undefined): boolean {
 	return role === "finder" || role === "fileRead" || role === "analysis"
 }
 
+// the roles whose open or lost requests are sent again: the finding pass, the architecture read, the checks and titles
+export const repeatableInspectionCallRoles: InspectionCallRole[] = [
+	"architecture",
+	"finder",
+	"fileRead",
+	"analysis",
+	"recheck",
+	"guidance",
+	"findingTitles",
+]
+
 /**
  * Checks whether a request is sent again after its response was lost: the platform pays for it, and the provider did not
  * stop it.

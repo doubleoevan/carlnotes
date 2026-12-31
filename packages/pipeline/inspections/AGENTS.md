@@ -174,9 +174,9 @@ selection.
 Performance, Quality and Security. `inspectionSubjectPool.ts` warms one real turn and admits up to three areas, merging
 each area's counters through one checkpoint queue. `inspectionFindingAnswers.ts` verifies answers and
 `inspectionPassEnding.ts` closes or suspends a pass. Its `sendAgainAfterLostResponse` repeats a lost request of the
-finder, the Skill review or the architecture read. `lostResponses.test.ts` covers those callers and
-`lostResponses.integration.test.ts` the kept holds. `inspectionGuidanceEvidence.ts` and `inspectionRecheckEvidence.ts`
-prepare cited context. `inspectionRecheckTestFixtures.ts` shares test data and stubs.
+finder, the Skill review, the architecture read, the checks or the titles. `lostResponses.test.ts` covers those callers
+and `lostResponses.integration.test.ts` the kept holds. `inspectionGuidanceEvidence.ts` and
+`inspectionRecheckEvidence.ts` prepare cited context. `inspectionRecheckTestFixtures.ts` shares test data and stubs.
 
 ## Add a language
 

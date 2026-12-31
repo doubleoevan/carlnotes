@@ -16,7 +16,7 @@ import { withInspectionBatch } from "@carlnotes/models/inspectionModelCalls"
 import { runWithConcurrency } from "@carlnotes/server/concurrency"
 import { and, eq, inArray, isNotNull, or } from "drizzle-orm"
 import type { PackageRepository } from "./dependencyAddresses"
-import { toRecheckedFindings } from "./inspectionCheckOrder"
+import { MAX_PARALLEL_CHECKS, toRecheckedFindings } from "./inspectionCheckOrder"
 import type {
 	InspectionCheckpoint,
 	InspectionCheckpointStore,
@@ -142,7 +142,7 @@ export async function recheckInspectionFindings({
 		() =>
 			runWithConcurrency(
 				recheckedFindings,
-				Math.max(1, Math.min(4, Math.floor(rechecks.limitDollars * 2))),
+				Math.max(1, Math.min(MAX_PARALLEL_CHECKS, Math.floor(rechecks.limitDollars * 2))),
 				async (inspectionFinding) => {
 					// Resolve local evidence before spending on a recheck.
 					signal?.throwIfAborted()
