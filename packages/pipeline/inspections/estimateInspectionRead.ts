@@ -1,4 +1,5 @@
-import { inspectionEstimateRange } from "@carlnotes/contracts/inspectionEstimates"
+import type { InspectionKind } from "@carlnotes/contracts/enums"
+import { inspectionEstimateRange, toUncheckedFindingsCents } from "@carlnotes/contracts/inspectionEstimates"
 import { INSPECTION_KINDS } from "@carlnotes/contracts/inspectionKinds"
 import {
 	INSPECTION_RECORDING_RESERVATION_CENTS,
@@ -6,7 +7,11 @@ import {
 	toInspectionReservationCents,
 } from "@carlnotes/contracts/inspections"
 import { db } from "@carlnotes/db"
-import { loadInspectionEstimateCents, loadSucceededInspectionCosts } from "@carlnotes/db/inspectionEstimates"
+import {
+	countUncheckedInspectionFindings,
+	loadInspectionEstimateCents,
+	loadSucceededInspectionCosts,
+} from "@carlnotes/db/inspectionEstimates"
 import { defaultInspectionModel } from "@carlnotes/server/inspectionSettings"
 import { reportErrorName } from "@carlnotes/server/monitoring"
 import { splitDesignerFiles } from "./dotnetTreeRules"
@@ -134,6 +139,7 @@ export async function estimateInspectionRead(
 	})
 	const histories = await priceHistory(topicId, plan.aiModelAlias, mode, needsFullEstimate, inspectionModel)
 	const reviewPrice = reviews ?? { full: 0, incremental: 0 }
+	const uncheckedFindingsCents = await estimateUncheckedFindings(topicId, inspectionKind, plan.canUseFileNotes)
 	// Include the full reservation in each quote.
 	function toQuote(forceFull: boolean): InspectionReadQuote {
 		const readMode = forceFull ? "full" : mode
@@ -144,7 +150,7 @@ export async function estimateInspectionRead(
 				: (inspectionKind === "upgrades" || readMode === "full") && fullEstimateCents !== null
 					? fullEstimateCents
 					: (incrementalEstimateCents ?? toTopicDefaultEstimateCents(includedBytes))
-		const estimateCents = baseCents + reviewPrice[readMode]
+		const estimateCents = baseCents + reviewPrice[readMode] + uncheckedFindingsCents
 		// Preserve the recording reserve for customer keys.
 		const reservedCents = toInspectionReservationCents(inspectionKind, estimateCents, readMode)
 		const platformHoldCents =
@@ -187,6 +193,19 @@ async function estimateCandidates(
 			sourceRead,
 		}).catch(() => undefined)
 	}
+}
+
+// Price the checks that an earlier Inspection left undone, on the model that makes them. Tech Stack checks no finding.
+async function estimateUncheckedFindings(
+	topicId: string,
+	inspectionKind: InspectionKind,
+	canUseFileNotes = false,
+): Promise<number> {
+	if (inspectionKind === "upgrades") {
+		return 0
+	}
+	const checkModel = inspectionKind === "security" || canUseFileNotes ? "anthropicStandard" : "anthropicPremium"
+	return toUncheckedFindingsCents(await countUncheckedInspectionFindings(topicId), checkModel)
 }
 
 function selectionBytes(files: Map<string, string> | undefined, totalBytes: number): number {

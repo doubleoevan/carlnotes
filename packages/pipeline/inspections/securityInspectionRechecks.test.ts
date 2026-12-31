@@ -113,9 +113,9 @@ test("Security rechecks keep half the allowance for new reports, and go to findi
 		checkpointStore,
 	})
 
-	// Prioritize the changed finding within the shared allowance.
+	// Prioritize the changed finding within half of the minimum and both findings' share.
 	expect(JSON.stringify(sentRequests[0])).toContain("listOrders")
-	expect((await checkpointStore.read())?.rechecks?.limitDollars).toBe(5)
+	expect((await checkpointStore.read())?.rechecks?.limitDollars).toBe(7.65)
 })
 
 test("a config-only guard update rechecks unchanged work and an uncertain verdict cannot advance coverage", async () => {

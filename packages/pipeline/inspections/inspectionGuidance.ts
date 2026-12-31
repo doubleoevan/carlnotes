@@ -2,6 +2,7 @@ import { FINDING_TYPE_SUBJECTS, isPerformanceControlSubject } from "@carlnotes/c
 import { withInspectionBatch } from "@carlnotes/models/inspectionModelCalls"
 import { runWithConcurrency } from "@carlnotes/server/concurrency"
 import { reportError } from "@carlnotes/server/monitoring"
+import { toCheckOrder } from "./inspectionCheckOrder"
 import type { InspectionCheckpoint, InspectionRecheckResult } from "./inspectionCheckpoint"
 import { findingDecision, recordDecision } from "./inspectionDecisions"
 import { matchStoredInspectionFindings } from "./inspectionFindingFingerprint"
@@ -135,37 +136,9 @@ export async function prepareInspectionGuidance(options: RecheckInspectionFindin
 			.map((row) => row.filePath)
 		options = { ...options, testForm: await securityTestForms(options, paths) }
 	}
-	const stored = new Map(storedFindings.map((row) => [row.fingerprint, row]))
+	// Check every finding, then the changed tests of the fixed Security findings.
 	const excludedFingerprints = await persistMatchedFindings({ checkpointStore, checkpoint, findingReports: reports })
-	// Skip completed decisions on recovery.
-	const queueCheckpointWrite = inspectionWriteQueue()
-	await withInspectionBatch(
-		() =>
-			runWithConcurrency(reports, 4, async (findingReport) => {
-				options.signal?.throwIfAborted()
-				if (findingReport.evidenceDigest || checkpoint.unverifiedFingerprints?.includes(findingReport.fingerprint)) {
-					return
-				}
-
-				// Save a usable fix or retain the verified original when guidance is unavailable.
-				const guidanceDecision = await judge(
-					options,
-					checkpoint,
-					findingReport,
-					stored.get(findingReport.fingerprint),
-					false,
-					options.testForm?.(findingReport.filePath),
-				)
-				await queueCheckpointWrite(async () => {
-					applyJudgment(checkpoint, findingReport, guidanceDecision, excludedFingerprints)
-					keepServerNames(findingReport, readServerNames(options.snapshotFiles, options.repository))
-					await saveJudgment(options, checkpoint, guidanceDecision)
-				})
-			}),
-		remainingGuidanceDollars(checkpoint),
-	)
-	// A recheck without a fresh report may still have changed the affected code.
-	await refreshStoredGuidance(options, checkpoint)
+	await makeSecondChecks(options, checkpoint, excludedFingerprints)
 	if (options.inspectionKind === "security") {
 		const remaining = (): number => remainingGuidanceDollars(checkpoint)
 		await withInspectionBatch(() => refreshProofTests({ options, checkpoint, remaining }), remaining())
@@ -185,6 +158,85 @@ export async function prepareInspectionGuidance(options: RecheckInspectionFindin
 	if (checkpoint.isGuidanceIncomplete) {
 		await checkpointStore.write(checkpoint, 0)
 	}
+}
+
+// Make every second check in one queue, so that a small allowance never leaves out a critical finding. A new finding
+// goes before a stored one of the same order, and a rechecked one goes by the severity that its recheck found.
+async function makeSecondChecks(
+	options: RecheckInspectionFindingsOptions,
+	checkpoint: InspectionCheckpoint,
+	excludedFingerprints: string[],
+): Promise<void> {
+	const { storedFindings } = options
+	const reports = checkpoint.pass.findings
+	const storedFindingsByFingerprint = new Map(storedFindings.map((row) => [row.fingerprint, row]))
+	// Serialize each decision with its charge.
+	const queueCheckpointWrite = inspectionWriteQueue()
+	const checkReport = async (findingReport: (typeof reports)[number]): Promise<void> => {
+		// Skip completed decisions on recovery.
+		if (findingReport.evidenceDigest || checkpoint.unverifiedFingerprints?.includes(findingReport.fingerprint)) {
+			return
+		}
+
+		// Save a usable fix or retain the verified original when guidance is unavailable.
+		const guidanceDecision = await judge(
+			options,
+			checkpoint,
+			findingReport,
+			storedFindingsByFingerprint.get(findingReport.fingerprint),
+			false,
+			options.testForm?.(findingReport.filePath),
+		)
+		await queueCheckpointWrite(async () => {
+			applyJudgment(checkpoint, findingReport, guidanceDecision, excludedFingerprints)
+			keepServerNames(findingReport, readServerNames(options.snapshotFiles, options.repository))
+			await saveJudgment(options, checkpoint, guidanceDecision)
+		})
+	}
+	// A recheck without a fresh report may still have changed the affected code.
+	const checkStoredFinding = async (inspectionFinding: RecheckableInspectionFinding): Promise<void> => {
+		const recheckResult = checkpoint.rechecks?.results[inspectionFinding.id]
+		if (recheckResult) {
+			await refreshRecheck(options, checkpoint, inspectionFinding, recheckResult, queueCheckpointWrite)
+		}
+	}
+	// Run four checks at a time within what the allowance has left.
+	const runChecks = async (checks: (() => Promise<void>)[]): Promise<void> => {
+		await withInspectionBatch(
+			() =>
+				runWithConcurrency(checks, 4, async (runCheck) => {
+					options.signal?.throwIfAborted()
+					await runCheck()
+				}),
+			remainingGuidanceDollars(checkpoint),
+		)
+	}
+
+	// Let a stored finding that a shared read reported again wait for the verdict on its report.
+	const reportedFingerprints = new Set(checkpoint.pass.leadDecisions ? reports.map((row) => row.fingerprint) : [])
+	const orderedChecks = [
+		...reports.map((report) => ({
+			checkOrder: toCheckOrder(report.severity, storedFindingsByFingerprint.get(report.fingerprint)),
+			runCheck: () => checkReport(report),
+		})),
+		...storedFindings
+			.filter((inspectionFinding) => !reportedFingerprints.has(inspectionFinding.fingerprint))
+			.map((inspectionFinding) => ({
+				checkOrder: toCheckOrder(
+					checkpoint.rechecks?.results[inspectionFinding.id]?.severity ?? inspectionFinding.severity,
+					inspectionFinding,
+				),
+				runCheck: () => checkStoredFinding(inspectionFinding),
+			})),
+	].toSorted((firstCheck, secondCheck) => firstCheck.checkOrder - secondCheck.checkOrder)
+	await runChecks(orderedChecks.map(({ runCheck }) => runCheck))
+
+	// Check the stored findings whose report was rejected. A confirmed report already has the guidance of its repair.
+	const keptFingerprints = new Set(checkpoint.pass.findings.map((report) => report.fingerprint))
+	const findingsWithRejectedReport = storedFindings.filter(
+		({ fingerprint }) => reportedFingerprints.has(fingerprint) && !keptFingerprints.has(fingerprint),
+	)
+	await runChecks(findingsWithRejectedReport.map((inspectionFinding) => () => checkStoredFinding(inspectionFinding)))
 }
 
 // Preserve the original verified fix unless the judgment disproves it at a pinned location.
@@ -287,29 +339,4 @@ async function persistMatchedFindings({
 		await checkpointStore.write(checkpoint, 0)
 	}
 	return checkpoint.excludedFindingFingerprints
-}
-
-async function refreshStoredGuidance(
-	recheckOptions: RecheckInspectionFindingsOptions,
-	checkpoint: NonNullable<Awaited<ReturnType<RecheckInspectionFindingsOptions["checkpointStore"]["read"]>>>,
-): Promise<void> {
-	// Exclude current matches only after shared verdicts have been reconciled.
-	const current = new Set(
-		checkpoint.pass.leadDecisions ? checkpoint.pass.findings.map((report) => report.fingerprint) : [],
-	)
-	// Serialize refreshed guidance with the cost of each decision.
-	const queueCheckpointWrite = inspectionWriteQueue()
-	await withInspectionBatch(
-		() =>
-			runWithConcurrency([...recheckOptions.storedFindings], 4, async (inspectionFinding) => {
-				recheckOptions.signal?.throwIfAborted()
-				// Use only rechecks that survived comparison.
-				const recheckResult = checkpoint.rechecks?.results[inspectionFinding.id]
-				// Skip a second guidance request when the same confirmed repair just received one.
-				if (recheckResult && !current.has(inspectionFinding.fingerprint)) {
-					await refreshRecheck(recheckOptions, checkpoint, inspectionFinding, recheckResult, queueCheckpointWrite)
-				}
-			}),
-		remainingGuidanceDollars(checkpoint),
-	)
 }

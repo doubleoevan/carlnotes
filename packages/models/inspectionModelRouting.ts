@@ -10,6 +10,9 @@ import { countInspectionMetric } from "@carlnotes/server/inspectionRetry"
 import { type InspectionCallContext, inspectionCallContext } from "./inspectionCallContext"
 import { isFindingDecision } from "./inspectionDecisionModel"
 
+// Recognize a check that its allowance can no longer pay for, through the provider wrapper and its cause.
+export const VERIFICATION_ALLOWANCE_EXHAUSTED = "Inspection verification allowance exhausted"
+
 /**
  * Holds the priced maximum for one verification call and returns its settlement function.
  */
@@ -30,7 +33,7 @@ export async function reserveVerificationCost(
 	const holds = verificationBudget.holds
 	while (holdDollars > verificationBudget.remainingDollars) {
 		if (!holds.size) {
-			throw new Error("Inspection verification allowance exhausted")
+			throw new Error(VERIFICATION_ALLOWANCE_EXHAUSTED)
 		}
 		await Promise.race(holds)
 	}

@@ -1284,3 +1284,7 @@
 - `recoverSkillExtractions` and `collectSkillEvidence` in `packages/pipeline/packageSkills/extractSkillEntries.ts` (now
   in `startSkillExtractions.ts` and `collectSkillEvidence.ts`), and `publicGuideLinks` (now `loadPublicSourceUrls` in
   `loadSkillEvidence.ts`)
+- `toArchitectureAndRecheckLimitCents` in `packages/pipeline/inspections/inspectionCost.ts` (now
+  `toArchitectureAndCheckLimitCents`), and `architectureAndRecheckCentLimit` in `packages/contracts/inspectionKinds.ts`
+  (now `architectureAndCheckMinimumCents`)
+- `loadInspectionHistories` in `packages/db/inspectionEstimates.ts` (now in `packages/db/inspectionHistories.ts`)

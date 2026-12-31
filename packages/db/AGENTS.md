@@ -288,8 +288,10 @@ and `@carlnotes/contracts`, with `drizzle-orm` and `@neondatabase/serverless`.
   Inspections with their podcast episodes and topic videos cost against the sizes they read, and
   `loadScheduledInspectionCentsLeft`, the
   estimates of the scheduled Inspections left this UTC month of a user's inspection Topics that are not paused.
-  `loadInspectionHistories` reads each Topic's two latest Inspections for the schedule, and
-  `loadSucceededInspectionCosts` the totals and sizes that scale the estimate, which the workspaces read returns too.
+  `loadSucceededInspectionCosts` reads the totals and sizes that scale the estimate, which the workspaces read returns
+  too. `countUncheckedInspectionFindings` counts the findings that an earlier Inspection left without a second check.
+- `inspectionHistories.ts` — `loadInspectionHistories`, each inspection Topic's latest Inspections as the schedule and
+  the calendar read them.
 - `scanEstimates.ts` — `loadScanEstimateCents`, each scan Topic's estimate for one Scan: the average of its ten latest
   succeeded Scans that were not stopped, each with what it led to, else its owner's, else the default.
 - `topicMonthCosts.ts` — the one read of a Topic's cost this month that the Topic page, the inspection Topic page, the

@@ -1,7 +1,8 @@
 // the estimates that the scheduled sweep makes in its own process: the source reader gets smaller limits than on the
-// inspections worker, and the sweep makes one estimate at a time
+// inspections worker, the sweep makes one estimate at a time, and a quote includes the checks left undone
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { restoreConnectionPool } from "@carlnotes/db/connectionPoolStub"
+import * as inspectionEstimates from "@carlnotes/db/inspectionEstimates"
 import * as notes from "@carlnotes/db/inspectionFileNotes"
 import { NEXT_COMMIT_FILES, stubPreviewedRepository, toLastRead } from "./inspectionReadPlanTestFixtures"
 import { previewInspectionRead, previewInspectionReadHere } from "./inspectionReadPreview"
@@ -56,6 +57,22 @@ test("only a full read starts note reuse on a Topic with an ordinary baseline", 
 	const incremental = await previewInspectionReadHere(request)
 	expect(incremental?.quote.mode).toBe("incremental")
 	expect(nextPreview).toHaveBeenCalled()
+})
+
+test("a quote includes the checks that the last Inspection left undone, and reserves them", async () => {
+	useFixtureBinary()
+	stubPreviewedRepository(toLastRead(), NEXT_COMMIT_FILES)
+	const request = { topicId: "topic-1", userId: null, ownerFull: false, includeFullInspection: false }
+	const countUnchecked = spyOn(inspectionEstimates, "countUncheckedInspectionFindings").mockResolvedValue(0)
+	const checkedQuotes = await previewInspectionReadHere(request)
+	countUnchecked.mockResolvedValue(94)
+	const uncheckedQuotes = await previewInspectionReadHere(request)
+
+	// a recheck and a second check of each cost 9 cents, and the reservation holds twice the estimate
+	const { estimateCents = 0, platformHoldCents = 0 } = checkedQuotes?.quote ?? {}
+	expect(uncheckedQuotes?.quote.mode).toBe("incremental")
+	expect(uncheckedQuotes?.quote.estimateCents).toBe(estimateCents + 846)
+	expect(uncheckedQuotes?.quote.platformHoldCents).toBe(platformHoldCents + 2 * 846)
 })
 
 test("the sweep makes one estimate at a time", async () => {

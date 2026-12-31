@@ -32,10 +32,12 @@ import {
 	type InspectionCheckpoint,
 	toFreshInspectionFindingPass,
 } from "./inspectionCheckpoint"
-import { toArchitectureAndRecheckLimitCents, toInspectionFindingPassBudgetCents } from "./inspectionCost"
+import { toArchitectureAndCheckLimitCents, toInspectionFindingPassBudgetCents } from "./inspectionCost"
 import { stubInspectModel, toStubTextTurn } from "./inspectionModelTestStub"
 import { joinSourceReads } from "./inspectionSourceRead"
+import * as evidenceMerge from "./mergeInspectionEvidence"
 import { PRIVATE_REPOSITORY, PUBLIC_REPOSITORY } from "./packageRepositoryTestFixtures"
+import * as architectureReads from "./readInspectionArchitecture"
 import { hasCompleteRechecks } from "./recheckInspectionFindings"
 import { toVerifiedTestFinding } from "./repositoryReaderTestFixtures"
 import { readTestSource } from "./sourceReadTestFixtures"
@@ -237,6 +239,28 @@ test("a smaller reservation limits a saved architecture read without repeating i
 	expect(sentRequests).toHaveLength(priorCalls)
 })
 
+test("the findings of a pass raise the saved limit, and never the architecture read's own limit", async () => {
+	// 100 finished findings whose architecture read is still to be made
+	const store = createMemoryCheckpointStore()
+	const report = toVerifiedTestFinding({
+		inspectionKind: "performance",
+		report: ORDERS_REPORT,
+		snapshotFiles: SNAPSHOT_FILES,
+	})
+	const pass = {
+		...toFreshInspectionFindingPass(500),
+		findings: Array.from({ length: 100 }, (_, findingIndex) => ({ ...report, fingerprint: `finding-${findingIndex}` })),
+		ending: { status: "finished" as const, riskPlaces: [] },
+	}
+	// keep every finding apart, although they cite one line
+	spyOn(evidenceMerge, "mergeInspectionEvidence").mockImplementation((reports) => reports)
+	const readArchitecture = spyOn(architectureReads, "readInspectionArchitecture")
+	await store.write({ pass, architecture: null, rechecks: null }, 0)
+	await findFixtureInspectionFindings(53_000, store)
+	expect(readArchitecture.mock.calls[0]?.[0].limitCents).toBe(500)
+	expect((await store.read())?.architecture?.sharedLimitDollars).toBe(30)
+})
+
 test("keep risk places in the selected snapshot and drop other paths even if present in the tree", async () => {
 	// risk places named before the file is read, then a read and a final message with no risk places
 	const riskPlaces = [
@@ -253,9 +277,14 @@ test("keep risk places in the selected snapshot and drop other paths even if pre
 test("a reservation of 12,000 cents gives a Budget of 9,000 and then a limit of 1,500 cents", () => {
 	expect(toInspectionFindingPassBudgetCents("performance", 12_000)).toBe(9000)
 	expect(toInspectionFindingPassBudgetCents("performance", 53_000)).toBe(50_000)
-	expect(
-		toArchitectureAndRecheckLimitCents({ inspectionKind: "performance", reservedCents: 12_000, spentCents: 9000 }),
-	).toBe(1500)
+	const checkpoint = {
+		pass: { ...toFreshInspectionFindingPass(90), spentDollars: 90 },
+		architecture: null,
+		rechecks: null,
+	}
+	expect(toArchitectureAndCheckLimitCents({ inspectionKind: "performance", reservedCents: 12_000, checkpoint })).toBe(
+		1500,
+	)
 })
 
 test("a checkpoint is read only by the Inspection that wrote it, and each row is charged its own calls", async () => {

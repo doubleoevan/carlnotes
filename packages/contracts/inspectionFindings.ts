@@ -34,6 +34,12 @@ export type InspectionFindingStatus = (typeof inspectionFindingStatuses)[number]
 
 // the statuses of an Inspection Finding that still needs a fix, which make its podcast episode chapter actionable
 export const actionableInspectionFindingStatuses: InspectionFindingStatus[] = ["reopened", "open"]
+
+// the statuses that a recheck can change. a fixed or dismissed finding that is not reported stays as it is
+export const recheckableInspectionFindingStatuses: InspectionFindingStatus[] = [
+	...actionableInspectionFindingStatuses,
+	"fixedUnverified",
+]
 export const inspectionFindingImpacts = ["high", "medium", "low"] as const
 export type InspectionFindingImpact = (typeof inspectionFindingImpacts)[number]
 

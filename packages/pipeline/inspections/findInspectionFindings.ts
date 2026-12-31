@@ -4,6 +4,7 @@
 // evaluation scripts pass none
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import type { InspectionFindingUsage } from "@carlnotes/contracts/inspectionFindings"
+import { INSPECTION_KINDS } from "@carlnotes/contracts/inspections"
 import { currentInspectionModel, withInspectionStep } from "@carlnotes/models/inspectionModelCalls"
 import type { PackageRepository } from "./dependencyAddresses"
 import { inspectFileLeads } from "./inspectFileLeads"
@@ -16,7 +17,7 @@ import {
 	type InspectionFindingPassEnding,
 	toFreshInspectionFindingPass,
 } from "./inspectionCheckpoint"
-import { toArchitectureAndRecheckLimitCents, toInspectionFindingPassBudgetCents } from "./inspectionCost"
+import { toArchitectureAndCheckLimitCents, toInspectionFindingPassBudgetCents } from "./inspectionCost"
 import type { InspectionDecision } from "./inspectionDecisions"
 import { runInspectionFindingPass } from "./inspectionFinder"
 import type { InspectionFinderOptions } from "./inspectionFinderOptions"
@@ -331,20 +332,24 @@ async function loadArchitecture(
 	storedCheckpoint: InspectionCheckpoint | null,
 ): Promise<NonNullable<InspectionCheckpoint["architecture"]>> {
 	const ending = pass.ending ?? { status: "finished", riskPlaces: [] }
-	let architecture = storedCheckpoint?.architecture ?? null
+	const checkpoint: InspectionCheckpoint = { architecture: null, rechecks: null, ...storedCheckpoint, pass }
+	let { architecture } = checkpoint
 	const { inspectionKind, reservedCents, context, litellmApiKey, treeEntries, snapshotFiles, fieldNotes } = options
-	const spentCents = Math.ceil(Math.max(pass.spentDollars + context.costDollars, options.chargedDollars ?? 0) * 100)
-	const limitCents = toArchitectureAndRecheckLimitCents({ inspectionKind, reservedCents, spentCents })
-	if (architecture && architecture.sharedLimitDollars > limitCents / 100) {
-		// A smaller reservation also limits the field notes that read this checkpoint later.
+	const limitCents = toArchitectureAndCheckLimitCents({
+		inspectionKind,
+		reservedCents,
+		checkpoint,
+		contextDollars: context.costDollars,
+		chargedDollars: options.chargedDollars,
+	})
+	if (architecture && architecture.sharedLimitDollars !== limitCents / 100) {
+		// Let each finding get its check within what the reservation has left. The field notes read this limit later.
 		architecture = { ...architecture, sharedLimitDollars: limitCents / 100 }
-		await checkpointStore.write(
-			{ ...storedCheckpoint, pass, architecture, rechecks: storedCheckpoint?.rechecks ?? null },
-			0,
-		)
+		await checkpointStore.write({ ...checkpoint, architecture }, 0)
 	}
 	if (!architecture) {
-		// Keep two thirds of the finishing allowance in reserve for checks and guidance.
+		// Keep two thirds of the minimum for checks and guidance. The number of findings never makes this read larger.
+		const sharedMinimumCents = Math.min(limitCents, INSPECTION_KINDS[inspectionKind].architectureAndCheckMinimumCents)
 		const architectureOptions = {
 			inspectionKind,
 			litellmApiKey,
@@ -352,7 +357,7 @@ async function loadArchitecture(
 			snapshotFiles,
 			fieldNotes,
 			repository: options.repository,
-			limitCents: Math.floor(limitCents / 3),
+			limitCents: Math.floor(sharedMinimumCents / 3),
 		}
 		const {
 			architecture: read,
@@ -374,10 +379,7 @@ async function loadArchitecture(
 			return { architecture: EMPTY_ARCHITECTURE, dollars: 0, isArchitectureIncomplete: true }
 		})
 		architecture = { read, dollars, isArchitectureIncomplete, sharedLimitDollars: limitCents / 100 }
-		await checkpointStore.write(
-			{ ...storedCheckpoint, pass, architecture, rechecks: storedCheckpoint?.rechecks ?? null },
-			dollars,
-		)
+		await checkpointStore.write({ ...checkpoint, architecture }, dollars)
 	}
 
 	return architecture

@@ -8,7 +8,7 @@ import {
 	readInspectionCommitPages,
 	saveInspectionCommitPages,
 } from "@carlnotes/pipeline/inspections/inspectionCommitPages"
-import { readInspectionStep, toArchitectureAndRecheckLimitCents } from "@carlnotes/pipeline/inspections/inspectionCost"
+import { readInspectionStep, toArchitectureAndCheckLimitCents } from "@carlnotes/pipeline/inspections/inspectionCost"
 import { loadInspectionFieldNoteTexts } from "@carlnotes/pipeline/inspections/inspectionFieldNotes"
 import { beginInspectionRead, saveInspectionReadMetrics } from "@carlnotes/pipeline/inspections/inspectionMeasurements"
 import { InspectionOutage } from "@carlnotes/pipeline/inspections/inspectionPassEnding"
@@ -90,25 +90,16 @@ export async function findInspectionFindingsActivity({
 			storedCheckpoint.architecture &&
 			canReuseInspectionRead(pinnedInspection.hasReadEvidence, storedCheckpoint.pass.ending.status)
 		) {
-			// compare saved and charged costs before estimating the remaining budget
-			const { pass: findingPass, architecture: inspectionArchitecture } = storedCheckpoint
-			const savedCostDollars = findingPass.spentDollars + inspectionContext.costDollars
-			const chargedCostDollars =
-				Number(pinnedInspection.cost) -
-				inspectionArchitecture.dollars -
-				(storedCheckpoint.rechecks?.spentDollars ?? 0) -
-				(storedCheckpoint.guidanceDollars ?? 0)
-			// lower the architecture read's shared limit to what the reservation leaves, and return the pass's ending
-			const inspectionLimitCents = toArchitectureAndRecheckLimitCents({
+			// set the limit for this reservation and the saved findings, and return the pass's ending
+			const limitCents = toArchitectureAndCheckLimitCents({
 				inspectionKind: pinnedInspection.inspectionKind,
 				reservedCents,
-				spentCents: Math.ceil(Math.max(savedCostDollars, chargedCostDollars) * 100),
+				checkpoint: storedCheckpoint,
+				contextDollars: inspectionContext.costDollars,
+				chargedDollars: Number(pinnedInspection.cost),
 			})
-			const sharedLimitDollars = Math.min(inspectionArchitecture.sharedLimitDollars, inspectionLimitCents / 100)
-			await checkpointStore.write(
-				{ ...storedCheckpoint, architecture: { ...inspectionArchitecture, sharedLimitDollars } },
-				0,
-			)
+			const architecture = { ...storedCheckpoint.architecture, sharedLimitDollars: limitCents / 100 }
+			await checkpointStore.write({ ...storedCheckpoint, architecture }, 0)
 			return pinnedInspection.progressRevision == null
 				? storedCheckpoint.pass.ending.status
 				: toInspectionPassResult(inspectionId, await checkpointStore.read(), storedCheckpoint.pass.ending.status)

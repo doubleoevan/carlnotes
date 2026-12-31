@@ -279,8 +279,11 @@ export type InspectionKindConstants = {
 	passStepLimit: number | null
 	// the input tokens at which the finding pass compacts its context
 	compactionTriggerTokens: number
-	// the spend limit of the architecture read and the rechecks together, in cents
-	architectureAndRecheckCentLimit: number
+	// the least that the architecture read and the checks of the findings may spend together, in cents
+	architectureAndCheckMinimumCents: number
+	// what each finding to check adds to that, in cents. a check costs about 6 cents on the standard Claude model and 12
+	// on the premium one
+	checkCentsPerFinding: number
 	// the estimate of a Topic with no succeeded Inspection: fixed cents and cents a megabyte of inspectable text
 	defaultEstimateFixedCents: number
 	defaultEstimateCentsPerMegabyte: number
@@ -299,7 +302,8 @@ export const INSPECTION_KINDS: Record<InspectionKind, InspectionKindConstants> =
 		subjects: ["stackHealth"],
 		passStepLimit: null,
 		compactionTriggerTokens: 300000,
-		architectureAndRecheckCentLimit: 1500,
+		architectureAndCheckMinimumCents: 1500,
+		checkCentsPerFinding: 0,
 		// Use stored December usage, with partial scopes projected by files and bytes.
 		defaultEstimateFixedCents: 154,
 		defaultEstimateCentsPerMegabyte: 0,
@@ -313,8 +317,8 @@ export const INSPECTION_KINDS: Record<InspectionKind, InspectionKindConstants> =
 		subjects: performanceSubjects,
 		passStepLimit: null,
 		compactionTriggerTokens: 300_000,
-		// Keep an additional $5 for accuracy checks and stored fix guidance on top of the recheck allowance.
-		architectureAndRecheckCentLimit: 1_500,
+		architectureAndCheckMinimumCents: 1_500,
+		checkCentsPerFinding: 15,
 		// Use stored December usage, with partial scopes projected by files and bytes.
 		defaultEstimateFixedCents: 1064,
 		defaultEstimateCentsPerMegabyte: 5001,
@@ -328,8 +332,8 @@ export const INSPECTION_KINDS: Record<InspectionKind, InspectionKindConstants> =
 		subjects: qualitySubjects,
 		passStepLimit: null,
 		compactionTriggerTokens: 300_000,
-		// Keep an additional $5 for accuracy checks and stored fix guidance on top of the recheck allowance.
-		architectureAndRecheckCentLimit: 1_500,
+		architectureAndCheckMinimumCents: 1_500,
+		checkCentsPerFinding: 15,
 		// Use stored December usage, with partial scopes projected by files and bytes.
 		defaultEstimateFixedCents: 955,
 		defaultEstimateCentsPerMegabyte: 1585,
@@ -343,8 +347,8 @@ export const INSPECTION_KINDS: Record<InspectionKind, InspectionKindConstants> =
 		subjects: securitySubjects,
 		passStepLimit: null,
 		compactionTriggerTokens: 300_000,
-		// Keep an additional $5 for accuracy checks and stored fix guidance on top of the recheck allowance.
-		architectureAndRecheckCentLimit: 1_500,
+		architectureAndCheckMinimumCents: 1_500,
+		checkCentsPerFinding: 15,
 		// Use stored December usage, with partial scopes projected by files and bytes.
 		defaultEstimateFixedCents: 198,
 		defaultEstimateCentsPerMegabyte: 925,

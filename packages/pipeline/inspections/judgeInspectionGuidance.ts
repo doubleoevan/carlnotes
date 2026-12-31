@@ -67,7 +67,7 @@ export async function judge(
 	) {
 		return { confirmed: null, guidance: "", digest: evidenceDigest, dollars: 0 }
 	}
-	const { eligible, isEnrichment, reuse, cached } = priorJudgment(
+	const { eligible, isEnrichment, reuse, skippedJudgment, cached } = priorJudgment(
 		inspectionKind,
 		inspectionGuidanceInput,
 		priorInspectionGuidanceInput,
@@ -129,16 +129,10 @@ export async function judge(
 			signal,
 		}),
 	)
-	// keep the existing report and explain why a provider-bound judgment could not run
-	if (call.unavailableReason) {
-		return unavailableGuidance(
-			call.unavailableReason,
-			call.dollars,
-			inspectionGuidanceInput,
-			evidenceDigest,
-			isEnrichment,
-			reuse,
-		)
+	// keep the existing report if the judgment could not be paid or no allowed model could make it
+	const unavailableJudgment = unavailableGuidance(call, inspectionGuidanceInput, skippedJudgment)
+	if (unavailableJudgment) {
+		return unavailableJudgment
 	}
 	// Guidance keeps no secret value of a file its evidence quotes
 	const preparedGuidance = call.output?.guidance.trim() ?? ""
@@ -220,7 +214,7 @@ function priorJudgment(
 	evidenceDigest: string,
 	form: TestForm,
 	checkpoint: InspectionCheckpoint,
-): { eligible: boolean; isEnrichment: boolean; reuse: GuidanceReuse; cached?: Judgment } {
+): { eligible: boolean; isEnrichment: boolean; reuse: GuidanceReuse; skippedJudgment: Judgment; cached?: Judgment } {
 	const saved = [inspectionGuidanceInput, priorInspectionGuidanceInput].find(
 		(inspectionFinding) => inspectionFinding?.evidenceDigest === evidenceDigest && inspectionFinding.fixGuidance,
 	)
@@ -246,7 +240,9 @@ function priorJudgment(
 		securityProof: currentProof(securityProof, form),
 	})
 
-	const state = { eligible, isEnrichment, reuse }
+	// An unpaid judgment decides nothing, and an enrichment keeps the earlier one.
+	const skippedJudgment = isEnrichment ? reuse() : { confirmed: null, guidance: "", digest: evidenceDigest, dollars: 0 }
+	const state = { eligible, isEnrichment, reuse, skippedJudgment }
 	if (isEnrichment && wasAttempted) {
 		return { ...state, cached: reuse() }
 	}
@@ -264,10 +260,7 @@ function priorJudgment(
 	}
 	// Reuse decisions even after the allowance runs out.
 	if (remainingGuidanceDollars(checkpoint) <= 0) {
-		return {
-			...state,
-			cached: isEnrichment ? reuse() : { confirmed: null, guidance: "", digest: evidenceDigest, dollars: 0 },
-		}
+		return { ...state, cached: skippedJudgment }
 	}
 	return state
 }
@@ -319,25 +312,25 @@ function addition({
 function dispatchAssessment(dispatch: boolean, output: unknown): Judgment["assessment"] {
 	return dispatch && output ? dispatchSchema.parse(output).assessment : undefined
 }
+// Leave an unpaid judgment to the next Inspection, and explain why a provider-bound one could not run.
 function unavailableGuidance(
-	reason: string,
-	dollars: number,
+	call: { isAllowanceExhausted?: boolean; unavailableReason?: string; dollars: number },
 	finding: InspectionGuidanceInput,
-	digest: string,
-	adding: boolean,
-	reuse: GuidanceReuse,
-): Judgment {
-	if (adding) {
-		return { ...reuse(), dollars }
+	skippedJudgment: Judgment,
+): Judgment | undefined {
+	const { isAllowanceExhausted, unavailableReason, dollars } = call
+	if (isAllowanceExhausted) {
+		return skippedJudgment
 	}
-	return {
-		decision: findingDecision(finding, "guidance", "unresolved", reason),
-		failure: reason,
-		confirmed: null,
-		guidance: "",
-		digest,
-		dollars,
+	if (!unavailableReason) {
+		return undefined
 	}
+	// Keep the earlier judgment of an enrichment, which decided this evidence before.
+	if (skippedJudgment.confirmed) {
+		return { ...skippedJudgment, dollars }
+	}
+	const decision = findingDecision(finding, "guidance", "unresolved", unavailableReason)
+	return { ...skippedJudgment, decision, failure: unavailableReason, dollars }
 }
 
 // Make a registry template without the optional behavior schema fall back to the bundle.

@@ -324,7 +324,9 @@ defines the rows that the result holds for each package manifest and build file.
 
 `inspections.ts` owns typed coverage reasons and safe summary text. `inspectionReportCards.ts` adds optional pages of omissions. `topics.ts` exposes only log summaries. `inspectionRepositories.ts` separates report completion from media polling.
 
-Use `fileReadEstimate` in `inspectionEstimates.ts` to price missing files and due leads before the minimum. Keep the quote and receipt counters in `inspectionFindings.ts` free of file contents.
+Use `fileReadEstimate` in `inspectionEstimates.ts` to price missing files and due leads before the minimum. The price of
+a lead includes the second check of the findings that leads become. `toUncheckedFindingsCents` prices the checks that an
+earlier Inspection left undone. Keep the quote and receipt counters in `inspectionFindings.ts` free of file contents.
 
 Swift and CocoaPods have separate Tech Stack ecosystems. Only Swift has a Skill registry. `swiftPackage.ts`
 normalizes GitHub identities and stable versions for both uses. The source reader returns Swift and Xcode

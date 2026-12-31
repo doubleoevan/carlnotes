@@ -7,6 +7,7 @@ import type { ScanSchedule, ScheduledSlotChange } from "@carlnotes/contracts/sca
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import * as dailyTopicLimits from "@carlnotes/db/dailyTopicLimits"
 import * as inspectionEstimates from "@carlnotes/db/inspectionEstimates"
+import * as inspectionHistories from "@carlnotes/db/inspectionHistories"
 import * as scanEstimates from "@carlnotes/db/scanEstimates"
 import * as scheduledScanReads from "@carlnotes/db/scheduledScanReads"
 import type { topics } from "@carlnotes/db/schema/topics"
@@ -30,7 +31,7 @@ beforeEach(() => {
 	spyOn(scheduledScanReads, "loadDailyScansCutoffOwnerIds").mockResolvedValue(new Set())
 	spyOn(scanEstimates, "loadScanEstimateCents").mockResolvedValue(new Map([["topic-1", 35]]))
 	spyOn(inspectionEstimates, "loadInspectionEstimateCents").mockResolvedValue(600)
-	spyOn(inspectionEstimates, "loadInspectionHistories").mockResolvedValue(new Map())
+	spyOn(inspectionHistories, "loadInspectionHistories").mockResolvedValue(new Map())
 	stubConnectionPool(({ text }) => {
 		// the cost so far, then the Topic's last start and last succeeded start
 		if (text.includes('"uses_free_public_inspection_allowance"')) {
@@ -129,7 +130,7 @@ test("an inspection Topic reads its existing estimate", async () => {
 		scheduledWeekOfMonth: "first",
 		scheduledTimeZone: "UTC",
 	} as const
-	spyOn(inspectionEstimates, "loadInspectionHistories").mockResolvedValue(
+	spyOn(inspectionHistories, "loadInspectionHistories").mockResolvedValue(
 		new Map([
 			["topic-1", [{ trigger: "scheduled", status: "succeeded", startedAt: new Date("2026-12-09T09:00:00Z") }]],
 		]),

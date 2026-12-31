@@ -2,7 +2,7 @@ import { expect, spyOn, test } from "bun:test"
 import type { InspectionCheckpointStore } from "./inspectionCheckpoint"
 import { prepareInspectionGuidance } from "./inspectionGuidance"
 import { guidanceEvidence } from "./inspectionGuidanceEvidence"
-import { stubInspectModel, toStubTextTurn } from "./inspectionModelTestStub"
+import { stubInspectModel, toStubTextTurn, toStubUsage } from "./inspectionModelTestStub"
 import { InspectionOutage } from "./inspectionPassEnding"
 import {
 	recheckStoredInspectionFindings,
@@ -121,11 +121,17 @@ test("a cut read is stored as cut, a top-level finding makes a call, and no call
 })
 
 test("fixed unverified findings go first, and the limit leaves the rest unchecked with nothing failed", async () => {
-	// a limit that one call reaches, and an open finding listed before a fixed unverified one
-	const checkpointStore = await toCheckpointStore(0.000_001)
+	// a cent for the rechecks, which one call spends, and an open finding listed before a fixed unverified one
+	stubInspectModel(async (request) => {
+		sentRequests.push(request)
+		const answer = { mechanismStatus: "present", severity: "high", isOnHotPath: true }
+		return { ...toStubTextTurn(JSON.stringify(answer)), usage: toStubUsage(1000) }
+	})
+	const checkpointStore = await toCheckpointStore(0.01)
 	const results = await recheckStoredInspectionFindings(
 		[toStoredInspectionFinding("open"), toStoredInspectionFinding("fixedUnverified", { status: "fixedUnverified" })],
 		checkpointStore,
+		1501,
 	)
 
 	// the fixed unverified finding was rechecked, and the open one was left at the limit
@@ -296,7 +302,7 @@ test("access and checkpoint failures still interrupt rechecks", async () => {
 })
 
 test("a retry accounts for guidance already paid before dispatching another recheck", async () => {
-	// one earlier confirmation used the last of the shared budget
+	// one earlier confirmation used the last of what the reservation leaves
 	const store = await toCheckpointStore(1)
 	const checkpoint = await store.read()
 	if (!checkpoint) {
@@ -308,6 +314,7 @@ test("a retry accounts for guidance already paid before dispatching another rech
 	const results = await recheckStoredInspectionFindings(
 		[toStoredInspectionFinding("open"), toStoredInspectionFinding("gone", { filePath: "gone.ts", symbolName: "gone" })],
 		store,
+		1600,
 	)
 	expect(sentRequests).toHaveLength(0)
 	expect(results.open).toBeUndefined()

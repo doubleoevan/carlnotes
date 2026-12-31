@@ -3,27 +3,26 @@
 
 import type { InspectionKind, InspectionModel } from "@carlnotes/contracts/enums"
 import { inspectionScriptCostRatio, toInspectionEstimateCents } from "@carlnotes/contracts/inspectionEstimates"
+import { recheckableInspectionFindingStatuses } from "@carlnotes/contracts/inspectionFindings"
 import type { SucceededInspectionCost } from "@carlnotes/contracts/inspectionRepositories"
 import { isActiveRepository } from "@carlnotes/contracts/inspectionRepositoryChoices"
-import { type ScheduledInspectionHistoryRow, toScheduledInspectionCount } from "@carlnotes/contracts/inspectionSchedule"
+import { toScheduledInspectionCount } from "@carlnotes/contracts/inspectionSchedule"
 import { INSPECTION_RECORDING_RESERVATION_CENTS } from "@carlnotes/contracts/inspections"
 import { PLANS } from "@carlnotes/contracts/plans"
 import { defaultInspectionModel } from "@carlnotes/server/inspectionSettings"
-import { and, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm"
+import { and, count, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm"
 import { type DbHandle, db } from "./index"
+import { loadInspectionHistories } from "./inspectionHistories"
 import { isInspectionBlocked } from "./inspectionMetadata"
 import { loadScheduleChanges } from "./scheduleChanges"
 import { billingSubscriptions } from "./schema/billing"
-import { inspectionModelCalls, inspectionRepositories, inspections } from "./schema/inspections"
+import { inspectionFindings, inspectionModelCalls, inspectionRepositories, inspections } from "./schema/inspections"
 import { podcastEpisodes, topicVideos } from "./schema/podcast"
 import { topics } from "./schema/topics"
 import { users } from "./schema/users"
 
 // how many of a Topic's latest succeeded Inspections scale its estimate
 const ESTIMATE_INSPECTION_COUNT = 3
-
-// how many of a Topic's latest Inspections the schedule reads: the latest, and the one before it for a retry
-const SCHEDULE_INSPECTION_COUNT = 32
 
 // an inspection Topic as its estimate reads it: its kind, its model, and its measured size
 type EstimatedTopic = {
@@ -159,51 +158,6 @@ export async function loadScheduledInspectionCentsLeft(userId: string, now: Date
 	}, 0)
 }
 
-/**
- * Returns each Topic's latest Inspections, newest first, as the schedule reads them.
- */
-export async function loadInspectionHistories(
-	topicIds: string[],
-	handle: DbHandle = db,
-): Promise<Map<string, ScheduledInspectionHistoryRow[]>> {
-	// no Topics need no query
-	if (topicIds.length === 0) {
-		return new Map()
-	}
-
-	// each Topic's latest Inspections, ranked newest first within the Topic
-	const inspectionRank = sql<number>`row_number() over (partition by ${inspections.topicId} order by ${inspections.startedAt} desc)`
-	const rankedInspections = handle
-		.select({
-			topicId: inspections.topicId,
-			trigger: inspections.trigger,
-			status: inspections.status,
-			startedAt: inspections.startedAt,
-			inspectionRank: inspectionRank.as("inspection_rank"),
-		})
-		.from(inspections)
-		.where(inArray(inspections.topicId, topicIds))
-		.as("ranked_inspections")
-
-	// the two newest of each Topic
-	const historyRows = await handle
-		.select()
-		.from(rankedInspections)
-		.where(sql`${rankedInspections.inspectionRank} <= ${SCHEDULE_INSPECTION_COUNT}`)
-		.orderBy(desc(rankedInspections.startedAt))
-
-	// group them by Topic, keeping the newest first
-	const historyByTopicId = new Map<string, ScheduledInspectionHistoryRow[]>()
-	for (const { topicId, trigger, status, startedAt } of historyRows) {
-		// a row of a deleted Topic is never asked for
-		if (topicId === null) {
-			continue
-		}
-		historyByTopicId.set(topicId, [...(historyByTopicId.get(topicId) ?? []), { trigger, status, startedAt }])
-	}
-	return historyByTopicId
-}
-
 // a Topic's estimate for its pick, scaled by its last succeeded Inspections' totals and the sizes they read
 function toEstimateCents(
 	estimatedTopic: EstimatedTopic,
@@ -238,6 +192,23 @@ export async function loadSucceededInspectionCosts(
 		inspectionModel,
 	})
 	return succeededInspectionCostsByTopicId.get(topicId) ?? []
+}
+
+/**
+ * Counts a Topic's findings that a recheck can change and that have no second check yet.
+ */
+export async function countUncheckedInspectionFindings(topicId: string): Promise<number> {
+	const [uncheckedFindingsRow] = await db
+		.select({ findingCount: count() })
+		.from(inspectionFindings)
+		.where(
+			and(
+				eq(inspectionFindings.topicId, topicId),
+				inArray(inspectionFindings.status, recheckableInspectionFindingStatuses),
+				isNull(inspectionFindings.fixGuidance),
+			),
+		)
+	return uncheckedFindingsRow?.findingCount ?? 0
 }
 
 // the handle that reads, and the read mode and the route of the Inspections that count

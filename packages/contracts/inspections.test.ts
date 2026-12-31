@@ -225,7 +225,7 @@ test("an environment whose default is Claude Opus estimates the script on Opus a
 })
 
 test("a legacy start can reserve 53,000 cents and needs at least 3,500 cents", () => {
-	// the pass's 50,000 cents, the architecture and recheck limit's 1,500, and the recording's 1,500
+	// the pass's 50,000 cents, 1,500 for the architecture read and the checks, and the recording's 1,500
 	expect(toInspectionReservationCents("performance")).toBe(53_000)
 
 	// a low estimate still needs the 1,500 and the 1,500 kept back, with the 500 cent minimum left for the pass

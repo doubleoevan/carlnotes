@@ -1,7 +1,9 @@
 // the titles of a Topic's Inspection Findings: a few plain words each that say what goes wrong, written after an
-// Inspection's comparison and by the titles backfill. one schema-locked call on the cheap finding titles model titles
+// Inspection's comparison and by the titles backfill. each schema-locked call on the cheap finding titles model titles
 // up to 100 of the Topic's untitled findings, keyed by id, with a shorter title for each in case the first is too long.
-// a finding whose titles both fail their checks stays untitled, and the next Inspection tries it again
+// the calls go on until every untitled finding had its turn. a finding whose titles both fail their checks stays
+// untitled, and the next Inspection tries it again
+import { toChunks } from "@carlnotes/contracts/arrays"
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import { MAX_FINDING_TITLE_CHARS, toFileName } from "@carlnotes/contracts/inspectionFindings"
 import {
@@ -53,12 +55,12 @@ export type UntitledInspectionFinding = Pick<
 	"id" | "findingType" | "subject" | "filePath" | "mechanism"
 >
 
-// how many findings the call titled, how many it was given, and what it cost
+// how many findings the calls titled, how many had no title before them, and what they cost
 export type InspectionFindingTitlesResult = { titledCount: number; untitledCount: number; dollars: number }
 
 /**
- * Titles up to 100 of a Topic's untitled findings in one call and returns how many it titled with the call's cost. A
- * Topic with no untitled finding makes no call, and a refused or unreadable result titles none.
+ * Titles a Topic's untitled findings, oldest first, and returns how many it titled with the cost of its calls. A Topic
+ * with no untitled finding makes no call.
  */
 export async function writeInspectionFindingTitles({
 	topicId,
@@ -69,28 +71,46 @@ export async function writeInspectionFindingTitles({
 	topicId: string
 	inspectionKind: InspectionKind
 }): Promise<InspectionFindingTitlesResult> {
-	// the untitled findings, oldest first, or no call
-	const untitledInspectionFindings = await loadUntitledInspectionFindings(topicId, isBackfill)
-	if (!untitledInspectionFindings.length) {
-		return { titledCount: 0, untitledCount: 0, dollars: 0 }
-	}
-
-	// the titles that pass their checks, and what their call cost
-	const { titles: requestedTitles, dollars: titlesDollars } = await requestInspectionFindingTitles({
+	return requestTitleBatches({
 		inspectionKind,
-		inspectionFindings: untitledInspectionFindings,
+		inspectionFindings: await loadUntitledInspectionFindings(topicId, isBackfill),
+		saveTitles: async (batchTitles) => {
+			// no visitor's copy of the Topic's page shows the findings untitled
+			const savedTitleCount = await saveInspectionFindingTitles(topicId, batchTitles)
+			if (savedTitleCount) {
+				await clearVisitorPagesOfTopic(topicId)
+			}
+			return savedTitleCount
+		},
 	})
-	const untitledCount = untitledInspectionFindings.length
-	if (!requestedTitles.size) {
-		return { titledCount: 0, untitledCount, dollars: titlesDollars }
-	}
+}
 
-	// no visitor's copy of the Topic's page shows the findings untitled
-	const titledCount = await saveInspectionFindingTitles(topicId, requestedTitles)
-	if (titledCount) {
-		await clearVisitorPagesOfTopic(topicId)
+// Request titles for every finding, one batch in each call, and save each batch before the next. Stop after a batch
+// that saves no title.
+async function requestTitleBatches({
+	inspectionKind,
+	inspectionFindings,
+	saveTitles,
+}: {
+	inspectionKind: InspectionKind
+	inspectionFindings: UntitledInspectionFinding[]
+	saveTitles: (batchTitles: Map<string, string>) => Promise<number>
+}): Promise<InspectionFindingTitlesResult> {
+	let titledCount = 0
+	let dollars = 0
+	for (const findingBatch of toChunks(inspectionFindings, TITLE_BATCH_SIZE)) {
+		// title the batch, and count what it cost even if it titles nothing
+		const titleBatch = await requestInspectionFindingTitles({ inspectionKind, inspectionFindings: findingBatch })
+		dollars += titleBatch.dollars
+
+		// save its titles before the next call
+		const savedTitleCount = await saveTitles(titleBatch.titles)
+		titledCount += savedTitleCount
+		if (!savedTitleCount) {
+			break
+		}
 	}
-	return { titledCount, untitledCount, dollars: titlesDollars }
+	return { titledCount, untitledCount: inspectionFindings.length, dollars }
 }
 
 /**
@@ -209,7 +229,7 @@ function isUsableTitle(title: string, filePath: string): boolean {
 	return !QUOTE_PATTERN.test(title) && ![filePath, fileName].some((path) => lowerTitle.includes(path.toLowerCase()))
 }
 
-// a Topic's untitled findings, oldest first, up to one call's batch
+// a Topic's untitled findings, oldest first
 function loadUntitledInspectionFindings(topicId: string, isBackfill: boolean): Promise<UntitledInspectionFinding[]> {
 	return db
 		.select({
@@ -228,7 +248,6 @@ function loadUntitledInspectionFindings(topicId: string, isBackfill: boolean): P
 			),
 		)
 		.orderBy(asc(inspectionFindings.createdAt), asc(inspectionFindings.id))
-		.limit(TITLE_BATCH_SIZE)
 }
 
 // Save the batch in one update. A finding titled by another writer keeps its title.
@@ -258,19 +277,30 @@ export async function requestStoppedInspectionTitles(
 	inspectionKind: InspectionKind,
 	findingReports: VerifiedInspectionFinding[],
 ): ReturnType<typeof requestInspectionFindingTitles> {
-	const reportBatch = findingReports
-		.slice(0, TITLE_BATCH_SIZE)
-		.map(({ fingerprint, findingType, subject: inspectionSubject, filePath, mechanism }) => ({
+	// each report as the call reads it, keyed by its fingerprint
+	const untitledReports = findingReports.map(
+		({ fingerprint, findingType, subject: inspectionSubject, filePath, mechanism }) => ({
 			id: fingerprint,
 			findingType,
 			subject: inspectionSubject,
 			filePath,
 			mechanism,
-		}))
-	if (!reportBatch.length) {
-		return { titles: new Map<string, string>(), dollars: 0 }
-	}
-	return requestInspectionFindingTitles({ inspectionKind, inspectionFindings: reportBatch })
+		}),
+	)
+
+	// collect the titles of every batch
+	const titles = new Map<string, string>()
+	const { dollars } = await requestTitleBatches({
+		inspectionKind,
+		inspectionFindings: untitledReports,
+		saveTitles: async (batchTitles) => {
+			for (const [fingerprint, title] of batchTitles) {
+				titles.set(fingerprint, title)
+			}
+			return batchTitles.size
+		},
+	})
+	return { titles, dollars }
 }
 
 /** Limit fallback titles to the fixed check name. Never copy the mechanism or untrusted source text. */

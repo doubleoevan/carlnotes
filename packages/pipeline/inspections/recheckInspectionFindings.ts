@@ -2,7 +2,11 @@
 // Skip files outside the snapshot and keep unresolved findings open. Save each paid result with its cost.
 
 import type { InspectionKind } from "@carlnotes/contracts/enums"
-import type { InspectionFindingSeverity, InspectionFindingStatus } from "@carlnotes/contracts/inspectionFindings"
+import {
+	type InspectionFindingSeverity,
+	type InspectionFindingStatus,
+	recheckableInspectionFindingStatuses,
+} from "@carlnotes/contracts/inspectionFindings"
 import { inspectionPathExclusion } from "@carlnotes/contracts/inspectionPackageChanges"
 import type { InspectionFindingType } from "@carlnotes/contracts/inspections"
 import type { SecurityProof, TestForm } from "@carlnotes/contracts/securityProof"
@@ -12,15 +16,15 @@ import { withInspectionBatch } from "@carlnotes/models/inspectionModelCalls"
 import { runWithConcurrency } from "@carlnotes/server/concurrency"
 import { and, eq, inArray, isNotNull, or } from "drizzle-orm"
 import type { PackageRepository } from "./dependencyAddresses"
+import { toRecheckedFindings } from "./inspectionCheckOrder"
 import type {
 	InspectionCheckpoint,
 	InspectionCheckpointStore,
 	InspectionRecheckResult,
 	InspectionRechecks,
 } from "./inspectionCheckpoint"
-import { toArchitectureAndRecheckLimitCents } from "./inspectionCost"
+import { toArchitectureAndCheckLimitCents } from "./inspectionCost"
 import { findingDecision, recordDecision } from "./inspectionDecisions"
-import { matchStoredInspectionFindings } from "./inspectionFindingFingerprint"
 import { readSnapshotEvidence } from "./inspectionGuidanceEvidence"
 import { InspectionOutage } from "./inspectionPassEnding"
 import { verifyStoredEvidence } from "./inspectionRecheckEvidence"
@@ -29,9 +33,6 @@ import { inspectionWriteQueue } from "./inspectionSubjectPool"
 import type { PinnedInspectionRow } from "./pinnedInspection"
 import type { RepositoryTreeEntry } from "./repositoryReader"
 import type { VerifiedInspectionFinding } from "./verifyInspectionFinding"
-
-// the stored statuses a recheck can change. a fixed or dismissed finding that is not reported stays as it is
-const RECHECKED_STATUSES = new Set<InspectionFindingStatus>(["fixedUnverified", "open", "reopened"])
 
 // a stored finding as the recheck reads it
 export type RecheckableInspectionFinding = {
@@ -67,6 +68,8 @@ export type RecheckInspectionFindingsOptions = {
 	// the repository that the files belong to, which decides the server names that a model may read
 	repository: PackageRepository
 	reservedCents: number
+	// the row's cost, which includes paid turns whose checkpoint upload may have failed
+	chargedDollars?: number
 	inspectionKind: InspectionKind
 	litellmApiKey?: string
 	// the commit's files, its tree, the stored findings, and the checkpoint
@@ -90,19 +93,40 @@ export async function recheckInspectionFindings({
 	checkpointStore,
 	signal,
 	reservedCents,
+	chargedDollars,
 	pinnedInspection,
 	repository,
 }: RecheckInspectionFindingsOptions): Promise<Record<string, InspectionRecheckResult>> {
-	// the checkpoint holds the pass's reports and the limit that the architecture read shares with the rechecks
-	const checkpoint = await checkpointStore.read()
-	if (!checkpoint?.architecture) {
+	// the checkpoint holds the pass's reports and the limit that the architecture read shares with the checks
+	const storedCheckpoint = await checkpointStore.read()
+	if (!storedCheckpoint?.architecture) {
 		throw new Error("the rechecks need the finding pass's checkpoint with its architecture read")
 	}
-	let rechecks = toBudgetedInspectionRechecks(checkpoint, checkpoint.architecture, inspectionKind, reservedCents)
 
-	// the stored findings to recheck, fixed unverified ones first, with no result stored by an earlier attempt
-	const reports = checkpoint.pass.findings
-	const recheckedFindings = toRecheckedFindings({ storedFindings, reports, results: rechecks.results, unchangedFiles })
+	// let that limit grow with every finding to check, the stored ones that the pass did not report among them
+	const reports = storedCheckpoint.pass.findings
+	const unreportedFindings = toRecheckedFindings({ storedFindings, reports, results: {}, unchangedFiles })
+	const findingsToCheck = [...reports, ...unreportedFindings]
+	const limitCents = toArchitectureAndCheckLimitCents({
+		inspectionKind,
+		reservedCents,
+		checkpoint: storedCheckpoint,
+		checkedFindingCount: findingsToCheck.length,
+		chargedDollars,
+	})
+	const architecture = { ...storedCheckpoint.architecture, sharedLimitDollars: limitCents / 100 }
+	const checkpoint = { ...storedCheckpoint, architecture }
+	if (architecture.sharedLimitDollars !== storedCheckpoint.architecture.sharedLimitDollars) {
+		await checkpointStore.write(checkpoint, 0)
+	}
+
+	// a Security report needs guidance to publish, and no recheck may use up the second check of a critical finding
+	const shouldKeepHalfForSecondChecks =
+		inspectionKind === "security" || findingsToCheck.some(({ severity }) => severity === "critical")
+	let rechecks = toBudgetedInspectionRechecks(checkpoint, shouldKeepHalfForSecondChecks)
+
+	// the stored findings to recheck, in the order of the checks, with no result stored by an earlier attempt
+	const recheckedFindings = unreportedFindings.filter((inspectionFinding) => !rechecks.results[inspectionFinding.id])
 	const testProjects = new Set(treeEntries.filter((row) => row.isTestProject).map((row) => row.path))
 	const treePaths = new Set(treeEntries.map((treeEntry) => treeEntry.path))
 	let hasUnsavedResult = false
@@ -242,7 +266,7 @@ export async function loadRecheckableInspectionFindings(
 			and(
 				eq(inspectionFindings.topicId, topicId),
 				or(
-					inArray(inspectionFindings.status, [...RECHECKED_STATUSES]),
+					inArray(inspectionFindings.status, recheckableInspectionFindingStatuses),
 					inspectionKind === "security"
 						? and(eq(inspectionFindings.status, "fixed"), isNotNull(inspectionFindings.securityProof))
 						: undefined,
@@ -290,49 +314,6 @@ export function hasUnverifiedEarlierFindings(
 	return Object.values(results).some((row) => row.isCut)
 }
 
-// the stored findings the pass did not report, in a status a recheck can change, that have no stored result, fixed
-// unverified ones first
-function toRecheckedFindings({
-	storedFindings,
-	reports,
-	results,
-	unchangedFiles,
-}: {
-	storedFindings: RecheckableInspectionFinding[]
-	reports: VerifiedInspectionFinding[]
-	results: Record<string, InspectionRecheckResult>
-	unchangedFiles?: ReadonlySet<string>
-}): RecheckableInspectionFinding[] {
-	// the fingerprints the pass reported, with each report matched to a stored row
-	const matchedReports = matchStoredInspectionFindings({ storedFindings, reports })
-	const reportedFingerprints = new Set(matchedReports.map((report) => report.fingerprint))
-
-	// the findings left to recheck, in a stable order: fixed unverified ones first, then the ones with a changed cited
-	// file, which a Security recheck's limit reaches before the ones whose cited files are all unchanged
-	const rechecked = storedFindings.filter(
-		(inspectionFinding) =>
-			RECHECKED_STATUSES.has(inspectionFinding.status) &&
-			!reportedFingerprints.has(inspectionFinding.fingerprint) &&
-			!results[inspectionFinding.id],
-	)
-
-	// the two sort keys, each 0 for a finding that goes first
-	const toFixedUnverifiedOrder = (inspectionFinding: RecheckableInspectionFinding): number =>
-		inspectionFinding.status === "fixedUnverified" ? 0 : 1
-	const toChangedCitedFileOrder = (inspectionFinding: RecheckableInspectionFinding): number => {
-		const citedPaths = [
-			inspectionFinding.filePath,
-			...(inspectionFinding.qualityEvidence?.sites ?? []).map(({ path: citedPath }) => citedPath),
-		]
-		return citedPaths.every((citedPath) => unchangedFiles?.has(citedPath)) ? 1 : 0
-	}
-	return rechecked.toSorted(
-		(firstInspectionFinding, secondInspectionFinding) =>
-			toFixedUnverifiedOrder(firstInspectionFinding) - toFixedUnverifiedOrder(secondInspectionFinding) ||
-			toChangedCitedFileOrder(firstInspectionFinding) - toChangedCitedFileOrder(secondInspectionFinding),
-	)
-}
-
 // the rechecks with one more result
 function toRechecksWithResult(
 	rechecks: InspectionRechecks,
@@ -345,29 +326,14 @@ function toRechecksWithResult(
 	return { ...rechecks, results: { ...rechecks.results, [findingId]: result } }
 }
 
-// A retry may have a smaller reservation or guidance already charged to this read.
+// Give the rechecks what the architecture read and any guidance already charged leave of the shared limit, or half of it.
 function toBudgetedInspectionRechecks(
-	{ rechecks: priorRechecks, pass: { spentDollars }, guidanceDollars = 0 }: InspectionCheckpoint,
-	architecture: NonNullable<InspectionCheckpoint["architecture"]>,
-	inspectionKind: InspectionKind,
-	reservedCents: number,
+	{ architecture, rechecks, guidanceDollars = 0 }: InspectionCheckpoint,
+	shouldKeepHalfForSecondChecks: boolean,
 ): InspectionRechecks {
-	const { sharedLimitDollars, dollars: architectureDollars } = architecture
-	const rechecks: InspectionRechecks = priorRechecks ?? {
-		limitDollars: Math.max(0, sharedLimitDollars - architectureDollars),
-		spentDollars: 0,
-		results: {},
-	}
-
-	// Never restore a larger recheck allowance than the current reservation supports.
-	const spentCents = Math.ceil(spentDollars * 100)
-	const limit = toArchitectureAndRecheckLimitCents({ inspectionKind, reservedCents, spentCents }) / 100
-	const leftDollars = Math.min(limit, sharedLimitDollars) - architectureDollars - guidanceDollars
-
-	// a Security incremental read rechecks its findings whatever file changed, so its rechecks keep half of what is left
-	// for the guidance that the pass's new reports need to publish
-	const recheckDollars = inspectionKind === "security" ? leftDollars / 2 : leftDollars
-	return { ...rechecks, limitDollars: Math.max(0, Math.min(rechecks.limitDollars, recheckDollars)) }
+	const remainingLimitDollars = (architecture?.sharedLimitDollars ?? 0) - (architecture?.dollars ?? 0) - guidanceDollars
+	const limitDollars = Math.max(0, shouldKeepHalfForSecondChecks ? remainingLimitDollars / 2 : remainingLimitDollars)
+	return { spentDollars: 0, results: {}, ...rechecks, limitDollars }
 }
 
 function skipRecheck(error: unknown, store: InspectionCheckpointStore, signal?: AbortSignal): null {

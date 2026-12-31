@@ -14,7 +14,7 @@ const topicRows = await db
 	.innerJoin(inspectionFindings, eq(inspectionFindings.topicId, topics.id))
 	.where(isNull(inspectionFindings.title))
 
-// each Topic's calls until one titles nothing, and a Topic whose call throws is counted and left for another run
+// each Topic's calls, and a Topic whose call throws is counted and left for another run
 let titledCount = 0
 let dollars = 0
 let failedTopicCount = 0
@@ -24,18 +24,14 @@ for (const { id: topicId, inspectionKind } of topicRows) {
 		continue
 	}
 	try {
-		// the calls, which end once one titles nothing
-		let topicTitledCount = 0
-		let result: Awaited<ReturnType<typeof writeInspectionFindingTitles>>
-		do {
-			result = await writeInspectionFindingTitles({ topicId, inspectionKind, isBackfill: true })
-			topicTitledCount += result.titledCount
-			dollars += result.dollars
-		} while (result.titledCount > 0)
+		// the Topic's titles, and what they cost
+		const writeTitlesResult = await writeInspectionFindingTitles({ topicId, inspectionKind, isBackfill: true })
+		titledCount += writeTitlesResult.titledCount
+		dollars += writeTitlesResult.dollars
 
 		// the Topic's count, and how many it left untitled
-		titledCount += topicTitledCount
-		console.log(`${topicId}: titled ${topicTitledCount}, left ${result.untitledCount} untitled`)
+		const stillUntitledCount = writeTitlesResult.untitledCount - writeTitlesResult.titledCount
+		console.log(`${topicId}: titled ${writeTitlesResult.titledCount}, left ${stillUntitledCount} untitled`)
 	} catch {
 		failedTopicCount += 1
 		console.error("Could not title an inspection. No finding details logged.")

@@ -249,7 +249,7 @@ export async function recheckInspectionFindingsActivity({
 	}
 	return runWithHeartbeat((signal) =>
 		withInspectionCalls(inspectionId, "recheck", async () => {
-			const options = { ...recheckOptions, checkpointStore, signal, reservedCents }
+			const options = { ...recheckOptions, checkpointStore, signal, reservedCents, chargedDollars: Number(pinned.cost) }
 			await recheckInspectionFindings(options)
 			await prepareInspectionGuidance(options)
 			// Reuse the title route and claim its normal step before publishing a stopped read.

@@ -2,10 +2,11 @@
 // and the rechecks' results, the rows to insert, the rows to update, the Inspection Finding Events, and the four
 // counts. it reads no database, so each cell of the table is tested without one
 
-import type {
-	InspectionFindingCounts,
-	InspectionFindingEventKind,
-	InspectionFindingStatus,
+import {
+	type InspectionFindingCounts,
+	type InspectionFindingEventKind,
+	type InspectionFindingStatus,
+	recheckableInspectionFindingStatuses,
 } from "@carlnotes/contracts/inspectionFindings"
 import type { InspectionFindingType } from "@carlnotes/contracts/inspections"
 import type { SecurityProof } from "@carlnotes/contracts/securityProof"
@@ -285,7 +286,7 @@ function applyUnreported({
 	}
 
 	// Keep fixed, dismissed, uninspected and newly marked findings out of the counts.
-	const isRecheckable = ["open", "reopened", "fixedUnverified"].includes(storedFinding.status)
+	const isRecheckable = recheckableInspectionFindingStatuses.includes(storedFinding.status)
 	if (!isRecheckable || isNotInspected || isMarkedFixedAfterStart(options, storedFinding)) {
 		return
 	}

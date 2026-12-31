@@ -94,13 +94,14 @@ export async function toCheckpointStore(
 	return toTestCheckpointStore({ pass: findingPass, sharedLimitDollars, rechecks })
 }
 
-// Run the recheck against the pinned test files.
+// Run the recheck against the pinned test files. The recording keeps 1,500 of the reserved cents.
 export function recheckStoredInspectionFindings(
 	storedFindings: RecheckableInspectionFinding[],
 	checkpointStore: InspectionCheckpointStore,
+	reservedCents = 52_500,
 ): ReturnType<typeof recheckInspectionFindings> {
 	return recheckInspectionFindings({
-		reservedCents: 52500,
+		reservedCents,
 		inspectionKind: "performance",
 		snapshotFiles: SNAPSHOT_FILES,
 		repository: PRIVATE_REPOSITORY,

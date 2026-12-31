@@ -187,6 +187,23 @@ test("include fallback and guidance in the first Performance quote and charge wa
 	expect(warm.calculatedCents - fixed).toBe(268)
 })
 
+test.each([
+	["quality", "anthropicStandard", 640],
+	["security", "anthropicStandard", 484],
+	["performance", "anthropicPremium", 1100],
+] as const)(
+	"the first %s quote on %s includes the second checks of 100 leads",
+	(inspectionKind, analyzer, leadsCents) => {
+		const options = { inspectionKind, inspectionModel: analyzer, analyzer, missingBytes: 0 }
+		const withoutLeads = fileReadEstimate(options).calculatedCents
+		expect(fileReadEstimate({ ...options, knownLeads: 100 }).calculatedCents - withoutLeads).toBe(leadsCents)
+
+		// a measured price replaces it, because its receipts hold the checks
+		const samples = [{ resolvedLeads: 50, analysisMicros: 5e6 }]
+		expect(fileReadEstimate({ ...options, knownLeads: 100, samples }).calculatedCents - withoutLeads).toBe(1000)
+	},
+)
+
 test("compare before the floor and replace projected work without authorizing a larger hold", () => {
 	const options = {
 		inspectionKind: "performance",

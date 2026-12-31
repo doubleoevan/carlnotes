@@ -1,6 +1,6 @@
 // an Inspection's spend: each paid call's cost is added to `inspections.cost`, which the owner's monthly spend counts,
 // and the reservation is replaced in the same step by the reserved amount less that cost, so a cost is never counted
-// twice. the Budget of the finding pass and the shared limit of the architecture read and the rechecks are read here
+// twice. the Budget of the finding pass and the shared limit of the architecture read and the checks are read here
 
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import { toFindingLimitCents } from "@carlnotes/contracts/inspectionEstimates"
@@ -17,6 +17,7 @@ import { unsettledInspectionDollars } from "@carlnotes/models/inspectionModelCal
 import { replaceUserSpendReservation } from "@carlnotes/models/spendReservations"
 import { inspectionAttempt, retryOperation } from "@carlnotes/server/inspectionRetry"
 import { and, eq, sql } from "drizzle-orm"
+import type { InspectionCheckpoint } from "./inspectionCheckpoint"
 import { mergeInspectionGaps, remainingPlatformDollars } from "./inspectionProgress"
 
 // an Inspection a charge bills: its row, its owner, and the cents its start reserved
@@ -100,20 +101,37 @@ export function toInspectionFindingPassBudgetCents(
 }
 
 /**
- * Returns the limit in cents that the architecture read and the rechecks share: the lower of the kind's limit and what
- * the reservation has left above the recording's cents once the Inspection has spent what it has.
+ * Returns the limit in cents that the architecture read and the checks of the findings share: the minimum and the cents
+ * of each finding to check, or the larger limit that an earlier step saved. It never passes what the reservation has
+ * left above the recording's cents.
  */
-export function toArchitectureAndRecheckLimitCents({
+export function toArchitectureAndCheckLimitCents({
 	inspectionKind,
 	reservedCents,
-	spentCents,
+	checkpoint: { pass, architecture, rechecks, guidanceDollars = 0 },
+	checkedFindingCount = pass.findings.length,
+	contextDollars = 0,
+	chargedDollars = 0,
 }: {
 	inspectionKind: InspectionKind
 	reservedCents: number
-	spentCents: number
+	checkpoint: InspectionCheckpoint
+	checkedFindingCount?: number
+	contextDollars?: number
+	// the row's cost, which includes paid turns whose checkpoint upload may have failed
+	chargedDollars?: number
 }): number {
-	const leftCents = reservedCents - spentCents - INSPECTION_RECORDING_RESERVATION_CENTS
-	return Math.max(0, Math.min(INSPECTION_KINDS[inspectionKind].architectureAndRecheckCentLimit, leftCents))
+	// what the reservation has left once the rest of the Inspection has spent what it has
+	const sharedSpentDollars = (architecture?.dollars ?? 0) + (rechecks?.spentDollars ?? 0) + guidanceDollars
+	const otherSpentDollars = Math.max(pass.spentDollars + contextDollars, chargedDollars - sharedSpentDollars)
+	const remainingReservationCents =
+		reservedCents - Math.ceil(otherSpentDollars * 100) - INSPECTION_RECORDING_RESERVATION_CENTS
+
+	// the minimum with each finding's check added, or the limit that an earlier step saved
+	const { architectureAndCheckMinimumCents, checkCentsPerFinding } = INSPECTION_KINDS[inspectionKind]
+	const findingsLimitCents = architectureAndCheckMinimumCents + checkedFindingCount * checkCentsPerFinding
+	const savedLimitCents = Math.round((architecture?.sharedLimitDollars ?? 0) * 100)
+	return Math.max(0, Math.min(Math.max(findingsLimitCents, savedLimitCents), remainingReservationCents))
 }
 
 /** Reuse a completed auxiliary call after a failure or a lost activity result. */

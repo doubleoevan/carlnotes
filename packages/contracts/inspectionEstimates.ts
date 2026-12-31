@@ -57,11 +57,11 @@ export function toFindingLimitCents(estimateCents?: number | null): number {
 }
 
 /**
- * Returns what an Inspection's reservation keeps back from its finding pass: the limit its architecture read and its
- * rechecks share, and its recording's cents.
+ * Returns what an Inspection's reservation keeps back from its finding pass: the least that its architecture read and
+ * its checks may spend, and its recording's cents.
  */
 export function toInspectionKeptCents(inspectionKind: InspectionKind): number {
-	return INSPECTION_KINDS[inspectionKind].architectureAndRecheckCentLimit + INSPECTION_RECORDING_RESERVATION_CENTS
+	return INSPECTION_KINDS[inspectionKind].architectureAndCheckMinimumCents + INSPECTION_RECORDING_RESERVATION_CENTS
 }
 
 /**
@@ -366,6 +366,29 @@ export type FileEstimateInput = {
 // The 19 judgments include tool sessions and guidance. The common reader processed 182,812 bytes.
 const performanceSample = { files: 40, bytes: 182812, leads: 19, discoveryCents: 129.376054, judgmentCents: 267.58592 }
 
+// The planning price of a lead on the premium Claude model: its judgment, and the second check of the share that
+// becomes a finding. The shares come from 1,110 leads in public repositories.
+const LEAD_JUDGMENT_CENTS = 8
+const FINDING_CHECK_CENTS = 12
+const CONFIRMED_LEAD_SHARES: Record<InspectionKind, number> = {
+	performance: 0.25,
+	quality: 0.4,
+	security: 0.14,
+	upgrades: 0,
+}
+
+// The planning price on the same model of rechecking a stored finding before its second check.
+const FINDING_RECHECK_CENTS = 6
+
+/**
+ * Returns the price in cents of the checks that an earlier Inspection left undone, a recheck and a second check for each
+ * finding, on the model that makes them.
+ */
+export function toUncheckedFindingsCents(uncheckedFindingCount: number, checkModel: InspectionModel): number {
+	const findingCents = (FINDING_RECHECK_CENTS + FINDING_CHECK_CENTS) * inspectionScriptCostRatio(checkModel)
+	return Math.ceil(uncheckedFindingCount * findingCents)
+}
+
 // Project the number of judgments by file count when the caller knows it.
 function projectedPerformanceLeads(missingBytes: number, missingFiles?: number): number {
 	const { files, bytes, leads } = performanceSample
@@ -389,11 +412,13 @@ export function fileReadEstimate(input: FileEstimateInput) {
 	const readRate = bytes
 		? readSamples.reduce((sum, item) => sum + (item.discoveryMicros ?? 0), 0) / bytes / MICROS_PER_CENT
 		: 0
+	// Price a lead by what the Topic's own leads cost, which includes the second checks of their findings.
 	const leadCents = judgments
 		? analysisSamples.reduce((sum, item) => sum + (item.analysisMicros ?? 0), 0) / judgments / MICROS_PER_CENT
 		: sampled
 			? performanceSample.judgmentCents / performanceSample.leads
-			: 8 * inspectionScriptCostRatio(analyzer)
+			: (LEAD_JUDGMENT_CENTS + CONFIRMED_LEAD_SHARES[inspectionKind] * FINDING_CHECK_CENTS) *
+				inspectionScriptCostRatio(analyzer)
 	// Count only leads observed on files that needed a new read.
 	const density = bytes
 		? (readSamples.reduce((sum, item) => sum + (item.writtenLeads ?? 0), 0) / bytes) * BYTES_PER_MEGABYTE

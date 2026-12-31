@@ -60,7 +60,7 @@ export async function sendModelRecheck({
 	dollars: number
 	result?: InspectionRecheckResult
 	decision?: InspectionDecision
-}> {
+} | null> {
 	// Fence the cited symbol and its dependencies.
 	const { snapshotFiles } = snapshotEvidence
 	const safeFiles = redactInspectionModelFiles({
@@ -99,6 +99,7 @@ export async function sendModelRecheck({
 		dollars,
 		stopReason,
 		unavailableReason,
+		isAllowanceExhausted,
 	} = await withFindingDecision(inspectionKind, "recheck", () =>
 		sendSchemaLockedInspectionCall({
 			canSkipFailedInspectionRequest: true,
@@ -111,6 +112,10 @@ export async function sendModelRecheck({
 		}),
 	)
 
+	// Leave the recheck to the next Inspection if its price no longer fits the allowance.
+	if (isAllowanceExhausted) {
+		return null
+	}
 	// Account for a paid call even if its judgment is unusable.
 	if (!recheckOutputFields) {
 		reportError(new Error(`a recheck returned no result: ${stopReason}`), "inspection")

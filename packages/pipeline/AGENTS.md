@@ -809,8 +809,9 @@ through Exa's contents endpoint or a fixture's pages. Each is trimmed to 8,000 c
 left out, the cost of Exa's reads is returned for `chargeInspection`, and `toInspectionContextText` fences each one
 under the pass's nonce.
 `inspections/inspectionCost.ts` holds `chargeInspection`, the one charge of an Inspection's paid calls, which adds the
-dollars to `inspections.cost` and replaces the reservation by the reserved amount less that cost, and the Budget and
-the architecture read's limit from the reserved cents.
+dollars to `inspections.cost` and replaces the reservation by the reserved amount less that cost. It also takes two
+limits from the reserved cents: the finding pass's Budget, and the limit that the architecture read shares with the
+checks, which starts at 1,500 cents and grows by 15 for each finding to check.
 `inspections/snapshotReadTools.ts` builds `listFolder`, `readFile`, and `searchText` over the snapshot's files held in
 memory as a map, so a path outside it reads nothing, and `toInspectionTool` makes a tool from a zod input schema.
 For Tech Stack, `inspections/pinnedPackageChangeRead.ts` reads metadata for the authorized commit.
@@ -916,6 +917,9 @@ under the limit the architecture read left, committing its result and charge to 
 keeps its stored evidence like the other kinds, and a Security recheck of an incremental read also reads up to four
 changed files that import the finding's file or that it imports. Its recheck can clear the hot path flag but never set
 it. `loadRecheckableInspectionFindings` reads the Topic's open, reopened, and fixed unverified findings.
+`inspections/inspectionCheckOrder.ts` orders the rechecks and the second checks: critical findings first, then the ones
+an earlier Inspection left without a second check, then the rest by severity. A check whose highest price no longer
+fits the limit is left to the next Inspection and reports no error.
 `inspections/inspectionFindingChanges.ts` is the comparison's table as one pure function over the reports, the
 recheck results, and the stored rows, and `inspections/compareInspectionFindings.ts` applies it in one transaction
 under the Topic's row lock: the rows, the events, the four counts, the inspected line count, the report card, and
@@ -926,16 +930,17 @@ percent to two decimals, overall and for each of the kind's subjects. `readWritt
 when available. A fallback write keeps comparison counts null and preserves unresolved issues. Grade finished areas on a partial report and badge. With zero graded areas show issues and coverage only. A partial read leaves the last complete baseline intact.
 `inspections/updateInspectionFieldNotes.ts` writes an Inspection's field notes after the comparison: one schema-locked
 call over the architecture read, the Topic's findings, the dismissed ones with their reasons, and the active field
-notes with their ids, under what the architecture read and the rechecks left of their shared limit. One transaction
+notes with their ids, under what the architecture read and the checks left of their shared limit. One transaction
 adds at most 12 new notes, marks the outdated ones, and records the Inspection on the kept ones, and an Inspection that
 already wrote or kept a note makes no call. The call reads each note's raters' notes and the rejected notes, and drops a
 new note that repeats a rejected one. `inspections/inspectionFieldNotes.ts` reads the active field notes, and
 the finding pass, the architecture read, and the inspection podcast episode script take their texts as background
 through `prompts/inspection-field-notes-background.md`. Customer copy calls the field notes the Binder.
-`inspections/writeInspectionFindingTitles.ts` titles up to 100 of a Topic's untitled findings in one schema-locked call
-on the `inspectionFindingTitles` role, a title and a shorter title for each, keyed by id. Code keeps the first that is one
-line of at most 8 words and 80 characters with no quotation mark and no file path or file name. A finding whose titles
-both fail stays untitled for the next Inspection, and the caller charges the returned dollars.
+`inspections/writeInspectionFindingTitles.ts` titles a Topic's untitled findings in batches of at most 100. Each batch
+is one schema-locked call on the `inspectionFindingTitles` role, a title and a shorter title for each finding, keyed by
+id, and is saved before the next. Code keeps the first title that is one line of at most 8 words and 80 characters with
+no quotation mark and no file path or file name. A batch that titles nothing is the last. A finding whose titles both
+fail stays untitled for the next Inspection, and the caller charges the returned dollars.
 `inspections/rankInspectionFindings.ts` ranks every open and reopened Quality issue by severity, affected modules,
 affected sites, reopened status and fingerprint, and every Security issue by severity, hot path, reopened status,
 affected sites and fingerprint. The podcast episode covers the first 30. Fix all uses up to 500 issues the latest

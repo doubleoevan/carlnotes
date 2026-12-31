@@ -528,6 +528,7 @@ the model work and your CarlNotes Budget must cover the $15 recording reservatio
 
 Carl can spend up to twice the confirmed estimate looking for issues, within the funds reserved. For example,
 a $515 estimate allows up to $1,030 for that work. Carl protects another $30 for checks and recording.
+If he finds many issues, the reserved funds that are left pay for the extra checks too.
 Only an inspection with no estimate uses the $500 limit. Resuming counts money already spent.
 If Carl reaches the limit, the report lists the issues he found and what he couldn't finish.
 

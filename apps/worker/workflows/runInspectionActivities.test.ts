@@ -61,6 +61,30 @@ test("a finding pass that ended with its architecture read returns its ending an
 	expect(find).not.toHaveBeenCalled()
 })
 
+test("a retry of a pass that already ended raises its limit to pay for the check of every finding", async () => {
+	// 255 findings behind the minimum of $15, with $90 spent, $5 of them on the architecture read
+	const checkpointStore = createMemoryCheckpointStore()
+	const findings = Array.from({ length: 255 }, (_, findingIndex) => ({ fingerprint: `finding-${findingIndex}` }))
+	const pass = {
+		...toFreshInspectionFindingPass(500),
+		spentDollars: 84,
+		findings: findings as never,
+		ending: { status: "finished" as const, riskPlaces: [] },
+	}
+	const read = { components: [], edges: [], groups: [], riskPlaces: [] }
+	await checkpointStore.write({ pass, architecture: { read, dollars: 5, sharedLimitDollars: 15 }, rechecks: null }, 0)
+	spyOn(inspectionStages, "loadPinnedInspection").mockResolvedValue({ ...PINNED, cost: "90" })
+	spyOn(inspectionStages, "toPinnedCheckpointStore").mockReturnValue(checkpointStore)
+
+	// the first reservation has room for the checks, and the second leaves $20 beside the recording's $15
+	const context = { releases: [], pages: [], costDollars: 1 }
+	const activityInput = { inspectionId: "inspection-1", context }
+	await findInspectionFindingsActivity({ ...activityInput, reservedCents: 60_000 })
+	expect((await checkpointStore.read())?.architecture?.sharedLimitDollars).toBe(53.25)
+	await findInspectionFindingsActivity({ ...activityInput, reservedCents: 12_000 })
+	expect((await checkpointStore.read())?.architecture?.sharedLimitDollars).toBe(20)
+})
+
 test("a comparison that wrote its counts returns them and writes nothing again", async () => {
 	// counts that an earlier attempt wrote
 	const writtenCounts = { newCount: 2, fixedCount: 1, stillOpenCount: 3, reopenedCount: 0 }

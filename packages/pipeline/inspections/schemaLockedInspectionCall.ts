@@ -7,6 +7,7 @@ import { inspectModelCost } from "@carlnotes/models/budget"
 import { DECISION_MODEL_UNAVAILABLE, isUnexpectedDecisionModel } from "@carlnotes/models/inspectionDecisionModel"
 import type { InspectionModelRole } from "@carlnotes/models/inspectionModelAliases"
 import { completedInspectionCostDollars, withInspectionResult } from "@carlnotes/models/inspectionModelCalls"
+import { VERIFICATION_ALLOWANCE_EXHAUSTED } from "@carlnotes/models/inspectionModelRouting"
 import {
 	type Anthropic,
 	INSPECTION_OUTPUT_TOKENS,
@@ -44,7 +45,16 @@ export type SchemaLockedInspectionCallResult<Output> = {
 	stopReason: Anthropic.Beta.BetaMessage["stop_reason"]
 	unavailableReason?: string
 	providerFailed?: boolean
+	// whether the call was never sent, because its allowance could no longer pay for it
+	isAllowanceExhausted?: boolean
 	dollars: number
+}
+
+// Match an error that the dispatcher threw, directly or as the cause of the provider wrapper's error.
+function hasDispatchError(error: unknown, message: string): boolean {
+	return (
+		error instanceof Error && [error, error.cause].some((cause) => cause instanceof Error && cause.message === message)
+	)
 }
 
 // Pause durable checks only after the model dispatcher has exhausted the allowed routes.
@@ -145,17 +155,20 @@ async function requestStructuredOutput<Output>(
 	// only a failed model request can leave an optional check without a response
 	let unavailableReason: string | undefined
 	let providerFailed = false
+	let isAllowanceExhausted = false
 	const message = await (canSkipFailedInspectionRequest
 		? request.catch((error) => {
 				// Give cancellation precedence over any provider pause.
 				signal?.throwIfAborted()
 				// Keep all findings if the pinned provider cannot serve the required judgment model.
-				if (
-					error instanceof Error &&
-					[error, error.cause].some((cause) => cause instanceof Error && cause.message === DECISION_MODEL_UNAVAILABLE)
-				) {
+				if (hasDispatchError(error, DECISION_MODEL_UNAVAILABLE)) {
 					unavailableReason =
 						"The connected model cannot make this judgment. The required finding model is unavailable."
+					return null
+				}
+				// Leave a check that no longer fits its allowance to the next Inspection.
+				if (hasDispatchError(error, VERIFICATION_ALLOWANCE_EXHAUSTED)) {
+					isAllowanceExhausted = true
 					return null
 				}
 				// Pause a durable read only for an actual provider outage.
@@ -178,6 +191,7 @@ async function requestStructuredOutput<Output>(
 			dollars: 0,
 			unavailableReason,
 			...(providerFailed ? { providerFailed } : {}),
+			...(isAllowanceExhausted ? { isAllowanceExhausted } : {}),
 		}
 	}
 	const dollars = completedInspectionCostDollars(inspectModelCost(message.usage, prices))

@@ -111,6 +111,8 @@ The fixture runner keeps the subject and focus line in its local result file for
 issues. It records pre-guidance and predecessor fingerprints, earlier recheck decisions and coverage gaps locally.
 A rerun preserves the previous file and adds actual charges to the same ledger. It sends no client event.
 Count an inconclusive earlier judgment under `partial_earlierRecheck`, even if every subject finished.
+Count second checks that the limit left undone under `partial_recheck` and `partial_guidance`. They send no error to
+Sentry.
 Use `partial_error` when an interrupted checkpoint has no specific reason. Keep the identities out of telemetry.
 Production findings keep their primary and supporting locations in the existing report evidence.
 

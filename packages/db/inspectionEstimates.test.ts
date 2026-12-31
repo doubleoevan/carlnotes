@@ -5,6 +5,7 @@ import { Database } from "bun:sqlite"
 import { afterEach, beforeEach, expect, test } from "bun:test"
 import { restoreConnectionPool, stubConnectionPool, toSqliteRows } from "./connectionPoolStub"
 import {
+	countUncheckedInspectionFindings,
 	loadInspectionEstimateCents,
 	loadScheduledInspectionCentsLeft,
 	loadSucceededInspectionCosts,
@@ -29,6 +30,7 @@ create table billing_subscriptions(user_id text,inspection_payer text);
 			owner_id text default 'owner', inspection_payer text default 'platform', read_alias text, read_reasons text, report_card text default '{}',
 			finding_usage text, read_estimate_cents integer, stage text default 'done', report_gaps text, stop_requested_at text, is_pass_stopped_at_budget integer default 0);
 		create table inspection_model_calls (inspection_id text, measurement text, pending_cents integer default 0);
+		create table inspection_findings (id text, topic_id text, status text, fix_guidance text);
 		create table episodes (id text, inspection_id text, cost numeric);
 		create table topic_videos (id text, episode_id text, cost numeric);
 	`)
@@ -263,6 +265,17 @@ test("a missing route cannot override an explicit historical model", async () =>
 	expect(await loadPlannedEstimateCents()).toBe(500)
 	fixtures.exec("update inspections set finding_usage=null where id='cheap'")
 	expect(await loadPlannedEstimateCents()).toBe(1200)
+})
+
+test("only the open findings without fix guidance count as unchecked", async () => {
+	// two that a recheck can still change, beside a checked one, a dismissed one, a fixed one and another Topic's
+	fixtures.exec(`
+		insert into inspection_findings values ('open','topic-1','open',null), ('back','topic-1','fixedUnverified',null),
+			('checked','topic-1','reopened','Add a limit'), ('dismissed','topic-1','dismissed',null),
+			('fixed','topic-1','fixed',null), ('other','topic-2','open',null)
+	`)
+	expect(await countUncheckedInspectionFindings("topic-1")).toBe(2)
+	expect(await countUncheckedInspectionFindings("topic-3")).toBe(0)
 })
 
 test("retain the paid review in the actual cost and remove it from the next base price", async () => {
