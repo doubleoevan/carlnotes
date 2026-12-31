@@ -506,8 +506,9 @@ When you return, open **Choose a repository** under **Connect GitHub** and choos
    prompt exceeds 272,000 tokens. The topic keeps your choice for later inspections.
    The model you choose looks for issues. When CarlNotes pays for the models, Claude Fable 5.2 reviews cited code
    for fix guidance and rechecks, even if you chose GPT. Claude Opus handles those reviews for Security.
-   The default model writes the platform’s episode script. For example, a new 3 MB Performance selection
-   costs an estimated $90.81 on Opus or $158.10 on Fable with the same Opus script.
+   The default model writes the platform’s episode script. With shared file notes, Opus prices the files that
+   need a read and the issues Carl needs to check. For example, a first Performance read of 16 files totaling
+   3 MB has an estimate of $30.37 on Opus or $158.10 on Fable with the same Opus script.
 
    Anthropic and OpenAI may keep relevant code, paths and context for up to 30 days. Fireworks AI processes
    questions and findings for chat outside Security. Its account-only prompt cache can last up to 24 hours,
@@ -521,11 +522,27 @@ When you return, open **Choose a repository** under **Connect GitHub** and choos
 The estimate is free. The topic owner pays for the work the inspection does, even when a teammate starts it.
 The minimum estimate is $5. Carl uses up to three comparable complete reads of the topic and adjusts for what each subject needs to read. Tech Stack checks package usage locally, so its price doesn’t grow with the size of your source files.
 
-For the $90.81 Performance example, the spending limit allows up to $181.62 to find issues and reserves up to $30 separately for the remaining checks and recording. The hold can be smaller when the inspection type or available funds limit the work. You pay for the work Carl does. A Budget stop lists the issues found and the subjects Carl couldn’t finish.
+Before Carl starts, your available Budget must cover the estimate and at least $35 for a platform inspection.
+Carl subtracts open reservations before checking. If you use your own key, your provider limit must cover
+the model work and your CarlNotes Budget must cover the $15 recording reservation.
 
-The estimate covers the full read. The final cost depends on the work Carl does. He can go over the Budget. A separate spending limit guards against runaway costs. If Carl reaches it, you still get the report and its Fix Prompts.
+Carl can spend up to twice the confirmed estimate looking for issues, within the funds reserved. For example,
+a $515 estimate allows up to $1,030 for that work. Carl protects another $30 for checks and recording.
+Only an inspection with no estimate uses the $500 limit. Resuming counts money already spent.
+If Carl reaches the limit, the report lists the issues he found and what he couldn't finish.
 
-You can change the schedule and workspaces under **Edit inspection**. All inspection types default to **invite**. Only inspections of public repositories offer **public**.
+## Change the inspection model
+
+On the web or in the app, open **Edit inspection** from the Topic's action menu. As the owner, choose
+**AI model** below the workspace estimate. The price changes as you choose. Carl checks the selection against
+available file notes and package reviews. Security uses Claude Opus. If you use your own key, the connected
+model determines the choice and the field stays hidden.
+
+Choose **Save** to use that model next time. Saving leaves the schedule, pause, findings and history in place
+and starts no work. An inspection in progress finishes on its original model. The next inspection reads the
+full selection, even at the same commit. The dialog tells you **The inspection model changed.**
+
+All inspection types default to **invite**. Only inspections of public repositories offer **public**.
 
 ## Pick workspaces
 
@@ -578,7 +595,7 @@ which columns have an index. A folder below `lib` or below one such as `app/mode
   code, tests, fixtures, examples, docs and remaining eligible files in folders such as `gen`. Carl sorts each group by
   path. A file too large for the remaining space leaves room for smaller ones. Open **Report** to see each skipped
   path.
-- When the estimate exceeds your remaining Budget, Carl shows the difference. Use the same Run button to start the full read.
+- When the estimate exceeds your remaining Budget, Carl shows the difference. Choose fewer workspaces, change the model or wait for your Budget to reset.
 
 The topic's owner and the members of its team can change the pick later in the workspaces table at the bottom of **Edit
 inspection**, in the action menu of the topic's page or of its podcast episodes. The estimate under the table follows
@@ -818,7 +835,7 @@ code. He checks earlier issues, including those you marked fixed. If the change 
 read is too old, he needs another full read. Review the cost estimate before you start. As the owner, you can also
 choose **Full inspection** on the same commit.
 
-A scheduled inspection can switch to a full read automatically. The monthly Budget is a reminder. Your own provider’s spending limit and repository permissions still apply.
+A scheduled inspection can switch to a full read automatically. Carl checks the available Budget before starting. Your own provider’s spending limit and repository permissions still apply.
 
 ## What an inspection makes
 

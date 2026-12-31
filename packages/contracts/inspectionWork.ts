@@ -1,6 +1,7 @@
 // the task queues, workflow names, and workflow ids of Inspections, which the worker, its workflows, the api, and the
 // Temporal client share. the workflow sandbox cannot import the Temporal client, so they live here.
 // a workflow name must not change, because a workflow under way replays it by name
+import type { ReleasedInspectionModel } from "./enums"
 import type { InspectionFailureReason } from "./inspections"
 
 // an Inspection's long activities run on its own queue, and its short writes on another, both in the main queue group
@@ -40,6 +41,8 @@ export type InspectionReadPreviewInput = {
 	ownerFull: boolean
 	includeFullInspection: boolean
 	isSmallSelection?: boolean
+	previewKey?: string
+	draft?: { inspectionModel: ReleasedInspectionModel; encryptedModulePaths: string }
 }
 
 /**
@@ -64,7 +67,8 @@ export function toInspectionReadPreviewWorkflowId({
 	userId,
 	ownerFull,
 	includeFullInspection,
+	previewKey,
 }: InspectionReadPreviewInput): string {
 	const quotedReads = `${ownerFull ? "full" : "next"}-${includeFullInspection ? "both" : "one"}`
-	return `inspection-read-preview-${topicId}-${userId ?? "scheduled"}-${quotedReads}`
+	return `inspection-read-preview-${topicId}-${userId ?? "scheduled"}-${quotedReads}${previewKey ? `-${previewKey}` : ""}`
 }

@@ -4,6 +4,7 @@
 // cannot become a successful inspection, and the read tools and the architecture read mask a Cargo manifest by the
 // repository's visibility
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test"
+import { toInspectionReservationCents } from "@carlnotes/contracts/inspectionEstimates"
 import { stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import * as store from "@carlnotes/db/store"
 import * as spendReservations from "@carlnotes/models/spendReservations"
@@ -137,6 +138,39 @@ test("keep one private comparison reason across resumes when both findings survi
 		expect((await checkpointStore.read())?.pass.decisions).toEqual(result.decisions)
 	}
 })
+
+test.each([600, 1030, 1031])(
+	"a $515 quote recovers a finding pass after $%i of settled work",
+	async (chargedDollars) => {
+		// Resume under the original $1,030 admission, even if the checkpoint predates the last settlement.
+		const checkpointStore = createMemoryCheckpointStore()
+		const reservedCents = toInspectionReservationCents("performance", 51_500)
+		const findingBudgetCents = toInspectionFindingPassBudgetCents("performance", reservedCents, 51_500)
+		const pass = { ...toFreshInspectionFindingPass(findingBudgetCents / 100), step: 2, spentDollars: 599 }
+		await checkpointStore.write({ pass, architecture: null, rechecks: null }, 0)
+		// Only the funded read can make another finding request.
+		scriptTurns(chargedDollars < 1030 ? toReadAndFinishTurns() : [])
+		const result = await findInspectionFindings({
+			inspectionKind: "performance",
+			readerVersion: 1,
+			reservedCents,
+			findingBudgetCents,
+			chargedDollars,
+			checkpointStore,
+			snapshotFiles: SNAPSHOT_FILES,
+			sourceRead: readTestSource(SNAPSHOT_FILES),
+			treeEntries: TREE_ENTRIES,
+			repository: PRIVATE_REPOSITORY,
+			modulePaths: null,
+			context: { releases: [], pages: [], costDollars: 0 },
+		})
+		// Preserve prior charges and protect the finishing funds on either path.
+		expect((await checkpointStore.read())?.pass.budgetDollars).toBe(1030)
+		expect((await checkpointStore.read())?.pass.spentDollars).toBeGreaterThanOrEqual(chargedDollars)
+		expect(result.passEnding).toBe(chargedDollars < 1030 ? "finished" : "stoppedAtBudget")
+		expect(toLoopRequests()).toHaveLength(chargedDollars < 1030 ? 2 : 0)
+	},
+)
 
 test("a smaller reservation limits a resumed finding pass", async () => {
 	const store = createMemoryCheckpointStore()

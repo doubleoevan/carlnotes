@@ -27,7 +27,7 @@ import {
 stubInspectionStartForEachTest()
 
 test("a start writes the running row, reserves the runaway guard and finishing hold, and starts the workflow", async () => {
-	// Hold $36 for the $24 quote and $30 for finishing.
+	// Hold $48 for the $24 quote and $30 for finishing.
 	const startResult = await startManual()
 	expect(startResult.status).toBe("started")
 	const startedRow = stubbedTables.inspectionRows.find((inspectionRow) => inspectionRow.status === "running")
@@ -36,7 +36,6 @@ test("a start writes the running row, reserves the runaway guard and finishing h
 		kind: "inspection",
 		reservationId: `inspection-${startedRow?.id}`,
 		maxDollars: 78,
-		isSoftBudget: true,
 	})
 	expect(workflowSpy).toHaveBeenCalledWith(
 		expect.objectContaining({
@@ -46,11 +45,30 @@ test("a start writes the running row, reserves the runaway guard and finishing h
 	)
 })
 
-test("an estimate larger than the pass limit starts the read at the guard", async () => {
-	// Keep the guard and reserved checks even on a very large project.
-	spyOn(estimates, "loadInspectionEstimateCents").mockResolvedValue(100000)
+test("a funded $515 estimate reserves $1,030 for finding issues and $30 for finishing", async () => {
+	// Reserve the complete quote even when the estimate alone exceeds the historical guard.
+	spyOn(estimates, "loadInspectionEstimateCents").mockResolvedValue(51_500)
+	unreservedSpy.mockResolvedValue(106_000)
 	expect((await startManual()).status).toBe("started")
-	expect(reserveSpy).toHaveBeenCalledWith(expect.objectContaining({ isSoftBudget: true, maxDollars: 530 }))
+	expect(reserveSpy).toHaveBeenCalledWith(expect.objectContaining({ maxDollars: 1060 }))
+	expect(workflowSpy).toHaveBeenCalledWith(
+		expect.objectContaining({
+			args: [expect.objectContaining({ reservedCents: 106_000 })],
+		}),
+	)
+})
+
+test("a smaller funded hold protects finishing work", async () => {
+	// Keep the remainder of the reservation for the finding pass.
+	unreservedSpy.mockResolvedValue(4000)
+	expect((await startManual()).status).toBe("started")
+	expect(reserveSpy).toHaveBeenCalledWith(expect.objectContaining({ maxDollars: 40 }))
+})
+
+test("a short Budget refuses a manual start before any write or model spend", async () => {
+	unreservedSpy.mockResolvedValue(0)
+	expect(await startManual()).toEqual({ status: "refused", refusal: "short" })
+	expectNothingWritten()
 })
 
 test("each refusal writes no row and reserves nothing", async () => {
@@ -66,12 +84,12 @@ test("each refusal writes no row and reserves nothing", async () => {
 })
 
 test.each(["paused", "budget"] as const)(
-	"a %s monthly cutoff keeps the full read and its recording hold",
+	"a %s reminder with funds available keeps the full read and recording hold",
 	async (status) => {
 		cutoffSpy.mockResolvedValue(status)
-		unreservedSpy.mockResolvedValue(0)
+		unreservedSpy.mockResolvedValue(7800)
 		expect((await startManual()).status).toBe("started")
-		expect(reserveSpy).toHaveBeenCalledWith(expect.objectContaining({ isSoftBudget: true, maxDollars: 78 }))
+		expect(reserveSpy).toHaveBeenCalledWith(expect.objectContaining({ maxDollars: 78 }))
 	},
 )
 
@@ -137,12 +155,14 @@ test("a scheduled start asks no cutoff and still meets the start gate", async ()
 	expect(scheduledStart.status).toBe("started")
 	expect(cutoffSpy).not.toHaveBeenCalled()
 
-	// Keep the next scheduled read at its full scope.
+	// A scheduled start still needs enough available funds.
 	stubbedTables.inspectionRows = []
 	unreservedSpy.mockResolvedValue(1000)
-	expect((await startInspection({ topicId: TOPIC_ID, trigger: "scheduled", startedByUserId: null })).status).toBe(
-		"started",
-	)
+	expect(await startInspection({ topicId: TOPIC_ID, trigger: "scheduled", startedByUserId: null })).toEqual({
+		status: "refused",
+		refusal: "short",
+	})
+	expect(workflowSpy).toHaveBeenCalledTimes(1)
 })
 
 test("a manual start at the last succeeded Inspection's commit and module paths is refused as unchanged", async () => {

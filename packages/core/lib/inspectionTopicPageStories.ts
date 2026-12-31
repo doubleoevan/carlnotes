@@ -1,3 +1,5 @@
+import { inspectionSelectionPrice } from "@carlnotes/contracts/inspectionEstimates"
+import type { InspectionWorkspaceRequests } from "../hooks/useInspectionWorkspaces"
 // the stories' inspection Topic page: a repository line in four states, three findings in three statuses, the latest
 // Inspection's counts, and a findings list state whose calls change nothing, so every story renders without the api
 
@@ -467,3 +469,24 @@ export const PAGED_INSPECTION_LOG = Array.from({ length: 7 }, (_, i) => ({
 	id: `inspection-${i}`,
 	coverage: undefined,
 }))
+
+// Render the same owner draft in both apps without a repository request or a write.
+const measuredSelection = {
+	inspectableBytes: 27_243_155,
+	inspectableFileCount: 4697,
+	canUseSharedReads: true,
+	defaultInspectionModel: "anthropicStandard",
+} as const
+
+export const INSPECTION_WORKSPACE_STORY_REQUESTS: InspectionWorkspaceRequests = {
+	readModules: async () => ({
+		...measuredSelection,
+		modules: [],
+		modulePaths: null,
+		canEditInspectionModel: true,
+		inspectionModel: "anthropicPremium",
+	}),
+	estimate: async (_, { inspectionModel }) =>
+		inspectionSelectionPrice({ ...measuredSelection, inspectionKind: "performance", inspectionModel }),
+	save: async () => ({ modulePaths: null, inspectableBytes: measuredSelection.inspectableBytes, pauseReason: null }),
+}

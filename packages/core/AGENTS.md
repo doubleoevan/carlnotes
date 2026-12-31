@@ -547,9 +547,9 @@ stories.
 through `toModuleLabel`, with the estimate or "Whole repository" under it and the running total against the size limit
 at the right, the estimate a muted "Estimated" through `toInspectionEstimateLabel`,
 and a price that flashes as it changes. The new inspection dialog and both apps' edit form of an inspection Topic draw
-it, the edit form over `hooks/useInspectionWorkspaces.ts`, which reads the workspaces, holds the pick, saves a changed
-one, and estimates the pick as the default for its size scaled by the latest succeeded Inspections' totals against the
-default for the size each read. `components/InspectionStartButton` is the Inspect button at the page's top right, which
+it. The same model picker sits below both estimates. `hooks/useInspectionWorkspaces.ts` keeps the owner's draft
+model and workspace selection, reprices it locally, and reconciles the range with the worker's price for those
+files. Only the owner on platform billing can save the model. `components/InspectionStartButton` is the Inspect button at the page's top right, which
 shows the available incremental and full inspection estimates for the same commit. The reader confirms one before
 starting. The existing control shows the waiting state until the read starts, then shows "Carl is inspecting…" with the stop control.
 `lib/inspectionScheduleField.ts` holds the schedule field's copy, the Monthly default and the Weekly option on eligible plans, its

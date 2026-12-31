@@ -78,8 +78,7 @@ within reach. Playback continues when you leave the app or lock the phone.
 
 A chapter's title starts it from the beginning. Its numbered pill pauses or resumes the current chapter, or jumps to
 another. Tap or drag the progress bar to seek; seeking a paused episode leaves it paused. Expand the chapter list to
-see every chapter without restarting playback. The episode page has its full transcript, **Read more** and **Read
-less**, other episodes, and similar podcasts. The headphones beside **Coffee Break podcast** and **Coffee Break
+see every chapter without restarting playback. On the episode page, select **Episode transcript** to hide or reopen the transcript. Use **Read more** to see the full text and **Read less** to return to the preview. Closing the section keeps your place. The headphones beside **Coffee Break podcast** and **Coffee Break
 Film** open the theme-song credits and lyrics.
 
 On reopening the app, your last authorized episode returns paused at its saved position and speed. Press play to

@@ -5,6 +5,7 @@ import {
 } from "@carlnotes/core/lib/fixPromptDialogStories"
 import { PODCAST_STORY_INSPECTION_CHAPTERS, PODCAST_STORY_TRANSCRIPT } from "@carlnotes/core/lib/podcastEpisodeStories"
 import type { Meta, StoryObj } from "@storybook/react-native"
+import { CollapsibleSection } from "@/components/topic/CollapsibleSection"
 import { PodcastEpisodeTranscript } from "./PodcastEpisodeTranscript"
 
 const meta: Meta<typeof PodcastEpisodeTranscript> = {
@@ -34,4 +35,12 @@ export const WithFixPromptButtons: Story = {
 export const WithChapterPermalinks: Story = {
 	args: { transcript: FIX_PROMPT_STORY_TRANSCRIPT, chapters: PODCAST_STORY_INSPECTION_CHAPTERS },
 	parameters: { webReference: "apps/web/src/components/podcast/PodcastEpisodeTranscript.tsx" },
+}
+
+export const EpisodeSection: Story = {
+	render: (args) => (
+		<CollapsibleSection title="Episode transcript" hasClosedDivider isContentKept>
+			<PodcastEpisodeTranscript {...args} />
+		</CollapsibleSection>
+	),
 }

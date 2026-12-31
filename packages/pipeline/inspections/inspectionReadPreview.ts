@@ -1,15 +1,16 @@
-import {
-	INSPECTION_RECORDING_RESERVATION_CENTS,
-	toDefaultInspectionEstimateCents,
-	toInspectionReservationCents,
-} from "@carlnotes/contracts/inspections"
+import { inspectionSelectionPrice } from "@carlnotes/contracts/inspectionEstimates"
+import { isInspectionModelAllowed } from "@carlnotes/contracts/inspectionProviders"
+import { type InspectionSelection, inspectionSelectionPayload } from "@carlnotes/contracts/inspectionRepositories"
+import { INSPECTION_RECORDING_RESERVATION_CENTS, toInspectionReservationCents } from "@carlnotes/contracts/inspections"
 import type { InspectionReadPreviewInput } from "@carlnotes/contracts/inspectionWork"
 import type { PendingWait } from "@carlnotes/contracts/pendingWork"
 import { db } from "@carlnotes/db"
+import { loadInspectionPayer } from "@carlnotes/db/inspectionExecution"
 import { authorizedRepositoryColumns, isInspectionBlocked } from "@carlnotes/db/inspectionMetadata"
 import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
 import { createConcurrencyLimiter } from "@carlnotes/server/concurrency"
 import { defaultInspectionModel } from "@carlnotes/server/inspectionSettings"
+import { decryptPrivateText, encryptPrivateText } from "@carlnotes/server/privateText"
 import { eq } from "drizzle-orm"
 import {
 	INSPECTION_READ_PREVIEW_POLL_WAIT_MS,
@@ -18,14 +19,16 @@ import {
 } from "../stageTimeouts"
 import { ReadPreviewWaitEndedError, runInspectionReadPreviewWorkflow } from "../temporalClient"
 import { estimateInspectionRead } from "./estimateInspectionRead"
+import { canUseInspectionFileNotes, loadInspectionRepositoryWithBaseline } from "./inspectionReadEvidence"
 import { inspectionPolicyKey } from "./inspectionScopes"
 import { toModulePathsHash } from "./inspectionSnapshot"
 import { inspectionRepositoryReader } from "./installedRepositoryReader"
-import { measureRepository } from "./measureRepository"
+import { measureRepository, toStoredModulePaths } from "./measureRepository"
 import type { RepositoryMetadata, RepositoryReader } from "./repositoryReader"
 import { loadReadBillingIdentity, loadReadQuotes, saveReadQuotes, toReadQuotesKey } from "./storedReadQuotes"
 
 export type InspectionReadQuote = {
+	repositoryRevision?: number
 	inspectionModel: PreviewRepository["inspectionModel"]
 	policyKey?: string
 	topicId: string
@@ -93,10 +96,15 @@ const SWEEP_READER_LIMITS = { timeLimitMs: 45_000, memoryLimitBytes: 512 * 1024 
 export async function previewInspectionReadOptions(
 	topicId: string,
 	userId: string | null,
-	{ ownerFull, includeFullInspection = false, pendingWait }: InspectionReadOptions & { pendingWait?: PendingWait },
+	{
+		ownerFull,
+		includeFullInspection = false,
+		pendingWait,
+		draft,
+	}: InspectionReadOptions & { pendingWait?: PendingWait; draft?: InspectionSelection },
 ): Promise<InspectionQuotes | "pending" | null> {
 	// a Topic that cannot be inspected has no quote
-	const previewRepository = await loadPreviewRepository(topicId, userId, ownerFull)
+	const previewRepository = await loadPreviewRepository(topicId, userId, ownerFull, draft)
 	if (!previewRepository) {
 		return null
 	}
@@ -121,7 +129,19 @@ export async function previewInspectionReadOptions(
 		}
 
 		// run or join the preview on the worker for as long as this caller can wait
-		const previewInput = { topicId, userId, ...readOptions, isSmallSelection }
+		const previewInput: InspectionReadPreviewInput = {
+			topicId,
+			userId,
+			...readOptions,
+			isSmallSelection,
+			previewKey: previewWorkflowKey(previewRepository),
+			draft: draft
+				? {
+						inspectionModel: draft.inspectionModel,
+						encryptedModulePaths: encryptPrivateText(JSON.stringify(draft.modulePaths)),
+					}
+				: undefined,
+		}
 		return (
 			(await runInspectionReadPreviewWorkflow(previewInput, toPreviewWaitMs(userId, pendingWait))) ??
 			defaultReadQuote(previewRepository, ownerFull)
@@ -132,6 +152,15 @@ export async function previewInspectionReadOptions(
 			? "pending"
 			: defaultReadQuote(previewRepository, ownerFull)
 	}
+}
+
+// Separate in-flight estimates by commit, settings, model and selection without exposing private paths.
+function previewWorkflowKey(repository: PreviewRepository): string {
+	const { inspectionModel, commitSha, modulePaths, inspectionKind, repositoryRevision, isDraft } = repository
+	const selection = toModulePathsHash(modulePaths, inspectionKind)
+	return new Bun.CryptoHasher("sha256")
+		.update(JSON.stringify([commitSha, repositoryRevision, inspectionModel, selection, isDraft]))
+		.digest("hex")
 }
 
 // return how long a caller waits for a preview: the sweep for the whole preview, a client that polls for a few seconds,
@@ -165,12 +194,25 @@ async function loadStoredQuotes(
  * their next request and the start that confirms them. The signal stops the source read.
  */
 export async function previewInspectionReadHere(
-	{ topicId, userId, ownerFull, includeFullInspection = false }: InspectionReadPreviewInput,
+	{
+		topicId,
+		userId,
+		ownerFull,
+		includeFullInspection = false,
+		draft: protectedDraft,
+		previewKey,
+	}: InspectionReadPreviewInput,
 	signal?: AbortSignal,
 ): Promise<InspectionQuotes | null> {
-	// a Topic that cannot be inspected has no quote
-	const previewRepository = await loadPreviewRepository(topicId, userId, ownerFull)
-	if (!previewRepository) {
+	// Recover the private selection and recheck ownership before reading the snapshot.
+	const draft = protectedDraft
+		? inspectionSelectionPayload.parse({
+				inspectionModel: protectedDraft.inspectionModel,
+				modulePaths: JSON.parse(decryptPrivateText(protectedDraft.encryptedModulePaths) ?? "null"),
+			})
+		: undefined
+	const previewRepository = await loadPreviewRepository(topicId, userId, ownerFull, draft)
+	if (!previewRepository || (previewKey && previewKey !== previewWorkflowKey(previewRepository))) {
 		return null
 	}
 
@@ -198,7 +240,15 @@ export async function previewInspectionReadHere(
 export type PreviewRepository = Pick<
 	typeof inspectionRepositories.$inferSelect,
 	"inspectableBytes" | "topicId" | "inspectionKind" | "inspectionModel" | "modulePaths" | "ownerId"
-> & { reader: RepositoryReader; repository: RepositoryMetadata; commitSha: string; baseline: string | null }
+> & {
+	repositoryRevision?: number
+	isDraft?: boolean
+	modelChanged?: boolean
+	reader: RepositoryReader
+	repository: RepositoryMetadata
+	commitSha: string
+	baseline: string | null
+}
 
 // load the Topic's repository row, the reader, GitHub's metadata of the repository and its default branch's commit.
 // return null if the Topic cannot be inspected or the user may not ask for a full read
@@ -206,6 +256,7 @@ async function loadPreviewRepository(
 	topicId: string,
 	userId: string | null,
 	ownerFull: boolean,
+	draft?: InspectionSelection,
 ): Promise<PreviewRepository | null> {
 	// read the authorized repository
 	const [row] = await db
@@ -213,10 +264,18 @@ async function loadPreviewRepository(
 		.from(inspectionRepositories)
 		.where(eq(inspectionRepositories.topicId, topicId))
 	// reject missing or paused repositories and unauthorized full reads
-	if (!row || isInspectionBlocked(row) || (ownerFull && row.ownerId !== userId)) {
+	if (!row || isInspectionBlocked(row) || ((ownerFull || draft) && row.ownerId !== userId)) {
 		return null
 	}
 	const { inspectionKind, inspectionModel, githubRepositoryId, modulePaths, ownerId, inspectedCommitSha } = row
+	// Recheck the billing mode and allowed model before opening GitHub.
+	if (
+		draft &&
+		(!isInspectionModelAllowed(inspectionKind, draft.inspectionModel) ||
+			(await loadInspectionPayer(ownerId)) !== "platform")
+	) {
+		return null
+	}
 	// read current repository metadata
 	const reader = await inspectionRepositoryReader(topicId)
 	const repository = await reader.readRepositoryById(githubRepositoryId)
@@ -234,8 +293,11 @@ async function loadPreviewRepository(
 	const repositoryRowFields = {
 		inspectableBytes: row.inspectableBytes,
 		inspectionKind,
-		inspectionModel,
-		modulePaths,
+		inspectionModel: draft?.inspectionModel ?? inspectionModel,
+		modulePaths: draft ? toStoredModulePaths(draft.modulePaths) : modulePaths,
+		repositoryRevision: row.updatedAt?.getTime(),
+		isDraft: !!draft,
+		modelChanged: draft && draft.inspectionModel !== inspectionModel,
 		ownerId,
 		baseline: inspectedCommitSha,
 	}
@@ -245,16 +307,24 @@ async function loadPreviewRepository(
 // Keep the authorized commit, provider and selection pinned when an estimate cannot load.
 async function defaultReadQuote(repository: PreviewRepository, ownerFull: boolean): Promise<InspectionQuotes> {
 	const { inspectionKind, inspectionModel, ownerId, topicId, modulePaths, commitSha, baseline } = repository
-	const totalBytes = Math.max(1, repository.inspectableBytes)
 	const { inspectionPayer, inspectionModelAlias } = await loadReadBillingIdentity(repository)
-	// Use the kind's full-read constants when change evidence is unavailable.
-	const estimateCents = toDefaultInspectionEstimateCents({
+	// Keep the saved reason even when the worker is unavailable and the commit has not changed.
+	const modelChanged =
+		repository.modelChanged ||
+		(await loadInspectionRepositoryWithBaseline({ topicId })).decodedBaseline.state === "modelChanged"
+	// Recover the selected file count when a shared read or a different workspace needs it.
+	const canUseSharedReads = await canUseInspectionFileNotes(inspectionKind, inspectionModel, inspectionPayer)
+	const measure = repository.isDraft || canUseSharedReads ? await measureRepository(repository).catch(() => null) : null
+	const totalBytes = Math.max(1, measure?.inspectableBytes ?? repository.inspectableBytes)
+	const price = inspectionSelectionPrice({
 		inspectionKind,
 		inspectionModel,
+		canUseSharedReads,
 		inspectableBytes: totalBytes,
+		inspectableFileCount: measure?.inspectableFileCount,
 		defaultInspectionModel: defaultInspectionModel(),
 	})
-	const reserved = toInspectionReservationCents(inspectionKind, estimateCents, "full")
+	const reserved = toInspectionReservationCents(inspectionKind, price.estimateCents, "full")
 	const platformHoldCents = inspectionPayer === "customer" ? INSPECTION_RECORDING_RESERVATION_CENTS : reserved
 	return {
 		quote: {
@@ -269,12 +339,13 @@ async function defaultReadQuote(repository: PreviewRepository, ownerFull: boolea
 			mode: "full",
 			policyKey: inspectionPolicyKey(inspectionKind),
 			selection: toModulePathsHash(modulePaths, inspectionKind),
-			estimateCents,
+			...price,
+			repositoryRevision: repository.repositoryRevision,
 			platformHoldCents,
 			customerHoldCents: reserved - platformHoldCents,
 			changedBytes: totalBytes,
 			totalBytes,
-			reasons: ["coverage"],
+			reasons: modelChanged ? ["model"] : ["coverage"],
 		},
 	}
 }

@@ -275,8 +275,7 @@ export type InspectionKindConstants = {
 	frequencyDays: number
 	findingTypes: readonly InspectionFindingType[]
 	subjects: readonly InspectionSubject[]
-	// the finding pass's spend limit in cents, and its step limit, where null means none
-	passCentLimit: number
+	// the finding pass's step limit, where null means none
 	passStepLimit: number | null
 	// the input tokens at which the finding pass compacts its context
 	compactionTriggerTokens: number
@@ -298,7 +297,6 @@ export const INSPECTION_KINDS: Record<InspectionKind, InspectionKindConstants> =
 		frequencyDays: 7,
 		findingTypes: ["adoptPackageFeature", "replacePackage", "reviewPackageChange"],
 		subjects: ["stackHealth"],
-		passCentLimit: 50000,
 		passStepLimit: null,
 		compactionTriggerTokens: 300000,
 		architectureAndRecheckCentLimit: 1500,
@@ -313,7 +311,6 @@ export const INSPECTION_KINDS: Record<InspectionKind, InspectionKindConstants> =
 		frequencyDays: 30,
 		findingTypes: performanceFindingTypes,
 		subjects: performanceSubjects,
-		passCentLimit: 50_000,
 		passStepLimit: null,
 		compactionTriggerTokens: 300_000,
 		// Keep an additional $5 for accuracy checks and stored fix guidance on top of the recheck allowance.
@@ -329,7 +326,6 @@ export const INSPECTION_KINDS: Record<InspectionKind, InspectionKindConstants> =
 		frequencyDays: 30,
 		findingTypes: qualityFindingTypes,
 		subjects: qualitySubjects,
-		passCentLimit: 50_000,
 		passStepLimit: null,
 		compactionTriggerTokens: 300_000,
 		// Keep an additional $5 for accuracy checks and stored fix guidance on top of the recheck allowance.
@@ -345,7 +341,6 @@ export const INSPECTION_KINDS: Record<InspectionKind, InspectionKindConstants> =
 		frequencyDays: 30,
 		findingTypes: securityFindingTypes,
 		subjects: securitySubjects,
-		passCentLimit: 50_000,
 		passStepLimit: null,
 		compactionTriggerTokens: 300_000,
 		// Keep an additional $5 for accuracy checks and stored fix guidance on top of the recheck allowance.

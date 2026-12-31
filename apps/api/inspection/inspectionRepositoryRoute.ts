@@ -8,12 +8,17 @@ import {
 	type InspectionRepositoryModulesRefusalResponse,
 	type InspectionRepositoryModulesResponse,
 	inspectionRepositoryModulePathsPayload,
+	inspectionSelectionPayload,
 } from "@carlnotes/contracts/inspectionRepositories"
+import { PENDING_WAIT_HEADER, toPendingWait } from "@carlnotes/contracts/pendingWork"
 import { db } from "@carlnotes/db"
+import { loadInspectionPayer } from "@carlnotes/db/inspectionExecution"
 import { authorizedRepositoryColumns } from "@carlnotes/db/inspectionMetadata"
 import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
 import { checkInspectionRepositoryPause } from "@carlnotes/pipeline/inspections/checkInspectionRepositoryPause"
 import { createGitHubRepositoryReader } from "@carlnotes/pipeline/inspections/githubRepositoryReader"
+import { canUseInspectionFileNotes } from "@carlnotes/pipeline/inspections/inspectionReadEvidence"
+import { previewInspectionReadOptions } from "@carlnotes/pipeline/inspections/inspectionReadPreview"
 import { inspectionRepositoryReader } from "@carlnotes/pipeline/inspections/installedRepositoryReader"
 import { defaultInspectionModel } from "@carlnotes/server/inspectionSettings"
 import { reportError } from "@carlnotes/server/monitoring"
@@ -22,6 +27,7 @@ import { eq } from "drizzle-orm"
 import { type Context, Hono } from "hono"
 import { isAllowed } from "../authorization"
 import { type AppEnv, currentUser } from "../currentUser"
+import { toPendingResponse } from "../pendingResponse"
 import { toolCallerRateLimiter } from "../rateLimit"
 import { loadViewableTopic } from "../topic/accessibleFindings"
 import { loadTopicGateResponse } from "../topic/helpers"
@@ -29,7 +35,7 @@ import {
 	type InspectionRepositoryModulesRefused,
 	type PickedInspectionRepository,
 	readInspectionRepositoryModules,
-	saveInspectionRepositoryModulePaths,
+	saveInspectionSelection,
 } from "./inspectionRepositoryModules"
 
 // what a read returns if GitHub fails for a reason other than the repository
@@ -57,7 +63,12 @@ export const inspectionRepositoryRoute = new Hono<AppEnv>()
 			return toModulesRefusalResponse(context, modulesResult)
 		}
 		const { modules, modulePaths, inspectableBytes, omittedFileCount, succeededInspectionCosts } = modulesResult
+		const payer = await loadInspectionPayer(editable.ownerId)
+		const canEditInspectionModel = currentUser(context) === editable.ownerId && payer === "platform"
 		const modulesResponse: InspectionRepositoryModulesResponse = {
+			canEditInspectionModel,
+			canUseSharedReads: await canUseInspectionFileNotes(editable.inspectionKind, "anthropicStandard", payer),
+			inspectableFileCount: modulesResult.inspectableFileCount,
 			inspectionModel: editable.inspectionModel,
 			defaultInspectionModel: defaultInspectionModel(),
 			modules,
@@ -68,6 +79,35 @@ export const inspectionRepositoryRoute = new Hono<AppEnv>()
 		}
 		return context.json(modulesResponse)
 	})
+	.post(
+		"/topics/:id/repository/estimate",
+		toolCallerRateLimiter,
+		zValidator("json", inspectionSelectionPayload),
+		async (context) => {
+			// Return only the price for this owner's draft. No confirmation or start is possible here.
+			const repository = await loadEditableInspectionRepository(context)
+			if (repository instanceof Response) {
+				return repository
+			}
+			if (repository.ownerId !== currentUser(context)) {
+				return context.json({ error: "forbidden" }, 403)
+			}
+			const estimates = await previewInspectionReadOptions(repository.topicId, repository.ownerId, {
+				ownerFull: false,
+				draft: context.req.valid("json"),
+				pendingWait: toPendingWait(context.req.header(PENDING_WAIT_HEADER)),
+			}).catch(() => null)
+			// Reuse the ordinary preview's polling and error behavior.
+			if (estimates === "pending") {
+				return toPendingResponse(context)
+			}
+			if (!estimates) {
+				return context.json({ error: "Inspection estimate unavailable." }, 409)
+			}
+			const { estimateCents, estimateLowCents, estimateHighCents } = estimates.quote
+			return context.json({ estimateCents, estimateLowCents, estimateHighCents })
+		},
+	)
 	.put(
 		"/topics/:id/repository/module-paths",
 		toolCallerRateLimiter,
@@ -80,19 +120,18 @@ export const inspectionRepositoryRoute = new Hono<AppEnv>()
 			}
 
 			// the save, or the refusal
-			const { modulePaths: requestedModulePaths } = context.req.valid("json")
-			const saveResult = await readGitHub(context, editable.topicId, async () =>
-				saveInspectionRepositoryModulePaths(
-					editable,
-					requestedModulePaths,
-					await inspectionRepositoryReader(editable.topicId),
-				),
+			const selection = context.req.valid("json")
+			const saveResult = await readGitHub(context, editable.topicId, () =>
+				saveInspectionSelection(editable, currentUser(context) ?? "", selection),
 			)
 			if (saveResult instanceof Response) {
 				return saveResult
 			}
 
 			// a refusal, then the saved pick
+			if (saveResult.status === "forbidden") {
+				return context.json({ error: "forbidden" }, 403)
+			}
 			if (saveResult.status === "refused") {
 				return toModulesRefusalResponse(context, saveResult)
 			}
@@ -156,6 +195,9 @@ async function loadEditableInspectionRepository(
 					pauseReason: inspectionRepositories.pauseReason,
 					repositoryVisibility: inspectionRepositories.repositoryVisibility,
 					inspectionModel: inspectionRepositories.inspectionModel,
+					inspectionKind: inspectionRepositories.inspectionKind,
+					ownerId: inspectionRepositories.ownerId,
+					inspectableBytes: inspectionRepositories.inspectableBytes,
 				})
 				.from(inspectionRepositories)
 				.where(eq(inspectionRepositories.topicId, topicId))

@@ -39,6 +39,8 @@ type InspectionReadPlanInput = {
 	signal?: AbortSignal
 	timeLimitMs?: number
 	memoryLimitBytes?: number
+	inspectionId?: string
+	modelChanged?: boolean
 	pinnedInspectionModel?: typeof inspectionRepositories.$inferSelect.inspectionModel | null
 	inspectionPayer?: "platform" | "customer"
 	topicId: string
@@ -138,7 +140,7 @@ function readRules(inspectionKind: InspectionKind, snapshotFiles: Map<string, st
 }
 
 // Keep every unsupported model and payer on the existing read path.
-async function hasQualifiedModels(
+export async function canUseInspectionFileNotes(
 	kind: InspectionKind,
 	model: InspectionRepositoryWithBaseline["inspectionModel"],
 	payer: "platform" | "customer",
@@ -160,7 +162,6 @@ function hasPreviousInspection(commit: string | null | undefined, state: string)
  */
 export async function planInspectionRead(readPlanInput: InspectionReadPlanInput): Promise<InspectionReadPlan> {
 	const {
-		topicId,
 		snapshotFiles,
 		modulePaths,
 		commitSha,
@@ -186,7 +187,7 @@ export async function planInspectionRead(readPlanInput: InspectionReadPlanInput)
 
 	// load the repository's owner, last read and chosen model after the source read.
 	// the last read's map then stays out of memory while the source reader runs
-	const inspectionRepository = await loadInspectionRepositoryWithBaseline(topicId, readPlanInput.pinnedInspectionModel)
+	const inspectionRepository = await loadInspectionRepositoryWithBaseline(readPlanInput)
 
 	// use the last read only if it is usable on this map version and read the last inspected commit
 	const { decodedBaseline } = inspectionRepository
@@ -196,7 +197,7 @@ export async function planInspectionRead(readPlanInput: InspectionReadPlanInput)
 			: undefined
 	// Check model eligibility independently of map compatibility.
 	const inspectionPayer = readPlanInput.inspectionPayer ?? (await loadInspectionPayer(inspectionRepository.ownerId))
-	const canUseFileNotes = await hasQualifiedModels(
+	const canUseFileNotes = await canUseInspectionFileNotes(
 		inspectionKind,
 		inspectionRepository.inspectionModel,
 		inspectionPayer,
@@ -233,6 +234,7 @@ export async function planInspectionRead(readPlanInput: InspectionReadPlanInput)
 	})
 	// a full or incremental read, with the incremental read's paths widened
 	const readDecision = decideInspectionRead({
+		modelChanged: decodedBaseline.state === "modelChanged",
 		previous: previousReadEvidence,
 		previousAlias: matchingEvidence?.alias,
 		policyAdditions,
@@ -283,10 +285,15 @@ type InspectionRepositoryWithBaseline = Pick<
  * Loads the repository with its stored baseline decoded. A value that fails to decode never fails the read, and the
  * value as stored stays inside this function, so planning keeps only the decoded baseline in memory.
  */
-async function loadInspectionRepositoryWithBaseline(
-	topicId: string,
-	pinnedInspectionModel: InspectionReadPlanInput["pinnedInspectionModel"],
-): Promise<InspectionRepositoryWithBaseline> {
+export async function loadInspectionRepositoryWithBaseline({
+	topicId,
+	pinnedInspectionModel,
+	inspectionId,
+	modelChanged,
+}: Pick<
+	InspectionReadPlanInput,
+	"topicId" | "pinnedInspectionModel" | "inspectionId" | "modelChanged"
+>): Promise<InspectionRepositoryWithBaseline> {
 	// load the repository's row with its baseline as stored
 	const [inspectionRepository] = await db
 		.select({
@@ -305,7 +312,7 @@ async function loadInspectionRepositoryWithBaseline(
 	return {
 		...repositoryFields,
 		inspectionModel: pinnedInspectionModel ?? repositoryFields.inspectionModel,
-		decodedBaseline: decodeReadEvidence(readBaseline, topicId),
+		decodedBaseline: modelChanged ? { state: "modelChanged" } : decodeReadEvidence(readBaseline, topicId, inspectionId),
 	}
 }
 

@@ -239,10 +239,13 @@ export function PodcastEpisodePage() {
 			</CollapsibleSection>
 
 			{/* the transcript as text */}
-			<section aria-labelledby="episode-transcript">
-				<h2 id="episode-transcript" className="font-display py-2 text-xl">
-					Episode transcript
-				</h2>
+			<CollapsibleSection
+				value="transcript"
+				id="episode-transcript"
+				title="Episode transcript"
+				hasClosedDivider
+				isContentKept
+			>
 				<PodcastEpisodeTranscript
 					transcript={transcript}
 					chapters={podcastEpisode.chapters}
@@ -250,7 +253,7 @@ export function PodcastEpisodePage() {
 					canReadFixPrompts={podcastEpisodePage.canReadFixPrompts}
 					actionableChapterPositions={podcastEpisodePage.actionableChapterPositions}
 				/>
-			</section>
+			</CollapsibleSection>
 
 			{/* the topic's other podcast episodes, then the nearest podcast episodes of other topics. the page's last section
 			    has no divider under it */}

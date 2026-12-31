@@ -69,6 +69,9 @@ const READ_REASON: Record<string, string> = {
  * Returns the first applicable explanation for a read.
  */
 export function inspectionReadReason(reasons?: string[] | null): string | undefined {
+	if (reasons?.includes("model")) {
+		return READ_REASON.model
+	}
 	return reasons?.map((key) => (Object.hasOwn(READ_REASON, key) ? READ_REASON[key] : undefined)).find(Boolean)
 }
 /**

@@ -5,6 +5,8 @@ import {
 } from "@carlnotes/core/lib/fixPromptDialogStories"
 import { PODCAST_STORY_INSPECTION_CHAPTERS, PODCAST_STORY_TRANSCRIPT } from "@carlnotes/core/lib/podcastEpisodeStories"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
+import { expect } from "storybook/test"
+import { CollapsibleSection } from "@/components/topic/CollapsibleSection"
 import { PodcastEpisodeTranscript } from "./PodcastEpisodeTranscript"
 
 const meta: Meta<typeof PodcastEpisodeTranscript> = {
@@ -32,4 +34,27 @@ export const WithFixPromptButtons: Story = {
 // an inspection podcast episode's transcript, where each finding chapter's heading links its code still's lines
 export const WithChapterPermalinks: Story = {
 	args: { transcript: FIX_PROMPT_STORY_TRANSCRIPT, chapters: PODCAST_STORY_INSPECTION_CHAPTERS },
+}
+
+export const EpisodeSection: Story = {
+	render: (args) => (
+		<CollapsibleSection
+			value="transcript"
+			id="episode-transcript"
+			title="Episode transcript"
+			hasClosedDivider
+			isContentKept
+		>
+			<PodcastEpisodeTranscript {...args} />
+		</CollapsibleSection>
+	),
+	play: async ({ canvas, userEvent }) => {
+		const toggle = canvas.getByRole("button", { name: "Episode transcript" })
+		await expect(toggle).toHaveAttribute("aria-expanded", "true")
+		await userEvent.click(toggle)
+		await expect(toggle).toHaveAttribute("aria-expanded", "false")
+		await userEvent.click(toggle)
+		await expect(toggle).toHaveAttribute("aria-expanded", "true")
+		toggle.blur()
+	},
 }

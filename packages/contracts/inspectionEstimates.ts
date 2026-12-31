@@ -37,17 +37,23 @@ export function toInspectionSizeText(bytes: number): string {
 	return `${toMegabyteText(bytes)} of ${toMegabyteText(INSPECTION_SIZE_LIMIT_BYTES)}`
 }
 
+// Use the historical allowance only for a read without a confirmed price.
+const UNQUOTED_FINDING_BUDGET_CENTS = 50_000
+
 /**
- * Returns the capped finding pass allowance plus the funds reserved for finishing the Inspection.
+ * Reserve twice the confirmed price for finding issues and protect finishing work separately.
  */
 export function toInspectionReservationCents(
 	inspectionKind: InspectionKind,
 	estimateCents?: number,
 	_readMode?: "full" | "incremental",
 ): number {
-	const { passCentLimit } = INSPECTION_KINDS[inspectionKind]
-	const guard = estimateCents === undefined ? passCentLimit : Math.min(passCentLimit, Math.max(0, estimateCents) * 2)
-	return guard + toInspectionKeptCents(inspectionKind)
+	return toFindingLimitCents(estimateCents) + toInspectionKeptCents(inspectionKind)
+}
+
+/** Leave earlier unquoted runs their original fallback. */
+export function toFindingLimitCents(estimateCents?: number | null): number {
+	return estimateCents == null ? UNQUOTED_FINDING_BUDGET_CENTS : Math.max(0, estimateCents) * 2
 }
 
 /**
@@ -445,4 +451,43 @@ export function inspectionEstimateRange(
 		estimateLowCents: Math.round(estimateCents - (36111 - 26583) * weight),
 		estimateHighCents: Math.round(estimateCents + (46650 - 36111) * weight),
 	}
+}
+
+/** Price a measured selection before the worker checks for reusable notes and Skill reviews. */
+export function inspectionSelectionPrice({
+	inspectionKind,
+	inspectionModel,
+	defaultInspectionModel,
+	inspectableBytes,
+	inspectableFileCount,
+	canUseSharedReads,
+	succeededInspectionCosts = [],
+}: {
+	inspectionKind: InspectionKind
+	inspectionModel: InspectionModel
+	defaultInspectionModel: InspectionModel
+	inspectableBytes: number
+	inspectableFileCount?: number
+	canUseSharedReads?: boolean
+	succeededInspectionCosts?: SucceededInspectionCost[]
+}): { estimateCents: number; estimateLowCents?: number; estimateHighCents?: number } {
+	// Use the same reader and analyzer as the finding pass.
+	const estimateCents =
+		inspectionModel === "anthropicStandard" && canUseSharedReads
+			? fileReadEstimate({
+					inspectionKind,
+					inspectionModel,
+					analyzer: inspectionModel,
+					defaultInspectionModel,
+					missingBytes: inspectableBytes,
+					missingFiles: inspectableFileCount,
+				}).estimateCents
+			: toInspectionEstimateCents({
+					inspectionKind,
+					inspectionModel,
+					defaultInspectionModel,
+					inspectableBytes,
+					succeededInspectionCosts,
+				})
+	return { estimateCents, ...inspectionEstimateRange(inspectionKind, estimateCents, succeededInspectionCosts) }
 }

@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test"
 import { INSPECTION_SIZE_LIMIT_BYTES } from "@carlnotes/contracts/inspections"
 import * as inspectionExecution from "@carlnotes/db/inspectionExecution"
+import * as aliases from "@carlnotes/models/inspectionModelAliases"
 import * as githubRepositoryReader from "@carlnotes/pipeline/inspections/githubRepositoryReader"
 import { RepositoryReadError } from "@carlnotes/pipeline/inspections/repositoryReader"
 import { SHOP_REPOSITORY, toFolderFiles } from "@carlnotes/pipeline/inspections/repositoryReaderTestFixtures"
@@ -86,6 +87,8 @@ test("a preview returns the repository, its modules, and the estimate of what is
 			commitSha: "abc1234",
 			frequency: "monthly",
 			modules: shopModules,
+			canUseSharedReads: false,
+			inspectableFileCount: 76,
 			inspectableBytes: 14_800_000,
 			estimateCents: 43948,
 			estimateLowCents: 32289,
@@ -110,6 +113,7 @@ test("a preview returns the repository, its modules, and the estimate of what is
 		ownerId: stubbedInspectionTopicCreate.userId,
 		inspectionPayer: "platform",
 		trigger: "creation",
+		isPreview: true,
 		inspectionKind: "performance",
 		estimateCents: 9081,
 		isRepositoryPaused: false,
@@ -419,3 +423,22 @@ test.each(["platform", "customer"] as const)(
 		).toBe(false)
 	},
 )
+
+test("a qualified Opus selection has the same shared-read price at preview and creation", async () => {
+	// Use the measured whole-file count, independent of Skill metadata.
+	spyOn(aliases, "hasSharedReadDeployments").mockResolvedValue(true)
+	const selection = { modulePaths: ["apps/api"], inspectionModel: "anthropicStandard" }
+	const [, price] = await postInspectionTopic("/inspection-topics/preview", selection)
+	expect(price).toMatchObject({
+		inspectableFileCount: 16,
+		canUseSharedReads: true,
+		estimateCents: 3037,
+		estimateLowCents: 2501,
+		estimateHighCents: 3630,
+	})
+
+	// Confirm the preview cost and check what admission actually received.
+	const [status] = await postInspectionTopic("/inspection-topics", { ...selection, expectedEstimateCents: 3037 })
+	expect(status).toBe(200)
+	expect(stubbedInspectionTopicCreate.reserveSpy).toHaveBeenCalledWith(expect.objectContaining({ estimateCents: 3037 }))
+})

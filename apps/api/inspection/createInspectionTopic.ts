@@ -129,6 +129,8 @@ export async function previewInspectionTopic(
 			modules,
 			...(checked.omittedFileCount ? { omittedFileCount: checked.omittedFileCount } : {}),
 			inspectableBytes,
+			inspectableFileCount: checked.inspectableFileCount,
+			canUseSharedReads: checked.canUseSharedReads,
 			estimateCents,
 			...inspectionEstimateRange(request.inspectionKind, estimateCents),
 			...toInspectionBudgetOverage(remainingBudgetCents, estimateCents),

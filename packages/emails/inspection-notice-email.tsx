@@ -141,7 +141,7 @@ function toNoticeText(props: InspectionNoticeEmailProps): string {
 		case "fullRead":
 			return "The changes affect more code than an incremental inspection can cover. Carl started a full read."
 		case "budgetSkipped":
-			return `Carl couldn’t reserve the cost of the scheduled Health Code Inspection of ${repositoryName}. Check your connected model’s spending limit.`
+			return `Carl couldn’t reserve the cost of the scheduled Health Code Inspection of ${repositoryName}. Check your remaining Budget or your connected model’s spending limit.`
 	}
 }
 

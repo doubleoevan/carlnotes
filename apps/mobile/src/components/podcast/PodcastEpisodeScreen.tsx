@@ -52,7 +52,6 @@ import { EditTopicModal } from "@/components/topic/EditTopicModal"
 import { TopicEditorChoiceSheet } from "@/components/topic/TopicEditorChoiceSheet"
 import { TopicGateNotice } from "@/components/topic/TopicGateNotice"
 import { useScreenActivity } from "@/hooks/useIsScreenActive"
-import { toTypeRoleStyle } from "@/typeRoleStyles"
 import { EditPodcastEpisodeDialog } from "./EditPodcastEpisodeDialog"
 import { PodcastEpisodeChaptersTable } from "./PodcastEpisodeChaptersTable"
 import { PodcastEpisodeCountsLine } from "./PodcastEpisodeCountsLine"
@@ -256,10 +255,7 @@ function EpisodeContent({
 				</CollapsibleSection>
 			</View>
 			{/* transcript */}
-			<View>
-				<Text accessibilityRole="header" style={toTypeRoleStyle("sectionTitle")} className="py-2">
-					Episode transcript
-				</Text>
+			<CollapsibleSection title="Episode transcript" hasClosedDivider isContentKept>
 				<PodcastEpisodeTranscript
 					transcript={page.transcript}
 					chapters={podcastEpisode.chapters}
@@ -267,7 +263,7 @@ function EpisodeContent({
 					canReadFixPrompts={page.canReadFixPrompts}
 					actionableChapterPositions={page.actionableChapterPositions}
 				/>
-			</View>
+			</CollapsibleSection>
 			{/* related episodes */}
 			<PodcastEpisodesSection
 				title="Other episodes"

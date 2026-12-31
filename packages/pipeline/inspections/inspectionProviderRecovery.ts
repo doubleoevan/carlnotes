@@ -156,6 +156,7 @@ const pauseFields = {
 	customerHoldCents: inspections.customerHoldCents,
 	status: inspections.status,
 	findingBudgetCents: inspections.findingBudgetCents,
+	readEstimateCents: inspections.readEstimateCents,
 	inspectionKind: inspections.inspectionKind,
 	modelId: inspections.providerModelId,
 	provider: inspections.provider,

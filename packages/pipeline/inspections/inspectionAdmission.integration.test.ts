@@ -223,17 +223,26 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 				isSmallSelection: true,
 			}
 			expect(await previewInspectionRead(topicId, charge.ownerId, false)).toBe(workerQuotes.quote)
-			expect(runOnWorker).toHaveBeenCalledWith(previewInput, 4_000)
+			const previewKey = runOnWorker.mock.calls[0]?.[0].previewKey
+			expect(previewKey).toMatch(/^[0-9a-f]{64}$/)
+			expect(runOnWorker).toHaveBeenCalledWith({ ...previewInput, previewKey, draft: undefined }, 4_000)
 			expect(readSnapshot).not.toHaveBeenCalled()
 
 			// a scheduled preview has no request waiting and waits for the whole preview
 			await previewInspectionRead(topicId, null, false)
-			const scheduledInput = { ...previewInput, userId: null, includeFullInspection: false, isSmallSelection: false }
+			const scheduledInput = {
+				...previewInput,
+				previewKey,
+				draft: undefined,
+				userId: null,
+				includeFullInspection: false,
+				isSmallSelection: false,
+			}
 			expect(runOnWorker).toHaveBeenLastCalledWith(scheduledInput, 300_000)
 
 			// the worker reads the selection itself without measuring the selection or starting another worker preview
 			spyOn(estimates, "loadInspectionEstimateCents").mockResolvedValue(500)
-			expect(await previewInspectionReadHere(previewInput)).toMatchObject({
+			expect(await previewInspectionReadHere({ ...previewInput, previewKey })).toMatchObject({
 				quote: { mode: "full", estimateCents: 500 },
 			})
 			expect(readSnapshot).toHaveBeenCalledTimes(1)

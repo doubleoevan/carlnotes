@@ -3,12 +3,12 @@
 // twice. the Budget of the finding pass and the shared limit of the architecture read and the rechecks are read here
 
 import type { InspectionKind } from "@carlnotes/contracts/enums"
+import { toFindingLimitCents } from "@carlnotes/contracts/inspectionEstimates"
 import {
 	INSPECTION_KINDS,
 	INSPECTION_RECORDING_RESERVATION_CENTS,
 	type InspectionGap,
 	toInspectionKeptCents,
-	toInspectionReservationCents,
 } from "@carlnotes/contracts/inspections"
 import { toInspectionWorkflowId } from "@carlnotes/contracts/inspectionWork"
 import { db } from "@carlnotes/db"
@@ -85,18 +85,18 @@ export async function chargeInspection({
 }
 
 /**
- * Caps the finding Budget at the kind limit, the quote ceiling and the funds left after reserving finishing work.
+ * Limit the finding pass to its admitted funds, preserving the original ceiling on a restart.
  */
 export function toInspectionFindingPassBudgetCents(
 	inspectionKind: InspectionKind,
 	reservedCents: number,
-	estimateCents?: number,
+	estimateCents?: number | null,
+	admittedCents?: number | null,
 ): number {
-	return Math.max(
-		0,
-		Math.min(toInspectionReservationCents(inspectionKind, estimateCents), reservedCents) -
-			toInspectionKeptCents(inspectionKind),
-	)
+	// Keep all three ceilings, even when a resumed run has a larger reservation.
+	const fundedCents = reservedCents - toInspectionKeptCents(inspectionKind)
+	const limitCents = estimateCents == null && admittedCents != null ? admittedCents : toFindingLimitCents(estimateCents)
+	return Math.max(0, Math.min(limitCents, admittedCents ?? limitCents, fundedCents))
 }
 
 /**

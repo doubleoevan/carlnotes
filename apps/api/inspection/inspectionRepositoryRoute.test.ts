@@ -1,10 +1,14 @@
 // cover authorized edits, bounded file selections and recovery from a size pause
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
+import { type InspectionKind, inspectionModels, type ReleasedInspectionModel } from "@carlnotes/contracts/enums"
 import { INSPECTION_SIZE_LIMIT_BYTES } from "@carlnotes/contracts/inspections"
 import * as authorization from "@carlnotes/db/authorization"
 import { restoreConnectionPool, type SentQuery, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
+import * as execution from "@carlnotes/db/inspectionExecution"
 import type { topics } from "@carlnotes/db/schema/topics"
+import * as aliases from "@carlnotes/models/inspectionModelAliases"
 import * as githubRepositoryReader from "@carlnotes/pipeline/inspections/githubRepositoryReader"
+import * as readPreview from "@carlnotes/pipeline/inspections/inspectionReadPreview"
 import type { RepositoryReader, RepositoryTreeEntry } from "@carlnotes/pipeline/inspections/repositoryReader"
 import { SHOP_REPOSITORY, toFolderFiles } from "@carlnotes/pipeline/inspections/repositoryReaderTestFixtures"
 import { toSignedInApp } from "../testSession"
@@ -12,6 +16,9 @@ import * as accessibleFindings from "../topic/accessibleFindings"
 import { inspectionRepositoryRoute } from "./inspectionRepositoryRoute"
 
 // an editor of their own for each test, so no test or rerun inside a minute is over the tool callers' rate limit
+let repositoryOwner: string
+let savedModel: ReleasedInspectionModel
+let kind: InspectionKind
 let editorId: string
 
 // the tree the reader lists, the Inspection Repository's pause and module paths, and the queries the pool was sent
@@ -39,6 +46,10 @@ function toFakeReader(): RepositoryReader {
 // a repository of 14,800,000 inspectable bytes in two members, an Inspection Repository with no pause, and an editor
 beforeEach(() => {
 	editorId = `editor-${crypto.randomUUID()}`
+	repositoryOwner = "owner-1"
+	savedModel = "anthropicPremium"
+	kind = "performance"
+	// Measure the same files on each reload.
 	tree = [...toFolderFiles("apps/api", 3_000_000), ...toFolderFiles("apps/web", 11_800_000)]
 	pauseReason = null
 	storedModulePaths = ["apps/web"]
@@ -51,13 +62,21 @@ beforeEach(() => {
 	spyOn(authorization, "isAllowed").mockImplementation(async (userId) => userId === editorId)
 
 	// the reads of the Inspection Repository, and their writes
-	sentQueries = stubConnectionPool(({ text }) => {
+	sentQueries = stubConnectionPool(({ text, values }) => {
 		if (text.startsWith('select "owner_id", "github_grant_id"')) {
 			return [["owner-1", null, "public", 42]]
 		}
 		// the route's read
 		if (text.startsWith('select "topic_id", "github_repository_id"')) {
-			return [["topic-1", 42, storedModulePaths, pauseReason, "public"]]
+			return [["topic-1", 42, storedModulePaths, pauseReason, "public", savedModel, kind, repositoryOwner, 11_800_000]]
+		}
+
+		// Read and change only the model selected in an authorized transaction.
+		if (text.startsWith('select "inspection_model" from "topic_repositories"') && values.includes(repositoryOwner)) {
+			return [[savedModel]]
+		}
+		if (text.startsWith('update "topic_repositories"') && text.includes('"inspection_model" =')) {
+			savedModel = inspectionModels.find((model) => values.includes(model)) ?? savedModel
 		}
 
 		// the check's read
@@ -105,6 +124,10 @@ test("the picker reads every module with its size and the module paths picked", 
 	const [status, body] = await requestInspectionRepository(editorId, "/modules")
 	expect(status).toBe(200)
 	expect(body).toEqual({
+		inspectionModel: "anthropicPremium",
+		canEditInspectionModel: false,
+		canUseSharedReads: false,
+		inspectableFileCount: 60,
 		modules: [
 			{ path: "apps/api", inspectableBytes: 3_000_000 },
 			{ path: "apps/web", inspectableBytes: 11_800_000 },
@@ -199,4 +222,77 @@ test("a Topic the user may not view is not found", async () => {
 	spyOn(accessibleFindings, "loadViewableTopic").mockResolvedValue(null)
 	expect((await requestInspectionRepository(editorId, "/modules"))[0]).toBe(404)
 	expect(isRepositoryRead).toBe(false)
+})
+
+function chooseModel(inspectionModel: string, modulePaths?: string[]): ReturnType<typeof requestInspectionRepository> {
+	return requestInspectionRepository(editorId, "/module-paths", {
+		method: "PUT",
+		headers: { "content-type": "application/json" },
+		body: JSON.stringify({ inspectionModel, modulePaths }),
+	})
+}
+
+test.each(inspectionModels)(
+	"the owner saves and reloads %s without starting or rescheduling an Inspection",
+	async (model) => {
+		// Keep the current workspace and size pause on a model-only edit.
+		repositoryOwner = editorId
+		savedModel = model === "anthropicPremium" ? "anthropicStandard" : "anthropicPremium"
+		pauseReason = "oversized"
+		const [status, selection] = await chooseModel(model)
+		expect(status).toBe(200)
+		expect(selection).toEqual({ modulePaths: ["apps/web"], inspectableBytes: 11_800_000, pauseReason: "oversized" })
+		expect(isRepositoryRead).toBe(false)
+
+		// Verify the value returned by a fresh picker and the narrow writes made on save.
+		const [, reload] = await requestInspectionRepository(editorId, "/modules")
+		expect(reload).toMatchObject({ inspectionModel: model, canEditInspectionModel: true })
+		const [update] = toInspectionRepositoryWrites()
+		expect(update?.text).toContain('"read_baseline" =')
+		expect(update?.text).not.toMatch(/pause|schedule|commit|module_paths/)
+		expect(sentQueries.some((query) => query.text.startsWith("insert "))).toBe(false)
+		// Pin only legacy runs with no saved starting model.
+		const pinRunningModel = sentQueries.find((query) => query.text.startsWith('update "inspections"'))
+		expect(pinRunningModel?.text).toContain('"platform_model" is null')
+		expect(pinRunningModel?.values).toContain("running")
+	},
+)
+
+test("deny non-owner edits, unknown models, changes away from Security Opus, and connected keys", async () => {
+	// Deny a Topic editor even when the edit includes a workspace.
+	expect((await chooseModel("openaiPremium", ["apps/api"]))[0]).toBe(403)
+	expect(isRepositoryRead).toBe(false)
+	repositoryOwner = editorId
+	expect((await chooseModel("unknown"))[0]).toBe(400)
+	kind = "security"
+	savedModel = "anthropicStandard"
+	expect((await chooseModel("anthropicPremium"))[0]).toBe(403)
+
+	// Enforce billing at the write even if the owner opened Edit before connecting a key.
+	kind = "performance"
+	spyOn(execution, "loadInspectionPayer").mockResolvedValue("customer")
+	expect((await requestInspectionRepository(editorId, "/modules"))[1].canEditInspectionModel).toBe(false)
+	expect((await chooseModel("openaiStandard"))[0]).toBe(403)
+	expect(toInspectionRepositoryWrites()).toHaveLength(0)
+})
+
+test("price a draft for the owner without issuing a start confirmation or changing the Topic", async () => {
+	const preview = spyOn(readPreview, "previewInspectionReadOptions").mockResolvedValue({
+		quote: { estimateCents: 9559, estimateLowCents: 7250, estimateHighCents: 12114 } as readPreview.InspectionReadQuote,
+	})
+	const draft = { inspectionModel: "anthropicStandard", modulePaths: ["apps/web"] }
+	const request = { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(draft) }
+	expect((await requestInspectionRepository(editorId, "/estimate", request))[0]).toBe(403)
+	expect(preview).not.toHaveBeenCalled()
+
+	// Send the same draft from the owner.
+	repositoryOwner = editorId
+	spyOn(aliases, "hasSharedReadDeployments").mockResolvedValue(true)
+	expect((await requestInspectionRepository(editorId, "/modules"))[1].canUseSharedReads).toBe(true)
+	expect(await requestInspectionRepository(editorId, "/estimate", request)).toEqual([
+		200,
+		{ estimateCents: 9559, estimateLowCents: 7250, estimateHighCents: 12114 },
+	])
+	expect(preview).toHaveBeenCalledWith("topic-1", editorId, expect.objectContaining({ draft }))
+	expect(toInspectionRepositoryWrites()).toHaveLength(0)
 })

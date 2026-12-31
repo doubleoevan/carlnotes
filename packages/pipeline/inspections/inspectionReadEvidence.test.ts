@@ -292,3 +292,8 @@ test("a first attempt with a missing binary plans the same full read of a degrad
 	expect(inspectionReadPlan.decision).toMatchObject({ mode: "full", paths: ["src/a.ts", "src/b.ts"] })
 	expect([...snapshotFiles.keys()]).toEqual(["src/a.ts", "src/b.ts"])
 })
+
+test("the first plan after a model edit explains a full read even without a usable previous map", async () => {
+	const plan = await planAgainstBaseline({ readEvidence: { modelChanged: true } })
+	expect(plan.decision).toMatchObject({ mode: "full", reasons: ["model"] })
+})

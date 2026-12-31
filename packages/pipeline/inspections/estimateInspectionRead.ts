@@ -43,6 +43,7 @@ export async function estimateInspectionRead(
 
 	// plan the read that the finding pass would make
 	const plan = await planInspectionRead({
+		modelChanged: repositoryRowFields.modelChanged,
 		pinnedInspectionModel: inspectionModel,
 		reader,
 		topicId,
@@ -88,6 +89,7 @@ export async function estimateInspectionRead(
 		}
 		return loadInspectionEstimateCents(topicId, db, {
 			inspectionModel,
+			isDraft: repositoryRowFields.isDraft,
 			mode: readMode,
 			bytes: readBytes,
 			alias: plan.aiModelAlias,
@@ -130,7 +132,7 @@ export async function estimateInspectionRead(
 		reportErrorName(error, "inspection", { step: "estimateSkillReviews" })
 		return undefined
 	})
-	const histories = await priceHistory(topicId, plan.aiModelAlias, mode, needsFullEstimate)
+	const histories = await priceHistory(topicId, plan.aiModelAlias, mode, needsFullEstimate, inspectionModel)
 	const reviewPrice = reviews ?? { full: 0, incremental: 0 }
 	// Include the full reservation in each quote.
 	function toQuote(forceFull: boolean): InspectionReadQuote {
@@ -148,6 +150,7 @@ export async function estimateInspectionRead(
 		const platformHoldCents =
 			plan.inspectionPayer === "customer" ? INSPECTION_RECORDING_RESERVATION_CENTS : reservedCents
 		return {
+			repositoryRevision: repositoryRowFields.repositoryRevision,
 			policyKey: inspectionPolicyKey(inspectionKind),
 			inspectionModel,
 			payer: plan.inspectionPayer,
@@ -192,10 +195,18 @@ function selectionBytes(files: Map<string, string> | undefined, totalBytes: numb
 		: totalBytes
 }
 
-async function priceHistory(topicId: string, alias: string, mode: string, needsFullEstimate: boolean) {
-	const fullHistory = needsFullEstimate ? await loadSucceededInspectionCosts(topicId, db, "full", alias) : []
+async function priceHistory(
+	topicId: string,
+	alias: string,
+	mode: string,
+	needsFullEstimate: boolean,
+	inspectionModel: PreviewRepository["inspectionModel"],
+) {
+	const fullHistory = needsFullEstimate
+		? await loadSucceededInspectionCosts(topicId, db, "full", alias, inspectionModel)
+		: []
 	const incrementalHistory =
-		mode === "incremental" ? await loadSucceededInspectionCosts(topicId, db, "incremental", alias) : []
+		mode === "incremental" ? await loadSucceededInspectionCosts(topicId, db, "incremental", alias, inspectionModel) : []
 
 	return { full: fullHistory, incremental: incrementalHistory }
 }

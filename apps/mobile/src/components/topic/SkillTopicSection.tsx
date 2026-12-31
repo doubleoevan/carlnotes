@@ -12,7 +12,7 @@ import { Button } from "@/components/primitives/button"
 import { Icon } from "@/components/primitives/icon"
 import { Text } from "@/components/primitives/text"
 import { HIGHLIGHTED_PAGE_BUTTON_CLASS } from "@/pageButtonClasses"
-import { toTypeRoleStyle } from "@/typeRoleStyles"
+import { CollapsibleSection } from "./CollapsibleSection"
 import { SafeNoteText } from "./TopicScanRecap"
 
 /**
@@ -25,18 +25,15 @@ export function SkillTopicSection({ topic }: SkillTopicSectionProps) {
 const SKILL_ELEMENTS: SkillTopicElements = {
 	Card: ReadingCard,
 	Section: ({ title, action, children }) => (
-		<View>
-			<View className="flex-row items-center justify-between gap-3 py-2">
-				<View className="flex-row items-center gap-2">
-					<Icon as={CpuAi} className="size-5 text-foreground" accessible={false} />
-					<Text accessibilityRole="header" style={toTypeRoleStyle("sectionTitle")}>
-						{title}
-					</Text>
-				</View>
-				{action}
-			</View>
+		<CollapsibleSection
+			title={title}
+			titleNote={<Icon as={CpuAi} className="size-5 text-foreground" accessible={false} />}
+			titleAside={action}
+			hasClosedDivider
+			isContentKept
+		>
 			{children}
-		</View>
+		</CollapsibleSection>
 	),
 	CopyButton,
 	PackageHeading: ({ packageName, children, href, onPress }) => (

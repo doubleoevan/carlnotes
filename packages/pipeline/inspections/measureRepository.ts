@@ -38,6 +38,7 @@ export type RepositoryMeasure = {
 	unsupportedWorkspaces?: string[]
 	modules: RepositoryModule[]
 	inspectableBytes: number
+	inspectableFileCount?: number
 	treeBytes: number
 	omittedPaths?: string[]
 	unknownModulePaths: string[]
@@ -80,6 +81,7 @@ export async function measureRepository({
 		return {
 			modules,
 			inspectableBytes,
+			inspectableFileCount: files.length,
 			treeBytes,
 			...(skipCounts ? { skipCounts } : {}),
 			...(omittedPaths ? { omittedPaths } : {}),
@@ -93,6 +95,7 @@ export async function measureRepository({
 	return {
 		modules,
 		inspectableBytes,
+		inspectableFileCount: files.length,
 		treeBytes,
 		...(skipCounts ? { skipCounts } : {}),
 		...(omittedPaths ? { omittedPaths } : {}),

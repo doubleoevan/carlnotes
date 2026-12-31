@@ -1,22 +1,20 @@
 // Every preview checks repository access and size. The dialog can estimate before a plan upgrade.
 import { type InspectionKind, isInspectionEnabled, type ReleasedInspectionModel } from "@carlnotes/contracts/enums"
+import { inspectionSelectionPrice } from "@carlnotes/contracts/inspectionEstimates"
 import { isInspectionModelAllowed, SECURITY_INSPECTION_MODEL } from "@carlnotes/contracts/inspectionProviders"
-import {
-	type InspectionCreateRefusal,
-	type RepositoryModule,
-	toDefaultInspectionEstimateCents,
-} from "@carlnotes/contracts/inspections"
+import type { InspectionCreateRefusal, RepositoryModule } from "@carlnotes/contracts/inspections"
 import type { InspectionPayer } from "@carlnotes/contracts/plans"
 import { db } from "@carlnotes/db"
 import { customerInspectionGrant, loadInspectionPayer } from "@carlnotes/db/inspectionExecution"
 import { hasInspectionSkills } from "@carlnotes/db/packageSkills"
 import { estimateSkillReviews } from "@carlnotes/pipeline/inspections/estimateSkillReviews"
+import { canUseInspectionFileNotes } from "@carlnotes/pipeline/inspections/inspectionReadEvidence"
 import { skillMetadataPaths } from "@carlnotes/pipeline/inspections/inspectionSkillMetadata"
 import { measureRepository, toStoredModulePaths } from "@carlnotes/pipeline/inspections/measureRepository"
 import { readArchiveInChildProcess } from "@carlnotes/pipeline/inspections/prepareInspectionSnapshot"
 import type { RepositoryMetadata, RepositoryReader } from "@carlnotes/pipeline/inspections/repositoryReader"
 import { checkInspectionStart, type InspectionStartRefused } from "@carlnotes/pipeline/inspections/startInspection"
-import { canShareInspectionReads, defaultInspectionModel } from "@carlnotes/server/inspectionSettings"
+import { defaultInspectionModel } from "@carlnotes/server/inspectionSettings"
 import { reportErrorName } from "@carlnotes/server/monitoring"
 import { isAllowed, topicsRemaining } from "../authorization"
 import {
@@ -60,6 +58,7 @@ export type InspectionTopicRequest = {
 // a request that every refusal passed: the repository, the stored module paths, the measured size, and the estimate
 export type CheckedInspectionTopic = {
 	status: "checked"
+	canUseSharedReads: boolean
 	inspectionModel: ReleasedInspectionModel
 	inspectionPayer: InspectionPayer
 	// the repository at its default branch's commit and the grant that reads it
@@ -70,6 +69,7 @@ export type CheckedInspectionTopic = {
 	modules: RepositoryModule[]
 	modulePaths: string[] | null
 	inspectableBytes: number
+	inspectableFileCount?: number
 	omittedFileCount?: number
 	estimateCents: number
 	customerModelId?: string
@@ -134,7 +134,10 @@ export async function checkInspectionTopic(
 	}
 
 	// the estimate, and the start check against the budget
-	const baseCents = toDefaultInspectionEstimateCents({
+	const canUseSharedReads = await canUseInspectionFileNotes(inspectionKind, "anthropicStandard", inspectionPayer)
+	const { estimateCents: baseCents } = inspectionSelectionPrice({
+		canUseSharedReads,
+		inspectableFileCount: measured.inspectableFileCount,
 		inspectionKind,
 		inspectableBytes: measured.inspectableBytes,
 		inspectionModel,
@@ -143,6 +146,7 @@ export async function checkInspectionTopic(
 	// Price the authorized selection before confirmation without saving a new Topic or naming a package remotely.
 	const { reviewPaths, ...selection } = measured
 	const estimateCents = await firstEstimate(baseCents, measured, {
+		canUseSharedReads,
 		userId,
 		reader,
 		repository,
@@ -156,6 +160,7 @@ export async function checkInspectionTopic(
 			ownerId: userId,
 			inspectionPayer,
 			trigger: "creation",
+			isPreview: action === "dialog",
 			inspectionKind,
 			estimateCents,
 			isRepositoryPaused: false,
@@ -165,6 +170,7 @@ export async function checkInspectionTopic(
 	}
 	return {
 		...selection,
+		canUseSharedReads,
 		status: "checked",
 		githubGrantId,
 		repository,
@@ -275,6 +281,7 @@ type PickedModules = {
 	modules: RepositoryModule[]
 	modulePaths: string[] | null
 	inspectableBytes: number
+	inspectableFileCount?: number
 	omittedFileCount?: number
 }
 
@@ -291,17 +298,24 @@ async function measurePickedModules({
 	const modulePaths = toStoredModulePaths(requestedModulePaths)
 	const commitSha = await reader.readDefaultBranchCommit(repository)
 	let reviewPaths: string[] = []
-	const { modules, inspectableBytes, omittedPaths, unknownModulePaths, supportsPackageChanges, unsupportedWorkspaces } =
-		await measureRepository({
-			onSelection: (tree, paths) => {
-				reviewPaths = [...paths, ...skillMetadataPaths(tree, paths)]
-			},
-			inspectionKind,
-			reader,
-			repository,
-			commitSha,
-			modulePaths,
-		})
+	const {
+		modules,
+		inspectableBytes,
+		inspectableFileCount,
+		omittedPaths,
+		unknownModulePaths,
+		supportsPackageChanges,
+		unsupportedWorkspaces,
+	} = await measureRepository({
+		onSelection: (tree, paths) => {
+			reviewPaths = [...paths, ...skillMetadataPaths(tree, paths)]
+		},
+		inspectionKind,
+		reader,
+		repository,
+		commitSha,
+		modulePaths,
+	})
 
 	// the archive's size, a path that is no module, and the measured size against the limit
 	if (unknownModulePaths.length > 0) {
@@ -321,6 +335,7 @@ async function measurePickedModules({
 		modules,
 		modulePaths,
 		inspectableBytes,
+		inspectableFileCount,
 		...(omittedPaths?.length ? { omittedFileCount: omittedPaths.length } : {}),
 	}
 }
@@ -354,7 +369,8 @@ async function firstEstimate(
 		inspectionKind,
 		inspectionModel,
 		inspectionPayer,
-	}: Pick<CheckedInspectionTopic, "repository" | "inspectionModel" | "inspectionPayer"> &
+		canUseSharedReads,
+	}: Pick<CheckedInspectionTopic, "repository" | "inspectionModel" | "inspectionPayer" | "canUseSharedReads"> &
 		Pick<InspectionTopicRequest, "inspectionKind" | "userId"> & { reader: RepositoryReader },
 ): Promise<number> {
 	const { reviewPaths } = selection
@@ -367,7 +383,7 @@ async function firstEstimate(
 			const plan = {
 				ownerId: userId,
 				inspectionPayer,
-				canUseFileNotes: canShareInspectionReads(inspectionModel, inspectionPayer),
+				canUseFileNotes: inspectionModel === "anthropicStandard" && canUseSharedReads,
 			}
 			const reviews = await estimateSkillReviews(inspectionKind, "new", files, plan)
 			estimateCents += reviews?.full ?? 0

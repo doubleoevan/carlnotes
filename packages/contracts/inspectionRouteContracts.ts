@@ -21,6 +21,8 @@ import {
 	inspectionRepositoryModulePathsPayload,
 	inspectionRepositoryModulePathsResponse,
 	inspectionRepositoryModulesResponse,
+	inspectionSelectionEstimate,
+	inspectionSelectionPayload,
 } from "./inspectionRepositories"
 import {
 	inspectionCreatePayload,
@@ -121,6 +123,13 @@ export const inspectionRouteContracts: Record<string, ApiRouteContract> = {
 		path: "/api/topics/:id/repository/modules",
 		params: idParam,
 		response: inspectionRepositoryModulesResponse,
+	},
+	"inspectionClient.sendInspectionSelectionEstimate": {
+		method: "POST",
+		path: "/api/topics/:id/repository/estimate",
+		params: idParam,
+		body: { json: inspectionSelectionPayload },
+		response: inspectionSelectionEstimate,
 	},
 	"inspectionClient.sendInspectionRepositoryModulePaths": {
 		method: "PUT",

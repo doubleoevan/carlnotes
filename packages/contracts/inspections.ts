@@ -90,7 +90,7 @@ export type InspectionFailureReason = (typeof inspectionFailureReasons)[number]
 
 // why a preview or a create of an inspection Topic is refused
 export const INSPECTION_RESERVATION_REFUSAL =
-	"Carl couldn’t reserve the inspection cost. Check your connected model’s spending limit."
+	"Carl couldn’t reserve the inspection cost. Check your remaining Budget or your connected model’s spending limit."
 export const INSPECTION_START_UNAVAILABLE = "Carl couldn’t start this inspection. Check the topic and try again."
 
 const inspectionCreateRefusals = [
@@ -199,6 +199,8 @@ export const inspectionPreviewResponse = z.object({
 	// Performance inspection" for bean-market
 	topicName: z.string(),
 	modules: z.array(repositoryModule),
+	inspectableFileCount: z.number().int().nonnegative().optional(),
+	canUseSharedReads: z.boolean().optional(),
 	inspectableBytes: z.number().int().nonnegative(),
 	omittedFileCount: z.number().int().nonnegative().optional(),
 	estimateCents: z.number().int().positive(),

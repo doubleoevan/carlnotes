@@ -266,7 +266,11 @@ export async function unchangedInspectionEvidence(
 		.where(and(eq(inspections.id, pinnedInspection.inspectionId), eq(inspections.topicId, pinnedInspection.topicId)))
 
 	// Verify that the baseline belongs to the same selection and model.
-	const previousEvidence = decodeReadEvidence(historyRow?.readBaseline, pinnedInspection.topicId).evidence
+	const previousEvidence = decodeReadEvidence(
+		historyRow?.readBaseline,
+		pinnedInspection.topicId,
+		pinnedInspection.inspectionId,
+	).evidence
 	const currentEvidence = decodeReadEvidence(historyRow?.readEvidence, pinnedInspection.topicId).evidence
 	if (
 		!previousEvidence ||
@@ -291,23 +295,36 @@ export async function unchangedInspectionEvidence(
 // has a map of an earlier version. an unreadable one fails to decode or its map fails the check
 export type DecodedReadEvidence =
 	| { state: "usable"; evidence: InspectionReadEvidence }
-	| { state: "missing" | "outdated" | "unreadable"; evidence?: undefined }
+	| { state: "missing" | "outdated" | "unreadable" | "modelChanged"; evidence?: undefined }
 
 /**
  * Decodes a stored read evidence value as its column does and checks its map's file list. A value that fails to decode
  * or to pass the check is unreadable and reports a warning with the Topic id and the step that failed, never a path.
  */
-export function decodeReadEvidence(storedReadEvidence: unknown, topicId: string): DecodedReadEvidence {
+export function decodeReadEvidence(
+	storedReadEvidence: unknown,
+	topicId: string,
+	inspectionId?: string,
+): DecodedReadEvidence {
 	if (storedReadEvidence == null) {
 		return { state: "missing" }
 	}
 	// decrypt, unzip and parse the stored value. both read evidence columns have one codec
-	let readEvidence: { map?: { version?: unknown; files?: unknown } } | null
+	let readEvidence: {
+		activeInspectionId?: string
+		modelChanged?: boolean
+		map?: { version?: unknown; files?: unknown }
+	} | null
 	try {
 		readEvidence = inspections.readEvidence.mapFromDriverValue(storedReadEvidence) as typeof readEvidence
 	} catch {
 		reportWarning("Inspection read evidence unreadable", { topicId, failedStep: "decode" })
 		return { state: "unreadable" }
+	}
+
+	// Distinguish the owner's model change from missing evidence.
+	if (readEvidence?.modelChanged === true && (!inspectionId || inspectionId !== readEvidence.activeInspectionId)) {
+		return { state: "modelChanged" }
 	}
 
 	// treat a map with no version or of a later version as no baseline. a map of an earlier version lists other edges

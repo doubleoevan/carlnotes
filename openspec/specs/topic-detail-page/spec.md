@@ -1,12 +1,20 @@
 # topic-detail-page Specification
 
 ## Purpose
-TBD - created by archiving change add-topic-detail-and-edit-pages. Update Purpose after archive.
+
+Describe what a reader can see and do on a Topic page, including the controls and content specific to Skill and Inspection Topics.
 
 ## Requirements
 
 ### Requirement: The topic page renders a Topic's detail view
-`/topics/:id` SHALL render the Topic detail view in the homepage's visual system: first a control row aligned with the homepage's — the shared All/Unread toggle left and the owner's Run-now block right (per scan-history) — then `← All topics` as a plain text link, then a full-width title row with the Topic name in the display font and the unread-Findings count ("N new") right-aligned — the count opening the same Topic info popover the homepage's count does, anchored to itself — and a tags row with the Topic's tag pills left-aligned. The control row and back link SHALL render statically before the payload loads — never animating in — with the Run-now trigger disabled until the quota is known and its quota line hydrating in once it is. The header, findings, and history sections SHALL play the homepage's staggered hydrate entrance (honoring prefers-reduced-motion), the homepage's ambient steam background SHALL sit behind the page, and the loading skeleton SHALL mirror the body below the static controls: header, findings rows, and the history-plus-card layout. Action icons SHALL sit right-aligned on the `← All topics` back-link line as bare glyphs matching the ⓘ icon weight, styled without button chrome but implemented as keyboard-focusable icon buttons with accessible labels and a visible focus ring: for the owner a ✎ edit and 🗑 delete icon; for a non-owner a 🔔 subscribe bell when visibility is public or invite. An owner never gets a bell, since they already hold the Topic, and private topics SHALL never show the bell.
+
+`/topics/:id` SHALL render the Topic detail view in the homepage's visual system.
+
+#### Scenario: A reader loads the Topic page
+
+- **WHEN** a reader opens a Topic
+- **THEN** first show a control row aligned with the homepage's — the shared All/Unread toggle left and the owner's Run-now block right (per scan-history) — then `← All topics` as a plain text link, then a full-width title row with the Topic name in the display font and the unread-Findings count ("N new") right-aligned — the count opening the same Topic info popover the homepage's count does, anchored to itself — and a tags row with the Topic's tag pills left-aligned. The control row and back link SHALL render statically before the payload loads — never animating in — with the Run-now trigger disabled until the quota is known and its quota line hydrating in once it is. The header, findings, and history sections SHALL play the homepage's staggered hydrate entrance (honoring prefers-reduced-motion), the homepage's ambient steam background SHALL sit behind the page, and the loading skeleton SHALL mirror the body below the static controls: header, findings rows, and the history-plus-card layout.
+- **AND** Action icons SHALL sit right-aligned on the `← All topics` back-link line as bare glyphs matching the ⓘ icon weight, styled without button chrome but implemented as keyboard-focusable icon buttons with accessible labels and a visible focus ring: for the owner a ✎ edit and 🗑 delete icon; for a non-owner a 🔔 subscribe bell when visibility is public or invite. An owner never gets a bell, since they already hold the Topic, and private topics SHALL never show the bell.
 
 #### Scenario: Owner sees edit and delete, no bell
 - **WHEN** the owner views their invite-visibility Topic
@@ -17,7 +25,14 @@ TBD - created by archiving change add-topic-detail-and-edit-pages. Update Purpos
 - **THEN** only the 🔔 bell renders, with no ✎ or 🗑
 
 ### Requirement: A right-rail info card summarizes the Topic
-Beside the History list (top-aligned with it, not with Findings), a single info card SHALL show, separated by thin dashed rules: Carl's Notes (the latest succeeded Scan's recap, when one exists); Carl's Prompt; Sources; Attachments as links where a url opens its page and a file downloads for the owner only; Schedule as the frequency, a muted "last scan" age, and how long that scan took; Visibility with its glyph (🔒 private, 🌐 public, ✉ invite); and, for the owner or an admin, this calendar month's total scan spend. The Sources section SHALL lead with one line per kind in the shared default-Source registry — today Carl's built-in web scout (the search Source, whose ingester derives queries from the topic prompt), labeled `web` — each shown as on or muted off, followed by one line per custom Source with a type glyph, its kind, and a config summary (feed host, subreddit, channel/playlist id, or a podcast's podcast id).
+
+A single info card SHALL show the Topic’s details beside the History list.
+
+#### Scenario: The card lists the Topic settings
+
+- **WHEN** the Topic page shows the information card
+- **THEN** Beside the History list (top-aligned with it, not with Findings), a single info card SHALL show, separated by thin dashed rules: Carl's Notes (the latest succeeded Scan's recap, when one exists); Carl's Prompt; Sources; Attachments as links where a url opens its page and a file downloads for the owner only; Schedule as the frequency, a muted "last scan" age, and how long that scan took; Visibility with its glyph (🔒 private, 🌐 public, ✉ invite); and, for the owner or an admin, this calendar month's total scan spend.
+- **AND** The Sources section SHALL lead with one line per kind in the shared default-Source registry — today Carl's built-in web scout (the search Source, whose ingester derives queries from the topic prompt), labeled `web` — each shown as on or muted off, followed by one line per custom Source with a type glyph, its kind, and a config summary (feed host, subreddit, channel/playlist id, or a podcast's podcast id).
 
 Carl's Notes, and the same recap wherever the scan-history and activity drill-downs render it, SHALL render through the sanitized markdown subset `injection-defense` requires: bold, lists, and headings render, a citation of a kept Finding's stored url renders as a real link, and every other link, image, or piece of raw HTML is neutralized into inert text — because a model wrote it from attacker-reachable content. A recap citing an item pruned since (or shown on a surface without the findings in hand, like the Activity drill-down) renders that citation inert rather than guessing.
 
@@ -55,9 +70,13 @@ Carl's Notes, and the same recap wherever the scan-history and activity drill-do
 
 ### Requirement: Access to the page follows Topic visibility
 
-The topic page payload SHALL be served to the owner always, to an admin for any Topic (the single platform override, so an admin can open any Topic to edit or delete it), to anyone for public Topics, and for invite Topics only to users whose account email is invited or who already subscribe. Private Topics SHALL be served only to the owner or an admin. Access SHALL be decided through `isAllowed(user, "topic:view", topic)`.
+The topic page payload SHALL be served to the owner always, to an admin for any Topic (the single platform override, so an admin can open any Topic to edit or delete it), to anyone for public Topics, and for invite Topics only to users whose account email is invited or who already subscribe.
 
-A request for a Topic that exists but is not visible to the caller SHALL be told how it is gated (`invite` or `private`), plus the Topic's name when the gate is `invite` — its owner hands that link out knowingly — and nothing else. A `private` answer SHALL reveal neither name, owner, nor content, since a private Topic's name alone can tell a stranger what its owner watches. A request naming a Topic id that matches no row SHALL get a bare not-found answer.
+#### Scenario: A request for a restricted Topic
+
+- **WHEN** a reader requests a private or invite Topic
+- **THEN** Private Topics SHALL be served only to the owner or an admin. Access SHALL be decided through `isAllowed(user, "topic:view", topic)`.
+- **AND** A request for a Topic that exists but is not visible to the caller SHALL be told how it is gated (`invite` or `private`), plus the Topic's name when the gate is `invite` — its owner hands that link out knowingly — and nothing else. A `private` answer SHALL reveal neither name, owner, nor content, since a private Topic's name alone can tell a stranger what its owner watches. A request naming a Topic id that matches no row SHALL get a bare not-found answer.
 
 #### Scenario: An uninvited user cannot open an invite topic
 
@@ -119,7 +138,13 @@ The topic page SHALL honor the same All / Unread / Bookmarked view — set throu
 - **THEN** the findings section behaves exactly as the homepage feed does for that mode
 
 ### Requirement: The topic page carries a docked Coffee Talk panel with three states
-The topic page SHALL carry a chat panel labeled "Coffee Talk", docked bottom-right, in one of three states: collapsed to a pill, open, or enlarged to full screen. An empty conversation SHALL open by default on wide screens as the invitation to talk, and SHALL start at the collapsed pill on narrow screens, where the open panel would take the whole page. Once the conversation holds any exchange, every page load SHALL start at the pill, so a return visit gets the page and summons Carl on demand. The collapsed and open states SHALL NOT dim the page behind them, so the Findings a reply cites stay readable; only the enlarged state SHALL dim, since it occupies the page.
+
+The topic page SHALL carry a chat panel labeled "Coffee Talk", docked bottom-right, in one of three states: collapsed to a pill, open, or enlarged to full screen.
+
+#### Scenario: Initial panel size and conversation history
+
+- **WHEN** the Topic page opens Coffee Talk
+- **THEN** An empty conversation SHALL open by default on wide screens as the invitation to talk, and SHALL start at the collapsed pill on narrow screens, where the open panel would take the whole page. Once the conversation holds any exchange, every page load SHALL start at the pill, so a return visit gets the page and summons Carl on demand. The collapsed and open states SHALL NOT dim the page behind them, so the Findings a reply cites stay readable; only the enlarged state SHALL dim, since it occupies the page.
 
 #### Scenario: The panel opens by default on a wide screen
 - **WHEN** a user loads a topic page they may chat about on a wide screen, with no conversation yet
@@ -164,8 +189,14 @@ The composer input's placeholder SHALL read `Chat about <topic name>` using the 
 - **THEN** the composer placeholder reads "Chat about this topic"
 
 ### Requirement: The composer keys read like a chat
+
 The composer SHALL be multiline: Enter SHALL send the draft, Shift+Enter SHALL break a line, and the box SHALL grow with
-the draft to a cap before scrolling internally. A non-empty draft SHALL offer a clear control that wipes it and returns
+the draft to a cap before scrolling internally.
+
+#### Scenario: Clearing a draft and closing the panel
+
+- **WHEN** a reader edits a Coffee Talk draft
+- **THEN** A non-empty draft SHALL offer a clear control that wipes it and returns
 focus to the box, and the control SHALL hide while the draft is empty. Escape anywhere inside the panel SHALL collapse
 it to the pill, and the composer SHALL take focus when the panel opens.
 
@@ -203,7 +234,13 @@ bring the send button back.
 - **THEN** the send slot shows the mic, and a typed character replaces it with the arrow
 
 ### Requirement: Replies render full Markdown with sanitized links
-Replies SHALL render Markdown formatting — emphasis, lists, code, tables, and headings — rather than raw text. A Markdown link SHALL render as a live link only for `http` and `https` destinations, routed through the shared link component so an external destination opens in a new tab with `noopener`; any other scheme SHALL render as inert text. Raw HTML SHALL NOT parse, and an image SHALL NOT auto-load — it SHALL render as a link to itself, since an auto-fetched image URL is an exfiltration channel for injected instructions. Messages SHALL render as bubbles rounded on three corners with the corner nearest their speaker squared.
+
+Replies SHALL render Markdown formatting — emphasis, lists, code, tables, and headings — rather than raw text.
+
+#### Scenario: Reply links, images and message bubbles
+
+- **WHEN** a reply contains Markdown
+- **THEN** A Markdown link SHALL render as a live link only for `http` and `https` destinations, routed through the shared link component so an external destination opens in a new tab with `noopener`; any other scheme SHALL render as inert text. Raw HTML SHALL NOT parse, and an image SHALL NOT auto-load — it SHALL render as a link to itself, since an auto-fetched image URL is an exfiltration channel for injected instructions. Messages SHALL render as bubbles rounded on three corners with the corner nearest their speaker squared.
 
 #### Scenario: Formatting renders
 - **WHEN** a reply contains Markdown lists, emphasis, code, tables, or headings
@@ -267,7 +304,13 @@ The visitor's mic SHALL route to signup the same way and SHALL never request the
 - **THEN** the browser goes to signup, and no permission prompt appears
 
 ### Requirement: The panel marks where word-for-word memory begins
-When a conversation outgrows the verbatim character budget, the panel SHALL show a divider at the exchange where the model's word-for-word window starts, positioned by the same shared boundary walk the send uses. The copy SHALL be placement-relative so it stays true wherever the budget lands the boundary: "Carl has a lot on his mind. Everything above this line he skims, everything below he holds word for word." The line SHALL announce itself with a single shimmer sweep on render, then rest, honoring a reduced-motion preference by staying still. Exchanges above the divider SHALL still display and still ride to the model compacted, so the copy says skimmed rather than forgotten.
+
+When a conversation outgrows the verbatim character budget, the panel SHALL show a divider at the exchange where the model's word-for-word window starts, positioned by the same shared boundary walk the send uses.
+
+#### Scenario: The reader reaches the memory divider
+
+- **WHEN** the panel shows older messages above the divider
+- **THEN** The copy SHALL be placement-relative so it stays true wherever the budget lands the boundary: "Carl has a lot on his mind. Everything above this line he skims, everything below he holds word for word." The line SHALL announce itself with a single shimmer sweep on render, then rest, honoring a reduced-motion preference by staying still. Exchanges above the divider SHALL still display and still ride to the model compacted, so the copy says skimmed rather than forgotten.
 
 #### Scenario: A long conversation shows the memory line
 - **WHEN** a conversation's exchanges outweigh the verbatim character budget
@@ -290,15 +333,18 @@ Hovering a settled message on either side SHALL reveal a quiet footer: a copy co
 
 ### Requirement: A gated topic's page offers a way in instead of a dead end
 
-When a reader may not view a Topic, the topic page SHALL keep its own loading skeleton behind a notice naming how the Topic is gated (invite-only or private), so a pasted link never looks broken. The notice SHALL NOT dismiss into an empty page: closing it SHALL navigate to the homepage instead.
+When a reader may not view a Topic, the topic page SHALL keep its own loading skeleton behind a notice naming how the Topic is gated (invite-only or private), so a pasted link never looks broken.
+
+#### Scenario: Signed-in and signed-out readers at the gate
+
+- **WHEN** a reader encounters a Topic access notice
+- **THEN** The notice SHALL NOT dismiss into an empty page: closing it SHALL navigate to the homepage instead.
 
 An invite Topic's name SHALL show in the page's own title position behind the notice, dimmed like a page almost there, while the notice itself stays generic — the gate reads like the invitation that linked there, and its owner hands the link out knowingly. A private Topic's name SHALL NOT appear in the gated page's content, and the gated api answer SHALL NOT include it, since a private Topic's name alone can tell a stranger what its owner watches. The page's head is the exception: like every Topic's page and every published Podcast Episode's page, a private Topic's page has its link-preview card, so a shared link previews, and the card and the page's title name the Topic.
 
 The invite gate's Sign up action SHALL carry a signup attribution tag: the `src` marker stamped on the invitation email's link when the reader arrived through one, and the gate's own tag otherwise, so `signup_completed` counts what converted.
-
-A signed-out reader SHALL be offered a way in as the notice's action buttons, each carrying a return path back to the Topic, so completing one lands the reader back where they started. On an invite Topic the lead says to sign up and Sign up is the primary action, since the invitation email probably reached somebody new — with Log in beside it as the quiet secondary, because the invited address may already belong to an account the reader is not signed into. On a private Topic the only action SHALL be Log in, since only its owner and its teams can see it and a fresh account offers no way in. The notice SHALL NOT carry a close button or any action that merely leaves, beyond closing it.
-
-A signed-in reader who lacks access SHALL NOT be offered to log in, since that is not what stands between them and the Topic. They SHALL instead be told to ask the Topic's owner.
+- **AND** A signed-out reader SHALL be offered a way in as the notice's action buttons, each carrying a return path back to the Topic, so completing one lands the reader back where they started. On an invite Topic the lead says to sign up and Sign up is the primary action, since the invitation email probably reached somebody new — with Log in beside it as the quiet secondary, because the invited address may already belong to an account the reader is not signed into. On a private Topic the only action SHALL be Log in, since only its owner and its teams can see it and a fresh account offers no way in. The notice SHALL NOT carry a close button or any action that merely leaves, beyond closing it.
+- **AND** A signed-in reader who lacks access SHALL NOT be offered to log in, since that is not what stands between them and the Topic. They SHALL instead be told to ask the Topic's owner.
 
 #### Scenario: A signed-out reader can sign in and return to the topic
 
@@ -325,17 +371,22 @@ A signed-in reader who lacks access SHALL NOT be offered to log in, since that i
 
 The topic info SHALL render the Topic's Findings as a numbered list under the scan note, in the info card and the info
 popover alike — the scan email's list in app form: the rank, the linked title, the host, and the model's relevance
-explanation at the note's own size. The explanations read inline there, where the findings feed keeps them behind a
+explanation at the note's own size.
+
+#### Scenario: Findings in the card and history popover
+
+- **WHEN** a reader opens the Topic card or a Scan’s popover
+- **THEN** The explanations read inline there, where the findings feed keeps them behind a
 hover a phone does not have. The section SHALL be titled `Carl's Top N`, N the finding count, and fall back to `Carl's
 Notes` when the Topic has none.
 
 In the card, Read more SHALL expand the note and its findings into the bounded scroll box the popover already uses, with
 Read less sitting just below the box, so the card keeps its height and collapsing never needs a page-scroll back. The
-popover SHALL show the same content in its scroll box outright. The clip and its Read more SHALL exist only with
+popover SHALL show the same content in its scroll box outright.
+- **AND** The clip and its Read more SHALL exist only with
 JavaScript, which measures the note, so a client with no JavaScript reads the whole note and the whole list with no
 toggle.
-
-The scan history's popover SHALL list the findings its own scan produced the same way, under that scan's note. Each
+- **AND** The scan history's popover SHALL list the findings its own scan produced the same way, under that scan's note. Each
 finding names its producing scan, so a scan's popover never borrows another scan's findings. A scan whose findings
 are no longer among the topic's kept rows lists none.
 
@@ -362,7 +413,12 @@ are no longer among the topic's kept rows lists none.
 
 ### Requirement: Every notes scroll box offers its content as Markdown for an AI
 
-Each notes scroll box — Carl's Top N in the info card and popover, the brew diary popover, and the topic finding popover, on the topic page, the feed, the profile popup, and the Activity drill-down alike — SHALL show a copy control on hover or keyboard focus, tooltip `Copy Markdown for AI`. Clicking it SHALL put the box's content on the clipboard as Markdown: the topic title as a link to its page, the topic prompt where the surface has it, the note, and the numbered findings as Markdown links with their relevance explanations; a finding popover copies its finding's linked title and explanation. The control SHALL confirm as a checkmark reading copied, then offer to copy again.
+Each notes scroll box — Carl's Top N in the info card and popover, the brew diary popover, and the topic finding popover, on the topic page, the feed, the profile popup, and the Activity drill-down alike — SHALL show a copy control on hover or keyboard focus, tooltip `Copy Markdown for AI`.
+
+#### Scenario: A reader copies a note
+
+- **WHEN** a reader uses Copy Markdown for AI
+- **THEN** Clicking it SHALL put the box's content on the clipboard as Markdown: the topic title as a link to its page, the topic prompt where the surface has it, the note, and the numbered findings as Markdown links with their relevance explanations; a finding popover copies its finding's linked title and explanation. The control SHALL confirm as a checkmark reading copied, then offer to copy again.
 
 #### Scenario: Copying the notes hands an AI the full context
 
@@ -378,8 +434,14 @@ Each notes scroll box — Carl's Top N in the info card and popover, the brew di
 
 The topic page's reload while a Scan runs SHALL mark itself as a poll, and only a request marked as a poll SHALL be
 served from the Redis store's read-through cache, keyed by the Topic and by the user, or by one key every visitor
-shares, for two seconds. Two seconds is under the poll's shortest delay of three seconds, so one tab never reads the
-same cached page twice and a second tab of the same user on the same Topic shares one page build. The web's poll while a
+shares, for two seconds.
+
+#### Scenario: Updates during a Scan
+
+- **WHEN** a reader follows a Scan while it runs
+- **THEN** Two seconds is under the poll's shortest delay of three seconds, so one tab never reads the
+same cached page twice and a second tab of the same user on the same Topic shares one page build.
+- **AND** The web's poll while a
 Scan runs SHALL read the Scan's status, as the status-reads capability states, and SHALL send the reload marked as a
 poll once, if that status leaves in progress. A released app's poll SHALL keep reloading the page on its own interval. A
 visitor's poll reload SHALL be sent with a three-second edge lifetime, as the edge-caching capability states. A reload
@@ -409,9 +471,15 @@ fresh.
   page does not: a new count while the Scan runs, and the Scan leaving running
 
 ### Requirement: Findings render as a five-row, collapsible list reusing the homepage row
+
 A `▾ Findings` accordion (default expanded) SHALL list the Topic's Findings with the homepage row anatomy: title
 (emphasized when unread, muted when read), muted source + age meta, and a right-aligned ⓘ popover with Carl's notes,
-the fetched date, the view count, a mark-read/unread control, and thumbs. The list SHALL honor the app's shared view
+the fetched date, the view count, a mark-read/unread control, and thumbs.
+
+#### Scenario: Filtering and revealing more rows
+
+- **WHEN** a reader opens the Findings list
+- **THEN** The list SHALL honor the app's shared view
 filters — the All/Unread toggle and the resource-kind filters — exactly as the homepage does. The Findings SHALL be in
 the HTML, up to fifty. At most five rows SHALL show with JavaScript, with a "+ N more / show less" expander for the
 rest, and the expander SHALL be hidden without JavaScript, where every row shows. Row actions SHALL persist through the
@@ -768,7 +836,7 @@ be a read of its own.
 
 ### Requirement: A Skill Topic explains what readers can install
 
-Both clients SHALL show Skill only for an assigned package with published entries. Put it between Skill discoveries and comments. Keep its CpuAi heading open with the highlighted copy action on the right. Show the package, each entry’s verified range, newest checked version and source, the published folder link and the Skills CLI command for that Skill alone. Keep all Scan sections. Omit candidates, diagnostics, invented ranges and links to missing Skills.
+Both clients SHALL show Skill only for an assigned package with published entries. Put it between Skill discoveries and comments. Open it by default. Put CpuAi after Skill and keep the highlighted copy action at the right. Show the package, each entry’s verified range, newest checked version and source, the published folder link and the Skills CLI command for that Skill alone. Keep all Scan sections. Omit candidates, diagnostics, invented ranges and links to missing Skills.
 
 #### Scenario: No entry has landed
 - **WHEN** a marked Topic has no publication or its publication has no entries
@@ -806,7 +874,7 @@ Both clients SHALL show Skill only for an assigned package with published entrie
 
 #### Scenario: Read a short Skill
 - **WHEN** the guide fits in the preview
-- **THEN** show the complete guide without a fade or toggle
+- **THEN** show the complete guide without a fade or read more and keep the section toggle
 
 #### Scenario: Install from the guide
 - **WHEN** the reader sees a published Skill
@@ -834,3 +902,7 @@ Both clients SHALL show Skill only for an assigned package with published entrie
 - **WHEN** an Inspection is running
 - **THEN** keep the waiting message until the read begins, then show Carl is inspecting… on both clients and announce the running Inspection on the calendar
 - **AND** ordinary Topics keep Brew, their coffee icon and Carl is Brewing…
+
+#### Scenario: Collapse the Skill
+- **WHEN** the reader toggles Skill
+- **THEN** hide or reveal the guide independently of Skill discoveries and keep Copy available without toggling the section

@@ -15,6 +15,7 @@ import {
 	STANDALONE_LINE_LINK_CLASS,
 } from "@/lib/styleClasses"
 import { copyToClipboard } from "@/lib/utils"
+import { CollapsibleSection } from "./CollapsibleSection"
 import { SafeNoteText } from "./TopicScanRecap"
 
 /**
@@ -27,16 +28,16 @@ export function SkillTopicSection({ topic }: SkillTopicSectionProps) {
 const SKILL_ELEMENTS: SkillTopicElements = {
 	Card: ReadingCard,
 	Section: ({ title, action, children }) => (
-		<section aria-label={title}>
-			<div className="flex items-center justify-between gap-3 py-2">
-				<h2 className="font-display flex items-center gap-2 text-xl">
-					<CpuAi aria-hidden="true" className="size-5" />
-					{title}
-				</h2>
-				{action}
-			</div>
+		<CollapsibleSection
+			value="skill"
+			title={title}
+			titleNote={<CpuAi aria-hidden="true" className="size-5" />}
+			titleAside={action}
+			hasClosedDivider
+			isContentKept
+		>
 			{children}
-		</section>
+		</CollapsibleSection>
 	),
 	CopyButton: ({ installCommand, label, shortLabel, onPress }) => (
 		<>

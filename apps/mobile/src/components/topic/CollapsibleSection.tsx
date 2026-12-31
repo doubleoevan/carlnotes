@@ -50,7 +50,13 @@ export function CollapsibleSection({
 		onOpenChange?.(!isExpanded)
 	}
 	return (
-		<View className={cn(COLLAPSIBLE_SECTION_CLASS, hasClosedDivider && !isExpanded && "border-b border-separator")}>
+		<View
+			className={cn(
+				COLLAPSIBLE_SECTION_CLASS,
+				isContentKept && "self-stretch",
+				hasClosedDivider && !isExpanded && "border-b border-separator",
+			)}
+		>
 			{/* the note and the aside sit beside the toggle, so a press on either never toggles the section. the toggle
 			    fills the row, which puts the count and the aside at the far right. with a note, the toggle ends at the
 			    title, and the aside and the count move to the far right */}

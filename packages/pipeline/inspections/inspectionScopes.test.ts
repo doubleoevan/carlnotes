@@ -409,13 +409,21 @@ test("a quote caps finder spend separately from report and recording funds", () 
 		[10246, 12000, 9000],
 		[500, 4000, 1000],
 		[501, 4002, 1002],
-		[40000, 53000, 50000],
+		[40000, 83000, 80000],
+		[51500, 106000, 103000],
+		[136144, 275288, 272288],
 	] as const) {
 		expect(toInspectionFindingPassBudgetCents("performance", reservedCents, estimateCents)).toBe(finderLimitCents)
 		if (reservedCents !== 12000) {
 			expect(toInspectionReservationCents("performance", estimateCents)).toBe(reservedCents)
 		}
 	}
+})
+
+test("recovery cannot increase an admission or bypass a smaller confirmed guard", () => {
+	expect(toInspectionFindingPassBudgetCents("performance", 150_000, 51_500, 119_000)).toBe(103_000)
+	expect(toInspectionFindingPassBudgetCents("performance", 150_000, 51_500, 99_000)).toBe(99_000)
+	expect(toInspectionFindingPassBudgetCents("performance", 150_000)).toBe(50_000)
 })
 
 test("a failed static pass keeps eligible paths without widening a saved scope", () => {

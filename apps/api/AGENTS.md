@@ -404,7 +404,7 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   `@carlnotes/pipeline/inspections/startInspection`). `createInspectionTopic.ts` lets signed-in users estimate an authorized
   repository in the dialog, including workspace sizes and cost. Security previews, the MCP tool and creation require
   `inspection:create`.
-  Eligible accounts also check topic and repository limits, duplicates and the first run’s estimate. The Budget overage is advisory. The preview writes
+  Eligible accounts also check topic and repository limits, duplicates and the first run’s estimate. The preview shows a shortfall and the start requires available funds. The preview writes
   nothing. The create writes the invite-only Topic by default, its prompt version, the owner's subscription, its Topic
   Repository, and its first Inspection's running row in one transaction under the user-row lock, then reserves and
   starts the Inspection. A refusal returns its reason: 403 for the plan and the limits, 409 for a duplicate, 422 for the
@@ -463,11 +463,14 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   Topic with a published podcast episode as its owner, through its page, findings, fix prompt, report card, Journal,
   podcast episode, and MCP tools, and fails on any ciphertext. `inspectionRepositoryRoute.ts` holds an editor's Topic
   Repository routes behind `topic:edit`, each counted against the tool callers' limit: `GET
-  /api/topics/:id/repository/modules`, the picker's modules at the default branch's commit, `PUT
+  /api/topics/:id/repository/modules`, the picker's modules at the default branch's commit, `POST
+  /api/topics/:id/repository/estimate`, the owner’s draft price, `PUT
   /api/topics/:id/repository/module-paths`, the save, and `POST /api/topics/:id/repository/check`, Check again, through
   `@carlnotes/pipeline/inspections/inspectionRepositoryPause`.  `inspectionRepositoryModules.ts` measures the selection and returns its omitted file count. It refuses
   unknown module paths with 422 and an archived or unavailable repository with 409. A valid selection clears
-  a historical size pause. The edit form's update and
+  a historical size pause. A model-only edit keeps the pause, pins the previous model for a legacy run and marks
+  the next read as full. `inspectionModelEdit.integration.test.ts` exercises owner saves on an isolated database.
+  The edit form's update and
   `edit_topic` refuse a visibility change while the Inspection Repository is paused as `unavailable`, through
   `isVisibilityLockedByPause` in `topic/inspectionTopicEdits.ts`. `fixPromptRoute.ts` serves an Inspection Finding's Fix
   Prompt on `GET /api/topics/:id/inspection-findings/:findingId/fix-prompt`, kept by no cache, as `{ commitSha,

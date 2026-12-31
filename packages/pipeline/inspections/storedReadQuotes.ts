@@ -54,6 +54,8 @@ export async function toReadQuotesKey(
 				...readIdentity,
 				await inspectionCatalogVersion(),
 				previewRepository.inspectionModel,
+				previewRepository.repositoryRevision,
+				!!previewRepository.isDraft,
 				inspectionPayer,
 				inspectionModelAlias,
 			]),

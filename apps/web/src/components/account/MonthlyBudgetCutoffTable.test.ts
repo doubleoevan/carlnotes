@@ -27,7 +27,7 @@ test("the monthly budget cutoff table has a row per cutoff and ends with the spe
 		"Daily brews go weekly",
 		"Check the Budget before running an inspection",
 		"Manual brews pause. Scheduled brews keep running",
-		"Brews pause until the 1st. Inspections can still run",
+		"Brews and new inspections pause until the 1st",
 	])
 })
 

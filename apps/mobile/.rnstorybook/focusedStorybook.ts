@@ -5,11 +5,14 @@ import * as dashboardStories from "@/components/dashboard/Dashboard.stories"
 import * as platformDashboardStories from "@/components/dashboard/PlatformDashboardScreen.stories"
 import * as inspectionTopicSectionStories from "@/components/inspection/InspectionTopicSection.stories"
 import * as menuStories from "@/components/layout/UserMenu.stories"
+import * as transcriptStories from "@/components/podcast/PodcastEpisodeTranscript.stories"
 import * as videoButtonStories from "@/components/podcast/PodcastEpisodeVideoButton.stories"
 import * as videoStories from "@/components/podcast/TopicVideoDialog.stories"
 import * as shareTopicStories from "@/components/share/ShareTopic.stories"
 import * as topicUpdatesListStories from "@/components/social/TopicUpdatesList.stories"
 import * as teamStories from "@/components/team/TeamSections.stories"
+import * as editTopicStories from "@/components/topic/EditTopicModal.stories"
+import * as skillStories from "@/components/topic/SkillTopicSection.stories"
 import * as topicPostActionBarStories from "@/components/topicPost/TopicPostActionBar.stories"
 import * as topicPostCardStories from "@/components/topicPost/TopicPostCard.stories"
 import * as topicPostEditorStories from "@/components/topicPost/TopicPostEditor.stories"
@@ -18,6 +21,14 @@ import * as topicPostPageStories from "@/components/topicPost/TopicPostPage.stor
 import * as preview from "./preview"
 
 const files = [
+	{
+		prefix: "podcast-podcastepisodetranscript",
+		name: "PodcastEpisodeTranscript",
+		directory: "podcast",
+		stories: transcriptStories,
+	},
+	{ prefix: "topic-edittopicmodal", name: "EditTopicModal", directory: "topic", stories: editTopicStories },
+	{ prefix: "topic-skilltopicsection", name: "SkillTopicSection", directory: "topic", stories: skillStories },
 	{
 		prefix: "dashboard-weekly-and-daily-specials",
 		name: "PlatformDashboardScreen",

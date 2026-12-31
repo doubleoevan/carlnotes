@@ -1,5 +1,8 @@
 import type { TopicResponse } from "@carlnotes/contracts/topics"
-import { INSPECTION_STORY_REPOSITORY } from "@carlnotes/core/lib/inspectionTopicPageStories"
+import {
+	INSPECTION_STORY_REPOSITORY,
+	INSPECTION_WORKSPACE_STORY_REQUESTS,
+} from "@carlnotes/core/lib/inspectionTopicPageStories"
 import type { Meta, StoryObj } from "@storybook/react-native"
 import { useState } from "react"
 import { View } from "react-native"
@@ -110,7 +113,12 @@ function EditExample({ topic }: { topic: TopicResponse }) {
 				<Text>Edit topic</Text>
 			</Button>
 			{isOpen && (
-				<EditTopicModal topic={topic} onClose={() => setIsOpen(false)} onTopicSaved={() => setIsOpen(false)} />
+				<EditTopicModal
+					workspaceRequests={INSPECTION_WORKSPACE_STORY_REQUESTS}
+					topic={topic}
+					onClose={() => setIsOpen(false)}
+					onTopicSaved={() => setIsOpen(false)}
+				/>
 			)}
 		</View>
 	)

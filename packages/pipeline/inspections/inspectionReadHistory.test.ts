@@ -458,3 +458,15 @@ test("only selected components need the first syntax read", () => {
 	expect(needsSyntaxBaseline(earlier, ["Cart.Svelte"])).toBe(true)
 	expect(needsSyntaxBaseline(earlier, ["Cart.svelte.ts", "cart.vue.d.ts", "cart.php"])).toBe(false)
 })
+
+test("a model edit keeps only the active run's comparison until the next full read", () => {
+	// Pack the same marker as the owner's edit and read it through each path.
+	const stored = toStoredEvidence({
+		...toReadEvidence(LAST_COMMIT_SHA),
+		modelChanged: true,
+		activeInspectionId: "prior",
+	})
+	expect(decodeReadEvidence(stored, "topic-1", "prior").state).toBe("usable")
+	expect(decodeReadEvidence(stored, "topic-1", "next").state).toBe("modelChanged")
+	expect(decodeReadEvidence(stored, "topic-1").state).toBe("modelChanged")
+})

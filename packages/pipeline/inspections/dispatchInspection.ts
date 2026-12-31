@@ -20,7 +20,11 @@ import {
 	inspections,
 } from "@carlnotes/db/schema/inspections"
 import { clearStatusReads } from "@carlnotes/db/statusReadCaches"
-import { releaseUserSpendReservation, reserveWholeUserSpend } from "@carlnotes/models/spendReservations"
+import {
+	loadUnreservedBudgetCents,
+	releaseUserSpendReservation,
+	reserveWholeUserSpend,
+} from "@carlnotes/models/spendReservations"
 import { trackBotEvent } from "@carlnotes/server/analytics"
 import { retryOperation } from "@carlnotes/server/inspectionRetry"
 import { captureInspectionEnding, reportError } from "@carlnotes/server/monitoring"
@@ -56,11 +60,15 @@ async function holdInspectionSpend(
 		maximumReservationCents - recordingReservationCents,
 		Math.min(maximumReservationCents, minimumStartCents) - recordingReservationCents,
 	)
-	const platformHoldCents = customerHoldCents === null ? maximumReservationCents : recordingReservationCents
+	// Limit new holds to available funds and check the balance atomically when reserving.
+	const platformHoldCents =
+		customerHoldCents === null
+			? Math.min(maximumReservationCents, await loadUnreservedBudgetCents(ownerId))
+			: recordingReservationCents
 	const reservedCents = platformHoldCents + (customerHoldCents ?? 0)
 	// Admit only a funded reservation across both payers.
 	const reservation =
-		customerHoldCents !== 0
+		customerHoldCents !== 0 && reservedCents >= minimumStartCents
 			? await retryOperation({
 					boundary: "reservation",
 					operation: "hold",
@@ -70,7 +78,6 @@ async function holdInspectionSpend(
 							kind: "inspection",
 							reservationId,
 							maxDollars: platformHoldCents / 100,
-							isSoftBudget: true,
 						}),
 				})
 			: "rejected"

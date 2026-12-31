@@ -4,8 +4,8 @@ import {
 	inspectionModels,
 	type ReleasedInspectionModel,
 } from "@carlnotes/contracts/enums"
+import { inspectionSelectionPrice } from "@carlnotes/contracts/inspectionEstimates"
 import { isInspectionModelAllowed, SECURITY_INSPECTION_MODEL } from "@carlnotes/contracts/inspectionProviders"
-import { toDefaultInspectionEstimateCents } from "@carlnotes/contracts/inspections"
 import { NEW_INSPECTION_COPY, type NewInspectionState } from "./newInspection"
 
 const INSPECTION_MODEL_NAMES: Record<ReleasedInspectionModel, string> = {
@@ -16,17 +16,19 @@ const INSPECTION_MODEL_NAMES: Record<ReleasedInspectionModel, string> = {
 }
 
 /** Keep the owner's model selection when they switch back from Security's restricted model. */
-export function toInspectionModelField(newInspectionState: NewInspectionState): {
+export function toInspectionModelField(
+	selection: Partial<Pick<NewInspectionState, "inspectionModel" | "inspectionKind" | "inspectionPreview" | "refusal">>,
+): {
 	value: ReleasedInspectionModel
 	description?: string
 	options: ReturnType<typeof toInspectionModelOptions>
 } {
-	const { inspectionKind = "performance", inspectionModel } = newInspectionState
+	const { inspectionKind = "performance", inspectionModel } = selection
 	const isSecurityInspection = inspectionKind === "security"
 	return {
 		value: isSecurityInspection
 			? SECURITY_INSPECTION_MODEL
-			: (inspectionModel ?? toServerDefaultInspectionModel(newInspectionState)),
+			: (inspectionModel ?? toServerDefaultInspectionModel(selection)),
 		description: isSecurityInspection ? NEW_INSPECTION_COPY.securityAiModelNotice : undefined,
 		options: toInspectionModelOptions(inspectionKind),
 	}
@@ -64,7 +66,7 @@ export function withInspectionModel(
 ): NewInspectionState {
 	// an earlier refusal needs a new preview before it can authorize a start
 	const { inspectionPreview, inspectionKind = "performance" } = newInspectionState
-	if (inspectionKind === "security") {
+	if (inspectionKind === "security" || !canChooseInspectionModel(newInspectionState)) {
 		return newInspectionState
 	}
 	if (!inspectionPreview || newInspectionState.refusal) {
@@ -72,19 +74,25 @@ export function withInspectionModel(
 	}
 
 	// use the same price for the estimate and the amount confirmed at creation
-	const estimateCents = toDefaultInspectionEstimateCents({
+	const { estimateLowCents, estimateHighCents, overBudgetCents, ...selection } = inspectionPreview
+	const price = inspectionSelectionPrice({
+		inspectableFileCount: selection.inspectableFileCount,
+		canUseSharedReads: selection.canUseSharedReads,
 		inspectionKind,
 		inspectableBytes: inspectionPreview.inspectableBytes,
 		inspectionModel,
 		defaultInspectionModel: toServerDefaultInspectionModel(newInspectionState),
 	})
-	return { ...newInspectionState, inspectionModel, inspectionPreview: { ...inspectionPreview, estimateCents } }
+	return { ...newInspectionState, inspectionModel, inspectionPreview: { ...selection, ...price } }
 }
 
 /**
  * Show the server’s default. APIs that predate the default field always used Fable.
  */
-function toServerDefaultInspectionModel({ inspectionPreview, refusal }: NewInspectionState): ReleasedInspectionModel {
+function toServerDefaultInspectionModel({
+	inspectionPreview,
+	refusal,
+}: Partial<Pick<NewInspectionState, "inspectionPreview" | "refusal">>): ReleasedInspectionModel {
 	const latestResponse = refusal ?? inspectionPreview
 	return latestResponse ? (latestResponse.defaultInspectionModel ?? "anthropicPremium") : DEFAULT_INSPECTION_MODEL
 }

@@ -1,12 +1,20 @@
 import {
 	readInspectionRepositoryModules,
 	sendInspectionRepositoryModulePaths,
+	sendInspectionSelectionEstimate,
 } from "@carlnotes/client/inspectionClient"
-import { DEFAULT_INSPECTION_MODEL, type InspectionKind, type UnknownCase } from "@carlnotes/contracts/enums"
-import { toInspectionEstimateCents } from "@carlnotes/contracts/inspectionEstimates"
+import {
+	DEFAULT_INSPECTION_MODEL,
+	type InspectionKind,
+	type ReleasedInspectionModel,
+	type UnknownCase,
+} from "@carlnotes/contracts/enums"
+import { inspectionSelectionPrice } from "@carlnotes/contracts/inspectionEstimates"
+import type { InspectionRepositoryModulesResponse } from "@carlnotes/contracts/inspectionRepositories"
 import { INSPECTION_SIZE_LIMIT_BYTES, type RepositoryModule } from "@carlnotes/contracts/inspections"
-import { useQuery } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
+import { toInspectionModelField } from "../lib/inspectionModelOptions"
 import { REPOSITORY_ACTIONS_COPY, toModulesPicker, toModulesRefusalLine } from "../lib/inspectionRepositoryActions"
 import { toModulePickTotal, toToggledModulePaths } from "../lib/newInspectionModules"
 
@@ -17,6 +25,13 @@ export type InspectionWorkspaces = {
 	modulePaths: string[]
 	pickTotal: ReturnType<typeof toModulePickTotal>
 	estimateCents: number | null
+	estimateLowCents?: number
+	estimateHighCents?: number
+	modelChoice?: {
+		field: ReturnType<typeof toInspectionModelField>
+		isDisabled?: boolean
+		onChange: (inspectionModel: ReleasedInspectionModel) => void
+	}
 	isPending: boolean
 	errorLine: string | null
 	isPickBlocked: boolean
@@ -26,24 +41,31 @@ export type InspectionWorkspaces = {
 	savePick: () => Promise<boolean>
 }
 
-/**
- * Reads an inspection Topic's workspaces with their sizes at the default branch's commit and holds the editor's pick,
- * the saved pick until a switch, with the pick's estimate: the Topic's latest succeeded Inspections' cost scaled to the
- * pick's size, or the kind's default from the pick's size. savePick saves a changed pick and returns false after showing a refusal.
- */
+const inspectionRequests = {
+	readModules: readInspectionRepositoryModules,
+	estimate: sendInspectionSelectionEstimate,
+	save: sendInspectionRepositoryModulePaths,
+}
+export type InspectionWorkspaceRequests = typeof inspectionRequests
+
+/** Keep a draft model and workspace selection together until the editor saves the form. */
 export function useInspectionWorkspaces({
 	topicId,
 	inspectionKind,
 	isEnabled,
+	requests = inspectionRequests,
 }: {
+	requests?: InspectionWorkspaceRequests
 	topicId: string | undefined
 	inspectionKind?: InspectionKind | UnknownCase | null
 	isEnabled: boolean
 }): InspectionWorkspaces {
 	// the read for an editor, the paths the editor switched to, null until a switch, and the save's refusal line
+	const queryClient = useQueryClient()
+	const [pickedModel, setPickedModel] = useState<ReleasedInspectionModel>()
 	const modulesQuery = useQuery({
 		queryKey: ["topic-repository-modules", topicId],
-		queryFn: () => readInspectionRepositoryModules(topicId ?? ""),
+		queryFn: () => requests.readModules(topicId ?? ""),
 		enabled: isEnabled && topicId !== undefined,
 	})
 	const [pickedPaths, setPickedPaths] = useState<string[] | null>(null)
@@ -56,38 +78,42 @@ export function useInspectionWorkspaces({
 	const errorLine =
 		sendErrorLine ?? (modulesQuery.isError ? REPOSITORY_ACTIONS_COPY.failedLine : modulesPicker.refusalLine)
 
-	// the pick's estimate, for a kind this release knows and a read that brought the succeeded Inspections
-	const measured = modulesQuery.data && "succeededInspectionCosts" in modulesQuery.data ? modulesQuery.data : undefined
-	const estimateCents =
-		pickTotal && measured?.succeededInspectionCosts && inspectionKind && inspectionKind !== "unknown"
-			? toInspectionEstimateCents({
-					inspectionKind,
-					inspectionModel: measured.inspectionModel,
-					defaultInspectionModel: measured.defaultInspectionModel ?? DEFAULT_INSPECTION_MODEL,
-					succeededInspectionCosts: measured.succeededInspectionCosts,
-					inspectableBytes:
-						pickedPaths === null
-							? measured.inspectableBytes
-							: Math.min(INSPECTION_SIZE_LIMIT_BYTES, pickTotal.inspectableBytes),
-				})
-			: null
+	// Apply the model and workspace pick to the measured selection.
+	const measured = modulesQuery.data && !("refusal" in modulesQuery.data) ? modulesQuery.data : undefined
+	const knownKind = inspectionKind === "unknown" ? null : inspectionKind
+	const { modelChoice, inspectionModel, changedModel } = toModelChoice(measured, knownKind, pickedModel, setPickedModel)
+	const localPrice = toLocalPrice(measured, knownKind, inspectionModel, pickTotal, pickedPaths)
+
+	// Reconcile with the next read's actual file notes, mode, Skill reviews and history.
+	const selection = inspectionModel ? { inspectionModel, modulePaths } : undefined
+	const readEstimate = useQuery({
+		queryKey: ["inspection-selection-estimate", topicId, selection],
+		enabled: !!(isEnabled && topicId && modelChoice && selection),
+		queryFn: ({ signal }) => (topicId && selection ? requests.estimate(topicId, selection, signal) : null),
+		retry: false,
+		gcTime: 0,
+	})
+	const price = readEstimate.data ?? localPrice
 
 	// Permit an oversized selection once the read authorizes a save.
 	const isPickBlocked = pickedPaths !== null && !modulesPicker.isSavable
 
-	// save a changed pick, where an unchanged pick, and a Topic with no workspaces, save nothing
+	// Send only changed settings so a model edit leaves the workspace pick intact.
 	const savePick = async (): Promise<boolean> => {
 		setSendErrorLine(null)
-		if (pickedPaths === null) {
+		if (pickedPaths === null && !changedModel) {
 			return true
 		}
 
 		// a refusal shows in place and stops the caller
-		const saveResult = await sendInspectionRepositoryModulePaths(topicId ?? "", pickedPaths)
+		const saveResult = await requests.save(topicId ?? "", pickedPaths ?? undefined, changedModel)
 		if ("refusal" in saveResult) {
 			setSendErrorLine(toModulesRefusalLine(saveResult.refusal))
 			return false
 		}
+		// Discard the old model and its preview when the dialog closes.
+		void queryClient.invalidateQueries({ queryKey: ["topic-repository-modules", topicId] })
+		queryClient.removeQueries({ queryKey: ["inspection-selection-estimate", topicId] })
 		return true
 	}
 	return {
@@ -95,7 +121,9 @@ export function useInspectionWorkspaces({
 		modules: modulesPicker.modules,
 		modulePaths,
 		pickTotal,
-		estimateCents,
+		modelChoice,
+		...price,
+		estimateCents: price?.estimateCents ?? null,
 		isPending: isEnabled && modulesQuery.isPending,
 		errorLine,
 		isPickBlocked,
@@ -104,4 +132,50 @@ export function useInspectionWorkspaces({
 		togglePath: (path) => setPickedPaths(toToggledModulePaths(modulesPicker.modules, modulePaths, path)),
 		savePick,
 	}
+}
+
+function toModelChoice(
+	measured: InspectionRepositoryModulesResponse | undefined,
+	inspectionKind: InspectionKind | null | undefined,
+	pickedModel: ReleasedInspectionModel | undefined,
+	setPickedModel: (model: ReleasedInspectionModel) => void,
+): Pick<InspectionWorkspaces, "modelChoice"> & {
+	inspectionModel?: ReleasedInspectionModel
+	changedModel?: ReleasedInspectionModel
+} {
+	const inspectionModel = measured?.canEditInspectionModel && pickedModel ? pickedModel : measured?.inspectionModel
+	const changedModel = inspectionModel !== measured?.inspectionModel ? inspectionModel : undefined
+	const modelChoice =
+		measured?.canEditInspectionModel && inspectionModel && inspectionKind
+			? {
+					field: toInspectionModelField({ inspectionKind, inspectionModel }),
+					onChange: setPickedModel,
+				}
+			: undefined
+
+	return { modelChoice, inspectionModel, changedModel }
+}
+
+function toLocalPrice(
+	measured: InspectionRepositoryModulesResponse | undefined,
+	inspectionKind: InspectionKind | null | undefined,
+	inspectionModel: ReleasedInspectionModel | undefined,
+	pickTotal: InspectionWorkspaces["pickTotal"],
+	pickedPaths: string[] | null,
+): ReturnType<typeof inspectionSelectionPrice> | null {
+	// Reprice immediately, excluding measurements from a different model.
+	return measured && inspectionKind && pickTotal
+		? inspectionSelectionPrice({
+				inspectionKind,
+				inspectionModel: inspectionModel ?? DEFAULT_INSPECTION_MODEL,
+				defaultInspectionModel: measured.defaultInspectionModel ?? DEFAULT_INSPECTION_MODEL,
+				inspectableBytes:
+					pickedPaths === null
+						? measured.inspectableBytes
+						: Math.min(INSPECTION_SIZE_LIMIT_BYTES, pickTotal.inspectableBytes),
+				inspectableFileCount: pickedPaths === null ? measured.inspectableFileCount : undefined,
+				canUseSharedReads: measured.canUseSharedReads,
+				succeededInspectionCosts: inspectionModel !== measured.inspectionModel ? [] : measured.succeededInspectionCosts,
+			})
+		: null
 }

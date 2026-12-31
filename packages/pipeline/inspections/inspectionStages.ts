@@ -405,7 +405,7 @@ export async function publishInspectionStatus(
 				? {
 						// Keep a late completion from repopulating a migrated Topic’s baseline.
 						readBaseline: sql`case when ${inspectionRepositories.inspectionModel} = ${completedInspection.pinnedInspectionModel ?? inspectionRepositories.inspectionModel}
-							then (select ${inspections.readEvidence} from ${inspections} where ${inspections.id} = ${inspectionId}) else null end`,
+							then (select ${inspections.readEvidence} from ${inspections} where ${inspections.id} = ${inspectionId}) else ${inspectionRepositories.readBaseline} end`,
 					}
 				: {}),
 		})

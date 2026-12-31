@@ -615,6 +615,11 @@ drags, and a refused drop returns with its toast. The drag marks no drop time or
 
 ## Skill Topics
 
+The Skill section and Episode transcript open by default. Both keep their reading cards when closed.
+The AI chip follows Skill and the install action stays outside the toggle. The form in Edit inspection uses the same
+workspace and model controls as New inspection. The focused Storybook links accept `topic-edittopicmodal--inspection-topic`,
+`topic-skilltopicsection--published` and `podcast-podcastepisodetranscript--episode-section`.
+
 `components/topic/SkillTopicSection.tsx` adapts the shared responsive copy button, package heading, GitHub link and Markdown guide. Its Nightshift stories cover publication and absence. `components/common/ReadingCard.tsx` adapts the bounded reader for both a Skill and a podcast transcript.
 
 TopicEditorChoiceSheet uses ChoiceSelect for the admin actions. EditTopicModal and TopicPageContent share Language and Package editing and SkillTopicSection with web. See parity.md.

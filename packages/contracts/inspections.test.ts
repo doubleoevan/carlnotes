@@ -25,7 +25,7 @@ test("the Performance kind holds the constants of its design", () => {
 	// the schedule, the pass's limits, and the default case
 	const performance = INSPECTION_KINDS.performance
 	expect(performance.frequencyDays).toBe(30)
-	expect(performance.passCentLimit).toBe(50_000)
+	expect(toInspectionReservationCents("performance", 51_500)).toBe(106_000)
 	expect(performance.passStepLimit).toBeNull()
 	expect(performance.compactionTriggerTokens).toBe(300_000)
 	expect(performance.fixPromptCases.default).toEqual({ shape: "measureFirst" })

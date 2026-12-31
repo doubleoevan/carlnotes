@@ -1,13 +1,20 @@
 # monthly-budget-cutoffs Specification
 
 ## Purpose
-TBD - created by archiving change talk-from-the-podcast-player. Update Purpose after archive.
+
+Describe how the monthly Budget affects each plan’s features and when to warn the owner or decline new work.
 
 ## Requirements
 
 ### Requirement: Each plan stops kinds of spend at shares of the monthly budget
+
 Each plan SHALL set a monthly budget cutoff for each kind of spend it stops before the budget runs out, as a share of
-the user's monthly budget, so the daily Scans the plan allows are paid for last:
+the user's monthly budget, so the daily Scans the plan allows are paid for last.
+
+#### Scenario: Plan shares and calculation order
+
+- **WHEN** Carl checks a plan’s monthly limits
+- **THEN** apply the following shares.
 
 | Cutoff | Free | Plus | Premium | Enterprise |
 | --- | --- | --- | --- | --- |
@@ -25,12 +32,14 @@ and 0.9 for the five kinds that have a fixed share. The `free`, `plus`, and `pre
 kind. The `enterprise` plan's 80% is its fixed share, which the scheduled Inspection cents left may lower.
 
 A cutoff SHALL be passed once the month's spend is at or past its share of the budget. Every check SHALL read the same
-monthly spend sum that the spend meter and every other budget check read. That sum SHALL include the user's own rows in
-the `spends` table, and SHALL never include a row with no user, which is the platform's. An admin with no budget
-override SHALL have no cutoffs. An admin with an override SHALL have the cutoffs of their plan, because the override is
+monthly spend sum that the spend meter and every other budget check read.
+- **AND** That sum SHALL include the user's own rows in
+the `spends` table, and SHALL never include a row with no user, which is the platform's.
+- **AND** An admin with no budget
+override SHALL have no cutoffs.
+- **AND** An admin with an override SHALL have the cutoffs of their plan, because the override is
 a deliberate limit.
-
-The owner's Podcast Episode spend SHALL include each new film charge once in the UTC month it was incurred. Film costs
+- **AND** The owner's Podcast Episode spend SHALL include each new film charge once in the UTC month it was incurred. Film costs
 accumulated before release SHALL count once in the film's creation month.
 
 #### Scenario: A plus user's spoken questions pause at 40 percent
@@ -75,15 +84,21 @@ accumulated before release SHALL count once in the film's creation month.
 - **THEN** the list holds no manual Inspections cutoff
 
 ### Requirement: Spoken questions pause at the spoken questions cutoff
+
 Past the spoken questions cutoff, the transcription route SHALL reject a recording with a 402 and the error `spoken
-questions paused` before it transcodes or transcribes anything. A signed-in user SHALL be able to read the status of
+questions paused` before it transcodes or transcribes anything.
+
+#### Scenario: Microphone availability across clients
+
+- **WHEN** a signed-in reader checks whether they can ask a spoken question
+- **THEN** A signed-in user SHALL be able to read the status of
 their spoken questions at `GET /api/chat/spoken-questions`: `budget` once the monthly budget is spent, checked first
 since a spent budget is always past the cutoff, `paused` past the spoken questions cutoff, and `allowed` otherwise.
 Every mic, in Coffee Talk, a team's chat room, and the podcast player, SHALL read it when tapped, before it asks for the
 microphone, while the recorder loads beside the read. A mic that listen mode reopens after Carl's spoken answer SHALL
 start recording at once and read the status beside the recording, and on `budget` or `paused` it SHALL cancel the
 recording before anything is sent. A read that fails counts as allowed, and the transcription's own check still applies.
-A mic SHALL send nothing on `budget` or `paused`. On `budget` it SHALL show the chat's spent budget rejection, and a
+- **AND** A mic SHALL send nothing on `budget` or `paused`. On `budget` it SHALL show the chat's spent budget rejection, and a
 podcast mic whose own check already toasted the spent budget SHALL show nothing more. On `paused`, a mic SHALL act as
 follows. If the user can buy a higher plan where they are, it SHALL open the plans page, which toasts "Upgrade to speak
 with Carl" for a chat mic and "Upgrade to speak with Carl and Vienna" for the podcast player's mic. If the user can buy
@@ -131,9 +146,16 @@ budget is spent.
   shows
 
 ### Requirement: Podcast Episodes go short, then pause, at their cutoffs
+
 Past the full Podcast Episodes cutoff, a Topic on a paid plan SHALL record short Podcast Episodes, which replace the
-Topic's earlier short ones and never its full ones. Past the Podcast Episodes cutoff, no Podcast Episode of a Scan
-SHALL be recorded for the billed user until the next month. Scans SHALL keep running. A recorded Podcast Episode SHALL
+Topic's earlier short ones and never its full ones.
+
+#### Scenario: Scans and Inspections at the episode cutoff
+
+- **WHEN** the owner reaches the Podcast Episodes cutoff
+- **THEN** Past the Podcast Episodes cutoff, no Podcast Episode of a Scan
+SHALL be recorded for the billed user until the next month. Scans SHALL keep running.
+- **AND** A recorded Podcast Episode SHALL
 get its whole film, whatever its owner's monthly spend.
 
 Both cutoffs SHALL apply to a Scan's Podcast Episode alone. The recording of an inspection podcast episode and the
@@ -170,13 +192,20 @@ rules.
 - **THEN** the Scan is saved and emailed as usual, and no Podcast Episode is recorded for it
 
 ### Requirement: Daily Topics scan weekly past the daily Scans cutoff
+
 The daily Scans cutoff SHALL sit where the rest of the budget only covers the daily Scans left this month: one minus the
-cost of those Scans over the budget, never below zero. That cost SHALL be the user's daily Topics within their daily
+cost of those Scans over the budget, never below zero.
+
+#### Scenario: The sweep checks daily Topics
+
+- **WHEN** the sweep calculates the cost of daily Scans
+- **THEN** That cost SHALL be the user's daily Topics within their daily
 topic limit, at the mean cost of the user's latest 20 succeeded Scans that were not started by hand or at the average
 Scan cost without any, each daily Topic for each day until the next month starts and each weekdays Topic for each
 weekday. A user with no daily Topics SHALL have no such cutoff. Past it, the scheduled sweep SHALL skip a daily or
 weekdays Topic that has a Scan that succeeded in the past seven days, and count it as skipped past the daily Scans
-cutoff. The sweep MAY act on an owner's cutoff result read up to an hour earlier in the same UTC month. The cutoffs of a
+cutoff.
+- **AND** The sweep MAY act on an owner's cutoff result read up to an hour earlier in the same UTC month. The cutoffs of a
 page's owners SHALL be read together. A failed read SHALL be reported once, and the daily Topics of every owner in it
 SHALL scan daily, still stopped by the spent budget check that the sweep runs for every owner.
 
@@ -206,11 +235,18 @@ SHALL scan daily, still stopped by the spent budget check that the sweep runs fo
 - **THEN** the failure is reported once, and the page's daily Topics scan as if no owner had passed their cutoff
 
 ### Requirement: Manual Scans pause at the manual Scans cutoff
+
 Past the manual Scans cutoff and short of the whole budget, a manual Scan SHALL be rejected with a 402 and the label
 "Manual brews are paused until the 1st. Scheduled brews keep running." before the key is read, a Scan row is written,
-or overage is reported, and scheduled Scans SHALL keep running. At or past the whole budget, a manual Scan SHALL
+or overage is reported, and scheduled Scans SHALL keep running.
+
+#### Scenario: Manual requests at the full limit
+
+- **WHEN** the owner tries a manual Scan with the entire monthly Budget spent
+- **THEN** At or past the whole budget, a manual Scan SHALL
 instead be rejected with the spent budget label, "Carl hit this month's coffee budget.", checked before the cutoff,
-because a spent budget stops scheduled Scans too. The topic payload's `isManualScanPaused` SHALL say the spend is past
+because a spent budget stops scheduled Scans too.
+- **AND** The topic payload's `isManualScanPaused` SHALL say the spend is past
 the cutoff and `isSpendExhausted` that the budget is spent. In place of a Scan, the brew button SHALL show "You are
 out of budget this month." for a spent budget and the paused label otherwise, each with a "See account" action. A
 Topic's first Scan, started when the Topic is created, SHALL count as manual: past the cutoff it SHALL fail without
@@ -235,19 +271,24 @@ fail with the spent budget reason.
   with a "See account" link
 
 ### Requirement: The plans page shows each plan's cutoffs
+
 The plans page SHALL show a "Feature windows" table in a card of its own, on its own row under the plan cards, with
-every row on one page. It SHALL have a row for each cutoff kind in the kinds' order and a last row for the spent fund
-at 100 percent, and a column for each plan, headed by the plan's name: Free, Plus, Premium, and Enterprise. Each cell
+every row on one page.
+
+#### Scenario: Plan columns and cutoff rows
+
+- **WHEN** the plans page displays Feature windows
+- **THEN** It SHALL have a row for each cutoff kind in the kinds' order and a last row for the spent fund
+at 100 percent, and a column for each plan headed by the plan's name. Each cell
 SHALL read the plan's share from the plan config, "Always short" for full Podcast Episodes on the free plan, and "Moves
-each day" for daily Scans. A cell of any other kind the plan has no share for SHALL be blank. The docs page on plans
+each day" for daily Scans. A cell of any other kind the plan has no share for SHALL be blank.
+- **AND** The docs page on plans
 and limits SHALL keep the same table in its markdown, so the docs search reads its numbers, and a test SHALL fail if
 the two tables differ in any cell.
-
-The manual Inspections row SHALL read "Manual inspections pause (scheduled ones keep running)" and sit between the daily
-Scans row and the manual Scans row. The Enterprise column SHALL read 80% in the manual Inspections row, the plan's fixed
-share, and the Premium column's cell in every other row. The Free, Plus, and Premium cells SHALL be blank in that row,
+- **AND** The manual Inspections row SHALL read "Check the Budget before running an inspection" and sit between the daily
+Scans row and the manual Scans row. All Enterprise columns SHALL show 80% for the inspection reminder. The Free, Plus, and Premium cells SHALL be blank in that row,
 with no "None", and wherever else a table of the plans' cutoffs is drawn for a customer those cells SHALL be blank too.
-The last row SHALL read "Every brew and inspection pauses until the 1st".
+The last row SHALL read "Brews and new inspections pause until the 1st".
 
 #### Scenario: A changed share fails the docs check
 - **GIVEN** a plan's Podcast Episodes share changed in the plan config
@@ -261,14 +302,12 @@ The last row SHALL read "Every brew and inspection pauses until the 1st".
 #### Scenario: The Enterprise column reads its shares
 
 - **WHEN** the plans page renders the feature windows table
-- **THEN** the Enterprise column reads 50%, 70%, 85%, "Moves each day", 80%, 90%, and 100% from its first row to its
-  last
+- **THEN** the Enterprise cutoff rows read 50%, 70%, 85%, "Moves each day", 80%, 90%, and 100% in order
 
 #### Scenario: The other plans' cells are blank in the inspection row
 
 - **WHEN** the plans page renders the feature windows table
-- **THEN** the Free, Plus, and Premium cells are blank, with no "None", in the row "Manual inspections pause (scheduled
-  ones keep running)"
+- **THEN** the Free, Plus, and Premium cells are blank, with no "None", in the row "Check the Budget before running an inspection"
 
 #### Scenario: A docs table with None in a blank cell fails the docs check
 
@@ -279,7 +318,7 @@ The last row SHALL read "Every brew and inspection pauses until the 1st".
 #### Scenario: The last row names inspections
 
 - **WHEN** the plans page renders the feature windows table
-- **THEN** its last row reads "Every brew and inspection pauses until the 1st" with 100% in all four columns
+- **THEN** its last row reads "Brews and new inspections pause until the 1st" with 100% in every plan column
 
 #### Scenario: A docs table without the Enterprise column fails the docs check
 
@@ -308,7 +347,12 @@ dollars SHALL throw an error naming the setting and the value, so an empty value
 ### Requirement: A LiteLLM key replacement stores the new key only over the key it read
 
 When the monthly budget reset or a plan or budget change replaces a user's LiteLLM key, the new key SHALL be stored
-only if the user's row still holds the key the replacement read: the update matches the user and the old key. If no
+only if the user's row still holds the key the replacement read: the update matches the user and the old key.
+
+#### Scenario: Two changes replace the same key
+
+- **WHEN** two updates race to replace a key
+- **THEN** If no
 row matches, because another replacement stored its key first or the row is gone, the replacement SHALL delete its own
 new key from the proxy, keep the key the row holds, and SHALL NOT report the lost race as a failed replacement. Once the
 new key is stored, the old key SHALL be deleted from the proxy, and a delete the proxy refuses is reported and does not
@@ -804,14 +848,12 @@ For scheduled work the system SHALL protect only platform costs from manual plat
 
 ### Requirement: Show an advisory Inspection Budget
 
-An authorized Inspection SHALL keep one Run action at any remaining monthly balance. Keep the meter’s existing reminder value and disclose the estimated overage once, on the existing confirmation. The billing owner’s spending and reservations SHALL continue to count.
+An Inspection SHALL show the owner any shortfall. Keep one Run action. Check available funds before dispatch. A reminder alone does not block the run. Preserve the limits of the customer's own provider.
 
 #### Scenario: A member starts after the reminder
-
-- **WHEN** a member confirms a full read after the owner reaches the reminder or exhausts the monthly Budget
-- **THEN** reserve the guarded full read and charge the owner for the actual work
+- **WHEN** the owner has enough money remaining after open holds
+- **THEN** reserve the selected work and keep the owner's balance private from other readers
 
 #### Scenario: The first or scheduled read exceeds the remaining Budget
-
-- **WHEN** an otherwise eligible first or scheduled read costs more than the remaining Budget
-- **THEN** start the full planned read without requiring another selection
+- **WHEN** available funds cannot cover the required start amount
+- **THEN** refuse the start before a paid call, leave no new hold and start no workflow

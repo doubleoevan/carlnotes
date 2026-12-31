@@ -1,3 +1,4 @@
+import type { ReleasedInspectionModel } from "@carlnotes/contracts/enums"
 import {
 	type InspectionDismissalReason,
 	type InspectionFinding,
@@ -16,10 +17,12 @@ import {
 	type InspectionRepositoryModulePathsResponse,
 	type InspectionRepositoryModulesRefusalResponse,
 	type InspectionRepositoryModulesResponse,
+	type InspectionSelection,
 	inspectionRepositoryCheckResponse,
 	inspectionRepositoryModulePathsResponse,
 	inspectionRepositoryModulesRefusalResponse,
 	inspectionRepositoryModulesResponse,
+	inspectionSelectionEstimate,
 	repositoryPicker,
 } from "@carlnotes/contracts/inspectionRepositories"
 
@@ -332,11 +335,12 @@ export async function readInspectionRepositoryModules(
  */
 export async function sendInspectionRepositoryModulePaths(
 	topicId: string,
-	modulePaths: string[],
+	modulePaths?: string[],
+	inspectionModel?: ReleasedInspectionModel,
 ): Promise<InspectionRepositoryModulePathsResponse | InspectionRepositoryModulesRefusalResponse> {
 	const response = await apiClient().api.topics[":id"].repository["module-paths"].$put({
 		param: { id: topicId },
-		json: { modulePaths },
+		json: { modulePaths, inspectionModel },
 	})
 	return readInspectionResponse({
 		response,
@@ -411,6 +415,23 @@ export async function sendInspectionReadPreview(
 		signal,
 	)
 	return readApiResponse(inspectionReadPreview, response)
+}
+
+/** Recheck the draft against the same snapshot and file notes as the next Inspection. */
+export async function sendInspectionSelectionEstimate(
+	topicId: string,
+	selection: InspectionSelection,
+	signal?: AbortSignal,
+): Promise<z.infer<typeof inspectionSelectionEstimate>> {
+	const response = await sendUntilDone(
+		(pendingWait) =>
+			apiClient().api.topics[":id"].repository.estimate.$post(
+				{ param: { id: topicId }, json: selection },
+				{ headers: { [PENDING_WAIT_HEADER]: pendingWait }, init: { signal } },
+			),
+		signal,
+	)
+	return readApiResponse(inspectionSelectionEstimate, response)
 }
 
 export type InstalledRepository = z.infer<typeof repositoryPicker>["repositories"][number]

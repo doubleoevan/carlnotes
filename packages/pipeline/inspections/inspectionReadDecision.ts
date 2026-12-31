@@ -24,6 +24,7 @@ type InspectionReadInput = {
 	rules: string
 	alias: string
 	// track the reason for a full read
+	modelChanged?: boolean
 	first: boolean
 	ownerFull?: boolean
 	isAncestor: boolean
@@ -203,7 +204,9 @@ export function decideInspectionRead(readInput: InspectionReadInput): Inspection
 		unreadPaths: readInput.unreadPaths,
 		policyAdditions: readInput.policyAdditions,
 	})
-	const reasons = readReasons(readInput, prior, change.bytes, totalBytes)
+	const reasons: InspectionReadReason[] = readInput.modelChanged
+		? ["model"]
+		: readReasons(readInput, prior, change.bytes, totalBytes)
 	// Reuse dependencies already covered by a complete read.
 	const addedPaths = uncoveredPolicyPaths({
 		previousMap: prior,

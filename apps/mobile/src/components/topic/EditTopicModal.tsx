@@ -10,7 +10,11 @@ import { SITE_URL } from "@carlnotes/contracts/site"
 import { updateTopicPayload } from "@carlnotes/contracts/topicPayloads"
 import { MAX_TOPIC_SOURCES, TOPIC_NAME_CHARS, type TopicResponse } from "@carlnotes/contracts/topics"
 import { InspectionWorkspacesSection } from "@carlnotes/core/components/InspectionWorkspacesSection"
-import { type InspectionWorkspaces, useInspectionWorkspaces } from "@carlnotes/core/hooks/useInspectionWorkspaces"
+import {
+	type InspectionWorkspaceRequests,
+	type InspectionWorkspaces,
+	useInspectionWorkspaces,
+} from "@carlnotes/core/hooks/useInspectionWorkspaces"
 import { toUpdateTopicPayload, useTopicFields } from "@carlnotes/core/hooks/useTopicFields"
 import { useTopicTeamChoice } from "@carlnotes/core/hooks/useTopicTeamChoice"
 import { isInspectionTopic, toEditTopicTitle } from "@carlnotes/core/lib/inspectionTopicPage"
@@ -55,6 +59,7 @@ import { VisibilitySelect } from "./VisibilitySelect"
  */
 export function EditTopicModal({
 	topic,
+	workspaceRequests,
 	initialTeam,
 	isNewSkill = false,
 	isMakingTopicPublic,
@@ -62,6 +67,7 @@ export function EditTopicModal({
 	onTopicSaved,
 	onTopicImageChanged,
 }: {
+	workspaceRequests?: InspectionWorkspaceRequests
 	topic?: TopicResponse
 	isNewSkill?: boolean
 	initialTeam?: { teamId: string; name: string }
@@ -83,6 +89,7 @@ export function EditTopicModal({
 	useTopicAttachmentCleanup(fields.pendingFiles)
 	const isInspection = isInspectionTopic(topic)
 	const workspaces = useInspectionWorkspaces({
+		requests: workspaceRequests,
 		topicId: topic?.id,
 		inspectionKind: topic?.inspectionKind,
 		isEnabled: isInspection,
@@ -436,7 +443,7 @@ function InspectionWorkspacesField({
 		return null
 	}
 	return (
-		<View className="gap-2">
+		<View className="gap-3">
 			<InspectionWorkspacesSection
 				workspaces={workspaces}
 				isDisabled={isDisabled}

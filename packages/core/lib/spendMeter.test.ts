@@ -68,8 +68,8 @@ test("the inspection cutoff has its heading, its two bullets, and its state line
 	const manualInspections = { kind: "manualInspections" as const, budgetShare: 0.8 }
 	expect(`At ${toCutoffClause(manualInspections)}`).toBe("At 80%: check the inspection Budget")
 	expect(MONTHLY_BUDGET_CUTOFF_COPY.manualInspections.tooltipLines).toEqual([
-		"Scheduled inspections keep running",
-		"Manual inspections can go over the Budget",
+		"New inspections need enough Budget",
+		"Inspections already running can finish",
 	])
 
 	// the state line names it
@@ -82,7 +82,7 @@ test("the inspection cutoff has its heading, its two bullets, and its state line
 	const withInspections = toSpendMeterModel({ ...ACTIVITY, monthlyBudgetCutoffs })
 	expect(withInspections.cutoffRows.map(({ line }) => line)).toEqual([
 		"Check the inspection Budget",
-		"Brews pause until the 1st. Inspections can still run",
+		"Brews and new inspections pause until the 1st",
 	])
 	const withoutInspections = toSpendMeterModel({
 		...ACTIVITY,

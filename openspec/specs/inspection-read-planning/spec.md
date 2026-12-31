@@ -371,6 +371,16 @@ All kinds SHALL use the same relevant file selection for estimates, limits, snap
 - **WHEN** a live estimate fails
 - **THEN** use the default and show one Run button with an overage line where needed
 
+#### Scenario: A new Inspection uses a qualified reader
+- **WHEN** the owner chooses Opus in New inspection
+- **THEN** use the measured file count and bytes for the shared read and include applicable reviews before computing the range
+- **AND** use the same cents at confirmation and creation
+
+#### Scenario: A model change needs a full read
+- **WHEN** the next read follows a saved model change, including a change on the same commit
+- **THEN** perform a full read and show “The inspection model changed.” ahead of any generic reason about the last inspection
+- **AND** allow incremental reads again after a complete compatible result
+
 ### Requirement: The read baseline keeps the calls the next read compares
 
 A complete read SHALL store with each file of its map the calls whose named file does not declare the called name and

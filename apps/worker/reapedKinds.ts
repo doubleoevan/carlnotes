@@ -141,6 +141,7 @@ type StaleInspectionRow = StaleRow & {
 	progressRevision?: number | null
 	customerHoldCents?: number
 	findingBudgetCents?: number | null
+	readEstimateCents?: number | null
 	ownerId: string
 	inspectionKind: InspectionKind
 	stage: InspectionStage
@@ -164,6 +165,7 @@ async function loadStaleInspectionRows(startedBefore: Date): Promise<StaleInspec
 			customerHoldCents: inspections.customerHoldCents,
 			findingBudgetCents: inspections.findingBudgetCents,
 			progressRevision: inspections.progressRevision,
+			readEstimateCents: inspections.readEstimateCents,
 		})
 		.from(inspections)
 		.where(
@@ -199,6 +201,7 @@ async function restartStaleInspection(staleRow: StaleInspectionRow): Promise<Res
 			cost,
 			customerHoldCents: staleRow.customerHoldCents,
 			findingBudgetCents: staleRow.findingBudgetCents,
+			readEstimateCents: staleRow.readEstimateCents,
 		})) === "rejected"
 	) {
 		await endFailedInspection({ inspectionId, failureReason: "reservationRejected" })

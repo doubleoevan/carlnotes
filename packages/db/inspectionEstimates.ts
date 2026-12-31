@@ -33,6 +33,7 @@ type EstimatedTopic = {
 }
 
 type PlannedInspectionWork = {
+	isDraft?: boolean
 	inspectionModel: InspectionModel
 	bytes: number
 	scopeBytes: Record<string, number>
@@ -59,7 +60,10 @@ export async function loadInspectionEstimateCents(
 		.where(eq(inspectionRepositories.topicId, topicId))
 
 	// Use the preview’s own fallback if its model changed during the source read.
-	if (!inspectionRepository || (plannedWork && plannedWork.inspectionModel !== inspectionRepository.inspectionModel)) {
+	if (
+		!inspectionRepository ||
+		(plannedWork && !plannedWork.isDraft && plannedWork.inspectionModel !== inspectionRepository.inspectionModel)
+	) {
 		return null
 	}
 
@@ -69,6 +73,7 @@ export async function loadInspectionEstimateCents(
 		handle,
 		plannedWork?.mode,
 		plannedWork?.alias,
+		plannedWork?.inspectionModel,
 	)
 	return toEstimateCents(inspectionRepository, succeededInspectionCosts, plannedWork)
 }
@@ -207,7 +212,7 @@ function toEstimateCents(
 ): number {
 	return toInspectionEstimateCents({
 		inspectionKind: estimatedTopic.inspectionKind,
-		inspectionModel: estimatedTopic.inspectionModel,
+		inspectionModel: plannedWork?.inspectionModel ?? estimatedTopic.inspectionModel,
 		defaultInspectionModel: defaultInspectionModel(),
 		succeededInspectionCosts,
 		inspectableBytes: plannedWork?.bytes ?? estimatedTopic.inspectableBytes,
@@ -224,17 +229,24 @@ export async function loadSucceededInspectionCosts(
 	handle: DbHandle = db,
 	readMode: "full" | "incremental" = "full",
 	readAlias?: string,
+	inspectionModel?: InspectionModel,
 ): Promise<SucceededInspectionCost[]> {
 	const succeededInspectionCostsByTopicId = await loadSucceededInspectionCostsByTopicId([topicId], {
 		handle,
 		readMode,
 		readAlias,
+		inspectionModel,
 	})
 	return succeededInspectionCostsByTopicId.get(topicId) ?? []
 }
 
 // the handle that reads, and the read mode and the route of the Inspections that count
-type SucceededInspectionCostsOptions = { handle?: DbHandle; readMode?: "full" | "incremental"; readAlias?: string }
+type SucceededInspectionCostsOptions = {
+	handle?: DbHandle
+	readMode?: "full" | "incremental"
+	readAlias?: string
+	inspectionModel?: InspectionModel
+}
 
 // Adjust only the settled writing charge. Keep unknown legacy receipts and customer rates unchanged.
 function platformScriptAdjustmentDollars(): ReturnType<typeof sql> {
@@ -255,7 +267,7 @@ function platformScriptAdjustmentDollars(): ReturnType<typeof sql> {
 // each Topic's latest succeeded Inspections' costs, newest first, read for every Topic at once
 async function loadSucceededInspectionCostsByTopicId(
 	topicIds: string[],
-	{ handle = db, readMode = "full", readAlias }: SucceededInspectionCostsOptions = {},
+	{ handle = db, readMode = "full", readAlias, inspectionModel }: SucceededInspectionCostsOptions = {},
 ): Promise<Map<string, SucceededInspectionCost[]>> {
 	if (topicIds.length === 0) {
 		return new Map()
@@ -263,10 +275,11 @@ async function loadSucceededInspectionCostsByTopicId(
 
 	// Attribute a missing legacy route only to a compatible platform model.
 	const previousInspectionModel = sql`${inspections.findingUsage}->>'inspectionModel'`
-	const matchesInspectionModel = sql`${previousInspectionModel}=${inspectionRepositories.inspectionModel}`
+	const selectedModel = inspectionModel ?? inspectionRepositories.inspectionModel
+	const matchesInspectionModel = sql`${previousInspectionModel}=${selectedModel}`
 	const legacyFableReadCondition = and(
 		isNull(inspections.readAlias),
-		eq(inspectionRepositories.inspectionModel, "anthropicPremium"),
+		sql`${selectedModel} = 'anthropicPremium'`,
 		eq(inspections.inspectionPayer, "platform"),
 		or(isNull(previousInspectionModel), matchesInspectionModel),
 	)

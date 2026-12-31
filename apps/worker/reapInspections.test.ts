@@ -81,6 +81,19 @@ test("the reaper reads only the Inspections still running past an Inspection's l
 	expect(MAX_INSPECTION_MS).toBe(233_163_000)
 })
 
+test("a quoted run with no stored pass limit restarts after $600 without resetting spend", async () => {
+	// Recover the ceiling of a $515 quote from the row when no separate finding limit survived.
+	const runningInspection = toInspectionRow({}).with(5, "600.000000")
+	const { startSpy, reserveSpy } = stubInspectionReap([...runningInspection, null, null, null, 51_500])
+	expect(await reapStaleRows({ reapedKind: STALE_INSPECTIONS, now: NOW })).toMatchObject({ restarted: 1, failed: 0 })
+
+	// Renew only the $460 still authorized, including finishing funds.
+	expect(reserveSpy).toHaveBeenCalledWith(expect.objectContaining({ maxDollars: 460 }))
+	expect(startSpy.mock.calls[0]?.[0]).toMatchObject({
+		args: [{ inspectionId: "inspection-1", reservedCents: 106_000 }],
+	})
+})
+
 test("an Inspection whose workflow is gone starts again once under its own id, even above the remaining Budget", async () => {
 	const { sentQueries, startSpy, reserveSpy, failRecordingSpy } = stubInspectionReap(toInspectionRow({}))
 	expect(await reapStaleRows({ reapedKind: STALE_INSPECTIONS, now: NOW })).toMatchObject({ restarted: 1, failed: 0 })

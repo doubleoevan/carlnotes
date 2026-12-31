@@ -1964,23 +1964,16 @@ Both apps SHALL show the preview estimate below the workspaces table with the se
 
 ### Requirement: The edit form shows the estimate of the pick
 
-Under an inspection Topic's workspaces table in its edit form, the estimate of the pick SHALL show as a muted "About",
-or "Minimum" at the minimum estimate, and the price, with the picked size at the right, in both apps: the kind's
-default for the pick's measured size, scaled by what the Topic's latest succeeded Inspections cost against the default
-for the size each read. A pick that changes it SHALL show the new price before the save, and the price SHALL flash once
-as it changes.
+Both clients SHALL show the selection’s size and the next Inspection's estimate under the table. Update the price as soon as the owner chooses a model. Use the same full or incremental plan as the next read. Show the same rounded range or single price as New inspection.
 
 #### Scenario: A Topic with no succeeded Inspection
-
-- **GIVEN** an inspection Topic with no succeeded Inspection, whose whole repository reads "About $181.60"
-- **WHEN** its editor switches on `apps/api` alone, 3,000,000 bytes, in the edit form
-- **THEN** the form shows "About $40.00" under the table before the save
+- **WHEN** the owner switches from Fable to Opus
+- **THEN** price a full read with eligible shared file notes, matching history and applicable Skill reviews
+- **AND** discard the previous model's range and ignore replies for earlier selections
 
 #### Scenario: A Topic with succeeded Inspections
-
-- **GIVEN** an inspection Topic whose latest succeeded Inspections cost twice the default for the size each read
-- **WHEN** its editor switches on `apps/api` alone, 3,000,000 bytes, in the edit form
-- **THEN** the form shows "About $80.00", twice the default for that size, which the start gate reads too
+- **WHEN** the owner picks different workspaces
+- **THEN** show the new selection's price with only comparable reads before saving and flash a changed amount once
 
 ### Requirement: The dialog offers enabled inspection kinds
 
@@ -2857,9 +2850,9 @@ An Inspection SHALL check repository access, owner entitlement, current selectio
 
 #### Scenario: A quote exceeds the pass limit
 
-- **WHEN** an authorized quote exceeds the kind’s maximum pass cost
-- **THEN** admit the work with the maximum pass guard and reserved finishing work
-- **AND** publish the report even if the guard is reached
+- **WHEN** the confirmed estimate is $515 and the owner has sufficient funds
+- **THEN** protect $30 for finishing and reserve up to $1,030 for finding issues
+- **AND** publish the report even when the guard is reached
 
 #### Scenario: The billing identity changes
 
@@ -3533,6 +3526,10 @@ for it. A start whose person, commit, baseline, selection, payer, or model diffe
 
 - **WHEN** the default branch moves after a person's estimate
 - **THEN** the stored estimate does not match the start, and the start estimates the read of the new commit
+
+#### Scenario: A saved model invalidates quotes
+- **WHEN** an owner changes the model with stored next and full estimates
+- **THEN** retire both estimates, refuse old confirmations and prevent a late preview from restoring either price
 
 ### Requirement: Each Inspection Repository stores its next check
 

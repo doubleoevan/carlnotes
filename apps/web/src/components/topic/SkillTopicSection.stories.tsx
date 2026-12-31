@@ -24,7 +24,20 @@ const meta: Meta<typeof SkillTopicSection> = {
 }
 export default meta
 type Story = StoryObj<typeof meta>
-export const Published: Story = {}
+export const Published: Story = {
+	play: async ({ canvas, userEvent }) => {
+		const toggle = canvas.getByRole("button", { name: "Skill" })
+		const folder = canvas.getByRole("link", { name: "View on GitHub" })
+		await expect(folder).toBeVisible()
+		await userEvent.click(toggle)
+		await expect(toggle).toHaveAttribute("aria-expanded", "false")
+		await expect(folder).not.toBeVisible()
+		await expect(canvas.getByRole("button", { name: "Copy install command" })).toBeVisible()
+		await userEvent.click(toggle)
+		await expect(folder).toBeVisible()
+		toggle.blur()
+	},
+}
 
 export const SkillPage: Story = {
 	parameters: { docs: toOwnFrameDocs(1380) },

@@ -5,7 +5,10 @@ import type { TopicPodcast } from "@carlnotes/contracts/podcast"
 import { FULL_PODCAST_EPISODE_MINUTES, SHORT_PODCAST_EPISODE_MINUTES } from "@carlnotes/contracts/podcastEpisodes"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { InspectionWorkspacesSection } from "@carlnotes/core/components/InspectionWorkspacesSection"
-import { useInspectionWorkspaces } from "@carlnotes/core/hooks/useInspectionWorkspaces"
+import {
+	type InspectionWorkspaceRequests,
+	useInspectionWorkspaces,
+} from "@carlnotes/core/hooks/useInspectionWorkspaces"
 import { isInspectionTopic, toEditTopicTitle } from "@carlnotes/core/lib/inspectionTopicPage"
 import { toSchedulePauseLabel } from "@carlnotes/core/lib/scanCalendarCopy"
 import { PODCAST_COMMENTS_LABEL } from "@carlnotes/core/lib/socialLabels"
@@ -49,6 +52,7 @@ import { VisibilitySelect } from "./VisibilitySelect"
  */
 export function EditTopicModal({
 	topic,
+	workspaceRequests,
 	isMakingTopicPublic,
 	initialTeam,
 	isNewSkill = false,
@@ -56,6 +60,7 @@ export function EditTopicModal({
 	onTopicSaved,
 	onTopicImageChanged,
 }: {
+	workspaceRequests?: InspectionWorkspaceRequests
 	topic?: TopicResponse
 	// opens with public already selected, staged like any other edit. nothing changes until the owner saves
 	isMakingTopicPublic?: boolean
@@ -88,6 +93,7 @@ export function EditTopicModal({
 	const topicTeam = useTopicTeamChoice(topic, initialTeam)
 	const isInspection = isInspectionTopic(topic)
 	const workspaces = useInspectionWorkspaces({
+		requests: workspaceRequests,
 		topicId: topic?.id,
 		inspectionKind: topic?.inspectionKind,
 		isEnabled: isInspection,
@@ -345,7 +351,7 @@ export function EditTopicModal({
 
 				{/* an inspection Topic's workspaces, saved with the form */}
 				{isInspection && (
-					<div className="flex flex-col gap-2">
+					<div className="flex flex-col gap-3">
 						<InspectionWorkspacesSection
 							workspaces={workspaces}
 							isDisabled={isSaving}

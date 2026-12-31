@@ -109,13 +109,13 @@ and brews pause last:
 | Daily brews go weekly | Moves each day | Moves each day | Moves each day | Moves each day | Moves each day | Moves each day |
 | Check the Budget before running an inspection | | | | 80% | 80% | 80% |
 | Manual brews pause. Scheduled brews keep running | 90% | 90% | 90% | 90% | 90% | 90% |
-| Brews pause until the 1st. Inspections can still run | 100% | 100% | 100% | 100% | 100% | 100% |
+| Brews and new inspections pause until the 1st | 100% | 100% | 100% | 100% | 100% | 100% |
 
 The daily brews cutoff moves. It sits where the rest of the fund covers your daily brews to the 1st, so it starts low
 and climbs each day. Past it, each daily topic brews once a week. Manual brews keep working until 90%.
 
 Carl accounts for upcoming inspections when calculating the reminder on your account page.
-You can still run a full inspection when the estimate exceeds your remaining Budget. Opening or copying a fix prompt is always free. The podcast cutoffs only shorten episodes for brews.
+A new inspection needs enough available Budget for the estimate after existing holds. For a connected model, Carl checks your provider limit and reserves the recording separately. Opening or copying a fix prompt is always free. The podcast cutoffs only shorten episodes for brews.
 
 A short podcast episode covers up to 5 findings instead of 15. Past the speaking cutoff, the microphone opens the plans
 page. On **Premium**, it says when speaking comes back instead.

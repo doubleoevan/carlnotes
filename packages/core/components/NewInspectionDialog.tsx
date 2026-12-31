@@ -38,7 +38,6 @@ import {
 	withSecurityModelUnavailable,
 } from "../lib/newInspection"
 import { toPickerModules, toPickerTotal, withToggledModule } from "../lib/newInspectionModules"
-import { useVisitAction } from "../lib/visitActions"
 import { InspectionRepositoryPicker } from "./InspectionRepositoryPicker"
 import { InspectionWorkspacesSection } from "./InspectionWorkspacesSection"
 import { NewInspectionTopicFields } from "./NewInspectionTopicFields"
@@ -185,15 +184,16 @@ export function NewInspectionDialog({
 	const aiModelField = toInspectionModelField(state)
 	const [settings, setSettings] = useState<NewInspectionSettings>(DEFAULT_NEW_INSPECTION_SETTINGS)
 	const topicTeam = useTopicTeamChoice(undefined, initialTeam)
-	const [pendingAction, setPendingAction] = useState<"previewInspection" | "createInspectionTopic" | null>(null)
+	const [pendingAction, setPendingAction] = useState<
+		"previewInspection" | "priceModel" | "createInspectionTopic" | null
+	>(null)
 	const inspectionPreviewNumberRef = useRef(0)
-	const { Frame, KindLine, AiModelSelect, UrlField, Button, Line, Estimate, Row, ModuleTable, ModuleRow, Actions } =
-		elements
+	const { Frame, KindLine, UrlField, Button, Line, Estimate, Row, ModuleTable, ModuleRow, Actions } = elements
 
 	// preview the url with the picks given, and keep the answer only if no later preview started
-	const previewInspection = async (previewedState: NewInspectionState): Promise<void> => {
+	const previewInspection = async (previewedState: NewInspectionState, isModelChange = false): Promise<void> => {
 		const inspectionPreviewNumber = ++inspectionPreviewNumberRef.current
-		setPendingAction("previewInspection")
+		setPendingAction(isModelChange ? "priceModel" : "previewInspection")
 		try {
 			const result = await requests.readInspectionPreview(previewedState).catch(() => UNKNOWN_REFUSAL)
 			if (inspectionPreviewNumber === inspectionPreviewNumberRef.current) {
@@ -284,7 +284,6 @@ export function NewInspectionDialog({
 	const topicName = toNewInspectionTopicName(state, settings)
 	const isPreviewing = pendingAction === "previewInspection"
 	const validPreview = state.refusal ? null : state.inspectionPreview
-	useInspectionEstimateVisit(isPreviewing, validPreview?.estimateCents)
 	const isBusy = pendingAction !== null
 	const isCreating = pendingAction === "createInspectionTopic"
 	return (
@@ -359,7 +358,7 @@ export function NewInspectionDialog({
 
 			{/* each workspace with its size and its switch, listed for every repository, and under the table the estimate
 			    of what is picked with its size against the limit at the right */}
-			{(pickerModules.length > 0 || validPreview) && (
+			{(pickerModules.length > 0 || validPreview || canChooseInspectionModel(state)) && (
 				<InspectionWorkspacesSection
 					workspaces={{
 						modules: pickerModules,
@@ -372,34 +371,20 @@ export function NewInspectionDialog({
 						isPending: isPreviewing,
 						errorLine: null,
 						togglePath: handleToggleModule,
+						modelChoice: canChooseInspectionModel(state)
+							? {
+									field: aiModelField,
+									isDisabled: isBusy,
+									onChange: (model) => {
+										const selection = withInspectionModel(state, model)
+										setState(selection)
+										void previewInspection(selection, true)
+									},
+								}
+							: undefined,
 					}}
 					isDisabled={isCreating}
-					elements={{ Line, Estimate, Row, ModuleTable, ModuleRow }}
-				/>
-			)}
-
-			{/* A lower-cost model may fit the remaining budget. */}
-			{canChooseInspectionModel(state) && (
-				<AiModelSelect
-					label={NEW_INSPECTION_COPY.aiModelLabel}
-					{...aiModelField}
-					isDisabled={isBusy}
-					onChange={(value) => {
-						// Refresh the Budget reminder with the selected model's price.
-						const selectedInspectionModelOption = aiModelField.options.find(
-							(inspectionModelOption) => inspectionModelOption.value === value && !inspectionModelOption.isDisabled,
-						)
-						if (
-							!selectedInspectionModelOption ||
-							isBusy ||
-							selectedInspectionModelOption.value === aiModelField.value
-						) {
-							return
-						}
-						const selectedInspectionState = withInspectionModel(state, selectedInspectionModelOption.value)
-						setState(selectedInspectionState)
-						void previewInspection(selectedInspectionState)
-					}}
+					elements={{ Line, Estimate, Row, ModuleTable, ModuleRow, AiModelSelect: elements.AiModelSelect }}
 				/>
 			)}
 
@@ -449,8 +434,4 @@ function CustomerModelLine({
 	Line: NewInspectionDialogElements["Line"]
 }) {
 	return customerModelId ? <Line tone="muted" text={toCustomerModelLine(customerModelId)} /> : null
-}
-
-function useInspectionEstimateVisit(isEstimatePending: boolean, estimatedCostCents?: number | null): void {
-	useVisitAction("visit_inspection_estimate_shown", isEstimatePending ? null : estimatedCostCents)
 }

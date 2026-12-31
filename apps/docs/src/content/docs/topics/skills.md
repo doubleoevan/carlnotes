@@ -25,7 +25,7 @@ If you can run a Scan, choose **Update** at the top right to check the Skill now
 
 ## Read an entry
 
-The **Skill** section appears below **Skill discoveries** once the first verified entry is published. The heading stays visible when you expand the guide. If the text fades at the bottom, choose **read more** to scroll through the full guide. Choose **read less** to return to the preview. **View on GitHub** beside the package name opens the published folder.
+The **Skill** section appears below **Skill discoveries** once the first verified entry is published. Select **Skill** beside the AI chip icon to hide or reopen the guide. You can still copy the install command when the guide is closed. If the text fades at the bottom, choose **read more** to scroll through the full guide. Choose **read less** to return to the preview. **View on GitHub** beside the package name opens the published folder.
 
 Match the version in your project against the range on each entry. For example, `>=5.0.0 <6.0.0` covers the stable releases of version 5. **Checked through** gives the newest release the check has tested. Read what to look for, why the code behaves that way and how to fix it. Choose **source** beside the checked version to open the original reference.
 

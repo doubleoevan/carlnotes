@@ -9,6 +9,7 @@ import * as skills from "@carlnotes/db/packageSkills"
 import { restoreRedisClient, stubRedisClient } from "@carlnotes/db/redisClientStub"
 import * as aliases from "@carlnotes/models/inspectionModelAliases"
 import * as temporalClient from "../temporalClient"
+import * as readEvidence from "./inspectionReadEvidence"
 import {
 	type InspectionQuotes,
 	type InspectionReadQuote,
@@ -87,6 +88,8 @@ test("a client that polls gets pending while the worker's preview runs, then its
 			userId: "owner-1",
 			ownerFull: false,
 			includeFullInspection: true,
+			previewKey: expect.any(String),
+			draft: undefined,
 			isSmallSelection: true,
 		},
 		4_000,
@@ -112,6 +115,21 @@ test("a wait that ends on the last request, and a failed preview, return the kin
 
 	// an app that does not poll waits for as long as a request can last
 	expect(runOnWorker.mock.calls.map(([, waitMs]) => waitMs)).toEqual([4_000, 90_000, 4_000])
+})
+
+test("a failed preview still explains a model change on the same commit", async () => {
+	// Let the fallback load the saved change after the worker failed.
+	defaultBranchCommitSha = REPOSITORY_ROW.inspectedCommitSha
+	spyOn(temporalClient, "runInspectionReadPreviewWorkflow").mockRejectedValue(new Error("no Temporal server"))
+	spyOn(readEvidence, "loadInspectionRepositoryWithBaseline").mockResolvedValue({
+		ownerId: REPOSITORY_ROW.ownerId,
+		inspectionModel: DEFAULT_INSPECTION_MODEL,
+		inspectedCommitSha: REPOSITORY_ROW.inspectedCommitSha,
+		decodedBaseline: { state: "modelChanged" },
+	})
+	// Keep the real reason instead of reporting missing evidence.
+	const preview = await previewInspectionReadOptions("topic-1", "owner-1", { ownerFull: false })
+	expect(preview).toMatchObject({ quote: { mode: "full", reasons: ["model"] } })
 })
 
 test("a start reuses the quote it confirms, and a new commit is estimated again", async () => {
@@ -150,4 +168,29 @@ test("pin the publication before the worker reads the files for a quote", async 
 		isSmallSelection: true,
 	})
 	expect(calls).toEqual(["catalog", "files"])
+})
+
+test("an owner draft ignores saved quotes and shares neither private paths nor prices with another model", async () => {
+	// Start from a cached Opus quote for this commit.
+	await storeQuotes("commit-2")
+	const previewWorkflow = spyOn(temporalClient, "runInspectionReadPreviewWorkflow").mockResolvedValue(
+		toQuotes("commit-2"),
+	)
+	const draft = { inspectionModel: "anthropicPremium", modulePaths: ["private/service"] } as const
+	const options = { ownerFull: false, draft: { ...draft, modulePaths: [...draft.modulePaths] } }
+	expect(await previewInspectionReadOptions("topic-1", "someone-else", options)).toBeNull()
+	await previewInspectionReadOptions("topic-1", "owner-1", options)
+	// Keep workspace paths out of workflow input and identifiers.
+	const previewInput = previewWorkflow.mock.calls[0]?.[0]
+	expect(previewInput?.draft?.inspectionModel).toBe("anthropicPremium")
+	expect(JSON.stringify(previewInput)).not.toContain("private/service")
+
+	// Return to the same model after an edit without reviving an earlier quote.
+	const repository = { ...REPOSITORY_ROW, commitSha: "commit-2", baseline: "commit-1" } as unknown as PreviewRepository
+	const previousKey = await toReadQuotesKey({ ...repository, repositoryRevision: 1 }, "owner-1", false)
+	const savedKey = await toReadQuotesKey({ ...repository, repositoryRevision: 2 }, "owner-1", false)
+	expect(savedKey).not.toBe(previousKey)
+	spyOn(inspectionExecution, "loadInspectionPayer").mockResolvedValue("customer")
+	expect(await previewInspectionReadOptions("topic-1", "owner-1", options)).toBeNull()
+	expect(previewWorkflow).toHaveBeenCalledTimes(1)
 })

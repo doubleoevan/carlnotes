@@ -1,6 +1,10 @@
 import { type InspectionKind, isInspectionEnabled } from "@carlnotes/contracts/enums"
 import type { InspectionStartRefusal, InspectionTrigger } from "@carlnotes/contracts/inspections"
-import { toDefaultInspectionEstimateCents } from "@carlnotes/contracts/inspections"
+import {
+	INSPECTION_RECORDING_RESERVATION_CENTS,
+	toDefaultInspectionEstimateCents,
+	toInspectionStartCents,
+} from "@carlnotes/contracts/inspections"
 import type { InspectionPayer } from "@carlnotes/contracts/plans"
 import { type DbHandle, db } from "@carlnotes/db"
 import { hasInspectionPlan } from "@carlnotes/db/authorization"
@@ -13,6 +17,7 @@ import {
 	protectedModules,
 } from "@carlnotes/db/inspectionMetadata"
 import { inspectionRepositories, inspections } from "@carlnotes/db/schema/inspections"
+import { loadUnreservedBudgetCents } from "@carlnotes/models/spendReservations"
 import { defaultInspectionModel } from "@carlnotes/server/inspectionSettings"
 import { and, desc, eq, sql } from "drizzle-orm"
 import { reserveAndStartInspection, UNADMITTED_FINDING_BUDGET_CENTS } from "./dispatchInspection"
@@ -46,6 +51,7 @@ export type InspectionStartResult =
 // what the refusals read of a start: the billed owner, the trigger, the kind and its estimate, the Inspection Repository's
 // pause, and, for a manual start, whether the default branch and the module paths are the last succeeded Inspection's
 export type InspectionStartCheck = {
+	isPreview?: boolean
 	inspectionPayer?: InspectionPayer
 	repositoryId?: number
 	ownerId: string
@@ -134,6 +140,7 @@ export async function startInspection({
 		isRepositoryPaused: isInspectionBlocked(inspectionRepository),
 		loadIsUnchanged: async () =>
 			!quote?.ownerFull &&
+			!quote?.reasons?.includes("model") &&
 			isUnchangedCommit({ inspectionRepository, reader: reader ?? (await inspectionRepositoryReader(topicId)) }),
 	})
 	if (refused) {
@@ -213,6 +220,9 @@ export async function startInspection({
 }
 
 export async function checkInspectionStart({
+	isPreview,
+	estimateCents,
+	inspectionPayer,
 	repositoryId,
 	ownerId,
 	trigger,
@@ -239,7 +249,21 @@ export async function checkInspectionStart({
 		return { status: "refused", refusal: "unchanged" }
 	}
 
-	// Keep the monthly Budget advisory for every trigger. Repository and billing checks still apply.
+	// Let the owner compare platform prices before committing any funds.
+	if (isPreview && inspectionPayer === "platform") {
+		return null
+	}
+
+	// Reject a short Budget before inserting a run. A connected model needs only the platform recording hold.
+	const availableCents = await loadUnreservedBudgetCents(ownerId)
+	const requiredCents = toInspectionStartCents(inspectionKind, estimateCents)
+	// Check the customer’s platform share separately from the provider grant.
+	if (availableCents < requiredCents) {
+		const payer = inspectionPayer ?? (await loadInspectionPayer(ownerId))
+		if (payer === "platform" || availableCents < INSPECTION_RECORDING_RESERVATION_CENTS) {
+			return { status: "refused", refusal: "short" }
+		}
+	}
 	return null
 }
 
@@ -354,7 +378,8 @@ function matchesReadQuote(row: InspectionRepositoryRow, quote: InspectionReadQuo
 		(!quote.ownerFull || row.ownerId === userId) &&
 		// compare the selection and baseline
 		quote.selection === toModulePathsHash(row.modulePaths, row.inspectionKind) &&
-		quote.baseline === row.inspectedCommitSha
+		quote.baseline === row.inspectedCommitSha &&
+		(quote.repositoryRevision === undefined || quote.repositoryRevision === row.updatedAt?.getTime())
 	)
 }
 

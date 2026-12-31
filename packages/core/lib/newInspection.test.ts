@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { INSPECTION_SIZE_LIMIT_BYTES, toInspectionSizeText, toMegabyteText } from "@carlnotes/contracts/inspections"
 import { toInspectionModelField, toInspectionModelOptions, withInspectionModel } from "./inspectionModelOptions"
+import { inspectionReadReason } from "./inspectionRepositoryLine"
 import {
 	canCreateInspection,
 	DEFAULT_NEW_INSPECTION_SETTINGS,
@@ -330,4 +331,37 @@ test("wait for three comparable runs before using actual forecast errors", () =>
 		estimateLowCents: 1200,
 		estimateHighCents: 3600,
 	})
+})
+
+test("the selected model replaces both ends of the price range immediately", () => {
+	// Use the measured selection of 4,697 files at c6a5946 with no reusable notes.
+	const state = {
+		...PREVIEWED_STATE,
+		inspectionPreview: {
+			...PREVIEW,
+			inspectableBytes: 27_243_155,
+			inspectableFileCount: 4697,
+			canUseSharedReads: true,
+			estimateLowCents: 1,
+			estimateHighCents: 2,
+			overBudgetCents: 3,
+		},
+	}
+	const opus = withInspectionModel(state, "anthropicStandard")
+	expect(opus.inspectionPreview).toMatchObject({
+		estimateCents: 51508,
+		estimateLowCents: 37794,
+		estimateHighCents: 66677,
+	})
+	expect(opus.inspectionPreview?.overBudgetCents).toBeUndefined()
+
+	// Change rates in both directions without reusing the previous range.
+	const fable = withInspectionModel(opus, "anthropicPremium")
+	expect(fable.inspectionPreview).toMatchObject({
+		estimateCents: 137050,
+		estimateLowCents: 100080,
+		estimateHighCents: 177942,
+	})
+	expect(withInspectionModel(fable, "anthropicStandard")).toEqual(opus)
+	expect(inspectionReadReason(["baseline", "model"])).toBe("The inspection model changed.")
 })

@@ -577,7 +577,8 @@ This is one table for the feature author and reviewer. Its first four groups com
 | `POST /api/topics/:id/inspection-findings/:findingId/rating` | +`inspection_finding_rated` | API | kind, rating |
 | `POST /api/topics/:id/inspection-findings/:findingId/restore` | +`inspection_finding_restored` | API | kind |
 | `POST /api/topics/:id/repository/check` | +`inspection_repository_checked` | API | pause reason |
-| `PUT /api/topics/:id/repository/module-paths` | +`inspection_modules_changed` | API | module count |
+| `POST /api/topics/:id/repository/estimate` | +`inspection_estimate_prepared` | API | owner draft, price only |
+| `PUT /api/topics/:id/repository/module-paths` | +`inspection_modules_changed` | API | saved workspaces, model or both |
 | `POST /api/inspection-topics` | ~`topic_created` +`inspection_requested` | API | kind, creation |
 | `POST /api/inspection-topics/preview` | +`inspection_repository_checked` +`inspection_estimate_prepared` | API | kind, mode, outcome |
 | `POST /api/topics/:id/inspections` | +`inspection_requested` | API | kind, manual |
@@ -815,7 +816,13 @@ This is one table for the feature author and reviewer. Its first four groups com
 
 ## Inspection coverage and spending
 
-Web and mobile share the model picker. A changed quote reuses `visit_inspection_estimate_shown`.
+Web and mobile share the model picker in New and Edit. A changed price reuses `visit_inspection_estimate_shown`.
+Check all four platform choices after save and reload. Check the single Security option and the hidden picker
+on connected keys and non-owner edits. A draft returns only a price. Verify a forbidden edit has no repository
+write and a save produces no `inspection_requested` event. Check the next full read's model reason, the
+original model on an active run and the remaining hold after recovery. Compare the recorded finding spend
+with twice the approved estimate or $500 for unquoted work. A short Budget must have no paid call.
+Keep repository paths, note text, confirmations and account balances out of events and error logs.
 There is no separate model-choice event. Compare `inspection_estimate_prepared` with the preview and
 short refusals. A separate repository check records `inspection_repository_checked`. Follow HTTP creation
 and manual starts through `inspection_requested`, MCP through `mcp_tool_called` for `create_inspection`,
@@ -935,7 +942,7 @@ Never send notes, paths, reader replies, search terms or rejection evidence in a
 
 Compare each installed Skill against the checked folder, including linked details, Topic ID, entry ranges and guide links. An edit to the index or a detail page must fail the required check. Confirm that presentation changes reuse the current guide receipts and that the public Topic only shows entries confirmed on main. The existing publisher monitor and Topic page views cover the path without recording example text.
 
-On web and mobile, check that Skill discoveries appears before Skill. Opening Specs, Configuration, Checkpoints or Skill notes preserves the underlying Topic section names in events. Check that Notebook still sends `visit_journal_opened` with `journal` and uses the same pagination events. Compare the short counts in Checkpoints (0 updates · 2 notes) with the title inside Notebook (2 Release notes 💻). Update uses the same manual Scan and stop requests, quota checks, server outcomes and error handling as Brew. Check the running label on each kind of page and in the calendar. The Skill headings use the existing Topic assignment and add no request, log or measurement. Check a published Skill on both clients. Check `visit_skill_action` with `source` for each Markdown guide link, `folder` beside the package name and `copy` only after a successful write from either the Copy or Copy install command button. Check that Copied install command appears for 1.5 seconds at 640 pixels and wider and Copied appears on narrower screens for the same time. Check that a failed copy leaves the button unchanged and sends no event. Keep ranges, commands and destinations out of the event. Reading more or less uses the existing Topic response without a server request. Check short content, scrolling, keyboard focus and copy failure. The Topic read keeps its existing status, duration, logs and error handling.
+On web and mobile, check that Skill discoveries appears before Skill. Close and reopen Skill and Episode transcript. The AI chip follows Skill, Copy stays available, and Read more keeps its state. These local controls require no server request, trace or new event. Check for rendering errors in the existing client reports. Opening Specs, Configuration, Checkpoints or Skill notes preserves the underlying Topic section names in events. Check that Notebook still sends `visit_journal_opened` with `journal` and uses the same pagination events. Compare the short counts in Checkpoints (0 updates · 2 notes) with the title inside Notebook (2 Release notes 💻). Update uses the same manual Scan and stop requests, quota checks, server outcomes and error handling as Brew. Check the running label on each kind of page and in the calendar. The Skill headings use the existing Topic assignment and add no request, log or measurement. Check a published Skill on both clients. Check `visit_skill_action` with `source` for each Markdown guide link, `folder` beside the package name and `copy` only after a successful write from either the Copy or Copy install command button. Check that Copied install command appears for 1.5 seconds at 640 pixels and wider and Copied appears on narrower screens for the same time. Check that a failed copy leaves the button unchanged and sends no event. Keep ranges, commands and destinations out of the event. Reading more or less uses the existing Topic response without a server request. Check short content, scrolling, keyboard focus and copy failure. The Topic read keeps its existing status, duration, logs and error handling.
 
 Check the CpuAi icon in the Skill menu and filters on both clients. Topic rows and page headers keep the accessible name and show only the icon. Brews News, search and calendar thumbnails stay clear. An unpublished package has no Skill section and emits no install or source action. Check that Edit skill opens the existing form from Topic and episode menus without a chat event. Large images and videos display the icon before Skill. Confirm the existing image links and video controls report the same actions once. The pill is decorative and emits no event.
 

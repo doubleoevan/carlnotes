@@ -1,7 +1,10 @@
 import { fetchLeaderTeams } from "@carlnotes/client/teamClient"
 import { toTopicPodcastFixture } from "@carlnotes/contracts/podcastEpisodeTestFixtures"
 import { toTestTopicResponse } from "@carlnotes/contracts/topicFeedTestFixtures"
-import { INSPECTION_STORY_REPOSITORY } from "@carlnotes/core/lib/inspectionTopicPageStories"
+import {
+	INSPECTION_STORY_REPOSITORY,
+	INSPECTION_WORKSPACE_STORY_REQUESTS,
+} from "@carlnotes/core/lib/inspectionTopicPageStories"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
 import { expect, fn, mocked, screen, userEvent, waitFor } from "storybook/test"
 import { TopicFeedProvider } from "@/providers/TopicFeedProvider"
@@ -22,6 +25,7 @@ const meta = {
 		</TopicFeedProvider>
 	),
 	args: {
+		workspaceRequests: INSPECTION_WORKSPACE_STORY_REQUESTS,
 		topic: toTestTopicResponse({ name: "LLM evals", podcast: toTopicPodcastFixture() }),
 		onClose: fn(),
 		onTopicSaved: fn(async () => undefined),
@@ -120,6 +124,14 @@ export const InspectionTopic: Story = {
 			await expect(screen.getByText(hiddenLabel)).not.toBeVisible()
 		}
 		await expect(screen.queryByText("Podcast")).toBeNull()
+
+		// Reprice the next read without submitting the form.
+		const model = await screen.findByRole("combobox", { name: "AI model" })
+		await expect(model).toHaveTextContent("Claude Fable 5.2")
+		await userEvent.click(model)
+		await userEvent.click(await screen.findByRole("option", { name: "Claude Opus 5.6" }))
+		await expect(await screen.findByText("between $378 and $667")).toBeVisible()
+		await expect(model).toHaveTextContent("Claude Opus 5.6")
 	},
 }
 

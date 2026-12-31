@@ -20,9 +20,9 @@ stubInspectionStartForEachTest()
 test("a rejected reservation keeps the owner’s remaining Budget private", async () => {
 	// Reject the hold without comparing it to a different payer's balance.
 	reserveSpy.mockResolvedValue("rejected")
-	unreservedSpy.mockResolvedValue(2000)
+	unreservedSpy.mockResolvedValue(7800)
 	expect(await startManual()).toEqual({ status: "refused", refusal: "short" })
-	expect(unreservedSpy).not.toHaveBeenCalled()
+	expect(unreservedSpy).toHaveBeenCalledWith(OWNER_ID)
 	expect(stubbedTables.inspectionRows).toMatchObject([{ status: "failed", failureReason: "reservationRejected" }])
 	expect(workflowSpy).not.toHaveBeenCalled()
 })

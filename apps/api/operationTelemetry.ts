@@ -124,6 +124,7 @@ export const acceptedEventByRoute: Readonly<Record<string, UserAnalyticsEvent>> 
 	"POST /api/topics/:id/image/regenerate": "topic_image_render_requested",
 	"POST /api/topics/:id/inspection-findings/:findingId/rating": "inspection_finding_rated",
 	"POST /api/topics/:id/inspections": "inspection_requested",
+	"POST /api/topics/:id/repository/estimate": "inspection_estimate_prepared",
 	"POST /api/topics/:id/inspections/estimate": "inspection_estimate_prepared",
 	"POST /api/topics/:id/inspections/stop": "inspection_stop_requested",
 	"POST /api/topics/:id/personal-sources/imports": "personal_sources_imported",

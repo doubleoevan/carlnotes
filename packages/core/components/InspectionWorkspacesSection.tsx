@@ -8,18 +8,19 @@ import {
 	toInspectionEstimateLabel,
 	toModuleLabel,
 } from "../lib/newInspection"
+import { useVisitAction } from "../lib/visitActions"
 import type { NewInspectionDialogElements } from "./NewInspectionDialog"
 
 // each app's lines, estimate, row, workspaces table, and module rows, the new inspection dialog's own
 export type InspectionWorkspacesSectionElements = Pick<
 	NewInspectionDialogElements,
-	"Line" | "Estimate" | "Row" | "ModuleTable" | "ModuleRow"
+	"Line" | "Estimate" | "Row" | "ModuleTable" | "ModuleRow" | "AiModelSelect"
 >
 
 // the workspaces, the pick, its total, its estimate, the read under way, its refusal, and the switch of one workspace
 type InspectionWorkspacesSectionWorkspaces = Pick<
 	InspectionWorkspaces,
-	"modules" | "modulePaths" | "pickTotal" | "estimateCents" | "isPending" | "errorLine" | "togglePath"
+	"modules" | "modulePaths" | "pickTotal" | "estimateCents" | "isPending" | "errorLine" | "togglePath" | "modelChoice"
 > & { overBudgetCents?: number; estimateLowCents?: number; estimateHighCents?: number }
 
 /**
@@ -39,14 +40,17 @@ export function InspectionWorkspacesSection({
 		isPending,
 		errorLine,
 		togglePath,
+		modelChoice,
 	},
 	isDisabled,
-	elements: { Line, Estimate, Row, ModuleTable, ModuleRow },
+	elements: { Line, Estimate, Row, ModuleTable, ModuleRow, AiModelSelect },
 }: {
 	workspaces: InspectionWorkspacesSectionWorkspaces
 	isDisabled: boolean
 	elements: InspectionWorkspacesSectionElements
 }) {
+	// Count each price the reader sees in either form without recording the selection.
+	useVisitAction("visit_inspection_estimate_shown", isPending ? null : estimateCents)
 	// the row's start: the estimate, or the whole repository if none is picked
 	const wholeRepositoryLine =
 		modules.length > 0 && modulePaths.length === 0 && REPOSITORY_ACTIONS_COPY.wholeRepositoryLine
@@ -95,6 +99,19 @@ export function InspectionWorkspacesSection({
 				<Line tone="muted" text={toInspectionOverageLabel(overBudgetCents)} />
 			)}
 			{pickTotal?.isOverLimit && <Line tone="muted" text={NEW_INSPECTION_COPY.pickerOverLimit} />}
+			{modelChoice && (
+				<AiModelSelect
+					label={NEW_INSPECTION_COPY.aiModelLabel}
+					{...modelChoice.field}
+					isDisabled={isDisabled || !!modelChoice.isDisabled}
+					onChange={(value) => {
+						const choice = modelChoice.field.options.find((option) => option.value === value && !option.isDisabled)
+						if (choice && !isDisabled && !modelChoice.isDisabled && choice.value !== modelChoice.field.value) {
+							modelChoice.onChange(choice.value)
+						}
+					}}
+				/>
+			)}
 		</>
 	)
 }

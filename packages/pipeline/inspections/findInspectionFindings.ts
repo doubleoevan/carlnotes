@@ -223,9 +223,11 @@ function startFindingPass(
 ): InspectionFindingPassCheckpoint {
 	const { inspectionKind, reservedCents, context } = options
 	const budgetDollars =
-		Math.min(
-			options.findingBudgetCents ?? Infinity,
-			toInspectionFindingPassBudgetCents(inspectionKind, reservedCents),
+		toInspectionFindingPassBudgetCents(
+			inspectionKind,
+			reservedCents,
+			options.pinned?.readEstimateCents,
+			options.findingBudgetCents,
 		) / 100
 	// Retain charges and verified findings while reopening every subject over the new full selection.
 	const priorFindingPass =

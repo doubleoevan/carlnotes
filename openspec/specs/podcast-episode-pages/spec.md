@@ -1,33 +1,44 @@
 # podcast-episode-pages Specification
 
 ## Purpose
-TBD - created by archiving change coffee-break-podcast. Update Purpose after archive.
+
+Describe how listeners open, play and read Podcast Episodes, with the access rules of the parent Topic.
 
 ## Requirements
 
 ### Requirement: Each Podcast Episode of a public Topic has its own server-rendered page
 
 Each published Podcast Episode of a public Topic SHALL have a page at a path after the Topic's slugged url,
-`/episodes/<season>/<number>`, rendered on the server like the other public pages. The page SHALL show the Podcast
+`/episodes/<season>/<number>`, rendered on the server like the other public pages.
+
+#### Scenario: Page content and transcript controls
+
+- **WHEN** a listener visits a public Podcast Episode
+- **THEN** The page SHALL show the Podcast
 Episode's title as its heading with the Podcast Episode's cover beside it, the Topic's byline under the Podcast
 Episode's description on a phone, a player for the Podcast Episode, a table of the chapters under the heading "Episode
 chapters", and the full transcript as readable text under the heading "Episode transcript". The byline SHALL credit the
-Topic's team to anyone who can open the team's page, and the Topic's owner otherwise. The chapters' section SHALL
+Topic's team to anyone who can open the team's page, and the Topic's owner otherwise.
+- **AND** The chapters' section SHALL
 collapse and expand on a press of its heading, SHALL be open when the page loads, and SHALL stay open in a browser
 without JavaScript. On a narrow screen the page SHALL hide the cover, and SHALL hide the chapters' section if JavaScript
 runs, and its html SHALL still include both. A browser without JavaScript SHALL show the chapters' section at every
-width, with every chapter's row and no pagination. The table SHALL show each chapter's play button, title, start time,
+width, with every chapter's row and no pagination.
+- **AND** The table SHALL show each chapter's play button, title, start time,
 length, and Topic Finding, a last row with the totals, and the pagination that the app's other tables use. A chapter's
 play button SHALL play the Podcast Episode from that chapter, SHALL pause it while that chapter plays, and SHALL be in
-the primary color on the chapter that the player is at. For a chapter of a Podcast Episode of a Scan, the Topic Finding
+the primary color on the chapter that the player is at.
+- **AND** For a chapter of a Podcast Episode of a Scan, the Topic Finding
 column SHALL show the chapter's Finding by its title and its source's favicon, host, and age. The title SHALL be a link
 to the Finding's source, marked as user content, which a browser without JavaScript opens in a new tab. In a browser
 with JavaScript a press on the row or on the title SHALL open the Finding's note, the same note that the topic page
 opens. A chapter whose Finding a later Scan filtered out SHALL show its source's favicon and host as a link, and its row
-SHALL open no note. A chapter of an inspection podcast episode has no Finding. Its Topic Finding column SHALL show the
+SHALL open no note.
+- **AND** A chapter of an inspection podcast episode has no Finding. Its Topic Finding column SHALL show the
 link that the inspection-podcast-episodes capability gives the chapter, and its row SHALL open no note. The totals row
 of an inspection podcast episode SHALL count its chapters, their total length, and the Inspection Findings that its
-finding chapters narrate, where the row of a Podcast Episode of a Scan counts sources. The transcript SHALL start each
+finding chapters narrate, where the row of a Podcast Episode of a Scan counts sources.
+- **AND** The transcript SHALL start each
 chapter with a dashed rule that holds the chapter's title. An inspection podcast episode's transcript blocks, their
 links, and their Fix Prompt buttons SHALL follow the inspection-podcast-episodes capability. The server's html SHALL
 include the whole transcript, and a browser with JavaScript SHALL collapse it behind a control reading "read more".
@@ -129,17 +140,20 @@ one, as the topic page does.
 
 Every published Podcast Episode's page SHALL have its card in its head, whatever its Topic's visibility, so a shared
 link previews: the Podcast Episode's title, a description, and its Open Graph image, the Podcast Episode's own card of
-1200 by 630 pixels with its cover beside its title, its Topic's name, and its season, number, and length. The card SHALL
+1200 by 630 pixels with its cover beside its title, its Topic's name, and its season, number, and length.
+
+#### Scenario: A crawler requests the page or card
+
+- **WHEN** a crawler follows a published episode link
+- **THEN** The card SHALL
 be drawn on its first request and stored, and its url SHALL change when what it shows changes. No episode page SHALL
 include Open Graph audio tags, so a link preview opens the page instead of playing the Podcast Episode in place.
-
-A public Topic's episode page SHALL describe itself with the Podcast Episode's own description, declare a canonical
+- **AND** A public Topic's episode page SHALL describe itself with the Podcast Episode's own description, declare a canonical
 url, and include `PodcastEpisode` JSON-LD with the Podcast Episode's name, description, url, publish date, duration,
 episode number, season, the audio's url, and the series it belongs to. A page whose Topic is public but not yet shown
 SHALL be `noindex`, as its topic page is. When a Podcast Episode of a public Topic publishes, search engines SHALL be
 told about its page through IndexNow.
-
-A private or invite Topic's episode page SHALL have its card alone: it SHALL be `noindex`, with no canonical url, no
+- **AND** A private or invite Topic's episode page SHALL have its card alone: it SHALL be `noindex`, with no canonical url, no
 JSON-LD, and no podcast feed. Its description SHALL be the Topic's sanitized description, the text the Topic's own page
 head carries, and never the Podcast Episode's model-written description, which recounts the Topic's Findings to anyone
 who fetches the head with no session.
@@ -186,7 +200,12 @@ who fetches the head with no session.
 ### Requirement: A private or invite Topic's Podcast Episodes are gated
 
 A Podcast Episode of a private or invite Topic SHALL open its page, rendered in the browser, only for a signed-in user
-who may listen to the Podcast Episode. A visitor, or a user who may not see the Topic, SHALL meet the Topic's gate over
+who may listen to the Podcast Episode.
+
+#### Scenario: A listener without access opens an episode
+
+- **WHEN** a listener lacks permission to open an episode
+- **THEN** A visitor, or a user who may not see the Topic, SHALL meet the Topic's gate over
 the episode's loading skeleton, the same notice the Topic's own page shows: on an invite Topic a visitor is offered Sign
 up and Log in, on a private Topic Log in alone, each returning to the episode, and a signed-in user is told to ask the
 Topic's owner. The gate's api answer SHALL name an invite Topic and never a private one. The episode's own content, its
@@ -222,7 +241,12 @@ of the sitemap.
 ### Requirement: A Podcast Episode's page offers its Topic's actions and Remove episode
 
 A Podcast Episode's page SHALL offer three actions on its Topic in the search bar's actions menu, and Remove episode
-for whoever may remove the Podcast Episode. Add topic to team SHALL show where Team Up would show, for a signed-in
+for whoever may remove the Podcast Episode.
+
+#### Scenario: A listener uses the episode menu
+
+- **WHEN** a listener opens the actions menu
+- **THEN** Add topic to team SHALL show where Team Up would show, for a signed-in
 user and never on someone else's private Topic, and SHALL open a dialog that lists the teams the user leads that hold
 the Topic with a remove action, the user's other leader teams with an add action, and New team, which opens the new
 team form with the Topic picked. Share topic SHALL open the Topic's share dialog. Report issue SHALL report the Topic.
@@ -248,11 +272,18 @@ dialog and the Topic page's Team Up SHALL read the same teams and act the same w
 ### Requirement: A Podcast Episode page credits the theme song
 
 A headphones button labeled Theme song credits SHALL sit right after the title of the Coffee Break podcast section and
-of the film section, on a Podcast Episode page and on a topic page. No Podcast Episode title SHALL have one: not the
+of the film section, on a Podcast Episode page and on a topic page.
+
+#### Scenario: Credit placement and contents
+
+- **WHEN** a listener looks for the podcast’s theme song credits
+- **THEN** No Podcast Episode title SHALL have one: not the
 episode page's title heading, and not the title in a player card. The episode page's podcast line above the title SHALL
-have no button. The button's popup SHALL open with the centered heading Coffee Break Theme Song, its song title linking
+have no button.
+- **AND** The button's popup SHALL open with the centered heading Coffee Break Theme Song, its song title linking
 to the song on YouTube, then credit the song's lyrics and melody with the copyright year and the songwriter linking to
-the songwriter's site, its performer, its producer, and its drummer. The popup and the podcast feed SHALL read the
+the songwriter's site, its performer, its producer, and its drummer.
+- **AND** The popup and the podcast feed SHALL read the
 credits from one config entry, and the Coffee Break docs page SHALL write the same credits. Under the credits the popup
 SHALL show the song's lyrics from the lyrics file in the app's standard scroll box, with its orange border and orange
 scrollbar, each section's heading over its lines, and SHALL show no lyrics box while the file holds none. The popup
@@ -329,26 +360,36 @@ Player and chapter controls SHALL remain separate from Finding links.
 ### Requirement: Mobile transcripts preserve the readable web transcript
 
 The episode screen SHALL show the authorized episode's transcript with chapter headings, dashed dividers, speaker labels, and the web's text formatting.
-The transcript SHALL start collapsed behind read more, expand into a bounded scroll area, and offer read less.
+On both clients Episode transcript SHALL open by default. Readers can collapse the section independently of read more and read less inside its reading card.
 Missing transcript content SHALL use an explicit empty state and SHALL NOT display a previous episode's text.
 
 #### Scenario: A listener reads the transcript
 
-- **WHEN** a listener expands Episode transcript
+- **WHEN** a listener selects read more in Episode transcript
 - **THEN** all available sections appear in order, including the sign-off, with distinct speakers and chapter headings
-- **AND** read less collapses the section without changing playback
+- **AND** read less restores the preview without closing the section or changing playback
 
 #### Scenario: The transcript is empty or changes episode
 
 - **WHEN** the selected episode has no transcript or its request is still loading
 - **THEN** the screen shows the corresponding empty or loading state without stale transcript content
 
+#### Scenario: A listener closes Episode transcript
+- **WHEN** a listener presses its heading and then reopens it
+- **THEN** hide and restore the transcript independently of Episode chapters and keep the full authorized text available in the server response
+
 ### Requirement: Mobile chapter ratings keep the web's targets and permissions
 
-Chapter ratings SHALL use the same eligibility, rating target, selected state, and failure rollback as the web. An
+Chapter ratings SHALL use the same eligibility, rating target, selected state, and failure rollback as the web.
+
+#### Scenario: Available, filtered and restricted chapters
+
+- **WHEN** a listener selects a chapter on mobile
+- **THEN** An
 available Finding SHALL open the existing Finding reader and its rating controls. For an eligible chapter whose Finding
 was filtered out, an accessible chapter action SHALL offer its episode-chapter rating without inventing a Finding.
-People without rating permission SHALL see no actionable rating control. A chapter of an inspection podcast episode
+People without rating permission SHALL see no actionable rating control.
+- **AND** A chapter of an inspection podcast episode
 has no Finding identifier and is never eligible, as the inspection-podcast-episodes capability states.
 
 #### Scenario: A chapter still has its Finding

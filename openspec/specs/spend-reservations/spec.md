@@ -1,7 +1,8 @@
 # spend-reservations Specification
 
 ## Purpose
-TBD - created by archiving change reserve-spend-before-calls. Update Purpose after archive.
+
+Reserve enough money for concurrent calls, Scans and Inspections, then settle actual costs and release unused funds.
 
 ## Requirements
 
@@ -9,16 +10,23 @@ TBD - created by archiving change reserve-spend-before-calls. Update Purpose aft
 
 Before a chat turn, a voice turn's transcription, a spoken part of a reply, or a scored Resource runs, the app SHALL
 estimate the call's largest possible cost at the rates in the budget module, from the input the call sends and the
-call's output limit, and SHALL reserve that amount. The user budget is a soft limit: a call SHALL start while what is
+call's output limit, and SHALL reserve that amount.
+
+#### Scenario: A call starts and settles
+
+- **WHEN** a reader starts a call that uses their monthly Budget
+- **THEN** The user budget is a soft limit: a call SHALL start while what is
 spent plus every open reservation is below the budget, even if its maximum would take the month past it, and its
 reservation then counts against what is left. A call SHALL be rejected once what is spent plus the open reservations
 reach the budget, before anything posts, with the rejection wording the spent budget already uses. A user with budget
 left is never rejected, a second call is rejected while a running first call holds the rest of the budget, and the month
 passes the budget by at most about one call's maximum. A spoken part SHALL be rejected only once what is spent reaches
 the budget, whatever the open reservations hold, since it speaks a reply whose chat turn already holds a reservation.
-When the call ends, its reservation SHALL settle: the actual cost is recorded as spend and the reservation is removed,
-so what was reserved above the actual cost returns to the remaining budget. When the call fails, the reservation SHALL
-be released. A reservation SHALL expire on its own after the call kind's longest run plus a margin, so a process that
+- **AND** When the call ends, its reservation SHALL settle: the actual cost is recorded as spend and the reservation is removed,
+so what was reserved above the actual cost returns to the remaining budget.
+- **AND** When the call fails, the reservation SHALL
+be released.
+- **AND** A reservation SHALL expire on its own after the call kind's longest run plus a margin, so a process that
 dies holding one never holds it for good.
 
 #### Scenario: A call with budget left starts even if its maximum does not fit
@@ -71,7 +79,12 @@ dies holding one never holds it for good.
 
 Open reservations for a user SHALL be kept in Redis, so every api and worker replica subtracts the same open amount, and
 the reserve SHALL be one atomic operation: prune the expired, sum the open, compare against the remaining, add if it
-fits. The spent figure the check reads SHALL be the app's own monthly sums of scan, chat, podcast episode, and
+fits.
+
+#### Scenario: Concurrent requests or a Redis outage
+
+- **WHEN** a service checks spend before accepting a call
+- **THEN** The spent figure the check reads SHALL be the app's own monthly sums of scan, chat, podcast episode, and
 Inspection spend, the figure every budget gate reads today, read once per request. When Redis is unreachable or the
 operation times out, the gate SHALL fall back to today's check of spend against the budget and allow the call, never
 reject it, and the fallback SHALL count as a Redis error on the minute line, the same degrade-not-stop rule as the other
@@ -95,7 +108,12 @@ Redis paths.
 
 ### Requirement: A Scan reserves inside its own budget
 
-A Scan's `Budget` SHALL carry the dollars its running Resources have reserved. Before a Resource enters the paid
+A Scan's `Budget` SHALL carry the dollars its running Resources have reserved.
+
+#### Scenario: A Resource enters paid work
+
+- **WHEN** a Scan processes Resources in parallel
+- **THEN** Before a Resource enters the paid
 section it SHALL reserve its largest cost at the fetch and scoring rates, and it SHALL start only while the spent and
 reserved dollars together are below the Scan limit, even if its largest cost would take the Scan past it, so the
 Resources running at once pass the limit by at most one Resource's largest cost. When the Resource's paid work ends, its
@@ -230,23 +248,23 @@ Each start SHALL reserve its approved read-specific platform amount and, for own
 
 ### Requirement: Protect enterprise full-read quality
 
-Every new finding pass, including Enterprise, SHALL use the lowest of its kind’s pass limit, 1.5 times the confirmed estimate rounded down to whole cents and the initial funded hold less protected finishing work. Retain model effort and evidence quality. Preserve tighter mode and payer limits. The kind’s $500 limit remains an upper bound.
+For all plans and kinds the system SHALL guard the finding pass at twice the confirmed estimate in cents. With no estimate use $500. Never exceed funded money after protecting finishing work. Keep provider limits, prior charges and admitted limits on resume.
 
 #### Scenario: Generous plan balance
-
-- **WHEN** a full read is quoted at $102.46 and at least $530 is available
-- **THEN** the finding pass can spend at most $153.69 and the total hold cannot exceed $183.69 with $30 protected
+- **WHEN** a full or incremental read is quoted at $102.46 with sufficient funds
+- **THEN** hold $204.92 for finding issues and $30 for finishing
 
 #### Scenario: Available funds reduce the pass
-
 - **WHEN** $120 is available against the same $102.46 estimate
 - **THEN** hold at most $120, protect $30 and allow at most $90 for finding issues
 
 #### Scenario: Minimum and maximum
+- **WHEN** a fully funded read is quoted at $5.01 or $515
+- **THEN** allow $10.02 or $1,030 respectively to find issues
 
-- **WHEN** a fully funded pass is quoted at $5.01
-- **THEN** cap it at $7.51 with a total hold of $37.51
-- **AND** a fully funded $400 quote remains capped at $500 for the pass and $530 in total
+#### Scenario: A legacy run has no estimate
+- **WHEN** the worker has neither an admitted limit nor a confirmed estimate
+- **THEN** use $500 for finding issues, subject to the original hold
 
 ### Requirement: An outage pauses spending while preserving the hold
 

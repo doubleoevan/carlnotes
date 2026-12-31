@@ -18,6 +18,7 @@ import { RECORDING_STAGES, renewInspectionRecordingReservation } from "./inspect
 
 type RestartedInspection = {
 	findingBudgetCents?: number | null
+	readEstimateCents?: number | null
 	customerHoldCents?: number
 	inspectionId: string
 	ownerId: string
@@ -39,6 +40,7 @@ export async function restartInspection({
 	cost: recordedCostDollars,
 	customerHoldCents,
 	findingBudgetCents,
+	readEstimateCents,
 }: RestartedInspection): Promise<"restarted" | "rejected"> {
 	// A dispatcher that stopped before admission has no authority to spend.
 	if (findingBudgetCents === UNADMITTED_FINDING_BUDGET_CENTS) {
@@ -54,17 +56,10 @@ export async function restartInspection({
 			return "rejected"
 		}
 	}
-	// Separate the customer grant from the platform recording allowance.
-	const restartCeilingCents =
-		findingBudgetCents == null
-			? toInspectionReservationCents(inspectionKind)
-			: findingBudgetCents + toInspectionKeptCents(inspectionKind)
-	// Restore the same approved read across worker restarts.
-	const reservedCents = customerHoldCents
-		? customerHoldCents + INSPECTION_RECORDING_RESERVATION_CENTS
-		: RECORDING_STAGES.has(stage)
-			? spentCents
-			: restartCeilingCents
+	const reservedCents = restartReservationCents(
+		{ inspectionKind, findingBudgetCents, readEstimateCents, stage, customerHoldCents },
+		spentCents,
+	)
 
 	// Renew only the funds required for the current stage.
 	if (RECORDING_STAGES.has(stage)) {
@@ -195,4 +190,30 @@ async function writeRestartLimit({
 	if (!fundedInspection) {
 		throw new Error("Inspection or its funding changed")
 	}
+}
+
+function restartReservationCents(
+	{
+		inspectionKind,
+		findingBudgetCents,
+		readEstimateCents,
+		stage,
+		customerHoldCents,
+	}: Pick<
+		RestartedInspection,
+		"inspectionKind" | "findingBudgetCents" | "readEstimateCents" | "stage" | "customerHoldCents"
+	>,
+	spentCents: number,
+): number {
+	// Separate the customer grant from the platform recording allowance.
+	const restartCeilingCents =
+		findingBudgetCents == null
+			? toInspectionReservationCents(inspectionKind, readEstimateCents ?? undefined)
+			: findingBudgetCents + toInspectionKeptCents(inspectionKind)
+	// Restore the same approved read across worker restarts.
+	return customerHoldCents
+		? customerHoldCents + INSPECTION_RECORDING_RESERVATION_CENTS
+		: RECORDING_STAGES.has(stage)
+			? spentCents
+			: restartCeilingCents
 }

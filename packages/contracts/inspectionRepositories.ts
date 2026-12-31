@@ -80,6 +80,9 @@ export type SucceededInspectionCost = z.infer<typeof succeededInspectionCost>
 // Inspections, which scale its estimate. absent from an api older than the field
 export const inspectionRepositoryModulesResponse = z.object({
 	inspectionModel: z.enum(inspectionModels).optional(),
+	canEditInspectionModel: z.boolean().optional(),
+	canUseSharedReads: z.boolean().optional(),
+	inspectableFileCount: z.number().int().nonnegative().optional(),
 	// the model of every kind but Security if the owner chooses none, which writes the podcast episode script
 	defaultInspectionModel: z.enum(inspectionModels).optional(),
 	modules: z.array(repositoryModule),
@@ -90,8 +93,26 @@ export const inspectionRepositoryModulesResponse = z.object({
 })
 export type InspectionRepositoryModulesResponse = z.infer<typeof inspectionRepositoryModulesResponse>
 
-// an editor's save of an Inspection Repository's module paths, where none picks the whole repository
-export const inspectionRepositoryModulePathsPayload = z.object({ modulePaths: z.array(z.string().min(1)).max(200) })
+// Omit paths on a model-only save. An empty array selects the whole repository.
+export const inspectionRepositoryModulePathsPayload = z
+	.object({
+		modulePaths: z.array(z.string().min(1)).max(200).optional(),
+		inspectionModel: z.enum(inspectionModels).optional(),
+	})
+	.refine(({ modulePaths, inspectionModel }) => modulePaths !== undefined || inspectionModel !== undefined)
+
+export const inspectionSelectionPayload = z.object({
+	inspectionModel: z.enum(inspectionModels),
+	modulePaths: z.array(z.string().min(1).max(4096)).max(200),
+})
+export type InspectionSelection = z.infer<typeof inspectionSelectionPayload>
+
+// A draft price has no confirmation and cannot start a read.
+export const inspectionSelectionEstimate = z.object({
+	estimateCents: z.number().int().positive(),
+	estimateLowCents: z.number().int().nonnegative().optional(),
+	estimateHighCents: z.number().int().nonnegative().optional(),
+})
 
 // a saved pick: the stored module paths, the measured size, and the pause that remains, if any
 export const inspectionRepositoryModulePathsResponse = z.object({
