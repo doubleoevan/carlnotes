@@ -282,7 +282,10 @@ async function isInspectionDispatchReserved(
 		}
 	}
 	// Allow only active, distinct siblings from the same invocation of the bounded worker pool.
-	const sibling = sql`(${callRole} in ('finder','fileRead','analysis','guidance','recheck') and ${inspectionModelCalls.measurement}->>'role'=${callRole}
+	// The finding roles share one batch. Guidance and rechecks run beside their own role alone.
+	const storedRole = sql`${inspectionModelCalls.measurement}->>'role'`
+	const sibling = sql`(((${callRole} in ('finder','fileRead','analysis') and ${storedRole} in ('finder','fileRead','analysis'))
+  or (${callRole} in ('guidance','recheck') and ${storedRole}=${callRole}))
  and ${inspectionModelCalls.measurement}->>'parallelGroup'=${measurement.parallelGroup ?? null}::text
  and ${inspectionModelCalls.measurement}->>'logicalCallId'<>${logicalCallId}
  and ${inspectionModelCalls.measurement}->>'durationMs' is null) is true`

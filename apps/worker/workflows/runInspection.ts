@@ -98,6 +98,7 @@ async function runInspectionFindingPass(
 				return findInspectionFindingsActivity({ ...input, context, ...(useFileNotes ? { useFileNotes } : {}) })
 			}),
 		(attempt) => typeof attempt !== "string" && attempt.ending === "outage",
+		(attempt) => (typeof attempt === "string" ? 0 : attempt.remainingDollars),
 	)
 }
 

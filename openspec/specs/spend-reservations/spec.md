@@ -283,6 +283,8 @@ A timed provider wait SHALL preserve the authorized reservation, maintain existi
 ### Requirement: A charge adjusts the Inspection reservation once
 
 Each charged step SHALL durably record its spend before enqueuing a save. Replace the hold at each paid step and stage with the unspent authorized amount. Separate any unresolved provider liability from the unused reservation before publication. Retain only that liability and the applicable funded allowance for pending media. Never bill carried progress twice.
+A finding pass request that a stopped worker left open SHALL keep its hold against the finding Budget and SHALL NOT
+block the next worker.
 
 #### Scenario: A charge precedes an upload
 
@@ -315,6 +317,17 @@ Each charged step SHALL durably record its spend before enqueuing a save. Replac
 
 - **WHEN** a funded recording starts, waits for speech or proceeds to rendering
 - **THEN** retain its existing media allowance exactly once within the approved amount
+
+#### Scenario: A stopped worker leaves a request open
+
+- **WHEN** a worker is stopped before a finding pass request of the platform is answered
+- **THEN** keep the full hold against the finding Budget, close the request without a charge and let the next worker send it again
+- **AND** a request that lost its answer while its worker was running SHALL still stop dispatch
+
+#### Scenario: A closed request is billed late
+
+- **WHEN** the bill of a closed request arrives after the next worker has started
+- **THEN** replace its kept hold with the cost exactly once
 
 ### Requirement: The authorized hold matches the finding ceiling
 

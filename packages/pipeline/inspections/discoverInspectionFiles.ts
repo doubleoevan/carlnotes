@@ -9,6 +9,7 @@ import { configuredModelId } from "@carlnotes/models/litellmProxy"
 import { readInspectionModelPrices } from "@carlnotes/models/models"
 import { inspectionAttempt } from "@carlnotes/server/inspectionRetry"
 import { shouldStopFindingPass } from "./analyzeInspectionLeads"
+import type { InspectionFindingPassCheckpoint } from "./inspectionCheckpoint"
 import {
 	evidenceDigest,
 	type FileInput,
@@ -23,6 +24,7 @@ import {
 import type { InspectionFinderOptions } from "./inspectionFinderOptions"
 import { addInspectionFindingTurnUsage } from "./inspectionFindingTurn"
 import { toSnapshotKey } from "./inspectionSnapshot"
+import { type FileRequests, runFileRequests } from "./parallelFileRequests"
 import { readFileBatch } from "./readFileBatch"
 
 async function snapshotScope(options: InspectionFinderOptions): Promise<FileNoteScope | undefined> {
@@ -180,97 +182,82 @@ async function claimMissing(
 }
 
 async function readMissing(state: ReadState, missing: FileInput[]): Promise<void> {
-	const { system, modelId, writes, options } = state
-	const { inspectionKind, pass, signal, litellmApiKey } = options
+	const { pass } = state.options
 	pass.fileParts ??= {}
-	const rangesByDigest = pass.fileParts
 	pass.fileFailures ??= {}
-	const failures = pass.fileFailures
-	// Exclude closed ranges on every resume.
-	function needsRead({ input, start }: FileRange): boolean {
-		return !rangesByDigest[input.digest]?.[start] && (failures[input.digest]?.[start] ?? 0) < 2
-	}
-	// Skip paid ranges when the activity resumes.
+	// Skip paid and closed ranges when the activity resumes. Keep each batch's errors for its next request.
 	const batches = fileBatches(missing)
+		.map((ranges) => ({ ranges: ranges.filter((range) => needsRead(state, range)), errors: new Map() }))
+		.filter((batch) => batch.ranges.length)
+	await runFileRequests(state.options, batches, (batch, requests) => readBatch(state, batch, requests))
+}
 
-	for (const batch of batches) {
-		const errors: FileNoteErrors = new Map()
-		let pendingRanges = batch.filter(needsRead)
-		// Retry only omissions after the previous receipt settled.
-		while (pendingRanges.length) {
-			if (await shouldStopFindingPass(options)) {
-				break
-			}
-			const step = pass.step + 1
-			await withInspectionStep(
+// Exclude finished files, paid ranges and ranges that failed twice.
+function needsRead({ options: { pass }, notesByKey }: ReadState, { input: { digest }, start }: FileRange): boolean {
+	const failedAttemptCount = pass.fileFailures?.[digest]?.[start] ?? 0
+	return !notesByKey.has(digest) && !pass.fileParts?.[digest]?.[start] && failedAttemptCount < 2
+}
+
+// Retry only omissions after the previous receipt settled.
+async function readBatch(
+	state: ReadState,
+	{ ranges, errors }: { ranges: FileRange[]; errors: FileNoteErrors },
+	requests: FileRequests,
+): Promise<void> {
+	const { system, modelId, options } = state
+	const { inspectionKind, signal, litellmApiKey } = options
+	let batch = ranges.filter((range) => needsRead(state, range))
+	while (batch.length && !(await requests.shouldStop())) {
+		await requests.send((step) =>
+			withInspectionStep(
 				"fileRead",
 				async () => {
-					const batchResult = await readFileBatch({
-						inspectionKind,
-						system,
-						batch: pendingRanges,
-						errors,
-						litellmApiKey,
-						signal,
-					})
-					// Account for the response even when none of its records is usable.
-					const receipt = inspectionCallContext.getStore()?.completed
-					pass.step = step
-					pass.spentDollars += batchResult.dollars
-					pass.usage.discoveryMicros = (pass.usage.discoveryMicros ?? 0) + Math.round(batchResult.dollars * 1e6)
-					pass.usage = addInspectionFindingTurnUsage(pass.usage, batchResult.message)
+					const batchResult = await readFileBatch({ inspectionKind, system, batch, errors, litellmApiKey, signal })
 					// A fallback must never publish under a different reader's name.
+					const receipt = inspectionCallContext.getStore()?.completed
 					const readerMatches = !receipt || receipt.modelId === modelId || modelId.endsWith(`/${receipt.modelId}`)
-					pendingRanges = acceptRanges(state, pendingRanges, readerMatches ? batchResult.notes : new Map())
-
-					// Count only settled attempts, including those before an activity restart.
-					for (const { input, start } of pendingRanges) {
-						const failed = failures[input.digest] ?? {}
-						failures[input.digest] = failed
-						failed[start] = (failed[start] ?? 0) + 1
-					}
-					// Send only ranges still entitled to another attempt.
-					pendingRanges = pendingRanges.filter(needsRead)
-					pass.usage.writtenNotes = writes.size
-					pass.writtenDigests = [...writes]
-					await options.savePass(pass, batchResult.dollars)
+					const notes = readerMatches ? batchResult.notes : new Map<number, InspectionFileNote>()
+					// Account for the response even when none of its records is usable.
+					await requests.saveResponse(batchResult.dollars, (nextPass) => {
+						nextPass.usage = addInspectionFindingTurnUsage(nextPass.usage, batchResult.message)
+						nextPass.usage.discoveryMicros =
+							(nextPass.usage.discoveryMicros ?? 0) + Math.round(batchResult.dollars * 1e6)
+						acceptRanges(state, nextPass, batch, notes)
+					})
 				},
 				step,
-			)
-		}
-		// Respect an ending written during a read.
-		if (pass.ending) {
-			break
-		}
+			),
+		)
+		// Send only ranges still entitled to another attempt.
+		batch = batch.filter((range) => needsRead(state, range))
 	}
 }
 
+// Add the accepted ranges to the next checkpoint and count each unanswered one.
 function acceptRanges(
 	state: ReadState,
-	pendingRanges: FileRange[],
+	nextPass: InspectionFindingPassCheckpoint,
+	batch: FileRange[],
 	accepted: Map<number, InspectionFileNote>,
-): FileRange[] {
+): void {
 	const { scope, claims, notesByKey, writes, options } = state
-	const { pass } = options
-	const rangesByDigest = pass.fileParts
-	if (!rangesByDigest) {
-		throw Error("Missing range state")
-	}
-	// Retain only the unanswered ranges for the next turn.
-	const unresolved = []
-	for (const [index, range] of pendingRanges.entries()) {
-		const digest = range.input.digest
+	const fileParts = { ...nextPass.fileParts }
+	const fileFailures = { ...nextPass.fileFailures }
+	const fileNoteWrites = [...(nextPass.fileNoteWrites ?? [])]
+	for (const [index, { input, start }] of batch.entries()) {
+		const { digest } = input
 		const rangeNote = accepted.get(index)
+		// Count only settled attempts, including those before an activity restart.
 		if (!rangeNote) {
-			unresolved.push(range)
+			const failedAttemptCount = fileFailures[digest]?.[start] ?? 0
+			fileFailures[digest] = { ...fileFailures[digest], [start]: failedAttemptCount + 1 }
 			continue
 		}
 		// Store a disjoint response before trying to assemble the file.
-		rangesByDigest[digest] ??= {}
-		const ranges = rangesByDigest[digest]
-		ranges[range.start] = rangeNote
+		const rangeNotes = { ...fileParts[digest], [start]: rangeNote }
+		fileParts[digest] = rangeNotes
 		// Assemble each complete input once, including large split files.
-		const note = joinFileNote(range.input, ranges)
+		const note = joinFileNote(input, rangeNotes)
 		if (!note) {
 			continue
 		}
@@ -283,13 +270,16 @@ function acceptRanges(
 		// Publish behind the original claim in the receipt transaction.
 		const claim = claims.get(digest)
 		if (scope && claim) {
-			pass.fileNoteWrites ??= []
-			pass.fileNoteWrites.push({ scope, claim, note })
+			fileNoteWrites.push({ scope, claim, note })
 		}
-		delete rangesByDigest[digest]
+		delete fileParts[digest]
 	}
-
-	return unresolved
+	// Replace the records. An earlier checkpoint that shares the old ones can still be on its way to the store.
+	Object.assign(nextPass, { fileParts, fileFailures, writtenDigests: [...writes] })
+	nextPass.usage.writtenNotes = writes.size
+	if (fileNoteWrites.length) {
+		nextPass.fileNoteWrites = fileNoteWrites
+	}
 }
 
 async function resolveInputs({ pass, inspectionKind, modelFiles, sourceRead }: InspectionFinderOptions): Promise<{

@@ -585,7 +585,11 @@ The two nullable numeric documents in `schema/inspections.ts` hold stage millise
 
 `inspectionMedia.ts` checks Topic ownership, repository access and payer for recordings. A queued script
 also rechecks the owner's current plan before each dispatch. `inspectionDispatchLimits.ts` allows sibling
-chapters from one edition and blocks unresolved attempts for the same position across model routes.
+chapters from one edition and blocks unresolved attempts for the same position across model routes. It also lets the
+finder, file read and analysis requests of one batch hold reservations beside each other.
+In `inspectionModelCalls.ts`, `closeInterruptedInspectionAttempts` closes the finding requests that a stopped worker
+left open and keeps their holds in the committed amount. Each row remembers its hold in `unbilledHoldCents`, so a bill
+that arrives late replaces it. A request marked `isResponseLost` stays open.
 
 For an Opus retry, `inspectionDispatchLimits.ts` checks the earlier receipts under the Inspection lock.
 Only a confirmed, settled 5.6 rejection can admit the next request. A successful or unresolved receipt blocks

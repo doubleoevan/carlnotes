@@ -230,6 +230,11 @@ export function inspectionFetch(
 			// Return the unused reservation only for a known charge.
 			settleVerificationCost(modelAttempt.costDollars)
 			modelAttempt.durationMs = Date.now() - modelAttempt.startedAt
+			// Tell a response that the provider lost from one that a stopped worker no longer waited for.
+			const isFindingRequest = isFindingPassRole(modelAttempt.role) || modelAttempt.role === "architecture"
+			if (isFindingRequest && modelAttempt.status === "pending" && !isActivityAttemptOver()) {
+				modelAttempt.isResponseLost = true
+			}
 			await saveDispatchReceipt(scope, modelAttempt)
 		}
 	}
@@ -299,10 +304,18 @@ async function handleRejectedDispatch(modelAttempt: InspectionModelAttempt, erro
 	return await handleInspectionDispatchFailure(modelAttempt, error)
 }
 
+// check whether the activity attempt was cancelled or has run out of time
+function isActivityAttemptOver(): boolean {
+	const activityAttempt = inspectionAttempt.getStore()
+	return !!activityAttempt && (!!activityAttempt.signal?.aborted || Date.now() >= activityAttempt.deadline)
+}
+
 // defer only the accepted response to its result or step transaction
 async function saveDispatchReceipt(scope: InspectionCallContext, modelAttempt: InspectionModelAttempt): Promise<void> {
-	// leave the finder receipt for the step transaction.
-	if (pendingStepReceipt() !== modelAttempt && !(scope.resultKey && scope.completed === modelAttempt)) {
+	// leave the receipt of a response for the step or result transaction. a lost response never reaches one
+	const isReceiptSavedWithResult =
+		pendingStepReceipt() === modelAttempt || (!!scope.resultKey && scope.completed === modelAttempt)
+	if (modelAttempt.isResponseLost || !isReceiptSavedWithResult) {
 		// Keep an exhausted database retry out of the provider retry loop.
 		await scope.save({ ...modelAttempt }).catch(() => {
 			throw new Error("Inspection receipt write unconfirmed")

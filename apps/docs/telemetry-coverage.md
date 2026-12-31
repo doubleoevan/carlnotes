@@ -930,7 +930,9 @@ through the existing error path. The worker records fileRead and analysis with t
 duration and payer. A stopped or incomplete pass keeps its measurements. Finding usage records missing bytes,
 written and reused inputs, strong and weak due leads, resolved and unresolved counts, read and analysis costs
 in microdollars, original and revised estimates, and matched, missed or unavailable unchanged open issues.
-Count each file judgment and each follow-up as a single physical attempt. The private fixture ledger retains
+Count each file judgment and each follow-up as a single physical attempt. Up to eight attempts of one pass overlap, so
+their summed durations are longer than the pass. An attempt that a stopped worker left open counts as failed without a
+cost, and its repeat is an attempt of its own. The private fixture ledger retains
 numeric token counts, rates, tool sizes and duration by stage. Report costs per reader lead and per resolved
 lead separately. Missing receipt details leave the token split unknown.
 Count every fallback finder turn and lead session in analysis costs. Count a failed attempt in discovery

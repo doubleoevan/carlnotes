@@ -8,7 +8,7 @@ import { fetchPromptTemplate } from "@carlnotes/models/prompts/fetch"
 import { loadPromptFragment } from "@carlnotes/models/prompts/fragment"
 import { writePrompt } from "@carlnotes/models/prompts/write"
 import { inspectionScriptModel } from "@carlnotes/server/inspectionSettings"
-import { analyzeLeads, shouldStopFindingPass } from "./analyzeInspectionLeads"
+import { shouldStopFindingPass } from "./analyzeInspectionLeads"
 import { COMPONENT_PATH_PATTERN } from "./componentFiles"
 import { discoverInspectionFiles } from "./discoverInspectionFiles"
 import { findMissingFiles } from "./findMissingFiles"
@@ -21,7 +21,6 @@ import { toFindingReportSchema } from "./inspectionFindingReports"
 import {
 	canCarryDecision,
 	collectLeads,
-	groupLeadsByFile,
 	hasEnoughLeadDecisions,
 	type LeadDecisions,
 	type LocatedLead,
@@ -31,9 +30,9 @@ import {
 import { closeFindingPass } from "./inspectionPassEnding"
 import { toInspectionFindingPassWithLimits } from "./inspectionSubjectProgress"
 import { initializeSubjectUsage } from "./inspectionSubjectUsage"
+import { judgeFiles } from "./judgeInspectionFiles"
 import { findPackageChangeFindings } from "./packageChangeFinder"
 import { loadRecheckableInspectionFindings } from "./recheckInspectionFindings"
-import { resolveOpenLeads } from "./resolveOpenLeads"
 import { loadServerPlaceholderExplanation } from "./serverPlaceholderPrompt"
 import { toJsonSchema } from "./snapshotReadTools"
 
@@ -237,52 +236,5 @@ function finishSubjects(
 		if (stats.coverage === "incomplete") {
 			pass.unfinishedSubjects.push(subject)
 		}
-	}
-}
-
-async function judgeFiles(
-	input: Omit<Parameters<typeof resolveOpenLeads>[0], "group"> & {
-		retryRule: string
-		growthRule: string
-		authenticationRule?: string
-	},
-	dueLeads: LocatedLead[],
-	priorDecisions: LeadDecisions,
-): Promise<void> {
-	const { options, files, notes, system, decisions, retryRule, sessionRule, growthRule } = input
-	for (const group of groupLeadsByFile(dueLeads, priorDecisions)) {
-		if (group.every((lead) => decisions[lead.id] && decisions[lead.id]?.outcome !== "unresolved")) {
-			continue
-		}
-		// Check the live limits between files.
-		if (await shouldStopFindingPass(options)) {
-			break
-		}
-		// Require positive growth evidence for a weak collection lead. Keep every lead in the request.
-		const verifyGrowth = group.some((lead) => {
-			if (lead.strength !== "weak" || lead.findingType !== "unboundedQuery") {
-				return false
-			}
-			// Resolve a weak filtered read in its enclosing operation. A full scan needs no parent estimate.
-			const source = options.modelFiles.get(lead.path)?.split("\n")
-			const scope = files
-				.get(lead.path)
-				?.symbols.find(
-					(symbol) => symbol.name === lead.symbol && symbol.line <= lead.line && symbol.endLine >= lead.line,
-				)
-			const statement = scope ? source?.slice(scope.line - 1, scope.endLine).join("\n") : source?.join("\n")
-			return !!statement && /\b(?:where|filter|filter_by|findMany|findAll|match|having|include)\b/i.test(statement)
-		})
-		// Escalate only the mechanisms still open after the targeted request.
-		const checksIdentity = group.some((lead) => lead.findingType === "brokenAuthentication")
-		const instructions = [verifyGrowth && growthRule, checksIdentity && input.authenticationRule, system]
-			.filter(Boolean)
-			.join("\n\n")
-		// Start the tool session only for leads the follow-up did not resolve.
-		const judgment = { options, group, files, system: instructions, retryRule, notes, decisions }
-		if (group.some((lead) => !decisions[lead.id])) {
-			await analyzeLeads(judgment)
-		}
-		await resolveOpenLeads({ ...judgment, sessionRule })
 	}
 }

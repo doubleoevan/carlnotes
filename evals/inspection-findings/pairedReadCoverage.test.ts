@@ -64,6 +64,18 @@ function toAttempt(inspectionSubject: string, tools: InspectionModelAttempt["too
 	}
 }
 
+test("a file's own conversation adds its answered calls", async () => {
+	// keep the session under its file, as a judgment that runs beside others does
+	const { checkpointStore, toolCalls } = recordFinderToolCalls(createMemoryCheckpointStore(), ["injection"])
+	const { messages, ...filePass } = toPass(0)
+	const openFileJudgments = { "src/routes.ts": { messages } }
+	await checkpointStore.write(
+		{ pass: { ...filePass, messages: [], openFileJudgments }, architecture: null, rechecks: null },
+		0,
+	)
+	expect(toolCalls.map((toolCall) => toolCall.name)).toEqual(["readFile", "searchText"])
+})
+
 test("a paired read's coverage counts each answered call once, with its subject and the lines it read", async () => {
 	// the same session saved twice records its calls once, and the unanswered call not at all
 	const { checkpointStore, toolCalls } = recordFinderToolCalls(createMemoryCheckpointStore(), ["injection", "secrets"])

@@ -35,6 +35,14 @@ export async function shouldStopFindingPass(options: InspectionFinderOptions): P
 	return !!pass.ending
 }
 
+/** Sends one request under the next step number, or under the number that files judged side by side share out. */
+export function sendFileRequest(
+	{ pass, sendFileRequest: sendBesideOtherFiles }: InspectionFinderOptions,
+	request: (step: number) => Promise<void>,
+): Promise<void> {
+	return sendBesideOtherFiles ? sendBesideOtherFiles(request) : request(pass.step + 1)
+}
+
 function pendingRanges({ cursor, requests }: ActiveAnalysis) {
 	return cursor < 0 ? undefined : (requests[cursor] ?? [])
 }
@@ -87,6 +95,7 @@ export async function analyzeLeads(input: GroupOptions): Promise<void> {
 			return
 		}
 		if (!pass.messages.length) {
+			await waitForEarlierReports(judgment, pendingRanges(active))
 			pass.messages = [
 				{
 					role: "user",
@@ -96,8 +105,7 @@ export async function analyzeLeads(input: GroupOptions): Promise<void> {
 		}
 		// Price the active model inside its role context.
 		const { requested, settle, corrections } = createLeadVerifier(judgment, groupsToJudge, visible, active.evidence)
-		const step = pass.step + 1
-		async function judgeLeads(): Promise<void> {
+		async function judgeLeads(step: number): Promise<void> {
 			const prices = await readInspectionModelPrices(inspectionKind, "inspection")
 			const { client, aiModelAlias, isUsingAnthropicOptions } = inspectModel(
 				inspectionKind,
@@ -148,9 +156,24 @@ export async function analyzeLeads(input: GroupOptions): Promise<void> {
 			pass.activeAnalysis = nextGroupIndex === -1 ? undefined : startAnalysis(nextGroupIndex, followUps)
 			pass.messages = []
 		}
-		await withFindingDecision(inspectionKind, "analysis", () =>
-			withInspectionStep("analysis", judgeLeads, step, judgment.group[0]?.subject ?? firstLead.subject),
+		const subject = judgment.group[0]?.subject
+		await sendFileRequest(options, (step) =>
+			withFindingDecision(inspectionKind, "analysis", () =>
+				withInspectionStep("analysis", () => judgeLeads(step), step, subject),
+			),
 		)
+	}
+}
+
+// A correction lists every report at its lines. A first judgment only matches a repeated query with its loop's report.
+async function waitForEarlierReports(
+	{ options, group }: Judgment,
+	requestedRanges: LineRange[] | undefined,
+): Promise<void> {
+	if (requestedRanges?.length === 0) {
+		await options.waitForLinkedFiles?.()
+	} else if (!requestedRanges && group.some((lead) => lead.findingType === "nPlusOneQuery")) {
+		await options.waitForLinkedFiles?.("nPlusOneQuery")
 	}
 }
 

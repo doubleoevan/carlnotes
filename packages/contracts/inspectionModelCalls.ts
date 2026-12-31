@@ -62,6 +62,10 @@ export type InspectionModelAttempt = {
 	durationMs: number | null
 	// the attempt's status, the hash of its response id, its cache lifetimes, and its tokens
 	status: "pending" | "failed" | "succeeded" | "duplicate"
+	// whether the response was lost while its worker still ran. the attempt then stays pending until its bill is known
+	isResponseLost?: boolean
+	// the hold that a closed request leaves in the committed amount until its bill is known
+	unbilledHoldCents?: number
 	receipt: string | null
 	requestedLifetime: "5m" | "1h" | null
 	effectiveLifetime: "5m" | "1h" | "mixed" | null

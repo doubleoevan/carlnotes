@@ -325,6 +325,37 @@ test("the one-hour outage limit retains interim publication and releases media a
 	expect(steps).not.toContain("recheck")
 }, 60000)
 
+test("an outage after new responses gets an hour of its own", async () => {
+	let inspectionFindingAttemptCount = 0
+	const { activities } = toInspectionStubs()
+	activities.findInspectionFindingsActivity = async ({ inspectionId }) => {
+		// lose the provider for almost an hour, answer one request, lose it again for ten minutes and finish
+		inspectionFindingAttemptCount++
+		const hasNewResponse = inspectionFindingAttemptCount >= 14
+		return {
+			inspectionId,
+			version: 1,
+			step: 1,
+			findingCount: 1,
+			coveredFileCount: 1,
+			remainingDollars: hasNewResponse ? 1 : 2,
+			revision: 1,
+			ending: inspectionFindingAttemptCount < 19 ? "outage" : "finished",
+		}
+	}
+	// expect a wait of more than an hour in all and no gap
+	let outageWaitMs: number | undefined
+	activities.compareInspectionFindingsActivity = async (input) => {
+		outageWaitMs = input.outageWaitMs
+		expect(input.gaps).toEqual([])
+		return { newCount: 1, stillOpenCount: 0, reopenedCount: 0, fixedCount: 0 }
+	}
+	// run the pass to its end
+	await runInspection(activities)
+	expect(inspectionFindingAttemptCount).toBe(19)
+	expect(outageWaitMs).toBeGreaterThan(3_600_000)
+}, 60000)
+
 test("unavailable context, an exhausted pass, ranking and failed recording still release the report email", async () => {
 	const { activities, steps, failureReasons } = toInspectionStubs()
 	const fail = async (): Promise<never> => {

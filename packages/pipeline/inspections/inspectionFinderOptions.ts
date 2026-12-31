@@ -58,4 +58,10 @@ export type InspectionFinderOptions = {
 	savePass: (pass: InspectionFindingPassCheckpoint, stepDollars: number) => Promise<void>
 	// the activity's cancellation, which stops the pass between steps and aborts a turn under way
 	signal?: AbortSignal
+	// the send of a file that is judged beside other files. it gives each request a step number of its own
+	sendFileRequest?: SendFileRequest
+	// the wait for the earlier files whose reports this file's next request can depend on, all or those of one type
+	waitForLinkedFiles?: (findingType?: LocatedLead["findingType"]) => Promise<void>
 }
+
+export type SendFileRequest = (request: (step: number) => Promise<void>) => Promise<void>

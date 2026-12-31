@@ -1,4 +1,5 @@
 import { WORKER_SHUTDOWN_FAILURE_TYPE } from "@carlnotes/contracts/scanFailure"
+import { closeInterruptedInspectionAttempts } from "@carlnotes/db/inspectionModelCalls"
 import { withInspectionCalls } from "@carlnotes/models/inspectionModelCalls"
 import { findInspectionFindings } from "@carlnotes/pipeline/inspections/findInspectionFindings"
 import type { InspectionFindingPassEnding } from "@carlnotes/pipeline/inspections/inspectionCheckpoint"
@@ -41,8 +42,11 @@ import { isInspectionStopRequested } from "@carlnotes/pipeline/inspections/stopI
 import { inspectionAttempt } from "@carlnotes/server/inspectionRetry"
 import { ApplicationFailure, Context } from "@temporalio/activity"
 import { runWithHeartbeat } from "./activityHeartbeat"
-import { SHUTDOWN_GRACE_MS } from "./temporalWorkers"
+import { SHUTDOWN_GRACE_MS, workerStopSignal } from "./temporalWorkers"
 import type { InspectionActivityInput } from "./workflows/runInspectionActivities"
+
+// how long a stopping worker tries to close the requests that it interrupted
+const CLOSE_INTERRUPTED_REQUESTS_TIMEOUT_MS = 10_000
 
 /**
  * Runs the finding pass from its checkpoint, then the architecture read, heartbeating the pass's step. An attempt that
@@ -78,7 +82,7 @@ export async function findInspectionFindingsActivity({
 	// restore the cursor before requesting any paid work.
 	let activityContext: Context | undefined
 	try {
-		await retryPausedProvider(inspectionId, outageWaitMs)
+		await prepareFindingDispatch({ inspectionId, isDurable, outageWaitMs })
 		const storedCheckpoint = await checkpointStore.read()
 		// skip the source read when all required results survived.
 		if (
@@ -243,9 +247,7 @@ export async function findInspectionFindingsActivity({
 								scopedReads: pinnedInspection.findingBudgetCents != null,
 								findingBudgetCents: pinnedInspection.findingBudgetCents,
 								stopRequested:
-									pinnedInspection.findingBudgetCents != null
-										? () => isInspectionStopRequested(inspectionId)
-										: undefined,
+									pinnedInspection.findingBudgetCents != null ? () => isFindingStopRequested(inspectionId) : undefined,
 
 								readMode: findingReadInputs.readMode,
 								shouldRestartFullRead: findingReadInputs.shouldRestartFullRead,
@@ -293,7 +295,7 @@ export async function findInspectionFindingsActivity({
 		)
 	} catch (findingActivityError) {
 		// preserve the attempt number for a worker shutdown retry
-		if (activityContext?.cancellationDetails?.workerShutdown) {
+		if (isWorkerStopping(activityContext)) {
 			throw ApplicationFailure.create({
 				message: "the worker shut down during the finding pass",
 				type: WORKER_SHUTDOWN_FAILURE_TYPE,
@@ -314,7 +316,56 @@ export async function findInspectionFindingsActivity({
 			activityContext?.cancellationSignal,
 			SHUTDOWN_GRACE_MS - 1000,
 		)
+		await closeInterruptedRequests({ inspectionId, isDurable, activityContext })
 	}
+}
+
+type PrepareFindingDispatchOptions = Pick<InspectionActivityInput, "inspectionId" | "outageWaitMs"> & {
+	isDurable: boolean
+}
+
+// wait for a paused provider, then close the requests that a stopped worker left open
+async function prepareFindingDispatch({
+	inspectionId,
+	isDurable,
+	outageWaitMs,
+}: PrepareFindingDispatchOptions): Promise<void> {
+	await retryPausedProvider(inspectionId, outageWaitMs)
+	if (isDurable) {
+		await closeInterruptedInspectionAttempts(inspectionId)
+	}
+}
+
+type CloseInterruptedRequestsOptions = {
+	inspectionId: string
+	isDurable: boolean
+	activityContext: Context | undefined
+}
+
+// close the requests that a stopping worker interrupted, so that any other worker can send them again. the next worker
+// closes what this write misses
+async function closeInterruptedRequests({
+	inspectionId,
+	isDurable,
+	activityContext,
+}: CloseInterruptedRequestsOptions): Promise<void> {
+	if (!isDurable || !isWorkerStopping(activityContext)) {
+		return
+	}
+	// write outside the cancelled attempt, which refuses every query
+	const deadline = Date.now() + CLOSE_INTERRUPTED_REQUESTS_TIMEOUT_MS
+	const attemptContext = { rates: {}, metrics: {}, ...inspectionAttempt.getStore(), signal: undefined, deadline }
+	await inspectionAttempt.run(attemptContext, () => closeInterruptedInspectionAttempts(inspectionId)).catch(() => {})
+}
+
+// check the owner's Stop before a request. a worker that is told to stop ends the attempt instead
+async function isFindingStopRequested(inspectionId: string): Promise<boolean> {
+	workerStopSignal().throwIfAborted()
+	return isInspectionStopRequested(inspectionId)
+}
+
+function isWorkerStopping(activityContext: Context | undefined): activityContext is Context {
+	return !!activityContext && (!!activityContext.cancellationDetails?.workerShutdown || workerStopSignal().aborted)
 }
 
 function isProviderOutage(error: unknown, durable: boolean): boolean {

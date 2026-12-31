@@ -9,7 +9,7 @@ import {
 import type { Anthropic } from "@carlnotes/models/models"
 import { readInspectionModelPrices } from "@carlnotes/models/models"
 import { toToolResultFence } from "@carlnotes/models/prompts/write"
-import { shouldStopFindingPass } from "./analyzeInspectionLeads"
+import { sendFileRequest, shouldStopFindingPass } from "./analyzeInspectionLeads"
 import { createEvidenceTools } from "./inspectionEvidenceTools"
 import { evidenceDigest } from "./inspectionFileNotes"
 import { addInspectionFindingTurnUsage, sendInspectionFindingPassTurn } from "./inspectionFindingTurn"
@@ -82,6 +82,8 @@ async function resolveMechanism(input: Session): Promise<void> {
 	const identity = evidenceDigest(group.map((lead) => lead.id))
 	// Restore a complete conversation or rebuild the citation index from its first window.
 	if (pass.leadSession?.identity !== identity || !pass.messages.length) {
+		// Wait for the earlier files whose reports the first message lists.
+		await options.waitForLinkedFiles?.()
 		const evidence: AnalysisEvidence = { hashes: {}, queries: [], seen: [] }
 		pass.leadSession = { identity, evidence }
 		pass.messages = [{ role: "user", content: leadJudgmentMessage(input, [group], visible, evidence, []) }]
@@ -92,43 +94,44 @@ async function resolveMechanism(input: Session): Promise<void> {
 	const prompts = { system: [{ type: "text" as const, text: system }], taskLine: sessionRule, compaction: sessionRule }
 	// Bound every extra request by the same live Stop, deadline, model and money checks.
 	while (pass.leadSession && !(await shouldStopFindingPass(options))) {
-		const step = pass.step + 1
-		await withFindingDecision(inspectionKind, "analysis", () =>
-			withInspectionStep(
-				"finder",
-				async () => {
-					const prices = await readInspectionModelPrices(inspectionKind, "fullRead")
-					// Ask the same analyzer to use the finder tools.
-					const message = await sendInspectionFindingPassTurn({
-						role: "fullRead",
-						inspectionKind,
-						litellmApiKey,
-						prompts,
-						tools,
-						pass,
-						isLastStep: false,
-						requireRead: pass.leadSession?.corrected,
-						signal,
-						isCombinedSubjectRead: false,
-					})
-					// Refuse an empty transport result.
-					if (!message) {
-						throw Error("No lead session response")
-					}
-					// Include all tool and correction turns in the price.
-					const cost = completedInspectionCostDollars(inspectModelCost(message.usage, prices))
-					pass.step = step
-					pass.usage = addInspectionFindingTurnUsage(pass.usage, message)
-					pass.spentDollars += cost
-					pass.usage.analysisMicros = (pass.usage.analysisMicros ?? 0) + Math.round(cost * 1e6)
-					// Verify the reply and save its charge before advancing.
-					const measurements: { name: string; resultBytes: number }[] = []
-					processSessionTurn(input, visible, evidence, message, tools, measurements)
-					await recordInspectionTools(measurements)
-					await options.savePass(pass, cost)
-				},
-				step,
-				firstLead.subject,
+		await sendFileRequest(options, (step) =>
+			withFindingDecision(inspectionKind, "analysis", () =>
+				withInspectionStep(
+					"finder",
+					async () => {
+						const prices = await readInspectionModelPrices(inspectionKind, "fullRead")
+						// Ask the same analyzer to use the finder tools.
+						const message = await sendInspectionFindingPassTurn({
+							role: "fullRead",
+							inspectionKind,
+							litellmApiKey,
+							prompts,
+							tools,
+							pass,
+							isLastStep: false,
+							requireRead: pass.leadSession?.corrected,
+							signal,
+							isCombinedSubjectRead: false,
+						})
+						// Refuse an empty transport result.
+						if (!message) {
+							throw Error("No lead session response")
+						}
+						// Include all tool and correction turns in the price.
+						const cost = completedInspectionCostDollars(inspectModelCost(message.usage, prices))
+						pass.step = step
+						pass.usage = addInspectionFindingTurnUsage(pass.usage, message)
+						pass.spentDollars += cost
+						pass.usage.analysisMicros = (pass.usage.analysisMicros ?? 0) + Math.round(cost * 1e6)
+						// Verify the reply and save its charge before advancing.
+						const measurements: { name: string; resultBytes: number }[] = []
+						processSessionTurn(input, visible, evidence, message, tools, measurements)
+						await recordInspectionTools(measurements)
+						await options.savePass(pass, cost)
+					},
+					step,
+					firstLead.subject,
+				),
 			),
 		)
 	}

@@ -20,6 +20,31 @@ export function shouldRetryFindingTurn(
 	)
 }
 
+// How a failed model turn leaves the pass: its bill is unknown, the provider refuses every request, the provider may
+// answer the next one, or something other than the provider failed.
+export type TurnFailureKind = "unconfirmed" | "refused" | "transient" | "other"
+
+/**
+ * Names the kind of a failed model turn.
+ */
+export function toTurnFailureKind(error: unknown): TurnFailureKind {
+	// Wait for settlement before allowing another provider request.
+	const errorCause = (error as Error)?.cause
+	const failureMessage = String(error) + String(errorCause)
+	if (/outcome unconfirmed|receipt write unconfirmed/i.test(failureMessage)) {
+		return "unconfirmed"
+	}
+	// Recognize a refusal that sent or cost nothing.
+	if (
+		(error as { freeRejection?: boolean })?.freeRejection ||
+		/provider (paused|unavailable)|payer unavailable|limit reached|route rejected/i.test(failureMessage)
+	) {
+		return "refused"
+	}
+	// Retry only a provider failure with a known outcome.
+	return isTransientDependency(error, "model") || isTransientDependency(errorCause, "model") ? "transient" : "other"
+}
+
 export async function handleTurnFailure(
 	error: unknown,
 	findingPass: InspectionFindingPassCheckpoint,
@@ -30,23 +55,18 @@ export async function handleTurnFailure(
 	if (!inspectionAttempt.getStore()?.durable) {
 		throw error
 	}
-	// Wait for settlement before allowing another provider request.
-	const errorCause = (error as Error)?.cause
-	const failureMessage = String(error) + String(errorCause)
-	if (/outcome unconfirmed|receipt write unconfirmed/i.test(failureMessage)) {
+	const failureKind = toTurnFailureKind(error)
+	if (failureKind === "unconfirmed") {
 		throw error
 	}
-	// Retry only a provider failure with a known outcome.
-	const isTransientModelFailure = isTransientDependency(error, "model") || isTransientDependency(errorCause, "model")
-	if (
-		(error as { freeRejection?: boolean })?.freeRejection ||
-		/provider (paused|unavailable)|payer unavailable|limit reached|route rejected/i.test(failureMessage)
-	) {
+	// Pause at once if the provider refuses every request.
+	if (failureKind === "refused") {
 		await saveFindingPass({ ...findingPass, ending: null, outagePausedAt: Date.now() }, 0)
 		throw new InspectionOutage()
 	}
 
 	// Count a failed step once across request retries.
+	const isTransientModelFailure = failureKind === "transient"
 	const consecutiveModelFailureCount = isTransientModelFailure ? (findingPass.outageFailures ?? 0) + 1 : 0
 	const firstOutageSubjectIndex = isTransientModelFailure
 		? (findingPass.outageSubject ?? findingPass.subjectIndex)

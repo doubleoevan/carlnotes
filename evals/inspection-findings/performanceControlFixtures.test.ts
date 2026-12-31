@@ -209,9 +209,11 @@ test("a scripted pass covers both control fixtures and keeps only independently 
 				undefined,
 				frozen,
 				undefined,
-				({ activeAnalysis }) => {
-					if (activeAnalysis && activeAnalysis.cursor >= 0) {
-						escalations.add([activeAnalysis.identity, activeAnalysis.cursor].join("/"))
+				({ openFileJudgments = {} }) => {
+					for (const { activeAnalysis } of Object.values(openFileJudgments)) {
+						if (activeAnalysis && activeAnalysis.cursor >= 0) {
+							escalations.add([activeAnalysis.identity, activeAnalysis.cursor].join("/"))
+						}
 					}
 				},
 			)

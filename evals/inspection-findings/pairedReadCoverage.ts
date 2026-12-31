@@ -46,8 +46,13 @@ export function recordFinderToolCalls(
 	const checkpointStore: InspectionCheckpointStore = {
 		read: () => recordedCheckpointStore.read(),
 		write: async (inspectionCheckpoint, chargedDollars) => {
+			// the pass's own conversation and the open ones of the files that are judged side by side
+			const { messages: passMessages, openFileJudgments = {}, subjectIndex } = inspectionCheckpoint.pass
+			const messages = [
+				passMessages,
+				...Object.values(openFileJudgments).map((openFileJudgment) => openFileJudgment.messages),
+			].flat()
 			// each answered call that is not yet recorded, with the lines of a readFile result
-			const { messages, subjectIndex } = inspectionCheckpoint.pass
 			const resultTexts = new Map(messages.flatMap(toToolResultTexts))
 			for (const toolUse of messages.flatMap(toToolUses)) {
 				const resultText = resultTexts.get(toolUse.id)

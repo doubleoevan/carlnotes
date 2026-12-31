@@ -4,6 +4,7 @@ import { db } from "@carlnotes/db"
 import { inspectionRepositories, inspections } from "@carlnotes/db/schema/inspections"
 import { topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
+import { eq } from "drizzle-orm"
 import {
 	type InspectionCheckpoint,
 	type StoredCheckpointOptions,
@@ -47,21 +48,23 @@ export function toInspectionCheckpointFixture(kind: InspectionKind, step: number
 	}
 }
 
-/** Creates a disposable owner, Topic and pinned Inspection. */
-export async function seedInspectionRecoveryFixture(kind: InspectionKind): Promise<StoredCheckpointOptions> {
+/** Creates a Topic and a pinned Inspection for the given owner, or for a new disposable one. */
+export async function seedInspectionRecoveryFixture(
+	kind: InspectionKind,
+	existingOwnerId?: string,
+): Promise<StoredCheckpointOptions> {
 	// Seed a distinct Topic and pinned selection in the disposable database.
-	const ownerId = crypto.randomUUID()
+	const ownerId = existingOwnerId ?? crypto.randomUUID()
 	const topicId = crypto.randomUUID()
 	const inspectionId = crypto.randomUUID()
+	// Keep the owner that already exists.
 	const username = ownerId.slice(0, 10)
 	const identity = { topicId, ownerId, inspectionKind: kind, githubOwner: "sample", repositoryVisibility: "public" }
-	await db.insert(users).values({
-		id: ownerId,
-		username,
-		usernameNormalized: username,
-		email: `${username}@example.invalid`,
-		name: "Fixture",
-	})
+	const owner = { username, usernameNormalized: username, email: `${username}@example.invalid`, name: "Fixture" }
+	await db
+		.insert(users)
+		.values({ id: ownerId, ...owner })
+		.onConflictDoNothing()
 	await db.insert(topics).values({ id: topicId, ownerId, name: "Fixture", inspectionKind: kind, visibility: "private" })
 
 	// use real foreign keys and encryption for all recovery records.
@@ -87,4 +90,15 @@ export async function seedInspectionRecoveryFixture(kind: InspectionKind): Promi
 		modulePaths: null,
 		progressRevision: 0,
 	}
+}
+
+/**
+ * Returns what the Inspection's finding requests have spent or still hold, in cents.
+ */
+export async function loadCommittedCents(inspectionId: string): Promise<number> {
+	const [inspectionRow] = await db
+		.select({ committedCents: inspections.finderCommittedCents })
+		.from(inspections)
+		.where(eq(inspections.id, inspectionId))
+	return Number(inspectionRow?.committedCents)
 }

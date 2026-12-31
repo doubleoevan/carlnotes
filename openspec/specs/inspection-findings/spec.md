@@ -462,6 +462,9 @@ message with no text while files in scope are unread SHALL NOT by itself end the
 ### Requirement: A stopped worker resumes the finding pass at its stored step
 
 The pass SHALL commit the active conversation, including compaction blocks, in the encrypted private cursor with its step charge before queuing the checkpoint with the exact messages, step number and Budget. Loss of the object SHALL NOT repeat a committed tool turn. Only the step number goes in heartbeat details. A worker retry SHALL restore compatible saved progress and reconcile newer receipts before continuing. A reaper with publishable evidence SHALL finalize it.
+A worker told to stop SHALL send no new request of the pass and SHALL save the open ones within its shutdown grace. The
+checkpoint SHALL hold the conversation of every file that is still open. A pass SHALL resume from a checkpoint of the
+previous release.
 
 #### Scenario: A deploy stops the worker mid-pass
 
@@ -508,7 +511,20 @@ The pass SHALL commit the active conversation, including compaction blocks, in t
 #### Scenario: A lagging upload
 
 - **WHEN** a worker dies with step 30 saved but 31 and 32 already charged
-- **THEN** recover accepted results through 32, count each step once and resume remaining work without redispatching either completed step
+- **THEN** recover accepted results through 32, count each step once and resume remaining work without redispatching
+  either completed step
+
+#### Scenario: A deploy stops the worker with several requests open
+
+- **WHEN** a deploy stops the worker while eight file requests are open
+- **THEN** send no new request, save each answer that arrives within the shutdown grace and schedule the pass again without spending an attempt
+- **AND** each open file SHALL go on from its own saved conversation
+
+#### Scenario: A pass that started before the deploy
+
+- **GIVEN** a checkpoint of the previous release that stopped in the file read or in the middle of a judgment
+- **WHEN** the new release resumes it
+- **THEN** go on from the saved step within the original time limit and pay for no saved answer again
 
 ### Requirement: The checkpoint object is keyed by the Topic, the commit SHA, and the module paths
 

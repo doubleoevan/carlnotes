@@ -1,7 +1,7 @@
 import { expect, spyOn, test } from "bun:test"
 import { db } from "@carlnotes/db"
 import { customerCommittedCents } from "@carlnotes/db/inspectionExecution"
-import { saveInspectionAttempt } from "@carlnotes/db/inspectionModelCalls"
+import { closeInterruptedInspectionAttempts, saveInspectionAttempt } from "@carlnotes/db/inspectionModelCalls"
 import { inspectionModelCalls, inspectionSteps, inspections } from "@carlnotes/db/schema/inspections"
 import * as store from "@carlnotes/db/store"
 import * as calls from "@carlnotes/models/inspectionModelCalls"
@@ -12,7 +12,11 @@ import { createStoredCheckpointStore } from "./inspectionCheckpoint"
 import { chargeInspection } from "./inspectionCost"
 import { commitInspectionProgress, readInspectionProgress, saveInspectionRecoveryMetrics } from "./inspectionProgress"
 import { notifyInspectionEnding, publishRecoveredInspection } from "./inspectionPublication"
-import { isIsolatedInspectionDatabase, toInspectionCheckpointFixture } from "./inspectionRecoveryFixtures"
+import {
+	isIsolatedInspectionDatabase,
+	loadCommittedCents,
+	toInspectionCheckpointFixture,
+} from "./inspectionRecoveryFixtures"
 import {
 	paidInspectionModelAttempt,
 	pendingInspectionModelAttempt,
@@ -147,6 +151,35 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 			const [inspectionRow] = await db.select().from(inspections).where(eq(inspections.id, inspectionId))
 			expect(Number(inspectionRow?.cost)).toBe(1)
 			expect(await publishRecoveredInspection({ inspectionId, withoutComparison: true })).toBe("published")
+		})
+	},
+)
+
+test.skipIf(!isIsolatedInspectionDatabase)(
+	"a late bill replaces the hold of a request that a stopped worker left open",
+	async () => {
+		await withInspectionFixture("performance", async ({ charge: { inspectionId } }) => {
+			await db
+				.update(inspections)
+				.set({ stage: "finding", findingBudgetCents: 1000 })
+				.where(eq(inspections.id, inspectionId))
+
+			// keep the hold once the request is closed, however often a worker closes it
+			const openAttempt = pendingInspectionModelAttempt(inspectionId, "platform", 1)
+			await saveInspectionAttempt(openAttempt, 250)
+			await Promise.all([
+				closeInterruptedInspectionAttempts(inspectionId),
+				closeInterruptedInspectionAttempts(inspectionId),
+			])
+			expect(await loadCommittedCents(inspectionId)).toBe(250)
+
+			// ignore a late outcome that has no bill
+			await saveInspectionAttempt({ ...openAttempt, durationMs: 100 })
+			expect(await loadCommittedCents(inspectionId)).toBe(250)
+			// count the dollar of a bill that arrives twice once
+			const lateBill = paidInspectionModelAttempt(openAttempt)
+			await Promise.all([saveInspectionAttempt(lateBill), saveInspectionAttempt(lateBill)])
+			expect(await loadCommittedCents(inspectionId)).toBe(100)
 		})
 	},
 )

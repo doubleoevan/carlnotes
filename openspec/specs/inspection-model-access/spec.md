@@ -348,7 +348,7 @@ known, without credentials, prompts or answers.
 
 ### Requirement: Repeated model failures pause spending
 
-Across all kinds, three consecutive logical steps exhausting transient model retries SHALL pause all new paid work for that Inspection. Include provider and LiteLLM outages and owner-key throttling. Save progress and wait using durable workflow timers with backoff for at most one hour. Release activity capacity during waits. Prefer free health checks. When unavailable, resume the next real step as the probe after each wait. A successful step resets the streak.
+Across all kinds, three consecutive logical steps exhausting transient model retries SHALL pause all new paid work for that Inspection. Include provider and LiteLLM outages and owner-key throttling. Save progress and wait using durable workflow timers with backoff for at most one hour. An outage that starts after new model responses SHALL get an hour of its own. Release activity capacity during waits. Prefer free health checks. When unavailable, resume the next real step as the probe after each wait. A successful step resets the streak. While files are read or judged side by side, count the steps of each file alone.
 
 #### Scenario: No free check
 
@@ -387,6 +387,17 @@ Across all kinds, three consecutive logical steps exhausting transient model ret
 
 - **WHEN** a request fails validation or authorization
 - **THEN** do not apply transient retries or enter a provider outage timer for that rejection
+
+#### Scenario: The provider fails again after new responses
+
+- **WHEN** the provider answers new requests after an outage and goes down again
+- **THEN** wait for at most one hour from the start of the second outage
+- **AND** keep the first deadline if no request was answered in between
+
+#### Scenario: One incident meets several open files
+
+- **WHEN** a short incident fails the open requests of eight files once each
+- **THEN** send each request again without pausing the Inspection
 
 ### Requirement: One evaluated default applies to Performance, Quality and Tech Stack
 

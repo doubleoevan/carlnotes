@@ -48,12 +48,14 @@ export async function hasSettledInspectionAttempt({
 	return !!settled
 }
 
+type InspectionSettlement = { status: "settled" | "pending" | "credited" | "ignored"; costDollars: number }
+
 /** Settles the provider receipt in the transaction that accepts the step's reports. */
 export async function settleInspectionAttempt(
 	transaction: DbTransaction,
 	measurement: InspectionModelAttempt,
 	isSettledWithStep = true,
-): Promise<{ status: "settled" | "pending" | "credited" | "ignored"; costDollars: number }> {
+): Promise<InspectionSettlement> {
 	const { id: modelAttemptId, inspectionId, receipt } = measurement
 	// lock the parent first, including when a late platform receipt races publication.
 	const [inspectionRow] = await transaction
@@ -71,21 +73,22 @@ export async function settleInspectionAttempt(
 	if (!storedModelAttempt || storedModelAttempt.recorded.logicalCallId !== measurement.logicalCallId) {
 		return { status: "ignored", costDollars: 0 }
 	}
-	if (storedModelAttempt.recorded.costDollars !== null) {
-		return {
-			status: storedModelAttempt.recorded.status === "succeeded" ? "credited" : "ignored",
-			costDollars: storedModelAttempt.recorded.costDollars,
-		}
+	const priorSettlement = toPriorSettlement(storedModelAttempt.recorded, measurement)
+	if (priorSettlement) {
+		return priorSettlement
 	}
 	// Release the original hold exactly once, including duplicate invoices and late settlement.
 	const settleFinderHold = async (costDollars: number): Promise<void> => {
-		if (!isFindingPassRole(storedModelAttempt.recorded.role)) {
+		const { recorded, pendingCents } = storedModelAttempt
+		if (!isFindingPassRole(recorded.role)) {
 			return
 		}
+		// A closed request's hold left its row and stayed in the committed amount.
+		const holdCents = pendingCents + (recorded.unbilledHoldCents ?? 0)
 		await transaction
 			.update(inspections)
 			.set({
-				finderCommittedCents: sql`${inspections.finderCommittedCents} - ${storedModelAttempt.pendingCents} + ${String(costDollars)}::numeric * 100`,
+				finderCommittedCents: sql`${inspections.finderCommittedCents} - ${holdCents} + ${String(costDollars)}::numeric * 100`,
 			})
 			.where(and(eq(inspections.id, inspectionId), sql`${inspections.finderCommittedCents} is not null`))
 	}
@@ -147,6 +150,19 @@ export async function settleInspectionAttempt(
 			.where(eq(inspections.id, inspectionId))
 	}
 	return { status: measurement.costDollars === null ? "pending" : "settled", costDollars: measurement.costDollars ?? 0 }
+}
+
+// return the settlement that this later outcome cannot change
+function toPriorSettlement(
+	recorded: InspectionModelAttempt,
+	measurement: InspectionModelAttempt,
+): InspectionSettlement | undefined {
+	if (recorded.costDollars !== null) {
+		return { status: recorded.status === "succeeded" ? "credited" : "ignored", costDollars: recorded.costDollars }
+	}
+	// A stopped worker's outcome without a bill cannot reopen a request that the next worker closed.
+	const isRequestClosed = recorded.unbilledHoldCents !== undefined
+	return isRequestClosed && measurement.costDollars === null ? { status: "ignored", costDollars: 0 } : undefined
 }
 
 // store the decision in the same transaction as the rejection, preserving other recovery notes
@@ -238,6 +254,45 @@ export async function saveInspectionTools(
 		.update(inspectionModelCalls)
 		.set({ measurement: sql`jsonb_set(${inspectionModelCalls.measurement},'{tools}',${JSON.stringify(tools)}::jsonb)` })
 		.where(and(eq(inspectionModelCalls.id, modelAttemptId), eq(inspectionModelCalls.inspectionId, inspectionId)))
+}
+
+/**
+ * Closes the platform's finding requests that a stopped worker left open, so the next worker can send them again. Their
+ * holds stay in the committed amount, because the provider may bill them. A request that lost its response while its
+ * worker ran stays open.
+ */
+export async function closeInterruptedInspectionAttempts(inspectionId: string): Promise<void> {
+	const { measurement, pendingCents } = inspectionModelCalls
+	// Close the requests without a charge. Remember each hold for a bill that arrives late.
+	await db
+		.update(inspectionModelCalls)
+		.set({
+			pendingCents: 0,
+			measurement: sql`${measurement} || jsonb_build_object('status','failed','unbilledHoldCents',${pendingCents})`,
+		})
+		.where(
+			and(
+				eq(inspectionModelCalls.inspectionId, inspectionId),
+				sql`${measurement}->>'payer'='platform' and ${measurement}->>'costDollars' is null`,
+				sql`${measurement}->>'role' in ('architecture','finder','fileRead','analysis')`,
+				sql`(${measurement}->>'status'='pending' or ${pendingCents}>0)`,
+				sql`(${measurement}->>'isResponseLost')::boolean is not true`,
+			),
+		)
+}
+
+/**
+ * Returns the highest step number that a finding request of this Inspection or its predecessors used.
+ */
+export async function loadLastFindingStep(inspectionId: string): Promise<number> {
+	const [lastFindingStep] = await db
+		.select({
+			step: sql`coalesce(max((${inspectionModelCalls.measurement}->>'step')::integer),0)`.mapWith(Number),
+		})
+		.from(inspectionModelCalls)
+		.innerJoin(inspectionLineage(inspectionId), sql`${inspectionModelCalls.inspectionId} = ancestry.id`)
+		.where(sql`${inspectionModelCalls.measurement}->>'role' in ('finder','fileRead','analysis')`)
+	return lastFindingStep?.step ?? 0
 }
 
 // At a stage boundary no customer call should still be in flight. A lost worker may have left a hold.

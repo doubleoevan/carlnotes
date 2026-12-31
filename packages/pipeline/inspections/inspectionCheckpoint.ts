@@ -36,8 +36,15 @@ export type InspectionFindingPassEnding = "finished" | "stoppedAtBudget" | "refu
 
 export type InspectionReadRange = { path: string; start: number; end: number }
 
+// one file's judgment or tool session that waits for its next request
+export type OpenFileJudgment = Pick<InspectionFindingPassCheckpoint, "messages" | "activeAnalysis" | "leadSession">
+
 // a finding pass's state after its latest step
 export type InspectionFindingPassCheckpoint = {
+	// the open judgments of the files that are judged side by side, by path. the pass's own conversation stays empty
+	openFileJudgments?: Record<string, OpenFileJudgment>
+	// the file whose judgment reported each finding, by the finding's fingerprint
+	reportingFilePaths?: Record<string, string>
 	skillReview?: InspectionSkillReview
 	activeAnalysis?: ActiveAnalysis
 	fileFinder?: InspectionFindingPassCheckpoint

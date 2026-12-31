@@ -125,7 +125,8 @@ worker, and the evals all start. It imports `@carlnotes/db`, `@carlnotes/server`
   `inspectModelCost` prices a call at those prices, pass by pass when a call compacted, and `aliasModelCost` prices a
   script call. Use `inspectionModelRouting.ts` for priced retry reservations and the permitted fallback provider.
   `inspectionGrantTestFixtures.ts` supplies the shared grant in `inspectionProviderFallback.test.ts` and the call tests.
-  `inspectionCallContext.ts` keeps the payer and model separate for each call. `inspectionModelCalls.ts` records each physical call, and `inspectionModelCallUsage.ts` reads its
+  `inspectionCallContext.ts` keeps the payer and model separate for each call. `inspectionModelCalls.ts` records each physical call and
+  marks one whose response was lost while its worker ran, and `inspectionModelCallUsage.ts` reads its
   response's token counts and cost and keeps the returned model ID beside the routing alias on each Inspection model
   call. A call without a usable provider ID can use its single configured deployment at the time of the request. The
   admin table labels that value as configured and never resolves an old call's model against the current catalog.

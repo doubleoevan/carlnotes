@@ -23,6 +23,18 @@
   verifies local hints, masking and response parsing. `fileReadHints.ts` locates local checks in the file being read.
   Never hash callers, route reachability, module picks or another file's conclusions as local hints. Include the
   actual masked input in the digest. A changed mask invalidates reuse.
+- `parallelFileRequests.ts` keeps up to `MAX_PARALLEL_FILE_REQUESTS` file requests of one pass in flight, for the read
+  and for the judgments. The first request runs alone and writes the prompt cache. Give each request its own step number
+  and save one response at a time, with its charge. An ending or a failure stops new requests and takes effect once the
+  open ones have settled. If the authorized limit has no room for eight holds, the rest runs one at a time. Each file
+  counts its own provider failures, and the third in a row pauses the Inspection.
+  `parallelFileRequests.test.ts` compares random reply orders with one request at a time.
+- `judgeInspectionFiles.ts` judges the files side by side. Each file works on its own copy of the pass, and the
+  checkpoint keeps the conversation of each open file in `openFileJudgments`. Never let a file read or write the shared
+  `messages`, `activeAnalysis` or `leadSession`. Before a correction or a tool session a file waits for the earlier open
+  files that can report a finding at its lines. A first judgment waits only for those that can report the same repeated
+  query. The findings stay in file order. `parallelFileTestFixtures.ts` holds the files, requests and replies of both
+  tests.
 - `inspectFileLeads.ts` plans due judgments. `inspectionLeads.ts` ranks accepted reader leads, linked checks and
   uncovered worker dispatches. Use the ordinary map for cross-file evidence before adding file observations.
   `inspectionLeadWindow.ts` supplies the masked file, facts, callers and linked sites once. `inspectionDeploymentSources.ts` resolves deployment commands to visible launchers and imported handlers. `inspectionLeadVerdicts.test.ts` covers citations, routing and the distinction between examples and supporting evidence.
@@ -753,8 +765,9 @@ inspection size limits. Mask config with the shared secret redaction before cach
 snapshot use the same selection.
 
 `inspectionProgress.ts` commits the pass cursor, reports, tool measurements and charge together, with the active
-conversation in the latest encrypted Postgres cursor. In a sequential read the next subject replaces that context. Keep
-it out of activity results. `inspectionCommitPages.ts` stores and reads the encrypted Postgres evidence pages.
+conversation in the latest encrypted Postgres cursor. In a sequential read the next subject replaces that context.
+While files are judged side by side the cursor holds the conversation of each open file. Keep it out of activity
+results. `inspectionCommitPages.ts` stores and reads the encrypted Postgres evidence pages.
 `inspectionCheckpointWriter.ts` keeps the latest conversation for each 30-second interval and drains at exit. A matching
 Full rerun can inherit completed work from a failed or error-partial predecessor, including a named legacy checkpoint.
 Against a $30 Budget a predecessor that spent $23 leaves $7. If the new read spends $4, record $4 on the new row, $27
