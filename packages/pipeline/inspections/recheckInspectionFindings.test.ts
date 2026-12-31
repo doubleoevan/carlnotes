@@ -1,5 +1,5 @@
 import { expect, spyOn, test } from "bun:test"
-import type { InspectionCheckpointStore } from "./inspectionCheckpoint"
+import type { InspectionCheckpointStore, InspectionRecheckResult } from "./inspectionCheckpoint"
 import { prepareInspectionGuidance } from "./inspectionGuidance"
 import { guidanceEvidence } from "./inspectionGuidanceEvidence"
 import { stubInspectModel, toStubTextTurn, toStubUsage } from "./inspectionModelTestStub"
@@ -79,6 +79,40 @@ test("an identical signed-off issue is checked locally, while stale evidence and
 	expect(results.edited?.mechanismStatus).toBe("absent")
 	expect(results.check?.mechanismStatus).toBe("absent")
 })
+
+test("a finding that the last Inspection left unverified gets a recheck that quotes the callers of its file", async () => {
+	// a caller limits the list since the finding was last checked, in a file that the last read already knows
+	const snapshotFiles = new Map([
+		["api/orders.ts", "export function listOrders(limit) {\n  return database.read(limit)\n}"],
+		["api/routes.ts", 'import { listOrders } from "./orders"\nexport const route = () => listOrders(50)'],
+	])
+	const inspectionFinding = toStoredInspectionFinding("unverified", { fixGuidance: "Add a page limit" })
+	const recheckFinding = async (unverifiedFindingIds?: ReadonlySet<string>): Promise<InspectionRecheckResult[]> => {
+		const { digest } = guidanceEvidence(toTestSnapshotEvidence(snapshotFiles), inspectionFinding)
+		const results = await recheckInspectionFindings({
+			reservedCents: 53000,
+			inspectionKind: "security",
+			snapshotFiles,
+			repository: PRIVATE_REPOSITORY,
+			treeEntries: [...snapshotFiles.keys()].map((filePath) => ({ path: filePath, size: 10 })),
+			unchangedFiles: new Set(snapshotFiles.keys()),
+			unverifiedFindingIds,
+			checkpointStore: await toCheckpointStore(),
+			storedFindings: [{ ...inspectionFinding, evidenceDigest: digest }],
+		})
+		return Object.values(results)
+	}
+
+	// the same evidence is enough for a finding that the last Inspection checked, and it keeps its severity
+	expect(await recheckFinding(new Set(["another"]))).toMatchObject([{ severity: "medium" }])
+	expect(sentRequests).toHaveLength(0)
+
+	// an unverified one goes to the model with its caller, and gets the severity that the model finds
+	expect(await recheckFinding(new Set(["unverified"]))).toMatchObject([{ severity: "high" }])
+	expect(sentRequests).toHaveLength(1)
+	expect(JSON.stringify(sentRequests)).toContain("changed file api/routes.ts")
+})
+
 test("a gone file and a gone symbol are absent with no call, and a file outside the snapshot stores no result", async () => {
 	// a file the tree no longer holds, a file that no longer names the symbol, and a file the snapshot left out
 	const results = await recheckStoredInspectionFindings(

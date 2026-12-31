@@ -153,6 +153,12 @@ checks whether a selected path, such as a `.py`, `.rs`, `.java`, `.kt`, `.php`, 
 that the list lacks. The plan then makes a full read with reason `baseline`.
 `inspectionRollout.ts` recognizes rollout commands as text.
 
+`missedInspectionChecks.ts` decides whether a partial report keeps its read. It does if every gap is a check that
+follows the read: `recheck`, `earlierRecheck`, `guidance` or `package`. The read then becomes the baseline, and the
+report stays partial. Any other gap drops the read, and so does a new gap reason until it is in that list. The next
+incremental Inspection reads the last checkpoint for the checks that it missed. It rechecks an unverified finding with
+the callers of its file, even if nothing changed, right after the critical ones.
+
 `inspectionReadDecision.ts` chooses the read mode and widens an incremental read with the neighbors that
 `inspectionReadNeighbors.ts` finds. An expansion over the allowance needs a full read. Each changed or removed file adds
 its imports and its direct callers in the previous and the current map: its importers and the files whose calls reach
@@ -737,7 +743,8 @@ and `correction` for those three outcomes. Keep stored keys and provider fields 
 - Keep the shared worker’s `workerQueue` dispatch observation on the full and incremental selections. Retain
   the affected registration and the adjacent worker's source location within the ordinary neighbor allowance.
   Keep handler branches, process commands and shutdown controls together within the existing evidence limits.
-  On incremental reads, `workerDispatchRechecks.ts` checks selected dispatches without an open finding.
+  On incremental reads, `workerDispatchRechecks.ts` checks selected dispatches without an open finding. It adds the
+  files of the dispatches that the last incremental read selected and neither reported nor rejected.
   Require independent confirmation and local verification. Never reopen an explicit rejection on resume.
 - Use `inspectionDecisions.ts` to record the stage, outcome, location and short reason when verification,
   guidance or a recheck rejects a proposal or disputes an issue. Save decisions with the private checkpoint.
@@ -857,4 +864,4 @@ Keep discovery and its hint digest independent of publication. `inspectionSkillM
 
 `reviewInspectionSkills.ts` checkpoints the independent finder first, on both the file-note and ordinary paths. `inspectionSkillTurn.ts` reviews each pair, including files with no lead, using the existing decision route, guards and read tools. Retry only unfinished pairs by file. `inspectionSkillPrompts.ts` fences the advice and repository separately. `inspectionSkillAnswers.ts` accepts only verified locations. Keep the stronger severity, original issue and independent fix. Give a migration its own sites and verify any existing defect separately. Never apply a future failure to today's version.
 
-`inspectionSkillHistory.ts` can recover completed pairs from a partial report. Only complete reads advance the baseline. Recheck current access, publication, revision, scope, package binding, file and supporting reads. Save unfinished work as incomplete. Never infer an unaffected outcome from silence. See `evals/inspection-findings/inspectionSkillBindings.test.ts`, `inspectionSkills.test.ts` and the Skills section in the eval guide.
+`inspectionSkillHistory.ts` can recover completed pairs from a partial report. A read with unfinished pairs never advances the baseline. Recheck current access, publication, revision, scope, package binding, file and supporting reads. Save unfinished work as incomplete. Never infer an unaffected outcome from silence. See `evals/inspection-findings/inspectionSkillBindings.test.ts`, `inspectionSkills.test.ts` and the Skills section in the eval guide.

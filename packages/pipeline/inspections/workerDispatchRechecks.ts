@@ -9,9 +9,10 @@ import { z } from "zod"
 import type { InspectionCheckpoint } from "./inspectionCheckpoint"
 import { type InspectionDecision, verificationRejection } from "./inspectionDecisions"
 import { toInspectionFindingFingerprint } from "./inspectionFindingFingerprint"
-import type { InspectionGuidanceInput, SnapshotEvidence } from "./inspectionGuidanceEvidence"
+import { type InspectionGuidanceInput, readSnapshotEvidence, type SnapshotEvidence } from "./inspectionGuidanceEvidence"
 import { MAX_PROMPT_CANDIDATES } from "./inspectionStaticChecks"
-import type { RecheckableInspectionFinding } from "./recheckInspectionFindings"
+import type { InspectionWithMissedChecks } from "./missedInspectionChecks"
+import type { RecheckableInspectionFinding, RecheckInspectionFindingsOptions } from "./recheckInspectionFindings"
 import { type VerifiedInspectionFinding, verifyInspectionFinding } from "./verifyInspectionFinding"
 
 // Ask for the fields a finder would otherwise supply. A static signal has no severity or hot-path authority.
@@ -68,6 +69,43 @@ export function unreportedWorkerDispatches(
 		}
 	}
 	return candidates
+}
+
+/**
+ * Adds the files whose worker dispatches the last Inspection left unjudged to the ones that this Inspection judges.
+ */
+export async function addMissedDispatchFiles(
+	options: RecheckInspectionFindingsOptions,
+	{ readMode, checkpoint: lastCheckpoint }: InspectionWithMissedChecks,
+): Promise<void> {
+	// skip a read that judged its dispatches in the pass: a full read and a shared read
+	const lastPass = lastCheckpoint.pass
+	if (readMode !== "incremental" || lastPass.usage.fileRoute || !lastPass.scopePathsBySubject?.capacityAndDeploys) {
+		return
+	}
+	const checkpoint = await options.checkpointStore.read()
+	if (!checkpoint) {
+		return
+	}
+
+	// find every dispatch that the last Inspection neither reported nor rejected
+	const missedDispatches = unreportedWorkerDispatches(
+		{ ...lastCheckpoint, unverifiedFingerprints: [] },
+		await readSnapshotEvidence(options),
+		options.storedFindings,
+		true,
+	)
+	// add their files to this Inspection's own ones once, so that a later attempt finds them there
+	const { scopePathsBySubject } = checkpoint.pass
+	const dispatchPaths = new Set(scopePathsBySubject?.capacityAndDeploys)
+	const missedPaths = new Set(missedDispatches.map(({ filePath }) => filePath)).difference(dispatchPaths)
+	if (missedPaths.size) {
+		checkpoint.pass.scopePathsBySubject = {
+			...scopePathsBySubject,
+			capacityAndDeploys: [...dispatchPaths, ...missedPaths],
+		}
+		await options.checkpointStore.write(checkpoint, 0)
+	}
 }
 
 // Require an enclosing symbol from the pinned map and the exact dispatch from the syntax rule.

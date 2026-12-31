@@ -60,7 +60,8 @@ A deployment SHALL preserve authorized pins, prior sessions, finished steps, fin
 #### Scenario: A dependency stays down
 - **WHEN** independent work succeeds but a source remains unavailable after retries, permitted fallback and recovery
 - **THEN** retain the findings, Fix Prompts, coverage, report card, episode and film
-- **AND** grade only completed subjects and retain the last complete baseline
+- **AND** grade only completed subjects
+- **AND** retain the last complete baseline, unless only package lookups are missing
 
 ### Requirement: File batches and judgments run side by side
 

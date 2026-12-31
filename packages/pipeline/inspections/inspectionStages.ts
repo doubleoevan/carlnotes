@@ -23,6 +23,7 @@ import { failPodcastEpisode } from "../podcast/publishPodcastEpisode"
 import { failInspection } from "./dispatchInspection"
 import { closeInspectionStage } from "./inspectionMeasurements"
 import type { InspectionRepositoryMap } from "./inspectionRepositoryMap"
+import { hasOnlyFollowUpGaps } from "./missedInspectionChecks"
 import type { PinnedInspectionRow } from "./pinnedInspection"
 import { publishRepositoryTakeaways } from "./repositoryJournal"
 
@@ -369,14 +370,19 @@ export async function publishInspectionStatus(
 			pinnedInspectionModel: inspections.pinnedInspectionModel,
 			inspectionPackageChanges: inspections.inspectionPackageChanges,
 			readReasons: inspections.readReasons,
+			reportGaps: inspections.reportGaps,
 			readEvidence: inspections.readEvidence,
 			durations: inspections.stageDurationsMs,
 		})
-	if (!completedInspection || completedInspection.readReasons?.includes("incomplete")) {
+	// Advance the baseline of a partial report only if it kept its read and missed nothing but follow-up checks.
+	const isPartialReadKept =
+		completedInspection?.readEvidence != null && hasOnlyFollowUpGaps(completedInspection.reportGaps)
+	if (!completedInspection || (completedInspection.readReasons?.includes("incomplete") && !isPartialReadKept)) {
 		return completedInspection
 	}
-	// A partial package read can publish findings but cannot advance the baseline or retire prior evidence.
-	if (completedInspection.inspectionPackageChanges?.incomplete) {
+	// Mark a partial package read of an older Inspection, which recorded no gap, and keep the last baseline.
+	const hasIncompletePackages = completedInspection.inspectionPackageChanges?.incomplete
+	if (hasIncompletePackages && !isPartialReadKept) {
 		await transaction
 			.update(inspections)
 			.set({
@@ -386,8 +392,9 @@ export async function publishInspectionStatus(
 			.where(and(eq(inspections.id, inspectionId), eq(inspections.topicId, topicId)))
 		return completedInspection
 	}
+	// Retire no takeaway on an incomplete package list.
 	const evidence = completedInspection.readEvidence as { map?: InspectionRepositoryMap } | null
-	if (evidence?.map) {
+	if (evidence?.map && !hasIncompletePackages) {
 		await publishRepositoryTakeaways(
 			transaction,
 			topicId,

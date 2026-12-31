@@ -2,7 +2,7 @@ import { expect, spyOn, test } from "bun:test"
 import { inspectionKinds } from "@carlnotes/contracts/enums"
 import { type InspectionGap, inspectionGapLabels } from "@carlnotes/contracts/inspections"
 import { db } from "@carlnotes/db"
-import { inspectionFindings, inspections } from "@carlnotes/db/schema/inspections"
+import { inspectionFindings, inspectionRepositories, inspections } from "@carlnotes/db/schema/inspections"
 import * as store from "@carlnotes/db/store"
 import * as reservations from "@carlnotes/models/spendReservations"
 import * as analytics from "@carlnotes/server/analytics"
@@ -19,12 +19,14 @@ import {
 	recoverInterruptedInspection,
 	releaseReportEmail,
 } from "./inspectionPublication"
+import type { InspectionReadEvidence } from "./inspectionReadHistory"
 import { isIsolatedInspectionDatabase, toInspectionCheckpointFixture } from "./inspectionRecoveryFixtures"
 import { setUpInspectionRecoveryTests, withInspectionFixture } from "./inspectionRecoveryTestFixtures"
 import * as stages from "./inspectionStages"
 import { loadPinnedInspection } from "./pinnedInspection"
 import { pinnedPackageChangeRead } from "./pinnedPackageChangeRead"
 import * as mail from "./sendInspectionEmail"
+import { readTestMap, toTestReadEvidence } from "./sourceReadTestFixtures"
 
 setUpInspectionRecoveryTests()
 
@@ -47,6 +49,8 @@ const recoveryCases = {
 	package: true,
 	guidance: true,
 } satisfies Record<InspectionGap["reason"], boolean>
+// the reasons that leave the read whole, because each one is a check that follows it
+const followUpReasons: InspectionGap["reason"][] = ["recheck", "earlierRecheck", "guidance", "package"]
 
 for (const kind of inspectionKinds) {
 	test.skipIf(!isIsolatedInspectionDatabase)(
@@ -55,6 +59,7 @@ for (const kind of inspectionKinds) {
 			// require each new gap to define its alerting and publication behavior.
 			expect(Object.keys(recoveryCases).sort()).toEqual(Object.keys(inspectionGapLabels).sort())
 			const capture = spyOn(monitoring, "captureInspectionEnding").mockImplementation(() => {})
+			const readEvidence = toTestReadEvidence(readTestMap(new Map([["src/work1.ts", "load()"]])), "fixture")
 			for (const reason of Object.keys(recoveryCases) as InspectionGap["reason"][]) {
 				capture.mockClear()
 				await withInspectionFixture(kind, async (options) => {
@@ -64,6 +69,7 @@ for (const kind of inspectionKinds) {
 					} = options
 					const checkpoint = toInspectionCheckpointFixture(kind, 1)
 					await commitInspectionProgress({ options, previous: 0, checkpoint, dollars: 0 })
+					await db.update(inspections).set({ readEvidence }).where(eq(inspections.id, inspectionId))
 					await recordInspectionGap(inspectionId, { reason })
 					await recordInspectionGap(inspectionId, { reason })
 					// race a stale failure against a verified zero-spend report.
@@ -90,11 +96,36 @@ for (const kind of inspectionKinds) {
 					if (recoveryCases[reason]) {
 						expect(capture).toHaveBeenCalledWith({ kind, reason, dollars: 0 })
 					}
+
+					// keep the read and make it the baseline only if a check after it is missing.
+					expect(inspectionRow?.readReasons).toContain("incomplete")
+					await expectStoredRead(options, followUpReasons.includes(reason) ? readEvidence : null)
 				})
 			}
 		},
 		60000,
 	)
+}
+
+// expect the same read on the Inspection and as the Topic's baseline, with its commit, or none on both
+async function expectStoredRead(
+	{ topicId, commitSha, charge: { inspectionId } }: StoredCheckpointOptions,
+	readEvidence: InspectionReadEvidence | null,
+): Promise<void> {
+	const [storedRead] = await db
+		.select({
+			readEvidence: inspections.readEvidence,
+			readBaseline: inspectionRepositories.readBaseline,
+			inspectedCommitSha: inspectionRepositories.inspectedCommitSha,
+		})
+		.from(inspections)
+		.innerJoin(inspectionRepositories, eq(inspectionRepositories.topicId, topicId))
+		.where(eq(inspections.id, inspectionId))
+	expect(storedRead).toEqual({
+		readEvidence,
+		readBaseline: readEvidence,
+		inspectedCommitSha: readEvidence && commitSha,
+	})
 }
 
 test.skipIf(!isIsolatedInspectionDatabase)(

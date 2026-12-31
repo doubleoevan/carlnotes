@@ -1,3 +1,4 @@
+import type { InspectionGap } from "@carlnotes/contracts/inspections"
 import { SYNTAX_LANGUAGES } from "@carlnotes/contracts/sourceReader"
 import { db } from "@carlnotes/db"
 import { inspectionRepositories, inspections } from "@carlnotes/db/schema/inspections"
@@ -18,6 +19,7 @@ import { INSPECTION_SCANNER_VERSIONS, INSPECTION_SCOPE_VERSION, inspectionPolicy
 import type { InspectionSourceRead } from "./inspectionSourceRead"
 import type { PinnedInspectionRow } from "./inspectionStages"
 import { packLeadDecisions, unpackLeadDecisions } from "./leadDecisionFiles"
+import { hasOnlyFollowUpGaps } from "./missedInspectionChecks"
 import type { InspectionArchitecture } from "./readInspectionArchitecture"
 import { RUBY_PATH_PATTERN } from "./rubyFilePaths"
 
@@ -181,11 +183,18 @@ function runningInspection(pinnedInspection: PinnedInspectionRow): ReturnType<ty
 }
 
 /**
- * Marks the read partial. The mark keeps the last complete baseline if accuracy or recheck evidence ran out.
+ * Marks the read partial. Drops its evidence unless the given gaps are all missed follow-up checks.
  */
-export async function markPartialRead(pinnedInspection: PinnedInspectionRow): Promise<void> {
+export async function markPartialRead(
+	pinnedInspection: PinnedInspectionRow,
+	missedCheckGaps: InspectionGap[] = [],
+): Promise<void> {
 	const readReasons = [...new Set([...(pinnedInspection.readReasons ?? []), "incomplete"])]
-	await db.update(inspections).set({ readEvidence: null, readReasons }).where(runningInspection(pinnedInspection))
+	const evidenceFields = hasOnlyFollowUpGaps(missedCheckGaps) ? {} : { readEvidence: null }
+	await db
+		.update(inspections)
+		.set({ readReasons, ...evidenceFields })
+		.where(runningInspection(pinnedInspection))
 }
 
 /**

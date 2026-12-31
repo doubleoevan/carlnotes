@@ -516,7 +516,7 @@ When you return, open **Choose a repository** under **Connect GitHub** and choos
    and outputs for 55 days for abuse monitoring. These services exclude content from general model training.
    Google may train abuse detection systems. [Read the security FAQ](../security-faq/).
    With your own key, Carl uses a verified model on your connected provider. If it can’t run the required review,
-   Carl keeps the verified issues, marks the check incomplete and leaves the previous complete read in place.
+   Carl keeps the verified issues, marks the check incomplete and tries it again in the next inspection.
 7. Press **Start inspection**. The first inspection starts right away. **Cancel** closes the dialog.
 
 The estimate is free. The topic owner pays for the work the inspection does, even when a teammate starts it.
@@ -823,13 +823,14 @@ build script in Kotlin, such as `build.gradle.kts`, counts as Kotlin here. [Rust
 [Java and Kotlin](#java-and-kotlin), [PHP](#php), [C#](#c), [Ruby](#ruby), [Swift](#swift) and [Vue and Svelte](#vue-and-svelte) list
 what the local checks look for.
 
-The first complete inspection sets the baseline for your selection. A narrower check can reuse a previous complete
-read. A change of model needs one new full read. After that, a monthly inspection starts on the weekday of the week you
-picked, at your time in the time zone the schedule was saved from. The default is the first Monday at 9:00 AM. A month
-holds at most one scheduled inspection. Carl's Calendar shows each scheduled inspection, and you can move or skip one
-there. All Enterprise plans offer weekly Tech Stack inspections. Growth and Scale also offer weekly Performance and
-Code Quality inspections. Change the frequency under **Edit inspection**. Performance and Code Quality skip unchanged
-commits. Tech Stack checks for new releases even on an unchanged commit.
+The first inspection that reads every area sets the baseline for your selection. If a later check is missing, such as
+double-checking an issue, Carl keeps the read and makes that check next time. A narrower check can reuse a previous
+complete read. A change of model needs one new full read. After that, a monthly inspection starts on the weekday of the
+week you picked, at your time in the time zone the schedule was saved from. The default is the first Monday at 9:00 AM.
+A month holds at most one scheduled inspection. Carl's Calendar shows each scheduled inspection, and you can move or
+skip one there. All Enterprise plans offer weekly Tech Stack inspections. Growth and Scale also offer weekly Performance
+and Code Quality inspections. Change the frequency under **Edit inspection**. Performance and Code Quality skip
+unchanged commits if no check is missing. Tech Stack checks for new releases even on an unchanged commit.
 
 Choose **Inspect** to check a change sooner. Carl reads the changed files and follows their connections to other
 code. He checks earlier issues, including those you marked fixed. If the change is too broad or the last full

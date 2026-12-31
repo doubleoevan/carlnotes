@@ -26,6 +26,7 @@ import {
 	type RecheckableInspectionFinding,
 	type RecheckInspectionFindingsOptions,
 	recheckInspectionFindings,
+	toUnverifiedFindingIds,
 } from "./recheckInspectionFindings"
 import { toTestCheckpointStore } from "./repositoryReaderTestFixtures"
 import { toTestSnapshotEvidence } from "./sourceReadTestFixtures"
@@ -260,6 +261,33 @@ test("findings that an earlier Inspection left unchecked go before all but the c
 	expect(requestedLists).toEqual(["critical", "unchecked", "high", "critical", "unchecked", "high"])
 	expect(savedCheckpoint.rechecks?.results.unchecked?.fixGuidance).toBe("Load one page at a time.")
 	expect(await hasCompleteRechecks(options)).toBe(true)
+})
+
+test("a small allowance reaches the findings that the last Inspection left unverified before any other", async () => {
+	// 40 stored findings with outdated guidance, more severe ones first, and $2.40 for the checks of each Inspection
+	const storedFindings = Array.from({ length: 40 }, (_, findingIndex) =>
+		toStoredInspectionFinding(`stored-${findingIndex}`, {
+			severity: findingIndex < 20 ? "high" : "low",
+			mechanism: `Reads page ${findingIndex}.`,
+			fixGuidance: "Add a page limit",
+			evidenceDigest: "outdated",
+		}),
+	)
+	const recheckFindings = async (unverifiedFindingIds?: ReadonlySet<string>): Promise<Set<string>> => {
+		const options = await toCheckOptions({ reservedCents: 1740, severities: [], storedFindings, unverifiedFindingIds })
+		await recheckInspectionFindings({ ...options, unchangedFiles: new Set() })
+		return toUnverifiedFindingIds(options, (await options.checkpointStore.read()) as InspectionCheckpoint)
+	}
+
+	// the first Inspection runs out of its allowance among the low ones
+	const missedFindingIds = await recheckFindings()
+	expect(missedFindingIds.size).toBeGreaterThan(0)
+	expect([...missedFindingIds].every((findingId) => Number(findingId.split("-")[1]) >= 20)).toBe(true)
+
+	// the next one starts with them, so no finding stays unverified in both
+	const nextMissedFindingIds = await recheckFindings(missedFindingIds)
+	expect(nextMissedFindingIds.size).toBeGreaterThan(0)
+	expect(nextMissedFindingIds.intersection(missedFindingIds).size).toBe(0)
 })
 
 test("eight rechecks run at once, and then eight second checks", async () => {

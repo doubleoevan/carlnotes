@@ -1,12 +1,14 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
-import { toFreshInspectionFindingPass } from "./inspectionCheckpoint"
+import { type InspectionCheckpoint, toFreshInspectionFindingPass } from "./inspectionCheckpoint"
 import { prepareInspectionGuidance } from "./inspectionGuidance"
 import { stubInspectModel, toStubTextTurn } from "./inspectionModelTestStub"
 import { toStoredInspectionFinding } from "./inspectionRecheckTestFixtures"
+import { MAX_PROMPT_CANDIDATES } from "./inspectionStaticChecks"
 import { PRIVATE_REPOSITORY } from "./packageRepositoryTestFixtures"
 import type { RecheckInspectionFindingsOptions } from "./recheckInspectionFindings"
 import { toTestCheckpointStore } from "./repositoryReaderTestFixtures"
 import * as verification from "./verifyInspectionFinding"
+import { addMissedDispatchFiles } from "./workerDispatchRechecks"
 
 afterEach(() => mock.restore())
 
@@ -152,3 +154,81 @@ test("leave full reads alone and record a gap before an incremental recheck with
 	expect(saved?.pass.findings).toHaveLength(0)
 	expect(requests).toHaveLength(0)
 })
+
+test("a dispatch that two Inspections in a row left unjudged is judged by the next one that can pay for it", async () => {
+	// only the first read covers the dispatch's file, and only the last one has an allowance
+	const lastCheckpoints: InspectionCheckpoint[] = []
+	const inspectFiles = async (scopePath: string, sharedLimitDollars: number): Promise<InspectionCheckpoint> => {
+		const { options } = await workerRead(true, sharedLimitDollars)
+		await saveScopePaths(options, [scopePath])
+		for (const checkpoint of lastCheckpoints.slice(-1)) {
+			await addMissedDispatchFiles(options, { readMode: "incremental", checkpoint })
+		}
+
+		// judge what the allowance pays for and save the checkpoint for the next Inspection
+		await prepareInspectionGuidance(options)
+		lastCheckpoints.push((await options.checkpointStore.read()) as InspectionCheckpoint)
+		return lastCheckpoints.at(-1) as InspectionCheckpoint
+	}
+	expect((await inspectFiles("orders.js", 0)).isGuidanceIncomplete).toBe(true)
+	expect((await inspectFiles("separate.js", 0)).isGuidanceIncomplete).toBe(true)
+
+	// the last one reports it
+	const lastCheckpoint = await inspectFiles("separate.js", 10)
+	expect(lastCheckpoint.isGuidanceIncomplete).toBeFalsy()
+	expect(lastCheckpoint.pass.findings).toMatchObject([{ filePath: "orders.js", findingType: "sharedWorkerPool" }])
+
+	// a fourth one finds no dispatch left over
+	const { options, requests } = await workerRead(true)
+	await saveScopePaths(options, ["separate.js"])
+	await addMissedDispatchFiles(options, { readMode: "incremental", checkpoint: lastCheckpoint })
+	await prepareInspectionGuidance(options)
+	expect(requests).toHaveLength(0)
+})
+
+test("the files of more dispatches than one Inspection judges all reach the next one", async () => {
+	// more files with a dispatch than one Inspection judges
+	const dispatchPaths = Array.from({ length: MAX_PROMPT_CANDIDATES + 1 }, (_, index) => `orders${index}.js`)
+
+	// read the given files with an allowance that pays for no judgment
+	const readFiles = async (scopePaths: string[]): Promise<RecheckInspectionFindingsOptions> => {
+		const { options } = await workerRead(true, 0)
+		for (const dispatchPath of dispatchPaths) {
+			options.snapshotFiles.set(dispatchPath, dispatch)
+		}
+		await saveScopePaths(options, scopePaths)
+		return options
+	}
+
+	// leave all of them unjudged in the last read
+	const lastOptions = await readFiles(dispatchPaths)
+	const checkpoint = (await lastOptions.checkpointStore.read()) as InspectionCheckpoint
+
+	// the next read covers none of them and gets them all
+	const options = await readFiles(["separate.js"])
+	await addMissedDispatchFiles(options, { readMode: "incremental", checkpoint })
+	const savedCheckpoint = await options.checkpointStore.read()
+	expect(savedCheckpoint?.pass.scopePathsBySubject?.capacityAndDeploys).toEqual(["separate.js", ...dispatchPaths])
+})
+
+test("a read that judged its dispatches in the pass leaves none to the next Inspection", async () => {
+	// a full read and a shared read of the dispatch's file, whose checks stopped before any of them ran
+	const { options: lastOptions } = await workerRead(true, 0)
+	const checkpoint = (await lastOptions.checkpointStore.read()) as InspectionCheckpoint
+	const sharedPass = { ...checkpoint.pass, usage: { ...checkpoint.pass.usage, fileRoute: "shared" } }
+
+	// the next read covers another file, and neither of the two adds one
+	const { options } = await workerRead(true)
+	await saveScopePaths(options, ["separate.js"])
+	await addMissedDispatchFiles(options, { readMode: "full", checkpoint })
+	await addMissedDispatchFiles(options, { readMode: "incremental", checkpoint: { ...checkpoint, pass: sharedPass } })
+	const savedCheckpoint = await options.checkpointStore.read()
+	expect(savedCheckpoint?.pass.scopePathsBySubject?.capacityAndDeploys).toEqual(["separate.js"])
+})
+
+// limit the read to the given files
+async function saveScopePaths(options: RecheckInspectionFindingsOptions, capacityAndDeploys: string[]): Promise<void> {
+	const checkpoint = (await options.checkpointStore.read()) as InspectionCheckpoint
+	checkpoint.pass.scopePathsBySubject = { capacityAndDeploys }
+	await options.checkpointStore.write(checkpoint, 0)
+}

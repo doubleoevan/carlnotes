@@ -12,6 +12,9 @@ import type { VerifiedInspectionFinding } from "./verifyInspectionFinding"
 // how many findings an Inspection checks at once, as many as the files it reads at once
 export const MAX_PARALLEL_CHECKS = 8
 
+// the place of a finding that an earlier Inspection left without a check, right after the critical ones
+const MISSED_CHECK_ORDER = 1
+
 /**
  * Returns a finding's place in the order of the checks, lowest first: a critical one, then one that an earlier
  * Inspection left without its second check, then the rest by severity.
@@ -25,11 +28,11 @@ export function toCheckOrder(
 		return 0
 	}
 	if (storedFinding && !storedFinding.fixGuidance) {
-		return 1
+		return MISSED_CHECK_ORDER
 	}
 
 	// give the rest 2 for high, 3 for medium and 4 for low
-	return 1 + inspectionFindingSeverities.indexOf(severity)
+	return MISSED_CHECK_ORDER + inspectionFindingSeverities.indexOf(severity)
 }
 
 /**
@@ -41,11 +44,13 @@ export function toRecheckedFindings({
 	reports,
 	results,
 	unchangedFiles,
+	unverifiedFindingIds,
 }: {
 	storedFindings: RecheckableInspectionFinding[]
 	reports: VerifiedInspectionFinding[]
 	results: Record<string, InspectionRecheckResult>
 	unchangedFiles?: ReadonlySet<string>
+	unverifiedFindingIds?: ReadonlySet<string>
 }): RecheckableInspectionFinding[] {
 	// the fingerprints the pass reported, with each report matched to a stored row
 	const matchedReports = matchStoredInspectionFindings({ storedFindings, reports })
@@ -60,9 +65,14 @@ export function toRecheckedFindings({
 			!results[inspectionFinding.id],
 	)
 
-	// the first and the last sort key, each 0 for a finding that goes first
+	// the three sort keys. a finding that the last Inspection left unverified has the place of one without a second check,
+	// so that a small allowance reaches every finding after a few Inspections
 	const toFixedUnverifiedOrder = (inspectionFinding: RecheckableInspectionFinding): number =>
 		inspectionFinding.status === "fixedUnverified" ? 0 : 1
+	const toRecheckOrder = (inspectionFinding: RecheckableInspectionFinding): number => {
+		const checkOrder = toCheckOrder(inspectionFinding.severity, inspectionFinding)
+		return unverifiedFindingIds?.has(inspectionFinding.id) ? Math.min(checkOrder, MISSED_CHECK_ORDER) : checkOrder
+	}
 	const toChangedCitedFileOrder = (inspectionFinding: RecheckableInspectionFinding): number => {
 		const citedPaths = [
 			inspectionFinding.filePath,
@@ -73,8 +83,7 @@ export function toRecheckedFindings({
 	return findingsToRecheck.toSorted(
 		(firstInspectionFinding, secondInspectionFinding) =>
 			toFixedUnverifiedOrder(firstInspectionFinding) - toFixedUnverifiedOrder(secondInspectionFinding) ||
-			toCheckOrder(firstInspectionFinding.severity, firstInspectionFinding) -
-				toCheckOrder(secondInspectionFinding.severity, secondInspectionFinding) ||
+			toRecheckOrder(firstInspectionFinding) - toRecheckOrder(secondInspectionFinding) ||
 			toChangedCitedFileOrder(firstInspectionFinding) - toChangedCitedFileOrder(secondInspectionFinding),
 	)
 }

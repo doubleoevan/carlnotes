@@ -42,6 +42,7 @@ import {
 	writeInspectionStage,
 } from "@carlnotes/pipeline/inspections/inspectionStages"
 import { inspectionRepositoryReader } from "@carlnotes/pipeline/inspections/installedRepositoryReader"
+import { loadInspectionWithMissedChecks } from "@carlnotes/pipeline/inspections/missedInspectionChecks"
 import { pinInspectionCommit } from "@carlnotes/pipeline/inspections/pinInspectionCommit"
 import { type InspectionContext, readInspectionContext } from "@carlnotes/pipeline/inspections/readInspectionContext"
 import {
@@ -50,7 +51,9 @@ import {
 	loadRecheckableInspectionFindings,
 	type RecheckInspectionFindingsOptions,
 	recheckInspectionFindings,
+	toUnverifiedFindingIds,
 } from "@carlnotes/pipeline/inspections/recheckInspectionFindings"
+import { addMissedDispatchFiles } from "@carlnotes/pipeline/inspections/workerDispatchRechecks"
 import { requestStoppedInspectionTitles } from "@carlnotes/pipeline/inspections/writeInspectionFindingTitles"
 import { isInspectionRecordingPaused } from "@carlnotes/pipeline/podcast/podcastMediaSettings"
 import { INSPECTION_SHORT_ATTEMPTS } from "@carlnotes/pipeline/stageTimeouts"
@@ -102,16 +105,21 @@ async function recordMissedChecks(
 	}
 	// Check both generations against their own results.
 	const checkpoint = await options.checkpointStore.read()
+	const missedCheckGaps: InspectionGap[] = []
 	if (pinned.progressRevision != null && checkpoint) {
 		if (hasUnverifiedEarlierFindings(options, checkpoint)) {
-			await recordInspectionGap(pinned.inspectionId, { reason: "earlierRecheck" })
+			missedCheckGaps.push({ reason: "earlierRecheck" })
 		}
 		// Retain current issues when an earlier finding could not be checked.
 		if (checkpoint.isGuidanceIncomplete) {
-			await recordInspectionGap(pinned.inspectionId, { reason: "recheck" })
+			missedCheckGaps.push({ reason: "recheck" })
 		}
 	}
-	await markPartialRead(pinned)
+	// Record each gap before the mark. An older Inspection records none, and its read is dropped.
+	for (const missedCheckGap of missedCheckGaps) {
+		await recordInspectionGap(pinned.inspectionId, missedCheckGap)
+	}
+	await markPartialRead(pinned, missedCheckGaps)
 }
 
 /**
@@ -233,6 +241,10 @@ export async function recheckInspectionFindingsActivity({
 	const checkpointStore = toPinnedCheckpointStore(pinned, reservedCents)
 	await prepareInspectionRequests({ inspectionId, isDurable: pinned.progressRevision != null, outageWaitMs })
 
+	// the files that did not change since the last read, and the Inspection of that read if it missed checks
+	const unchangedFiles = await unchangedInspectionEvidence(pinned)
+	const lastInspection = unchangedFiles && (await loadInspectionWithMissedChecks(pinned.topicId))
+
 	// the rechecks, heartbeating between calls
 	const recheckOptions = {
 		readProofMetadata: async (paths: string[]) =>
@@ -243,11 +255,18 @@ export async function recheckInspectionFindingsActivity({
 		snapshotFiles,
 		treeEntries,
 		storedFindings,
-		unchangedFiles: await unchangedInspectionEvidence(pinned),
+		unchangedFiles,
+		unverifiedFindingIds:
+			lastInspection &&
+			toUnverifiedFindingIds({ inspectionKind: pinned.inspectionKind, storedFindings }, lastInspection.checkpoint),
 	}
 	return runWithHeartbeat((signal) =>
 		withInspectionCalls(inspectionId, "recheck", async () => {
 			const options = { ...recheckOptions, checkpointStore, signal, reservedCents, chargedDollars: Number(pinned.cost) }
+			// add what the last Inspection missed, then check the stored findings and the new ones
+			if (lastInspection) {
+				await addMissedDispatchFiles(options, lastInspection)
+			}
 			await recheckInspectionFindings(options)
 			await prepareInspectionGuidance(options)
 			// Reuse the title route and claim its normal step before publishing a stopped read.

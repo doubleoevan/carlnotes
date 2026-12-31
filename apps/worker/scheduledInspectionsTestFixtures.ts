@@ -57,6 +57,7 @@ export type FakeInspection = {
 	trigger: "scheduled" | "manual" | "creation"
 	status: "running" | "succeeded" | "failed"
 	startedAt: Date
+	readReasons?: string[]
 	modulePaths: string[] | null
 }
 
@@ -254,8 +255,8 @@ function answerQuery({ text, values }: SentQuery): unknown[][] {
 		return fakeInspections
 			.filter(({ topicId }) => (values[0] as string[]).includes(topicId))
 			.toSorted((left, right) => right.startedAt.getTime() - left.startedAt.getTime())
-			.map(({ topicId, trigger, status, startedAt, modulePaths }) => [
-				...[topicId, trigger, status, startedAt.toISOString(), modulePaths],
+			.map(({ topicId, trigger, status, startedAt, readReasons, modulePaths }) => [
+				...[topicId, trigger, status, startedAt.toISOString(), readReasons ?? null, modulePaths],
 			])
 	}
 

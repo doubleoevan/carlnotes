@@ -16,6 +16,7 @@ import type {
 } from "./inspectionFindingChanges"
 import { REPORT_CHAPTER_FINDINGS } from "./inspectionReportChapters"
 import { publishInspectionStatus } from "./inspectionStages"
+import { hasOnlyFollowUpGaps } from "./missedInspectionChecks"
 import {
 	inspectionChapterScope,
 	readInspectionChapterFindings,
@@ -235,7 +236,7 @@ export function toPartialInspectionFields(
 		reportGaps: gaps,
 		recoveryMetrics: sql`coalesce(${inspections.recoveryMetrics},'{}'::jsonb) || ${JSON.stringify(gapCounts)}::jsonb`,
 		readReasons: [...new Set([...(inspectionRow?.readReasons ?? []), "incomplete"])],
-		readEvidence: null,
+		...(hasOnlyFollowUpGaps(gaps) ? {} : { readEvidence: null }),
 	}
 }
 

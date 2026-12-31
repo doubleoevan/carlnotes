@@ -55,7 +55,10 @@ export type ScheduledInspectionRepository = ScheduledInspectionRepositoryColumns
 		isPush: boolean
 		hasReadBaseline: boolean
 		storedNextInspectionCheckAt: string | null
-		inspectionHistory: (ScheduledInspectionHistoryRow & { modulePaths: string[] | null })[]
+		inspectionHistory: (ScheduledInspectionHistoryRow & {
+			modulePaths: string[] | null
+			readReasons: string[] | null
+		})[]
 	}
 
 // an Inspection Repository as one page of the read returns it, with its owner's plan and role, before its Inspections
@@ -312,6 +315,7 @@ async function loadInspectionHistories(
 			status: inspections.status,
 			startedAt: inspections.startedAt,
 			id: inspections.id,
+			readReasons: inspections.readReasons,
 			modulePaths: pinnedModulePaths.as("pinned_module_paths"),
 		})
 		.from(inspections)
@@ -331,6 +335,7 @@ async function loadInspectionHistories(
 			trigger: newestInspections.trigger,
 			status: newestInspections.status,
 			startedAt: newestInspections.startedAt,
+			readReasons: newestInspections.readReasons,
 			modulePaths: newestInspections.modulePaths,
 		})
 		.from(

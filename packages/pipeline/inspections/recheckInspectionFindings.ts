@@ -61,7 +61,9 @@ export type RecheckableInspectionFinding = {
 export type RecheckInspectionFindingsOptions = {
 	testForm?: (filePath: string) => TestForm
 	readProofMetadata?: (paths: string[]) => Promise<Map<string, string>>
+	// the files that did not change since the last read, and the stored findings that its Inspection left unverified
 	unchangedFiles?: ReadonlySet<string>
+	unverifiedFindingIds?: ReadonlySet<string>
 	signal?: AbortSignal
 	// the Inspection that a degraded read of the snapshot is recorded on
 	pinnedInspection?: Pick<PinnedInspectionRow, "inspectionId" | "topicId">
@@ -85,6 +87,7 @@ export type RecheckInspectionFindingsOptions = {
  */
 export async function recheckInspectionFindings({
 	unchangedFiles,
+	unverifiedFindingIds,
 	inspectionKind,
 	litellmApiKey,
 	snapshotFiles,
@@ -105,7 +108,8 @@ export async function recheckInspectionFindings({
 
 	// let that limit grow with every finding to check, the stored ones that the pass did not report among them
 	const reports = storedCheckpoint.pass.findings
-	const unreportedFindings = toRecheckedFindings({ storedFindings, reports, results: {}, unchangedFiles })
+	const recheckOrderInputs = { results: {}, unchangedFiles, unverifiedFindingIds }
+	const unreportedFindings = toRecheckedFindings({ storedFindings, reports, ...recheckOrderInputs })
 	const findingsToCheck = [...reports, ...unreportedFindings]
 	const limitCents = toArchitectureAndCheckLimitCents({
 		inspectionKind,
@@ -138,6 +142,9 @@ export async function recheckInspectionFindings({
 	const snapshotEvidence = await readSnapshotEvidence({ snapshotFiles, inspectionKind, signal, pinnedInspection })
 	// Preserve the first provider exception so the workflow can resume it.
 	const queueCheckpointWrite = inspectionWriteQueue()
+	// Count no file as unchanged for a finding that the last Inspection left unverified. A changed caller can hold its fix.
+	const toUnchangedFiles = ({ id }: RecheckableInspectionFinding): ReadonlySet<string> | undefined =>
+		unverifiedFindingIds?.has(id) ? new Set() : unchangedFiles
 	await withInspectionBatch(
 		() =>
 			runWithConcurrency(
@@ -152,7 +159,7 @@ export async function recheckInspectionFindings({
 						fileText,
 						treePaths,
 						snapshotEvidence,
-						unchangedFiles,
+						toUnchangedFiles(inspectionFinding),
 					)
 					if (verifyStoredEvidenceResult === "possiblyMoved") {
 						await queueCheckpointWrite(async () => {
@@ -197,7 +204,7 @@ export async function recheckInspectionFindings({
 						inspectionKind,
 						inspectionFinding,
 						snapshotEvidence,
-						unchangedFiles,
+						unchangedFiles: toUnchangedFiles(inspectionFinding),
 						litellmApiKey,
 						signal,
 						repository,
@@ -280,7 +287,7 @@ export async function loadRecheckableInspectionFindings(
 }
 
 /**
- * Checks whether every recheck finished. A skipped judgment cannot advance the read baseline even on unchanged code.
+ * Checks whether every recheck finished. A skipped judgment leaves the report partial even on unchanged code.
  */
 export async function hasCompleteRechecks(options: RecheckInspectionFindingsOptions): Promise<boolean> {
 	// a pass, an architecture read and guidance that all finished
@@ -303,15 +310,23 @@ export function hasUnverifiedEarlierFindings(
 	options: RecheckInspectionFindingsOptions,
 	checkpoint: InspectionCheckpoint,
 ): boolean {
+	return toUnverifiedFindingIds(options, checkpoint).size > 0
+}
+
+/**
+ * Returns the ids of the stored findings that an Inspection neither reported nor gave a complete recheck result.
+ */
+export function toUnverifiedFindingIds(
+	{ inspectionKind, storedFindings }: Pick<RecheckInspectionFindingsOptions, "inspectionKind" | "storedFindings">,
+	{ pass, rechecks }: InspectionCheckpoint,
+): Set<string> {
 	// Check each stored finding independently of today's subject completion.
-	const { storedFindings } = options
-	const reports = checkpoint.pass.findings
-	const results = checkpoint.rechecks?.results ?? {}
+	const results = rechecks?.results ?? {}
+	const cutFindingIds = Object.keys(results).filter((findingId) => results[findingId]?.isCut)
 	// Tech Stack uses local evidence and the saved package coverage flag, with no model recheck required.
-	if (options.inspectionKind !== "upgrades" && toRecheckedFindings({ storedFindings, reports, results }).length) {
-		return true
-	}
-	return Object.values(results).some((row) => row.isCut)
+	const findingsWithoutResult =
+		inspectionKind === "upgrades" ? [] : toRecheckedFindings({ storedFindings, reports: pass.findings, results })
+	return new Set([...findingsWithoutResult.map(({ id }) => id), ...cutFindingIds])
 }
 
 // the rechecks with one more result

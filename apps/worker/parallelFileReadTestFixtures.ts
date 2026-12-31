@@ -35,6 +35,7 @@ import { DefaultLogger } from "@temporalio/worker"
 import { and, eq, isNotNull } from "drizzle-orm"
 import { findInspectionFindingsActivity } from "./inspectionFindingActivity"
 import * as temporalWorkers from "./temporalWorkers"
+import { recheckInspectionFindingsActivity } from "./workflows/runInspectionActivities"
 
 // ten files, so one request still waits while eight are in flight after the first
 export const ORDER_FILE_COUNT = 10
@@ -181,6 +182,33 @@ export function startFindingActivity(
 			>[1])
 		},
 	}
+}
+
+/**
+ * Starts the check step as a worker does. endTime passes its deadline, and cancel stops its open requests too.
+ */
+export function startChecks(
+	inspectionId: string,
+	attempt = 1,
+): { ending: Promise<"done" | "failed">; endTime: () => void; cancel: MockActivityEnvironment["cancel"] } {
+	const activityEnvironment = new MockActivityEnvironment({ attempt }, { logger: new DefaultLogger("ERROR") })
+	const attemptContext = {
+		metrics: {},
+		rates: {},
+		deadline: Infinity,
+		signal: activityEnvironment.context.cancellationSignal,
+	}
+	const activityInput = { inspectionId, reservedCents: 60000, isDurable: true }
+	const ending = inspectionAttempt.run(attemptContext, () =>
+		activityEnvironment.run(recheckInspectionFindingsActivity, activityInput).then(
+			() => "done" as const,
+			() => "failed" as const,
+		),
+	)
+	const endTime = (): void => {
+		attemptContext.deadline = Date.now()
+	}
+	return { ending, endTime, cancel: activityEnvironment.cancel }
 }
 
 // what the database recorded about one request

@@ -929,7 +929,9 @@ the report card, and
 report card in code from the findings as the comparison writes them: penalty points by severity, half again on the hot
 path and half again once reopened, over the inspected lines in units of 10,000 raised to 0.8, mapped to a score as a
 percent to two decimals, overall and for each of the kind's subjects. `readWrittenFindingCounts` returns the counts
-when available. A fallback write keeps comparison counts null and preserves unresolved issues. Grade finished areas on a partial report and badge. With zero graded areas show issues and coverage only. A partial read leaves the last complete baseline intact.
+when available. A fallback write keeps comparison counts null and preserves unresolved issues. Grade finished areas on a partial report and badge. With zero graded areas show issues and coverage only.
+A partial report keeps its read as the baseline if it misses only follow-up checks, as
+`inspections/missedInspectionChecks.ts` decides. Any other partial report leaves the last complete baseline intact.
 `inspections/updateInspectionFieldNotes.ts` writes an Inspection's field notes after the comparison: one schema-locked
 call over the architecture read, the Topic's findings, the dismissed ones with their reasons, and the active field
 notes with their ids, under what the architecture read and the checks left of their shared limit. One transaction

@@ -74,6 +74,15 @@ test("an unchanged commit writes the check time, asks no gate, and sends no noti
 	expect(sentQueries.some(({ text }) => text.includes('into "inspections"'))).toBe(false)
 })
 
+test("an unchanged commit whose last Inspection missed checks starts a scheduled Inspection that makes them", async () => {
+	// the last report is partial, and its read is the baseline
+	addDueInspectionRepository("topic-1")
+	Object.assign(fakeInspections[0] as FakeInspection, { readReasons: ["first", "incomplete"] })
+	quietRepositoryIds.add(1)
+	expect(await runScheduledInspectionsStage()).toMatchObject({ started: 1, unchanged: 0 })
+	expect(startedTopicIds).toEqual(["topic-1"])
+})
+
 test("a Topic with no succeeded Inspection starts whatever the commit", async () => {
 	// its only Inspection failed, so no commit is the inspected one
 	addDueInspectionRepository("topic-1", { inspectedCommitSha: null })

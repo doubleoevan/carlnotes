@@ -1264,6 +1264,12 @@ Except for the weekly Tech Stack refresh, the sweep SHALL check the default bran
 - **WHEN** the sweep reaches it
 - **THEN** no commit is equal to it, and a scheduled Inspection starts
 
+#### Scenario: The last report misses a check
+
+- **GIVEN** a scheduled Performance inspection Topic whose finished read left one second check open
+- **WHEN** the sweep reaches it and the commit equals its `inspected_commit_sha`
+- **THEN** a scheduled Inspection starts and makes the missed check
+
 ### Requirement: A manual Inspection on an unchanged commit is refused
 
 Except for an owner's confirmed Full re-read, a manual start SHALL be refused without a row or charge when the latest successful inspection fully covered the same commit and module paths. A previous budget stop or incomplete read SHALL allow another inspection. Web and mobile SHALL label incomplete reads **Partial read**.
@@ -1291,7 +1297,8 @@ Except for an owner's confirmed Full re-read, a manual start SHALL be refused wi
 #### Scenario: Guidance or rechecks were incomplete
 
 - **WHEN** an inspection publishes verified results with an incomplete read
-- **THEN** keep the previous complete baseline and allow a manual inspection at the same commit
+- **THEN** allow a manual inspection at the same commit
+- **AND** that inspection judges no file again if the read had finished, and makes the missed checks
 
 ### Requirement: A failed scheduled Inspection is scheduled again a day later, once
 

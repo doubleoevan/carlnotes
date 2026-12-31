@@ -9,8 +9,6 @@ import {
 import { toInspectionCheckpointFixture } from "@carlnotes/pipeline/inspections/inspectionRecoveryFixtures"
 import { setUpInspectionRecoveryTests } from "@carlnotes/pipeline/inspections/inspectionRecoveryTestFixtures"
 import { inspectionAttempt } from "@carlnotes/server/inspectionRetry"
-import { MockActivityEnvironment } from "@temporalio/testing"
-import { DefaultLogger } from "@temporalio/worker"
 import {
 	type BeforeReply,
 	loadInspectionCost,
@@ -18,12 +16,12 @@ import {
 	loadStoredCheckpoint,
 	REPLY_DOLLARS,
 	seedSharedRead,
+	startChecks,
 	stubSharedReadServices,
 	testOnDatabase,
 	toMessageResponse,
 	withStoredRevision,
 } from "./parallelFileReadTestFixtures"
-import { recheckInspectionFindingsActivity } from "./workflows/runInspectionActivities"
 
 setUpInspectionRecoveryTests()
 
@@ -157,31 +155,6 @@ function holdFirstAttempt(beforeAnswer: () => Promise<void> = async () => {}): {
 			return toCheckReply()
 		},
 	}
-}
-
-// start the check step as a worker does. endTime passes its deadline, and cancel stops its open requests too
-function startChecks(
-	inspectionId: string,
-	attempt: number,
-): { ending: Promise<"done" | "failed">; endTime: () => void; cancel: MockActivityEnvironment["cancel"] } {
-	const activityEnvironment = new MockActivityEnvironment({ attempt }, { logger: new DefaultLogger("ERROR") })
-	const attemptContext = {
-		metrics: {},
-		rates: {},
-		deadline: Infinity,
-		signal: activityEnvironment.context.cancellationSignal,
-	}
-	const activityInput = { inspectionId, reservedCents: 60000, isDurable: true }
-	const ending = inspectionAttempt.run(attemptContext, () =>
-		activityEnvironment.run(recheckInspectionFindingsActivity, activityInput).then(
-			() => "done" as const,
-			() => "failed" as const,
-		),
-	)
-	const endTime = (): void => {
-		attemptContext.deadline = Date.now()
-	}
-	return { ending, endTime, cancel: activityEnvironment.cancel }
 }
 
 // count the reported findings with a second check

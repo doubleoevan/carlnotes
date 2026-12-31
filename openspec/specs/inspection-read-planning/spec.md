@@ -224,7 +224,17 @@ When an incremental inspection exceeds its evidence allowance the system SHALL r
 
 ### Requirement: Baselines advance only on success
 
-A complete read SHALL save a versioned map, architecture note and evidence-backed module notes. Full reads replace prior notes and incremental reads revise affected evidence and retire deleted references. Any partial report SHALL retain the last complete baseline and full-read date. Select the next mode exactly as after a Budget stop, independently of checkpoint eligibility.
+A finished read SHALL save a versioned map, architecture note and evidence-backed module notes. Full reads replace
+prior notes and incremental reads revise affected evidence and retire deleted references. A read is finished if its
+finding pass read every area to its end and each gap of its report is a missed follow-up check. The follow-up checks are
+the recheck of an earlier issue, the second check of an issue with its fix guidance, and the package lookups. In this
+spec a complete read or baseline is a finished one, and a partial refresh is one that did not finish.
+
+A finished read SHALL become the baseline with its commit and full-read date, even if its report is partial. Within its
+limit for checks, the next Inspection SHALL make the follow-up checks that the baseline's Inspection missed, also in
+files that did not change. Any other gap, such as an unfinished area, an outage, a Stop, a spent Budget or an incomplete
+architecture read, SHALL store no read and SHALL retain the last complete baseline and full-read date. After it, select
+the next mode exactly as after a Budget stop, independently of checkpoint eligibility.
 
 #### Scenario: Resume
 
@@ -240,16 +250,42 @@ A complete read SHALL save a versioned map, architecture note and evidence-backe
 
 - **WHEN** an owner requests the same commit after a partial report
 - **THEN** allow a new Inspection, apply Budget-stop planning and consider only verified compatible progress for reuse
+- **AND** after a finished read, plan an incremental read that judges no file again and makes the missed checks
 
 #### Scenario: No earlier complete report
 
-- **WHEN** the only prior result was partial
+- **WHEN** the only prior read did not finish
 - **THEN** plan a full read without promoting that result to a baseline
 
 #### Scenario: Missing files
 
 - **WHEN** a selected file was skipped or crashed the reader
 - **THEN** do not infer a removal or retire evidence for that file
+
+#### Scenario: One second check has no answer
+
+- **GIVEN** a full read that finished every area and reported 255 issues
+- **WHEN** one of their second checks gets no usable answer
+- **THEN** the report is partial and names the gap, and the read becomes the baseline
+- **AND** after a commit whose changes fit the read allowance, the next Inspection is incremental, judges what changed
+  and makes that check
+
+#### Scenario: An earlier issue may have moved
+
+- **WHEN** a finished read cannot verify an earlier issue, because its file is gone and another file names its symbol
+- **THEN** the issue stays open, the report is partial, and the read becomes the baseline
+
+#### Scenario: A package has no readable release notes
+
+- **WHEN** the registry or the release notes of one package cannot be read
+- **THEN** the report is partial, and the read becomes the baseline
+- **AND** no takeaway is retired on the incomplete package list
+- **AND** the next Inspection looks up every package again
+
+#### Scenario: A missed check beside an unfinished area
+
+- **WHEN** one area was not read to its end and one second check is missing
+- **THEN** store no read and keep the last complete baseline
 
 ### Requirement: Performance ties the read to the selected file rules
 
@@ -293,7 +329,7 @@ Performance SHALL follow changes in both directions between a call and its contr
 
 - **WHEN** following a shared helper to every affected caller would exceed the existing byte allowance
 - **THEN** the planner selects a full read for insufficient coverage and applies the existing estimate and confirmation rules
-- **AND** a partial or failed read never advances the last complete baseline
+- **AND** an unfinished or failed read never advances the last complete baseline
 
 ### Requirement: Subject scopes are reproducible
 

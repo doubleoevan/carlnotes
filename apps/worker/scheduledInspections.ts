@@ -214,10 +214,11 @@ function isUnchanged(
 		return false
 	}
 
-	// unchanged if the last succeeded Inspection read this commit and these module paths
+	// unchanged if the last succeeded Inspection read this commit and these module paths and made all of its checks
 	const lastSucceeded = inspectionHistory.find(({ status }) => status === "succeeded")
 	return (
 		lastSucceeded !== undefined &&
+		!lastSucceeded.readReasons?.includes("incomplete") &&
 		inspectedCommitSha === commitSha &&
 		isSameModulePaths(lastSucceeded.modulePaths, modulePaths)
 	)

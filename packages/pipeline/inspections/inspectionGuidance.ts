@@ -28,7 +28,7 @@ async function saveJudgment(
 	if (judgment.decision) {
 		recordDecision(checkpoint.pass, judgment.decision)
 	}
-	// keep the last complete baseline if any judgment was skipped
+	// leave the report partial if any judgment was skipped
 	if (judgment.confirmed === null || (judgment.confirmed && !judgment.guidance)) {
 		checkpoint.isGuidanceIncomplete = true
 		if (judgment.failure) {

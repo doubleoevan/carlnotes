@@ -1694,14 +1694,15 @@ spent its whole Budget.
 The Inspection SHALL read the architecture first, then recheck stored findings, and then make the second checks of new
 and stored findings in one queue. The rechecks SHALL take `fixedUnverified` findings before all others, critical ones
 included. Otherwise both steps SHALL take critical findings first, then the ones that an earlier Inspection left without
-a second check, then high, medium and low severity. The queue SHALL take a new finding before a stored one of the same
-place, and the stored finding of a rejected report right after that report. The queue SHALL place a rechecked finding by
-the severity that its recheck found. The rechecks SHALL leave half of the remaining limit to the second checks for
-Security, and for every other kind if one of the findings to check is critical. At the limit the Inspection SHALL stop
-making these calls without failing or reporting an error, and the later steps SHALL go on. Keep each deferred finding's
-status and retry it in the next Inspection. Incremental reads must checkpoint deferred judgments before advancing the
-baseline. Confirmed removals can become `fixed` without a call, even at the limit. A possible move alone does not prove
-removal.
+a second check, then high, medium and low severity. The rechecks SHALL give the findings that the baseline's Inspection
+left unverified the same place as the ones without a second check. The queue SHALL take a new finding before a stored
+one of the same place, and the stored finding of a rejected report right after that report. The queue SHALL place a
+rechecked finding by the severity that its recheck found. The rechecks SHALL leave half of the remaining limit to the
+second checks for Security, and for every other kind if one of the findings to check is critical. At the limit the
+Inspection SHALL stop making these calls without failing or reporting an error, and the later steps SHALL go on. Keep
+each deferred finding's status and retry it in the next Inspection. The results of the baseline's Inspection SHALL say
+which findings it deferred. Confirmed removals can become `fixed` without a call, even at the limit. A possible move
+alone does not prove removal.
 
 #### Scenario: The architecture read comes first
 
@@ -1764,6 +1765,12 @@ removal.
 - **GIVEN** a rechecked critical finding that a shared read reported again, and 20 new findings of high severity
 - **WHEN** the second check rejects that report
 - **THEN** the stored finding SHALL get its own second check next, before the new ones that still wait
+
+#### Scenario: A small limit reaches every finding after a few Inspections
+
+- **GIVEN** 40 stored findings of high severity to recheck and a limit that pays for half of them
+- **WHEN** two Inspections in a row make their rechecks
+- **THEN** the second one SHALL start with the findings that the first one left unverified
 
 ### Requirement: Inspection Findings are returned only through the Topic's access check
 
@@ -2306,7 +2313,14 @@ Every incremental read SHALL recheck open, reopened and fixed-unverified finding
 #### Scenario: Incomplete evidence
 
 - **WHEN** a limit prevents an essential judgment
-- **THEN** leave status unchanged, report missing coverage and do not advance the incremental baseline
+- **THEN** leave status unchanged and report missing coverage
+- **AND** make the judgment in the next Inspection, even if a finished read became the baseline
+
+#### Scenario: Only the caller of an issue changed
+
+- **GIVEN** an issue whose caller changed, and an Inspection whose recheck of the issue got no usable answer
+- **WHEN** the next Inspection finds the issue's file, its evidence and the caller unchanged since that read
+- **THEN** it SHALL still recheck the issue with a model call that shows the caller
 
 ### Requirement: Each cost cut retains the evaluation bar
 
@@ -2398,7 +2412,10 @@ with the clock icon.
 
 ### Requirement: Independent checks preserve confirmed inspection findings
 
-An inspection SHALL keep verified work after an isolated request failure, an incomplete confirmation or a skipped recheck. It SHALL retain its last complete baseline when a required check is incomplete. A cancelled attempt, failed storage or provider outage with no spend, usable work or verified reports SHALL NOT produce a clean report. Any paid work SHALL yield a report even when no issue was confirmed.
+An inspection SHALL keep verified work after an isolated request failure, an incomplete confirmation or a skipped
+recheck. A finished read SHALL become the baseline even if one of these checks is missing, as `inspection-read-planning`
+rules. A cancelled attempt, failed storage or provider outage with no spend, usable work or verified reports SHALL NOT
+produce a clean report. Any paid work SHALL yield a report even when no issue was confirmed.
 
 #### Scenario: One recheck fails
 
@@ -2766,7 +2783,7 @@ A recheck of either new subject SHALL consider the current primary lines, suppor
 
 - **WHEN** a required file is outside the snapshot, a bounded read truncates essential evidence or confirmation fails
 - **THEN** neither silently fix nor reopen the Inspection Finding
-- **AND** retain the last complete baseline
+- **AND** recheck it in the next Inspection
 
 ### Requirement: Field notes remember verified architecture
 
@@ -3048,6 +3065,12 @@ Performance SHALL check a selected dispatch with a known duration and shared cap
 - **WHEN** an incremental selection includes a neighboring dispatch which the previous read missed
 - **THEN** verify its full pinned evidence, keep the original selection and require confirmation before reporting
 - **AND** never repeat a saved decision or convert an isolated queue into a shared one
+
+#### Scenario: An Inspection had no allowance for its dispatches
+
+- **GIVEN** a finished incremental read that neither reported nor rejected one of its selected dispatches
+- **WHEN** the next Inspection selects other files
+- **THEN** it SHALL add that dispatch's file to its own selection and verify the dispatch
 
 ### Requirement: A partial read records its reason
 

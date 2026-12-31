@@ -1,8 +1,9 @@
 // the read history tests: an incremental read's update names the areas whose files differ from the last read's hashes,
 // a stored baseline decodes to one state, a recheck treats an unusable baseline as missing, a staged read lists the
 // languages that its reader parsed as syntax, which a later read and a recheck compare with their selected files, and
-// a partial refresh stores no read evidence
+// a partial refresh stores no read evidence unless it missed only follow-up checks
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
+import type { InspectionGap } from "@carlnotes/contracts/inspections"
 import {
 	restoreConnectionPool,
 	type SentQuery,
@@ -464,6 +465,25 @@ test("a partial refresh stores no read evidence and adds the incomplete reason",
 	// Keep an incomplete pass out of the usable baseline.
 	expect(decodedStates).not.toContain("usable")
 })
+
+test("a read that missed only follow-up checks is marked partial and keeps its evidence", async () => {
+	// mark one read whose second checks and earlier issues are open, and one whose architecture is incomplete too
+	const sentQueries = stubConnectionPool()
+	const missedCheckGaps: InspectionGap[] = [{ reason: "recheck" }, { reason: "earlierRecheck" }]
+	await markPartialRead(TEST_PINNED_READ, missedCheckGaps)
+	await markPartialRead(TEST_PINNED_READ, [...missedCheckGaps, { reason: "architecture" }])
+
+	// both updates write the mark
+	const [keptUpdate, droppedUpdate] = toTableUpdates(sentQueries, "inspections")
+	expect(JSON.stringify(keptUpdate?.values)).toContain("incomplete")
+	expect(JSON.stringify(droppedUpdate?.values)).toContain("incomplete")
+
+	// only the second one touches the evidence
+	expect(keptUpdate?.text).not.toContain('"read_evidence"')
+	expect(droppedUpdate?.text).toContain('"read_evidence" = $')
+	expect(droppedUpdate?.values).toContain(null)
+})
+
 test("only selected components need the first syntax read", () => {
 	const earlier = { ...toReadEvidence(LAST_COMMIT_SHA), syntaxLanguages: listSyntaxLanguagesBefore("vue") }
 	expect(needsSyntaxBaseline(earlier, ["Cart.VUE"])).toBe(true)
