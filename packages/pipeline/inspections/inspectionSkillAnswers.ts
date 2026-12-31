@@ -2,6 +2,7 @@ import { inspectionFindingSeverities, MODULE_SYMBOL_NAME } from "@carlnotes/cont
 import type { InspectionPackageChange } from "@carlnotes/contracts/inspectionPackageChanges"
 import { type InspectionSkillEntry, mergeSkillEntries } from "@carlnotes/contracts/inspectionSkills"
 import { z } from "zod"
+import { withoutCodeFence } from "./codeFence"
 import type { InspectionFinderOptions } from "./inspectionFinderOptions"
 import { toFileLines } from "./inspectionFindingFingerprint"
 import { verifyFindingLocations } from "./inspectionFindingLocations"
@@ -264,7 +265,7 @@ function addMigrationEvidence(action: InspectionPackageChange, pair: SkillPair, 
 function parseAnswers(text: string, group: ReviewGroup) {
 	let parsed: unknown
 	try {
-		parsed = JSON.parse(text)
+		parsed = JSON.parse(withoutCodeFence(text))
 	} catch {
 		return
 	}

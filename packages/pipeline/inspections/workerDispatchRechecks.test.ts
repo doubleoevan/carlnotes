@@ -95,7 +95,8 @@ test("complete a locally refused dispatch without recording missing guidance or 
 	// let the judgment confirm the candidate before the local verifier refuses the proposed finding
 	const { options, requests } = await workerRead(true)
 	const reason = "The pinned registration does not contain the cited call."
-	spyOn(verification, "verifyInspectionFinding").mockReturnValue({ status: "refused", reason })
+	const refusal = { status: "refused" as const, reason, failedRule: "symbolOutsideRange" as const }
+	spyOn(verification, "verifyInspectionFinding").mockReturnValue(refusal)
 	await prepareInspectionGuidance(options)
 	await prepareInspectionGuidance(options)
 	const saved = await options.checkpointStore.read()

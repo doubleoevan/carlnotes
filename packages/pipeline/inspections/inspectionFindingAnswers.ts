@@ -9,6 +9,7 @@ import { type InspectionDecision, verificationRejection } from "./inspectionDeci
 import { toFindingReportSchema } from "./inspectionFindingReports"
 import { type RiskPlace, riskPlace } from "./readInspectionArchitecture"
 import { type InspectionTool, toInspectionTool } from "./snapshotReadTools"
+import type { FailedRule } from "./verificationRules"
 import {
 	type VerifiedInspectionFinding,
 	type VerifyInspectionFindingOptions,
@@ -25,6 +26,9 @@ type ReportToolOptions = Omit<VerifyInspectionFindingOptions, "report"> & {
 	permittedSubjects?: readonly InspectionSubject[]
 	citations?: InspectionCitations
 }
+// a recorded report, or a refused one with the text for the reviewer and the rule it failed
+type ReportOutcome = { text: string; isError: false } | { text: string; isError: true; failedRule: FailedRule }
+type ReportTool = Pick<InspectionTool, "definition"> & { run: (report: unknown) => ReportOutcome }
 
 export function toAnsweredPass({
 	pass: findingPass,
@@ -89,49 +93,56 @@ export function toReportTool({
 	onShortNamingGroup,
 	permittedSubjects,
 	citations,
-}: ReportToolOptions): InspectionTool {
-	const tool = toInspectionTool({
+}: ReportToolOptions): ReportTool {
+	// the verifier checks the schema too, so it names the field that a report gets wrong
+	function verifyReport(findingReport: unknown): ReportOutcome {
+		const findingVerification = verifyInspectionFinding({
+			inspectionKind,
+			report: findingReport,
+			snapshotFiles,
+			mapFilesByPath,
+			sourceCandidates,
+		})
+		if (findingVerification.status === "refused") {
+			// distinguish a verified shortfall from a malformed submission
+			if (findingVerification.requiredNamingSites) {
+				onShortNamingGroup?.(findingVerification.requiredNamingSites)
+			}
+			return { text: findingVerification.reason, isError: true, failedRule: findingVerification.failedRule }
+		}
+		// Reject a finding for a subject outside this session.
+		if (permittedSubjects && !permittedSubjects.includes(findingVerification.inspectionFinding.subject)) {
+			const text = "Choose a finding type owned by the current subject."
+			return { text, isError: true, failedRule: "wrongSubject" }
+		}
+		// save location corrections with verification rejections
+		for (const correction of findingVerification.corrections ?? []) {
+			onDecision?.(correction)
+		}
+		addInspectionFinding(findingVerification.inspectionFinding)
+		return { text: "Recorded.", isError: false }
+	}
+	const { definition } = toInspectionTool({
 		name: "reportInspectionFinding",
 		description: "Records one finding. Code checks it against the snapshot and returns why it was refused, if it was.",
 		inputSchema: toFindingReportSchema(inspectionKind),
-		run: (findingReport) => {
-			const findingVerification = verifyInspectionFinding({
-				inspectionKind,
-				report: findingReport,
-				snapshotFiles,
-				mapFilesByPath,
-				sourceCandidates,
-			})
-			if (findingVerification.status === "refused") {
-				// distinguish a verified shortfall from a malformed submission
-				if (findingVerification.requiredNamingSites) {
-					onShortNamingGroup?.(findingVerification.requiredNamingSites)
-				}
-				return { text: findingVerification.reason, isError: true }
-			}
-			// Reject a finding for a subject outside this session.
-			if (permittedSubjects && !permittedSubjects.includes(findingVerification.inspectionFinding.subject)) {
-				return { text: "Choose a finding type owned by the current subject.", isError: true }
-			}
-			// save location corrections with verification rejections
-			for (const correction of findingVerification.corrections ?? []) {
-				onDecision?.(correction)
-			}
-			addInspectionFinding(findingVerification.inspectionFinding)
-			return { text: "Recorded.", isError: false }
-		},
+		run: verifyReport,
 	})
 	// record schema, location, subject and evidence errors
 	return {
-		...tool,
-		run(input): ReturnType<InspectionTool["run"]> {
+		definition,
+		run(input): ReportOutcome {
 			// count only naming examples the reader has already seen
 			const namingSites = citations?.namingSites(input)
 			const visibleSites = namingSites?.filter((site) => citations?.isSiteVisible(site))
-			const reportOutcome =
+			const reportOutcome: ReportOutcome =
 				namingSites && visibleSites?.length !== namingSites.length
-					? { text: "Read the complete cited lines before reporting a naming issue.", isError: true }
-					: tool.run(input)
+					? {
+							text: "Read the complete cited lines before reporting a naming issue.",
+							isError: true,
+							failedRule: "unseenCitation",
+						}
+					: verifyReport(input)
 			// keep visible sites with a rejected naming report
 			if (reportOutcome.isError) {
 				const rejectionDecision = verificationRejection(input, reportOutcome.text)

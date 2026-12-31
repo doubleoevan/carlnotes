@@ -76,12 +76,17 @@ function namingGroupRefusal(
 	const paths = new Set(sites.map(({ path }) => path))
 	const pathsOutsideModule = [...paths].filter((path) => toFileModulePath({ path, memberFolders }) !== modulePath)
 	if (pathsOutsideModule.length) {
-		return { status: "refused", reason: `Cited paths outside module ${modulePath}: ${pathsOutsideModule.join(", ")}` }
+		return {
+			status: "refused",
+			reason: `Cited paths outside module ${modulePath}: ${pathsOutsideModule.join(", ")}`,
+			failedRule: "citationOutsideModule",
+		}
 	}
 	if (!kind) {
 		return {
 			status: "refused",
 			reason: "Missing namingEvidence. Specify ordinary, brokenWrittenRule, contradiction or unexplained.",
+			failedRule: "missingNamingEvidence",
 		}
 	}
 	// count only verified sites in this module
@@ -91,6 +96,7 @@ function namingGroupRefusal(
 			status: "refused",
 			requiredNamingSites: requiredSiteCount,
 			reason: `${kind} requires ${requiredSiteCount} distinct cited lines in module ${modulePath}. Found ${sites.length}, missing ${requiredSiteCount - sites.length}.`,
+			failedRule: "tooFewNamingExamples",
 		}
 	}
 }
@@ -137,7 +143,7 @@ export function verifyQualityInspectionFinding(
 	} = qualityFindingReport
 	// refuse a wrong subject for the type. validate every cited location before counting distinct sites or modules
 	if (FINDING_TYPE_SUBJECTS[findingType] !== subject) {
-		return { status: "refused", reason: "Wrong Quality subject for type" }
+		return { status: "refused", reason: "Wrong Quality subject for type", failedRule: "wrongSubject" }
 	}
 	const citedSites = [{ path: submitted.filePath, line: submitted.focusLine }, ...(additionalSites ?? [])]
 	const allCitedSites = toCitedSites(citedSites, snapshotFiles)
@@ -147,6 +153,7 @@ export function verifyQualityInspectionFinding(
 		return {
 			status: "refused",
 			reason: `Missing nonempty snapshot lines at ${missingSites.map((site) => `${site.path}:${site.line}`).join(", ")}`,
+			failedRule: "emptyCitation",
 		}
 	}
 
@@ -157,14 +164,18 @@ export function verifyQualityInspectionFinding(
 
 	// a duplicate needs both copies
 	if (subject === "duplication" && allCitedSites.length < 2) {
-		return { status: "refused", reason: "Cite both copies" }
+		return { status: "refused", reason: "Cite both copies", failedRule: "missingSecondCopy" }
 	}
 	// a Structure finding needs its separate responsibilities
 	if (
 		subject === "structure" &&
 		new Set(responsibilities?.map((responsibility) => responsibility.toLowerCase())).size < 2
 	) {
-		return { status: "refused", reason: "Name the separate responsibilities and how they impede a change" }
+		return {
+			status: "refused",
+			reason: "Name the separate responsibilities and how they impede a change",
+			failedRule: "missingResponsibilities",
+		}
 	}
 	// use the same module boundaries as repository selection. the boundaries do not depend on the cited file
 	const memberFolders = readModuleMemberPaths(snapshotFiles)

@@ -938,6 +938,9 @@ numeric token counts, rates, tool sizes and duration by stage. Report costs per 
 lead separately. Missing receipt details leave the token split unknown.
 Count every fallback finder turn and lead session in analysis costs. Count a failed attempt in discovery
 cost even when it yields no note. Credit coverage only when a note or the ordinary finder covers the file.
+`endedLeadSessions` in the finding usage counts the lead sessions that ended without a verdict, under the public model
+name and the last failed rule, such as `claude-opus-5-6/rangeTooLong`. The Inspection's own row names the kind. Compare
+it with the unresolved count. A rule that ends many sessions needs a clearer explanation in `verificationRules.ts`.
 
 Never send notes, paths, reader replies, search terms or rejection evidence in analytics, traces or logs.
 

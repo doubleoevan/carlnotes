@@ -31,6 +31,7 @@ import { isWorkerQueueLine } from "./inspectionStaticChecks"
 import { readSymbolRanges } from "./inspectionSymbolRanges"
 import { findFileSecretValues, redactInspectionSecretValues } from "./secretValues"
 import type { ServerNames } from "./serverPlaceholders"
+import { type FailedRule, toFailedField } from "./verificationRules"
 import { toLimitedQualitySeverity, verifyQualityInspectionFinding } from "./verifyQualityInspectionFinding"
 import { toLimitedSecuritySeverity, verifySecurityInspectionFinding } from "./verifySecurityInspectionFinding"
 
@@ -85,10 +86,11 @@ export type VerifiedInspectionFinding = Omit<InspectionFindingReport, "findingTy
 	affectedSites?: number
 }
 
-// what verification returns: the verified finding, or the reason the report is refused
+// what verification returns: the verified finding, or the reason the report is refused and the rule it failed. the
+// reason can hold private code or a value from the model, and the failed rule never does
 export type InspectionFindingVerification =
 	| { status: "verified"; inspectionFinding: VerifiedInspectionFinding; corrections?: InspectionDecision[] }
-	| { status: "refused"; reason: string; requiredNamingSites?: number }
+	| { status: "refused"; reason: string; failedRule: FailedRule; requiredNamingSites?: number }
 
 // the inspection kind, the report as the model sent it, the snapshot's files as text by path and their map entries.
 // verify package declarations and calls against snapshot text when no symbol map is supplied
@@ -121,7 +123,11 @@ export function verifyInspectionFinding({
 	const parsedReport = toFindingReportSchema(inspectionKind).safeParse(report)
 	if (!parsedReport.success) {
 		const issueReasons = parsedReport.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`)
-		return { status: "refused", reason: issueReasons.join("\n") }
+		return {
+			status: "refused",
+			reason: issueReasons.join("\n"),
+			failedRule: toFailedField(parsedReport.error, report),
+		}
 	}
 
 	// refuse a finding type outside the kind's
@@ -136,13 +142,21 @@ export function verifyInspectionFinding({
 			mapFilesByPath?.keys().some((path) => path.endsWith(".swift")),
 	)
 	if (!isInspectionFindingType(findingType, kindFindingTypes)) {
-		return { status: "refused", reason: `findingType must be one of: ${kindFindingTypes.join(", ")}` }
+		return {
+			status: "refused",
+			reason: `findingType must be one of: ${kindFindingTypes.join(", ")}`,
+			failedRule: "unknownFindingType",
+		}
 	}
 
 	// refuse a subject outside the kind's
 	const kindSubjects: readonly string[] = INSPECTION_KINDS[inspectionKind].subjects
 	if (!isInspectionSubject(subject, kindSubjects)) {
-		return { status: "refused", reason: `subject must be one of: ${kindSubjects.join(", ")}` }
+		return {
+			status: "refused",
+			reason: `subject must be one of: ${kindSubjects.join(", ")}`,
+			failedRule: "unknownSubject",
+		}
 	}
 
 	// check the parsed copy before deriving fingerprints or promoting a rollout
@@ -157,7 +171,7 @@ export function verifyInspectionFinding({
 	}
 	const locations = verifyFindingLocations(options)
 	if ("reason" in locations) {
-		return { status: "refused", reason: locations.reason }
+		return { status: "refused", ...locations }
 	}
 	// attach corrections only to accepted proposals
 	const verified = verifyFindingEvidence(options)
@@ -255,6 +269,7 @@ function verifyReleaseLocation(performanceOptions: VerifyPerformanceOptions): In
 			status: "refused",
 			reason:
 				"Cite the release instruction that replaces the busy worker as the primary site. Cite the worker and its shutdown settings as supporting sites.",
+			failedRule: "missingReleaseInstruction",
 		}
 	}
 
@@ -342,13 +357,17 @@ function verifyPerformance({
 	const expectedSubject = FINDING_TYPE_SUBJECTS[findingType]
 	const requiresPerformanceControlEvidence = isPerformanceControlSubject(expectedSubject)
 	if ((requiresPerformanceControlEvidence || isPerformanceControlSubject(subject)) && expectedSubject !== subject) {
-		return { status: "refused", reason: "Wrong Performance subject for type" }
+		return { status: "refused", reason: "Wrong Performance subject for type", failedRule: "wrongSubject" }
 	}
 
 	// require an explanation of the controls before checking their sites
 	const { supportingSites = [], controlCheckExplanation, ...fields } = report
 	if (requiresPerformanceControlEvidence && !controlCheckExplanation) {
-		return { status: "refused", reason: "Explain the applicable controls checked and why they fail on this path" }
+		return {
+			status: "refused",
+			reason: "Explain the applicable controls checked and why they fail on this path",
+			failedRule: "missingControlExplanation",
+		}
 	}
 
 	// Keep the loop, timeout or save site as supporting evidence for the actual dispatch.
@@ -370,6 +389,7 @@ function verifyPerformance({
 		return {
 			status: "refused",
 			reason: "Focus on the actual call, registration or release instruction and cite nonempty control sites",
+			failedRule: "inactiveFocusLine",
 		}
 	}
 

@@ -100,6 +100,7 @@ test("the retained Inspection keeps only accounting, grades and operational fiel
 		cacheReadTokens: 3,
 		cacheWriteTokens: 2,
 		outputTokens: 7,
+		endedLeadSessions: { "claude-opus-5-6/rangeTooLong": 2 },
 		policyVersion: 1,
 		bySubject: {
 			aiCalls: {
@@ -155,6 +156,7 @@ test("the retained Inspection keeps only accounting, grades and operational fiel
 	// Retain only numeric scope and scanner measurements.
 	expect(JSON.stringify(inspectionUpdate?.values)).toContain("scopeBytes")
 	expect(JSON.stringify(inspectionUpdate?.values)).toContain("scanners")
+	expect(JSON.stringify(inspectionUpdate?.values)).toContain("claude-opus-5-6/rangeTooLong")
 	expect(inspectionUpdate?.values).toContain("selected")
 	expect(inspectionUpdate?.values).toContain("deleted")
 	expect(inspectionUpdate?.text).toContain('"updated_at" = "inspections"."updated_at"')

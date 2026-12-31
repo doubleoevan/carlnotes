@@ -53,6 +53,11 @@ const inspectionFindingUsage = turnUsage.extend({
 	dueLeads: inspectionFindingUsageCount.optional(),
 	resolvedLeads: inspectionFindingUsageCount.optional(),
 	unresolvedLeads: inspectionFindingUsageCount.optional(),
+	// Keep only the counts that a model and a rule name.
+	endedLeadSessions: z
+		.record(z.string().regex(/^[\w.-]+\/[\w.]+$/), inspectionFindingUsageCount)
+		.optional()
+		.catch(undefined),
 	initialEstimateCents: inspectionFindingUsageCount.optional(),
 	revisedEstimateCents: inspectionFindingUsageCount.optional(),
 	matchedOpenIssues: inspectionFindingUsageCount.optional(),

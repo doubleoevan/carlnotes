@@ -90,6 +90,8 @@ export type InspectionFindingUsage = InspectionTurnUsage & {
 	dueLeads?: number
 	resolvedLeads?: number
 	unresolvedLeads?: number
+	// the tool sessions that ended without a verdict, counted by public model and failed rule
+	endedLeadSessions?: Record<string, number>
 	initialEstimateCents?: number
 	revisedEstimateCents?: number
 	matchedOpenIssues?: number

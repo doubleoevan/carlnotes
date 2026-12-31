@@ -241,6 +241,10 @@ test("describe invalid notes with closed error categories and keep all existing 
 	rejected([{ ...row, facts: [{ ...fact, purpose: `${input.text} ••••` }] }], "privateText")
 	expect(parseFileNotes(batch, JSON.stringify([row]), errors).size).toBe(1)
 	expect(errors.size).toBe(0)
+	// Accept a code fence only around the whole answer.
+	const fencedAnswer = `\`\`\`json\n${JSON.stringify([row])}\n\`\`\``
+	expect(parseFileNotes(batch, fencedAnswer).size).toBe(1)
+	expect(parseFileNotes(batch, `${fencedAnswer}\nThis is a draft.`).size).toBe(0)
 })
 
 test("recover an early array close only between complete records and screen every recovered field", () => {

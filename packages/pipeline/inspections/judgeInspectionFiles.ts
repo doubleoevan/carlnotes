@@ -10,7 +10,7 @@ import { groupLeadsByFile, type LeadDecisions, type LocatedLead } from "./inspec
 import { groupMatchingLeads } from "./inspectionLeadWindow"
 import { emptyInspectionTurnUsage, usageCounters } from "./inspectionSubjectUsage"
 import { type FileRequests, runFileRequests } from "./parallelFileRequests"
-import { resolveOpenLeads } from "./resolveOpenLeads"
+import { needsLeadSession, resolveOpenLeads } from "./resolveOpenLeads"
 import type { VerifiedInspectionFinding } from "./verifyInspectionFinding"
 
 type JudgeFilesInput = Omit<Parameters<typeof resolveOpenLeads>[0], "group"> & {
@@ -70,8 +70,8 @@ export async function judgeFiles(
 }
 
 function isOpenLead(lead: LocatedLead, decisions: LeadDecisions | undefined): boolean {
-	const outcome = decisions?.[lead.id]?.outcome
-	return !outcome || outcome === "unresolved"
+	const decision = decisions?.[lead.id]
+	return !decision || needsLeadSession(decision)
 }
 
 function toJudgedFiles({ files: mapFiles }: JudgeFilesInput, leadGroups: LocatedLead[][]): JudgedFile[] {
@@ -105,7 +105,7 @@ function moveOpenJudgmentToFile(
 			return toLeadsIdentity(group) === activeAnalysis.identity
 		}
 		// A tool session has only the leads of one unresolved mechanism.
-		const unresolvedLeads = group.filter((lead) => decisions[lead.id]?.outcome === "unresolved")
+		const unresolvedLeads = group.filter((lead) => needsLeadSession(decisions[lead.id]))
 		return groupMatchingLeads(unresolvedLeads, files).some((leads) => toLeadsIdentity(leads) === leadSession?.identity)
 	})
 	// Drop a conversation whose leads have changed. Its file starts again.
@@ -276,6 +276,11 @@ function addUsage(totalUsage: InspectionFindingUsage, responseUsage: InspectionF
 		totalUsage[counterName] += responseUsage[counterName]
 	}
 	totalUsage.analysisMicros = (totalUsage.analysisMicros ?? 0) + (responseUsage.analysisMicros ?? 0)
+	// Add the tool sessions that this response ended without a verdict.
+	for (const [modelAndRule, endedSessionCount] of Object.entries(responseUsage.endedLeadSessions ?? {})) {
+		totalUsage.endedLeadSessions ??= {}
+		totalUsage.endedLeadSessions[modelAndRule] = (totalUsage.endedLeadSessions[modelAndRule] ?? 0) + endedSessionCount
+	}
 }
 
 // Add the rules that only this group's leads need in front of the shared instructions.

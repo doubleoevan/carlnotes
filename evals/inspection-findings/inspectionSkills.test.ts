@@ -134,18 +134,19 @@ test("reject missing outcomes, a fabricated site and a contradictory negative", 
 	const claims = [
 		{ file: 0, entry: 0, reason: "checked", sites: [{ line: 3, symbolName: "defaultAsset", quote: "fabricated" }] },
 	]
-	const settle = (answers: string[], affected: unknown[]) =>
-		settleSkillAnswers(JSON.stringify({ answers, affected }), group, {
-			inspectionKind: "upgrades",
-			sourceRead,
-			snapshotFiles,
-		})
+	const settleText = (text: string) =>
+		settleSkillAnswers(text, group, { inspectionKind: "upgrades", sourceRead, snapshotFiles })
+	const settle = (answers: string[], affected: unknown[]) => settleText(JSON.stringify({ answers, affected }))
 	// Settle only fully accounted pairs.
 	expect(settle(["N"], [])).toEqual({})
 	expect(settle(["U", "U"], [])).toEqual({})
 	expect(settle(["A", "U"], claims)).toEqual({})
 	expect(settle(["N", "U"], claims)).toEqual({})
 	expect(Object.keys(settle(["N", "N"], []))).toHaveLength(2)
+	// Accept a code fence only around the whole answer.
+	const fencedAnswer = `\`\`\`json\n${JSON.stringify({ answers: ["N", "N"], affected: [] })}\n\`\`\``
+	expect(Object.keys(settleText(fencedAnswer))).toHaveLength(2)
+	expect(settleText(`${fencedAnswer}\nThis is a draft.`)).toEqual({})
 })
 
 test("preserve the independent evidence, identity, fix and severity through comparison and recovery", () => {

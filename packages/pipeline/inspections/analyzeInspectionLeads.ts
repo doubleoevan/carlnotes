@@ -11,13 +11,14 @@ import { evidenceDigest } from "./inspectionFileNotes"
 import type { InspectionFinderOptions } from "./inspectionFinderOptions"
 import { addInspectionFindingTurnUsage } from "./inspectionFindingTurn"
 import type { AnalysisEvidence, LeadDecisions } from "./inspectionLeads"
-import { createLeadVerifier, type LeadCorrection, type LineRange } from "./inspectionLeadVerdicts"
+import { createLeadVerifier, type LineRange } from "./inspectionLeadVerdicts"
 import { groupMatchingLeads, type Judgment, leadJudgmentMessage, permittedLeadFiles } from "./inspectionLeadWindow"
+import type { FailedRule } from "./verificationRules"
 
 export type ActiveAnalysis = {
 	identity: string
 	evidence: AnalysisEvidence
-	corrections?: Record<number, LeadCorrection>
+	corrections?: Record<number, FailedRule>
 	requests: Record<number, LineRange[]>
 	cursor: number
 }
@@ -45,6 +46,11 @@ export function sendFileRequest(
 
 function pendingRanges({ cursor, requests }: ActiveAnalysis) {
 	return cursor < 0 ? undefined : (requests[cursor] ?? [])
+}
+// Return the rule that the first answer for the pending mechanism failed, if any.
+function pendingFailedRules({ cursor, corrections }: ActiveAnalysis): FailedRule[] {
+	const failedRule = corrections?.[cursor]
+	return failedRule ? [failedRule] : []
 }
 function selectLeadGroups<T>(leadGroups: T[], pending: T | undefined) {
 	return pending ? [pending] : leadGroups
@@ -87,7 +93,7 @@ export async function analyzeLeads(input: GroupOptions): Promise<void> {
 			...input,
 			system,
 			group: groupsToJudge.flat(),
-			verificationFailure: active.corrections?.[active.cursor],
+			failedRules: pendingFailedRules(active),
 		}
 		const visible = permittedLeadFiles(judgment)
 		// Do not launch work on a missing anchor or outside the subject's scope.

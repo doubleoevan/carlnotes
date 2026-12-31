@@ -11,9 +11,9 @@ import type { InspectionRepositoryMapFile } from "./inspectionRepositoryMap"
 import { readSymbolRanges } from "./inspectionSymbolRanges"
 import { isJvmBuildFile } from "./packageManifestPaths"
 import { swiftMetadataPattern, swiftProjectPattern } from "./swiftPaths"
+import { type FailedRule, MAX_FINDING_RANGE_LINES, type VerificationRule } from "./verificationRules"
 import { isFileFindingType } from "./verifyQualityInspectionFinding"
 
-const MAX_FINDING_RANGE_LINES = 200
 const MAX_REFUSAL_RANGES = 5
 
 type Site = NonNullable<PerformanceFindingReport["supportingSites"]>[number]
@@ -23,6 +23,8 @@ type FindingLocations = {
 	snapshotFiles: Map<string, string>
 	mapFilesByPath?: ReadonlyMap<string, InspectionRepositoryMapFile>
 }
+// why a location is refused. the reason can name a private path or symbol, and the problem never does
+type LocationRefusal = { reason: string; problem: VerificationRule }
 
 /** Checks the parsed copy and returns private corrections apart from the public finding. */
 export function verifyFindingLocations({
@@ -30,28 +32,34 @@ export function verifyFindingLocations({
 	findingType,
 	snapshotFiles,
 	mapFilesByPath,
-}: FindingLocations): { reason: string } | { corrections: InspectionDecision[] } {
+}: FindingLocations): { reason: string; failedRule: FailedRule } | { corrections: InspectionDecision[] } {
 	const corrections: InspectionDecision[] = []
-	for (const site of [report, ...(report.supportingSites ?? [])]) {
+	const sites = [report, ...(report.supportingSites ?? [])]
+	// tell the locations of a report with several sites apart by the focus line
+	const refuseSite = ({ reason, problem }: LocationRefusal, { focusLine }: Site) => ({
+		reason,
+		failedRule: sites.length > 1 ? { problem, focusLine } : problem,
+	})
+	for (const site of sites) {
 		// apply identical range rules to the primary and supporting evidence
 		const text = snapshotFiles.get(site.filePath)
 		if (text === undefined) {
-			return { reason: `the snapshot holds no file at ${site.filePath}` }
+			return refuseSite({ reason: `the snapshot holds no file at ${site.filePath}`, problem: "unknownFile" }, site)
 		}
 		const fileLines = toFileLines(text)
 		const isFile = site === report && isFileFindingType(findingType)
 		const mapFile = isFile ? undefined : mapFilesByPath?.get(site.filePath)
 		// preserve the submitted span for the size check and the decision
 		const { startLine, endLine, focusLine, filePath } = site
-		const reason = lineRangeError({
+		const rangeRefusal = toRangeRefusal({
 			site,
 			fileLines,
 			mapFile,
 			report,
 			canOmitName: site === report && canOmitSymbolName(filePath, findingType),
 		})
-		if (reason) {
-			return { reason }
+		if (rangeRefusal) {
+			return refuseSite(rangeRefusal, site)
 		}
 		if (endLine > fileLines.length) {
 			// move only the end after verifying the retained text and the original focus
@@ -100,20 +108,23 @@ type Location = {
 	canOmitName: boolean
 }
 
-function lineRangeError({ site, fileLines, mapFile, report, canOmitName }: Location): string | null {
+function toRangeRefusal({ site, fileLines, mapFile, report, canOmitName }: Location): LocationRefusal | null {
 	// never repair a reversed, oversized or displaced citation
 	const { filePath, startLine, focusLine, symbolName } = site
 	const submitted = `lines ${startLine} to ${site.endLine}`
 	if (site.endLine < startLine) {
-		return `endLine ${site.endLine} is before startLine ${startLine}`
+		return { reason: `endLine ${site.endLine} is before startLine ${startLine}`, problem: "reversedRange" }
 	}
 	if (site.endLine - startLine + 1 > MAX_FINDING_RANGE_LINES) {
-		return `${submitted} are over the limit of ${MAX_FINDING_RANGE_LINES} lines`
+		return { reason: `${submitted} are over the limit of ${MAX_FINDING_RANGE_LINES} lines`, problem: "rangeTooLong" }
 	}
 	// keep the original focus inside the surviving part of the range
 	const endLine = Math.min(site.endLine, fileLines.length)
 	if (startLine > endLine || focusLine < startLine || focusLine > endLine) {
-		return `focusLine ${focusLine} is outside ${submitted} in ${filePath} (${fileLines.length} lines)`
+		return {
+			reason: `focusLine ${focusLine} is outside ${submitted} in ${filePath} (${fileLines.length} lines)`,
+			problem: "focusOutsideRange",
+		}
 	}
 	// a citation with no name must still identify real source text if its range is clipped
 	if (endLine === site.endLine && canOmitName) {
@@ -123,14 +134,17 @@ function lineRangeError({ site, fileLines, mapFile, report, canOmitName }: Locat
 	if (endLine < site.endLine) {
 		const focus = fileLines[focusLine - 1]?.trim()
 		if (!focus || (symbolName === MODULE_SYMBOL_NAME && !citesModuleText(focus, report))) {
-			return `No matching cited text at ${filePath}:${focusLine} after clipping ${submitted}`
+			return {
+				reason: `No matching cited text at ${filePath}:${focusLine} after clipping ${submitted}`,
+				problem: "rangePastFileEnd",
+			}
 		}
 	}
 	// require the retained span to pass the original symbol checks
-	const symbolErrorMessage = symbolError({ filePath, startLine, endLine, focusLine, symbolName }, fileLines, mapFile)
-	return symbolErrorMessage && endLine < site.endLine
-		? `${filePath} has ${fileLines.length} lines. ${symbolErrorMessage}`
-		: symbolErrorMessage
+	const symbolRefusal = toSymbolRefusal({ filePath, startLine, endLine, focusLine, symbolName }, fileLines, mapFile)
+	return symbolRefusal && endLine < site.endLine
+		? { ...symbolRefusal, reason: `${filePath} has ${fileLines.length} lines. ${symbolRefusal.reason}` }
+		: symbolRefusal
 }
 
 // require an actual source term when there is no named symbol to verify
@@ -152,7 +166,11 @@ function citesModuleText(focus: string, report: PerformanceFindingReport): boole
 	)
 }
 
-function symbolError(site: Site, fileLines: string[], mapFile: InspectionRepositoryMapFile | undefined): string | null {
+function toSymbolRefusal(
+	site: Site,
+	fileLines: string[],
+	mapFile: InspectionRepositoryMapFile | undefined,
+): LocationRefusal | null {
 	// check the original symbol against the actual source range
 	const { filePath, symbolName, startLine, endLine } = site
 	const lines = `lines ${startLine} to ${endLine}`
@@ -171,13 +189,19 @@ function symbolError(site: Site, fileLines: string[], mapFile: InspectionReposit
 			.slice(0, MAX_REFUSAL_RANGES)
 			.map((symbolRange) => `lines ${symbolRange.startLine} to ${symbolRange.endLine}`)
 			.join(" or ")
-		return `${lines} are not inside ${symbolName}, which is ${symbolLines} of ${filePath}`
+		return {
+			reason: `${lines} are not inside ${symbolName}, which is ${symbolLines} of ${filePath}`,
+			problem: "symbolRange",
+		}
 	}
 
 	// require an unmapped name to occur as a whole word
 	const rangeText = fileLines.slice(startLine - 1, endLine).join("\n")
 	if (!holdsSymbolName({ text: rangeText, symbolName })) {
-		return `the last segment of ${symbolName} appears nowhere in ${lines} of ${filePath}`
+		return {
+			reason: `the last segment of ${symbolName} appears nowhere in ${lines} of ${filePath}`,
+			problem: "symbolOutsideRange",
+		}
 	}
 	return null
 }

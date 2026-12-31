@@ -815,6 +815,18 @@ map checks and rechecks. `analyzeInspectionLeads.ts` groups the work by file. Af
 `resolveOpenLeads.ts` keeps the remaining mechanisms in scoped tool sessions. Both paths checkpoint every charge
 and require visible evidence. Use the same read and analysis permissions on activity retries.
 
+A tool session starts once more after three refused answers in a row without new evidence, in a fresh conversation that
+shows the lines it has read. It ends after three more, or at its 30th response. The lead of an ended session stays
+unresolved with `isLeadSessionEnded`, and the next Inspection asks about it once more. The checkpoint keeps the counts
+in `leadSession`, and `endedLeadSessions` in the usage counts the ended sessions by public model and failed rule.
+
+`verificationRules.ts` holds the closed list of rules that can refuse a report or an answer, each with the short
+explanation that a correction gives the model. A new check in a verifier needs a `failedRule` from that list beside its
+reason. Never send the reason itself, because it can hold private code or a value from the model. Explain a rule there
+and not in `inspection-lead-session.md`, which is part of the policy digest of every kind.
+`verificationRules.test.ts` refuses a report with a marker text in every field and checks that no correction holds it.
+`codeFence.ts` removes the code fence around a whole verdict, Skill review or file note.
+
 The response shape in `inspectionFindingPrompts.ts` and the evidence reminder in `inspectionRecheckModel.ts`
 come from shared prompt fragments. Performance and Security share the response format and recheck evidence rule.
 

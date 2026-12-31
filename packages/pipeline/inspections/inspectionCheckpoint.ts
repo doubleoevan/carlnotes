@@ -29,6 +29,7 @@ import {
 } from "./restoreInspectionCheckpoint"
 import type { InspectionSkillReview } from "./reviewInspectionSkills"
 import type { ServerNames } from "./serverPlaceholders"
+import type { FailedRule } from "./verificationRules"
 import type { VerifiedInspectionFinding } from "./verifyInspectionFinding"
 
 // A pass that finishes after skipping a subject or a preliminary check stays partial.
@@ -38,6 +39,20 @@ export type InspectionReadRange = { path: string; start: number; end: number }
 
 // one file's judgment or tool session that waits for its next request
 export type OpenFileJudgment = Pick<InspectionFindingPassCheckpoint, "messages" | "activeAnalysis" | "leadSession">
+
+// one mechanism's tool session. a checkpoint from an earlier version has no counts, which start at zero
+export type LeadSession = {
+	identity: string
+	evidence: import("./inspectionLeads").AnalysisEvidence
+	turnCount?: number
+	// the refused answers in a row without new evidence, and every rule that an answer failed, the last one at the end
+	refusedAnswerCount?: number
+	failedRules?: FailedRule[]
+	// whether the lead already started again in a fresh conversation
+	isSecondConversation?: boolean
+	// the search, folder and map results seen so far, as digests
+	seenResultDigests?: string[]
+}
 
 // a finding pass's state after its latest step
 export type InspectionFindingPassCheckpoint = {
@@ -49,12 +64,7 @@ export type InspectionFindingPassCheckpoint = {
 	activeAnalysis?: ActiveAnalysis
 	fileFinder?: InspectionFindingPassCheckpoint
 	fileFailures?: Record<string, Record<number, number>>
-	leadSession?: {
-		identity: string
-		evidence: import("./inspectionLeads").AnalysisEvidence
-		lastFailure?: string
-		corrected?: boolean
-	}
+	leadSession?: LeadSession
 	leadDecisions?: import("./inspectionLeads").LeadDecisions
 	writtenDigests?: string[]
 	fileParts?: Record<string, Record<number, import("./inspectionFileNotes").InspectionFileNote>>

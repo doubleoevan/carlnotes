@@ -10,6 +10,7 @@ import { fetchPromptTemplate } from "@carlnotes/models/prompts/fetch"
 import { loadPromptFragment, loadSecurityConductBlock } from "@carlnotes/models/prompts/fragment"
 import { writePrompt } from "@carlnotes/models/prompts/write"
 import { z } from "zod"
+import { withoutCodeFence } from "./codeFence"
 import { type FileReadHint, fileReadHints } from "./fileReadHints"
 import type { InspectionSourceRead } from "./inspectionSourceRead"
 import { findSecretValues } from "./secretValues"
@@ -344,7 +345,7 @@ export function parseFileNotes(
 				.filter((line) => line.length >= 24 || (line.length >= 5 && /[(){};=]|^(return|import|export)\b/.test(line))),
 		)
 		.sort((firstLine, secondLine) => secondLine.length - firstLine.length)
-	const batchNotes = decodeBatch(text, batch.length)
+	const batchNotes = decodeBatch(withoutCodeFence(text), batch.length)
 	// Distinguish a malformed message from a missing file.
 	if (!Array.isArray(batchNotes)) {
 		for (const range of batch) {

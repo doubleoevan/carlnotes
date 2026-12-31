@@ -246,6 +246,7 @@ Register templates and fragments in `evals/promptCoverage.ts`. The offline check
 
 `read-inspection-files.md` describes one masked read across permitted kinds. `analyze-inspection-leads.md`
 applies the verdict rules for one kind. `inspection-incomplete-verdict.md` requests a correction.
+The correction itself names and explains the failed rule, from `verificationRules.ts` in the pipeline.
 `inspection-lead-session.md` guides the existing read tools when the lead remains open. Security always uses Opus.
 
 The Swift performance finder includes `prompts/inspection-swift-findings.md` when it reads Swift. Keep the shared

@@ -1,5 +1,7 @@
+import type { InspectionKind } from "@carlnotes/contracts/enums"
 import { z } from "zod"
 
+import { withoutCodeFence } from "./codeFence"
 import { toFileModulePath } from "./inspectableFiles"
 import { toReportTool } from "./inspectionFindingAnswers"
 import { type CitedSite, distinctCitedSites, MAX_CITED_SITES, relatedSitesSchema } from "./inspectionFindingReports"
@@ -9,7 +11,7 @@ import { isRolloutInstruction } from "./inspectionRollout"
 import { readInspectionRulebook } from "./inspectionRulebook"
 import { readSymbolRanges } from "./inspectionSymbolRanges"
 import { keepServerNames } from "./serverPlaceholders"
-
+import { type FailedRule, toFailedField, toFailedRuleName } from "./verificationRules"
 import { isFileFindingType, readModuleMemberPaths } from "./verifyQualityInspectionFinding"
 
 const reportLocation = z.object({
@@ -41,14 +43,10 @@ const lineRange = z
 const request = z.strictObject({ id: z.int().nonnegative(), read: z.array(lineRange).min(1).max(6) })
 export type LineRange = z.infer<typeof lineRange>
 
-export type LeadCorrection =
-	| "unknownReachability"
-	| "unreadControl"
-	| "reportEvidence"
-	| "leadLocation"
-	| "unseenCitation"
-	| { field: "symbolRange"; site: number; focusLine: number; allowedStartLine: number; allowedEndLine: number }
 const sourceSite = reportLocation.omit({ findingType: true, subject: true })
+
+// the most lines that one correction names
+const MAX_UNSEEN_LINES = 20
 
 // Use the actual synchronous operation when a caller and its imported implementation were both cited.
 function blockingOperation(
@@ -89,6 +87,16 @@ function blockingOperation(
 	return { ...fields, ...target, supportingSites }
 }
 
+// Use the repeated query's owning subject if a component loop is filed under rendering.
+function toOwningSubject(inspectionKind: InspectionKind, { findingType, subject, symbolName }: ReportLocation): string {
+	const isComponentLoop =
+		inspectionKind === "performance" &&
+		findingType === "nPlusOneQuery" &&
+		subject === "frontendRenderingAndBundle" &&
+		symbolName === "<module>"
+	return isComponentLoop ? "databaseQueries" : subject
+}
+
 // Verify each answer against only the numbered source in this request.
 export function createLeadVerifier(
 	input: Judgment & { decisions: LeadDecisions },
@@ -99,8 +107,8 @@ export function createLeadVerifier(
 	const { options, files, decisions } = input
 	const { pass, inspectionKind } = options
 	const requested: Record<number, LineRange[]> = {}
-	// Return only known categories and mapped line numbers. A verifier error can contain private code or a model-supplied value.
-	const corrections: Record<number, LeadCorrection> = {}
+	// Return only known rules and line numbers that exist. A verifier error can contain private code or a model-supplied value.
+	const corrections: Record<number, FailedRule> = {}
 	const viewedLines = new Set(evidence.seen.map((citation) => JSON.stringify([citation.path, citation.line])))
 	// Bind verification to the same masked source.
 	const hasViewedLine = (path: string, line: number) => viewedLines.has(JSON.stringify([path, line]))
@@ -149,29 +157,43 @@ export function createLeadVerifier(
 			}
 		},
 	})
-	// Check each supplied site against the complete lines of this judgment.
-	function visibleCitations(fields: Record<string, unknown>): boolean {
-		for (const key of ["relatedSites", "controlSites", "pathSites", "supportingSites"]) {
-			const entries = fields[key]
-			if (!Array.isArray(entries)) {
+	// Name a field that cites a line outside the complete lines of this judgment, with the lines to read or leave out.
+	function toUnseenCitation(field: string, citations: (CitedSite | undefined)[]): FailedRule | undefined {
+		const unseenCitations = citations.filter((citation) => !citation || !hasViewedLine(citation.path, citation.line))
+		if (!unseenCitations.length) {
+			return undefined
+		}
+		// Give only the numbers of lines that exist. A path or any other number can hold a private value.
+		const lines = unseenCitations.slice(0, MAX_UNSEEN_LINES).flatMap((citation) => {
+			const lineCount = allowedSourceFiles.get(citation?.path ?? "")?.split("\n").length ?? 0
+			return citation && citation.line > 0 && citation.line <= lineCount ? [citation.line] : []
+		})
+		return { field, problem: "unseenCitation", lines: [...new Set(lines)] }
+	}
+
+	// Check the focus and each supplied site of a report.
+	function findUnseenCitation(
+		{ filePath, focusLine }: ReportLocation,
+		fields: Record<string, unknown>,
+	): FailedRule | undefined {
+		let unseenCitation = toUnseenCitation("focusLine", [{ path: filePath, line: focusLine }])
+		for (const field of ["relatedSites", "controlSites", "pathSites", "supportingSites"]) {
+			const citations = fields[field]
+			if (unseenCitation || !Array.isArray(citations)) {
 				continue
 			}
-			// Check each supporting excerpt at its focus line.
-			const allSitesVisible = entries.every((citation) => {
-				if (key === "supportingSites") {
-					const cited = supporting.safeParse(citation)
-					return cited.success && hasViewedLine(cited.data.filePath, cited.data.focusLine)
+			// Read a supporting excerpt at its focus line, and a path and line pair in every other field.
+			const sites = citations.map((citation) => {
+				if (field !== "supportingSites") {
+					return site.safeParse(citation).data
 				}
-				// Read path and line pairs for other reports.
-				const cited = site.safeParse(citation)
-				return cited.success && hasViewedLine(cited.data.path, cited.data.line)
+				const excerpt = supporting.safeParse(citation).data
+				return excerpt && { path: excerpt.filePath, line: excerpt.focusLine }
 			})
-			// Refuse the whole report if a citation is missing.
-			if (!allSitesVisible) {
-				return false
-			}
+			// Name only the first field with a line that the model has not seen.
+			unseenCitation = toUnseenCitation(field, sites)
 		}
-		return true
+		return unseenCitation
 	}
 
 	// Require both ends of a previously verified loop for a second report at the child.
@@ -275,26 +297,22 @@ export function createLeadVerifier(
 	// Verify the exact site before crediting a report.
 	function verifyReport(id: number, value: unknown): void {
 		const relatedLeads = leadGroups[id]
-		const parsed = reportLocation.safeParse(value)
-		if (!relatedLeads || !parsed.success || !relatedLeads.every((lead) => !decisions[lead.id])) {
+		if (!relatedLeads?.every((lead) => !decisions[lead.id])) {
 			return
 		}
-		const location = parsed.data
+		// Name the first location field that is missing or malformed.
+		const parsed = reportLocation.safeParse(value)
+		if (!parsed.success) {
+			corrections[id] = toFailedField(parsed.error, value)
+			return
+		}
+		const location = { ...parsed.data, subject: toOwningSubject(inspectionKind, parsed.data) }
 		const fields = value as Record<string, unknown>
 		// Refuse any location outside the visible lines.
-		if (!hasViewedLine(location.filePath, location.focusLine) || !visibleCitations(fields)) {
-			corrections[id] = "unseenCitation"
+		const unseenCitation = findUnseenCitation(location, fields)
+		if (unseenCitation) {
+			corrections[id] = unseenCitation
 			return
-		}
-
-		// Use the repeated query's owning subject when a component loop is filed under rendering.
-		const componentLoop =
-			inspectionKind === "performance" &&
-			location.findingType === "nPlusOneQuery" &&
-			location.subject === "frontendRenderingAndBundle" &&
-			location.symbolName === "<module>"
-		if (componentLoop) {
-			location.subject = "databaseQueries"
 		}
 		// Require a direct match or a verified link to this lead.
 		if (!matchesLead(relatedLeads, location, fields.supportingSites)) {
@@ -309,90 +327,104 @@ export function createLeadVerifier(
 			location.findingType === "moduleNamingAndComments"
 				? withNamingExamples(location.filePath, fields)
 				: blockingOperation(location, fields, files, visible)
-		// Name only the failed condition in a correction.
+		// Name only the failed rule in a correction.
 		const result = report.run({ ...submission, subject: location.subject })
 		if (result.isError) {
-			corrections[id] = rejectedField(fields, files)
+			corrections[id] = withDeclarationRange(result.failedRule, fields, files)
 		}
 	}
 	// Record a rejection only with independently visible lines.
 	function verifyRejection(verdict: unknown, id: number): void {
 		const parsed = rejection.safeParse(verdict)
-		const rejectedLeads = leadGroups[id]
-		if (!parsed.success || !rejectedLeads) {
+		if (!parsed.success) {
+			corrections[id] = "verdictFields"
 			return
 		}
-		const { reason, lines } = parsed.data
 		// Never credit an empty line, an unread peer, or a rejection with no cited source.
-		if (!lines.every((line) => hasViewedLine(line.path, line.line))) {
-			corrections[id] = "unseenCitation"
-		} else {
-			for (const lead of rejectedLeads) {
-				decisions[lead.id] ??= { outcome: "rejected", reason, lines, evidence }
-			}
+		const { reason, lines } = parsed.data
+		const unseenCitation = toUnseenCitation("lines", lines)
+		if (unseenCitation) {
+			corrections[id] = unseenCitation
+			return
+		}
+		// Settle every lead of this mechanism with the same lines.
+		for (const lead of leadGroups[id] ?? []) {
+			decisions[lead.id] ??= { outcome: "rejected", reason, lines, evidence }
 		}
 	}
-	// Accept a line request only within the same masked subject.
+	// Accept a line request only within the same masked subject. A refused request asks for no lines.
 	function requestLines(verdict: unknown, id: number): void {
 		const ranges = request.safeParse(verdict)
-		// Check a rejection instead if the reply contains no valid request for this group.
-		if (
-			!ranges.success ||
-			!leadGroups[id] ||
-			!ranges.data.read.every(({ path }) => visible.has(path) && files.has(path))
-		) {
-			verifyRejection(verdict, id)
+		const isRequestPermitted =
+			ranges.success && ranges.data.read.every(({ path }) => visible.has(path) && files.has(path))
+		requested[id] = isRequestPermitted ? ranges.data.read : []
+		// Name the rule for a complete request that asks for a file outside this evidence.
+		if (ranges.success && !isRequestPermitted) {
+			corrections[id] = "unknownFile"
+		}
+	}
+	// Route reports, requests for more evidence and rejections through separate checks.
+	function verifyVerdict(verdict: object, id: number): void {
+		const proposed = submission.safeParse(verdict)
+		if (proposed.success) {
+			verifyReport(id, proposed.data.report)
 			return
 		}
-		// Keep only permitted ranges for the follow-up.
-		requested[id] = ranges.data.read
+		// Record a rejection only if the answer asks for no more lines.
+		if ("read" in verdict) {
+			requestLines(verdict, id)
+		} else {
+			verifyRejection(verdict, id)
+		}
 	}
 	// Leave incomplete or ambiguous decisions due.
-	function settle(text: string) {
-		let verdicts: unknown
-		try {
-			verdicts = JSON.parse(text)
-		} catch {
+	function settle(text: string): void {
+		const verdicts = parseVerdicts(text)
+		if (!verdicts) {
+			for (const id of leadGroups.keys()) {
+				corrections[id] = "jsonArray"
+			}
 			return
 		}
-		// Ignore malformed collections.
-		if (!Array.isArray(verdicts)) {
-			return
-		}
-		// Reject conflicting answers for a single mechanism.
-		const verdictIds = verdicts.map((verdict) => verdict?.id)
-		for (const verdict of verdicts) {
-			const id = verdict?.id
-			if (!Number.isSafeInteger(id) || verdictIds.indexOf(id) !== verdictIds.lastIndexOf(id)) {
+		// Reject conflicting answers for a single mechanism, and skip an answer for none.
+		for (const [id, [verdict, conflictingVerdict]] of Map.groupBy(verdicts, (row) => row?.id)) {
+			if (!verdict || typeof id !== "number" || !leadGroups[id]) {
 				continue
 			}
-			// Route reports and rejections through separate checks.
-			const proposed = submission.safeParse(verdict)
-			if (proposed.success) {
-				verifyReport(id, proposed.data.report)
-				continue
+			// Check the only answer for this mechanism.
+			if (conflictingVerdict) {
+				corrections[id] = "duplicateId"
+			} else {
+				verifyVerdict(verdict, id)
 			}
-			// Keep a request for more evidence distinct from a rejection.
-			requestLines(verdict, id)
 		}
 	}
+
 	return { settle, requested, corrections }
 }
 
-// Keep diagnostic codes independent of the text submitted by the analyzer.
-function rejectedField(fields: Record<string, unknown>, files: Judgment["files"]): LeadCorrection {
-	if (fields.reachability === "unknown") {
-		return "unknownReachability"
+// Return the rows of an answer, or nothing for an answer that is not one JSON array.
+function parseVerdicts(text: string): ({ id?: unknown } | null)[] | undefined {
+	try {
+		const verdicts: unknown = JSON.parse(withoutCodeFence(text))
+		return Array.isArray(verdicts) ? verdicts : undefined
+	} catch {
+		return undefined
 	}
-	// Distinguish an unread control from other evidence failures.
-	if (fields.isEveryControlRead === false) {
-		return "unreadControl"
-	}
-	return rejectedRange(fields, files) ?? "reportEvidence"
+}
+
+// Add the declaration's own lines to a range that left them.
+function withDeclarationRange(
+	failedRule: FailedRule,
+	fields: Record<string, unknown>,
+	files: Judgment["files"],
+): FailedRule {
+	const isOutsideDeclaration = toFailedRuleName(failedRule) === "symbolRange"
+	return (isOutsideDeclaration && rejectedRange(fields, files)) || failedRule
 }
 
 // Return only the map bounds of a visible focus. Keep submitted text out of corrective messages.
-function rejectedRange(fields: Record<string, unknown>, files: Judgment["files"]): LeadCorrection | undefined {
+function rejectedRange(fields: Record<string, unknown>, files: Judgment["files"]): FailedRule | undefined {
 	const sites = [fields, ...(Array.isArray(fields.supportingSites) ? fields.supportingSites : [])]
 	for (const [index, site] of sites.entries()) {
 		const parsed = sourceSite.safeParse(site)

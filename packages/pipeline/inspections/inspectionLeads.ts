@@ -37,6 +37,8 @@ export type InspectionLeadDecision = {
 	reason?: string
 	lines?: Line[]
 	evidence: AnalysisEvidence
+	// Whether the tool session of an unresolved lead ended without a verdict. The pass then leaves the lead open.
+	isLeadSessionEnded?: boolean
 }
 export type LeadDecisions = Record<string, InspectionLeadDecision>
 type FindingCandidates = ReadonlyMap<InspectionSubject, readonly InspectionFindingCandidate[]>

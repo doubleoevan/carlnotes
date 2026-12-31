@@ -17,6 +17,7 @@ import {
 } from "./inspectionFindingReports"
 import { isPlainWordSecret } from "./namedSecrets"
 import { findFileSecretValues, findSecretValues, hasSecretValue, redactSecretValues } from "./secretValues"
+import type { VerificationRule } from "./verificationRules"
 import type { InspectionFindingVerification } from "./verifyInspectionFinding"
 
 // the subjects whose weakness starts at an untrusted source or a route, which a Security report cites first
@@ -69,7 +70,7 @@ export function verifySecurityInspectionFinding(
 		pathSites,
 	})
 	if (evidenceRefusal) {
-		return { status: "refused", reason: evidenceRefusal }
+		return { status: "refused", ...evidenceRefusal }
 	}
 
 	// every cited line is a nonempty line of the snapshot
@@ -77,7 +78,7 @@ export function verifySecurityInspectionFinding(
 	const focusSite = { path: filePath, line: reportFields.focusLine }
 	const citedSites = toCitedSites([focusSite, ...pathSites, ...controlSites], snapshotFiles)
 	if (!citedSites) {
-		return { status: "refused", reason: "Cite nonempty lines in the snapshot" }
+		return { status: "refused", reason: "Cite nonempty lines in the snapshot", failedRule: "emptyCitation" }
 	}
 
 	// the secret values of every cited file, which no stored text or symbol name may hold
@@ -96,12 +97,16 @@ export function verifySecurityInspectionFinding(
 	// refuse a report of a committed credential whose lines hold none
 	if (findingType === "hardcodedSecret" && !hasCredential) {
 		const refusalReason = `lines ${startLine} to ${endLine} hold no credential value. A placeholder, an example value or an environment variable is no finding`
-		return { status: "refused", reason: refusalReason }
+		return { status: "refused", reason: refusalReason, failedRule: "missingCredentialValue" }
 	}
 
 	// name the variable and never the value. a password such as admin is a word that a name can have too
 	if (secretValues.some((secretValue) => !isPlainWordSecret(secretValue) && symbolName.includes(secretValue))) {
-		return { status: "refused", reason: "Name the variable or the function as symbolName, never the value" }
+		return {
+			status: "refused",
+			reason: "Name the variable or the function as symbolName, never the value",
+			failedRule: "secretInSymbolName",
+		}
 	}
 
 	// the finding with its secret values redacted, counted by its distinct source, hop and sink sites
@@ -131,8 +136,8 @@ export function verifySecurityInspectionFinding(
 	}
 }
 
-// the reason a Security report's path evidence proves nothing, or null if it may stand: a subject of another type, an
-// unknown reach, an unread control, or an input weakness with no cited source or route
+// the reason a Security report's path evidence proves nothing with its failed rule, or null if it may stand: a subject of
+// another type, an unknown reach, an unread control, or an input weakness with no cited source or route
 function toSecurityEvidenceRefusal({
 	findingType,
 	subject: inspectionSubject,
@@ -145,23 +150,32 @@ function toSecurityEvidenceRefusal({
 	reachability: SecurityFindingReport["reachability"]
 	isEveryControlRead: boolean
 	pathSites: CitedSite[]
-}): string | null {
+}): { reason: string; failedRule: VerificationRule } | null {
 	// the subject is the finding type's own
 	if (FINDING_TYPE_SUBJECTS[findingType] !== inspectionSubject) {
-		return "Wrong Security subject for type"
+		return { reason: "Wrong Security subject for type", failedRule: "wrongSubject" }
 	}
 
 	// an unknown reach or an unread control cannot show the weakness
 	if (findingReachability === "unknown") {
-		return "Report nothing if no external entry point that reaches the weakness was read"
+		return {
+			reason: "Report nothing if no external entry point that reaches the weakness was read",
+			failedRule: "unknownReachability",
+		}
 	}
 	if (!isEveryControlRead) {
-		return "Report nothing while a control that could block the path is unread. Name it in riskPlaces"
+		return {
+			reason: "Report nothing while a control that could block the path is unread. Name it in riskPlaces",
+			failedRule: "unreadControl",
+		}
 	}
 
 	// an input weakness cites its untrusted source or its route first
 	if (SECURITY_SOURCE_SUBJECTS.has(inspectionSubject) && !pathSites.length) {
-		return "Cite the untrusted source or the route first in pathSites, then each hop and the sink"
+		return {
+			reason: "Cite the untrusted source or the route first in pathSites, then each hop and the sink",
+			failedRule: "missingPathSource",
+		}
 	}
 	return null
 }

@@ -146,7 +146,8 @@ describe("a report in a file the source reader mapped", () => {
 
 	test("refuses lines that leave the symbol with the symbol's own lines", () => {
 		const reason = "lines 60 to 70 are not inside OrderService.listOrders, which is lines 38 to 64 of src/orders.ts"
-		expect(verifyRange("OrderService.listOrders", 60, 70)).toEqual({ status: "refused", reason })
+		const refusal = { status: "refused" as const, reason, failedRule: "symbolRange" as const }
+		expect(verifyRange("OrderService.listOrders", 60, 70)).toEqual(refusal)
 	})
 
 	test("the container a report names picks one of two symbols that share a name", () => {
@@ -232,7 +233,11 @@ describe("a report in a file the source reader mapped", () => {
 
 		// the first report leaves the method. the second report stays inside the lines that the refusal named
 		const report = { ...REPORT, startLine: 60, endLine: 70, focusLine: 60 }
-		expect(reportTool.run(report)).toEqual({ text: expect.stringContaining("lines 38 to 64"), isError: true })
+		expect(reportTool.run(report)).toEqual({
+			text: expect.stringContaining("lines 38 to 64"),
+			isError: true,
+			failedRule: "symbolRange",
+		})
 		expect(reportTool.run({ ...report, endLine: 64 })).toEqual({ text: "Recorded.", isError: false })
 		expect(symbolNames).toEqual(["OrderService.listOrders"])
 	})

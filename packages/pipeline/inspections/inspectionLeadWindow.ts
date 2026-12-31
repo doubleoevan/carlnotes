@@ -4,12 +4,16 @@ import { addDeploymentSources } from "./inspectionDeploymentSources"
 import { evidenceDigest, type InspectionFileNote } from "./inspectionFileNotes"
 import type { InspectionFinderOptions } from "./inspectionFinderOptions"
 import type { AnalysisEvidence, LocatedLead } from "./inspectionLeads"
-import type { LeadCorrection, LineRange } from "./inspectionLeadVerdicts"
+import type { LineRange } from "./inspectionLeadVerdicts"
 import type { InspectionRepositoryMapFile } from "./inspectionRepositoryMap"
 import { readInspectionRulebook } from "./inspectionRulebook"
 import { isPerformanceControlPath, SETTINGS_PATH_PATTERN } from "./inspectionStaticChecks"
 import { createSnapshotReadTools } from "./snapshotReadTools"
+import { type FailedRule, toCorrection } from "./verificationRules"
 import { isFileFindingType } from "./verifyQualityInspectionFinding"
+
+// the most bytes that one message shows of a requested range
+export const MAX_FOLLOW_UP_BYTES = 6400
 
 export type Judgment = {
 	options: InspectionFinderOptions
@@ -17,7 +21,7 @@ export type Judgment = {
 	notes: Map<string, InspectionFileNote>
 	files: Map<string, InspectionRepositoryMapFile>
 	system: string
-	verificationFailure?: LeadCorrection
+	failedRules?: FailedRule[]
 }
 
 // Merge only the same observed mechanism within one mapped declaration. Keep each original location.
@@ -285,7 +289,7 @@ export function leadJudgmentMessage(
 		evidence.hashes[path] = mapped.hash
 		const lines = source.split("\n")
 		const shown = lines.slice(startLine - 1, endLine)
-		if (Buffer.byteLength(shown.join("\n")) > 6400) {
+		if (Buffer.byteLength(shown.join("\n")) > MAX_FOLLOW_UP_BYTES) {
 			return []
 		}
 		// Credit only nonblank lines shown in this range.
@@ -355,37 +359,7 @@ export function leadJudgmentMessage(
 			anchor,
 			neighbors,
 			followUp,
-			// Distinguish a failed submission from a request for new evidence.
-			...(requested?.length === 0
-				? {
-						verificationFailure: input.verificationFailure,
-						requiredReport: {
-							filePath: path,
-							subject: first?.subject,
-							findingType: first?.findingType,
-							line: first?.line,
-							symbolName: leads[0]?.symbol,
-						},
-						otherReportsAtAnchor: options.pass.findings.flatMap((finding) => {
-							if (!evidence.seen.some((site) => site.path === finding.filePath && site.line === finding.focusLine)) {
-								return []
-							}
-							const overlaps = finding.qualityEvidence?.sites.some(
-								(site) => site.path === path && group.some((item) => item.line === site.line),
-							)
-							return overlaps
-								? [
-										{
-											filePath: finding.filePath,
-											focusLine: finding.focusLine,
-											findingType: finding.findingType,
-											subject: finding.subject,
-										},
-									]
-								: []
-						}),
-					}
-				: {}),
+			...toCorrectionFields(input, leads[0]?.symbol, evidence, requested),
 			references: cleanupReferences(group, visible, evidence),
 			otherPaths: [...locations.keys()].slice(neighbors.length, neighbors.length + 24),
 			callers: callers.slice(0, 12),
@@ -394,4 +368,33 @@ export function leadJudgmentMessage(
 			context: options.fieldNotes,
 		}),
 	)
+}
+
+// Name the failed rules and the exact report that a correction asks for. A request for more lines needs neither, unless
+// the lead starts again after a refused answer.
+function toCorrectionFields(
+	{ group, options, failedRules = [] }: Judgment,
+	symbolName: string | undefined,
+	evidence: AnalysisEvidence,
+	requested: LineRange[] | undefined,
+): Record<string, unknown> {
+	const firstLead = group[0]
+	if (!firstLead || (requested?.length !== 0 && !failedRules.length)) {
+		return {}
+	}
+	const { path, subject, findingType, line } = firstLead
+	return {
+		...toCorrection(failedRules),
+		requiredReport: { filePath: path, subject, findingType, line, symbolName },
+		otherReportsAtAnchor: options.pass.findings.flatMap((finding) => {
+			if (!evidence.seen.some((site) => site.path === finding.filePath && site.line === finding.focusLine)) {
+				return []
+			}
+			const hasSharedSite = finding.qualityEvidence?.sites.some(
+				(site) => site.path === path && group.some((lead) => lead.line === site.line),
+			)
+			const { filePath, focusLine } = finding
+			return hasSharedSite ? [{ filePath, focusLine, findingType: finding.findingType, subject: finding.subject }] : []
+		}),
+	}
 }

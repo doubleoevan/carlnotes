@@ -4,6 +4,7 @@ import type { AnalysisEvidence, LeadDecisions, LocatedLead } from "./inspectionL
 import { createLeadVerifier } from "./inspectionLeadVerdicts"
 import { type Judgment, leadJudgmentMessage } from "./inspectionLeadWindow"
 import { toTestSourceRead, toTestSourceReaderFile } from "./sourceReadTestFixtures"
+import { toCorrection, toFailedRuleName } from "./verificationRules"
 
 function judgment(
 	sources: Record<string, string>,
@@ -93,6 +94,76 @@ test("name an unknown reach in the correction without sharing the failed report"
 	verdict.settle(JSON.stringify([{ id: 0, report: refused }]))
 	expect(decisions.primary).toBeUndefined()
 	expect(verdict.corrections).toEqual({ 0: "unknownReachability" })
+})
+
+test("name the failed rule of a whole answer without sharing any of its text", () => {
+	const path = "config.ts"
+	const { report, input, lead, evidence, snapshotFiles, decisions } = judgment(
+		{ [path]: "loadConfig()" },
+		{ path, kind: "quality", subject: "structure", findingType: "mixedResponsibilities" },
+	)
+	const privateText = "acmePassword"
+	const rejection = { id: 0, reason: privateText, lines: [{ path, line: 1 }] }
+	const unseenLines = [{ path: privateText, line: 1 }]
+	const cases: [answer: unknown, failedRule: string][] = [
+		[privateText, "jsonArray"],
+		[`[]\n${privateText}`, "jsonArray"],
+		[{ ...rejection }, "jsonArray"],
+		[[rejection, { id: 0, report }], "duplicateId"],
+		[[{ ...rejection, [privateText]: privateText }], "verdictFields"],
+		[[{ ...rejection, lines: unseenLines }], "lines_unseenCitation"],
+		[[{ id: 0, read: [{ path: privateText, startLine: 1, endLine: 1 }] }], "unknownFile"],
+		[[{ id: 0, report: { ...report, filePath: privateText } }], "focusLine_unseenCitation"],
+		[[{ id: 0, report: { ...report, relatedSites: unseenLines } }], "relatedSites_unseenCitation"],
+		[[{ id: 0, report: { ...report, findingType: privateText } }], "leadLocation"],
+		[[{ id: 0, report: { ...report, focusLine: privateText } }], "focusLine_wrongValue"],
+	]
+	for (const [answer, failedRule] of cases) {
+		// Check each answer on its own, and settle nothing.
+		const verdict = createLeadVerifier(input, [[lead]], snapshotFiles, evidence)
+		verdict.settle(typeof answer === "string" ? answer : JSON.stringify(answer))
+		expect(decisions.primary).toBeUndefined()
+		const correction = verdict.corrections[0]
+		expect(correction && toFailedRuleName(correction)).toBe(failedRule)
+		expect(JSON.stringify(correction && toCorrection([correction]))).not.toContain(privateText)
+	}
+})
+
+test("name the unseen lines of a citation only by numbers that exist in a permitted file", () => {
+	const [path, otherPath] = ["config.ts", "cart.ts"]
+	const sources = { [path]: "loadConfig()\n\nloadCart()", [otherPath]: "loadCart()\nsaveCart()" }
+	const { report, input, lead, evidence, snapshotFiles } = judgment(sources, {
+		path,
+		kind: "quality",
+		subject: "structure",
+		findingType: "mixedResponsibilities",
+	})
+	// Show the first file only.
+	evidence.seen = evidence.seen.filter((line) => line.path === path)
+	const toFailedRule = (row: object) => {
+		const verdict = createLeadVerifier(input, [[lead]], snapshotFiles, evidence)
+		verdict.settle(JSON.stringify([{ id: 0, ...row }]))
+		return verdict.corrections[0]
+	}
+	// Name an empty line and an unread one. Leave out a line past the end, an unknown path and a malformed site.
+	const sites = [
+		{ path, line: 1 },
+		{ path, line: 2 },
+		{ path: otherPath, line: 2 },
+		{ path, line: 4 },
+		{ path: "acmePassword", line: 1 },
+		{ path: otherPath },
+	]
+	const cases: [field: string, row: object, lines: number[]][] = [
+		["relatedSites", { report: { ...report, relatedSites: sites } }, [2]],
+		["lines", { reason: "One purpose.", lines: sites.slice(0, 5) }, [2]],
+		["focusLine", { report: { ...report, startLine: 2, focusLine: 2, endLine: 2 } }, [2]],
+		// Refuse a supporting site that has another field's shape.
+		["supportingSites", { report: { ...report, supportingSites: [{ path, line: 1 }] } }, []],
+	]
+	for (const [field, row, lines] of cases) {
+		expect(toFailedRule(row)).toEqual({ field, problem: "unseenCitation", lines })
+	}
 })
 
 test("preserve every visible rejection line even across a long series of exports", () => {

@@ -4,6 +4,7 @@ import { writePrompt } from "@carlnotes/models/prompts/write"
 import { analyzeLeads, shouldStopFindingPass } from "./analyzeInspectionLeads"
 import { toToolTurn } from "./findInspectionFindingsTestFixtures"
 import { toFreshInspectionFindingPass } from "./inspectionCheckpoint"
+import { evidenceDigest } from "./inspectionFileNotes"
 import type { QualityFindingReport } from "./inspectionFindingReports"
 import type { LocatedLead } from "./inspectionLeads"
 import { stubInspectModel, toStubTextTurn } from "./inspectionModelTestStub"
@@ -104,6 +105,38 @@ test("refuse tool requests and stop after the one allowed follow-up", async () =
 	expect(input.options.pass.step).toBe(2)
 })
 
+test("name the failed rule in the one follow-up and accept the corrected report", async () => {
+	// Send a report over 300 lines first, and its one line in the follow-up.
+	const input = scenario()
+	const report = {
+		filePath: "src/orders.ts",
+		symbolName: "orders",
+		findingType: "nPlusOneQuery",
+		subject: "databaseQueries",
+		startLine: 1,
+		focusLine: 1,
+		mechanism: "Every order starts one query.",
+		fix: "Read the orders in one query.",
+		severity: "medium",
+		impact: "medium",
+		fixEffort: "small",
+		isOnHotPath: false,
+	}
+	// Keep both messages as the model received them.
+	const contents: string[] = []
+	stubInspectModel(async (request) => {
+		contents.push(JSON.stringify(request.messages))
+		return toStubTextTurn(JSON.stringify([{ id: 0, report: { ...report, endLine: contents.length === 1 ? 300 : 1 } }]))
+	})
+	await analyzeLeads(input)
+	expect(input.decisions.site?.outcome).toBe("accepted")
+	// Expect the rule and its limit in the second message only.
+	expect(contents).toHaveLength(2)
+	expect(contents[0]).not.toContain("verificationFailure")
+	expect(contents[1]).toContain("rangeTooLong")
+	expect(contents[1]).toContain("Keep startLine to endLine within 200 lines")
+})
+
 test("distinguish a stopped pass from one that reached its budget", async () => {
 	// Request a Stop while the budget still has room.
 	const first = scenario().options
@@ -152,6 +185,30 @@ test("resume at only the unsettled weak mechanism after a saved file judgment", 
 	expect(input.decisions.pending?.outcome).toBe("rejected")
 	expect(pass.step).toBe(2)
 	expect(pass.activeAnalysis).toBeUndefined()
+})
+
+test("resume a follow-up that waits with a correction of the version without rule names", async () => {
+	const symbolRange = { field: "symbolRange", site: 0, focusLine: 1, allowedStartLine: 1, allowedEndLine: 1 }
+	for (const correction of ["reportEvidence", "unreadControl", symbolRange]) {
+		// Restore the state between the first answer and its follow-up.
+		const input = scenario()
+		const evidence = { hashes: {}, queries: [], seen: [] }
+		const savedAnalysis = { cursor: 0, requests: { 0: [] }, corrections: { 0: correction }, evidence }
+		Object.assign(input.options.pass, { activeAnalysis: { ...savedAnalysis, identity: evidenceDigest(["site"]) } })
+
+		// Send the saved correction and settle the lead with the answer.
+		const contents: string[] = []
+		stubInspectModel(async (request) => {
+			contents.push(String((request.messages as { content: string }[])[0]?.content))
+			const lines = [{ path: "src/orders.ts", line: 1 }]
+			return toStubTextTurn(JSON.stringify([{ id: 0, reason: "The input is bounded", lines }]))
+		})
+		await analyzeLeads(input)
+		// Expect one request with the correction as that version kept it.
+		expect(contents).toHaveLength(1)
+		expect(contents[0]).toContain(`"verificationFailure":${JSON.stringify(correction)}`)
+		expect(input.decisions.site?.outcome).toBe("rejected")
+	}
 })
 
 test("send the actual masked caller and bind a shared mechanism to all original locations", async () => {
@@ -386,6 +443,8 @@ test("retain a long cited rejection without exposing a path outside the subject"
 		if (++calls === 1) {
 			return toStubTextTurn(JSON.stringify([{ id: 0, read: [{ path: "other.ts", startLine: 1, endLine: 1 }] }]))
 		}
+		// Name the rule of the refused request.
+		expect(JSON.stringify(request.messages)).toContain("unknownFile")
 		return toStubTextTurn(JSON.stringify([{ id: 0, reason, lines: [{ path, line: 1 }] }]))
 	})
 	// Retain the complete reason with its visible line.
@@ -425,9 +484,9 @@ test("resume an open lead with read tools and require a visible citation before 
 			expect(JSON.stringify(request.messages)).toContain("unseenCitation")
 			expect(JSON.stringify(request.messages)).not.toContain("This array has two items")
 		}
-		// Require fresh evidence even after three identical rejected submissions.
+		// Start again in a fresh conversation after three identical rejected submissions.
 		if (turns === 5) {
-			expect(request).toMatchObject({ tool_choice: { type: "auto" } })
+			expect(request.messages).toHaveLength(1)
 			return toToolTurn("readFile", { path, repeat: true })
 		}
 		// Refuse a forged line before accepting the visible one.

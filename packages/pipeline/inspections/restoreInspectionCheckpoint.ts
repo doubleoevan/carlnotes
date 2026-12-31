@@ -123,6 +123,10 @@ export function prepareResume(previousCheckpoint: InspectionCheckpoint, inherite
 	findingPass.outageSubject = undefined
 	findingPass.outagePausedAt = undefined
 	findingPass.spentDollars = Math.max(findingPass.spentDollars, inheritedCents / 100)
+	// Give every lead that a session left open one more session in the next Inspection.
+	for (const leadDecision of Object.values(findingPass.leadDecisions ?? {})) {
+		leadDecision.isLeadSessionEnded = undefined
+	}
 	// Resume unfinished subjects only.
 	if (findingPass.ending?.status === "partial" || findingPass.ending?.status === "refused") {
 		// Reopen only the subjects that were left unfinished.
