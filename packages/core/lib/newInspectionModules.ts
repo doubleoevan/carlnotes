@@ -96,13 +96,11 @@ export function toPickerModules({
 }
 
 /**
- * Returns the picked size against the limit, as "12.4 MB of 345.0 MB", and whether the size is over the limit.
+ * Show the size against the limit only after the repository or its workspaces have been measured.
  */
-export function toPickerTotal(
-	newInspectionState: NewInspectionState,
-): NonNullable<ReturnType<typeof toModulePickTotal>> {
+export function toPickerTotal(newInspectionState: NewInspectionState): ReturnType<typeof toModulePickTotal> {
 	const wholeRepositoryBytes =
-		newInspectionState.refusal?.inspectableBytes ?? newInspectionState.inspectionPreview?.inspectableBytes ?? 0
+		newInspectionState.refusal?.inspectableBytes ?? newInspectionState.inspectionPreview?.inspectableBytes ?? null
 	const modules = toPickerModules(newInspectionState)
 	const preview = newInspectionState.inspectionPreview
 	const available = modules.reduce((sum, module) => sum + module.inspectableBytes, 0)
@@ -113,17 +111,14 @@ export function toPickerTotal(
 			inspectableBytes: preview.inspectableBytes,
 		}
 	}
-	const pickTotal = toModulePickTotal({
+	// Keep an unknown size off the form when the owner can only change the model.
+	if (wholeRepositoryBytes === null && !modules.length) {
+		return null
+	}
+	return toModulePickTotal({
 		modules,
 		modulePaths: newInspectionState.modulePaths,
 		wholeRepositoryBytes:
-			available > INSPECTION_SIZE_LIMIT_BYTES ? Math.max(available, wholeRepositoryBytes) : wholeRepositoryBytes,
+			available > INSPECTION_SIZE_LIMIT_BYTES ? Math.max(available, wholeRepositoryBytes ?? 0) : wholeRepositoryBytes,
 	})
-	return (
-		pickTotal ?? {
-			totalText: toInspectionSizeText(wholeRepositoryBytes),
-			isOverLimit: false,
-			inspectableBytes: wholeRepositoryBytes,
-		}
-	)
 }

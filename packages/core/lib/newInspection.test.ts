@@ -79,6 +79,7 @@ test("a server whose default is Claude Opus starts the picker on Opus and estima
 	const shortRefusal = { refusal: "short", shortCents: 10, defaultInspectionModel: "anthropicStandard" } as const
 	const shortRefusalState = withInspectionPreviewResult(EMPTY_NEW_INSPECTION, shortRefusal)
 	expect(toInspectionModelField(shortRefusalState).value).toBe("anthropicStandard")
+	expect(toPickerTotal(shortRefusalState)).toBeNull()
 })
 
 test("the AI model reprices a measured selection and sends that price on Start", () => {
@@ -177,7 +178,7 @@ describe("the estimate and the picker", () => {
 		})
 		const pickedState = withToggledModule(PREVIEWED_STATE, "apps/api")
 		expect(pickedState.modulePaths).toEqual(["apps/api"])
-		expect(toPickerTotal(pickedState).totalText).toBe(toInspectionSizeText(12_400_000))
+		expect(toPickerTotal(pickedState)?.totalText).toBe(toInspectionSizeText(12_400_000))
 
 		// a second pick keeps the modules' order, and a second toggle unpicks
 		const bothPickedState = withToggledModule(withToggledModule(PREVIEWED_STATE, "packages/db"), "apps/api")
