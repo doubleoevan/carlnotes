@@ -62,7 +62,8 @@ export type InspectionModelAttempt = {
 	durationMs: number | null
 	// the attempt's status, the hash of its response id, its cache lifetimes, and its tokens
 	status: "pending" | "failed" | "succeeded" | "duplicate"
-	// whether the response was lost while its worker still ran. the attempt then stays pending until its bill is known
+	// whether the response was lost while its worker still ran. an attempt that is not sent again stays pending until its
+	// bill is known
 	isResponseLost?: boolean
 	// the hold that a closed request leaves in the committed amount until its bill is known
 	unbilledHoldCents?: number
@@ -80,4 +81,16 @@ export type InspectionModelAttempt = {
 /** Include all paid discovery and analysis turns in the finding pass hold. */
 export function isFindingPassRole(role: string | undefined): boolean {
 	return role === "finder" || role === "fileRead" || role === "analysis"
+}
+
+/**
+ * Checks whether a request is sent again after its response was lost: the platform pays for it, and the provider did not
+ * stop it.
+ */
+export function canSendLostRequestAgain({
+	isResponseLost,
+	payer,
+	stopReason,
+}: Pick<InspectionModelAttempt, "isResponseLost" | "payer" | "stopReason">): boolean {
+	return !!isResponseLost && payer === "platform" && !stopReason
 }

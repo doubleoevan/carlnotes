@@ -18,7 +18,7 @@ import { toStablePromptIdentity } from "@carlnotes/models/prompts/write"
 import { isTransientDependency } from "@carlnotes/server/inspectionRetry"
 import { reportErrorName } from "@carlnotes/server/monitoring"
 import type { z } from "zod"
-import { InspectionOutage } from "./inspectionPassEnding"
+import { InspectionOutage, sendAgainAfterLostResponse } from "./inspectionPassEnding"
 import { loadServerPlaceholderExplanation } from "./serverPlaceholderPrompt"
 import { toJsonSchema } from "./snapshotReadTools"
 
@@ -130,16 +130,18 @@ async function requestStructuredOutput<Output>(
 	signal?.throwIfAborted()
 	const prices = await readInspectionModelPrices(inspectionKind, role)
 	const { client, aiModelAlias } = inspectModel(inspectionKind, litellmApiKey, role)
-	const request = client.beta.messages.create(
-		{
-			model: aiModelAlias,
-			max_tokens: INSPECTION_OUTPUT_TOKENS,
-			...(system ? { system } : {}),
-			output_config: { format: { type: "json_schema", schema } },
-			messages: [{ role: "user", content: prompt }],
-		},
-		{ signal },
-	)
+	const sendRequest = async (): Promise<Anthropic.Beta.BetaMessage> =>
+		client.beta.messages.create(
+			{
+				model: aiModelAlias,
+				max_tokens: INSPECTION_OUTPUT_TOKENS,
+				...(system ? { system } : {}),
+				output_config: { format: { type: "json_schema", schema } },
+				messages: [{ role: "user", content: prompt }],
+			},
+			{ signal },
+		)
+	const request = sendAgainAfterLostResponse(sendRequest, signal)
 	// only a failed model request can leave an optional check without a response
 	let unavailableReason: string | undefined
 	let providerFailed = false

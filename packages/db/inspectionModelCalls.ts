@@ -1,11 +1,14 @@
 import type { InspectionModelAttempt } from "@carlnotes/contracts/inspectionModelCalls"
-import { isFindingPassRole } from "@carlnotes/contracts/inspectionModelCalls"
-import { and, eq, ne, sql } from "drizzle-orm"
+import { canSendLostRequestAgain, isFindingPassRole } from "@carlnotes/contracts/inspectionModelCalls"
+import { and, count, eq, ne, sql } from "drizzle-orm"
 import { type DbHandle, type DbTransaction, db } from "./index"
 import { InspectionLimitError, inspectionLineage, reserveInspectionModelAttempt } from "./inspectionDispatchLimits"
 import { pauseInspectionProvider } from "./inspectionExecution"
 import { inspectionModelCalls, inspectionSteps, inspections } from "./schema/inspections"
 import { podcastEpisodes } from "./schema/podcast"
+
+// The lost responses that end the finding pass of one Inspection.
+export const MAX_LOST_RESPONSES = 25
 
 /** Record a dispatch before sending it. Finalization may repeat after a lost acknowledgement. */
 export async function saveInspectionAttempt(measurement: InspectionModelAttempt, pendingCents = 0): Promise<void> {
@@ -77,6 +80,9 @@ export async function settleInspectionAttempt(
 	if (priorSettlement) {
 		return priorSettlement
 	}
+	// Keep a loss counted after its bill arrives.
+	const isLostRequest = canSendLostRequestAgain(storedModelAttempt.recorded)
+	const settledMeasurement = isLostRequest ? { ...measurement, isResponseLost: true } : measurement
 	// Release the original hold exactly once, including duplicate invoices and late settlement.
 	const settleFinderHold = async (costDollars: number): Promise<void> => {
 		const { recorded, pendingCents } = storedModelAttempt
@@ -111,7 +117,10 @@ export async function settleInspectionAttempt(
 			// Record a duplicate without a second debit.
 			await transaction
 				.update(inspectionModelCalls)
-				.set({ pendingCents: 0, measurement: { ...measurement, status: "duplicate", costDollars: 0, tokens: null } })
+				.set({
+					pendingCents: 0,
+					measurement: { ...settledMeasurement, status: "duplicate", costDollars: 0, tokens: null },
+				})
 				.where(and(eq(inspectionModelCalls.inspectionId, inspectionId), eq(inspectionModelCalls.id, modelAttemptId)))
 			return { status: "ignored", costDollars: 0 }
 		}
@@ -120,15 +129,22 @@ export async function settleInspectionAttempt(
 	if (measurement.costDollars !== null) {
 		await settleFinderHold(measurement.costDollars)
 	}
-	// Only measured usage releases the dispatch hold.
+	// Only measured usage releases the dispatch hold. A closed request moves it into its measurement.
+	const closedRequestFields = await closeLostRequest(transaction, measurement, storedModelAttempt.pendingCents)
 	await transaction
 		.update(inspectionModelCalls)
-		.set({ measurement, receipt, pendingCents: measurement.costDollars === null ? undefined : 0 })
+		.set({
+			measurement: { ...settledMeasurement, ...closedRequestFields },
+			receipt,
+			pendingCents: measurement.costDollars === null && !closedRequestFields ? undefined : 0,
+		})
 		.where(and(eq(inspectionModelCalls.inspectionId, inspectionId), eq(inspectionModelCalls.id, modelAttemptId)))
-	// Apply each platform debit at the same boundary, including receipts that arrive before a result.
+	// Apply each platform debit at the same boundary, including receipts that arrive before a result. The owner never pays
+	// for a lost request.
 	if (
 		inspectionRow?.revision != null &&
 		!isSettledWithStep &&
+		!isLostRequest &&
 		measurement.payer === "platform" &&
 		measurement.costDollars
 	) {
@@ -150,6 +166,30 @@ export async function settleInspectionAttempt(
 			.where(eq(inspections.id, inspectionId))
 	}
 	return { status: measurement.costDollars === null ? "pending" : "settled", costDollars: measurement.costDollars ?? 0 }
+}
+
+// return the fields that close a lost request, so the pass can send it again. its hold stays in the committed amount
+// until its bill is known. the last loss that an Inspection allows stays open. the caller holds the Inspection's lock
+async function closeLostRequest(
+	transaction: DbTransaction,
+	measurement: InspectionModelAttempt,
+	holdCents: number,
+): Promise<Pick<InspectionModelAttempt, "status" | "unbilledHoldCents"> | undefined> {
+	if (measurement.costDollars !== null || !canSendLostRequestAgain(measurement)) {
+		return
+	}
+	// count the responses that this Inspection lost before
+	const [lostResponses] = await transaction
+		.select({ lostResponseCount: count() })
+		.from(inspectionModelCalls)
+		.where(
+			and(
+				eq(inspectionModelCalls.inspectionId, measurement.inspectionId),
+				sql`(${inspectionModelCalls.measurement}->>'isResponseLost')::boolean`,
+			),
+		)
+	const isLossLimitReached = (lostResponses?.lostResponseCount ?? 0) + 1 >= MAX_LOST_RESPONSES
+	return isLossLimitReached ? undefined : { status: "failed", unbilledHoldCents: holdCents }
 }
 
 // return the settlement that this later outcome cannot change
@@ -259,7 +299,7 @@ export async function saveInspectionTools(
 /**
  * Closes the platform's finding requests that a stopped worker left open, so the next worker can send them again. Their
  * holds stay in the committed amount, because the provider may bill them. A request that lost its response while its
- * worker ran stays open.
+ * worker ran is left as its settlement stored it.
  */
 export async function closeInterruptedInspectionAttempts(inspectionId: string): Promise<void> {
 	const { measurement, pendingCents } = inspectionModelCalls

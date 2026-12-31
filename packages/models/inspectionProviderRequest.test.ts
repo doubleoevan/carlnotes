@@ -84,7 +84,10 @@ test.each(["request", "stream"])(
 						? requestInput
 						: new Request(requestInput, requestOptions)
 				dispatchedBodies.push(await sentRequest.text())
-				return Response.json({}, { status: dispatchedBodies.length === 1 ? 429 : 200 })
+				// refuse the first request
+				return dispatchedBodies.length === 1
+					? Response.json({}, { status: 429 })
+					: Response.json({ usage: { prompt_tokens: 5, completion_tokens: 2 } })
 			},
 			"inspection",
 		)

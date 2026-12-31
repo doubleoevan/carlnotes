@@ -114,7 +114,7 @@ Count an inconclusive earlier judgment under `partial_earlierRecheck`, even if e
 Use `partial_error` when an interrupted checkpoint has no specific reason. Keep the identities out of telemetry.
 Production findings keep their primary and supporting locations in the existing report evidence.
 
-The admin weekly read combines stage durations with boundary retry counts, `outageWaitMs`, `checkpointBytes`, `checkpointMs`, `checkpointFailures`, latest `checkpointLag`, `checkpointPeakLag` and `partial_` counts by reason. Keep missing observations distinct from measured zero. Detailed omissions remain encrypted and require Topic access.
+The admin weekly read combines stage durations with boundary retry counts, `outageWaitMs`, `lostResponses`, `checkpointBytes`, `checkpointMs`, `checkpointFailures`, latest `checkpointLag`, `checkpointPeakLag` and `partial_` counts by reason. Keep missing observations distinct from measured zero. Detailed omissions remain encrypted and require Topic access.
 
 ## Reading an Inspection week
 
@@ -931,8 +931,9 @@ duration and payer. A stopped or incomplete pass keeps its measurements. Finding
 written and reused inputs, strong and weak due leads, resolved and unresolved counts, read and analysis costs
 in microdollars, original and revised estimates, and matched, missed or unavailable unchanged open issues.
 Count each file judgment and each follow-up as a single physical attempt. Up to eight attempts of one pass overlap, so
-their summed durations are longer than the pass. An attempt that a stopped worker left open counts as failed without a
-cost, and its repeat is an attempt of its own. The private fixture ledger retains
+their summed durations are longer than the pass. An attempt that a stopped worker left open or whose response was lost
+counts as failed without a cost, and its repeat is an attempt of its own. `lostResponses` in the recovery metrics
+counts the lost ones. The private fixture ledger retains
 numeric token counts, rates, tool sizes and duration by stage. Report costs per reader lead and per resolved
 lead separately. Missing receipt details leave the token split unknown.
 Count every fallback finder turn and lead session in analysis costs. Count a failed attempt in discovery

@@ -233,8 +233,10 @@ async function verifyScriptAccess(
 	}
 }
 
-// Count a metered error as paid work even if the gateway lost the response body.
-const paidOrCompletedAttempt = sql`(${inspectionModelCalls.measurement}->>'status'='succeeded' or (${inspectionModelCalls.measurement}->>'costDollars')::numeric > 0)`
+// Count a metered error as paid work even if the gateway lost the response body. A lost request of the platform never
+// counts, because the pass sends it again before its bill is known.
+const paidOrCompletedAttempt = sql`((${inspectionModelCalls.measurement}->>'status'='succeeded' or (${inspectionModelCalls.measurement}->>'costDollars')::numeric > 0)
+	and not (${inspectionModelCalls.measurement}->>'payer'='platform' and coalesce((${inspectionModelCalls.measurement}->>'isResponseLost')::boolean,false)))`
 
 /** Fence an ambiguous dispatch across activity attempts before contacting either payer again. */
 async function isInspectionDispatchReserved(

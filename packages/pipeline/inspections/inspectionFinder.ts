@@ -34,6 +34,7 @@ import {
 	closeFindingPass,
 	handleTurnFailure,
 	requireDurablePass,
+	sendAgainAfterLostResponse,
 	shouldRetryFindingTurn,
 	stopFindingPassAtBudget,
 } from "./inspectionPassEnding"
@@ -380,7 +381,7 @@ export async function runInspectionFindingPass(
 				let prices: Awaited<ReturnType<typeof readInspectionModelPrices>> | undefined
 				try {
 					prices = await readInspectionModelPrices(inspectionKind, role)
-					message = await sendInspectionFindingPassTurn(turn)
+					message = await sendAgainAfterLostResponse(() => sendInspectionFindingPassTurn(turn), signal)
 					pass = { ...pass, outageFailures: 0, outageSubject: undefined, outagePausedAt: undefined }
 				} catch (error) {
 					// Allow a new probe only after handling the failure.

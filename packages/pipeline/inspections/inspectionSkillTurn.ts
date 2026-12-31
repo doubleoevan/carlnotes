@@ -13,6 +13,7 @@ import { toToolResultFence } from "@carlnotes/models/prompts/write"
 import { shouldStopFindingPass } from "./analyzeInspectionLeads"
 import { evidenceDigest, type InspectionFileNote } from "./inspectionFileNotes"
 import { addInspectionFindingTurnUsage } from "./inspectionFindingTurn"
+import { sendAgainAfterLostResponse } from "./inspectionPassEnding"
 import { applySkillAnswers, type SkillAnswers, settleSkillAnswers } from "./inspectionSkillAnswers"
 import { groupSkillPairs, type ReviewGroup, type SkillPair } from "./inspectionSkillPlan"
 import { skillReviewMessage } from "./inspectionSkillPrompts"
@@ -97,23 +98,25 @@ async function judgeGroup(options: SkillReviewSession, group: ReviewGroup) {
 						litellmApiKey,
 						"inspection",
 					)
-					const message = await client.beta.messages.create(
-						{
-							model: aiModelAlias,
-							max_tokens: 16384,
-							system: [
-								{
-									type: "text",
-									text: [system, options.placeholderExplanation].filter(Boolean).join("\n\n"),
-									...(isUsingAnthropicOptions ? { cache_control: { type: "ephemeral" as const } } : {}),
-								},
-							],
-							tools: tools.map((tool) => tool.definition),
-							...(turn === 3 ? { tool_choice: { type: "none" as const } } : {}),
-							messages,
-						},
-						{ signal },
-					)
+					const sendRequest = async (): Promise<Anthropic.Beta.BetaMessage> =>
+						client.beta.messages.create(
+							{
+								model: aiModelAlias,
+								max_tokens: 16384,
+								system: [
+									{
+										type: "text",
+										text: [system, options.placeholderExplanation].filter(Boolean).join("\n\n"),
+										...(isUsingAnthropicOptions ? { cache_control: { type: "ephemeral" as const } } : {}),
+									},
+								],
+								tools: tools.map((tool) => tool.definition),
+								...(turn === 3 ? { tool_choice: { type: "none" as const } } : {}),
+								messages,
+							},
+							{ signal },
+						)
+					const message = await sendAgainAfterLostResponse(sendRequest, signal)
 					// Preserve every receipt even on a refusal or malformed answer.
 					const cost = completedInspectionCostDollars(inspectModelCost(message.usage, prices))
 					pass.usage = addInspectionFindingTurnUsage(pass.usage, message)

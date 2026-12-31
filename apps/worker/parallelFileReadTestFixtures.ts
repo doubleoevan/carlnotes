@@ -1,6 +1,7 @@
 // the shared file read's integration test fixtures. they seed a full Inspection, reserve every request on a disposable
 // database and stand in for the provider. a test holds, fails or reorders the provider's replies
 import { expect, spyOn, test } from "bun:test"
+import type { InspectionModelAttempt } from "@carlnotes/contracts/inspectionModelCalls"
 import { db } from "@carlnotes/db"
 import { inspectionFileNotes } from "@carlnotes/db/schema/inspectionFileNotes"
 import { inspectionModelCalls, inspectionRepositories, inspections } from "@carlnotes/db/schema/inspections"
@@ -180,12 +181,16 @@ export function startFindingActivity(
 	}
 }
 
+// what the database recorded about one request
+export type ModelCall = Pick<
+	InspectionModelAttempt,
+	"role" | "step" | "status" | "costDollars" | "isResponseLost" | "unbilledHoldCents"
+> & { pendingCents: number }
+
 /**
  * Returns the Inspection's finding pass requests as the database recorded them, in dispatch order.
  */
-export async function loadModelCalls(
-	inspectionId: string,
-): Promise<{ role: string; step: number | null; status: string; pendingCents: number; costDollars: number | null }[]> {
+export async function loadModelCalls(inspectionId: string): Promise<ModelCall[]> {
 	// read the rows in the order that they were reserved
 	const modelCallRows = await db
 		.select({ measurement: inspectionModelCalls.measurement, pendingCents: inspectionModelCalls.pendingCents })
@@ -200,6 +205,8 @@ export async function loadModelCalls(
 		status: measurement.status,
 		pendingCents,
 		costDollars: measurement.costDollars,
+		isResponseLost: measurement.isResponseLost,
+		unbilledHoldCents: measurement.unbilledHoldCents,
 	}))
 }
 

@@ -461,7 +461,7 @@ function safeFailureMessage(message: unknown): string {
 		return "operation failed"
 	}
 	const known =
-		/^(?:Activity timed out|Activity failed|Object stream unavailable|Inspection outcome unconfirmed|Inspection has no reportable evidence|Inspection estimate changed|Inspection checkpoint save failed|Inspection ended with an error|Inspection model unavailable|Inspection provider unavailable|Inspection payer unavailable|Inspection already ended|Inspection progress superseded|Inspection publication pending|Missing private Inspection pages|Transient remote response|Object storage returned HTTP [45]\d\d|Object replacement returned HTTP [45]\d\d|Dependency deadline reached|the worker shut down during the finding pass)\b/.exec(
+		/^(?:Activity timed out|Activity failed|Object stream unavailable|Inspection outcome unconfirmed|Inspection response lost|Inspection has no reportable evidence|Inspection estimate changed|Inspection checkpoint save failed|Inspection ended with an error|Inspection model unavailable|Inspection provider unavailable|Inspection payer unavailable|Inspection already ended|Inspection progress superseded|Inspection publication pending|Missing private Inspection pages|Transient remote response|Object storage returned HTTP [45]\d\d|Object replacement returned HTTP [45]\d\d|Dependency deadline reached|the worker shut down during the finding pass)\b/.exec(
 			message,
 		)
 	return known?.[0] ?? "operation failed"

@@ -30,6 +30,7 @@ const inspectionMeasurementKeys = [
 	"totalParseWallMs",
 	"maxPeakResidentBytes",
 	"outageWaitMs",
+	"lostResponses",
 	"checkpointFailures",
 	"checkpointLag",
 	"checkpointPeakLag",

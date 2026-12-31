@@ -284,7 +284,8 @@ A timed provider wait SHALL preserve the authorized reservation, maintain existi
 
 Each charged step SHALL durably record its spend before enqueuing a save. Replace the hold at each paid step and stage with the unspent authorized amount. Separate any unresolved provider liability from the unused reservation before publication. Retain only that liability and the applicable funded allowance for pending media. Never bill carried progress twice.
 A finding pass request that a stopped worker left open SHALL keep its hold against the finding Budget and SHALL NOT
-block the next worker.
+block the next worker. A finding pass request of the platform whose response was lost SHALL keep its hold the same way
+and be sent again. The owner SHALL NOT be charged for the lost one.
 
 #### Scenario: A charge precedes an upload
 
@@ -298,13 +299,36 @@ block the next worker.
 
 #### Scenario: The provider response is lost
 
-- **WHEN** a paid request has an unknown outcome after earlier findings committed
+- **WHEN** a finding pass request of the platform loses its response while its worker runs: its connection closes, the
+  gateway answers 500, 502 or 504, the response breaks off, or it names no usage
+- **THEN** close the request without a charge, keep its full hold until its bill is known and send it again
+- **AND** count it as a provider failure of its file, so the third in a row pauses the Inspection as an outage does
+
+#### Scenario: Two responses are lost at once
+
+- **WHEN** two of the requests that are open side by side lose their responses
+- **THEN** close both, keep both holds and send both again while the other requests go on
+
+#### Scenario: Every open request loses its response
+
+- **WHEN** eight responses in a row are lost across all files
+- **THEN** pause the Inspection at once and let a single request check the provider after the wait
+
+#### Scenario: An Inspection loses too many responses
+
+- **WHEN** 25 responses of one Inspection are lost, before or after a restart
+- **THEN** leave the 25th request open, stop dispatch and publish the earlier findings as partial
+
+#### Scenario: The lost request is never sent again
+
+- **WHEN** a request on a customer's own key or a request outside the finding pass has an unknown outcome after earlier
+  findings committed
 - **THEN** stop dispatch, preserve the disputed amount and publish the earlier findings as partial
 - **AND** settle the original request once without repeating it, publishing again or sending another email
 
 #### Scenario: The first response is lost
 
-- **WHEN** the first dispatch has no confirmed outcome and no other work can be reported
+- **WHEN** the first dispatch has no confirmed outcome, is not sent again and no other work can be reported
 - **THEN** block further spend and wait for settlement only until the reaper deadline. If still unknown then, publish partial with the recorded spend
 - **AND** allow failure before that deadline only with confirmed zero spend and nothing to show
 
@@ -322,7 +346,6 @@ block the next worker.
 
 - **WHEN** a worker is stopped before a finding pass request of the platform is answered
 - **THEN** keep the full hold against the finding Budget, close the request without a charge and let the next worker send it again
-- **AND** a request that lost its answer while its worker was running SHALL still stop dispatch
 
 #### Scenario: A closed request is billed late
 

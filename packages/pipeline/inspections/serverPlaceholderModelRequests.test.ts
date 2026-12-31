@@ -16,6 +16,7 @@ import { prepareInspectionGuidance } from "./inspectionGuidance"
 import { stubInspectModel, toStubTextTurn } from "./inspectionModelTestStub"
 import { OUTLINE, sendStubbedScriptCall, sentChatRequestBodies } from "./inspectionPodcastEpisodeScriptTestFixtures"
 import { toStoredInspectionFinding } from "./inspectionRecheckTestFixtures"
+import { reviewFixtureSkill } from "./inspectionSkillTestFixtures"
 import { joinSourceReads } from "./inspectionSourceRead"
 import { PRIVATE_REPOSITORY } from "./packageRepositoryTestFixtures"
 import {
@@ -34,7 +35,6 @@ import { readInspectionArchitecture } from "./readInspectionArchitecture"
 import { recheckInspectionFindings } from "./recheckInspectionFindings"
 import * as repositoryJournalReads from "./repositoryJournalReads"
 import { toTestCheckpointStore } from "./repositoryReaderTestFixtures"
-import { findThenReview } from "./reviewInspectionSkills"
 import { updateInspectionFieldNotes } from "./updateInspectionFieldNotes"
 import { writeInspectionFindingTitles } from "./writeInspectionFindingTitles"
 import {
@@ -495,58 +495,7 @@ async function sendSkillRequests() {
 	const requests = stubModelTurns((request) =>
 		hasReadFile(request) ? toStubTextTurn('{"answers":["N"],"affected":[]}') : toReadFileTurn("nuget.config"),
 	)
-	const files = new Map(NUGET_FILES)
-	files.set("src/orders.ts", 'import {read} from "kit"; export const orders = read()')
-	files.set("package.json", '{"dependencies":{"kit":"1.2.0"}}')
-	files.set(
-		"package-lock.json",
-		'{"lockfileVersion":3,"packages":{"node_modules/kit":{"version":"1.2.0","resolved":"https://registry.npmjs.org/kit/-/kit-1.2.0.tgz"}}}',
-	)
-	// Provide one checked release without connecting to the catalog.
-	const options: Parameters<typeof findThenReview>[0] = {
-		inspectionKind: "performance",
-		snapshotFiles: files,
-		repository: PRIVATE_REPOSITORY,
-		sourceRead: joinSourceReads([], files.keys()),
-		treeEntries: [],
-		modulePaths: null,
-		reservedCents: 10000,
-		context: { releases: [], pages: [], costDollars: 0 },
-		skillSource: {
-			identity: "masking",
-			metadata: new Map(),
-			load: async () => [
-				{
-					topicId: "public",
-					commit: "a".repeat(40),
-					revision: "release",
-					createdAt: 1,
-					slug: "kit",
-					entry: {
-						registry: "npm",
-						name: "kit",
-						id: "read",
-						api: "read",
-						range: ">=1.0.0 <2.0.0",
-						checkedThrough: "1.2.0",
-						changedAt: "1.0.0",
-						lookFor: "Reads",
-						why: "Extra work",
-						fix: "Batch reads",
-						kinds: ["performance"],
-						source: "https://example.org/read",
-					},
-				},
-			],
-		},
-	}
-	// Finish the independent pass before following the model's request for another file.
-	const pass = toFreshInspectionFindingPass(10000)
-	await findThenReview(options, { ...options, modelFiles: files, pass, savePass: async () => {} }, async (finder) => {
-		pass.ending = { status: "finished", riskPlaces: [] }
-		await finder.savePass(pass, 0)
-		return pass
-	})
+	await reviewFixtureSkill(NUGET_FILES)
 	// Check the initial request and its masked tool reply.
 	expect(requests).toHaveLength(2)
 	return requests

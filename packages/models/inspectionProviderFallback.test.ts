@@ -1,4 +1,4 @@
-import { expect, mock, spyOn, test } from "bun:test"
+import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import type { InspectionModelAttempt } from "@carlnotes/contracts/inspectionModelCalls"
 import * as execution from "@carlnotes/db/inspectionExecution"
 import * as modelCallRows from "@carlnotes/db/inspectionModelCalls"
@@ -10,30 +10,74 @@ import { reserveVerificationCost, retryAlternateInspectionRoute } from "./inspec
 import * as modelPrices from "./litellmProxy"
 import { FABLE_PRICES, inspectionFallbackResponse } from "./modelPriceTestFixtures"
 
-test.each([502, 504])("a gateway %i cannot prove a platform call was free", async (status) => {
-	// Lose the upstream result after the gateway accepted the call.
-	const savedAttempts: InspectionModelAttempt[] = []
-	const send = mock(async () => new Response("", { status }))
-	spyOn(modelPrices, "readLiteLLMModelPrices").mockResolvedValue(FABLE_PRICES)
-	spyOn(Bun, "sleep").mockResolvedValue(undefined)
-	try {
-		const call = inspectionAttempt.run({ durable: true, metrics: {}, rates: {}, deadline: Infinity }, () =>
-			withInspectionCalls(
-				"gateway",
-				"finder",
-				() => inspectionFetch("fixture", "high", send, "inspection")("https://fixture.invalid/"),
-				async (attempt) => {
-					savedAttempts.push(attempt)
-				},
-			),
-		)
+afterEach(() => {
+	mock.restore()
+})
+
+// the ways a response is lost after the provider may have billed its request
+const LOST_RESPONSES: Record<string, () => Response> = {
+	"a gateway 500": () => new Response("", { status: 500 }),
+	"a gateway 502": () => new Response("", { status: 502 }),
+	"a gateway 504": () => new Response("", { status: 504 }),
+	"a closed connection": () => {
+		throw Object.assign(new Error("dropped"), { code: "ECONNRESET" })
+	},
+	"a response that breaks off": () =>
+		new Response(new ReadableStream({ pull: (stream) => stream.error(new Error("socket closed")) })),
+	"a response without usage": () => Response.json({ id: "unpriced" }),
+}
+// lose the response of each role that the finding pass sends
+for (const [lossKind, loseResponse] of Object.entries(LOST_RESPONSES)) {
+	test(`${lossKind} marks a platform's finding request as lost with an unknown cost`, async () => {
+		for (const modelRole of ["finder", "fileRead", "analysis", "architecture"] as const) {
+			const { call, send, savedAttempts, metrics } = sendPlatformRequest(modelRole, loseResponse)
+			// expect one request, whose bill is unknown
+			await expect(call).rejects.toThrow("Inspection response lost")
+			expect(send).toHaveBeenCalledTimes(1)
+			expect(savedAttempts.at(-1)).toMatchObject({ status: "pending", isResponseLost: true, costDollars: null })
+			expect(metrics).toEqual({ lostResponses: 1 })
+		}
+	})
+}
+
+test("a lost response outside the finding pass stays unconfirmed", async () => {
+	// keep the rule of every other role
+	for (const modelRole of ["recheck", "guidance"] as const) {
+		const { call, send, savedAttempts } = sendPlatformRequest(modelRole, () => new Response("", { status: 502 }))
 		await expect(call).rejects.toThrow("unconfirmed")
 		expect(send).toHaveBeenCalledTimes(1)
 		expect(savedAttempts.at(-1)).toMatchObject({ status: "pending", costDollars: null })
-	} finally {
-		mock.restore()
+		expect(savedAttempts.at(-1)?.isResponseLost).toBeUndefined()
 	}
 })
+
+// send one request that the platform pays, inside a running activity
+function sendPlatformRequest(
+	modelRole: InspectionModelAttempt["role"],
+	respond: () => Response,
+): {
+	call: Promise<Response>
+	send: ReturnType<typeof mock>
+	savedAttempts: InspectionModelAttempt[]
+	metrics: Record<string, number>
+} {
+	const savedAttempts: InspectionModelAttempt[] = []
+	const metrics: Record<string, number> = {}
+	const send = mock(async () => respond())
+	spyOn(modelPrices, "readLiteLLMModelPrices").mockResolvedValue(FABLE_PRICES)
+	// keep the outcome of each save
+	const call = inspectionAttempt.run({ durable: true, metrics, rates: {}, deadline: Infinity }, () =>
+		withInspectionCalls(
+			"gateway",
+			modelRole,
+			() => inspectionFetch("fixture", "high", send, "inspection")("https://fixture.invalid/"),
+			async (attempt) => {
+				savedAttempts.push({ ...attempt })
+			},
+		),
+	)
+	return { call, send, savedAttempts, metrics }
+}
 
 test("an adapter gateway timeout cannot repeat a customer call", async () => {
 	// Preserve the hold when the adapter lost its upstream response.

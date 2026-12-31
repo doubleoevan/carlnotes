@@ -125,11 +125,13 @@ worker, and the evals all start. It imports `@carlnotes/db`, `@carlnotes/server`
   `inspectModelCost` prices a call at those prices, pass by pass when a call compacted, and `aliasModelCost` prices a
   script call. Use `inspectionModelRouting.ts` for priced retry reservations and the permitted fallback provider.
   `inspectionGrantTestFixtures.ts` supplies the shared grant in `inspectionProviderFallback.test.ts` and the call tests.
-  `inspectionCallContext.ts` keeps the payer and model separate for each call. `inspectionModelCalls.ts` records each physical call and
-  marks one whose response was lost while its worker ran, and `inspectionModelCallUsage.ts` reads its
-  response's token counts and cost and keeps the returned model ID beside the routing alias on each Inspection model
-  call. A call without a usable provider ID can use its single configured deployment at the time of the request. The
-  admin table labels that value as configured and never resolves an old call's model against the current catalog.
+  `inspectionCallContext.ts` keeps the payer and model separate for each call. `inspectionModelCalls.ts` records each
+  physical call. `markLostResponse` in `inspectionProviderRequest.ts` marks one whose response was lost while its worker
+  ran: a closed connection, a 500, 502 or 504, or a body that broke off or names no usage. `inspectionModelCallUsage.ts`
+  reads its response's token counts and cost and keeps the returned model ID beside the routing alias on each
+  Inspection model call. A call without a usable provider ID can use its single configured deployment at the time of
+  the request. The admin table labels that value as configured and never resolves an old call's model against the
+  current catalog.
 - `userPaidCalls.ts` — `runUserPaidCall`, the gate and the record of a user's paid call that has no row of its own:
   a url attachment's page fetch, a url Source's screening fetch, and a source suggestion's web search. It reserves the
   call's largest cost against the user's monthly budget, returns `budgetSpent` with no call made if the budget is

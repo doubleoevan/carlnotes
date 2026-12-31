@@ -1,5 +1,5 @@
-// the stubbed inspection model the inspection tests share: a turn's usage, a turn that ends with text, and the spies
-// that send each request to the test's own function and price it at Claude Fable 5.2's rates
+// the stubbed inspection model the inspection tests share: a turn's usage, a turn that ends with text, a lost response,
+// and the spies that send each request to the test's own function and price it at Claude Fable 5.2's rates
 import { spyOn } from "bun:test"
 import type { InspectionModelRole } from "@carlnotes/models/inspectionModelAliases"
 import * as models from "@carlnotes/models/models"
@@ -33,6 +33,13 @@ export function toStubUsage(outputTokens = 10): models.Anthropic.Beta.BetaUsage 
  */
 export function toStubTextTurn(text: string, stopReason = "end_turn"): Partial<models.Anthropic.Beta.BetaMessage> {
 	return { stop_reason: stopReason, content: [{ type: "text", text }], usage: toStubUsage() } as never
+}
+
+/**
+ * Returns the error that the model client throws for a lost response.
+ */
+export function toLostResponseError(): Error {
+	return new Error("Connection error.", { cause: new Error("Inspection response lost") })
 }
 
 /**

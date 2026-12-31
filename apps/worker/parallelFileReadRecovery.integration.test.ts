@@ -2,14 +2,21 @@
 // checkpoint of the version before it, on a real database
 import { expect, spyOn } from "bun:test"
 import { WORKER_SHUTDOWN_FAILURE_TYPE } from "@carlnotes/contracts/scanFailure"
+import { db } from "@carlnotes/db"
+import { MAX_LOST_RESPONSES } from "@carlnotes/db/inspectionModelCalls"
+import { inspectionModelCalls } from "@carlnotes/db/schema/inspections"
 import {
 	createStoredCheckpointStore,
 	type StoredCheckpointOptions,
 } from "@carlnotes/pipeline/inspections/inspectionCheckpoint"
 import { loadCommittedCents } from "@carlnotes/pipeline/inspections/inspectionRecoveryFixtures"
-import { setUpInspectionRecoveryTests } from "@carlnotes/pipeline/inspections/inspectionRecoveryTestFixtures"
-import { toOrderFiles } from "@carlnotes/pipeline/inspections/parallelFileTestFixtures"
 import {
+	pendingInspectionModelAttempt,
+	setUpInspectionRecoveryTests,
+} from "@carlnotes/pipeline/inspections/inspectionRecoveryTestFixtures"
+import { type FileRequestKind, toOrderFiles } from "@carlnotes/pipeline/inspections/parallelFileTestFixtures"
+import {
+	type BeforeReply,
 	countLeadVerdicts,
 	countSavedFileNotes,
 	expectPaidOnce,
@@ -17,6 +24,7 @@ import {
 	loadInspectionCost,
 	loadModelCalls,
 	loadStoredCheckpoint,
+	type ModelCall,
 	OPEN_REQUEST_KINDS,
 	ORDER_FILE_COUNT,
 	ORDER_FILES,
@@ -32,15 +40,18 @@ setUpInspectionRecoveryTests()
 
 // one architecture read, ten file reads, ten judgments, and a follow-up and two session turns for three files
 const WHOLE_READ_REQUEST_COUNT = 30
-// a response that never arrives, and one that breaks off after its headers
-const LOST_REPLIES = {
-	lost: (): Response => {
+// a response that never arrives, one that breaks off after its headers, and the failures of a gateway that lost it
+const LOST_REPLIES: Record<string, () => Response> = {
+	"a closed connection": () => {
 		throw new Error("socket closed")
 	},
-	"cut off": (): Response => {
+	"a response that breaks off": () => {
 		const socketError = Object.assign(new Error("socket closed"), { code: "ECONNRESET" })
 		return new Response(new ReadableStream({ pull: (stream) => stream.error(socketError) }))
 	},
+	"a status 500": () => new Response("", { status: 500 }),
+	"a status 502": () => new Response("", { status: 502 }),
+	"a status 504": () => new Response("", { status: 504 }),
 }
 
 for (const kind of OPEN_REQUEST_KINDS) {
@@ -161,41 +172,90 @@ for (const kind of OPEN_REQUEST_KINDS) {
 	)
 
 	for (const [lossKind, loseReply] of Object.entries(LOST_REPLIES)) {
-		testOnDatabase(`keep the other answers and stop paying after a ${lossKind} ${kind}`, async (options) => {
-			const { inspectionId } = options.charge
-			await seedSharedRead(options, ORDER_FILES)
-			const openRequests = keepRequestsOpen(kind)
-			let lostRequestFile: string | undefined
-			const provider = stubSharedReadServices(ORDER_FILES, async (request) => {
-				// lose the reply of one open request while its worker runs
-				const isOpenRequest =
-					request.kind === kind && provider.requests.filter((sentRequest) => sentRequest.kind === kind).length > 1
-				await openRequests.beforeReply(request)
-				// answer every other request as usual
-				if (isOpenRequest && !lostRequestFile) {
-					lostRequestFile = request.file
-					return loseReply()
-				}
-				return undefined
-			})
-
-			// answer the other seven
-			const activityAttempt = startFindingActivity(inspectionId)
-			await openRequests.untilAllOpen
-			const sentRequestCount = provider.requests.length
-			openRequests.answerAll()
-			await expect(activityAttempt.passEnding).rejects.toThrow()
-
-			// expect one open bill and no request from the next attempt
-			const openCalls = (await loadModelCalls(inspectionId)).filter((call) => call.status !== "succeeded")
-			expect(openCalls).toHaveLength(1)
-			expect(openCalls[0]?.pendingCents).toBeGreaterThan(0)
-			// start the next attempt
-			await expect(startFindingActivity(inspectionId).passEnding).rejects.toThrow()
-			expect(provider.requests).toHaveLength(sentRequestCount)
-			expect(await loadInspectionCost(inspectionId)).toBeCloseTo((sentRequestCount - 1) * REPLY_DOLLARS, 5)
+		testOnDatabase(`send a ${kind} again after ${lossKind} and finish the read`, async (options) => {
+			const { lostCalls, sentCounts } = await readAfterLostReplies({ options, kind, loseReply, lostRequestCount: 1 })
+			expect(lostCalls).toHaveLength(1)
+			expect(Object.values(sentCounts)).toContain(2)
 		})
 	}
+
+	testOnDatabase(`send two of kind ${kind} again that lose their replies at once`, async (options) => {
+		const loseReply = LOST_REPLIES["a closed connection"] as () => Response
+		const { lostCalls, sentCounts } = await readAfterLostReplies({ options, kind, loseReply, lostRequestCount: 2 })
+		expect(lostCalls).toHaveLength(2)
+		expect(Object.values(sentCounts).filter((sentCount) => sentCount === 2)).toHaveLength(2)
+	})
+
+	// count what one file loses in three tries, or eight open requests and at most seven repeats sent before the last loss
+	for (const { failingFiles, fewestLosses, mostLosses } of [
+		{ failingFiles: "one file", fewestLosses: 3, mostLosses: 3 },
+		{ failingFiles: "every file", fewestLosses: 8, mostLosses: 15 },
+	]) {
+		testOnDatabase(`pause while each ${kind} of ${failingFiles} loses its reply, then finish`, async (options) => {
+			const { inspectionId } = options.charge
+			await seedSharedRead(options, ORDER_FILES)
+			skipRetryWaits()
+			// answer the first request, then lose the replies about the failing files until the provider recovers
+			let isGatewayDown = true
+			const provider = stubSharedReadServices(ORDER_FILES, (request) => {
+				const isFirstRequest = provider.requests.filter((sentRequest) => sentRequest.kind === kind).length === 1
+				const isFailingFile = failingFiles === "every file" || request.file === "orders5"
+				const isReplyLost = isGatewayDown && request.kind === kind && !isFirstRequest && isFailingFile
+				return isReplyLost ? new Response("", { status: 502 }) : undefined
+			})
+
+			// expect the pause long before the last loss that the Inspection allows
+			expect(await startFindingActivity(inspectionId).passEnding).toBe("outage")
+			const lostCallCount = await countLostCalls(inspectionId)
+			expect(lostCallCount).toBeGreaterThanOrEqual(fewestLosses)
+			expect(lostCallCount).toBeLessThanOrEqual(mostLosses)
+
+			// go on once the gateway answers again
+			isGatewayDown = false
+			expect(await startFindingActivity(inspectionId).passEnding).toBe("finished")
+			await expectWholeRead(options, provider.requests.length - lostCallCount)
+		})
+	}
+
+	testOnDatabase(`end the pass at the last ${kind} that may lose its reply`, async (options) => {
+		const { inspectionId } = options.charge
+		await seedSharedRead(options, ORDER_FILES)
+		await seedLostCalls(inspectionId, MAX_LOST_RESPONSES - 1)
+		const provider = stubSharedReadServices(ORDER_FILES, loseOpenRequests(kind, 1).beforeReply)
+		await expect(startFindingActivity(inspectionId).passEnding).rejects.toThrow()
+
+		// expect its hold open, no charge for it and no request from the next attempt
+		const openCalls = (await loadModelCalls(inspectionId)).filter((call) => call.status === "pending")
+		expect(openCalls).toHaveLength(1)
+		expect(openCalls[0]?.pendingCents).toBeGreaterThan(0)
+		// start the next attempt
+		const sentRequestCount = provider.requests.length
+		await expect(startFindingActivity(inspectionId).passEnding).rejects.toThrow()
+		expect(provider.requests).toHaveLength(sentRequestCount)
+		expect(await loadInspectionCost(inspectionId)).toBeCloseTo((sentRequestCount - 1) * REPLY_DOLLARS, 5)
+	})
+}
+
+for (const lostReplyCount of [2, 3]) {
+	testOnDatabase(`read every file after the architecture read loses ${lostReplyCount} replies`, async (options) => {
+		const { inspectionId } = options.charge
+		await seedSharedRead(options, ORDER_FILES)
+		skipRetryWaits()
+		// lose the first requests of the Inspection
+		const provider = stubSharedReadServices(ORDER_FILES, () =>
+			provider.requests.length <= lostReplyCount ? new Response("", { status: 502 }) : undefined,
+		)
+		expect(await startFindingActivity(inspectionId).passEnding).toBe("finished")
+		expect(provider.requests.slice(0, lostReplyCount).every((request) => request.kind === "other")).toBe(true)
+		expect(await countLostCalls(inspectionId)).toBe(lostReplyCount)
+		expect(await countLeadVerdicts(options)).toBe(ORDER_FILE_COUNT)
+
+		// expect the architecture unless its third reply is lost too, as after any other outage
+		const { architecture } = await loadStoredCheckpoint(options)
+		expect(!!architecture?.isArchitectureIncomplete).toBe(lostReplyCount === 3)
+		const paidRequestCount = provider.requests.length - lostReplyCount
+		expect(await loadInspectionCost(inspectionId)).toBeCloseTo(paidRequestCount * REPLY_DOLLARS, 5)
+	})
 }
 
 testOnDatabase("go on in the middle of a judgment from a checkpoint of the version before", async (options) => {
@@ -244,6 +304,87 @@ testOnDatabase("go on in the middle of a judgment from a checkpoint of the versi
 	])
 	expect(await countLeadVerdicts(options)).toBe(3)
 })
+
+type ReadAfterLostRepliesOptions = {
+	options: StoredCheckpointOptions
+	kind: FileRequestKind
+	loseReply: () => Response
+	lostRequestCount: number
+}
+
+// lose the replies of open requests while their worker runs and expect the whole read without a charge for them
+async function readAfterLostReplies({
+	options,
+	kind,
+	loseReply,
+	lostRequestCount,
+}: ReadAfterLostRepliesOptions): Promise<{ lostCalls: ModelCall[]; sentCounts: Record<string, number> }> {
+	const { inspectionId } = options.charge
+	await seedSharedRead(options, ORDER_FILES)
+	skipRetryWaits()
+	const lostRequests = loseOpenRequests(kind, lostRequestCount, loseReply)
+	const provider = stubSharedReadServices(ORDER_FILES, lostRequests.beforeReply)
+	expect(await startFindingActivity(inspectionId).passEnding).toBe("finished")
+	await expectWholeRead(options, provider.requests.length - lostRequestCount)
+
+	// expect each lost request closed under a step of its own, with its hold still in the committed amount
+	const lostCalls = (await loadModelCalls(inspectionId)).filter((call) => call.isResponseLost)
+	expect(lostCalls.every((call) => call.status === "failed" && call.costDollars === null)).toBe(true)
+	const lostHoldCents = lostCalls.reduce((totalCents, call) => totalCents + (call.unbilledHoldCents ?? 0), 0)
+	expect(lostHoldCents).toBeGreaterThan(0)
+	expect(await loadCommittedCents(inspectionId)).toBeGreaterThanOrEqual(lostHoldCents)
+
+	// count how often each file was sent
+	const sentCounts: Record<string, number> = {}
+	for (const request of provider.requests.filter((sentRequest) => sentRequest.kind === kind)) {
+		sentCounts[request.file] = (sentCounts[request.file] ?? 0) + 1
+	}
+	return { lostCalls, sentCounts }
+}
+
+// skip the waits before a request is sent again and keep the short ones of the tests
+function skipRetryWaits(): void {
+	const { sleep } = Bun
+	spyOn(Bun, "sleep").mockImplementation((waitMs) => sleep(Number(waitMs) > 1000 ? 0 : waitMs))
+}
+
+// hold the requests of one kind until eight are open, then lose the replies of the first ones
+function loseOpenRequests(
+	kind: FileRequestKind,
+	lostRequestCount: number,
+	loseReply: () => Response = () => new Response("", { status: 502 }),
+): { beforeReply: BeforeReply } {
+	const openRequests = keepRequestsOpen(kind)
+	openRequests.untilAllOpen.then(openRequests.answerAll)
+	let sentRequestCount = 0
+	return {
+		beforeReply: async (request) => {
+			// leave the first request of the kind and every other kind alone
+			const requestNumber = request.kind === kind ? ++sentRequestCount : 0
+			await openRequests.beforeReply(request)
+			const isLostRequest = requestNumber > 1 && requestNumber <= 1 + lostRequestCount
+			return isLostRequest ? loseReply() : undefined
+		},
+	}
+}
+
+// store requests that lost their responses earlier in the same Inspection
+async function seedLostCalls(inspectionId: string, lostCallCount: number): Promise<void> {
+	const lostCalls = Array.from({ length: lostCallCount }, () => ({
+		...pendingInspectionModelAttempt(inspectionId, "platform", 1),
+		logicalCallId: `${inspectionId}:earlier`,
+		status: "failed" as const,
+		isResponseLost: true,
+	}))
+	await db
+		.insert(inspectionModelCalls)
+		.values(lostCalls.map((measurement) => ({ id: measurement.id, inspectionId, startedAt: new Date(), measurement })))
+}
+
+// count the requests that lost their responses
+async function countLostCalls(inspectionId: string): Promise<number> {
+	return (await loadModelCalls(inspectionId)).filter((call) => call.isResponseLost).length
+}
 
 // expect every file read and judged with the same number of paid requests as a run without an interruption
 async function expectWholeRead(options: StoredCheckpointOptions, paidRequestCount: number): Promise<void> {

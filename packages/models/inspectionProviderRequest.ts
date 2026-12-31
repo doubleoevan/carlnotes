@@ -1,5 +1,5 @@
 import type { InspectionModelAttempt } from "@carlnotes/contracts/inspectionModelCalls"
-import { isFindingPassRole } from "@carlnotes/contracts/inspectionModelCalls"
+import { canSendLostRequestAgain, isFindingPassRole } from "@carlnotes/contracts/inspectionModelCalls"
 import {
 	type InspectionRole,
 	inspectionEffort,
@@ -10,7 +10,7 @@ import {
 import { customerInspectionGrant, inspectionGrant, pauseInspectionProvider } from "@carlnotes/db/inspectionExecution"
 import { saveInspectionAttempt } from "@carlnotes/db/inspectionModelCalls"
 import { InspectionProviderError, invokeInspectionAdapter } from "@carlnotes/server/inspectionProviderProbe"
-import { inspectionAttempt, isTransientDependency } from "@carlnotes/server/inspectionRetry"
+import { countInspectionMetric, inspectionAttempt, isTransientDependency } from "@carlnotes/server/inspectionRetry"
 import { canDecideFinding, DECISION_MODEL_UNAVAILABLE, isFindingDecision } from "./inspectionDecisionModel"
 import type { InspectionCallContext } from "./inspectionModelCalls"
 import { configuredModelId, readLiteLLMModelPrices, toCallTokenPrices } from "./litellmProxy"
@@ -283,6 +283,33 @@ function isSafeDispatchRetry(error: unknown): boolean {
 }
 
 /**
+ * Marks a finding request whose response was lost while its worker still waited for it.
+ */
+export function markLostResponse(modelAttempt: InspectionModelAttempt): void {
+	const isFindingRequest = isFindingPassRole(modelAttempt.role) || modelAttempt.role === "architecture"
+	// Leave out a response that a stopped worker no longer waited for.
+	if (isFindingRequest && modelAttempt.status === "pending" && !isActivityAttemptOver()) {
+		modelAttempt.isResponseLost = true
+	}
+}
+
+// Check whether the activity attempt was cancelled or has run out of time.
+function isActivityAttemptOver(): boolean {
+	const activityAttempt = inspectionAttempt.getStore()
+	return !!activityAttempt && (!!activityAttempt.signal?.aborted || Date.now() >= activityAttempt.deadline)
+}
+
+// Name a lost response that the pass may ask for again apart from every other unknown outcome.
+function toUnknownOutcomeError(modelAttempt: InspectionModelAttempt): Error {
+	markLostResponse(modelAttempt)
+	if (!inspectionAttempt.getStore()?.durable || !canSendLostRequestAgain(modelAttempt)) {
+		return new Error("Inspection outcome unconfirmed")
+	}
+	countInspectionMetric("lostResponses")
+	return new Error("Inspection response lost")
+}
+
+/**
  * Releases a definite rejection, preserves an uncertain hold and propagates the failure without repeating paid work.
  */
 export async function handleInspectionDispatchFailure(
@@ -313,7 +340,7 @@ export async function handleInspectionDispatchFailure(
 		error instanceof InspectionProviderError ? isAmbiguousGatewayResponse(error.status) : inspectionAttempt.getStore()
 	) {
 		modelAttempt.status = "pending"
-		throw new Error("Inspection outcome unconfirmed")
+		throw toUnknownOutcomeError(modelAttempt)
 	}
 	// Apply permanent rejection handling to the payer that owns this call.
 	if (modelAttempt.payer === "platform") {

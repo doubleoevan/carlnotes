@@ -5,7 +5,7 @@ import type {
 	InspectionModelAttempt,
 	InspectionToolMeasurement,
 } from "@carlnotes/contracts/inspectionModelCalls"
-import { isFindingPassRole } from "@carlnotes/contracts/inspectionModelCalls"
+import { canSendLostRequestAgain, isFindingPassRole } from "@carlnotes/contracts/inspectionModelCalls"
 import { type InspectionRole, toDefaultInspectionModel } from "@carlnotes/contracts/inspectionProviders"
 import { InspectionOpusFallbackRequired } from "@carlnotes/db/inspectionDispatchLimits"
 import { inspectionGrant, loadInspectionExecution } from "@carlnotes/db/inspectionExecution"
@@ -28,6 +28,7 @@ import {
 	handleInspectionDispatchFailure,
 	type InspectionRequestSender,
 	isAmbiguousGatewayResponse,
+	markLostResponse,
 	pauseForOpusAccess,
 	prepareInspectionDispatch,
 } from "./inspectionProviderRequest"
@@ -230,11 +231,7 @@ export function inspectionFetch(
 			// Return the unused reservation only for a known charge.
 			settleVerificationCost(modelAttempt.costDollars)
 			modelAttempt.durationMs = Date.now() - modelAttempt.startedAt
-			// Tell a response that the provider lost from one that a stopped worker no longer waited for.
-			const isFindingRequest = isFindingPassRole(modelAttempt.role) || modelAttempt.role === "architecture"
-			if (isFindingRequest && modelAttempt.status === "pending" && !isActivityAttemptOver()) {
-				modelAttempt.isResponseLost = true
-			}
+			markLostResponse(modelAttempt)
 			await saveDispatchReceipt(scope, modelAttempt)
 		}
 	}
@@ -304,12 +301,6 @@ async function handleRejectedDispatch(modelAttempt: InspectionModelAttempt, erro
 	return await handleInspectionDispatchFailure(modelAttempt, error)
 }
 
-// check whether the activity attempt was cancelled or has run out of time
-function isActivityAttemptOver(): boolean {
-	const activityAttempt = inspectionAttempt.getStore()
-	return !!activityAttempt && (!!activityAttempt.signal?.aborted || Date.now() >= activityAttempt.deadline)
-}
-
 // defer only the accepted response to its result or step transaction
 async function saveDispatchReceipt(scope: InspectionCallContext, modelAttempt: InspectionModelAttempt): Promise<void> {
 	// leave the receipt of a response for the step or result transaction. a lost response never reaches one
@@ -359,6 +350,12 @@ async function acceptInspectionResponse({
 		await response.body?.cancel()
 		modelAttempt.status = modelAttempt.costDollars == null ? "pending" : "failed"
 		return incompleteInspectionResponse()
+	}
+	// treat a response that broke off or names no usage as lost
+	markLostResponse(modelAttempt)
+	if (response.ok && inspectionAttempt.getStore()?.durable && canSendLostRequestAgain(modelAttempt)) {
+		await response.body?.cancel().catch(() => {})
+		throw new Error("Inspection response incomplete")
 	}
 	// Bind a successful receipt to this call alone.
 	if (response.ok) {

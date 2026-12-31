@@ -10,13 +10,17 @@ import { inspectionAttempt } from "@carlnotes/server/inspectionRetry"
 import { shouldStopFindingPass } from "./analyzeInspectionLeads"
 import { hasDeferredInspectionWrite, type InspectionFindingPassCheckpoint } from "./inspectionCheckpoint"
 import type { InspectionFinderOptions, SendFileRequest } from "./inspectionFinderOptions"
-import { handleTurnFailure, toTurnFailureKind } from "./inspectionPassEnding"
+import {
+	handleTurnFailure,
+	isLostResponseError,
+	MAX_CONSECUTIVE_PROVIDER_FAILURES,
+	toLostResponseWaitMs,
+	toTurnFailureKind,
+} from "./inspectionPassEnding"
 import { inspectionWriteQueue } from "./inspectionSubjectPool"
 
 // The file requests that one Inspection keeps in flight, while it reads files and while it judges them.
 export const MAX_PARALLEL_FILE_REQUESTS = 8
-// The provider failures in a row on one batch or one file that pause an Inspection.
-const MAX_CONSECUTIVE_PROVIDER_FAILURES = 3
 
 export type FileRequests = {
 	// Whether the pass has ended or failed, so no new request may start.
@@ -34,6 +38,8 @@ type RequestRunState = {
 	queueWrite: ReturnType<typeof inspectionWriteQueue>
 	// The highest step number given to a request.
 	lastStep: number
+	// The responses lost since the last one that arrived.
+	lostResponseCount: number
 	// The ending and the failure that wait for the open requests to settle.
 	ending: InspectionFindingPassCheckpoint["ending"]
 	failure?: unknown
@@ -60,6 +66,7 @@ export async function runFileRequests<Item>(
 		options,
 		queueWrite: inspectionWriteQueue(),
 		lastStep: Math.max(pass.step, lastStoredStep),
+		lostResponseCount: 0,
 		ending: null,
 		hasSaveFailed: false,
 	}
@@ -116,12 +123,22 @@ function createFileRequests(runState: RequestRunState, onResponseSaved: () => vo
 			try {
 				await request(++runState.lastStep)
 				failureCount = 0
+				runState.lostResponseCount = 0
 			} catch (error) {
 				// Let the caller send it again until the third failure in a row.
 				failureCount++
-				const canTryAgain = failureCount < MAX_CONSECUTIVE_PROVIDER_FAILURES && canSendRequestAgain(error)
+				const isResponseLost = isLostResponseError(error)
+				runState.lostResponseCount += isResponseLost ? 1 : 0
+				// Pause at once if as many responses in a row are lost as requests can be open.
+				const isProviderDown = runState.lostResponseCount >= MAX_PARALLEL_FILE_REQUESTS
+				const canTryAgain =
+					failureCount < MAX_CONSECUTIVE_PROVIDER_FAILURES && !isProviderDown && canSendRequestAgain(error)
 				if (runState.hasSaveFailed || !canTryAgain) {
 					throw error
+				}
+				// Give a failing gateway time to recover.
+				if (isResponseLost) {
+					await Bun.sleep(toLostResponseWaitMs(failureCount))
 				}
 			}
 		},

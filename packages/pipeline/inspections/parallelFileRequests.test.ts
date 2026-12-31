@@ -6,7 +6,7 @@ import { inspectionAttempt } from "@carlnotes/server/inspectionRetry"
 import { findInspectionFindings } from "./findInspectionFindings"
 import { createMemoryCheckpointStore, toFreshInspectionFindingPass } from "./inspectionCheckpoint"
 import type { InspectionFinderOptions } from "./inspectionFinderOptions"
-import { stubInspectModel, toStubUsage } from "./inspectionModelTestStub"
+import { stubInspectModel, toLostResponseError, toStubUsage } from "./inspectionModelTestStub"
 import { InspectionOutage } from "./inspectionPassEnding"
 import { PRIVATE_REPOSITORY } from "./packageRepositoryTestFixtures"
 import { type FileRequests, MAX_PARALLEL_FILE_REQUESTS, runFileRequests } from "./parallelFileRequests"
@@ -91,14 +91,14 @@ test("end the pass if the time limit comes while the authorized limit refuses a 
 	expect(pass.ending).toEqual({ status: "partial", riskPlaces: [] })
 })
 
-for (const providerRefusal of [
-	{ status: 429, message: "Inspection route rejected", freeRejection: true },
-	{ status: 503, message: "Inspection model unavailable" },
+for (const providerFailure of [
+	{ name: "status 429", status: 429, message: "Inspection route rejected", freeRejection: true },
+	{ name: "status 503", status: 503, message: "Inspection model unavailable" },
 ]) {
-	test(`pause only after a file meets status ${providerRefusal.status} three times in a row`, async () => {
-		// Wrap the refusal as the model client does.
+	test(`pause only after a file meets ${providerFailure.name} three times in a row`, async () => {
+		// Wrap the failure as the model client does.
 		const clientError = new Error("Connection error.", {
-			cause: Object.assign(new Error(providerRefusal.message), providerRefusal),
+			cause: Object.assign(new Error(providerFailure.message), providerFailure),
 		})
 		// Refuse the first requests of every item.
 		const failFirstRequests = (failureCount: number) => {
@@ -126,6 +126,53 @@ for (const providerRefusal of [
 		expect(pausedRun.savedPasses.at(-1)?.outagePausedAt).toBeNumber()
 	})
 }
+
+test("a file waits after each lost response and pauses the pass at the third in a row", async () => {
+	const sleep = spyOn(Bun, "sleep").mockImplementation(async () => {})
+	spyOn(Math, "random").mockReturnValue(1)
+	// Lose the first responses of the sixth item.
+	const loseFirstResponses = (lostResponseCount: number) => {
+		let sentCount = 0
+		return (item: number, requests: FileRequests): Promise<void> =>
+			sendUntilSaved(requests, () => {
+				// Count the requests of this item alone.
+				if (item === 5 && ++sentCount <= lostResponseCount) {
+					throw toLostResponseError()
+				}
+			})
+	}
+
+	// Answer every item after two losses.
+	const recoveredRun = toItemRun()
+	await recoveredRun.runItems(20, loseFirstResponses(2))
+	expect(recoveredRun.pass.spentDollars).toBe(20)
+	expect(sleep.mock.calls.flat()).toEqual([15_000, 30_000])
+
+	// Pause at the third loss.
+	const pausedRun = toItemRun()
+	await expect(pausedRun.runItems(20, loseFirstResponses(3))).rejects.toBeInstanceOf(InspectionOutage)
+	expect(pausedRun.savedPasses.at(-1)?.outagePausedAt).toBeNumber()
+})
+
+test("the pass pauses before a second try once all eight open requests lose their responses", async () => {
+	const { sleep } = Bun
+	spyOn(Bun, "sleep").mockImplementation(() => sleep(20))
+	// Answer the first item and lose every later response.
+	const { runItems, savedPasses } = toItemRun()
+	let lostResponseCount = 0
+	const loseLaterResponses = (item: number, requests: FileRequests): Promise<void> =>
+		sendUntilSaved(requests, () => {
+			// Count the lost ones.
+			if (item) {
+				lostResponseCount++
+				throw toLostResponseError()
+			}
+		})
+	// Expect no request of a waiting item after the pause.
+	await expect(runItems(20, loseLaterResponses)).rejects.toBeInstanceOf(InspectionOutage)
+	expect(lostResponseCount).toBe(8)
+	expect(savedPasses.at(-1)?.outagePausedAt).toBeNumber()
+})
 
 type SavedPass = ReturnType<typeof toFreshInspectionFindingPass>
 type ItemRun = {

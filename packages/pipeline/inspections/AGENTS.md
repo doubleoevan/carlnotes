@@ -27,7 +27,8 @@
   and for the judgments. The first request runs alone and writes the prompt cache. Give each request its own step number
   and save one response at a time, with its charge. An ending or a failure stops new requests and takes effect once the
   open ones have settled. If the authorized limit has no room for eight holds, the rest runs one at a time. Each file
-  counts its own provider failures, and the third in a row pauses the Inspection.
+  counts its own provider failures, and the third in a row pauses the Inspection. A lost response is one of them, and
+  eight of those in a row across all files pause it at once.
   `parallelFileRequests.test.ts` compares random reply orders with one request at a time.
 - `judgeInspectionFiles.ts` judges the files side by side. Each file works on its own copy of the pass, and the
   checkpoint keeps the conversation of each open file in `openFileJudgments`. Never let a file read or write the shared
@@ -172,7 +173,9 @@ selection.
 `inspectionSubjectSessions.ts` freezes paths and eligibility. `inspectionFinder.ts` runs the shared finding pass for
 Performance, Quality and Security. `inspectionSubjectPool.ts` warms one real turn and admits up to three areas, merging
 each area's counters through one checkpoint queue. `inspectionFindingAnswers.ts` verifies answers and
-`inspectionPassEnding.ts` closes or suspends a pass. `inspectionGuidanceEvidence.ts` and `inspectionRecheckEvidence.ts`
+`inspectionPassEnding.ts` closes or suspends a pass. Its `sendAgainAfterLostResponse` repeats a lost request of the
+finder, the Skill review or the architecture read. `lostResponses.test.ts` covers those callers and
+`lostResponses.integration.test.ts` the kept holds. `inspectionGuidanceEvidence.ts` and `inspectionRecheckEvidence.ts`
 prepare cited context. `inspectionRecheckTestFixtures.ts` shares test data and stubs.
 
 ## Add a language
@@ -686,7 +689,8 @@ read the code reads the real name.
 
 `serverPlaceholderModelRequests.test.ts` runs each step that calls a model and checks its request. Add a step there with
 the step's file, or the test that lists them fails. `fileNoteRequestTestFixtures.ts` exercises discovery, judgment and
-the fallback conversation on the same masked feed. `privateFeedTestFixtures.ts` holds one finding about a private feed
+the fallback conversation on the same masked feed. `inspectionSkillTestFixtures.ts` runs a Skill review of one entry.
+`privateFeedTestFixtures.ts` holds one finding about a private feed
 for those tests and the api's, and `packageRepositoryTestFixtures.ts` a private and a public repository.
 `packageServerFiles.test.ts` covers the files of each package manager and `composerServerFiles.test.ts` those of
 Composer. The placeholders cover package files alone. An address in code, a workflow or a Dockerfile, a Go module path
@@ -789,7 +793,7 @@ later recording gives only exhausted parts fresh draft numbers, and accepted par
 
 `inspectionRecoveryFixtures.ts` creates a disposable owner, pinned Topic and deliberately repeated fingerprint for the
 database and worker tests. `inspectionRecoveryTestFixtures.ts` sets up the isolated suites in
-`inspectionRecovery.integration.test.ts`, `inspectionSettlement.integration.test.ts`,
+`inspectionRecovery.integration.test.ts`, `inspectionSettlement.integration.test.ts`, `lostResponses.integration.test.ts`,
 `inspectionMedia.integration.test.ts` and `inspectionPublication.integration.test.ts`, and in the worker's
 `inspectionFindingActivity.integration.test.ts`. `bun run test:inspection-integration` migrates a disposable Postgres
 and runs every isolated suite but the worker's chaos suite, and CI's `inspection-integration` job runs it on each push

@@ -1,7 +1,14 @@
 import type { InspectionSubject } from "@carlnotes/contracts/inspections"
+import { toJitteredBackoffMs } from "@carlnotes/contracts/time"
 import { inspectionAttempt, isTransientDependency } from "@carlnotes/server/inspectionRetry"
+import { runWithRetries } from "@carlnotes/server/retry"
 import type { InspectionFindingPassCheckpoint } from "./inspectionCheckpoint"
 import type { InspectionFinderOptions } from "./inspectionFinderOptions"
+
+// The provider failures in a row that pause an Inspection.
+export const MAX_CONSECUTIVE_PROVIDER_FAILURES = 3
+// The longest wait after the first lost response, long enough for a gateway to restart.
+const LOST_RESPONSE_WAIT_MS = 15_000
 
 /** Returns control to the workflow so the worker releases its activity slot. */
 export class InspectionOutage extends Error {}
@@ -41,8 +48,48 @@ export function toTurnFailureKind(error: unknown): TurnFailureKind {
 	) {
 		return "refused"
 	}
-	// Retry only a provider failure with a known outcome.
-	return isTransientDependency(error, "model") || isTransientDependency(errorCause, "model") ? "transient" : "other"
+	// Retry a lost response, whose request is already closed, and a provider failure with a known outcome.
+	const isTransient =
+		isLostResponseError(error) || isTransientDependency(error, "model") || isTransientDependency(errorCause, "model")
+	return isTransient ? "transient" : "other"
+}
+
+/**
+ * Checks whether a request ended with a lost response that the pass may ask for again.
+ */
+export function isLostResponseError(error: unknown): boolean {
+	return /response lost/i.test(String(error) + String((error as Error)?.cause))
+}
+
+/**
+ * Returns the wait before a request is sent again, which doubles with each failure in a row.
+ */
+export function toLostResponseWaitMs(failureCount: number): number {
+	return toJitteredBackoffMs({ firstWaitMs: LOST_RESPONSE_WAIT_MS, doublingCount: failureCount - 1 })
+}
+
+/**
+ * Sends a request again after each lost response. The third loss in a row leaves the pass as a provider outage does.
+ */
+export async function sendAgainAfterLostResponse<Result>(
+	sendRequest: () => Promise<Result>,
+	signal?: AbortSignal,
+): Promise<Result> {
+	try {
+		return await runWithRetries({
+			attempts: MAX_CONSECUTIVE_PROVIDER_FAILURES,
+			runAttempt: sendRequest,
+			isRetryable: isLostResponseError,
+			toDelayMs: (_error, failureCount) => toLostResponseWaitMs(failureCount),
+			signal,
+		})
+	} catch (error) {
+		// Leave a worker that stops during the last loss to its own ending.
+		if (!isLostResponseError(error) || signal?.aborted) {
+			throw error
+		}
+		throw new Error("Inspection provider unavailable", { cause: error })
+	}
 }
 
 export async function handleTurnFailure(
@@ -76,7 +123,7 @@ export async function handleTurnFailure(
 		outageFailures: consecutiveModelFailureCount,
 		outageSubject: firstOutageSubjectIndex,
 	}
-	if (consecutiveModelFailureCount < 3) {
+	if (consecutiveModelFailureCount < MAX_CONSECUTIVE_PROVIDER_FAILURES) {
 		return updatedFindingPass
 	}
 
