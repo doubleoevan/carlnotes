@@ -16,7 +16,7 @@ import { type SkillProposal, skillEntrySubject } from "./proposeSkillEntries"
 import { skillDigest } from "./renderSkillFiles"
 import type { SkillEvidence } from "./skillGuideSources"
 
-export type SkillExtraction = typeof skillExtractions.$inferSelect & { topicId: string }
+export type SkillExtraction = typeof skillExtractions.$inferSelect & { topicId: string; startRequestsBeforeMs?: number }
 export type SkillCoverageLine = typeof skillCoverageLines.$inferSelect
 
 // Include every unresolved hold even when a previous worker timed out.
@@ -208,9 +208,10 @@ function skillCoverageReason(state: SkillCoverageLine["state"], proposal: SkillP
 	return proposal.reason ?? "Retired, unchanged or superseded proposal"
 }
 
-async function saveSkillCoverageLine(
+// Record a new line or a reviewed draft against the original guide receipt.
+export async function saveSkillCoverageLine(
 	tx: DbTransaction,
-	job: SkillExtraction,
+	job: Pick<SkillExtraction, "id" | "name" | "gaps">,
 	sourceId: string,
 	source: SkillEvidence,
 	proposal: SkillProposal,

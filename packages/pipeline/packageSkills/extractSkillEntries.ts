@@ -1,8 +1,8 @@
-import { skillPackageKey } from "@carlnotes/contracts/packageSkills"
+import { type PublishedSkill, skillPackageKey } from "@carlnotes/contracts/packageSkills"
 import { db } from "@carlnotes/db"
 import { isReadySharedSource } from "@carlnotes/db/contentFilters"
 import { runWithJobLease } from "@carlnotes/db/jobLease"
-import { currentSkillAssignmentFilter } from "@carlnotes/db/packageSkills"
+import { currentSkillAssignmentFilter, loadPublishedSkill } from "@carlnotes/db/packageSkills"
 import { hasUnconvertedPersonalSources } from "@carlnotes/db/personalSourcesAuthority"
 import {
 	packageSkills,
@@ -13,6 +13,7 @@ import {
 } from "@carlnotes/db/schema/packageSkills"
 import { findings, resources, scans } from "@carlnotes/db/schema/scans"
 import { sources, topics } from "@carlnotes/db/schema/topics"
+import { skillWriterTimeoutMs } from "@carlnotes/models/skillEntryWriter"
 import { and, eq, gte, inArray, isNull, or, sql } from "drizzle-orm"
 import { toTopicMemoryFindingFilter } from "../topicMemoryEvidence"
 import { skillMigrationText } from "./proposeSkillEntries"
@@ -23,9 +24,15 @@ import {
 	reviewPreviousSkills,
 } from "./refreshSkillGuides"
 import { skillDigest } from "./renderSkillFiles"
-import { isSkillExtractionPaused, nextGuideFocus, readSkillReceipts, requestSkillEntries } from "./skillGuideAttempts"
+import {
+	isSkillExtractionPaused,
+	nextGuideFocus,
+	readSkillReceipts,
+	requestSkillEntries,
+	SkillReadDeadlineReached,
+} from "./skillGuideAttempts"
 import { discoverSkillGuides } from "./skillGuideDiscovery"
-import { skillGuideReads } from "./skillGuideReads"
+import { focusOnUncoveredChanges, publishedChangesInSection, skillGuideReads } from "./skillGuideReads"
 import { readSkillEvidence, type SkillEvidence } from "./skillGuideSources"
 import { downloadedPackageVersions, readSkillPackage } from "./skillPackageReleases"
 import type { SkillExtraction } from "./skillWriterReceipts"
@@ -150,6 +157,7 @@ async function readGuidePass({
 	ownerId,
 	signal,
 	pass,
+	published,
 	receipts,
 	evidence,
 }: {
@@ -157,6 +165,7 @@ async function readGuidePass({
 	ownerId: string
 	signal: AbortSignal
 	pass: 1 | 2 | 3
+	published: PublishedSkill["entries"]
 	receipts: Awaited<ReturnType<typeof readSkillReceipts>>
 	evidence: { id: string; source: SkillEvidence }[]
 }) {
@@ -167,11 +176,15 @@ async function readGuidePass({
 		}
 		// Keep the original receipt key independent of changing answers and retries.
 		const stage = pass === 1 ? id : `${id}:read:${pass}`
-		if (receipts.some((r) => r.id === stage && !r.incomplete)) {
+		if (receipts.some((r) => r.id === stage && r.cost !== null && !r.incomplete)) {
 			continue
 		}
 		// Revisit only gaps supported by this exact excerpt.
-		const focus = pass === 1 ? undefined : await nextGuideFocus({ ...source, text }, id, pass, receipts)
+		const excerpt = { ...source, text }
+		const previous = publishedChangesInSection(excerpt, published)
+		const focus =
+			pass === 1 ? focusOnUncoveredChanges(previous) : await nextGuideFocus(excerpt, id, pass, receipts, previous)
+		// Skip a completed follow-up without touching the original hold.
 		if (pass !== 1 && !focus) {
 			continue
 		}
@@ -201,9 +214,11 @@ async function dispatchSkillExtraction(job: SkillExtraction, ownerId: string, si
 		job.gaps.push("No verified public release guide")
 	}
 	// Give every section a first read before paying for a second or third pass.
+	// Use the same confirmed revision as the public Topic and Inspection readers.
+	const published = job.scanId ? [] : ((await loadPublishedSkill(job.topicId, job.name))?.entries ?? [])
 	for (const pass of skillGuideReads) {
 		const receipts = await readSkillReceipts(job.id)
-		const completed = await readGuidePass({ job, ownerId, signal, pass, receipts, evidence })
+		const completed = await readGuidePass({ job, ownerId, signal, pass, published, receipts, evidence })
 		if (!completed) {
 			// Leave paused work pending without closing the job.
 			if (await isSkillExtractionPaused(job, ownerId)) {
@@ -240,7 +255,12 @@ export async function repairWaitingSkillChecks(signal: AbortSignal) {
 }
 
 /** Recheck the stored Scan result and audience at execution time. */
-export async function extractSkillEntries(id: string, signal: AbortSignal, checks = false) {
+export async function extractSkillEntries(
+	id: string,
+	signal: AbortSignal,
+	checks = false,
+	startRequestsBeforeMs?: number,
+) {
 	await runWithJobLease({
 		jobName: `skill-extraction:${id}`,
 		runTask: async (lease) => {
@@ -260,7 +280,7 @@ export async function extractSkillEntries(id: string, signal: AbortSignal, check
 				return
 			}
 			// Refuse an obsolete guide job even if another worker scheduled it before deployment.
-			const job = { ...row.job, topicId: row.job.topicId }
+			const job = { ...row.job, topicId: row.job.topicId, startRequestsBeforeMs }
 			if (!job.scanId && job.id !== guideExtractionId(job.name, await currentWriterVersion())) {
 				return
 			}
@@ -316,7 +336,17 @@ export async function recoverSkillExtractions() {
 	for (const job of pending) {
 		// Give another Topic the next turn if a cutoff pauses this one.
 		await db.update(skillExtractions).set({ updatedAt: new Date() }).where(eq(skillExtractions.id, job.id))
-		await extractSkillEntries(job.id, AbortSignal.timeout(210000))
+		// Reserve the writer's full three minutes plus five seconds to settle the receipt.
+		try {
+			const sweepWindowMs = 210_000
+			const startRequestsBeforeMs = Date.now() + sweepWindowMs - skillWriterTimeoutMs - 5000
+			await extractSkillEntries(job.id, AbortSignal.timeout(sweepWindowMs), false, startRequestsBeforeMs)
+		} catch (error) {
+			// Leave the unfinished job pending. Report any other failure to the sweep.
+			if (!(error instanceof SkillReadDeadlineReached)) {
+				throw error
+			}
+		}
 	}
 }
 

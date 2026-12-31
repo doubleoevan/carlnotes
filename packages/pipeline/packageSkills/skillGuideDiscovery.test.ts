@@ -162,3 +162,66 @@ test("read only public names and argument labels discussed by the Swift guide at
 	expect(await swiftGuideDeclarations({ ...meta, versions: {} }, section, signal, reader)).toBe(section)
 	expect(commits).toHaveLength(2)
 })
+
+test("keep each migration heading with its own examples and retain small removals", () => {
+	const guide = {
+		name: "kit",
+		version: "2.1.0",
+		versions: ["1.0.0", "2.0.0", "2.1.0"],
+		url: "https://kit.dev/v2/changelog",
+	}
+	const lines = [
+		"## 2.0.0",
+		"### Module layout",
+		"Removed require support. ".repeat(16),
+		"### Routes",
+		"A trailing parameter now throws. ".repeat(24),
+		"### Removed legacy",
+	]
+	const sections = releaseGuideSections(guide, lines.join("\n"))
+	expect(sections).toHaveLength(3)
+	expect(sections[0]?.text).toContain("Module layout")
+	// Keep neighboring headings on separate receipts.
+	expect(sections[0]?.text).not.toContain("Routes")
+	expect(sections[1]?.text).toContain("Routes")
+	expect(sections[2]?.text).toContain("Removed legacy")
+	expect(sections.every((section) => section.text.startsWith("## v2.0.0\n"))).toBeTrue()
+})
+
+test("bound a dense list and skip a repeated navigation footer without losing any migration", () => {
+	const guide = {
+		name: "kit",
+		version: "2.1.0",
+		versions: ["1.0.0", "2.0.0", "2.1.0"],
+		url: "https://kit.dev/v2/changelog",
+	}
+	const rows = Array.from({ length: 19 }, (_, index) => "- Removed old_" + index + ".")
+	const body = [
+		"## 2.0.0",
+		"On this page",
+		"### Removed types",
+		...rows,
+		"### Removed exports",
+		"The legacy global is no longer exported.",
+		"### Removed settings",
+		"Old settings have no effect on new callers.",
+		"###",
+		"On this page",
+		"Removed types",
+		"Removed exports",
+		"Removed settings",
+	].join("\n")
+	const excerpts = releaseGuideSections(guide, body)
+	const text = excerpts.map((excerpt) => excerpt.text).join("\n")
+	expect(text.split("On this page")).toHaveLength(2)
+	const lastChange = "Removed a final setting at the end of the document."
+	const extended = releaseGuideSections(guide, body + "\n" + lastChange)
+	expect(extended.at(-1)?.text).toContain(lastChange)
+	// Check that each migration appears once and each request stays small.
+	for (const row of rows) {
+		expect(text.split(row)).toHaveLength(2)
+	}
+	for (const excerpt of excerpts) {
+		expect(excerpt.text.match(/- Removed old_/g)?.length ?? 0).toBeLessThanOrEqual(6)
+	}
+})

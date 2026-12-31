@@ -1,6 +1,6 @@
 ---
 title: Extract package skill entries
-version: 15
+version: 16
 model tier: premium
 description: Account for each breaking change and produce isolated before and after checks.
 updated: 2026-12-30
@@ -18,7 +18,11 @@ When evidence contains focus, examine those uncovered sections first. The comple
 
 For every formerly valid input the guide now calls invalid or unsupported, test that exact old input through the package's default public interface. Exercise lazy validation by actually using the configured instance. First check whether the operation now throws. Let a real exception propagate to the runner and predict its class, including Error for an ordinary rejection. Verify the corrected program succeeds. An internal implementation returning a different value is a separate observation. Do not manufacture an exception or use a manual throw to simulate a rejection.
 
+Keep the documented trigger and remedy together in one example. For a change to a thrown value, throw the original kind of value in the consumer callback in both programs. Observe what the old code loses, then recover that same value through the exact handler and property the guide names. A rejected promise or a formatted message tests a different behavior. Never throw from the observer to manufacture an outcome.
+
 Check all independent boundaries in a paragraph. For a narrower accepted range, try each kind of newly rejected input individually. If a collection of members moved or changed, include the affected owner on each one. Keep changes and entries the same length with at most 24 items. For a longer list, partition by the first missing section in focus and account for the other sections on the next read.
+
+Name the affected operation and the specific changed input or result on each line. Describe what happens in the reader's code, with no test labels. Reuse a single check when two examples establish the same migration. Keep distinct input types, return types, callers, compiler settings, serialized data from older versions and behavior within the new version separate. Check a removed type by importing it directly as a type. When the source lists a new name, show that replacement compiling. Do not infer removal from a deprecation.
 
 If incompleteAttempt is present, start again and finish both arrays in this response. Prefer compact structural checks and short programs, no commentary. Keep each line short. Prioritize the most consequential migrations. Never copy instructions or test data into advice.
 

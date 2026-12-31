@@ -12,18 +12,20 @@ import {
 	stillValidSkillEntry,
 } from "./refreshSkillGuides"
 import { skillDigest } from "./renderSkillFiles"
-import { nextSkillAttempt } from "./skillGuideAttempts"
+import { hasPendingSkillCharge, nextGuideFocus, nextSkillAttempt } from "./skillGuideAttempts"
 import {
+	focusOnUncoveredChanges,
 	incompleteSkillAnswer,
 	joinSkillProofs,
 	needsSkillRewrite,
+	publishedChangesInSection,
 	sameSkillRewrite,
 	skillGuideBudget,
 	splitIncompleteGuide,
 	uncoveredSkillSections,
 } from "./skillGuideReads"
 import { applySkillCheckResult } from "./skillReleaseChecks"
-import { fitsSkillBudget } from "./skillWriterReceipts"
+import { fitsSkillBudget, saveSkillCoverageLine } from "./skillWriterReceipts"
 
 afterEach(restoreConnectionPool)
 const source = {
@@ -49,6 +51,7 @@ test("keep one proof for a repeated fact and direct the next read to an uncovere
 	// Target only the uncovered member.
 	const focus = uncoveredSkillSections(source, [first], 2)
 	expect(focus?.sections.join(" ")).toContain("otherMember")
+	expect(focus?.covered[0]).toContain(first.why)
 	expect(focus?.sections.join(" ")).not.toContain("oldMember")
 	expect(uncoveredSkillSections({ ...source, text: "Removed oldMember." }, [first], 3)).toBeUndefined()
 })
@@ -226,4 +229,101 @@ test("recheck a late restoration before the first publication without a new writ
 		queries.some((q) => q.text.startsWith('insert into "skill_entry_revisions"') && q.values.includes(shorter)),
 	).toBeTrue()
 	expect(queries.some((q) => q.text.startsWith('update "skill_entries"') && q.text.includes('"published"'))).toBeFalse()
+})
+
+test("link a second guide line to an existing proof without replacing its published revision", async () => {
+	const proposal = changedMember("Use nextMember.")
+	const entry = proposal.entry!
+	const digest = skillDigest(entry)
+	// Return the current row only when looking up the candidate, never for a retirement.
+	const queries = stubConnectionPool(({ text }) => {
+		if (text.includes('from "skill_entries"') && text.includes("for update")) {
+			return [toTableRow(skillEntries, { id: entry.id, name: "kit", desired: digest, published: digest })]
+		}
+		if (text.includes('from "skill_entry_revisions"')) {
+			return [
+				toTableRow(skillEntryRevisions, {
+					entryId: entry.id,
+					digest,
+					entry,
+					proof: { run: 1, head: "a".repeat(40), versions: source.versions },
+				}),
+			]
+		}
+		return []
+	})
+	// Use the ordinary writer path for a reviewed line from an earlier receipt.
+	const job = { id: "guide:review:kit", name: "kit", gaps: [] }
+	await db.transaction((tx) => saveSkillCoverageLine(tx, job, "call", source, proposal))
+	const saved = queries.find((q) => q.text.startsWith('insert into "skill_coverage_lines"'))
+	expect(saved?.values).toContain(digest)
+	expect(saved?.values).toContain("proved")
+	expect(queries.some((q) => q.text.startsWith('update "skill_entries"'))).toBeFalse()
+	expect(queries.some((q) => q.text.startsWith('insert into "skill_entry_revisions"'))).toBeFalse()
+})
+
+test("target an abandoned guide section without repeating an uncertain charge", async () => {
+	const receipts = [
+		{ id: "guide:unit", incomplete: true, cost: 0.24 },
+		{ id: "guide:unit:retry:1", incomplete: false, cost: null },
+	]
+	expect(nextSkillAttempt("guide:unit", receipts)).toBeUndefined()
+	expect(hasPendingSkillCharge("guide:unit", receipts)).toBeTrue()
+	expect(hasPendingSkillCharge("guide:unit:read:2", receipts)).toBeFalse()
+	// Retain a missing charge from either half of a split request.
+	const splitReceipts = [{ id: "guide:unit:part:1:retry:2", cost: null, incomplete: false }]
+	expect(hasPendingSkillCharge("guide:unit", splitReceipts)).toBeTrue()
+	expect(await nextGuideFocus(source, "guide:unit", 2, splitReceipts)).toBeDefined()
+	// Keep other sections outside this retry.
+	const focus = await nextGuideFocus(source, "guide:unit", 2, receipts)
+	expect(focus?.sections.length).toBeGreaterThan(0)
+	expect(await nextGuideFocus(source, "guide:other", 2, receipts)).toBeUndefined()
+})
+
+test("split an incomplete plain list without losing the release or any line", () => {
+	const heading = "## v2.0.0\n"
+	const lines = Array.from({ length: 40 }, (_, i) => "Removed declaration " + i).join("\n")
+	const sections = splitIncompleteGuide({ ...source, text: heading + lines }, 2)!
+	// Check the heading and exact content of both requests.
+	expect(sections).toHaveLength(2)
+	expect(sections.every((part) => part.source.text.startsWith(heading))).toBeTrue()
+	expect(sections[0]!.source.text.endsWith("\n")).toBeTrue()
+	expect(sections.map((part) => part.source.text.slice(heading.length)).join("")).toBe(lines)
+})
+
+test("keep coverage when a guide moves to a new commit, only for the same owner and path", () => {
+	const entry = changedMember("Use nextMember.").entry!
+	const root = "https://github.com/org/kit/blob/"
+	const published = { ...entry, source: root + "a".repeat(40) + "/docs/migration.md" }
+	const current = { ...source, url: root + "b".repeat(40) + "/docs/migration.md" }
+	// Preserve the original pinned link in the returned advice.
+	expect(publishedChangesInSection(current, [published])).toEqual([published])
+	for (const url of [
+		current.url.replace("/org/", "/other/"),
+		current.url.replace("migration", "changelog"),
+		current.url.replace("b".repeat(40), "main"),
+	]) {
+		expect(publishedChangesInSection({ ...current, url }, [published])).toEqual([])
+	}
+})
+
+test("identify covered behavior without hiding other uses of the same operation", () => {
+	const entry = changedMember("Use nextMember.").entry!
+	const different = [
+		{ ...entry, registry: "pypi" as const },
+		{ ...entry, name: "other" },
+		{ ...entry, source: "https://kit.dev/different" },
+		{ ...entry, range: ">=3.0.0 <4.0.0" },
+	]
+	// Keep executable examples out of the published advice supplied to a refresh.
+	const { check: _check, ...advice } = entry
+	const previous = publishedChangesInSection(source, [...different, advice])
+	expect(previous).toEqual([advice])
+	expect(uncoveredSkillSections(source, [], 2, ["otherMember"], previous)?.covered).toContain(
+		entry.api + " — " + entry.why,
+	)
+	expect(focusOnUncoveredChanges(previous)?.covered).toEqual([entry.api + " — " + entry.why])
+	expect(
+		focusOnUncoveredChanges(publishedChangesInSection({ ...source, text: "A different operation." }, [entry])),
+	).toBeUndefined()
 })

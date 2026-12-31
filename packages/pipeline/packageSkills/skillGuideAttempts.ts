@@ -1,11 +1,11 @@
-import type { SkillEvidence } from "@carlnotes/contracts/packageSkills"
+import type { PublishedSkill, SkillEvidence } from "@carlnotes/contracts/packageSkills"
 import { db } from "@carlnotes/db"
 import { isUserPastDailySpendCutoff } from "@carlnotes/db/dailySpendCutoffs"
 import { skillCoverageLines, skillEntryRevisions, skillExtractionCalls } from "@carlnotes/db/schema/packageSkills"
 import { loadOrProvisionUserLiteLLMKey } from "@carlnotes/models/litellm"
 import { reserveUserSpend } from "@carlnotes/models/spendReservations"
 import { runWithRetries } from "@carlnotes/server/retry"
-import { and, eq, inArray } from "drizzle-orm"
+import { eq, inArray } from "drizzle-orm"
 import { prepareSkillProposals } from "./proposeSkillEntries"
 import { type SkillReadFocus, splitIncompleteGuide, uncoveredSkillSections } from "./skillGuideReads"
 import { reserveSkillCall, type SkillCoverageLine, type SkillExtraction, settleSkillCall } from "./skillWriterReceipts"
@@ -33,11 +33,26 @@ export function nextSkillAttempt(base: string, receipts: Receipt[]) {
 	}
 }
 
+/** Distinguish an unsettled attempt from one that already produced an answer. */
+export function hasPendingSkillCharge(base: string, receipts: Receipt[]) {
+	return receipts.some(
+		({ id, cost }) =>
+			cost === null && (id === base || id.startsWith(base + ":retry:") || id.startsWith(base + ":part:")),
+	)
+}
+
 // Aim new reads away from work already queued. Only the verifier may mark a line proved.
-export async function nextGuideFocus(source: SkillEvidence, base: string, pass: 2 | 3, receipts: Receipt[]) {
+export async function nextGuideFocus(
+	source: SkillEvidence,
+	base: string,
+	pass: 2 | 3,
+	receipts: Receipt[],
+	published: PublishedSkill["entries"] = [],
+) {
 	const ids = receipts.filter((r) => r.id.startsWith(base) && !r.incomplete && r.cost !== null).map((r) => r.id)
 	if (!ids.length) {
-		return
+		// Recover an abandoned section on a separately priced, focused read. Keep the original hold.
+		return hasPendingSkillCharge(base, receipts) ? uncoveredSkillSections(source, [], pass, [], published) : undefined
 	}
 	// Match previous lines to their immutable receipt.
 	const rows = await db
@@ -50,7 +65,7 @@ export async function nextGuideFocus(source: SkillEvidence, base: string, pass: 
 	const missing = rows
 		.filter((r) => !["proved", "checking", "disproved", "superseded"].includes(r.state))
 		.map((r) => r.line)
-	return uncoveredSkillSections(source, proposed, pass, missing)
+	return uncoveredSkillSections(source, proposed, pass, missing, published)
 }
 
 export function readSkillReceipts(id: string) {
@@ -64,6 +79,14 @@ export function readSkillReceipts(id: string) {
 		.where(eq(skillExtractionCalls.extractionId, id))
 }
 
+function recordPendingSkillCharge(job: SkillExtraction, base: string) {
+	const reason = "Unsettled guide request " + base.slice(-32)
+	if (!job.gaps.includes(reason)) {
+		job.gaps.push(reason)
+	}
+}
+
+/** Resume a guide or repair without redispatching an uncertain request. */
 export async function requestSkillEntries(
 	job: SkillExtraction,
 	ownerId: string,
@@ -76,6 +99,10 @@ export async function requestSkillEntries(
 	const receipts = await readSkillReceipts(job.id)
 	const first = nextSkillAttempt(base, receipts)
 	if (!first) {
+		// Never count a held attempt as a completed read or release its reservation.
+		if (!line && hasPendingSkillCharge(base, receipts)) {
+			recordPendingSkillCharge(job, base)
+		}
 		return !line
 	}
 	// Each retry needs its own settled receipt in the same job and a fresh hold.
@@ -92,6 +119,9 @@ export async function requestSkillEntries(
 		}
 	}
 }
+
+// Yield to the next sweep before reserving another call. Let the current request settle.
+export class SkillReadDeadlineReached extends Error {}
 
 // Keep one durable request per stage, including ambiguous timeouts.
 async function requestSkillAttempt(
@@ -131,6 +161,10 @@ async function requestSkillAttempt(
 	try {
 		const key = reservation ? await loadOrProvisionUserLiteLLMKey(ownerId) : undefined
 		signal.throwIfAborted()
+		if (job.startRequestsBeforeMs !== undefined && Date.now() >= job.startRequestsBeforeMs) {
+			throw new SkillReadDeadlineReached()
+		}
+		// Keep the idempotent hold immediately before the paid request.
 		if (!(await reserveSkillCall(job, id, source, request.hold, line))) {
 			return false
 		}

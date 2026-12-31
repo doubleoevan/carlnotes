@@ -73,7 +73,7 @@ export function renderSkillPublication(packageKey: string, entries: SkillEntry[]
 	// Preserve the stable ID when the Topic title changes.
 	const slug = toSkillSlug(packageKey)
 	const root = `skills/${slug}/`
-	files[`${root}coverage.json`] = `${JSON.stringify({ missing, topicId }, null, 2)}\n`
+	files[`${root}coverage.json`] = `${JSON.stringify({ missing, topicId, format: 2 }, null, 2)}\n`
 	const guides = [...new Set(entries.map((entry) => entry.source))].sort()
 	const primaryGuide = guides.find((url) => /migrat|upgrade|changelog/i.test(url)) ?? guides[0]!
 	guides.splice(guides.indexOf(primaryGuide), 1)
@@ -124,7 +124,10 @@ export function renderSkillPublication(packageKey: string, entries: SkillEntry[]
 	const useReferences = header.length + orderedEntries.length + sources.length + details.flat().length > 400
 	const changeIndex = orderedEntries.map((entry, i) => {
 		const page = useReferences ? `references/changes-${Math.floor(i / changesPerReference) + 1}.md` : ""
-		return `- [\`${entry.api}\`](${page}#change-${i + 1}) · \`${entry.range}\``
+		// Keep the checked condition intact so two uses of one API stay distinguishable.
+		const entryLink = `[\`${entry.api}\`](${page}#change-${i + 1})`
+		const changeSummary = entry.why.startsWith(entry.api + " ") ? entry.why.slice(entry.api.length + 1) : entry.why
+		return `- ${entryLink} · ${changeSummary} · \`${entry.range}\``
 	})
 	// Link directly to each detail, keeping the index and guide links in SKILL.md.
 	const lines = [...header, ...changeIndex, ...sources]

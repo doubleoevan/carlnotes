@@ -7,6 +7,7 @@ import { fetchLiteLLMModel } from "./models"
 import { FALLBACK_PROMPT_TEMPLATES, fetchPromptTemplate } from "./prompts/fetch"
 import { stripFrontmatter, writePrompt } from "./prompts/write"
 
+export const skillWriterTimeoutMs = 180_000
 const skillWriterAlias = toInspectionModelAliases("security", SECURITY_INSPECTION_MODEL).fullRead
 const requiredWriter = "anthropic/claude-opus-5-6"
 
@@ -28,7 +29,7 @@ export function skillWriterHold(bytes: number, output: number, prices: ModelToke
 }
 
 type WriterEvidence = Record<string, unknown> & {
-	focus?: { pass: 2 | 3; sections: string[]; covered: string[] }
+	focus?: { pass: 1 | 2 | 3; sections: string[]; covered: string[] }
 }
 
 // Shorten repeated hints only. Preserve the full source, fences and byte limit on every pass.
@@ -106,7 +107,7 @@ async function sendSkillRequest(body: string, prices: ModelTokenPrices, signal: 
 		method: "POST",
 		redirect: "error",
 		body,
-		signal: AbortSignal.any([signal, AbortSignal.timeout(180000)]),
+		signal: AbortSignal.any([signal, AbortSignal.timeout(skillWriterTimeoutMs)]),
 		headers: { authorization: `Bearer ${key}`, "content-type": "application/json", "anthropic-version": "2023-06-01" },
 	})
 	if (!response.ok) {

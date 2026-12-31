@@ -112,7 +112,7 @@ test("derive the Swift tools requirement from a release with a predecessor", () 
 	// Pin the exact folder bytes accepted by the independent verifier.
 	const topicId = "019253f3-4444-4555-8777-123456789abc"
 	const files = renderSkillPublication(skillPackageKey(expected), [expected], topicId)
-	expect(skillDigest(files)).toBe("48bc03fe2419fe2dd4be0878689aaf644cb13ef4e88b7c54387c2825f1daa7a5")
+	expect(skillDigest(files)).toBe("990a04898c70a89081dc783dcaf59228000b29714f9dff302c6d7563b4c51709")
 	expect(skillContainsVersion(expected, "5.0.0")).toBeTrue()
 	for (const version of ["main", "f".repeat(40), "6.0.0", "v5.1.0+incompatible", "5.00.1"]) {
 		expect(skillContainsVersion(expected, version)).toBeFalse()

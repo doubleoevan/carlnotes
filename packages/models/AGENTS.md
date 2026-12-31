@@ -248,7 +248,7 @@ file prompt independent of the language. `skillEntryWriter.ts` includes the Swif
 
 ## Skill Topics
 
-`skillEntryWriter.ts` pins the Inspection Opus 5.6 route, prices the full request and measures the provider receipt. `prompts/extract-skill-entries.md` uses the supplied language, skips bug fixes and lists the consumer migrations before drafting one entry per line. Use the bundled writer while the published prompt differs, so a rolling release cannot charge for the wrong rules. Target unproved sections on later reads. A repair receives a single rejected draft and its validation error or per-release observations. spendReservations.ts bounds the live step independently of Journal updates.
+`skillEntryWriter.ts` pins the Inspection Opus 5.6 route, prices the full request and measures the provider receipt. `prompts/extract-skill-entries.md` uses the supplied language, skips bug fixes and lists the consumer migrations before drafting one entry per line. Use the bundled writer while the published prompt differs, so a rolling release cannot charge for the wrong rules. Use only existing verified changes as hints on the first read. Target uncovered behavior on later reads. A repair receives a single rejected draft and its validation error or per-release observations. spendReservations.ts bounds the live step independently of Journal updates.
 
 ## Inspection Skills
 

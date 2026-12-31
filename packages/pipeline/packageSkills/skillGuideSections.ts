@@ -75,33 +75,117 @@ function relevantSection(source: string, fullGuide: boolean) {
 	)
 }
 
-// Pack complete sections together to leave enough room for the follow-up reads.
+// Keep section headings inside code examples as part of that example.
+function* migrationSections(text: string) {
+	let lines: string[] = []
+	let fence: string | undefined
+	for (const line of text.split("\n")) {
+		const marker = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1]
+		if (marker) {
+			fence = !fence ? marker : marker.startsWith(fence) ? undefined : fence
+		}
+		// Start a separate request at each real heading.
+		if (!fence && /^#{1,5} /.test(line) && lines.length) {
+			yield lines.join("\n")
+			lines = []
+		}
+		lines.push(line)
+	}
+	// Emit the final section even when the last line ends without a newline.
+	if (lines.length) {
+		yield lines.join("\n")
+	}
+}
+
+// Ignore a trailing navigation list only when it repeats at least three actual headings.
+function withoutGuideNavigation(text: string) {
+	const navigation = [...text.matchAll(/\n(?:#{1,6}[ \t]*\n)?[ \t]*(?:on this page|table of contents)[ \t]*\n/gi)].at(
+		-1,
+	)
+	if (!navigation) {
+		return text
+	}
+	const before = text.slice(0, navigation.index)
+	const after = text.slice(navigation.index + navigation[0].length)
+	// Keep prose or another section after the navigation label.
+	if (/^#{1,6} |^```|^~~~/m.test(after)) {
+		return text
+	}
+	const titles = new Set(Array.from(before.matchAll(/^#{1,6}[ \t]+(.+)$/gm), (match) => match[1]!.trim()))
+	const rows = after
+		.split("\n")
+		.map((line) => line.trim())
+		.filter(Boolean)
+	// Keep the text unless the footer repeats distinct section titles.
+	const earlierLines = new Set(before.split("\n").map((line) => line.replace(/^#{1,6}\s+/, "").replace(/\s/g, "")))
+	if (
+		rows.some((line) => line.length > 120 || !earlierLines.has(line.replace(/\s/g, ""))) ||
+		new Set(rows.filter((row) => titles.has(row))).size < 3
+	) {
+		return text
+	}
+	// Discard only the repeated navigation.
+	return before
+}
+
+// Break a dense list at item boundaries before it can exhaust a writer response.
+function* splitLongMigrationLists(section: string) {
+	const blocks = section.split(/\n(?=(?:[-*+] |\|[ \t]*(?:\n|$)))/)
+	if (blocks.length <= 7 || /^```|^~~~/m.test(section)) {
+		yield section
+		return
+	}
+	const introduction = blocks.shift()!
+	// Preserve the heading and the explanation of what the list describes.
+	const prefix = introduction.length <= 650 ? introduction : introduction.split("\n")[0]!
+	for (let offset = 0; offset < blocks.length; offset += 6) {
+		yield [offset === 0 ? introduction : prefix, ...blocks.slice(offset, offset + 6)].join("\n")
+	}
+}
+
+function* splitLongGuideSections(content: string) {
+	// Prefer a complete paragraph, then a line, when one section exceeds the input allowance.
+	let rest = content
+	while (rest.length > 2400) {
+		const paragraph = rest.lastIndexOf("\n\n", 2400)
+		const line = rest.lastIndexOf("\n", 2400)
+		let boundary = paragraph > 1200 ? paragraph : line > 1200 ? line : 2400
+		if (/[\uD800-\uDBFF]/.test(rest[boundary - 1]!)) {
+			boundary--
+		}
+		// Preserve the remainder even when it is shorter than a normal section.
+		yield rest.slice(0, boundary)
+		rest = rest.slice(boundary).trimStart()
+	}
+	if (rest.trim()) {
+		yield rest
+	}
+}
+
+// Keep a change heading with its examples. Never pack a dense list with the next change.
 function groupExcerpts(text: string, fullGuide: boolean) {
-	const chunks: string[] = []
-	let chunk = ""
-	for (const paragraph of text.split(/\n(?=#{1,5} |\n)/)) {
-		if (!relevantSection(paragraph, fullGuide) && !chunk) {
+	const excerpts: string[] = []
+	let pending = ""
+	const sections = Array.from(migrationSections(withoutGuideNavigation(text)))
+	for (const section of sections.flatMap((section) => Array.from(splitLongMigrationLists(section)))) {
+		// Attach a short parent heading to the next section.
+		const content = pending + section
+		if (content.trim().length < 40 && !relevantSection(content, false)) {
+			pending = content + "\n"
 			continue
 		}
-		// Flush full sections before starting another.
-		if (chunk.length + paragraph.length > 6000 && chunk.trim()) {
-			chunks.push(chunk)
-			chunk = ""
+		// Keep full guides intact and restrict release histories to changes.
+		pending = ""
+		if (!relevantSection(content, fullGuide)) {
+			continue
 		}
-		// Keep the beginning and end of a long example within the bounded guide.
-		for (const part of paragraph.match(/[\s\S]{1,6000}/gu) ?? []) {
-			if (chunk.length + part.length > 6000) {
-				chunks.push(chunk)
-				chunk = ""
-			}
-			// Preserve the line boundary in the next excerpt.
-			chunk += `${part}\n`
-		}
+		excerpts.push(...splitLongGuideSections(content))
 	}
-	if (chunk.trim()) {
-		chunks.push(chunk)
+	// Retain the last short change even when it has no following heading.
+	if (pending.trim() && relevantSection(pending, fullGuide) && migrationSourceText(pending)) {
+		excerpts.push(pending)
 	}
-	return chunks.filter((t) => t.length >= 40 && relevantSection(t, fullGuide))
+	return excerpts
 }
 
 export function releaseGuideSections(guide: Guide, body: string): SkillEvidence[] {

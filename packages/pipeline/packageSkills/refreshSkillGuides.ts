@@ -25,6 +25,7 @@ const writerInputs = [
 	"../../contracts/packageSkills.ts",
 	"./proposeSkillEntries.ts",
 	"./skillGuideReads.ts",
+	"./skillGuideAttempts.ts",
 	"./skillGuideDiscovery.ts",
 	"./skillGuideSources.ts",
 	"./skillGuideSections.ts",
