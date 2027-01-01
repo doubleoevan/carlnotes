@@ -901,7 +901,8 @@ stages in order SHALL be `pinning`, `snapshotting`, `reading`, `finding`, `compa
 
 The pin SHALL be the workflow's first activity. It SHALL read the default branch's commit SHA through the repository
 reader and store it as `inspections.commit_sha`. Every later step SHALL read the repository at that commit alone. A pin
-that is tried again, or started again by the reaper, SHALL keep the commit SHA that is already on the row.
+that is tried again, or started again by the reaper, SHALL keep the commit SHA that is already on the row. A full read
+that continues an interrupted one, as `inspection-findings` rules, SHALL pin the commit of the interrupted read.
 
 #### Scenario: A push during an Inspection
 
@@ -919,6 +920,13 @@ that is tried again, or started again by the reaper, SHALL keep the commit SHA t
 - **GIVEN** an Inspection whose row holds the commit SHA `abc1234`
 - **WHEN** its pin is tried again after a newer commit was pushed
 - **THEN** the row still holds `abc1234`, so the snapshot and the checkpoint stay of one commit
+
+#### Scenario: A new Inspection continues an interrupted one
+
+- **GIVEN** a full read of `abc1234` that a provider outage ended, and a default branch that is at `def5678` now
+- **WHEN** the owner confirms the estimate for `def5678` and starts a full read within seven days
+- **THEN** the row holds `abc1234` with the size measured at that commit, and the estimate's commit refuses nothing
+- **AND** the report shows `abc1234`, so the next incremental read covers every later commit
 
 ### Requirement: An Inspection stores one snapshot of the inspectable files
 
@@ -1317,7 +1325,7 @@ next scheduled moment after the retry started.
 
 - **GIVEN** a scheduled Inspection that failed at step 31 of its finding pass at `abc1234`
 - **WHEN** its retry pins `abc1234` a day later with the same module paths
-- **THEN** the finding pass goes on from the stored step, with the Budget already spent
+- **THEN** the finding pass goes on from the stored step, under a Budget of its own
 
 #### Scenario: The retry fails
 
@@ -2631,7 +2639,8 @@ An active recording wait SHALL check the pause every 15 minutes for up to a day 
 
 ### Requirement: Each step records its cost before any checkpoint save
 
-A paid step SHALL record its charge and adjust the remaining reservation before queuing a checkpoint. Resuming rows count inherited spend against the pass Budget and record only their own additional spend.
+A paid step SHALL record its charge and adjust the remaining reservation before queuing a checkpoint. An Inspection that
+continues an earlier one SHALL keep the earlier spend as a record, and count only its own against its limits.
 
 #### Scenario: A pass is ahead of storage
 
@@ -2641,7 +2650,7 @@ A paid step SHALL record its charge and adjust the remaining reservation before 
 #### Scenario: A new row resumes
 
 - **WHEN** a permitted retry adds 400 cents to a pass that already spent 2300 cents
-- **THEN** the new row records 400 cents and the Budget counts 2700 cents
+- **THEN** the new row's cost and its Budget count 400 cents, and its record of the earlier spend says 2300 cents
 
 ### Requirement: A stop publishes the work completed so far
 

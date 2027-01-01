@@ -40,6 +40,7 @@ import { PRIVATE_REPOSITORY, PUBLIC_REPOSITORY } from "./packageRepositoryTestFi
 import * as architectureReads from "./readInspectionArchitecture"
 import { hasCompleteRechecks } from "./recheckInspectionFindings"
 import { toVerifiedTestFinding } from "./repositoryReaderTestFixtures"
+import { prepareResume } from "./restoreInspectionCheckpoint"
 import { readTestSource } from "./sourceReadTestFixtures"
 
 // the stubbed model, which answers each loop request with the next scripted turn and the architecture read last
@@ -171,6 +172,49 @@ test.each([600, 1030, 1031])(
 		expect((await checkpointStore.read())?.pass.spentDollars).toBeGreaterThanOrEqual(chargedDollars)
 		expect(result.passEnding).toBe(chargedDollars < 1030 ? "finished" : "stoppedAtBudget")
 		expect(toLoopRequests()).toHaveLength(chargedDollars < 1030 ? 2 : 0)
+	},
+)
+
+// a larger and a smaller limit of the Inspection before, and a turn that was charged before its worker died
+test.each([
+	[617, 0],
+	[2, 0],
+	[617, 2],
+])(
+	"an Inspection that continues one with a $%i limit counts from zero under its own, with $%i charged but not saved",
+	async (earlierLimitDollars, unsavedDollars) => {
+		// $469 spent by the one before, $0.71 of it on its architecture read, and $5 for the finding pass of the new one
+		const checkpoint = {
+			pass: { ...toFreshInspectionFindingPass(earlierLimitDollars), spentDollars: 469 },
+			architecture: { read: architectureReads.EMPTY_ARCHITECTURE, dollars: 0.71, sharedLimitDollars: 2 },
+			rechecks: null,
+			guidanceDollars: 3,
+		}
+		prepareResume(checkpoint, { inheritedCents: 46_900, findingBudgetCents: 500 })
+		const checkpointStore = createMemoryCheckpointStore()
+		await checkpointStore.write(checkpoint, 0)
+		scriptTurns(toReadAndFinishTurns())
+		const { passEnding } = await findInspectionFindings({
+			inspectionKind: "performance",
+			readerVersion: 1,
+			reservedCents: 3500,
+			chargedDollars: unsavedDollars,
+			checkpointStore,
+			snapshotFiles: SNAPSHOT_FILES,
+			sourceRead: readTestSource(SNAPSHOT_FILES),
+			treeEntries: TREE_ENTRIES,
+			repository: PRIVATE_REPOSITORY,
+			modulePaths: null,
+			context: { releases: [], pages: [], costDollars: 0 },
+		})
+		expect(passEnding).toBe("finished")
+
+		// expect the new limits, and the earlier dollars as a record alone. the unsaved turn counts once, and the two turns
+		// of this run cost less than a cent
+		const savedCheckpoint = await checkpointStore.read()
+		expect(savedCheckpoint?.pass).toMatchObject({ budgetDollars: 5, usage: { inheritedDollars: 469 } })
+		expect(savedCheckpoint?.pass.spentDollars).toBeCloseTo(unsavedDollars)
+		expect(savedCheckpoint?.architecture).toMatchObject({ dollars: 0, sharedLimitDollars: 15 })
 	},
 )
 

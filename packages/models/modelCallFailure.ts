@@ -36,6 +36,18 @@ function isBudgetExhaustedBody(errorBody: string): boolean {
 }
 
 /**
+ * Returns whether Anthropic refused a request because the account has no credit left or reached its spending limit. Both
+ * responses have the status of a malformed request.
+ */
+export async function isOutOfCreditResponse(response: Response): Promise<boolean> {
+	if (response.status !== 400) {
+		return false
+	}
+	const errorBody = await response.clone().text()
+	return /Your credit balance is too low|You have reached your specified API usage limits/.test(errorBody)
+}
+
+/**
  * Sorts a thrown fetch error, a timeout or a network failure, into a failure that another attempt can fix.
  */
 export function toRetryableModelCallFailure(error: unknown): ModelCallFailure {

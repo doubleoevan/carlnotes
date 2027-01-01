@@ -52,6 +52,36 @@ test("a lost response of a step after the report stays unconfirmed", async () =>
 	}
 })
 
+// the two refusals of an Anthropic account that can't pay, as the proxy returns them
+for (const accountProblem of [
+	"Your credit balance is too low to access the Anthropic API.",
+	"You have reached your specified API usage limits.",
+]) {
+	test(`"${accountProblem}" is a refusal that costs nothing, not a malformed request`, async () => {
+		const providerError = JSON.stringify({ error: { type: "invalid_request_error", message: accountProblem } })
+		const errorBody = { error: { message: `litellm.BadRequestError: AnthropicException - ${providerError}` } }
+		spyOn(Bun, "sleep").mockResolvedValue(undefined)
+		const refusedRequest = sendPlatformRequest("analysis", () => Response.json(errorBody, { status: 400 }))
+		await expect(refusedRequest.call).rejects.toMatchObject({
+			message: "Inspection route rejected",
+			freeRejection: true,
+		})
+
+		// every request within the minute was refused, and none holds or costs money
+		expect(refusedRequest.send).toHaveBeenCalledTimes(5)
+		expect(refusedRequest.savedAttempts.at(-1)).toMatchObject({ status: "failed", costDollars: 0 })
+	})
+}
+
+test("a malformed request is returned as it is and never sent again", async () => {
+	const errorBody = { error: { message: "messages.0.content: Input should be a valid list" } }
+	const refusal = sendPlatformRequest("analysis", () => Response.json(errorBody, { status: 400 }))
+	const response = await refusal.call
+	expect(response.status).toBe(400)
+	expect(await response.json()).toEqual(errorBody)
+	expect(refusal.send).toHaveBeenCalledTimes(1)
+})
+
 // send one request that the platform pays, inside a running activity
 function sendPlatformRequest(
 	modelRole: InspectionModelAttempt["role"],

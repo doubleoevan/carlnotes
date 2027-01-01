@@ -102,3 +102,24 @@ export async function loadCommittedCents(inspectionId: string): Promise<number> 
 		.where(eq(inspections.id, inspectionId))
 	return Number(inspectionRow?.committedCents)
 }
+
+/**
+ * Returns the Inspection's row.
+ */
+export async function loadInspectionRow(inspectionId: string): Promise<typeof inspections.$inferSelect> {
+	const [inspectionRow] = await db.select().from(inspections).where(eq(inspections.id, inspectionId))
+	if (!inspectionRow) {
+		throw new Error("Missing Inspection")
+	}
+	return inspectionRow
+}
+
+/**
+ * Changes fields of the Inspection's row.
+ */
+export async function updateInspectionRow(
+	inspectionId: string,
+	rowFields: Partial<typeof inspections.$inferInsert>,
+): Promise<void> {
+	await db.update(inspections).set(rowFields).where(eq(inspections.id, inspectionId))
+}

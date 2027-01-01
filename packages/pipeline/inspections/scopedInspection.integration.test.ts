@@ -1,9 +1,11 @@
 import { expect, spyOn, test } from "bun:test"
 import { toInspectionReservationCents } from "@carlnotes/contracts/inspections"
 import { db } from "@carlnotes/db"
-import { InspectionPassClosed } from "@carlnotes/db/inspectionDispatchLimits"
+import { InspectionLimitError, InspectionPassClosed } from "@carlnotes/db/inspectionDispatchLimits"
+import * as execution from "@carlnotes/db/inspectionExecution"
 import { saveInspectionAttempt } from "@carlnotes/db/inspectionModelCalls"
 import { inspectionFindings, inspections } from "@carlnotes/db/schema/inspections"
+import { customerGrant } from "@carlnotes/models/inspectionGrantTestFixtures"
 import * as reservations from "@carlnotes/models/spendReservations"
 import { inspectionAttempt } from "@carlnotes/server/inspectionRetry"
 import * as monitoring from "@carlnotes/server/monitoring"
@@ -90,14 +92,14 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 )
 
 test.skipIf(!isIsolatedInspectionDatabase)(
-	"carried money consumes capacity once and a final turn cannot borrow finishing funds",
+	"carried money leaves the new limit whole and a final turn cannot borrow finishing funds",
 	async () => {
 		await withInspectionFixture("performance", async (checkpointOptions) => {
-			// Allow exactly seven dollars after a carried $23, and claim a four dollar invoice twice.
+			// Allow exactly seven dollars beside a carried $23, and claim a four dollar invoice twice.
 			const inspectionId = checkpointOptions.charge.inspectionId
 			await db
 				.update(inspections)
-				.set({ stage: "finding", findingBudgetCents: 3000, inheritedCents: 2300 })
+				.set({ stage: "finding", findingBudgetCents: 700, inheritedCents: 2300 })
 				.where(eq(inspections.id, inspectionId))
 			// Replay a successful receipt after a lost acknowledgement.
 			const modelAttempt = pendingInspectionModelAttempt(inspectionId, "platform", 1)
@@ -112,6 +114,33 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 			await saveInspectionAttempt(pendingInspectionModelAttempt(inspectionId, "platform", 2), 300)
 			const [inspectionRow] = await db.select().from(inspections).where(eq(inspections.id, inspectionId))
 			expect(Number(inspectionRow?.cost)).toBe(4)
+		})
+	},
+)
+
+test.skipIf(!isIsolatedInspectionDatabase)(
+	"carried money leaves the hold on the owner's own key whole too",
+	async () => {
+		await withInspectionFixture("performance", async ({ charge: { inspectionId, ownerId } }) => {
+			// hold $5 on the owner's key beside a carried $23, with more than that left in the finding limit
+			spyOn(execution, "inspectionGrant").mockResolvedValue({ ...customerGrant, ownerId })
+			await db
+				.update(inspections)
+				.set({
+					stage: "finding",
+					inspectionPayer: "customer",
+					customerHoldCents: 500,
+					findingBudgetCents: 700,
+					inheritedCents: 2300,
+				})
+				.where(eq(inspections.id, inspectionId))
+			// settle $4, then admit the last dollar of the hold and not a cent more
+			const modelAttempt = pendingInspectionModelAttempt(inspectionId, "customer", 1)
+			await saveInspectionAttempt(modelAttempt, 400)
+			await saveInspectionAttempt({ ...paidInspectionModelAttempt(modelAttempt), costDollars: 4 })
+			const lastAttempt = pendingInspectionModelAttempt(inspectionId, "customer", 2)
+			await expect(saveInspectionAttempt(lastAttempt, 101)).rejects.toBeInstanceOf(InspectionLimitError)
+			await saveInspectionAttempt(lastAttempt, 100)
 		})
 	},
 )

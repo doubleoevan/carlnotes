@@ -1,0 +1,314 @@
+// a new Inspection after an interrupted one: it pins the interrupted one's commit, goes on from its saved findings at no
+// cost of its own, and sends its first request. every other ending leaves the newest commit pinned
+import { expect, spyOn, test } from "bun:test"
+import { repeatableInspectionCallRoles } from "@carlnotes/contracts/inspectionModelCalls"
+import { DAY_MS } from "@carlnotes/contracts/time"
+import { db } from "@carlnotes/db"
+import { saveInspectionAttempt } from "@carlnotes/db/inspectionModelCalls"
+import { inspectionModelCalls, type inspections } from "@carlnotes/db/schema/inspections"
+import * as store from "@carlnotes/db/store"
+import { eq } from "drizzle-orm"
+import { createStoredCheckpointStore, type StoredCheckpointOptions } from "./inspectionCheckpoint"
+import { toArchitectureAndCheckLimitCents } from "./inspectionCost"
+import {
+	INSPECTION_FIXTURE_COMMIT_SHA,
+	isIsolatedInspectionDatabase,
+	loadCommittedCents,
+	loadInspectionRow,
+	toInspectionCheckpointFixture,
+	updateInspectionRow,
+} from "./inspectionRecoveryFixtures"
+import {
+	NEWEST_COMMIT_SHA,
+	pendingInspectionModelAttempt,
+	pinOnMovedBranch,
+	setUpInspectionRecoveryTests,
+	startFullInspection,
+	startOnMovedBranch,
+	withInspectionFixture,
+} from "./inspectionRecoveryTestFixtures"
+import { findInterruptedInspection } from "./inspectionResumeSource"
+import { EMPTY_ARCHITECTURE } from "./readInspectionArchitecture"
+
+setUpInspectionRecoveryTests()
+
+// the result of a check that the interrupted Inspection made
+const CHECK_RESULTS = { "stored-finding": { mechanismStatus: "present" as const, isCut: false } }
+
+test.skipIf(!isIsolatedInspectionDatabase)(
+	"a new Inspection finishes an interrupted one on its commit and pays only for its own requests",
+	async () => {
+		await withInterruptedInspection(async (options) => {
+			// pin while the branch has a newer commit than the interrupted Inspection read
+			const secondInspectionOptions = await startOnMovedBranch(options)
+			expect(await pinOnMovedBranch(secondInspectionOptions)).toBe(INSPECTION_FIXTURE_COMMIT_SHA)
+			const secondInspection = await loadInspectionRow(secondInspectionOptions.charge.inspectionId)
+			expect(secondInspection.readReasons).toEqual(["owner"])
+
+			// go on from the saved findings and checks, with nothing charged to the new Inspection and its own limit of $20
+			await updateInspectionRow(secondInspectionOptions.charge.inspectionId, { findingBudgetCents: 2000 })
+			const checkpoints = createStoredCheckpointStore(secondInspectionOptions)
+			const checkpoint = await checkpoints.read()
+			if (!checkpoint) {
+				throw new Error("Missing saved findings")
+			}
+			expect(checkpoint).toMatchObject({
+				pass: { step: 30, spentDollars: 0, subjectStartSpentDollars: 0, budgetDollars: 20 },
+				architecture: { dollars: 0, sharedLimitDollars: 0 },
+				rechecks: { spentDollars: 0, results: CHECK_RESULTS },
+				guidanceDollars: 0,
+			})
+
+			// keep the findings, and a record of the $30 that they cost
+			expect(checkpoint.pass.usage.inheritedDollars).toBe(30)
+			expect(checkpoint.pass.findings.map((finding) => finding.filePath)).toContain("src/work30.ts")
+			expect(await loadInspectionRow(secondInspectionOptions.charge.inspectionId)).toMatchObject({
+				resumedFrom: options.charge.inspectionId,
+				inheritedCents: 3000,
+				cost: "0.000000",
+			})
+
+			// leave the whole reservation above the recording's $15 to the checks, although $30 were spent before
+			const checkLimitOptions = { inspectionKind: "performance" as const, reservedCents: 3000, checkpoint }
+			expect(toArchitectureAndCheckLimitCents(checkLimitOptions)).toBe(1500)
+
+			// expect the same limit and counter after a restart of the worker, right after the takeover and after a $4 charge
+			for (const spentDollars of [0, 4]) {
+				if (spentDollars) {
+					await checkpoints.write({ ...checkpoint, pass: { ...checkpoint.pass, step: 31, spentDollars } }, spentDollars)
+				}
+				// read the position as the next worker does
+				const { progressRevision } = await loadInspectionRow(secondInspectionOptions.charge.inspectionId)
+				const nextWorkerOptions = { ...secondInspectionOptions, progressRevision: progressRevision ?? 0 }
+				const restoredCheckpoint = await createStoredCheckpointStore(nextWorkerOptions).read()
+				expect(restoredCheckpoint?.pass).toMatchObject({ spentDollars, budgetDollars: 20 })
+			}
+
+			// let the new Inspection fail too. the third one inherits what both spent
+			await checkpoints.flush?.()
+			await updateInspectionRow(secondInspectionOptions.charge.inspectionId, {
+				status: "failed",
+				failureReason: "error",
+			})
+			const thirdInspectionOptions = await startOnMovedBranch(options)
+			expect(await pinOnMovedBranch(thirdInspectionOptions)).toBe(INSPECTION_FIXTURE_COMMIT_SHA)
+			expect((await createStoredCheckpointStore(thirdInspectionOptions).read())?.pass.step).toBe(31)
+			expect(await loadInspectionRow(thirdInspectionOptions.charge.inspectionId)).toMatchObject({
+				resumedFrom: secondInspectionOptions.charge.inspectionId,
+				inheritedCents: 3400,
+				cost: "0.000000",
+			})
+		})
+	},
+)
+
+test.skipIf(!isIsolatedInspectionDatabase)(
+	"every other ending of the Inspection before it leaves the newest commit pinned",
+	async () => {
+		// each ending by a choice, a limit or a change since, by age, or with every file read
+		const otherInspectionEndings: Partial<typeof inspections.$inferInsert>[] = [
+			{ stopRequestedAt: new Date() },
+			{ status: "failed", failureReason: "stopped" },
+			{ isPassStoppedAtBudget: true },
+			{ reportGaps: [{ reason: "error" }, { reason: "budget" }] },
+			{ pinnedInspectionModel: "anthropicPremium" },
+			{ inspectionPayer: "customer" },
+			{ modulePaths: ["apps/api"] },
+			{ readMode: "incremental" },
+			{ startedAt: new Date(Date.now() - 8 * DAY_MS) },
+			{ reportGaps: [{ reason: "recheck" }] },
+			{ reportGaps: null },
+		]
+		for (const inspectionEnding of otherInspectionEndings) {
+			await withInterruptedInspection(async (options) => {
+				await updateInspectionRow(options.charge.inspectionId, inspectionEnding)
+				expect(await pinOnMovedBranch(await startOnMovedBranch(options))).toBe(NEWEST_COMMIT_SHA)
+			})
+		}
+
+		// a gap of a provider outage is an interruption too, as is a run that published no report
+		for (const interruption of [
+			{ reportGaps: [{ reason: "recheck" as const }, { reason: "outage" as const }] },
+			{ status: "failed" as const, failureReason: "error" as const, reportGaps: null },
+		]) {
+			await withInterruptedInspection(async (options) => {
+				await updateInspectionRow(options.charge.inspectionId, interruption)
+				expect(await pinOnMovedBranch(await startOnMovedBranch(options))).toBe(INSPECTION_FIXTURE_COMMIT_SHA)
+			})
+		}
+	},
+	30000,
+)
+
+test.skipIf(!isIsolatedInspectionDatabase)(
+	"a start that failed before its first saved step never hides the saved findings",
+	async () => {
+		await withInterruptedInspection(async (options) => {
+			// refuse one start before its workflow, fail one before its pin and one after it, and stop a fourth before its
+			// first request
+			for (const failedStart of [
+				{ commitSha: null, progressRevision: null, failureReason: "reservationRejected" as const },
+				{ commitSha: null, failureReason: "error" as const },
+				{ commitSha: NEWEST_COMMIT_SHA, failureReason: "error" as const },
+				{ commitSha: NEWEST_COMMIT_SHA, failureReason: "stopped" as const, stopRequestedAt: new Date() },
+			]) {
+				const failedInspectionOptions = await startOnMovedBranch(options)
+				await updateInspectionRow(failedInspectionOptions.charge.inspectionId, { ...failedStart, status: "failed" })
+			}
+			const secondInspectionOptions = await startOnMovedBranch(options)
+			expect(await pinOnMovedBranch(secondInspectionOptions)).toBe(INSPECTION_FIXTURE_COMMIT_SHA)
+			expect((await createStoredCheckpointStore(secondInspectionOptions).read())?.pass.step).toBe(30)
+
+			// once the new Inspection finished, nothing is left to go on with
+			await updateInspectionRow(secondInspectionOptions.charge.inspectionId, { status: "succeeded" })
+			expect(await pinOnMovedBranch(await startOnMovedBranch(options))).toBe(NEWEST_COMMIT_SHA)
+		})
+
+		// a read that finished without a saved step counts as the Inspection before
+		await withInterruptedInspection(async (options) => {
+			const finishedInspectionOptions = await startOnMovedBranch(options)
+			await updateInspectionRow(finishedInspectionOptions.charge.inspectionId, {
+				commitSha: NEWEST_COMMIT_SHA,
+				status: "succeeded",
+				findingEndedAt: new Date(),
+			})
+			expect(await pinOnMovedBranch(await startOnMovedBranch(options))).toBe(NEWEST_COMMIT_SHA)
+		})
+	},
+)
+
+test.skipIf(!isIsolatedInspectionDatabase)(
+	"no request that the interrupted Inspection left open blocks the new one",
+	async () => {
+		await withInterruptedInspection(async (options) => {
+			// leave a request of every role open, those after the report included
+			const rolesAfterReport = ["fieldNotes", "findingRanks", "outline", "chapter"] as const
+			await openRequests(options, [...repeatableInspectionCallRoles, ...rolesAfterReport])
+			const secondInspectionOptions = await startOnMovedBranch(options)
+			expect(await pinOnMovedBranch(secondInspectionOptions)).toBe(INSPECTION_FIXTURE_COMMIT_SHA)
+			await createStoredCheckpointStore(secondInspectionOptions).read()
+
+			// send the first request of the new Inspection
+			const { inspectionId } = secondInspectionOptions.charge
+			await updateInspectionRow(secondInspectionOptions.charge.inspectionId, {
+				stage: "finding",
+				findingBudgetCents: 10_000,
+				finderCommittedCents: "0",
+			})
+			await saveInspectionAttempt(
+				{ ...pendingInspectionModelAttempt(inspectionId, "platform", 40), role: "analysis" },
+				250,
+			)
+			expect(await loadCommittedCents(inspectionId)).toBe(250)
+
+			// the interrupted Inspection keeps the holds of its closed requests for a bill that arrives late
+			const earlierModelCalls = await loadModelCalls(options)
+			const closedModelCalls = earlierModelCalls.filter(({ measurement }) => measurement.status === "failed")
+			expect(closedModelCalls.map(({ measurement }) => measurement.role).toSorted()).toEqual(
+				repeatableInspectionCallRoles.toSorted(),
+			)
+			expect(
+				closedModelCalls.every(
+					(modelCall) => modelCall.pendingCents === 0 && modelCall.measurement.unbilledHoldCents === 250,
+				),
+			).toBe(true)
+		})
+	},
+)
+
+test.skipIf(!isIsolatedInspectionDatabase)(
+	"a request that can't be closed leaves the newest commit pinned, and blocks the next read of an unchanged branch",
+	async () => {
+		// a request on the owner's key, and the last lost response that an Inspection allows
+		for (const measurementChange of [{ payer: "customer" as const }, { isResponseLost: true }]) {
+			await withInterruptedInspection(async (options) => {
+				await openRequests(options, ["finder"], measurementChange)
+				const secondInspectionOptions = await startOnMovedBranch(options)
+				expect(await pinOnMovedBranch(secondInspectionOptions)).toBe(NEWEST_COMMIT_SHA)
+				expect(
+					await createStoredCheckpointStore({ ...secondInspectionOptions, commitSha: NEWEST_COMMIT_SHA }).read(),
+				).toBeNull()
+
+				// go on at the same commit, where its bill has to be known first
+				await updateInspectionRow(secondInspectionOptions.charge.inspectionId, { status: "failed" })
+				const sameCommitInspectionOptions = await startFullInspection(options)
+				expect((await createStoredCheckpointStore(sameCommitInspectionOptions).read())?.pass.step).toBe(30)
+				const nextAttempt = pendingInspectionModelAttempt(
+					sameCommitInspectionOptions.charge.inspectionId,
+					"platform",
+					40,
+				)
+				await expect(saveInspectionAttempt(nextAttempt)).rejects.toThrow("unconfirmed")
+			})
+		}
+	},
+)
+
+test.skipIf(!isIsolatedInspectionDatabase)("only a manual full read continues an interrupted one", async () => {
+	await withInterruptedInspection(async (options) => {
+		const secondInspectionOptions = await startOnMovedBranch(options)
+		const repositoryFields = { githubOwner: "sample", repositoryVisibility: "public" as const, modulePaths: null }
+		const findPreviousInspection = (): Promise<{ id: string } | null> =>
+			findInterruptedInspection({ inspectionId: secondInspectionOptions.charge.inspectionId, ...repositoryFields })
+		expect((await findPreviousInspection())?.id).toBe(options.charge.inspectionId)
+
+		// a schedule's Inspection and a small read take the newest commit
+		await updateInspectionRow(secondInspectionOptions.charge.inspectionId, { trigger: "scheduled" })
+		expect(await findPreviousInspection()).toBeNull()
+		await updateInspectionRow(secondInspectionOptions.charge.inspectionId, {
+			trigger: "manual",
+			readMode: "incremental",
+		})
+		expect(await findPreviousInspection()).toBeNull()
+	})
+})
+
+// run with an Inspection whose report has the gap of an error after 30 saved steps
+async function withInterruptedInspection(run: (options: StoredCheckpointOptions) => Promise<void>): Promise<void> {
+	await withInspectionFixture("performance", async (options) => {
+		spyOn(store, "uploadAttachment").mockResolvedValue(undefined)
+		// save the findings with an architecture read, a check and guidance that were all paid for
+		const checkpoints = createStoredCheckpointStore({ ...options, heartbeat: () => {} })
+		const { pass } = toInspectionCheckpointFixture("performance", 30)
+		const interruptedCheckpoint = {
+			pass: { ...pass, subjectStartSpentDollars: 12 },
+			architecture: { read: EMPTY_ARCHITECTURE, dollars: 2, sharedLimitDollars: 20 },
+			rechecks: { limitDollars: 18, spentDollars: 3, results: CHECK_RESULTS },
+			guidanceDollars: 1,
+		}
+		await checkpoints.write(interruptedCheckpoint, 30)
+		await checkpoints.flush?.()
+		await updateInspectionRow(options.charge.inspectionId, {
+			status: "succeeded",
+			stage: "done",
+			readMode: "full",
+			readReasons: ["owner", "incomplete"],
+			reportGaps: [{ reason: "error" }],
+		})
+		await run(options)
+	})
+}
+
+// store an open request of each role
+async function openRequests(
+	{ charge: { inspectionId } }: StoredCheckpointOptions,
+	roles: (typeof inspectionModelCalls.$inferInsert)["measurement"]["role"][],
+	measurementChange: Partial<(typeof inspectionModelCalls.$inferInsert)["measurement"]> = {},
+): Promise<void> {
+	await db.insert(inspectionModelCalls).values(
+		roles.map((role, roleIndex) => {
+			const measurement = {
+				...pendingInspectionModelAttempt(inspectionId, "platform", roleIndex),
+				role,
+				...measurementChange,
+			}
+			return { id: measurement.id, inspectionId, startedAt: new Date(), measurement, pendingCents: 250 }
+		}),
+	)
+}
+
+async function loadModelCalls({
+	charge: { inspectionId },
+}: StoredCheckpointOptions): Promise<(typeof inspectionModelCalls.$inferSelect)[]> {
+	return db.select().from(inspectionModelCalls).where(eq(inspectionModelCalls.inspectionId, inspectionId))
+}

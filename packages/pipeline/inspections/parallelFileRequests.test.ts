@@ -127,6 +127,28 @@ for (const providerFailure of [
 	})
 }
 
+test("a provider account without credit pauses the pass at once, and the pass goes on once it is paid", async () => {
+	// Wrap the refusal as the model client does.
+	const creditRefusal = Object.assign(new Error("Inspection route rejected"), { status: 400, freeRejection: true })
+	const { pass, savedPasses, runItems } = toItemRun()
+	let sentRequestCount = 0
+	const refuseRequests = (_item: number, requests: FileRequests): Promise<void> =>
+		sendUntilSaved(requests, () => {
+			// Answer five requests before the credit is gone.
+			if (++sentRequestCount > 5) {
+				throw new Error("Connection error.", { cause: creditRefusal })
+			}
+		})
+	await expect(runItems(20, refuseRequests)).rejects.toBeInstanceOf(InspectionOutage)
+	expect(savedPasses.at(-1)?.outagePausedAt).toBeNumber()
+	expect(savedPasses.at(-1)?.ending).toBeNull()
+	expect(sentRequestCount).toBeLessThanOrEqual(5 + MAX_PARALLEL_FILE_REQUESTS)
+
+	// Answer every request that is still open.
+	await runItems(15, (_item, requests) => sendUntilSaved(requests))
+	expect(pass.spentDollars).toBe(20)
+})
+
 test("a file waits after each lost response and pauses the pass at the third in a row", async () => {
 	const sleep = spyOn(Bun, "sleep").mockImplementation(async () => {})
 	spyOn(Math, "random").mockReturnValue(1)

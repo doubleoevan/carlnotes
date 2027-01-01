@@ -9,7 +9,7 @@ import {
 } from "@carlnotes/server/inspectionRetry"
 import { runWithRetries } from "@carlnotes/server/retry"
 import { APICallError, NoObjectGeneratedError } from "ai"
-import { isBudgetRejection, toErrorCauses, toModelCallFailure } from "./modelCallFailure"
+import { isBudgetRejection, isOutOfCreditResponse, toErrorCauses, toModelCallFailure } from "./modelCallFailure"
 
 // how many attempts one call makes, the longest single wait, and the longest total wait across the call
 const MODEL_CALL_ATTEMPTS = 5
@@ -291,7 +291,11 @@ export function retryInspectionModelCall(
 			checkInspectionDispatchDeadline(retryDeadlineMs, signal)
 			injectInspectionFailure("model")
 			const response = await run(retryDeadlineMs)
-			if (scope.durable && [401, 402, 403, 404, 429].includes(response.status)) {
+			// treat a refused key, model or account as a refusal that costs nothing
+			const isRouteRejected =
+				scope.durable &&
+				([401, 402, 403, 404, 429].includes(response.status) || (await isOutOfCreditResponse(response)))
+			if (isRouteRejected) {
 				const retryAfter = readRetryAfterHeaders((name) => response.headers.get(name))?.delayMs ?? 0
 				await response.body?.cancel()
 				throw Object.assign(new Error("Inspection route rejected"), {

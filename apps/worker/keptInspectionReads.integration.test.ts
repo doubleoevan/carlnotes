@@ -6,7 +6,10 @@ import { db } from "@carlnotes/db"
 import { inspectionFindings, inspections } from "@carlnotes/db/schema/inspections"
 import type { StoredCheckpointOptions } from "@carlnotes/pipeline/inspections/inspectionCheckpoint"
 import { publishRecoveredInspection } from "@carlnotes/pipeline/inspections/inspectionPublication"
-import { isIsolatedInspectionDatabase } from "@carlnotes/pipeline/inspections/inspectionRecoveryFixtures"
+import {
+	isIsolatedInspectionDatabase,
+	loadInspectionRow,
+} from "@carlnotes/pipeline/inspections/inspectionRecoveryFixtures"
 import {
 	setUpInspectionRecoveryTests,
 	withInspectionFixture,
@@ -14,7 +17,8 @@ import {
 import { stubPackageRegistry } from "@carlnotes/pipeline/inspections/packageRegistryTestFixtures"
 import { type FileRequest, toOrderFiles } from "@carlnotes/pipeline/inspections/parallelFileTestFixtures"
 import { eq } from "drizzle-orm"
-import { loadInspectionRepositoryBaseline, loadInspectionRow } from "./inspectionFindingActivityTestFixtures"
+import { FIX_GUIDANCE, toCheckReply, toRequestName } from "./findingCheckTestFixtures"
+import { loadInspectionRepositoryBaseline } from "./inspectionFindingActivityTestFixtures"
 import {
 	seedSharedRead,
 	startChecks,
@@ -36,8 +40,6 @@ const ORDER_FILES = new Map(
 const NEXT_ORDER_FILES = new Map(ORDER_FILES).set(CHANGED_PATH, `${ORDER_FILES.get(CHANGED_PATH)}\n// a later rule`)
 // the requests of a read that judges the changed file alone
 const CHANGED_FILE_REQUESTS = ["fileRead orders1", "judgment orders1", "architecture orders1"]
-// the guidance that a second check writes
-const FIX_GUIDANCE = "Load one page at a time."
 
 type FinishOptions = {
 	passEnding?: string
@@ -332,33 +334,9 @@ async function loadFindings(topicId: string): Promise<StoredFinding[]> {
 		.toSorted((firstFinding, secondFinding) => firstFinding.filePath.localeCompare(secondFinding.filePath))
 }
 
-// confirm every finding in both of its checks
-function toCheckReply(request: FileRequest): Response | undefined {
-	switch (toRequestName(request)) {
-		case "recheck":
-			return toMessageResponse(JSON.stringify({ mechanismStatus: "present", severity: "high", isOnHotPath: true }))
-		case "second check":
-			return toMessageResponse(JSON.stringify({ confirmed: true, guidance: FIX_GUIDANCE }))
-	}
-}
-
 // give no usable answer to the second check of one file
 function withoutSecondCheckAnswer(request: FileRequest): Response | undefined {
 	return toRequestName(request) === "second check" && request.file === "orders4"
 		? toMessageResponse("The list is long.")
 		: undefined
-}
-
-// tell the checks and the architecture read from the requests about files
-function toRequestName({ kind, body }: FileRequest): string {
-	if (kind !== "other") {
-		return kind
-	}
-
-	// each check names the fields of its answer
-	const requestText = JSON.stringify(body)
-	if (requestText.includes("mechanismStatus")) {
-		return "recheck"
-	}
-	return requestText.includes("confirmed") ? "second check" : "architecture"
 }

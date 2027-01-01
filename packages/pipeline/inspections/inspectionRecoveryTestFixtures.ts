@@ -10,6 +10,12 @@ import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
 import { eq } from "drizzle-orm"
 import type { StoredCheckpointOptions } from "./inspectionCheckpoint"
 import { INSPECTION_FIXTURE_COMMIT_SHA, seedInspectionRecoveryFixture } from "./inspectionRecoveryFixtures"
+import { pinInspectionCommit } from "./pinInspectionCommit"
+import type { RepositoryReader } from "./repositoryReader"
+import { SHOP_REPOSITORY, toFolderFiles } from "./repositoryReaderTestFixtures"
+
+// the newest commit of a branch that moved on after the fixture's Inspection
+export const NEWEST_COMMIT_SHA = "d00df00d".padEnd(40, "0")
 
 /** Restore the local credentials and test doubles separately for each test file. */
 export function setUpInspectionRecoveryTests(): void {
@@ -53,6 +59,28 @@ export async function startFullInspection(options: StoredCheckpointOptions): Pro
 		readMode: "full",
 	})
 	return { ...options, charge: { ...options.charge, inspectionId: rerunInspectionId }, heartbeat: () => {} }
+}
+
+/** Starts a manual full read whose owner confirmed the estimate of the branch's newest commit. */
+export async function startOnMovedBranch(options: StoredCheckpointOptions): Promise<StoredCheckpointOptions> {
+	const newInspectionOptions = await startFullInspection(options)
+	await db
+		.update(inspections)
+		.set({ commitSha: null, confirmedCommitSha: NEWEST_COMMIT_SHA })
+		.where(eq(inspections.id, newInspectionOptions.charge.inspectionId))
+	return newInspectionOptions
+}
+
+/** Pins the Inspection while its branch is at the newest commit, and returns the commit that it stored. */
+export async function pinOnMovedBranch(options: StoredCheckpointOptions): Promise<string | undefined> {
+	const reader = {
+		readRepositoryById: async () => ({ ...SHOP_REPOSITORY, githubOwner: "sample" }),
+		readDefaultBranchCommit: async () => NEWEST_COMMIT_SHA,
+		listTree: async () => toFolderFiles("src", 400_000),
+		readFiles: async () => new Map(),
+	} as unknown as RepositoryReader
+	const pinResult = await pinInspectionCommit({ inspectionId: options.charge.inspectionId, reader })
+	return pinResult.status === "pinned" ? pinResult.commitSha : undefined
 }
 
 export function pendingInspectionModelAttempt(

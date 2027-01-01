@@ -898,7 +898,8 @@ filled in by hand.
    - Resend: the plan's daily and monthly emails, and its requests a second. The app sends at most nine a second.
    - Fireworks, and Gemini speech and images: the spend limit and the requests a minute on each key.
    - Anthropic and OpenAI each set spending and throughput limits. Check both providers for the inspection
-     models configured in `litellm-config.yaml`.
+     models configured in `litellm-config.yaml`. If Anthropic's credit runs out, an inspection pauses for up to an hour
+     and then ends. A new start within seven days of the first goes on from its last saved step.
    - GitHub: the REST api's rate limit on `GITHUB_PUBLIC_TOKEN`, 5,000 requests an hour, shared by every inspection and
      every Skill guide. A guide's sections take 4 to 102 requests. A worker keeps them until the guide is read, for a
      day at most.

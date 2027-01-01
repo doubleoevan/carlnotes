@@ -11,7 +11,10 @@ import * as aliases from "@carlnotes/models/inspectionModelAliases"
 import { readInspectionStep } from "@carlnotes/pipeline/inspections/inspectionCost"
 import { readInspectionProgress } from "@carlnotes/pipeline/inspections/inspectionProgress"
 import * as readHistory from "@carlnotes/pipeline/inspections/inspectionReadHistory"
-import { isIsolatedInspectionDatabase } from "@carlnotes/pipeline/inspections/inspectionRecoveryFixtures"
+import {
+	isIsolatedInspectionDatabase,
+	loadInspectionRow,
+} from "@carlnotes/pipeline/inspections/inspectionRecoveryFixtures"
 import { setUpInspectionRecoveryTests } from "@carlnotes/pipeline/inspections/inspectionRecoveryTestFixtures"
 import { recordSourceReaderGap } from "@carlnotes/pipeline/inspections/sourceReaderGap"
 import {
@@ -28,7 +31,6 @@ import {
 	EARLIER_POLICY_KEY,
 	EARLIER_SNAPSHOT_FILES,
 	loadInspectionRepositoryBaseline,
-	loadInspectionRow,
 	planNextRead,
 	SNAPSHOT_FILES,
 	STUB_TURN_DOLLARS,

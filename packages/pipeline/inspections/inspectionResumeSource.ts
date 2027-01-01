@@ -1,48 +1,108 @@
+import { DAY_MS } from "@carlnotes/contracts/time"
 import { db } from "@carlnotes/db"
 import {
 	type InspectionWithoutReadEvidence,
 	inspectionColumnsWithoutReadEvidence,
 	pinnedModulePaths,
 } from "@carlnotes/db/inspectionMetadata"
+import { hasBlockingInspectionAttempt } from "@carlnotes/db/inspectionModelCalls"
 import { inspections } from "@carlnotes/db/schema/inspections"
-import { and, desc, eq, lt } from "drizzle-orm"
+import { and, desc, eq, isNotNull, lt, sql } from "drizzle-orm"
 import type { StoredCheckpointOptions } from "./inspectionCheckpoint"
 import { INSPECTION_SCOPE_VERSION, inspectionPolicyKey } from "./inspectionScopes"
+
+// how long after its start an interrupted Inspection is still continued on its own commit
+const INTERRUPTED_INSPECTION_LIFETIME_MS = 7 * DAY_MS
 
 /**
  * Finds the previous Inspection that a retry can resume from, including a failed read that recorded no policy key.
  */
-export async function findInspectionResumeSource(
-	checkpointOptions: StoredCheckpointOptions,
-): Promise<InspectionWithoutReadEvidence | null> {
-	const {
-		topicId,
-		commitSha,
-		inspectionKind,
-		modulePaths,
-		charge: { inspectionId, ownerId },
-	} = checkpointOptions
-	if (!inspectionKind) {
+export async function findInspectionResumeSource({
+	topicId,
+	commitSha,
+	inspectionKind,
+	modulePaths,
+	charge: { inspectionId, ownerId },
+}: StoredCheckpointOptions): Promise<InspectionWithoutReadEvidence | null> {
+	const currentInspection = await loadInspection(inspectionId)
+	// Reject callers outside the authorized selection.
+	if (
+		currentInspection?.topicId !== topicId ||
+		currentInspection.ownerId !== ownerId ||
+		currentInspection.commitSha !== commitSha ||
+		currentInspection.inspectionKind !== inspectionKind
+	) {
 		return null
 	}
-	// Check the current selection before looking for a predecessor.
-	const [currentInspection] = await db
+	// Prefer an Inspection with saved steps. Without one, reuse the paid answers of a start that failed before its first step.
+	for (const isSavedStepRequired of [true, false]) {
+		const previousInspection = await findResumableInspection({
+			currentInspection: { ...currentInspection, modulePaths },
+			isSavedStepRequired,
+		})
+		// Limit reuse to the same commit.
+		if (previousInspection?.commitSha === commitSha) {
+			return previousInspection
+		}
+	}
+	return null
+}
+
+type FindInterruptedInspectionOptions = Pick<
+	InspectionWithoutReadEvidence,
+	"githubOwner" | "repositoryVisibility" | "modulePaths"
+> & { inspectionId: string }
+
+/**
+ * Finds the interrupted full read that a new Inspection continues on its commit: one of the last seven days that failed,
+ * or whose report has the gap of an error or of a provider outage.
+ */
+export async function findInterruptedInspection({
+	inspectionId,
+	...repositoryFields
+}: FindInterruptedInspectionOptions): Promise<InspectionWithoutReadEvidence | null> {
+	const currentInspection = await loadInspection(inspectionId)
+	if (!currentInspection) {
+		return null
+	}
+	const previousInspection = await findResumableInspection({
+		currentInspection: { ...currentInspection, ...repositoryFields },
+		isSavedStepRequired: true,
+	})
+	if (previousInspection?.readMode !== "full") {
+		return null
+	}
+	// Leave a report with other gaps, and an old one, to a read of the newest commit.
+	const isInterrupted =
+		previousInspection.status === "failed" ||
+		previousInspection.reportGaps?.some((reportGap) => reportGap.reason === "error" || reportGap.reason === "outage")
+	const inspectionAgeMs = Date.now() - previousInspection.startedAt.getTime()
+	if (!isInterrupted || inspectionAgeMs > INTERRUPTED_INSPECTION_LIFETIME_MS) {
+		return null
+	}
+	// Leave it too if one of its requests would block every request of the new Inspection.
+	return (await hasBlockingInspectionAttempt(previousInspection.id)) ? null : previousInspection
+}
+
+async function loadInspection(inspectionId: string): Promise<InspectionWithoutReadEvidence | undefined> {
+	const [inspection] = await db
 		.select(inspectionColumnsWithoutReadEvidence)
 		.from(inspections)
 		.where(eq(inspections.id, inspectionId))
-	// Match every immutable input.
-	if (currentInspection?.trigger !== "manual" || currentInspection.readMode !== "full") {
-		return null
-	}
-	// Limit reuse to the same Topic and commit.
-	if (
-		currentInspection.topicId !== topicId ||
-		currentInspection.ownerId !== ownerId ||
-		currentInspection.commitSha !== commitSha ||
-		currentInspection.inspectionKind !== inspectionKind ||
-		currentInspection.status !== "running"
-	) {
-		// Reject callers outside the authorized selection.
+	return inspection
+}
+
+// Find the previous Inspection whose saved work fits this one, whatever commit it read. Requiring a saved step looks past
+// each start that failed before its first one, so that it can't hide the saved work before it.
+async function findResumableInspection({
+	currentInspection,
+	isSavedStepRequired,
+}: {
+	currentInspection: InspectionWithoutReadEvidence
+	isSavedStepRequired: boolean
+}): Promise<InspectionWithoutReadEvidence | null> {
+	const { topicId, ownerId, inspectionKind, trigger, readMode, status, startedAt } = currentInspection
+	if (!topicId || trigger !== "manual" || readMode !== "full" || status !== "running") {
 		return null
 	}
 
@@ -55,7 +115,8 @@ export async function findInspectionResumeSource(
 				eq(inspections.topicId, topicId),
 				eq(inspections.ownerId, ownerId),
 				eq(inspections.inspectionKind, inspectionKind),
-				lt(inspections.startedAt, currentInspection.startedAt),
+				lt(inspections.startedAt, startedAt),
+				isSavedStepRequired ? hasSavedStep : undefined,
 			),
 		)
 		.orderBy(desc(inspections.startedAt))
@@ -64,7 +125,6 @@ export async function findInspectionResumeSource(
 	const previousInspection = priorSelection?.inspection
 	if (
 		!previousInspection ||
-		previousInspection.commitSha !== commitSha ||
 		previousInspection.isPassStoppedAtBudget ||
 		previousInspection.stopRequestedAt ||
 		// Check model compatibility even on a matching commit.
@@ -96,11 +156,18 @@ export async function findInspectionResumeSource(
 		return null
 	}
 	// Compare normalized workspace paths.
+	const { modulePaths } = currentInspection
 	if (JSON.stringify(priorSelection?.paths?.toSorted() ?? []) !== JSON.stringify(modulePaths?.toSorted() ?? [])) {
 		return null
 	}
 	return previousInspection
 }
+
+// Match a finished finding pass too, which may need no step. A pinned row of an older version has no revision.
+const hasSavedStep = and(
+	isNotNull(inspections.commitSha),
+	sql`(${inspections.progressRevision} is distinct from 0 or ${inspections.findingEndedAt} is not null)`,
+)
 
 type ReadBinding = Pick<
 	typeof inspections.$inferSelect,

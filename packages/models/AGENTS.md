@@ -43,7 +43,8 @@ worker, and the evals all start. It imports `@carlnotes/db`, `@carlnotes/server`
   `maxRetries: 0`, and the embedding helpers take a `maxRetries` that defaults to the AI SDK's own.
 - `modelCallFailure.ts` — `toModelCallFailure` sorts a failed call into a spent key budget, a failure that another
   attempt can fix, or a rejection, and `toRetryableModelCallFailure` sorts a thrown fetch error. The runner, the speech,
-  the transcription, and the topic image calls share it.
+  the transcription, and the topic image calls share it. `isOutOfCreditResponse` recognizes Anthropic's refusal of an
+  account without credit, which has the status 400. It pauses an Inspection as an outage does.
 - `budget.ts` — the best-effort dollar rates for paid calls, and what calls cost. `premiumModelCost` prices scoring's
   input and output usage before validation. It also prices the calls the api meters itself: `speechCost` by its speech
   tier and `transcriptionCost`, and `toEstimatedTokens` turns a text length into the tokens a cost estimate prices.

@@ -16,7 +16,6 @@ export type PinnedInspectionRow = {
 	progressRevision?: number | null
 	findingBudgetCents?: number | null
 	stopRequestedAt?: Date | null
-	inheritedCents?: number
 	pinnedInspectionModel?: typeof inspections.$inferSelect.pinnedInspectionModel
 	inspectionPayer?: "platform" | "customer"
 	cost: string
@@ -72,7 +71,6 @@ export async function loadPinnedInspection(inspectionId: string): Promise<Pinned
 			progressRevision: inspections.progressRevision,
 			findingBudgetCents: inspections.findingBudgetCents,
 			stopRequestedAt: inspections.stopRequestedAt,
-			inheritedCents: inspections.inheritedCents,
 		})
 		.from(inspections)
 		.innerJoin(inspectionRepositories, eq(inspectionRepositories.topicId, inspections.topicId))

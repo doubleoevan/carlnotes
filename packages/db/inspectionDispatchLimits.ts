@@ -1,6 +1,6 @@
 import type { InspectionModelAttempt } from "@carlnotes/contracts/inspectionModelCalls"
-import { isFindingPassRole } from "@carlnotes/contracts/inspectionModelCalls"
-import { and, eq, type SQL, sql } from "drizzle-orm"
+import { isFindingPassRole, repeatableInspectionCallRoles } from "@carlnotes/contracts/inspectionModelCalls"
+import { and, eq, inArray, type SQL, sql } from "drizzle-orm"
 import type { DbTransaction } from "./index"
 import {
 	customerCommittedCents,
@@ -60,7 +60,6 @@ export function closedInspectionPass(error: unknown): InspectionPassClosed | und
 type InspectionFinderBudget = {
 	findingBudgetCents: number | null
 	committedCents: string | null
-	inheritedCents: number
 	stopRequestedAt: Date | null
 	findingEndedAt: Date | null
 	stage: string | null
@@ -103,8 +102,9 @@ async function verifyFinderLimit(
 			)
 		committedCents = priorCommitment?.cents ?? "0"
 	}
-	// Include inherited work before checking the proposed hold.
-	const remainingCents = inspectionRow.findingBudgetCents - inspectionRow.inheritedCents - Number(committedCents)
+	// Leave out the inherited work, because the limit of the Inspection before paid for it.
+	const remainingCents = inspectionRow.findingBudgetCents - Number(committedCents)
+	// Close the pass if nothing is left, or if the hold of this request doesn't fit.
 	if (remainingCents <= 0) {
 		throw new InspectionPassClosed("budget")
 	}
@@ -116,13 +116,9 @@ async function verifyFinderLimit(
 	const [authorizedInspection] = await transaction
 		.update(inspections)
 		.set({ finderCommittedCents: nextCents })
-		.where(
-			and(
-				eq(inspections.id, inspectionId),
-				sql`${nextCents} <= ${inspectionRow.findingBudgetCents - inspectionRow.inheritedCents}`,
-			),
-		)
+		.where(and(eq(inspections.id, inspectionId), sql`${nextCents} <= ${inspectionRow.findingBudgetCents}`))
 		.returning({ id: inspections.id })
+	// Close the pass if the exact sum passes the limit.
 	if (!authorizedInspection) {
 		throw new InspectionPassClosed("budget")
 	}
@@ -153,7 +149,6 @@ export async function reserveInspectionModelAttempt(
 				committedCents: inspections.finderCommittedCents,
 				stopRequestedAt: inspections.stopRequestedAt,
 				findingEndedAt: inspections.findingEndedAt,
-				inheritedCents: inspections.inheritedCents,
 				revision: inspections.progressRevision,
 				parent: inspections.resumedFrom,
 				status: inspections.status,
@@ -238,6 +233,15 @@ async function verifyScriptAccess(
 const paidOrCompletedAttempt = sql`((${inspectionModelCalls.measurement}->>'status'='succeeded' or (${inspectionModelCalls.measurement}->>'costDollars')::numeric > 0)
 	and not (${inspectionModelCalls.measurement}->>'payer'='platform' and coalesce((${inspectionModelCalls.measurement}->>'isResponseLost')::boolean,false)))`
 
+/**
+ * Matches an open request for the findings, their checks or their titles. A request after the report, such as one for the
+ * podcast script, has no part in the Inspection that continues this one.
+ */
+export const isRepeatableRequestOpen = and(
+	sql`(${inspectionModelCalls.pendingCents} > 0 or ${inspectionModelCalls.measurement}->>'status'='pending')`,
+	inArray(sql`${inspectionModelCalls.measurement}->>'role'`, repeatableInspectionCallRoles),
+)
+
 /** Fence an ambiguous dispatch across activity attempts before contacting either payer again. */
 async function isInspectionDispatchReserved(
 	transaction: DbTransaction,
@@ -272,7 +276,7 @@ async function isInspectionDispatchReserved(
 			.from(inspectionModelCalls)
 			.innerJoin(inspectionLineage(parentInspectionId), sql`${inspectionModelCalls.inspectionId} = ancestry.id`)
 			// Block pending invoices across the chain and completed work for this step.
-			.where(sql`(${inspectionModelCalls.pendingCents} > 0 or ${inspectionModelCalls.measurement}->>'status'='pending' or
+			.where(sql`((${isRepeatableRequestOpen}) or
                (${paidOrCompletedAttempt} and (
                  (${callRole} in ('finder','fileRead','analysis') and ${inspectionModelCalls.measurement}->>'role' in ('finder','fileRead','analysis') and ${inspectionModelCalls.measurement}->>'step'=${String(measurement.step)})
                  or (${logicalCallId} like 'result:%' and ${inspectionModelCalls.measurement}->>'logicalCallId'=${logicalCallId})

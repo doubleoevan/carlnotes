@@ -382,8 +382,9 @@ use reserved funds for the remaining work.
 
 #### Scenario: An eligible retry
 
-- **WHEN** the owner repeats an error-interrupted read at the same commit and selection
-- **THEN** explain same-Topic reuse, carried Budget and no second charge for completed steps
+- **WHEN** an error or an outage interrupted a full read, and the owner starts one with the same model and folders
+  within seven days of its start
+- **THEN** explain that Carl goes on from his last saved step under a new limit, and charges no finished step again
 
 ### Requirement: The Health Code Inspection page explains what an inspection makes and its Inspection Findings
 

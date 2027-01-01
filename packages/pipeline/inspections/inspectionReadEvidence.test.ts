@@ -146,7 +146,7 @@ test("a publication, a resume and a manual start leave the read evidence in the 
 
 	// each read of an Inspection selects its other columns and no read evidence
 	const inspectionReads = sentQueries.filter(({ text }) => text.includes('from "inspections"'))
-	expect(inspectionReads.map(({ text }) => text.includes('"report_gaps"'))).toEqual([true, true, true, true])
+	expect(inspectionReads.map(({ text }) => text.includes('"report_gaps"'))).toEqual([true, true, true, true, true])
 	expect(inspectionReads.some(({ text }) => text.includes('"read_evidence"'))).toBe(false)
 
 	// the repository's read asks only whether a read baseline is stored

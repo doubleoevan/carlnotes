@@ -248,7 +248,10 @@ Each start SHALL reserve its approved read-specific platform amount and, for own
 
 ### Requirement: Protect enterprise full-read quality
 
-For all plans and kinds the system SHALL guard the finding pass at twice the confirmed estimate in cents. With no estimate use $500. Never exceed funded money after protecting finishing work. Keep provider limits, prior charges and admitted limits on resume.
+For all plans and kinds the system SHALL guard the finding pass at twice the confirmed estimate in cents. With no
+estimate use $500. Never exceed funded money after protecting finishing work. Keep provider limits, prior charges and
+admitted limits if the same Inspection resumes. Charges of an earlier Inspection SHALL NOT count against the limit of
+the one that continues it.
 
 #### Scenario: Generous plan balance
 - **WHEN** a full or incremental read is quoted at $102.46 with sufficient funds
@@ -282,13 +285,16 @@ A timed provider wait SHALL preserve the authorized reservation, maintain existi
 
 ### Requirement: A charge adjusts the Inspection reservation once
 
-Each charged step SHALL durably record its spend before enqueuing a save. Replace the hold at each paid step and stage with the unspent authorized amount. Separate any unresolved provider liability from the unused reservation before publication. Retain only that liability and the applicable funded allowance for pending media. Never bill carried progress twice.
-A request that the platform pays for is repeatable if it belongs to the finding pass, the architecture read, the
-rechecks, the second checks or the titles. A repeatable request that an earlier attempt left open SHALL NOT block the
-next one. A repeatable request whose response was lost SHALL be sent again. In both cases a finding pass request SHALL
-keep its hold against the finding Budget. A lost check SHALL keep its hold against the checks' limit until its attempt
-ends. The owner SHALL NOT be charged for the lost one. Outside the finding pass the owner SHALL NOT be charged for a
-request that the next attempt closed either, even if its answer arrives.
+Each charged step SHALL durably record its spend before enqueuing a save. Replace the hold at each paid step and stage
+with the unspent authorized amount. Separate any unresolved provider liability from the unused reservation before
+publication. Retain only that liability and the applicable funded allowance for pending media. Never bill carried
+progress twice. A request that the platform pays for is repeatable if it belongs to the finding pass, the architecture
+read, the rechecks, the second checks or the titles. A repeatable request left open by an earlier attempt, or by the
+Inspection that this one continues, SHALL NOT block the next one. A repeatable request whose response was lost SHALL be
+sent again. In both cases a finding pass request SHALL keep its hold against the finding Budget. A lost check SHALL keep
+its hold against the checks' limit until its attempt ends. The owner SHALL NOT be charged for the lost one. Outside the
+finding pass the owner SHALL NOT be charged for a request that the next attempt closed either, even if its answer
+arrives.
 
 #### Scenario: A charge precedes an upload
 
@@ -333,7 +339,8 @@ request that the next attempt closed either, even if its answer arrives.
 #### Scenario: The first response is lost
 
 - **WHEN** the first dispatch has no confirmed outcome, is not sent again and no other work can be reported
-- **THEN** block further spend and wait for settlement only until the reaper deadline. If still unknown then, publish partial with the recorded spend
+- **THEN** block further spend and wait for settlement only until the reaper deadline. If still unknown then, publish
+  partial with the recorded spend
 - **AND** allow failure before that deadline only with confirmed zero spend and nothing to show
 
 #### Scenario: A stage advances
@@ -370,20 +377,43 @@ request that the next attempt closed either, even if its answer arrives.
 - **WHEN** both answers arrive
 - **THEN** keep the first one, record both bills and charge the owner for the repeat alone
 
+#### Scenario: A new Inspection continues one with open requests
+
+- **GIVEN** an interrupted Inspection that left a request of every role open
+- **WHEN** a new Inspection continues it
+- **THEN** close its repeatable requests without a charge, keep their holds and send the new Inspection's first request
+- **AND** leave its requests after the report, such as the one for the podcast script, as they are
+
 ### Requirement: The authorized hold matches the finding ceiling
 
-The initial hold SHALL target the quote-based finder ceiling plus finishing work once. Protect the existing minimum start balance, incremental cap, free and paid gates and customer and platform split. The combined reservation cannot exceed available authorized funds. A retry, restart, resume or renewal SHALL never raise the authorized ceiling or debit a completed step again.
+The initial hold SHALL target the quote-based finder ceiling plus finishing work once. Protect the existing minimum
+start balance, incremental cap, free and paid gates and customer and platform split. The combined reservation cannot
+exceed available authorized funds. A retry, restart, resume or renewal of the same Inspection SHALL never raise the
+authorized ceiling or debit a completed step again. A new start that a person confirmed SHALL have a ceiling of its own,
+even if it continues an interrupted Inspection.
 
 #### Scenario: A retry inherits spend
 
-- **WHEN** a compatible retry inherits $23 spent against a $30 finding Budget and completes another $4 turn
-- **THEN** charge only $4 to the new Inspection and leave at most $3 for finding work
+- **WHEN** a new Inspection with a $30 finding Budget continues one that spent $23, and completes a $4 turn
+- **THEN** charge only $4 to the new Inspection and leave at most $26 for finding work
+- **AND** keep the $23 as a record, and count each verdict that it paid for as done
+
+#### Scenario: The same Inspection starts again
+
+- **WHEN** the worker of a continued Inspection restarts, right after it took over the earlier work or later
+- **THEN** keep its ceiling and what it has spent so far
+
+#### Scenario: The checks of a continued Inspection keep their reservation
+
+- **WHEN** a new Inspection with $30 reserved continues one that spent $30
+- **THEN** leave $15 to its checks after the recording's $15
 
 #### Scenario: Outstanding provider cost
 
 - **WHEN** a turn’s maximum possible charge plus settled and unresolved work could exceed the pass Budget
 - **THEN** do not dispatch it and retain pending liabilities under their original identities
-- **AND** publish partial with a Budget stop when no further authorized work fits, preserving the protected report and recording allowance
+- **AND** publish partial with a Budget stop when no further authorized work fits, preserving the protected report and
+  recording allowance
 
 #### Scenario: Separate payers
 

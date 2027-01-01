@@ -197,17 +197,6 @@ export function toEarlierCheckpoint(): InspectionCheckpoint {
 	return earlierCheckpoint
 }
 
-/**
- * Returns the Inspection's row.
- */
-export async function loadInspectionRow(inspectionId: string): Promise<typeof inspections.$inferSelect> {
-	const [inspectionRow] = await db.select().from(inspections).where(eq(inspections.id, inspectionId))
-	if (!inspectionRow) {
-		throw new Error("Missing Inspection")
-	}
-	return inspectionRow
-}
-
 // the Topic's read baseline and its inspected commit
 export async function loadInspectionRepositoryBaseline(
 	topicId: string,

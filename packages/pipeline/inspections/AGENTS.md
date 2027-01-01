@@ -119,7 +119,7 @@
   selection for an unguided module with at least two entry points and 25 source files or 5,000 lines. A missing or
   incomplete scanner never suppresses a subject.
 - `inspectionSubjectUsage.ts` keeps numeric counters by subject. Only the encrypted cursor holds paths, distinct reads and source intervals. Persist these with the findings and the step debit.
-- Allocate finding work by scope bytes, preserve verification funds and carry unspent shares forward. Subtract inherited work and pending charges once.
+- Allocate finding work by scope bytes, preserve verification funds and carry unspent shares forward. Subtract pending charges once. An Inspection that continues an earlier one counts from zero under its own limits.
 - Stop closes finder dispatch. Settle the current turn, finish the report and continue into recording and single email delivery. Publish coverage and open issues. Grade only finished applicable areas on the card and badge. Keep the complete baseline.
 
 Use `qualityComparisons.ts` in the Quality child for short implementations, sibling errors and applicable output
@@ -762,13 +762,18 @@ for the updated worker's sweep. It starts no workflow itself.
 
 `inspectionScopeEvidence.test.ts` covers selected evidence. The disposable database tests include
 `inspectionDelivery.integration.test.ts`, `inspectionCheckpointRecovery.integration.test.ts`,
-`inspectionMediaRecovery.integration.test.ts` and `inspectionResultRecovery.integration.test.ts`.
+`inspectionMediaRecovery.integration.test.ts`, `inspectionResultRecovery.integration.test.ts` and
+`inspectionResumeSource.integration.test.ts`.
 
 `backfillInspectionReports.ts` restores December reports using `recoverInspectionEvidence.ts`. Run `bun run inspection-reports:backfill` under Doppler to preview. Only `--apply` writes. Only production with `--media` may queue missing recordings.
 
 `inspectionCursor.ts` stores the scope order, ordered file references and private coverage in encrypted Postgres steps.
 `inspectionResumeSource.ts` checks which prior read a retry can continue, `restoreInspectionCheckpoint.ts` restores the
-pass, its deadlines and inherited spend, and `restartInspection.ts` renews the reservation for the current stage.
+pass with new deadlines and nothing spent, and `restartInspection.ts` renews the reservation for the current stage.
+A full read that an error or an outage ended is continued on its own commit for seven days after its start. The pin asks
+`findInterruptedInspection` for it and stores that commit instead of the newest one. Both searches share their
+conditions. A changed prompt, model, reader version or policy key loses the saved verdicts, because the leads get new
+ids.
 `writeInspectionComparison.ts` writes changes and report status inside the publication transaction.
 
 `inspectableFiles.ts` applies the kind’s selection as a pure function over a tree listing and the picked module paths,
@@ -793,8 +798,8 @@ While files are judged side by side the cursor holds the conversation of each op
 results. `inspectionCommitPages.ts` stores and reads the encrypted Postgres evidence pages.
 `inspectionCheckpointWriter.ts` keeps the latest conversation for each 30-second interval and drains at exit. A matching
 Full rerun can inherit completed work from a failed or error-partial predecessor, including a named legacy checkpoint.
-Against a $30 Budget a predecessor that spent $23 leaves $7. If the new read spends $4, record $4 on the new row, $27
-total and $3 remaining.
+The new Inspection counts from zero under its own limit. If the predecessor spent $23 and the new one spends $4 of a
+$30 limit, its row costs $4, `inheritedCents` keeps the 2,300 cents, and $26 remain.
 
 `inspectionPublication.ts` reconciles interruptions and report delivery. Post-pass activities read Postgres. A partial
 read shows completion on the card, and the badge shows the score or the issue count alone. A grade appears once at least

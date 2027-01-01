@@ -130,9 +130,9 @@ async function verifyFullRerun(options: StoredCheckpointOptions, kind: Inspectio
 		throw new Error("Missing cursor")
 	}
 
-	// Charge only four new dollars against the remaining allowance.
-	expect(inherited.pass.spentDollars).toBe(23)
-	await writer.write({ ...inherited, pass: { ...inherited.pass, spentDollars: 27, step: 24 } }, 4)
+	// Charge only four new dollars, and count them from zero.
+	expect(inherited.pass.spentDollars).toBe(0)
+	await writer.write({ ...inherited, pass: { ...inherited.pass, spentDollars: 4, step: 24 } }, 4)
 	await writer.flush?.()
 	const [inspectionRow] = await db.select().from(inspections).where(eq(inspections.id, rerunInspectionId))
 	expect(inspectionRow?.inheritedCents).toBe(2300)
@@ -232,9 +232,9 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 			const checkpoint = await writer.read()
 			await writer.flush?.()
 			expect(checkpoint?.pass.step).toBe(287)
-			expect(checkpoint?.pass.spentDollars).toBe(32.07)
+			expect(checkpoint?.pass.spentDollars).toBe(0)
 			expect(checkpoint?.pass.findings.length).toBeGreaterThan(0)
-			// compare inherited Budget with actual spend.
+			// compare the inherited record with the actual spend.
 			const [inspectionRow] = await db.select().from(inspections).where(eq(inspections.id, fresh.charge.inspectionId))
 			expect(inspectionRow?.resumedFrom).toBe(inspectionId)
 			expect(inspectionRow?.inheritedCents).toBe(3207)

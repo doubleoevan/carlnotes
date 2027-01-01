@@ -225,7 +225,7 @@ test("the next Inspection asks once more about a lead that a session left open",
 	// Go on from the saved pass as the next Inspection does.
 	const { pass } = input.options
 	pass.leadDecisions = input.decisions
-	prepareResume({ pass, architecture: null, rechecks: null }, 0)
+	prepareResume({ pass, architecture: null, rechecks: null }, { inheritedCents: 0 })
 	await resolveOpenLeads(input)
 	expect(requests).toHaveLength(7)
 	expect(input.decisions.app?.outcome).toBe("accepted")

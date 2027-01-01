@@ -246,13 +246,13 @@ test("a marked fix stays unverified on a rejected, missing or cut confirmation",
 })
 
 test("a settled finder receipt ahead of the last cursor counts toward the next pass", async () => {
-	// Include the earlier generation exactly once and exclude report work.
+	// Add what the Inspections before it spent exactly once, and leave out the report work.
 	const findingPass = toFreshInspectionFindingPass(30)
 	findingPass.spentDollars = 10
 	const checkpoint = await (await toTestCheckpointStore({ pass: findingPass })).read()
-	const priorInspection = { inheritedCents: 300, cost: "14", customerModelCents: 0, finderCommittedCents: "900" }
-	expect(inheritedFinderCents(checkpoint, priorInspection)).toBe(1200)
-	expect(inheritedFinderCents(checkpoint, { ...priorInspection, finderCommittedCents: "500" })).toBe(1000)
+	const priorInspection = { inheritedCents: 300, cost: "14", customerModelCents: 0, finderCommittedCents: "1200" }
+	expect(inheritedFinderCents(checkpoint, priorInspection)).toBe(1500)
+	expect(inheritedFinderCents(checkpoint, { ...priorInspection, finderCommittedCents: "500" })).toBe(1300)
 })
 
 test("recovery persists a rematched fingerprint even when guidance is complete", async () => {

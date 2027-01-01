@@ -1,7 +1,8 @@
 // an Inspection's pin, its workflow's first activity: it reads the repository by GitHub's id, measures its module
 // paths at the default branch's commit with the whole tree's sum, and stores the commit with its subject, the size, the
 // module paths, the visibility, and the GitHub owner on the row. a pin that finds a pause reason pauses the Topic
-// Repository and ends the Inspection failed with nothing spent. a pin tried again keeps the commit already on the row
+// Repository and ends the Inspection failed with nothing spent. a pin tried again keeps the commit already on the row, and
+// a pin after an interrupted full read stores that read's commit
 import type { InspectionPauseReason } from "@carlnotes/contracts/inspections"
 import { toInspectionWorkflowId } from "@carlnotes/contracts/inspectionWork"
 import { db } from "@carlnotes/db"
@@ -17,7 +18,9 @@ import { retryOperation } from "@carlnotes/server/inspectionRetry"
 import { and, eq, isNull, sql } from "drizzle-orm"
 import { failInspection } from "./dispatchInspection"
 import { pauseInspectionRepository, readInspectionRepositoryPauseReason } from "./inspectionRepositoryPause"
+import { findInterruptedInspection } from "./inspectionResumeSource"
 import { inspectionRepositoryReader } from "./installedRepositoryReader"
+import { measureRepository } from "./measureRepository"
 import { type RepositoryName, type RepositoryReader, readCommitSubjectOrNull } from "./repositoryReader"
 
 // a pinned Inspection: its commit, its repository as pinned, and the module paths it reads, null for the whole one
@@ -91,21 +94,31 @@ export async function pinInspectionCommit({
 		return { status: "paused", pauseReason }
 	}
 
-	// a renamed repository's new owner and name, its visibility, and the measured size on the Inspection Repository, with
-	// its workspace count
-	const { repository, commitSha, measure } = pauseRead
-	if (pinRow.confirmedCommitSha && pinRow.confirmedCommitSha !== commitSha) {
-		throw new Error("The branch changed after the inspection estimate")
-	}
+	// continue an interrupted full read on its own commit, where its saved verdicts still hold
+	const { repository } = pauseRead
 	const repositoryFields = {
 		githubOwner: repository.visibility === "public" ? repository.githubOwner : "selected",
 		repositoryVisibility: repository.visibility,
-		inspectableBytes: measure.inspectableBytes,
 	}
+	const { inspectionKind, modulePaths } = pinRow
+	const interruptedInspection = await findInterruptedInspection({ inspectionId, modulePaths, ...repositoryFields })
+	const commitSha = interruptedInspection?.commitSha ?? pauseRead.commitSha
+
+	// refuse any other commit than the one of the confirmed estimate, unless an interrupted read goes on
+	if (!interruptedInspection && pinRow.confirmedCommitSha && pinRow.confirmedCommitSha !== commitSha) {
+		throw new Error("The branch changed after the inspection estimate")
+	}
+	const measure = interruptedInspection
+		? await measureRepository({ reader, inspectionKind, repository, commitSha, modulePaths })
+		: pauseRead.measure
+
+	// a renamed repository's new owner and name, its visibility, and the measured size on the Inspection Repository, with
+	// its workspace count
 	await db
 		.update(inspectionRepositories)
 		.set({
 			...repositoryFields,
+			inspectableBytes: measure.inspectableBytes,
 			...protectedRepository(
 				{
 					githubOwner: repository.githubOwner,
@@ -125,12 +138,15 @@ export async function pinInspectionCommit({
 		.update(inspections)
 		.set({
 			...repositoryFields,
+			inspectableBytes: measure.inspectableBytes,
 			...skippedFiles(measure.skipCounts),
 			commitSha,
 			commitSubject,
 			...(measure.omittedPaths?.length
 				? { reportGaps: [{ reason: "size" as const, items: measure.omittedPaths }] }
 				: {}),
+			// plan the same full read as the interrupted Inspection did
+			readReasons: interruptedInspection?.readReasons?.filter((readReason) => readReason !== "incomplete"),
 			...protectedModules(pinRow.modulePaths, repository.visibility),
 		})
 		.where(

@@ -1,12 +1,13 @@
 import type { InspectionModelAttempt } from "@carlnotes/contracts/inspectionModelCalls"
-import {
-	canSendLostRequestAgain,
-	isFindingPassRole,
-	repeatableInspectionCallRoles,
-} from "@carlnotes/contracts/inspectionModelCalls"
-import { and, count, eq, inArray, ne, sql } from "drizzle-orm"
+import { canSendLostRequestAgain, isFindingPassRole } from "@carlnotes/contracts/inspectionModelCalls"
+import { and, count, eq, ne, not, type SQL, sql } from "drizzle-orm"
 import { type DbHandle, type DbTransaction, db } from "./index"
-import { InspectionLimitError, inspectionLineage, reserveInspectionModelAttempt } from "./inspectionDispatchLimits"
+import {
+	InspectionLimitError,
+	inspectionLineage,
+	isRepeatableRequestOpen,
+	reserveInspectionModelAttempt,
+} from "./inspectionDispatchLimits"
 import { pauseInspectionProvider } from "./inspectionExecution"
 import { inspectionModelCalls, inspectionSteps, inspections } from "./schema/inspections"
 import { podcastEpisodes } from "./schema/podcast"
@@ -307,9 +308,9 @@ export async function saveInspectionTools(
 }
 
 /**
- * Closes the platform's repeatable requests that an earlier attempt left open, so the next one can send them again. The
- * holds of the finding pass stay in the committed amount, because the provider may bill them. A request that lost its
- * response while its worker ran is left as its settlement stored it.
+ * Closes the platform's repeatable requests that an earlier attempt, or an Inspection that this one continues, left open,
+ * so that they can be sent again. The holds of the finding pass stay in the committed amount, because the provider may
+ * bill them. A request that lost its response while its worker ran is left as its settlement stored it.
  */
 export async function closeInterruptedInspectionAttempts(inspectionId: string): Promise<void> {
 	const { measurement, pendingCents } = inspectionModelCalls
@@ -320,15 +321,29 @@ export async function closeInterruptedInspectionAttempts(inspectionId: string): 
 			pendingCents: 0,
 			measurement: sql`${measurement} || jsonb_build_object('status','failed','unbilledHoldCents',${pendingCents})`,
 		})
-		.where(
-			and(
-				eq(inspectionModelCalls.inspectionId, inspectionId),
-				sql`${measurement}->>'payer'='platform' and ${measurement}->>'costDollars' is null`,
-				inArray(sql`${measurement}->>'role'`, repeatableInspectionCallRoles),
-				sql`(${measurement}->>'status'='pending' or ${pendingCents}>0)`,
-				sql`(${measurement}->>'isResponseLost')::boolean is not true`,
-			),
-		)
+		.where(and(isInLineage(inspectionId), isRepeatableRequestOpen, canCloseRequest))
+}
+
+/**
+ * Checks whether an open request keeps every later Inspection from continuing this one, because it can't be closed.
+ */
+export async function hasBlockingInspectionAttempt(inspectionId: string): Promise<boolean> {
+	const [blockingAttempt] = await db
+		.select({ id: inspectionModelCalls.id })
+		.from(inspectionModelCalls)
+		.where(and(isInLineage(inspectionId), isRepeatableRequestOpen, not(canCloseRequest)))
+		.limit(1)
+	return !!blockingAttempt
+}
+
+// match the platform's requests without a bill, but none that a running worker lost
+const canCloseRequest = sql`(${inspectionModelCalls.measurement}->>'payer'='platform'
+	and ${inspectionModelCalls.measurement}->>'costDollars' is null
+	and (${inspectionModelCalls.measurement}->>'isResponseLost')::boolean is not true)`
+
+// match the requests of an Inspection and of every one that it continues
+function isInLineage(inspectionId: string): SQL {
+	return sql`${inspectionModelCalls.inspectionId} in (select id from ${inspectionLineage(inspectionId)})`
 }
 
 /**

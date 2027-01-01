@@ -864,6 +864,12 @@ Use the existing Inspection start, outcome and recording events for web, mobile 
 
 The Inspection's finding usage holds versioned per-subject turns, input, output, cache reads and writes, compacted turns, dollars, file counts, bytes and accepted findings. Scanner records include rules version, file count, hit count and outcome. Separate inherited work from new spend. Keep prior retry and outage wait counters. Use the committed receipts to reconcile costs.
 
+A request that Anthropic refuses because the account has no credit counts as a provider failure. Its receipt says
+`failed` and costs nothing. The wait adds to `outageWaitMs`, the topic's owner gets the `providerPaused` notice, and
+after an hour the report counts under `partial_outage`. An Inspection that continues an interrupted one sends the same
+events as any other. Its row names the earlier one in `resumedFrom` and the earlier spend in `inheritedCents`, and its
+own cost starts at zero.
+
 Keep source paths, credentials, prompts, repository names, private evidence, excerpts and raw errors out of logs, PostHog, Sentry, spans and Temporal payloads. Keep exact line intervals, file membership and findings in private Postgres records. The existing report surfaces coverage gaps. This change adds no client action or dialog.
 
 ## Inspection recovery and coverage

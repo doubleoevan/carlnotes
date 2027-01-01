@@ -2,6 +2,7 @@ import type { InspectionKind } from "@carlnotes/contracts/enums"
 import type { InspectionFindingSeverity, InspectionFindingUsage } from "@carlnotes/contracts/inspectionFindings"
 import type { SecurityProof } from "@carlnotes/contracts/securityProof"
 import { db } from "@carlnotes/db"
+import { closeInterruptedInspectionAttempts } from "@carlnotes/db/inspectionModelCalls"
 import { toInspectionCheckpointKey } from "@carlnotes/db/inspectionObjectKeys"
 import { inspections } from "@carlnotes/db/schema/inspections"
 import { getAttachmentBytes, recordPendingObjectDeletions, uploadAttachment } from "@carlnotes/db/store"
@@ -417,18 +418,24 @@ function createDurableCheckpointStore(options: StoredCheckpointOptions): Inspect
 				previousInspection.progressRevision ?? 0,
 			)
 
-			// carry the prior ledger forward without duplicating the debit
+			// record what the earlier Inspections spent, and read this one's own limit
 			const inheritedCents = inheritedFinderCents(previousCheckpoint, previousInspection)
-			await db
+			const [currentInspection] = await db
 				.update(inspections)
 				.set({ resumedFrom: previousInspection.id, inheritedCents })
 				.where(
 					and(eq(inspections.id, inspectionId), eq(inspections.status, "running"), eq(inspections.progressRevision, 0)),
 				)
+				.returning({ findingBudgetCents: inspections.findingBudgetCents })
+			// close the requests that it left open, because one of them blocks every request of this Inspection
+			await closeInterruptedInspectionAttempts(inspectionId)
 			if (!previousCheckpoint) {
 				return null
 			}
-			prepareResume(previousCheckpoint, inheritedCents)
+			prepareResume(previousCheckpoint, {
+				inheritedCents,
+				findingBudgetCents: currentInspection?.findingBudgetCents,
+			})
 			await write(previousCheckpoint, 0)
 			return latestCheckpoint
 		},

@@ -799,7 +799,8 @@ releases what it held. The create runs the three steps itself around its transac
 `inspections/pinInspectionCommit.ts` is an Inspection's first activity: it reads the repository by GitHub's id as
 `readInspectionRepositoryPauseReason` does, stores a renamed repository's owner and name, the visibility, and the measured
 size on the Inspection Repository, and stores the commit with its subject, the size, and the module paths on the row only
-if the row has no commit yet. The reader's `readCommitSubject` reads the subject, the first line of the commit's
+if the row has no commit yet. If the owner starts a full read after an interrupted one, it stores the interrupted one's
+commit and measures the size there. The reader's `readCommitSubject` reads the subject, the first line of the commit's
 message, and `readCommitSubjectOrNull` stores a failed read as null, so the commit shows no tooltip. A pin that finds a pause reason pauses the Inspection Repository, fails the Inspection with that reason through
 `failInspection`, and releases the reservation.
 `inspections/readInspectionContext.ts` reads an Inspection's context before its finding pass: the latest three releases

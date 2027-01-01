@@ -108,21 +108,29 @@ export function resumeFindingDeadline(findingPass: InspectionFindingPassCheckpoi
 	}
 }
 
-export function prepareResume(previousCheckpoint: InspectionCheckpoint, inheritedCents: number): void {
-	// Retain prior charges while resetting the activity deadline.
+/**
+ * Prepares the position of an earlier Inspection for a new one that continues it. The new one counts its spend from zero
+ * under its own limits.
+ */
+export function prepareResume(
+	previousCheckpoint: InspectionCheckpoint,
+	{ inheritedCents, findingBudgetCents }: { inheritedCents: number; findingBudgetCents?: number | null },
+): void {
 	const findingPass = previousCheckpoint.pass
 	if (findingPass.usage.bySubject) {
-		findingPass.usage = {
-			...emptyInspectionTurnUsage(),
-			inheritedDollars: inheritedCents / 100,
-		}
+		findingPass.usage = emptyInspectionTurnUsage()
 		findingPass.subjectReads = {}
 	}
+	// Record what the earlier Inspections spent. It counts against none of the new limits.
+	findingPass.usage.inheritedDollars = inheritedCents / 100
+	findingPass.budgetDollars = (findingBudgetCents ?? Number.MAX_SAFE_INTEGER) / 100
+	findingPass.spentDollars = 0
+	findingPass.subjectStartSpentDollars = 0
+	// Reset the time limit and the outages.
 	findingPass.passDeadlineAt = undefined
 	findingPass.outageFailures = 0
 	findingPass.outageSubject = undefined
 	findingPass.outagePausedAt = undefined
-	findingPass.spentDollars = Math.max(findingPass.spentDollars, inheritedCents / 100)
 	// Give every lead that a session left open one more session in the next Inspection.
 	for (const leadDecision of Object.values(findingPass.leadDecisions ?? {})) {
 		leadDecision.isLeadSessionEnded = undefined
@@ -138,7 +146,6 @@ export function prepareResume(previousCheckpoint: InspectionCheckpoint, inherite
 			findingPass.coveredPaths = []
 			findingPass.indexLookups = []
 			findingPass.messages = []
-			findingPass.subjectStartSpentDollars = findingPass.spentDollars
 		}
 		// Reset continuation limits for the next run.
 		findingPass.ending = null
@@ -147,12 +154,19 @@ export function prepareResume(previousCheckpoint: InspectionCheckpoint, inherite
 		findingPass.isStaticAnalysisIncomplete = false
 		findingPass.isIncrementalReadInterrupted = undefined
 	}
-	// Import saved work without repeating its charges.
-	if (previousCheckpoint.architecture?.isArchitectureIncomplete) {
-		previousCheckpoint.architecture = null
-	}
+	// Import the finished architecture read and checks without their charges.
+	const { architecture, rechecks } = previousCheckpoint
+	previousCheckpoint.architecture =
+		architecture && !architecture.isArchitectureIncomplete
+			? { ...architecture, dollars: 0, sharedLimitDollars: 0 }
+			: null
+	previousCheckpoint.rechecks = rechecks && { ...rechecks, spentDollars: 0 }
+	previousCheckpoint.guidanceDollars = 0
 }
 
+/**
+ * Returns the cents that an Inspection and the ones it continued spent on their finding passes.
+ */
 export function inheritedFinderCents(
 	checkpoint: InspectionCheckpoint | null,
 	priorInspection: {
@@ -162,21 +176,16 @@ export function inheritedFinderCents(
 		finderCommittedCents: string | null
 	},
 ): number {
+	const inheritedCents = priorInspection.inheritedCents ?? 0
 	// Carry settled work even if the provider replied ahead of the checkpoint.
 	const cursorCents = Math.ceil((checkpoint?.pass.spentDollars ?? 0) * 100)
 	if (priorInspection.finderCommittedCents != null) {
-		const committedCents =
-			(priorInspection.inheritedCents ?? 0) + Math.ceil(Number(priorInspection.finderCommittedCents))
-		return Math.max(cursorCents, committedCents)
+		return inheritedCents + Math.max(cursorCents, Math.ceil(Number(priorInspection.finderCommittedCents)))
 	}
 	// Fall back to the legacy cursor before including any report costs.
 	if (checkpoint) {
-		return cursorCents
+		return inheritedCents + cursorCents
 	}
 	// Count recorded spend when a legacy read has no cursor.
-	return (
-		(priorInspection.inheritedCents ?? 0) +
-		Math.ceil(Number(priorInspection.cost) * 100) +
-		priorInspection.customerModelCents
-	)
+	return inheritedCents + Math.ceil(Number(priorInspection.cost) * 100) + priorInspection.customerModelCents
 }
