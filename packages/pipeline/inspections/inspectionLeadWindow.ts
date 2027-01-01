@@ -8,6 +8,7 @@ import type { LineRange } from "./inspectionLeadVerdicts"
 import type { InspectionRepositoryMapFile } from "./inspectionRepositoryMap"
 import { readInspectionRulebook } from "./inspectionRulebook"
 import { isPerformanceControlPath, SETTINGS_PATH_PATTERN } from "./inspectionStaticChecks"
+import { addLinkedFileHashes } from "./leadDecisionHashes"
 import { createSnapshotReadTools } from "./snapshotReadTools"
 import { type FailedRule, toCorrection } from "./verificationRules"
 import { isFileFindingType } from "./verifyQualityInspectionFinding"
@@ -306,13 +307,9 @@ export function leadJudgmentMessage(
 			},
 		]
 	})
-	// Pin every exposed edge even when the excerpt is clipped.
-	for (const name of [path, ...locations.keys(), ...callers]) {
-		const neighbor = files.get(name)
-		if (neighbor) {
-			evidence.hashes[name] = neighbor.hash
-		}
-	}
+	// Pin every exposed edge even when the excerpt is clipped. A guide counts only as far as it is shown.
+	const linkedPaths = [path, ...locations.keys(), ...callers]
+	addLinkedFileHashes({ judgment: input, evidence, linkedPaths, fileExcerpts: neighbors, visibleFiles: visible })
 	// Expose compact local ids and preserve each merged location.
 	const leads = leadGroups.map((relatedLeads, id) => {
 		const primaryLead = relatedLeads[0]

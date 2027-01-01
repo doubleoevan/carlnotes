@@ -1,8 +1,8 @@
 // the read plan tests' shared baseline: the files of a last read and of the next commit, the last read's evidence, a
-// baseline from before the support of a later language, a Performance read of the next commit that is planned against a
-// stored baseline, the repository of a preview, and the read evidence that a finished pass stores
+// baseline from before the support of a later language, a read of the next commit that is planned against a stored
+// baseline, the repository of a preview, and the read evidence that a finished pass stores
 import { spyOn } from "bun:test"
-import { DEFAULT_INSPECTION_MODEL } from "@carlnotes/contracts/enums"
+import { DEFAULT_INSPECTION_MODEL, type InspectionKind } from "@carlnotes/contracts/enums"
 import { SYNTAX_LANGUAGES } from "@carlnotes/contracts/sourceReader"
 import { type SentQuery, stubConnectionPool, toSelectionRow, toTableUpdates } from "@carlnotes/db/connectionPoolStub"
 import * as savedNotes from "@carlnotes/db/inspectionFileNotes"
@@ -94,26 +94,28 @@ export function toRepositoryRowWithBaseline({ readEvidence, storedReadEvidence }
 	return readEvidence === undefined ? repositoryRow.with(1, storedReadEvidence) : repositoryRow
 }
 
+// the next commit's files, the model and the kind of a planned read. a read is a Performance read by default
+type NextCommitRead = { snapshotFiles?: Map<string, string>; aiModelIdentity?: string; inspectionKind?: InspectionKind }
+
 /**
- * Plans a Performance read of the next commit against a read baseline.
+ * Plans a read of the next commit against a read baseline.
  */
-export function planAgainstBaseline(
-	readBaseline: TestReadBaseline & { snapshotFiles?: Map<string, string>; aiModelIdentity?: string },
-): Promise<InspectionReadPlan> {
+export function planAgainstBaseline(readBaseline: TestReadBaseline & NextCommitRead): Promise<InspectionReadPlan> {
 	// the connection pool returns the repository's row with the stored baseline
 	stubConnectionPool(({ text }) =>
 		text.includes('from "topic_repositories"') ? [toRepositoryRowWithBaseline(readBaseline)] : [],
 	)
-	return planNextCommitRead(readBaseline.snapshotFiles, readBaseline.aiModelIdentity)
+	return planNextCommitRead(readBaseline)
 }
 
 /**
- * Plans a Performance read of the next commit with the repository row that the test stubbed.
+ * Plans a read of the next commit with the repository row that the test stubbed.
  */
-export function planNextCommitRead(
-	snapshotFiles: Map<string, string> = NEXT_COMMIT_FILES,
+export function planNextCommitRead({
+	snapshotFiles = NEXT_COMMIT_FILES,
 	aiModelIdentity = "fixture",
-): Promise<InspectionReadPlan> {
+	inspectionKind = "performance",
+}: NextCommitRead): Promise<InspectionReadPlan> {
 	// the model's identity and a next commit that follows the last commit
 	spyOn(aliases, "readInspectionAliasIdentity").mockResolvedValue(aiModelIdentity)
 	const repositoryReader = {
@@ -122,7 +124,7 @@ export function planNextCommitRead(
 	}
 	return planInspectionRead({
 		topicId: "topic-1",
-		inspectionKind: "performance",
+		inspectionKind,
 		commitSha: NEXT_COMMIT_SHA,
 		modulePaths: null,
 		repository: { githubOwner: "acme", githubName: "shop" },

@@ -358,7 +358,7 @@ test.each(LATER_LANGUAGES)(
 		const sentRequests = stubFindingSessions([...snapshotFiles.keys()])
 
 		// expect a full read from the new replica. the read that is confirmed as incremental accepts it on the same model
-		const readPlan = await planNextCommitRead(snapshotFiles)
+		const readPlan = await planNextCommitRead({ snapshotFiles })
 		expect(readPlan.decision).toMatchObject({ mode: "full", reasons: ["baseline"] })
 		expect(readPlan.isBaselineUnusable).toBe(true)
 		await pinInspectionRead(PINNED_INCREMENTAL_READ, readPlan)
@@ -410,7 +410,7 @@ test.each(LATER_LANGUAGES)(
 		const sentRequests = stubFindingSessions(pinnedSelection.paths)
 
 		// accept the new replica's full plan, and write neither the read mode nor another selection
-		const readPlan = await planNextCommitRead(snapshotFiles)
+		const readPlan = await planNextCommitRead({ snapshotFiles })
 		expect(readPlan.decision).toMatchObject({ mode: "full", reasons: ["baseline"] })
 		await pinInspectionRead(PINNED_INCREMENTAL_READ, readPlan)
 		await pinInspectionReadSelection(PINNED_INCREMENTAL_READ, readPlan)

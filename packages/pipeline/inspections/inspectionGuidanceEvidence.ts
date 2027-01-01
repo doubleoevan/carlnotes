@@ -171,14 +171,16 @@ export function currentGuidanceEvidence(
 	const performanceControlEvidence = shouldCollectPerformanceControlEvidence
 		? collectPerformanceControlEvidence(snapshotEvidence, inspectionGuidanceInput, inspectionSubject)
 		: []
-	// Include rules that govern a cited site.
+	// Include the first 12 guides that govern a cited site. The digest covers no other guide.
 	const applicableRulebookEntries =
 		storedInspectionFindingEvidence && !shouldCollectPerformanceControlEvidence
-			? readInspectionRulebook(snapshotFiles).filter(
-					(rulebookEntry) =>
-						!rulebookEntry.scope ||
-						allCitedSites?.some((evidenceSite) => evidenceSite.path.startsWith(`${rulebookEntry.scope}/`)),
-				)
+			? readInspectionRulebook(snapshotFiles)
+					.filter(
+						(rulebookEntry) =>
+							!rulebookEntry.scope ||
+							allCitedSites?.some((evidenceSite) => evidenceSite.path.startsWith(`${rulebookEntry.scope}/`)),
+					)
+					.slice(0, 12)
 			: undefined
 	const inspectionGuidanceEvidence = shouldCollectPerformanceControlEvidence
 		? {
@@ -188,7 +190,7 @@ export function currentGuidanceEvidence(
 				findingType: inspectionGuidanceInput.findingType,
 			}
 		: storedInspectionFindingEvidence
-			? { ...storedInspectionFindingEvidence, sites: allCitedSites, rules: applicableRulebookEntries?.slice(0, 12) }
+			? { ...storedInspectionFindingEvidence, sites: allCitedSites, rules: applicableRulebookEntries }
 			: undefined
 
 	// Bind the digest to the cited sites, governing rules and mechanism.

@@ -53,6 +53,11 @@
   has its `hashes` again. Decisions that depend on the same files share one object, so never change it in place. Read
   the two columns only through `restoreInspectionCursor` and `decodeReadEvidence`. A decision read another way seems to
   depend on no file, and the next Inspection asks it again.
+- `leadDecisionHashes.ts` chooses the file hashes of a lead decision, and compares them with the next snapshot. A guide
+  counts up to the last line that the judge's message shows, and a guide without a shown line doesn't count. The
+  identity of a Quality read in `inspectionReadEvidence.ts` names the guides without their text, so only an added or
+  removed guide needs a full read. The digest of a second check covers the 12 guides of its request.
+  `changedGuideRead.test.ts` runs the whole lead pass after a changed guide.
 - `previewInspectionLeads.ts` counts the same file and map leads for warm estimates and offline scoring.
 - Use `estimateFileNotes.ts` for qualified quotes and price missing bytes separately from due leads in `fileReadEstimate`. Use actual counts
   after discovery without increasing the hold. Retain the reservation and hard cutoff when a user presses Stop.

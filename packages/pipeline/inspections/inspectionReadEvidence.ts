@@ -132,10 +132,11 @@ function readRules(inspectionKind: InspectionKind, snapshotFiles: Map<string, st
 		return INSPECTION_READ_RULES
 	}
 
-	// Include inherited repository instructions in the Quality read identity.
-	const rulebookDigests = readInspectionRulebook(snapshotFiles).map(({ path, digest }) => [path, digest])
+	// Name every guide with its folder in the Quality read identity. No verdict depends on a guide that is added later, so
+	// an added guide needs a full read. A changed one doesn't.
+	const guideScopes = readInspectionRulebook(snapshotFiles).map(({ path, scope }) => JSON.stringify([path, scope]))
 	return createHash("sha256")
-		.update(JSON.stringify(["quality-v3", rulebookDigests]))
+		.update(JSON.stringify(["quality-v4", ...guideScopes.toSorted()]))
 		.digest("hex")
 }
 

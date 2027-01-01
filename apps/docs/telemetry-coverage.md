@@ -865,7 +865,7 @@ Use the existing Inspection start, outcome and recording events for web, mobile 
 The Inspection's finding usage holds versioned per-subject turns, input, output, cache reads and writes, compacted turns, dollars, file counts, bytes and accepted findings. Scanner records include rules version, file count, hit count and outcome. Separate inherited work from new spend. Keep prior retry and outage wait counters. Use the committed receipts to reconcile costs.
 
 A request that Anthropic refuses because the account has no credit counts as a provider failure. Its receipt says
-`failed` and costs nothing. The wait adds to `outageWaitMs`, the topic's owner gets the `providerPaused` notice, and
+`failed` and costs nothing. The wait adds to `outageWaitMs`, the Topic's owner gets the `providerPaused` notice, and
 after an hour the report counts under `partial_outage`. An Inspection that continues an interrupted one sends the same
 events as any other. Its row names the earlier one in `resumedFrom` and the earlier spend in `inheritedCents`, and its
 own cost starts at zero.
@@ -959,6 +959,10 @@ cost even when it yields no note. Credit coverage only when a note or the ordina
 `endedLeadSessions` in the finding usage counts the lead sessions that ended without a verdict, under the public model
 name and the last failed rule, such as `claude-opus-5-6/rangeTooLong`. The Inspection's own row names the kind. Compare
 it with the unresolved count. A rule that ends many sessions needs a clearer explanation in `verificationRules.ts`.
+
+A Code Quality Inspection after a changed guide sends the same events as any small one. Its row has the read mode
+`incremental`, and `dueLeads` in its finding usage counts the leads that it asked again. An added or removed guide gives
+the mode `full` with the reason `selection`.
 
 Never send notes, paths, reader replies, search terms or rejection evidence in analytics, traces or logs.
 

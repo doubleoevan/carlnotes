@@ -12,6 +12,7 @@ import { readSnapshotEvidence } from "./inspectionGuidanceEvidence"
 import type { InspectionRepositoryMap, InspectionRepositoryMapFile } from "./inspectionRepositoryMap"
 import type { InspectionFindingCandidate } from "./inspectionStaticChecks"
 import { toInspectionScopePaths } from "./inspectionSubjectContinuation"
+import { hasChangedFile } from "./leadDecisionHashes"
 import { linkSourceComments, registeredHandler } from "./linkedInspectionLeads"
 import type { RecheckableInspectionFinding } from "./recheckInspectionFindings"
 import { createSnapshotReadTools } from "./snapshotReadTools"
@@ -30,7 +31,8 @@ export type LocatedLead = InspectionLead & {
 type Line = { path: string; line: number }
 export type AnalysisEvidence = {
 	searchScope?: string
-	// the content hash of each file that the judgment read, by path
+	// the content hash of each file that the judgment read, by path. a guide that was shown in part has the hash of its
+	// first lines
 	hashes: Record<string, string>
 	// the number of its file list in storage, where the hashes are empty
 	fileListNumber?: number
@@ -340,7 +342,7 @@ export function canCarryDecision(
 		return false
 	}
 	// Recheck the content of every consulted file.
-	if (Object.entries(decision.evidence.hashes).some(([path, hash]) => hashes.get(path) !== hash)) {
+	if (hasChangedFile({ decisionFileHashes: decision.evidence.hashes, fileTexts: files, fileHashes: hashes })) {
 		return false
 	}
 	const tools = createSnapshotReadTools(files)

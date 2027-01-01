@@ -3722,14 +3722,15 @@ the next Inspection.
 ### Requirement: The stored verdicts share one list of their files
 
 Every verdict on a lead SHALL keep the content hash of each file that it depends on, so that the next Inspection can
-tell if it still holds. The saved position of a pass, its copy in object storage and the evidence of a finished read
-SHALL store each of these files once for all verdicts. A restored verdict SHALL be equal to the saved one.
+tell if it still holds. For a guide that the judge was shown in part, that is the hash of its first lines. The saved
+position of a pass, its copy in object storage and the evidence of a finished read SHALL store each of these files once
+for all verdicts. A restored verdict SHALL be equal to the saved one.
 
 #### Scenario: A Code Quality pass with many guides
 
-- **GIVEN** 5,565 verdicts that each depend on the same 246 guides
+- **GIVEN** 5,565 verdicts of which many depend on the same guides
 - **WHEN** the pass saves its position
-- **THEN** store each of the 246 guides once
+- **THEN** store each guide once for every content that a verdict depends on
 - **AND** a worker that restores the position SHALL find the same files on every verdict
 
 #### Scenario: A pass that started before the deploy

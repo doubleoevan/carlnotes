@@ -835,7 +835,8 @@ unchanged commits if no check is missing. Tech Stack checks for new releases eve
 
 Choose **Inspect** to check a change sooner. Carl reads the changed files and follows their connections to other
 code. He checks earlier issues, including those you marked fixed. If the change is too broad or the last full
-read is too old, he needs another full read. Review the cost estimate before you start. As the owner, you can also
+read is too old, he needs another full read. Code Quality also needs one after you add or remove a rule file, such as
+AGENTS.md. A changed rule file doesn’t need one. Review the cost estimate before you start. As the owner, you can also
 choose **Full inspection** on the same commit.
 
 A scheduled inspection can switch to a full read automatically. Carl checks the available Budget before starting. Your own provider’s spending limit and repository permissions still apply.

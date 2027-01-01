@@ -153,6 +153,30 @@ test("guide references stop after one local hop and digest changes beyond the pr
 	expect(currentGuidanceEvidence(toTestSnapshotEvidence(newer), inspectionFinding).digest).not.toBe(prior)
 })
 
+test("the guidance digest covers the first 12 guides of an issue and no other guide", () => {
+	// 13 guides in the order of their paths
+	const linkedGuidePaths = Array.from({ length: 12 }, (_, i) => `docs/guide-${String(i + 1).padStart(2, "0")}.md`)
+	const files = new Map([
+		...QUALITY_SNAPSHOT_FILES,
+		["AGENTS.md", linkedGuidePaths.map((guidePath) => `[guide](${guidePath})`).join("\n")],
+		...linkedGuidePaths.map((guidePath) => [guidePath, "Name the noun."] as const),
+	])
+	const guidePaths = readInspectionRulebook(files).map((guide) => guide.path)
+	expect(guidePaths).toEqual(["AGENTS.md", ...linkedGuidePaths])
+
+	// change each guide in turn
+	const inspectionFinding = toVerifiedQualityFinding({ relatedSites: QUALITY_RELATED_SITES })
+	const toGuidanceDigest = (snapshotFiles: Map<string, string>): string =>
+		currentGuidanceEvidence(toTestSnapshotEvidence(snapshotFiles), inspectionFinding).digest
+
+	// keep the guides whose change leaves the digest as it is
+	const guidePathsWithoutEffect = guidePaths.filter((guidePath) => {
+		const filesWithChangedGuide = new Map(files).set(guidePath, `${files.get(guidePath)} Name the verb.`)
+		return toGuidanceDigest(filesWithChangedGuide) === toGuidanceDigest(files)
+	})
+	expect(guidePathsWithoutEffect).toEqual(["docs/guide-12.md"])
+})
+
 test("the dependency check runs even without a JS entry point", async () => {
 	const inspectionFindingCandidates = await runTestQualityChecks(
 		new Map([["package.json", '{"dependencies":{"example":"1"}}']]),

@@ -1,6 +1,7 @@
 // the read evidence tests. the read plan loads the last read after the source read and keeps hashes without the map
 // an incremental read parses every selected file. a publication, a resume and a manual start select no read evidence.
 // a baseline that the plan cannot use plans a full read and never throws, and a resumed read plans the same selection.
+// a changed guide plans a small Quality read, and a guide that comes, goes or moves plans a full one.
 // a first attempt reads past the files that the reader cannot read, and a missing binary plans a full degraded read
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { INSPECTION_KINDS } from "@carlnotes/contracts/inspectionKinds"
@@ -13,6 +14,7 @@ import { planInspectionRead } from "./inspectionReadEvidence"
 import type { InspectionReadPlan } from "./inspectionReadHistory"
 import {
 	LAST_COMMIT_SHA,
+	LAST_READ_FILES,
 	NEXT_COMMIT_FILES,
 	NEXT_COMMIT_SHA,
 	planAgainstBaseline,
@@ -20,7 +22,7 @@ import {
 	toLastRead,
 } from "./inspectionReadPlanTestFixtures"
 import { findInspectionResumeSource } from "./inspectionResumeSource"
-import { inspectionSubjectPaths, selectInspectionSnapshotFiles } from "./inspectionScopes"
+import { inspectionPolicyKey, inspectionSubjectPaths, selectInspectionSnapshotFiles } from "./inspectionScopes"
 import { readSnapshotSource } from "./readAvailableSource"
 import type { RepositoryReader } from "./repositoryReader"
 import {
@@ -231,6 +233,48 @@ test("a resumed read plans the same selection, in the same order and with the sa
 		])
 	}
 	expect(toSubjectScopes(resumedPlan)).toEqual(toSubjectScopes(firstPlan))
+})
+
+test("a changed guide plans a small Quality read, and an added, a removed or a moved guide plans a full one", async () => {
+	// the last Quality read held two guides, and a document that the first one links
+	const inspectionKind = "quality"
+	const lastFiles = new Map([
+		...LAST_READ_FILES,
+		["AGENTS.md", "Name the noun. Read the [rules](docs/rules.md).\n"],
+		["docs/rules.md", "Write short names.\n"],
+		["src/db/AGENTS.md", "Limit each query.\n"],
+	])
+
+	// store the rules and the selection that a Quality read plans
+	const readEvidence = { ...toLastRead(lastFiles), policyKey: inspectionPolicyKey(inspectionKind) }
+	const { rules, selection } = await planAgainstBaseline({ readEvidence, snapshotFiles: lastFiles, inspectionKind })
+	Object.assign(readEvidence, { rules, selection })
+
+	// another text in a guide
+	const filesWithChangedGuide = new Map(lastFiles).set("docs/rules.md", "Write full names.\n")
+	const changedGuidePlan = await planAgainstBaseline({
+		readEvidence,
+		snapshotFiles: filesWithChangedGuide,
+		inspectionKind,
+	})
+	expect(changedGuidePlan.decision).toMatchObject({
+		mode: "incremental",
+		paths: ["AGENTS.md", "docs/rules.md", "src/db/AGENTS.md"],
+	})
+
+	// one guide more, and one guide less
+	const filesWithAddedGuide = new Map(lastFiles).set("src/api/AGENTS.md", "Name the route.\n")
+	const filesWithRemovedGuide = new Map(lastFiles)
+	filesWithRemovedGuide.delete("src/db/AGENTS.md")
+
+	// the same guides, but the document is linked from another folder
+	const filesWithMovedGuide = new Map(lastFiles)
+		.set("AGENTS.md", "Name the noun.\n")
+		.set("src/db/AGENTS.md", "Limit each query. Read the [rules](../../docs/rules.md).\n")
+	for (const snapshotFiles of [filesWithAddedGuide, filesWithRemovedGuide, filesWithMovedGuide]) {
+		const readPlan = await planAgainstBaseline({ readEvidence, snapshotFiles, inspectionKind })
+		expect(readPlan.decision).toMatchObject({ mode: "full", reasons: ["selection"] })
+	}
 })
 
 // plan a first read of the files and collect the unread paths, as every worker attempt does
