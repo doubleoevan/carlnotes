@@ -15,7 +15,7 @@ import { type FileRequest, toOrderFiles } from "@carlnotes/pipeline/inspections/
 import { eq } from "drizzle-orm"
 import { FIX_GUIDANCE, toRequestName } from "./findingCheckTestFixtures"
 import { loadInspectionRepositoryBaseline } from "./inspectionFindingActivityTestFixtures"
-import { testOnDatabase, toMessageResponse } from "./parallelFileReadTestFixtures"
+import { testOnDatabase, toMessageResponse, toOutOfCreditResponse } from "./parallelFileReadTestFixtures"
 import {
 	type InspectFirstCommitOptions,
 	inspectFirstCommit,
@@ -97,6 +97,36 @@ testOnDatabase("checks that never ran keep the read, and the next Inspection mak
 	const guidanceTexts = (await loadFindings(options.topicId)).map(({ fixGuidance }) => fixGuidance)
 	expect(guidanceTexts).toEqual(new Array(3).fill(FIX_GUIDANCE))
 })
+
+testOnDatabase(
+	"a provider that fails during the checks keeps the read, and the next Inspection makes the rest of them",
+	async (options) => {
+		// skip the waits between the tries of one request
+		spyOn(Bun, "sleep").mockImplementation(async () => {})
+
+		// use up the credit with the first second check. both are sent at once, in either order
+		const checkedFiles: string[] = []
+		const lastInspection = await inspectFirstCommit(options, ORDER_FILES, {
+			checksEnding: "outage",
+			toReply: (request) => {
+				if (checkedFiles.length) {
+					return toOutOfCreditResponse()
+				}
+				if (toRequestName(request) === "second check") {
+					checkedFiles.push(request.file)
+				}
+				return undefined
+			},
+		})
+		expect(lastInspection.reportGaps).toEqual([{ reason: "outage" }, { reason: "recheck" }])
+
+		// expect the next one to judge the changed file alone and to check only the other finding
+		const { nextInspection, requestNames } = await inspectNextCommit(options, NEXT_ORDER_FILES)
+		const otherFile = checkedFiles[0] === "orders2" ? "orders4" : "orders2"
+		expect(requestNames).toEqual([...CHANGED_FILE_REQUESTS, `recheck ${otherFile}`, `second check ${otherFile}`])
+		expect(nextInspection.reportGaps).toBeNull()
+	},
+)
 
 testOnDatabase("an issue whose changed caller was never checked is checked by the next Inspection", async (options) => {
 	// store an issue in a file that another folder calls, and let the first Inspection check it
@@ -181,7 +211,7 @@ const UNFINISHED_READS: Record<string, InspectFirstCommitOptions & { gap: Inspec
 		toReply: (request) => (toRequestName(request) === "architecture" ? toMessageResponse("No map") : undefined),
 	},
 	// the provider refuses every judgment, and the workflow publishes without the checks
-	"an outage": {
+	"an outage during the read": {
 		gap: "outage",
 		passEnding: "outage",
 		gapsWithoutChecks: [{ reason: "outage" }],

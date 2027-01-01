@@ -184,13 +184,15 @@ export function startFindingActivity(
 	}
 }
 
+type ChecksEnding = "done" | "outage" | "failed"
+
 /**
  * Starts the check step as a worker does. endTime passes its deadline, and cancel stops its open requests too.
  */
 export function startChecks(
 	inspectionId: string,
 	attempt = 1,
-): { ending: Promise<"done" | "failed">; endTime: () => void; cancel: MockActivityEnvironment["cancel"] } {
+): { ending: Promise<ChecksEnding>; endTime: () => void; cancel: MockActivityEnvironment["cancel"] } {
 	const activityEnvironment = new MockActivityEnvironment({ attempt }, { logger: new DefaultLogger("ERROR") })
 	const attemptContext = {
 		metrics: {},
@@ -201,8 +203,8 @@ export function startChecks(
 	const activityInput = { inspectionId, reservedCents: 60000, isDurable: true }
 	const ending = inspectionAttempt.run(attemptContext, () =>
 		activityEnvironment.run(recheckInspectionFindingsActivity, activityInput).then(
-			() => "done" as const,
-			() => "failed" as const,
+			(result): ChecksEnding => (result === "outage" ? "outage" : "done"),
+			(): ChecksEnding => "failed",
 		),
 	)
 	const endTime = (): void => {
@@ -338,6 +340,15 @@ export async function loadStoredCheckpoint(options: StoredCheckpointOptions): Pr
 		throw new Error("Missing checkpoint")
 	}
 	return checkpoint
+}
+
+/**
+ * Refuses a request as the model proxy does for an Anthropic account without credit.
+ */
+export function toOutOfCreditResponse(): Response {
+	const refusalMessage =
+		"litellm.BadRequestError: AnthropicException - Your credit balance is too low to access the Anthropic API."
+	return Response.json({ error: { message: refusalMessage, type: "invalid_request_error" } }, { status: 400 })
 }
 
 /**

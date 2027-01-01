@@ -19,7 +19,8 @@ routes, then pause and automatically resume before recording a gap.
 
 #### Scenario: The platform's provider account has no credit
 
-- **WHEN** Anthropic refuses a request because the account has no credit left or reached its spending limit
+- **WHEN** Anthropic refuses a request of the read or of the later checks because the account has no credit left or
+  reached its spending limit
 - **THEN** charge nothing, pause at once as in any outage, and go on by itself if the provider answers within the hour
 - **AND** after that hour publish what is there and keep the saved position for the owner's next start
 

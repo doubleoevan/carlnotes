@@ -29,6 +29,7 @@ import { readSnapshotEvidence } from "./inspectionGuidanceEvidence"
 import { InspectionOutage } from "./inspectionPassEnding"
 import { verifyStoredEvidence } from "./inspectionRecheckEvidence"
 import { sendModelRecheck } from "./inspectionRecheckModel"
+import type { InspectionFileChanges } from "./inspectionRepositoryMap"
 import { inspectionWriteQueue } from "./inspectionSubjectPool"
 import type { PinnedInspectionRow } from "./pinnedInspection"
 import type { RepositoryTreeEntry } from "./repositoryReader"
@@ -62,8 +63,8 @@ export type RecheckableInspectionFinding = {
 export type RecheckInspectionFindingsOptions = {
 	testForm?: (filePath: string) => TestForm
 	readProofMetadata?: (paths: string[]) => Promise<Map<string, string>>
-	// the files that did not change since the last read, and the stored findings that its Inspection left unverified
-	unchangedFiles?: ReadonlySet<string>
+	// what changed since the last read, and the stored findings that its Inspection left unverified
+	fileChanges?: InspectionFileChanges
 	unverifiedFindingIds?: ReadonlySet<string>
 	signal?: AbortSignal
 	// the Inspection that a degraded read of the snapshot is recorded on
@@ -87,7 +88,7 @@ export type RecheckInspectionFindingsOptions = {
  * id, those of an earlier attempt among them. At the limit the calls stop, and the findings left keep their status.
  */
 export async function recheckInspectionFindings({
-	unchangedFiles,
+	fileChanges,
 	unverifiedFindingIds,
 	inspectionKind,
 	litellmApiKey,
@@ -109,7 +110,7 @@ export async function recheckInspectionFindings({
 
 	// let that limit grow with every finding to check, the stored ones that the pass did not report among them
 	const reports = storedCheckpoint.pass.findings
-	const recheckOrderInputs = { results: {}, unchangedFiles, unverifiedFindingIds }
+	const recheckOrderInputs = { results: {}, fileChanges, unverifiedFindingIds }
 	const unreportedFindings = toRecheckedFindings({ storedFindings, reports, ...recheckOrderInputs })
 	const findingsToCheck = [...reports, ...unreportedFindings]
 	const limitCents = toArchitectureAndCheckLimitCents({
@@ -143,9 +144,11 @@ export async function recheckInspectionFindings({
 	const snapshotEvidence = await readSnapshotEvidence({ snapshotFiles, inspectionKind, signal, pinnedInspection })
 	// Preserve the first provider exception so the workflow can resume it.
 	const queueCheckpointWrite = inspectionWriteQueue()
-	// Count no file as unchanged for a finding that the last Inspection left unverified. A changed caller can hold its fix.
-	const toUnchangedFiles = ({ id }: RecheckableInspectionFinding): ReadonlySet<string> | undefined =>
-		unverifiedFindingIds?.has(id) ? new Set() : unchangedFiles
+	// Trust no unaffected file for a finding that the last Inspection left unverified. A caller that changed before the
+	// last read can hold its fix.
+	const isUnverifiedFinding = ({ id }: RecheckableInspectionFinding): boolean => !!unverifiedFindingIds?.has(id)
+	const toUnaffectedPaths = (inspectionFinding: RecheckableInspectionFinding): ReadonlySet<string> | undefined =>
+		isUnverifiedFinding(inspectionFinding) ? undefined : fileChanges?.unaffectedPaths
 	await withInspectionBatch(
 		() =>
 			runWithConcurrency(
@@ -160,7 +163,7 @@ export async function recheckInspectionFindings({
 						fileText,
 						treePaths,
 						snapshotEvidence,
-						toUnchangedFiles(inspectionFinding),
+						toUnaffectedPaths(inspectionFinding),
 					)
 					if (verifyStoredEvidenceResult === "possiblyMoved") {
 						await queueCheckpointWrite(async () => {
@@ -204,8 +207,9 @@ export async function recheckInspectionFindings({
 						checkpointStore,
 						inspectionKind,
 						inspectionFinding,
+						isUnverifiedFinding: isUnverifiedFinding(inspectionFinding),
 						snapshotEvidence,
-						unchangedFiles: toUnchangedFiles(inspectionFinding),
+						fileChanges,
 						litellmApiKey,
 						signal,
 						repository,

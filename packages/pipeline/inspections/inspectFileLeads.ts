@@ -4,22 +4,15 @@ import { closedInspectionPass } from "@carlnotes/db/inspectionDispatchLimits"
 import { inspectionCallContext } from "@carlnotes/models/inspectionCallContext"
 import { findingDecisionModel, withFindingDecision } from "@carlnotes/models/inspectionDecisionModel"
 import { currentInspectionModel } from "@carlnotes/models/inspectionModelCalls"
-import { fetchPromptTemplate } from "@carlnotes/models/prompts/fetch"
-import { loadPromptFragment } from "@carlnotes/models/prompts/fragment"
-import { writePrompt } from "@carlnotes/models/prompts/write"
 import { inspectionScriptModel } from "@carlnotes/server/inspectionSettings"
 import { shouldStopFindingPass } from "./analyzeInspectionLeads"
-import { COMPONENT_PATH_PATTERN, listSnapshotFindingTypes } from "./componentFiles"
 import { discoverInspectionFiles, isFileGivenUp } from "./discoverInspectionFiles"
+import { selectDueLeads } from "./dueInspectionLeads"
 import { findMissingFiles } from "./findMissingFiles"
 import type { InspectionFindingPassCheckpoint } from "./inspectionCheckpoint"
-import { evidenceDigest } from "./inspectionFileNotes"
 import type { InspectionFinderOptions } from "./inspectionFinderOptions"
 import { prepareInspectionFindingCandidates } from "./inspectionFinderScope"
-import { inspectionVerdictRules } from "./inspectionFindingPrompts"
-import { toFindingReportSchema } from "./inspectionFindingReports"
 import {
-	canCarryDecision,
 	collectLeads,
 	hasEnoughLeadDecisions,
 	type LeadDecisions,
@@ -31,10 +24,9 @@ import { closeFindingPass } from "./inspectionPassEnding"
 import { toInspectionFindingPassWithLimits } from "./inspectionSubjectProgress"
 import { initializeSubjectUsage } from "./inspectionSubjectUsage"
 import { judgeFiles } from "./judgeInspectionFiles"
+import { loadLeadJudgmentInstructions } from "./leadJudgmentInstructions"
 import { findPackageChangeFindings } from "./packageChangeFinder"
 import { loadRecheckableInspectionFindings } from "./recheckInspectionFindings"
-import { loadServerPlaceholderExplanation } from "./serverPlaceholderPrompt"
-import { toJsonSchema } from "./snapshotReadTools"
 
 /** Run masked discovery before prioritizing only the due judgments for this kind. */
 export async function inspectFileLeads(options: InspectionFinderOptions): Promise<InspectionFindingPassCheckpoint> {
@@ -96,75 +88,39 @@ async function runLeadPass(options: InspectionFinderOptions): Promise<Inspection
 		: authorized
 	initializeSubjectUsage(pass, snapshotFiles, scopes, candidates)
 	// Decide freshness separately from discovery identity.
-	const { template } = await fetchPromptTemplate("analyze-inspection-leads")
-	const explanation = await loadServerPlaceholderExplanation(options.modelFiles.values())
-	const hasComponents = files.keys().some((path) => COMPONENT_PATH_PATTERN.test(path))
-	const hasSwift = files.keys().some((path) => path.endsWith(".swift"))
-	const system = [
-		explanation,
-		writePrompt(
-			template,
-			{},
-			{
-				...(await inspectionVerdictRules(kind, hasComponents, hasSwift)),
-				reportSchema: JSON.stringify(toJsonSchema(toFindingReportSchema(kind))),
-			},
-		),
-	]
-		.filter(Boolean)
-		.join("\n\n")
-	// Include only the verdict rules that apply to this kind.
-	const authenticationRule =
-		kind === "security" ? await loadPromptFragment("inspection-authentication-evidence") : undefined
-	const growthRule = await loadPromptFragment("inspection-collection-growth")
-	const retryRule = await loadPromptFragment("inspection-incomplete-verdict")
-	const sessionRule = await loadPromptFragment("inspection-lead-session")
-	const policy = evidenceDigest([
-		system,
-		...(authenticationRule ? [authenticationRule] : []),
-		growthRule,
-		retryRule,
-		sessionRule,
-		findingDecisionModel(kind),
-		pass.usage.fileRoute,
-	])
+	const { judgmentRules, leadIdentity } = await loadLeadJudgmentInstructions({
+		inspectionKind: kind,
+		files,
+		modelFiles: options.modelFiles,
+		decisionModel: findingDecisionModel(kind),
+		fileRoute: pass.usage.fileRoute,
+	})
 	const available = await collectLeads({
 		kind,
 		files,
 		notes,
 		digests,
 		candidates,
-		policy,
 		pass,
 		snapshotFiles,
 		stored,
-		// Send the page rule with a lead whose type the shared instructions leave out, as in a React project.
-		explainedFindingTypes: listSnapshotFindingTypes(kind, hasComponents, hasSwift),
-		pageFindingRule: await loadPromptFragment("inspection-page-findings"),
+		...leadIdentity,
 	})
 	const leads = available.filter((lead) => targets.has(lead.path))
 	const priorDecisions = prior?.leadDecisions ?? pair?.decisions ?? {}
-	pass.leadDecisions ??= {}
-	const decisions = pass.leadDecisions
-	// Reuse only judgments whose consulted evidence still matches.
-	const changedPaths = new Set(options.selectedPaths)
-	const dueLeads = leads.filter((lead) => {
-		const previous = priorDecisions[lead.id]
-		// Invalidate changed inputs, neighbors and dependencies.
-		if (
-			!previous ||
-			options.readMode !== "incremental" ||
-			changedPaths.has(lead.path) ||
-			writes.has(digests.get(lead.path) ?? "") ||
-			!canCarryDecision(previous, options.modelFiles, hashes)
-		) {
-			// Require a fresh judgment for any invalidated input.
-			return true
-		}
-		// Carry both verified and rejected outcomes.
-		decisions[lead.id] = previous
-		return false
+	// Ask again only about changed evidence and about the files whose notes this read has written.
+	const rewrittenPaths = [...digests].filter(([, digest]) => writes.has(digest)).map(([path]) => path)
+	const { dueLeads, carriedDecisions } = selectDueLeads({
+		leads,
+		readMode: options.readMode,
+		changedPaths: [...(options.selectedPaths ?? []), ...rewrittenPaths],
+		earlierDecisions: priorDecisions,
+		files,
+		options,
 	})
+	// Carry both verified and rejected outcomes.
+	const decisions = mergeLeadDecisions({ carriedDecisions, earlierAttemptDecisions: pass.leadDecisions })
+	pass.leadDecisions = decisions
 	// Keep durable results and service unresolved work before any fresh weak lead.
 	pass.usage.dueLeads = dueLeads.length
 	// Calibrate future estimates from every due mechanism on a newly read file.
@@ -183,11 +139,7 @@ async function runLeadPass(options: InspectionFinderOptions): Promise<Inspection
 	// Preserve grouped work across Stops and retries.
 	pass.usage.strongLeads = dueLeads.filter((lead) => lead.strength === "strong").length
 	pass.usage.weakLeads = dueLeads.length - pass.usage.strongLeads
-	await judgeFiles(
-		{ options, files, notes, system, decisions, retryRule, sessionRule, growthRule, authenticationRule },
-		dueLeads,
-		priorDecisions,
-	)
+	await judgeFiles({ options, files, notes, decisions, ...judgmentRules }, dueLeads, priorDecisions)
 	// Send missing files through the ordinary finder only after all settled read attempts.
 	const missing = new Set([...targets].filter((path) => !notes.has(path)))
 	if (missing.size && !(await shouldStopFindingPass(options))) {
@@ -206,6 +158,20 @@ async function runLeadPass(options: InspectionFinderOptions): Promise<Inspection
 	}
 	await options.savePass(pass, 0)
 	return pass
+}
+
+type MergeLeadDecisionsOptions = { carriedDecisions: LeadDecisions; earlierAttemptDecisions?: LeadDecisions }
+
+// Keep each verdict that an earlier attempt of this read has given.
+function mergeLeadDecisions({ carriedDecisions, earlierAttemptDecisions }: MergeLeadDecisionsOptions): LeadDecisions {
+	const decisions = { ...carriedDecisions, ...earlierAttemptDecisions }
+	// Keep the last read's verdict on a lead that the attempt left open and that is no longer due.
+	for (const [leadId, carriedDecision] of Object.entries(carriedDecisions)) {
+		if (decisions[leadId]?.outcome === "unresolved") {
+			decisions[leadId] = carriedDecision
+		}
+	}
+	return decisions
 }
 
 function finishSubjects(

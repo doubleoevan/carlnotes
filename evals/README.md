@@ -1045,12 +1045,11 @@ Both Quality reads must finish without compaction. The report shows the cost rat
 A metered run sends selected repository text to the configured model provider.
 
 Run the paired script with `--security --plan` for an offline Security comparison of the same client workspace.
-Security compares a full read of a16d3503 with an incremental read of 81018954, the latest client pair it reads
-incrementally. On Quality's pair a Security read is full, because Security leaves out the guides that Quality reads, so
-its 10% allowance for unchanged neighboring files is smaller and one of them does not fit. Its calls run on Claude Opus
-and each attempt's log names its alias and served model. Between the two reads it titles the first read's issues in one
-call, if it found any, and prints the cost of those tokens at Opus rates and at the titles model the other kinds share.
-Both reads must finish without compaction, and the cost ratio does not affect the result.
+Security compares a full read of a16d3503 with an incremental read of 81018954. It keeps its own pair, so its results
+stay comparable. Its calls run on Claude Opus and each attempt's log names its alias and served model. Between the two
+reads it titles the first read's issues in one call, if it found any, and prints the cost of those tokens at Opus rates
+and at the titles model the other kinds share. Both reads must finish without compaction, and the cost ratio does not
+affect the result.
 
 The Security suite uses the pinned `security-portal` tree, a TypeScript customer portal over Postgres with a Python link
 worker. It plants ten weaknesses across the six subjects, puts a safe look-alike beside each, and meets the same bar.

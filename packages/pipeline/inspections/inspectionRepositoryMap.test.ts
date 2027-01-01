@@ -3,13 +3,13 @@ import type { SourceReaderFile } from "@carlnotes/contracts/sourceReader"
 import { packReadEvidence, unpackReadEvidence } from "@carlnotes/db/schema/columns"
 import { toSourceReaderFile } from "./inspectionMapTestFixtures"
 import {
+	compareInspectionMaps,
 	inspectionDirectory,
 	inspectionMapPage,
 	limitInspectionMap,
 	readModuleIndex,
 	toInspectionMap,
 	toStoredInspectionMap,
-	unchangedInspectionFiles,
 } from "./inspectionRepositoryMap"
 import { readTestMap } from "./sourceReadTestFixtures"
 
@@ -119,21 +119,63 @@ test("the stored calls survive packing the read evidence", () => {
 	expect(unpackReadEvidence(packReadEvidence(readEvidence))).toEqual(readEvidence)
 })
 
-test("rechecks invalidate changed modules, removed edges, transitive callers and root settings", () => {
+test.each<{ change: string; edits: Record<string, string | undefined>; affectedPaths: string[] }>([
+	{ change: "a readme at the root", edits: { "README.md": "# Order service" }, affectedPaths: [] },
+	{
+		change: "a caller",
+		edits: { "ui/route.ts": 'import {listOrders} from "../lib/orders"\nlistOrders()' },
+		affectedPaths: ["app/main.ts", "lib/orders.ts"],
+	},
+	{ change: "a deleted caller", edits: { "ui/route.ts": undefined }, affectedPaths: ["app/main.ts", "lib/orders.ts"] },
+	{ change: "a file two imports away", edits: { "app/main.ts": "export {}" }, affectedPaths: ["ui/route.ts"] },
+	{
+		change: "a new file that an import now finds",
+		edits: { "app/totals.ts": "export const total = 1" },
+		affectedPaths: ["app/report.ts"],
+	},
+])("rechecks after $change reach the file and its direct neighbors alone", ({ edits, affectedPaths }) => {
+	// a helper, the route that imports it, the app that imports the route, and files without a link to them, one in the
+	// helper's folder and one with an unresolved import
 	const files = new Map([
-		["lib/a.ts", "export function a(){}"],
-		["ui/b.ts", 'import {a} from "../lib/a"'],
-		["app/c.ts", 'import "../ui/b"'],
-		["other/d.ts", "function d(){}"],
+		["README.md", "# Orders"],
+		["app/main.ts", 'import "../ui/route"'],
+		["app/report.ts", 'import {total} from "./totals"'],
+		["lib/dates.ts", "export function today(){}"],
+		["lib/orders.ts", "export function listOrders(){}"],
+		["ui/route.ts", 'import {listOrders} from "../lib/orders"'],
 	])
-	// remove a file from the original map
-	const before = readTestMap(files)
-	files.delete("lib/a.ts")
-	expect([...unchangedInspectionFiles(before, readTestMap(files))]).toEqual(["other/d.ts"])
-	// change the package manifest
-	files.set("package.json", "{}")
-	expect(unchangedInspectionFiles(before, readTestMap(files)).size).toBe(0)
+
+	// read the files before and after the edits
+	const previousMap = readTestMap(files)
+	for (const [filePath, fileText] of Object.entries(edits)) {
+		if (fileText === undefined) {
+			files.delete(filePath)
+		} else {
+			files.set(filePath, fileText)
+		}
+	}
+
+	// every other file keeps its checks
+	const { changedPaths, unaffectedPaths } = compareInspectionMaps(previousMap, readTestMap(files))
+	expect([...changedPaths]).toEqual(Object.keys(edits))
+	const pathsToRecheck = previousMap.files.map((mapFile) => mapFile.path).filter((path) => !unaffectedPaths.has(path))
+	expect(pathsToRecheck.filter((path) => !changedPaths.has(path))).toEqual(affectedPaths)
 })
+
+test("a file whose import finds another file needs new checks though no file it imports changed", () => {
+	// point the path alias of the shop at the other of two files that stay as they are
+	const toFiles = (ordersFolder: string): Map<string, string> =>
+		new Map([
+			["tsconfig.json", JSON.stringify({ compilerOptions: { paths: { "@orders/*": [`./${ordersFolder}/*`] } } })],
+			["new/orders.ts", "export const limit = 50"],
+			["old/orders.ts", "export const limit = 5000"],
+			["shop.ts", 'import {limit} from "@orders/orders"'],
+		])
+	const comparison = compareInspectionMaps(readTestMap(toFiles("old")), readTestMap(toFiles("new")))
+	expect([...comparison.changedPaths]).toEqual(["tsconfig.json"])
+	expect([...comparison.unaffectedPaths]).toEqual(["new/orders.ts", "old/orders.ts"])
+})
+
 test("map entries cite lines and resolve reverse edges without executing source", () => {
 	const files = new Map([
 		["api.ts", 'import {query} from "./db"\napp.get("/", query)\nthrow new Error("must not execute")'],

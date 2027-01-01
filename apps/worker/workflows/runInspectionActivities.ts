@@ -29,7 +29,7 @@ import {
 	recoverInterruptedInspection,
 	releaseReportEmail,
 } from "@carlnotes/pipeline/inspections/inspectionPublication"
-import { markPartialRead, unchangedInspectionEvidence } from "@carlnotes/pipeline/inspections/inspectionReadHistory"
+import { loadInspectionFileChanges, markPartialRead } from "@carlnotes/pipeline/inspections/inspectionReadHistory"
 import { findInspectionResumeSource } from "@carlnotes/pipeline/inspections/inspectionResumeSource"
 import {
 	endFailedInspection,
@@ -244,9 +244,9 @@ export async function recheckInspectionFindingsActivity({
 	const checkpointStore = toPinnedCheckpointStore(pinned, reservedCents)
 	await prepareInspectionRequests({ inspectionId, isDurable: pinned.progressRevision != null, outageWaitMs })
 
-	// the files that did not change since the last read, and the Inspection of that read if it missed checks
-	const unchangedFiles = await unchangedInspectionEvidence(pinned)
-	const lastInspection = unchangedFiles && (await loadInspectionWithMissedChecks(pinned.topicId))
+	// what changed since the last read, and the Inspection of that read if it missed checks
+	const fileChanges = await loadInspectionFileChanges(pinned)
+	const lastInspection = fileChanges && (await loadInspectionWithMissedChecks(pinned.topicId))
 
 	// the rechecks, heartbeating between calls
 	const recheckOptions = {
@@ -258,7 +258,7 @@ export async function recheckInspectionFindingsActivity({
 		snapshotFiles,
 		treeEntries,
 		storedFindings,
-		unchangedFiles,
+		fileChanges,
 		unverifiedFindingIds:
 			lastInspection &&
 			toUnverifiedFindingIds({ inspectionKind: pinned.inspectionKind, storedFindings }, lastInspection.checkpoint),

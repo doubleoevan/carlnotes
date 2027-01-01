@@ -106,7 +106,7 @@ test("judge a structured dispatch missed by discovery exactly once on an increme
 	await prepareInspectionGuidance({
 		inspectionKind: "performance",
 		snapshotFiles,
-		unchangedFiles: new Set(),
+		fileChanges: { changedPaths: new Set(), unaffectedPaths: new Set() },
 		repository: PRIVATE_REPOSITORY,
 		treeEntries: [],
 		storedFindings: [],

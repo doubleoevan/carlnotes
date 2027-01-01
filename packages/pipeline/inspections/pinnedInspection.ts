@@ -1,8 +1,8 @@
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import { db } from "@carlnotes/db"
-import { authorizedRepositoryColumns, pinnedModulePaths } from "@carlnotes/db/inspectionMetadata"
+import { authorizedRepositoryColumns, hasReadEvidence, pinnedModulePaths } from "@carlnotes/db/inspectionMetadata"
 import { inspectionRepositories, inspections } from "@carlnotes/db/schema/inspections"
-import { eq, sql } from "drizzle-orm"
+import { eq } from "drizzle-orm"
 import { type SplitSnapshot, splitDesignerFiles } from "./dotnetTreeRules"
 import { createStoredCheckpointStore, type InspectionCheckpointStore } from "./inspectionCheckpoint"
 import { readInspectionSnapshot } from "./inspectionSnapshot"
@@ -61,7 +61,7 @@ export async function loadPinnedInspection(inspectionId: string): Promise<Pinned
 			githubName: authorizedRepositoryColumns.githubName,
 			visibility: inspections.repositoryVisibility,
 			cost: inspections.cost,
-			hasReadEvidence: sql<boolean>`${inspections.readEvidence} is not null`,
+			hasReadEvidence,
 			readMode: inspections.readMode,
 			readReasons: inspections.readReasons,
 			readAlias: inspections.readAlias,

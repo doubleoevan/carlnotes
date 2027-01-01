@@ -246,7 +246,7 @@ test("findings that an earlier Inspection left unchecked go before all but the c
 	const options = await toCheckOptions({
 		reservedCents: 50_000,
 		severities: [],
-		unchangedFiles: new Set(SNAPSHOT_FILES.keys()),
+		fileChanges: { changedPaths: new Set(), unaffectedPaths: new Set(SNAPSHOT_FILES.keys()) },
 		storedFindings: [
 			{ ...checkedFinding, evidenceDigest },
 			toStoredFinding("high", { severity: "high", ...outdatedGuidance }),
@@ -275,7 +275,10 @@ test("a small allowance reaches the findings that the last Inspection left unver
 	)
 	const recheckFindings = async (unverifiedFindingIds?: ReadonlySet<string>): Promise<Set<string>> => {
 		const options = await toCheckOptions({ reservedCents: 1740, severities: [], storedFindings, unverifiedFindingIds })
-		await recheckInspectionFindings({ ...options, unchangedFiles: new Set() })
+		await recheckInspectionFindings({
+			...options,
+			fileChanges: { changedPaths: new Set(), unaffectedPaths: new Set() },
+		})
 		return toUnverifiedFindingIds(options, (await options.checkpointStore.read()) as InspectionCheckpoint)
 	}
 

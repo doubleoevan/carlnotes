@@ -93,7 +93,7 @@ test("a Security control or a Quality lead that changes fails the order check", 
 	await expect(flatterMethodCheck).rejects.toThrow("Unexpected order quality candidates")
 })
 
-test("the order pair reads the changed Java repository, its entity and its Kotlin callers", async () => {
+test("the order pair reads the changed Java repository, its entity and its Kotlin caller", async () => {
 	refuseRequests()
 	const fixture = await loadNamedFixture("order-fulfillment")
 	const { decision: readDecision, predecessor: predecessorFiles } = await fixtureReadPlan(
@@ -101,11 +101,11 @@ test("the order pair reads the changed Java repository, its entity and its Kotli
 		fixture.snapshotFiles,
 		"performance",
 	)
+	// leave out the controller behind that caller, because no question about it shows the repository
 	expect(readDecision.mode).toBe("incremental")
 	expect(readDecision.paths.toSorted()).toEqual([
 		PACKING_REPOSITORY_PATH,
 		`${JAVA_FOLDER}/domain/Order.java`,
-		`${KOTLIN_FOLDER}/packing/PackingController.kt`,
 		PACKING_LIST_BUILDER_PATH,
 	])
 

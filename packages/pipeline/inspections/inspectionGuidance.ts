@@ -147,7 +147,7 @@ export async function prepareInspectionGuidance(options: RecheckInspectionFindin
 	if (
 		!checkpoint.pass.usage.fileRoute &&
 		options.inspectionKind === "performance" &&
-		options.unchangedFiles &&
+		options.fileChanges &&
 		checkpoint.pass.ending?.status === "finished" &&
 		checkpoint.pass.scopePathsBySubject?.capacityAndDeploys?.length
 	) {

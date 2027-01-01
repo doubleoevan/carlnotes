@@ -3,7 +3,7 @@ import { sourceReaderResult } from "@carlnotes/contracts/sourceReader"
 import { toInspectableFiles } from "./inspectableFiles"
 import { isActionableLine } from "./inspectionFocusLines"
 import { toInspectionReadNeighbors } from "./inspectionReadNeighbors"
-import { toInspectionMap, toStoredInspectionMap, unchangedInspectionFiles } from "./inspectionRepositoryMap"
+import { compareInspectionMaps, toInspectionMap, toStoredInspectionMap } from "./inspectionRepositoryMap"
 import { inspectionSubjectPaths } from "./inspectionScopes"
 import { findScreenLibraryPattern } from "./inspectionSubjectPatterns"
 import { readSymbolRanges } from "./inspectionSymbolRanges"
@@ -113,7 +113,7 @@ test("an uncertain use stays incremental in one target with 1,000 Swift files", 
 	})
 	expect(previousUses.has(secondCaller)).toBeTrue()
 	expect(previousUses.has(sameField)).toBeFalse()
-	expect(unchangedInspectionFiles(previousMap, currentMap).size).toBeGreaterThan(990)
+	expect(compareInspectionMaps(previousMap, currentMap).unaffectedPaths.size).toBeGreaterThan(990)
 })
 
 test("Swift build products stay out, project limits are independent and custom tests follow their target", async () => {

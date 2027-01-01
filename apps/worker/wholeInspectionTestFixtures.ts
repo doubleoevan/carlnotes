@@ -20,6 +20,7 @@ import {
 
 type FinishInspectionOptions = {
 	passEnding?: string
+	checksEnding?: "done" | "outage"
 	// the gaps that the workflow adds because the check step did not run
 	gapsWithoutChecks?: InspectionGap[]
 }
@@ -127,12 +128,19 @@ export async function storeEarlierFinding(
 // run an Inspection's read and its checks, and publish the report as the workflow does
 async function finishInspection(
 	inspectionId: string,
-	{ passEnding = "finished", gapsWithoutChecks }: FinishInspectionOptions = {},
+	{ passEnding = "finished", checksEnding = "done", gapsWithoutChecks }: FinishInspectionOptions = {},
 ): Promise<InspectionRow> {
 	expect(await startFindingActivity(inspectionId).passEnding).toBe(passEnding)
 	if (!gapsWithoutChecks) {
-		expect(await startChecks(inspectionId).ending).toBe("done")
+		expect(await startChecks(inspectionId).ending).toBe(checksEnding)
 	}
-	expect(await publishRecoveredInspection({ inspectionId, gaps: gapsWithoutChecks })).toBe("published")
+	let gaps = gapsWithoutChecks
+	if (checksEnding === "outage") {
+		// publish an interim report while the workflow waits for the provider, and the last one after an hour without it
+		const interimReport = { inspectionId, interim: true, withoutComparison: true }
+		expect(await publishRecoveredInspection({ ...interimReport, gaps: [{ reason: "provider" }] })).toBe("published")
+		gaps = [{ reason: "outage" }, { reason: "recheck" }]
+	}
+	expect(await publishRecoveredInspection({ inspectionId, gaps })).toBe("published")
 	return loadInspectionRow(inspectionId)
 }

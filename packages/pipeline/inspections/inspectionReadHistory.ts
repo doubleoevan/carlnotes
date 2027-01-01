@@ -9,11 +9,12 @@ import type { InspectionCheckpointStore } from "./inspectionCheckpoint"
 import { PHP_PATH_PATTERN } from "./inspectionFileRules"
 import type { decideInspectionRead } from "./inspectionReadDecision"
 import {
+	compareInspectionMaps,
 	INSPECTION_MAP_VERSION,
+	type InspectionFileChanges,
 	type StoredInspectionMap,
 	type StoredInspectionMapFile,
 	toStoredInspectionMap,
-	unchangedInspectionFiles,
 } from "./inspectionRepositoryMap"
 import { INSPECTION_SCANNER_VERSIONS, INSPECTION_SCOPE_VERSION, inspectionPolicyKey } from "./inspectionScopes"
 import type { InspectionSourceRead } from "./inspectionSourceRead"
@@ -256,10 +257,13 @@ function toSyntaxLanguages({ syntaxLanguages, hasPythonSyntax }: InspectionReadE
 	return syntaxLanguages ?? (hasPythonSyntax ? [...BASE_SYNTAX_LANGUAGES, "python"] : BASE_SYNTAX_LANGUAGES)
 }
 
-// Both maps come from this Topic. A missing, superseded or unreadable baseline always takes the model recheck.
-export async function unchangedInspectionEvidence(
+/**
+ * Compares an incremental read with the Topic's last read. A missing, superseded or unreadable last read compares
+ * nothing, so every issue then needs a new check.
+ */
+export async function loadInspectionFileChanges(
 	pinnedInspection: PinnedInspectionRow,
-): Promise<Set<string> | undefined> {
+): Promise<InspectionFileChanges | undefined> {
 	if (pinnedInspection.readMode !== "incremental") {
 		return
 	}
@@ -298,7 +302,7 @@ export async function unchangedInspectionEvidence(
 	) {
 		return
 	}
-	return unchangedInspectionFiles(previousEvidence.map, currentEvidence.map)
+	return compareInspectionMaps(previousEvidence.map, currentEvidence.map)
 }
 
 // a stored read evidence value once decoded, with its state: usable, missing, outdated or unreadable. an outdated value

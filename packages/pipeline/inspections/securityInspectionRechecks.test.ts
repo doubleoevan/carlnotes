@@ -8,9 +8,10 @@ import {
 	toCheckpointStore,
 	toStoredInspectionFinding,
 } from "./inspectionRecheckTestFixtures"
+import { compareInspectionMaps } from "./inspectionRepositoryMap"
 import { PRIVATE_REPOSITORY } from "./packageRepositoryTestFixtures"
 import { hasCompleteRechecks, recheckInspectionFindings } from "./recheckInspectionFindings"
-import { toTestSnapshotEvidence } from "./sourceReadTestFixtures"
+import { readTestMap, toTestSnapshotEvidence } from "./sourceReadTestFixtures"
 
 const { sentRequests } = setUpRecheckModel()
 test("a Security finding in an unchanged file keeps its local result, and a changed one keeps its limit", async () => {
@@ -32,7 +33,7 @@ test("a Security finding in an unchanged file keeps its local result, and a chan
 	// Security keeps the unchanged evidence with no call, like the other kinds
 	const unchangedResults = await recheckInspectionFindings({
 		...recheckOptions,
-		unchangedFiles: new Set([inspectionFinding.filePath]),
+		fileChanges: { changedPaths: new Set(), unaffectedPaths: new Set([inspectionFinding.filePath]) },
 		checkpointStore: await toCheckpointStore(),
 	})
 	expect(sentRequests).toHaveLength(0)
@@ -41,7 +42,7 @@ test("a Security finding in an unchanged file keeps its local result, and a chan
 	// Verify the Security prompt and severity after a source change.
 	const changedResults = await recheckInspectionFindings({
 		...recheckOptions,
-		unchangedFiles: new Set(["api/long.ts"]),
+		fileChanges: { changedPaths: new Set([inspectionFinding.filePath]), unaffectedPaths: new Set(["api/long.ts"]) },
 		checkpointStore: await toCheckpointStore(),
 	})
 	expect(sentRequests).toHaveLength(1)
@@ -49,9 +50,10 @@ test("a Security finding in an unchanged file keeps its local result, and a chan
 	expect(changedResults.pattern).toMatchObject({ mechanismStatus: "present", severity: "medium", isOnHotPath: false })
 })
 
-test("a Security recheck of an incremental read also reads the changed files beside the finding's file", async () => {
-	// Import the unchanged handler from a changed route.
+test("a changed caller makes a Security finding due, and its recheck shows that caller alone", async () => {
+	// Import the unchanged handler from a changed route and from an unchanged page.
 	const securitySnapshotFiles = new Map([
+		["api/admin.ts", 'import { getRow } from "./handler"\nexport const adminRow = getRow'],
 		["api/handler.ts", 'export function getRow(c) {\n  return loadRow(c.req.param("id"))\n}'],
 		[
 			"api/routes.ts",
@@ -59,29 +61,39 @@ test("a Security recheck of an incremental read also reads the changed files bes
 		],
 		["api/unrelated.ts", "export const ignoredValue = 1"],
 	])
+	// Keep the finding's own evidence the same, so that only its neighbor can make it due.
 	const inspectionFinding = toStoredInspectionFinding("access", {
 		filePath: "api/handler.ts",
 		symbolName: "getRow",
 		findingType: "missingAuthorization",
+		fixGuidance: "Check the owner",
 	})
+	const evidenceDigest = guidanceEvidence(toTestSnapshotEvidence(securitySnapshotFiles), inspectionFinding).digest
+	const earlierFiles = new Map(securitySnapshotFiles)
+	earlierFiles.set("api/routes.ts", 'import { getRow } from "./handler"\napp.get("/rows/:id", getRow)')
 	const recheckOptions = {
 		reservedCents: 53000,
 		inspectionKind: "security" as const,
 		snapshotFiles: securitySnapshotFiles,
 		repository: PRIVATE_REPOSITORY,
 		treeEntries: [...securitySnapshotFiles.keys()].map((filePath) => ({ path: filePath, size: 10 })),
-		storedFindings: [inspectionFinding],
+		storedFindings: [{ ...inspectionFinding, evidenceDigest }],
+	}
+	const recheckAfter = async (previousFiles: Map<string, string>): Promise<void> => {
+		const fileChanges = compareInspectionMaps(readTestMap(previousFiles), readTestMap(securitySnapshotFiles))
+		await recheckInspectionFindings({ ...recheckOptions, fileChanges, checkpointStore: await toCheckpointStore() })
 	}
 
-	// Include the changed route while excluding unrelated files.
-	await recheckInspectionFindings({
-		...recheckOptions,
-		unchangedFiles: new Set(["api/unrelated.ts"]),
-		checkpointStore: await toCheckpointStore(),
-	})
+	// Ask nothing without a change.
+	await recheckAfter(securitySnapshotFiles)
+	expect(sentRequests).toHaveLength(0)
+
+	// Include the changed route while excluding the unchanged page and unrelated files.
+	await recheckAfter(earlierFiles)
 	const incrementalRequest = JSON.stringify(sentRequests[0])
 	expect(incrementalRequest).toContain("changed file api/routes.ts")
 	expect(incrementalRequest).toContain("requireOwner")
+	expect(incrementalRequest).not.toContain("adminRow")
 	expect(incrementalRequest).not.toContain("ignoredValue")
 	expect(incrementalRequest).not.toContain("syntheticPassphrase98")
 
@@ -108,7 +120,7 @@ test("Security rechecks keep half the allowance for new reports, and go to findi
 		snapshotFiles: SNAPSHOT_FILES,
 		repository: PRIVATE_REPOSITORY,
 		treeEntries: TREE_ENTRIES,
-		unchangedFiles: new Set(["api/long.ts"]),
+		fileChanges: { changedPaths: new Set(["api/orders.ts"]), unaffectedPaths: new Set(["api/long.ts"]) },
 		storedFindings: [unchangedFinding, changedFinding],
 		checkpointStore,
 	})
@@ -180,7 +192,7 @@ test("a config-only guard update rechecks unchanged work and an uncertain verdic
 				checkpointStore,
 				inspectionKind: "performance" as const,
 				reservedCents: 52500,
-				unchangedFiles: new Set(["api/orders.ts"]),
+				fileChanges: { changedPaths: new Set<string>(), unaffectedPaths: new Set(["api/orders.ts"]) },
 			}
 			// Read the committed result after rechecking.
 			await recheckInspectionFindings(recheckOptions)

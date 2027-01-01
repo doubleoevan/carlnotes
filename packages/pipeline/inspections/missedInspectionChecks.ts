@@ -7,16 +7,20 @@ import { and, desc, eq, isNotNull } from "drizzle-orm"
 import type { InspectionCheckpoint } from "./inspectionCheckpoint"
 import { readInspectionProgress } from "./inspectionProgress"
 
-// the gaps that leave the read itself whole. each one is a check that follows the read
+// the gaps that leave a stored read whole: a check that follows the read, and the provider that failed during the
+// checks. a provider that fails during the read leaves no stored read
 const FOLLOW_UP_GAP_REASONS: ReadonlySet<InspectionGap["reason"]> = new Set([
 	"recheck",
 	"earlierRecheck",
 	"guidance",
 	"package",
+	"outage",
+	"provider",
 ])
 
 /**
- * Checks that a report has gaps and that each one is a missed follow-up check, so that its read can be the baseline.
+ * Checks that a report has gaps and that each one is about the follow-up checks, so that its stored read can be the
+ * baseline.
  */
 export function hasOnlyFollowUpGaps(gaps: InspectionGap[] | null | undefined): boolean {
 	return !!gaps?.length && gaps.every(({ reason }) => FOLLOW_UP_GAP_REASONS.has(reason))

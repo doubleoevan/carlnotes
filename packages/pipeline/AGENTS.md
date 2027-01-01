@@ -729,10 +729,10 @@ also reads a password in a call that is named after it, after its quoted name, a
 `password=…` and as the default of a placeholder, in any language. A value keeps its backslashes, because a view hides
 only the text that the file holds. `inspections/commandSettings.ts` holds the forms of a command, such as `mysql -p…`,
 and `inspections/translationPaths.ts` names the files whose texts are translations. `inspections/literalRanges.ts` says
-for source code whether a setting stands inside a literal or a comment, where a value with no quotes is text and no name
-of a variable. The verifier accepts a `hardcodedSecret` finding only if `secretValues.ts` finds a value in its lines, so
-a language that Carl reads needs its declaration forms in `namedSettings.ts` or in a module of its own, such as
-`inspections/rubySettings.ts`.
+for source code whether a setting stands inside a literal, a regular expression or a comment, where a value with no
+quotes is text and no name of a variable. The verifier accepts a `hardcodedSecret` finding only if `secretValues.ts`
+finds a value in its lines, so a language that Carl reads needs its declaration forms in `namedSettings.ts` or in a
+module of its own, such as `inspections/rubySettings.ts`.
 `inspections/redactInspectionModelFiles.ts` returns the files as a model may read them. In every kind's view a package
 file holds no credential, and in a private repository it holds a placeholder for each private server and path. A
 Security or Performance view also masks each secret value of the snapshot. Every line keeps its number. The
@@ -916,8 +916,9 @@ and before the comparison. Tech Stack uses local evidence only. A gone file or s
 A file outside the snapshot gets no result. For Performance, Quality and Security, each call reads the symbol's lines
 under the limit the architecture read left, committing its result and charge to Postgres. A Security finding
 keeps its stored evidence like the other kinds, and a Security recheck of an incremental read also reads up to four
-changed files that import the finding's file or that it imports. Its recheck can clear the hot path flag but never set
-it. `loadRecheckableInspectionFindings` reads the Topic's open, reopened, and fixed unverified findings.
+changed files that import the finding's file or that it imports. For a finding that the last Inspection left unverified,
+neighbors that did not change can fill the four places. Its recheck can clear the hot path flag but never set it.
+`loadRecheckableInspectionFindings` reads the Topic's open, reopened, and fixed unverified findings.
 `inspections/inspectionCheckOrder.ts` orders the rechecks and the second checks: critical findings first, then the ones
 an earlier Inspection left without a second check, then the rest by severity. The rechecks take the fixed unverified
 ones before all of these. Its `MAX_PARALLEL_CHECKS` lets eight checks run at once. A check whose highest price no longer

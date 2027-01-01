@@ -2,6 +2,7 @@
 // an incremental read parses every selected file. a publication, a resume and a manual start select no read evidence.
 // a baseline that the plan cannot use plans a full read and never throws, and a resumed read plans the same selection.
 // a changed guide plans a small Quality read, and a guide that comes, goes or moves plans a full one.
+// a small read with the notes of every file selects the direct neighbors alone, and a confirmed read keeps its mode.
 // a first attempt reads past the files that the reader cannot read, and a missing binary plans a full degraded read
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { INSPECTION_KINDS } from "@carlnotes/contracts/inspectionKinds"
@@ -146,10 +147,11 @@ test("a publication, a resume and a manual start leave the read evidence in the 
 	const manualStart = startInspection({ topicId: "topic-1", trigger: "manual", startedByUserId: "owner-1" })
 	await expect(manualStart).rejects.toThrow("not an inspection Topic")
 
-	// each read of an Inspection selects its other columns and no read evidence
+	// each read of an Inspection selects its other columns, and asks at most whether it has read evidence
 	const inspectionReads = sentQueries.filter(({ text }) => text.includes('from "inspections"'))
 	expect(inspectionReads.map(({ text }) => text.includes('"report_gaps"'))).toEqual([true, true, true, true, true])
-	expect(inspectionReads.some(({ text }) => text.includes('"read_evidence"'))).toBe(false)
+	const selectedTexts = inspectionReads.map(({ text }) => text.replaceAll('"read_evidence" is not null', ""))
+	expect(selectedTexts.some((selectedText) => selectedText.includes('"read_evidence"'))).toBe(false)
 
 	// the repository's read asks only whether a read baseline is stored
 	const [repositoryRead] = sentQueries.filter(({ text }) => text.includes('from "topic_repositories"'))
@@ -233,6 +235,35 @@ test("a resumed read plans the same selection, in the same order and with the sa
 		])
 	}
 	expect(toSubjectScopes(resumedPlan)).toEqual(toSubjectScopes(firstPlan))
+})
+
+test("a small read with the notes of every file selects the direct neighbors, and a confirmed one keeps its notes", async () => {
+	// the last read wrote notes, and the model proxy names both deployments
+	const readEvidence = { ...toLastRead(), fileNoteVersion: 1 as const, leadDecisions: {} }
+	const findDeployments = spyOn(aliases, "hasSharedReadDeployments").mockResolvedValue(true)
+	const estimatedPlan = await planAgainstBaseline({ readEvidence })
+	expect(estimatedPlan).toMatchObject({
+		canUseFileNotes: true,
+		decision: { mode: "incremental", paths: ["src/db/orders.ts", "src/api/orders.ts", "src/db/index.ts"] },
+	})
+
+	// lose the proxy. the confirmed read keeps its notes and its paths, and a new estimate plans an ordinary read
+	findDeployments.mockResolvedValue(false)
+	const confirmedPlan = await planAgainstBaseline({ readEvidence, readMode: "incremental", readReasons: [] })
+	expect(confirmedPlan).toMatchObject({ canUseFileNotes: true, decision: estimatedPlan.decision })
+	const ordinaryPlan = await planAgainstBaseline({ readEvidence })
+	expect(ordinaryPlan.canUseFileNotes).toBe(false)
+	expect(ordinaryPlan.decision.paths).toContain("src/api/routes.ts")
+})
+
+test("a read that was confirmed as full because its neighbors did not fit stays full", async () => {
+	// the same change gives a small read by itself
+	const readEvidence = { ...toLastRead(), fileNoteVersion: 1 as const, leadDecisions: {} }
+	spyOn(aliases, "hasSharedReadDeployments").mockResolvedValue(true)
+	const confirmedPlan = await planAgainstBaseline({ readEvidence, readMode: "full", readReasons: ["coverage"] })
+	expect(confirmedPlan.decision).toMatchObject({ mode: "full", reasons: ["coverage"] })
+	const ownerPlan = await planAgainstBaseline({ readEvidence, readMode: "full", readReasons: ["owner"] })
+	expect(ownerPlan.decision.mode).toBe("incremental")
 })
 
 test("a changed guide plans a small Quality read, and an added, a removed or a moved guide plans a full one", async () => {

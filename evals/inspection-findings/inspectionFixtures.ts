@@ -24,6 +24,7 @@ import {
 import type { FixtureEvidence } from "@carlnotes/pipeline/inspections/inspectionFinderOptions"
 import { prepareInspectionGuidance } from "@carlnotes/pipeline/inspections/inspectionGuidance"
 import { toInspectionGaps } from "@carlnotes/pipeline/inspections/inspectionReportCoverage"
+import type { InspectionFileChanges } from "@carlnotes/pipeline/inspections/inspectionRepositoryMap"
 import {
 	listSnapshotFilePaths,
 	redactPerformanceConfigSecrets,
@@ -265,8 +266,7 @@ export async function runFixtureInspectionFindingPass(
 		fixturePair?: FixtureEvidence
 		findings: VerifiedInspectionFinding[]
 		selectedPaths: string[]
-		excerpts?: ReadonlyMap<string, string>
-		unchangedFiles: ReadonlySet<string>
+		fileChanges: InspectionFileChanges
 	},
 	frozenRead?: ReadonlyMap<string, import("@carlnotes/pipeline/inspections/inspectionFileNotes").InspectionFileNote>,
 	fixturePair?: FixtureEvidence,
@@ -308,8 +308,7 @@ export async function runFixtureInspectionFindingPass(
 		scopedReads: true,
 		readMode: previousRead ? ("incremental" as const) : ("full" as const),
 		selectedPaths: previousRead?.selectedPaths,
-		excerpts: previousRead?.excerpts,
-		unchangedFiles: previousRead?.unchangedFiles,
+		fileChanges: previousRead?.fileChanges,
 		inspectionKind,
 		repository: fixture.repository,
 		snapshotFiles: fixture.snapshotFiles,

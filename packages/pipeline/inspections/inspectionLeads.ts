@@ -12,10 +12,8 @@ import { readSnapshotEvidence } from "./inspectionGuidanceEvidence"
 import type { InspectionRepositoryMap, InspectionRepositoryMapFile } from "./inspectionRepositoryMap"
 import type { InspectionFindingCandidate } from "./inspectionStaticChecks"
 import { toInspectionScopePaths } from "./inspectionSubjectContinuation"
-import { hasChangedFile } from "./leadDecisionHashes"
 import { linkSourceComments, registeredHandler } from "./linkedInspectionLeads"
 import type { RecheckableInspectionFinding } from "./recheckInspectionFindings"
-import { createSnapshotReadTools } from "./snapshotReadTools"
 import { isFileFindingType } from "./verifyQualityInspectionFinding"
 import { unreportedWorkerDispatches } from "./workerDispatchRechecks"
 
@@ -325,30 +323,6 @@ function addLinkedLeads(
 		rank,
 		context,
 		candidateSites(candidate),
-	)
-}
-
-/** Re-run negative searches and listings and check every consulted path, even outside the neighbor graph. */
-export function canCarryDecision(
-	decision: InspectionLeadDecision,
-	files: Map<string, string>,
-	hashes: Map<string, string>,
-): boolean {
-	if (decision.outcome === "unresolved" || !Object.keys(decision.evidence.hashes).length) {
-		return false
-	}
-	// Invalidate broad tool searches on changed, added or removed evidence.
-	if (decision.evidence.searchScope && decision.evidence.searchScope !== evidenceDigest([...hashes])) {
-		return false
-	}
-	// Recheck the content of every consulted file.
-	if (hasChangedFile({ decisionFileHashes: decision.evidence.hashes, fileTexts: files, fileHashes: hashes })) {
-		return false
-	}
-	const tools = createSnapshotReadTools(files)
-	return decision.evidence.queries.every(
-		(query) =>
-			evidenceDigest(tools.find((tool) => tool.definition.name === query.name)?.run(query.input)) === query.digest,
 	)
 }
 

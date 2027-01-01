@@ -90,12 +90,20 @@ export function toRepositoryRowWithBaseline({ readEvidence, storedReadEvidence }
 		ownerId: "owner-1",
 		readBaseline: readEvidence,
 		inspectedCommitSha: LAST_COMMIT_SHA,
+		inspectionModel: DEFAULT_INSPECTION_MODEL,
 	})
 	return readEvidence === undefined ? repositoryRow.with(1, storedReadEvidence) : repositoryRow
 }
 
-// the next commit's files, the model and the kind of a planned read. a read is a Performance read by default
-type NextCommitRead = { snapshotFiles?: Map<string, string>; aiModelIdentity?: string; inspectionKind?: InspectionKind }
+// the next commit's files, the model and the kind of a planned read, and what the read was confirmed with. a read is a
+// Performance read by default
+type NextCommitRead = {
+	snapshotFiles?: Map<string, string>
+	aiModelIdentity?: string
+	inspectionKind?: InspectionKind
+	readMode?: "full" | "incremental"
+	readReasons?: string[]
+}
 
 /**
  * Plans a read of the next commit against a read baseline.
@@ -115,6 +123,8 @@ export function planNextCommitRead({
 	snapshotFiles = NEXT_COMMIT_FILES,
 	aiModelIdentity = "fixture",
 	inspectionKind = "performance",
+	readMode,
+	readReasons,
 }: NextCommitRead): Promise<InspectionReadPlan> {
 	// the model's identity and a next commit that follows the last commit
 	spyOn(aliases, "readInspectionAliasIdentity").mockResolvedValue(aiModelIdentity)
@@ -131,6 +141,8 @@ export function planNextCommitRead({
 		reader: repositoryReader as unknown as RepositoryReader,
 		snapshotFiles,
 		ownerFull: false,
+		readMode,
+		readReasons,
 		inspectionPayer: "platform",
 	})
 }

@@ -385,8 +385,13 @@ Across all kinds, three consecutive logical steps exhausting transient model ret
 
 #### Scenario: Permanent rejection
 
-- **WHEN** a request fails validation or authorization
+- **WHEN** a request fails validation
 - **THEN** do not apply transient retries or enter a provider outage timer for that rejection
+
+#### Scenario: Refused access or missing credit
+
+- **WHEN** the provider refuses the account's access, or the account has no credit left
+- **THEN** wait as in a provider outage, for at most one hour
 
 #### Scenario: The provider fails again after new responses
 

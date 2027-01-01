@@ -1,6 +1,7 @@
 import { DAY_MS } from "@carlnotes/contracts/time"
 import { db } from "@carlnotes/db"
 import {
+	hasReadEvidence,
 	type InspectionWithoutReadEvidence,
 	inspectionColumnsWithoutReadEvidence,
 	pinnedModulePaths,
@@ -55,7 +56,7 @@ type FindInterruptedInspectionOptions = Pick<
 
 /**
  * Finds the interrupted full read that a new Inspection continues on its commit: one of the last seven days that failed,
- * or whose report has the gap of an error or of a provider outage.
+ * or whose report has the gap of an error or of a provider outage and kept no read.
  */
 export async function findInterruptedInspection({
 	inspectionId,
@@ -72,10 +73,11 @@ export async function findInterruptedInspection({
 	if (previousInspection?.readMode !== "full") {
 		return null
 	}
-	// Leave a report with other gaps, and an old one, to a read of the newest commit.
+	// Leave a report with a finished read, one with other gaps, and an old one to a read of the newest commit.
 	const isInterrupted =
 		previousInspection.status === "failed" ||
-		previousInspection.reportGaps?.some((reportGap) => reportGap.reason === "error" || reportGap.reason === "outage")
+		(!previousInspection.hasReadEvidence &&
+			previousInspection.reportGaps?.some((reportGap) => reportGap.reason === "error" || reportGap.reason === "outage"))
 	const inspectionAgeMs = Date.now() - previousInspection.startedAt.getTime()
 	if (!isInterrupted || inspectionAgeMs > INTERRUPTED_INSPECTION_LIFETIME_MS) {
 		return null
@@ -100,7 +102,7 @@ async function findResumableInspection({
 }: {
 	currentInspection: InspectionWithoutReadEvidence
 	isSavedStepRequired: boolean
-}): Promise<InspectionWithoutReadEvidence | null> {
+}): Promise<(InspectionWithoutReadEvidence & { hasReadEvidence: boolean }) | null> {
 	const { topicId, ownerId, inspectionKind, trigger, readMode, status, startedAt } = currentInspection
 	if (!topicId || trigger !== "manual" || readMode !== "full" || status !== "running") {
 		return null
@@ -108,7 +110,10 @@ async function findResumableInspection({
 
 	// Respect an intervening completion, Budget limit or explicit Stop.
 	const [priorSelection] = await db
-		.select({ inspection: inspectionColumnsWithoutReadEvidence, paths: pinnedModulePaths })
+		.select({
+			inspection: { ...inspectionColumnsWithoutReadEvidence, hasReadEvidence },
+			paths: pinnedModulePaths,
+		})
 		.from(inspections)
 		.where(
 			and(

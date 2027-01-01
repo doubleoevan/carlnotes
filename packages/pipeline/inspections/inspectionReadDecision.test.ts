@@ -277,6 +277,63 @@ test("the neighbors fit in a tenth of the selection up to 2 MiB, and one byte mo
 	})
 })
 
+test("a read with the notes of every file takes each direct neighbor of any size, and no caller of a neighbor", () => {
+	// a helper's edit beside a caller of 900,000 bytes, which the ordinary finder would have to read
+	const largeCallerRead = {
+		...readInput,
+		previous: { ...previousRead, map: toAllowanceMap(1_000_000, 900_000, "a") },
+		current: toAllowanceMap(1_000_000, 900_000, "b"),
+	}
+	expect(decideInspectionRead(largeCallerRead)).toMatchObject({ mode: "full", reasons: ["coverage"] })
+	expect(decideInspectionRead({ ...largeCallerRead, usesFileNotes: true })).toMatchObject({
+		mode: "incremental",
+		paths: ["helper.ts", "caller.ts"],
+		uncoveredNeighborPaths: [],
+	})
+
+	// a shared type, its importer, and the importer of that one
+	const typeFiles = new Map([
+		["a.ts", "export type A=1"],
+		["b.ts", 'import {A} from "./a"'],
+		["c.ts", 'import "./b"'],
+		["large", " ".repeat(800)],
+	])
+	const sharedTypeRead = {
+		...readInput,
+		previous: { ...previousRead, map: readTestMap(typeFiles) },
+		current: readTestMap(new Map(typeFiles).set("a.ts", "export type A=2")),
+	}
+	expect(decideInspectionRead(sharedTypeRead).paths).toEqual(["a.ts", "b.ts", "c.ts"])
+	expect(decideInspectionRead({ ...sharedTypeRead, usesFileNotes: true }).paths).toEqual(["a.ts", "b.ts"])
+})
+
+test("a read with notes takes an unchanged file whose import finds another file", () => {
+	// point the path alias of the shop at the other of two files that stay as they are
+	const toMap = (ordersFolder: string): InspectionRepositoryMap =>
+		readTestMap(
+			new Map([
+				["tsconfig.json", JSON.stringify({ compilerOptions: { paths: { "@orders/*": [`./${ordersFolder}/*`] } } })],
+				["new/orders.ts", "export const limit = 50"],
+				["old/orders.ts", "export const limit = 5000"],
+				["shop.ts", 'import {limit} from "@orders/orders"'],
+				["large", " ".repeat(800)],
+			]),
+		)
+	const aliasRead = { ...readInput, previous: { ...previousRead, map: toMap("old") }, current: toMap("new") }
+	expect(decideInspectionRead({ ...aliasRead, usesFileNotes: true })).toMatchObject({
+		mode: "incremental",
+		paths: ["tsconfig.json", "shop.ts"],
+	})
+})
+
+test("a read that was confirmed as full because its neighbors did not fit stays full", () => {
+	const confirmedRead = { ...readInput, usesFileNotes: true, isFullForCoverage: true }
+	expect(decideInspectionRead(confirmedRead)).toMatchObject({ mode: "full", reasons: ["coverage"] })
+
+	// name only the reasons that hold by themselves, if there are any
+	expect(decideInspectionRead({ ...confirmedRead, alias: "two" }).reasons).toEqual(["model"])
+})
+
 test("a read that is already full never walks the neighbors of its files", () => {
 	const toInspectionReadNeighborsSpy = spyOn(readNeighbors, "toInspectionReadNeighbors")
 	try {

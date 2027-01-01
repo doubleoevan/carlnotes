@@ -1,8 +1,9 @@
 import { toInspectionReadNeighbors } from "./inspectionReadNeighbors"
-import type {
-	InspectionRepositoryMap,
-	InspectionRepositoryMapFile,
-	StoredInspectionMap,
+import {
+	type InspectionRepositoryMap,
+	type InspectionRepositoryMapFile,
+	listPathsWithChangedImports,
+	type StoredInspectionMap,
 } from "./inspectionRepositoryMap"
 
 type InspectionReadBaseline = {
@@ -23,6 +24,10 @@ type InspectionReadInput = {
 	selection: string
 	rules: string
 	alias: string
+	// whether the read has the notes of every file, so that a neighbor costs no reading
+	usesFileNotes?: boolean
+	// whether the read was confirmed as a full one because its neighbors did not fit
+	isFullForCoverage?: boolean
 	// track the reason for a full read
 	modelChanged?: boolean
 	first: boolean
@@ -138,7 +143,8 @@ type NeighborhoodOptions = {
 	changed: Set<string>
 	removed: string[]
 	policyPaths: string[]
-	neighborByteLimit: number
+	usesFileNotes: boolean
+	currentBytes: number
 }
 
 // expand edits in both directions without charging already selected files to the allowance
@@ -148,17 +154,25 @@ function expandInspectionReadNeighborhood({
 	changed,
 	removed,
 	policyPaths,
-	neighborByteLimit,
+	usesFileNotes,
+	currentBytes,
 }: NeighborhoodOptions): {
 	paths: string[]
 	uncoveredNeighborPaths: string[]
 	remainingBytes: number
 } {
+	// limit what the ordinary finder has to read. with the notes of every file, only the judges of a direct neighbor see
+	// the change, and every neighbor fits
+	const neighborByteLimit = usesFileNotes ? currentBytes : Math.min(Math.floor(currentBytes / 10), 2 * 1024 * 1024)
 	const neighborPaths = toInspectionReadNeighbors({
 		previousMap: previous,
 		currentMap: current,
 		seedPaths: [...changed, ...removed],
+		isFirstEdgeOnly: usesFileNotes,
 	})
+	for (const filePath of usesFileNotes ? listPathsWithChangedImports(previous, current) : []) {
+		neighborPaths.add(filePath)
+	}
 	// Visit every path once, prioritizing entry points. A skipped edge requires an explicit full-read decision.
 	const paths = new Set([...changed, ...policyPaths])
 	const uncoveredNeighborPaths: string[] = []
@@ -222,9 +236,10 @@ export function decideInspectionRead(readInput: InspectionReadInput): Inspection
 				changed: change.changed,
 				removed: change.removed,
 				policyPaths: addedPaths,
-				neighborByteLimit: Math.min(Math.floor(bytes / 10), 2 * 1024 * 1024),
+				usesFileNotes: readInput.usesFileNotes ?? false,
+				currentBytes: bytes,
 			})
-	if (!reasons.length && uncoveredNeighborPaths.length) {
+	if (!reasons.length && (uncoveredNeighborPaths.length || readInput.isFullForCoverage)) {
 		reasons.push("coverage")
 	}
 	return {

@@ -27,6 +27,8 @@ test.each([
 	["src/Install.php", "$lines = ['DB_PASSWORD='.config('database.password').'', 'DB_PORT=3306'];"],
 	// a type, also after a comment with an apostrophe
 	["src/account.ts", "/** The reader's account. */\ntype Account = {\n\tpassword: string\n\ttoken: SessionToken\n}"],
+	// a type after a regular expression with a quote
+	["src/sites.ts", 'const quotePattern = /[("]/g\ntype Sites = {\n\tsiteKeys: ReadonlySet<string>\n}'],
 	// a query and a part of a page, whose checks need the text
 	["src/invoices.php", `$sqlKeyRead = "SELECT title FROM invoices WHERE invoiceKey = " . $_GET["key"];`],
 	["src/tokens.ts", 'const TOKEN_FILTER = " WHERE token = "'],
@@ -69,6 +71,9 @@ test.each([
 	["src/api.ts", 'const TOKEN_HEADER = "Token 1f9b44a09c62bc8fe4d1"', "Token 1f9b44a09c62bc8fe4d1"],
 	// a password in a text after a comment with an apostrophe
 	["src/login.ts", "/* the reader's login */\nsend('user=anna&password=password123')", "password123"],
+	// a password in a text after a regular expression with a quote
+	["src/login.ts", `const quotePattern = /[("]/g\nsend("user=anna&password=password123")`, "password123"],
+	["lib/login.rb", `is_quoted = name =~ /"/\nsend("user=anna&password=password123")`, "password123"],
 	// a random key of letters alone, and a text in single quotes that starts like a variable of PHP
 	["src/api.ts", 'const apiKey = "qWzRtYpLmNvBxGhKsDfJkQwZhTgBnMvC"', "qWzRtYpLmNvBxGhKsDfJkQwZhTgBnMvC"],
 	["src/config.php", "return ['password' => '$ecret0fTheClinic'];", "$ecret0fTheClinic"],
@@ -99,6 +104,9 @@ test.each([
 	["a name", `$key${"crypt_".repeat(33_000)} = "a b c d e f g h"`],
 	["a name with signs", `$${"auth_sign_".repeat(20_000)}key = "a b c d e f g h"`],
 	["brackets", `$token = "a[${"b=".repeat(100_000)}"`],
+	["classes that never end", `${"=/[".repeat(66_000)}\nsend("password=password123")`],
+	["classes with a slash", `x = ${"[=/]".repeat(50_000)}\nsend("password=password123")`],
+	["classes with a slash between texts", `x = ${`[=/]${"a".repeat(96)}`.repeat(2_000)}\nsend("password=password123")`],
 ])("reads 200 KB of %s in linear time", (_, longText) => {
 	const startedAt = performance.now()
 	findSecretValues(longText, "src/long.php")

@@ -161,7 +161,7 @@ test.each<[string, RefusedChange]>([
 	await expectRefusedChange(BIKE_FIXTURE, refusedChange)
 })
 
-test("the bike pair reads the changed concern, the model behind it, the model that includes it and its callers", async () => {
+test("the bike pair reads the changed concern, the model behind it, the model that includes it and its caller", async () => {
 	refuseRequests()
 	const bikeFixture = await loadNamedFixture("bike-rental")
 	const { decision: readDecision, predecessor: predecessorFiles } = await fixtureReadPlan(
@@ -169,14 +169,13 @@ test("the bike pair reads the changed concern, the model behind it, the model th
 		bikeFixture.snapshotFiles,
 		"performance",
 	)
+	// leave out the routes and the seeds behind those files, because no question about them shows the concern
 	expect(readDecision.mode).toBe("incremental")
 	expect(readDecision.paths.toSorted()).toEqual([
 		"app/controllers/tours_controller.rb",
 		RATEABLE_PATH,
 		"app/models/rating.rb",
 		"app/models/tour.rb",
-		"config/routes.rb",
-		"db/seeds.rb",
 	])
 
 	// the two revisions differ in that concern alone. the changed read plants its candidate

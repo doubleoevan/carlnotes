@@ -2,8 +2,10 @@
 import type { InspectionKind, InspectionModel } from "@carlnotes/contracts/enums"
 import { toInspectionModelAliases } from "@carlnotes/models/inspectionModelAliases"
 import { decideInspectionRead } from "@carlnotes/pipeline/inspections/inspectionReadDecision"
-import { expandIncrementalReadPaths } from "@carlnotes/pipeline/inspections/inspectionReadEvidence"
-import { unchangedInspectionFiles } from "@carlnotes/pipeline/inspections/inspectionRepositoryMap"
+import {
+	compareInspectionMaps,
+	type InspectionFileChanges,
+} from "@carlnotes/pipeline/inspections/inspectionRepositoryMap"
 import { INSPECTION_SCOPE_VERSION } from "@carlnotes/pipeline/inspections/inspectionScopes"
 import { readSnapshotSource } from "@carlnotes/pipeline/inspections/readAvailableSource"
 import type { FixtureReport } from "./evaluateInspectionFixture"
@@ -81,7 +83,7 @@ export async function fixtureReadPlan(
 	predecessor: Map<string, string>
 	previous: NonNullable<Parameters<typeof decideInspectionRead>[0]["previous"]>
 	decision: ReturnType<typeof decideInspectionRead>
-	unchangedFiles: Set<string>
+	fileChanges: InspectionFileChanges
 	target: string
 	changedPath: string
 }> {
@@ -98,8 +100,7 @@ export async function fixtureReadPlan(
 	// Build the two actual trees and keep predecessor work outside the target score.
 	const predecessorFiles = new Map(snapshotFiles)
 	predecessorFiles.set(changedPath, fileText.replace(targetText, priorText))
-	const targetSourceRead = await readSnapshotSource({ snapshotFiles, inspectionKind })
-	const targetMap = targetSourceRead.map
+	const { map: targetMap } = await readSnapshotSource({ snapshotFiles, inspectionKind })
 	const { map: predecessorMap } = await readSnapshotSource({ snapshotFiles: predecessorFiles, inspectionKind })
 	const readIdentity = {
 		selection: fixtureName,
@@ -109,18 +110,12 @@ export async function fixtureReadPlan(
 	const previousEvidence = { ...readIdentity, map: predecessorMap, lastFullAt: "2026-12-10T00:00:00Z" }
 	const readDecision = decideInspectionRead({
 		...readIdentity,
+		usesFileNotes: true,
 		previous: previousEvidence,
 		current: targetMap,
 		first: false,
 		isAncestor: true,
 		now: new Date("2026-12-16T00:00:00Z"),
-	})
-	await expandIncrementalReadPaths({
-		decision: readDecision,
-		previous: predecessorMap,
-		sourceRead: targetSourceRead,
-		snapshotFiles: snapshotFiles,
-		inspectionKind: inspectionKind,
 	})
 	// Require the fixture edit to exercise a real incremental read.
 	if (
@@ -136,7 +131,7 @@ export async function fixtureReadPlan(
 		predecessor: predecessorFiles,
 		previous: previousEvidence,
 		decision: readDecision,
-		unchangedFiles: unchangedInspectionFiles(predecessorMap, targetMap),
+		fileChanges: compareInspectionMaps(predecessorMap, targetMap),
 		target: targetMap.digest,
 		changedPath: changedPath,
 	}

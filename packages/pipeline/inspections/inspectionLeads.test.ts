@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test"
 import { toInspectionCoverageGroups } from "@carlnotes/contracts/inspectionReportCards"
+import { canCarryDecision } from "./dueInspectionLeads"
 import { toFreshInspectionFindingPass } from "./inspectionCheckpoint"
 import type { InspectionFileNote } from "./inspectionFileNotes"
 import {
-	canCarryDecision,
 	collectLeads,
 	groupLeads,
 	groupLeadsByFile,

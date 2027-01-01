@@ -10,9 +10,10 @@ test("the paired repository makes only its changes and the unchanged caller reac
 	expect(decision.paths).toContain("pricing/ledger.ts")
 	expect(decision.paths).not.toContain("orders-api/src/emails.ts")
 	expect(before.get("pricing/routes.ts")).toBe(after.get("pricing/routes.ts"))
-	// include unchanged callers of the modified configuration
+	// leave out the files that no import links to the changed settings. their leads are due through the settings that
+	// their judges were shown
 	for (const path of ["chat/call.ts", "jobs/start.js"]) {
-		expect(decision.paths).toContain(path)
+		expect(decision.paths).not.toContain(path)
 		expect(before.get(path)).toBe(after.get(path))
 	}
 	// confirm that both configuration files changed

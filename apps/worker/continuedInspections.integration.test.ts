@@ -35,6 +35,7 @@ import {
 	startFindingActivity,
 	stubSharedReadServices,
 	testOnDatabase,
+	toOutOfCreditResponse,
 	WHOLE_READ_REQUEST_COUNT,
 	withStoredRevision,
 } from "./parallelFileReadTestFixtures"
@@ -211,13 +212,6 @@ async function interruptRead(
 	expect(modelCalls.every((modelCall) => modelCall.pendingCents === 0)).toBe(true)
 	await updateInspectionRow(options.charge.inspectionId, { finderCommittedCents: String(spentCents) })
 	return { paidRequestCount: modelCalls.filter((modelCall) => modelCall.costDollars).length, pass }
-}
-
-// refuse a request as the model proxy does for an Anthropic account without credit
-function toOutOfCreditResponse(): Response {
-	const refusalMessage =
-		"litellm.BadRequestError: AnthropicException - Your credit balance is too low to access the Anthropic API."
-	return Response.json({ error: { message: refusalMessage, type: "invalid_request_error" } }, { status: 400 })
 }
 
 // start the Topic's next Inspection and expect it on the commit of the interrupted one

@@ -3,6 +3,8 @@ import { join } from "node:path"
 import { toAgentReadinessLayout } from "@carlnotes/pipeline/inspections/inspectionAgentReadiness"
 import { collectInspectionFindingCandidates } from "@carlnotes/pipeline/inspections/inspectionCandidates"
 import { toFindingPass } from "@carlnotes/pipeline/inspections/inspectionFindingPrompts"
+import { decideInspectionRead } from "@carlnotes/pipeline/inspections/inspectionReadDecision"
+import { expandIncrementalReadPaths } from "@carlnotes/pipeline/inspections/inspectionReadEvidence"
 import { toInspectionScopePaths } from "@carlnotes/pipeline/inspections/inspectionSubjectContinuation"
 import { readSnapshotSource } from "@carlnotes/pipeline/inspections/readAvailableSource"
 import { readTestMap } from "@carlnotes/pipeline/inspections/sourceReadTestFixtures"
@@ -251,19 +253,35 @@ test("a lower spend limit refuses the charge that would reach it, and a bad limi
 	}
 })
 
-test("incremental evidence includes the worker registration and the real source of a queued URL", async () => {
+test("a small read without notes includes the worker registration and the real source of a queued URL", async () => {
 	for (const fixtureName of ["security-portal", "worker-deploys"]) {
 		const inspectionFixture = await loadInspectionFixture(join(FIXTURE_REPOSITORIES_PATH, fixtureName))
-		const { decision: readDecision, changedPath } = await fixtureReadPlan(
-			fixtureName,
-			inspectionFixture.snapshotFiles,
-			inspectionFixture.labels.inspectionKind ?? "performance",
-		)
+		const { snapshotFiles } = inspectionFixture
+		const inspectionKind = inspectionFixture.labels.inspectionKind ?? "performance"
+		const { previous, changedPath } = await fixtureReadPlan(fixtureName, snapshotFiles, inspectionKind)
+
+		// plan the same change for the ordinary finder, which has to read what its judges see
+		const sourceRead = await readSnapshotSource({ snapshotFiles, inspectionKind })
+		const readDecision = decideInspectionRead({
+			...previous,
+			previous,
+			current: sourceRead.map,
+			first: false,
+			isAncestor: true,
+			now: new Date("2026-12-16T00:00:00Z"),
+		})
+		await expandIncrementalReadPaths({
+			decision: readDecision,
+			previous: previous.map,
+			sourceRead,
+			snapshotFiles,
+			inspectionKind,
+		})
 		// Require the subject to receive every eligible file in the corrected incremental selection.
 		const selectedFiles = new Map(
 			readDecision.paths.map((filePath) => [
 				filePath,
-				readDecision.excerpts?.get(filePath) ?? inspectionFixture.snapshotFiles.get(filePath) ?? "",
+				readDecision.excerpts?.get(filePath) ?? snapshotFiles.get(filePath) ?? "",
 			]),
 		)
 		const inspectionSubject = fixtureName === "security-portal" ? "inputHandling" : "capacityAndDeploys"
@@ -277,8 +295,7 @@ test("incremental evidence includes the worker registration and the real source 
 		// Keep the exact caller or registration inside the unchanged exploration allowance.
 		const neighborBytes = neighbors.reduce(
 			(byteCount, filePath) =>
-				byteCount +
-				Buffer.byteLength(readDecision.excerpts?.get(filePath) ?? inspectionFixture.snapshotFiles.get(filePath) ?? ""),
+				byteCount + Buffer.byteLength(readDecision.excerpts?.get(filePath) ?? snapshotFiles.get(filePath) ?? ""),
 			0,
 		)
 		expect(neighborBytes).toBeLessThanOrEqual(Math.floor(readDecision.totalBytes / 10))
@@ -292,14 +309,10 @@ test("incremental evidence includes the worker registration and the real source 
 			const workerExcerpt = readDecision.excerpts?.get("src/jobs.js")
 			expect(workerExcerpt?.split("\n")[5]).toContain('new Worker("archive"')
 			expect(workerExcerpt?.split("\n")[1]).toContain("startJobs")
-			const sourceRead = await readSnapshotSource({
-				snapshotFiles: inspectionFixture.snapshotFiles,
-				inspectionKind: "performance",
-			})
-			for (const snapshotFiles of [inspectionFixture.snapshotFiles, selectedFiles]) {
+			for (const candidateFiles of [snapshotFiles, selectedFiles]) {
 				const grouped = await collectInspectionFindingCandidates({
 					findingPass: toFindingPass("performance"),
-					snapshotFiles,
+					snapshotFiles: candidateFiles,
 					sourceRead,
 				})
 				const registrations = grouped

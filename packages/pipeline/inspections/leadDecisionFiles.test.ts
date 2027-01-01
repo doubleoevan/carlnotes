@@ -1,6 +1,7 @@
 // the stored file lists of lead decisions. each file is stored once, and every decision comes back with its files
 import { expect, test } from "bun:test"
-import { canCarryDecision, type InspectionLeadDecision, type LeadDecisions } from "./inspectionLeads"
+import { canCarryDecision } from "./dueInspectionLeads"
+import type { InspectionLeadDecision, LeadDecisions } from "./inspectionLeads"
 import { packLeadDecisions, unpackLeadDecisions } from "./leadDecisionFiles"
 
 function toContentHash(text: string): string {

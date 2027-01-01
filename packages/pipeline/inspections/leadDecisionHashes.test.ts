@@ -1,8 +1,10 @@
-// the files that a verdict depends on: every linked file, and each guide only as far as the judge was shown it
+// the files that a verdict depends on, each only as far as the judge was shown it: a file whole, a guide up to its last
+// shown line, and a file without a shown line by its name
 import { expect, test } from "bun:test"
+import { canCarryDecision } from "./dueInspectionLeads"
 import { toFreshInspectionFindingPass } from "./inspectionCheckpoint"
 import { evidenceDigest } from "./inspectionFileNotes"
-import { type AnalysisEvidence, canCarryDecision, type LocatedLead } from "./inspectionLeads"
+import type { AnalysisEvidence, LocatedLead } from "./inspectionLeads"
 import type { LineRange } from "./inspectionLeadVerdicts"
 import { leadJudgmentMessage } from "./inspectionLeadWindow"
 import { toTestSourceRead, toTestSourceReaderFile } from "./sourceReadTestFixtures"
@@ -87,9 +89,15 @@ function toFileHash(path: string, files = SNAPSHOT_FILES): string {
 	return evidenceDigest(files.get(path) ?? null)
 }
 
-// check whether the next Inspection can keep a verdict after one file changed
-function canKeepVerdict({ evidence }: JudgedFile, changedFile: { path: string; text: string }): boolean {
-	const changedFiles = new Map(SNAPSHOT_FILES).set(changedFile.path, changedFile.text)
+// check whether the next Inspection can keep a verdict after one file changed. a file without a text is deleted
+function canKeepVerdict({ evidence }: JudgedFile, changedFile: { path: string; text?: string }): boolean {
+	const changedFiles = new Map(SNAPSHOT_FILES)
+	changedFiles.delete(changedFile.path)
+	if (changedFile.text !== undefined) {
+		changedFiles.set(changedFile.path, changedFile.text)
+	}
+
+	// compare the verdict with the changed files
 	const changedHashes = new Map(changedFiles.keys().map((path) => [path, toFileHash(path, changedFiles)]))
 	const maskedFiles = toMaskedFiles(changedFiles)
 	return canCarryDecision({ outcome: "rejected", reason: "One concern", evidence }, maskedFiles, changedHashes)
@@ -113,11 +121,23 @@ test("a changed guide asks for a new verdict only if the judge was shown the cha
 	expect(canKeepVerdict(judgedFile, toChangedGuide(shownGuidePath, lastShownLine))).toBe(false)
 	expect(canKeepVerdict(judgedFile, toChangedGuide(shownGuidePath, lastShownLine + 1))).toBe(true)
 	expect(canKeepVerdict(judgedFile, toChangedGuide(omittedGuidePath, 1))).toBe(true)
+})
 
-	// keep every other linked file, even if its lines did not fit
-	expect(shownPaths).not.toContain(PRICE_PATH)
+test("a file that the judge got by name asks for a new verdict only once it is gone", () => {
+	const judgedFile = judgeFile(ORDER_PATH)
+	const shownPaths = [...judgedFile.lastShownLines.keys()]
+	expect(judgedFile.otherPaths).toContain(PRICE_PATH)
 	expect(Object.keys(judgedFile.evidence.hashes).sort()).toEqual([ORDER_PATH, PRICE_PATH, ...shownPaths].sort())
-	expect(canKeepVerdict(judgedFile, { path: PRICE_PATH, text: "export const prices = [1]" })).toBe(false)
+
+	// change the file that was named, delete it, and change the judged file
+	expect(canKeepVerdict(judgedFile, { path: PRICE_PATH, text: "export const prices = [1]" })).toBe(true)
+	expect(canKeepVerdict(judgedFile, { path: PRICE_PATH })).toBe(false)
+	expect(canKeepVerdict(judgedFile, { path: ORDER_PATH, text: "export const orders = [1]" })).toBe(false)
+
+	// count the file whole once the judge has asked for its lines
+	const requestedLines = [{ path: PRICE_PATH, startLine: 1, endLine: 1 }]
+	const changedPrices = { path: PRICE_PATH, text: "export const prices = [1]" }
+	expect(canKeepVerdict(judgeFile(ORDER_PATH, requestedLines), changedPrices)).toBe(false)
 })
 
 test("a guide that the judge was shown whole asks for a new verdict after every change", () => {

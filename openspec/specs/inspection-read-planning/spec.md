@@ -66,8 +66,9 @@ The system SHALL compare the sum of larger old or new inspectable bytes for each
 ### Requirement: Incremental evidence has a stopping rule
 
 The reader SHALL use the pinned diff, prior map, architecture, module notes, permitted repository memories and previous
-findings. It SHALL follow direct callers, callees and users of shared queries or types, with at most two edges for
-exported contracts.
+findings. It SHALL follow direct callers, callees and users of shared queries or types. An ordinary read, which has no
+file notes, SHALL follow at most two edges for exported contracts and has an allowance. A shared read SHALL follow one
+edge and has no allowance, also where another requirement names them.
 
 #### Scenario: Determine which neighbors fit the incremental allowance
 
@@ -83,7 +84,7 @@ exported contracts.
   be a file of the current map, so a file that the selection policy leaves out is never selected.
 - **AND** The selected files SHALL
   depend only on the two maps, the changed and removed files and the allowance.
-- **AND** Extra exploration SHALL stop at 10% of
+- **AND** Extra exploration of an ordinary read SHALL stop at 10% of
   selected bytes or 2 MiB, whichever comes first.
 
 #### Scenario: A changed callee
@@ -93,7 +94,7 @@ exported contracts.
 
 #### Scenario: Cycles and broad dependencies
 
-- **WHEN** a shared type reaches cyclic callers and exceeds the allowance
+- **WHEN** a shared type reaches cyclic callers and exceeds the allowance of an ordinary read
 - **THEN** visit once, identify remaining uncertainty, keep mandatory rechecks and obtain a new estimate if required
   evidence will not fit
 
@@ -147,6 +148,7 @@ exported contracts.
 
 #### Scenario: The smaller allowance applies
 
+- **GIVEN** an ordinary read
 - **WHEN** the unchanged files that a change requires total 100,000 bytes in a 1,000,000-byte selection
 - **THEN** the read stays incremental
 - **AND** at 100,001 bytes the read is full with reason coverage
@@ -179,8 +181,8 @@ exported contracts.
 - **WHEN** only `crates/store/src/parcels.rs` changes
 - **THEN** the incremental read selects `parcels.rs`, the library root and `handlers.rs`
 - **AND** the re-export names `handlers.rs` alone as a caller of `parcels.rs`
-- **AND** `health.rs` is selected only as an importer of the library root, inside the two edges of an exported
-  contract
+- **AND** `health.rs` is selected only by an ordinary read, as an importer of the library root inside the two edges of
+  an exported contract
 
 #### Scenario: A Rust function removed behind a facade
 
@@ -232,9 +234,10 @@ spec a complete read or baseline is a finished one, and a partial refresh is one
 
 A finished read SHALL become the baseline with its commit and full-read date, even if its report is partial. Within its
 limit for checks, the next Inspection SHALL make the follow-up checks that the baseline's Inspection missed, also in
-files that did not change. Any other gap, such as an unfinished area, an outage, a Stop, a spent Budget or an incomplete
-architecture read, SHALL store no read and SHALL retain the last complete baseline and full-read date. After it, select
-the next mode exactly as after a Budget stop, independently of checkpoint eligibility.
+files that did not change. An outage that starts after the areas were read counts as missed checks. Any other gap, such
+as an unfinished area, an outage while the areas are read, a Stop, a spent Budget or an incomplete architecture read,
+SHALL store no read and SHALL retain the last complete baseline and full-read date. After it, select the next mode
+exactly as after a Budget stop, independently of checkpoint eligibility.
 
 #### Scenario: Resume
 
@@ -269,6 +272,13 @@ the next mode exactly as after a Budget stop, independently of checkpoint eligib
 - **THEN** the report is partial and names the gap, and the read becomes the baseline
 - **AND** after a commit whose changes fit the read allowance, the next Inspection is incremental, judges what changed
   and makes that check
+
+#### Scenario: The provider fails during the checks
+
+- **GIVEN** a full read that finished every area
+- **WHEN** the provider refuses each recheck and second check for longer than an hour
+- **THEN** the report is partial and names the outage, and the read becomes the baseline
+- **AND** the next Inspection is small, judges no file again and makes the missed checks
 
 #### Scenario: An earlier issue may have moved
 
@@ -1317,3 +1327,46 @@ earlier Inspection left unchecked. Tech Stack checks no finding and SHALL add no
 - **GIVEN** a Topic with 94 open findings that have no second check
 - **WHEN** Carl estimates its next Inspection on the standard Claude model
 - **THEN** the estimate SHALL be 846 cents higher than without them, and the reservation SHALL hold twice that amount
+
+### Requirement: A shared read stays small if many neighbors changed
+
+A small shared read SHALL select the changed files, the files whose imports now find another file, and the direct
+neighbors of both in the previous and the current map. It SHALL select them whatever their size, because their notes are
+stored and are not read again. It SHALL become full for every other reason of this spec, and if its confirmed estimate
+was full.
+
+#### Scenario: A change in a file that hundreds of files import
+
+- **GIVEN** a finished shared read, and a helper whose 400 importers take 3 MiB
+- **WHEN** a commit changes only the helper
+- **THEN** the next Inspection is small and selects the helper with its 400 importers
+- **AND** an importer of these importers is not selected
+
+#### Scenario: A new file that an import now finds
+
+- **GIVEN** `orders.ts` imports `./totals`, which the repository doesn't have
+- **WHEN** a commit adds `totals.ts`
+- **THEN** the small read selects `totals.ts` and `orders.ts`
+
+#### Scenario: A confirmed full read
+
+- **GIVEN** an owner who confirmed the default estimate of a full read, because the exact estimate had failed
+- **WHEN** the worker plans the read and nothing else asks for a full one
+- **THEN** the read stays full with reason coverage
+
+### Requirement: The estimate counts the leads that the read asks again
+
+The estimate of a small shared read SHALL count the leads that the read asks again, chosen by the same rule and with the
+same identities. If Carl cannot load the instructions of the judge, the estimate SHALL count every lead.
+
+#### Scenario: A changed verdict prompt
+
+- **GIVEN** a finished read with 1,100 verdicts, and a deploy that changes the verdict prompt of its kind
+- **WHEN** Carl estimates and then runs the next small Inspection
+- **THEN** both count every lead as due, because every verdict now has another identity
+- **AND** the Inspection does not stop at a limit that was set for a few leads
+
+#### Scenario: The instructions can't be loaded
+
+- **WHEN** the verdict prompt can't be loaded while Carl estimates a small Inspection
+- **THEN** the estimate counts every lead on a file that has a note, and the error is reported

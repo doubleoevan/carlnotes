@@ -6,6 +6,7 @@ import {
 } from "@carlnotes/contracts/inspectionFindings"
 import type { InspectionRecheckResult } from "./inspectionCheckpoint"
 import { matchStoredInspectionFindings } from "./inspectionFindingFingerprint"
+import type { InspectionFileChanges } from "./inspectionRepositoryMap"
 import type { RecheckableInspectionFinding } from "./recheckInspectionFindings"
 import type { VerifiedInspectionFinding } from "./verifyInspectionFinding"
 
@@ -43,13 +44,13 @@ export function toRecheckedFindings({
 	storedFindings,
 	reports,
 	results,
-	unchangedFiles,
+	fileChanges,
 	unverifiedFindingIds,
 }: {
 	storedFindings: RecheckableInspectionFinding[]
 	reports: VerifiedInspectionFinding[]
 	results: Record<string, InspectionRecheckResult>
-	unchangedFiles?: ReadonlySet<string>
+	fileChanges?: InspectionFileChanges
 	unverifiedFindingIds?: ReadonlySet<string>
 }): RecheckableInspectionFinding[] {
 	// the fingerprints the pass reported, with each report matched to a stored row, and those it merged into a report
@@ -81,7 +82,7 @@ export function toRecheckedFindings({
 			inspectionFinding.filePath,
 			...(inspectionFinding.qualityEvidence?.sites ?? []).map(({ path: citedPath }) => citedPath),
 		]
-		return citedPaths.every((citedPath) => unchangedFiles?.has(citedPath)) ? 1 : 0
+		return citedPaths.some((citedPath) => fileChanges?.changedPaths.has(citedPath)) ? 0 : 1
 	}
 	return findingsToRecheck.toSorted(
 		(firstInspectionFinding, secondInspectionFinding) =>

@@ -61,7 +61,7 @@ async function workerRead(
 			checkpointStore,
 			storedFindings: [],
 			reservedCents: 53000,
-			unchangedFiles: new Set<string>(),
+			fileChanges: { changedPaths: new Set<string>(), unaffectedPaths: new Set<string>() },
 		},
 	}
 }
@@ -145,7 +145,7 @@ test("leave an open pool with a qualified name to the ordinary recheck", async (
 
 test("leave full reads alone and record a gap before an incremental recheck without allowance", async () => {
 	const { options, requests } = await workerRead(true, 0)
-	await prepareInspectionGuidance({ ...options, unchangedFiles: undefined })
+	await prepareInspectionGuidance({ ...options, fileChanges: undefined })
 	expect((await options.checkpointStore.read())?.isGuidanceIncomplete).toBeFalsy()
 	// Preserve the missing decision instead of treating an unchecked hint as a finding.
 	await prepareInspectionGuidance(options)

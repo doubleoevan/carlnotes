@@ -1,5 +1,5 @@
-import { isPerformanceControlSubject } from "@carlnotes/contracts/inspections"
 import { toToolResultFence } from "@carlnotes/models/prompts/write"
+import { addControlSites } from "./inspectionControlFiles"
 import { addDeploymentSources } from "./inspectionDeploymentSources"
 import { evidenceDigest, type InspectionFileNote } from "./inspectionFileNotes"
 import type { InspectionFinderOptions } from "./inspectionFinderOptions"
@@ -7,7 +7,6 @@ import type { AnalysisEvidence, LocatedLead } from "./inspectionLeads"
 import type { LineRange } from "./inspectionLeadVerdicts"
 import type { InspectionRepositoryMapFile } from "./inspectionRepositoryMap"
 import { readInspectionRulebook } from "./inspectionRulebook"
-import { isPerformanceControlPath, SETTINGS_PATH_PATTERN } from "./inspectionStaticChecks"
 import { addLinkedFileHashes } from "./leadDecisionHashes"
 import { createSnapshotReadTools } from "./snapshotReadTools"
 import { type FailedRule, toCorrection } from "./verificationRules"
@@ -23,6 +22,11 @@ export type Judgment = {
 	files: Map<string, InspectionRepositoryMapFile>
 	system: string
 	failedRules?: FailedRule[]
+}
+
+// what decides which files a request shows beside the judged one
+export type LinkedFilesJudgment = Pick<Judgment, "group" | "files"> & {
+	options: Pick<InspectionFinderOptions, "inspectionKind" | "snapshotFiles" | "modelFiles" | "pass">
 }
 
 // Merge only the same observed mechanism within one mapped declaration. Keep each original location.
@@ -50,7 +54,10 @@ export function groupMatchingLeads(group: LocatedLead[], files: Judgment["files"
 	]
 }
 
-export function permittedLeadFiles({ options, group }: Judgment): Map<string, string> {
+export function permittedLeadFiles({
+	options,
+	group,
+}: Pick<LinkedFilesJudgment, "options" | "group">): Map<string, string> {
 	const { pass } = options
 	const subjects = [...new Set(group.map((item) => item.subject))]
 	const visible = new Map<string, string>()
@@ -116,39 +123,8 @@ function excerpt(text: string, path: string, lines: number[], limit: number, evi
 	}
 }
 
-// Include rollout targets and inherited limits even when configuration files have no code edges.
-function addControlSites(
-	{ group, files }: Pick<Judgment, "group" | "files">,
-	visible: Map<string, string>,
-	addLocation: (path: string, line: number) => void,
-): void {
-	const subjects = [...new Set(group.map((lead) => lead.subject))].filter(isPerformanceControlSubject)
-	if (!subjects.length) {
-		return
-	}
-	// Require an authorized mapped path before checking the control.
-	for (const [path, text] of visible) {
-		const file = files.get(path)
-		if (!file) {
-			continue
-		}
-		// Check the mapped subjects and the same control paths that the finder permits.
-		if (
-			subjects.some(
-				(subject) =>
-					file.performanceControls?.includes(subject) ||
-					isPerformanceControlPath(path, subject, text) ||
-					(subject === "capacityAndDeploys" &&
-						(file.watchedQueues !== undefined || file.jobs.length > 0 || SETTINGS_PATH_PATTERN.test(path))),
-			)
-		) {
-			addLocation(path, file.jobs[0] ?? 1)
-		}
-	}
-}
-
 function neighborLocations(
-	{ group, options, files }: Judgment,
+	{ group, options, files }: LinkedFilesJudgment,
 	file: InspectionRepositoryMapFile,
 	visible: Map<string, string>,
 ) {
@@ -178,7 +154,7 @@ function neighborLocations(
 	}
 	// Resolve deployment and budget evidence before less specific imports.
 	addDeploymentSources({ group, files }, visible, addLocation)
-	addControlSites({ group, files }, visible, addLocation)
+	addControlSites({ group, options, files }, visible, addLocation)
 	// Include only rules applicable to this path.
 	if (options.inspectionKind === "quality") {
 		for (const rule of readInspectionRulebook(options.snapshotFiles, path)) {
@@ -203,8 +179,13 @@ function neighborLocations(
 	})
 	return { locations, callers, callees }
 }
+
 // Check package and symbol references within the authorized selection before asking for a cleanup verdict.
-function cleanupReferences(group: LocatedLead[], visible: Map<string, string>, evidence: AnalysisEvidence): string[] {
+function cleanupReferences(
+	{ group, options }: Judgment,
+	visible: Map<string, string>,
+	evidence: AnalysisEvidence,
+): string[] {
 	const terms = new Set<string>()
 	for (const lead of group) {
 		if (lead.subject !== "cleanup") {
@@ -218,23 +199,63 @@ function cleanupReferences(group: LocatedLead[], visible: Map<string, string>, e
 			terms.add(term)
 		}
 	}
-	// Keep the digest of each bounded lookup for the incremental validity check.
-	const results: string[] = []
-	if (!terms.size) {
-		return results
-	}
-	const search = createSnapshotReadTools(visible).find((tool) => tool.definition.name === "searchText")
-	if (!search) {
-		return results
-	}
+	// The next Inspection repeats each lookup in every file. Keep more matches if this request cannot show them all.
+	const [search, repeatedSearch] = [visible, options.modelFiles].map((files) =>
+		createSnapshotReadTools(files).find((tool) => tool.definition.name === "searchText"),
+	)
+	const repeatedLimit = visible.size < options.modelFiles.size ? 200 : 5
 	// Treat matches as a directory. Only a numbered excerpt can establish a citation.
-	for (const text of [...terms].slice(0, 8)) {
-		const input = { text, limit: 5 }
-		const result = search.run(input)
-		evidence.queries.push({ name: "searchText", input, digest: evidenceDigest(result) })
-		results.push(result.text)
+	return [...terms].slice(0, 8).map((text) => {
+		const input = { text, limit: repeatedLimit }
+		evidence.queries.push({ name: "searchText", input, digest: evidenceDigest(repeatedSearch?.run(input)) })
+		return search?.run({ text, limit: 5 }).text ?? ""
+	})
+}
+
+// Supply bounded evidence from the closest authorized files.
+function showLinkedFiles(
+	judgment: LinkedFilesJudgment,
+	locations: ReturnType<typeof neighborLocations>["locations"],
+	visible: Map<string, string>,
+	evidence: AnalysisEvidence,
+) {
+	const neighbors: ReturnType<typeof excerpt>[] = []
+	let remainingBytes = 14_400
+	for (const [name, lines] of [...locations].slice(0, 24)) {
+		if (remainingBytes <= 0) {
+			break
+		}
+		// Charge the actual excerpt against the shared neighbor allowance.
+		const text = visible.get(name)
+		if (text !== undefined) {
+			const neighbor = excerpt(text, name, lines, Math.min(remainingBytes, 2400), evidence)
+			remainingBytes -= Buffer.byteLength(JSON.stringify(neighbor))
+			neighbors.push(neighbor)
+		}
 	}
-	return results
+	// Name the next files without their lines. Pin each file as far as the request shows it.
+	const linkedPaths = [...locations.keys()].slice(0, neighbors.length + 24)
+	addLinkedFileHashes({ judgment, evidence, linkedPaths, fileExcerpts: neighbors, visibleFiles: visible })
+	return { neighbors, otherPaths: linkedPaths.slice(neighbors.length) }
+}
+
+/**
+ * Returns the hash of every changed file that a first request for these leads would show or name now, by path.
+ */
+export function toChangedFileHashes(
+	judgment: LinkedFilesJudgment,
+	visible: Map<string, string>,
+	changedPaths: ReadonlySet<string>,
+): AnalysisEvidence["hashes"] {
+	const file = judgment.files.get(judgment.group[0]?.path ?? "")
+	const linkedFiles = file && neighborLocations(judgment, file, visible)
+	// Read no line of a request that links no changed file.
+	if (!linkedFiles?.locations.keys().some((path) => changedPaths.has(path))) {
+		return {}
+	}
+	const evidence: AnalysisEvidence = { hashes: {}, queries: [], seen: [] }
+	showLinkedFiles(judgment, linkedFiles.locations, visible, evidence)
+	return Object.fromEntries(Object.entries(evidence.hashes).filter(([path]) => changedPaths.has(path)))
 }
 
 export function leadJudgmentMessage(
@@ -263,22 +284,8 @@ export function leadJudgmentMessage(
 		48000,
 		evidence,
 	)
-	// Supply bounded evidence from the closest authorized files.
-	const { locations, callers, callees } = neighborLocations(input, file, visible)
-	const neighbors = []
-	let remainingBytes = 14_400
-	for (const [name, lines] of [...locations].slice(0, 24)) {
-		if (remainingBytes <= 0) {
-			break
-		}
-		// Charge the actual excerpt against the shared neighbor allowance.
-		const text = visible.get(name)
-		if (text !== undefined) {
-			const neighbor = excerpt(text, name, lines, Math.min(remainingBytes, 2400), evidence)
-			remainingBytes -= Buffer.byteLength(JSON.stringify(neighbor))
-			neighbors.push(neighbor)
-		}
-	}
+	const linkedFiles = neighborLocations(input, file, visible)
+	const { neighbors, otherPaths } = showLinkedFiles(input, linkedFiles.locations, visible, evidence)
 	// Return only authorized whole lines. Never dereference paths outside the masked selection.
 	const followUp = requested?.flatMap(({ path, startLine, endLine }) => {
 		const source = visible.get(path)
@@ -307,9 +314,6 @@ export function leadJudgmentMessage(
 			},
 		]
 	})
-	// Pin every exposed edge even when the excerpt is clipped. A guide counts only as far as it is shown.
-	const linkedPaths = [path, ...locations.keys(), ...callers]
-	addLinkedFileHashes({ judgment: input, evidence, linkedPaths, fileExcerpts: neighbors, visibleFiles: visible })
 	// Expose compact local ids and preserve each merged location.
 	const leads = leadGroups.map((relatedLeads, id) => {
 		const primaryLead = relatedLeads[0]
@@ -357,10 +361,10 @@ export function leadJudgmentMessage(
 			neighbors,
 			followUp,
 			...toCorrectionFields(input, leads[0]?.symbol, evidence, requested),
-			references: cleanupReferences(group, visible, evidence),
-			otherPaths: [...locations.keys()].slice(neighbors.length, neighbors.length + 24),
-			callers: callers.slice(0, 12),
-			callees: callees.slice(0, 12),
+			references: cleanupReferences(input, visible, evidence),
+			otherPaths,
+			callers: linkedFiles.callers.slice(0, 12),
+			callees: linkedFiles.callees.slice(0, 12),
 			facts: relevant,
 			context: options.fieldNotes,
 		}),

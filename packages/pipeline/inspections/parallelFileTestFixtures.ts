@@ -13,6 +13,7 @@ export type FileRequest = {
 export type FileReply = string | Record<string, unknown>[]
 type SentLead = { id: number; line: number; symbol: string; findingType: string; subject: string }
 type SentJudgment = { leads: SentLead[]; anchor: { path: string }; otherReportsAtAnchor?: unknown[] }
+type SentFile = { id: number; declarations: number[]; source: string }
 
 // A worker and the rollout that restarts it. The worker's report lands in the rollout's file.
 export const WORKER_FILES = new Map([
@@ -87,16 +88,22 @@ export function readSentJudgment(body: Record<string, unknown>): SentJudgment {
 }
 
 /**
+ * Returns the files that a request for notes shows.
+ */
+export function readSentFiles(body: Record<string, unknown>): SentFile[] {
+	return JSON.parse(findLine(toFirstText(body), '[{"id":') ?? "[]")
+}
+
+/**
  * Returns the reply to a request: the text of the answer, or the tools that it calls.
  */
 export function toFileReply({ kind, file, body }: FileRequest): FileReply {
 	// Return the architecture or the notes of a batch.
-	const requestText = toFirstText(body)
 	if (kind === "other") {
 		return ARCHITECTURE_TEXT
 	}
 	if (kind === "fileRead") {
-		return JSON.stringify(toFileNotes(findLine(requestText, '[{"id":') ?? "[]"))
+		return JSON.stringify(toFileNotes(readSentFiles(body)))
 	}
 	// Settle the worker, its rollout and the page's loop on their first judgment.
 	const judgment = readSentJudgment(body)
@@ -191,8 +198,7 @@ export function toReport(
 }
 
 // Describe every declaration and report one lead for each file.
-function toFileNotes(filesJson: string): Record<string, unknown>[] {
-	const files = JSON.parse(filesJson) as { id: number; declarations: number[]; source: string }[]
+function toFileNotes(files: SentFile[]): Record<string, unknown>[] {
 	return files.map(({ id, declarations, source }) => {
 		// Judge the rollout after every other file.
 		const strength = source.includes("kubectl") ? "weak" : "strong"

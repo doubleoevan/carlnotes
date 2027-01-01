@@ -60,7 +60,9 @@ function hasDispatchError(error: unknown, message: string): boolean {
 // Pause durable checks only after the model dispatcher has exhausted the allowed routes.
 function isUnavailableProvider(error: unknown): boolean {
 	const failure = error as { status?: number; freeRejection?: boolean; cause?: unknown }
-	if (/outcome unconfirmed|receipt write unconfirmed/i.test(String(error))) {
+	// Read the cause too, because the provider's client wraps what the dispatcher threw.
+	const failureMessage = String(error) + String(failure?.cause)
+	if (/outcome unconfirmed|receipt write unconfirmed/i.test(failureMessage)) {
 		return false
 	}
 	// Keep a denied provider eligible for a later retry with refreshed access.
@@ -69,7 +71,7 @@ function isUnavailableProvider(error: unknown): boolean {
 		[401, 402, 403, 404].includes(failure?.status ?? 0) ||
 		isTransientDependency(error, "model") ||
 		isTransientDependency(failure?.cause, "model") ||
-		/provider (paused|unavailable)|payer unavailable|route rejected/i.test(String(error))
+		/provider (paused|unavailable)|payer unavailable|route rejected/i.test(failureMessage)
 	)
 }
 

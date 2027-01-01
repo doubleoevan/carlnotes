@@ -49,8 +49,15 @@ const recoveryCases = {
 	package: true,
 	guidance: true,
 } satisfies Record<InspectionGap["reason"], boolean>
-// the reasons that leave the read whole, because each one is a check that follows it
-const followUpReasons: InspectionGap["reason"][] = ["recheck", "earlierRecheck", "guidance", "package"]
+// the reasons that leave a stored read whole: a check that follows it, and the provider that failed during the checks
+const followUpReasons: InspectionGap["reason"][] = [
+	"recheck",
+	"earlierRecheck",
+	"guidance",
+	"package",
+	"outage",
+	"provider",
+]
 
 for (const kind of inspectionKinds) {
 	test.skipIf(!isIsolatedInspectionDatabase)(
@@ -97,7 +104,7 @@ for (const kind of inspectionKinds) {
 						expect(capture).toHaveBeenCalledWith({ kind, reason, dollars: 0 })
 					}
 
-					// keep the read and make it the baseline only if a check after it is missing.
+					// keep the read and make it the baseline only if nothing but its checks can be missing.
 					expect(inspectionRow?.readReasons).toContain("incomplete")
 					await expectStoredRead(options, followUpReasons.includes(reason) ? readEvidence : null)
 				})

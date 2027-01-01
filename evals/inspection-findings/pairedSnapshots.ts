@@ -2,7 +2,6 @@
 // The second commit changes a pricing query and introduces per-product I/O in its unchanged caller.
 import { join } from "node:path"
 import { decideInspectionRead } from "@carlnotes/pipeline/inspections/inspectionReadDecision"
-import { expandPerformanceReadPaths } from "@carlnotes/pipeline/inspections/inspectionReadDependencies"
 import type { InspectionSourceRead } from "@carlnotes/pipeline/inspections/inspectionSourceRead"
 import { readSnapshotSource } from "@carlnotes/pipeline/inspections/readAvailableSource"
 import {
@@ -56,7 +55,8 @@ export async function ledgerHistory(accountId:string){
 app.get("/ledger",async(req,res)=>res.json(await ledgerHistory(req.user.id)))
 `
 /**
- * Builds the paired fixture trees and selects the incremental read with the production planner.
+ * Builds the paired fixture trees and selects the incremental read with the production planner, as for a read that has
+ * the notes of every file.
  */
 export async function pairedSnapshots(): Promise<{
 	before: Map<string, string>
@@ -103,23 +103,17 @@ export async function pairedSnapshots(): Promise<{
 	after.set("pricing/ledger.ts", ledger)
 	// build both maps and compare their inspection scope
 	const { map: beforeMap } = await readSnapshotSource({ snapshotFiles: before, inspectionKind: "performance" })
-	const afterSourceRead = await readSnapshotSource({ snapshotFiles: after, inspectionKind: "performance" })
-	const afterMap = afterSourceRead.map
+	const { map: afterMap } = await readSnapshotSource({ snapshotFiles: after, inspectionKind: "performance" })
 	const identity = { rules: "2", alias: "paired", selection: "all" }
 	const previous = { map: beforeMap, ...identity, lastFullAt: "2026-11-01T00:00:00Z" }
 	const decision = decideInspectionRead({
 		...identity,
+		usesFileNotes: true,
 		previous,
 		current: afterMap,
 		first: false,
 		isAncestor: true,
 		now: new Date("2026-11-08T00:00:00Z"),
 	})
-	// Exercise the same added files and byte allowance as a customer read.
-	const paths = expandPerformanceReadPaths(after, afterSourceRead, beforeMap, decision)
-	if (!paths) {
-		throw new Error("Insufficient paired read allowance for control evidence")
-	}
-	decision.paths = paths
 	return { before, after, decision, beforeMap, afterMap }
 }

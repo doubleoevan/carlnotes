@@ -15,6 +15,9 @@ const { readEvidence: _readEvidence, ...inspectionColumnsWithoutReadEvidence } =
 export { inspectionColumnsWithoutReadEvidence }
 export type InspectionWithoutReadEvidence = Omit<typeof inspections.$inferSelect, "readEvidence">
 
+// whether an Inspection has read evidence, asked without reading it
+export const hasReadEvidence = sql<boolean>`${inspections.readEvidence} is not null`
+
 type RepositoryName = { githubOwner: string; githubName: string; defaultBranch: string }
 /**
  * Keeps the names for an installed private repository in one encrypted field.

@@ -15,11 +15,10 @@ import { createMemoryCheckpointStore } from "@carlnotes/pipeline/inspections/ins
 import { prepareInspectionGuidance } from "@carlnotes/pipeline/inspections/inspectionGuidance"
 import { decideInspectionRead } from "@carlnotes/pipeline/inspections/inspectionReadDecision"
 import { countInspectedLines, toInspectionReportCard } from "@carlnotes/pipeline/inspections/inspectionReportCard"
-import { unchangedInspectionFiles } from "@carlnotes/pipeline/inspections/inspectionRepositoryMap"
+import { compareInspectionMaps } from "@carlnotes/pipeline/inspections/inspectionRepositoryMap"
 import { readInspectionRulebook } from "@carlnotes/pipeline/inspections/inspectionRulebook"
 import { selectInspectionSnapshotFiles } from "@carlnotes/pipeline/inspections/inspectionScopes"
 import { collectPerformanceCandidates } from "@carlnotes/pipeline/inspections/performanceCandidates"
-import { expandQualityReadPaths } from "@carlnotes/pipeline/inspections/qualityReader"
 import { readSnapshotSource } from "@carlnotes/pipeline/inspections/readAvailableSource"
 import {
 	hasCompleteRechecks,
@@ -104,7 +103,7 @@ async function measureInspectionRead(
 		checkpointStore,
 		reservedCents: isClientEvaluation ? 5000 : 53000,
 		selectedPaths,
-		unchangedFiles: selectedPaths ? unchangedInspectionFiles(beforeMap, afterMap) : undefined,
+		fileChanges: selectedPaths ? compareInspectionMaps(beforeMap, afterMap) : undefined,
 	}
 	return withInspectionCalls(
 		`paired-${stage}`,
@@ -344,6 +343,7 @@ async function clientSnapshots(): ReturnType<typeof pairedSnapshots> {
 	}
 	const decision = decideInspectionRead({
 		...clientEvaluationIdentity,
+		usesFileNotes: true,
 		current: afterMap,
 		previous,
 		rules: toRules(afterSnapshot),
@@ -359,19 +359,10 @@ const { before, after, decision, beforeMap, afterMap } = await (isClientEvaluati
 	? clientSnapshots()
 	: pairedSnapshots())
 
-// widen an incremental Quality read's paths to cover their copies
-if (isQualityEvaluation && decision.mode === "incremental") {
-	const paths = await expandQualityReadPaths(after, decision.paths, decision.remainingBytes)
-	if (!paths) {
-		throw new Error("The pinned selection needs a full read to cover copies")
-	}
-	decision.paths = paths
-}
-
 // the decision, which must be an incremental read
 console.log(JSON.stringify({ before: beforeMap.digest, after: afterMap.digest, decision }))
 if (decision.mode !== "incremental") {
-	throw new Error("Fixture exceeded the incremental allowance")
+	throw new Error("The fixture needs a full read")
 }
 if (!Bun.argv.includes("--plan")) {
 	// the first commit's full read, then Security's titles call over its issues

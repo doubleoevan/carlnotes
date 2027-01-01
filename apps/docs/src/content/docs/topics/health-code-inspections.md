@@ -833,11 +833,11 @@ skip one there. All Enterprise plans offer weekly Tech Stack inspections. Growth
 and Code Quality inspections. Change the frequency under **Edit inspection**. Performance and Code Quality skip
 unchanged commits if no check is missing. Tech Stack checks for new releases even on an unchanged commit.
 
-Choose **Inspect** to check a change sooner. Carl reads the changed files and follows their connections to other
-code. He checks earlier issues, including those you marked fixed. If the change is too broad or the last full
-read is too old, he needs another full read. Code Quality also needs one after you add or remove a rule file, such as
-AGENTS.md. A changed rule file doesn’t need one. Review the cost estimate before you start. As the owner, you can also
-choose **Full inspection** on the same commit.
+Choose **Inspect** to check a change sooner. Carl reads the changed files and follows their connections to other code.
+He checks an earlier issue again if its code or the code right beside it changed, or if you marked it fixed. If the
+change is too broad or the last full read is too old, he needs another full read. Code Quality also needs one after you
+add or remove a rule file, such as AGENTS.md. A changed rule file doesn’t need one. Review the cost estimate before you
+start. As the owner, you can also choose **Full inspection** on the same commit.
 
 A scheduled inspection can switch to a full read automatically. Carl checks the available Budget before starting. Your own provider’s spending limit and repository permissions still apply.
 
@@ -922,9 +922,10 @@ Open **Report** and look under **Areas Carl didn't finish**. Each area shows how
 
 Carl saves each issue with its charge. He retries temporary errors, then tries another permitted model. If you use your own key, Carl stays with your provider. During an outage, he publishes an interim report and retries automatically for up to an hour. The report updates in place when service resumes.
 
-If a full read ends because of an error or a longer outage, start the inspection again with the same model and folders,
-within seven days of its start. Carl picks up where he stopped, on the commit he was reading, and you pay only for
-what's left. The next inspection reads the newer commits. With your own key, he starts over if a response never arrived.
+If an error or a longer outage ends a full read before Carl has read every area, start the inspection again with the
+same model and folders, within seven days of its start. Carl picks up where he stopped, on the commit he was reading,
+and you pay only for what's left. The next inspection reads the newer commits. With your own key, he starts over if a
+response never arrived.
 
 For a large Performance fix, the default Fix Prompt recommends GPT-6.2 Astra at high effort if you use Codex. Your admin can change these recommendations. Your choice of model for the read stays separate.
 

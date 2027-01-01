@@ -2,16 +2,16 @@
 // the lead again if one of them changed
 import { evidenceDigest } from "./inspectionFileNotes"
 import type { AnalysisEvidence } from "./inspectionLeads"
-import type { Judgment } from "./inspectionLeadWindow"
+import type { LinkedFilesJudgment } from "./inspectionLeadWindow"
 import { readInspectionRulebook } from "./inspectionRulebook"
 
 // the lines of a file that the judge's message shows, each with its number
 type FileExcerpt = { path: string; partial: boolean; source: (string | number | undefined)[][] }
 
 type AddLinkedFileHashesOptions = {
-	judgment: Pick<Judgment, "options" | "group" | "files">
+	judgment: LinkedFilesJudgment
 	evidence: AnalysisEvidence
-	// the judged file and every file that is linked to it
+	// every linked file that the message shows or names
 	linkedPaths: string[]
 	fileExcerpts: FileExcerpt[]
 	// each file's text as the judge can see it
@@ -19,26 +19,31 @@ type AddLinkedFileHashesOptions = {
 }
 
 /**
- * Adds the hash of every linked file, even if the message shows no line of it. A guide counts only as far as the message
- * shows it.
+ * Adds the hash of the judged file and of every linked file, each only as far as the message shows it. A file with a
+ * shown line counts whole, a guide counts up to its last shown line, and a file without a shown line counts by its
+ * name.
  */
 export function addLinkedFileHashes(options: AddLinkedFileHashesOptions): void {
 	const { judgment, evidence, linkedPaths, fileExcerpts, visibleFiles } = options
+	const judgedPath = judgment.group[0]?.path ?? ""
 	const guidePaths = toGuidePaths(judgment)
-	const fileExcerptsByPath = new Map(fileExcerpts.map((fileExcerpt) => [fileExcerpt.path, fileExcerpt]))
-	for (const linkedPath of linkedPaths) {
-		const fileHash = judgment.files.get(linkedPath)?.hash
-		const dependencyHash = guidePaths.has(linkedPath)
-			? toGuideHash({
-					guideExcerpt: fileExcerptsByPath.get(linkedPath),
-					guideText: visibleFiles.get(linkedPath) ?? "",
-					fileHash,
-				})
-			: fileHash
+	const shownExcerpts = fileExcerpts.filter((fileExcerpt) => fileExcerpt.source.length)
+	const shownExcerptsByPath = new Map(shownExcerpts.map((fileExcerpt) => [fileExcerpt.path, fileExcerpt]))
 
-		// keep the hash of the whole guide if the judge asked for its lines
-		if (dependencyHash) {
-			evidence.hashes[linkedPath] ??= dependencyHash
+	// hash what the message shows of each file
+	for (const linkedPath of [judgedPath, ...linkedPaths]) {
+		const fileText = visibleFiles.get(linkedPath) ?? ""
+		const fileHash = judgment.files.get(linkedPath)?.hash
+		const shownExcerpt = shownExcerptsByPath.get(linkedPath)
+		const isShown = linkedPath === judgedPath || shownExcerpt !== undefined
+		const linkedFileHash = guidePaths.has(linkedPath)
+			? toGuideHash({ guideExcerpt: shownExcerpt, guideText: fileText, fileHash })
+			: fileHash && (isShown ? fileHash : toFirstLinesHash(fileText, 0))
+
+		// keep the hash that covers more lines, such as the one of a whole guide whose lines the judge asked for
+		const decisionFileHash = evidence.hashes[linkedPath]
+		if (linkedFileHash && hasUnreadLines({ linkedFileHash, decisionFileHash, fileText })) {
+			evidence.hashes[linkedPath] = linkedFileHash
 		}
 	}
 }
@@ -78,21 +83,37 @@ type HasChangedFileOptions = {
 }
 
 /**
- * Checks whether a file that a decision depends on has changed. A guide that was shown in part counts up to its last
- * shown line.
+ * Checks whether a file that a decision depends on has changed or is gone. A guide that was shown in part counts up to
+ * its last shown line, and a file that was only named never changes.
  */
 export function hasChangedFile({ decisionFileHashes, fileTexts, fileHashes }: HasChangedFileOptions): boolean {
 	return Object.entries(decisionFileHashes).some(([filePath, decisionFileHash]) => {
-		// hash the same number of first lines again, or read the hash of the whole file
+		// hash the same number of first lines again, or read the hash of the whole file. a deleted file has neither
 		const [lineCount, linesDigest] = decisionFileHash.split(":")
-		const currentFileHash = linesDigest
-			? toFirstLinesHash(fileTexts.get(filePath) ?? "", Number(lineCount))
-			: fileHashes.get(filePath)
+		const fileText = fileTexts.get(filePath)
+		const currentFileHash =
+			linesDigest && fileText !== undefined ? toFirstLinesHash(fileText, Number(lineCount)) : fileHashes.get(filePath)
 		return currentFileHash !== decisionFileHash
 	})
 }
 
-// hash the first lines of a guide, and write their count before the hash. no hash of a whole file has this form
-function toFirstLinesHash(guideText: string, lineCount: number): string {
-	return `${lineCount}:${evidenceDigest(guideText.split("\n", lineCount))}`
+type HasUnreadLinesOptions = {
+	// the hash of a file that a request would show now, and the hash that an earlier decision has for it
+	linkedFileHash: string
+	decisionFileHash: string | undefined
+	fileText: string
+}
+
+/**
+ * Checks whether a request would show more lines of a file than an earlier decision depends on.
+ */
+export function hasUnreadLines({ linkedFileHash, decisionFileHash, fileText }: HasUnreadLinesOptions): boolean {
+	const toLineCount = (fileHash: string): number =>
+		fileHash.includes(":") ? Number.parseInt(fileHash, 10) : fileText.split("\n").length
+	return !decisionFileHash || toLineCount(linkedFileHash) > toLineCount(decisionFileHash)
+}
+
+// hash the first lines of a file, and write their count before the hash. no hash of a whole file has this form
+function toFirstLinesHash(fileText: string, lineCount: number): string {
+	return `${lineCount}:${evidenceDigest(fileText.split("\n", lineCount))}`
 }

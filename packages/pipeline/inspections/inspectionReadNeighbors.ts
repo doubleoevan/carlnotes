@@ -1,6 +1,6 @@
 // the files that an incremental read widens a change to. they are the imports, importers and callers through re-exports
-// of each changed or removed file in the previous and the current map, and the callers of those callers for an exported
-// file
+// of each changed or removed file in the previous and the current map. the ordinary finder also reads the callers of
+// those callers for an exported file
 import {
 	isCallThroughReexports,
 	type StoredInspectionCall,
@@ -24,17 +24,21 @@ type InspectionReadNeighborsOptions = {
 	currentMap: StoredInspectionMap
 	// the changed and the removed files
 	seedPaths: readonly string[]
+	// whether to leave out the callers of the direct callers
+	isFirstEdgeOnly?: boolean
 }
 
 /**
  * Returns the paths that the changed and removed files reach in either map. Each seed adds its imports and its direct
- * callers, which are its importers and the files whose calls reach it through re-exports. A seed that exports a symbol
- * or has queries also adds the direct callers of its direct callers, read from the current map.
+ * callers, which are its importers and the files whose calls reach it through re-exports. Unless only the first edge is
+ * asked for, a seed that exports a symbol or has queries also adds the direct callers of its direct callers, read from
+ * the current map.
  */
 export function toInspectionReadNeighbors({
 	previousMap,
 	currentMap,
 	seedPaths,
+	isFirstEdgeOnly = false,
 }: InspectionReadNeighborsOptions): Set<string> {
 	// index both maps and their callers through re-exports
 	const currentCallerIndex = toCallerIndex(currentMap)
@@ -53,7 +57,8 @@ export function toInspectionReadNeighbors({
 			addPaths(neighborPaths, seedFile.references)
 			addPaths(neighborPaths, seedCallerPaths)
 			// keep the direct callers of an exported contract for the second edge
-			if (seedFile.queries.length > 0 || seedFile.symbols.some((sourceSymbol) => sourceSymbol.exported)) {
+			const isContract = seedFile.queries.length > 0 || seedFile.symbols.some((sourceSymbol) => sourceSymbol.exported)
+			if (isContract && !isFirstEdgeOnly) {
 				addPaths(contractCallerPaths, seedCallerPaths)
 			}
 		}

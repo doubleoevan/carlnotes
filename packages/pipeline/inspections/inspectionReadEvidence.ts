@@ -53,6 +53,9 @@ type InspectionReadPlanInput = {
 	snapshotFiles: Map<string, string>
 	designerFiles?: Map<string, string>
 	ownerFull: boolean
+	// the mode and the reasons that the Inspection was confirmed with. an estimate has none
+	readMode?: "full" | "incremental" | null
+	readReasons?: string[] | null
 }
 
 /**
@@ -150,8 +153,28 @@ export async function canUseInspectionFileNotes(
 }
 
 // Start writing notes on the next full read. Keep ordinary incremental reads within their original selection.
-export function shouldUseFileNotes(plan: InspectionReadPlan, mode: "full" | "incremental"): boolean {
+export function shouldUseFileNotes(
+	plan: Pick<InspectionReadPlan, "canUseFileNotes"> & { prior?: Pick<InspectionPriorRead, "fileNoteVersion"> },
+	mode: "full" | "incremental",
+): boolean {
 	return !!plan.canUseFileNotes && (mode === "full" || plan.prior?.fileNoteVersion === 1)
+}
+
+// Keep the notes of a confirmed small read even if the model proxy can't tell its deployments. A deployment that did
+// change has another alias, and the plan then asks for a full read.
+async function canPlanFileNotes(
+	{ readMode, inspectionKind }: InspectionReadPlanInput,
+	inspectionModel: InspectionRepositoryWithBaseline["inspectionModel"],
+	inspectionPayer: "platform" | "customer",
+): Promise<boolean> {
+	return readMode === "incremental"
+		? canShareInspectionReads(inspectionModel, inspectionPayer)
+		: canUseInspectionFileNotes(inspectionKind, inspectionModel, inspectionPayer)
+}
+
+// Keep a read full that was confirmed as one because its neighbors did not fit. Its price covers every file.
+function isConfirmedForCoverage({ readMode, readReasons }: InspectionReadPlanInput): boolean {
+	return readMode === "full" && !!readReasons?.includes("coverage")
 }
 
 function hasPreviousInspection(commit: string | null | undefined, state: string): boolean {
@@ -198,11 +221,7 @@ export async function planInspectionRead(readPlanInput: InspectionReadPlanInput)
 			: undefined
 	// Check model eligibility independently of map compatibility.
 	const inspectionPayer = readPlanInput.inspectionPayer ?? (await loadInspectionPayer(inspectionRepository.ownerId))
-	const canUseFileNotes = await canUseInspectionFileNotes(
-		inspectionKind,
-		inspectionRepository.inspectionModel,
-		inspectionPayer,
-	)
+	const canUseFileNotes = await canPlanFileNotes(readPlanInput, inspectionRepository.inspectionModel, inspectionPayer)
 	// Keep the Topic's prior map when a qualified deployment becomes available.
 	const previousReadEvidence =
 		matchingEvidence && !needsSyntaxBaseline(matchingEvidence, snapshotFiles.keys()) ? matchingEvidence : undefined
@@ -234,7 +253,10 @@ export async function planInspectionRead(readPlanInput: InspectionReadPlanInput)
 		readPlanInput,
 	})
 	// a full or incremental read, with the incremental read's paths widened
+	const usesFileNotes = shouldUseFileNotes({ canUseFileNotes, prior: previousReadEvidence }, "incremental")
 	const readDecision = decideInspectionRead({
+		usesFileNotes,
+		isFullForCoverage: isConfirmedForCoverage(readPlanInput),
 		modelChanged: decodedBaseline.state === "modelChanged",
 		previous: previousReadEvidence,
 		previousAlias: matchingEvidence?.alias,
@@ -252,6 +274,7 @@ export async function planInspectionRead(readPlanInput: InspectionReadPlanInput)
 	// Expand only real edits, then add uncovered policy paths once.
 	readDecision.paths = readDecision.paths.filter((filePath) => !policyAdditions.has(filePath))
 	await expandIncrementalReadPaths({
+		usesFileNotes,
 		decision: readDecision,
 		inspectionKind,
 		snapshotFiles,
@@ -341,9 +364,11 @@ export function toUnreadInspectionPaths(
 }
 
 /**
- * Expands incremental evidence in the priced allowance or selects Full when it cannot fit.
+ * Expands incremental evidence in the priced allowance or selects Full when it cannot fit. A read with the notes of
+ * every file expands nothing, because its judges find the linked files themselves.
  */
 export async function expandIncrementalReadPaths({
+	usesFileNotes,
 	previous,
 	decision,
 	inspectionKind,
@@ -351,6 +376,7 @@ export async function expandIncrementalReadPaths({
 	sourceRead,
 	policyAdditions,
 }: {
+	usesFileNotes?: boolean
 	policyAdditions?: ReadonlySet<string>
 	previous?: StoredInspectionMap
 	decision: InspectionReadPlan["decision"]
@@ -360,7 +386,8 @@ export async function expandIncrementalReadPaths({
 }): Promise<void> {
 	// A deleted control can affect an unchanged operation without any surviving import edge.
 	const hasRemovedControlCandidate = inspectionKind === "performance" && decision.removed.length > 0
-	if (decision.mode !== "incremental" || (!decision.paths.length && !hasRemovedControlCandidate)) {
+	const hasEvidence = decision.paths.length > 0 || hasRemovedControlCandidate
+	if (usesFileNotes || decision.mode !== "incremental" || !hasEvidence) {
 		return
 	}
 

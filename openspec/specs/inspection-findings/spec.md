@@ -2500,21 +2500,21 @@ incremental read SHALL recheck an outstanding weakness when its source, sink, co
 
 ### Requirement: An incremental Security read reaches the controls on a changed path
 
-An incremental Security read SHALL also select the files that its selected files import, within the allowance the
-planner's neighbors use, and SHALL run a full read if they don't fit. A Security finding whose file the planner counts
-as unchanged SHALL keep its stored result with no model call, as for the other kinds. A Security recheck on an
-incremental read SHALL include up to four changed files that import the finding's file or that it imports.
+An ordinary incremental Security read SHALL also select the files that its selected files import, within the allowance
+the planner's neighbors use, and SHALL run a full read if they don't fit. A shared one SHALL ask the leads of each
+direct neighbor again, whose request shows its route and its controls. A Security recheck on an incremental read SHALL
+include up to four changed files that import the finding's file or that it imports.
 
 #### Scenario: A changed helper behind a route
 
 - **WHEN** an incremental change edits only a helper that a handler calls and a route file applies middleware to that
   handler
-- **THEN** the read selects the helper, the handler, the route file and the middleware file
+- **THEN** an ordinary read selects the helper, the handler, the route file and the middleware file
+- **AND** a shared read asks the handler's leads again beside the lines of the route file
 
 #### Scenario: A finding in an unchanged area
 
-- **WHEN** an incremental read changes no file in a Security finding's top-level folder and none of its file's direct
-  callers or imports
+- **WHEN** neither a Security finding's file nor a direct caller or import of it changed since the last finished read
 - **THEN** keep the finding's stored result with no model call
 
 ### Requirement: Carl ranks the entire Security list
@@ -2933,8 +2933,9 @@ An owner retry, including Full in the Inspect dialog, after failure or error-par
 progress only within the same Topic, repository, kind, commit, selection and policy. Validate predecessor identity,
 access and payer. Record once what the earlier Inspections spent. Count and charge only the new steps, under the new
 Inspection's own limits. A full read that failed, or whose report has a gap for an error or a provider outage, SHALL be
-continued on its own commit for seven days after its start, even if the branch has a newer commit. A start that ended
-before its first saved step SHALL NOT hide the read before it.
+continued on its own commit for seven days after its start, even if the branch has a newer commit. A report whose read
+became the baseline is not continued: the next Inspection reads the newest commit and makes the missed checks. A start
+that ended before its first saved step SHALL NOT hide the read before it.
 
 #### Scenario: Full with a pre-change checkpoint
 
@@ -3003,6 +3004,12 @@ before its first saved step SHALL NOT hide the read before it.
 
 - **WHEN** a request on the owner's own key is still open, or the last lost response that an Inspection allows
 - **THEN** read the newest commit, because such a request blocks every later one of its chain
+
+#### Scenario: An outage after the read was finished
+
+- **GIVEN** a full read that finished every area, and a provider outage during its checks
+- **WHEN** the owner starts a full read after newer commits
+- **THEN** read the newest commit instead of the interrupted one
 
 ### Requirement: Deterministic checks choose review evidence safely
 
@@ -3730,9 +3737,10 @@ the next Inspection.
 ### Requirement: The stored verdicts share one list of their files
 
 Every verdict on a lead SHALL keep the content hash of each file that it depends on, so that the next Inspection can
-tell if it still holds. For a guide that the judge was shown in part, that is the hash of its first lines. The saved
-position of a pass, its copy in object storage and the evidence of a finished read SHALL store each of these files once
-for all verdicts. A restored verdict SHALL be equal to the saved one.
+tell if it still holds. For a guide that the judge was shown in part, that is the hash of its first lines. For a file
+that the request only named, it is the hash of no line. The saved position of a pass, its copy in object storage and the
+evidence of a finished read SHALL store each of these files once for all verdicts. A restored verdict SHALL be equal to
+the saved one.
 
 #### Scenario: A Code Quality pass with many guides
 
@@ -3859,3 +3867,40 @@ merge. If only the kept finding is fixed, the merged one SHALL count again as an
 
 - **WHEN** an Inspection sets the kept finding to `fixed` and finds the mechanism of the merged one present
 - **THEN** the merged finding SHALL count as still open and show in the list
+
+### Requirement: A recheck calls the model only if the issue's evidence changed
+
+After a finished read, the recheck of a stored issue SHALL call the model only if its file changed, a direct neighbor
+changed or is gone, an import of its file now finds another file, its evidence digest differs, it has no second check, a
+person marked it as fixed, or the last Inspection left it unverified. Any other issue SHALL keep its stored result. The
+request SHALL call a file changed only if its content changed since that read.
+
+#### Scenario: A changed README
+
+- **GIVEN** an open issue whose evidence includes neither `README.md` nor the lockfile
+- **WHEN** a commit changes only these two files in the root
+- **THEN** keep the stored result without a model call
+
+#### Scenario: A changed caller
+
+- **GIVEN** an open Security or Performance issue in `orders.ts`, which `api.ts` and `jobs.ts` import
+- **WHEN** a commit changes `api.ts`
+- **THEN** recheck the issue with the lines of `api.ts` as a changed file, and don't show `jobs.ts`
+
+#### Scenario: A deleted caller
+
+- **WHEN** a commit deletes a file that called the code of an open issue
+- **THEN** recheck the issue
+
+#### Scenario: A changed file two edges away
+
+- **GIVEN** an open issue whose evidence doesn't include `page.ts`, which imports a caller of the issue's file
+- **WHEN** a commit changes only `page.ts`
+- **THEN** keep the stored result without a model call
+
+#### Scenario: An issue that the last Inspection left unverified
+
+- **GIVEN** a Security or Performance issue whose recheck was due and got no answer
+- **WHEN** the next Inspection rechecks it
+- **THEN** show the files that changed now first, then its other callers, then its other imports, four at most
+- **AND** say of each file that did not change now that it may have changed

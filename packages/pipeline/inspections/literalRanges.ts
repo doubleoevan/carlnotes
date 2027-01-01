@@ -1,4 +1,4 @@
-// the literals, the here documents and the comments of a source text
+// the literals, the regular expressions, the here documents and the comments of a source text
 import { isRubyPath } from "./rubyFilePaths"
 
 // a comment starts a line or follows a space. a number sign with no space after it can also start a color or a
@@ -17,20 +17,26 @@ const RUBY_HERE_DOCUMENT_PATTERN =
 // a comment between /* and */, whose apostrophes open no literal. Ruby has no such comment, and a list of folders such
 // as %w[app/* lib/*] looks like the start of one
 const BLOCK_COMMENT_PATTERN = /\/\*[\s\S]*?(?:\*\/|$)/
+// a regular expression, whose quotes open no literal. it follows a sign or return, where nothing can be divided. the
+// length of a class and the number of classes have a limit, so a line of classes is read in linear time
+const REGEX_PATTERN =
+	/\/(?<=(?:[(,=~:[!&|?;{]|=>|\breturn)\s*\/)(?![*/])(?:\\.|[^/\\[\r\n])*(?:\[(?:\\.|[^\]\\\r\n]){0,200}\](?:\\.|[^/\\[\r\n])*){0,50}\/[a-z]*/
 const EMBEDDED_TEXT_PATTERN = new RegExp(
-	[BLOCK_COMMENT_PATTERN, COMMENT_PATTERN, LITERAL_PATTERN, HERE_DOCUMENT_PATTERN]
+	[BLOCK_COMMENT_PATTERN, COMMENT_PATTERN, REGEX_PATTERN, LITERAL_PATTERN, HERE_DOCUMENT_PATTERN]
 		.map(({ source }) => source)
 		.join("|"),
 	"g",
 )
 const RUBY_EMBEDDED_TEXT_PATTERN = new RegExp(
-	[RUBY_COMMENT_PATTERN, LITERAL_PATTERN, RUBY_HERE_DOCUMENT_PATTERN].map(({ source }) => source).join("|"),
+	[RUBY_COMMENT_PATTERN, REGEX_PATTERN, LITERAL_PATTERN, RUBY_HERE_DOCUMENT_PATTERN]
+		.map(({ source }) => source)
+		.join("|"),
 	"g",
 )
 
 /**
- * Returns a reader that says whether an offset is inside a literal or a comment. The offsets must rise from call to
- * call, so the reader advances through the literal ranges once.
+ * Returns a reader that says whether an offset is inside a literal, a regular expression or a comment. The offsets must
+ * rise from call to call, so the reader advances through the literal ranges once.
  */
 export function createLiteralRangeReader(searchedText: string, filePath: string): (textOffset: number) => boolean {
 	const embeddedText = searchedText.matchAll(isRubyPath(filePath) ? RUBY_EMBEDDED_TEXT_PATTERN : EMBEDDED_TEXT_PATTERN)

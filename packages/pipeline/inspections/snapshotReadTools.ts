@@ -219,12 +219,13 @@ function searchText(
 	const matches: string[] = []
 	let matchCount = 0
 	for (const filePath of [...snapshotFiles.keys()].toSorted()) {
-		if (!filePath.startsWith(prefix)) {
+		const fileText = snapshotFiles.get(filePath) ?? ""
+		if (!filePath.startsWith(prefix) || !fileText.includes(text)) {
 			continue
 		}
 
 		// each line of the file that holds the text
-		for (const [i, line] of (snapshotFiles.get(filePath) ?? "").split("\n").entries()) {
+		for (const [i, line] of fileText.split("\n").entries()) {
 			if (line.includes(text)) {
 				// count every match, and keep the ones up to the limit
 				matchCount++

@@ -72,7 +72,7 @@ test("an identical signed-off issue is checked locally, while stale evidence and
 		snapshotFiles: SNAPSHOT_FILES,
 		repository: PRIVATE_REPOSITORY,
 		treeEntries: TREE_ENTRIES,
-		unchangedFiles: new Set([inspectionFinding.filePath]),
+		fileChanges: { changedPaths: new Set(), unaffectedPaths: new Set([inspectionFinding.filePath]) },
 		checkpointStore: await toCheckpointStore(),
 		storedFindings: [
 			{ ...inspectionFinding, evidenceDigest: digest },
@@ -86,11 +86,22 @@ test("an identical signed-off issue is checked locally, while stale evidence and
 	expect(results.check?.mechanismStatus).toBe("absent")
 })
 
-test("a finding that the last Inspection left unverified gets a recheck that quotes the callers of its file", async () => {
-	// a caller limits the list since the finding was last checked, in a file that the last read already knows
+test("a finding that the last Inspection left unverified gets a recheck that quotes the files beside its file", async () => {
+	// a caller limits the list since the finding was last checked, in a file that the last read already knows. the
+	// database file changed after that read, and six files are more than a recheck quotes
+	const callerImport = 'import { listOrders } from "./orders"\n'
 	const snapshotFiles = new Map([
-		["api/orders.ts", "export function listOrders(limit) {\n  return database.read(limit)\n}"],
-		["api/routes.ts", 'import { listOrders } from "./orders"\nexport const route = () => listOrders(50)'],
+		[
+			"api/orders.ts",
+			'import { database } from "./database"\nexport function listOrders(limit) {\n  return database.read(limit)\n}',
+		],
+		["api/database.ts", "export const database = { read: (limit) => limit }"],
+		["api/routes.ts", `${callerImport}export const route = () => listOrders(50)`],
+		...["second", "third", "fourth"].map((name): [string, string] => [
+			`api/${name}.ts`,
+			`${callerImport}listOrders(9)`,
+		]),
+		["api/unrelated.ts", "export const ignoredValue = 1"],
 	])
 	const inspectionFinding = toStoredInspectionFinding("unverified", { fixGuidance: "Add a page limit" })
 	const recheckFinding = async (unverifiedFindingIds?: ReadonlySet<string>): Promise<InspectionRecheckResult[]> => {
@@ -101,7 +112,7 @@ test("a finding that the last Inspection left unverified gets a recheck that quo
 			snapshotFiles,
 			repository: PRIVATE_REPOSITORY,
 			treeEntries: [...snapshotFiles.keys()].map((filePath) => ({ path: filePath, size: 10 })),
-			unchangedFiles: new Set(snapshotFiles.keys()),
+			fileChanges: { changedPaths: new Set(["api/database.ts"]), unaffectedPaths: new Set(snapshotFiles.keys()) },
 			unverifiedFindingIds,
 			checkpointStore: await toCheckpointStore(),
 			storedFindings: [{ ...inspectionFinding, evidenceDigest: digest }],
@@ -113,10 +124,17 @@ test("a finding that the last Inspection left unverified gets a recheck that quo
 	expect(await recheckFinding(new Set(["another"]))).toMatchObject([{ severity: "medium" }])
 	expect(sentRequests).toHaveLength(0)
 
-	// an unverified one goes to the model with its caller, and gets the severity that the model finds
+	// an unverified one goes to the model and gets the severity that the model finds. the file that changed comes first,
+	// then the callers up to four files, and only the changed file is called changed
 	expect(await recheckFinding(new Set(["unverified"]))).toMatchObject([{ severity: "high" }])
 	expect(sentRequests).toHaveLength(1)
-	expect(JSON.stringify(sentRequests)).toContain("changed file api/routes.ts")
+	const quotedFiles = JSON.stringify(sentRequests).match(/(?:changed file|file that may have changed) api\/\w+\.ts/g)
+	expect(quotedFiles).toEqual([
+		"changed file api/database.ts",
+		"file that may have changed api/fourth.ts",
+		"file that may have changed api/routes.ts",
+		"file that may have changed api/second.ts",
+	])
 })
 
 test("a finding that the pass merged into a report needs no recheck, unless a person marked it fixed", async () => {
@@ -309,8 +327,13 @@ for (const inspectionKind of ["performance", "quality"] as const) {
 	})
 }
 
-for (const status of [401, 403, 429, 503]) {
-	test(`durable rechecks wait for provider recovery on ${status} and retain paid siblings`, async () => {
+// what a provider throws that can't answer now. its client wraps the refusal of an account without credit
+const UNAVAILABLE_PROVIDER_ERRORS = [
+	...[401, 403, 429, 503].map((status) => Object.assign(new Error(`status ${status}`), { status })),
+	new Error("missing credit", { cause: new Error("Inspection route rejected") }),
+]
+for (const providerError of UNAVAILABLE_PROVIDER_ERRORS) {
+	test(`durable rechecks wait for provider recovery on ${providerError.message} and retain paid siblings`, async () => {
 		const store = await toCheckpointStore()
 		store.flush = async () => {}
 		const findings = [toStoredInspectionFinding("first"), toStoredInspectionFinding("second")]
@@ -318,7 +341,7 @@ for (const status of [401, 403, 429, 503]) {
 		// Fail just one call after dispatch retries. The other result must survive the wait.
 		stubInspectModel(async () => {
 			if (++calls === 1) {
-				throw Object.assign(new Error("provider rejected request"), { status })
+				throw providerError
 			}
 			return toStubTextTurn(
 				JSON.stringify({

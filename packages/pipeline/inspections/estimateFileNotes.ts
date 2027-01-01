@@ -5,10 +5,22 @@ import { fileReadSamples, previewFileNotes } from "@carlnotes/db/inspectionFileN
 import { toInspectionModelAliases } from "@carlnotes/models/inspectionModelAliases"
 import { configuredModelId, readLiteLLMModelPrices } from "@carlnotes/models/litellmProxy"
 import { inspectionScriptModel } from "@carlnotes/server/inspectionSettings"
-import { evidenceDigest, fileInputs, fileReadPrompt, type InspectionFileNote } from "./inspectionFileNotes"
+import { reportErrorName } from "@carlnotes/server/monitoring"
+import { selectDueLeads } from "./dueInspectionLeads"
+import { toFreshInspectionFindingPass } from "./inspectionCheckpoint"
+import {
+	evidenceDigest,
+	type FileInput,
+	fileInputs,
+	fileReadPrompt,
+	type InspectionFileNote,
+} from "./inspectionFileNotes"
 import type { InspectionReadPlan } from "./inspectionReadHistory"
 import type { PreviewRepository } from "./inspectionReadPreview"
+import type { InspectionRepositoryMapFile } from "./inspectionRepositoryMap"
+import { type LeadJudgmentInstructions, loadLeadJudgmentInstructions } from "./leadJudgmentInstructions"
 import { previewInspectionLeads } from "./previewInspectionLeads"
+import { loadRecheckableInspectionFindings } from "./recheckInspectionFindings"
 import { redactInspectionModelFiles } from "./redactInspectionModelFiles"
 
 // Estimate only a qualified platform read after the ordinary plan has established access.
@@ -23,7 +35,6 @@ export async function estimateFileNotes(
 	plan: InspectionReadPlan,
 	snapshotFiles: Map<string, string>,
 ) {
-	const { paths } = plan.decision
 	const payer = plan.inspectionPayer
 	const modelId = configuredModelId(
 		await readLiteLLMModelPrices(toInspectionModelAliases(inspectionKind, inspectionModel).fullRead),
@@ -68,30 +79,19 @@ export async function estimateFileNotes(
 			notes.set(input.path, note)
 		}
 	}
-	// Preserve the separate package ranking path for Tech Stack.
-	const known =
-		inspectionKind === "upgrades"
-			? [...notes].flatMap(([path, note]) =>
-					note.leads.filter((lead) => lead.kind === inspectionKind).map(() => ({ path })),
-				)
-			: notes.size
-				? await previewInspectionLeads({ inspectionKind, inputs, source: plan, snapshotFiles }, notes)
-				: []
-	// Reprice evidence affected by changed or unresolved dependencies.
-	const changed = new Set(paths)
-	const prior = Object.values(plan.prior?.leadDecisions ?? {})
-	const invalid = new Set(
-		prior
-			.filter(
-				(decision) =>
-					decision.outcome === "unresolved" || Object.keys(decision.evidence.hashes).some((path) => changed.has(path)),
-			)
-			.flatMap((decision) => Object.keys(decision.evidence.hashes)),
-	)
+	const knownLeadCounts = await countKnownLeads({
+		topicId,
+		inspectionKind,
+		inspectionModel,
+		plan,
+		inputs,
+		notes,
+		snapshotFiles,
+		modelFiles: masked,
+		fileRoute: route,
+	})
 	function estimate(full: boolean) {
-		const knownLeads = known.filter(
-			({ path }) => notes.has(path) && (full || invalid.has(path) || changed.has(path)),
-		).length
+		const knownLeads = knownLeadCounts[full ? "full" : "incremental"]
 		return fileReadEstimate({
 			defaultInspectionModel: inspectionScriptModel(inspectionKind),
 			inspectionKind,
@@ -105,4 +105,68 @@ export async function estimateFileNotes(
 	}
 
 	return estimate
+}
+
+type CountKnownLeadsOptions = Pick<PreviewRepository, "topicId" | "inspectionKind" | "inspectionModel"> & {
+	plan: InspectionReadPlan
+	inputs: FileInput[]
+	notes: Map<string, InspectionFileNote>
+	snapshotFiles: Map<string, string>
+	// each file's text as a judge can see it
+	modelFiles: Map<string, string>
+	fileRoute: string
+}
+
+// Count the leads on files that have a note: every lead for a full read, and the ones that a small read asks again. The
+// finding pass chooses them by the same rule.
+async function countKnownLeads(countOptions: CountKnownLeadsOptions): Promise<Record<"full" | "incremental", number>> {
+	const { topicId, inspectionKind, plan, inputs, notes, snapshotFiles, modelFiles } = countOptions
+	const changedPaths = plan.decision.paths
+	// Preserve the separate package ranking path for Tech Stack.
+	if (inspectionKind === "upgrades") {
+		const leadPaths = [...notes].flatMap(([path, note]) =>
+			note.leads.filter((lead) => lead.kind === inspectionKind).map(() => path),
+		)
+		return { full: leadPaths.length, incremental: leadPaths.filter((path) => changedPaths.includes(path)).length }
+	}
+	if (!notes.size) {
+		return { full: 0, incremental: 0 }
+	}
+
+	// collect the leads with the identities that the finding pass gives them
+	const files = new Map(plan.map.files.map((file) => [file.path, file]))
+	const pass = toFreshInspectionFindingPass(0)
+	const leadIdentity = await loadLeadIdentity(countOptions, files)
+	const stored = await loadRecheckableInspectionFindings(topicId, inspectionKind)
+	const leadSource = { inspectionKind, inputs, source: plan, snapshotFiles, leadIdentity, stored }
+	const leads = (await previewInspectionLeads(leadSource, notes, pass)).filter((lead) => notes.has(lead.path))
+
+	// choose the leads that a small read asks again. without the identities no lead has an earlier verdict
+	const { dueLeads } = selectDueLeads({
+		leads,
+		readMode: "incremental",
+		changedPaths,
+		earlierDecisions: plan.prior?.leadDecisions ?? {},
+		files,
+		options: { inspectionKind, snapshotFiles, modelFiles, pass },
+	})
+
+	// count both kinds of read
+	return { full: leads.length, incremental: dueLeads.length }
+}
+
+// load what the instructions add to a lead's identity. a changed instruction makes every lead due
+async function loadLeadIdentity(
+	{ inspectionKind, inspectionModel, modelFiles, fileRoute }: CountKnownLeadsOptions,
+	files: ReadonlyMap<string, InspectionRepositoryMapFile>,
+): Promise<LeadJudgmentInstructions["leadIdentity"] | undefined> {
+	try {
+		// judge with the Topic's own model, as every read that shares its notes does
+		const instructions = { inspectionKind, files, modelFiles, decisionModel: inspectionModel, fileRoute }
+		return (await loadLeadJudgmentInstructions(instructions)).leadIdentity
+	} catch (error) {
+		// price every lead instead
+		reportErrorName(error, "inspection", { step: "loadLeadIdentity" })
+		return undefined
+	}
 }

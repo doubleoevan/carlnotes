@@ -36,10 +36,12 @@ const recheckOutput = z.strictObject({
 const securityOutput = recheckOutput.extend({ assertions: assertionOutput })
 type SendModelRecheckOptions = Pick<
 	RecheckInspectionFindingsOptions,
-	"inspectionKind" | "litellmApiKey" | "unchangedFiles" | "signal" | "checkpointStore" | "repository"
+	"inspectionKind" | "litellmApiKey" | "fileChanges" | "signal" | "checkpointStore" | "repository"
 > & {
 	testProjects?: ReadonlySet<string>
 	inspectionFinding: RecheckableInspectionFinding
+	// whether the last Inspection left the finding unverified
+	isUnverifiedFinding: boolean
 	snapshotEvidence: SnapshotEvidence
 }
 
@@ -51,8 +53,9 @@ export async function sendModelRecheck({
 	checkpointStore,
 	inspectionKind,
 	inspectionFinding,
+	isUnverifiedFinding,
 	snapshotEvidence,
-	unchangedFiles,
+	fileChanges,
 	litellmApiKey,
 	signal,
 	repository,
@@ -76,7 +79,8 @@ export async function sendModelRecheck({
 		finding: inspectionFinding,
 		snapshotEvidence: { ...snapshotEvidence, snapshotFiles: safeFiles },
 		inspectionKind,
-		unchangedFiles,
+		fileChanges,
+		isUnverifiedFinding,
 	})
 	// Keep the candidate window independent of the production evidence.
 	const behavior = inspectionKind === "security" ? inspectionFinding.securityProof?.behavior : undefined

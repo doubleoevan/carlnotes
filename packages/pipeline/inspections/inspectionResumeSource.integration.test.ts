@@ -252,7 +252,16 @@ test.skipIf(!isIsolatedInspectionDatabase)("only a manual full read continues an
 			findInterruptedInspection({ inspectionId: secondInspectionOptions.charge.inspectionId, ...repositoryFields })
 		expect((await findPreviousInspection())?.id).toBe(options.charge.inspectionId)
 
-		// a schedule's Inspection and a small read take the newest commit
+		// a full read after a finished one, whose provider failed during the checks, takes the newest commit
+		await updateInspectionRow(options.charge.inspectionId, {
+			reportGaps: [{ reason: "outage" }, { reason: "recheck" }],
+			readEvidence: { map: "of the finished read" },
+		})
+		expect(await findPreviousInspection()).toBeNull()
+		await updateInspectionRow(options.charge.inspectionId, { readEvidence: null })
+		expect((await findPreviousInspection())?.id).toBe(options.charge.inspectionId)
+
+		// a schedule's Inspection and a small read take it too
 		await updateInspectionRow(secondInspectionOptions.charge.inspectionId, { trigger: "scheduled" })
 		expect(await findPreviousInspection()).toBeNull()
 		await updateInspectionRow(secondInspectionOptions.charge.inspectionId, {

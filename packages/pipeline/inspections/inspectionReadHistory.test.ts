@@ -18,10 +18,10 @@ import {
 	type InspectionReadEvidence,
 	type InspectionReadPlan,
 	inspectionUpdate,
+	loadInspectionFileChanges,
 	markPartialRead,
 	needsSyntaxBaseline,
 	stageInspectionEvidence,
-	unchangedInspectionEvidence,
 } from "./inspectionReadHistory"
 import { toStagedEvidence } from "./inspectionReadPlanTestFixtures"
 import { INSPECTION_MAP_VERSION } from "./inspectionRepositoryMap"
@@ -144,11 +144,12 @@ test("a stored baseline decodes as usable, missing, outdated or unreadable, and 
 // the commit of the last read, which the stored baseline was read at
 const LAST_COMMIT_SHA = "a".repeat(40)
 
-// run a recheck's comparison of the pinned read's own evidence with a stored baseline at the last commit
+// the files whose stored issues keep their checks, from a comparison of the pinned read's own evidence with a stored
+// baseline at the last commit
 async function compareWithBaseline(
 	readEvidence: InspectionReadEvidence,
 	storedReadBaseline: unknown,
-): Promise<Set<string> | undefined> {
+): Promise<ReadonlySet<string> | undefined> {
 	// the fields of the history row that the recheck selects, in their order
 	const historySelection = {
 		readEvidence: inspections.readEvidence,
@@ -166,7 +167,7 @@ async function compareWithBaseline(
 	})
 
 	// compare the pinned read's evidence with the baseline
-	return unchangedInspectionEvidence(TEST_PINNED_READ)
+	return (await loadInspectionFileChanges(TEST_PINNED_READ))?.unaffectedPaths
 }
 
 test("a recheck compares a usable baseline and treats an outdated or unreadable one as missing", async () => {

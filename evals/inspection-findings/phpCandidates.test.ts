@@ -115,7 +115,7 @@ test("a Security control or a Quality lead that changes fails the recipe check",
 	await expect(flatterMethodCheck).rejects.toThrow("Unexpected recipe quality candidates")
 })
 
-test("the recipe pair reads the changed class, its import, its facade and the controller and route behind that", async () => {
+test("the recipe pair reads the changed class, its import, its facade and the controller behind that", async () => {
 	refuseRequests()
 	const recipeFixture = await loadNamedFixture("recipe-marketplace")
 	const { decision: readDecision, predecessor: predecessorFiles } = await fixtureReadPlan(
@@ -123,13 +123,13 @@ test("the recipe pair reads the changed class, its import, its facade and the co
 		recipeFixture.snapshotFiles,
 		"performance",
 	)
+	// leave out the route behind the controller, because no question about it shows the class
 	expect(readDecision.mode).toBe("incremental")
 	expect(readDecision.paths.toSorted()).toEqual([
 		REVIEW_DIGEST_PATH,
 		"app/Facades/Reviews.php",
 		"app/Http/Controllers/SalesReportController.php",
 		"app/Models/Review.php",
-		"routes/web.php",
 	])
 
 	// expect the two revisions to differ in the class behind the facade alone, and only the changed read to plant its

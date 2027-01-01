@@ -68,11 +68,11 @@ test("the parcel pair reads the changed module, its facade and the handler that 
 	refuseRequests()
 	const fixture = await loadNamedFixture("parcel-tracker")
 	const { decision } = await fixtureReadPlan("parcel-tracker", fixture.snapshotFiles, "performance")
+	// leave out the main file behind the handler, because no question about it shows the module
 	expect(decision.mode).toBe("incremental")
 	expect(decision.paths).toEqual([
 		"store/src/rates/bands.rs",
 		"api/src/quotes.rs",
-		"api/src/main.rs",
 		"store/src/lib.rs",
 		"store/src/rates.rs",
 	])

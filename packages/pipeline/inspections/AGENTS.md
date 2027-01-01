@@ -36,8 +36,13 @@
   files that can report a finding at its lines. A first judgment waits only for those that can report the same repeated
   query. The findings stay in file order. `parallelFileTestFixtures.ts` holds the files, requests and replies of both
   tests.
-- `inspectFileLeads.ts` plans due judgments. `inspectionLeads.ts` ranks accepted reader leads, linked checks and
-  uncovered worker dispatches. Use the ordinary map for cross-file evidence before adding file observations.
+- `inspectFileLeads.ts` runs the shared read. `dueInspectionLeads.ts` chooses the leads that a small one asks again, by
+  one rule: only if the judge would be shown something else than last time. The price estimate uses it too. A restarted
+  read keeps the decisions of its earlier attempt. A lead that the attempt left open and that is no longer due keeps the
+  decision of the last read. `leadJudgmentInstructions.ts` loads the judge's rules and what they add to a lead's
+  identity, so a changed prompt makes every lead due in both. `inspectionControlFiles.ts` lists the settings files that
+  can limit a worker or a model call. `inspectionLeads.ts` ranks accepted reader leads, linked checks and uncovered
+  worker dispatches. Use the ordinary map for cross-file evidence before adding file observations.
   `inspectionLeadWindow.ts` supplies the masked file, facts, callers and linked sites once. `inspectionDeploymentSources.ts` resolves deployment commands to visible launchers and imported handlers. `inspectionLeadVerdicts.test.ts` covers citations, routing and the distinction between examples and supporting evidence.
   `analyzeInspectionLeads.ts` checkpoints the file judgment and at most one masked range request per unresolved
   mechanism. `inspectionRepairs.ts` joins matching verified repairs before guidance. `forwardingOwners.ts` checks calls
@@ -54,11 +59,15 @@
   the two columns only through `restoreInspectionCursor` and `decodeReadEvidence`. A decision read another way seems to
   depend on no file, and the next Inspection asks it again.
 - `leadDecisionHashes.ts` chooses the file hashes of a lead decision, and compares them with the next snapshot. A guide
-  counts up to the last line that the judge's message shows, and a guide without a shown line doesn't count. The
-  identity of a Quality read in `inspectionReadEvidence.ts` names the guides without their text, so only an added or
-  removed guide needs a full read. The digest of a second check covers the 12 guides of its request.
-  `changedGuideRead.test.ts` runs the whole lead pass after a changed guide.
-- `previewInspectionLeads.ts` counts the same file and map leads for warm estimates and offline scoring.
+  counts up to the last line that the judge's message shows, and a guide without a shown line doesn't count. Another
+  file that the message only names counts by its name, as the hash of none of its lines. The identity of a Quality read
+  in `inspectionReadEvidence.ts` names the guides without their text, so only an added or removed guide needs a full
+  read. The digest of a second check covers what its judge can read of the 12 guides: the first 2,000 characters and the
+  headings.
+- `dueInspectionLeads.test.ts` and `changedGuideRead.test.ts` run the whole lead pass twice through
+  `leadPassTestFixtures.ts`, in full and then after a change. `pairedDueLeads.test.ts` in
+  `evals/inspection-findings/` does it for each fixture pair, and carries a lead only if its question is the same.
+- `previewInspectionLeads.ts` collects the same file and map leads for warm estimates and offline scoring.
 - Use `estimateFileNotes.ts` for qualified quotes and price missing bytes separately from due leads in `fileReadEstimate`. Use actual counts
   after discovery without increasing the hold. Retain the reservation and hard cutoff when a user presses Stop.
 - Share the groups in `inspectionKindFiles.ts`. Apply shared exclusions and Git attributes before measurement and snapshots. Reserve tests for Quality and the Security secret scan. Keep test-only package manifests and configuration for Tech Stack. Keep the per-kind snapshot identity independent of the coverage a previous complete read proves. Read only additions to a compatible baseline. Changing the model requires a new full baseline.
@@ -104,7 +113,7 @@
   `inspectionReadHistory.ts` decodes and checks a stored baseline without throwing.
 - A read's evidence lists the languages that the read parsed as syntax in `syntaxLanguages`. `needsSyntaxBaseline` in
   `inspectionReadHistory.ts` counts a baseline as missing if a selected path is of a language that the list lacks.
-  `planInspectionRead` and `unchangedInspectionEvidence` both call it, so the preview, the read and the rechecks agree.
+  `planInspectionRead` and `loadInspectionFileChanges` both call it, so the preview, the read and the rechecks agree.
   Its table names the extensions of each language that gained syntax support after map version 2: `.py`, `.rs`, `.java`,
   `.kt`, `.kts`, the PHP and Drupal endings of `PHP_PATH_PATTERN`, `.cs`, `.vue`, `.svelte`, and the endings and names
   of `RUBY_PATH_PATTERN`. A lone `build.gradle.kts` therefore counts as Kotlin, and a Blade, Twig, ERB, Haml or Slim
@@ -148,31 +157,38 @@ module file and a file named with a `_test` or `_tests` suffix. `test.rs` is pro
 lists a commit's tree and applies the Linguist attributes of its `.gitattributes` files. Once its limit of 4,000,000
 checks is spent, it keeps each checked file and names each other file as omitted. `githubRepositoryTree.ts` lists the
 tree through GitHub's api. It reads a tree that GitHub cuts short folder by folder, eight at once, and keeps the walk
-encrypted in Redis for ten minutes. `inspectionReadDependencies.ts` adds an incremental read's Performance and Security
-dependencies from the old and new edges and settings. `pythonJobDispatch.ts` links Python handlers to their dispatchers
-and producers. `inspectionReadBinding.ts` saves the model binding and an incremental read's pinned selection, and
-`inspectionReadHistory.ts` saves coverage and the baseline. Its read evidence lists the `syntaxLanguages` that the
-read's reader parsed as syntax. The list replaced the Python marker `hasPythonSyntax`, which a read never writes.
-Evidence stored before the list has the base languages, and Python too if it has the marker. `needsSyntaxBaseline`
-checks whether a selected path, such as a `.py`, `.rs`, `.java`, `.kt`, `.php`, `.cs` or `.rb` file, is of a language
-that the list lacks. The plan then makes a full read with reason `baseline`.
+encrypted in Redis for ten minutes. `inspectionReadDependencies.ts` adds the Performance and Security dependencies of an
+ordinary incremental read from the old and new edges and settings. `pythonJobDispatch.ts` links Python handlers to their
+dispatchers and producers. `inspectionReadBinding.ts` saves the model binding and an incremental read's pinned
+selection, and `inspectionReadHistory.ts` saves coverage and the baseline. Its read evidence lists the `syntaxLanguages`
+that the read's reader parsed as syntax. The list replaced the Python marker `hasPythonSyntax`, which a read never
+writes. Evidence stored before the list has the base languages, and Python too if it has the marker.
+`needsSyntaxBaseline` checks whether a selected path, such as a `.py`, `.rs`, `.java`, `.kt`, `.php`, `.cs` or `.rb`
+file, is of a language that the list lacks. The plan then makes a full read with reason `baseline`.
 `inspectionRollout.ts` recognizes rollout commands as text.
 
 `missedInspectionChecks.ts` decides whether a partial report keeps its read. It does if every gap is a check that
-follows the read: `recheck`, `earlierRecheck`, `guidance` or `package`. The read then becomes the baseline, and the
+follows the read: `recheck`, `earlierRecheck`, `guidance` or `package`. An outage counts too, as `outage` or `provider`,
+because only a finished pass stores a read, so the outage hit its checks. The read then becomes the baseline, and the
 report stays partial. Any other gap drops the read, and so does a new gap reason until it is in that list. The next
 incremental Inspection reads the last checkpoint for the checks that it missed. It rechecks an unverified finding with
 the callers of its file, even if nothing changed, right after the critical ones.
 
+A recheck calls the model only if the finding's file or a direct neighbor changed, if its evidence digest differs, or if
+it is unverified or marked as fixed. `compareInspectionMaps` in `inspectionRepositoryMap.ts` returns the changed files
+and the ones that no change touches. `inspectionRecheckEvidence.ts` shows a neighbor as a changed file only if it
+changed.
+
 `inspectionReadDecision.ts` chooses the read mode and widens an incremental read with the neighbors that
-`inspectionReadNeighbors.ts` finds. An expansion over the allowance needs a full read. Each changed or removed file adds
-its imports and its direct callers in the previous and the current map: its importers and the files whose calls reach
-one of its exported names through re-exports, within fixed limits per call and per map. A file that exports a symbol or
-has queries also adds the current callers of those callers. A neighbor is always a file of the current map, so a file
-that the selection policy leaves out is never selected. The read baseline keeps each file's calls through re-exports,
-once and without their lines, because the next read compares only those calls.
-`inspectionMapTestFixtures.ts` builds a source file as the source reader lists it and plans the incremental read
-between two maps. `inspectionReadPlanTestFixtures.ts` plans a read of the next commit against a stored baseline.
+`inspectionReadNeighbors.ts` finds. Each changed or removed file adds its imports and its direct callers in the previous
+and the current map: its importers and the files whose calls reach one of its exported names through re-exports, within
+fixed limits per call and per map. A read with file notes stops there and takes them whatever their size, together with
+each file whose import now finds another file. In an ordinary read a file that exports a symbol or has queries also adds
+the current callers of those callers, and an expansion over the allowance needs a full read. A neighbor is always a file
+of the current map, so a file that the selection policy leaves out is never selected. The read baseline keeps each
+file's calls through re-exports, once and without their lines, because the next read compares only those calls.
+`inspectionMapTestFixtures.ts` builds a source file as the source reader lists it and plans the incremental read between
+two maps. `inspectionReadPlanTestFixtures.ts` plans a read of the next commit against a stored baseline.
 
 `inspectionReadPreview.ts` schedules and caches existing Topics' quotes. `estimateInspectionRead.ts` prices the selected files and both start choices. A person's preview for an existing Topic runs on the inspections worker through
 `runInspectionReadPreviewWorkflow`. The new Topic dialog prices a pinned archive in the API's reader child when the catalog has published entries. The sweep measures the selection from
@@ -783,11 +799,11 @@ for the updated worker's sweep. It starts no workflow itself.
 
 `inspectionCursor.ts` stores the scope order, ordered file references and private coverage in encrypted Postgres steps.
 `inspectionResumeSource.ts` checks which prior read a retry can continue, `restoreInspectionCheckpoint.ts` restores the
-pass with new deadlines and nothing spent, and `restartInspection.ts` renews the reservation for the current stage.
-A full read that an error or an outage ended is continued on its own commit for seven days after its start. The pin asks
-`findInterruptedInspection` for it and stores that commit instead of the newest one. Both searches share their
-conditions. A changed prompt, model, reader version or policy key loses the saved verdicts, because the leads get new
-ids.
+pass with new deadlines and nothing spent, and `restartInspection.ts` renews the reservation for the current stage. A
+full read that an error or an outage ended is continued on its own commit for seven days after its start. The pin asks
+`findInterruptedInspection` for it and stores that commit instead of the newest one. A report that kept its read has
+nothing left to continue, so the next start takes the newest commit. Both searches share their conditions. A changed
+prompt, model, reader version or policy key loses the saved verdicts, because the leads get new ids.
 `writeInspectionComparison.ts` writes changes and report status inside the publication transaction.
 
 `inspectableFiles.ts` applies the kind’s selection as a pure function over a tree listing and the picked module paths,

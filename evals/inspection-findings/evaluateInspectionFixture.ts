@@ -140,8 +140,7 @@ async function preparePredecessor({
 			fixturePair,
 			findings: structuredClone(predecessorResult.inspectionFindings),
 			selectedPaths: pairedRead.decision.paths,
-			excerpts: pairedRead.decision.excerpts,
-			unchangedFiles: pairedRead.unchangedFiles,
+			fileChanges: pairedRead.fileChanges,
 		}
 		setupDollars = setupReceipts.reduce(
 			(totalDollars, modelAttempt) => totalDollars + (modelAttempt.costDollars ?? 0),

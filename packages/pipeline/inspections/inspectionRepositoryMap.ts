@@ -23,52 +23,52 @@ export type StoredInspectionMapFile = Omit<InspectionRepositoryMapFile, "calls" 
 // a map as a read's evidence keeps it. a live map is one too
 export type StoredInspectionMap = Omit<InspectionRepositoryMap, "files"> & { files: StoredInspectionMapFile[] }
 
-// An unchanged symbol alone is insufficient. Follow both versions of every edge, including deleted callers.
-// Invalidate the entire package on ambiguous local imports or file changes within its directory tree.
-function isSwiftSource(path: string): boolean {
-	return path.endsWith(".swift") && !/(?:^|\/)Package(?:@swift-[^/]+)?\.swift$/.test(path)
+/**
+ * Lists the unchanged files whose imports find other files than before, as after a new file or a changed path alias.
+ */
+export function listPathsWithChangedImports(previous: StoredInspectionMap, current: StoredInspectionMap): string[] {
+	const previousFilesByPath = new Map(previous.files.map((mapFile) => [mapFile.path, mapFile]))
+	const toImportsKey = ({ references, unresolved }: StoredInspectionMapFile): string =>
+		JSON.stringify([references, unresolved])
+
+	// compare the imports of each file that has the same content
+	const filesWithChangedImports = current.files.filter((mapFile) => {
+		const previousFile = previousFilesByPath.get(mapFile.path)
+		return previousFile?.hash === mapFile.hash && toImportsKey(previousFile) !== toImportsKey(mapFile)
+	})
+	return filesWithChangedImports.map((mapFile) => mapFile.path)
 }
 
-export function unchangedInspectionFiles(previous: StoredInspectionMap, current: StoredInspectionMap): Set<string> {
-	// index both versions by path
-	const prior = new Map(previous.files.map((file) => [file.path, file]))
-	const next = new Map(current.files.map((file) => [file.path, file]))
-	const neighbors = new Map<string, Set<string>>()
-	const dirty = new Set<string>()
-	// combine their dependency edges
-	for (const file of [...previous.files, ...current.files]) {
-		const edges = neighbors.get(file.path) ?? new Set<string>()
-		for (const other of [...file.references, ...file.callers]) {
-			edges.add(other)
-		}
-		neighbors.set(file.path, edges)
-		// flag changed files and unresolved relative imports
-		if (
-			prior.get(file.path)?.hash !== next.get(file.path)?.hash ||
-			file.unresolved.some((specifier) => specifier.startsWith("."))
-		) {
-			dirty.add(file.path)
-		}
-	}
-	// Changes outside a module (including a shared manifest) require fresh judgments throughout the selection.
-	if ([...dirty].some((path) => !path.includes("/") && !isSwiftSource(path))) {
-		return new Set()
-	}
-	// include every file in an affected top-level folder
-	const modules = new Set([...dirty].filter((path) => !isSwiftSource(path)).map((path) => path.split("/")[0]))
-	for (const path of neighbors.keys()) {
-		if (modules.has(path.split("/")[0])) {
-			dirty.add(path)
+// what changed between the last read and this one
+export type InspectionFileChanges = {
+	// the new, edited and deleted files
+	changedPaths: ReadonlySet<string>
+	// the files whose issues need no new check, because nothing changed in the file, its imports or its direct neighbors
+	unaffectedPaths: ReadonlySet<string>
+}
+
+/**
+ * Compares the maps of two reads. A file's direct neighbors are the files that it imports or that import it in either
+ * map, a deleted one included.
+ */
+export function compareInspectionMaps(
+	previous: StoredInspectionMap,
+	current: StoredInspectionMap,
+): InspectionFileChanges {
+	// find the files with other content, and those that only one map has
+	const previousHashes = toMapFileHashes(previous)
+	const currentHashes = toMapFileHashes(current)
+	const mapPaths = new Set([...previousHashes.keys(), ...currentHashes.keys()])
+	const changedPaths = new Set([...mapPaths].filter((path) => previousHashes.get(path) !== currentHashes.get(path)))
+
+	// leave out the files that changed, that import other files than before, or that have a changed neighbor
+	const affectedPaths = new Set([...changedPaths, ...listPathsWithChangedImports(previous, current)])
+	for (const mapFile of [...previous.files, ...current.files]) {
+		if ([...mapFile.references, ...mapFile.callers].some((neighborPath) => changedPaths.has(neighborPath))) {
+			affectedPaths.add(mapFile.path)
 		}
 	}
-	// follow neighboring dependencies
-	for (const path of dirty) {
-		for (const other of neighbors.get(path) ?? []) {
-			dirty.add(other)
-		}
-	}
-	// return reusable paths
-	return new Set([...next.keys()].filter((path) => !dirty.has(path)))
+	return { changedPaths, unaffectedPaths: mapPaths.difference(affectedPaths) }
 }
 
 // the hash of a queue's name. a map keeps the hash in place of the name

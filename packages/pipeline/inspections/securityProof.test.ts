@@ -182,7 +182,7 @@ test("a provider outage alone retries and a confirmed revision survives an incre
 	// Use local rechecks on unchanged evidence and recompute a changed form without paying.
 	const prior = { ...finding, ...result }
 	const next = await optionsFor(prior)
-	next.unchangedFiles = new Set(SNAPSHOT_FILES.keys())
+	next.fileChanges = { changedPaths: new Set(), unaffectedPaths: new Set(SNAPSHOT_FILES.keys()) }
 	next.checkpointStore = await toCheckpointStore()
 	next.treeEntries = [...TREE_ENTRIES, { path: "package.json", size: 80 }]
 	next.readProofMetadata = async () => new Map([["package.json", '{"devDependencies":{"fast-check":"3"}}']])

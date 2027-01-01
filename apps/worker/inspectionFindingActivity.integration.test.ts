@@ -90,7 +90,7 @@ for (const baselineLoss of ["earlierMapVersion", "undecodable"] as const) {
 					paths: ["src/work1.ts"],
 					excerpts: [],
 				})
-				const unchangedInspectionEvidenceSpy = spyOn(readHistory, "unchangedInspectionEvidence")
+				const loadInspectionFileChangesSpy = spyOn(readHistory, "loadInspectionFileChanges")
 				expect(await finishInspection()).toBe("finished")
 
 				// an incremental read combines the other two subjects in one session of two turns on the pinned file. a full
@@ -110,9 +110,9 @@ for (const baselineLoss of ["earlierMapVersion", "undecodable"] as const) {
 				expect(inspectionRow.reportGaps).toEqual([{ reason: "baseline" }])
 				expect(inspectionRow.reportCard).toMatchObject({ isPartial: true, score: expect.any(Number) })
 
-				// the rechecks find no unchanged evidence, so the model rechecks every outstanding finding
-				expect(unchangedInspectionEvidenceSpy).toHaveBeenCalledTimes(1)
-				expect(await unchangedInspectionEvidenceSpy.mock.results[0]?.value).toBeUndefined()
+				// the rechecks have no last read to compare with, so the model rechecks every outstanding finding
+				expect(loadInspectionFileChangesSpy).toHaveBeenCalledTimes(1)
+				expect(await loadInspectionFileChangesSpy.mock.results[0]?.value).toBeUndefined()
 
 				// no read evidence is stored. the Topic keeps its baseline and its next read is full
 				expect(inspectionRow.readEvidence).toBeNull()

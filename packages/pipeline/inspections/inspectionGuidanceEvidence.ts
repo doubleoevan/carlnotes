@@ -193,6 +193,15 @@ export function currentGuidanceEvidence(
 			? { ...storedInspectionFindingEvidence, sites: allCitedSites, rules: applicableRulebookEntries }
 			: undefined
 
+	// Keep only what the check can read of each guide. Leave out the hash of the whole file and the lines of its headings.
+	const readableGuides = applicableRulebookEntries?.map(({ path, scope, text, isTextTruncated, sections }) => [
+		path,
+		scope,
+		text,
+		isTextTruncated,
+		sections.map((section) => section.heading),
+	])
+
 	// Bind the digest to the cited sites, governing rules and mechanism.
 	const digest = inspectionGuidanceEvidence
 		? createHash("sha256")
@@ -202,8 +211,8 @@ export function currentGuidanceEvidence(
 						...(shouldCollectPerformanceControlEvidence
 							? [performanceControlEvidence.map(({ path: filePath, hash: sourceHash }) => [filePath, sourceHash])]
 							: []),
-						inspectionGuidanceEvidence,
-						applicableRulebookEntries?.map((rulebookEntry) => rulebookEntry.digest),
+						readableGuides ? { ...inspectionGuidanceEvidence, rules: [] } : inspectionGuidanceEvidence,
+						readableGuides,
 						inspectionGuidanceInput.mechanism,
 					]),
 				)

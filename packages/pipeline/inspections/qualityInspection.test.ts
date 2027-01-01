@@ -133,7 +133,7 @@ test("Performance and Quality are enabled by default and Quality can be rolled b
 	expect(isInspectionEnabled("upgrades", false)).toBe(true)
 })
 
-test("guide references stop after one local hop and digest changes beyond the preview invalidate guidance", () => {
+test("guide references stop after one local hop", () => {
 	const files = new Map([
 		...QUALITY_SNAPSHOT_FILES,
 		["AGENTS.md", "[policy](docs/style.md) [copy](docs/style.md) [external](https://example.com/a.md)"],
@@ -144,13 +144,34 @@ test("guide references stop after one local hop and digest changes beyond the pr
 	expect(guides.map((g) => g.path)).toEqual(["AGENTS.md", "docs/style.md"])
 	expect(guides[1]?.isTextTruncated).toBe(true)
 	expect(guides[1]?.sections).toEqual([{ heading: "Terms", firstLine: 1, lastLine: 3 }])
+})
 
-	// a changed guide changes the guidance digest
+test("a changed guide changes the guidance digest only if the second check can read the change", () => {
+	// the check reads the first 2,000 characters of a guide, whether there are more, and every heading
+	const longGuide = `# Terms\n${"x".repeat(3000)}`
+	const unreadChanges = [
+		[`${longGuide} noun`, `${longGuide} verb`],
+		[`${longGuide}\n# Names`, `${longGuide}\n\n# Names`],
+	]
+	const readChanges = [
+		[longGuide, longGuide.replace("Terms", "Words")],
+		[longGuide, `${longGuide}\n# Names`],
+		[longGuide, longGuide.slice(0, 2000)],
+	]
+
+	// compare the digests before and after each change
 	const inspectionFinding = toVerifiedQualityFinding({ relatedSites: QUALITY_RELATED_SITES })
-	const prior = currentGuidanceEvidence(toTestSnapshotEvidence(files), inspectionFinding).digest
-	const newer = new Map(files)
-	newer.set("docs/style.md", `${files.get("docs/style.md")} updated`)
-	expect(currentGuidanceEvidence(toTestSnapshotEvidence(newer), inspectionFinding).digest).not.toBe(prior)
+	const countDigests = (guideTexts: string[]): number => {
+		const digests = guideTexts.map((guideText) => {
+			const files = new Map(QUALITY_SNAPSHOT_FILES).set("AGENTS.md", guideText)
+			return currentGuidanceEvidence(toTestSnapshotEvidence(files), inspectionFinding).digest
+		})
+		return new Set(digests).size
+	}
+
+	// only a change that the check can read gives another digest
+	expect(unreadChanges.map(countDigests)).toEqual([1, 1])
+	expect(readChanges.map(countDigests)).toEqual([2, 2, 2])
 })
 
 test("the guidance digest covers the first 12 guides of an issue and no other guide", () => {
