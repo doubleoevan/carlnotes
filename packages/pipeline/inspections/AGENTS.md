@@ -37,8 +37,10 @@
   query. The findings stay in file order. `parallelFileTestFixtures.ts` holds the files, requests and replies of both
   tests.
 - `inspectFileLeads.ts` runs the shared read. `dueInspectionLeads.ts` chooses the leads that a small one asks again, by
-  one rule: only if the judge would be shown something else than last time. The price estimate uses it too. A restarted
-  read keeps the decisions of its earlier attempt. A lead that the attempt left open and that is no longer due keeps the
+  one rule: only if the judge would be shown something else than last time. That covers the first question and the tool
+  calls of a session, which `leadSessionToolCalls.ts` makes again. The price estimate uses it too, and adds the
+  sessions that these leads need beyond the usual share, which the average price of a lead includes. A restarted read
+  keeps the decisions of its earlier attempt. A lead that the attempt left open and that is no longer due keeps the
   decision of the last read. `leadJudgmentInstructions.ts` loads the judge's rules and what they add to a lead's
   identity, so a changed prompt makes every lead due in both. `inspectionControlFiles.ts` lists the settings files that
   can limit a worker or a model call. `inspectionLeads.ts` ranks accepted reader leads, linked checks and uncovered
@@ -872,6 +874,12 @@ and require visible evidence. Use the same read and analysis permissions on acti
 Two Inspections of one repository wait for each other's files. A file that failed twice is given up (`isFileGivenUp`).
 Once the reads have ended, `discoverInspectionFiles.ts` releases its claim, so that the other Inspection can read it. A
 restart releases it again and never claims it again, so its judgments do not wait for the new reader.
+
+`leadSessionToolCalls.ts` builds the tools of a session and lists each different call in the verdict's
+`sessionToolCalls`, with a digest of what it showed. The digest leaves out the sizes of a folder list and the line
+numbers of a search and of the map. If you change what one of these tools prints, every verdict with such a call is
+asked once more. A verdict without a list depends on every file through `searchScope`. Keep writing that field, because
+an earlier release compares it after a rollback.
 
 A tool session starts once more after three refused answers in a row without new evidence, in a fresh conversation that
 shows the lines it has read. It ends after three more, or at its 30th response. The lead of an ended session stays

@@ -13,7 +13,6 @@ import { readInspectionModelPrices } from "@carlnotes/models/models"
 import { toToolResultFence } from "@carlnotes/models/prompts/write"
 import { sendFileRequest, shouldStopFindingPass } from "./analyzeInspectionLeads"
 import type { LeadSession } from "./inspectionCheckpoint"
-import { createEvidenceTools } from "./inspectionEvidenceTools"
 import { evidenceDigest } from "./inspectionFileNotes"
 import { distinctCitedSites } from "./inspectionFindingReports"
 import { addInspectionFindingTurnUsage, sendInspectionFindingPassTurn } from "./inspectionFindingTurn"
@@ -26,9 +25,13 @@ import {
 	MAX_FOLLOW_UP_BYTES,
 	permittedLeadFiles,
 } from "./inspectionLeadWindow"
-import { limitInspectionMap } from "./inspectionRepositoryMap"
-import { addInspectionMapTool } from "./inspectionSubjectSessions"
-import { createSnapshotReadTools, type InspectionTool, runToolUses } from "./snapshotReadTools"
+import {
+	createLeadSessionTools,
+	createToolCallDigest,
+	recordToolCalls,
+	type ToToolCallDigest,
+} from "./leadSessionToolCalls"
+import { type InspectionTool, runToolUses } from "./snapshotReadTools"
 import { toCorrection, toFailedRuleName, type VerificationRule } from "./verificationRules"
 
 // Start a lead again after this many refused answers in a row without new evidence, and leave it open after as many more.
@@ -50,14 +53,11 @@ function sessionTools(
 	evidence: AnalysisEvidence,
 ): InspectionTool[] {
 	const { options, files } = input
-	const map = limitInspectionMap(options.sourceRead.map, visible)
-	const tools = createSnapshotReadTools(visible)
-	const readers = createEvidenceTools(
-		visible,
-		map,
-		() => options.pass.step,
-		undefined,
-		(_, range) => {
+	return createLeadSessionTools({
+		visibleFiles: visible,
+		repositoryMap: options.sourceRead.map,
+		toTurn: () => options.pass.step,
+		recordRead: (_, range) => {
 			if (!range) {
 				return
 			}
@@ -76,10 +76,7 @@ function sessionTools(
 				}
 			}
 		},
-	)
-	tools.splice(1, 2, ...readers)
-	addInspectionMapTool(tools, map)
-	return tools
+	})
 }
 
 /** Finish every unresolved mechanism with the same scoped tools and receipt stream as the finder. */
@@ -106,12 +103,13 @@ async function resolveMechanism(input: LeadSessionInput): Promise<void> {
 	// Bind a continuation to the exact mechanism.
 	const identity = evidenceDigest(group.map((lead) => lead.id))
 	if (pass.leadSession?.identity !== identity) {
-		pass.leadSession = { identity, evidence: { hashes: {}, queries: [], seen: [] } }
+		pass.leadSession = { identity, evidence: { sessionToolCalls: [], hashes: {}, queries: [], seen: [] } }
 		pass.messages = []
 	}
 	const prompts = { system: [{ type: "text" as const, text: system }], taskLine: sessionRule, compaction: sessionRule }
 	// Rebuild the scoped tools without granting new citations.
 	let tools = sessionTools(input, visible, pass.leadSession.evidence)
+	const toToolCallDigest = createToolCallDigest({ visibleFiles: visible, repositoryMap: options.sourceRead.map })
 	// Bound every extra request by the same live Stop, deadline, model and money checks.
 	while (pass.leadSession && !(await shouldStopFindingPass(options))) {
 		const session: LeadSession = pass.leadSession
@@ -151,7 +149,7 @@ async function resolveMechanism(input: LeadSessionInput): Promise<void> {
 						pass.usage.analysisMicros = (pass.usage.analysisMicros ?? 0) + Math.round(cost * 1e6)
 						// Verify the reply and save its charge before advancing.
 						const measurements: { name: string; resultBytes: number }[] = []
-						processSessionTurn({ input, visible, session, message, tools, measurements })
+						processSessionTurn({ input, visible, session, message, tools, toToolCallDigest, measurements })
 						endStuckSession(input, session)
 						await recordInspectionTools(measurements)
 						await options.savePass(pass, cost)
@@ -180,7 +178,7 @@ function toFirstSessionMessage(input: LeadSessionInput, visible: Map<string, str
 			visible,
 		)
 	}
-	// Count only the lines and the lookups of this message. Keep the file revisions and the search scope.
+	// Count only the lines and the lookups of this message. Keep the file revisions and the session's tool calls.
 	Object.assign(evidence, { seen: [], queries: [] })
 	return leadJudgmentMessage({ ...input, failedRules }, [group], visible, evidence, earlierRanges)
 }
@@ -220,11 +218,12 @@ type LeadSessionTurn = {
 	session: LeadSession
 	message: Anthropic.Beta.BetaMessage
 	tools: InspectionTool[]
+	toToolCallDigest: ToToolCallDigest
 	measurements: { name: string; resultBytes: number }[]
 }
 
 function processSessionTurn(turn: LeadSessionTurn): void {
-	const { input, session, message, tools, measurements } = turn
+	const { input, session, message, tools, toToolCallDigest, measurements } = turn
 	const { pass, inspectionKind } = input.options
 	// Count every response toward the limit of the whole session.
 	session.turnCount = (session.turnCount ?? 0) + 1
@@ -236,7 +235,9 @@ function processSessionTurn(turn: LeadSessionTurn): void {
 	// Read tools never settle a decision in the same message that requested their evidence.
 	const toolCalls = message.content.filter((block) => block.type === "tool_use")
 	const { evidence } = session
-	// Preserve the search scope for a later decision.
+	// Record what each tool call shows, so that the next Inspection can compare it.
+	recordToolCalls({ evidence, toolCalls, toToolCallDigest })
+	// Add every file's revision too. A session that an earlier release began has no list of its tool calls.
 	if (toolCalls.some((toolCall) => toolCall.name !== "readFile")) {
 		evidence.searchScope = evidenceDigest([...input.files].map(([path, file]) => [path, file.hash]))
 	}

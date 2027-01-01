@@ -1,10 +1,11 @@
 // the leads that a small Inspection asks again. each test reads a repository in full, changes some files, plans the
 // small read and runs it with the verdicts of the full one
-import { afterEach, expect, mock, test } from "bun:test"
+import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import type { InspectionKind } from "@carlnotes/contracts/enums"
+import * as dueInspectionLeads from "./dueInspectionLeads"
 import type { LeadDecisions } from "./inspectionLeads"
 import { decideInspectionRead } from "./inspectionReadDecision"
-import { type LeadRun, runLeadPass } from "./leadPassTestFixtures"
+import { type LeadRun, runLeadPass, type TestToolCall } from "./leadPassTestFixtures"
 import { readTestSource, TEST_READ_FIELDS, TEST_READ_INPUT } from "./sourceReadTestFixtures"
 
 // a large file without a lead keeps every change small enough for a small read
@@ -28,19 +29,37 @@ afterEach(() => {
 })
 
 // read the repository in full
-function runFullPass(inspectionKind: InspectionKind, files: Map<string, string>): Promise<LeadRun> {
-	return runLeadPass({ inspectionKind, files, sourceRead: readTestSource(files, inspectionKind) })
+function runFullPass(
+	inspectionKind: InspectionKind,
+	files: Map<string, string>,
+	toolCalls?: TestToolCall[],
+): Promise<LeadRun> {
+	return runLeadPass({ inspectionKind, files, sourceRead: readTestSource(files, inspectionKind), toolCalls })
 }
 
-// run the small read of a commit, and return the leads that it asks again in path order
+// read every file before a commit, and return the leads that the small read of the commit asks again
 async function listLeadsAskedAgain(
 	inspectionKind: InspectionKind,
 	files: Map<string, string>,
 	edits: FileEdits,
 ): Promise<string[]> {
-	// read every file before the commit
-	const earlierRun = await runFullPass(inspectionKind, files)
+	return listLeadsAfterCommit({ inspectionKind, files, edits, earlierRun: await runFullPass(inspectionKind, files) })
+}
 
+type ListLeadsAfterCommitOptions = {
+	inspectionKind: InspectionKind
+	files: Map<string, string>
+	edits: FileEdits
+	earlierRun: LeadRun
+}
+
+// run the small read of a commit, and return the leads that it asks again in path order
+async function listLeadsAfterCommit({
+	inspectionKind,
+	files,
+	edits,
+	earlierRun,
+}: ListLeadsAfterCommitOptions): Promise<string[]> {
 	// add, edit and delete files as the commit does
 	const changedFiles = new Map(files)
 	for (const [filePath, fileText] of Object.entries(edits)) {
@@ -164,6 +183,86 @@ test("a quiet repository keeps the verdict on a package that the judge looked up
 test("a changed line that names a package asks again, also after six others that the request can't show", async () => {
 	const edits = { "web/README.md": "The shop needs left-pad" }
 	expect(await listLeadsAskedAgain("quality", PACKAGE_FILES, edits)).toEqual(PACKAGE_LEADS)
+})
+
+// a query in a loop whose judge looks around in the repository before its verdict. it is judged beside no other file
+const SEARCHED_LEAD = "src/orders.ts nPlusOneQuery"
+const REPORT_TEXT = "export const report = () => db.query(1)\nexport const title = 1"
+const SEARCHED_FILES = new Map([
+	...PADDING_FILES,
+	["lib/report.ts", REPORT_TEXT],
+	["lib/totals.ts", "export const totals = () => db.query(2)"],
+	["src/orders.ts", "export const orders = ids.map((id) => db.query(id)) // suspect nPlusOneQuery"],
+])
+const toSearch = (input: object): TestToolCall => ({ name: "searchText", input })
+const toFolderList = (path: string): TestToolCall => ({ name: "listFolder", input: { path } })
+const MAP_LOOKUP: TestToolCall = { name: "readMap", input: { prefix: "lib/" } }
+const MISSING_FILE_READ: TestToolCall = { name: "readFile", input: { path: "lib/limits.ts" } }
+// a new file that the subject of the lead may see
+const LIMITS_TEXT = "export const limits = () => db.query(4) // createIndex"
+
+test.each<[string, TestToolCall, FileEdits, boolean]>([
+	// a folder list counts by its names
+	["a longer file of a listed folder", toFolderList("lib"), { "lib/report.ts": `${REPORT_TEXT}\n// done` }, false],
+	["a new file below a folder of the list", toFolderList(""), { "lib/limits.ts": LIMITS_TEXT }, false],
+	["a new file of a listed folder", toFolderList("lib"), { "lib/limits.ts": LIMITS_TEXT }, true],
+	["a folder that was missing", toFolderList("jobs"), { "jobs/limits.ts": LIMITS_TEXT }, true],
+	// a search counts by its paths and lines
+	["a line above a match", toSearch({ text: "db.query" }), { "lib/report.ts": `// report\n${REPORT_TEXT}` }, false],
+	["another matching line", toSearch({ text: "db.query" }), { "lib/totals.ts": "db.query(3)" }, true],
+	["a match that is gone", toSearch({ text: "db.query" }), { "lib/totals.ts": undefined }, true],
+	// a search is repeated in the files of the lead's subject, from the same match on
+	["a first match", toSearch({ text: "createIndex" }), { "lib/limits.ts": LIMITS_TEXT }, true],
+	["a match that the subject may not see", toSearch({ text: "createIndex" }), { "README.md": "createIndex()" }, false],
+	["a match after the page", toSearch({ text: "db.query", limit: 1 }), { "lib/totals.ts": "db.query(3)" }, false],
+	["a match on a later page", toSearch({ text: "db.query", offset: 1 }), { "lib/totals.ts": "db.query(3)" }, true],
+	// the map counts by the rows that it showed
+	["a moved declaration", MAP_LOOKUP, { "lib/report.ts": `// report\n${REPORT_TEXT}` }, false],
+	["a new declaration", MAP_LOOKUP, { "lib/report.ts": `${REPORT_TEXT}\nexport const limit = 1` }, true],
+	// a file read counts if it found no file
+	["a file that was missing", MISSING_FILE_READ, { "lib/limits.ts": LIMITS_TEXT }, true],
+])("%s asks a judge again only if its own tool call shows it", async (_change, toolCall, edits, isAskedAgain) => {
+	// expect no question without the tool call, so that only the call can ask the lead again
+	const options = { inspectionKind: "performance", files: SEARCHED_FILES, edits } as const
+	expect(await listLeadsAskedAgain("performance", SEARCHED_FILES, edits)).toEqual([])
+	const earlierRun = await runFullPass("performance", SEARCHED_FILES, [toolCall])
+	expect(await listLeadsAfterCommit({ ...options, earlierRun })).toEqual(isAskedAgain ? [SEARCHED_LEAD] : [])
+})
+
+test("a verdict of an earlier release that used a tool is asked again after any change", async () => {
+	// leave the verdict as that release saves it, without the list of its tool calls
+	const earlierRun = await runFullPass("performance", SEARCHED_FILES, [toSearch({ text: "db.query" })])
+	for (const { evidence } of Object.values(earlierRun.prior.leadDecisions ?? {})) {
+		expect(evidence.sessionToolCalls).toHaveLength(1)
+		evidence.sessionToolCalls = undefined
+	}
+
+	// change nothing, and then a file that the judge has not seen
+	const options = { inspectionKind: "performance", files: SEARCHED_FILES, earlierRun } as const
+	expect(await listLeadsAfterCommit({ ...options, edits: {} })).toEqual([])
+	expect(await listLeadsAfterCommit({ ...options, edits: { "web/page.css": "b {}" } })).toEqual([SEARCHED_LEAD])
+})
+
+test("other jobs run before each tool call that the small read makes again", async () => {
+	// choose the leads of a small read whose judge made three tool calls
+	const selectSpy = spyOn(dueInspectionLeads, "selectDueLeads")
+	const toolCalls = [toSearch({ text: "db.query" }), toFolderList("lib"), MAP_LOOKUP]
+	const earlierRun = await runFullPass("performance", SEARCHED_FILES, toolCalls)
+	await listLeadsAfterCommit({ inspectionKind: "performance", files: SEARCHED_FILES, edits: {}, earlierRun })
+	const selectOptions = selectSpy.mock.lastCall?.[0] as Parameters<typeof dueInspectionLeads.selectDueLeads>[0]
+
+	// make the same choice again beside a job that counts its turns
+	let turnCount = 0
+	let nextTurn = setImmediate(function countTurn() {
+		turnCount++
+		nextTurn = setImmediate(countTurn)
+	})
+	const { dueLeads } = await dueInspectionLeads.selectDueLeads(selectOptions)
+	clearImmediate(nextTurn)
+
+	// expect all three calls, because each one still shows the same
+	expect(dueLeads).toEqual([])
+	expect(turnCount).toBeGreaterThanOrEqual(toolCalls.length)
 })
 
 // run the small read of the shop after no file has changed

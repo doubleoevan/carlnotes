@@ -965,9 +965,14 @@ A Code Quality Inspection after a changed guide sends the same events as any sma
 `incremental`, and `dueLeads` in its finding usage counts the leads that it asked again. An added or removed guide gives
 the mode `full` with the reason `selection`.
 
-The price estimate of a small Inspection counts the same leads. If it can't load the rules of the judge, it reports the
-error's name with the step `loadLeadIdentity` and counts every lead. An Inspection that a provider outage hits after its
-last area counts under `partial_outage`, and its row still has read evidence. The next one is then `incremental`.
+The price estimate of a small Inspection counts the same leads, and the tool sessions that they need beyond the usual
+share. If it can't load the rules of the judge, it reports the error's name with the step `loadLeadIdentity` and counts
+every lead. An Inspection that a provider outage hits after its last area counts under `partial_outage`, and its row
+still has read evidence. The next one is then `incremental`.
+
+A lead whose judge used tools counts in `dueLeads` only if one of its tool calls now shows something else. The saved
+calls stay in the encrypted read evidence. Compare `dueLeads` and the cost of small Inspections before and after the
+release, because no event counts the repeated calls.
 
 Never send notes, paths, reader replies, search terms or rejection evidence in analytics, traces or logs.
 

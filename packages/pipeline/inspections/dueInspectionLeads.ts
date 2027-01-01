@@ -1,12 +1,15 @@
 // chooses the leads that an Inspection asks again. a small one asks a lead again only if its judge would be shown
 // something else than last time
+import { setImmediate as waitForOtherJobs } from "node:timers/promises"
 import { performanceControlSubjects } from "@carlnotes/contracts/inspections"
 import { listControlPaths } from "./inspectionControlFiles"
 import { evidenceDigest } from "./inspectionFileNotes"
 import type { InspectionFinderOptions } from "./inspectionFinderOptions"
 import { groupLeadsByFile, type InspectionLeadDecision, type LeadDecisions, type LocatedLead } from "./inspectionLeads"
 import { type LinkedFilesJudgment, permittedLeadFiles, toChangedFileHashes } from "./inspectionLeadWindow"
+import type { InspectionRepositoryMap } from "./inspectionRepositoryMap"
 import { hasChangedFile, hasUnreadLines } from "./leadDecisionHashes"
+import { createToolCallDigest, type ToToolCallDigest } from "./leadSessionToolCalls"
 import { createSnapshotReadTools } from "./snapshotReadTools"
 
 type SelectDueLeadsOptions = Omit<LinkedFilesJudgment, "group"> & {
@@ -16,18 +19,21 @@ type SelectDueLeadsOptions = Omit<LinkedFilesJudgment, "group"> & {
 	changedPaths: string[]
 	// the verdicts of the last read
 	earlierDecisions: LeadDecisions
+	repositoryMap: InspectionRepositoryMap
 }
 
 /**
- * Returns the leads that need a new verdict, and the earlier verdict of every other lead.
+ * Returns the leads that need a new verdict, the earlier verdict of every other lead, and the tool sessions that the
+ * due leads need beyond the usual share.
  */
-export function selectDueLeads(selectOptions: SelectDueLeadsOptions): {
+export async function selectDueLeads(selectOptions: SelectDueLeadsOptions): Promise<{
 	dueLeads: LocatedLead[]
 	carriedDecisions: LeadDecisions
-} {
+	extraLeadSessions: number
+}> {
 	const { leads, readMode, earlierDecisions, files, options } = selectOptions
 	if (readMode !== "incremental") {
-		return { dueLeads: leads, carriedDecisions: {} }
+		return { dueLeads: leads, carriedDecisions: {}, extraLeadSessions: 0 }
 	}
 
 	// compare each verdict with the files of this read
@@ -49,11 +55,20 @@ export function selectDueLeads(selectOptions: SelectDueLeadsOptions): {
 	for (const lead of listLeadsWithNewEvidence(evidenceOptions)) {
 		delete carriedDecisions[lead.id]
 	}
-	return { dueLeads: leads.filter((lead) => !carriedDecisions[lead.id]), carriedDecisions }
+
+	// leave out the verdicts whose judge would now find something else with its own tool calls
+	for (const lead of await listLeadsWithNewToolResults(evidenceOptions)) {
+		delete carriedDecisions[lead.id]
+	}
+
+	// expect a session for each due lead that needed one last time
+	const dueLeads = leads.filter((lead) => !carriedDecisions[lead.id])
+	return { dueLeads, carriedDecisions, extraLeadSessions: countExtraLeadSessions(dueLeads, earlierDecisions) }
 }
 
 /**
- * Checks whether an earlier verdict still holds: none of its files has changed, and its searches find the same lines.
+ * Checks whether an earlier verdict still holds: none of its files has changed, and the app's own lookups for it find
+ * the same lines.
  */
 export function canCarryDecision(
 	decision: InspectionLeadDecision,
@@ -81,8 +96,8 @@ function createDecisionCheck(
 		if (outcome === "unresolved" || !Object.keys(evidence.hashes).length) {
 			return false
 		}
-		// a judge that searched the repository itself depends on every file
-		if (evidence.searchScope && evidence.searchScope !== currentSearchScope) {
+		// a judge that searched the repository itself depends on every file, unless its tool calls are listed
+		if (!evidence.sessionToolCalls && evidence.searchScope && evidence.searchScope !== currentSearchScope) {
 			return false
 		}
 		// compare its files and repeat its searches
@@ -119,6 +134,49 @@ function listLeadsWithNewEvidence(evidenceOptions: ListLeadsWithNewEvidenceOptio
 		)
 	})
 	return [...fileLeads, ...limitLeads]
+}
+
+// count the due leads that needed a tool session last time, beyond the share that is usual for all leads
+function countExtraLeadSessions(dueLeads: LocatedLead[], earlierDecisions: LeadDecisions): number {
+	const countLeadSessions = (decisions: InspectionLeadDecision[]): number =>
+		decisions.filter(({ evidence }) => evidence.sessionToolCalls ?? evidence.searchScope).length
+	const allDecisions = Object.values(earlierDecisions)
+	const usualSessionShare = countLeadSessions(allDecisions) / Math.max(1, allDecisions.length)
+
+	// leave out the leads without an earlier verdict, which need the usual share
+	const dueDecisions = dueLeads.flatMap((lead) => earlierDecisions[lead.id] ?? [])
+	return Math.max(0, countLeadSessions(dueDecisions) - dueDecisions.length * usualSessionShare)
+}
+
+// list the leads whose session would now show its judge something else. make the tool calls of each session again
+async function listLeadsWithNewToolResults({
+	leads,
+	carriedDecisions,
+	repositoryMap,
+	options,
+}: ListLeadsWithNewEvidenceOptions): Promise<LocatedLead[]> {
+	// let the leads of a subject share their tools and results, because they may see the same files
+	const digestFunctionsBySubject = new Map<string, ToToolCallDigest>()
+	const toDigestFunction = (lead: LocatedLead): ToToolCallDigest =>
+		digestFunctionsBySubject.getOrInsertComputed(lead.subject, () =>
+			createToolCallDigest({ visibleFiles: permittedLeadFiles({ group: [lead], options }), repositoryMap }),
+		)
+
+	const leadsWithNewToolResults: LocatedLead[] = []
+	for (const lead of leads) {
+		const sessionToolCalls = carriedDecisions[lead.id]?.evidence.sessionToolCalls ?? []
+		for (const { digest, ...toolCall } of sessionToolCalls) {
+			// let other jobs run first, because a search is slow
+			await waitForOtherJobs()
+
+			// stop at the first call that shows something else
+			if (toDigestFunction(lead)(toolCall) !== digest) {
+				leadsWithNewToolResults.push(lead)
+				break
+			}
+		}
+	}
+	return leadsWithNewToolResults
 }
 
 // list the leads of one request that would now show a changed file, or more of it than their verdicts depend on

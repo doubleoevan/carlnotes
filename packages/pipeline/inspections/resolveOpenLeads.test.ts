@@ -154,6 +154,46 @@ test("a fresh conversation shows every line that the earlier one read", async ()
 	expect(input.decisions.app).toMatchObject({ outcome: "rejected", lines: [{ path: STORE_PATH, line: 412 }] })
 })
 
+test("a verdict lists each different tool call of both conversations", async () => {
+	const input = openLeads("app")
+	const search = { name: "searchText", input: { text: "session411" } }
+	const folderList = { name: "listFolder", input: { path: "" } }
+	const rejection = { id: 0, reason: "One owner", lines: [{ path: APP_PATH, line: 285 }] }
+	answerWith((_, turn) => {
+		// Search twice, repeat a refused report until the session starts again, and list a folder.
+		if (turn < 3) {
+			return toToolTurn(search.name, search.input)
+		}
+		if (turn < 6) {
+			return toReportTurn(LONG_REPORT)
+		}
+		// Settle the lead after the folder.
+		return turn === 6 ? toToolTurn(folderList.name, folderList.input) : toStubTextTurn(JSON.stringify([rejection]))
+	})
+	await resolveOpenLeads(input)
+	// Expect every file's revision too, which an earlier release compares.
+	const digest = expect.any(String)
+	expect(input.decisions.app).toMatchObject({
+		outcome: "rejected",
+		evidence: {
+			sessionToolCalls: [
+				{ ...search, digest },
+				{ ...folderList, digest },
+			],
+			searchScope: digest,
+		},
+	})
+	expect(input.decisions.app?.evidence.sessionToolCalls).toHaveLength(2)
+})
+
+test("a session that an earlier release began lists no tool calls, because the first ones are unknown", async () => {
+	const { input } = openOlderSession(STRUCTURE_LEAD_TYPE)
+	answerWith((_, turn) => (turn < 2 ? toToolTurn("searchText", { text: "session411" }) : toReportTurn(REPORT)))
+	await resolveOpenLeads(input)
+	expect(input.decisions.app).toMatchObject({ outcome: "accepted", evidence: { searchScope: expect.any(String) } })
+	expect(input.decisions.app?.evidence.sessionToolCalls).toBeUndefined()
+})
+
 test("the counts survive a restart, and a saved session without counts starts at zero", async () => {
 	// Restart from the saved state after every response.
 	const input = openLeads("app")

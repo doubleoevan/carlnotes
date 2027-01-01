@@ -92,6 +92,7 @@ export async function estimateFileNotes(
 	})
 	function estimate(full: boolean) {
 		const knownLeads = knownLeadCounts[full ? "full" : "incremental"]
+		const extraLeadSessions = full ? 0 : knownLeadCounts.extraLeadSessions
 		return fileReadEstimate({
 			defaultInspectionModel: inspectionScriptModel(inspectionKind),
 			inspectionKind,
@@ -100,6 +101,7 @@ export async function estimateFileNotes(
 			missingBytes,
 			missingFiles: inputs.length - notes.size,
 			knownLeads,
+			extraLeadSessions,
 			samples,
 		}).estimateCents
 	}
@@ -117,9 +119,11 @@ type CountKnownLeadsOptions = Pick<PreviewRepository, "topicId" | "inspectionKin
 	fileRoute: string
 }
 
-// Count the leads on files that have a note: every lead for a full read, and the ones that a small read asks again. The
-// finding pass chooses them by the same rule.
-async function countKnownLeads(countOptions: CountKnownLeadsOptions): Promise<Record<"full" | "incremental", number>> {
+type KnownLeadCounts = { full: number; incremental: number; extraLeadSessions: number }
+
+// Count the leads on files that have a note: every lead for a full read, and the ones that a small read asks again with
+// the tool sessions that they need beyond the usual share. The finding pass chooses them by the same rule.
+async function countKnownLeads(countOptions: CountKnownLeadsOptions): Promise<KnownLeadCounts> {
 	const { topicId, inspectionKind, plan, inputs, notes, snapshotFiles, modelFiles } = countOptions
 	const changedPaths = plan.decision.paths
 	// Preserve the separate package ranking path for Tech Stack.
@@ -127,10 +131,11 @@ async function countKnownLeads(countOptions: CountKnownLeadsOptions): Promise<Re
 		const leadPaths = [...notes].flatMap(([path, note]) =>
 			note.leads.filter((lead) => lead.kind === inspectionKind).map(() => path),
 		)
-		return { full: leadPaths.length, incremental: leadPaths.filter((path) => changedPaths.includes(path)).length }
+		const dueLeadPaths = leadPaths.filter((path) => changedPaths.includes(path))
+		return { full: leadPaths.length, incremental: dueLeadPaths.length, extraLeadSessions: 0 }
 	}
 	if (!notes.size) {
-		return { full: 0, incremental: 0 }
+		return { full: 0, incremental: 0, extraLeadSessions: 0 }
 	}
 
 	// collect the leads with the identities that the finding pass gives them
@@ -142,17 +147,18 @@ async function countKnownLeads(countOptions: CountKnownLeadsOptions): Promise<Re
 	const leads = (await previewInspectionLeads(leadSource, notes, pass)).filter((lead) => notes.has(lead.path))
 
 	// choose the leads that a small read asks again. without the identities no lead has an earlier verdict
-	const { dueLeads } = selectDueLeads({
+	const { dueLeads, extraLeadSessions } = await selectDueLeads({
 		leads,
 		readMode: "incremental",
 		changedPaths,
 		earlierDecisions: plan.prior?.leadDecisions ?? {},
 		files,
+		repositoryMap: plan.map,
 		options: { inspectionKind, snapshotFiles, modelFiles, pass },
 	})
 
 	// count both kinds of read
-	return { full: leads.length, incremental: dueLeads.length }
+	return { full: leads.length, incremental: dueLeads.length, extraLeadSessions }
 }
 
 // load what the instructions add to a lead's identity. a changed instruction makes every lead due

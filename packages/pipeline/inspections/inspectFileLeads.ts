@@ -110,12 +110,13 @@ async function runLeadPass(options: InspectionFinderOptions): Promise<Inspection
 	const priorDecisions = prior?.leadDecisions ?? pair?.decisions ?? {}
 	// Ask again only about changed evidence and about the files whose notes this read has written.
 	const rewrittenPaths = [...digests].filter(([, digest]) => writes.has(digest)).map(([path]) => path)
-	const { dueLeads, carriedDecisions } = selectDueLeads({
+	const { dueLeads, carriedDecisions, extraLeadSessions } = await selectDueLeads({
 		leads,
 		readMode: options.readMode,
 		changedPaths: [...(options.selectedPaths ?? []), ...rewrittenPaths],
 		earlierDecisions: priorDecisions,
 		files,
+		repositoryMap: sourceRead.map,
 		options,
 	})
 	// Carry both verified and rejected outcomes.
@@ -134,6 +135,7 @@ async function runLeadPass(options: InspectionFinderOptions): Promise<Inspection
 			inspectionCallContext.getStore()?.inspectionPayer === "customer" ? inspectionModel : findingDecisionModel(kind),
 		missingBytes: 0,
 		actualLeads: dueLeads.length,
+		extraLeadSessions,
 		readCents: (pass.usage.discoveryMicros ?? 0) / MICROS_PER_CENT,
 	}).estimateCents
 	// Preserve grouped work across Stops and retries.

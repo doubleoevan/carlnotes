@@ -204,6 +204,22 @@ test.each([
 	},
 )
 
+test.each([
+	["anthropicStandard", 500],
+	["anthropicPremium", 1000],
+] as const)("ten tool sessions beyond the usual share add their own price on %s", (analyzer, sessionsCents) => {
+	const options = {
+		inspectionKind: "quality",
+		inspectionModel: analyzer,
+		analyzer,
+		missingBytes: 0,
+		knownLeads: 100,
+	} as const
+	const centsWithoutSessions = fileReadEstimate(options).calculatedCents
+	const centsWithSessions = fileReadEstimate({ ...options, extraLeadSessions: 10 }).calculatedCents
+	expect(centsWithSessions - centsWithoutSessions).toBe(sessionsCents)
+})
+
 test("compare before the floor and replace projected work without authorizing a larger hold", () => {
 	const options = {
 		inspectionKind: "performance",

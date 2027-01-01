@@ -357,6 +357,8 @@ export type FileEstimateInput = {
 	missingFiles?: number
 	knownLeads?: number
 	actualLeads?: number
+	// the sessions that the due leads need beyond the usual share, which the price of a lead includes
+	extraLeadSessions?: number
 	readCents?: number
 	samples?: FileReadSample[]
 	measuredPromptTokens?: number
@@ -376,6 +378,10 @@ const CONFIRMED_LEAD_SHARES: Record<InspectionKind, number> = {
 	security: 0.14,
 	upgrades: 0,
 }
+
+// The planning price on the same model of a session in which the judge of a lead reads and searches with its tools. It
+// comes from 155 sessions in public repositories.
+const LEAD_SESSION_CENTS = 100
 
 // The planning price on the same model of rechecking a stored finding before its second check.
 const FINDING_RECHECK_CENTS = 6
@@ -399,6 +405,7 @@ function projectedPerformanceLeads(missingBytes: number, missingFiles?: number):
 /** Price discovery once and each distinct due judgment once. Apply the floor only after comparing costs. */
 export function fileReadEstimate(input: FileEstimateInput) {
 	const { inspectionKind, inspectionModel, analyzer, actualLeads, knownLeads = 0, measuredPromptTokens } = input
+	const { extraLeadSessions = 0 } = input
 	const missingBytes = Math.max(0, input.missingBytes)
 	const samples = (input.samples ?? []).slice(0, 3)
 	const sampled =
@@ -447,7 +454,9 @@ export function fileReadEstimate(input: FileEstimateInput) {
 		? (missingBytes * performanceSample.discoveryCents) / performanceSample.bytes
 		: (weighted * 1600) / BYTES_PER_MEGABYTE
 	const read = input.readCents ?? (bytes ? missingBytes * readRate : priorRead)
-	const calculatedCents = Math.ceil(fixed + read + forecast * leadCents)
+	// Add the sessions that the price of a lead doesn't include.
+	const extraSessionCents = extraLeadSessions * LEAD_SESSION_CENTS * inspectionScriptCostRatio(analyzer)
+	const calculatedCents = Math.ceil(fixed + read + forecast * leadCents + extraSessionCents)
 	return { calculatedCents, estimateCents: Math.max(MIN_INSPECTION_ESTIMATE_CENTS, calculatedCents) }
 }
 

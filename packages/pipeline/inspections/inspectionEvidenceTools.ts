@@ -189,12 +189,13 @@ function readPages(
 // each line that holds the text, in path order under the prefix, as a row with a snippet around the match
 function* searchLines(files: Map<string, string>, input: SearchInput): Generator<string> {
 	for (const path of [...files.keys()].sort()) {
-		if (!path.startsWith(input.pathPrefix ?? "")) {
+		const fileText = files.get(path) ?? ""
+		if (!path.startsWith(input.pathPrefix ?? "") || !fileText.includes(input.text)) {
 			continue
 		}
 
 		// each matching line of the file
-		for (const [i, line] of (files.get(path) ?? "").split("\n").entries()) {
+		for (const [i, line] of fileText.split("\n").entries()) {
 			const index = line.indexOf(input.text)
 			if (index < 0) {
 				continue

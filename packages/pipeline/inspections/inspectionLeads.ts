@@ -27,14 +27,21 @@ export type LocatedLead = InspectionLead & {
 	pageFindingRule?: string
 }
 type Line = { path: string; line: number }
+// a tool call with a digest of its result
+export type RecordedToolCall = { name: string; input: unknown; digest: string }
 export type AnalysisEvidence = {
+	// a digest of every file, if a session has used another tool than the file read. it decides only without a list of
+	// the session's tool calls
 	searchScope?: string
+	// what each tool call of the session showed its judge
+	sessionToolCalls?: RecordedToolCall[]
 	// the content hash of each file that the judgment read, by path. a guide that was shown in part has the hash of its
 	// first lines
 	hashes: Record<string, string>
 	// the number of its file list in storage, where the hashes are empty
 	fileListNumber?: number
-	queries: { name: string; input: unknown; digest: string }[]
+	// what the app looked up for the question itself
+	queries: RecordedToolCall[]
 	seen: Line[]
 }
 export type InspectionLeadDecision = {
