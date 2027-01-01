@@ -52,17 +52,20 @@ export function toRecheckedFindings({
 	unchangedFiles?: ReadonlySet<string>
 	unverifiedFindingIds?: ReadonlySet<string>
 }): RecheckableInspectionFinding[] {
-	// the fingerprints the pass reported, with each report matched to a stored row
+	// the fingerprints the pass reported, with each report matched to a stored row, and those it merged into a report
 	const matchedReports = matchStoredInspectionFindings({ storedFindings, reports })
 	const reportedFingerprints = new Set(matchedReports.map((report) => report.fingerprint))
+	const mergedFingerprints = new Set(matchedReports.flatMap((report) => report.mergedFingerprints ?? []))
 
 	// the findings left to recheck, in a stable order: fixed unverified ones first, then by the order of the checks, then
-	// the ones with a changed cited file before the ones whose cited files are all unchanged
+	// the ones with a changed cited file before the ones whose cited files are all unchanged. a merged finding is still
+	// there, but one marked fixed needs its recheck to reopen
 	const findingsToRecheck = storedFindings.filter(
-		(inspectionFinding) =>
-			recheckableInspectionFindingStatuses.includes(inspectionFinding.status) &&
-			!reportedFingerprints.has(inspectionFinding.fingerprint) &&
-			!results[inspectionFinding.id],
+		({ id, status, fingerprint }) =>
+			recheckableInspectionFindingStatuses.includes(status) &&
+			!reportedFingerprints.has(fingerprint) &&
+			(status === "fixedUnverified" || !mergedFingerprints.has(fingerprint)) &&
+			!results[id],
 	)
 
 	// the three sort keys. a finding that the last Inspection left unverified has the place of one without a second check,

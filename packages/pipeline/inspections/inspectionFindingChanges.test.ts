@@ -71,6 +71,45 @@ describe("an open or reopened finding", () => {
 	})
 })
 
+describe("a finding that a model no longer sees", () => {
+	// the answer of a model call, beside the local result of a file or a symbol that is gone
+	const modelAbsent = { "stored-1": { ...ABSENT["stored-1"], severity: "high" as const, isOnHotPath: true } }
+
+	test.each([
+		["open", { stillOpenCount: 1 }],
+		["reopened", { stillOpenCount: 1 }],
+		["fixedUnverified", {}],
+	] as const)("%s keeps its status if its subject was not read to the end", (status, counts) => {
+		const changes = toChanges({
+			storedFindings: [toStored(status)],
+			recheckResults: modelAbsent,
+			marks: MARKED_BEFORE,
+			unfinishedSubjects: ["concurrencyAndJobs"],
+			preserveUnjudged: true,
+		})
+		expect(changes).toEqual({ inserts: [], updates: [], events: [], counts: toCounts(counts) })
+	})
+
+	test("is fixed if only another subject was not read to the end, and so is one whose symbol is gone", () => {
+		// the subject that the pass reported wins over the default of the finding type
+		const stored = toStored("open", { subject: "databaseQueries" })
+		for (const [recheckResults, unfinishedSubjects] of [
+			[modelAbsent, []],
+			[modelAbsent, ["concurrencyAndJobs"]],
+			[ABSENT, ["databaseQueries"]],
+		] as const) {
+			const changes = toChanges({
+				storedFindings: [stored],
+				recheckResults,
+				unfinishedSubjects: [...unfinishedSubjects],
+				preserveUnjudged: true,
+			})
+			expect(changes.updates).toEqual([{ id: "stored-1", fields: { status: "fixed" } }])
+			expect(changes.counts).toEqual(toCounts({ fixedCount: 1 }))
+		}
+	})
+})
+
 describe("the real names of a finding's server placeholders", () => {
 	// a name that an earlier Inspection stored, and one that this Inspection brings
 	const storedServerNames = { "private-server-0000000a": "nexus.acme.example" }

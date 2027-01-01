@@ -3,6 +3,7 @@ import type { InspectionFindingStatus } from "@carlnotes/contracts/inspectionFin
 import type { InspectionRecheckResult } from "./inspectionCheckpoint"
 import {
 	type InspectionFindingChanges,
+	type InspectionFindingChangesOptions,
 	type InspectionFindingMarks,
 	type StoredInspectionFinding,
 	toInspectionFindingChanges,
@@ -48,7 +49,10 @@ export function toStored(
 	status: InspectionFindingStatus,
 	fields: Partial<StoredInspectionFinding> = {},
 ): StoredInspectionFinding {
-	const { fingerprint, filePath, symbolName, findingType, startLine, endLine } = toReport(fields)
+	const { fingerprint, filePath, symbolName, findingType, startLine, endLine } = toReport({
+		...fields,
+		subject: undefined,
+	})
 	const identity = { fingerprint, filePath, symbolName, findingType, startLine, endLine }
 	return { id: "stored-1", status, ...identity, symbolLinesHash: "old-hash", isNotInspected: false, ...fields }
 }
@@ -61,6 +65,7 @@ export function toChanges({
 	marks = {},
 	preserveUnjudged = false,
 	interim = false,
+	...comparisonOptions
 }: {
 	storedFindings?: StoredInspectionFinding[]
 	reports?: VerifiedInspectionFinding[]
@@ -68,12 +73,16 @@ export function toChanges({
 	marks?: Record<string, InspectionFindingMarks>
 	preserveUnjudged?: boolean
 	interim?: boolean
-}): InspectionFindingChanges {
+} & Pick<
+	InspectionFindingChangesOptions,
+	"unfinishedSubjects" | "lastMergedFindings" | "repeatedQueries"
+>): InspectionFindingChanges {
 	return toInspectionFindingChanges({
 		inspection: INSPECTION,
 		interim,
 		withoutComparison: interim,
 		preserveUnjudged,
+		...comparisonOptions,
 		storedFindings,
 		marksByFindingId: new Map(Object.entries(marks)),
 		reports,

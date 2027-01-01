@@ -9,6 +9,7 @@ import {
 	type InspectionTrigger,
 } from "@carlnotes/contracts/inspections"
 import { type DbHandle, db } from "@carlnotes/db"
+import { toUnmergedFindingFilter } from "@carlnotes/db/inspectionReports"
 import { inspectionFindings, inspectionReportedFindings, inspections } from "@carlnotes/db/schema/inspections"
 import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
 import type { SpeechTier } from "@carlnotes/models/budget"
@@ -247,8 +248,8 @@ export async function inspectionChapterScope(
 	)
 }
 
-// the Topic's open and reopened findings with their chapter order fields, and the dismissed ones whose changed lines
-// this Inspection saw, which the sign-off mentions
+// the Topic's open and reopened findings without the merged ones, with their chapter order fields, and the dismissed
+// ones whose changed lines this Inspection saw, which the sign-off mentions
 async function loadPlanInspectionFindings(
 	{ inspectionId, topicId, inspectionKind }: PinnedInspectionRow,
 	fromStoredReport: boolean,
@@ -263,7 +264,10 @@ async function loadPlanInspectionFindings(
 		(await readInspectionChapterFindings(
 			db,
 			topicId,
-			await inspectionChapterScope(inspectionId, topicId, inspectionKind, fromStoredReport),
+			and(
+				await inspectionChapterScope(inspectionId, topicId, inspectionKind, fromStoredReport),
+				toUnmergedFindingFilter(topicId),
+			),
 		))
 
 	// the chapter findings, which the chapter order filters, and the dismissed ones that name this Inspection

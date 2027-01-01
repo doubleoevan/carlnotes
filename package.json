@@ -150,6 +150,7 @@
 		"encryption:rotate:prd": "doppler run --config prd -- bun scripts/rotate-encryption-keys.ts",
 		"inspections:calibrate": "bun scripts/calibrate-inspections.ts",
 		"inspection-reports:backfill": "bun packages/pipeline/inspections/backfillInspectionReports.ts",
+		"inspection-reports:rescore": "bun scripts/rescore-inspection-reports.ts",
 		"db:migrate": "doppler run -- bun apps/worker/runMonitoredJob.ts migrate -- bun packages/db/migrate.ts && doppler run -- bun run inspection-reports:backfill --apply --media",
 		"db:prepare:smoke": "bun scripts/prepare-smoke-database.ts",
 		"db:seed": "doppler run -- bun apps/api/seed.ts",

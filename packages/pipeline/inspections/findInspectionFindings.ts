@@ -21,6 +21,7 @@ import { toArchitectureAndCheckLimitCents, toInspectionFindingPassBudgetCents } 
 import type { InspectionDecision } from "./inspectionDecisions"
 import { runInspectionFindingPass } from "./inspectionFinder"
 import type { InspectionFinderOptions } from "./inspectionFinderOptions"
+import { readSnapshotEvidence } from "./inspectionGuidanceEvidence"
 import { inspectionPolicyKey, selectInspectionSnapshotFiles } from "./inspectionScopes"
 import type { InspectionSourceRead } from "./inspectionSourceRead"
 import { mergeInspectionEvidence } from "./mergeInspectionEvidence"
@@ -33,6 +34,7 @@ import {
 } from "./readInspectionArchitecture"
 import type { InspectionContext } from "./readInspectionContext"
 import { readServerNames, redactInspectionModelFiles } from "./redactInspectionModelFiles"
+import { hasSeveralQueries } from "./repeatedQueries"
 import type { RepositoryTreeEntry } from "./repositoryReader"
 import { findThenReview } from "./reviewInspectionSkills"
 import type { VerifiedInspectionFinding } from "./verifyInspectionFinding"
@@ -158,13 +160,7 @@ export async function findInspectionFindings({
 	}
 
 	// Retire duplicate fingerprints with the merged evidence so a resume cannot restore either report twice.
-	const comparisons: InspectionDecision[] = []
-	const mergedInspectionFindings = mergeInspectionEvidence(
-		pass.findings,
-		comparisons,
-		!!pass.leadDecisions,
-		snapshotFiles,
-	)
+	const { mergedInspectionFindings, comparisons } = await mergePassFindings(options, pass)
 	const storedComparisonKeys = new Set(pass.decisions?.filter((row) => row.stage === "comparison").map(comparisonKey))
 	const newComparisonDecisions = comparisons.filter((row) => !storedComparisonKeys.has(comparisonKey(row)))
 	// retire every duplicate identity alongside the stronger report
@@ -201,6 +197,27 @@ export async function findInspectionFindings({
 		architecture: architecture.read,
 		architectureDollars: architecture.dollars,
 	}
+}
+
+// the pass's findings with each duplicate merged, and why the other pairs stayed separate. the repository map connects
+// the callers of a query in a shared read, which already made the map
+async function mergePassFindings(
+	{ snapshotFiles, inspectionKind, signal }: FindInspectionFindingsOptions,
+	{ findings, leadDecisions }: InspectionFindingPassCheckpoint,
+): Promise<{ mergedInspectionFindings: VerifiedInspectionFinding[]; comparisons: InspectionDecision[] }> {
+	const snapshotEvidence =
+		leadDecisions && hasSeveralQueries(findings)
+			? await readSnapshotEvidence({ snapshotFiles, inspectionKind, signal })
+			: undefined
+	const comparisons: InspectionDecision[] = []
+	const mergedInspectionFindings = mergeInspectionEvidence(
+		findings,
+		comparisons,
+		!!leadDecisions,
+		snapshotFiles,
+		snapshotEvidence?.mapFilesByPath,
+	)
+	return { mergedInspectionFindings, comparisons }
 }
 
 // ignore property order after a checkpoint round trip

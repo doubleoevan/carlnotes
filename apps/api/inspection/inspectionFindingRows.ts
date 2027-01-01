@@ -22,6 +22,7 @@ import {
 } from "@carlnotes/contracts/inspections"
 import { db } from "@carlnotes/db"
 import { authorizedRepositoryColumns } from "@carlnotes/db/inspectionMetadata"
+import { toUnmergedFindingFilter } from "@carlnotes/db/inspectionReports"
 import {
 	inspectionFindingRatings,
 	inspectionFindings,
@@ -208,8 +209,8 @@ export function toFindingsFilters({
 	subject,
 	isInspected: shouldShowLatestReadOnly,
 }: InspectionFindingsFilter): SQL[] {
-	// the Topic, then the statuses if given
-	const filters: SQL[] = [eq(inspectionFindings.topicId, topicId)]
+	// the Topic without the findings that its latest report merged into another one, then the statuses if given
+	const filters: SQL[] = [eq(inspectionFindings.topicId, topicId), toUnmergedFindingFilter(topicId)]
 	if (statuses?.length) {
 		filters.push(inArray(inspectionFindings.status, statuses))
 	}

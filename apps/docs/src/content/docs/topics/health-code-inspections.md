@@ -879,16 +879,24 @@ The badge shows **pending** until Carl publishes a report. A partial read shows 
 
 **AI guardrails** and **Worker reliability** both affect the overall percentage. A completed check with no open issues earns **100%**. When the selected files show no model call or no worker, queue or release, the corresponding row says **Not inspected**. It has no score, count or Fix action. **Partial read** means Carl couldn’t finish the check. The report shows the verified issues and the gaps. Only finished areas contribute to the score. If no area finished, you’ll see the issues, their Fix Prompts and how many areas finished, for example **0 of 7 areas finished**.
 
-For example, in 10,000 inspected lines, a medium AI guardrails issue on a request path scores 86.07% for that subject. A high Worker reliability issue off the request path scores 76.59% for its subject. With just these two issues, the overall score is **65.92%**. It uses both penalties across the same lines. Dismissing the second issue leaves 86.07% at the next inspection if nothing else changes.
+For example, in 10,000 inspected lines, a medium AI guardrails issue on a request path scores 95.59% for that subject. A high Worker reliability issue off the request path scores 92.31% for its subject. With just these two issues, the overall score is **88.24%**. It uses both penalties across the same lines. Dismissing the second issue leaves 95.59% at the next inspection if nothing else changes.
 
-Health Code scores the repo from 0% to 100%. A score can include two decimal places, like 98.42%. Tap **Report** in the top right corner of **Issues** to see the latest results, even when the first read is partial and there’s no score yet. The heading names the inspection type, for example **Code Quality inspection report**. The change in score appears only when Carl graded the same areas with comparable coverage. The severity of each verified open issue sets its penalty. You lose 20 points
-for critical, 8 for high, 3 for medium, and 1 for low. An issue costs half again if it sits on a request path or a
-scheduled job, and half again if it came back after a fix. The score falls with the points over the lines the inspection
-read, and a repo ten times larger gets about six times the room, not ten, so a large repo can't hide its issues behind
-its size. One medium issue in 10,000 lines scores 90.48%, and one critical Performance issue on a request path in the same lines
-scores 36.78%. The score rounds down, so only a repo with no counted issue scores 100%. A dismissed issue never
-counts, and neither does an issue in code the latest inspection didn't read. Each inspection kind has its own subjects. For example, Performance grades Database queries, and Code Quality grades Structure.
-Each row shows the subject’s score and its open issues by severity. Tap a subject's issues to
+Health Code scores the repo from 0% to 100%. A score can include two decimal places, like 98.42%. Tap **Report** in the top right corner of **Issues** to see the latest results, even when the first read is partial and there’s no score yet. The heading names the inspection type, for example **Code Quality inspection report**. The change in score appears only when Carl graded the same areas with comparable coverage and the same formula. The severity of each verified open issue sets its penalty.
+You lose 20 points for critical, 8 for high, 3 for medium, and 1 for low. An issue costs half again if it sits on a
+request path or a scheduled job, and half again if it came back after a fix.
+
+The same mistake in many places costs less each time. Four equal issues of one type in one area cost as much as two.
+One database query counts once, even if several functions call it. You'll find it in the list at the query. Dismiss it
+there, and the functions that call it add no issue of their own.
+
+In 10,000 inspected lines, a point costs about one percent. A repo four times as large has room for twice as many
+points. A repo with ten times the code and ten times the same issues gets the same score. One medium issue in 10,000
+lines scores 97.04%, and one critical Performance issue on a request path in the same lines scores 74.08%. The score
+rounds down, so only a repo with no counted issue scores 100%. A dismissed issue never counts, and neither does an issue
+in code the latest inspection didn't read.
+
+Each inspection kind has its own subjects. For example, Performance grades Database queries, and Code Quality grades
+Structure. Each row shows the subject’s score and its open issues by severity. Tap a subject's issues to
 show only its open issues in the issues list. The overall row has the score, its change since last time, as **Up 10.3%**
 with a green up arrow or **Down 2.43%** with a red down arrow, the open issues, the issues the inspection confirmed
 fixed, and the dismissed issues. The topic's owner and the members of its team also get **Fix all**, which exports the
@@ -908,7 +916,7 @@ Carl uses the report and the issues most relevant to your question. A partial in
 
 ## When a read stops early
 
-**Stop** ends the search for new issues. Carl saves the current work, gives the issues short titles and fix guidance, and checks earlier issues against the code he read. The report counts the lines he read and shows what’s new, still open, fixed or reopened. An issue can stay open when there isn’t enough evidence to call it fixed. Carl finishes the architecture review, publishes the report and continues with the podcast episode and film.
+**Stop** ends the search for new issues. Carl saves the current work, gives the issues short titles and fix guidance, and checks earlier issues against the code he read. The report counts the lines he read and shows what’s new, still open, fixed or reopened. An issue can stay open when there isn’t enough evidence to call it fixed. For example, Carl closes an issue only after he has read its area to the end, unless its file or function is gone. Carl finishes the architecture review, publishes the report and continues with the podcast episode and film.
 
 Open **Report** and look under **Areas Carl didn't finish**. Each area shows how many files Carl read. **Some issues weren't double-checked** refers to new issues. **Earlier issues awaiting verification** refers to issues from an earlier inspection. Skipping a file leaves its earlier issues open.
 
@@ -955,7 +963,7 @@ Select an issue title to see the details. For a paused repository, open **Report
 
 The topic's owner and the members of its team can mark an issue fixed, dismiss it, and restore it.
 
-**Mark fixed.** The issue reads "Fix marked" until the next inspection. That inspection sets it to "Fix verified" if the problem is gone. If the problem is still there, it sets the issue to "Reopened" with a note that names
+**Mark fixed.** The issue reads "Fix marked" until the next inspection that finishes its area. That inspection sets it to "Fix verified" if the problem is gone. If the problem is still there, it sets the issue to "Reopened" with a note that names
 the date it was marked fixed and the commit it is still in. A "Fix verified" issue that comes back also reads
 "Reopened", with a note that names the commit it was fixed at and the commit it is back at.
 

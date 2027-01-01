@@ -8,6 +8,7 @@ import {
 	toInspectionFindingSubject,
 } from "@carlnotes/contracts/inspections"
 import { db } from "@carlnotes/db"
+import { toUnmergedFindingFilter } from "@carlnotes/db/inspectionReports"
 import { inspectionFindings, inspections } from "@carlnotes/db/schema/inspections"
 import { clearVisitorPagesOfTopic } from "@carlnotes/db/visitorPageCaches"
 import { type BuiltPrompt, fetchPromptTemplate } from "@carlnotes/models/prompts/fetch"
@@ -60,12 +61,14 @@ export async function rankInspectionFindings({
 	// a kind ranked in code makes no call
 	const codeRankOrder = CODE_RANK_ORDERS[inspectionKind]
 	if (codeRankOrder) {
-		// number the open and reopened issues from 1 in the kind's order, and clear every other rank, in one statement
+		// number the open and reopened issues from 1 in the kind's order without the merged ones, and clear every other
+		// rank, in one statement
 		const ranked = await db.execute(sql`with ranked as (
-			select id, case when status in ('open','reopened') then
-				row_number() over (partition by status in ('open','reopened') order by ${codeRankOrder})
-				end as position
-			from ${inspectionFindings} where topic_id=${topicId})
+			select id, case when is_ranked then row_number() over (partition by is_ranked order by ${codeRankOrder}) end as position
+			from (
+				select *, status in ('open','reopened') and ${toUnmergedFindingFilter(topicId)} as is_ranked
+				from ${inspectionFindings} where topic_id=${topicId}
+			) as finding)
 			update ${inspectionFindings} as current_finding set severity_rank=ranked.position
 			from ranked where current_finding.id=ranked.id returning severity_rank`)
 
@@ -164,7 +167,8 @@ export async function buildInspectionFindingRanksPrompt({
 	return { prompt, name, registryPrompt }
 }
 
-// a Topic's open and reopened findings, the high impact and most recently seen first, up to the read limit
+// a Topic's open and reopened findings without the merged ones, the high impact and most recently seen first, up to the
+// read limit
 function loadRankableFindings(topicId: string): Promise<RankableInspectionFinding[]> {
 	return db
 		.select({
@@ -178,7 +182,13 @@ function loadRankableFindings(topicId: string): Promise<RankableInspectionFindin
 			mechanism: inspectionFindings.mechanism,
 		})
 		.from(inspectionFindings)
-		.where(and(eq(inspectionFindings.topicId, topicId), inArray(inspectionFindings.status, ["open", "reopened"])))
+		.where(
+			and(
+				eq(inspectionFindings.topicId, topicId),
+				inArray(inspectionFindings.status, ["open", "reopened"]),
+				toUnmergedFindingFilter(topicId),
+			),
+		)
 		.orderBy(asc(inspectionFindings.impact), desc(inspectionFindings.lastSeenAt), asc(inspectionFindings.id))
 		.limit(RANK_READ_LIMIT)
 }

@@ -1,5 +1,6 @@
 import { inspectionSummaryGaps, toInspectionCoverageSummary } from "@carlnotes/contracts/inspectionReportCards"
 import { db } from "@carlnotes/db"
+import { toUnmergedFindingFilter } from "@carlnotes/db/inspectionReports"
 import { inspectionFindings, inspectionRepositories, inspections } from "@carlnotes/db/schema/inspections"
 import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
 import { topicEmailSends } from "@carlnotes/db/schema/topicEmailSends"
@@ -125,9 +126,13 @@ export async function loadEmailInspectionFindingTitles(
 	// name no private package server to a recipient who may not read the code
 	return titleRows.map((titleRow) => ({ ...titleRow, title: titleRow.title && toSpokenServerNames(titleRow.title) }))
 }
-// Omit resolved issues from the open count.
+// Omit resolved and merged issues from the open count.
 function toEmailInspectionFindingFilter(topicId: string): SQL | undefined {
-	return and(eq(inspectionFindings.topicId, topicId), inArray(inspectionFindings.status, ["open", "reopened"]))
+	return and(
+		eq(inspectionFindings.topicId, topicId),
+		inArray(inspectionFindings.status, ["open", "reopened"]),
+		toUnmergedFindingFilter(topicId),
+	)
 }
 
 /**

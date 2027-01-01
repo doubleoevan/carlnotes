@@ -184,6 +184,9 @@ function compareOrderKeys(left: ReturnType<typeof toOrderKey>, right: ReturnType
 	return 0
 }
 
+// how many values a list binds for its Topic: the Topic, then the Topic and the two statuses of a published report
+const TOPIC_VALUE_COUNT = 4
+
 // the page select as Postgres runs it: the reader if signed in, the Topic, then the statuses if filtered, then the
 // cursor's five values if after a cursor, then the limit, then the offset if past the first page, each bound in that
 // order
@@ -195,7 +198,7 @@ function selectFindingsPage(sentQuery: SentQuery): unknown[][] {
 	const limit = Number(findingQueryValues.at(-1))
 	const isAfterCursor = text.includes("-extract(epoch")
 	const findingStatuses = findingQueryValues.slice(
-		readerId ? 2 : 1,
+		TOPIC_VALUE_COUNT + (readerId ? 1 : 0),
 		isAfterCursor ? -6 : -1,
 	) as InspectionFindingStatus[]
 
@@ -222,7 +225,7 @@ function selectFindingsPage(sentQuery: SentQuery): unknown[][] {
 
 // the count of the Topic's findings of the statuses bound after it
 function countFindings({ values }: SentQuery): unknown[][] {
-	const statuses = values.slice(1) as InspectionFindingStatus[]
+	const statuses = values.slice(TOPIC_VALUE_COUNT) as InspectionFindingStatus[]
 	return [
 		[fakeTables.storedFindings.filter((finding) => statuses.length === 0 || statuses.includes(finding.status)).length],
 	]

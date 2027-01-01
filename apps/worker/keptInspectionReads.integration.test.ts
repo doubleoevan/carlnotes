@@ -1,15 +1,11 @@
 // an Inspection that read every area to its end keeps its read if only checks after it are missing. the next Inspection
-// reads what changed and makes the missed checks. each test runs whole Inspections on a real database
+// reads what changed and makes the missed checks. an issue closes on a model's answer only after such a read of its
+// area. each test runs whole Inspections on a real database
 import { expect, spyOn, test } from "bun:test"
 import type { InspectionGap } from "@carlnotes/contracts/inspections"
 import { db } from "@carlnotes/db"
 import { inspectionFindings, inspections } from "@carlnotes/db/schema/inspections"
-import type { StoredCheckpointOptions } from "@carlnotes/pipeline/inspections/inspectionCheckpoint"
-import { publishRecoveredInspection } from "@carlnotes/pipeline/inspections/inspectionPublication"
-import {
-	isIsolatedInspectionDatabase,
-	loadInspectionRow,
-} from "@carlnotes/pipeline/inspections/inspectionRecoveryFixtures"
+import { isIsolatedInspectionDatabase } from "@carlnotes/pipeline/inspections/inspectionRecoveryFixtures"
 import {
 	setUpInspectionRecoveryTests,
 	withInspectionFixture,
@@ -17,16 +13,15 @@ import {
 import { stubPackageRegistry } from "@carlnotes/pipeline/inspections/packageRegistryTestFixtures"
 import { type FileRequest, toOrderFiles } from "@carlnotes/pipeline/inspections/parallelFileTestFixtures"
 import { eq } from "drizzle-orm"
-import { FIX_GUIDANCE, toCheckReply, toRequestName } from "./findingCheckTestFixtures"
+import { FIX_GUIDANCE, toRequestName } from "./findingCheckTestFixtures"
 import { loadInspectionRepositoryBaseline } from "./inspectionFindingActivityTestFixtures"
+import { testOnDatabase, toMessageResponse } from "./parallelFileReadTestFixtures"
 import {
-	seedSharedRead,
-	startChecks,
-	startFindingActivity,
-	stubSharedReadServices,
-	testOnDatabase,
-	toMessageResponse,
-} from "./parallelFileReadTestFixtures"
+	type InspectFirstCommitOptions,
+	inspectFirstCommit,
+	inspectNextCommit,
+	storeEarlierFinding,
+} from "./wholeInspectionTestFixtures"
 
 setUpInspectionRecoveryTests()
 
@@ -40,18 +35,11 @@ const ORDER_FILES = new Map(
 const NEXT_ORDER_FILES = new Map(ORDER_FILES).set(CHANGED_PATH, `${ORDER_FILES.get(CHANGED_PATH)}\n// a later rule`)
 // the requests of a read that judges the changed file alone
 const CHANGED_FILE_REQUESTS = ["fileRead orders1", "judgment orders1", "architecture orders1"]
-
-type FinishOptions = {
-	passEnding?: string
-	// the gaps that the workflow adds because the check step did not run
-	gapsWithoutChecks?: InspectionGap[]
-}
-type InspectionRow = typeof inspections.$inferSelect
-type ToReply = (request: FileRequest, inspectionId: string) => Response | undefined | Promise<undefined>
+type StoredFinding = Pick<typeof inspectionFindings.$inferSelect, "filePath" | "status" | "fixGuidance">
 
 testOnDatabase("a second check without an answer keeps the read, and the next Inspection makes it", async (options) => {
 	// get no usable answer to the second check of one finding
-	const lastInspection = await inspectFirstCommit(options, { toReply: withoutSecondCheckAnswer })
+	const lastInspection = await inspectFirstCommit(options, ORDER_FILES, { toReply: withoutSecondCheckAnswer })
 	expect(lastInspection.reportGaps).toEqual([{ reason: "recheck" }, { reason: "guidance" }])
 	expect(lastInspection.reportCard?.isPartial).toBe(true)
 	expect(lastInspection.readReasons).toContain("incomplete")
@@ -70,7 +58,7 @@ testOnDatabase("a second check without an answer keeps the read, and the next In
 testOnDatabase(
 	"a second Inspection of the same commit judges nothing again and makes the missed check",
 	async (options) => {
-		await inspectFirstCommit(options, { toReply: withoutSecondCheckAnswer })
+		await inspectFirstCommit(options, ORDER_FILES, { toReply: withoutSecondCheckAnswer })
 		const { nextInspection, requestNames } = await inspectNextCommit(options, ORDER_FILES, {
 			commitSha: options.commitSha,
 		})
@@ -81,8 +69,8 @@ testOnDatabase(
 
 testOnDatabase("an earlier issue that may have moved keeps the read and stays open", async (options) => {
 	// store an issue whose file is gone and whose symbol another file still names
-	const earlierFinding = await storeEarlierFinding(options, "src/removed.ts")
-	const lastInspection = await inspectFirstCommit(options)
+	const earlierFinding = toStoredFinding(await storeEarlierFinding(options, { filePath: "src/removed.ts" }))
+	const lastInspection = await inspectFirstCommit(options, ORDER_FILES)
 	expect(lastInspection.reportGaps).toEqual([{ reason: "earlierRecheck" }])
 
 	// expect no paid check in the next one, and the same gap and status for the issue
@@ -94,9 +82,9 @@ testOnDatabase("an earlier issue that may have moved keeps the read and stays op
 
 testOnDatabase("checks that never ran keep the read, and the next Inspection makes each of them", async (options) => {
 	// store an issue whose code changed since its last check, and publish as the workflow does if the check step failed
-	await storeEarlierFinding(options, "src/orders2.ts")
+	await storeEarlierFinding(options, { filePath: "src/orders2.ts" })
 	const gapsWithoutChecks: InspectionGap[] = [{ reason: "recheck" }]
-	const lastInspection = await inspectFirstCommit(options, { gapsWithoutChecks })
+	const lastInspection = await inspectFirstCommit(options, ORDER_FILES, { gapsWithoutChecks })
 	expect(lastInspection.reportGaps).toEqual(gapsWithoutChecks)
 
 	// expect both checks of all three issues in the next one, although their files did not change since the kept read
@@ -116,8 +104,8 @@ testOnDatabase("an issue whose changed caller was never checked is checked by th
 	const snapshotFiles = new Map(ORDER_FILES)
 		.set("src/orders7.ts", "export const orders7 = (orders) => orders.map((order) => order.total)")
 		.set("api/routes.ts", `import { orders7 } from "${importPath}"\nexport const listTotals = () => orders7([])`)
-	await storeEarlierFinding(options, "src/orders7.ts", "orders7")
-	expect((await inspectFirstCommit(options, {}, snapshotFiles)).reportGaps).toBeNull()
+	await storeEarlierFinding(options, { filePath: "src/orders7.ts", symbolName: "orders7" })
+	expect((await inspectFirstCommit(options, snapshotFiles)).reportGaps).toBeNull()
 
 	// change the caller alone and get no usable answer to the recheck that it needs
 	snapshotFiles.set("api/routes.ts", `${snapshotFiles.get("api/routes.ts")}\nexport const isPaged = true`)
@@ -161,7 +149,7 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 				url.includes("/releases") && !areReleaseNotesAvailable ? new Response("", { status: 503 }) : undefined,
 		})
 		await withInspectionFixture("upgrades", async (options) => {
-			const lastInspection = await inspectFirstCommit(options, {}, packageFiles)
+			const lastInspection = await inspectFirstCommit(options, packageFiles)
 			expect(lastInspection.reportGaps).toEqual([{ reason: "package" }])
 
 			// expect the package's versions and notes again after a commit that leaves the manifest as it is
@@ -181,10 +169,7 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 )
 
 // what leaves a read unfinished, beside a second check without an answer
-const UNFINISHED_READS: Record<
-	string,
-	FinishOptions & { gap: InspectionGap["reason"]; toReply?: ToReply; findingBudgetCents?: number }
-> = {
+const UNFINISHED_READS: Record<string, InspectFirstCommitOptions & { gap: InspectionGap["reason"] }> = {
 	// one suspicion of an area gets no verdict
 	"an area that was not read to its end": {
 		gap: "subject",
@@ -219,7 +204,7 @@ for (const [readEnding, { gap, toReply, ...finishOptions }] of Object.entries(UN
 	testOnDatabase(`${readEnding} beside a missed check stores no read`, async (options) => {
 		// skip the waits between the tries of one request
 		spyOn(Bun, "sleep").mockImplementation(async () => {})
-		const { reportGaps, reportCard, readEvidence } = await inspectFirstCommit(options, {
+		const { reportGaps, reportCard, readEvidence } = await inspectFirstCommit(options, ORDER_FILES, {
 			...finishOptions,
 			toReply: (request, inspectionId) => toReply?.(request, inspectionId) ?? withoutSecondCheckAnswer(request),
 		})
@@ -233,105 +218,55 @@ for (const [readEnding, { gap, toReply, ...finishOptions }] of Object.entries(UN
 	})
 }
 
-// run a full Inspection of the first commit and publish its report
-async function inspectFirstCommit(
-	options: StoredCheckpointOptions,
-	{
-		toReply,
-		findingBudgetCents,
-		...finishOptions
-	}: FinishOptions & { toReply?: ToReply; findingBudgetCents?: number } = {},
-	snapshotFiles = ORDER_FILES,
-): Promise<InspectionRow> {
-	const { inspectionId } = options.charge
-	await seedSharedRead(options, snapshotFiles, findingBudgetCents)
-	stubSharedReadServices(
-		snapshotFiles,
-		async (request) => (await toReply?.(request, inspectionId)) ?? toCheckReply(request),
-	)
-	return finishInspection(inspectionId, finishOptions)
-}
+testOnDatabase(
+	"an issue that its recheck no longer finds closes after its area was read to the end",
+	async (options) => {
+		// answer that an earlier issue is gone, and leave one suspicion of its area without a verdict
+		const earlierFinding = toStoredFinding(await storeEarlierFinding(options, { filePath: "src/orders2.ts" }))
+		const absentReply = {
+			mechanismStatus: "absent",
+			severity: "high",
+			isOnHotPath: true,
+			reason: "The query reads one order for each entry of the list.",
+			contradiction: {
+				filePath: "src/orders2.ts",
+				line: 1,
+				exactSourceLine: ORDER_FILES.get("src/orders2.ts")?.split("\n")[0],
+			},
+		}
+		const toAbsentReply = (request: FileRequest): Response | undefined =>
+			toRequestName(request) === "recheck" ? toMessageResponse(JSON.stringify(absentReply)) : undefined
+		const unfinishedRead = UNFINISHED_READS["an area that was not read to its end"]
+		const lastInspection = await inspectFirstCommit(options, ORDER_FILES, {
+			passEnding: unfinishedRead?.passEnding,
+			toReply: (request, inspectionId) => unfinishedRead?.toReply?.(request, inspectionId) ?? toAbsentReply(request),
+		})
 
-// run an Inspection's read and its checks, and publish the report as the workflow does
-async function finishInspection(
-	inspectionId: string,
-	{ passEnding = "finished", gapsWithoutChecks }: FinishOptions = {},
-): Promise<InspectionRow> {
-	expect(await startFindingActivity(inspectionId).passEnding).toBe(passEnding)
-	if (!gapsWithoutChecks) {
-		expect(await startChecks(inspectionId).ending).toBe("done")
-	}
-	expect(await publishRecoveredInspection({ inspectionId, gaps: gapsWithoutChecks })).toBe("published")
-	return loadInspectionRow(inspectionId)
-}
+		// expect the issue to stay open in the partial report
+		expect(lastInspection.findingCounts).toMatchObject({ fixedCount: 0, stillOpenCount: 1 })
+		expect(await loadFindings(options.topicId)).toContainEqual(earlierFinding)
 
-// inspect a later commit on the last Inspection's read, and name each request with its file
-async function inspectNextCommit(
-	options: StoredCheckpointOptions,
-	snapshotFiles: Map<string, string>,
-	{
-		toReply,
-		commitSha = new Bun.CryptoHasher("sha1").update(JSON.stringify([...snapshotFiles])).digest("hex"),
-	}: { toReply?: (request: FileRequest) => Response | undefined; commitSha?: string } = {},
-): Promise<{ nextInspection: InspectionRow; requestNames: string[] }> {
-	const inspectionId = crypto.randomUUID()
-	await db.insert(inspections).values({
-		id: inspectionId,
-		topicId: options.topicId,
-		ownerId: options.charge.ownerId,
-		inspectionKind: options.inspectionKind ?? "performance",
-		githubOwner: "sample",
-		repositoryVisibility: "public",
-		commitSha,
-		trigger: "manual",
-		progressRevision: 0,
-	})
-	// leave the read unbound, so that its plan decides the mode
-	await seedSharedRead({ ...options, charge: { ...options.charge, inspectionId } }, snapshotFiles)
-	await db.update(inspections).set({ readAlias: null }).where(eq(inspections.id, inspectionId))
-	const { requests } = stubSharedReadServices(snapshotFiles, (request) => toReply?.(request) ?? toCheckReply(request))
-	const nextInspection = await finishInspection(inspectionId)
-
-	// expect an incremental read whose commit is the next baseline
-	expect(nextInspection.readMode).toBe("incremental")
-	expect((await loadInspectionRepositoryBaseline(options.topicId)).inspectedCommitSha).toBe(commitSha)
-	return { nextInspection, requestNames: requests.map((request) => `${toRequestName(request)} ${request.file}`) }
-}
-
-type StoredFinding = Pick<typeof inspectionFindings.$inferSelect, "filePath" | "status" | "fixGuidance">
-
-// store an open issue that an earlier Inspection checked on other code
-async function storeEarlierFinding(
-	options: StoredCheckpointOptions,
-	filePath: string,
-	symbolName = "orders2",
-): Promise<StoredFinding> {
-	const earlierFinding = { filePath, status: "open" as const, fixGuidance: "Add a page limit." }
-	await db.insert(inspectionFindings).values({
-		...earlierFinding,
-		topicId: options.topicId,
-		fingerprint: "earlier",
-		symbolName,
-		findingType: "unboundedQuery",
-		startLine: 1,
-		endLine: 1,
-		focusLine: 1,
-		mechanism: "Loads every order.",
-		fix: "Use a page limit.",
-		evidenceDigest: "of other code",
-		impact: "high",
-		lastSeenCommitSha: "a".repeat(40),
-		symbolLinesHash: "of other code",
-	})
-	return earlierFinding
-}
+		// expect the next full read to close it
+		const { nextInspection } = await inspectNextCommit(options, ORDER_FILES, {
+			readMode: "full",
+			toReply: toAbsentReply,
+		})
+		expect(nextInspection.findingCounts).toMatchObject({ fixedCount: 1 })
+		expect(await loadFindings(options.topicId)).toContainEqual({ ...earlierFinding, status: "fixed" })
+	},
+)
 
 // each issue of the Topic, by file
 async function loadFindings(topicId: string): Promise<StoredFinding[]> {
 	const findingRows = await db.select().from(inspectionFindings).where(eq(inspectionFindings.topicId, topicId))
 	return findingRows
-		.map(({ filePath, status, fixGuidance }) => ({ filePath, status, fixGuidance }))
+		.map(toStoredFinding)
 		.toSorted((firstFinding, secondFinding) => firstFinding.filePath.localeCompare(secondFinding.filePath))
+}
+
+// what the tests compare of an issue
+function toStoredFinding({ filePath, status, fixGuidance }: StoredFinding): StoredFinding {
+	return { filePath, status, fixGuidance }
 }
 
 // give no usable answer to the second check of one file

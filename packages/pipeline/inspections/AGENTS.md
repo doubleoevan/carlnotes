@@ -745,6 +745,15 @@ and `correction` for those three outcomes. Keep stored keys and provider fields 
   inherited sites. `inspectionMechanisms.ts` compares the explanations and preserves distinct causes.
   Keep the stronger severity, then impact, then direct code evidence. Keep related subjects with the encrypted
   citations. Record why overlapping reports stayed separate and count each merged issue once.
+- **One query is one issue.** `repeatedQueries.ts` finds the `unboundedQuery` findings that report a query again, at
+  another line of its statement or at a function that calls it without a limit. The repository map proves each call. A
+  shared read merges its own reports in `mergeInspectionEvidence.ts`. `saveRepeatedQueries.ts` finds the repeats among
+  the stored findings too, before the rechecks, and keeps the pairs in the checkpoint. It reads the dismissed findings
+  as well, because a dismissed query keeps its callers out of the report. `mergedInspectionFindings.ts` turns the pairs
+  into `mergedFindings` of the report card.
+- A merged finding keeps its row, its status and its rechecks, so it never looks fixed, and it returns by itself if only
+  the finding at the query is fixed. Leave it out of every new count and list with `toUnmergedFindingFilter` from
+  `packages/db/inspectionReports.ts`.
 - Keep the shared worker’s `workerQueue` dispatch observation on the full and incremental selections. Retain
   the affected registration and the adjacent worker's source location within the ordinary neighbor allowance.
   Keep handler branches, process commands and shutdown controls together within the existing evidence limits.

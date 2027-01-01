@@ -13,13 +13,14 @@ import {
 } from "@carlnotes/contracts/inspections"
 import type { SecurityProof } from "@carlnotes/contracts/securityProof"
 import { type DbTransaction, db } from "@carlnotes/db"
+import { publishedReportFilter } from "@carlnotes/db/inspectionReports"
 import { inspectionFindings, inspections } from "@carlnotes/db/schema/inspections"
 import { topics } from "@carlnotes/db/schema/topics"
 import { clearStatusReads } from "@carlnotes/db/statusReadCaches"
 import { clearVisitorPagesOfTopic } from "@carlnotes/db/visitorPageCaches"
 import { trackBotEvent } from "@carlnotes/server/analytics"
 import { reportError } from "@carlnotes/server/monitoring"
-import { and, eq, inArray, isNotNull } from "drizzle-orm"
+import { and, desc, eq, inArray, isNotNull } from "drizzle-orm"
 import { type InspectionApplicableSubjects, toInspectionApplicableSubjects } from "./inspectionApplicableSubjects"
 import type { InspectionRecheckResult } from "./inspectionCheckpoint"
 import { type InspectionFindingMarks, toInspectionFindingChanges } from "./inspectionFindingChanges"
@@ -53,6 +54,8 @@ export type CompareInspectionFindingsOptions = {
 	reports: VerifiedInspectionFinding[]
 	recheckResults: Record<string, InspectionRecheckResult>
 	securityProofUpdates?: Record<string, SecurityProof>
+	// the findings that report a query again, each by its fingerprint with the fingerprint of the finding at the query
+	repeatedQueries?: Record<string, string>
 	snapshotFiles: Map<string, string>
 	treePaths: Set<string>
 }
@@ -149,6 +152,7 @@ export async function compareInspectionFindings(
 				// and the fields the report card grades
 				subject: inspectionFindings.subject,
 				severity: inspectionFindings.severity,
+				impact: inspectionFindings.impact,
 				isOnHotPath: inspectionFindings.isOnHotPath,
 			})
 			.from(inspectionFindings)
@@ -161,6 +165,14 @@ export async function compareInspectionFindings(
 		const marksByFindingId = options.withoutComparison
 			? new Map<string, InspectionFindingMarks>()
 			: await readInspectionFindingMarks(transaction, fixedIds)
+
+		// the findings that the last report merged into another one
+		const [lastReport] = await transaction
+			.select({ reportCard: inspections.reportCard })
+			.from(inspections)
+			.where(publishedReportFilter(topicId))
+			.orderBy(desc(inspections.startedAt))
+			.limit(1)
 
 		// Decide coverage and the publication's own reasons only after fencing the revision.
 		const packageCoverage = writtenRow?.inspectionPackageChanges
@@ -175,26 +187,30 @@ export async function compareInspectionFindings(
 			inspection: { id: inspectionId, commitSha, startedAt },
 			storedFindings,
 			marksByFindingId,
+			lastMergedFindings: lastReport?.reportCard?.mergedFindings,
 		})
 		await applyFindingChanges(transaction, inspectionId, topicId, commitSha, changes, inspectionKind !== "upgrades")
 		// the counts and the report card, with findings_written_at, which a second call finds
 		const inspectedLineCount = options.readLines ?? countInspectedLines(options.snapshotFiles, inspectionKind)
-		const reportCard: StoredInspectionReportCard = gradeInspection({
-			isPartial: isPartialReport,
-			usage: writtenRow?.usage,
-			gaps,
-			subjectsWithInspectionFindingCandidates,
-			emptySubjects,
-			unfinishedSubjects: options.unfinishedSubjects,
-			inspectionKind,
-			findings: toWrittenInspectionFindings({
-				storedFindings,
-				changes,
-				packageChanges: await readPackageChangesForGrading(transaction, topicId, storedFindings, packageCoverage),
+		const reportCard: StoredInspectionReportCard = {
+			...gradeInspection({
+				isPartial: isPartialReport,
+				usage: writtenRow?.usage,
+				gaps,
+				subjectsWithInspectionFindingCandidates,
+				emptySubjects,
+				unfinishedSubjects: options.unfinishedSubjects,
+				inspectionKind,
+				findings: toWrittenInspectionFindings({
+					storedFindings,
+					changes,
+					packageChanges: await readPackageChangesForGrading(transaction, topicId, storedFindings, packageCoverage),
+				}),
+				inspectedLineCount,
+				fixedCount: changes.counts.fixedCount,
 			}),
-			inspectedLineCount,
-			fixedCount: changes.counts.fixedCount,
-		})
+			mergedFindings: changes.mergedFindings,
+		}
 		countProofTests(inspectionKind, reportCard, changes)
 		await transaction
 			.update(inspections)

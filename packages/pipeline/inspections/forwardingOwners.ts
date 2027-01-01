@@ -1,8 +1,10 @@
 import type { CitedSite } from "./inspectionFindingReports"
 import type { VerifiedInspectionFinding as Report } from "./verifyInspectionFinding"
 
-// Limit the comparison to a report's own verified lines.
-function primarySites(report: Report): CitedSite[] {
+/**
+ * Returns the lines that a report itself cites, without those of the reports merged into it.
+ */
+export function primarySites(report: Pick<Report, "qualityEvidence">): CitedSite[] {
 	return report.qualityEvidence?.sites.slice(0, report.qualityEvidence.primarySiteCount) ?? []
 }
 

@@ -9,6 +9,7 @@ import {
 } from "@carlnotes/contracts/inspections"
 import { db } from "@carlnotes/db"
 import { authorizedRepositoryColumns } from "@carlnotes/db/inspectionMetadata"
+import { toUnmergedFindingFilter } from "@carlnotes/db/inspectionReports"
 import { inspectionFindings, inspectionRepositories, inspections } from "@carlnotes/db/schema/inspections"
 import { topics } from "@carlnotes/db/schema/topics"
 import { toReadableTopicFilter } from "@carlnotes/db/topicViewAccess"
@@ -126,13 +127,13 @@ const inspectionChatColumns = {
 }
 type InspectionChatFinding = Pick<typeof inspectionFindings.$inferSelect, keyof typeof inspectionChatColumns>
 
-// Read the highest-priority issues first, then use the question to rank them.
+// Read the highest-priority issues first, without the merged ones, then use the question to rank them.
 async function readInspectionChatFindings(topicId: string): Promise<InspectionChatFinding[]> {
 	const finding = inspectionFindings
 	return db
 		.select(inspectionChatColumns)
 		.from(finding)
-		.where(eq(finding.topicId, topicId))
+		.where(and(eq(finding.topicId, topicId), toUnmergedFindingFilter(topicId)))
 		.orderBy(
 			asc(finding.status),
 			asc(finding.severityRank),

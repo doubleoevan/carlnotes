@@ -33,10 +33,14 @@ const storedSubjectGrade = z.object({
 	severityCounts: inspectionSeverityCounts,
 })
 
+// the version of the formula that turns findings and lines into a score. a card without one used the first formula
+export const INSPECTION_SCORE_FORMULA_VERSION = 2
+
 // a report card as an Inspection stores it: the overall score and counts, the findings its comparison confirmed fixed,
 // the findings dismissed, and each subject's row
 export const storedInspectionReportCard = z.object({
 	score: inspectionScore.nullable(),
+	scoreFormulaVersion: z.number().int().positive().optional(),
 	issueCount: findingCount.optional(),
 	isPartial: z.boolean().optional(),
 	coverageLabel: z.string().optional(),
@@ -53,6 +57,8 @@ export const storedInspectionReportCard = z.object({
 			}),
 		)
 		.optional(),
+	// each finding that repeats another one, by its id, with the id of the finding that the counts and the lists keep
+	mergedFindings: z.record(z.string(), z.string()).optional(),
 })
 export type StoredInspectionReportCard = z.infer<typeof storedInspectionReportCard>
 
@@ -60,10 +66,10 @@ export type StoredInspectionReportCard = z.infer<typeof storedInspectionReportCa
 export type InspectionReportCardSubject = z.infer<typeof storedSubjectGrade>
 
 // the latest report card as the read returns it, with its score's change since the one before in percentage points,
-// null if there is none, the open count, the lines it graded, and when its Inspection wrote it
+// null if there is none to compare, the open count, the lines it graded, and when its Inspection wrote it
 import { inspectionSkill } from "./inspectionSkills"
 
-const inspectionReportCard = storedInspectionReportCard.extend({
+const inspectionReportCard = storedInspectionReportCard.omit({ mergedFindings: true }).extend({
 	skillsUsed: z.array(inspectionSkill).optional(),
 	unknownPackageVersions: z.number().int().nonnegative().optional(),
 	incompleteSkillReview: z.boolean().optional(),
@@ -123,21 +129,22 @@ export function toInspectionScoreText(score: number): string {
 }
 
 /**
- * Checks that two graded reports cover the same finished and unfinished subjects.
+ * Checks that two graded reports used one score formula and cover the same finished and unfinished subjects.
  */
-export function haveMatchingInspectionCoverage(
+export function haveComparableInspectionScores(
 	currentReportCard: StoredInspectionReportCard,
 	previousReportCard: StoredInspectionReportCard,
 ): boolean {
-	const coverageKey = (reportCard: StoredInspectionReportCard): string =>
+	const comparisonKey = (reportCard: StoredInspectionReportCard): string =>
 		JSON.stringify([
+			reportCard.scoreFormulaVersion ?? 1,
 			!!reportCard.isPartial,
 			reportCard.subjects.map((subjectGrade) => subjectGrade.subject).sort(),
 			(reportCard.ungradedSubjects ?? [])
 				.map((ungradedSubject) => [ungradedSubject.subject, ungradedSubject.reason])
 				.sort(),
 		])
-	return currentReportCard.subjects.length > 0 && coverageKey(currentReportCard) === coverageKey(previousReportCard)
+	return currentReportCard.subjects.length > 0 && comparisonKey(currentReportCard) === comparisonKey(previousReportCard)
 }
 
 /**

@@ -926,11 +926,15 @@ fits the limit is left to the next Inspection and reports no error.
 recheck results, and the stored rows, and `inspections/compareInspectionFindings.ts` applies it in one transaction
 under the Topic's row lock: the rows, new ones in batches of 500, the events, the four counts, the inspected line count,
 the report card, and
-`findings_written_at`, which a second call finds and writes nothing. `inspections/inspectionReportCard.ts` computes the
+`findings_written_at`, which a second call finds and writes nothing. A model that sees a stored problem no more closes the
+finding only if the pass finished its subject. `inspections/inspectionReportCard.ts` computes the
 report card in code from the findings as the comparison writes them: penalty points by severity, half again on the hot
-path and half again once reopened, over the inspected lines in units of 10,000 raised to 0.8, mapped to a score as a
-percent to two decimals, overall and for each of the kind's subjects. `readWrittenFindingCounts` returns the counts
-when available. A fallback write keeps comparison counts null and preserves unresolved issues. Grade finished areas on a partial report and badge. With zero graded areas show issues and coverage only.
+path and half again once reopened. `n` equal findings of one type in one subject cost as much as `√n` of them. The points
+over the square root of the inspected lines, in units of 10,000, map to a score as a percent to two decimals, overall and
+for each of the kind's subjects. A change of this formula or its constants needs a new
+`INSPECTION_SCORE_FORMULA_VERSION`, because two scores compare only within one version. After such a change,
+`bun run inspection-reports:rescore` prints the new score of each published report, and `--apply` saves it.
+`readWrittenFindingCounts` returns the counts when available. A fallback write keeps comparison counts null and preserves unresolved issues. Grade finished areas on a partial report and badge. With zero graded areas show issues and coverage only.
 A partial report keeps its read as the baseline if it misses only follow-up checks, as
 `inspections/missedInspectionChecks.ts` decides. Any other partial report leaves the last complete baseline intact.
 `inspections/updateInspectionFieldNotes.ts` writes an Inspection's field notes after the comparison: one schema-locked

@@ -96,6 +96,21 @@ async function runFindingRanksStep({
 	return { result, sentQueries, modelRequests, reportSpy }
 }
 
+// run each statement on SQLite, where the Topic has a published report
+function stubRankingDatabase(database: Database, mergedFindings: Record<string, string> = {}): void {
+	database.exec("create table inspections(topic_id text, status text, started_at integer, report_card text)")
+	database
+		.query("insert into inspections values('target','succeeded',1,?)")
+		.run(JSON.stringify({ score: 90, mergedFindings }))
+
+	// bind each value by its number
+	spyOn(visitorPageCaches, "clearVisitorPagesOfTopic").mockResolvedValue(undefined)
+	stubConnectionPool(({ text, values }) => {
+		const parameters = Object.fromEntries(values.map((value, i) => [`$${i + 1}`, String(value)]))
+		return database.query(text).all(parameters) as unknown[][]
+	})
+}
+
 // A rank update always scopes both its new positions and the old ranks to the same Topic.
 function toRankedIds(sentQueries: SentQuery[]): unknown[] {
 	const updates = sentQueries.filter(({ text }) => text.startsWith('update "inspection_findings"'))
@@ -189,11 +204,7 @@ test("Quality ranks beyond 400, breaks ties by reopening then fingerprint, and c
 		update inspection_findings set topic_id='other',severity_rank=820 where id='0406';
 	`)
 	// Run the production ranking statement. SQLite uses numeric severity in Postgres enum order.
-	spyOn(visitorPageCaches, "clearVisitorPagesOfTopic").mockResolvedValue(undefined)
-	stubConnectionPool(({ text, values }) => {
-		const rows = fixtures.query(text).all({ $1: String(values[0]) })
-		return rows as unknown[][]
-	})
+	stubRankingDatabase(fixtures)
 	expect(await rankInspectionFindings({ topicId: "target", inspectionKind: "quality" })).toEqual({
 		rankedCount: 508,
 		dollars: 0,
@@ -237,8 +248,7 @@ test("Security ranks every open issue in code, ties broken in order, and makes n
 	// the production ranking statement over the fixtures
 	using fixtureDatabase = new Database(":memory:")
 	fixtureDatabase.exec(SECURITY_FIXTURES)
-	spyOn(visitorPageCaches, "clearVisitorPagesOfTopic").mockResolvedValue(undefined)
-	stubConnectionPool(({ text, values }) => fixtureDatabase.query(text).all({ $1: String(values[0]) }) as unknown[][])
+	stubRankingDatabase(fixtureDatabase)
 
 	// a model that records any call, and the ranking with no call and no cost
 	const modelRequests: unknown[] = []
@@ -271,6 +281,20 @@ test("Security ranks every open issue in code, ties broken in order, and makes n
 	expect(rankedIds.slice(0, 30)).toEqual(expect.arrayContaining(SECURITY_RANK_ORDER_START.slice(0, 7)))
 })
 
+test("an issue that the report merged into another one gets no rank, and the ranks have no gap", async () => {
+	using fixtureDatabase = new Database(":memory:")
+	fixtureDatabase.exec(SECURITY_FIXTURES)
+	stubRankingDatabase(fixtureDatabase, { "0015": "0040" })
+	expect((await rankInspectionFindings({ topicId: "target", inspectionKind: "security" }))?.rankedCount).toBe(37)
+
+	// expect the issue after the merged one to have its place
+	const rankedIds = fixtureDatabase
+		.query("select id from inspection_findings where topic_id='target' and severity_rank<=3 order by severity_rank")
+		.values()
+		.flat()
+	expect(rankedIds).toEqual(["0040", "0011", "0012"])
+})
+
 test("Security ranks a critical issue reported after 450 low ones first, and ranks every one of them", async () => {
 	// 450 low issues, then one critical issue reported last, in the Security table
 	using fixtureDatabase = new Database(":memory:")
@@ -281,8 +305,7 @@ test("Security ranks a critical issue reported after 450 low ones first, and ran
 			"update inspection_findings set severity=0,impact='high' where id='0451'",
 		].join(";\n"),
 	)
-	spyOn(visitorPageCaches, "clearVisitorPagesOfTopic").mockResolvedValue(undefined)
-	stubConnectionPool(({ text, values }) => fixtureDatabase.query(text).all({ $1: String(values[0]) }) as unknown[][])
+	stubRankingDatabase(fixtureDatabase)
 
 	// every issue ranked, the critical one first, and each rank distinct so filters and pages reach every issue
 	expect(await rankInspectionFindings({ topicId: "target", inspectionKind: "security" })).toEqual({
@@ -300,8 +323,7 @@ test("Security ranks are the same on a second ranking, and a subject filter and 
 	// the production ranking statement over the fixtures
 	using fixtureDatabase = new Database(":memory:")
 	fixtureDatabase.exec(SECURITY_FIXTURES)
-	spyOn(visitorPageCaches, "clearVisitorPagesOfTopic").mockResolvedValue(undefined)
-	stubConnectionPool(({ text, values }) => fixtureDatabase.query(text).all({ $1: String(values[0]) }) as unknown[][])
+	stubRankingDatabase(fixtureDatabase)
 
 	// rank twice and read the ranks after each ranking
 	const readRanks = (): unknown[][] =>

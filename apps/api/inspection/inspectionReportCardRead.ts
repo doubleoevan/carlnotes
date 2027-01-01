@@ -1,8 +1,8 @@
-// Compare the latest two publications only when their graded areas match.
+// Compare the latest two publications only if their graded areas and their score formula match.
 // The route and read_inspection_report_card check Topic access before this read.
 
 import {
-	haveMatchingInspectionCoverage,
+	haveComparableInspectionScores,
 	INSPECTION_COVERAGE_PAGE_SIZE,
 	type InspectionCoveragePage,
 	type InspectionReportCard,
@@ -17,6 +17,7 @@ import { type InspectionGap, inspectionGapLabels } from "@carlnotes/contracts/in
 import { packageSkill, skillPackageKey } from "@carlnotes/contracts/packageSkills"
 import { SITE_URL } from "@carlnotes/contracts/site"
 import { db } from "@carlnotes/db"
+import { publishedReportFilter } from "@carlnotes/db/inspectionReports"
 import { publicInspectionSkills } from "@carlnotes/db/packageSkills"
 import { inspections } from "@carlnotes/db/schema/inspections"
 import { toVersionRules } from "@carlnotes/pipeline/inspections/packageVersions"
@@ -33,7 +34,7 @@ export async function readInspectionReportCard(topicId: string): Promise<Inspect
 }
 
 /**
- * Returns the latest published report and compares grades only for matching coverage.
+ * Returns the latest published report and compares grades only for matching coverage and one score formula.
  */
 export async function readLatestInspectionReport(
 	topicId: string,
@@ -53,12 +54,12 @@ export async function readLatestInspectionReport(
 		.orderBy(desc(inspections.startedAt))
 		.limit(COMPARED_REPORT_CARD_COUNT)
 
-	// the latest report card, and its score's change against the one before
+	// the latest report card without its merged findings, and its score's change against the one before
 	const [latest, previous] = publishedInspections
-	const reportCard = latest?.reportCard
-	if (!reportCard) {
+	if (!latest?.reportCard) {
 		return null
 	}
+	const { mergedFindings: _mergedFindings, ...reportCard } = latest.reportCard
 	// Keep the historical version and commit even when the public Topic has been withdrawn.
 	const use = latest.skillsUsed
 	const assignments = await publicInspectionSkills(use?.skills.map((skill) => skill.skillTopicId) ?? [])
@@ -85,7 +86,7 @@ export async function readLatestInspectionReport(
 					? null
 					: toInspectionScoreChange(
 							reportCard.score,
-							previous?.reportCard && haveMatchingInspectionCoverage(reportCard, previous.reportCard)
+							previous?.reportCard && haveComparableInspectionScores(reportCard, previous.reportCard)
 								? previous.reportCard.score
 								: null,
 						),
@@ -213,15 +214,6 @@ function compareSkills(first: InspectionSkill, second: InspectionSkill) {
 			first.installedPackageVersion,
 			second.installedPackageVersion,
 		) || first.commit.localeCompare(second.commit)
-	)
-}
-
-// Share the same publication boundary for grades and authorized report details.
-function publishedReportFilter(topicId: string) {
-	return and(
-		eq(inspections.topicId, topicId),
-		isNotNull(inspections.reportCard),
-		or(eq(inspections.status, "succeeded"), eq(inspections.status, "running")),
 	)
 }
 

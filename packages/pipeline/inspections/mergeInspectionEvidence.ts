@@ -4,6 +4,7 @@ import { mergeSkillEntries } from "@carlnotes/contracts/inspectionSkills"
 import { forwardingOwners } from "./forwardingOwners"
 import { findingDecision, type InspectionDecision } from "./inspectionDecisions"
 import type { CitedSite } from "./inspectionFindingReports"
+import type { SnapshotEvidence } from "./inspectionGuidanceEvidence"
 import { mechanismDifference } from "./inspectionMechanisms"
 import {
 	combinedLimitFix,
@@ -13,6 +14,7 @@ import {
 	sameInspectionRepair,
 	separateRepairSites,
 } from "./inspectionRepairs"
+import { findRepeatedQueries } from "./repeatedQueries"
 import type { VerifiedInspectionFinding } from "./verifyInspectionFinding"
 
 function citedLines(inspectionFinding: VerifiedInspectionFinding): CitedSite[] {
@@ -34,6 +36,20 @@ function compareInspectionFindingStrength(first: VerifiedInspectionFinding, seco
 		Number(first.subject === "agentReadiness") - Number(second.subject === "agentReadiness") ||
 		first.fingerprint.localeCompare(second.fingerprint)
 	)
+}
+
+/**
+ * Returns the higher severity and impact of two findings, and whether one of them is on the hot path.
+ */
+export function toHigherPriority(
+	first: InspectionFindingPriority,
+	second: InspectionFindingPriority,
+): InspectionFindingPriority {
+	return {
+		severity: inspectionFindingSeverities.find((level) => level === first.severity || level === second.severity),
+		impact: inspectionFindingImpacts.find((level) => level === first.impact || level === second.impact),
+		isOnHotPath: first.isOnHotPath || second.isOnHotPath,
+	}
 }
 
 function withRelatedSubject(
@@ -69,6 +85,8 @@ function withRelatedSubject(
 		qualityEvidence: { ...primary.qualityEvidence, sites, primarySiteCount, relatedSubjects: [...subjects].sort() },
 	}
 }
+
+type InspectionFindingPriority = Partial<Pick<VerifiedInspectionFinding, "severity" | "impact" | "isOnHotPath">>
 
 type Evidence = {
 	report: VerifiedInspectionFinding
@@ -161,6 +179,7 @@ export function mergeInspectionEvidence(
 	decisions?: InspectionDecision[],
 	compareRepairs = false,
 	snapshot?: ReadonlyMap<string, string>,
+	mapFilesByPath?: SnapshotEvidence["mapFilesByPath"],
 ): VerifiedInspectionFinding[] {
 	// Merge independent observations first. Advice cannot retire a stronger or earlier finding.
 	const additions = reports.filter((report) => report.fromSkill)
@@ -170,33 +189,30 @@ export function mergeInspectionEvidence(
 			decisions,
 			compareRepairs,
 			snapshot,
+			mapFilesByPath,
 		)
 		return [...ordinary, ...additions]
 	}
-	return mergeOrdinary(reports, decisions, compareRepairs, snapshot)
+	return mergeOrdinary(reports, decisions, compareRepairs, snapshot, mapFilesByPath)
 }
 function mergeOrdinary(
 	reports: VerifiedInspectionFinding[],
 	decisions: InspectionDecision[] | undefined,
 	compareRepairs: boolean,
 	snapshot?: ReadonlyMap<string, string>,
+	mapFilesByPath?: SnapshotEvidence["mapFilesByPath"],
 ): VerifiedInspectionFinding[] {
 	// group the original evidence by file and line
 	const evidenceBySite = new Map<string, Evidence[]>()
 	const keptInspectionFindings = new Map<VerifiedInspectionFinding, VerifiedInspectionFinding>()
-	const { originals, sorted, queues, owners } = orderReports(reports, compareRepairs, snapshot)
+	const { originals, sorted, queues, owners } = orderReports(reports, compareRepairs, snapshot, mapFilesByPath)
 	for (const report of sorted) {
 		const evidence = originalEvidence(report)
 		const keys = evidence.verifiedSiteKeys.union(evidence.mentionedSiteKeys)
-		const overlappingEvidence = new Set([...keys].flatMap((key) => evidenceBySite.get(key) ?? []))
+		const owner = owners.get(report)
 		// compare each overlapping pair and preserve why independent fixes remained separate
 		let matchingInspectionFinding: VerifiedInspectionFinding | undefined
-		for (const candidate of overlappingEvidence) {
-			const sharedSiteCount = countSharedSites(candidate, evidence)
-			if (!sharedSiteCount) {
-				continue
-			}
-			// explain only verified overlaps
+		for (const { candidate, sharedSiteCount } of listOverlaps({ evidence, siteKeys: keys, owner, evidenceBySite })) {
 			const primary = keptInspectionFindings.get(candidate.report) ?? candidate.report
 			const reason = repairDifference(
 				compareRepairs,
@@ -205,7 +221,7 @@ function mergeOrdinary(
 				report,
 				sharedSiteCount,
 				queues.get(candidate.report),
-				owners.get(report) === candidate.report,
+				candidate.report === owner,
 			)
 			decisions?.push(comparisonDecision(candidate.report, report, reason))
 			if (!reason) {
@@ -216,7 +232,11 @@ function mergeOrdinary(
 		// preserve the stronger identity without indexing its added citations
 		if (matchingInspectionFinding) {
 			const keptInspectionFinding = keptInspectionFindings.get(matchingInspectionFinding) ?? matchingInspectionFinding
-			keptInspectionFindings.set(matchingInspectionFinding, withRelatedSubject(keptInspectionFinding, report))
+			keptInspectionFindings.set(matchingInspectionFinding, {
+				...withRelatedSubject(keptInspectionFinding, report),
+				// an owner was not chosen by its severity
+				...(matchingInspectionFinding === owner ? toHigherPriority(keptInspectionFinding, report) : {}),
+			})
 			continue
 		}
 		// keep independent findings in their original order
@@ -228,10 +248,30 @@ function mergeOrdinary(
 	return originals.flatMap((report) => keptInspectionFindings.get(report) ?? [])
 }
 
+// the kept evidence that shares a verified line with a report. the evidence of the report's owner needs no shared line
+function listOverlaps({
+	evidence,
+	siteKeys,
+	owner,
+	evidenceBySite,
+}: {
+	evidence: Evidence
+	siteKeys: ReadonlySet<string>
+	owner: VerifiedInspectionFinding | undefined
+	evidenceBySite: ReadonlyMap<string, Evidence[]>
+}): { candidate: Evidence; sharedSiteCount: number }[] {
+	const ownerKeys = owner ? [siteKey({ path: owner.filePath, line: owner.focusLine })] : []
+	const candidates = new Set([...siteKeys, ...ownerKeys].flatMap((key) => evidenceBySite.get(key) ?? []))
+	return [...candidates]
+		.map((candidate) => ({ candidate, sharedSiteCount: countSharedSites(candidate, evidence) }))
+		.filter(({ candidate, sharedSiteCount }) => sharedSiteCount > 0 || candidate.report === owner)
+}
+
 function orderReports(
 	reports: VerifiedInspectionFinding[],
 	compareRepairs: boolean,
 	snapshot?: ReadonlyMap<string, string>,
+	mapFilesByPath?: SnapshotEvidence["mapFilesByPath"],
 ): {
 	originals: VerifiedInspectionFinding[]
 	sorted: VerifiedInspectionFinding[]
@@ -241,7 +281,16 @@ function orderReports(
 	const originals = compareRepairs ? separateRepairSites(reports) : reports
 	const queues = new Map(originals.map((row) => [row, compareRepairs ? registeredQueueName(row, snapshot) : undefined]))
 	// Visit an operation before reports from callers that delegate to it.
-	const owners = forwardingOwners(originals, compareRepairs ? snapshot : undefined)
+	const forwardedReports = forwardingOwners(originals, compareRepairs ? snapshot : undefined)
+	const repeatedQueries =
+		snapshot && mapFilesByPath
+			? findRepeatedQueries(originals, { snapshotFiles: snapshot, mapFilesByPath })
+			: new Map<VerifiedInspectionFinding, VerifiedInspectionFinding>()
+	const owners = new Map([...forwardedReports, ...repeatedQueries])
+	// A report can forward to a caller of a query. Send it to the query.
+	for (const [caller, owner] of owners) {
+		owners.set(caller, repeatedQueries.get(owner) ?? owner)
+	}
 	const sorted = originals.toSorted(
 		compareRepairs
 			? (first, second) =>

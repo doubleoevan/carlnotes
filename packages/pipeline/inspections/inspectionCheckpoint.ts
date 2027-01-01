@@ -152,6 +152,8 @@ export type InspectionCheckpoint = {
 	excludedFindingFingerprints?: string[]
 	isGuidanceIncomplete?: boolean
 	unverifiedFingerprints?: string[]
+	// the findings that report a query again, each by its fingerprint with the fingerprint of the finding at the query
+	repeatedQueries?: Record<string, string>
 	pass: InspectionFindingPassCheckpoint
 	// the architecture read, then the rechecks
 	architecture: {

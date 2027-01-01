@@ -14,7 +14,7 @@ import { db } from "@carlnotes/db"
 import { inspectionFindings } from "@carlnotes/db/schema/inspections"
 import { withInspectionBatch } from "@carlnotes/models/inspectionModelCalls"
 import { runWithConcurrency } from "@carlnotes/server/concurrency"
-import { and, eq, inArray, isNotNull, or } from "drizzle-orm"
+import { and, eq, inArray, isNotNull, or, type SQL } from "drizzle-orm"
 import type { PackageRepository } from "./dependencyAddresses"
 import { MAX_PARALLEL_CHECKS, toRecheckedFindings } from "./inspectionCheckOrder"
 import type {
@@ -51,6 +51,7 @@ export type RecheckableInspectionFinding = {
 	qualityEvidence?: VerifiedInspectionFinding["qualityEvidence"]
 	startLine: number
 	endLine: number
+	symbolLinesHash?: string
 	mechanism: string
 	// the severity and hot path flag the recheck checks
 	severity: InspectionFindingSeverity
@@ -247,8 +248,34 @@ export async function loadRecheckableInspectionFindings(
 	topicId: string,
 	inspectionKind: InspectionKind,
 ): Promise<RecheckableInspectionFinding[]> {
+	const storedFindings = await selectStoredInspectionFindings(
+		topicId,
+		or(
+			inArray(inspectionFindings.status, recheckableInspectionFindingStatuses),
+			inspectionKind === "security"
+				? and(eq(inspectionFindings.status, "fixed"), isNotNull(inspectionFindings.securityProof))
+				: undefined,
+		),
+	)
 	// Historical fixture findings cannot be verified against the selected files.
-	const storedFindings = await db
+	return inspectionKind === "upgrades"
+		? storedFindings.filter((row) => !inspectionPathExclusion(row.filePath))
+		: storedFindings
+}
+
+/**
+ * Returns a Topic's dismissed findings.
+ */
+export function loadDismissedInspectionFindings(topicId: string): Promise<RecheckableInspectionFinding[]> {
+	return selectStoredInspectionFindings(topicId, eq(inspectionFindings.status, "dismissed"))
+}
+
+// a Topic's stored findings that meet a condition, the oldest first
+function selectStoredInspectionFindings(
+	topicId: string,
+	condition: SQL | undefined,
+): Promise<RecheckableInspectionFinding[]> {
+	return db
 		.select({
 			id: inspectionFindings.id,
 			focusLine: inspectionFindings.focusLine,
@@ -261,6 +288,7 @@ export async function loadRecheckableInspectionFindings(
 			qualityEvidence: inspectionFindings.qualityEvidence,
 			startLine: inspectionFindings.startLine,
 			endLine: inspectionFindings.endLine,
+			symbolLinesHash: inspectionFindings.symbolLinesHash,
 			mechanism: inspectionFindings.mechanism,
 			severity: inspectionFindings.severity,
 			isOnHotPath: inspectionFindings.isOnHotPath,
@@ -269,21 +297,8 @@ export async function loadRecheckableInspectionFindings(
 			evidenceDigest: inspectionFindings.evidenceDigest,
 		})
 		.from(inspectionFindings)
-		.where(
-			and(
-				eq(inspectionFindings.topicId, topicId),
-				or(
-					inArray(inspectionFindings.status, recheckableInspectionFindingStatuses),
-					inspectionKind === "security"
-						? and(eq(inspectionFindings.status, "fixed"), isNotNull(inspectionFindings.securityProof))
-						: undefined,
-				),
-			),
-		)
+		.where(and(eq(inspectionFindings.topicId, topicId), condition))
 		.orderBy(inspectionFindings.createdAt)
-	return inspectionKind === "upgrades"
-		? storedFindings.filter((row) => !inspectionPathExclusion(row.filePath))
-		: storedFindings
 }
 
 /**

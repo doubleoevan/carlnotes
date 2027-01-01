@@ -78,9 +78,10 @@ function stubDatabase(queryRows: QueryRows[]): { recordedWrites: RecordedWrite[]
 			return []
 		}
 
-		// a select returns the first matching rows
+		// a select returns the first matching rows. the select inside the filter of merged findings names no rows of its own
 		selects.push(sql)
-		return queryRows.find((queryRow) => queryRow.sqlPattern.test(sql))?.rows ?? []
+		const outerSql = sql.replace(/\(select "inspections"\."report_card".*? limit 1\)/s, "")
+		return queryRows.find((queryRow) => queryRow.sqlPattern.test(outerSql))?.rows ?? []
 	})
 	return { recordedWrites, selects }
 }

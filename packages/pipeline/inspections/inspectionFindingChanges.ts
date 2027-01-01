@@ -5,13 +5,20 @@
 import {
 	type InspectionFindingCounts,
 	type InspectionFindingEventKind,
+	type InspectionFindingImpact,
+	type InspectionFindingSeverity,
 	type InspectionFindingStatus,
 	recheckableInspectionFindingStatuses,
 } from "@carlnotes/contracts/inspectionFindings"
-import type { InspectionFindingType } from "@carlnotes/contracts/inspections"
+import {
+	type InspectionFindingType,
+	type InspectionSubject,
+	toInspectionFindingSubject,
+} from "@carlnotes/contracts/inspections"
 import type { SecurityProof } from "@carlnotes/contracts/securityProof"
 import type { InspectionRecheckResult } from "./inspectionCheckpoint"
 import { matchStoredInspectionFindings, readSymbolLines, toSymbolLinesHash } from "./inspectionFindingFingerprint"
+import { mergeInspectionFindings } from "./mergedInspectionFindings"
 import { mergeInspectionEvidence } from "./mergeInspectionEvidence"
 import type { ServerNames } from "./serverPlaceholders"
 import type { VerifiedInspectionFinding } from "./verifyInspectionFinding"
@@ -30,10 +37,14 @@ export type StoredInspectionFinding = {
 	filePath: string
 	symbolName: string
 	findingType: InspectionFindingType
+	subject?: InspectionSubject | null
 	startLine: number
 	endLine: number
 	symbolLinesHash: string
 	isNotInspected: boolean
+	severity?: InspectionFindingSeverity
+	impact?: InspectionFindingImpact
+	isOnHotPath?: boolean
 	// the real name of each server placeholder in its text
 	privateServerPlaceholders?: ServerNames | null
 }
@@ -46,6 +57,8 @@ export type InspectionFindingChangesOptions = {
 	interim?: boolean
 	preserveUnjudged?: boolean
 	withoutComparison?: boolean
+	// the subjects that the pass did not read to their end
+	unfinishedSubjects?: string[]
 	inspection: { id: string; commitSha: string; startedAt: Date }
 	storedFindings: StoredInspectionFinding[]
 	marksByFindingId: Map<string, InspectionFindingMarks>
@@ -53,6 +66,9 @@ export type InspectionFindingChangesOptions = {
 	reports: VerifiedInspectionFinding[]
 	recheckResults: Record<string, InspectionRecheckResult>
 	securityProofUpdates?: Record<string, SecurityProof>
+	// the merged findings of the Topic's last report by id, and the findings that report another one's query by fingerprint
+	lastMergedFindings?: Record<string, string>
+	repeatedQueries?: Record<string, string>
 	snapshotFiles: Map<string, string>
 	treePaths: Set<string>
 }
@@ -82,12 +98,17 @@ type InspectionFindingChangeEvent = {
 
 // what the table returns
 export type InspectionFindingChanges = {
-	// Keep earlier identities out of the current score and chapters without changing owner marks.
-	mergedFindingIds?: string[]
+	// each finding that repeats another one, by its id, with the id of the finding that the counts and the score keep
+	mergedFindings?: Record<string, string>
 	inserts: InsertedInspectionFinding[]
 	updates: InspectionFindingUpdate[]
 	events: InspectionFindingChangeEvent[]
 	counts: InspectionFindingCounts
+}
+
+// the changes while the comparison collects them, with the count that each finding belongs to by its id
+type CollectedChanges = Pick<InspectionFindingChanges, "inserts" | "updates" | "events"> & {
+	countNames: Map<string, keyof InspectionFindingCounts>
 }
 
 /**
@@ -104,15 +125,11 @@ export function toInspectionFindingChanges(options: InspectionFindingChangesOpti
 		onlyRollouts: options.withoutComparison && !options.interim,
 	})
 	const storedByFingerprint = new Map(storedFindings.map((storedFinding) => [storedFinding.fingerprint, storedFinding]))
-	const changes: InspectionFindingChanges = {
-		inserts: [],
-		updates: [],
-		events: [],
-		counts: { newCount: 0, fixedCount: 0, stillOpenCount: 0, reopenedCount: 0 },
-	}
+	const changes: CollectedChanges = { inserts: [], updates: [], events: [], countNames: new Map() }
 
 	// each report inserted as new or applied to its stored row
 	const reportedIds = new Set<string>()
+	const findingIdsByFingerprint = new Map(storedFindings.map(({ fingerprint, id }) => [fingerprint, id]))
 	const uniqueReports = new Map(matchedReports.map((findingReport) => [findingReport.fingerprint, findingReport]))
 	const mergedReports = mergeInspectionEvidence([...uniqueReports.values()])
 	for (const findingReport of mergedReports) {
@@ -122,21 +139,13 @@ export function toInspectionFindingChanges(options: InspectionFindingChangesOpti
 			findingReport.mergedFingerprints
 				?.map((fingerprint) => storedByFingerprint.get(fingerprint))
 				.find((stored) => stored?.firstInspectionId === options.inspection.id && !reportedIds.has(stored.id))
-		if (storedFinding) {
-			reportedIds.add(storedFinding.id)
-		}
+		const findingId = storedFinding?.id ?? crypto.randomUUID()
+		reportedIds.add(findingId)
+		findingIdsByFingerprint.set(findingReport.fingerprint, findingId)
 		// Apply the final accepted revision once per fingerprint.
-		applyReport({ options, changes, report: findingReport, storedFinding })
+		applyReport({ options, changes, report: findingReport, storedFinding, findingId })
 	}
 
-	// Exclude historical aliases only after every direct match has claimed its row.
-	const aliases = mergedStoredIds(mergedReports, storedByFingerprint, reportedIds)
-	if (aliases.length) {
-		changes.mergedFindingIds = aliases
-		for (const id of aliases) {
-			reportedIds.add(id)
-		}
-	}
 	// each stored finding that was not reported, changed by its recheck result or marked by its file
 	for (const storedFinding of storedFindings) {
 		if (!reportedIds.has(storedFinding.id) && !options.withoutComparison) {
@@ -144,26 +153,21 @@ export function toInspectionFindingChanges(options: InspectionFindingChangesOpti
 			applyUnreported({ options, changes, storedFinding })
 		}
 	}
-	return changes
-}
 
-// Preserve an independent historical row when it was also reported in its own right.
-function mergedStoredIds(
-	reports: VerifiedInspectionFinding[],
-	stored: Map<string, StoredInspectionFinding>,
-	reportedIds: Set<string>,
-): string[] {
-	const aliases = new Set<string>()
-	for (const report of reports) {
-		for (const key of report.mergedFingerprints ?? []) {
-			// Preserve closed rows and every identity already claimed by a report.
-			const row = stored.get(key)
-			if (row && !reportedIds.has(row.id) && isOpenFinding(row)) {
-				aliases.add(row.id)
-			}
-		}
+	// leave the findings that repeat another one out of the counts
+	const mergedFindings = mergeInspectionFindings({
+		comparison: options,
+		reports: mergedReports,
+		changes,
+		findingIdsByFingerprint,
+		reportedIds,
+	})
+	const { countNames, ...findingChanges } = changes
+	const counts: InspectionFindingCounts = { newCount: 0, fixedCount: 0, stillOpenCount: 0, reopenedCount: 0 }
+	for (const [findingId, countName] of countNames) {
+		counts[countName] += mergedFindings[findingId] ? 0 : 1
 	}
-	return [...aliases]
+	return { ...findingChanges, ...(Object.keys(mergedFindings).length ? { mergedFindings } : {}), counts }
 }
 
 function isOpenFinding(finding: StoredInspectionFinding): boolean {
@@ -176,11 +180,13 @@ function applyReport({
 	changes,
 	report,
 	storedFinding,
+	findingId,
 }: {
 	options: InspectionFindingChangesOptions
-	changes: InspectionFindingChanges
+	changes: CollectedChanges
 	report: VerifiedInspectionFinding
 	storedFinding: StoredInspectionFinding | undefined
+	findingId: string
 }): void {
 	// Keep private rollout matching hints out of published rows.
 	const {
@@ -196,10 +202,9 @@ function applyReport({
 
 	// a report no stored row holds is new
 	if (!storedFinding) {
-		const id = crypto.randomUUID()
-		changes.inserts.push({ ...publishedReport, id, symbolLinesHash })
-		changes.events.push({ findingId: id, kind: "reported", reason: null })
-		changes.counts.newCount += 1
+		changes.inserts.push({ ...publishedReport, id: findingId, symbolLinesHash })
+		changes.events.push({ findingId, kind: "reported", reason: null })
+		changes.countNames.set(findingId, "newCount")
 		return
 	}
 
@@ -238,11 +243,8 @@ function applyReport({
 	if (isOpenFinding(storedFinding)) {
 		changes.updates.push({ id: storedFinding.id, fields: seenFields })
 		// Keep interim inserts new until this Inspection finishes.
-		if (storedFinding.firstInspectionId === options.inspection.id) {
-			changes.counts.newCount += 1
-		} else {
-			changes.counts.stillOpenCount += 1
-		}
+		const isNew = storedFinding.firstInspectionId === options.inspection.id
+		changes.countNames.set(findingId, isNew ? "newCount" : "stillOpenCount")
 		return
 	}
 	// Reopen only a previously fixed issue.
@@ -252,7 +254,7 @@ function applyReport({
 function applyProofUpdate(
 	options: InspectionFindingChangesOptions,
 	storedFinding: StoredInspectionFinding,
-	changes: InspectionFindingChanges,
+	changes: CollectedChanges,
 ): void {
 	// Only the matching revision can receive a test-only update.
 	const updatedProof = options.securityProofUpdates?.[storedFinding.id]
@@ -269,7 +271,7 @@ function applyUnreported({
 	storedFinding,
 }: {
 	options: InspectionFindingChangesOptions
-	changes: InspectionFindingChanges
+	changes: CollectedChanges
 	storedFinding: StoredInspectionFinding
 }): void {
 	// a file in the tree but not in the snapshot is marked not inspected, and the mark clears once the snapshot holds it
@@ -291,9 +293,9 @@ function applyUnreported({
 		return
 	}
 
-	// an absent result from a whole read sets fixed
+	// an absent result sets fixed unless a cut or unfinished read leaves it unproven
 	const recheckResult = recheckResults[storedFinding.id]
-	if (recheckResult?.mechanismStatus === "absent" && !recheckResult.isCut) {
+	if (recheckResult?.mechanismStatus === "absent" && !isAbsenceUnproven(options, storedFinding, recheckResult)) {
 		changes.updates.push({
 			id: storedFinding.id,
 			fields: {
@@ -302,7 +304,7 @@ function applyUnreported({
 			},
 		})
 		changes.events.push({ findingId: storedFinding.id, kind: "confirmedFixed", reason: null })
-		changes.counts.fixedCount += 1
+		changes.countNames.set(storedFinding.id, "fixedCount")
 		return
 	}
 
@@ -319,7 +321,19 @@ function applyUnreported({
 	if (checkedFields.severity) {
 		changes.updates.push({ id: storedFinding.id, fields: checkedFields })
 	}
-	changes.counts.stillOpenCount += 1
+	changes.countNames.set(storedFinding.id, "stillOpenCount")
+}
+
+// check whether an absent result cannot prove a fix. a cut read did not show all of the symbol's lines. a model judges
+// the stored problem alone, and only a pass that read the subject to its end reports what a partial fix left there
+function isAbsenceUnproven(
+	options: InspectionFindingChangesOptions,
+	storedFinding: StoredInspectionFinding,
+	recheckResult: InspectionRecheckResult,
+): boolean {
+	const isModelAnswer = recheckResult.severity !== undefined
+	const isSubjectUnfinished = options.unfinishedSubjects?.includes(toInspectionFindingSubject(storedFinding))
+	return recheckResult.isCut || (isModelAnswer && !!isSubjectUnfinished)
 }
 
 // the severity and hot path flag of a present result that a call returned, and none for any other result
@@ -364,7 +378,7 @@ function reopen({
 	fields,
 }: {
 	options: InspectionFindingChangesOptions
-	changes: InspectionFindingChanges
+	changes: CollectedChanges
 	storedFinding: StoredInspectionFinding
 	fields: InspectionFindingUpdate["fields"]
 }): void {
@@ -387,7 +401,7 @@ function reopen({
 		},
 	})
 	changes.events.push({ findingId: storedFinding.id, kind: "reopened", reason: note })
-	changes.counts.reopenedCount += 1
+	changes.countNames.set(storedFinding.id, "reopenedCount")
 }
 
 // check whether a fixed unverified finding was marked fixed after the Inspection started, so it pinned its commit first

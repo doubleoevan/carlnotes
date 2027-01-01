@@ -1,5 +1,10 @@
 import { expect, spyOn, test } from "bun:test"
-import type { InspectionCheckpointStore, InspectionRecheckResult } from "./inspectionCheckpoint"
+import {
+	type InspectionCheckpointStore,
+	type InspectionRecheckResult,
+	toFreshInspectionFindingPass,
+} from "./inspectionCheckpoint"
+import { toReport } from "./inspectionFindingChangeTestFixtures"
 import { prepareInspectionGuidance } from "./inspectionGuidance"
 import { guidanceEvidence } from "./inspectionGuidanceEvidence"
 import { stubInspectModel, toStubTextTurn, toStubUsage } from "./inspectionModelTestStub"
@@ -15,6 +20,7 @@ import {
 import { PRIVATE_REPOSITORY } from "./packageRepositoryTestFixtures"
 import * as readAvailableSource from "./readAvailableSource"
 import { hasCompleteRechecks, recheckInspectionFindings } from "./recheckInspectionFindings"
+import { toTestCheckpointStore } from "./repositoryReaderTestFixtures"
 import { toTestSnapshotEvidence } from "./sourceReadTestFixtures"
 
 const { sentRequests, recheckModel } = setUpRecheckModel()
@@ -111,6 +117,21 @@ test("a finding that the last Inspection left unverified gets a recheck that quo
 	expect(await recheckFinding(new Set(["unverified"]))).toMatchObject([{ severity: "high" }])
 	expect(sentRequests).toHaveLength(1)
 	expect(JSON.stringify(sentRequests)).toContain("changed file api/routes.ts")
+})
+
+test("a finding that the pass merged into a report needs no recheck, unless a person marked it fixed", async () => {
+	const storedFindings = [
+		toStoredInspectionFinding("merged"),
+		toStoredInspectionFinding("marked", { status: "fixedUnverified" }),
+	]
+	const report = toReport({ mergedFingerprints: storedFindings.map(({ fingerprint }) => fingerprint) })
+	const checkpointStore = await toTestCheckpointStore({
+		pass: { ...toFreshInspectionFindingPass(100), findings: [report] },
+	})
+	expect(await recheckStoredInspectionFindings(storedFindings, checkpointStore)).toMatchObject({
+		marked: { mechanismStatus: "present" },
+	})
+	expect(sentRequests).toHaveLength(1)
 })
 
 test("a gone file and a gone symbol are absent with no call, and a file outside the snapshot stores no result", async () => {

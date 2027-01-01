@@ -259,7 +259,7 @@ test("the route and MCP read the same stored five rows, seven grades and config-
 	for (const [card, scoreChange, openCount] of [
 		[legacyReportCard, null, 0],
 		[fullReportCard, null, 2],
-		[incrementalReportCard, 10.67, 1],
+		[incrementalReportCard, 4.07, 1],
 	] as const) {
 		// insert the graded row and read the card
 		gradedInspectionRows.unshift([card, 10000, "2026-12-14 12:00:00+00", `inspection-${openCount}`])
@@ -273,7 +273,7 @@ test("the route and MCP read the same stored five rows, seven grades and config-
 	}
 	// check the incremental report
 	expect(incrementalReportCard.subjects.at(-2)?.score).toBe(100)
-	expect(incrementalReportCard.subjects.at(-1)?.score).toBe(76.59)
+	expect(incrementalReportCard.subjects.at(-1)?.score).toBe(92.31)
 })
 
 test("coverage is authorized, paged and independent of the last complete grade and trend", async () => {

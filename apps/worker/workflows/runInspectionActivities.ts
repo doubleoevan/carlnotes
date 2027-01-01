@@ -48,11 +48,13 @@ import { type InspectionContext, readInspectionContext } from "@carlnotes/pipeli
 import {
 	hasCompleteRechecks,
 	hasUnverifiedEarlierFindings,
+	loadDismissedInspectionFindings,
 	loadRecheckableInspectionFindings,
 	type RecheckInspectionFindingsOptions,
 	recheckInspectionFindings,
 	toUnverifiedFindingIds,
 } from "@carlnotes/pipeline/inspections/recheckInspectionFindings"
+import { saveRepeatedQueries } from "@carlnotes/pipeline/inspections/saveRepeatedQueries"
 import { addMissedDispatchFiles } from "@carlnotes/pipeline/inspections/workerDispatchRechecks"
 import { requestStoppedInspectionTitles } from "@carlnotes/pipeline/inspections/writeInspectionFindingTitles"
 import { isInspectionRecordingPaused } from "@carlnotes/pipeline/podcast/podcastMediaSettings"
@@ -226,7 +228,7 @@ export async function recheckInspectionFindingsActivity({
 	if (revision !== undefined && (pinned.progressRevision ?? 0) < revision) {
 		throw new Error("Inspection progress unavailable")
 	}
-	const [{ snapshotFiles, treeEntries }, storedFindings] = await Promise.all([
+	const [{ snapshotFiles, treeEntries }, storedFindings, dismissedFindings] = await Promise.all([
 		pinned.progressRevision != null
 			? readInspectionCommitPages(pinned).then((commit) => {
 					// require private evidence for every new recheck.
@@ -237,6 +239,7 @@ export async function recheckInspectionFindingsActivity({
 				})
 			: readInspectionCommit(pinned),
 		loadRecheckableInspectionFindings(pinned.topicId, pinned.inspectionKind),
+		loadDismissedInspectionFindings(pinned.topicId),
 	])
 	const checkpointStore = toPinnedCheckpointStore(pinned, reservedCents)
 	await prepareInspectionRequests({ inspectionId, isDurable: pinned.progressRevision != null, outageWaitMs })
@@ -263,10 +266,11 @@ export async function recheckInspectionFindingsActivity({
 	return runWithHeartbeat((signal) =>
 		withInspectionCalls(inspectionId, "recheck", async () => {
 			const options = { ...recheckOptions, checkpointStore, signal, reservedCents, chargedDollars: Number(pinned.cost) }
-			// add what the last Inspection missed, then check the stored findings and the new ones
+			// add what the last Inspection missed, find the repeated queries, then check the stored findings and the new ones
 			if (lastInspection) {
 				await addMissedDispatchFiles(options, lastInspection)
 			}
+			await saveRepeatedQueries({ ...options, storedFindings: [...storedFindings, ...dismissedFindings] })
 			await recheckInspectionFindings(options)
 			await prepareInspectionGuidance(options)
 			// Reuse the title route and claim its normal step before publishing a stopped read.
@@ -354,6 +358,7 @@ async function compareInspectionFindingsOnce({
 			(checkpoint.pass.ending?.status === "finished" ? [] : [...performanceControlSubjects]),
 		recheckResults: checkpoint.rechecks?.results ?? {},
 		securityProofUpdates: checkpoint.securityProofUpdates,
+		repeatedQueries: checkpoint.repeatedQueries,
 		snapshotFiles,
 		treePaths: new Set(treeEntries.map((treeEntry) => treeEntry.path)),
 	})

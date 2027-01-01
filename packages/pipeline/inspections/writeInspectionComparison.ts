@@ -161,11 +161,10 @@ export async function applyFindingChanges(
 		...findingChanges.updates.flatMap(({ id, fields }) => (fields.isLastSeen ? [id] : [])),
 	]
 	// Keep only the primary identity in the chapter snapshot for this report.
+	const mergedIds = Object.keys(findingChanges.mergedFindings ?? {})
 	const scope = and(
 		includeOpenFindings ? undefined : inArray(inspectionFindings.id, observedIds),
-		findingChanges.mergedFindingIds?.length
-			? notInArray(inspectionFindings.id, findingChanges.mergedFindingIds)
-			: undefined,
+		mergedIds.length ? notInArray(inspectionFindings.id, mergedIds) : undefined,
 	)
 	const chapterFindings = await readInspectionChapterFindings(
 		transaction,

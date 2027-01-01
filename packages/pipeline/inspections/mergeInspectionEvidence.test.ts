@@ -3,6 +3,7 @@ import type { InspectionDecision } from "./inspectionDecisions"
 import { INSPECTION, toChanges, toCounts, toReport, toStored } from "./inspectionFindingChangeTestFixtures"
 import { toWrittenInspectionFindings } from "./inspectionReportCard"
 import { mergeInspectionEvidence } from "./mergeInspectionEvidence"
+import { toTestSnapshotEvidence } from "./sourceReadTestFixtures"
 
 test("the same rounding omission under two subjects publishes one finding regardless of completion order", () => {
 	// Anchor the naming issue in code and the glossary issue in the guide. Both cite the same rounding line.
@@ -232,13 +233,111 @@ test("a stronger report replaces a weaker interim in the original row", () => {
 	expect(changes.updates[0]?.fields.mergedFingerprints).toBeUndefined()
 })
 
+test("a caller's report joins the report of its query, which keeps its place and gets the higher severity", () => {
+	// connect a page to the query that it calls, two lines apart from every line that both reports cite
+	const snapshotFiles = new Map([
+		["src/teams.ts", "export async function loadTeams() {\n\treturn db.select().from(teams)\n}"],
+		["src/home.ts", 'import { loadTeams } from "./teams"\nexport async function readHome() {\n\treturn loadTeams()\n}'],
+	])
+	const querySite = { path: "src/teams.ts", line: 2 }
+	const query = toReport({
+		filePath: querySite.path,
+		focusLine: querySite.line,
+		symbolName: "loadTeams",
+		findingType: "unboundedQuery",
+		subject: "databaseQueries",
+		severity: "medium",
+		isOnHotPath: false,
+	})
+	const caller = toReport({
+		...query,
+		filePath: "src/home.ts",
+		focusLine: 3,
+		symbolName: "readHome",
+		severity: "high",
+		isOnHotPath: true,
+		qualityEvidence: { sites: [{ path: "src/home.ts", line: 3 }, querySite] },
+	})
+
+	// merge in either order, and name both reports in the decision
+	const { mapFilesByPath } = toTestSnapshotEvidence(snapshotFiles)
+	for (const reports of [
+		[query, caller],
+		[caller, query],
+	]) {
+		const decisions: InspectionDecision[] = []
+		expect(mergeInspectionEvidence(reports, decisions, true, snapshotFiles, mapFilesByPath)).toMatchObject([
+			{
+				fingerprint: query.fingerprint,
+				severity: "high",
+				isOnHotPath: true,
+				mergedFingerprints: [caller.fingerprint],
+				affectedSites: 2,
+			},
+		])
+		expect(decisions).toMatchObject([{ outcome: "merged", other: { fingerprint: caller.fingerprint } }])
+	}
+	// keep both without the repository map, which proves the call
+	expect(mergeInspectionEvidence([query, caller], [], true, snapshotFiles)).toHaveLength(2)
+})
+
+test("a page that calls the caller of a query joins the report of the query too", () => {
+	// connect a page to a service that calls the query. the page cites two lines of the service and not the query
+	const snapshotFiles = new Map([
+		["src/teams.ts", "export async function loadTeams() {\n\treturn db.select().from(teams)\n}"],
+		[
+			"src/service.ts",
+			'import { loadTeams } from "./teams"\nexport const service = {\n\tasync listTeams() {\n\t\tconst teams = await loadTeams()\n\t\treturn teams.map(toTeam)\n\t},\n}',
+		],
+		[
+			"src/home.ts",
+			'import { service } from "./service"\nexport function readHome() {\n\treturn service.listTeams()\n}',
+		],
+	])
+	const serviceSites = [4, 5].map((line) => ({ path: "src/service.ts", line }))
+	const querySite = { path: "src/teams.ts", line: 2 }
+	const query = toReport({
+		filePath: querySite.path,
+		focusLine: querySite.line,
+		symbolName: "loadTeams",
+		findingType: "unboundedQuery",
+		subject: "databaseQueries",
+	})
+	const service = toReport({
+		...query,
+		filePath: "src/service.ts",
+		focusLine: 4,
+		symbolName: "listTeams",
+		qualityEvidence: { sites: [...serviceSites, querySite] },
+	})
+	const page = toReport({
+		...query,
+		filePath: "src/home.ts",
+		focusLine: 3,
+		symbolName: "readHome",
+		qualityEvidence: { sites: [{ path: "src/home.ts", line: 3 }, ...serviceSites] },
+	})
+
+	// merge both in every order of the reports
+	const { mapFilesByPath } = toTestSnapshotEvidence(snapshotFiles)
+	for (const reports of [
+		[query, service, page],
+		[page, service, query],
+		[service, page, query],
+	]) {
+		const mergedReports = mergeInspectionEvidence(reports, [], true, snapshotFiles, mapFilesByPath)
+		expect(mergedReports.map(({ fingerprint }) => fingerprint)).toEqual([query.fingerprint])
+		expect(new Set(mergedReports[0]?.mergedFingerprints)).toEqual(new Set([service.fingerprint, page.fingerprint]))
+	}
+})
+
 test("two existing rows with the same evidence count once without marking the earlier finding fixed", () => {
 	const primary = toReport()
 	const weaker = toReport({ subject: "memoryAndAllocation", findingType: "unboundedQuery", severity: "low" })
 	const storedFindings = [primary, weaker].map((report) => ({ ...toStored("open"), ...report, id: report.fingerprint }))
 	// Preserve the old row and the owner's marks while grading only the primary issue.
 	const changes = toChanges({ reports: [weaker, primary], storedFindings })
-	expect(changes.mergedFindingIds).toEqual([weaker.fingerprint])
+	expect(changes.mergedFindings).toEqual({ [weaker.fingerprint]: primary.fingerprint })
 	expect(changes.counts).toEqual(toCounts({ stillOpenCount: 1 }))
 	expect(changes.events).toEqual([])
 	expect(toWrittenInspectionFindings({ storedFindings, changes })).toMatchObject([{ subject: primary.subject }])
