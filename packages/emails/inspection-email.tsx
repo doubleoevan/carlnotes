@@ -1,4 +1,4 @@
-// the report email links the episode when available and links each Fix Prompt for a public repository
+// the report email lists the worst issues, links each Fix Prompt, and links the report for the other issues
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import {
 	INSPECTION_FINDING_IMPACT_LABELS,
@@ -23,8 +23,19 @@ import {
 	LinkOrText,
 	summaryLink,
 } from "./emailShell"
-import { FindingCards, PodcastEpisodeSection, summaryCard, summaryLabel } from "./topic-scan-email"
+import {
+	FindingCards,
+	PodcastEpisodeSection,
+	summaryCard,
+	summaryLabel,
+	type TopicScanEmailFinding,
+} from "./topic-scan-email"
 import { toUnlinkedText } from "./unlinkedText"
+
+// the most issues that one email lists, and the most bytes that their texts and links may take. Gmail cuts off an email
+// after about 102 KB, and the unsubscribe link is at its end
+const MAX_LISTED_ISSUES = 50
+const MAX_LISTED_ISSUE_BYTES = 45_000
 
 // an Inspection Finding as the email lists it, with its GitHub permalink. its text is the model's, written from the
 // repository, and its title is null until a model writes one
@@ -119,13 +130,14 @@ export default function InspectionEmail(props: InspectionEmailReportProps): Reac
 						}}
 					/>
 				)}
-				{props.findingTitles.map((title, index) => (
+				{props.findingTitles.slice(0, MAX_LISTED_ISSUES).map((title, index) => (
 					<Text key={props.fixPromptUrls?.[index] ?? title} style={bodyText}>
 						<LinkOrText href={props.fixPromptUrls?.[index]} style={summaryLink}>
 							{toUnlinkedText(title)}
 						</LinkOrText>
 					</Text>
 				))}
+				<OtherIssuesLine issueCount={props.findingTitles.length - MAX_LISTED_ISSUES} topicUrl={props.topicUrl} />
 				<EmailFooter unsubscribeUrl={props.unsubscribeUrl}>
 					You’re receiving this because you follow this Topic on CarlNotes.
 				</EmailFooter>
@@ -138,6 +150,7 @@ export default function InspectionEmail(props: InspectionEmailReportProps): Reac
 	const closingCountsText = props.counts
 		? toClosingCountsText(props.counts)
 		: ". A comparison with the previous inspection was unavailable."
+	const issueCards = toListedIssueCards(props.inspectionFindings)
 	return (
 		<EmailShell preview={`${leadText}${props.topicName}${closingCountsText}`} appUrl={props.appUrl}>
 			{/* the heading, then the counts with the Topic's name linking to its page */}
@@ -162,23 +175,12 @@ export default function InspectionEmail(props: InspectionEmailReportProps): Reac
 				/>
 			)}
 			<InspectionSummarySection {...props} />
-			<FindingCards
-				findings={props.inspectionFindings.map((inspectionFinding) => ({
-					title: toUnlinkedText(
-						inspectionFinding.title ??
-							(inspectionFinding.symbolName === MODULE_SYMBOL_NAME
-								? inspectionFinding.filePath
-								: inspectionFinding.symbolName),
-					),
-					url: inspectionFinding.fixPromptUrl ?? inspectionFinding.permalink,
-					subtitle: `${inspectionFinding.fixPromptUrl ? "Fix Prompt · " : ""}${inspectionFinding.filePath} · ${INSPECTION_FINDING_IMPACT_LABELS[inspectionFinding.impact]}`,
-					relevanceExplanation: toUnlinkedText(inspectionFinding.mechanism),
-				}))}
-			/>
+			<FindingCards findings={issueCards} />
+			<OtherIssuesLine issueCount={props.inspectionFindings.length - issueCards.length} topicUrl={props.topicUrl} />
 
 			{/* the podcast episode's page */}
 			{props.podcastEpisodeTitle && (
-				<Text style={podcastEpisodeLine}>
+				<Text style={lineAfterIssues}>
 					{`Carl and Vienna walk through ${INSPECTION_KIND_NAMES[props.inspectionKind].toLowerCase()} issues in `}
 					<LinkOrText href={props.podcastEpisodeUrl} style={summaryLink}>
 						{props.podcastEpisodeTitle}
@@ -201,6 +203,42 @@ export default function InspectionEmail(props: InspectionEmailReportProps): Reac
 			</EmailFooter>
 		</EmailShell>
 	)
+}
+
+// Keep the first issues that fit into one email. Count the escaped text, because HTML writes a quote with six bytes.
+function toListedIssueCards(inspectionFindings: EmailInspectionFinding[]): TopicScanEmailFinding[] {
+	let listedIssueBytes = 0
+	const issueCards = inspectionFindings.slice(0, MAX_LISTED_ISSUES).map(toIssueCard)
+	return issueCards.filter((issueCard) => {
+		// a card links its url twice
+		const cardText = Object.values(issueCard).join("") + issueCard.url
+		listedIssueBytes += Buffer.byteLength(Bun.escapeHTML(cardText))
+		return listedIssueBytes <= MAX_LISTED_ISSUE_BYTES
+	})
+}
+
+// Show an issue by its title, or by its symbol or file until a model writes one.
+function toIssueCard(inspectionFinding: EmailInspectionFinding): TopicScanEmailFinding {
+	const { title, symbolName, filePath, impact, fixPromptUrl, permalink, mechanism } = inspectionFinding
+	return {
+		title: toUnlinkedText(title ?? (symbolName === MODULE_SYMBOL_NAME ? filePath : symbolName)),
+		url: fixPromptUrl ?? permalink,
+		subtitle: `${fixPromptUrl ? "Fix Prompt · " : ""}${filePath} · ${INSPECTION_FINDING_IMPACT_LABELS[impact]}`,
+		relevanceExplanation: toUnlinkedText(mechanism),
+	}
+}
+
+// Count the issues that the email leaves out, and link the report that lists them all.
+function OtherIssuesLine({ issueCount, topicUrl }: { issueCount: number; topicUrl?: string }): ReactElement | null {
+	return issueCount > 0 ? (
+		<Text style={lineAfterIssues}>
+			{`${issueCount.toLocaleString("en-US")} more ${issueCount === 1 ? "issue is" : "issues are"} in the `}
+			<LinkOrText href={topicUrl} style={summaryLink}>
+				report
+			</LinkOrText>
+			{"."}
+		</Text>
+	) : null
 }
 
 // Link the repository and commit on GitHub while leaving the subject as plain text.
@@ -358,6 +396,6 @@ function toClosingCountsText({ stillOpenCount, reopenedCount, fixedCount }: Insp
 	return ` with ${countsText}.`
 }
 
-// Style the summary and the episode link.
+// Style the summary and the lines after the issues.
 const summaryLine: CSSProperties = { ...bodyText, margin: "0" }
-const podcastEpisodeLine: CSSProperties = { ...bodyLargeText, margin: "20px 0 0" }
+const lineAfterIssues: CSSProperties = { ...bodyLargeText, margin: "20px 0 0" }

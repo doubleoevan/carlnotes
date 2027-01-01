@@ -19,8 +19,10 @@ Inspection's email; it imports
   - `inspection-email.tsx` sends one report to Topic subscribers. Both versions include coverage and links to
     the Inspection log, episode and film. The recording can still be in progress. A repository with missing or
     non-public visibility uses `RestrictedInspectionEmailProps` with a generic subject and heading. It omits source
-    paths and code. The public email shows the counts and up to five findings. Each finding links to its Fix
-    Prompt when available, with a permalink as the fallback. Both versions include an unsubscribe link.
+    paths and code. The public email shows the counts and the first 50 findings of the report, and fewer if their texts
+    are long, because Gmail hides the end of a message over about 102 KB. A line after them counts the others and links
+    the report. Each finding links to its Fix Prompt when available, with a permalink as the fallback. Both versions
+    include an unsubscribe link.
     `@carlnotes/pipeline/inspections/inspectionEmailContent` prepares the content.
   - `inspection-notice-email.tsx` tells the owner when a move needs Connect GitHub to resume push starts, when access was removed, when a repository became private or was deleted, about other pauses, a provider interruption, a refused
     spending reservation or a switch to a full read. A provider notice keeps the repository name out of the
@@ -65,4 +67,6 @@ temporary catalog. `reportEmail.ts` builds links and sends reports outside the p
 
 ## Inspection reports
 
-The `inspection-partial` preview covers a report without comparison or media. The report publishes before the episode. Release one email with the episode link on publication or with just the report on pause, skip, failure or recording deadline. The report link, subscription checks and unsubscribe controls are present in both versions. The worker never waits for the film.
+The `inspection-partial` preview covers a report without comparison or media. The worker sends the one report email
+right after it publishes the report. It waits for neither the episode nor the film, and no later step sends another
+one. The report link, subscription checks and unsubscribe controls are present in both versions.

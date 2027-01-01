@@ -929,7 +929,9 @@ response never arrived.
 
 For a large Performance fix, the default Fix Prompt recommends GPT-6.2 Astra at high effort if you use Codex. Your admin can change these recommendations. Your choice of model for the read stays separate.
 
-You can read the report while Carl records the episode. If you follow the topic with email on, your report email links to the Fix Prompts, the episode and the film. The players become available as the recordings finish. A pause notice is separate.
+You can read the report while Carl records the episode. If you follow the topic with email on, your report email lists
+up to 50 issues with their Fix Prompts and links to the full report, the episode and the film. The players become
+available as the recordings finish. A pause notice is separate.
 
 ## Binder
 

@@ -1,7 +1,8 @@
 // inspection email tests: the subject, the counts, the summary of the repository and the commit, the Inspection
-// Findings linked to GitHub with their text unlinked and escaped, the podcast episode's cover, and never a link to a
-// media file
+// Findings linked to GitHub with their text unlinked and escaped, how many of them one email lists, the podcast
+// episode's cover, and never a link to a media file
 import { expect, test } from "bun:test"
+import { MAX_FINDING_MECHANISM_CHARS, MAX_FINDING_TITLE_CHARS } from "@carlnotes/contracts/inspectionFindings"
 import InspectionEmail, {
 	type InspectionEmailProps,
 	renderInspectionEmail,
@@ -11,6 +12,37 @@ import InspectionEmail, {
 
 // the preview's props, which link the app, the Topic, the podcast episode's page, and the unsubscribe link
 const inspectionEmailProps: InspectionEmailProps = InspectionEmail.PreviewProps
+
+// the size of an email that Gmail shows to its end. it cuts off an email after about 102 KB
+const MAX_EMAIL_BYTES = 100_000
+
+// issues whose texts are as long as allowed, with one letter repeated
+function toLongInspectionFindings(
+	inspectionFindingCount: number,
+	letter: string,
+): InspectionEmailProps["inspectionFindings"] {
+	return Array.from({ length: inspectionFindingCount }, (_, i) => ({
+		title: letter.repeat(MAX_FINDING_TITLE_CHARS),
+		impact: "high",
+		filePath: `packages/pipeline/inspections/reader/someFolderWithALongerName/inspectionFileName${i}.ts`,
+		symbolName: "loadOrders",
+		mechanism: letter.repeat(MAX_FINDING_MECHANISM_CHARS),
+		permalink: `https://github.com/acme/shop/blob/abc1234/src/page${i}.ts#L1-L2`,
+		fixPromptUrl: toFixPromptUrl(i),
+	}))
+}
+
+// the Fix Prompt link of one issue
+function toFixPromptUrl(i: number): string {
+	return `https://carlnotes.com/api/topics/157298c3-0f85-4acf-9ca0-b667da96f24d/inspection-findings/871a97d6-5ca9-4233-9d8f-${i}/fix-prompt`
+}
+
+// the places of the issues whose Fix Prompt a copy links
+function toListedPlaces(emailBody: string, inspectionFindingCount: number): number[] {
+	return Array.from({ length: inspectionFindingCount }, (_, i) => i).filter((i) =>
+		emailBody.includes(toFixPromptUrl(i)),
+	)
+}
 
 test("the subject names the inspection kind, the repository, and the new and fixed counts", () => {
 	expect(toInspectionEmailSubject(inspectionEmailProps)).toBe(
@@ -75,6 +107,72 @@ test("an Inspection Finding's url and markup show as text that no mail client li
 	expect(html).toContain("evil[.]example[.]org")
 	expect(html).toContain("&lt;a href=")
 	expect(html).not.toContain("https://evil.example.org")
+})
+
+test("279 issues with the longest texts fit into an email that Gmail shows to its end", async () => {
+	const inspectionFindings = toLongInspectionFindings(279, "x")
+	const html = await renderInspectionEmail({ ...inspectionEmailProps, inspectionFindings })
+	const text = await renderInspectionEmailText({ ...inspectionEmailProps, inspectionFindings })
+	expect(Buffer.byteLength(html)).toBeLessThan(MAX_EMAIL_BYTES)
+
+	// both copies list the first 50 issues, link the report for the others, and keep the unsubscribe link
+	for (const emailBody of [html, text]) {
+		expect(toListedPlaces(emailBody, 279)).toEqual(Array.from({ length: 50 }, (_, i) => i))
+		expect(emailBody).toContain("229 more issues are in the ")
+		expect(emailBody).toContain(inspectionEmailProps.unsubscribeUrl ?? "missing unsubscribe")
+	}
+	expect(text).toContain(`229 more issues are in the report ${inspectionEmailProps.topicUrl}.`)
+})
+
+test("fewer than 50 issues are listed if their texts take more bytes", async () => {
+	// HTML writes a quote with six bytes and a Chinese letter with three
+	for (const letter of ['"', "文"]) {
+		const inspectionFindings = toLongInspectionFindings(279, letter)
+		const html = await renderInspectionEmail({ ...inspectionEmailProps, inspectionFindings })
+		const text = await renderInspectionEmailText({ ...inspectionEmailProps, inspectionFindings })
+		expect(Buffer.byteLength(html)).toBeLessThan(MAX_EMAIL_BYTES)
+
+		// both copies list the same first issues
+		const listedPlaces = toListedPlaces(html, 279)
+		expect(listedPlaces.length).toBeWithin(10, 50)
+		expect(toListedPlaces(text, 279)).toEqual(listedPlaces)
+
+		// both count all the others and keep the unsubscribe link
+		for (const emailBody of [html, text]) {
+			expect(emailBody).toContain(`${279 - listedPlaces.length} more issues are in the `)
+			expect(emailBody).toContain(inspectionEmailProps.unsubscribeUrl ?? "missing unsubscribe")
+		}
+	}
+})
+
+test("an email names one other issue in the singular, and none if it lists them all", async () => {
+	for (const [inspectionFindingCount, otherIssuesText] of [
+		[51, "1 more issue is in the report"],
+		[50, null],
+	] as const) {
+		const inspectionFindings = toLongInspectionFindings(inspectionFindingCount, "x")
+		const text = await renderInspectionEmailText({ ...inspectionEmailProps, inspectionFindings })
+		expect(text.match(/\d+ more issues? (?:is|are) in the report/)?.[0] ?? null).toBe(otherIssuesText)
+	}
+})
+
+test("a restricted email lists 50 issues, then links the report for the others", async () => {
+	// 279 issues without a title, as in a private repository
+	const restrictedEmailProps = {
+		findingTitles: Array.from({ length: 279 }, (_, i) => `Fix Prompt ${i + 1}`),
+		fixPromptUrls: Array.from({ length: 279 }, (_, i) => toFixPromptUrl(i)),
+		topicUrl: inspectionEmailProps.topicUrl,
+		unsubscribeUrl: inspectionEmailProps.unsubscribeUrl,
+	}
+	const html = await renderInspectionEmail(restrictedEmailProps)
+	expect(Buffer.byteLength(html)).toBeLessThan(MAX_EMAIL_BYTES)
+
+	// both copies list the same first issues
+	for (const emailBody of [html, await renderInspectionEmailText(restrictedEmailProps)]) {
+		expect(toListedPlaces(emailBody, 279)).toEqual(Array.from({ length: 50 }, (_, i) => i))
+		expect(emailBody).toContain("229 more issues are in the ")
+		expect(emailBody).toContain(inspectionEmailProps.unsubscribeUrl ?? "missing unsubscribe")
+	}
 })
 
 test("the email links pages and GitHub, shows the cover, and links no media file", async () => {

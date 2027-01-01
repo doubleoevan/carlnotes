@@ -87,7 +87,7 @@ export function toInspectionEmailProps({
 				? `${topicUrl}#${PODCAST_ANCHOR_ID}`
 				: undefined
 
-	// the first Inspection Findings in chapter order, with the fields that the email shows and each one's lines on GitHub
+	// the open Inspection Findings in chapter order, with the fields that the email shows and each one's lines on GitHub
 	// at the commit that last saw it
 	const listedInspectionFindings = toChapterOrderedInspectionFindings(inspectionFindings)
 	const emailInspectionFindings = listedInspectionFindings.map(

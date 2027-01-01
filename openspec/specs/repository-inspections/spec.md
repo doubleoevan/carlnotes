@@ -2597,7 +2597,7 @@ Saving the verified issues, coverage and publication marker SHALL make the Inspe
 #### Scenario: The report publishes
 
 - **WHEN** the worker saves findings while recording has yet to start
-- **THEN** the report is readable, the Inspection is succeeded and its email waits for episode publication or the first skip, pause, failure or recording deadline
+- **THEN** the report is readable, the Inspection is succeeded and its email goes out without waiting for the episode
 
 #### Scenario: Rendering fails
 
