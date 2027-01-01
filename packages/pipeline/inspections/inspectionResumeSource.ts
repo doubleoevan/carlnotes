@@ -56,7 +56,8 @@ type FindInterruptedInspectionOptions = Pick<
 
 /**
  * Finds the interrupted full read that a new Inspection continues on its commit: one of the last seven days that failed,
- * or whose report has the gap of an error or of a provider outage and kept no read.
+ * or that kept no read and whose report has the gap of an error or of a provider outage, or misses only checks of its
+ * findings.
  */
 export async function findInterruptedInspection({
 	inspectionId,
@@ -73,11 +74,14 @@ export async function findInterruptedInspection({
 	if (previousInspection?.readMode !== "full") {
 		return null
 	}
-	// Leave a report with a finished read, one with other gaps, and an old one to a read of the newest commit.
+	// Tell an error or an outage from a report that misses only checks of its findings.
+	const reportGapReasons = previousInspection.reportGaps?.map((reportGap) => reportGap.reason) ?? []
+	const hasInterruptionGap = reportGapReasons.includes("error") || reportGapReasons.includes("outage")
+	const hasOnlyRecheckGaps = reportGapReasons.every((reportGapReason) => reportGapReason === "recheck")
+	// Leave a report with a stored read, one with other gaps, and an old one to a read of the newest commit.
 	const isInterrupted =
 		previousInspection.status === "failed" ||
-		(!previousInspection.hasReadEvidence &&
-			previousInspection.reportGaps?.some((reportGap) => reportGap.reason === "error" || reportGap.reason === "outage"))
+		(!previousInspection.hasReadEvidence && (hasInterruptionGap || hasOnlyRecheckGaps))
 	const inspectionAgeMs = Date.now() - previousInspection.startedAt.getTime()
 	if (!isInterrupted || inspectionAgeMs > INTERRUPTED_INSPECTION_LIFETIME_MS) {
 		return null

@@ -59,6 +59,7 @@ export type InspectionFindingChangesOptions = {
 	withoutComparison?: boolean
 	// the subjects that the pass did not read to their end
 	unfinishedSubjects?: string[]
+	// the Inspection, with the start of the first one that read its commit if it continues others
 	inspection: { id: string; commitSha: string; startedAt: Date }
 	storedFindings: StoredInspectionFinding[]
 	marksByFindingId: Map<string, InspectionFindingMarks>

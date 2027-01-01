@@ -117,8 +117,10 @@ export function prepareResume(
 	{ inheritedCents, findingBudgetCents }: { inheritedCents: number; findingBudgetCents?: number | null },
 ): void {
 	const findingPass = previousCheckpoint.pass
+	// Count the usage from zero, but keep the policy version. Without it, the report of a finished read grades the areas
+	// that have no files.
 	if (findingPass.usage.bySubject) {
-		findingPass.usage = emptyInspectionTurnUsage()
+		findingPass.usage = { ...emptyInspectionTurnUsage(), policyVersion: findingPass.usage.policyVersion }
 		findingPass.subjectReads = {}
 	}
 	// Record what the earlier Inspections spent. It counts against none of the new limits.
@@ -162,6 +164,9 @@ export function prepareResume(
 			: null
 	previousCheckpoint.rechecks = rechecks && { ...rechecks, spentDollars: 0 }
 	previousCheckpoint.guidanceDollars = 0
+	// Forget which second checks gave no guidance. The new Inspection finds out which ones still give none.
+	previousCheckpoint.isGuidanceIncomplete = undefined
+	previousCheckpoint.unverifiedFingerprints = undefined
 }
 
 /**

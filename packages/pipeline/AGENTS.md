@@ -800,7 +800,8 @@ releases what it held. The create runs the three steps itself around its transac
 `readInspectionRepositoryPauseReason` does, stores a renamed repository's owner and name, the visibility, and the measured
 size on the Inspection Repository, and stores the commit with its subject, the size, and the module paths on the row only
 if the row has no commit yet. If the owner starts a full read after an interrupted one, it stores the interrupted one's
-commit and measures the size there. The reader's `readCommitSubject` reads the subject, the first line of the commit's
+commit and measures the size there. A finished read counts as interrupted too if it stored no baseline and misses only
+checks of its findings. The reader's `readCommitSubject` reads the subject, the first line of the commit's
 message, and `readCommitSubjectOrNull` stores a failed read as null, so the commit shows no tooltip. A pin that finds a pause reason pauses the Inspection Repository, fails the Inspection with that reason through
 `failInspection`, and releases the reservation.
 `inspections/readInspectionContext.ts` reads an Inspection's context before its finding pass: the latest three releases
@@ -928,7 +929,8 @@ recheck results, and the stored rows, and `inspections/compareInspectionFindings
 under the Topic's row lock: the rows, new ones in batches of 500, the events, the four counts, the inspected line count,
 the report card, and
 `findings_written_at`, which a second call finds and writes nothing. A model that sees a stored problem no more closes the
-finding only if the pass finished its subject. `inspections/inspectionReportCard.ts` computes the
+finding only if the pass finished its subject. A finding marked fixed after the start of the Inspection stays marked. If
+the Inspection continues others, the start of the first one counts. `inspections/inspectionReportCard.ts` computes the
 report card in code from the findings as the comparison writes them: penalty points by severity, half again on the hot
 path and half again once reopened. `n` equal findings of one type in one subject cost as much as `√n` of them. The points
 over the square root of the inspected lines, in units of 10,000, map to a score as a percent to two decimals, overall and

@@ -6,7 +6,7 @@ import { stubInspectModel, toStubTextTurn } from "./inspectionModelTestStub"
 import { toStoredInspectionFinding } from "./inspectionRecheckTestFixtures"
 import { PRIVATE_REPOSITORY } from "./packageRepositoryTestFixtures"
 import { toTestCheckpointStore } from "./repositoryReaderTestFixtures"
-import { inheritedFinderCents } from "./restoreInspectionCheckpoint"
+import { inheritedFinderCents, prepareResume } from "./restoreInspectionCheckpoint"
 import { restoreReaderTestSettings, toTestSnapshotEvidence, useMissingReaderBinary } from "./sourceReadTestFixtures"
 
 // put the spies and the reader settings back
@@ -243,6 +243,51 @@ test("a marked fix stays unverified on a rejected, missing or cut confirmation",
 	const saved = await checkpointStore.read()
 	expect(saved?.rechecks?.results).toEqual({})
 	expect(saved?.isGuidanceIncomplete).toBe(true)
+})
+
+test("the next Inspection makes a second check that the last one had no allowance for", async () => {
+	// Save one finding without a second check, and leave no allowance for it.
+	const findingPass = toFreshInspectionFindingPass(10)
+	findingPass.findings.push({
+		...toStoredInspectionFinding("orders", { filePath: "orders.ts" }),
+		focusLine: 2,
+		impact: "medium",
+		subject: "concurrencyAndJobs",
+		fix: "Limit concurrent loads.",
+		fixEffort: "small",
+		fixSketch: null,
+	})
+	const checkpointStore = await toTestCheckpointStore({ pass: findingPass, sharedLimitDollars: 0 })
+	const guidanceOptions = {
+		inspectionKind: "performance" as const,
+		snapshotFiles: new Map([["orders.ts", "function listOrders() {\n return orders.map(load)\n}"]]),
+		repository: PRIVATE_REPOSITORY,
+		checkpointStore,
+		storedFindings: [],
+		reservedCents: 53000,
+		treeEntries: [],
+	}
+
+	// Expect a gap for the check that was not made.
+	await prepareInspectionGuidance(guidanceOptions)
+	const firstCheckpoint = await checkpointStore.read()
+	expect(firstCheckpoint).toMatchObject({ isGuidanceIncomplete: true })
+	if (!firstCheckpoint) {
+		throw new Error("Missing saved finding")
+	}
+
+	// Go on from the saved finding as the next Inspection does, with $10 for its checks.
+	prepareResume(firstCheckpoint, { inheritedCents: 0 })
+	Object.assign(firstCheckpoint.architecture ?? {}, { sharedLimitDollars: 10 })
+	await checkpointStore.write(firstCheckpoint, 0)
+
+	// Answer the check, and expect nothing missing.
+	const fixGuidance = "Load one page at a time."
+	stubInspectModel(async () => toStubTextTurn(JSON.stringify({ confirmed: true, guidance: fixGuidance })))
+	await prepareInspectionGuidance(guidanceOptions)
+	const nextCheckpoint = await checkpointStore.read()
+	expect(nextCheckpoint?.pass.findings[0]?.fixGuidance).toBe(fixGuidance)
+	expect(nextCheckpoint?.isGuidanceIncomplete).toBeFalsy()
 })
 
 test("a settled finder receipt ahead of the last cursor counts toward the next pass", async () => {

@@ -1243,7 +1243,8 @@ during the Inspection, a read cut at 600 lines and an unfinished subject are rul
 
 An Inspection Finding whose latest `markedFixed` event is later than the Inspection's start SHALL stay
 `fixedUnverified` through that Inspection's comparison, whether or not the pass reported it and whatever its recheck
-returned. It SHALL be in none of that Inspection's counts, and the next Inspection SHALL confirm or reopen it.
+returned. It SHALL be in none of that Inspection's counts, and the next Inspection SHALL confirm or reopen it. For an
+Inspection that continues others the start of the first one SHALL count, because that one pinned the commit.
 
 #### Scenario: A member marks a finding fixed while the pass reads the code
 
@@ -1263,6 +1264,13 @@ returned. It SHALL be in none of that Inspection's counts, and the next Inspecti
 - **GIVEN** a finding that a member marked fixed a day before the Inspection started
 - **WHEN** the Inspection reports it again
 - **THEN** its status SHALL be `reopened`, as any finding marked fixed that is still present
+
+#### Scenario: A member marks a finding fixed before a read goes on
+
+- **GIVEN** an Inspection that pinned `abc1234` at 10:00, and a finding that a member marked fixed at 12:00
+- **WHEN** the owner starts an Inspection at 14:00 that continues the first one on `abc1234` and has the finding in its
+  report
+- **THEN** the finding SHALL stay `fixedUnverified` and SHALL be in none of the counts
 
 ### Requirement: A top-level Inspection Finding is rechecked by the model call over its reported line range
 
@@ -2932,10 +2940,13 @@ After bounded comparison retries the Inspection SHALL write verified reports onc
 An owner retry, including Full in the Inspect dialog, after failure or error-partial publication SHALL reuse compatible
 progress only within the same Topic, repository, kind, commit, selection and policy. Validate predecessor identity,
 access and payer. Record once what the earlier Inspections spent. Count and charge only the new steps, under the new
-Inspection's own limits. A full read that failed, or whose report has a gap for an error or a provider outage, SHALL be
-continued on its own commit for seven days after its start, even if the branch has a newer commit. A report whose read
-became the baseline is not continued: the next Inspection reads the newest commit and makes the missed checks. A start
-that ended before its first saved step SHALL NOT hide the read before it.
+Inspection's own limits. A full read SHALL be continued on its own commit for seven days after its start, even if the
+branch has a newer commit, if it failed, if its report has a gap for an error or a provider outage, or if the only gap
+is `recheck`, for missed checks of its findings. A report whose read became the baseline is not continued: the next
+Inspection reads the newest commit and makes the missed checks. A start that ended before its first saved step SHALL NOT
+hide the read before it. The new Inspection SHALL make each second check that has no saved answer and SHALL use a saved
+answer to the same request again without a charge. Its report SHALL have the gap for missing fix guidance only if one
+of these checks still gives none.
 
 #### Scenario: Full with a pre-change checkpoint
 
@@ -2962,7 +2973,7 @@ that ended before its first saved step SHALL NOT hide the read before it.
 
 #### Scenario: Ineligible endings
 
-- **WHEN** the predecessor completed the selected read, stopped at Budget or was stopped by hand
+- **WHEN** the predecessor completed the selected read and its checks, stopped at Budget or was stopped by hand
 - **THEN** do not resume that predecessor on a new Inspection
 
 #### Scenario: A checkpoint lacks an Inspection ID
@@ -2989,8 +3000,8 @@ that ended before its first saved step SHALL NOT hide the read before it.
 
 #### Scenario: The branch moved on after another ending
 
-- **WHEN** the read before finished, was stopped, reached its Budget, was incremental, has only gaps of single checks or
-  started more than seven days ago
+- **WHEN** the read before finished with all its checks, was stopped, reached its Budget, was incremental, became the
+  baseline, has a gap for something else and none for an error or an outage, or started more than seven days ago
 - **THEN** read the newest commit
 
 #### Scenario: A failed start comes in between
@@ -3007,9 +3018,30 @@ that ended before its first saved step SHALL NOT hide the read before it.
 
 #### Scenario: An outage after the read was finished
 
-- **GIVEN** a full read that finished every area, and a provider outage during its checks
+- **GIVEN** a full read that finished every area and became the baseline, and a provider outage during its checks
 - **WHEN** the owner starts a full read after newer commits
 - **THEN** read the newest commit instead of the interrupted one
+
+#### Scenario: A finished read misses only checks of its findings and stored no baseline
+
+- **GIVEN** a full read that judged all 1,658 leads and stored no baseline, a report whose only gap is `recheck` with 94
+  second checks missing, and a branch with newer commits
+- **WHEN** the owner starts a full read within seven days
+- **THEN** continue on its commit, judge no lead again, make the 94 second checks and store the read as the baseline
+- **AND** leave each area without files ungraded, as the report before did
+
+#### Scenario: A second check got no answer
+
+- **GIVEN** an interrupted Inspection that got no answer for one of its second checks
+- **WHEN** the next Inspection continues it and that check gives fix guidance
+- **THEN** its report SHALL have no gap for missing fix guidance
+
+#### Scenario: A second check was answered without fix guidance
+
+- **GIVEN** an interrupted Inspection with one second check that was answered without fix guidance and four that got no
+  answer
+- **WHEN** the next Inspection continues it
+- **THEN** send and charge only those four, and report the gap for missing fix guidance
 
 ### Requirement: Deterministic checks choose review evidence safely
 

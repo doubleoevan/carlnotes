@@ -308,7 +308,7 @@ async function checkWorkerDispatches(
 			checkpoint.excludedFindingFingerprints ??= []
 			checkpoint.excludedFindingFingerprints.push(candidate.fingerprint)
 		} else {
-			// Preserve an unresolved dispatch as a gap without retrying it on every resume.
+			// Preserve an unresolved dispatch as a gap without retrying it in every attempt.
 			checkpoint.isGuidanceIncomplete = true
 			checkpoint.unverifiedFingerprints ??= []
 			checkpoint.unverifiedFingerprints.push(candidate.fingerprint)

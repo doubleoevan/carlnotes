@@ -9,18 +9,17 @@ import {
 import { toInspectionCheckpointFixture } from "@carlnotes/pipeline/inspections/inspectionRecoveryFixtures"
 import { setUpInspectionRecoveryTests } from "@carlnotes/pipeline/inspections/inspectionRecoveryTestFixtures"
 import { inspectionAttempt } from "@carlnotes/server/inspectionRetry"
+import { countCheckedFindings } from "./findingCheckTestFixtures"
 import {
 	type BeforeReply,
 	loadInspectionCost,
 	loadModelCalls,
-	loadStoredCheckpoint,
 	REPLY_DOLLARS,
 	seedSharedRead,
 	startChecks,
 	stubSharedReadServices,
 	testOnDatabase,
 	toMessageResponse,
-	withStoredRevision,
 } from "./parallelFileReadTestFixtures"
 
 setUpInspectionRecoveryTests()
@@ -155,12 +154,6 @@ function holdFirstAttempt(beforeAnswer: () => Promise<void> = async () => {}): {
 			return toCheckReply()
 		},
 	}
-}
-
-// count the reported findings with a second check
-async function countCheckedFindings(options: StoredCheckpointOptions): Promise<number> {
-	const { pass } = await loadStoredCheckpoint(await withStoredRevision(options))
-	return pass.findings.filter((finding) => finding.fixGuidance).length
 }
 
 // expect one charge for each finding and no open request

@@ -105,7 +105,8 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 test.skipIf(!isIsolatedInspectionDatabase)(
 	"every other ending of the Inspection before it leaves the newest commit pinned",
 	async () => {
-		// each ending by a choice, a limit or a change since, by age, or with every file read
+		// each ending by a choice, a limit or a change since, by age, with a stored read, or with another gap beside the
+		// missed checks
 		const otherInspectionEndings: Partial<typeof inspections.$inferInsert>[] = [
 			{ stopRequestedAt: new Date() },
 			{ status: "failed", failureReason: "stopped" },
@@ -116,7 +117,8 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 			{ modulePaths: ["apps/api"] },
 			{ readMode: "incremental" },
 			{ startedAt: new Date(Date.now() - 8 * DAY_MS) },
-			{ reportGaps: [{ reason: "recheck" }] },
+			{ reportGaps: [{ reason: "recheck" }], readEvidence: { map: "of the finished read" } },
+			{ reportGaps: [{ reason: "recheck" }, { reason: "subject" }] },
 			{ reportGaps: null },
 		]
 		for (const inspectionEnding of otherInspectionEndings) {
@@ -126,9 +128,10 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 			})
 		}
 
-		// a gap of a provider outage is an interruption too, as is a run that published no report
+		// a gap of a provider outage is an interruption too, as are missed checks alone and a run that published no report
 		for (const interruption of [
 			{ reportGaps: [{ reason: "recheck" as const }, { reason: "outage" as const }] },
+			{ reportGaps: [{ reason: "recheck" as const }] },
 			{ status: "failed" as const, failureReason: "error" as const, reportGaps: null },
 		]) {
 			await withInterruptedInspection(async (options) => {

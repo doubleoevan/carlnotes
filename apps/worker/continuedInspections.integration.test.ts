@@ -2,6 +2,9 @@
 // requests that are still open, and counts from zero under a limit of its own
 import { expect, spyOn } from "bun:test"
 import { WORKER_SHUTDOWN_FAILURE_TYPE } from "@carlnotes/contracts/scanFailure"
+import { db } from "@carlnotes/db"
+import { closeInterruptedInspectionAttempts } from "@carlnotes/db/inspectionModelCalls"
+import { inspectionFindingEvents, inspectionFindings, inspectionRepositories } from "@carlnotes/db/schema/inspections"
 import type {
 	InspectionFindingPassCheckpoint,
 	StoredCheckpointOptions,
@@ -20,7 +23,14 @@ import {
 	startOnMovedBranch,
 } from "@carlnotes/pipeline/inspections/inspectionRecoveryTestFixtures"
 import type { FileRequest } from "@carlnotes/pipeline/inspections/parallelFileTestFixtures"
-import { toCheckReply, toRequestName } from "./findingCheckTestFixtures"
+import { eq } from "drizzle-orm"
+import {
+	countCheckedFindings,
+	FIX_GUIDANCE,
+	toCheckReply,
+	toGuidanceReply,
+	toRequestName,
+} from "./findingCheckTestFixtures"
 import {
 	countLeadVerdicts,
 	expectPaidOnce,
@@ -79,6 +89,88 @@ testOnDatabase("finish what an Inspection without credit left open, after the br
 	const nextInspection = await loadInspectionRow(inspectionId)
 	expect(nextInspection).toMatchObject({ reportGaps: null, inheritedCents: EARLIER_SPENT_CENTS })
 	expect(Number(nextInspection.cost)).toBeCloseTo(requests.length * REPLY_DOLLARS, 5)
+})
+
+testOnDatabase("make only the missing second checks of a finished read, after the branch moved on", async (options) => {
+	// answer two second checks of the first Inspection and leave the others open
+	const firstInspectionId = options.charge.inspectionId
+	await interruptSecondChecks(options, [FIX_GUIDANCE, FIX_GUIDANCE])
+
+	// publish its report as the workflow does after the last attempt, and drop the read that an earlier release never kept
+	expect(await publishRecoveredInspection({ inspectionId: firstInspectionId, gaps: [{ reason: "recheck" }] })).toBe(
+		"published",
+	)
+	await updateInspectionRow(firstInspectionId, { readEvidence: null })
+	await db
+		.update(inspectionRepositories)
+		.set({ readBaseline: null, inspectedCommitSha: null })
+		.where(eq(inspectionRepositories.topicId, options.topicId))
+	const firstInspection = await loadInspectionRow(firstInspectionId)
+	expect(firstInspection.reportGaps).toEqual([{ reason: "recheck" }])
+
+	// mark one of its issues fixed before the next Inspection starts
+	const storedFindings = await loadInspectionFindingStatuses(options)
+	const markedFindingId = storedFindings[0]?.id ?? ""
+	await db
+		.update(inspectionFindings)
+		.set({ status: "fixedUnverified" })
+		.where(eq(inspectionFindings.id, markedFindingId))
+	// record when it was marked
+	await db
+		.insert(inspectionFindingEvents)
+		.values({ inspectionFindingId: markedFindingId, kind: "markedFixed", commitSha: INSPECTION_FIXTURE_COMMIT_SHA })
+
+	// expect the next one to judge no lead again
+	const nextInspectionOptions = await continueInspection(options)
+	const { inspectionId } = nextInspectionOptions.charge
+	const { requests } = stubSharedReadServices(ORDER_FILES, toCheckReply)
+	expect(await startFindingActivity(inspectionId).passEnding).toBe("finished")
+	expect(requests).toHaveLength(0)
+
+	// expect it to pay for the missing second checks alone
+	expect(await startChecks(inspectionId).ending).toBe("done")
+	expect(requests.map(toRequestName)).toEqual(storedFindings.slice(2).map(() => "second check"))
+	expect(await loadInspectionCost(inspectionId)).toBeCloseTo(requests.length * REPLY_DOLLARS, 5)
+
+	// expect a complete report with the same areas, whose read the next Inspection starts from
+	expect(await publishRecoveredInspection({ inspectionId })).toBe("published")
+	const nextInspection = await loadInspectionRow(inspectionId)
+	expect(nextInspection).toMatchObject({
+		reportGaps: null,
+		findingCounts: { newCount: 0, fixedCount: 0, stillOpenCount: storedFindings.length - 1, reopenedCount: 0 },
+	})
+	expect(nextInspection.readEvidence).not.toBeNull()
+	expect(nextInspection.reportCard?.ungradedSubjects).toEqual(firstInspection.reportCard?.ungradedSubjects)
+
+	// expect the mark to stay, because both Inspections read a commit from before it
+	expect(await loadInspectionFindingStatuses(options)).toContainEqual({
+		id: markedFindingId,
+		status: "fixedUnverified",
+	})
+})
+
+testOnDatabase("pay for a second check without guidance only once, and still report its gap", async (options) => {
+	// answer one second check of the first Inspection without guidance, and let an error end the others
+	await interruptSecondChecks(options, [""])
+	const firstInspectionId = options.charge.inspectionId
+	expect(await publishRecoveredInspection({ inspectionId: firstInspectionId, gaps: [{ reason: "error" }] })).toBe(
+		"published",
+	)
+	const findingCount = (await loadInspectionFindingStatuses(options)).length
+
+	// expect the next one to send and pay for the others alone
+	const { inspectionId } = (await continueInspection(options)).charge
+	const { requests } = stubSharedReadServices(ORDER_FILES, toCheckReply)
+	expect(await startFindingActivity(inspectionId).passEnding).toBe("finished")
+	expect(await startChecks(inspectionId).ending).toBe("done")
+	expect(requests.map(toRequestName)).toEqual(Array(findingCount - 1).fill("second check"))
+	expect(await loadInspectionCost(inspectionId)).toBeCloseTo(requests.length * REPLY_DOLLARS, 5)
+
+	// expect the saved answer to leave the gap in its report, and the read stored all the same
+	expect(await publishRecoveredInspection({ inspectionId })).toBe("published")
+	const nextInspection = await loadInspectionRow(inspectionId)
+	expect(nextInspection.reportGaps).toContainEqual({ reason: "guidance" })
+	expect(nextInspection.readEvidence).not.toBeNull()
 })
 
 testOnDatabase("a continued Inspection that uses up its own limit is not continued again", async (options) => {
@@ -170,6 +262,16 @@ testOnDatabase("a restarted worker keeps the limit and the counter of a continue
 	expect(await countLeadVerdicts(await withStoredRevision(nextInspectionOptions))).toBe(ORDER_FILE_COUNT)
 })
 
+// read the status of each issue of the Topic
+function loadInspectionFindingStatuses({
+	topicId,
+}: StoredCheckpointOptions): Promise<{ id: string; status: string }[]> {
+	return db
+		.select({ id: inspectionFindings.id, status: inspectionFindings.status })
+		.from(inspectionFindings)
+		.where(eq(inspectionFindings.topicId, topicId))
+}
+
 type IsLastAnswer = (request: FileRequest, sentRequestCount: number) => boolean
 type InterruptedRead = { paidRequestCount: number; pass: InspectionFindingPassCheckpoint }
 
@@ -212,6 +314,34 @@ async function interruptRead(
 	expect(modelCalls.every((modelCall) => modelCall.pendingCents === 0)).toBe(true)
 	await updateInspectionRow(options.charge.inspectionId, { finderCommittedCents: String(spentCents) })
 	return { paidRequestCount: modelCalls.filter((modelCall) => modelCall.costDollars).length, pass }
+}
+
+// finish the read of a new Inspection, answer one second check with each guidance text, and end the time of the checks
+// with the others still open
+async function interruptSecondChecks(options: StoredCheckpointOptions, guidanceTexts: string[]): Promise<void> {
+	const { inspectionId } = options.charge
+	await seedSharedRead(options, ORDER_FILES)
+	let secondCheckCount = 0
+	stubSharedReadServices(ORDER_FILES, (request) => {
+		if (toRequestName(request) !== "second check") {
+			return toCheckReply(request)
+		}
+		// leave every later second check open once each text is used
+		const guidanceText = guidanceTexts[secondCheckCount++]
+		return guidanceText === undefined ? new Promise<never>(() => {}) : toGuidanceReply(guidanceText)
+	})
+
+	// finish its read, and wait until the answers are saved
+	expect(await startFindingActivity(inspectionId).passEnding).toBe("finished")
+	const checksAttempt = startChecks(inspectionId)
+	while ((await countCheckedFindings(options)) < guidanceTexts.length) {
+		await Bun.sleep(20)
+	}
+
+	// end the time of the checks, and close the requests that they left open
+	checksAttempt.cancel("TIMED_OUT")
+	expect(await checksAttempt.ending).toBe("failed")
+	await closeInterruptedInspectionAttempts(inspectionId)
 }
 
 // start the Topic's next Inspection and expect it on the commit of the interrupted one

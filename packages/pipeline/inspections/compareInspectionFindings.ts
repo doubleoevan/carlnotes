@@ -13,6 +13,7 @@ import {
 } from "@carlnotes/contracts/inspections"
 import type { SecurityProof } from "@carlnotes/contracts/securityProof"
 import { type DbTransaction, db } from "@carlnotes/db"
+import { inspectionLineage } from "@carlnotes/db/inspectionDispatchLimits"
 import { publishedReportFilter } from "@carlnotes/db/inspectionReports"
 import { inspectionFindings, inspections } from "@carlnotes/db/schema/inspections"
 import { topics } from "@carlnotes/db/schema/topics"
@@ -20,7 +21,7 @@ import { clearStatusReads } from "@carlnotes/db/statusReadCaches"
 import { clearVisitorPagesOfTopic } from "@carlnotes/db/visitorPageCaches"
 import { trackBotEvent } from "@carlnotes/server/analytics"
 import { reportError } from "@carlnotes/server/monitoring"
-import { and, desc, eq, inArray, isNotNull } from "drizzle-orm"
+import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm"
 import { type InspectionApplicableSubjects, toInspectionApplicableSubjects } from "./inspectionApplicableSubjects"
 import type { InspectionRecheckResult } from "./inspectionCheckpoint"
 import { type InspectionFindingMarks, toInspectionFindingChanges } from "./inspectionFindingChanges"
@@ -67,14 +68,18 @@ export type CompareInspectionFindingsOptions = {
 export async function compareInspectionFindings(
 	options: CompareInspectionFindingsOptions,
 ): Promise<InspectionFindingCounts | null> {
-	// the Inspection's Topic and commit, which the pin stored
+	// take the start of the first Inspection of its chain. the ones that continue it read the commit that it pinned
 	const { inspectionId } = options
+	const firstInspectionStartedAt = sql`(select min(${inspections.startedAt}) from ${inspections}
+		where ${inspections.id} in (select id from ${inspectionLineage(inspectionId)}))`.mapWith(inspections.startedAt)
+
+	// the Inspection's Topic and commit, which the pin stored
 	const [inspection] = await db
 		.select({
 			topicId: inspections.topicId,
 			inspectionKind: inspections.inspectionKind,
 			commitSha: inspections.commitSha,
-			startedAt: inspections.startedAt,
+			startedAt: firstInspectionStartedAt,
 		})
 		.from(inspections)
 		.where(eq(inspections.id, inspectionId))
