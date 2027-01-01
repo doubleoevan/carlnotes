@@ -1,15 +1,15 @@
 // reopens finished guide jobs on a real database: which ones, how often, and with which allowance
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { db } from "@carlnotes/db"
-import { skillExtractionCalls, skillExtractions } from "@carlnotes/db/schema/packageSkills"
+import { skillCoverageLines, skillExtractionCalls, skillExtractions } from "@carlnotes/db/schema/packageSkills"
 import { scans } from "@carlnotes/db/schema/scans"
-import { eq, isNotNull, or, sql } from "drizzle-orm"
+import { eq, inArray, isNotNull, or, sql } from "drizzle-orm"
 import { isIsolatedInspectionDatabase } from "../inspections/inspectionRecoveryFixtures"
 import * as temporalClient from "../temporalClient"
 import * as skillEvidenceProcess from "./collectSkillEvidenceProcess"
 import { extractSkillEntries } from "./extractSkillEntries"
 import * as refreshSkillGuides from "./refreshSkillGuides"
-import { REOPENED_SKILL_JOB_IDS, reopenSkillGuideJobs } from "./reopenSkillGuideJobs"
+import { REOPENED_SKILL_JOB_IDS, reopenSkillGuideJobs, repeatRefusedSkillRequests } from "./reopenSkillGuideJobs"
 import { runWithGuideJob } from "./skillJobTestFixtures"
 import { recoverSkillExtractions } from "./startSkillExtractions"
 
@@ -189,5 +189,88 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 			await reopenSkillGuideJobs()
 			expect(await loadSkillJob(aiSkillJob.id)).toMatchObject({ doneAt: null, budget: 10, gaps: ["Missing guide 1"] })
 		}, "ai")
+	},
+)
+
+// a time without credit, and one from the day before
+const REFUSED_AT = new Date("2026-12-31T20:25:05Z")
+const LOST_AT = new Date("2026-12-30T20:25:05Z")
+
+// a change that ended without its repair, and the time of its unanswered repair request
+type EndedSkillChangeOptions = {
+	skillJobId: string
+	repairRequestedAt: Date
+	change: Pick<typeof skillCoverageLines.$inferInsert, "state" | "reason" | "observations">
+}
+
+// save such a change with its open repair request, and return its id
+async function saveEndedSkillChange({ skillJobId, repairRequestedAt, change }: EndedSkillChangeOptions) {
+	const id = crypto.randomUUID()
+	const sourceId = `${skillJobId}:section`
+	await db.insert(skillCoverageLines).values({ ...change, id, sourceId, extractionId: skillJobId, line: "A change" })
+	const repairRequest = { id: `${id}:repair`, extractionId: skillJobId, hold: 0.3, createdAt: repairRequestedAt }
+	await db.insert(skillExtractionCalls).values(repairRequest)
+	return id
+}
+
+test.skipIf(!isIsolatedInspectionDatabase)(
+	"the requests that missing credit refused are sent again once, within the same allowance",
+	async () => {
+		await runWithGuideJob(async ({ topicId, packageName }) => {
+			// a job that lost a read, and one that lost only repairs
+			const [unreadJobId, readJobId] = [`guide:unread:${packageName}`, `guide:read:${packageName}`]
+			await saveFinishedSkillJob({ id: unreadJobId, packageName, topicId })
+			const readSkillJob = await saveFinishedSkillJob({ id: readJobId, packageName, topicId })
+			const requestFields = { extractionId: unreadJobId, hold: 0.4, createdAt: REFUSED_AT }
+			const refusedRead = { ...requestFields, id: `${unreadJobId}:section:read:2` }
+			const paidRead = { ...requestFields, id: `${unreadJobId}:other:read:2`, cost: 0.1 }
+			await db.insert(skillExtractionCalls).values([refusedRead, paidRead])
+
+			// a failed check and one without a result, whose repairs were refused, and a repair that was lost a day before
+			const observations = [{ version: "2.0.0", bad: "removed()", good: null, passed: false }]
+			const failedChange = { state: "refused", reason: "No further repair available", observations } as const
+			const unrunReason = "No further repair available. The check gave no result twice."
+			const unrunChange = { state: "notTestable", reason: unrunReason } as const
+			const [failedChangeId, unrunChangeId, lostChangeId] = await Promise.all([
+				saveEndedSkillChange({ skillJobId: unreadJobId, repairRequestedAt: REFUSED_AT, change: failedChange }),
+				saveEndedSkillChange({ skillJobId: readJobId, repairRequestedAt: REFUSED_AT, change: unrunChange }),
+				saveEndedSkillChange({ skillJobId: readJobId, repairRequestedAt: LOST_AT, change: failedChange }),
+			])
+			await repeatRefusedSkillRequests()
+
+			// only the refused requests are gone, with their holds
+			const jobFilter = inArray(skillExtractionCalls.extractionId, [unreadJobId, readJobId])
+			const remainingRequests = await db
+				.select({ id: skillExtractionCalls.id })
+				.from(skillExtractionCalls)
+				.where(jobFilter)
+			const paidRequestIds = [`${unreadJobId}:section`, `${readJobId}:section`, paidRead.id]
+			const remainingRequestIds = [...paidRequestIds, `${lostChangeId}:repair`]
+			expect(remainingRequests.map(({ id }) => id).toSorted()).toEqual(remainingRequestIds.toSorted())
+
+			// their changes wait for a repair again, with the reason of the check
+			const loadChange = async (id = "") => {
+				const [change] = await db.select().from(skillCoverageLines).where(eq(skillCoverageLines.id, id))
+				return change
+			}
+			expect(await loadChange(failedChangeId)).toMatchObject({ state: "repair", reason: "Check failed", observations })
+			expect(await loadChange(unrunChangeId)).toMatchObject({
+				state: "repair",
+				reason: "The check gave no result twice.",
+			})
+			expect(await loadChange(lostChangeId)).toMatchObject(failedChange)
+
+			// only the job with an unread section is open again, with its allowance and its spend
+			const reopenedSkillJob = await loadSkillJob(unreadJobId)
+			const unchangedFields = { spent: 2, budget: 10, doneAt: FINISHED_AT }
+			expect(reopenedSkillJob).toMatchObject({ ...unchangedFields, gaps: ["Changelog not read yet"] })
+			expect(await loadSkillJob(readJobId)).toEqual(readSkillJob)
+
+			// a later sweep changes nothing
+			await db.update(skillExtractions).set({ gaps: [] }).where(eq(skillExtractions.id, unreadJobId))
+			const endedSkillJob = await loadSkillJob(unreadJobId)
+			await repeatRefusedSkillRequests()
+			expect(await loadSkillJob(unreadJobId)).toEqual(endedSkillJob)
+		})
 	},
 )
