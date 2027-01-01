@@ -28,7 +28,7 @@ export function registerReadInspectionReportCardTool({
 		"read_inspection_report_card",
 		{
 			title: "Read an inspection report card",
-			description: `Read the report card of a CarlNotes Health Code Inspection topic: its score (null when no area finished, so show the issue count and coverage instead) as a percent from 0 to 100 with two decimals, scoreChange, the percentage points it rose or fell since the immediately preceding report when coverage and the score formula match, its open issues by severity, fixedCount, the issues it confirmed fixed, fixedWithProofTestCount for Security fixes whose proof test covers every case, dismissedCount, the issues dismissed, and each subject's score and open issues. List skillsUsed with the package, installed version, commit and Skill Topic link when present. Include unknownPackageVersions and incompleteSkillReview in coverage. Display ungradedSubjects in subject order. Show Incomplete for incomplete and Not inspected for noEvidence. Leave out the score, count, link and Fix action for these areas. A noEvidence reason means the selected files have no model call candidate for ${INSPECTION_SUBJECT_NAMES.aiCalls} or no worker, queue or release candidate for ${INSPECTION_SUBJECT_NAMES.capacityAndDeploys}. Show the partial score and coverageLabel with the coverage details. Use area display names. See the topic's ${INSPECTION_LOG_TITLE} for inspection history. Use ${INSPECTION_SUBJECT_NAMES.aiCalls} and ${INSPECTION_SUBJECT_NAMES.capacityAndDeploys} for aiCalls and capacityAndDeploys. Health Code weighs verified open issues by severity and adjusts for the number of lines inspected. Reopened issues and issues in frequently used code count more. Each further issue of one type in one area counts less. canFixAll says whether the caller may export the issues as one fix prompt. Use it when the user asks Carl or CarlNotes for a repository's score, grade, or report card, or how healthy its code is.`,
+			description: `Read the report card of a CarlNotes Health Code Inspection topic: its score (null when no area finished, so show the issue count and coverage instead) as a percent from 0 to 100 with two decimals, scoreChange, the percentage points it rose or fell since the immediately preceding report when coverage and the score formula match, its open issues by severity, fixedCount, the issues it confirmed fixed, fixedWithProofTestCount for Security fixes whose proof test covers every case, dismissedCount, the issues dismissed, and each subject's score and open issues. List skillsUsed with the package, installed version, commit and Skill Topic link when present. Include unknownPackageVersions and incompleteSkillReview in coverage. Display ungradedSubjects in subject order. Show Incomplete for incomplete and Not inspected for noEvidence. Leave out the score, count, link and Fix action for these areas. A noEvidence reason means the selected files have no model call candidate for ${INSPECTION_SUBJECT_NAMES.aiCalls} or no worker, queue or release candidate for ${INSPECTION_SUBJECT_NAMES.capacityAndDeploys}. Show the partial score and coverageLabel with the coverage details. Coverage without a coverageLabel lists checks that are still due. Use area display names. See the topic's ${INSPECTION_LOG_TITLE} for inspection history. Use ${INSPECTION_SUBJECT_NAMES.aiCalls} and ${INSPECTION_SUBJECT_NAMES.capacityAndDeploys} for aiCalls and capacityAndDeploys. Health Code weighs verified open issues by severity and adjusts for the number of lines inspected. Reopened issues and issues in frequently used code count more. Each further issue of one type in one area counts less. canFixAll says whether the caller may export the issues as one fix prompt. Use it when the user asks Carl or CarlNotes for a repository's score, grade, or report card, or how healthy its code is.`,
 			inputSchema: { topic_id: topicIdArgument },
 			annotations: { title: "Read an inspection report card", readOnlyHint: true },
 		},
@@ -48,15 +48,16 @@ export function registerReadInspectionReportCardTool({
 				return toTextResult(NO_INSPECTION_REPORT_CARD_TEXT)
 			}
 
-			// the latest report card, and whether the caller passes the export's gate
-			const [reportCard, canFixAll] = await Promise.all([
+			// the latest report card, whether the caller passes the export's gate, and what the read left unchecked
+			const [reportCard, canFixAll, inspectionCoverage] = await Promise.all([
 				readInspectionReportCard(topic.id),
 				toolCaller.kind === "user" ? isAllowed(toolCaller.userId, "fixPrompt:read", topic) : false,
+				readInspectionCoverage(topic.id, 0),
 			])
 			if (!reportCard) {
 				return toTextResult(NO_REPORT_CARD_YET_TEXT)
 			}
-			const coverage = reportCard.isPartial ? (await readInspectionCoverage(topic.id, 0))?.coverage : undefined
+			const coverage = inspectionCoverage?.coverage
 			// Fence repository paths before serializing both MCP representations.
 			const fence = toUntrustedFence()
 			const lines = coverage?.lines.map(({ reason, item: coverageItem }) => ({

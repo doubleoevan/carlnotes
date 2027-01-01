@@ -132,7 +132,8 @@ and `@carlnotes/contracts`, with `drizzle-orm` and `@neondatabase/serverless`.
 - `inspectionMetadata.ts` stores encrypted repository names, replaces the owner’s authorized repository selection for one installation in a transaction and reconnects Inspections by the Topic owner and GitHub repository ID. `accessChange` separates a public lookup, a move and deliberate removal from a loss of private access. `visibilityBeforePause` and `scheduleResumedAt` protect sharing and skip missed starts. `topicViewAccess.ts` permits a recovery link in the owner's list independently of report access.
   Its `authorizedRepositoryColumns` leave out the read baseline and add `hasReadBaseline`, and its
   `inspectionColumnsWithoutReadEvidence` are every Inspection column but the read evidence.
-- `inspectionReports.ts` — `publishedReportFilter`, a Topic's Inspections with a published report, and
+- `inspectionReports.ts` — `publishedReportFilter`, a Topic's Inspections with a published report,
+  `reportCardWithoutMergedFindings`, the report card for a page that reads many or only its labels, and
   `toUnmergedFindingFilter`, which leaves out the findings that the last report merged into another one. Every count and
   list of Inspection Findings uses it.
 - `inspectionObjectKeys.ts` names a repository's snapshot, which every Topic that inspects a public repository shares

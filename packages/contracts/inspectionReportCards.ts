@@ -166,8 +166,7 @@ export function toInspectionCoverageGroups(
 		return coverageGroups
 	}
 	// Resolve known area names before attaching counts.
-	const unresolved = usage?.unresolvedLeads ?? 0
-	const coverageItems = toLeadGap(unresolved)
+	const coverageItems = usage?.unresolvedLeads ? [toUnresolvedLeadsText(usage.unresolvedLeads)] : []
 	for (const subject of unfinishedSubjects) {
 		if (!Object.hasOwn(INSPECTION_SUBJECT_NAMES, subject)) {
 			continue
@@ -182,6 +181,13 @@ export function toInspectionCoverageGroups(
 		)
 	}
 	return [{ reason: "subject", items: coverageItems }, ...coverageGroups]
+}
+
+/**
+ * Shows how many leads got no verdict, as "3 leads due for another check".
+ */
+export function toUnresolvedLeadsText(unresolvedLeadCount: number): string {
+	return `${unresolvedLeadCount} ${unresolvedLeadCount === 1 ? "lead" : "leads"} due for another check`
 }
 
 /**
@@ -262,8 +268,4 @@ export function toInspectionCoverageSummary(
 			...(gap.reason === "subject" ? (gap.items ?? []) : []),
 		]),
 	)
-}
-
-function toLeadGap(unresolved: number): string[] {
-	return unresolved ? [`${unresolved} ${unresolved === 1 ? "lead" : "leads"} due for another check`] : []
 }

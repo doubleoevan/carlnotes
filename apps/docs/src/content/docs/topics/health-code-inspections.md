@@ -873,11 +873,15 @@ On a Performance, Code Quality, Tech Stack or Security inspection, tap the badge
 
 Anyone with the badge URL can see the inspection type and score, even for private and invite-only topics. The link includes the topic name. Readers still need access to open the topic and see its issues.
 
-The badge shows **pending** until Carl publishes a report. A partial read shows its grade with a partial label. If no area finished, the badge shows the issue count and **partial**. A cached badge can take up to five minutes to update.
+The badge shows **pending** until Carl publishes a report. Then it shows the score, or the number of open issues if no
+area finished. A cached badge can take up to five minutes to update.
 
 ## Report card
 
-**AI guardrails** and **Worker reliability** both affect the overall percentage. A completed check with no open issues earns **100%**. When the selected files show no model call or no worker, queue or release, the corresponding row says **Not inspected**. It has no score, count or Fix action. **Partial read** means Carl couldn’t finish the check. The report shows the verified issues and the gaps. Only finished areas contribute to the score. If no area finished, you’ll see the issues, their Fix Prompts and how many areas finished, for example **0 of 7 areas finished**.
+**AI guardrails** and **Worker reliability** both affect the overall percentage. A completed check with no open issues earns **100%**. When the selected files show no model call or no worker, queue or release, the corresponding row says **Not inspected**. It has no score, count or Fix action. **Partial read** means Carl couldn’t finish the read. The report shows the verified issues and the gaps. Only finished areas contribute to the score. If no area finished, you’ll see the issues, their Fix Prompts and how many areas finished, for example **0 of 7 areas finished**.
+
+If Carl read every area and only later checks are missing, the read isn't partial. The report says **Some checks are
+still due** and names them, such as **Some issues weren't double-checked**. The next inspection makes them.
 
 For example, in 10,000 inspected lines, a medium AI guardrails issue on a request path scores 95.59% for that subject. A high Worker reliability issue off the request path scores 92.31% for its subject. With just these two issues, the overall score is **88.24%**. It uses both penalties across the same lines. Dismissing the second issue leaves 95.59% at the next inspection if nothing else changes.
 

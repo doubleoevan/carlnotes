@@ -13,10 +13,12 @@ import {
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { db } from "@carlnotes/db"
 import { authorizedRepositoryColumns } from "@carlnotes/db/inspectionMetadata"
+import { reportCardWithoutMergedFindings } from "@carlnotes/db/inspectionReports"
 import { inspectionFindings, inspectionRepositories, inspections } from "@carlnotes/db/schema/inspections"
 import { topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
 import { toTopicCostSince } from "@carlnotes/db/topicMonthCosts"
+import { toShownReadReasons } from "@carlnotes/pipeline/inspections/missedInspectionChecks"
 import { count, desc, eq } from "drizzle-orm"
 import { isAllowed } from "../authorization"
 import { startOfUtcMonth } from "../topic/quotas"
@@ -176,6 +178,8 @@ async function loadInspectionRepositoryLine(topicId: string): Promise<Inspection
 				readReasons: inspections.readReasons,
 				providerPause: inspections.providerPause,
 				stage: inspections.stage,
+				recoveryMetrics: inspections.recoveryMetrics,
+				reportCard: reportCardWithoutMergedFindings,
 			})
 			.from(inspections)
 			.where(eq(inspections.topicId, topicId))
@@ -202,19 +206,25 @@ async function loadInspectionRepositoryLine(topicId: string): Promise<Inspection
 		canStartOnPush: !line.accessChange && canStartInspectionsOnPush(plan, !!grant, isOwnerAdmin),
 		readMode: lastInspection?.readMode,
 		baseCommitSha: lastInspection?.baseCommitSha,
-		readReasons: lastInspection?.readReasons,
+		readReasons: lastInspection && toShownReadReasons(lastInspection),
 		isProviderPaused: !!lastInspection?.providerPause,
 		commitSha: lastInspection?.commitSha ?? null,
 		commitSubject: lastInspection?.commitSubject ?? null,
 		inspectionStatus: lastInspection?.status ?? null,
 		...(lastInspection?.status === "running" && lastInspection.stage === "pinning" ? { isWaitingForRead: true } : {}),
-		mediaStage:
-			lastInspection?.status === "succeeded" &&
-			(lastInspection.stage === "recording" || lastInspection.stage === "rendering")
-				? lastInspection.stage
-				: undefined,
+		mediaStage: toMediaStage(lastInspection),
 		failureReason: lastInspection?.status === "failed" ? lastInspection.failureReason : null,
 	}
+}
+
+// the stage of a published Inspection that still records its podcast episode or renders its film
+function toMediaStage(
+	lastInspection: Pick<typeof inspections.$inferSelect, "status" | "stage"> | undefined,
+): InspectionRepositoryLineData["mediaStage"] {
+	return lastInspection?.status === "succeeded" &&
+		(lastInspection.stage === "recording" || lastInspection.stage === "rendering")
+		? lastInspection.stage
+		: undefined
 }
 
 function toOwnerRepositoryAccessChange(

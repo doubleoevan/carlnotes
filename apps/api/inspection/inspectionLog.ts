@@ -4,9 +4,11 @@ import { inspectionSummaryGaps, toInspectionCoverageSummary } from "@carlnotes/c
 import { INSPECTION_LOG_LIMIT } from "@carlnotes/contracts/inspections"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { db } from "@carlnotes/db"
+import { reportCardWithoutMergedFindings } from "@carlnotes/db/inspectionReports"
 import { inspections } from "@carlnotes/db/schema/inspections"
 import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
 import type { topics } from "@carlnotes/db/schema/topics"
+import { toShownReadReasons } from "@carlnotes/pipeline/inspections/missedInspectionChecks"
 import { desc, eq, sql } from "drizzle-orm"
 import { loadListenablePodcastEpisodes } from "../podcast/helpers"
 
@@ -45,6 +47,7 @@ export async function loadInspectionLog({
 			inspectionCount: sql<number>`count(*) over ()`.mapWith(Number),
 			recoveryMetrics: inspections.recoveryMetrics,
 			findingUsage: inspections.findingUsage,
+			reportCard: reportCardWithoutMergedFindings,
 		})
 		.from(inspections)
 		.leftJoin(podcastEpisodes, eq(podcastEpisodes.inspectionId, inspections.id))
@@ -63,6 +66,7 @@ export async function loadInspectionLog({
 			inspectionCount: _,
 			recoveryMetrics,
 			findingUsage,
+			reportCard,
 			providerPause,
 			customerModelCents,
 			inspectionPayer,
@@ -75,6 +79,7 @@ export async function loadInspectionLog({
 					: []
 			return {
 				...inspectionRow,
+				readReasons: toShownReadReasons({ readReasons: inspectionRow.readReasons, reportCard, recoveryMetrics }),
 				...(coverage.length ? { coverage } : {}),
 				...(userId === topic.ownerId && inspectionPayer === "customer"
 					? { customerModelCents, isProviderPaused: !!providerPause }

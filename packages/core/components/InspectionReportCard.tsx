@@ -62,7 +62,7 @@ export type InspectionReportCardProps = {
 
 // each app's dialog frame, row, link that shows a subject's issues, and Fix all, the export button under its label
 export type InspectionReportCardElements = {
-	InspectionCoverageLine: ComponentType<{ coverageLabel: string; coverageReason: string }>
+	InspectionCoverageLine: ComponentType<{ coverageLabel: string; coverageReason?: string }>
 	Frame: ComponentType<{ title: string; description: string; onClose: () => void; children: ReactNode }>
 	// one row: its score as a percent, its name, the line under its name after the overall row's trend with its green up
 	// or red down arrow, and the row's Fix all at its right. the overall row is set apart from the subjects' rows
@@ -128,7 +128,7 @@ export function InspectionReportCardDialog({
 			description={[
 				reportCard?.modelNote,
 				reportCard?.skipNote,
-				coverage && !reportCard?.coverageLabel && "This read is partial.",
+				coverage && !reportCard?.coverageLabel && (reportCard ? "Some checks are still due." : "This read is partial."),
 				reportCard && reportCard.score !== null && !coverage && (isStackHealth ? stackHealthDescription : description),
 				hasIncompleteChecks && !coverage && "Some package checks were incomplete.",
 			]
@@ -402,8 +402,8 @@ function InspectionCoverage({
 				return (
 					<InspectionCoverageLine
 						key={`${reason} ${item ?? ""}`}
-						coverageLabel={isSubjectCoverage ? (shouldShowSubjectHeading ? reason : "") : (item ?? "Partial read")}
-						coverageReason={isSubjectCoverage ? (item ?? "Incomplete") : reason}
+						coverageLabel={isSubjectCoverage ? (shouldShowSubjectHeading ? reason : "") : (item ?? reason)}
+						coverageReason={isSubjectCoverage ? (item ?? "Incomplete") : item && reason}
 					/>
 				)
 			})}

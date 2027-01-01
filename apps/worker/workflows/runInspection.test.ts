@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test"
+import type { InspectionGap } from "@carlnotes/contracts/inspections"
 import { ARCHIVE_TOO_LARGE_FAILURE_TYPE, STOP_INSPECTION_FINDING_PASS } from "@carlnotes/contracts/inspectionWork"
 import { WORKER_SHUTDOWN_FAILURE_TYPE } from "@carlnotes/contracts/scanFailure"
 import { ApplicationFailure, Context } from "@temporalio/activity"
@@ -379,8 +380,14 @@ test("unavailable context, an exhausted pass, ranking and failed recording still
 }, 60000)
 
 test("a recheck outage that lasts an hour still requests a written replacement", async () => {
-	const { activities, steps } = toInspectionStubs()
+	const { activities, steps, recordStep } = toInspectionStubs()
 	activities.recheckInspectionFindingsActivity = async () => "outage"
+	// keep the gaps of the final report
+	let reportGaps: InspectionGap[] | undefined
+	activities.compareInspectionFindingsActivity = async ({ gaps }) => {
+		reportGaps = gaps
+		return recordStep("compare", "published")
+	}
 	// Check the stored interim and written replacement requests.
 	const record = activities.recordInspectionPodcastEpisodeTestActivity
 	const editions: unknown[] = []
@@ -400,6 +407,8 @@ test("a recheck outage that lasts an hour still requests a written replacement",
 	expect(steps.filter((step) => step === "record")).toHaveLength(2)
 	expect(steps.filter((step) => step === "email")).toHaveLength(1)
 	expect(steps).toContain("compare")
+	// expect the missed recheck beside the outage, which tells it from an outage that cut off the read
+	expect(reportGaps).toEqual([{ reason: "outage" }, { reason: "recheck" }])
 }, 60_000)
 
 test("resume verification during a slow interim publication and publish the final report once", async () => {

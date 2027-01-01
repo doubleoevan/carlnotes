@@ -171,10 +171,17 @@ file, is of a language that the list lacks. The plan then makes a full read with
 
 `missedInspectionChecks.ts` decides whether a partial report keeps its read. It does if every gap is a check that
 follows the read: `recheck`, `earlierRecheck`, `guidance` or `package`. An outage counts too, as `outage` or `provider`,
-because only a finished pass stores a read, so the outage hit its checks. The read then becomes the baseline, and the
-report stays partial. Any other gap drops the read, and so does a new gap reason until it is in that list. The next
-incremental Inspection reads the last checkpoint for the checks that it missed. It rechecks an unverified finding with
-the callers of its file, even if nothing changed, right after the critical ones.
+because only a finished pass stores a read, so the outage hit its checks. The read then becomes the baseline. Any other
+gap drops the read, and so does a new gap reason until it is in that list. The next incremental Inspection reads the
+last checkpoint for the checks that it missed. It rechecks an unverified finding with the callers of its file, even if
+nothing changed, right after the critical ones.
+
+Readers see a report as partial only if its read did not finish. In the same file `toShownReportCard` and
+`toShownReadReasons` leave out the partial label if the stored gaps are only those checks and the report card lists no
+unfinished area. An outage counts as one of them only beside a missed `recheck`. Without one it cut off the read, and a
+small read then lists no unfinished area if it had opened every file. The stored report keeps `isPartial`,
+`coverageLabel` and the reason `incomplete`, because the estimates and the score change read them. New code that shows
+these fields to a reader calls the two functions.
 
 A recheck calls the model only if the finding's file or a direct neighbor changed, if its evidence digest differs, or if
 it is unverified or marked as fixed. `compareInspectionMaps` in `inspectionRepositoryMap.ts` returns the changed files

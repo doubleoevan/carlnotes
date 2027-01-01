@@ -1,5 +1,6 @@
-// what an Inspection left unchecked after it read every area to its end. the read still becomes the Topic's baseline, and
-// the next Inspection makes the missed checks
+// what an Inspection left unchecked after it read every area to its end. the read still becomes the Topic's baseline, the
+// next Inspection makes the missed checks, and no reader sees the report as partial
+import { inspectionSummaryGaps, type StoredInspectionReportCard } from "@carlnotes/contracts/inspectionReportCards"
 import type { InspectionGap } from "@carlnotes/contracts/inspections"
 import { db } from "@carlnotes/db"
 import { inspectionRepositories, inspections } from "@carlnotes/db/schema/inspections"
@@ -24,6 +25,47 @@ const FOLLOW_UP_GAP_REASONS: ReadonlySet<InspectionGap["reason"]> = new Set([
  */
 export function hasOnlyFollowUpGaps(gaps: InspectionGap[] | null | undefined): boolean {
 	return !!gaps?.length && gaps.every(({ reason }) => FOLLOW_UP_GAP_REASONS.has(reason))
+}
+
+// what a published Inspection stores about its gaps: the report card, and the counts that name each gap's reason
+type PublishedReportFields = Pick<typeof inspections.$inferSelect, "reportCard" | "recoveryMetrics">
+
+/**
+ * Returns a report card as readers see it, without its partial label if the report misses only follow-up checks. A
+ * report card without a score keeps the label, which says how many areas finished.
+ */
+export function toShownReportCard(
+	reportCard: StoredInspectionReportCard,
+	recoveryMetrics: PublishedReportFields["recoveryMetrics"],
+): StoredInspectionReportCard {
+	if (reportCard.score === null || !isMissingOnlyFollowUpChecks({ reportCard, recoveryMetrics })) {
+		return reportCard
+	}
+	const { isPartial: _isPartial, coverageLabel: _coverageLabel, ...shownReportCard } = reportCard
+	return shownReportCard
+}
+
+/**
+ * Returns the reasons of an Inspection's read as readers see them, without "incomplete" if its report misses only
+ * follow-up checks.
+ */
+export function toShownReadReasons({
+	readReasons,
+	...publishedReportFields
+}: PublishedReportFields & Pick<typeof inspections.$inferSelect, "readReasons">): string[] | null {
+	return readReasons && isMissingOnlyFollowUpChecks(publishedReportFields)
+		? readReasons.filter((readReason) => readReason !== "incomplete")
+		: readReasons
+}
+
+// whether a report misses only the checks that follow a read. the report card lists the areas that the read left
+// unfinished. a small read counts each area as read once it opened the last file, before the model's answer
+function isMissingOnlyFollowUpChecks({ reportCard, recoveryMetrics }: PublishedReportFields): boolean {
+	const isEverySubjectFinished =
+		!!reportCard && !reportCard.ungradedSubjects?.some(({ reason }) => reason === "incomplete")
+	// an outage during the checks is recorded with the recheck that it stopped, and one during the read without it
+	const isReadCutOff = !!recoveryMetrics?.partial_outage && !recoveryMetrics.partial_recheck
+	return isEverySubjectFinished && !isReadCutOff && hasOnlyFollowUpGaps(inspectionSummaryGaps(recoveryMetrics))
 }
 
 // an Inspection that missed follow-up checks. its checkpoint shows which ones it made

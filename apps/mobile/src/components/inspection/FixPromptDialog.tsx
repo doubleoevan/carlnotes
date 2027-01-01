@@ -152,7 +152,7 @@ export function FixPromptSheet({
 }: ComponentProps<FixPromptDialogElements["Frame"]> & { triggerRef?: RefObject<ComponentRef<typeof View> | null> }) {
 	return (
 		<Sheet title={title} triggerRef={triggerRef} onClose={onClose}>
-			<Text className="text-sm text-muted-foreground">{description}</Text>
+			{!!description && <Text className="text-sm text-muted-foreground">{description}</Text>}
 			<View className="mt-3 gap-3">{children}</View>
 		</Sheet>
 	)

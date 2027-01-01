@@ -2,6 +2,7 @@
 // alone, and what a signed-in user may do, which the visitors' shared copy never holds and a member of a Team the Topic
 // is only shared into never passes. the Inspection log, its podcast episodes, and the Binder's count go to every reader
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
+import type { StoredInspectionReportCard } from "@carlnotes/contracts/inspectionReportCards"
 import type { InspectionLogEntry } from "@carlnotes/contracts/topics"
 import {
 	FREE_USER_ACCESS_ROW,
@@ -9,6 +10,7 @@ import {
 	stubConnectionPool,
 	toStoredText,
 } from "@carlnotes/db/connectionPoolStub"
+import type { inspections } from "@carlnotes/db/schema/inspections"
 import type { topics } from "@carlnotes/db/schema/topics"
 import * as podcastHelpers from "../podcast/helpers"
 import { loadPrivateInspectionNames, toStoredInspectionTopicName } from "./inspectionTopicNames"
@@ -45,6 +47,7 @@ const INSPECTION_LOG_ROWS = [
 // shared into and subscriber-1 on no team, both on the free plan. the Inspection Repository is paused, and its last
 // Inspection failed at its pinned commit
 let inspectionLogMetrics: Record<string, number> | null = null
+let incompleteReport: Pick<typeof inspections.$inferSelect, "recoveryMetrics" | "reportCard"> | null = null
 let mediaStage: "recording" | "rendering" | "done" | undefined
 let savedFrequency: "monthly" | "weekly" | null
 let repositoryKind: "performance" | "security" = "performance"
@@ -57,6 +60,9 @@ beforeEach(() => {
 	repositoryKind = "performance"
 	isRetiredPublicRun = false
 	sentQueryTexts = []
+
+	// no incomplete report in place of the Inspections above
+	incompleteReport = null
 	stubConnectionPool(({ text, values }) => {
 		sentQueryTexts.push(text)
 
@@ -89,6 +95,21 @@ function toInspectionRows(text: string): unknown[][] | null {
 	}
 	if (text.includes('"inspection_field_notes"')) {
 		return [[4]]
+	}
+
+	// the Inspection of an incomplete report, as the Inspection log and the repository line read it
+	if (incompleteReport && text.includes('from "inspections"')) {
+		const { recoveryMetrics, reportCard } = incompleteReport
+		const readReasons = ["model", "incomplete"]
+		const inspectionLogRow = [
+			...["inspection-1", "2027-01-01T00:00:00.000Z", "succeeded", null, "abc1234", null, FINDING_COUNTS, "full"],
+			...[null, readReasons, null, 0, "platform", null, 1, recoveryMetrics, null, reportCard],
+		]
+		const lastInspectionRow = [
+			...["abc1234", null, "succeeded", null, "full", null],
+			...[readReasons, null, "done", recoveryMetrics, reportCard],
+		]
+		return [text.includes("count(*) over ()") ? inspectionLogRow : lastInspectionRow]
 	}
 
 	// the Inspection log and the counts
@@ -365,4 +386,46 @@ test("the Inspection log reads only published coverage labels without loading en
 	expect(sentQueryTexts.find((query) => query.includes("count(*) over ()"))).not.toContain("report_gaps")
 	expect(inspectionLog?.[0]?.coverage).toBeUndefined()
 	expect(inspectionLog?.[1]?.coverage).toEqual(["Static checks did not finish"])
+})
+
+test("the repository line and the Inspection log call a read partial only if it did not finish", async () => {
+	// one report card of seven finished areas, and one with an unfinished area
+	const finishedReadReportCard: StoredInspectionReportCard = {
+		score: 60.61,
+		isPartial: true,
+		coverageLabel: "Partial: 7 of 7 areas",
+		severityCounts: { critical: 0, high: 0, medium: 1, low: 0 },
+		fixedCount: 0,
+		dismissedCount: 0,
+		subjects: [],
+	}
+	const ungradedSubjects = [{ subject: "hotPathIo" as const, reason: "incomplete" as const }]
+	const unfinishedReadReportCard = { ...finishedReadReportCard, ungradedSubjects }
+
+	// name what a finished read missed, an outage during its rechecks included. keep an outage during the read and an
+	// older report partial
+	const missedChecks = ["Some issues weren't double-checked", "Fix guidance incomplete"]
+	const missedChecksInOutage = ["Some issues weren't double-checked", "Model service unavailable"]
+	for (const [reportCard, recoveryMetrics, readReasons, coverage] of [
+		[finishedReadReportCard, { partial_recheck: 1, partial_guidance: 1 }, ["model"], missedChecks],
+		[finishedReadReportCard, { partial_recheck: 1, partial_outage: 1 }, ["model"], missedChecksInOutage],
+		[unfinishedReadReportCard, { partial_outage: 1 }, ["model", "incomplete"], ["Model service unavailable"]],
+		[finishedReadReportCard, null, ["model", "incomplete"], undefined],
+	] as const) {
+		incompleteReport = { recoveryMetrics, reportCard }
+		const { inspectionRepository, inspectionLog } = await loadInspectionTopicPageFields(null, INSPECTION_TOPIC)
+
+		// expect both places to agree, and the report card itself to stay out of the log
+		expect(inspectionRepository?.readReasons).toEqual([...readReasons])
+		expect(inspectionLog?.[0]?.readReasons).toEqual([...readReasons])
+		expect(inspectionLog?.[0]?.coverage).toEqual(coverage && [...coverage])
+		expect(inspectionLog?.[0]).not.toHaveProperty("reportCard")
+	}
+
+	// expect both queries to leave out the merged findings, which grow with the number of issues
+	const inspectionQueryTexts = new Set(sentQueryTexts.filter((queryText) => queryText.includes('"recovery_metrics"')))
+	expect(inspectionQueryTexts.size).toBe(2)
+	for (const queryText of inspectionQueryTexts) {
+		expect(queryText).toContain("- 'mergedFindings'")
+	}
 })

@@ -97,6 +97,21 @@ export const INSPECTION_REPORT_CARD_STORY_READS = {
 		} as InspectionReportCard,
 		canFixAll: true,
 	},
+	// a read that finished every area and missed three kinds of follow-up checks
+	missedChecks: {
+		reportCard: STORY_REPORT_CARD,
+		canFixAll: true,
+		coverage: {
+			id: "finished",
+			offset: 0,
+			total: 3,
+			lines: [
+				{ reason: inspectionGapLabels.earlierRecheck },
+				{ reason: inspectionGapLabels.recheck },
+				{ reason: inspectionGapLabels.guidance },
+			],
+		} satisfies InspectionCoveragePage,
+	},
 	visitor: { reportCard: STORY_REPORT_CARD, canFixAll: false },
 } as const
 

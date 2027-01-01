@@ -312,6 +312,75 @@ test("coverage is authorized, paged and independent of the last complete grade a
 	}
 })
 
+test("the route and MCP name the missed checks of a finished read and call only an unfinished one partial", async () => {
+	const restore = saveEnvSettings(["ENCRYPTION_KEYS"])
+	try {
+		// publish two incomplete reports of the same area, so that the latest has a score change
+		Bun.env.ENCRYPTION_KEYS = `1:${Buffer.alloc(32, 7).toString("base64")}`
+		const partialFields = { isPartial: true, coverageLabel: "Partial: 1 of 1 areas", issueCount: 3 }
+		const recoveryMetrics = { partial_recheck: 1, partial_guidance: 1 }
+		const storedReportGaps = inspections.reportGaps.mapToDriverValue([{ reason: "recheck" }, { reason: "guidance" }])
+		latestCoverage = [["inspection-88", storedReportGaps, false, ["model", "incomplete"]]]
+		gradedInspectionRows = gradedInspectionRows.map(([reportCard, ...reportFields]) => [
+			{ ...(reportCard as StoredInspectionReportCard), ...partialFields },
+			...reportFields,
+			recoveryMetrics,
+		])
+
+		// read a report that misses only follow-up checks
+		const readTool = toToolHandler("read_inspection_report_card", VISITOR)
+		const [, finishedReadBody] = await readReportCard(null)
+		const finishedReadResponse = inspectionReportCardResponse.parse(finishedReadBody)
+		expect(finishedReadResponse.reportCard).toMatchObject({ score: 88, scoreChange: 8, openCount: 3 })
+		expect(finishedReadResponse.reportCard?.isPartial).toBeUndefined()
+		expect(finishedReadResponse.reportCard?.coverageLabel).toBeUndefined()
+
+		// expect the missed checks by name, and the same read over MCP
+		const missedChecks = ["Some issues weren't double-checked", "Fix guidance incomplete"]
+		expect(finishedReadResponse.coverage?.lines.map(({ reason }) => reason)).toEqual(missedChecks)
+		expect((await readTool({ topic_id: "topic-1" })).structuredContent).toEqual(finishedReadBody)
+
+		// read the same report with an unfinished area beside the missed checks
+		const [latestInspectionRow = []] = gradedInspectionRows
+		const ungradedSubjects = [{ subject: "hotPathIo", reason: "incomplete" }]
+		gradedInspectionRows[0] = [
+			{ ...(latestInspectionRow[0] as object), ungradedSubjects },
+			...latestInspectionRow.slice(1),
+		]
+		const [, unfinishedReadBody] = await readReportCard(null)
+
+		// expect the partial label, over MCP too
+		expect(inspectionReportCardResponse.parse(unfinishedReadBody).reportCard).toMatchObject(partialFields)
+		expect((await readTool({ topic_id: "topic-1" })).structuredContent).toEqual(unfinishedReadBody)
+	} finally {
+		restore()
+	}
+})
+
+test("leads without a verdict stand on their own, or above the areas that Carl didn't finish", async () => {
+	for (const [coverage, expectedLines] of [
+		["read", [{ reason: "3 leads due for another check" }]],
+		[
+			"incomplete",
+			[
+				{ reason: "Areas Carl didn't finish", item: "3 leads due for another check" },
+				{ reason: "Areas Carl didn't finish", item: "Hot-path I/O: 4 of 5 files" },
+			],
+		],
+	] as const) {
+		// read a report without a recorded gap that left three leads undecided
+		const findingUsage = { unresolvedLeads: 3, bySubject: { hotPathIo: { coverage, filesRead: 4, scopeFiles: 5 } } }
+		latestCoverage = [["inspection-88", null, false, ["model"], findingUsage]]
+		const [, body] = await readReportCard(null)
+		expect(inspectionReportCardResponse.parse(body).coverage).toEqual({
+			id: "inspection-88",
+			lines: [...expectedLines],
+			offset: 0,
+			total: expectedLines.length,
+		})
+	}
+})
+
 test("pre-change budget stops still explain missing coverage", async () => {
 	latestCoverage = [["previous", null, true, null]]
 	const [, body] = await readReportCard("member-1")

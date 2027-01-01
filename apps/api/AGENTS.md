@@ -1166,6 +1166,9 @@ refusals, and the refusal of a repository over the limit or already inspected un
 ## Inspection reports
 
 `inspection/inspectionReportCardRead.ts` compares the two latest published cards only when coverage matches. A partial report's badge shows the score or, without a grade, the open issue count, and never says partial. Require Topic access on each coverage page. Never return private progress, draft reports or filenames from status or log summaries. `adminInspectionWeeks.ts` aggregates bounded recovery measurements.
+The Topic page, the Inspection log, the report and MCP take their partial label from `toShownReadReasons` and
+`toShownReportCard` in `@carlnotes/pipeline/inspections/missedInspectionChecks`. MCP returns the same coverage as the
+route for every report.
 
 ## Skill Topics
 

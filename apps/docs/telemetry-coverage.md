@@ -41,7 +41,8 @@ The Inspection actions and events on web and mobile stay the same.
 ## Partial Inspection reports
 
 The shared web and mobile estimate, Inspect, stop, Report and Inspection log controls retain their visit events. Track a stop independently from the server outcome. The worker emits `inspection_started`, then `inspection_succeeded` at publication or `inspection_failed` for an empty failure. Stopping after spend publishes a partial report. Recording, rendering and `email_delivery` keep separate outcomes. Opening an ungraded report counts as a report view.
-A report that misses only follow-up checks keeps its read, and sends the same events and `partial_*` counts as before.
+A report that misses only follow-up checks keeps its read, and sends the same events and `partial_*` counts as a partial
+report. Readers see no partial label on it, which adds no event.
 The report card stores the version of its score formula, and the ids of the issues that it counts at another issue's query. Read both there. They add no event. `bun run inspection-reports:rescore` prints the Topic and Inspection IDs, the kind and both scores of each report, and sends no event.
 
 Inspection traces link physical activity attempts and omit repository paths, code, prompts and credentials. Sentry receives an error for each failed attempt, a warning when a checkpoint cannot be saved, and one terminal error per failed or error-partial Inspection with kind, reason and recorded dollars. Size, Budget and owner stops alone do not alert. Storage retries log a bounded operation, status, attempt and delay and add a breadcrumb. A failed speech recovery reports only the speech step. Retrying media cleanup preserves the original stage duration. Replays send nothing.

@@ -91,6 +91,23 @@ export const Partial: Story = {
 	},
 }
 
+// a finished read that missed follow-up checks: each of them by name, and no partial label
+export const MissedChecks: Story = {
+	args: INSPECTION_REPORT_CARD_STORY_READS.missedChecks,
+	play: async () => {
+		const dialogElement = await findVisibleByRole("dialog", { name: "Performance inspection report" })
+		const dialog = within(dialogElement)
+		await expect(dialog.getByText("Some checks are still due.")).toBeVisible()
+		await expect(dialog.getByText("Earlier issues awaiting verification")).toBeVisible()
+		await expect(dialog.getByText("Some issues weren't double-checked")).toBeVisible()
+		await expect(dialog.getByText("Fix guidance incomplete")).toBeVisible()
+		await expect(dialog.getByText("Overall")).toBeVisible()
+		await expect(dialog.queryByText(/partial/i)).toBeNull()
+		// Leave no blank line under the name of a check.
+		await expect(dialogElement.querySelector("p:empty")).toBeNull()
+	},
+}
+
 export const Ungraded: Story = {
 	args: INSPECTION_REPORT_CARD_STORY_READS.ungraded,
 	play: async () => {

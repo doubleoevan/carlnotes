@@ -1,6 +1,10 @@
 // the report that an inspection Topic shows, and the findings that it leaves out
+import type { StoredInspectionReportCard } from "@carlnotes/contracts/inspectionReportCards"
 import { and, eq, isNotNull, or, type SQL, sql } from "drizzle-orm"
 import { inspectionFindings, inspections } from "./schema/inspections"
+
+// an Inspection's report card without its merged findings, which grow with the number of issues
+export const reportCardWithoutMergedFindings = sql<StoredInspectionReportCard | null>`${inspections.reportCard} - 'mergedFindings'`
 
 /**
  * Returns the filter of a Topic's Inspections that published a report, an interim one of a running Inspection included.

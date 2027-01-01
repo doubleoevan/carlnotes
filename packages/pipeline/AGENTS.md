@@ -939,7 +939,8 @@ for each of the kind's subjects. A change of this formula or its constants needs
 `bun run inspection-reports:rescore` prints the new score of each published report, and `--apply` saves it.
 `readWrittenFindingCounts` returns the counts when available. A fallback write keeps comparison counts null and preserves unresolved issues. Grade finished areas on a partial report and badge. With zero graded areas show issues and coverage only.
 A partial report keeps its read as the baseline if it misses only follow-up checks, as
-`inspections/missedInspectionChecks.ts` decides. Any other partial report leaves the last complete baseline intact.
+`inspections/missedInspectionChecks.ts` decides, and readers then see no partial label. Any other partial report leaves
+the last complete baseline intact.
 `inspections/updateInspectionFieldNotes.ts` writes an Inspection's field notes after the comparison: one schema-locked
 call over the architecture read, the Topic's findings, the dismissed ones with their reasons, and the active field
 notes with their ids, under what the architecture read and the checks left of their shared limit. One transaction

@@ -60,4 +60,7 @@ function ReportCardExample(
 
 export const Partial: Story = { args: INSPECTION_REPORT_CARD_STORY_READS.partial }
 
+// a finished read that missed follow-up checks: each of them by name, and no partial label
+export const MissedChecks: Story = { args: INSPECTION_REPORT_CARD_STORY_READS.missedChecks }
+
 export const Ungraded: Story = { args: INSPECTION_REPORT_CARD_STORY_READS.ungraded }

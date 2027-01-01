@@ -1,6 +1,7 @@
 // Compare the latest two publications only if their graded areas and their score formula match.
 // The route and read_inspection_report_card check Topic access before this read.
 
+import type { InspectionFindingUsage } from "@carlnotes/contracts/inspectionFindings"
 import {
 	haveComparableInspectionScores,
 	INSPECTION_COVERAGE_PAGE_SIZE,
@@ -11,6 +12,7 @@ import {
 	toInspectionCoverageGroups,
 	toInspectionScoreChange,
 	toOpenCount,
+	toUnresolvedLeadsText,
 } from "@carlnotes/contracts/inspectionReportCards"
 import type { InspectionSkill } from "@carlnotes/contracts/inspectionSkills"
 import { type InspectionGap, inspectionGapLabels } from "@carlnotes/contracts/inspections"
@@ -20,6 +22,7 @@ import { db } from "@carlnotes/db"
 import { publishedReportFilter } from "@carlnotes/db/inspectionReports"
 import { publicInspectionSkills } from "@carlnotes/db/packageSkills"
 import { inspections } from "@carlnotes/db/schema/inspections"
+import { toShownReportCard } from "@carlnotes/pipeline/inspections/missedInspectionChecks"
 import { toVersionRules } from "@carlnotes/pipeline/inspections/packageVersions"
 import { and, desc, eq, isNotNull, or } from "drizzle-orm"
 
@@ -75,7 +78,7 @@ export async function readLatestInspectionReport(
 	return {
 		inspectionId: latest.inspectionId,
 		reportCard: {
-			...reportCard,
+			...toShownReportCard(reportCard, latest.metrics),
 			...(skillsUsed?.length ? { skillsUsed } : {}),
 			...(use?.incomplete ? { incompleteSkillReview: true } : {}),
 			...(use?.unknownVersions ? { unknownPackageVersions: use.unknownVersions } : {}),
@@ -148,13 +151,8 @@ export async function readInspectionCoverage(
 	if (!gaps.length && latestInspection.reasons?.includes("incomplete")) {
 		gaps.push({ reason: "subject" })
 	}
-	// Explain tolerated analysis gaps without changing the grade or baseline.
-	const unresolved = latestInspection.usage?.unresolvedLeads ?? 0
-	if (unresolved) {
-		gaps.push({ reason: "subject" })
-	}
 	// keep a complete report free of empty coverage fields.
-	if (!gaps.length) {
+	if (!gaps.length && !latestInspection.usage?.unresolvedLeads) {
 		return { inspectionId: latestInspection.inspectionId }
 	}
 
@@ -163,27 +161,48 @@ export async function readInspectionCoverage(
 		inspectionId: latestInspection.inspectionId,
 		coverage: toInspectionCoveragePage(
 			latestInspection.inspectionId,
-			toInspectionCoverageGroups(gaps, latestInspection.usage),
+			toLabeledCoverageGroups(gaps, latestInspection.usage),
 			offset,
 		),
 	}
 }
 
-function toInspectionCoveragePage(inspectionId: string, gaps: InspectionGap[], offset: number): InspectionCoveragePage {
+// a group of the coverage list: the label that a reader sees, and the areas, files or packages under it
+type LabeledCoverageGroup = { label: string; items?: string[] }
+
+// label each group of the coverage list. leads without a verdict change neither the grade nor the baseline
+function toLabeledCoverageGroups(gaps: InspectionGap[], usage: InspectionFindingUsage | null): LabeledCoverageGroup[] {
+	const coverageGroups = toInspectionCoverageGroups(gaps, usage)
+	const labeledCoverageGroups: LabeledCoverageGroup[] = coverageGroups.map(({ reason, items }) => ({
+		label: inspectionGapLabels[reason] ?? "Read incomplete",
+		items,
+	}))
+
+	// show those leads on their own if no area is unfinished. otherwise they stand above the unfinished areas
+	if (usage?.unresolvedLeads && !coverageGroups.some(({ reason }) => reason === "subject")) {
+		labeledCoverageGroups.unshift({ label: toUnresolvedLeadsText(usage.unresolvedLeads) })
+	}
+	return labeledCoverageGroups
+}
+
+function toInspectionCoveragePage(
+	inspectionId: string,
+	coverageGroups: LabeledCoverageGroup[],
+	offset: number,
+): InspectionCoveragePage {
 	const lines: InspectionCoveragePage["lines"] = []
 	let total = 0
-	for (const gap of gaps) {
-		// skip whole groups outside this page and count a reason without paths once.
-		const gapStartOffset = total
-		total += gap.items?.length || 1
+	for (const { label, items } of coverageGroups) {
+		// skip whole groups outside this page and count a group without items once.
+		const groupStartOffset = total
+		total += items?.length || 1
 		if (total <= offset || lines.length >= INSPECTION_COVERAGE_PAGE_SIZE) {
 			continue
 		}
 		// visit only the items this page will show.
-		const reason = inspectionGapLabels[gap.reason] ?? "Read incomplete"
 		const end = Math.min(total, offset + INSPECTION_COVERAGE_PAGE_SIZE)
-		for (let index = Math.max(gapStartOffset, offset); index < end; index++) {
-			lines.push({ reason, item: gap.items?.[index - gapStartOffset] })
+		for (let index = Math.max(groupStartOffset, offset); index < end; index++) {
+			lines.push({ reason: label, item: items?.[index - groupStartOffset] })
 		}
 	}
 	return { id: inspectionId, lines, offset, total }

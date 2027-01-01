@@ -142,8 +142,8 @@ const INSPECTION_REPORT_CARD_ELEMENTS: InspectionReportCardElements = {
 	Frame: FIX_PROMPT_DIALOG_ELEMENTS.Frame,
 	InspectionCoverageLine: ({ coverageLabel, coverageReason }) => (
 		<View className="min-w-0">
-			<Text className="text-sm font-semibold">{coverageLabel}</Text>
-			<Text className="text-sm text-muted-foreground">{coverageReason}</Text>
+			{!!coverageLabel && <Text className="text-sm font-semibold">{coverageLabel}</Text>}
+			{!!coverageReason && <Text className="text-sm text-muted-foreground">{coverageReason}</Text>}
 		</View>
 	),
 	Row: ({ score, scoreColors, name, trend, line, action, isOverall }) => (

@@ -7,6 +7,7 @@ import { topicEmailSends } from "@carlnotes/db/schema/topicEmailSends"
 import { topics } from "@carlnotes/db/schema/topics"
 import { and, asc, desc, eq, inArray, type SQL } from "drizzle-orm"
 import type { EmailInspectionFindingRow, ToInspectionEmailPropsOptions } from "./inspectionEmailContent"
+import { toShownReportCard } from "./missedInspectionChecks"
 import { restoreFindingServerNames, toSpokenServerNames } from "./serverPlaceholders"
 
 export type EmailInspection = Omit<ToInspectionEmailPropsOptions, "inspectionFindings"> & {
@@ -68,6 +69,10 @@ export async function loadEmailInspection(inspectionId: string): Promise<EmailIn
 	if (episode && (!episode.title || episode.season === null || episode.episodeNumber === null)) {
 		return null
 	}
+
+	// name how many areas finished only if the report is partial
+	const { reportCard, metrics } = inspectionRow
+	const coverageLabel = reportCard && toShownReportCard(reportCard, metrics).coverageLabel
 	return {
 		isPublicRepository:
 			inspectionRow.pinnedRepositoryVisibility === "public" && inspectionRow.currentRepositoryVisibility === "public",
@@ -79,12 +84,8 @@ export async function loadEmailInspection(inspectionId: string): Promise<EmailIn
 		commitSubject,
 		counts,
 		coverage: [
-			...(inspectionRow.reportCard?.coverageLabel ? [inspectionRow.reportCard.coverageLabel] : []),
-			...toInspectionCoverageSummary(
-				inspectionSummaryGaps(inspectionRow.metrics),
-				inspectionRow.usage,
-				inspectionRow.metrics,
-			),
+			...(coverageLabel ? [coverageLabel] : []),
+			...toInspectionCoverageSummary(inspectionSummaryGaps(metrics), inspectionRow.usage, metrics),
 		],
 		podcastEpisode:
 			episode?.title && episode.season !== null && episode.episodeNumber !== null
