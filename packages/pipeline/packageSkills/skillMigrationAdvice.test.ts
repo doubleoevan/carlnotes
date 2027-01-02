@@ -1,9 +1,14 @@
-import { expect, test } from "bun:test"
-import { toAdminSkillCoverageRow } from "@carlnotes/db/packageSkills"
+import { afterEach, expect, type Mock, mock, spyOn, test } from "bun:test"
+import { toAdminSkillCoverageRow } from "@carlnotes/db/adminSkills"
+import * as skillEntryWriter from "@carlnotes/models/skillEntryWriter"
 import { prepareSkillProposals, readSkillProposals } from "./proposeSkillEntries"
 import { renderSkillFiles } from "./renderSkillFiles"
-import { migrationSourceText } from "./skillMigrationAdvice"
+import { isFixText, migrationSourceText } from "./skillMigrationAdvice"
 import { nextCoverageState } from "./skillWriterReceipts"
+
+afterEach(() => {
+	mock.restore()
+})
 
 // Keep the examples independent of any graded package.
 const evidence = {
@@ -113,7 +118,7 @@ test("distinguish a withdrawal from an untestable change or a rejected draft", (
 	expect(nextCoverageState(undefined, rejected, unrunLine)).toBe("validation")
 	// Reuse the table columns and leave retirement unavailable for a gap.
 	for (const state of ["disproved", "refused", "notTestable"] as const) {
-		const row = toAdminSkillCoverageRow({ state, count: 2, name: "kit" })
+		const row = toAdminSkillCoverageRow({ state, changeCount: 2, name: "kit" })
 		expect(row.reason).toBe("2 changes")
 		expect(row.api).toBe({ disproved: "Disproved", refused: "Refused", notTestable: "Not testable" }[state])
 	}
@@ -157,12 +162,37 @@ test("allow one string annotation on the stored value and no other arguments", (
 	}
 })
 
-test("skip fix-only sections before any paid request", async () => {
+// stub the writer with a response that lists one change and drafts its entry. return the spy on the requests
+function stubWriterResponse(): Mock<typeof skillEntryWriter.prepareSkillWriter> {
+	const entryDrafts = [{ check: { mode: "export", path: "kit", member: "parse" }, replacement: "Use read." }]
+	const responseText = JSON.stringify({ changes: ["Removed parse"], entries: entryDrafts })
+	return spyOn(skillEntryWriter, "prepareSkillWriter").mockResolvedValue({
+		hold: 0.1,
+		send: async () => ({ text: responseText, cost: 0.01, truncated: false }),
+	})
+}
+
+test("list the changes of a section with only fixes, and accept no entry for these changes", async () => {
+	const prepareSkillWriterSpy = stubWriterResponse()
+	const { signal } = new AbortController()
 	for (const heading of ["### 🐛 Bug fixes", "## **Bug fixes**", "  ## Resolved issues"]) {
-		const text = `v2.0.0\n${heading}\n- Changed the return type`
-		expect(migrationSourceText(`${text}\n## Breaking\nRemoved parse`)).toBe("v2.0.0\n## Breaking\nRemoved parse")
-		expect(await prepareSkillProposals({ ...evidence, text })).toBeUndefined()
+		const fixSectionText = `## v2.0.0\n${heading}\n- Removed parse`
+		expect(migrationSourceText(`${fixSectionText}\n## Breaking\nRemoved parse`)).toBe(
+			"## v2.0.0\n## Breaking\nRemoved parse",
+		)
+
+		// the writer's entry for the line is ignored
+		const fixSectionRequest = await prepareSkillProposals({ ...evidence, text: fixSectionText })
+		expect(prepareSkillWriterSpy.mock.lastCall?.[0]).toMatchObject({ text: fixSectionText, fixesOnly: true })
+		expect((await fixSectionRequest?.send(signal))?.proposals).toEqual([
+			{ line: "Removed parse", proposal: null, reason: "Missing proposal for this change" },
+		])
 	}
+
+	// the same line outside a section of fixes has an entry
+	const changeSectionRequest = await prepareSkillProposals({ ...evidence, text: "## v2.0.0\n- Removed parse" })
+	expect(prepareSkillWriterSpy.mock.lastCall?.[0]).not.toHaveProperty("fixesOnly")
+	expect((await changeSectionRequest?.send(signal))?.proposals[0]?.entry?.api).toBe("parse")
 })
 
 test("keep a truncated reply distinct from an explicit withdrawal", () => {
@@ -182,10 +212,10 @@ test("keep a truncated reply distinct from an explicit withdrawal", () => {
 	expect(readSkillProposals("{", evidence)[0]?.invalidReply).toBe(true)
 })
 
-test("skip non-semver release headings after removing fixes", async () => {
+test("a release heading of any form does not count as a change", async () => {
 	for (const version of ["2.10", "1.2.3.4", "3.0.0.Final", "v3.0.0", "2.0.post2"]) {
-		const text = `## ${version}\n### Bug fixes\n- Fixed the handler`
-		expect(await prepareSkillProposals({ ...evidence, text })).toBeUndefined()
+		expect(isFixText(`## ${version}\n### Bug fixes\n- Fixed the handler`)).toBe(true)
+		expect(await prepareSkillProposals({ ...evidence, text: `## ${version}` })).toBeUndefined()
 	}
 })
 test("isolate a non-storable draft before persisting its receipt", () => {

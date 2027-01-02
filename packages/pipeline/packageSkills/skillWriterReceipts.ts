@@ -1,4 +1,4 @@
-import { type SkillEntry, skillPackageKey } from "@carlnotes/contracts/packageSkills"
+import { type SkillEntry, skillPackageKey, toPackagePart } from "@carlnotes/contracts/packageSkills"
 import { type DbTransaction, db } from "@carlnotes/db"
 import {
 	packageSkills,
@@ -13,8 +13,9 @@ import { scans } from "@carlnotes/db/schema/scans"
 import { spends } from "@carlnotes/db/schema/spends"
 import { topics } from "@carlnotes/db/schema/topics"
 import { and, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm"
-import { type SkillProposal, skillEntrySubject } from "./proposeSkillEntries"
+import type { SkillProposal } from "./proposeSkillEntries"
 import { skillDigest } from "./renderSkillFiles"
+import { isSameSkillChange, skillEntrySubject } from "./skillEntryFromProposal"
 import type { SkillEvidence } from "./skillGuideSources"
 
 export type SkillExtraction = typeof skillExtractions.$inferSelect & { topicId: string; startRequestsBeforeMs?: number }
@@ -110,6 +111,7 @@ async function matchingSkillProgram(tx: DbTransaction, entry: SkillEntry, previo
 				sql`${skillEntryRevisions.entry}->>'changedAt'=${entry.changedAt}`,
 				sql`${skillEntryRevisions.entry}->'check'->>'mode'=${entry.check.mode}`,
 				sql`${skillEntryRevisions.entry}->'check'->>'bad'=${entry.check.bad}`,
+				sql`${skillEntryRevisions.entry}->'check'->>'packagePart' is not distinct from ${toPackagePart(entry.check) ?? null}`,
 			),
 		)
 		.limit(1)
@@ -272,7 +274,7 @@ export async function saveSkillCoverageLine(
 	// Keep a rejected proof tied to its original package, API and release.
 	if (entry && prior?.digest) {
 		const [candidate] = await tx.select().from(skillEntryRevisions).where(eq(skillEntryRevisions.digest, prior.digest))
-		if (candidate?.entryId !== entry.id) {
+		if (!candidate || !isSameSkillChange({ failedEntry: candidate.entry, repairedEntry: entry })) {
 			entry = undefined
 		}
 	}

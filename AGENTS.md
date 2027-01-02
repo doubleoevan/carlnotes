@@ -90,9 +90,8 @@ Beside them at the root:
 - `scripts/write-nuget-package-tables.ts` — `bun run nuget:package-tables` reads the listed NuGet packages from
   nuget.org and writes the packed tables that tie a type in C# code to its package, for the source reader, and the list
   of the packages' versions, for the pipeline. `--show <name>` prints one package. `scripts/dotnetAssembly.ts`,
-  `dotnetMetadata.ts`, `dotnetMethods.ts` and `dotnetSignatures.ts` read an assembly. `nugetPackageFile.ts`,
-  `nugetPackageTypes.ts`, `nugetShippedTypes.ts`, `nugetMemberTexts.ts`, `nugetMembersTable.ts` and
-  `nugetPackageTables.ts` read a package and write the tables. Their tests read `scripts/fixtures/AcmeKettle.dll`, whose
+  `dotnetMetadata.ts`, `dotnetMethods.ts` and `dotnetSignatures.ts` read an assembly. The `nuget*.ts` files read a
+  package and write the tables. Their tests read `scripts/fixtures/AcmeKettle.dll`, whose
   source is beside it.
 - `packages/pipeline/inspections/swift-package-modules.json` records the public Swift Package Index packages and
   their modules. The Inspection guide documents the source, ownership rules and privacy checks.

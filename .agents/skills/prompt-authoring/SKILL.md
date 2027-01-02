@@ -33,7 +33,32 @@ For production wording, record the actual failed answer and the old and new vers
 
 
 ## Prompt fragments
-- A prompt that another prompt needs is a **prompt fragment**: its own file under `packages/models/prompts/`, its own frontmatter and version, fetched and written by a builder and spliced into the parent through a `{{...Block}}` variable. `chat-glossary.md`, `chat-conduct.md`, `chat-docs-guide.md`, `chat-open-new-topic.md`, `chat-search-web.md` for the web search tool in the topic and team room prompts, `chat-propose-topic-edit.md` for the preview tools in the private chat and a team room, `chat-preview-topic-edit.md` for the preview rules it splices, `chat-spoken.md`, spliced only on a spoken chat turn, `chat-podcast-episode.md`, spliced only on a question asked from the podcast player with `podcast-episode-hosts.md` inside it, and `chat-topic-post.md`, spliced only on a question asked from a Topic Post's page, are the chat's prompt fragments, with their builders in `packages/pipeline/chat/chatPrompts.ts`, for `chat-podcast-episode.md`, `packages/pipeline/chat/podcastEpisodeQuestionPrompt.ts`, and, for `chat-topic-post.md`, `packages/pipeline/chat/topicPostQuestionPrompt.ts`. `podcast-episode-hosts.md` is the podcast episode prompts' fragment and the podcast question's, with its one builder, `toPodcastEpisodeHostsBlock` in `packages/pipeline/podcast/podcastEpisodeHosts.ts`, which fills each host's speaker value from `toPodcastEpisodeSpeakersSentence`. `topic-memory-claim-context.md` is spliced into the prompts that propose, split, and check topic memory claims, and `topic-memory-claim-dates.md`, `topic-memory-claim-rules.md`, which writes the claim context inside it, and `topic-memory-as-of-claims.md` into the ones that propose and split them, each in the place both prompts already shared, through `loadTopicMemoryClaimBlocks` in `packages/models/prompts/topicMemoryClaimBlocks.ts`. `carl-written-voice.md` is spliced into the updates recap and the Dashboard paragraph, and `topic-image-limits.md` into both image styles. `topic-post-summary-length.md` and `topic-post-summary-voice.md` are spliced into the written and link Topic Post summary prompts by `packages/pipeline/topicPosts/summarizeTopicPost.ts`, and `topic-post-discussion-opening.md`, `topic-post-discussion-numbers.md`, `topic-post-discussion-opinions.md`, `topic-post-discussion-comments-and-note.md`, and `topic-post-discussion-length.md` into the written and link discussion prompts by `packages/pipeline/topicPosts/topicPostDiscussionScript.ts`. `loadPromptFragment` in `packages/models/prompts/fragment.ts` writes any prompt fragment whose own variables are all trusted, given as its optional trusted variables.
+- A prompt that another prompt needs is a **prompt fragment**: its own file under `packages/models/prompts/`, its own
+  frontmatter and version, fetched and written by a builder and spliced into the parent through a `{{...Block}}`
+  variable. `chat-glossary.md`, `chat-conduct.md`, `chat-docs-guide.md`, `chat-open-new-topic.md`, `chat-search-web.md`
+  for the web search tool in the topic and team room prompts, `chat-propose-topic-edit.md` for the preview tools in the
+  private chat and a team room, `chat-preview-topic-edit.md` for the preview rules it splices, `chat-spoken.md`, spliced
+  only on a spoken chat turn, `chat-podcast-episode.md`, spliced only on a question asked from the podcast player with
+  `podcast-episode-hosts.md` inside it, and `chat-topic-post.md`, spliced only on a question asked from a Topic Post's
+  page, are the chat's prompt fragments, with their builders in `packages/pipeline/chat/chatPrompts.ts`, for
+  `chat-podcast-episode.md`, `packages/pipeline/chat/podcastEpisodeQuestionPrompt.ts`, and, for `chat-topic-post.md`,
+  `packages/pipeline/chat/topicPostQuestionPrompt.ts`. `podcast-episode-hosts.md` is the podcast episode prompts'
+  fragment and the podcast question's, with its one builder, `toPodcastEpisodeHostsBlock` in
+  `packages/pipeline/podcast/podcastEpisodeHosts.ts`, which fills each host's speaker value from
+  `toPodcastEpisodeSpeakersSentence`. `topic-memory-claim-context.md` is spliced into the prompts that propose, split,
+  and check topic memory claims, and `topic-memory-claim-dates.md`, `topic-memory-claim-rules.md`, which writes the
+  claim context inside it, and `topic-memory-as-of-claims.md` into the ones that propose and split them, each in the
+  place both prompts already shared, through `loadTopicMemoryClaimBlocks` in
+  `packages/models/prompts/topicMemoryClaimBlocks.ts`. `carl-written-voice.md` is spliced into the updates recap and the
+  Dashboard paragraph, and `topic-image-limits.md` into both image styles. `scan-review-major-release.md` is spliced
+  into `summarize-resource.md` only for a page about a package's new major version. `follow-package-releases.md` fills
+  the prompt of a Skill that one tap makes. `topic-post-summary-length.md` and `topic-post-summary-voice.md` are spliced
+  into the written and link Topic Post summary prompts by `packages/pipeline/topicPosts/summarizeTopicPost.ts`, and
+  `topic-post-discussion-opening.md`, `topic-post-discussion-numbers.md`, `topic-post-discussion-opinions.md`,
+  `topic-post-discussion-comments-and-note.md`, and `topic-post-discussion-length.md` into the written and link
+  discussion prompts by `packages/pipeline/topicPosts/topicPostDiscussionScript.ts`. `loadPromptFragment` in
+  `packages/models/prompts/fragment.ts` writes any prompt fragment whose own variables are all trusted, given as its
+  optional trusted variables.
 - **Splice one when the same wording has to hold in two prompts.** Two copies of a rule drift, and the copies that drifted are the ones nobody notices: three chat prompts once listed the source kinds in prose and all three disagreed. One prompt fragment is one place to fix it.
 - A prompt fragment is written before it is spliced, so it fills its own variables first. `writePrompt` replaces placeholders in one pass, so a `{{variable}}` inside an already-filled value is never filled again. That is what lets a prompt fragment take its own inputs, as `chat-glossary.md` takes each chat's own glossary line.
 - **Splice as a trusted variable.** A prompt fragment is the app's own wording, so it goes in the trusted map and renders unfenced. Only the values a user typed or a page returned belong in the untrusted map.

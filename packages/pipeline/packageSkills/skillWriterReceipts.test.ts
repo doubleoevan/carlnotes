@@ -92,7 +92,7 @@ test("fit a long follow-up by shortening duplicate focus hints without trimming 
 	const text = "å".repeat(14950)
 	const sections = Array.from({ length: 14 }, (_, index) => `section ${index}${"x".repeat(350)}`)
 	const focus = { pass: 2 as const, sections, covered: Array(45).fill("OldMethod".repeat(9)) }
-	const body = fitSkillWriterBody({ text, focus }, JSON.stringify)
+	const body = fitSkillWriterBody({ registry: "npm", text, focus }, JSON.stringify)
 	const decoded = JSON.parse(body)
 	// Preserve every target and the source under the original byte ceiling.
 	expect(Buffer.byteLength(body)).toBeLessThanOrEqual(36000)
@@ -101,7 +101,7 @@ test("fit a long follow-up by shortening duplicate focus hints without trimming 
 	expect(decoded.focus.sections[13]).toStartWith("section 13")
 	expect(decoded.focus.pass).toBe(2)
 	// Never let focus compaction silently clip an oversized guide.
-	const oversized = fitSkillWriterBody({ text: text + text, focus }, JSON.stringify)
+	const oversized = fitSkillWriterBody({ registry: "npm", text: text + text, focus }, JSON.stringify)
 	expect(() => skillWriterHold(Buffer.byteLength(oversized), 13000, prices)).toThrow()
 })
 

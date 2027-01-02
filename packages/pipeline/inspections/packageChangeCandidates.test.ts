@@ -34,7 +34,7 @@ test.each([
 	["one note with many lines", 1, 5_000],
 ])("a workspace takes 1,000 changes from %s, and they share the list of an API's calls", (_, noteCount, lineCount) => {
 	const [releaseNote] = source.changes
-	const noteText = Array.from({ length: lineCount }, (_, lineIndex) => `- Add option ${lineIndex} to page`).join("\n")
+	const noteText = "- Add page\n".repeat(lineCount)
 	const releaseNotes = Array.from({ length: noteCount }, () => ({
 		...releaseNote,
 		version: "1.2.0",

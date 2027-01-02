@@ -98,6 +98,23 @@ export async function readMavenRelease(mavenCoordinate: MavenCoordinate, signal?
 }
 
 /**
+ * Returns the artifact ids of the required dependencies in a published version's POM. Optional dependencies and test
+ * dependencies are left out.
+ */
+export function readRequiredArtifactIds(mavenCoordinate: MavenCoordinate, signal?: AbortSignal): Promise<string[]> {
+	return readMavenDocument({
+		documentUrl: toReleaseFileUrl(mavenCoordinate, "pom"),
+		parseDocument: (documentText) => {
+			const { project: pomProject } = pomDependenciesSchema.parse(parseMavenXml(documentText))
+			return (pomProject.dependencies?.dependency ?? []).flatMap(({ artifactId, scope, optional }) =>
+				artifactId && scope !== "test" && optional !== "true" ? [artifactId] : [],
+			)
+		},
+		signal,
+	})
+}
+
+/**
  * Reads the Java release that a published version needs from its Gradle module file.
  */
 export async function readRequiredJavaRelease(
@@ -199,6 +216,17 @@ const pomSchema = z.object({
 	}),
 })
 
+const pomDependenciesSchema = z.object({
+	project: z.object({
+		dependencies: z
+			.object({
+				dependency: z.array(z.object({ artifactId: optionalText, scope: optionalText, optional: optionalText })),
+			})
+			.optional()
+			.catch(undefined),
+	}),
+})
+
 const versionListSchema = z.object({
 	metadata: z.object({ versioning: z.object({ versions: z.object({ version: z.array(z.string()) }) }) }),
 })
@@ -253,7 +281,11 @@ function toMavenRelease(documentText: string, pomUrl: string): MavenRelease {
 }
 
 // the elements that repeat, by their path in the document
-const LIST_PATHS = ["metadata.versioning.versions.version", "project.dependencyManagement.dependencies.dependency"]
+const LIST_PATHS = [
+	"metadata.versioning.versions.version",
+	"project.dependencies.dependency",
+	"project.dependencyManagement.dependencies.dependency",
+]
 
 // keep every value as the text that the document holds
 const xmlParser = new XMLParser({

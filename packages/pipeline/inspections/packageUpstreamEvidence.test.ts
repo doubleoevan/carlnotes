@@ -1,114 +1,33 @@
 // check which release tags name a crate's versions, and where the crate's changelog is read
 import { expect, spyOn, test } from "bun:test"
-import { createGitHubRepositoryReader } from "./githubRepositoryReader"
 import type { PackageReleaseEvidence } from "./packageReleaseEvidence"
 import { createUpstreamEvidenceReader } from "./packageUpstreamEvidence"
-import { RepositoryReadError, type RepositoryReader } from "./repositoryReader"
+import {
+	AS_OF,
+	createStubPackageReader,
+	PUBLISHED_AT,
+	type StubCrate,
+	type StubPackageRepository,
+	toVersionNotes,
+} from "./packageUpstreamTestFixtures"
+import { RepositoryReadError } from "./repositoryReader"
 import { SHOP_REPOSITORY, SLOW_TOML_TABLE } from "./repositoryReaderTestFixtures"
 
-const AS_OF = new Date("2026-06-01T00:00:00Z")
-const PUBLISHED_AT = "2026-05-01T00:00:00Z"
 const MANIFEST_COVERAGE_REASON = "Couldn’t read Cargo.toml at some of the release tags."
-
-// a crate's repository as a test describes it
-type StubCrateRepository = {
-	// the tags of the repository's releases with the newest release first. each release's notes name its tag
-	releaseTagNames: string[]
-	// the text of each file at each tag. a tag with no files is a tag that the repository does not have
-	filesByTagName: Record<string, Record<string, string>>
-	// a tag whose reads fail, as a read past GitHub's rate limit does
-	failingTagName?: string
-}
-
-type StubCrate = {
-	name?: string
-	// the stable versions that crates.io lists with the lowest version first. the lowest version is the installed one
-	versions: string[]
-	repositoryUrl?: string
-}
-
-type StubUpstream = {
-	readCrate: (stubCrate: StubCrate) => Promise<PackageReleaseEvidence>
-	// each read of a file at a tag, as "tag:path"
-	tagReads: string[]
-	repositoryReader: RepositoryReader
-}
 
 const toPackageManifest = (crateName: string, crateVersion: string): string =>
 	`[package]\nname = "${crateName}"\nversion = "${crateVersion}"\n`
 
 /**
- * Creates the reader of a stubbed repository's crates. The crates share one Inspection's reads of the repository.
- */
-function createStubUpstream(stubRepository: StubCrateRepository): StubUpstream {
-	// return the repository's releases, each published before the Inspection
-	const tagReads: string[] = []
-	const repositoryReader = createGitHubRepositoryReader()
-	repositoryReader.readRepository = async () => SHOP_REPOSITORY
-	repositoryReader.readReleases = async () =>
-		stubRepository.releaseTagNames.map((tagName) => ({
-			tagName,
-			name: null,
-			publishedAt: PUBLISHED_AT,
-			body: `Notes of ${tagName}`,
-		}))
-
-	// record each read of a file at a tag before the read's result. a missing tag and a missing file return nothing
-	const readTagFile = (tagName: string, path: string): string | undefined => {
-		tagReads.push(`${tagName}:${path}`)
-		if (tagName === stubRepository.failingTagName) {
-			throw new RepositoryReadError("failed", "GitHub returned 429", 429)
-		}
-		return stubRepository.filesByTagName[tagName]?.[path]
-	}
-
-	// a changelog's read adds the time of the tag's commit
-	repositoryReader.readFileAtTag = async (_repository, tagName, path) => readTagFile(tagName, path)
-	repositoryReader.readChangelog = async (_repository, tagName, path) => {
-		const changelogText = readTagFile(tagName, path)
-		return changelogText === undefined ? undefined : { text: changelogText, committedAt: PUBLISHED_AT }
-	}
-
-	// start each crate from the evidence that crates.io gives, with the highest version as the latest stable version
-	const readUpstreamEvidence = createUpstreamEvidenceReader(repositoryReader, AS_OF)
-	const readCrate: StubUpstream["readCrate"] = async ({
-		name: crateName = "kettle",
-		versions,
-		repositoryUrl = "https://github.com/acme/kettle",
-	}) => {
-		const releaseEvidence: PackageReleaseEvidence = {
-			latestStablePackageVersion: versions.at(-1) ?? "",
-			packageMetadataByVersion: Object.fromEntries(versions.map((version) => [version, {}])),
-			publishedAtByPackageVersion: Object.fromEntries(versions.map((version) => [version, PUBLISHED_AT])),
-			url: `https://crates.io/crates/${crateName}`,
-			changes: [],
-			archived: false,
-		}
-		await readUpstreamEvidence(releaseEvidence, {
-			ecosystem: "cargo",
-			packageName: crateName,
-			repositoryUrl,
-			earliestInstalledVersion: versions[0],
-		})
-		return releaseEvidence
-	}
-	return { readCrate, tagReads, repositoryReader }
-}
-
-/**
  * Adds the upstream evidence of one crate from a stubbed repository. Returns the evidence and the files that were read.
  */
 async function readCrateUpstream(
-	stubRepository: StubCrateRepository,
+	stubRepository: StubPackageRepository,
 	stubCrate: StubCrate,
 ): Promise<{ releaseEvidence: PackageReleaseEvidence; tagReads: string[] }> {
-	const { readCrate, tagReads } = createStubUpstream(stubRepository)
+	const { readCrate, tagReads } = createStubPackageReader(stubRepository)
 	return { releaseEvidence: await readCrate(stubCrate), tagReads }
 }
-
-// each version with notes and the text of its notes
-const toVersionNotes = ({ changes }: PackageReleaseEvidence): string[][] =>
-	changes.map(({ version, text }) => [version, text])
 
 test("a tag named for the crate counts in each of its four forms without a manifest", async () => {
 	const { releaseEvidence } = await readCrateUpstream(
@@ -125,7 +44,7 @@ test("a tag named for the crate counts in each of its four forms without a manif
 			],
 			filesByTagName: {},
 		},
-		{ versions: ["1.0.0", "1.1.0", "1.2.0", "1.3.0"] },
+		{ crateVersions: ["1.0.0", "1.1.0", "1.2.0", "1.3.0"] },
 	)
 	expect(toVersionNotes(releaseEvidence)).toEqual([
 		["1.0.0", "Notes of kettle@1.0.0"],
@@ -150,7 +69,7 @@ test("a bare version tag counts if the root manifest at the tag names the crate 
 				"v1.0.0": { "Cargo.toml": toPackageManifest("kettle", "1.0.0") },
 			},
 		},
-		{ versions: ["1.0.0", "1.1.0", "1.2.0", "1.3.0"] },
+		{ crateVersions: ["1.0.0", "1.1.0", "1.2.0", "1.3.0"] },
 	)
 	expect(toVersionNotes(releaseEvidence)).toEqual([
 		["1.2.0", "Notes of 1.2.0"],
@@ -176,7 +95,7 @@ test("a bare version tag does not count if the root manifest names another crate
 				"v1.1.0": { "Cargo.toml": '[package\nname = "kettle"\nversion = "1.1.0"\n' },
 			},
 		},
-		{ versions: ["1.0.0", "1.1.0", "1.2.0", "1.3.0"] },
+		{ crateVersions: ["1.0.0", "1.1.0", "1.2.0", "1.3.0"] },
 	)
 	expect(releaseEvidence.changes).toEqual([])
 	expect(tagReads).not.toContain("v1.3.0:kettle/Cargo.toml")
@@ -184,7 +103,7 @@ test("a bare version tag does not count if the root manifest names another crate
 })
 
 test("a bare version tag counts for a member of a virtual workspace at the tag's version", async () => {
-	const stubRepository: StubCrateRepository = {
+	const stubRepository: StubPackageRepository = {
 		releaseTagNames: ["v1.3.0", "v1.2.0"],
 		filesByTagName: {
 			"v1.3.0": {
@@ -201,7 +120,7 @@ test("a bare version tag counts for a member of a virtual workspace at the tag's
 			},
 		},
 	}
-	const kettleRead = await readCrateUpstream(stubRepository, { versions: ["1.0.0", "1.2.0", "1.3.0"] })
+	const kettleRead = await readCrateUpstream(stubRepository, { crateVersions: ["1.0.0", "1.2.0", "1.3.0"] })
 	expect(toVersionNotes(kettleRead.releaseEvidence)).toEqual([
 		["1.2.0", "Notes of v1.2.0"],
 		["1.3.0", "Notes of v1.3.0"],
@@ -213,7 +132,7 @@ test("a bare version tag counts for a member of a virtual workspace at the tag's
 	expect(kettleRead.tagReads.filter((tagRead) => tagRead.includes(".."))).toEqual([])
 
 	// the other member is at another version at each tag, so no bare tag names its releases
-	const macrosCrate = { name: "kettle-macros", versions: ["0.8.0", "1.2.0", "1.3.0"] }
+	const macrosCrate = { crateName: "kettle-macros", crateVersions: ["0.8.0", "1.2.0", "1.3.0"] }
 	const macrosRead = await readCrateUpstream(stubRepository, macrosCrate)
 	expect(macrosRead.releaseEvidence.changes).toEqual([])
 	expect(macrosRead.tagReads).toContain("v1.3.0:crates/kettle-macros/Cargo.toml")
@@ -235,7 +154,7 @@ test("the changelog is read in the crate's folder at a tag that has no release",
 				},
 			},
 		},
-		{ versions: ["1.0.0", "1.2.0", "1.3.0"] },
+		{ crateVersions: ["1.0.0", "1.2.0", "1.3.0"] },
 	)
 	const changelogUrl = "https://github.com/acme/kettle/blob/kettle-v1.3.0/kettle/CHANGELOG.md"
 	expect(releaseEvidence.changes.map(({ version, url }) => [version, url])).toEqual([
@@ -256,7 +175,7 @@ test("a manifest read that fails ends the reads and records one gap", async () =
 			),
 			failingTagName: "v1.6.0",
 		},
-		{ versions: ["1.0.0", ...tagVersions.toReversed()] },
+		{ crateVersions: ["1.0.0", ...tagVersions.toReversed()] },
 	)
 
 	// the reads that had started with the failed read still count. no later tag is read
@@ -267,7 +186,7 @@ test("a manifest read that fails ends the reads and records one gap", async () =
 })
 
 test("the crates of one repository read a tag's root manifest once", async () => {
-	const { readCrate, tagReads } = createStubUpstream({
+	const { readCrate, tagReads } = createStubPackageReader({
 		releaseTagNames: ["v1.3.0", "v1.2.0"],
 		filesByTagName: Object.fromEntries(
 			["1.3.0", "1.2.0"].map((version) => [
@@ -280,9 +199,9 @@ test("the crates of one repository read a tag's root manifest once", async () =>
 			]),
 		),
 	})
-	const versions = ["1.0.0", "1.2.0", "1.3.0"]
-	const kettleNotes = toVersionNotes(await readCrate({ versions }))
-	expect(toVersionNotes(await readCrate({ name: "kettle-macros", versions }))).toEqual(kettleNotes)
+	const crateVersions = ["1.0.0", "1.2.0", "1.3.0"]
+	const kettleNotes = toVersionNotes(await readCrate({ crateVersions }))
+	expect(toVersionNotes(await readCrate({ crateName: "kettle-macros", crateVersions }))).toEqual(kettleNotes)
 	expect(kettleNotes.map(([version]) => version)).toEqual(["1.2.0", "1.3.0"])
 
 	// each crate reads its own manifest at both tags, and both crates share the two root manifests
@@ -302,7 +221,7 @@ test("a manifest that would take too long to parse ends the reads and records th
 			releaseTagNames: ["v1.3.0"],
 			filesByTagName: { "v1.3.0": { "Cargo.toml": `${toPackageManifest("kettle", "1.3.0")}${SLOW_TOML_TABLE}` } },
 		},
-		{ versions: ["1.0.0", "1.3.0"] },
+		{ crateVersions: ["1.0.0", "1.3.0"] },
 	)
 	expect(releaseEvidence.changes).toEqual([])
 	expect(releaseEvidence.packageCoverageReasons).toEqual([MANIFEST_COVERAGE_REASON])
@@ -311,7 +230,7 @@ test("a manifest that would take too long to parse ends the reads and records th
 test("an upstream pyproject.toml that would take too long to parse leaves the gap of one that does not parse", async () => {
 	// read a Python package whose repository has bare version tags and the root pyproject.toml given
 	const readPythonUpstream = async (pyproject: string): Promise<PackageReleaseEvidence> => {
-		const { repositoryReader } = createStubUpstream({ releaseTagNames: ["v1.3.0"], filesByTagName: {} })
+		const { repositoryReader } = createStubPackageReader({ releaseTagNames: ["v1.3.0"], filesByTagName: {} })
 		repositoryReader.readDefaultBranchCommit = async () => "a".repeat(40)
 		repositoryReader.readFiles = async () => new Map([["pyproject.toml", pyproject]])
 		const releaseEvidence: PackageReleaseEvidence = {
@@ -344,7 +263,10 @@ test("an upstream pyproject.toml that would take too long to parse leaves the ga
 
 test("a rate limit pauses the reads of other repositories for a minute, and each package keeps its gap", async () => {
 	// GitHub refuses every repository but the first
-	const { readCrate, repositoryReader } = createStubUpstream({ releaseTagNames: ["kettle-v1.3.0"], filesByTagName: {} })
+	const { readCrate, repositoryReader } = createStubPackageReader({
+		releaseTagNames: ["kettle-v1.3.0"],
+		filesByTagName: {},
+	})
 	const readRepository = spyOn(repositoryReader, "readRepository").mockImplementation(async (repositoryUrl) => {
 		if (!repositoryUrl.endsWith("/kettle")) {
 			throw new RepositoryReadError("failed", "GitHub returned 429", 429)
@@ -354,9 +276,10 @@ test("a rate limit pauses the reads of other repositories for a minute, and each
 	const nowSpy = spyOn(performance, "now").mockReturnValue(0)
 
 	// read a crate whose repository has the name given, and return the crate's gaps
-	const versions = ["1.0.0", "1.3.0"]
+	const crateVersions = ["1.0.0", "1.3.0"]
 	const readCoverageReasons = async (repositoryName: string): Promise<string[] | undefined> =>
-		(await readCrate({ versions, repositoryUrl: `https://github.com/acme/${repositoryName}` })).packageCoverageReasons
+		(await readCrate({ crateVersions, repositoryUrl: `https://github.com/acme/${repositoryName}` }))
+			.packageCoverageReasons
 
 	// the refused repository is asked about once. the next one leaves the same gap with no request
 	const upstreamCoverageReasons = ["Couldn’t read the upstream GitHub repository."]
@@ -374,10 +297,13 @@ test("a rate limit pauses the reads of other repositories for a minute, and each
 })
 
 test("a repository that later packages use again is read once", async () => {
-	const { readCrate, repositoryReader } = createStubUpstream({ releaseTagNames: ["kettle-v1.3.0"], filesByTagName: {} })
+	const { readCrate, repositoryReader } = createStubPackageReader({
+		releaseTagNames: ["kettle-v1.3.0"],
+		filesByTagName: {},
+	})
 	const readReleases = spyOn(repositoryReader, "readReleases")
 	const readUpstream = (repositoryName: string): Promise<PackageReleaseEvidence> =>
-		readCrate({ versions: ["1.0.0", "1.3.0"], repositoryUrl: `https://github.com/acme/${repositoryName}` })
+		readCrate({ crateVersions: ["1.0.0", "1.3.0"], repositoryUrl: `https://github.com/acme/${repositoryName}` })
 
 	// one Inspection keeps the releases of four repositories. a second package uses the first one before the fifth is read
 	for (const repositoryName of ["kettle", "teapot", "grinder", "filter", "kettle", "tray", "kettle"]) {
@@ -396,7 +322,7 @@ test("only the newest 12 bare version tags have their manifests read", async () 
 				tagVersions.map((version) => [`v${version}`, { "Cargo.toml": toPackageManifest("kettle", version) }]),
 			),
 		},
-		{ versions: ["1.0.0", ...tagVersions.toReversed()] },
+		{ crateVersions: ["1.0.0", ...tagVersions.toReversed()] },
 	)
 	expect(releaseEvidence.changes.map(({ version }) => version)).toEqual(tagVersions.slice(0, 12).toReversed())
 	expect(tagReads).not.toContain("v1.2.0:Cargo.toml")

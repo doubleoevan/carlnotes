@@ -6,7 +6,7 @@ import { z } from "zod"
 import { parseGitHubRepositoryUrl } from "./githubRepositoryUrl"
 import type { RootArtifactReads } from "./mavenReleaseTags"
 import type { TagCommitCache } from "./nugetReleaseTags"
-import { addChangelog, limitVersionNotes } from "./packageChangelog"
+import { addChangelog } from "./packageChangelog"
 import type { PackageReleaseEvidence } from "./packageReleaseEvidence"
 import { isPublished, toReleaseNaming } from "./packageReleaseNaming"
 import { toVersionRules } from "./packageVersions"
@@ -60,6 +60,9 @@ export type UpstreamReleases = {
 	tagCommitCache?: TagCommitCache
 }
 
+/** The coverage reason of a package whose GitHub repository can't be read. */
+export const UNREAD_REPOSITORY_REASON = "Couldn’t read the upstream GitHub repository."
+
 // how many repositories keep their releases for the next package
 const MAX_SHARED_UPSTREAMS = 4
 
@@ -105,7 +108,7 @@ export function createUpstreamEvidenceReader(
 				releaseEvidence,
 				error instanceof RepositoryReadError && error.failure === "notGitHubRepositoryUrl"
 					? "The listed repository isn’t a supported GitHub URL."
-					: "Couldn’t read the upstream GitHub repository.",
+					: UNREAD_REPOSITORY_REASON,
 			)
 		}
 	}
@@ -337,7 +340,7 @@ async function addReleaseEvidence({
 		releaseEvidence.changes.push({
 			version: packageVersion,
 			publishedAt,
-			text: limitVersionNotes(body, releaseEvidence),
+			text: body,
 			url: `${repositoryUrl}/releases/tag/${encodeURIComponent(tag)}`,
 		})
 	}

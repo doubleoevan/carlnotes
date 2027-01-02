@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import type { SkillEntry } from "@carlnotes/contracts/packageSkills"
-import { gradeRegistryGuide } from "./gradeRegistryGuides"
+import { gradeListedChanges, gradeRegistryGuide } from "./gradeRegistryGuides"
 import { gradeSkillEntries } from "./gradeSkillEntries"
 
 const entry: SkillEntry = {
@@ -88,4 +88,76 @@ test("count a guide change once and exclude unrelated packages, registries and p
 			removed("Rack::Lobster"),
 		]).meetsTarget,
 	).toBe(true)
+})
+
+test("a Go module passes with changes of its API and never with a minimum Go version alone", () => {
+	// Write one entry for a minimum Go version and one for each changed operation.
+	const toGoEntry = (name: string, check: SkillEntry["check"]): SkillEntry => ({
+		...entry,
+		registry: "go",
+		name,
+		check,
+	})
+	const minimumCheck = { mode: "minimum" as const, minimum: "1.26" }
+	const toCallCheck = (bad: string): SkillEntry["check"] => ({
+		mode: "example",
+		bad,
+		good: bad,
+		before: "value:1",
+		after: "value:2",
+		corrected: "value:1",
+	})
+	const redisModule = "github.com/redis/go-redis/v9"
+	const redisEntries = [
+		'pkg.NewClient(&pkg.Options{Addr: "localhost:1"}).WaitAOF',
+		'pkg.NewClient(&pkg.Options{Addr: "localhost:1"}).Options().ReadTimeout',
+		'pkg.ParseURL("redis://localhost:1?pool_size=-1")',
+	].map((bad) => toGoEntry(redisModule, toCallCheck(bad)))
+
+	// Expect half of the six changes to pass, and two of them to miss.
+	expect(gradeRegistryGuide("go", redisModule, redisEntries)).toEqual({ covered: 3, total: 6, meetsTarget: true })
+	expect(gradeRegistryGuide("go", redisModule, redisEntries.slice(1)).meetsTarget).toBe(false)
+
+	// Expect no module to pass with its minimum Go version alone.
+	for (const name of [
+		redisModule,
+		"github.com/prometheus/client_golang",
+		"github.com/confluentinc/confluent-kafka-go/v2",
+	]) {
+		expect(gradeRegistryGuide("go", name, [toGoEntry(name, minimumCheck)])).toMatchObject({
+			covered: 0,
+			meetsTarget: false,
+		})
+	}
+})
+
+test("the listed changes name the fixes that callers notice, leave out internals and name a needed argument", () => {
+	const kafkaModule = { registry: "go", name: "github.com/confluentinc/confluent-kafka-go/v2", provenEntries: [] }
+	const kafkaLines = [
+		"Error.IsTimeout returns true for ErrMsgTimedOut",
+		"Schema Registry errors keep their HTTP status",
+		"Consumer.Close returns an error after a fatal error",
+	]
+	expect(gradeListedChanges({ ...kafkaModule, listedLines: kafkaLines })).toEqual([])
+	expect(gradeListedChanges({ ...kafkaModule, listedLines: kafkaLines.slice(1) })).toEqual([
+		"No listed change matches /ErrMsgTimedOut/",
+	])
+
+	// Read the advice of the proved entries of Hono.
+	const honoGuide = { registry: "npm", name: "hono", listedLines: ["Permissions-Policy has () for none"] }
+	const toRouteEntry = (fix: string): SkillEntry => ({ ...entry, api: "HonoRequest.prototype.routePath", fix })
+	const exactEntry = toRouteEntry("Use routePath(c, -1) in hono/route after next.")
+	expect(gradeListedChanges({ ...honoGuide, provenEntries: [exactEntry] })).toEqual([])
+	expect(
+		gradeListedChanges({ ...honoGuide, provenEntries: [toRouteEntry("Use routePath() in hono/route.")] }),
+	).toHaveLength(1)
+	expect(
+		gradeListedChanges({
+			...honoGuide,
+			listedLines: [...honoGuide.listedLines, "node.vC[0] says if a node is rendered"],
+			provenEntries: [exactEntry],
+		}),
+	).toHaveLength(1)
+	// Expect no rule for a package without one.
+	expect(gradeListedChanges({ registry: "rubygems", name: "rack", listedLines: [], provenEntries: [] })).toEqual([])
 })

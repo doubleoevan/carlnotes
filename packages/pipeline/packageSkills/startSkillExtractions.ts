@@ -13,18 +13,14 @@ import { and, eq, gte, isNull } from "drizzle-orm"
 import { isTemporalTransportFailure, startWorkflowOnce } from "../temporalClient"
 import { loadAssignedSkillJobs, queueSkillScan } from "./extractSkillEntries"
 import { currentSkillJobFilter, queueSkillGuideRefreshes } from "./refreshSkillGuides"
-import { reopenSkillGuideJobs, repeatRefusedSkillRequests, unfinishedSkillJobFilter } from "./reopenSkillGuideJobs"
 import { isSkillExtractionPaused } from "./skillGuideAttempts"
 
 /**
- * Queues the Skill jobs that were missed, reopens the guide jobs that a migration page or missing credit kept from
- * their changelog, then starts every job that is unfinished.
+ * Queues the Skill jobs that were missed, then starts every job that is unfinished.
  */
 export async function recoverSkillExtractions(): Promise<void> {
 	await queueMissedSkillScan()
 	await queueSkillGuideRefreshes()
-	await reopenSkillGuideJobs()
-	await repeatRefusedSkillRequests()
 	await startSkillExtractions()
 }
 
@@ -52,7 +48,7 @@ async function queueMissedSkillScan() {
 export async function startSkillExtractions(topicId?: string): Promise<void> {
 	const unfinishedSkillJobs = await loadAssignedSkillJobs(
 		and(
-			unfinishedSkillJobFilter,
+			isNull(skillExtractions.doneAt),
 			await currentSkillJobFilter(),
 			topicId ? eq(skillExtractions.topicId, topicId) : undefined,
 		),

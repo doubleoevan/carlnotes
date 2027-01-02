@@ -1,9 +1,11 @@
 import { expect, test } from "bun:test"
 import { selectUnpaidSkillSections } from "./extractSkillEntries"
-import { readSkillProposals, skillEntrySubject, skillSourceFacts } from "./proposeSkillEntries"
+import { readSkillProposals, skillSourceFacts } from "./proposeSkillEntries"
+import { splitSkillGuide } from "./readGuidePage"
 import { renderSkillFiles } from "./renderSkillFiles"
+import { skillEntrySubject } from "./skillEntryFromProposal"
 import { joinSkillProofs } from "./skillGuideReads"
-import { linkedSkillGuides, packageGuideUrls, skillSourceLocation, splitSkillGuide } from "./skillGuideSources"
+import { linkedSkillGuides, packageGuideUrls, skillSourceLocation } from "./skillGuideSources"
 import { recheckSkillRange } from "./skillReleaseChecks"
 import { fitsSkillBudget } from "./skillWriterReceipts"
 
@@ -54,7 +56,7 @@ test("exclude directives without removing surrounding source evidence", () => {
 })
 
 test("verified origin and exact monorepo directory only", () => {
-	expect(skillSourceLocation(meta, source)?.read).toContain("raw.githubusercontent.com")
+	expect(skillSourceLocation(meta, source)?.readUrl).toContain("raw.githubusercontent.com")
 	expect(skillSourceLocation(meta, "https://hono.dev/docs/upgrade")).toBeDefined()
 	for (const path of [
 		source.replace("/hono/", "/honoo/"),

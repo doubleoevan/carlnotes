@@ -14,10 +14,9 @@ import { scans } from "@carlnotes/db/schema/scans"
 import { topics } from "@carlnotes/db/schema/topics"
 import { and, eq, exists, getTableColumns, inArray, isNull, or, type SQL, sql } from "drizzle-orm"
 import { forgetSkillEvidence, loadSkillEvidence } from "./loadSkillEvidence"
-import { skillMigrationText } from "./proposeSkillEntries"
+import { toGuidePassText } from "./proposeSkillEntries"
 import { currentSkillJobFilter, reviewPreviousSkills } from "./refreshSkillGuides"
 import { skillDigest } from "./renderSkillFiles"
-import { UNREAD_CHANGELOG_GAP, unfinishedSkillJobFilter } from "./reopenSkillGuideJobs"
 import {
 	isSkillExtractionPaused,
 	nextGuideFocus,
@@ -115,7 +114,7 @@ async function readGuidePass({
 	job,
 	ownerId,
 	signal,
-	pass,
+	passNumber,
 	published,
 	receipts,
 	evidence,
@@ -123,28 +122,30 @@ async function readGuidePass({
 	job: SkillExtraction
 	ownerId: string
 	signal: AbortSignal
-	pass: 1 | 2 | 3
+	passNumber: 1 | 2 | 3
 	published: PublishedSkill["entries"]
 	receipts: Awaited<ReturnType<typeof readSkillReceipts>>
 	evidence: { id: string; source: SkillEvidence }[]
 }) {
 	for (const { source, id } of evidence) {
-		const text = skillMigrationText(source.text)
-		if (!text) {
+		const passText = toGuidePassText(source.text, passNumber)
+		if (!passText) {
 			continue
 		}
 		// Keep the original receipt key independent of changing answers and retries.
-		const stage = pass === 1 ? id : `${id}:read:${pass}`
+		const stage = passNumber === 1 ? id : `${id}:read:${passNumber}`
 		if (receipts.some((r) => r.id === stage && r.cost !== null && !r.incomplete)) {
 			continue
 		}
 		// Revisit only gaps supported by this exact excerpt.
-		const excerpt = { ...source, text }
+		const excerpt = { ...source, text: passText }
 		const previous = publishedChangesInSection(excerpt, published)
 		const focus =
-			pass === 1 ? focusOnUncoveredChanges(previous) : await nextGuideFocus(excerpt, id, pass, receipts, previous)
+			passNumber === 1
+				? focusOnUncoveredChanges(previous)
+				: await nextGuideFocus(excerpt, id, passNumber, receipts, previous)
 		// Skip a completed follow-up without touching the original hold.
-		if (pass !== 1 && !focus) {
+		if (passNumber !== 1 && !focus) {
 			continue
 		}
 		if (!(await requestSkillEntries(job, ownerId, signal, source, stage, undefined, focus))) {
@@ -155,6 +156,7 @@ async function readGuidePass({
 	}
 	return true
 }
+
 // Resume unfinished repairs before reading another section. Return whether the job is still open for another run.
 async function dispatchSkillExtraction(job: SkillExtraction, ownerId: string, signal: AbortSignal): Promise<boolean> {
 	await repairSkillLines(job, ownerId, signal, false)
@@ -167,17 +169,17 @@ async function dispatchSkillExtraction(job: SkillExtraction, ownerId: string, si
 		await repairSkillLines(job, ownerId, signal, false)
 	}
 	// Discover eligible excerpts before reserving any new call.
-	const { guideSections, gaps } = await loadSkillEvidence(job, signal)
+	const { guideSections, evidenceGaps } = await loadSkillEvidence(job, signal)
 	const evidence = selectUnpaidSkillSections(job.id, guideSections, []) ?? []
-	const guideGaps = evidence.length ? gaps : [...gaps, "No verified public release guide"]
+	const guideGaps = evidence.length ? evidenceGaps : [...evidenceGaps, "No verified public release guide"]
 	job.gaps = [...new Set([...job.gaps, ...guideGaps])]
 	// Give every section a first read before paying for a second or third pass.
 	// Use the same confirmed revision as the public Topic and Inspection readers.
 	const published = job.scanId ? [] : ((await loadPublishedSkill(job.topicId, job.name))?.entries ?? [])
-	for (const pass of skillGuideReads) {
+	for (const passNumber of skillGuideReads) {
 		const receipts = await readSkillReceipts(job.id)
-		const completed = await readGuidePass({ job, ownerId, signal, pass, published, receipts, evidence })
-		if (!completed) {
+		const isPassComplete = await readGuidePass({ job, ownerId, signal, passNumber, published, receipts, evidence })
+		if (!isPassComplete) {
 			// Leave paused work pending without closing the job.
 			if (await isSkillExtractionPaused(job, ownerId)) {
 				return false
@@ -189,7 +191,7 @@ async function dispatchSkillExtraction(job: SkillExtraction, ownerId: string, si
 	}
 	// Collect the guides once more in another run if one could not be read, before the job ends without it.
 	forgetSkillEvidence(job.id)
-	if (gaps.length && !job.gaps.includes(SECOND_COLLECTION_GAP)) {
+	if (evidenceGaps.length && !job.gaps.includes(SECOND_COLLECTION_GAP)) {
 		// Leave it to the second collection to name the guides that are still missing.
 		const sectionGaps = job.gaps.filter((gap) => !guideGaps.includes(gap))
 		await db
@@ -201,7 +203,7 @@ async function dispatchSkillExtraction(job: SkillExtraction, ownerId: string, si
 	// Leave the job open if its package left the Topic during the run, so that the next Topic's run finishes it.
 	const closedSkillJobs = await db
 		.update(skillExtractions)
-		.set({ doneAt: new Date(), gaps: [...new Set(job.gaps)].filter((gap) => gap !== UNREAD_CHANGELOG_GAP) })
+		.set({ doneAt: new Date(), gaps: [...new Set(job.gaps)] })
 		.where(
 			and(
 				eq(skillExtractions.id, job.id),
@@ -337,7 +339,7 @@ async function loadRunnableSkillJob({ skillExtractionId, isCheckRepair }: LoadRu
 		and(
 			eq(skillExtractions.id, skillExtractionId),
 			await currentSkillJobFilter(),
-			isCheckRepair ? undefined : unfinishedSkillJobFilter,
+			isCheckRepair ? undefined : isNull(skillExtractions.doneAt),
 		),
 	)
 	if (!assignedSkillJob || (await hasUnconvertedPersonalSources(assignedSkillJob.skillJob.topicId))) {

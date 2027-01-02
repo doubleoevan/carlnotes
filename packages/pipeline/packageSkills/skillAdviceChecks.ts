@@ -1,4 +1,6 @@
 import type { SkillEntry } from "@carlnotes/contracts/packageSkills"
+import { toGoCallResult } from "./exampleObservations"
+import { toPackagePartPrefix } from "./languageSkillChecks"
 
 // Admit unusual paths and option names only as complete literals in the example and its source.
 export function checkSkillLiterals(
@@ -39,9 +41,12 @@ export function checkSkillLiterals(
 	}
 }
 
-// Reject claims that go beyond the tested operation and its single observation.
-export function checkSkillClaims({ check, why, lookFor, fix, api }: SkillEntry): void {
-	const observed = check.mode === "runtime" || check.mode === "example" ? check.after : ""
+/**
+ * Throws an error for a claim that goes beyond the tested operation and its single observation.
+ */
+export function checkSkillClaims(skillEntry: SkillEntry): void {
+	const { check, why, lookFor, fix } = skillEntry
+	const observationAfterRelease = check.mode === "runtime" || check.mode === "example" ? check.after : ""
 	const claims = [lookFor, why, fix].join(" ")
 	// Refuse extra consequences, instructions and unsupported destinations.
 	if (
@@ -54,20 +59,26 @@ export function checkSkillClaims({ check, why, lookFor, fix, api }: SkillEntry):
 	}
 	// Bind each named error to the observed failure.
 	for (const error of claims.match(/\b[A-Z]\w*Error\b/g) ?? []) {
-		if (check.mode === "removed" && check.member.split(/::|\./).at(-1) === error) {
-			continue
-		}
-		if (observed !== `error:${error}` && observed !== `value:${JSON.stringify(error)}`) {
+		const isObservedError =
+			observationAfterRelease === `error:${error}` || observationAfterRelease === `value:${JSON.stringify(error)}`
+		if (!isObservedError && !isErrorOfPackage(error, skillEntry)) {
 			throw Error("Unobserved exception")
 		}
 	}
 	// Require the same evidence in every branch of the rendered advice.
-	checkSkillReferences(claims, check, api)
+	checkSkillReferences(claims, skillEntry)
 	checkRemovalClaim(why, check)
-	checkReturnClaim(why, observed)
+	checkReturnClaim(observationAfterRelease, skillEntry)
 	if (check.mode === "runtime") {
 		checkRuntimeScope(why, lookFor, fix, check)
 	}
+}
+
+// Match an error that a release removed, and a name of a Go package that ends in Error.
+// A Go call throws no error.
+function isErrorOfPackage(errorName: string, { registry, check }: SkillEntry): boolean {
+	const isRemovedError = check.mode === "removed" && check.member.split(/::|\./).at(-1) === errorName
+	return isRemovedError || (registry === "go" && toCheckedText(check).includes(`pkg.${errorName}`))
 }
 
 // Keep a single runtime example from asserting an equivalence or covering other inputs.
@@ -100,36 +111,56 @@ function checkRuntimeScope(
 }
 
 // Match the exact manifest field or an instance method viewed through its local receiver.
-function matchesMetadata(name: string, check: SkillEntry["check"]): boolean {
+function matchesMetadata(mentionedName: string, check: SkillEntry["check"]): boolean {
 	if (check.mode === "engines") {
-		return ["Node.js", "package.json", "engines.node", "package.json.engines.node"].includes(name)
+		return ["Node.js", "package.json", "engines.node", "package.json.engines.node"].includes(mentionedName)
 	}
 	if (check.mode !== "export" || !check.member.includes(".prototype.")) {
 		return false
 	}
 	// Keep the method case-sensitive and exclude unrelated paths.
-	return /^[\w$]+\.[\w$]+$/.test(name) && name.split(".")[1] === check.member.split(".")[2]
+	return /^[\w$]+\.[\w$]+$/.test(mentionedName) && mentionedName.split(".")[1] === check.member.split(".")[2]
 }
 
-function checkSkillReferences(claims: string, check: SkillEntry["check"], api: string): void {
-	const example = "bad" in check ? `${check.bad}\n${check.good}` : JSON.stringify(check)
+// Return the code of an example, or the facts of any other check.
+function toCheckedText(entryCheck: SkillEntry["check"]): string {
+	return "bad" in entryCheck ? `${entryCheck.bad}\n${entryCheck.good}` : JSON.stringify(entryCheck)
+}
+
+// Match the part of the package by itself, or before a name from the examples.
+function isPackagePartName(mentionedName: string, skillEntry: SkillEntry): boolean {
+	const packagePartPrefix = toPackagePartPrefix(skillEntry)
+	const isNameOfPackagePart = packagePartPrefix !== "" && `${mentionedName}.`.startsWith(packagePartPrefix)
+	return isNameOfPackagePart && toCheckedText(skillEntry.check).includes(mentionedName.slice(packagePartPrefix.length))
+}
+
+// Allow the observed diagnostic, a field of the manifest and a name of the package part.
+function isObservedName(mentionedName: string, skillEntry: SkillEntry): boolean {
+	const { check } = skillEntry
+	const isObservedDiagnostic =
+		(check.mode === "types" || check.mode === "compiler") && mentionedName === `TS${check.diagnostic}`
+	return isObservedDiagnostic || matchesMetadata(mentionedName, check) || isPackagePartName(mentionedName, skillEntry)
+}
+
+function checkSkillReferences(claims: string, skillEntry: SkillEntry): void {
+	const { check, api } = skillEntry
+	const checkedText = toCheckedText(check)
 	// Reject foreign domains, method names, diagnostic numbers and unchecked outcomes.
 	for (const token of claims.match(/\b[A-Za-z_$][\w$-]*(?:\.[\w$-]+)+(?:\(\))?|\bTS\d{3,6}\b/g) ?? []) {
-		const name = token.replace(/\(\)$/, "")
-		if (matchesMetadata(name, check)) {
-			continue
-		}
-		// Allow the observed diagnostic and identifiers from the examples.
-		if ((check.mode === "types" || check.mode === "compiler") && name === `TS${check.diagnostic}`) {
-			continue
-		}
-		if (example.includes(name)) {
+		const mentionedName = token.replace(/\(\)$/, "")
+		// Allow identifiers from the examples.
+		if (checkedText.includes(mentionedName) || isObservedName(mentionedName, skillEntry)) {
 			continue
 		}
 		// Permit local receiver names to differ for an observed method.
-		if ((name === api || token.endsWith("()")) && example.includes(`.${name.split(".").at(-1)}(`)) {
+		if (
+			(mentionedName === api || token.endsWith("()")) &&
+			checkedText.includes(`.${mentionedName.split(".").at(-1)}(`)
+		) {
 			continue
 		}
+
+		// No example or observation has this name.
 		throw Error("Unsupported reference")
 	}
 }
@@ -150,13 +181,33 @@ function checkRemovalClaim(why: string, check: SkillEntry["check"]): void {
 	}
 }
 
-function checkReturnClaim(why: string, observed: string): void {
-	// Compare literal return claims with the in-range result.
-	if (observed) {
-		for (const outcome of why.matchAll(/\b(?:returns?|yields?|produces?)\s+(true|false|null|-?\d+(?:\.\d+)?)\b/gi)) {
-			if (observed !== `value:${outcome[1]?.toLowerCase()}`) {
-				throw Error("Unobserved value")
-			}
+function checkReturnClaim(observationAfterRelease: string, { registry, why }: SkillEntry): void {
+	if (!observationAfterRelease) {
+		return
+	}
+	// Compare literal return claims with the in-range result. For a Go call, compare them with the value of the result.
+	const goCallResult = toGoCallResult(observationAfterRelease)
+	const observedValue = goCallResult ? `value:${JSON.stringify(goCallResult.value)}` : observationAfterRelease
+	for (const outcome of why.matchAll(/\b(?:returns?|yields?|produces?)\s+(true|false|null|-?\d+(?:\.\d+)?)\b/gi)) {
+		if (observedValue !== `value:${outcome[1]?.toLowerCase()}`) {
+			throw Error("Unobserved value")
+		}
+	}
+	// Skip the other registries, because only a Go call returns an error beside its value.
+	if (registry !== "go") {
+		return
+	}
+	// Compare each claim about that error, such as "returns an error", "returns no error" or "no longer returns an
+	// error". A panic, a compiler message and a value alone have no returned error.
+	const errorClaims = why.matchAll(
+		/\b(no longer |not |never )?(?:returns?|yields?|gives?) (an?|no) (nil )?(?:\w+ )?error\b/gi,
+	)
+	for (const [, negationWord, articleWord, nilWord] of errorClaims) {
+		// Read a negated "no error" as a claim of an error.
+		const isNoErrorClaim = articleWord?.toLowerCase() === "no" || Boolean(nilWord)
+		const isErrorClaimed = Boolean(negationWord) === isNoErrorClaim
+		if (Boolean(goCallResult?.error) !== isErrorClaimed) {
+			throw Error("Unobserved error")
 		}
 	}
 }

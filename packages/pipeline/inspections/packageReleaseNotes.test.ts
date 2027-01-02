@@ -135,3 +135,21 @@ test.each([
 ])("%s names no use", (noteText) => {
 	expect(listNotedLines(noteText, DOTNET_PACKAGE)).toEqual([])
 })
+
+// the release notes of a gem can be ten times as long as the notes of another package
+test.each([
+	["composer", 12_000],
+	["rubygems", 125_000],
+] as const)("the notes of a %s package are searched up to %d characters", (ecosystem, maxNoteCharacters) => {
+	const releaseNoteLine = "- Add page\n"
+	const releaseNote = {
+		version: "7.10.0",
+		text: releaseNoteLine.repeat(20_000),
+		url: "https://github.com/acme/kettle/releases",
+	}
+	const noteClauses = listReleaseNoteClauses(releaseNote, { ecosystem, packageName: "acme-kettle" })
+
+	// the line that the limit cuts is left out
+	expect(noteClauses).toHaveLength(Math.floor((maxNoteCharacters + 1) / releaseNoteLine.length))
+	expect(new Set(noteClauses.map(({ line }) => line))).toEqual(new Set(["- Add page"]))
+})

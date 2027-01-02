@@ -10,6 +10,8 @@ import { createGoModuleEvidenceReader } from "../inspections/goModuleEvidence"
 import { createMavenCentralReader } from "../inspections/mavenCentralReader"
 import { createMavenEvidenceReader } from "../inspections/mavenPackageEvidence"
 import { toMavenCoordinate } from "../inspections/mavenRegistry"
+import { toNewestMavenFlavor } from "../inspections/mavenVersions"
+import { MAX_NPM_DOCUMENT_BYTES, toNpmPackageUrl } from "../inspections/npmRegistry"
 import { createNugetEvidenceReader } from "../inspections/nugetPackageEvidence"
 import {
 	PackageRegistryError,
@@ -20,35 +22,44 @@ import type { PackageReleaseEvidence } from "../inspections/packageReleaseEviden
 import { toVersionRules } from "../inspections/packageVersions"
 import { createPackagistEvidenceReader } from "../inspections/packagistRegistry"
 import { createPythonEvidenceReader } from "../inspections/pythonRegistry"
+import type { RepositoryReader } from "../inspections/repositoryReader"
 import { createRustEvidenceReader } from "../inspections/rustRegistry"
 import { createSwiftRegistry } from "../inspections/swiftRegistry"
 
-// Read published metadata for an explicitly public assignment.
-async function registryEvidence(
-	{ name, registry }: PackageSkill,
-	signal?: AbortSignal,
+type ReadRegistryEvidenceOptions = {
+	signal?: AbortSignal
+	// reads the package's GitHub repository. a Swift package needs no such reader, because GitHub is also its registry
+	repositoryReader?: RepositoryReader
+}
+
+/**
+ * Reads the published releases of a public package from its registry, with their notes from its GitHub repository.
+ */
+export async function readRegistryEvidence(
+	{ name: packageName, registry }: PackageSkill,
+	{ signal, repositoryReader }: ReadRegistryEvidenceOptions = {},
 ): Promise<PackageReleaseEvidence> {
-	const options = { isPublicRepository: false, signal }
+	const readerOptions = { isPublicRepository: false, signal, repositoryReader }
 	switch (registry) {
 		case "swift":
 			return createSwiftRegistry({ isPrivate: false, metadata: new Map(), save: async () => {} }, signal).readEvidence(
-				name,
+				packageName,
 				[],
 			)
 		case "pypi":
-			return createPythonEvidenceReader(new Date(), signal)(name, [])
+			return createPythonEvidenceReader(new Date(), signal, repositoryReader)(packageName, [])
 		case "cargo":
-			return createRustEvidenceReader(options)(name, [])
+			return createRustEvidenceReader(readerOptions)(packageName, [])
 		// Read only published registry records.
 		case "nuget":
-			return createNugetEvidenceReader(options)(name, [])
+			return createNugetEvidenceReader(readerOptions)(packageName, [])
 		case "composer":
-			return createPackagistEvidenceReader(options)(name)
+			return createPackagistEvidenceReader(readerOptions)(packageName)
 		case "rubygems":
-			return createGemEvidenceReader(options)(name, [])
+			return createGemEvidenceReader(readerOptions)(packageName, [])
 		// Keep module paths and Maven coordinates intact.
 		case "go":
-			return goSkillEvidence(name, signal)
+			return readGoReleaseEvidence(packageName, { signal, repositoryReader })
 		case "maven": {
 			// Reuse the same POM, relocation and source checks as the Tech Stack reader.
 			const mavenCentralReader = createMavenCentralReader({
@@ -56,13 +67,20 @@ async function registryEvidence(
 				signal,
 				shouldThrowIfVersionListMissing: true,
 			})
-			const result = await createMavenEvidenceReader({ mavenCentralReader, shouldIncludeReleaseFacts: false })(
-				toMavenCoordinate({ packageName: name, packageVersion: "" }),
-			)
-			if (!("releaseEvidence" in result)) {
+			const mavenCoordinate = toMavenCoordinate({ packageName, packageVersion: "" })
+			const readVersionsResult = await mavenCentralReader.readVersions(mavenCoordinate)
+			// Guava has each release once for Java and once for Android. Follow the flavor of the newest release.
+			const mavenFlavor =
+				"mavenDocument" in readVersionsResult ? toNewestMavenFlavor(readVersionsResult.mavenDocument) : ""
+			const readMavenEvidenceResult = await createMavenEvidenceReader({
+				mavenCentralReader: { ...mavenCentralReader, readVersions: async () => readVersionsResult },
+				repositoryReader,
+				shouldIncludeReleaseFacts: false,
+			})({ ...mavenCoordinate, version: mavenFlavor && `0-${mavenFlavor}` })
+			if (!("releaseEvidence" in readMavenEvidenceResult)) {
 				throw Error("No Maven release evidence")
 			}
-			return result.releaseEvidence
+			return readMavenEvidenceResult.releaseEvidence
 		}
 		// Reject all other registries.
 		default:
@@ -71,23 +89,29 @@ async function registryEvidence(
 }
 
 // Read the previous major only for a boundary check. It never owns the Topic.
-async function goSkillEvidence(name: string, signal?: AbortSignal) {
-	const read = createGoModuleEvidenceReader(undefined, new Date(), { scope: "releases", signal })
-	const current = await read(name, [])
-	const major = Number(name.match(/\/v(\d+)$/)?.[1] ?? 0)
-	if (major < 2) {
-		return current
+async function readGoReleaseEvidence(
+	modulePath: string,
+	{ signal, repositoryReader }: ReadRegistryEvidenceOptions,
+): Promise<PackageReleaseEvidence> {
+	const readGoModuleEvidence = createGoModuleEvidenceReader(repositoryReader, new Date(), { scope: "releases", signal })
+	const releaseEvidence = await readGoModuleEvidence(modulePath, [])
+	const majorNumber = Number(modulePath.match(/\/v(\d+)$/)?.[1] ?? 0)
+	if (majorNumber < 2) {
+		return releaseEvidence
 	}
-	const previousPath = name.replace(/\/v\d+$/, major > 2 ? `/v${major - 1}` : "")
+	const previousPath = modulePath.replace(/\/v\d+$/, majorNumber > 2 ? `/v${majorNumber - 1}` : "")
 	// A missing predecessor leaves a gap without changing the selected path.
-	const readVersions = createGoModuleEvidenceReader(undefined, new Date(), { scope: "versions", signal })
-	const previous = await readVersions(previousPath, []).catch(() => {
+	const readGoModuleVersions = createGoModuleEvidenceReader(repositoryReader, new Date(), { scope: "versions", signal })
+	const previousReleaseEvidence = await readGoModuleVersions(previousPath, []).catch(() => {
 		signal?.throwIfAborted()
 		return null
 	})
 	return {
-		...current,
-		packageMetadataByVersion: { ...previous?.packageMetadataByVersion, ...current.packageMetadataByVersion },
+		...releaseEvidence,
+		packageMetadataByVersion: {
+			...previousReleaseEvidence?.packageMetadataByVersion,
+			...releaseEvidence.packageMetadataByVersion,
+		},
 	}
 }
 
@@ -96,8 +120,8 @@ export async function readSkillPackage(key: string, signal?: AbortSignal): Promi
 	if (identity.registry === "npm") {
 		return { ...(await readNpmSkillPackage(identity.name, signal)) }
 	}
-	const evidence = await registryEvidence(identity, signal)
-	return skillReleaseMetadata(identity, evidence)
+	const registryEvidence = await readRegistryEvidence(identity, { signal })
+	return skillReleaseMetadata(identity, registryEvidence)
 }
 
 // Keep the official links and the exact stable release spellings, including non-semver versions.
@@ -123,7 +147,7 @@ export function skillReleaseMetadata(
 		}),
 	)
 	// Include only notes that the Inspection reader tied to these releases.
-	const notes = evidence.changes
+	const releaseNotes = evidence.changes
 		.filter((note) => stableVersions.includes(note.version) && note.text && note.url.startsWith("https://"))
 		.map((note) => ({ ...note, url: releaseNoteUrl(registry, note.url) }))
 	return {
@@ -133,7 +157,7 @@ export function skillReleaseMetadata(
 		homepage: evidence.packageDocumentationUrl,
 		versions,
 		"dist-tags": { latest },
-		notes,
+		releaseNotes,
 	}
 }
 
@@ -150,14 +174,19 @@ const npmSkillMetadata = z.object({
 			version: z.string().optional(),
 			gitHead: z.string().optional(),
 			dist: z.object({ integrity: z.string().optional() }).optional(),
+			peerDependencies: z.record(z.string(), z.string()).optional(),
 		}),
 	),
 })
 export type SkillPackageMetadata = z.infer<typeof npmSkillMetadata> & {
 	registry?: SkillRegistry
 	guides?: Map<string, { version: string; text: string }>
-	notes?: PackageReleaseEvidence["changes"]
+	releaseNotes?: SkillReleaseNote[]
 }
+
+/** A release of a package with the text of its page. */
+export type SkillReleaseNote = PackageReleaseEvidence["changes"][number]
+
 const npmDocumentCache: RegistryDocumentCache<SkillPackageMetadata> = new Map()
 
 /**
@@ -166,8 +195,8 @@ const npmDocumentCache: RegistryDocumentCache<SkillPackageMetadata> = new Map()
 function readNpmSkillPackage(name: string, signal?: AbortSignal): Promise<SkillPackageMetadata> {
 	const key = npmPackageName.parse(name)
 	return readRegistryDocument({
-		documentUrl: `https://registry.npmjs.org/${encodeURIComponent(key)}`,
-		maxBytes: 72 * 1024 * 1024,
+		documentUrl: toNpmPackageUrl(key),
+		maxBytes: MAX_NPM_DOCUMENT_BYTES,
 		documentCache: npmDocumentCache,
 		signal,
 		parseDocument(text) {
@@ -198,12 +227,14 @@ export function downloadedPackageVersions(name: string, signal: AbortSignal) {
 
 // Normalize only links that an Inspection already attributed to this release.
 function releaseNoteUrl(registry: SkillRegistry, url: string) {
-	if (registry === "nuget") {
-		return url.replace(/#releasenotes-body-tab$/, "")
-	}
-	// Decode only the separators of a verified Go submodule tag.
-	if (registry === "go" && /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/releases\/tag\//.test(url)) {
-		return url.replace(/%2F/gi, "/")
-	}
-	return url
+	return registry === "nuget" ? url.replace(/#releasenotes-body-tab$/, "") : toReleasePageUrl(url)
+}
+
+/**
+ * Returns the address of a GitHub release with the plain characters of its tag, as in releases/tag/@scope/name@1.0.0.
+ * Any other address stays as it is.
+ */
+export function toReleasePageUrl(url: string): string {
+	const isReleasePage = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/releases\/tag\//.test(url)
+	return isReleasePage ? url.replace(/%2F/gi, "/").replaceAll("%40", "@") : url
 }

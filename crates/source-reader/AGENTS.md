@@ -10,7 +10,10 @@ opens sockets joins `Cargo.lock`.
 - `src/main.rs` reads one JSON request on the first line of standard input and the snapshot stream after it, writes one
   JSON result on standard output and ends. With `--version` it prints the binary's and the rules' versions, which the
   worker checks at its start.
-- `--parse-skill-example <grammar-key>` reads one bounded expression from standard input and reports syntax by exit status. It loads no packages.
+- `--parse-skill-example <grammar-key>` reads one bounded expression from standard input and reports by exit status
+  whether `skill_examples.rs` accepts it. It loads no packages. `skill_examples/go_expressions.rs` lists what a Go
+  expression may hold. `tests/fixtures/go-examples.json` has the accepted and the refused forms. The app's tests read
+  the same file, and the public checker in `carlnotes/skills` keeps a copy for its own Go parser. Change both together.
 - `packages/pipeline/inspections/sourceReader.ts` starts it from the reader child and reads its result.
   `packages/contracts/sourceReader.ts` defines the request, the result and the exit codes, and
   `packages/pipeline/inspections/sourceReaderContract.test.ts` parses the binary's real output with that contract.

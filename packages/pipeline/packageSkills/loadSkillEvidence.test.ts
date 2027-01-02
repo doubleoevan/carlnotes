@@ -46,7 +46,7 @@ function toGuideSection(url: string, text: string): SkillEvidence {
 function stubGuideCollection(guideUrl: string) {
 	return spyOn(skillEvidenceProcess, "collectSkillEvidenceInChildProcess").mockResolvedValue({
 		guideSections: [toGuideSection(guideUrl, "first change"), toGuideSection(guideUrl, "second change")],
-		gaps: [],
+		evidenceGaps: [],
 	})
 }
 
@@ -84,11 +84,35 @@ test("forgotten sections are collected again in the job's next run", async () =>
 test("a guide that moved to a new commit keeps the url that its sections were read under", async () => {
 	// an earlier run read the first section, and the guide's file has a new commit since then
 	stubConnectionPool(({ text }) =>
-		text.includes('from "skill_extraction_calls"') ? [[FIRST_GUIDE_URL, "first change"]] : [],
+		text.includes('from "skill_extraction_calls"') ? [[FIRST_GUIDE_URL, "first change", "4.0.0"]] : [],
 	)
 	stubGuideCollection(MOVED_GUIDE_URL)
 	const { guideSections } = await loadSkillEvidence(toGuideJob("guide:v1:moved"), new AbortController().signal)
 	expect(guideSections.map(({ url }) => url)).toEqual([FIRST_GUIDE_URL, MOVED_GUIDE_URL])
+})
+
+test("a job that collects its guide again after a new release reads only the fixes of that release", async () => {
+	// the job has read the fixes of two releases in one section, and a third release came since then
+	const toFixSectionText = (releaseVersion: string): string =>
+		`## v${releaseVersion}\n### Fixes\n- Fixed the lid of ${releaseVersion}.`
+	const alreadyReadText =
+		"## v4.0.2\n### Fixes\n#### v4.0.2\n- Fixed the lid of 4.0.2.\n#### v4.0.1\n- Fixed the lid of 4.0.1."
+	stubConnectionPool(({ text }) =>
+		text.includes('from "skill_extraction_calls"') ? [[FIRST_GUIDE_URL, alreadyReadText, "4.0.2"]] : [],
+	)
+	spyOn(skillEvidenceProcess, "collectSkillEvidenceInChildProcess").mockResolvedValue({
+		guideSections: ["4.0.3", "4.0.2", "4.0.1"].map((releaseVersion) =>
+			toGuideSection(MOVED_GUIDE_URL, toFixSectionText(releaseVersion)),
+		),
+		evidenceGaps: [],
+	})
+
+	// the section that the job has read keeps the address and the text of its request
+	const { guideSections } = await loadSkillEvidence(toGuideJob("guide:v1:released"), new AbortController().signal)
+	expect(guideSections.map(({ url, text }) => [url, text])).toEqual([
+		[FIRST_GUIDE_URL, alreadyReadText],
+		[MOVED_GUIDE_URL, "## v4.0.3\n### Fixes\n#### v4.0.3\n- Fixed the lid of 4.0.3."],
+	])
 })
 
 test("a guide job requires GitHub for its first day, and starts from its Topic's Sources", async () => {

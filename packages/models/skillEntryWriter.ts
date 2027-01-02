@@ -1,5 +1,6 @@
 import type { ModelTokenPrices } from "@carlnotes/contracts/inspectionModelCalls"
 import { SECURITY_INSPECTION_MODEL } from "@carlnotes/contracts/inspectionProviders"
+import type { SkillRegistry } from "@carlnotes/contracts/packageSkills"
 import { toInspectionModelAliases } from "./inspectionModelAliases"
 import { toInspectionTokenCounts, toTokenCostDollars } from "./inspectionModelCallUsage"
 import { configuredModelId, matchesProxyDeployment, readLiteLLMModelPrices } from "./litellmProxy"
@@ -29,7 +30,10 @@ export function skillWriterHold(bytes: number, output: number, prices: ModelToke
 }
 
 type WriterEvidence = Record<string, unknown> & {
+	registry: SkillRegistry
 	focus?: { pass: 1 | 2 | 3; sections: string[]; covered: string[] }
+	// whether the text holds only fixes. the writer lists a fix without an entry
+	fixesOnly?: boolean
 }
 
 // Shorten repeated hints only. Preserve the full source, fences and byte limit on every pass.
@@ -52,14 +56,28 @@ export function fitSkillWriterBody(evidence: WriterEvidence, encode: (source: Wr
 	return encode({ ...evidence, focus: { ...focus, sections: [], covered: [] } })
 }
 
-// Select language instructions before filling any untrusted evidence.
-export function skillWriterTemplate(template: string, registry: unknown) {
-	if (registry !== "swift") {
-		template = template.replace(/<!-- swift-checks -->[\s\S]*?<!-- \/swift-checks -->\r?\n\r?\n/, "")
-	}
-	return registry === "cargo"
-		? template
-		: template.replace(/<!-- rust-checks -->[\s\S]*?<!-- \/rust-checks -->\r?\n\r?\n/, "")
+// Name the registries that read each instruction block. Every other registry reads the prompt without the block.
+const REGISTRIES_BY_INSTRUCTION_BLOCK: Record<string, SkillRegistry[]> = {
+	"part-checks": ["go", "pypi", "rubygems", "cargo", "nuget"],
+	"go-checks": ["go"],
+	"rust-checks": ["cargo"],
+	"swift-checks": ["swift"],
+}
+
+/**
+ * Returns the prompt with the instructions of the package's language alone. Call it before the untrusted text goes in.
+ */
+export function skillWriterTemplate(template: string, registry: SkillRegistry): string {
+	return Object.entries(REGISTRIES_BY_INSTRUCTION_BLOCK).reduce(
+		(remainingTemplate, [instructionBlock, blockRegistries]) =>
+			blockRegistries.includes(registry)
+				? remainingTemplate
+				: remainingTemplate.replace(
+						new RegExp(`<!-- ${instructionBlock} -->[\\s\\S]*?<!-- /${instructionBlock} -->\\r?\\n\\r?\\n`),
+						"",
+					),
+		template,
+	)
 }
 
 /** Bind the exact bytes and price snapshot to the hold before sending a single Messages request. */
@@ -73,18 +91,24 @@ export async function prepareSkillWriter(evidence: WriterEvidence, repair: unkno
 	// Keep a rolling deployment on the rules included in its durable writer key.
 	const bundled = FALLBACK_PROMPT_TEMPLATES["extract-skill-entries"]
 	const template = stripFrontmatter(active).trim() === stripFrontmatter(bundled).trim() ? active : bundled
-	const maxTokens = repair ? 6000 : 13000
+	const maxTokens = repair || evidence.fixesOnly ? 6000 : 13000
 	const body = fitSkillWriterBody(evidence, (source) => {
 		const prompt = writePrompt(
 			skillWriterTemplate(template, evidence.registry),
 			{ evidence: JSON.stringify(source), repair: JSON.stringify(repair ?? null) },
 			{ inspectionKinds: kinds.join(", ") },
 		)
+		// Cache the instructions, because every request of a registry starts with the same instructions.
+		const evidenceStartIndex = prompt.indexOf("\nEvidence\n")
+		const promptBlocks = [
+			{ type: "text", text: prompt.slice(0, evidenceStartIndex), cache_control: { type: "ephemeral" } },
+			{ type: "text", text: prompt.slice(evidenceStartIndex) },
+		]
 		// Include framing and escaping when measuring the request.
 		return JSON.stringify({
 			model: skillWriterAlias,
 			max_tokens: maxTokens,
-			messages: [{ role: "user", content: prompt }],
+			messages: [{ role: "user", content: promptBlocks }],
 		})
 	})
 	// Refuse oversized repairs before reserving their cost.

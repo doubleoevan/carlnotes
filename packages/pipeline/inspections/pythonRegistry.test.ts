@@ -237,11 +237,15 @@ test("keep the index after one exhausted JSON retry cycle and isolate permanent 
 		// Return a working package index independent of JSON availability.
 		if (path.startsWith("/simple/")) {
 			const name = path.split("/")[2] ?? ""
-			return Response.json({ name, files: [{ filename: `${name}-1.0.0.tar.gz`, "upload-time": "2025-01-01" }] })
+			const releaseFiles = (unavailable ? ["1.0.0"] : ["1.0.0", "1.1.0"]).map((releaseVersion) => ({
+				filename: `${name}-${releaseVersion}.tar.gz`,
+				"upload-time": "2025-01-01",
+			}))
+			return Response.json({ name, files: releaseFiles })
 		}
-		// Simulate an outage, then a single missing project page on the next read.
+		// Simulate an outage, then a single missing release page on the next read.
 		metadataRequests++
-		if (unavailable || path === "/pypi/parcel-reader/json") {
+		if (unavailable || path === "/pypi/parcel-reader/1.1.0/json") {
 			return new Response(null, { status: unavailable ? 503 : 404 })
 		}
 		return Response.json({ info: { name: "parcel-reader", version: "1.0.0", description: "## 1.0.0\nFirst release" } })
@@ -255,10 +259,12 @@ test("keep the index after one exhausted JSON retry cycle and isolate permanent 
 			expect(evidence.packageCoverageReasons).toHaveLength(1)
 			expect(metadataRequests).toBe(5)
 		}
-		// Verify a new read can fetch release metadata despite a missing project page.
+		// Verify a new read can fetch release metadata despite a missing page of the newest release.
 		unavailable = false
 		const recovered = await createPythonEvidenceReader(asOf)("parcel-reader", ["1.0.0"])
 		expect(recovered.changes).toMatchObject([{ version: "1.0.0" }])
+		// Expect the coverage reason to name the release with the missing page.
+		expect(recovered.packageCoverageReasons).toEqual(["Couldn’t verify PyPI release metadata for 1.1.0."])
 		expect(metadataRequests).toBe(7)
 	} finally {
 		stub.mockRestore()
@@ -293,7 +299,7 @@ test("read a two-component PyPI release from its published changelog when the re
 			info: {
 				name: index.name,
 				version: path.includes("/2.0.1/") ? "2.0.1" : "2.1",
-				project_urls: { Source: "https://github.com/acme/shop" },
+				project_urls: { Sources: "https://github.com/acme/shop" },
 			},
 		})
 	})

@@ -149,7 +149,7 @@ export async function excludeSkillReleaseFixes(
 	const notes = new Map<string, string>()
 	const versions = new Set(entries.map(changeVersion))
 	// Reuse the release evidence already returned by each registry reader.
-	for (const note of metadata.notes ?? []) {
+	for (const note of metadata.releaseNotes ?? []) {
 		notes.set(note.version, [notes.get(note.version), note.text].filter(Boolean).join("\n"))
 	}
 	// Consult upstream only when the registry record needs the repository's release notes.
@@ -157,7 +157,7 @@ export async function excludeSkillReleaseFixes(
 	if (
 		repo &&
 		versions.size &&
-		(!metadata.notes?.length || entries.some((entry) => entry.source.startsWith(`${repo.root}/`)))
+		(!metadata.releaseNotes?.length || entries.some((entry) => entry.source.startsWith(`${repo.root}/`)))
 	) {
 		// Match the registry versions to the release tags.
 		await collectReleaseNotes(metadata, repo, reader, versions, notes)

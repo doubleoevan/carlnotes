@@ -1,6 +1,7 @@
 // runs Skill jobs on a real database with a stubbed guide and a stubbed writer: what a stopped, failed, unfunded or
 // withdrawn job keeps
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
+import type { SkillEvidence } from "@carlnotes/contracts/packageSkills"
 import { db } from "@carlnotes/db"
 import {
 	packageSkills,
@@ -10,6 +11,7 @@ import {
 } from "@carlnotes/db/schema/packageSkills"
 import { spends } from "@carlnotes/db/schema/spends"
 import { topics } from "@carlnotes/db/schema/topics"
+import * as skillEntryWriter from "@carlnotes/models/skillEntryWriter"
 import { eq } from "drizzle-orm"
 import { isIsolatedInspectionDatabase } from "../inspections/inspectionRecoveryFixtures"
 import * as skillEvidenceProcess from "./collectSkillEvidenceProcess"
@@ -17,7 +19,6 @@ import { extractSkillEntries } from "./extractSkillEntries"
 import { forgetSkillEvidence } from "./loadSkillEvidence"
 import * as proposeSkillEntries from "./proposeSkillEntries"
 import { scheduleSkillGuide } from "./refreshSkillGuides"
-import { UNREAD_CHANGELOG_GAP } from "./reopenSkillGuideJobs"
 import { SkillReadDeadlineReached } from "./skillGuideAttempts"
 import { insertSkillTopic, runWithGuideJob } from "./skillJobTestFixtures"
 
@@ -29,6 +30,18 @@ afterEach(() => {
 const REQUEST_HOLD = 0.4
 const REQUEST_COST = 0.05
 
+function toGuideSection(sectionText: string): SkillEvidence {
+	const url = "https://github.com/acme/lib/blob/main/MIGRATION.md"
+	return { name: "lib", url, text: sectionText, version: "2.0.0", versions: ["2.0.0"] }
+}
+
+function stubGuideSections(sectionTexts: string[]): void {
+	spyOn(skillEvidenceProcess, "collectSkillEvidenceInChildProcess").mockResolvedValue({
+		guideSections: sectionTexts.map(toGuideSection),
+		evidenceGaps: [],
+	})
+}
+
 // stub the package's guide with the given sections, and the writer with one that finds no change. return the section
 // and the pass of each request that was sent. onRequestSent runs while a request is in flight
 function stubGuideAndWriter(
@@ -36,11 +49,7 @@ function stubGuideAndWriter(
 	onRequestSent: (requestCount: number) => void | Promise<void> = () => {},
 ): string[] {
 	const sentRequests: string[] = []
-	const url = "https://github.com/acme/lib/blob/main/MIGRATION.md"
-	spyOn(skillEvidenceProcess, "collectSkillEvidenceInChildProcess").mockResolvedValue({
-		guideSections: sectionTexts.map((text) => ({ name: "lib", url, text, version: "2.0.0", versions: ["2.0.0"] })),
-		gaps: [],
-	})
+	stubGuideSections(sectionTexts)
 
 	// each request costs the same, whatever it reads
 	spyOn(proposeSkillEntries, "prepareSkillProposals").mockImplementation(
@@ -202,7 +211,7 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 			// the guide's page fails in the first run
 			const sentRequests = stubGuideAndWriter(GUIDE_SECTION_TEXTS)
 			const collectSkillEvidenceSpy = spyOn(skillEvidenceProcess, "collectSkillEvidenceInChildProcess")
-			collectSkillEvidenceSpy.mockResolvedValueOnce({ guideSections: [], gaps: ["Missing guide 1"] })
+			collectSkillEvidenceSpy.mockResolvedValueOnce({ guideSections: [], evidenceGaps: ["Missing guide 1"] })
 			const { signal } = new AbortController()
 			expect(await extractSkillEntries({ skillExtractionId, signal })).toBe(true)
 			expect(sentRequests).toEqual([])
@@ -226,7 +235,7 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 			// no process keeps a collection between the runs
 			stubGuideAndWriter(GUIDE_SECTION_TEXTS)
 			const collectSkillEvidenceSpy = spyOn(skillEvidenceProcess, "collectSkillEvidenceInChildProcess")
-			collectSkillEvidenceSpy.mockResolvedValue({ guideSections: [], gaps: ["Missing guide 1"] })
+			collectSkillEvidenceSpy.mockResolvedValue({ guideSections: [], evidenceGaps: ["Missing guide 1"] })
 			const { signal } = new AbortController()
 			expect(await extractSkillEntries({ skillExtractionId, signal })).toBe(true)
 			forgetSkillEvidence(skillExtractionId)
@@ -257,27 +266,101 @@ test.skipIf(!isIsolatedInspectionDatabase)("a job ends once its allowance is use
 	})
 })
 
+// whether a request asks for a repair, and how many times the same request was sent before
+type SentWriterRequest = { isRepair: boolean; earlierAttemptCount: unknown }
+
+// stub the writer with one response for every request, and return the sent requests
+function stubWriterResponse(writerResponse: { text: string; truncated: boolean }): SentWriterRequest[] {
+	const sentWriterRequests: SentWriterRequest[] = []
+	spyOn(skillEntryWriter, "prepareSkillWriter").mockImplementation(async (guideEvidence, changeToRepair) => ({
+		hold: REQUEST_HOLD,
+		send: async () => {
+			sentWriterRequests.push({
+				isRepair: Boolean(changeToRepair),
+				earlierAttemptCount: guideEvidence.incompleteAttempt ?? 0,
+			})
+			return { ...writerResponse, cost: REQUEST_COST }
+		},
+	}))
+	return sentWriterRequests
+}
+
 test.skipIf(!isIsolatedInspectionDatabase)(
-	"a reopened job reads what its first allowance could not pay for, and ends for good",
+	"a repair whose response has two entries is requested three times and then ends",
 	async () => {
 		await runWithGuideJob(async ({ skillExtractionId }) => {
-			// the job ended with nothing left of its first $10
-			const finishedAt = new Date("2026-01-02T03:04:05Z")
-			const reopenedSkillJob = { doneAt: finishedAt, spent: 10, budget: 20, gaps: [UNREAD_CHANGELOG_GAP] }
-			await db.update(skillExtractions).set(reopenedSkillJob).where(eq(skillExtractions.id, skillExtractionId))
+			// an earlier request listed one change whose entry needs another wording
+			const changeLine = "The first API was removed"
+			const extractionCallId = `call:${skillExtractionId}`
+			await db.insert(skillExtractionCalls).values({
+				id: extractionCallId,
+				extractionId: skillExtractionId,
+				source: toGuideSection(`${changeLine}.`),
+				hold: REQUEST_HOLD,
+				cost: REQUEST_COST,
+			})
+			await db.insert(skillCoverageLines).values({
+				extractionId: skillExtractionId,
+				sourceId: extractionCallId,
+				line: changeLine,
+				state: "validation",
+				reason: "Describe the failure",
+			})
 
-			// its next run reads each of the three sections three times
-			const sentRequests = stubGuideAndWriter(GUIDE_SECTION_TEXTS)
-			const { signal } = new AbortController()
-			expect(await extractSkillEntries({ skillExtractionId, signal })).toBe(false)
-			expect(sentRequests).toHaveLength(9)
+			// every response has the repaired change and a second change
+			stubGuideSections([])
+			const responseText = JSON.stringify({ changes: [changeLine, "It differs after next"], entries: [null, null] })
+			const sentWriterRequests = stubWriterResponse({ text: responseText, truncated: false })
+			await extractSkillEntries({ skillExtractionId, signal: new AbortController().signal })
 
-			// the job has a new end and misses nothing, and another run sends no request
+			// the repair is requested three times, and the line has the reason of the refusal
+			expect(sentWriterRequests).toEqual(
+				[0, 1, 2].map((earlierAttemptCount) => ({ isRepair: true, earlierAttemptCount })),
+			)
+			const [storedCoverageLine] = await db
+				.select()
+				.from(skillCoverageLines)
+				.where(eq(skillCoverageLines.sourceId, extractionCallId))
+			expect(storedCoverageLine).toMatchObject({ state: "refused", reason: "Expected a single repair" })
+		})
+	},
+)
+
+test.skipIf(!isIsolatedInspectionDatabase)(
+	"a section whose response is always cut off is requested three times in each pass, and the job ends",
+	async () => {
+		await runWithGuideJob(async ({ skillExtractionId }) => {
+			// the section is too short to be read in two halves
+			stubGuideSections(["The first API was removed."])
+			const sentWriterRequests = stubWriterResponse({ text: '{"changes":["The first API was rem', truncated: true })
+			expect(await extractSkillEntries({ skillExtractionId, signal: new AbortController().signal })).toBe(false)
+
+			// each of the three passes sends three requests, and the job lists the unread section as a gap
+			const passRequests = [0, 1, 2].map((earlierAttemptCount) => ({ isRepair: false, earlierAttemptCount }))
+			expect(sentWriterRequests).toEqual([...passRequests, ...passRequests, ...passRequests])
 			const { skillJob } = await loadStoredSkillJob(skillExtractionId)
-			expect(skillJob).toMatchObject({ gaps: [], budget: 20 })
-			expect(skillJob?.doneAt?.getTime()).toBeGreaterThan(finishedAt.getTime())
-			expect(await extractSkillEntries({ skillExtractionId, signal })).toBe(false)
-			expect(sentRequests).toHaveLength(9)
+			expect(skillJob?.doneAt).toBeInstanceOf(Date)
+			expect(skillJob?.gaps).not.toEqual([])
+		})
+	},
+)
+
+test.skipIf(!isIsolatedInspectionDatabase)(
+	"a section of fixes is read once, in the first pass over the guide",
+	async () => {
+		await runWithGuideJob(async ({ skillExtractionId }) => {
+			const fixSectionText = "## v2.0.0\n### Fixes\n#### v2.0.0\n- Fixed the lid."
+			const sentRequests = stubGuideAndWriter([
+				"The first API was removed.",
+				fixSectionText.replace("#### v2.0.0\n", ""),
+			])
+			expect(await extractSkillEntries({ skillExtractionId, signal: new AbortController().signal })).toBe(false)
+			expect(sentRequests).toEqual([
+				"The first API was removed. in pass 1",
+				`${fixSectionText} in pass 1`,
+				"The first API was removed. in pass 2",
+				"The first API was removed. in pass 3",
+			])
 		})
 	},
 )

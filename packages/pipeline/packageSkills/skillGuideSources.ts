@@ -1,16 +1,32 @@
-import type { SkillEvidence } from "@carlnotes/contracts/packageSkills"
-import { runWithConcurrency } from "@carlnotes/server/concurrency"
-import { fetchPublicUrl, readBoundedBody } from "@carlnotes/server/publicFetch"
+import type { SkillRegistry } from "@carlnotes/contracts/packageSkills"
+import { toGitHubRawFileUrl } from "../inspections/githubRepositoryUrl"
+import { toLastNamePart } from "../inspections/packageTagNames"
 import { toVersionRules } from "../inspections/packageVersions"
-import { releaseGuideSections } from "./skillGuideSections"
-import type { SkillPackageMetadata } from "./skillPackageReleases"
-import { swiftGuideDeclarations, swiftGuideReader } from "./swiftGuideDeclarations"
+import { toMajorVersionPart } from "../majorReleases/findMajorRelease"
+import { listReleaseNotesLinks } from "../majorReleases/releaseNotesLinks"
+import type { SkillPackageMetadata, SkillReleaseNote } from "./skillPackageReleases"
 
 export type { SkillEvidence } from "@carlnotes/contracts/packageSkills"
 
+// a GitHub repository as npm records it: with its url, or with its owner and name alone, as in "vercel/next.js"
+const REPOSITORY_URL_PATTERN =
+	/^(?:(?:git\+)?https:\/\/|git:\/\/|git\+ssh:\/\/(?:git@)?)github\.com\/([\w.-]+\/[\w.-]+?)\s*(?:\.git)?$/
+const SHORT_REPOSITORY_PATTERN = /^(?:github:)?([\w-]+\/[\w.-]+?)(?:\.git)?$/
+
+// where a page is read, and the release that the page belongs to.
+// pageVersion is set if the whole page is about that release
+type SkillSourceLocation = { url: string; readUrl: string; version: string; pageVersion?: string; isAdvisory?: boolean }
+
+/**
+ * Checks for a package of npm. A record without a registry is one of npm too.
+ */
+export function isNpmPackage({ registry = "npm" }: { registry?: SkillRegistry }): boolean {
+	return registry === "npm"
+}
+
 export function stablePackageVersions(packageMetadata: SkillPackageMetadata) {
-	if (packageMetadata.registry && packageMetadata.registry !== "npm") {
-		const { isStableVersion, compareVersions } = toVersionRules(packageMetadata.registry)
+	if (!isNpmPackage(packageMetadata)) {
+		const { isStableVersion, compareVersions } = toVersionRules(packageMetadata.registry ?? "npm")
 		return Object.keys(packageMetadata.versions).filter(isStableVersion).sort(compareVersions)
 	}
 	// Require the npm integrity record before checking a tarball.
@@ -31,14 +47,12 @@ export function packageRepository(packageMetadata: SkillPackageMetadata) {
 	const spec = packageMetadata.repository
 	const raw = typeof spec === "string" ? spec : spec?.url
 	const dir = typeof spec === "object" ? spec.directory : ""
-	const match = raw?.match(
-		/^(?:(?:git\+)?https:\/\/|git:\/\/|git\+ssh:\/\/(?:git@)?)github\.com\/([\w.-]+\/[\w.-]+?)\s*(?:\.git)?$/,
-	)
+	const repositoryMatch = raw?.match(REPOSITORY_URL_PATTERN) ?? raw?.match(SHORT_REPOSITORY_PATTERN)
 	// Require an unambiguous repository and safe directory.
-	if (!match || (dir && !dir.split("/").every((p) => /^[\w-]+$/.test(p)))) {
+	if (!repositoryMatch || (dir && !dir.split("/").every((folderName) => /^[\w-]+$/.test(folderName)))) {
 		return
 	}
-	return { root: `https://github.com/${match[1]}`, prefix: dir ? `${dir}/` : "" }
+	return { root: `https://github.com/${repositoryMatch[1]}`, prefix: dir ? `${dir}/` : "" }
 }
 
 export function canonicalSourceUrl(raw: string) {
@@ -58,7 +72,10 @@ export function canonicalSourceUrl(raw: string) {
 }
 
 /** Resolve a release path without accepting siblings on the same host. */
-export function skillSourceLocation(packageMetadata: SkillPackageMetadata, raw: string) {
+export function skillSourceLocation(
+	packageMetadata: SkillPackageMetadata,
+	raw: string,
+): SkillSourceLocation | undefined {
 	const url = canonicalSourceUrl(raw)
 	if (!url) {
 		return
@@ -74,27 +91,27 @@ export function skillSourceLocation(packageMetadata: SkillPackageMetadata, raw: 
 	// Accept only a pinned document already resolved by the release reader.
 	const guide = packageMetadata.guides?.get(raw)
 	if (guide && stableVersions.includes(guide.version)) {
-		return { url: raw, read: raw, version: guide.version }
+		return { url: raw, readUrl: raw, version: guide.version }
 	}
 	// Prefer links verified by the ecosystem reader, including links to version-specific notes.
-	const release = packageMetadata.notes?.find((note) => note.url === raw && stableVersions.includes(note.version))
-	if (release) {
-		return { url: raw, read: raw, version: release.version }
+	const pageRelease = findPageRelease(packageMetadata, raw)
+	if (pageRelease) {
+		return { url: raw, readUrl: raw, version: pageRelease.version, pageVersion: pageRelease.version }
 	}
 	// Bound documentation to the registered prefix and migration pages.
 	if (home && home.hostname !== "github.com" && url.href.startsWith(home.href) && isGuidePath(url)) {
-		return { url: raw, read: raw, version: latest }
+		return { url: raw, readUrl: raw, version: latest }
 	}
 	// Accept only this exact npm record.
 	if (
-		(!packageMetadata.registry || packageMetadata.registry === "npm") &&
+		isNpmPackage(packageMetadata) &&
 		url.host === "registry.npmjs.org" &&
 		url.pathname === `/${packageMetadata.name}`
 	) {
-		return { url: raw, read: raw, version: latest }
+		return { url: raw, readUrl: raw, version: latest }
 	}
 	// Reject paths outside the verified package root.
-	if ((packageMetadata.registry && packageMetadata.registry !== "npm") || !repo || !raw.startsWith(`${repo.root}/`)) {
+	if (!isNpmPackage(packageMetadata) || !repo || !raw.startsWith(`${repo.root}/`)) {
 		return
 	}
 	return skillRepositorySource(packageMetadata, raw, repo, stableVersions, latest)
@@ -106,16 +123,16 @@ function skillRepositorySource(
 	repo: { root: string; prefix: string },
 	stableVersions: string[],
 	latest: string,
-) {
+): SkillSourceLocation | undefined {
 	const tail = raw.slice(repo.root.length + 1)
 	if (!repo.prefix && /^security\/advisories\/GHSA-[\w-]+$/.test(tail)) {
-		return { url: raw, read: raw, version: latest, advisory: true }
+		return { url: raw, readUrl: raw, version: latest, isAdvisory: true }
 	}
 	// Resolve a public release or immutable file at this package's exact git head.
 	for (const version of stableVersions.toReversed()) {
 		const sha = packageMetadata.versions[version]?.gitHead
 		if (!repo.prefix && [`releases/tag/v${version.replace(/^v/, "")}`, `releases/tag/${version}`].includes(tail)) {
-			return { url: raw, read: raw, version: version }
+			return { url: raw, readUrl: raw, version }
 		}
 		if (!sha || !/^[a-f\d]{40}$/.test(sha)) {
 			continue
@@ -131,10 +148,18 @@ function skillRepositorySource(
 		// Read immutable repository bytes from the raw content origin.
 		return {
 			url: raw,
-			version: version,
-			read: raw.replace("github.com", "raw.githubusercontent.com").replace("/blob/", "/"),
+			version,
+			readUrl: toGitHubRawFileUrl(raw),
 		}
 	}
+}
+
+/**
+ * Lists the addresses of the links in a page. An unclosed link ends at the next tag, so that a hostile page can't slow
+ * the search.
+ */
+export function listAnchorAddresses(pageHtml: string): string[] {
+	return [...pageHtml.matchAll(/<a\s[^<>]*?\bhref=["']([^"'<>]+)["']/gi)].map(([, anchorAddress = ""]) => anchorAddress)
 }
 
 // Select only links within the registry's documentation prefix, even when the page names a different base.
@@ -144,20 +169,19 @@ export function linkedSkillGuides(packageMetadata: SkillPackageMetadata, html: s
 		return []
 	}
 	const links = new Set<string>()
-	const anchors = html.matchAll(/<a\s[^>]*?\bhref=["']([^"'<>]+)["']/gi)
 	// Keep discovery bounded even on a long reference site.
-	for (const [_, href] of anchors) {
-		if (!href || href.length > 600 || !URL.canParse(href, base ?? home)) {
+	for (const anchorAddress of listAnchorAddresses(html)) {
+		if (anchorAddress.length > 600 || !URL.canParse(anchorAddress, base ?? home)) {
 			continue
 		}
 		// Remove fragment identifiers before comparing canonical paths.
-		const link = new URL(href, base ?? home)
-		link.hash = ""
-		if (!link.href.startsWith(home.href) || !isGuidePath(link)) {
+		const guideUrl = new URL(anchorAddress, base ?? home)
+		guideUrl.hash = ""
+		if (!guideUrl.href.startsWith(home.href) || !isGuidePath(guideUrl)) {
 			continue
 		}
 		// Stop after twelve distinct guide pages.
-		links.add(link.href)
+		links.add(guideUrl.href)
 		if (links.size >= 12) {
 			break
 		}
@@ -179,164 +203,77 @@ export function packageGuideUrls(packageMetadata: SkillPackageMetadata, download
 			.filter((version) => stableVersions.includes(version))
 			.map((version) => version.split(".")[0]),
 	)
-	const versionRank = new Map(stableVersions.map((version, index) => [version, index]))
-	const sortedNotes = packageMetadata.notes?.toSorted(
-		(a, b) => (versionRank.get(b.version) ?? 0) - (versionRank.get(a.version) ?? 0),
-	)
-	const urls: string[] = [...new Set(sortedNotes?.map((note) => note.url))].slice(0, 24)
+	const guideUrls: string[] = []
 	for (const major of majors) {
 		const version = stableVersions.findLast((v) => v.startsWith(`${major}.`) && packageMetadata.versions[v]?.gitHead)
 		const sha = version && packageMetadata.versions[version]?.gitHead
 		// Check known upgrade guide locations in this package directory.
 		if (repo && sha) {
 			for (const file of ["docs/MIGRATION.md", "MIGRATION.md", "CHANGELOG.md"]) {
-				urls.push(`${repo.root}/blob/${sha}/${repo.prefix}${file}`)
+				guideUrls.push(`${repo.root}/blob/${sha}/${repo.prefix}${file}`)
 			}
 		}
 		// Consider the named documentation site separately.
 		if (packageMetadata.homepage) {
-			urls.push(`${packageMetadata.homepage.replace(/\/$/, "")}/v${major?.replace(/^v/, "")}/changelog`)
+			guideUrls.push(`${packageMetadata.homepage.replace(/\/$/, "")}/v${major?.replace(/^v/, "")}/changelog`)
 		}
 	}
-	return [...new Set(urls)]
+	return [...new Set(guideUrls)]
 }
 
-/** Refetch verified bytes, ignoring all redirect targets and Finding summaries. */
-export async function readSkillEvidence(
-	packageMetadata: SkillPackageMetadata,
-	raw: string,
-	signal: AbortSignal,
-): Promise<SkillEvidence[]> {
-	const sections = await readGuideSections(packageMetadata, raw, signal)
-	if (packageMetadata.registry !== "swift") {
-		return sections
-	}
-	// Preserve the original excerpt if a release tree or declaration is unavailable.
-	const reader = swiftGuideReader(signal)
-	return runWithConcurrency(sections, 2, async (section) => {
-		try {
-			return await swiftGuideDeclarations(packageMetadata, section, signal, reader)
-		} catch {
-			// Propagate cancellation before falling back to the original guide.
-			signal.throwIfAborted()
-			return section
-		}
-	})
+/**
+ * Lists the addresses of the pages that a release links and that are about its major version. Such an address names the
+ * package and that major version, as in react-19-upgrade-guide.
+ */
+export function listLinkedPageUrls(packageName: string, { version, text }: SkillReleaseNote): string[] {
+	const linkedUrls = new Set(listReleaseNotesLinks(text).map((url) => url.replace(/#.*$/, "")))
+	return [...linkedUrls].filter((url) => isPageOfRelease({ url, packageName, version }))
 }
 
-async function readGuideSections(
-	packageMetadata: SkillPackageMetadata,
-	raw: string,
-	signal: AbortSignal,
-): Promise<SkillEvidence[]> {
-	const location = skillSourceLocation(packageMetadata, raw)
-	if (!location) {
-		return []
+// find the release whose own page has this address, or the first release that links the page
+function findPageRelease(packageMetadata: SkillPackageMetadata, url: string): SkillReleaseNote | undefined {
+	const { name: packageName, releaseNotes = [], registry } = packageMetadata
+	const { compareVersions } = toVersionRules(registry)
+	const stableVersions = new Set(stablePackageVersions(packageMetadata))
+	const stableReleaseNotes = releaseNotes.filter(({ version }) => stableVersions.has(version))
+
+	// look for the release whose own page has the address
+	const releaseNoteOfPage = stableReleaseNotes.find((releaseNote) => releaseNote.url === url)
+	if (releaseNoteOfPage) {
+		return releaseNoteOfPage
 	}
-	// Reuse the file fetched by the repository reader, without fetching HTML from GitHub.
-	const guide = packageMetadata.guides?.get(raw)
-	if (guide) {
-		const versions = stablePackageVersions(packageMetadata)
-		return releaseGuideSections(
-			{
-				registry: packageMetadata.registry ?? "npm",
-				name: packageMetadata.name,
-				version: guide.version,
-				versions,
-				url: raw,
-			},
-			guide.text,
+
+	// compare the address first, because the notes of all releases together can have 15 MB
+	return stableReleaseNotes
+		.filter(({ version }) => isPageOfRelease({ url, packageName, version }))
+		.toSorted((firstReleaseNote, secondReleaseNote) =>
+			compareVersions(firstReleaseNote.version, secondReleaseNote.version),
 		)
+		.find((releaseNote) => listLinkedPageUrls(packageName, releaseNote).includes(url))
+}
+
+// a page's address, and the package and the version of the release that links the page
+type IsPageOfReleaseOptions = { url: string; packageName: string; version: string }
+
+/**
+ * Checks whether the address of a page outside GitHub names a package and the major version of a release.
+ */
+export function isPageOfRelease({ url, packageName, version }: IsPageOfReleaseOptions): boolean {
+	const canonicalPageUrl = canonicalSourceUrl(url)
+	const majorVersionPattern = toMajorVersionPart(version)?.replace(".", "[-_.]")
+	if (!canonicalPageUrl || !majorVersionPattern || canonicalPageUrl.hostname === "github.com") {
+		return false
 	}
-	// Use the Inspection reader's verified release text without following embedded URLs.
-	const notes = packageMetadata.notes?.filter(
-		(note) => note.url === raw && Object.hasOwn(packageMetadata.versions, note.version),
+	return new RegExp(`${toPackageNamePattern(packageName)}[-_.]?v?${majorVersionPattern}(?!\\d)`, "i").test(
+		canonicalPageUrl.pathname,
 	)
-	if (notes?.length) {
-		const versions = stablePackageVersions(packageMetadata)
-		return notes.flatMap((note) =>
-			splitSkillGuide(`## ${note.version}\n${note.text}`).map((text) => ({
-				name: packageMetadata.name,
-				registry: packageMetadata.registry,
-				version: note.version,
-				versions,
-				url: raw,
-				text,
-			})),
-		)
-	}
-	const response = await fetchPublicUrl(location.read, {
-		redirect: "manual",
-		signal: AbortSignal.any([signal, AbortSignal.timeout(12000)]),
-	})
-	if (!response.ok) {
-		return []
-	}
-	// Exclude scripts and navigation before slicing the document.
-	const body = await readBoundedBody({ response, label: "package guide", maxBytes: 1000000 })
-	const text = response.headers.get("content-type")?.includes("text/html")
-		? body
-				.replace(/<(script|style|nav)\b[^>]*>[\s\S]*?<\/\1>/gi, "")
-				.replace(
-					/<h([23])\b[^>]*>([\s\S]*?)<\/h\1>/gi,
-					(_, level, title) => `\n${"#".repeat(Number(level))} ${title}\n`,
-				)
-				.replace(/<[^>]+>/g, " ")
-				.replace(/\s{3,}/g, "\n")
-		: body
-	// Require explicit package scope for advisories.
-	if (location.advisory && !text.split(/\s+/).includes(packageMetadata.name)) {
-		return []
-	}
-	const versions = stablePackageVersions(packageMetadata)
-	if (!location.advisory) {
-		const grouped = releaseGuideSections(
-			{
-				registry: packageMetadata.registry ?? "npm",
-				name: packageMetadata.name,
-				url: raw,
-				version: location.version,
-				versions,
-			},
-			text,
-		)
-		if (grouped.length) {
-			return grouped
-		}
-	}
-	// Preserve the release heading on every excerpt and keep independent changes together.
-	return splitSkillGuide(text)
-		.filter((section) => section.trim().length >= 40)
-		.map((section) => ({
-			registry: packageMetadata.registry ?? "npm",
-			name: packageMetadata.name,
-			url: raw,
-			version: location.version,
-			versions,
-			text: section,
-		}))
 }
 
-export function splitSkillGuide(text: string) {
-	let release = ""
-	let section = ""
-	const sections: string[] = []
-	// Keep the current release and the latest change heading together.
-	for (const part of text.split(/(?=^#{2,3} [^\n]+)/m)) {
-		if (part.startsWith("## ")) {
-			release = part.split("\n")[0]!.slice(0, 180)
-			section = ""
-		} else if (part.startsWith("### ")) {
-			section = part.split("\n")[0]!.slice(0, 180)
-		}
-		// Bound each excerpt before serializing it for the model.
-		for (const chunk of part.match(/[\s\S]{1,3000}/gu) ?? []) {
-			if (chunk.trim().length >= 40) {
-				// Restore headings omitted by a chunk boundary.
-				const headings = [release, section].filter((value) => value && !chunk.startsWith(value))
-				sections.push([...headings, chunk].join("\n"))
-			}
-		}
-	}
-	return sections
+/**
+ * Returns a pattern for the last part of a package's name. A hyphen, an underscore, a period or a space can stand
+ * between its words.
+ */
+export function toPackageNamePattern(packageName: string): string {
+	const packageNameWords = toLastNamePart(packageName).match(/[a-z\d]+/gi) ?? []
+	return `(?<![a-z\\d])${packageNameWords.join("[-_. ]?")}`
 }

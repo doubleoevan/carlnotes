@@ -1,5 +1,12 @@
 import { expect, test } from "bun:test"
-import { compareMavenVersions, isStableMavenVersion, listFlavorReleases, toMavenFlavor } from "./mavenVersions"
+import {
+	compareMavenVersions,
+	isStableMavenVersion,
+	listFlavorReleases,
+	removeMavenFlavor,
+	toMavenFlavor,
+	toNewestMavenFlavor,
+} from "./mavenVersions"
 
 // the examples of Maven's own documentation of its version order, each row from the earliest version to the latest
 test.each([
@@ -99,6 +106,29 @@ test("a flavor is the qualifier that names neither a pre-release nor a release",
 	for (const [mavenVersion, mavenFlavor] of Object.entries(flavorByVersion)) {
 		expect([mavenVersion, toMavenFlavor(mavenVersion)]).toEqual([mavenVersion, mavenFlavor])
 	}
+})
+
+test.each<[string, string[], string]>([
+	["guava", ["23.0", "33.4.0-android", "33.4.0-jre", "33.5.0-rc1-jre"], "jre"],
+	["mssql-jdbc", ["13.2.1.jre8", "13.4.0.jre11", "13.4.0.jre8"], "jre11"],
+	["kotlinx-datetime", ["0.8.0", "0.9.1", "0.9.1-0.6.x-compat"], ""],
+	["commons-io", ["2.22.0", "20030203.000550"], ""],
+	["a package whose plain releases ended", ["1.2", "1.20-jre"], "jre"],
+	["a package whose plain releases ended one number earlier", ["9.4", "9.4.1.jre8"], "jre8"],
+	["a package with a preview alone", ["1.0.0-alpha1"], ""],
+])("the newest release of %s decides the flavor", (_packageName, listedVersions, mavenFlavor) => {
+	expect(toNewestMavenFlavor(listedVersions)).toBe(mavenFlavor)
+})
+
+test("a version loses its flavor and nothing else", () => {
+	const mavenVersions = ["34.0.0-jre", "13.4.0.jre11", "6.0.0.Final", "2.19.0", "5.13.3.202401111512-r"]
+	expect(mavenVersions.map(removeMavenFlavor)).toEqual([
+		"34.0.0",
+		"13.4.0",
+		"6.0.0.Final",
+		"2.19.0",
+		"5.13.3.202401111512",
+	])
 })
 
 test("only a stable release of the installed flavor or of none follows a version", () => {

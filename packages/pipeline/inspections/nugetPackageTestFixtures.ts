@@ -85,7 +85,10 @@ function toReleaseEntry(
 	}
 }
 
-function toSpecificationText(
+/**
+ * Returns the nuspec file of a release.
+ */
+export function toNugetSpecificationText(
 	packageName: string,
 	{
 		version: packageVersion,
@@ -138,7 +141,7 @@ export function stubNuget({
 		)
 		for (const stubRelease of stubReleases) {
 			const filePath = `v3-flatcontainer/${fileName}/${stubRelease.version.toLowerCase()}/${fileName}.nuspec`
-			documentsByPath[filePath] = toSpecificationText(packageName, stubRelease)
+			documentsByPath[filePath] = toNugetSpecificationText(packageName, stubRelease)
 		}
 	}
 	activeStub = stubPackageRegistry({

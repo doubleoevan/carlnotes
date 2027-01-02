@@ -1,8 +1,8 @@
 import type { SkillEntry } from "@carlnotes/contracts/packageSkills"
 import { toTopicPath } from "@carlnotes/contracts/seo"
 import { type DbTransaction, db } from "@carlnotes/db"
+import { loadMissingSkillChangeCount } from "@carlnotes/db/adminSkills"
 import { runWithJobLease } from "@carlnotes/db/jobLease"
-import { loadMissingSkillChangeCount } from "@carlnotes/db/packageSkills"
 import { packageSkills, skillEntries, skillEntryRevisions, skillPublications } from "@carlnotes/db/schema/packageSkills"
 import { topics } from "@carlnotes/db/schema/topics"
 import { clearVisitorTopicCaches } from "@carlnotes/db/topicFeedCaches"
@@ -17,7 +17,7 @@ import { publishSkillFolder, type SkillPublicationResult } from "./publishSkillF
 import { skillDigest } from "./renderSkillFiles"
 import { repeatUnrunSkillChecks } from "./repeatUnrunSkillChecks"
 import { saveSkillCheckResults } from "./saveSkillCheckResults"
-import { discoverSkillGuides, isSkillGuideCurrent } from "./skillGuideDiscovery"
+import { isSkillGuideCurrent, readPublicRepositoryUrls } from "./skillGuideDiscovery"
 import { skillSourceLocation, stablePackageVersions } from "./skillGuideSources"
 import { readSkillPackage } from "./skillPackageReleases"
 import { recheckSkillRange, reviseSkillRange } from "./skillReleaseChecks"
@@ -258,13 +258,11 @@ function sameSkillRevisions(entries: SkillEntry[], snapshot: SkillFolderEntry[])
 async function planSkillRechecks(name: string, assignment: SkillAssignment, signal: AbortSignal) {
 	const rows = assignment.topicId ? await desiredSkillEntries(name) : []
 	const packageMetadata = rows.length ? await readSkillPackage(name, signal) : null
-	// Refresh repository identity once for all pinned documents in this package.
-	if (
+	// Ask GitHub for the public repository if the registry's record does not tie the page of an entry to the package.
+	const shouldReadRepository =
 		packageMetadata &&
 		rows.some(({ revision }) => !revision.failure && !skillSourceLocation(packageMetadata, revision.entry.source))
-	) {
-		await discoverSkillGuides(packageMetadata, [], signal)
-	}
+	const repositoryUrls = shouldReadRepository ? await readPublicRepositoryUrls({ packageMetadata, signal }) : []
 	const pins = packageMetadata ? stablePackageVersions(packageMetadata) : []
 	const entries: SkillEntry[] = []
 	// Skip failed proposals on the next head.
@@ -272,7 +270,8 @@ async function planSkillRechecks(name: string, assignment: SkillAssignment, sign
 		if (revision.failure) {
 			continue
 		}
-		if (!packageMetadata || !isSkillGuideCurrent(packageMetadata, revision.entry.source)) {
+		const sourceUrl = revision.entry.source
+		if (!packageMetadata || !isSkillGuideCurrent({ packageMetadata, sourceUrl, repositoryUrls })) {
 			throw new PublicationWait("Review the package source after registry changes")
 		}
 		// Propose a changed endpoint without asking a model.

@@ -7,6 +7,11 @@ import { distributionForImport } from "./pythonProjects"
 
 type PackageReleaseNote = PackageReleaseEvidence["changes"][number]
 
+// how much of a version's notes is searched for clauses. a minor release of Rails has notes of 82,000 characters, and
+// GitHub allows a release 125,000
+const MAX_NOTE_CHARACTERS = 12_000
+const MAX_GEM_NOTE_CHARACTERS = 125_000
+
 /**
  * Checks whether a release note was published by the time given, which can differ from the registry's release time.
  */
@@ -128,7 +133,13 @@ const UNSAFE_NOTE_PATTERN =
 // a pattern that starts with a run of spaces starts at its first one, so a long run is read once
 function splitReleaseNote(noteText: string, notedPackage: NotedPackage): ReleaseNoteClause[] {
 	const pythonDistribution = notedPackage.ecosystem === "pypi" ? notedPackage.packageName : undefined
-	const unwrappedNote = notedPackage.ecosystem === "rubygems" ? unwrapGemNote(noteText) : noteText
+	const isGem = notedPackage.ecosystem === "rubygems"
+	const noteLimit = isGem ? MAX_GEM_NOTE_CHARACTERS : MAX_NOTE_CHARACTERS
+
+	// leave out the line that the limit cuts, because the rest of it can turn its meaning around
+	const noteEnd = noteText.length > noteLimit ? Math.max(0, noteText.lastIndexOf("\n", noteLimit)) : noteText.length
+	const searchedNote = noteText.slice(0, noteEnd)
+	const unwrappedNote = isGem ? unwrapGemNote(searchedNote) : searchedNote
 	let sectionKind: "Breaking changes" | "New features" | undefined
 	return unwrappedNote.split(/\r?\n/).flatMap((noteEntry) => {
 		// stop applying a heading as soon as the next section starts

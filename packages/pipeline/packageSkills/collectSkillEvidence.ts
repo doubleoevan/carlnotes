@@ -5,10 +5,25 @@ import { throwIfTransientResponse } from "@carlnotes/server/inspectionRetry"
 import { fetchPublicUrl } from "@carlnotes/server/publicFetch"
 import { createGitHubRepositoryReader } from "../inspections/githubRepositoryReader"
 import type { RepositoryReader } from "../inspections/repositoryReader"
-import { hasNamedRelease, isReleasePage } from "./hasNamedRelease"
+import { findSectionRelease } from "./findSectionRelease"
+import { type GuidePage, readGuidePage, readReleasePage } from "./readGuidePage"
 import { discoverSkillGuides } from "./skillGuideDiscovery"
-import { readSkillEvidence, type SkillEvidence } from "./skillGuideSources"
-import { downloadedPackageVersions, readSkillPackage, type SkillPackageMetadata } from "./skillPackageReleases"
+import { isUpgradePage, orderGuideSections } from "./skillGuideSections"
+import { isNpmPackage, listLinkedPageUrls, packageRepository, type SkillEvidence } from "./skillGuideSources"
+import {
+	downloadedPackageVersions,
+	readSkillPackage,
+	type SkillPackageMetadata,
+	type SkillReleaseNote,
+	toReleasePageUrl,
+} from "./skillPackageReleases"
+import { listGuideReleaseNotes, readNpmReleaseNotes } from "./skillReleaseNotes"
+
+// the most release pages that one job reads. a page that tells of no change does not count
+const MAX_RELEASE_PAGES_PER_JOB = 24
+// the most announcements that one release page leads to, and the most that one job reads
+const MAX_ANNOUNCEMENTS_PER_RELEASE = 3
+const MAX_ANNOUNCEMENTS_PER_JOB = 12
 
 // a guide job reads its package's official guides. the urls of the Topic's Sources are only hints for finding them
 type GuideEvidenceRequest = {
@@ -24,60 +39,181 @@ export type SkillEvidenceRequest =
 	| { kind: "scan"; packageName: string; scanFindingUrls: string[] }
 
 // the guide sections that a job can read, and what could not be found when they were collected
-export type SkillJobEvidence = { guideSections: SkillEvidence[]; gaps: string[] }
+export type SkillJobEvidence = { guideSections: SkillEvidence[]; evidenceGaps: string[] }
+
+// the package whose pages a job reads, the sections of the pages read so far and the releases that these pages explain
+type GuidePageCollection = {
+	packageMetadata: SkillPackageMetadata
+	guideSections: SkillEvidence[]
+	explainedVersions: Set<string>
+	evidenceGaps: string[]
+	signal: AbortSignal
+}
 
 /**
- * Collects the guide sections that a job can read, which are the ones that name their release. Throws an error if the
+ * Collects the guide sections that a job can read. A section that names no release is left out. Throws an error if the
  * registry's record of the package could not be read, or if GitHub could not be read and the job requires it.
  */
 export async function collectSkillEvidence(skillEvidenceRequest: SkillEvidenceRequest): Promise<SkillJobEvidence> {
 	// read the registry's record of the package. the signal never aborts, because the time limit stops the whole process
-	const gaps: string[] = []
+	const evidenceGaps: string[] = []
 	const { signal } = new AbortController()
 	const packageMetadata = await readSkillPackage(skillEvidenceRequest.packageName, signal)
 
 	// choose the links of the Scan's public Findings, or the package's official guides
-	const evidenceUrls =
-		skillEvidenceRequest.kind === "scan"
-			? skillEvidenceRequest.scanFindingUrls
-			: await discoverGuideUrls({ guideEvidenceRequest: skillEvidenceRequest, packageMetadata, gaps, signal })
+	const isGuideJob = skillEvidenceRequest.kind === "guide"
+	const guidePageUrls = isGuideJob
+		? await discoverGuideUrls({ guideEvidenceRequest: skillEvidenceRequest, packageMetadata, evidenceGaps, signal })
+		: await listScanFindingPageUrls({
+				scanFindingUrls: skillEvidenceRequest.scanFindingUrls,
+				packageMetadata,
+				evidenceGaps,
+			})
 
-	// read each guide once. a guide that cannot be read is a gap, and nothing unverified takes its place. most links of a
-	// Scan lead to no guide, so only a read that throws an error is a gap there
+	// read each page once
 	const guideSections: SkillEvidence[] = []
-	let hasReleasePage = false
-	for (const evidenceUrl of new Set(evidenceUrls)) {
-		const readSections = await readSkillEvidence(packageMetadata, evidenceUrl, signal).catch(() => undefined)
-		if (!readSections || (skillEvidenceRequest.kind === "guide" && !readSections.length)) {
-			gaps.push(`Missing guide ${gaps.length + 1}`)
+	const guidePageCollection = {
+		packageMetadata,
+		guideSections,
+		explainedVersions: new Set<string>(),
+		evidenceGaps,
+		signal,
+	}
+	for (const guidePageUrl of new Set(guidePageUrls)) {
+		await collectGuidePage(guidePageCollection, guidePageUrl)
+	}
+
+	// complete the guides with the release pages
+	if (isGuideJob) {
+		await collectGuideReleasePages(guidePageCollection)
+	}
+	return { guideSections: orderGuideSections(guideSections), evidenceGaps }
+}
+
+// read a page and add its sections
+async function collectGuidePage(guidePageCollection: GuidePageCollection, guidePageUrl: string): Promise<void> {
+	const { packageMetadata, evidenceGaps, signal } = guidePageCollection
+	const guidePage = await readGuidePage({ packageMetadata, url: guidePageUrl, signal }).catch(() => undefined)
+
+	// record a gap if the page could not be read
+	if (guidePage) {
+		addGuideSections(guidePageCollection, guidePage)
+	} else {
+		evidenceGaps.push(`Missing guide ${evidenceGaps.length + 1}`)
+	}
+}
+
+// add the sections of a page that name their release.
+// an upgrade page adds every such section, and any other page adds only the releases that no earlier page explains
+function addGuideSections(guidePageCollection: GuidePageCollection, guidePage: GuidePage): void {
+	const { packageMetadata, guideSections, explainedVersions } = guidePageCollection
+	const guideSectionsToAdd = guidePage.guideSections.flatMap((guideSection) => {
+		const sectionRelease = findSectionRelease(guideSection)
+		const shouldAddSection =
+			sectionRelease && (isUpgradePage(guideSection.url) || !explainedVersions.has(sectionRelease))
+
+		// name the peer packages that this release declares, because a check can install a peer package
+		const peerPackages = Object.keys(packageMetadata.versions[sectionRelease ?? ""]?.peerDependencies ?? {})
+		return shouldAddSection ? [{ ...guideSection, ...(peerPackages.length ? { peerPackages } : {}) }] : []
+	})
+
+	// drop the null characters and mend an emoji that a cut split in half, because Postgres refuses both
+	for (const guideSectionToAdd of guideSectionsToAdd) {
+		guideSections.push({ ...guideSectionToAdd, text: guideSectionToAdd.text.replaceAll("\u0000", "").toWellFormed() })
+	}
+	for (const explainedVersion of guidePage.explainedVersions) {
+		explainedVersions.add(explainedVersion)
+	}
+}
+
+// add the release pages of the newest major version, except for a release that an earlier page explains.
+// a page that tells of no change is no gap
+async function collectGuideReleasePages(guidePageCollection: GuidePageCollection): Promise<void> {
+	const { packageMetadata, guideSections, explainedVersions, signal } = guidePageCollection
+	const requestedAnnouncementUrls = new Set<string>()
+	let releasePageCount = 0
+
+	// stop at the limit, and skip a release that a page has explained
+	for (const releaseNote of listGuideReleaseNotes(packageMetadata)) {
+		if (releasePageCount === MAX_RELEASE_PAGES_PER_JOB) {
+			return
+		}
+		if (explainedVersions.has(releaseNote.version)) {
+			continue
 		}
 
-		// drop the null characters and mend an emoji that a cut split in half, because Postgres refuses both
-		const pageSections = (readSections ?? []).map((readSection) => ({
-			...readSection,
-			text: readSection.text.replaceAll("\u0000", "").toWellFormed(),
-		}))
+		// read the release page
+		const earlierSectionCount = guideSections.length
+		const releasePage = await readReleasePage({ packageMetadata, releaseNote, signal })
+		addGuideSections(guidePageCollection, releasePage)
 
-		// leave out a section that names no release, so that nobody pays for entries that are all refused
-		guideSections.push(...pageSections.filter(hasNamedRelease))
-		hasReleasePage ||= isReleasePage(pageSections)
+		// read the announcements that the release links if its own page tells of no change
+		const announcementUrls = releasePage.guideSections.length ? [] : listAnnouncementUrls(packageMetadata, releaseNote)
+		for (const announcementUrl of announcementUrls) {
+			// read each announcement once, because every patch release can link the announcement of its major version
+			if (
+				!requestedAnnouncementUrls.has(announcementUrl) &&
+				requestedAnnouncementUrls.size < MAX_ANNOUNCEMENTS_PER_JOB
+			) {
+				requestedAnnouncementUrls.add(announcementUrl)
+				await collectGuidePage(guidePageCollection, announcementUrl)
+			}
+		}
+
+		// count the releases that gave a section
+		releasePageCount += guideSections.length > earlierSectionCount ? 1 : 0
+	}
+}
+
+// list the announcements that a release links. a page about an upgrade was read with the guides
+function listAnnouncementUrls({ name: packageName }: SkillPackageMetadata, releaseNote: SkillReleaseNote): string[] {
+	const linkedPageUrls = listLinkedPageUrls(packageName, releaseNote)
+	return linkedPageUrls.filter((linkedPageUrl) => !isUpgradePage(linkedPageUrl)).slice(0, MAX_ANNOUNCEMENTS_PER_RELEASE)
+}
+
+type ListScanFindingPageUrlsOptions = {
+	scanFindingUrls: string[]
+	packageMetadata: SkillPackageMetadata
+	evidenceGaps: string[]
+}
+
+// list the links of a Scan's Findings. npm names no release pages, so GitHub says which links belong to the package
+async function listScanFindingPageUrls({
+	scanFindingUrls,
+	packageMetadata,
+	evidenceGaps,
+}: ListScanFindingPageUrlsOptions): Promise<string[]> {
+	const scanFindingPageUrls = scanFindingUrls.map(toReleasePageUrl)
+	const repositoryUrl = packageRepository(packageMetadata)?.root
+	const hasReleasePage = scanFindingPageUrls.some((scanFindingPageUrl) =>
+		scanFindingPageUrl.startsWith(`${repositoryUrl}/releases/tag/`),
+	)
+	if (!isNpmPackage(packageMetadata) || !repositoryUrl || !hasReleasePage) {
+		return scanFindingPageUrls
 	}
 
-	// a page among the Topic's Sources takes the place of the package's changelog in the discovery. read the changelog too
-	// if no page names its releases
-	if (skillEvidenceRequest.kind === "guide" && skillEvidenceRequest.topicSourceUrls.length && !hasReleasePage) {
-		const changelogEvidence = await collectSkillEvidence({ ...skillEvidenceRequest, topicSourceUrls: [] })
-		guideSections.push(...changelogEvidence.guideSections)
-		gaps.push(...changelogEvidence.gaps)
+	// add the package's release pages to its record. a request that GitHub refuses leaves some release pages out
+	const failedGitHubUrls = new Set<string>()
+	const repositoryReader = createGuideRepositoryReader(failedGitHubUrls)
+	try {
+		const githubRepository = await repositoryReader.readRepository(repositoryUrl)
+		packageMetadata.releaseNotes = await readNpmReleaseNotes({ packageMetadata, repositoryReader, githubRepository })
+	} catch {
+		failedGitHubUrls.add(repositoryUrl)
 	}
-	return { guideSections, gaps }
+
+	// record the gap that a refused request leaves
+	if (failedGitHubUrls.size > 0) {
+		evidenceGaps.push("GitHub releases unavailable")
+	}
+	return scanFindingPageUrls
 }
 
 // a guide job's request, its package's registry record, the gaps found so far, and the signal of the reads
 type DiscoverGuideUrlsOptions = {
 	guideEvidenceRequest: GuideEvidenceRequest
 	packageMetadata: SkillPackageMetadata
-	gaps: string[]
+	evidenceGaps: string[]
 	signal: AbortSignal
 }
 
@@ -86,14 +222,13 @@ type DiscoverGuideUrlsOptions = {
 async function discoverGuideUrls({
 	guideEvidenceRequest,
 	packageMetadata,
-	gaps,
+	evidenceGaps,
 	signal,
 }: DiscoverGuideUrlsOptions): Promise<string[]> {
 	// read the versions that npm users downloaded last week. without them, the record's own tags choose the versions
-	const isNpmPackage = (packageMetadata.registry ?? "npm") === "npm"
-	const downloadedVersions = isNpmPackage
+	const downloadedVersions = isNpmPackage(packageMetadata)
 		? await downloadedPackageVersions(guideEvidenceRequest.packageName, signal).catch(() => {
-				gaps.push("Weekly npm usage unavailable")
+				evidenceGaps.push("Weekly npm usage unavailable")
 				return []
 			})
 		: []

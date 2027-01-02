@@ -20,7 +20,7 @@ const noResultFailure = "The check gave no result"
 
 // the reason that the writer reads for its one repair of such a check, and that stays with a change that ends
 const noResultReason =
-	"The check gave no result twice. It has no network, no database and only the packages that this one installs, so its program must need nothing else."
+	"The check gave no result twice. It has no network, no database and only the packages that this one installs, with the peer that the check names, so its program must need nothing else. A part of the package must exist in every checked release."
 
 // the result of a pull request or of main, the changes of its folder, the package's releases, and the digests of the
 // changes without a result that end now

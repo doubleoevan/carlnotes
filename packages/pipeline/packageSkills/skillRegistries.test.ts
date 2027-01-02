@@ -15,6 +15,7 @@ import { githubDirectoryTreeSha } from "./skillCheckReport"
 import { packageGuideUrls, type SkillEvidence, skillSourceLocation, stablePackageVersions } from "./skillGuideSources"
 import { skillReleaseMetadata } from "./skillPackageReleases"
 import { recheckSkillRange } from "./skillReleaseChecks"
+import { listGuideReleaseNotes } from "./skillReleaseNotes"
 
 const pairs = [
 	["npm", "demo"],
@@ -253,7 +254,7 @@ test("normalize only release links verified by the Inspection readers", () => {
 				changes: [{ url: raw, version, text: "The public API changed." }],
 			},
 		)
-		expect(packageGuideUrls(meta)).toContain(canonical)
+		expect(listGuideReleaseNotes(meta).map(({ url }) => url)).toEqual([canonical])
 		expect(skillSourceLocation(meta, canonical)?.version).toBe(version)
 		expect(skillSourceLocation(meta, `${canonical}#unexpected`)).toBeUndefined()
 	}
@@ -276,6 +277,50 @@ test("require a complete immutable workflow directory before trusting a PR recei
 	expect(githubDirectoryTreeSha(listing)).toBe(sha)
 	expect(() => githubDirectoryTreeSha({ ...listing, truncated: true })).toThrow()
 	expect(() => githubDirectoryTreeSha({ ...listing, tree: [{ path: ".github", type: "blob", sha }] })).toThrow()
+})
+
+test.each<[registry: "pypi" | "composer", packageName: string, good: string, refusedCalls: string[]]>([
+	[
+		"pypi",
+		"demo",
+		"pkg.parse(1)",
+		[
+			'getattr(getattr(pkg.adapters, "os"), "system")("id")',
+			'pkg.adapters.operator.attrgetter("os.system")(pkg.adapters)("id")',
+			'pkg.adapters.importlib.import_module("subprocess").run(["id"])',
+		],
+	],
+	[
+		"composer",
+		"acme/kettle",
+		"Acme\\Kettle\\Pot::of(1)",
+		[
+			'Acme\\Kettle\\Pot::of(("shell_" . "exec")("id"))',
+			'Acme\\Kettle\\Pot::of("shell_exec"("id"))',
+			'Acme\\Kettle\\Pot::of(["Acme", "of"]("id"))',
+			'Acme\\Kettle\\Pot::of(array_map("shell_exec", ["id"]))',
+		],
+	],
+])("refuse a call of %s that names its function in a text", (registry, packageName, goodCall, refusedCalls) => {
+	const sampleEntry = { ...removal(evidence("pypi", "demo")), registry, name: packageName }
+	const exampleCheck = {
+		mode: "example" as const,
+		bad: goodCall.replace("1", "2"),
+		good: goodCall,
+		before: "value:1",
+		after: "error:TypeError",
+		corrected: "value:1",
+	}
+	expect(assertLanguageCheck({ ...sampleEntry, check: exampleCheck })).toBe(true)
+	for (const refusedCall of refusedCalls) {
+		expect(() => assertLanguageCheck({ ...sampleEntry, check: { ...exampleCheck, bad: refusedCall } })).toThrow(
+			"Forbidden operation",
+		)
+	}
+
+	// a text with a bracket is no call
+	const callWithTextArguments = goodCall.replace("1", '"a (b)", "(c)"')
+	expect(assertLanguageCheck({ ...sampleEntry, check: { ...exampleCheck, bad: callWithTextArguments } })).toBe(true)
 })
 
 test("bind Ruby and C# calls to a complete namespace outside string arguments", () => {

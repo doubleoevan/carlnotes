@@ -1,7 +1,7 @@
+import { SKILL_GUIDE_BUDGET_DOLLARS } from "@carlnotes/contracts/packageSkills"
 import type { SkillProposal, SkillRepair } from "@carlnotes/pipeline/packageSkills/proposeSkillEntries"
 import {
 	type SkillReadFocus,
-	skillGuideBudget,
 	skillProofKey,
 	splitIncompleteGuide,
 	uncoveredSkillSections,
@@ -74,7 +74,10 @@ async function requestSkillDraft(
 			return []
 		}
 		// Reserve all parallel calls conservatively, then replace their holds with actual receipts.
-		if (request.hold + budget.held + budget.spent > skillGuideBudget || currentMeasurement()?.report().refused) {
+		if (
+			request.hold + budget.held + budget.spent > SKILL_GUIDE_BUDGET_DOLLARS ||
+			currentMeasurement()?.report().refused
+		) {
 			trial.gaps.push(`Unfunded ${stage}`)
 			return []
 		}
@@ -145,8 +148,8 @@ async function repairRejectedDraft(trial: SkillTrial, line: EvaluatedSkillLine) 
 }
 
 export async function writeSkillTrial(trial: SkillTrial, pass: 1 | 2 | 3 = 1) {
-	const { skillMigrationText } = await import("@carlnotes/pipeline/packageSkills/proposeSkillEntries")
-	const evidence = { ...trial.evidence, text: skillMigrationText(trial.evidence.text) }
+	const { toGuidePassText } = await import("@carlnotes/pipeline/packageSkills/proposeSkillEntries")
+	const evidence = { ...trial.evidence, text: toGuidePassText(trial.evidence.text, pass) }
 	if (!evidence.text) {
 		return
 	}
@@ -182,6 +185,7 @@ export async function writeSkillTrial(trial: SkillTrial, pass: 1 | 2 | 3 = 1) {
 }
 // Use measured per-version results only after a real mismatch.
 export async function repairFailedChecks(trial: SkillTrial) {
+	const { isSameSkillChange } = await import("@carlnotes/pipeline/packageSkills/skillEntryFromProposal")
 	for (const line of trial.lines) {
 		if (!line.entry || line.checkRepair || line.result?.status !== "failed" || !line.result.observations) {
 			continue
@@ -212,7 +216,7 @@ export async function repairFailedChecks(trial: SkillTrial) {
 			continue
 		}
 		// Keep the repair on the original subject.
-		if ((line as EvaluatedSkillLine).entry?.id !== prior.entry?.id) {
+		if (!isSameSkillChange({ failedEntry: prior.entry!, repairedEntry: (line as EvaluatedSkillLine).entry! })) {
 			line.entry = undefined
 			line.reason = "Changed the original subject"
 		}

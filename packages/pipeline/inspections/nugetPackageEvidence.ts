@@ -341,7 +341,7 @@ async function addPackageNotes(packageRead: PackageRead): Promise<void> {
 			releaseChanges.push({
 				version: versionWithoutNotes,
 				publishedAt: publishedAtByPackageVersion[versionWithoutNotes],
-				text: versionNotes.slice(0, 12000),
+				text: versionNotes,
 				url: `${releaseEvidence.url}/${versionWithoutNotes}#releasenotes-body-tab`,
 			})
 		}

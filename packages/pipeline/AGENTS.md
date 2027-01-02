@@ -139,6 +139,7 @@ it; it imports `@carlnotes/models`, `@carlnotes/emails`, `@carlnotes/db`, `@carl
   through `storeResources.ts`, which inserts Resources by canonical url and keeps the bodies the ingesters fetched.
   `url.ts`'s `loadStoredPage` reads a page's stored Resource: whether it is unsafe and its stored text, fresh or at any
   age.
+  `reportIngestFailure.ts` reports a failure that stops one Source or a part of it.
   Its `toScanSummary` dedupes the Resources by canonical url, credits each to
   the first Source that returned it as the Resource's `sourceId`, and returns one source result per Source in that
   order, labeled by `toSourceResultLabel` from the Source's row as it stands after the ingesters ran. The insert strips
@@ -1062,7 +1063,54 @@ The Inspection guide covers Swift project files, release and pod sources, module
 
 ## Skill Topics
 
-In `packageSkills/`, `skillPackageReleases.ts` and `skillGuideSources.ts` reuse Inspection metadata, release order and source links. `skillGuideDiscovery.ts` checks shared Topic sources, registry sites and public release files. `skillGuideSections.ts` preserves the release and splits dense changes by heading and list item. It skips repeated navigation at the end of a guide. `languageSkillChecks.ts` limits example inputs before the source reader parses them. `skillAdviceChecks.ts` binds wording and literals to the observed result. `skillMigrationAdvice.ts` excludes source fixes and test values. `skillEvidenceRules.ts` binds each fact to the release text. `proposeSkillEntries.ts` builds the request. `skillWriterResponse.ts` reads complete values from a cut-off reply. `skillGuideReads.ts` selects missing sections and identifies repeated proofs. `skillGuideAttempts.ts` resumes from the last priced receipt, keeps uncertain holds and uses confirmed changes to focus new reads. Each run of a job leaves time to settle the last request. `refreshSkillGuides.ts` schedules one guide job per registry, package and writer version and revalidates existing entries. `startSkillExtractions.ts` starts one workflow for each unfinished job, for the sweep and for the save of a new Skill. `loadSkillEvidence.ts` loads a job's guide sections and keeps them until the job ends, for a day at most. `collectSkillEvidence.ts` collects them from the registry, GitHub and the documentation pages and fails if GitHub refuses a request on the job's first day. It keeps the sections that name their release, and it reads the package's changelog too if no page among the Topic's Sources names its releases. `hasNamedRelease.ts` tells both with the writer's own check. In the sweep `reopenSkillGuideJobs.ts` reopens four guide jobs of one writer version once, because the previous release ended them without the changelog. Each gets $10 on top of its spend. Only a job that still has its first $10 reopens, so none reopens twice. `repeatRefusedSkillRequests` in the same file deletes the holds of the requests that Anthropic refused for missing credit on December 31, 2026, once. Their changes wait for their repair again, and a job with an unread section reopens within its allowance. `collectSkillEvidenceProcess.ts` runs the collection in a child process, `collectSkillEvidenceChild.ts`, because a hostile page can keep the link search busy for minutes. The child process gets `GITHUB_PUBLIC_TOKEN`, `REDIS_URL` and no other secret. A new setting that the collection reads joins that list. `extractSkillEntries.ts` tries a guide that could not be read once more before the job ends. With `skillWriterReceipts.ts` it accounts for each change, attempt and hold. On the isolated database `extractSkillEntries.integration.test.ts` checks a stopped, cut-off, refused, unfunded and withdrawn job, `startSkillExtractions.integration.test.ts` checks which jobs a sweep starts, and `reopenSkillGuideJobs.integration.test.ts` checks that a sweep reopens the four jobs once and no other job. `skillJobTestFixtures.ts` creates the guide job that all three share. `syncSkillPublications.ts`, `publishSkillFolder.ts`, `skillCheckReport.ts` and `renderSkillFiles.ts` manage the checked folder. `skillReleaseFixes.ts` checks release corrections before publication. `renderSkillPublication.ts` writes the verified Topic credit, version summary, descriptive index and linked details without changing the paid writer revision. `skillReleaseChecks.ts` applies the version observations and narrows a regressed range. The public repository alone executes examples.
+In `packageSkills/`, `skillPackageReleases.ts` and `skillGuideSources.ts` reuse Inspection metadata, release order and
+source links. `packageDisplayName.ts` reads how the maker writes a package's name, such as ESLint for `eslint`, and
+`skillTeamLanguage.ts` which language a package is made for.
+
+`skillGuideDiscovery.ts` finds the pages of a guide: shared Topic sources, registry sites, guide files of the public
+repository and the pages that a release links. `skillReleaseNotes.ts` reads the release pages of an npm package and puts
+the releases of any package in the order that a job reads them. A tag with a version alone belongs to an npm package
+only if the repository has its name or the `package.json` at that tag names it. `readGuidePage.ts` reads one page, and
+`skillGuideSections.ts` splits it at its releases. A page about an upgrade stays whole. A changelog and a release page
+keep only the lines that tell of a change. The fixes of a release get sections of their own. Each section repeats the
+headings that it stands under. Dense changes are split by heading and list item, and repeated navigation at the end of a
+guide is skipped. Once a day `isSkillGuideCurrent` checks that the page of a published entry still belongs to the
+package.
+
+`collectSkillEvidence.ts` collects a job's sections from the registry, GitHub and the documentation pages, and fails if
+GitHub refuses a request on the job's first day. A changelog or a release page adds only the releases that no page
+before it explains. `findSectionRelease.ts` says which release a section is about. A section without one is left out,
+because each of its entries would be refused. Breaking changes come first and fixes last. Only a page whose request
+fails is a gap. `collectSkillEvidenceProcess.ts` runs the collection in a child process, `collectSkillEvidenceChild.ts`,
+because a hostile page can keep the link search busy for minutes. The child process gets `GITHUB_PUBLIC_TOKEN`,
+`REDIS_URL` and no other secret. A new setting that the collection reads joins that list. `loadSkillEvidence.ts` loads a
+job's guide sections and keeps them until the job ends, for a day at most. `popularPackageGuides.test.ts` finds the
+guides of nine widely used packages in repositories with the real layout.
+
+`proposeSkillEntries.ts` builds the writer's request and `skillWriterResponse.ts` reads complete values from a cut-off
+reply. `skillEntryFromProposal.ts` turns a proposal into an entry with its bounds and its id, or refuses it.
+`languageSkillChecks.ts` limits example inputs before the source reader parses them. `exampleObservations.ts`
+reads what the public checker recorded for an example, and `skillAdviceChecks.ts` binds wording and literals to that
+result. `skillMigrationAdvice.ts` separates source fixes from other changes and
+refuses test values. `skillEvidenceRules.ts` binds each fact to the release text. `skillGuideReads.ts` selects missing
+sections and identifies repeated proofs. `skillGuideAttempts.ts` resumes from the last priced receipt, keeps uncertain
+holds and uses confirmed changes to focus new reads. Each run of a job leaves time to settle the last request.
+
+`refreshSkillGuides.ts` schedules one guide job per registry, package and writer version and revalidates existing
+entries. `startSkillExtractions.ts` starts one workflow for each unfinished job, for the sweep and for the save of a new
+Skill. `extractSkillEntries.ts` reads a guide three times and its fixes once, after the first read of everything else.
+It tries a guide that could not be read once more before the job ends. With `skillWriterReceipts.ts` it accounts for
+each change, attempt and hold. The public count of changes that no check covers takes the newest guide job that has
+ended and the Scans after it, so a new writer version counts no change twice. On the isolated database
+`extractSkillEntries.integration.test.ts` checks a stopped, cut-off, refused, unfunded and withdrawn job,
+`startSkillExtractions.integration.test.ts` checks which jobs a sweep starts, and `skillChangeCount.integration.test.ts`
+checks the public count. `skillJobTestFixtures.ts` creates the guide job that all three share.
+
+`syncSkillPublications.ts`, `publishSkillFolder.ts`, `skillCheckReport.ts` and `renderSkillFiles.ts` manage the checked
+folder. `skillReleaseFixes.ts` checks release corrections before publication. `renderSkillPublication.ts` writes the
+verified Topic credit, version summary, descriptive index and linked details without changing the paid writer revision.
+`skillReleaseChecks.ts` applies the version observations and narrows a regressed range. The public repository alone
+executes examples.
 
 See [Inspection Skill reviews](inspections/AGENTS.md#skill-entries) for the local package resolver, review plan, pricing and recovery. The ordinary result precedes the entry review on both paths.
 

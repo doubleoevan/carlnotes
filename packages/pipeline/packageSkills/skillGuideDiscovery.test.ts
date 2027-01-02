@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test"
 import type { RepositoryReader } from "../inspections/repositoryReader"
+import { toNpmVersions } from "./guideRepositoryTestFixtures"
 import { skillMigrationText } from "./proposeSkillEntries"
-import { discoverSkillGuides, isSkillGuideCurrent } from "./skillGuideDiscovery"
-import { releaseGuideSections } from "./skillGuideSections"
-import { readSkillEvidence } from "./skillGuideSources"
+import { readGuidePage } from "./readGuidePage"
+import { discoverSkillGuides, isSkillGuideCurrent, readPublicRepositoryUrls } from "./skillGuideDiscovery"
 import type { SkillPackageMetadata } from "./skillPackageReleases"
 import { swiftGuideDeclarations, swiftGuideReader } from "./swiftGuideDeclarations"
 
@@ -37,72 +37,111 @@ function guideReader(paths: string[], visibility = "public") {
 	} as unknown as RepositoryReader
 }
 test("discover one pinned document in the package root with no supplied links", async () => {
-	const meta = metadata()
+	// Leave out the guide of another major version, another package's guide and a file that is no guide.
+	const packageMetadata = metadata()
 	const signal = new AbortController().signal
 	const files = ["docs/upgrading-to-2.md", "docs/upgrading-to-3.md", "sibling/UPGRADE.md", "docs/other.md"]
-	const urls = await discoverSkillGuides(meta, [], signal, [], guideReader(files))
+	const urls = await discoverSkillGuides(packageMetadata, [], signal, [], guideReader(files))
 	expect(urls).toEqual([`https://github.com/demo/kit/blob/${sha}/docs/upgrading-to-2.md`])
-	// Recheck the old commit after a new one becomes current without trusting siblings.
-	const url = urls[0]!
-	expect(isSkillGuideCurrent(meta, url.replace(sha, "b".repeat(40)))).toBeTrue()
-	expect(isSkillGuideCurrent(meta, url.replace("/kit/", "/unknown/"))).toBeFalse()
-	const evidence = await readSkillEvidence(meta, url, signal)
-	expect(evidence[0]?.version).toBe("2.0.0")
-	expect(evidence[0]?.text).toContain("Removed the old public API")
+	// Read the page that was found.
+	const { guideSections } = await readGuidePage({ packageMetadata, url: urls[0]!, signal })
+	expect(guideSections[0]?.version).toBe("2.0.0")
+	expect(guideSections[0]?.text).toContain("Removed the old public API")
 })
-// Use a release only after resolving its repository.
-test("read the public release when no guide exists and reject unrelated Topic links", async () => {
-	const meta = metadata()
+test("no guide is found for unrelated Topic links, and nothing is read from a private repository", async () => {
+	// Offer a page of another host and a release page of another repository.
+	const packageMetadata = metadata()
 	const signal = new AbortController().signal
 	const links = ["https://bad.invalid/migration", "https://github.com/demo/other/releases/tag/v2.0.0"]
-	expect(await discoverSkillGuides(meta, [], signal, links, guideReader([]))).toEqual([
-		"https://github.com/demo/kit/releases/tag/v2.0.0",
-	])
+	expect(await discoverSkillGuides(packageMetadata, [], signal, links, guideReader([]))).toEqual([])
 	expect(await discoverSkillGuides(metadata(), [], signal, links, guideReader(["UPGRADE.md"], "private"))).toEqual([])
+})
+
+test("the release pages of an npm package are read even if its repository has too many files to list", async () => {
+	// offer a package whose repository's files can't be listed
+	const packageMetadata = { ...metadata(), registry: "npm" as const }
+	packageMetadata.versions = toNpmVersions("kit", Object.keys(packageMetadata.versions))
+	const repositoryReader = guideReader([])
+	repositoryReader.listTree = async () => {
+		throw new Error("too many requests")
+	}
+
+	// find no guide, and keep the release page
+	expect(await discoverSkillGuides(packageMetadata, [], new AbortController().signal, [], repositoryReader)).toEqual([])
+	expect(packageMetadata.releaseNotes?.map(({ version, url }) => [version, url])).toEqual([
+		["2.0.0", "https://github.com/demo/kit/releases/tag/v2.0.0"],
+	])
+})
+
+test("the page of the newest major version is found anywhere in the docs of a package's own repository", async () => {
+	const signal = new AbortController().signal
+	const guideFilePaths = [
+		"docs/guides/upgrading/version-2.mdx",
+		"docs/src/use/migrate-to-2.0.0.md",
+		"docs/guides/upgrading/version-1.mdx",
+		"docs/guides/version-2.mdx",
+		"examples/upgrading/version-2.mdx",
+	]
+	const toGuideFileUrl = (guideFilePath: string): string => `https://github.com/demo/kit/blob/${sha}/${guideFilePath}`
+	expect(await discoverSkillGuides(metadata(), [], signal, [], guideReader(guideFilePaths))).toEqual(
+		guideFilePaths.slice(0, 2).map(toGuideFileUrl),
+	)
+
+	// another package of the repository gets none of these pages
+	const otherPackageMetadata = {
+		...metadata(),
+		name: "lid",
+		repository: { url: metadata().repository, directory: "packages/lid" },
+	}
+	expect(
+		await discoverSkillGuides(
+			otherPackageMetadata as SkillPackageMetadata,
+			[],
+			signal,
+			[],
+			guideReader(guideFilePaths),
+		),
+	).toEqual([])
+})
+
+test("pages about an upgrade are read before a changelog, after the pages of the Topic", async () => {
+	const packageMetadata = metadata()
+	const guideFilePaths = ["CHANGELOG.md", "MIGRATION.md"]
+	const releasePageUrl = "https://github.com/demo/kit/releases/tag/v2.1.0"
+	packageMetadata.releaseNotes = [
+		{ version: "2.1.0", text: "Read https://kit.news/kit-2-upgrade-guide.", url: releasePageUrl },
+	]
+	const guideUrls = await discoverSkillGuides(
+		packageMetadata,
+		[],
+		new AbortController().signal,
+		[releasePageUrl],
+		guideReader(guideFilePaths),
+	)
+	expect(guideUrls).toEqual([
+		releasePageUrl,
+		"https://kit.news/kit-2-upgrade-guide",
+		`https://github.com/demo/kit/blob/${sha}/MIGRATION.md`,
+		`https://github.com/demo/kit/blob/${sha}/CHANGELOG.md`,
+	])
 })
 // Restrict repository matches to the package directory.
 test("limit a monorepo to its own subdirectory and keep verified Topic links", async () => {
-	const meta = metadata()
-	meta.repository = { url: "https://github.com/demo/kit", directory: "packages/one" }
+	const packageMetadata = metadata()
+	packageMetadata.repository = { url: "https://github.com/demo/kit", directory: "packages/one" }
 	const signal = new AbortController().signal
 	const paths = ["packages/one/UPGRADE.md", "packages/two/UPGRADE.md", "UPGRADE.md"]
-	const urls = await discoverSkillGuides(meta, [], signal, [], guideReader(paths))
+	const urls = await discoverSkillGuides(packageMetadata, [], signal, [], guideReader(paths))
 	expect(urls).toEqual([`https://github.com/demo/kit/blob/${sha}/packages/one/UPGRADE.md`])
 	// Accept a Topic source only after binding it to a published release.
 	const note = "https://github.com/demo/kit/releases/tag/2.1.0"
-	meta.notes = [{ version: "2.1.0", text: "Official release", url: note }]
-	expect((await discoverSkillGuides(meta, [], signal, [note], guideReader(paths)))[0]).toBe(note)
+	packageMetadata.releaseNotes = [{ version: "2.1.0", text: "Official release", url: note }]
+	expect((await discoverSkillGuides(packageMetadata, [], signal, [note], guideReader(paths)))[0]).toBe(note)
 })
-test("preserve release headings across bounded excerpts and remove complete fixes before splitting", () => {
-	const guide = {
-		name: "kit",
-		version: "2.1.0",
-		versions: ["1.0.0", "2.0.0", "2.1.0"],
-		url: "https://kit.dev/v2/changelog",
-	}
-	const lines = [
-		"## 2.1.0",
-		"### Fixes",
-		"oldValue ".repeat(900),
-		"## Migration from 1.0 to 2.0",
-		"- Removed publicAPI. ".repeat(650),
-		"## 1.0.0",
-		"Removed earlier.",
-	].join("\n")
-	const excerpts = releaseGuideSections(guide, lines)
-	expect(excerpts.length).toBeGreaterThan(1)
-	// Check every chunk against the intended release.
-	for (const excerpt of excerpts) {
-		expect(excerpt.version).toBe("2.0.0")
-		expect(excerpt.text).toStartWith("## v2.0.0")
-		expect(excerpt.text).not.toMatch(/earlier|oldValue/)
-	}
-})
-
 test("read only public names and argument labels discussed by the Swift guide at both tags", async () => {
 	const previous = "b".repeat(40)
 	const name = "github.com/demo/kit"
-	const meta = {
+	const packageMetadata = {
 		...metadata(),
 		registry: "swift" as const,
 		name,
@@ -114,15 +153,15 @@ test("read only public names and argument labels discussed by the Swift guide at
 		registry: "swift" as const,
 		name,
 		version: "2.0.0",
-		versions: Object.keys(meta.versions),
+		versions: Object.keys(packageMetadata.versions),
 		text,
 		url: "https://github.com/demo/kit/releases/tag/2.0.0",
 	}
 	// Verify the file selection separately from the contents.
 	const paths = ["Sources/Kit/Box.swift", "Sources/Kit/Shape.swift", "Tests/Box.swift", "Sources/Kit/Secret.swift"]
 	const commits: string[] = []
-	const reader = guideReader(paths)
-	reader.readFiles = async (_, commit, files) => {
+	const repositoryReader = guideReader(paths)
+	repositoryReader.readFiles = async (_, commit, files) => {
 		expect(files).toEqual(paths.slice(0, 2))
 		commits.push(commit)
 		const label = commit === sha ? "width" : "radius"
@@ -134,10 +173,10 @@ test("read only public names and argument labels discussed by the Swift guide at
 	}
 	// Confirm the writer still sees the labels after filtering fixes.
 	const signal = AbortSignal.timeout(1000)
-	const sharedReader = swiftGuideReader(signal, reader)
+	const sharedReader = swiftGuideReader(signal, repositoryReader)
 	const [excerpt, second] = await Promise.all([
-		swiftGuideDeclarations(meta, section, signal, sharedReader),
-		swiftGuideDeclarations(meta, section, signal, sharedReader),
+		swiftGuideDeclarations(packageMetadata, section, signal, sharedReader),
+		swiftGuideDeclarations(packageMetadata, section, signal, sharedReader),
 	])
 	expect(second).toEqual(excerpt)
 	const source = skillMigrationText(excerpt.text)
@@ -156,72 +195,79 @@ test("read only public names and argument labels discussed by the Swift guide at
 		unavailable.listTree = async () => {
 			throw Error("Unexpected source read")
 		}
-		expect(await swiftGuideDeclarations(meta, section, signal, unavailable)).toBe(section)
+		expect(await swiftGuideDeclarations(packageMetadata, section, signal, unavailable)).toBe(section)
 	}
 	// Keep guides without both commits unchanged.
-	expect(await swiftGuideDeclarations({ ...meta, versions: {} }, section, signal, reader)).toBe(section)
+	expect(await swiftGuideDeclarations({ ...packageMetadata, versions: {} }, section, signal, repositoryReader)).toBe(
+		section,
+	)
 	expect(commits).toHaveLength(2)
 })
 
-test("keep each migration heading with its own examples and retain small removals", () => {
-	const guide = {
-		name: "kit",
-		version: "2.1.0",
-		versions: ["1.0.0", "2.0.0", "2.1.0"],
-		url: "https://kit.dev/v2/changelog",
-	}
-	const lines = [
-		"## 2.0.0",
-		"### Module layout",
-		"Removed require support. ".repeat(16),
-		"### Routes",
-		"A trailing parameter now throws. ".repeat(24),
-		"### Removed legacy",
-	]
-	const sections = releaseGuideSections(guide, lines.join("\n"))
-	expect(sections).toHaveLength(3)
-	expect(sections[0]?.text).toContain("Module layout")
-	// Keep neighboring headings on separate receipts.
-	expect(sections[0]?.text).not.toContain("Routes")
-	expect(sections[1]?.text).toContain("Routes")
-	expect(sections[2]?.text).toContain("Removed legacy")
-	expect(sections.every((section) => section.text.startsWith("## v2.0.0\n"))).toBeTrue()
+// the addresses of pages of published entries, and whether each page still belongs to the package "kit"
+const PUBLISHED_PAGES: [sourceUrl: string, isCurrent: boolean][] = [
+	// guide files at an older commit, also of an older major version
+	[`https://github.com/demo/kit/blob/${"b".repeat(40)}/docs/upgrading-to-2.md`, true],
+	[`https://github.com/demo/kit/blob/${"b".repeat(40)}/MIGRATION-1.md`, true],
+	[`https://github.com/demo/kit/blob/${"b".repeat(40)}/docs/guides/upgrading/version-1.mdx`, true],
+	[`https://github.com/acme/kit/blob/${"b".repeat(40)}/CHANGELOG.md`, true],
+	// release pages that the record doesn't have, and a page that a release linked
+	["https://github.com/demo/kit/releases/tag/v1.0.0", true],
+	["https://github.com/demo/kit/releases/tag/kit@1.0.0", true],
+	["https://kit.news/kit-1-upgrade-guide", true],
+	// another repository, a file that is no guide, a file that can change, and releases that are not the package's
+	[`https://github.com/demo/other/blob/${"b".repeat(40)}/CHANGELOG.md`, false],
+	[`https://github.com/demo/kit-tools/blob/${"b".repeat(40)}/CHANGELOG.md`, false],
+	[`https://github.com/demo/kit/blob/${"b".repeat(40)}/README.md`, false],
+	[`https://github.com/demo/kit/blob/${"b".repeat(40)}/packages/lid/CHANGELOG.md`, false],
+	["https://github.com/demo/kit/blob/main/CHANGELOG.md", false],
+	["https://github.com/demo/kit/releases/tag/v3.0.0", false],
+	["https://github.com/demo/kit/releases/tag/v11.0.0", false],
+	["https://github.com/demo/kit/issues/1.0.0", false],
+	["https://kit.news/kit-3-upgrade-guide", false],
+	["https://kit.news/teapot-1-upgrade-guide", false],
+]
+
+test.each(PUBLISHED_PAGES)("the published page %s is still valid: %p", (sourceUrl, isCurrentPage) => {
+	const repositoryUrls = ["https://github.com/demo/kit", "https://github.com/acme/kit"]
+	expect(isSkillGuideCurrent({ packageMetadata: metadata(), sourceUrl, repositoryUrls })).toBe(isCurrentPage)
 })
 
-test("bound a dense list and skip a repeated navigation footer without losing any migration", () => {
-	const guide = {
-		name: "kit",
-		version: "2.1.0",
-		versions: ["1.0.0", "2.0.0", "2.1.0"],
-		url: "https://kit.dev/v2/changelog",
+test("a page of a repository that is not public anymore is not valid", async () => {
+	const sourceUrl = `https://github.com/demo/kit/blob/${sha}/CHANGELOG.md`
+	const signal = new AbortController().signal
+	const isPublishedPageCurrent = async (repositoryReader: RepositoryReader): Promise<boolean> => {
+		const repositoryUrls = await readPublicRepositoryUrls({ packageMetadata: metadata(), signal, repositoryReader })
+		return isSkillGuideCurrent({ packageMetadata: metadata(), sourceUrl, repositoryUrls })
 	}
-	const rows = Array.from({ length: 19 }, (_, index) => "- Removed old_" + index + ".")
-	const body = [
-		"## 2.0.0",
-		"On this page",
-		"### Removed types",
-		...rows,
-		"### Removed exports",
-		"The legacy global is no longer exported.",
-		"### Removed settings",
-		"Old settings have no effect on new callers.",
-		"###",
-		"On this page",
-		"Removed types",
-		"Removed exports",
-		"Removed settings",
-	].join("\n")
-	const excerpts = releaseGuideSections(guide, body)
-	const text = excerpts.map((excerpt) => excerpt.text).join("\n")
-	expect(text.split("On this page")).toHaveLength(2)
-	const lastChange = "Removed a final setting at the end of the document."
-	const extended = releaseGuideSections(guide, body + "\n" + lastChange)
-	expect(extended.at(-1)?.text).toContain(lastChange)
-	// Check that each migration appears once and each request stays small.
-	for (const row of rows) {
-		expect(text.split(row)).toHaveLength(2)
+
+	// ask about the same page before and after the repository went private
+	expect(await isPublishedPageCurrent(guideReader([]))).toBe(true)
+	expect(await isPublishedPageCurrent(guideReader([], "private"))).toBe(false)
+
+	// a failed request throws an error
+	const failingRepositoryReader = guideReader([])
+	failingRepositoryReader.readRepository = async () => {
+		throw new Error("rate limit")
 	}
-	for (const excerpt of excerpts) {
-		expect(excerpt.text.match(/- Removed old_/g)?.length ?? 0).toBeLessThanOrEqual(6)
-	}
+	await expect(isPublishedPageCurrent(failingRepositoryReader)).rejects.toThrow("rate limit")
+})
+
+test("a renamed repository has its old address and its new address", async () => {
+	const packageMetadata = { ...metadata(), repository: "https://github.com/oldowner/kit" }
+	expect(
+		await readPublicRepositoryUrls({
+			packageMetadata,
+			signal: new AbortController().signal,
+			repositoryReader: guideReader([]),
+		}),
+	).toEqual(["https://github.com/oldowner/kit", "https://github.com/demo/kit"])
+	const packageMetadataWithoutRepository = { ...metadata(), repository: undefined }
+	expect(
+		await readPublicRepositoryUrls({
+			packageMetadata: packageMetadataWithoutRepository,
+			signal: new AbortController().signal,
+			repositoryReader: guideReader([]),
+		}),
+	).toEqual([])
 })

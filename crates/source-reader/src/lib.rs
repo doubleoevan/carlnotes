@@ -59,6 +59,9 @@ pub mod package_call_sites;
 pub mod package_manifests;
 pub mod repository_map;
 
+// the examples of a Skill
+pub mod skill_examples;
+
 // the static checks
 pub mod called_queries;
 pub mod linked_checks;

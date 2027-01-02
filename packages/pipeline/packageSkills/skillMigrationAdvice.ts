@@ -16,41 +16,63 @@ function fixSectionDepth(line: string, previous: number) {
 	return /^(?:bug[ -]?)?fix(?:es|ed)?\b|^resolved issues/i.test(title) ? depth : 0
 }
 
-// Remove fix sections and individual corrections while retaining unrelated bullets.
-export function migrationSourceText(source: string) {
-	let skippedHeadingDepth = 0
-	let shouldSkipItem = false
-	const keptLines: string[] = []
-	for (const line of source.split(/\r?\n/)) {
-		skippedHeadingDepth = fixSectionDepth(line, skippedHeadingDepth)
-		// Keep nested descriptions inside a fix section out of the prompt too.
-		if (skippedHeadingDepth) {
+/**
+ * Splits the text of a release into its fixes and its other changes.
+ */
+export function separateFixes(sourceText: string): { migrationText: string; fixText: string } {
+	let fixHeadingDepth = 0
+	let isFixItem = false
+	const migrationLines: string[] = []
+	const fixLines: string[] = []
+	for (const line of sourceText.split(/\r?\n/)) {
+		fixHeadingDepth = fixSectionDepth(line, fixHeadingDepth)
+		// Put every line of a fix section with the fixes, nested headings included.
+		if (fixHeadingDepth) {
+			fixLines.push(line)
 			continue
 		}
 		// Keep the accompanying sample under the fix until another list item or heading.
 		if (/^\s*(?:[-*+] |\d+[.)]\s|#{1,6} )/.test(line)) {
-			shouldSkipItem = false
+			isFixItem = false
 		}
 		if (
 			/\b(?:fix(?:ed|es)?(?:\([^)]+\))?|bug[ -]?fix(?:es)?|resolv(?:ed|es) (?:a |an |the )?(?:bug|issue))(?=[:!.,\s]|$)/i.test(
 				line,
 			)
 		) {
-			shouldSkipItem = true
-			continue
+			isFixItem = true
 		}
-		// Preserve all other source lines verbatim.
-		if (!shouldSkipItem) {
-			keptLines.push(line)
-		}
+		// Keep each line verbatim, with the fixes or with the other changes.
+		const chosenLines = isFixItem ? fixLines : migrationLines
+		chosenLines.push(line)
 	}
 	// Skip a heading with no remaining release notes before reserving a model call.
-	const text = keptLines.join("\n").trim()
-	return /^(?:#{1,6}\s*)?(?:[\w@/.-]+\s+)?v?\d+(?:\.\d+)*(?:\.post\d+|[.-](?:Final|RELEASE)|\+incompatible)?$/i.test(
-		text,
-	)
-		? ""
-		: text
+	const text = migrationLines.join("\n").trim()
+	const isHeadingAlone =
+		/^(?:#{1,6}\s*)?(?:[\w@/.-]+\s+)?v?\d+(?:\.\d+)*(?:\.post\d+|[.-](?:Final|RELEASE)|\+incompatible)?$/i.test(text)
+	return { migrationText: isHeadingAlone ? "" : text, fixText: fixLines.join("\n").trim() }
+}
+
+/**
+ * Returns the text of a release without its fix sections and its individual corrections.
+ */
+export function migrationSourceText(sourceText: string): string {
+	return separateFixes(sourceText).migrationText
+}
+
+/**
+ * Checks whether a text has only fixes below its heading.
+ */
+export function isFixText(sourceText: string): boolean {
+	const { migrationText, fixText } = separateFixes(sourceText)
+	return !migrationText && Boolean(fixText)
+}
+
+/**
+ * Returns a text without its fixes, or the whole text if it has only fixes.
+ */
+export function writerSourceText(sourceText: string): string {
+	return isFixText(sourceText) ? sourceText : migrationSourceText(sourceText)
 }
 
 // Keep literal test values in the example. Allow public identifiers and documented paths.

@@ -4,50 +4,71 @@ import {
 	skillEntry,
 	skillPackageFromKey,
 	skillPackageKey,
+	toPeerPackage,
 	toSkillSlug,
 } from "@carlnotes/contracts/packageSkills"
 import { toVersionRules } from "../inspections/packageVersions"
-import { assertLanguageCheck } from "./languageSkillChecks"
+import { sortObjectKeys } from "./exampleObservations"
+import { assertLanguageCheck, toApiWithoutPackagePart } from "./languageSkillChecks"
 import { checkSkillClaims, checkSkillLiterals } from "./skillAdviceChecks"
 
-// Keep all file names and imports under the one package.
-function assertSkillExample(name: string, code: string) {
+// a program, the package that it checks and the peer that the check names
+type SkillExample = { packageName: string; peerPackage?: string; exampleCode: string }
+
+// Keep all file names and imports under the one package and its peer.
+function assertSkillExample({ packageName, peerPackage, exampleCode }: SkillExample): void {
 	if (
-		/\/\*|\/\//.test(code.replace(/'[^'\n]*'|"[^"\n]*"/g, "")) ||
-		new TextEncoder().encode(code).length > 4096 ||
+		/\/\*|\/\//.test(exampleCode.replace(/'[^'\n]*'|"[^"\n]*"/g, "")) ||
+		new TextEncoder().encode(exampleCode).length > 4096 ||
 		/[\\`]|[^\t\n -~]|\b(?:globalThis|global|window|self|document|Bun|Deno|process|require|module|exports|eval|constructor|prototype|__proto__|Function|Reflect|Proxy|fetch|WebSocket|Worker|XMLHttpRequest|console|setTimeout|setInterval|filesystem|navigator|localStorage|crypto|performance|Date|random|Buffer|WebAssembly|debugger|with|while|for|do|importScripts)\b/.test(
-			code,
+			exampleCode,
 		)
 	) {
 		throw Error("Unsupported example")
 	}
 	// Restrict imports to named static references.
-	const imports = Array.from(code.matchAll(/\bimport\s+(?:type\s+)?[a-zA-Z0-9$_{}, *]+\s+from\s+['"]([^'"]+)['"]/g))
+	const imports = Array.from(
+		exampleCode.matchAll(/\bimport\s+(?:type\s+)?[a-zA-Z0-9$_{}, *]+\s+from\s+['"]([^'"]+)['"]/g),
+	)
 	if (
 		!imports.length ||
-		imports.length !== (code.match(/\bimport\b/g) ?? []).length ||
-		/\bexport\s+(?!default\b)/.test(code)
+		imports.length !== (exampleCode.match(/\bimport\b/g) ?? []).length ||
+		/\bexport\s+(?!default\b)/.test(exampleCode)
 	) {
 		throw Error("Use static package imports. Remove named exports and keep type declarations local.")
 	}
 	// Reject imports of sibling packages or runtime built-ins.
-	for (const item of imports) {
-		assertSkillImportPath(name, item[1]!)
+	const importPaths = imports.map((importMatch) => importMatch[1]!)
+	for (const importPath of importPaths) {
+		if (!peerPackage || !isImportOfPackage({ packageName: peerPackage, importPath })) {
+			assertSkillImportPath(packageName, importPath)
+		}
+	}
+	// Require an import of the checked package beside an import of its peer.
+	if (!importPaths.some((importPath) => isImportOfPackage({ packageName, importPath }))) {
+		throw Error("Import the checked package")
 	}
 }
 // Require literal package-relative subpaths.
-function assertSkillImportPath(name: string, path: string) {
-	if (
-		path !== name &&
-		(!path.startsWith(`${name}/`) ||
-			!path
-				.slice(name.length + 1)
-				.split("/")
-				// Allow only literal subpath segments.
-				.every((part) => /^[a-z0-9][a-z0-9._-]*$/i.test(part)))
-	) {
+function assertSkillImportPath(packageName: string, path: string): void {
+	if (!isImportOfPackage({ packageName, importPath: path })) {
 		throw Error("Unrelated import")
 	}
+}
+// the path that a program imports, and the package that the path has to belong to
+type PackageImport = { packageName: string; importPath: string }
+
+// Match the package itself or one of its subpaths.
+function isImportOfPackage({ packageName, importPath }: PackageImport): boolean {
+	if (importPath === packageName) {
+		return true
+	}
+	// Allow only literal subpath segments.
+	const subpathSegments = importPath.slice(packageName.length + 1).split("/")
+	return (
+		importPath.startsWith(`${packageName}/`) &&
+		subpathSegments.every((subpathSegment) => /^[a-z0-9][a-z0-9._-]*$/i.test(subpathSegment))
+	)
 }
 
 // Bind each release to the registry's own spelling and order.
@@ -120,8 +141,10 @@ export function verifiedSkillEntry(raw: unknown) {
 	) {
 		throw Error("Untrusted prose")
 	}
-	// Bind each claim to an API named in the observation.
-	const anchors = api.split(/[^a-z0-9_$]+/i).filter((word) => word.length >= 3)
+	// Bind each claim to an API named in the observation. The part of the package alone names no API.
+	const apiWords = toApiWithoutPackagePart(entry)
+		.split(/[^a-z0-9_$]+/i)
+		.filter((apiWord) => apiWord.length >= 3)
 	const evidence = JSON.stringify(check).toLowerCase()
 	checkSkillLiterals(entry)
 	checkSkillClaims(entry)
@@ -131,7 +154,7 @@ export function verifiedSkillEntry(raw: unknown) {
 			? false
 			: check.mode === "engines"
 				? !/\bNode(?:\.js)?\b/i.test(why)
-				: !anchors.some(
+				: !apiWords.some(
 						(word) => evidence.includes(word.toLowerCase()) && prose.toLowerCase().includes(word.toLowerCase()),
 					)
 	) {
@@ -144,14 +167,15 @@ export function verifiedSkillEntry(raw: unknown) {
 	return entry
 }
 // Require the transition and both bounded programs before passing data between releases.
-function checkUpgradeExamples({ name, check, changedAt }: SkillEntry): void {
+function checkUpgradeExamples({ name: packageName, check, changedAt }: SkillEntry): void {
 	if (["commonjs", "compiler", "storedValue"].includes(check.mode) && !changedAt) {
 		throw Error("A previous release is required")
 	}
 	// Require a single writer and one reader with a data parameter.
 	if (check.mode === "storedValue") {
-		assertSkillExample(name, check.write)
-		assertSkillExample(name, check.read)
+		const { peerPackage } = check
+		assertSkillExample({ packageName, peerPackage, exampleCode: check.write })
+		assertSkillExample({ packageName, peerPackage, exampleCode: check.read })
 		// Restrict argument positions before parsing the modules in the runner.
 		if (
 			!/export\s+default\s+async\s*\(\s*\)\s*=>/.test(check.write) ||
@@ -167,15 +191,16 @@ function checkUpgradeExamples({ name, check, changedAt }: SkillEntry): void {
 // Apply only the checks supported by the selected proof.
 function assertCheck(entry: SkillEntry): void {
 	checkUpgradeExamples(entry)
-	const { name, check, why } = entry
+	const { name: packageName, check, why } = entry
 	// Limit every structured path to the same npm package.
 	if ("path" in check) {
-		assertSkillImportPath(name, check.path)
+		assertSkillImportPath(packageName, check.path)
 	}
 	// Apply the same constraints to the bad and good programs.
 	if ("bad" in check) {
-		assertSkillExample(name, check.bad)
-		assertSkillExample(name, check.good)
+		const peerPackage = toPeerPackage(check)
+		assertSkillExample({ packageName, peerPackage, exampleCode: check.bad })
+		assertSkillExample({ packageName, peerPackage, exampleCode: check.good })
 		if (check.bad === check.good) {
 			throw Error("Identical programs")
 		}
@@ -227,14 +252,7 @@ function validObservation(observation: string): boolean {
 
 // Render only canonical data. Keep programs outside the installable document.
 function canonicalSkillJson(value: unknown): string {
-	return `${JSON.stringify(
-		value,
-		(_key, item) =>
-			item && typeof item === "object" && !Array.isArray(item)
-				? Object.fromEntries(Object.entries(item).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
-				: item,
-		2,
-	)}\n`
+	return `${JSON.stringify(value, sortObjectKeys, 2)}\n`
 }
 // Emit one deterministic folder.
 export function renderSkillFiles(packageKey: string, entries: SkillEntry[], missingChangeCount = 0) {

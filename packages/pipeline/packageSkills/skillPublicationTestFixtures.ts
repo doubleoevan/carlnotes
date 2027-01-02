@@ -260,7 +260,7 @@ function stubPublicationSources({ packageName, releases, repositoryStandIn }: St
 	})
 
 	// take each source as current, and each change as one that the release notes do not call a fix
-	spyOn(skillGuideDiscovery, "discoverSkillGuides").mockResolvedValue([])
+	spyOn(skillGuideDiscovery, "readPublicRepositoryUrls").mockResolvedValue([])
 	spyOn(skillGuideDiscovery, "isSkillGuideCurrent").mockReturnValue(true)
 	spyOn(skillReleaseFixes, "excludeSkillReleaseFixes").mockImplementation(async (_metadata, entries) => entries)
 	spyOn(skillGithub, "authorizeSkills").mockResolvedValue(repositoryStandIn.access)

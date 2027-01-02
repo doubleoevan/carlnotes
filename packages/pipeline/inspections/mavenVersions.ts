@@ -84,6 +84,29 @@ export function listFlavorReleases(releaseVersions: string[], installedVersion: 
 }
 
 /**
+ * Returns the flavor of an artifact's newest release, such as `jre` for Guava. Returns an empty string if the same
+ * release exists without a flavor.
+ */
+export function toNewestMavenFlavor(listedVersions: string[]): string {
+	const newestVersionWithoutFlavor = listFlavorReleases(listedVersions, "").sort(compareMavenVersions).at(-1)
+
+	// leave out the dates, because a date sorts above every numbered release
+	const newestVersion = listedVersions
+		.filter((listedVersion) => isStableMavenVersion(listedVersion) && !DATE_VERSION_PATTERN.test(listedVersion))
+		.sort(compareMavenVersions)
+		.at(-1)
+	if (!newestVersion) {
+		return ""
+	}
+
+	// the same release can exist without the flavor too. 1.20-jre is no form of the release 1.2
+	const isPlainToo =
+		newestVersionWithoutFlavor &&
+		new RegExp(`^${RegExp.escape(newestVersionWithoutFlavor)}(?!\\.?\\d)`).test(newestVersion)
+	return isPlainToo ? "" : toMavenFlavor(newestVersion)
+}
+
+/**
  * Checks whether a release has the installed version's flavor or none. The android jar of Guava never follows its jre
  * jar.
  */
@@ -109,6 +132,16 @@ export function toMavenFlavor(mavenVersion: string): string {
 	}
 	const undatedVersion = mavenVersion.replace(BUILD_DATE_PATTERN, "")
 	return undatedVersion.match(FLAVOR_PATTERN)?.[0].toLowerCase() ?? ""
+}
+
+/**
+ * Returns a version without its flavor, such as `33.4.0` for `33.4.0-jre`.
+ */
+export function removeMavenFlavor(mavenVersion: string): string {
+	const mavenFlavor = toMavenFlavor(mavenVersion)
+	return mavenFlavor && mavenVersion.toLowerCase().endsWith(mavenFlavor)
+		? mavenVersion.slice(0, -mavenFlavor.length).replace(/[.-]$/, "")
+		: mavenVersion
 }
 
 function toVersionParts(mavenVersion: string): VersionPart[] {

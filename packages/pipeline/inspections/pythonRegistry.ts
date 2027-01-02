@@ -166,7 +166,7 @@ function upstreamRepositoryUrl(project?: ProjectInfo): string | undefined {
 	const links = Object.entries(project?.project_urls ?? {})
 	const repository = links.find(
 		([key, url]) =>
-			/^(?:source(?: code)?|repository|code|github|homepage|changelog|release notes)$/i.test(key) &&
+			/^(?:source(?:s| code)?|repository|code|github|homepage|changelog|release notes)$/i.test(key) &&
 			/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+(?:\/|$)/.test(url),
 	)
 	// Keep the GitHub owner and repository even when a link targets a changelog.
@@ -175,6 +175,13 @@ function upstreamRepositoryUrl(project?: ProjectInfo): string | undefined {
 		.slice(0, 5)
 		.join("/")
 		.replace(/\.git$/, "")
+}
+
+type ApplySelectedReleasesOptions = {
+	packageName: string
+	releaseEvidence: PackageReleaseEvidence
+	selectedVersions: Set<string>
+	latestReleaseInfo?: ProjectInfo
 }
 
 export function createPythonEvidenceReader(
@@ -207,53 +214,72 @@ export function createPythonEvidenceReader(
 			metadataUnavailable ? "PyPI project and release metadata were unavailable." : reason,
 		)
 	}
-	return async (name, versions, runtimes = []) => {
-		if (!publicName.test(name) || name.length > 200) {
+	// adds the Python requirement, the deprecation and the notes of each selected release
+	async function applySelectedReleases({
+		packageName,
+		releaseEvidence,
+		selectedVersions,
+		latestReleaseInfo,
+	}: ApplySelectedReleasesOptions): Promise<void> {
+		// Request the metadata of at most 12 releases.
+		for (const selectedVersion of [...selectedVersions].slice(0, 12)) {
+			if (metadataUnavailable) {
+				break
+			}
+			// Reuse the metadata of the newest release.
+			const isLatestVersion = selectedVersion === releaseEvidence.latestStablePackageVersion
+			const releaseInfo = isLatestVersion
+				? latestReleaseInfo
+				: await readInfo(packageName, releaseEvidence, selectedVersion)
+			// Keep independent versions if one metadata request failed.
+			if (releaseInfo) {
+				applyReleaseInfo(releaseInfo, selectedVersion, releaseEvidence)
+			}
+		}
+	}
+	// return the reader of one distribution
+	return async (packageName, versions, runtimes = []) => {
+		if (!publicName.test(packageName) || packageName.length > 200) {
 			throw new Error("Invalid distribution")
 		}
 		// Check the normalized identity before using release files.
-		const index = indexSchema.parse(await registryDocument(`simple/${name}/`, signal))
-		if (distributionName(index.name) !== name) {
+		const index = indexSchema.parse(await registryDocument(`simple/${packageName}/`, signal))
+		if (distributionName(index.name) !== packageName) {
 			throw new Error("Mismatched distribution")
 		}
 		// Initialize public evidence without guessing a stable version.
-		const evidence: PackageReleaseEvidence = {
+		const releaseEvidence: PackageReleaseEvidence = {
 			ecosystem: "pypi",
-			url: toPackagePageUrl("pypi", name),
+			url: toPackagePageUrl("pypi", packageName),
 			changes: [],
 			archived: false,
 			latestStablePackageVersion: "",
 			packageMetadataByVersion: {},
 			publishedAtByPackageVersion: {},
 		}
-		const releases = collectReleases(index, name, evidence, asOf)
+		const releases = collectReleases(index, packageName, releaseEvidence, asOf)
 		// Remember only versions returned by the public index.
-		setNewestEntry({ entries: published, maxEntries: 64, key: name, value: new Set(releases.keys()) })
-		// Inspect only named public metadata and version-specific notes. Keep the index on a partial outage.
-		const project = await readInfo(name, evidence)
-		const repositoryUrl = upstreamRepositoryUrl(project)
+		setNewestEntry({ entries: published, maxEntries: 64, key: packageName, value: new Set(releases.keys()) })
+		// Read the project's links from the newest release, because the document of a whole project can exceed 10 MB.
+		const { latestStablePackageVersion } = releaseEvidence
+		const latestReleaseInfo = await readInfo(packageName, releaseEvidence, latestStablePackageVersion || undefined)
+		const repositoryUrl = upstreamRepositoryUrl(latestReleaseInfo)
 		// Preserve only a documentation root named in this distribution's own metadata.
-		evidence.packageDocumentationUrl = projectDocumentation(project)
-		const selected = releaseVersions(evidence, versions, runtimes)
-		// Keep the existing bound on metadata requests.
-		for (const version of [...selected].slice(0, 12)) {
-			if (metadataUnavailable) {
-				break
-			}
-			const info = await readInfo(name, evidence, version)
-			// Keep independent versions if one metadata request failed.
-			if (info) {
-				applyReleaseInfo(info, version, evidence)
-			}
-		}
+		releaseEvidence.packageDocumentationUrl = projectDocumentation(latestReleaseInfo)
+		await applySelectedReleases({
+			packageName,
+			releaseEvidence,
+			selectedVersions: releaseVersions(releaseEvidence, versions, runtimes),
+			latestReleaseInfo,
+		})
 		// Share GitHub release, changelog and maintenance evidence with other ecosystems.
 		if (repositoryUrl) {
 			// Share the verified upstream repository with the release reader.
-			evidence.packageRepositoryUrl = repositoryUrl
-			await upstream(evidence, { ecosystem: "pypi", packageName: name, repositoryUrl })
+			releaseEvidence.packageRepositoryUrl = repositoryUrl
+			await upstream(releaseEvidence, { ecosystem: "pypi", packageName, repositoryUrl })
 		}
 		signal?.throwIfAborted()
-		return evidence
+		return releaseEvidence
 	}
 }
 

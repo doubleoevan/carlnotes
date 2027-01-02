@@ -1,4 +1,4 @@
-import type { SkillEntry, SkillEvidence } from "@carlnotes/contracts/packageSkills"
+import { SKILL_GUIDE_BUDGET_DOLLARS, type SkillEntry, type SkillEvidence } from "@carlnotes/contracts/packageSkills"
 import { type DbTransaction, db } from "@carlnotes/db"
 import {
 	packageSkills,
@@ -15,26 +15,31 @@ import { skillMigrationText } from "./proposeSkillEntries"
 import { skillDigest, verifiedSkillEntry } from "./renderSkillFiles"
 import { checkSkillLiterals } from "./skillAdviceChecks"
 import { sourceNamesApi } from "./skillEvidenceRules"
-import { needsSkillRewrite, skillGuideBudget } from "./skillGuideReads"
+import { needsSkillRewrite } from "./skillGuideReads"
 import { checkMigrationAdvice } from "./skillMigrationAdvice"
 
 // Include the exact shipped writer, check contracts and validation code in the backfill key.
-const writerInputs = [
+export const writerInputs = [
 	"../../models/prompts/extract-skill-entries.md",
 	"../../models/skillEntryWriter.ts",
 	"../../contracts/packageSkills.ts",
 	"./proposeSkillEntries.ts",
+	"./skillEntryFromProposal.ts",
 	"./skillGuideReads.ts",
 	"./skillGuideAttempts.ts",
 	"./skillGuideDiscovery.ts",
 	"./skillGuideSources.ts",
 	"./skillGuideSections.ts",
+	"./skillReleaseNotes.ts",
+	"./readGuidePage.ts",
+	"./swiftGuideDeclarations.ts",
 	"./skillWriterResponse.ts",
 	"./skillEvidenceRules.ts",
 	"./skillMigrationAdvice.ts",
 	"./skillAdviceChecks.ts",
 	"./renderSkillFiles.ts",
 	"./languageSkillChecks.ts",
+	"./exampleObservations.ts",
 	"./skillReleaseChecks.ts",
 	"./skillCheckReport.ts",
 ]
@@ -70,7 +75,7 @@ export async function scheduleSkillGuide(tx: DbTransaction, topicId: string, nam
 	const id = guideExtractionId(name, await currentWriterVersion())
 	await tx
 		.insert(skillExtractions)
-		.values({ id, topicId, name, generation, budget: skillGuideBudget })
+		.values({ id, topicId, name, generation, budget: SKILL_GUIDE_BUDGET_DOLLARS })
 		.onConflictDoUpdate({ target: skillExtractions.id, set: { topicId, generation } })
 }
 

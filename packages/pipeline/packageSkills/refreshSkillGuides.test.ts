@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test"
+import { SKILL_GUIDE_BUDGET_DOLLARS } from "@carlnotes/contracts/packageSkills"
 import { db } from "@carlnotes/db"
 import { restoreConnectionPool, stubConnectionPool, toTableRow } from "@carlnotes/db/connectionPoolStub"
 import { skillEntries, skillEntryRevisions } from "@carlnotes/db/schema/packageSkills"
@@ -10,17 +11,17 @@ import {
 	reviewPreviousSkills,
 	scheduleSkillGuide,
 	stillValidSkillEntry,
+	writerInputs,
 } from "./refreshSkillGuides"
 import { skillDigest } from "./renderSkillFiles"
 import { hasPendingSkillCharge, nextGuideFocus, nextSkillAttempt } from "./skillGuideAttempts"
 import {
 	focusOnUncoveredChanges,
-	incompleteSkillAnswer,
+	isIncompleteSkillResponse,
 	joinSkillProofs,
 	needsSkillRewrite,
 	publishedChangesInSection,
 	sameSkillRewrite,
-	skillGuideBudget,
 	splitIncompleteGuide,
 	uncoveredSkillSections,
 } from "./skillGuideReads"
@@ -70,9 +71,9 @@ test("rewrite refused prose once while keeping the exact original observation an
 test("discard cut-off lists and charge each complete retry once, including across restart", () => {
 	const full = changedMember("Use nextMember.")
 	const short = readSkillProposals(JSON.stringify({ changes: ["One", "Two"], entries: [change] }), source)
-	expect(incompleteSkillAnswer(false, short)).toBeTrue()
-	expect(incompleteSkillAnswer(true, [full])).toBeTrue()
-	expect(incompleteSkillAnswer(false, [full])).toBeFalse()
+	expect(isIncompleteSkillResponse({ truncated: false, proposals: short })).toBeTrue()
+	expect(isIncompleteSkillResponse({ truncated: true, proposals: [full] })).toBeTrue()
+	expect(isIncompleteSkillResponse({ truncated: false, proposals: [full] })).toBeFalse()
 	// Track only settled attempts. Never redispatch an ambiguous hold.
 	const rows = [
 		{ id: "part", incomplete: true, cost: 0.1 },
@@ -82,7 +83,20 @@ test("discard cut-off lists and charge each complete retry once, including acros
 	for (const cost of [null, 0.2]) {
 		expect(nextSkillAttempt("part", [...rows, { id: "part:retry:2", cost, incomplete: false }])).toBeUndefined()
 	}
-	expect(fitsSkillBudget({ spent: 9.95, budget: skillGuideBudget }, 0.06)).toBeFalse()
+	expect(fitsSkillBudget({ spent: 9.95, budget: SKILL_GUIDE_BUDGET_DOLLARS }, 0.06)).toBeFalse()
+})
+
+test("the writer version covers every module that the writer uses from its folder", async () => {
+	// the module that stores what a request cost changes no entry
+	const coveredPaths = [...writerInputs, "./skillWriterReceipts.ts"]
+	for (const writerInput of writerInputs.filter((inputPath) => inputPath.startsWith("./"))) {
+		const moduleText = await Bun.file(new URL(writerInput, import.meta.url)).text()
+		const usedPaths = [...moduleText.matchAll(/^import (?!type )[^"]*"(\.\/\w+)"/gm)].map(([, path]) => `${path}.ts`)
+		expect({ writerInput, uncoveredPaths: usedPaths.filter((path) => !coveredPaths.includes(path)) }).toEqual({
+			writerInput,
+			uncoveredPaths: [],
+		})
+	}
 })
 
 test("schedule both existing Skills once for each new writer without resetting old receipts", async () => {

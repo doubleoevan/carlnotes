@@ -1,6 +1,6 @@
 import { skillFact } from "@carlnotes/contracts/packageSkills"
 import { z } from "zod"
-import { measuredSkillAdvice } from "./languageSkillChecks"
+import { measuredSkillAdvice, toApiWithoutPackagePart } from "./languageSkillChecks"
 import type { SkillEvidence } from "./skillGuideSources"
 
 const structuralInput = z.strictObject({ check: skillFact.shape.check, replacement: skillFact.shape.fix.optional() })
@@ -90,7 +90,9 @@ export function sourceNamesApi(evidence: SkillEvidence, { api, check }: z.infer<
 	if (check.mode === "minimum") {
 		return evidence.text.includes(check.minimum.replace(/\.0$/, ""))
 	}
-	return sourceNamesOperation(evidence, { api, check })
+	// Compare the API without the part of the package, because the part alone names no API.
+	const apiWithoutPackagePart = toApiWithoutPackagePart({ registry: evidence.registry ?? "npm", check, api })
+	return sourceNamesOperation(evidence, { api: apiWithoutPackagePart, check })
 }
 
 function sourceNamesOperation(

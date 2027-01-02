@@ -3,20 +3,27 @@ import {
 	type SkillEntry,
 	type SkillEvidence,
 	skillPackageKey,
+	toPackagePart,
 } from "@carlnotes/contracts/packageSkills"
+import { toApiWithoutPackagePart } from "./languageSkillChecks"
 import type { SkillProposal, SkillRepair } from "./proposeSkillEntries"
 import { skillContainsVersion, skillDigest } from "./renderSkillFiles"
-import { migrationSourceText } from "./skillMigrationAdvice"
+import { migrationSourceText, writerSourceText } from "./skillMigrationAdvice"
 
-export const skillGuideBudget = 10
 export const skillGuideReads = [1, 2, 3] as const
+
+// How many times the writer is asked again after an incomplete response. The next response counts as it is.
+export const MAX_INCOMPLETE_RETRIES = 2
+
 export type SkillReadFocus = { pass: 1 | 2 | 3; sections: string[]; covered: string[] }
 
-// Keep compiler, runtime and stored-value checks on the same function distinct.
+// Keep the compiler, runtime and stored-value checks of one function distinct.
+// The same call in another part of the package is distinct too.
 export function skillProofKey(entry: SkillEntry) {
 	const { registry, name, changedAt, check } = entry
 	const subject = "bad" in check ? check.bad : entry.id
-	return skillDigest([registry, name, changedAt, check.mode, subject])
+	const packagePart = toPackagePart(check)
+	return skillDigest([registry, name, changedAt, check.mode, subject, ...(packagePart ? [packagePart] : [])])
 }
 
 // Use the first working proof of a change regardless of wording.
@@ -54,7 +61,7 @@ function guideParagraphs(source: string) {
 }
 
 function mentionedBy(entry: SkillEntry) {
-	const { api, check } = entry
+	const { check } = entry
 	if (check.mode === "removed" || check.mode === "export" || check.mode === "modifier") {
 		return check.member
 	}
@@ -62,7 +69,7 @@ function mentionedBy(entry: SkillEntry) {
 	if (check.mode === "import" || check.mode === "commonjs") {
 		return check.path
 	}
-	return api
+	return toApiWithoutPackagePart(entry)
 }
 
 // Prioritize paragraphs with no checked call and named operations with no entry yet.
@@ -116,8 +123,19 @@ export function uncoveredSkillSections(
 	}
 }
 
-// Separate transport retries from a validation or proof repair.
-export function incompleteSkillAnswer(truncated: boolean, proposals: SkillProposal[], repair?: SkillRepair) {
+/**
+ * Checks for a response that is cut off, lacks an entry, or answers a repair with no entry or several ones.
+ * Such a response is sent again. An entry that fails its check gets a repair.
+ */
+export function isIncompleteSkillResponse({
+	truncated,
+	proposals,
+	repair,
+}: {
+	truncated: boolean
+	proposals: SkillProposal[]
+	repair?: SkillRepair
+}): boolean {
 	return (
 		truncated ||
 		proposals.some((p) => p.invalidReply || p.reason === "Missing proposal in incomplete response") ||
@@ -151,32 +169,38 @@ export function sameSkillRewrite(original: unknown, rewritten: unknown) {
 
 // Divide a long retry at the nearest complete paragraph, without dropping either side.
 export function splitIncompleteGuide(source: SkillEvidence, retry: number, focus?: SkillReadFocus) {
-	if (retry < 2 || source.text.length < 400) {
+	if (retry < MAX_INCOMPLETE_RETRIES || source.text.length < 400) {
 		return
 	}
-	// Preserve the boundary heading when splitting an oversized section.
-	const text = migrationSourceText(source.text)
-	const first = text.indexOf("\n")
-	if (first < 1 || first > 240) {
+	// Preserve the boundary heading when splitting an oversized section, and the heading of a section of fixes.
+	const sectionText = writerSourceText(source.text)
+	const [sectionHeadings] = /^.{1,240}\n(?:### Fixes\n)?/.exec(sectionText) ?? []
+	if (!sectionHeadings) {
 		return
 	}
-	const header = text.slice(0, first + 1)
-	const rest = text.slice(first + 1)
+	const textBelowHeadings = sectionText.slice(sectionHeadings.length)
 	// Prefer a heading or paragraph break. Never split an example in the middle of a line.
-	const center = rest.length / 2
-	const boundaries = [...rest.matchAll(/\n(?=\s*\n|#{1,5} |[-*+] |\|[ \t]*\n)/g)].map((m) => m.index + 1)
-	const nearCenter = (offset: number) => offset > center / 2 && offset < center * 1.5
+	const middleOffset = textBelowHeadings.length / 2
+	const paragraphOffsets = [...textBelowHeadings.matchAll(/\n(?=\s*\n|#{1,5} |[-*+] |\|[ \t]*\n)/g)].map(
+		(m) => m.index + 1,
+	)
+	const isNearMiddle = (offset: number): boolean => offset > middleOffset / 2 && offset < middleOffset * 1.5
 	// Fall back to a complete line for plain lists and wrapped declarations.
-	const candidates = boundaries.some(nearCenter) ? boundaries : Array.from(rest.matchAll(/\n/g), (m) => m.index + 1)
-	const split = candidates.filter(nearCenter).sort((a, b) => Math.abs(a - center) - Math.abs(b - center))[0]
-	if (!split) {
+	const splitOffsets = paragraphOffsets.some(isNearMiddle)
+		? paragraphOffsets
+		: Array.from(textBelowHeadings.matchAll(/\n/g), (m) => m.index + 1)
+	// Divide at the offset closest to the middle.
+	const splitOffset = splitOffsets
+		.filter(isNearMiddle)
+		.sort((a, b) => Math.abs(a - middleOffset) - Math.abs(b - middleOffset))[0]
+	if (!splitOffset) {
 		return
 	}
 	// Preserve every public line while scoping each request to its own uncovered sections.
-	return [rest.slice(0, split), rest.slice(split)].map((part) => ({
-		source: { ...source, text: header + part },
+	return [textBelowHeadings.slice(0, splitOffset), textBelowHeadings.slice(splitOffset)].map((guidePart) => ({
+		source: { ...source, text: sectionHeadings + guidePart },
 		focus: focus
-			? { ...focus, sections: focus.sections.filter((section) => part.includes(section.slice(0, 30))) }
+			? { ...focus, sections: focus.sections.filter((section) => guidePart.includes(section.slice(0, 30))) }
 			: undefined,
 	}))
 }

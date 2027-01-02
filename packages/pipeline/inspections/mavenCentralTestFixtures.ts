@@ -70,7 +70,10 @@ export function restoreMavenCentral(): void {
 
 type MavenCentralReleases = Required<Pick<StubMavenCentral, "stubPoms" | "versionLists" | "javaRequirements">>
 
-function toMavenCentralResponse(centralReleases: MavenCentralReleases, requestPath: string): Response {
+/**
+ * Returns Maven Central's response for a request path.
+ */
+export function toMavenCentralResponse(centralReleases: MavenCentralReleases, requestPath: string): Response {
 	// read the coordinate from the path, which holds the group's folders, the artifact, the version and the file
 	const pathSegments = requestPath.split("/").slice(1)
 	const fileName = pathSegments.pop() ?? ""

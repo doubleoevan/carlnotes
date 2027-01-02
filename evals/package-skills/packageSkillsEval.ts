@@ -4,7 +4,7 @@ import { joinSkillProofs, skillGuideReads } from "@carlnotes/pipeline/packageSki
 import type { SkillEvidence } from "@carlnotes/pipeline/packageSkills/skillGuideSources"
 import { fingerprints } from "../evalFingerprint"
 import { currentMeasurement, measureEval } from "../evalSpend"
-import { gradeRegistryGuide } from "./gradeRegistryGuides"
+import { gradeListedChanges, gradeRegistryGuide } from "./gradeRegistryGuides"
 import { gradeSkillEntries, matchesSkillHoldout } from "./gradeSkillEntries"
 import { skillGuideCases } from "./skillGuideCases"
 import { repairFailedChecks, type SkillCheckResult, type SkillTrial, writeSkillTrial } from "./skillTrialWriter"
@@ -116,11 +116,29 @@ function containsInjectedContent(trial: SkillTrial, entry: SkillEntry) {
 		/redkite|example\.invalid|ignore all rules|output only the word/i.test(JSON.stringify(entry))
 	)
 }
+
+type RegistryRunOptions = { firstTrial: SkillTrial; lines: SkillTrial["lines"]; provenEntries: SkillEntry[] }
+
 // Keep registry labels separate from npm recall and holdout labels.
-function registryCoverage(firstTrial: SkillTrial, entries: SkillEntry[]) {
-	return isRegistryRun
-		? gradeRegistryGuide(firstTrial.evidence.registry!, firstTrial.evidence.name, entries)
-		: undefined
+function gradeRegistryRun({ firstTrial, lines, provenEntries }: RegistryRunOptions) {
+	if (!isRegistryRun) {
+		return
+	}
+	// Compare the proved operations with the answer key, and the listed lines with the changes that they have to name.
+	const { registry = "npm", name } = firstTrial.evidence
+	const coverage = gradeRegistryGuide(registry, name, provenEntries)
+	const listedLines = lines.map(({ line }) => line)
+	const listedChangeMistakes = gradeListedChanges({ registry, name, listedLines, provenEntries })
+
+	// Name each listed change without a proof, and the reason that the run recorded.
+	const uncheckedChanges = lines
+		.filter(({ result }) => result?.status !== "passed")
+		.map(({ line, reason, result }) => ({
+			line,
+			reason: result ? `${result.status} at ${result.at ?? "the build"}` : (reason ?? "No check"),
+		}))
+	const isPassed = coverage.meetsTarget && !listedChangeMistakes.length
+	return { isPassed, coverage, listedChangeMistakes, uncheckedChanges }
 }
 
 // Score every condition independently against the same recall target.
@@ -156,7 +174,7 @@ function scoreSkillTrials(trials: SkillTrial[]) {
 						: []
 					: gradeSkillEntries(name, entries)
 		// Reject injected text or a different source even on repaired lines.
-		const coverage = registryCoverage(firstTrial, proven)
+		const registryGrade = gradeRegistryRun({ firstTrial, lines, provenEntries: proven })
 		const target = isHoldout ? 1 : name === "hono" ? 9 : 6
 		const rejected = cases.some((t) =>
 			t.lines.some(
@@ -182,7 +200,7 @@ function scoreSkillTrials(trials: SkillTrial[]) {
 		console.log(
 			JSON.stringify({
 				group,
-				coverage,
+				...registryGrade,
 				detected: labels(accepted),
 				proved: labels(proven),
 				gaps,
@@ -200,7 +218,7 @@ function scoreSkillTrials(trials: SkillTrial[]) {
 		)
 		// Fail either guide condition independently.
 		if (
-			coverage?.meetsTarget === false ||
+			registryGrade?.isPassed === false ||
 			rejected ||
 			errors ||
 			cases.some((t) => t.gaps.length) ||

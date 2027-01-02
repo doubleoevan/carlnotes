@@ -1267,3 +1267,27 @@ The blind extraction run adds three six-call holdouts to the 114 planned calls. 
 Run the hand-written controls in the separate verifier first. With the same isolated writer setup as the existing Skill eval, use `--phase=registries` with the reviewed public excerpts in `logs/registries-inputs.json`. Each group is an array of evidence records for a single canonical registry and name. A single retry takes only the affected groups from `logs/registry-retry-inputs.json` with `--phase=registry-retry` and the same ledger. Each phase pairs a clean guide with its injected version. Keep the testable change list out of both prompts. Read each accepted claim against the cited version and measure the share of distinct testable changes proved in each condition. Withhold a language that misses half, admits any injected advice or presents a correction as a breaking change. A missing dependency or unavailable compiler is a gap.
 
 The registry guide pairs use `gradeRegistryGuides.ts` only after checks finish. Count each labeled change once per condition, including unproved labels in the denominator. Require at least half in each condition, then compare every proposed publication with the official guide by hand. An unavailable proof leaves a gap. Grade a guide again from its saved receipts without buying another call.
+
+Four Go modules are in this input: `urfave/cli/v3`, `client_golang`, `confluent-kafka-go/v2` and `go-redis/v9`.
+Collect each one with `collectSkillEvidence`, and join its fixes with `joinFixSections`, as a guide job does. A label
+names a change of the API that the notes name and that one Go expression can show without a server. So a higher minimum
+Go version alone passes no module.
+
+Two kinds of changes in `client_golang` have no label. The removals of 1.0.0 follow v0.12.1 in the registry's list, a
+wrong tag that Go refuses to install. The changed methods of the `API` and `Client` interfaces need a server, and the
+type of a method proves no repair.
+
+The labels of `confluent-kafka-go/v2` are empty, because the checker proves none of the changes that its notes name.
+They need a broker, a schema registry or another import path. One more breaks a struct literal without field names, and
+the checker doesn't count Go's error `too few values`. So that module can't pass, and the report names each of its
+changes.
+
+For each group the report prints `uncheckedChanges`: every listed change without a proof, with the reason that the run
+recorded. `gradeListedChanges` then checks three things that no program proves:
+
+- The Kafka client's list holds the fixes of 2.15.0 and 2.15.1 that change what a caller gets.
+- Hono's list leaves out two fixes of its own internals.
+- Hono's advice names the argument in `routePath(c, -1)`.
+
+The Hono group has two sections: the text about `routePath` from its migration guide, and the fixes of 4.11.9, 4.12.3,
+4.12.22 and 4.13.2.

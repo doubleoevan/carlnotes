@@ -130,7 +130,7 @@ test("select both owners on a transfer and leave unrelated suites current", () =
 test("route the Skill writer to its manual gate while retaining shared and unregistered checks", () => {
 	const writer = "packages/models/skillEntryWriter.ts"
 	expect(manualWriterFiles("package-skills")).toContain(writer)
-	expect(suiteInputs("package-skills").writer).toContain("crates/source-reader/src/main.rs")
+	expect(suiteInputs("package-skills").writer).toContain("crates/source-reader/src/skill_examples.rs")
 	expect(selectSuites([writer])).toEqual([])
 	expect(selectSuites(["packages/models/AGENTS.md"])).toEqual([])
 	// Adding a manual file cannot hide a promptfoo change.

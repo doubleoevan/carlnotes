@@ -5,17 +5,18 @@ import { isReadySharedSource } from "@carlnotes/db/contentFilters"
 import { skillExtractionCalls } from "@carlnotes/db/schema/packageSkills"
 import { findings, resources } from "@carlnotes/db/schema/scans"
 import { sources } from "@carlnotes/db/schema/topics"
-import { and, eq, inArray, or, sql } from "drizzle-orm"
+import { and, eq, inArray, isNotNull, or, sql } from "drizzle-orm"
 import { setNewestEntry } from "../inspections/setNewestEntry"
 import { toTopicMemoryFindingFilter } from "../topicMemoryEvidence"
 import type { SkillEvidenceRequest, SkillJobEvidence } from "./collectSkillEvidence"
 import { collectSkillEvidenceInChildProcess } from "./collectSkillEvidenceProcess"
+import { type AlreadyReadSection, joinFixSections } from "./skillGuideSections"
 import type { SkillEvidence } from "./skillGuideSources"
 import type { SkillExtraction } from "./skillWriterReceipts"
 
 // how long this process caches a job's evidence, and for how many jobs. one collection can take over a hundred
 // requests from the GitHub limit that the Inspections share, and hundreds of open jobs take turns for most of a day. one
-// guide takes 200 KB on average and 500 KB at most in twelve packages
+// guide takes 73 KB on average and 174 KB at most in sixteen packages
 const SKILL_EVIDENCE_CACHE_MS = DAY_MS
 const SKILL_EVIDENCE_CACHE_JOB_LIMIT = 500
 const skillEvidenceByJobId = new Map<string, SkillJobEvidence & { expiresAtMs: number }>()
@@ -32,7 +33,17 @@ export async function loadSkillEvidence(skillJob: SkillExtraction, signal: Abort
 			await loadSkillEvidenceRequest(skillJob),
 			signal,
 		)
-		skillEvidence = { ...collectedSkillEvidence, expiresAtMs: Date.now() + SKILL_EVIDENCE_CACHE_MS }
+
+		// cache the list of the package's versions once, because the child process repeats it in each section
+		const packageVersions = collectedSkillEvidence.guideSections[0]?.versions ?? []
+		skillEvidence = {
+			guideSections: collectedSkillEvidence.guideSections.map((guideSection) => ({
+				...guideSection,
+				versions: packageVersions,
+			})),
+			evidenceGaps: collectedSkillEvidence.evidenceGaps,
+			expiresAtMs: Date.now() + SKILL_EVIDENCE_CACHE_MS,
+		}
 		setNewestEntry({
 			entries: skillEvidenceByJobId,
 			maxEntries: SKILL_EVIDENCE_CACHE_JOB_LIMIT,
@@ -42,8 +53,12 @@ export async function loadSkillEvidence(skillJob: SkillExtraction, signal: Abort
 	}
 
 	// match the sections to the ones that earlier runs read
-	const guideSections = await keepFirstReadUrls(skillJob.id, skillEvidence.guideSections)
-	return { guideSections, gaps: skillEvidence.gaps }
+	const alreadyReadSections = await loadAlreadyReadSections(skillJob.id)
+	const joinedGuideSections = joinFixSections(skillEvidence.guideSections, alreadyReadSections)
+	return {
+		guideSections: keepFirstReadUrls(joinedGuideSections, alreadyReadSections),
+		evidenceGaps: skillEvidence.evidenceGaps,
+	}
 }
 
 /**
@@ -92,23 +107,28 @@ async function loadPublicSourceUrls(topicId: string): Promise<string[]> {
 	return topicSources.flatMap(({ config }) => (typeof config.url === "string" ? [config.url] : []))
 }
 
-// give each section the url that an earlier run read it under. a guide on a default branch has the branch's commit in
-// its url, so after a push every section would look unread and would be paid for again
-async function keepFirstReadUrls(skillExtractionId: string, guideSections: SkillEvidence[]): Promise<SkillEvidence[]> {
+// load the sections that earlier runs of a job read, in the order of the reads. a repair reads no section
+async function loadAlreadyReadSections(skillExtractionId: string): Promise<AlreadyReadSection[]> {
 	// leave out the package's list of versions, which every stored section repeats
 	const { source: sourceColumn } = skillExtractionCalls
-	const earlierSections = await db
-		.select({ url: sql<string | null>`${sourceColumn}->>'url'`, text: sql<string | null>`${sourceColumn}->>'text'` })
+	return db
+		.select({
+			url: sql<string>`${sourceColumn}->>'url'`,
+			text: sql<string>`${sourceColumn}->>'text'`,
+			version: sql<string>`${sourceColumn}->>'version'`,
+		})
 		.from(skillExtractionCalls)
-		.where(eq(skillExtractionCalls.extractionId, skillExtractionId))
+		.where(and(eq(skillExtractionCalls.extractionId, skillExtractionId), isNotNull(sourceColumn)))
 		.orderBy(skillExtractionCalls.createdAt)
+}
 
+// give each section the url that an earlier run read it under. a guide on a default branch has the branch's commit in
+// its url, so after a push every section would look unread and would be paid for again
+function keepFirstReadUrls(guideSections: SkillEvidence[], alreadyReadSections: AlreadyReadSection[]): SkillEvidence[] {
 	// keep the first url of each section that was read, and leave a new section's own
 	const firstReadUrlBySectionKey = new Map<string, string>()
-	for (const { url, text } of earlierSections) {
-		if (url && text && !firstReadUrlBySectionKey.has(toSectionKey({ url, text }))) {
-			firstReadUrlBySectionKey.set(toSectionKey({ url, text }), url)
-		}
+	for (const alreadyReadSection of alreadyReadSections) {
+		firstReadUrlBySectionKey.getOrInsert(toSectionKey(alreadyReadSection), alreadyReadSection.url)
 	}
 	return guideSections.map((guideSection) => ({
 		...guideSection,

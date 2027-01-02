@@ -13,7 +13,7 @@ const CHILD_PROCESS_PATH = Bun.fileURLToPath(new URL("./collectSkillEvidenceChil
 // every process
 const CHILD_PROCESS_SETTING_NAMES = ["GITHUB_PUBLIC_TOKEN", "REDIS_URL"]
 
-// how long one collection may take before its child process is stopped. 20 packages took 1 to 14 seconds each
+// how long one collection may take before its child process is stopped. 16 packages took 1 to 9 seconds each
 const COLLECTION_TIME_LIMIT_MS = 3 * MINUTE_MS
 
 // what the child process replies: it collected the evidence, or the collection failed
