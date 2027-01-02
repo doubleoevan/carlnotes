@@ -6,12 +6,9 @@ import { isInspectionOpenAfterTransfer } from "@carlnotes/contracts/topicTransfe
 import { type DbTransaction, db } from "@carlnotes/db"
 import { type FileNoteCopyOptions, hasEveryNoteCopy } from "@carlnotes/db/copyFileNotes"
 import { authorizedRepositoryColumns, protectedModules, protectedRepository } from "@carlnotes/db/inspectionMetadata"
-import {
-	inspectionRepositories,
-	inspectionSteps,
-	inspections,
-	repositoryTakeaways as journalFacts,
-} from "@carlnotes/db/schema/inspections"
+import { repositoryTakeaways as journalFacts } from "@carlnotes/db/schema/inspectionFieldNotes"
+import { inspectionRepositories } from "@carlnotes/db/schema/inspectionRepositories"
+import { inspectionSteps, inspections } from "@carlnotes/db/schema/inspections"
 import { podcastEpisodes, topicVideos } from "@carlnotes/db/schema/podcast"
 import { topics } from "@carlnotes/db/schema/topics"
 import { type ReleasedTopicFeaturedOrders, releaseTopicFeaturedOrders } from "@carlnotes/db/topicFeaturedOrders"

@@ -9,11 +9,11 @@ import type { InspectionFindingPassCheckpoint } from "./inspectionCheckpoint"
 import { enclosingSymbol, evidenceDigest, type InspectionFileNote, type InspectionLead } from "./inspectionFileNotes"
 import { distinctCitedSites } from "./inspectionFindingReports"
 import { readSnapshotEvidence } from "./inspectionGuidanceEvidence"
+import type { RecheckCandidate } from "./inspectionRecheckPages"
 import type { InspectionRepositoryMap, InspectionRepositoryMapFile } from "./inspectionRepositoryMap"
 import type { InspectionFindingCandidate } from "./inspectionStaticChecks"
 import { toInspectionScopePaths } from "./inspectionSubjectContinuation"
 import { linkSourceComments, registeredHandler } from "./linkedInspectionLeads"
-import type { RecheckableInspectionFinding } from "./recheckInspectionFindings"
 import { isFileFindingType } from "./verifyQualityInspectionFinding"
 import { unreportedWorkerDispatches } from "./workerDispatchRechecks"
 
@@ -63,7 +63,7 @@ type LeadOptions = {
 	policy: string
 	pass: InspectionFindingPassCheckpoint
 	snapshotFiles: Map<string, string>
-	stored: RecheckableInspectionFinding[]
+	stored: RecheckCandidate[]
 	// the types that the shared instructions explain, and the rule for a lead of any other type
 	explainedFindingTypes?: readonly InspectionFindingType[]
 	pageFindingRule?: string
@@ -381,7 +381,7 @@ export function hasEnoughLeadDecisions(dueLeads: LocatedLead[], decisions: LeadD
 
 /** Count each known open issue once against the read alone before any extra check. */
 export function measureStoredFindingRecall(
-	stored: RecheckableInspectionFinding[],
+	stored: RecheckCandidate[],
 	notes: Map<string, InspectionFileNote>,
 	unchanged: Set<string>,
 	kind: InspectionKind,

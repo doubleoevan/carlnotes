@@ -2,7 +2,7 @@
 // its own or else its podcast episode's, a film that plays while an upload that would be its image is unchecked, and
 // an owner past the spend cutoff are left as they are, a film marked rendering is ready again or rebuilt whatever its
 // owner spent, and a rebuild swaps only the film it read, while it still shows the image the rebuild drew from
-import { afterEach, expect, mock, spyOn, test } from "bun:test"
+import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
 import {
 	restoreConnectionPool,
 	type SentQuery,
@@ -50,6 +50,12 @@ const PUBLISHED_PODCAST_EPISODE_ROW = [
 
 // a ready film rendered from an older image, in the column order the film's read selects
 const READY_FILM_ROW = ["ready", "intro.mp4", "chapters.mp4", "sign-off.mp4", "film.mp4", "image-old", 1]
+
+// Keep checkpoint listings local to each test.
+beforeEach(() => {
+	spyOn(storage, "listStoredObjectKeys").mockResolvedValue([])
+	spyOn(storage, "deleteStoredObjects").mockResolvedValue(undefined)
+})
 
 // put the connection pool and every spy back after each test
 afterEach(() => {

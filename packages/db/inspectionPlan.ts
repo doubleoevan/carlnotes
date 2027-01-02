@@ -7,13 +7,13 @@ import {
 	canStartInspectionsOnPush,
 	PLANS,
 } from "@carlnotes/contracts/plans"
-import { eq } from "drizzle-orm"
+import { eq, inArray } from "drizzle-orm"
 import { type DbHandle, db } from "./index"
 import { customerInspectionGrant } from "./inspectionBillingPin"
-import { readRepositoryChoices } from "./inspectionRepositoryChoices"
-import { loadUserAccess } from "./quotas"
+import { readRepositoryChoices, readRepositoryChoicesByOwner } from "./inspectionRepositoryChoices"
+import { loadUserAccess, loadUserAccessByUserId } from "./quotas"
 import { billingSubscriptions } from "./schema/billing"
-import { inspectionRepositories } from "./schema/inspections"
+import { inspectionRepositories } from "./schema/inspectionRepositories"
 
 /**
  * Returns the frequency that a schedule saves.
@@ -126,4 +126,67 @@ export async function isOverRepositoryLimit(
 		(inspectedRepositoryRow) => inspectedRepositoryRow.githubRepositoryId === githubRepositoryId,
 	)
 	return !isRepositoryInspected && inspectedRepositoryRows.length >= PLANS[plan].repositoryLimit
+}
+
+// A scheduled Inspection's owner, payer and choice of repository determine eligibility before the live start check.
+type ScheduledRepository = Pick<
+	typeof inspectionRepositories.$inferSelect,
+	"ownerId" | "topicId" | "githubRepositoryId" | "inspectionKind"
+>
+
+export async function loadEligibleInspectionTopicIds(repositories: ScheduledRepository[]): Promise<Set<string>> {
+	// Read each owner's plan, payer and repository choices once for this sweep.
+	if (!repositories.length) {
+		return new Set()
+	}
+	const ownerIds = [...new Set(repositories.map((row) => row.ownerId))]
+	// Load the three independent inputs together.
+	const [accessByOwner, payers, choicesByOwner] = await Promise.all([
+		loadUserAccessByUserId(ownerIds),
+		db
+			.select({ userId: billingSubscriptions.userId, payer: billingSubscriptions.inspectionPayer })
+			.from(billingSubscriptions)
+			.where(inArray(billingSubscriptions.userId, ownerIds)),
+		readRepositoryChoicesByOwner(ownerIds),
+	])
+
+	// Keep only the grant decision in memory, scoped to this owner and Inspection kind.
+	const customerIds = new Set(payers.filter((row) => row.payer === "customer").map((row) => row.userId))
+	const eligibleTopicIds = new Set<string>()
+	for (const [ownerId, ownerRepositories] of Map.groupBy(repositories, (row) => row.ownerId)) {
+		const access = accessByOwner.get(ownerId)
+		if (!access || !canOwnInspectionTopics(access)) {
+			continue
+		}
+
+		// Apply the same repository limit across every kind.
+		const choices = { limit: PLANS[access.plan].repositoryLimit, repositories: choicesByOwner.get(ownerId) ?? [] }
+		const activeRepositories = ownerRepositories.filter(
+			(row) => access.isAdmin || isActiveRepository(choices, row.githubRepositoryId),
+		)
+		// Check the grant before scheduling a customer repository.
+		const eligibleRepositories = customerIds.has(ownerId)
+			? await loadGrantedRepositories(ownerId, activeRepositories)
+			: activeRepositories
+		// Deduplicate the Topics that share a repository.
+		for (const { topicId } of eligibleRepositories) {
+			eligibleTopicIds.add(topicId)
+		}
+	}
+	return eligibleTopicIds
+}
+
+// Verify a customer grant once per owner and kind, including for admins.
+async function loadGrantedRepositories(
+	ownerId: string,
+	repositories: ScheduledRepository[],
+): Promise<ScheduledRepository[]> {
+	// Include every active repository of each verified kind.
+	const eligibleRepositories: ScheduledRepository[] = []
+	for (const [kind, group] of Map.groupBy(repositories, (row) => row.inspectionKind)) {
+		if (await customerInspectionGrant(ownerId, db, kind)) {
+			eligibleRepositories.push(...group)
+		}
+	}
+	return eligibleRepositories
 }

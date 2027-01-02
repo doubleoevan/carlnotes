@@ -201,10 +201,22 @@ export type AdminSkillRow = {
 	pr: number | null
 }
 
+// Break package-name ties by source and stable identity, including historical failures.
+export const adminSkillCursor = z.object({
+	label: z.string(),
+	source: z.number().int().min(0).max(2),
+	id: z.string(),
+	revision: z.string(),
+})
+export type AdminSkillCursor = z.infer<typeof adminSkillCursor>
+export type AdminSkillPage = { skillRows: AdminSkillRow[]; skillRowCount: number; nextSkillCursor: string | null }
+
 // the admin-console payload: the users and teams tables with the totals summary, and the Inspections section's weeks,
 // newest first
 export type AdminConsoleResponse = {
 	skillRows?: AdminSkillRow[]
+	skillRowCount?: number
+	nextSkillCursor?: string | null
 	userTotals: AdminUserTotals
 	teamTotals: AdminTeamTotals
 	planCounts: number[]

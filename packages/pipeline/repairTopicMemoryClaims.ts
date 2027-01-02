@@ -1,39 +1,33 @@
 // checks stored topic memories once and preserves their feedback across a split
-import {
-	TOPIC_MEMORY_APPROXIMATE_MONTH_PATTERN,
-	TOPIC_MEMORY_CALENDAR_DATE_PATTERN,
-	TOPIC_MEMORY_INCOMPLETE_CONTEXT_PATTERN,
-	TOPIC_MEMORY_JOB_START_PATTERN,
-	TOPIC_MEMORY_TEXT_LIMIT,
-	TOPIC_MEMORY_UNNAMED_SUBJECT_PATTERN,
-	toNamedTopicMemoryText,
-	toTopicMemoryFactDate,
-} from "@carlnotes/contracts/topicMemories"
+import { toTopicMemoryFactDate } from "@carlnotes/contracts/topicMemories"
 import { type DbHandle, type DbTransaction, db } from "@carlnotes/db"
-import { hasUnconvertedPersonalSources, toConvertedPersonalSourcesFilter } from "@carlnotes/db/personalSourcesAuthority"
+import { hasUnconvertedPersonalSources } from "@carlnotes/db/personalSourcesAuthority"
 import { lockPersonalSourcesTopic } from "@carlnotes/db/personalSourcesLocks"
-import { scans } from "@carlnotes/db/schema/scans"
 import { TOPIC_MEMORY_EMBEDDING_MODEL, topicMemories, topicMemoryFeedback } from "@carlnotes/db/schema/topicMemories"
-import { topics } from "@carlnotes/db/schema/topics"
 import { runWithConcurrency } from "@carlnotes/server/concurrency"
-import { and, asc, eq, gt, inArray, isNull, ne, or, sql } from "drizzle-orm"
-import { alias } from "drizzle-orm/pg-core"
+import { and, eq } from "drizzle-orm"
 import { applyTopicMemoryWrite } from "./applyTopicMemoryWrite"
-import { FEEDBACK_PER_SPLIT, inspectTopicMemoryClaims, splitTopicMemoryClaim } from "./topicMemoryClaimReview"
-import { copyTopicMemoryFeedback, limitActiveTopicMemories } from "./topicMemoryCleanup"
-import { embedTopicMemoryClaims } from "./topicMemoryEmbeddings"
-import { loadTopicMemoryFindingEvidence } from "./topicMemoryEvidence"
 import {
-	normalizeTopicMemoryValue,
-	toTopicMemoryEmbeddingText,
-	toTopicMemoryPersonMatchKey,
-	toTopicMemorySubject,
-} from "./topicMemoryOperations"
+	type Claim,
+	type Feedback,
+	loadRepairPage,
+	type PreparedRepair,
+	type PreparedSingle,
+	type PreparedSplit,
+	prepareTopicMemoryRepair,
+	type RepairCandidate,
+	type RepairInput,
+	repairFindingIds,
+	type StoredTopicMemory,
+} from "./prepareTopicMemoryRepairs"
+import { inspectTopicMemoryClaims } from "./topicMemoryClaimReview"
+import { copyTopicMemoryFeedback, limitActiveTopicMemories } from "./topicMemoryCleanup"
+import { loadTopicMemoryFindingEvidence } from "./topicMemoryEvidence"
+import { normalizeTopicMemoryValue, toTopicMemoryPersonMatchKey, toTopicMemorySubject } from "./topicMemoryOperations"
+import { loadTopicMemoriesToRepair, type RepairScope } from "./topicMemoryRepairRows"
 import { loadTopicMemorySubjects, type TopicMemorySubject, toCanonicalTopicMemoryPerson } from "./topicMemorySubjects"
 
-const REPAIR_PAGE_SIZE = 30
 const REPAIR_CONCURRENCY = 4
-const REPAIR_FINDINGS_LIMIT = 12
 const REPAIR_CALL_TIMEOUT_MS = 120_000
 
 type RepairCounts = {
@@ -49,17 +43,8 @@ type RepairCounts = {
 }
 // describe the repair operation
 type RepairOutcome = Exclude<keyof RepairCounts, "checked">
-type RepairInput = { litellmApiKey: string; signal: AbortSignal }
-type RepairScope = { topicId: string }
-type AuditVerdict = "compound" | "incomplete" | "nonclaim"
-// retain the first and last observation times
-type StoredTopicMemory = Omit<typeof topicMemories.$inferSelect, "embedding" | "createdAt"> & {
-	firstSeenAt: Date
-	lastSeenAt: Date
-}
-type Feedback = typeof topicMemoryFeedback.$inferSelect
-type Claim = Awaited<ReturnType<typeof splitTopicMemoryClaim>>[number]
 
+type AuditVerdict = "compound" | "incomplete" | "nonclaim"
 /**
  * Rechecks live and reusable historical claims. Each completed row is safe to skip on retry.
  */
@@ -103,12 +88,19 @@ export async function repairTopicMemoryClaims({
 					signal.throwIfAborted()
 					return []
 				})
-		const outcomes = await runWithConcurrency(rows, REPAIR_CONCURRENCY, async (row, index) => {
+		// Pair verdicts before selecting the claims that actually require shared evidence.
+		const candidates: RepairCandidate[] = rows.map((row, index) => {
+			const verdict = audited?.[row.id]
+			return { row, check: verdict ? { index, verdict } : verdicts[index] }
+		})
+		const page = await loadRepairPage(candidates).catch(() => {
+			signal.throwIfAborted()
+			return undefined
+		})
+		// Keep model and article work bounded and queue only claims missing required evidence.
+		const outcomes = await runWithConcurrency(candidates, REPAIR_CONCURRENCY, async (candidate) => {
 			try {
-				// pair each claim with its verdict
-				const verdict = audited?.[row.id]
-				const check = verdict ? { index, verdict } : verdicts[index]
-				const result = await repairTopicMemory(row, check, input, signal, subjects, scope !== undefined)
+				const result = await repairTopicMemory(candidate, page, input, signal, subjects, scope !== undefined)
 				return { result } as const
 			} catch (error) {
 				// return the failure for the page to handle
@@ -132,90 +124,17 @@ export async function repairTopicMemoryClaims({
 	return counts
 }
 
-async function loadTopicMemoriesToRepair(
-	afterId: string | undefined,
-	onlyUnnamed: boolean,
-	selectedIds: string[] | undefined,
-	scope?: RepairScope,
-): Promise<StoredTopicMemory[]> {
-	// include all active rows and any unreplaced fact the match path could otherwise reactivate
-	const firstScan = alias(scans, "first_scan")
-	return db
-		.select({
-			id: topicMemories.id,
-			topicId: topicMemories.topicId,
-			text: topicMemories.text,
-			subject: topicMemories.subject,
-			claimType: topicMemories.claimType,
-			value: topicMemories.value,
-			factDate: topicMemories.factDate,
-			person: topicMemories.person,
-			personMatchKey: topicMemories.personMatchKey,
-			status: topicMemories.status,
-			isAtomic: topicMemories.isAtomic,
-			updatedAt: topicMemories.updatedAt,
-			firstScanId: topicMemories.firstScanId,
-			lastSeenScanId: topicMemories.lastSeenScanId,
-			kind: topicMemories.kind,
-			importance: topicMemories.importance,
-			findingIds: topicMemories.findingIds,
-			replacedById: topicMemories.replacedById,
-			needsReview: topicMemories.needsReview,
-			reviewMatchId: topicMemories.reviewMatchId,
-			embeddingModel: topicMemories.embeddingModel,
-			firstSeenAt: firstScan.startedAt,
-			lastSeenAt: scans.startedAt,
-		})
-		.from(topicMemories)
-		.innerJoin(topics, eq(topicMemories.topicId, topics.id))
-		.innerJoin(firstScan, eq(firstScan.id, topicMemories.firstScanId))
-		.innerJoin(scans, eq(scans.id, topicMemories.lastSeenScanId))
-		.where(
-			and(
-				toConvertedPersonalSourcesFilter(),
-				scope ? and(eq(topicMemories.topicId, scope.topicId), eq(topicMemories.status, "active")) : undefined,
-				selectedIds
-					? inArray(topicMemories.id, selectedIds)
-					: onlyUnnamed
-						? hasUnnamedTopicMemorySubject()
-						: scope
-							? eq(topicMemories.needsReview, true)
-							: needsTopicMemoryRepair(),
-				isNull(topicMemories.replacedById),
-				or(
-					eq(topicMemories.status, "active"),
-					and(eq(topicMemories.status, "outdated"), eq(topicMemories.isAtomic, true)),
-				),
-				afterId ? gt(topicMemories.id, afterId) : undefined,
-			),
-		)
-		.orderBy(asc(topicMemories.id))
-		.limit(REPAIR_PAGE_SIZE)
-}
-
-type ClaimCheck = Awaited<ReturnType<typeof inspectTopicMemoryClaims>>[number]
-type PreparedSingle = { kind: "single"; text: string; fields: ClaimCheck["fields"]; embedding?: number[] }
-type PreparedSplit = {
-	// collect the replacement claims and their evidence
-	kind: "split"
-	claims: Claim[]
-	embeddings: number[][]
-	feedback: Feedback[]
-	// require a minimum number of claims
-	minimumClaims: number
-}
-type PreparedRepair = PreparedSingle | PreparedSplit | { kind: "queued" | "nonclaim" }
-
 async function repairTopicMemory(
-	row: StoredTopicMemory,
-	check: ClaimCheck | undefined,
+	candidate: RepairCandidate,
+	page: Awaited<ReturnType<typeof loadRepairPage>>,
 	input: RepairInput,
 	signal: AbortSignal,
 	subjects: TopicMemorySubject[],
 	recheckKeys: boolean,
 ): Promise<RepairOutcome> {
 	// finish model calls before taking the same Topic lock as ratings and Scan writes
-	const prepared = await prepareTopicMemoryRepair(row, check, input, subjects).catch((): PreparedRepair => {
+	const { row } = candidate
+	const prepared = await prepareTopicMemoryRepair(candidate, page, input, subjects).catch((): PreparedRepair => {
 		signal.throwIfAborted()
 		return { kind: "queued" }
 	})
@@ -256,81 +175,6 @@ async function repairTopicMemory(
 	})
 }
 
-async function prepareTopicMemoryRepair(
-	row: StoredTopicMemory,
-	check: ClaimCheck | undefined,
-	input: RepairInput,
-	subjects: TopicMemorySubject[],
-): Promise<PreparedRepair> {
-	// only an explicit nonclaim verdict may retire an original without a saved rewrite
-	if (check?.verdict === "nonclaim") {
-		return { kind: "nonclaim" }
-	}
-	if (!check) {
-		return { kind: "queued" }
-	}
-
-	// reuse a valid claim-only embedding when the wording stays the same
-	const text = toNamedTopicMemoryText(row.text, row.person)
-	if (
-		(row.isAtomic || row.needsReview) &&
-		check?.verdict === "single" &&
-		// require usable fields and bounded text
-		(check.fields || row.subject) &&
-		text &&
-		text.length <= TOPIC_MEMORY_TEXT_LIMIT &&
-		toTopicMemoryEmbeddingText(text)
-	) {
-		// refresh the embedding when its inputs changed
-		const embedding =
-			text !== row.text || row.embeddingModel !== TOPIC_MEMORY_EMBEDDING_MODEL
-				? (await embedTopicMemoryClaims([{ text }], input))[0]
-				: undefined
-		return { kind: "single", text, fields: check.fields, embedding }
-	}
-
-	// use linked public Findings to split or name facts whose subject is missing
-	if (row.status !== "active") {
-		return { kind: "queued" }
-	}
-	const [evidence, feedback] = await Promise.all([
-		loadTopicMemoryFindingEvidence(row.topicId, row.findingIds.slice(-REPAIR_FINDINGS_LIMIT), db, row.text),
-		loadFeedback(row.id),
-	])
-	const proposed = await splitTopicMemoryClaim({
-		...input,
-		claim: row,
-		findings: [...evidence].map(([id, source]) => ({ id, ...source })),
-		feedback: feedback.slice(0, FEEDBACK_PER_SPLIT),
-		subjects,
-		requireCompleteRewrite: true,
-	})
-	// require changed wording when the audit found a compound or incomplete claim
-	const original = normalizeTopicMemoryValue(row.text)
-	const claims =
-		check?.verdict === "compound" || check?.verdict === "incomplete"
-			? proposed.filter(({ text }) => normalizeTopicMemoryValue(text) !== original)
-			: proposed
-	// require two replacements for a compound claim and one otherwise
-	const minimumClaims = check.verdict === "compound" ? 2 : 1
-	if (claims.length < minimumClaims) {
-		return { kind: "queued" }
-	}
-	// embed each accepted claim
-	const embeddings = await embedTopicMemoryClaims(claims, input)
-	if (embeddings.length !== claims.length) {
-		// reject an incomplete embedding result
-		throw new Error("A repaired topic memory is missing its embedding")
-	}
-	return {
-		kind: "split",
-		claims: claims.map((claim) => ({ ...claim, person: toCanonicalTopicMemoryPerson(claim.person, subjects) })),
-		embeddings,
-		feedback,
-		minimumClaims,
-	}
-}
-
 async function storeSingleTopicMemory(
 	transaction: DbTransaction,
 	row: StoredTopicMemory,
@@ -339,11 +183,7 @@ async function storeSingleTopicMemory(
 	recheckKeys: boolean,
 ): Promise<RepairOutcome> {
 	// give a historical claim a match key only while it still has eligible public evidence
-	const eligible = await loadTopicMemoryFindingEvidence(
-		row.topicId,
-		row.findingIds.slice(-REPAIR_FINDINGS_LIMIT),
-		transaction,
-	)
+	const eligible = await loadTopicMemoryFindingEvidence(row.topicId, repairFindingIds(row), transaction)
 	// queue repairs without eligible evidence
 	if (!eligible.size) {
 		return queueTopicMemoryRepair(transaction, row.id)
@@ -398,36 +238,6 @@ async function storeSingleTopicMemory(
 		})
 	}
 	return "single"
-}
-
-// select old claim formats and pronoun-only statements awaiting source-grounded correction
-function needsTopicMemoryRepair() {
-	return or(
-		eq(topicMemories.needsReview, true),
-		isNull(topicMemories.subject),
-		ne(topicMemories.embeddingModel, TOPIC_MEMORY_EMBEDDING_MODEL),
-		hasUnnamedTopicMemorySubject(),
-	)
-}
-
-function hasUnnamedTopicMemorySubject() {
-	const name = sql`${topicMemories.person}->>'name'`
-	const surname = sql`regexp_replace(${name}, '^.*[[:space:]]+', '')`
-	return or(
-		sql`${name} like '% %' and lower(split_part(${topicMemories.text}, ' ', 1)) = lower(${surname})`,
-		sql`${topicMemories.text} ~* ${TOPIC_MEMORY_UNNAMED_SUBJECT_PATTERN}`,
-		sql`${topicMemories.text} ~* ${TOPIC_MEMORY_INCOMPLETE_CONTEXT_PATTERN}`,
-		and(
-			sql`${topicMemories.text} ~* ${TOPIC_MEMORY_JOB_START_PATTERN}`,
-			or(
-				sql`${topicMemories.text} !~ ${TOPIC_MEMORY_CALENDAR_DATE_PATTERN}`,
-				and(
-					or(isNull(topicMemories.factDate), sql`char_length(${topicMemories.factDate}) = 10`),
-					sql`${topicMemories.text} ~* ${TOPIC_MEMORY_APPROXIMATE_MONTH_PATTERN}`,
-				),
-			),
-		),
-	)
 }
 
 // use the same committed row whose text and sources were sent for review

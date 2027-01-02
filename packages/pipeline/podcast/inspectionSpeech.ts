@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto"
 import { type DbTransaction, db } from "@carlnotes/db"
-import { deleteRedisKeys, readRedisJson, saveRedisJson } from "@carlnotes/db/redis"
+import { deleteRedisKeys, existingRedisKeys, readRedisJson, saveRedisJson } from "@carlnotes/db/redis"
 import { inspectionSteps } from "@carlnotes/db/schema/inspections"
 import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
 import { inspectionAttempt, isTransientDependency } from "@carlnotes/server/inspectionRetry"
@@ -152,7 +152,26 @@ async function authorizeSpeechDispatch(speechClaim: SpeechClaim, podcastEpisodeI
 export async function settleBufferedInspectionSpeech(signal: AbortSignal): Promise<void> {
 	// Include the original dispatch time as well as the buffer's lifetime after the response.
 	const since = new Date(Date.now() - 2 * SPEECH_RECOVERY_TTL_MS)
-	const candidates = await db
+	let after: Pick<SpeechClaim, "inspectionId" | "stepKey"> | undefined
+	const pageSize = 100
+	// Seek by immutable identifiers even when settlement changes which rows qualify.
+	while (true) {
+		signal.throwIfAborted()
+		const page = await loadSpeechPage(since, pageSize, after)
+		await recoverSpeechPage(page, signal)
+		// Stop after consuming the last page.
+		if (page.length < pageSize) {
+			return
+		}
+		after = page.at(-1)
+	}
+}
+
+function loadSpeechPage(since: Date, pageSize: number, after?: Pick<SpeechClaim, "inspectionId" | "stepKey">) {
+	const later = after
+		? sql`(${inspectionSteps.inspectionId},${inspectionSteps.stepKey})>(${after.inspectionId},${after.stepKey})`
+		: undefined
+	return db
 		.select({
 			inspectionId: inspectionSteps.inspectionId,
 			stepKey: inspectionSteps.stepKey,
@@ -164,10 +183,20 @@ export async function settleBufferedInspectionSpeech(signal: AbortSignal): Promi
 		.where(
 			and(
 				gt(inspectionSteps.createdAt, since),
+				later,
 				eq(inspectionSteps.cost, "0"),
 				sql`starts_with(${inspectionSteps.stepKey}, 'episode:' || ${podcastEpisodes.id} || ':speech:')`,
 			),
 		)
+		.orderBy(inspectionSteps.inspectionId, inspectionSteps.stepKey)
+		.limit(pageSize)
+}
+
+async function recoverSpeechPage(
+	candidates: Awaited<ReturnType<typeof loadSpeechPage>>,
+	signal: AbortSignal,
+): Promise<void> {
+	const issued = []
 	// Never issue new speech or reopen an episode during recovery.
 	for (const { payload, podcastEpisodeId, inspectionId, stepKey } of candidates) {
 		signal.throwIfAborted()
@@ -175,9 +204,24 @@ export async function settleBufferedInspectionSpeech(signal: AbortSignal): Promi
 		if (!speechPayload?.dispatchId || speechPayload.isReserved || speechPayload.audio) {
 			continue
 		}
+		issued.push({ inspectionId, stepKey, dispatchId: speechPayload.dispatchId, podcastEpisodeId })
+	}
+	// Pipeline only the lookup. Load and settle each paid response individually.
+	signal.throwIfAborted()
+	const buffered = await existingRedisKeys(issued.map(speechRecoveryKey))
+	if (!buffered) {
+		reportError(new Error("Inspection speech buffer check failed"), "inspection", { step: "speech" })
+		return
+	}
+	// Recover only confirmed buffers in the order they were read.
+	for (const claim of issued) {
+		signal.throwIfAborted()
+		if (!buffered.has(speechRecoveryKey(claim))) {
+			continue
+		}
 		// A failed buffer read leaves the dispatch fenced for the next sweep.
 		try {
-			await recoverInspectionSpeech(podcastEpisodeId, { inspectionId, stepKey, dispatchId: speechPayload.dispatchId })
+			await recoverInspectionSpeech(claim.podcastEpisodeId, claim)
 		} catch {
 			reportError(new Error("Inspection speech recovery failed"), "inspection", { step: "speech" })
 		}

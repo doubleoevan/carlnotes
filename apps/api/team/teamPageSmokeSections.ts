@@ -5,7 +5,7 @@ import { invites } from "@carlnotes/db/schema/invites"
 import { teamMembers, teams } from "@carlnotes/db/schema/teams"
 import { users } from "@carlnotes/db/schema/users"
 import { and, eq } from "drizzle-orm"
-import { loadTeamSummaries } from "./helpers"
+import { loadAllTeamSummaries } from "./helpers"
 import { requestToJoinTeam } from "./members"
 import { loadTeamPage } from "./teamPage"
 import { check, runId, toId } from "./teamSmokeFixtures"
@@ -101,8 +101,8 @@ export async function checkInviteIdentities(): Promise<void> {
 		.where(and(eq(teamMembers.teamId, toId("team-hold")), eq(teamMembers.userId, toId("joiner"))))
 
 	// read team-hold as the joiner and the member each see it on their teams page
-	const joinerTeamSummaries = await loadTeamSummaries(toId("joiner"))
-	const memberTeamSummaries = await loadTeamSummaries(toId("member"))
+	const joinerTeamSummaries = (await loadAllTeamSummaries(toId("joiner"))).teams
+	const memberTeamSummaries = (await loadAllTeamSummaries(toId("member"))).teams
 	const invitedTeamSummary = joinerTeamSummaries.find((teamSummary) => teamSummary.teamId === toId("team-hold"))
 	const uninvitedTeamSummary = memberTeamSummaries.find((teamSummary) => teamSummary.teamId === toId("team-hold"))
 	check(

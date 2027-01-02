@@ -2,7 +2,8 @@
 // on a disposable database with every outside service stubbed, and plan the read of its Topic's next Inspection
 import { expect, spyOn } from "bun:test"
 import { db } from "@carlnotes/db"
-import { inspectionRepositories, inspections } from "@carlnotes/db/schema/inspections"
+import { inspectionRepositories } from "@carlnotes/db/schema/inspectionRepositories"
+import { inspections } from "@carlnotes/db/schema/inspections"
 import * as store from "@carlnotes/db/store"
 import * as aliases from "@carlnotes/models/inspectionModelAliases"
 import * as reservations from "@carlnotes/models/spendReservations"

@@ -10,6 +10,7 @@ import { transferNotice } from "./topicTransfers"
 export const badgesResponse = z.object({
 	chat: chatMentionCountResponse,
 	topicInvites: topicInviteBadgesResponse,
+	topicInviteCount: z.number().int().nonnegative().optional(),
 	notes: noteBadgesResponse,
 	mentions: unseenCommentMentionsResponse,
 	reports: adminReportCountResponse.optional(),

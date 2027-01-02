@@ -2,7 +2,7 @@
 // Topic Posts featured on the home, or the ones a person featured on their profile. the write that inserts a row at a
 // position and the release that closes the gap it leaves, for one row and for many at once
 
-import { and, asc, eq, inArray, isNotNull, ne, type SQL, sql } from "drizzle-orm"
+import { and, asc, eq, getTableName, inArray, isNotNull, ne, notInArray, type SQL, sql } from "drizzle-orm"
 import type { DbHandle, DbTransaction } from "./index"
 import type { podcastEpisodes, topicVideos } from "./schema/podcast"
 import type { topicPosts } from "./schema/topicPosts"
@@ -38,26 +38,51 @@ export type FeaturedOrderMove = { id: string; position: number }
 export async function setFeaturedOrders({
 	featuredOrder,
 	moves,
+	onMove,
 	limit,
+	ownerId,
 	transaction,
 }: {
 	featuredOrder: FeaturedOrder
 	moves: FeaturedOrderMove[]
-	limit?: number
+	onMove?: (id: string) => void
+	limit: number
+	ownerId?: string
 	transaction: DbTransaction
 }): Promise<number> {
-	// the featured rows in their order, locked so that a second write to them waits for this one
+	// Serialize even an empty order. Read a fresh snapshot after the previous editor commits.
 	const { table, columnKey } = featuredOrder
 	const orderColumn = table[columnKey]
-	const featuredRows = await transaction
+	const orderKey = `featured:${getTableName(table)}:${columnKey}:${ownerId ?? ""}`
+	await transaction.execute(sql`select pg_advisory_xact_lock(hashtextextended(${orderKey},0))`)
+
+	// Detect orders created before the cap with one lookahead.
+	const lockedRows = await transaction
 		.select({ id: table.id, position: orderColumn })
 		.from(table)
 		.where(toFeaturedFilter(featuredOrder))
 		.orderBy(asc(orderColumn), asc(table.id))
+		.limit(limit + 1)
 		.for("no key update")
+	const featuredRows = lockedRows.slice(0, limit)
 
 	// the order after the moves, with each row's old and new position
-	const { orderedIds, appliedMoveCount } = toMovedOrder({ featuredIds: featuredRows.map(({ id }) => id), moves, limit })
+	const { orderedIds, appliedMoveCount } = toMovedOrder({
+		featuredIds: featuredRows.map(({ id }) => id),
+		moves,
+		limit,
+		onMove,
+	})
+	// Trim a legacy order once, on its first accepted edit. Leave every item published.
+	if (lockedRows.length > limit && appliedMoveCount > 0) {
+		const keptIds = featuredRows.map((row) => row.id)
+		await transaction
+			.update(table)
+			.set(toOrderValues(columnKey, null))
+			.where(and(toFeaturedFilter(featuredOrder), notInArray(table.id, keptIds)))
+	}
+
+	// Compare the retained positions with the requested order.
 	const previousPositionById = new Map(featuredRows.map(({ id, position }) => [id, position]))
 	const positionById = new Map(orderedIds.map((id, i) => [id, i + 1]))
 
@@ -85,23 +110,31 @@ export async function setFeaturedOrders({
 export function toMovedOrder({
 	featuredIds,
 	moves,
+	onMove,
 	limit,
 }: {
 	featuredIds: string[]
 	moves: FeaturedOrderMove[]
-	limit?: number
+	onMove?: (id: string) => void
+	limit: number
 }): { orderedIds: string[]; appliedMoveCount: number } {
 	const orderedIds = [...featuredIds]
 	for (const [appliedMoveCount, { id, position }] of moves.entries()) {
 		// a new featured item on a full order stops the moves. a featured row still moves, and a clear still clears
 		const previousIndex = orderedIds.indexOf(id)
-		if (limit !== undefined && position > 0 && previousIndex === -1 && orderedIds.length >= limit) {
+		if (position > 0 && previousIndex === -1 && orderedIds.length >= limit) {
 			return { orderedIds, appliedMoveCount }
 		}
 
 		// take a featured row out of its position
 		if (previousIndex !== -1) {
 			orderedIds.splice(previousIndex, 1)
+		}
+
+		// Compare with the actual destination after removing the row and clamping an append.
+		const nextIndex = position === 0 ? -1 : Math.min(position - 1, orderedIds.length)
+		if (previousIndex !== nextIndex) {
+			onMove?.(id)
 		}
 
 		// insert the row at its new position, or at the end if the position is past it. position 0 leaves it out
@@ -156,9 +189,15 @@ export async function releaseFeaturedOrders({
 	}
 
 	// clear every row's order
+	const { table, columnKey } = featuredOrder
+	await handle.update(table).set(toOrderValues(columnKey, null)).where(inArray(table.id, ids))
+	await renumberFeaturedOrders(featuredOrder, handle)
+}
+
+/** Close gaps within each owner's remaining featured rows. */
+export async function renumberFeaturedOrders(featuredOrder: FeaturedOrder, handle: DbHandle) {
 	const { table, columnKey, ownerIdSql } = featuredOrder
 	const orderColumn = table[columnKey]
-	await handle.update(table).set(toOrderValues(columnKey, null)).where(inArray(table.id, ids))
 
 	// the position each row left takes, counted within its owner's order if the filter covers several owners
 	const ownerPartitionSql = ownerIdSql ? sql`partition by ${ownerIdSql}` : sql``

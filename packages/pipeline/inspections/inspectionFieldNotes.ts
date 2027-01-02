@@ -7,7 +7,7 @@ import {
 	inspectionFieldNoteCorrection,
 	inspectionFieldNotePromptFeedback,
 } from "@carlnotes/db/inspectionFieldNoteFeedback"
-import { inspectionFieldNotes } from "@carlnotes/db/schema/inspections"
+import { inspectionFieldNotes } from "@carlnotes/db/schema/inspectionFieldNotes"
 import type { TopicMemoryPromptFeedback } from "@carlnotes/db/topicMemories"
 import { fetchPromptTemplate } from "@carlnotes/models/prompts/fetch"
 import { fenceUntrusted, writePrompt } from "@carlnotes/models/prompts/write"

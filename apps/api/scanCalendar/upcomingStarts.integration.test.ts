@@ -52,7 +52,7 @@ test.skipIf(!isIsolatedInspectionDatabase)("the upcoming starts follow each Topi
 
 		// read two weeks of starts
 		const upcomingStartsByTopicId = await loadUpcomingStarts({
-			calendarTopics: await loadTopicScheduledSlotSchedules(eq(topics.ownerId, ownerId), now),
+			calendarTopics: await loadTopicScheduledSlotSchedules({ filter: eq(topics.ownerId, ownerId) }, now),
 			from: now,
 			to: new Date("2026-12-28T00:00:00Z"),
 			now,

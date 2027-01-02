@@ -12,6 +12,7 @@ import {
 	type UpdateBadges,
 	type UpdateLine,
 } from "@carlnotes/core/lib/updateCounts"
+import { loadNoteBadgeDetails } from "@carlnotes/core/stores/noteBadgeStore"
 import { cn } from "@carlnotes/nightshift/classNames"
 import type * as React from "react"
 import { useState } from "react"
@@ -85,10 +86,13 @@ export function toTooltipLine(updateLine: UpdateLine): TooltipLine {
  */
 export function UpdateCountBadge({
 	chatMentions = [],
+	chatMentionCount,
 	commentMentions = [],
 	noteBadges = [],
+	noteTotals,
 	invites = [],
 	transferNotices = [],
+	topicInviteCount,
 	openReportCount = 0,
 	href,
 	onClick,
@@ -104,7 +108,17 @@ export function UpdateCountBadge({
 	className?: string
 	countBadgeClassName?: string
 }) {
-	const updateBadges = { chatMentions, commentMentions, noteBadges, invites, transferNotices, openReportCount }
+	const updateBadges = {
+		chatMentions,
+		chatMentionCount,
+		commentMentions,
+		noteBadges,
+		noteTotals,
+		invites,
+		topicInviteCount,
+		transferNotices,
+		openReportCount,
+	}
 	const unreadCount = toUpdateCount(updateBadges)
 	if (unreadCount === 0) {
 		return null
@@ -120,7 +134,13 @@ export function UpdateCountBadge({
 
 	// the trigger is a link when the badge goes somewhere, else a status
 	return (
-		<Tooltip>
+		<Tooltip
+			onOpenChange={(open) => {
+				if (open && noteTotals) {
+					void loadNoteBadgeDetails()
+				}
+			}}
+		>
 			<TooltipTrigger asChild>
 				{href ? (
 					<AnchorLink
@@ -203,6 +223,7 @@ export function PageUpdateCountBadge({
 		chatMentions,
 		commentMentions = [],
 		noteBadges,
+		noteTotals,
 		invites,
 		hasChatMention,
 		chatTeamId,
@@ -234,6 +255,7 @@ export function PageUpdateCountBadge({
 						chatMentions={chatMentions}
 						commentMentions={commentMentions}
 						noteBadges={noteBadges}
+						noteTotals={noteTotals}
 						invites={invites}
 						className={pendingTopicInvite ? "m-0 flex items-center justify-center pointer-coarse:size-12" : undefined}
 						href={hasChatMention ? chatHref : pageHref}

@@ -64,9 +64,15 @@ test("the films filter keeps the season's podcast episodes with a ready film", a
 		true,
 	])
 
-	// the films filter keeps that podcast episode alone
+	// Keep the ready film and apply paging before reading any films or listens.
 	const seasonFilms = await loadSeasonPodcastEpisodes({ ...seasonOptions, hasVideo: "true" })
 	expect(seasonFilms.podcastEpisodes.map((podcastEpisode) => podcastEpisode.id)).toEqual(["episode-2"])
+	await loadSeasonPodcastEpisodes({ ...seasonOptions, page: 2, hasVideo: "true" })
+	expect(episodeRows.loadPublishedPodcastEpisodeRows).toHaveBeenLastCalledWith(topic, null, {
+		season: 2026,
+		page: 2,
+		hasVideo: true,
+	})
 })
 
 test("a topic page's podcast lists the cards of its ready films, newest first", async () => {
@@ -103,6 +109,8 @@ test("a topic page's podcast lists the cards of its ready films, newest first", 
 
 	// the cards are the two ready films, newer first, from the rows already read, and the rendering film has none
 	const { topicPodcastEpisodeVideoCards } = await loadTopicPodcast(topic, null)
+	// Keep the fallback bounded even when there are no visible scans.
+	expect(episodeRows.loadPublishedAndNewestPodcastEpisodeRows).toHaveBeenCalledWith(topic, null, new Set())
 	const [[podcastEpisodeCardRows] = []] = loadPodcastEpisodeCardsFromRows.mock.calls
 	expect(podcastEpisodeCardRows?.map(({ podcastEpisodeRow }) => podcastEpisodeRow.id)).toEqual([
 		"episode-3",
@@ -114,12 +122,37 @@ test("a topic page's podcast lists the cards of its ready films, newest first", 
 	])
 })
 
+test("progress reads keep each batch at 100 and never return a partial list", async () => {
+	// Leave an empty request and a visitor out of the database.
+	const ids = Array.from({ length: 201 }, (_, index) => String(index))
+	const queries = stubConnectionPool(({ values }) => values.slice(1).map((id) => [id, 4, null]))
+	expect(await episodeRows.loadPodcastEpisodeListenRows(null, ids)).toEqual([])
+	expect(await episodeRows.loadPodcastEpisodeListenRows("listener", [])).toEqual([])
+	expect(queries).toHaveLength(0)
+
+	// Count only unique ids and allow a single short batch.
+	const listens = await episodeRows.loadPodcastEpisodeListenRows("listener", [...ids, "0"])
+	expect(listens.map((row) => row.podcastEpisodeId)).toEqual(ids)
+	expect(queries.map(({ values }) => values.length - 1)).toEqual([100, 100, 1])
+
+	// Fail the second progress batch.
+	const failed = stubConnectionPool(({ values }) => {
+		if (values.includes("100")) {
+			throw new Error("progress unavailable")
+		}
+		return []
+	})
+	// Abort without reading the final batch.
+	await expect(episodeRows.loadPodcastEpisodeListenRows("listener", ids)).rejects.toThrow()
+	expect(failed).toHaveLength(2)
+})
+
 test("a season page past the end still reports its full visible count", async () => {
 	// The window cannot supply a count after another reader has removed its last episode.
 	spyOn(episodeRows, "loadPublishedPodcastEpisodeRows").mockResolvedValue([])
 	const count = spyOn(episodeRows, "loadSeasonEpisodeCount").mockResolvedValue(5)
 	stubConnectionPool(() => [])
 	const result = await loadSeasonPodcastEpisodes({ topic, season: 2026, page: 1, userId: null })
-	expect(count).toHaveBeenCalledWith(topic, null, 2026)
+	expect(count).toHaveBeenCalledWith(topic, null, 2026, false)
 	expect(result).toEqual({ podcastEpisodes: [], totalCount: 5 })
 })

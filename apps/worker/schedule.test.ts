@@ -3,9 +3,11 @@ import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { restoreConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import * as jobLease from "@carlnotes/db/jobLease"
 import * as sessions from "@carlnotes/db/sessions"
+import * as userStorage from "@carlnotes/db/userStorage"
 import * as dashboardWorkflows from "@carlnotes/pipeline/dashboardWorkflowClient"
 import * as firecrawlCredit from "@carlnotes/pipeline/firecrawlCredit"
 import * as skillExtraction from "@carlnotes/pipeline/packageSkills/startSkillExtractions"
+import * as pendingVectors from "@carlnotes/pipeline/pendingTopicVectors"
 import * as recentUpdatesVideoRecordings from "@carlnotes/pipeline/podcast/recentUpdatesVideoRecording"
 import * as uncheckedImageChecks from "@carlnotes/pipeline/uncheckedImageChecks"
 import * as monitoring from "@carlnotes/server/monitoring"
@@ -14,7 +16,7 @@ import * as notificationsEmails from "./notificationsEmails"
 import * as reportReminders from "./reportReminders"
 import * as pendingObjectDeletions from "./retryPendingObjectDeletions"
 import * as dailyCounts from "./saveDailyCounts"
-import { runSweep } from "./schedule"
+import { createSweepTick, runSweep } from "./schedule"
 import * as viewerCounts from "./syncViewerCounts"
 
 // put each spied function and the connection pool's own query back after each test, whether its assertions pass or not
@@ -47,6 +49,8 @@ test("a sweep whose leased stage throws still saves the daily counts and reports
 	// the stages after the leased sweep, each recorded
 	spyOn(viewerCounts, "copyViewerCounts").mockImplementation(recordStage("viewer counts"))
 	spyOn(dailyCounts, "saveDailyCounts").mockImplementation(recordStage("daily counts"))
+	spyOn(userStorage, "refreshUserStorageTotals").mockImplementation(recordStage("user storage"))
+	spyOn(pendingVectors, "retryPendingTopicVectors").mockImplementation(recordStage("Topic vectors"))
 	spyOn(pendingObjectDeletions, "retryPendingObjectDeletions").mockImplementation(recordStage("object deletions"))
 	spyOn(recentUpdatesVideoRecordings, "deleteExpiredRecentUpdatesVideoRecordings").mockImplementation(
 		recordStage("expired recent updates video recordings"),
@@ -77,6 +81,8 @@ test("a sweep whose leased stage throws still saves the daily counts and reports
 		"daily counts",
 		"expired sessions",
 		"expired recent updates video recordings",
+		"user storage",
+		"Topic vectors",
 		"object deletions",
 		"unchecked images",
 		"report reminders",
@@ -84,6 +90,28 @@ test("a sweep whose leased stage throws still saves the daily counts and reports
 		"daily spend",
 		"firecrawl credit",
 	])
+})
+
+test("a slow interval sweep skips ticks until it settles and a failed sweep releases the next tick", async () => {
+	// Hold the first sweep through three ticks.
+	const slowSweep = Promise.withResolvers<string[]>()
+	const sweep = mock(async (): Promise<string[]> => [])
+		.mockReturnValueOnce(slowSweep.promise)
+		.mockRejectedValueOnce(new Error("failed"))
+	const warn = spyOn(console, "warn").mockImplementation(() => {})
+	const tick = createSweepTick(sweep)
+	// Check that every skipped tick logs its reason.
+	const first = tick()
+	await Promise.all([tick(), tick(), tick()])
+	expect(warn).toHaveBeenCalledTimes(3)
+	expect(sweep).toHaveBeenCalledTimes(1)
+
+	// Finish the slow sweep, fail one, and check the timer can still start another.
+	slowSweep.resolve([])
+	await first
+	await expect(tick()).rejects.toThrow("failed")
+	await tick()
+	expect(sweep).toHaveBeenCalledTimes(3)
 })
 
 // the monthly budget reset runs as its own daily job, so the sweep's source never names resetMonthlyBudgets

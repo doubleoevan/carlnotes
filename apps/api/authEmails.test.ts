@@ -6,6 +6,7 @@ import * as emails from "@carlnotes/emails/email"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
 import { auth } from "./auth"
 import { sendChangeEmailConfirmationEmail, sendResetPasswordEmail, sendVerificationEmail } from "./authEmails"
+import { waitForBackgroundWork } from "./backgroundWork"
 
 // the real fetch and env to put back after each test
 const realFetch = globalThis.fetch
@@ -40,22 +41,27 @@ test("the verification mail hook returns while its email waits for another attem
 	spyOn(redisRateLimits, "takeRateLimitSlot").mockResolvedValue(0)
 	spyOn(console, "error").mockImplementation(() => {})
 
-	// a Resend that rate limits every call for three seconds
+	// Rate limit the first call and accept its retry.
 	const rateLimitResponseInit = { status: 429, headers: { "retry-after": "3" } }
 	let resendCallCount = 0
 	globalThis.fetch = (async () => {
+		// Accept the request once the delay ends.
 		resendCallCount++
+		if (resendCallCount === 2) {
+			return Response.json({ id: "accepted" })
+		}
 		return new Response(JSON.stringify({ name: "rate_limit_exceeded" }), rateLimitResponseInit)
 	}) as unknown as typeof fetch
 
-	// the wait Resend named never ends, so the email stays waiting for its second attempt
+	// Hold the second attempt until shutdown begins.
+	const allowRetry = Promise.withResolvers<void>()
 	const retryWait = Promise.withResolvers<void>()
 	const sleepSpy = spyOn(Bun, "sleep").mockImplementation(() => {
 		retryWait.resolve()
-		return new Promise<void>(() => {})
+		return allowRetry.promise
 	})
 
-	// the hook returns, though its email can never finish
+	// Check the hook returns before the delivery finishes.
 	const verificationEmail = { user: { email: "new@example.com" }, url: "https://carlnotes.test/verify", token: "token" }
 	await auth.options.emailVerification?.sendVerificationEmail?.(verificationEmail as never)
 
@@ -63,4 +69,15 @@ test("the verification mail hook returns while its email waits for another attem
 	await retryWait.promise
 	expect(sleepSpy.mock.calls).toEqual([[3000]])
 	expect(resendCallCount).toBe(1)
+
+	// Verify that shutdown waits through the retry.
+	const drain = waitForBackgroundWork()
+	const pending = await Promise.race([
+		drain.then(() => false),
+		new Promise<boolean>((resolve) => setTimeout(() => resolve(true), 5)),
+	])
+	allowRetry.resolve()
+	await drain
+	expect(pending).toBe(true)
+	expect(resendCallCount).toBe(2)
 })

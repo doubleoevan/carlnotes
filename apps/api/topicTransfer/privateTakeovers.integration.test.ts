@@ -4,7 +4,7 @@ import { afterEach, expect } from "bun:test"
 import { db } from "@carlnotes/db"
 import { authorizedRepositoryColumns } from "@carlnotes/db/inspectionMetadata"
 import { restoreRedisClient, stubRedisClient } from "@carlnotes/db/redisClientStub"
-import { githubRepositoryGrants, inspectionRepositories } from "@carlnotes/db/schema/inspections"
+import { githubRepositoryGrants, inspectionRepositories } from "@carlnotes/db/schema/inspectionRepositories"
 import { topics } from "@carlnotes/db/schema/topics"
 import {
 	isolatedDatabaseTest,

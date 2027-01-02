@@ -1,5 +1,5 @@
 import { db } from "@carlnotes/db"
-import { and, asc, eq, type InferColumnsDataTypes, sql } from "drizzle-orm"
+import { and, asc, eq, type InferColumnsDataTypes, type SQL, sql } from "drizzle-orm"
 import type { PgColumn, PgTable, PgUpdateSetSource } from "drizzle-orm/pg-core"
 import { REAP_BATCH_SIZE, type RestartOutcome, type StaleRow, toCreatedStaleRow, toStartedBeforeFilter } from "./reaper"
 
@@ -8,6 +8,7 @@ type RestartedTable = PgTable & { id: PgColumn; status: PgColumn; restartedAt: P
 type LoadCreatedStaleRowsOptions<ExtraColumns extends Record<string, PgColumn>> = {
 	table: RestartedTable & { createdAt: PgColumn }
 	status: string
+	filter?: SQL
 	toWorkflowId: (workId: string) => string
 	startedBefore: Date
 	extraColumns?: ExtraColumns
@@ -17,6 +18,7 @@ type LoadCreatedStaleRowsOptions<ExtraColumns extends Record<string, PgColumn>> 
 export async function loadCreatedStaleRows<ExtraColumns extends Record<string, PgColumn> = Record<never, PgColumn>>({
 	table,
 	status,
+	filter,
 	toWorkflowId,
 	startedBefore,
 	extraColumns,
@@ -27,6 +29,7 @@ export async function loadCreatedStaleRows<ExtraColumns extends Record<string, P
 		.where(
 			and(
 				sql`${table.status} = ${sql.raw(`'${status}'`)}`,
+				filter,
 				toStartedBeforeFilter(table.restartedAt, table.createdAt, startedBefore),
 			),
 		)

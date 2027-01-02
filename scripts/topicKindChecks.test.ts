@@ -26,7 +26,7 @@ const ALLOWED_GUESS_PATHS: Record<string, string> = {
 	"apps/api/topic/skillTeam.ts": "the package of a Skill says which language its Team gets",
 	"apps/api/topic/topics.ts": "it reads the published Skill of a Topic's package",
 	"apps/api/mcp/searchResults.ts": "it names the package in the text of a search result",
-	"apps/worker/workflows/runTopicScanActivities.ts": "a Scan starts the update of its package's Skill",
+	"apps/worker/workflows/closeTopicScanActivities.ts": "a Scan starts the update of its package's Skill",
 }
 
 // the names of the tests, stories and fixtures, which this check leaves out

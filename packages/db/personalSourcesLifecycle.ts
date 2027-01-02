@@ -37,6 +37,15 @@ export async function invalidatePersonalSourcesContext(
 	transaction: DbTransaction,
 	{ topicId, userId }: { topicId: string; userId: string },
 ): Promise<void> {
+	await invalidatePersonalSourcesContexts(transaction, userId, [topicId])
+}
+
+/** Clear summaries and annotations once for all the new entries from a sender. */
+export async function invalidatePersonalSourcesContexts(
+	transaction: DbTransaction,
+	userId: string,
+	topicIds: string[],
+) {
 	await transaction
 		.update(topicPersonalSourceContexts)
 		.set({
@@ -46,10 +55,10 @@ export async function invalidatePersonalSourcesContext(
 			hasIncompleteCoverage: false,
 			dirtySince: sql`coalesce(${topicPersonalSourceContexts.dirtySince}, clock_timestamp())`,
 		})
-		.where(and(eq(topicPersonalSourceContexts.topicId, topicId), eq(topicPersonalSourceContexts.userId, userId)))
+		.where(and(inArray(topicPersonalSourceContexts.topicId, topicIds), eq(topicPersonalSourceContexts.userId, userId)))
 	await transaction
 		.delete(findingPersonalAnnotations)
-		.where(and(eq(findingPersonalAnnotations.topicId, topicId), eq(findingPersonalAnnotations.userId, userId)))
+		.where(and(inArray(findingPersonalAnnotations.topicId, topicIds), eq(findingPersonalAnnotations.userId, userId)))
 }
 
 /**

@@ -2,7 +2,8 @@ import { expect, spyOn, test } from "bun:test"
 import { inspectionKinds } from "@carlnotes/contracts/enums"
 import { type InspectionGap, inspectionGapLabels } from "@carlnotes/contracts/inspections"
 import { db } from "@carlnotes/db"
-import { inspectionFindings, inspectionRepositories, inspections } from "@carlnotes/db/schema/inspections"
+import { inspectionRepositories } from "@carlnotes/db/schema/inspectionRepositories"
+import { inspectionFindings, inspections } from "@carlnotes/db/schema/inspections"
 import * as store from "@carlnotes/db/store"
 import * as reservations from "@carlnotes/models/spendReservations"
 import * as analytics from "@carlnotes/server/analytics"
@@ -22,6 +23,7 @@ import {
 import type { InspectionReadEvidence } from "./inspectionReadHistory"
 import { isIsolatedInspectionDatabase, toInspectionCheckpointFixture } from "./inspectionRecoveryFixtures"
 import { setUpInspectionRecoveryTests, withInspectionFixture } from "./inspectionRecoveryTestFixtures"
+import { readReportChapters } from "./inspectionReportChapters"
 import * as stages from "./inspectionStages"
 import { loadPinnedInspection } from "./pinnedInspection"
 import { pinnedPackageChangeRead } from "./pinnedPackageChangeRead"
@@ -410,6 +412,10 @@ test.skipIf(!isIsolatedInspectionDatabase)("a report saves 3,200 new findings", 
 		expect(await db.$count(inspectionFindings, eq(inspectionFindings.topicId, topicId))).toBe(3200)
 		const [published] = await db.select().from(inspections).where(eq(inspections.id, inspectionId))
 		expect(published?.reportCard?.issueCount).toBe(3200)
+		// Check the 30 chapter limit and count the omitted Inspection Findings.
+		const chapters = await readReportChapters(inspectionId)
+		expect(chapters).toHaveLength(30)
+		expect(chapters?.[0]?.omittedFindingCount).toBe(3170)
 	})
 })
 

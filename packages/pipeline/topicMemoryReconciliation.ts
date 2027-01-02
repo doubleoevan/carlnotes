@@ -16,18 +16,16 @@ import { generateText, NoObjectGeneratedError, NoOutputGeneratedError, Output } 
 import { and, asc, eq, sql } from "drizzle-orm"
 import { alias } from "drizzle-orm/pg-core"
 import { z } from "zod"
-import { loadTopicMemoryNeighbors } from "./topicMemoryEvidence"
 import { runTopicMemoryModelCall, type TopicMemoryModelInput } from "./topicMemoryModelCall"
+import { loadTopicMemoryNeighborLists, type loadTopicMemoryNeighbors } from "./topicMemoryNeighbors"
 import { normalizeTopicMemoryValue, toTopicMemoryPersonMatchKey } from "./topicMemoryOperations"
+import type { TopicMemoryReviewProgress } from "./topicMemoryReviewProgress"
 import { canSpendOnTopicMemories, chargeTopicMemorySpend } from "./topicMemorySpend"
 import { readTopicMemorySubjectName, type TopicMemorySubject } from "./topicMemorySubjects"
 
 const JOURNAL_TOKEN_BUDGET = 48_000
 const MATCH_BATCH_SIZE = 15
 const MATCH_CONCURRENCY = 3
-
-// how many of a batch's candidates read their nearest rows at once, if the Journal is past the input budget
-const NEIGHBOR_READ_CONCURRENCY = 5
 
 // how long one match call may run before it is tried again, so a call that hangs does not use the whole attempt
 const MATCH_TIMEOUT_MS = 60_000
@@ -124,15 +122,18 @@ export async function reconcileTopicMemoryClaims({
 	topicId,
 	candidates,
 	journal,
+	progress,
 	...input
 }: ReconciliationInput & {
 	topicId: string
+	progress?: TopicMemoryReviewProgress
 	candidates: ReconciliationCandidate[]
 	journal: TopicMemoryReconciliationTarget[] | undefined
 }): Promise<TopicMemoryReconciliation[]> {
 	// let all paid calls finish before the caller releases the Scan's reservation
+	const journalNonce = crypto.randomUUID()
 	const batches = toChunks(candidates, MATCH_BATCH_SIZE)
-	const results = await runWithConcurrency(batches, MATCH_CONCURRENCY, async (batch) => {
+	const results = await runWithConcurrency(batches, MATCH_CONCURRENCY, async (batch, index) => {
 		try {
 			// an update at its spend limit starts no further match, and an unmatched candidate is not written
 			if (!canSpendOnTopicMemories(input.spend)) {
@@ -140,11 +141,19 @@ export async function reconcileTopicMemoryClaims({
 			}
 			// a Journal past the input budget is matched a batch at a time against that batch's nearest rows
 			const nearestJournalRows = journal ?? (await loadNearestJournalRows(topicId, batch))
-			return { operations: await matchTopicMemoryClaims({ ...input, candidates: batch, journal: nearestJournalRows }) }
+			return await matchReviewBatch(
+				{ ...input, journalNonce, candidates: batch, journal: nearestJournalRows },
+				progress,
+				index,
+			)
 		} catch (error) {
 			return { error } as const
 		}
 	})
+	// Persist every completed sibling together before reporting a failed batch.
+	if (progress && results.some((result) => "changed" in result && result.changed)) {
+		await progress.save()
+	}
 	// a batch that failed fails the update once every batch has settled
 	return results.flatMap((result) => {
 		if ("error" in result) {
@@ -159,10 +168,48 @@ async function loadNearestJournalRows(
 	topicId: string,
 	batch: ReconciliationCandidate[],
 ): Promise<TopicMemoryReconciliationTarget[]> {
-	const neighborLists = await runWithConcurrency(batch, NEIGHBOR_READ_CONCURRENCY, ({ embedding }) =>
-		loadTopicMemoryNeighbors(topicId, embedding, { activeOnly: true }),
+	const neighborLists = await loadTopicMemoryNeighborLists(
+		topicId,
+		batch.map(({ embedding }) => embedding),
 	)
 	return [...new Map(neighborLists.flat().map((row) => [row.id, row])).values()]
+}
+
+type MatchBatch = ReconciliationInput & {
+	journalNonce: string
+	candidates: CheckedCandidate[]
+	journal: TopicMemoryReconciliationTarget[]
+}
+
+// Keep the operation order tied to this exact batch and its visible Journal snapshot.
+async function matchReviewBatch(input: MatchBatch, progress: TopicMemoryReviewProgress | undefined, index: number) {
+	if (!progress) {
+		return { operations: await matchTopicMemoryClaims(input) }
+	}
+	// Check the prompt and the actual Journal rows before reusing a result.
+	input.signal.throwIfAborted()
+	const promptTemplate = await fetchPromptTemplate("reconcile-topic-memory-claims")
+	const inputHash = new Bun.CryptoHasher("sha256")
+		.update(JSON.stringify([promptTemplate.template, input.candidates, input.subjects, input.journal]))
+		.digest("hex")
+	const cached = progress.matches?.[index]
+	if (cached?.inputHash === inputHash) {
+		// Restore the timestamp used by the guarded update after the JSON round trip.
+		const operations = cached.operations.map((operation) =>
+			operation.operation === "update"
+				? { ...operation, target: { ...operation.target, updatedAt: new Date(operation.target.updatedAt) } }
+				: operation,
+		)
+		return { operations }
+	}
+	// Skip results that might include a spend-limited split.
+	const operations = await matchTopicMemoryClaims({ ...input, promptTemplate })
+	if (!canSpendOnTopicMemories(input.spend)) {
+		return { operations }
+	}
+	progress.matches ??= {}
+	progress.matches[index] = { inputHash, operations }
+	return { operations, changed: true }
 }
 
 /** Matches a bounded batch and checks every returned index, ID and known date. */
@@ -174,14 +221,12 @@ async function matchTopicMemoryClaims({
 	signal,
 	waitDeadlineAt,
 	subjects = [],
-}: ReconciliationInput & {
-	candidates: CheckedCandidate[]
-	journal: TopicMemoryReconciliationTarget[]
-}): Promise<TopicMemoryReconciliation[]> {
+	promptTemplate,
+	journalNonce,
+}: MatchBatch & { promptTemplate?: Awaited<ReturnType<typeof fetchPromptTemplate>> }): Promise<
+	TopicMemoryReconciliation[]
+> {
 	// preserve short inputs and avoid paying for an empty request
-	if (!candidates.length) {
-		return []
-	}
 	if (!journal.length && candidates.length === 1) {
 		return [{ operation: "add" }]
 	}
@@ -189,33 +234,39 @@ async function matchTopicMemoryClaims({
 	if (!canSpendOnTopicMemories(spend)) {
 		return candidates.map((): TopicMemoryReconciliation => ({ operation: "noOp" }))
 	}
-	const { template, name, registryPrompt } = await fetchPromptTemplate("reconcile-topic-memory-claims")
-	const prompt = writePrompt(template, {
-		subjects: JSON.stringify(subjects),
-		existingMemories: JSON.stringify(
-			journal.map(({ updatedAt: _updatedAt, id, text, factDate, person, subject, claimType, value }) => ({
-				id,
-				text,
-				factDate,
-				person,
-				subject: subject ? readTopicMemorySubjectName(subject) : subject,
-				claimType,
-				value,
-			})),
-		),
-		candidates: JSON.stringify(
-			candidates.map(({ id, text, factDate, person, subject, claimType, value }, index) => ({
-				index,
-				id,
-				text,
-				factDate,
-				person,
-				subject: subject ? readTopicMemorySubjectName(subject) : subject,
-				claimType,
-				value,
-			})),
-		),
-	})
+	const { template, name, registryPrompt } =
+		promptTemplate ?? (await fetchPromptTemplate("reconcile-topic-memory-claims"))
+	const prompt = writePrompt(
+		template,
+		{
+			subjects: JSON.stringify(subjects),
+			existingMemories: JSON.stringify(
+				journal.map(({ updatedAt: _updatedAt, id, text, factDate, person, subject, claimType, value }) => ({
+					id,
+					text,
+					factDate,
+					person,
+					subject: subject ? readTopicMemorySubjectName(subject) : subject,
+					claimType,
+					value,
+				})),
+			),
+			candidates: JSON.stringify(
+				candidates.map(({ id, text, factDate, person, subject, claimType, value }, index) => ({
+					index,
+					id,
+					text,
+					factDate,
+					person,
+					subject: subject ? readTopicMemorySubjectName(subject) : subject,
+					claimType,
+					value,
+				})),
+			),
+		},
+		{},
+		journalNonce,
+	)
 	try {
 		// a rate limit or a timeout waits and tries again, and each attempt gets its own timeout
 		const topicMemoryModelCallResult = await runTopicMemoryModelCall({ signal, waitDeadlineAt }, () =>
@@ -248,7 +299,7 @@ async function matchTopicMemoryClaims({
 		// match each half by itself, in order
 		const operations: TopicMemoryReconciliation[] = []
 		for (const batch of toChunks(candidates, Math.ceil(candidates.length / 2))) {
-			const modelInput = { spend, litellmApiKey, signal, waitDeadlineAt }
+			const modelInput = { spend, litellmApiKey, signal, waitDeadlineAt, journalNonce }
 			operations.push(...(await matchTopicMemoryClaims({ ...modelInput, candidates: batch, journal, subjects })))
 		}
 		return operations

@@ -12,7 +12,7 @@ import { and, asc, eq, isNotNull } from "drizzle-orm"
 import { Hono } from "hono"
 import { toAllowedUserId } from "../authorization"
 import type { AppEnv } from "../currentUser"
-import { type HomeOrderResult, writeHomeOrder } from "../topic/homeOrder"
+import { HOME_SECTION_FULL, type HomeOrderResult, writeHomeOrder } from "../topic/homeOrder"
 import { toHomePodcastEpisode, toHomePodcastEpisodeColumns } from "./podcastEpisodeHomeOrder"
 
 // the film's podcast episode, the position an admin chose, and whether the caller clears the home's caches itself
@@ -21,7 +21,7 @@ type SetTopicVideoHomeOrderOptions = { podcastEpisodeId: string; position: numbe
 // set a film's position among the home films, with the home podcasts' rules: position 0 clears any film's position,
 // another position inserts it there and pushes the rest down, and a position past the end appends. only the ready film
 // of a published podcast episode of a public shown topic can be featured on the home page
-export async function setTopicVideoHomeOrder({
+async function setTopicVideoHomeOrder({
 	podcastEpisodeId,
 	position,
 	shouldDeferCacheClear = false,
@@ -107,6 +107,11 @@ export const topicVideoHomeOrderRoute = new Hono<AppEnv>().patch(
 		const homeOrderResult = await setTopicVideoHomeOrder({ podcastEpisodeId, position })
 
 		// a missing film and a film that may not be featured are rejected
+		// Report the section limit separately from visibility restrictions.
+		if (homeOrderResult === "full") {
+			return context.json(HOME_SECTION_FULL, 409)
+		}
+		// Distinguish missing rows from ineligible rows.
 		if (homeOrderResult === "missing") {
 			return context.json({ error: "not found" }, 404)
 		}

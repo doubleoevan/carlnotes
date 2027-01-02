@@ -21,9 +21,9 @@ export async function loadScanEstimateCents(estimatedTopics: EstimatedScanTopic[
 
 	// each Topic's own latest Scan costs, then its owner's for a Topic that has none
 	const topicScanCosts = await loadLatestScanCosts(
-		scans.topicId,
+		topics.id,
 		inArray(
-			scans.topicId,
+			topics.id,
 			estimatedTopics.map((estimatedTopic) => estimatedTopic.id),
 		),
 	)
@@ -54,21 +54,31 @@ export async function loadScanEstimateCents(estimatedTopics: EstimatedScanTopic[
 // the costs in dollars of the latest succeeded Scans that were not stopped, newest first, grouped by a Topic's id or
 // its owner's id
 async function loadLatestScanCosts(
-	groupColumn: typeof scans.topicId | typeof topics.ownerId,
+	groupColumn: typeof topics.id | typeof topics.ownerId,
 	groupFilter: SQL,
 ): Promise<Map<string, number[]>> {
-	// each group's Scans ranked newest first, each with what it led to
-	const scanRank = sql<number>`row_number() over (partition by ${groupColumn} order by ${scans.startedAt} desc)`
+	// Probe the Topic and start-time index before ranking any owner's combined history.
+	const eligible = and(eq(scans.topicId, topics.id), eq(scans.status, "succeeded"), isNull(scans.stoppedAt))
+	const latest = db
+		.select({ startedAt: scans.startedAt, cost: toScanCostWithPodcastEpisode().as("scan_cost") })
+		.from(scans)
+		.where(eligible)
+		.orderBy(desc(scans.startedAt))
+		.limit(ESTIMATE_AVERAGED_SCAN_COUNT)
+		.as("latest_scans")
+
+	// An owner's ten newest Scans are among the ten newest of each of their Topics.
+	const scanRank = sql<number>`row_number() over (partition by ${groupColumn} order by ${latest.startedAt} desc)`
 	const rankedScans = db
 		.select({
 			groupId: sql<string>`${groupColumn}`.as("group_id"),
-			startedAt: scans.startedAt,
-			cost: toScanCostWithPodcastEpisode().as("cost"),
+			startedAt: latest.startedAt,
+			cost: latest.cost,
 			scanRank: scanRank.as("scan_rank"),
 		})
-		.from(scans)
-		.innerJoin(topics, eq(topics.id, scans.topicId))
-		.where(and(groupFilter, eq(scans.status, "succeeded"), isNull(scans.stoppedAt)))
+		.from(topics)
+		.crossJoinLateral(latest)
+		.where(groupFilter)
 		.as("ranked_scans")
 
 	// the newest ten of each group

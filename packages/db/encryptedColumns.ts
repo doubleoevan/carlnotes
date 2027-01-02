@@ -22,32 +22,39 @@ import {
 	linkPreviews,
 } from "./schema/chat"
 import { toCiphertextCheckSql, toJsonCiphertextCheckSql } from "./schema/columns"
+import {
+	inspectionFieldNoteFeedback,
+	inspectionFieldNotes,
+	repositoryTakeawayFeedback,
+	repositoryTakeaways,
+} from "./schema/inspectionFieldNotes"
 import { inspectionFileNotes } from "./schema/inspectionFileNotes"
 import {
 	githubRepositoryGrants,
 	inspectionConnectionEvents,
 	inspectionConnections,
-	inspectionFieldNoteFeedback,
-	inspectionFieldNotes,
+	inspectionRepositories,
+} from "./schema/inspectionRepositories"
+import {
 	inspectionFindingEvents,
 	inspectionFindingRatings,
 	inspectionFindings,
 	inspectionReportedFindings,
-	inspectionRepositories,
+	inspectionServerNames,
 	inspectionSteps,
 	inspections,
-	repositoryTakeawayFeedback,
-	repositoryTakeaways,
 } from "./schema/inspections"
 import {
 	findingPersonalAnnotations,
 	personalSourceEntries,
+	personalSourceScores,
 	personalSourcesEmailChoices,
 	personalSourcesEmailReplies,
 	personalSourcesLegacyOutputs,
 	topicPersonalSourceContexts,
 } from "./schema/personalSources"
-import { podcastEpisodeChapters, podcastEpisodes, topicVideos } from "./schema/podcast"
+import { podcastEpisodeChapters, podcastEpisodes, podcastSegmentDrafts, topicVideos } from "./schema/podcast"
+import { topicMemoryReviews } from "./schema/topicMemories"
 import { attachments } from "./schema/topics"
 
 // authenticate every non-null value in these columns before migration or rotation
@@ -100,6 +107,7 @@ export const ENCRYPTED_TYPE_COLUMNS: PgColumn[] = [
 	inspections.privateModulePaths,
 	inspectionFindings.qualityEvidence,
 	inspectionFindings.privateServerPlaceholders,
+	inspectionServerNames.realName,
 	inspectionFindings.skillEntries,
 	inspectionFindings.securityProof,
 	inspectionFindings.fixGuidance,
@@ -124,6 +132,8 @@ export const ENCRYPTED_TYPE_COLUMNS: PgColumn[] = [
 	podcastEpisodes.privateInspectionDescription,
 	podcastEpisodes.imagePrompt,
 	podcastEpisodes.script,
+	podcastSegmentDrafts.draft,
+	topicMemoryReviews.progress,
 	podcastEpisodeChapters.title,
 	podcastEpisodeChapters.sourceUrl,
 	topicVideos.imagePrompt,
@@ -151,6 +161,7 @@ export const ENCRYPTED_COLUMNS: PgColumn[] = [
 	topicPersonalSourceContexts.encryptedContext,
 	personalSourceEntries.encryptedPayload,
 	findingPersonalAnnotations.encryptedText,
+	personalSourceScores.encryptedScore,
 	personalSourcesLegacyOutputs.encryptedText,
 	personalSourcesEmailChoices.encryptedTopics,
 	personalSourcesEmailReplies.encryptedPayload,

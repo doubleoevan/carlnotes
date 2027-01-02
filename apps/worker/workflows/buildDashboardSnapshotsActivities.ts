@@ -1,3 +1,6 @@
+export { refreshRestoredInspectionTopics } from "@carlnotes/pipeline/restoredInspectionTopics"
+
+import { toChunks } from "@carlnotes/contracts/arrays"
 // the nightly Dashboard build's activities: list the Dashboards with daily count rows in the window, build a batch of
 // their snapshots and purge their edge cache tags, write Carl's AI summaries, draw the share images, and delete daily
 // count rows past the retention
@@ -33,7 +36,7 @@ import {
 import { toDashboardShareImagePng } from "@carlnotes/pipeline/dashboardShareImage"
 import { purgeEdgeCacheTagsAndWait, toDashboardCacheTag } from "@carlnotes/server/edgePurge"
 import { reportError } from "@carlnotes/server/monitoring"
-import { and, eq, lt, type SQL } from "drizzle-orm"
+import { and, eq, lt, or, type SQL } from "drizzle-orm"
 import { toRangeFirstDay } from "../dashboards/dashboardSeries"
 import {
 	buildDashboardSnapshots,
@@ -124,49 +127,32 @@ async function writeDashboardAiSummariesActivity({
 	let writtenCount = 0
 	let isSharedBudgetUnavailable = false
 	const writtenPublicSummaries: DashboardSubject[] = []
-	// stop loading snapshots while the shared budget is unavailable
-	for (const changedSummary of changedSummaries) {
-		if (isSharedBudgetUnavailable) {
-			break
-		}
-		try {
-			// verify the requested day still exists before taking either allowance
-			const aiSummaryInput = await loadDashboardAiSummaryInput(changedSummary, lastDay)
-			if (!aiSummaryInput) {
-				continue
-			}
+	// Load at most ten summaries at once and stop before another read if the shared budget ran out.
+	batches: for (const batch of toChunks(changedSummaries, 10)) {
+		const batchRows = await loadSummarySnapshots(batch, lastDay).catch(() => null)
 
-			// skip only this subject when it reaches its own attempt limit
-			const generatedAiSummaries = await writeDashboardAiSummaries(aiSummaryInput, async () => {
-				const aiSummaryAllowance = await takeDashboardAiSummaryAllowance(changedSummary)
-				isSharedBudgetUnavailable = aiSummaryAllowance === "sharedBudgetUnavailable"
-				return typeof aiSummaryAllowance === "function" ? aiSummaryAllowance : null
-			})
-			if (!Object.keys(generatedAiSummaries).length) {
-				continue
-			}
-
-			// keep an in-flight note from replacing a newer snapshot
-			const writtenSummaries = await db
-				.update(dashboardSnapshots)
-				.set({
-					aiSummary: toStoredDashboardAiSummaries(
-						aiSummaryInput.storedAiSummary,
-						toDashboardAiSummaryReuseHashes(aiSummaryInput.charts),
-						generatedAiSummaries,
-					),
+		// Keep allowance checks and model calls sequential, even for summaries sharing a snapshot.
+		for (const changedSummary of batch) {
+			try {
+				// Retry a failed batch one subject at a time under the same error boundary as its writer.
+				const rows = batchRows ?? (await loadSummarySnapshots([changedSummary], lastDay))
+				const savedCount = await writeSummarySnapshots(changedSummary, rows, lastDay, async () => {
+					const allowance = await takeDashboardAiSummaryAllowance(changedSummary)
+					isSharedBudgetUnavailable = allowance === "sharedBudgetUnavailable"
+					return typeof allowance === "function" ? allowance : null
 				})
-				.where(
-					and(toDashboardSnapshotVersionFilter(aiSummaryInput.snapshotVersion), eq(dashboardSnapshots.day, lastDay)),
-				)
-				.returning({ id: dashboardSnapshots.id })
-			writtenCount += writtenSummaries.length
-			if (writtenSummaries.length > 0 && changedSummary.accessLevel === "public") {
-				writtenPublicSummaries.push(changedSummary)
+				// Purge only the public snapshots that still matched their version.
+				writtenCount += savedCount
+				if (savedCount > 0 && changedSummary.accessLevel === "public") {
+					writtenPublicSummaries.push(changedSummary)
+				}
+			} catch (error) {
+				// report the failed AI summary
+				reportError(error, "dashboard", changedSummary)
 			}
-		} catch (error) {
-			// report the failed AI summary
-			reportError(error, "dashboard", changedSummary)
+			if (isSharedBudgetUnavailable) {
+				break batches
+			}
 		}
 	}
 
@@ -175,18 +161,64 @@ async function writeDashboardAiSummariesActivity({
 	return writtenCount
 }
 
+// Write only if the summary still belongs to this day and version.
+async function writeSummarySnapshots(
+	subject: ChangedDashboardSummary,
+	rows: SummarySnapshot[],
+	lastDay: string,
+	takeAllowance: Parameters<typeof writeDashboardAiSummaries>[1],
+): Promise<number> {
+	const input = toDashboardAiSummaryInput(subject, rows)
+	if (!input) {
+		return 0
+	}
+	// Leave the snapshot untouched if no selection passed validation.
+	const generated = await writeDashboardAiSummaries(input, takeAllowance)
+	if (!Object.keys(generated).length) {
+		return 0
+	}
+
+	// Keep notes for unchanged charts and replace only the selections just generated.
+	const hashes = toDashboardAiSummaryReuseHashes(input.charts)
+	const aiSummary = toStoredDashboardAiSummaries(input.storedAiSummary, hashes, generated)
+	// Guard the write with both the version and the day.
+	const saved = await db
+		.update(dashboardSnapshots)
+		.set({ aiSummary })
+		.where(and(toDashboardSnapshotVersionFilter(input.snapshotVersion), eq(dashboardSnapshots.day, lastDay)))
+		.returning({ id: dashboardSnapshots.id })
+	return saved.length
+}
+
 /**
  * Draws the share image of each Dashboard whose public summary changed, from the public bars of its page's default
  * selection, and saves its key on the summary. The old image's key is recorded for deletion. A failed image is
  * reported, and the summary keeps its last one.
  */
 export async function drawDashboardShareImagesActivity(changedSummaries: ChangedDashboardSummary[]): Promise<void> {
-	// draw each public summary's image, and report a failed one
-	for (const changedSummary of changedSummaries.filter(({ accessLevel }) => accessLevel === "public")) {
-		try {
-			await drawDashboardShareImage(changedSummary)
-		} catch (error) {
-			reportError(error, "dashboard", changedSummary)
+	// Share one public snapshot read while keeping each draw and upload in order.
+	const publicSummaries = changedSummaries.filter(({ accessLevel }) => accessLevel === "public")
+	for (const batch of toChunks(publicSummaries, 50)) {
+		const rows = await loadImageSnapshots(batch).catch((error: unknown) => {
+			for (const subject of batch) {
+				reportError(error, "dashboard", subject)
+			}
+			return null
+		})
+		// Continue with the next page after reporting every affected subject.
+		if (!rows) {
+			continue
+		}
+
+		// Separate people and teams even when their IDs coincide.
+		const rowsBySubject = Map.groupBy(rows, toDashboardCacheTag)
+		for (const subject of batch) {
+			try {
+				// Keep a failed draw local to this subject.
+				await drawDashboardShareImage(subject, rowsBySubject.get(toDashboardCacheTag(subject)) ?? [])
+			} catch (error) {
+				reportError(error, "dashboard", subject)
+			}
 		}
 	}
 }
@@ -206,21 +238,33 @@ async function purgeDashboardCacheTags(subjects: DashboardSubject[]): Promise<vo
 	await purgeEdgeCacheTagsAndWait(...subjects.map(toDashboardCacheTag))
 }
 
-// draw a public summary's share image and attach it to that snapshot version
-async function drawDashboardShareImage(subject: DashboardSubject): Promise<void> {
-	const { dashboardKind } = subject
+type ImageSnapshot = Pick<
+	typeof dashboardSnapshots.$inferSelect,
+	"id" | "selection" | "body" | "contentHash" | "imageKey" | "dashboardKind" | "subjectId"
+>
 
-	// the public summary and the default selection's public bars
-	const publicSnapshotRows = await db
+// Read only the public summary and the Dashboard's default bars for each requested subject.
+async function loadImageSnapshots(batch: DashboardSubject[]): Promise<ImageSnapshot[]> {
+	const filters = batch.map((subject) =>
+		toDashboardReadFilter(subject, ["summary", toDefaultDashboardSelection(subject.dashboardKind)], "public"),
+	)
+	return db
 		.select({
 			id: dashboardSnapshots.id,
 			selection: dashboardSnapshots.selection,
 			body: dashboardSnapshots.body,
 			contentHash: dashboardSnapshots.contentHash,
 			imageKey: dashboardSnapshots.imageKey,
+			dashboardKind: dashboardSnapshots.dashboardKind,
+			subjectId: dashboardSnapshots.subjectId,
 		})
 		.from(dashboardSnapshots)
-		.where(toDashboardReadFilter(subject, ["summary", toDefaultDashboardSelection(dashboardKind)], "public"))
+		.where(or(...filters))
+}
+
+// Draw one public share image and attach it to the version that supplied its bars.
+async function drawDashboardShareImage(subject: DashboardSubject, publicSnapshotRows: ImageSnapshot[]): Promise<void> {
+	const { dashboardKind } = subject
 	const summaryRow = publicSnapshotRows.find(({ selection }) => selection === "summary")
 	const seriesRow = publicSnapshotRows.find(({ selection }) => selection !== "summary")
 	if (!summaryRow) {
@@ -266,17 +310,18 @@ async function drawDashboardShareImage(subject: DashboardSubject): Promise<void>
 	})
 }
 
-// load all visible charts for the requested day in one read
-async function loadDashboardAiSummaryInput(
-	changedSummary: ChangedDashboardSummary,
-	lastDay: string,
-): Promise<
-	(DashboardAiSummaryInput & { snapshotVersion: DashboardSnapshotVersion; storedAiSummary: string | null }) | null
-> {
-	// include the public row for each selection shared across access levels
-	const { accessLevel } = changedSummary
-	const selections = changedSummary.dashboardKind === "podcastDashboard" ? dashboardPlayFormats : viewItemKinds
-	const snapshotRows = await db
+type SummarySnapshot = Pick<
+	typeof dashboardSnapshots.$inferSelect,
+	"id" | "contentHash" | "selection" | "accessLevel" | "body" | "dashboardKind" | "subjectId"
+> & { storedAiSummary: string | null }
+
+// Combine only the predicates of subjects in this batch for the requested day.
+async function loadSummarySnapshots(batch: ChangedDashboardSummary[], lastDay: string): Promise<SummarySnapshot[]> {
+	const filters = batch.map((subject) => {
+		const selections = subject.dashboardKind === "podcastDashboard" ? dashboardPlayFormats : viewItemKinds
+		return toDashboardReadFilter(subject, ["summary", ...selections], subject.accessLevel)
+	})
+	return db
 		.select({
 			id: dashboardSnapshots.id,
 			contentHash: dashboardSnapshots.contentHash,
@@ -284,14 +329,25 @@ async function loadDashboardAiSummaryInput(
 			accessLevel: dashboardSnapshots.accessLevel,
 			body: dashboardSnapshots.body,
 			storedAiSummary: dashboardSnapshots.aiSummary,
+			dashboardKind: dashboardSnapshots.dashboardKind,
+			subjectId: dashboardSnapshots.subjectId,
 		})
 		.from(dashboardSnapshots)
-		.where(
-			and(
-				toDashboardReadFilter(changedSummary, ["summary", ...selections], accessLevel),
-				eq(dashboardSnapshots.day, lastDay),
-			),
-		)
+		.where(and(or(...filters), eq(dashboardSnapshots.day, lastDay)))
+}
+
+function toDashboardAiSummaryInput(
+	changedSummary: ChangedDashboardSummary,
+	rows: SummarySnapshot[],
+): (DashboardAiSummaryInput & { snapshotVersion: DashboardSnapshotVersion; storedAiSummary: string | null }) | null {
+	// Limit the input to this Dashboard and level before picking shared public charts.
+	const { dashboardKind, subjectId, accessLevel } = changedSummary
+	const snapshotRows = rows.filter(
+		(row) =>
+			row.dashboardKind === dashboardKind &&
+			row.subjectId === subjectId &&
+			(row.accessLevel === "public" || row.accessLevel === accessLevel),
+	)
 
 	// the summary at its access level, or nothing to write about if the build left it out
 	const summaryRow = snapshotRows.find(

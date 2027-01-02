@@ -81,7 +81,17 @@ function stubDatabase(queryRows: QueryRows[]): { recordedWrites: RecordedWrite[]
 		// a select returns the first matching rows. the select inside the filter of merged findings names no rows of its own
 		selects.push(sql)
 		const outerSql = sql.replace(/\(select "inspections"\."report_card".*? limit 1\)/s, "")
-		return queryRows.find((queryRow) => queryRow.sqlPattern.test(outerSql))?.rows ?? []
+		const rows = queryRows.find((queryRow) => queryRow.sqlPattern.test(outerSql))?.rows ?? []
+		// Respect the same keyset boundary and cap as the subscriber query.
+		if (sql.includes('from "subscriptions"') && sql.includes('order by "subscriptions"."subscriber_user_id"')) {
+			const afterUserId = String(values.at(-2))
+			return rows
+				.filter(([userId]) => String(userId) > afterUserId)
+				.sort(([left], [right]) => String(left).localeCompare(String(right)))
+				.slice(0, Number(values.at(-1)))
+		}
+		// Leave other queries in their fixture order.
+		return rows
 	})
 	return { recordedWrites, selects }
 }
@@ -261,9 +271,17 @@ test("a lost acknowledgement keeps the key and downgrades a detailed copy when t
 
 // send the report email of a finding about a private package feed, and return the posted body
 async function sendFeedFindingEmail(currentVisibility: "public" | "private"): Promise<string> {
+	let hasPlanned = false
 	stubFeedFindingRows((queryText) => {
 		if (queryText.includes('from "inspections"')) {
 			return [[...SUCCEEDED_ROW, "public", currentVisibility]]
+		}
+		// Return the sole subscriber for planning and the pre-send recheck.
+		if (queryText.includes('order by "subscriptions"."subscriber_user_id"')) {
+			if (hasPlanned) {
+				return []
+			}
+			hasPlanned = true
 		}
 		return queryText.includes('from "subscriptions"') ? toSubscriberRows(1) : []
 	})
@@ -383,6 +401,7 @@ for (const count of [2, 101]) {
 		await expect(sendInspectionEmail("inspection-1")).rejects.toThrow()
 		// Drop one address before the retry and still reach the last batch.
 		subscribers.shift()
+		subscribers.push(["user-999", "joined@example.com", null])
 		await sendInspectionEmail("inspection-1")
 		expect(recipients.length).toBe(count)
 		expect(new Set(recipients).size).toBe(count)

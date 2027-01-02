@@ -6,6 +6,7 @@ import { toChunks } from "@carlnotes/contracts/arrays"
 import type { DashboardSubject } from "@carlnotes/contracts/dashboards"
 import { DASHBOARD_REBUILD_SIGNAL } from "@carlnotes/contracts/dashboardWork"
 import type { PlatformDashboardPrompt } from "@carlnotes/pipeline/platformDashboardAiSummary"
+import type { RestoredInspectionTopic } from "@carlnotes/pipeline/restoredInspectionTopics"
 import {
 	continueAsNew,
 	defineSignal,
@@ -28,6 +29,13 @@ const LIST_TIMEOUT_MS = 5 * 60 * 1000
 const BUILD_TIMEOUT_MS = 15 * 60 * 1000
 const ATTEMPTS = 3
 
+/** Refresh caches, Dashboards and vectors after a GitHub reconnect. */
+export async function refreshRestoredTopics(restoredTopics: RestoredInspectionTopic[]): Promise<void> {
+	for (const batch of toChunks(restoredTopics, BATCH_SIZE)) {
+		await refreshRestoredInspectionTopics(batch)
+	}
+}
+
 // the build's input: the last completed UTC day, the one Dashboard a rebuild names, and for a later page of the nightly
 // build the last Dashboard of the page before
 export type BuildDashboardSnapshotsWorkflowInput = {
@@ -44,10 +52,11 @@ const { listDashboardSubjectPageActivity, listDashboardSubjectsActivity, deleteE
 	})
 
 // a batch's build and the share images may retry. a second write of an unchanged snapshot or image changes nothing
-const { buildDashboardSnapshotsActivity, drawDashboardShareImagesActivity } = proxyActivities<typeof activities>({
-	startToCloseTimeout: BUILD_TIMEOUT_MS,
-	retry: { maximumAttempts: ATTEMPTS },
-})
+const { refreshRestoredInspectionTopics, buildDashboardSnapshotsActivity, drawDashboardShareImagesActivity } =
+	proxyActivities<typeof activities>({
+		startToCloseTimeout: BUILD_TIMEOUT_MS,
+		retry: { maximumAttempts: ATTEMPTS },
+	})
 
 // run each batch once and let the writer retry individual model calls within their allowances
 const { writeDashboardParagraphsActivity: writeDashboardAiSummariesActivity } = proxyActivities<typeof activities>({

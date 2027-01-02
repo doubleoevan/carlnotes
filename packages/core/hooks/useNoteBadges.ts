@@ -1,5 +1,5 @@
 import { fetchNoteBadges, sendNoteRead } from "@carlnotes/client/noteClient"
-import type { NoteBadge } from "@carlnotes/contracts/notes"
+import type { NoteBadgesResponse } from "@carlnotes/contracts/notes"
 import { useEffect } from "react"
 import {
 	isNoteBadgeAccount,
@@ -12,14 +12,14 @@ import {
 let refreshVersion = 0
 
 /** Captures the account and read order before fetching note badges. */
-export function beginNoteBadgeRead(userId: string): (badges: NoteBadge[]) => void {
+export function beginNoteBadgeRead(userId: string): (badges: NoteBadgesResponse) => void {
 	// capture the account and refresh version
 	const generation = toNoteBadgeGeneration()
 	const version = ++refreshVersion
 	return (badges) => {
 		// publish only the latest matching badges
 		if (isNoteBadgeAccount(userId, generation) && version === refreshVersion) {
-			setNoteBadges(badges)
+			setNoteBadges(badges.badges, badges.totals, badges.nextCursor, badges.version)
 		}
 	}
 }

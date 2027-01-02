@@ -54,7 +54,7 @@ export async function loadUpdateCounts(userIds: string[]): Promise<Map<string, n
 
 // each user's unseen chat mentions in the chat rooms of the teams they are an active member of: a team's own chat
 // room, and its room of each topic that the same team still owns or holds a share of
-async function loadChatMentionCounts(userIds: string[]): Promise<Map<string, number>> {
+export async function loadChatMentionCounts(userIds: string[]): Promise<Map<string, number>> {
 	// a mention counts only in a chat room of a team that its user is still an active member of
 	const isActiveMember = and(
 		eq(teamMembers.userId, chatRoomMentions.userId),

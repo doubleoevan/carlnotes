@@ -2,6 +2,7 @@
 // never an item's title. Carl's AI summary sits in the bar chart's card, with its placeholder there while it loads
 import { expect, spyOn, test } from "bun:test"
 import * as dashboardClient from "@carlnotes/client/dashboardClient"
+import * as pageReads from "@carlnotes/client/pageReadClient"
 import type { AnalyticsEventProperties, VisitAnalyticsEvent } from "@carlnotes/contracts/analyticsEvents"
 import { Dashboard, type DashboardElements } from "@carlnotes/core/components/Dashboard"
 import { toDashboardAiSummaryRefetchInterval } from "@carlnotes/core/hooks/useDashboardSnapshot"
@@ -254,6 +255,48 @@ test.each(["week", "day"] as const)("Popular follows all five %s selections and 
 		fetchDashboardSnapshot.mockRestore()
 	}
 })
+
+test("start a series while the page loads and show only matching revisions after refetch", async () => {
+	// Hold the page beyond the mismatch delay and return the series immediately.
+	const first = toStoryPlatformDashboard("week")
+	const next = { ...first, version: "updated-week" }
+	const pending = Promise.withResolvers<typeof first>()
+	const page = spyOn(pageReads, "fetchPlatformDashboardPage")
+		.mockResolvedValue(next)
+		.mockReturnValueOnce(pending.promise)
+	const series = spyOn(dashboardClient, "fetchPlatformDashboardSeries")
+		.mockResolvedValue({ version: next.version, series: next.series, aiSummary: "Latest" })
+		.mockResolvedValueOnce({ version: first.version, series: first.series, aiSummary: "Initial" })
+	const harness = await renderTestHook(() =>
+		usePlatformDashboard({ window: "week", seriesColors: ["#000"], onItemPress: () => {}, elements: ELEMENTS }),
+	)
+	const selection = () => harness.read().charts.props.reads.get("finding")
+	try {
+		// Choose before the page arrives. No retry or early display should occur.
+		await act(async () => harness.read().charts.props.onSelect("bar", "finding"))
+		await waitForHook(() => series.mock.calls.length === 1)
+		await act(async () => Bun.sleep(550))
+		expect(page).toHaveBeenCalledTimes(1)
+		expect(selection()?.series).toBeUndefined()
+
+		// Match the existing series without a second fetch.
+		pending.resolve(first)
+		await waitForHook(() => selection()?.aiSummary === "Initial")
+		expect(series).toHaveBeenCalledTimes(1)
+
+		// Refetch the page alone and hide the stale series until the retry matches.
+		await act(async () => harness.client.refetchQueries({ queryKey: ["platformDashboard", "week", "page"] }))
+		await waitForHook(() => harness.read().page?.version === next.version)
+		expect(selection()?.series).toBeUndefined()
+		await waitForHook(() => selection()?.aiSummary === "Latest")
+		expect(series).toHaveBeenCalledTimes(2)
+	} finally {
+		pending.resolve(first)
+		await harness.close()
+		series.mockRestore()
+		page.mockRestore()
+	}
+}, 10000)
 
 test("only pending notes poll and failed reads count toward the limit", () => {
 	// stop polling after the last allowed read

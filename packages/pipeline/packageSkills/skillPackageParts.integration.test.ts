@@ -47,7 +47,7 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 
 			try {
 				// the check of the first draft names no package part and fails
-				const firstProposal = readRemovalProposal({ guideSection, member: "Parse" })
+				const firstProposal = await readRemovalProposal({ guideSection, member: "Parse" })
 				await db.transaction((transaction) =>
 					saveSkillCoverageLine(transaction, skillJob, extractionCallId, guideSection, firstProposal),
 				)
@@ -72,7 +72,7 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 					.update(skillCoverageLines)
 					.set(failedCheckColumns)
 					.where(eq(skillCoverageLines.sourceId, extractionCallId))
-				const otherMemberRepair = readRemovalProposal({ guideSection, member: "Format", packagePart: "lib.text" })
+				const otherMemberRepair = await readRemovalProposal({ guideSection, member: "Format", packagePart: "lib.text" })
 				const lineBeforeOtherMemberRepair = await readCoverageLine()
 				await db.transaction((transaction) =>
 					saveSkillCoverageLine(
@@ -91,7 +91,7 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 					.update(skillCoverageLines)
 					.set(failedCheckColumns)
 					.where(eq(skillCoverageLines.sourceId, extractionCallId))
-				const packagePartRepair = readRemovalProposal({ guideSection, member: "Parse", packagePart: "lib.text" })
+				const packagePartRepair = await readRemovalProposal({ guideSection, member: "Parse", packagePart: "lib.text" })
 				const lineBeforePackagePartRepair = await readCoverageLine()
 
 				// save the repair in place of the failed entry
@@ -127,10 +127,14 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 type ReadRemovalProposalOptions = { guideSection: SkillEvidence; member: string; packagePart?: string }
 
 // read the writer's draft of a removal as a proposal. a refused draft fails the test with its reason
-function readRemovalProposal({ guideSection, member, packagePart }: ReadRemovalProposalOptions): SkillProposal {
+async function readRemovalProposal({
+	guideSection,
+	member,
+	packagePart,
+}: ReadRemovalProposalOptions): Promise<SkillProposal> {
 	const removedCheck = { mode: "removed", member, ...(packagePart ? { packagePart } : {}) }
 	return {
-		...readDraftProposal({ check: removedCheck }, guideSection),
-		entry: readDraftEntry({ check: removedCheck }, guideSection),
+		...(await readDraftProposal({ check: removedCheck }, guideSection)),
+		entry: await readDraftEntry({ check: removedCheck }, guideSection),
 	}
 }

@@ -10,7 +10,8 @@ import {
 	toSelectionRow,
 	toTableUpdates,
 } from "@carlnotes/db/connectionPoolStub"
-import { inspectionRepositories, inspectionSteps } from "@carlnotes/db/schema/inspections"
+import { inspectionRepositories } from "@carlnotes/db/schema/inspectionRepositories"
+import { inspectionSteps } from "@carlnotes/db/schema/inspections"
 import * as aliases from "@carlnotes/models/inspectionModelAliases"
 import {
 	hasPinnedReadLostBaseline,

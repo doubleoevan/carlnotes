@@ -1,5 +1,6 @@
 import { CHAT_NAME, type ChatMention } from "@carlnotes/contracts/chat"
 import { type ChatPillElements, ChatPill as SharedChatPill } from "@carlnotes/core/components/ChatPill"
+import { useChatMentionCount } from "@carlnotes/core/stores/chatRoomStore"
 import { useIsPodcastPlayerShown } from "@carlnotes/core/stores/podcastEpisodePlayerStore"
 import { Coffee, X } from "lucide-react-native"
 import type { ReactNode } from "react"
@@ -51,15 +52,18 @@ export function ChatPanelWidget({ children, onClose }: { children: ReactNode; on
  * Draws the shared chat pill with Nightshift's native controls, its unread chat mentions as the web's badge.
  */
 export function ChatPill({ onOpenChat, chatMentions }: { onOpenChat: () => void; chatMentions: ChatMention[] }) {
+	const chatMentionCount = useChatMentionCount(chatMentions)
 	// the pill's own name reads the count, so the badge is decorative
 	return (
 		<SharedChatPill
 			onOpenChat={onOpenChat}
 			chatMentions={chatMentions}
+			chatMentionCount={chatMentionCount}
 			elements={CHAT_PILL_ELEMENTS}
 			badge={
 				<UpdateCountBadge
 					chatMentions={chatMentions}
+					chatMentionCount={chatMentionCount}
 					isDecorative
 					className="absolute -top-1.5 -right-1"
 					countBadgeClassName="border border-border bg-card text-card-foreground text-xs"

@@ -5,9 +5,14 @@ import { migrate } from "drizzle-orm/neon-serverless/migrator"
 import { assertMigrationTarget } from "./databaseTarget"
 import { encryptPlaintextColumns } from "./encryptedColumns"
 import { connectionPool, db } from "./index"
+import { backfillPackagePathExclusions } from "./inspectionPackagePaths"
 import { clearOrphanedInspectionContent } from "./inspectionRetention"
+import { backfillInspectionServerNames } from "./inspectionServerNames"
+import { backfillInspectionTestCredits } from "./inspectionTestCredits"
+import { backfillJournalPaths } from "./journalPaths"
 import { migratePersonalSourcesPrivacy } from "./personalSourcesMigration"
 import { prepareSkillAssignmentIndex } from "./prepareSkillIndex"
+import { backfillInlineResourceBytes, refreshUserStorageTotals } from "./userStorage"
 
 // how long one statement may run before Postgres cancels it
 const STATEMENT_TIMEOUT_SECONDS = 30
@@ -27,6 +32,11 @@ await prepareSkillAssignmentIndex(db)
 
 // drizzle records what it has applied in its own table, so an already-migrated database is a no-op
 await migrate(db, { migrationsFolder })
+// Switch only after all badge readers understand Team versions. Isolated tests use the new reader.
+if (target === "isolated" || Bun.env.TEAM_NOTE_BADGES_ENABLED === "true") {
+	await db.execute(sql`insert into badge_versions(scope) values ('mode:team-note-badges') on conflict do nothing`)
+}
+
 // Seed Tech Stack model recommendations once and preserve later admin edits and deletions.
 await seedOnce(
 	"drizzle.pending_tech_stack_recommendations",
@@ -48,8 +58,64 @@ await seedOnce(
  from (values ('small','medium'),('medium','high'),('large','high')) lines(effort,level) on conflict do nothing`,
 )
 
+// Copy historical call owners in committed pages after installing the trigger.
+if ((await db.execute(sql`select to_regclass('drizzle.pending_inspection_call_owners') as marker`)).rows[0]?.marker) {
+	let afterId: string | null = null
+	while (true) {
+		// Advance over the primary key without rereading earlier calls.
+		const result: { rows: { last_id: string | null }[] } = await db.execute(sql`
+			with batch as (
+				select id from inspection_model_calls where owner_id is null
+				${afterId === null ? sql`` : sql`and id>${afterId}`} order by id limit 1000
+			), changed as (
+				update inspection_model_calls c set owner_id=i.owner_id from batch b, inspections i
+				where c.id=b.id and i.id=c.inspection_id and c.owner_id is null returning c.id
+			)
+			select max(id) as last_id from batch`)
+		// Finish only after every page has committed.
+		afterId = result.rows[0]?.last_id ?? null
+		if (!afterId) {
+			break
+		}
+	}
+	await seedOnce("drizzle.pending_inspection_call_owners", sql`select 1`)
+}
+
+// Backfill recipients after the schema locks are released. Triggers cover concurrent writes from both releases.
+await seedOnce(
+	"drizzle.pending_reply_recipients",
+	sql`
+	update comments reply set parent_author_user_id = parent.author_user_id
+	from comments parent where reply.parent_comment_id = parent.id
+	and reply.parent_author_user_id is distinct from parent.author_user_id`,
+)
+await seedOnce(
+	"drizzle.pending_comment_reaction_recipients",
+	sql`
+	update reactions reaction set comment_author_user_id = target.author_user_id
+	from comments target where reaction.comment_id = target.id
+	and reaction.comment_author_user_id is distinct from target.author_user_id`,
+)
+
+// Backfill inline byte counts first, then queue every owner with stored material exactly once.
+if ((await db.execute(sql`select to_regclass('drizzle.pending_user_storage_totals') as marker`)).rows[0]?.marker) {
+	await backfillInlineResourceBytes()
+	await seedOnce(
+		"drizzle.pending_user_storage_totals",
+		sql`insert into user_storage_totals(user_id)
+ select owner_id from topics union select user_id from chat_attachments
+ on conflict (user_id) do nothing`,
+	)
+}
+// Resume interrupted counts even after the one-time seed committed.
+await refreshUserStorageTotals()
+
 // run the Personal sources privacy migration, then log the migrations folder
 await migratePersonalSourcesPrivacy()
+await backfillInspectionServerNames()
+await backfillPackagePathExclusions()
+await backfillInspectionTestCredits()
+await backfillJournalPaths()
 console.log(`${await clearOrphanedInspectionContent()} orphaned Inspections cleared`)
 console.log(`migrations applied from ${migrationsFolder}`)
 

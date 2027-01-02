@@ -7,6 +7,17 @@ import { and, gte, inArray, ne } from "drizzle-orm"
 import { db } from "./index"
 import { scheduleChanges } from "./schema/scanCalendar"
 
+import { topics } from "./schema/topics"
+
+// Share the local recurrence fields across calendar, chat and sweep reads.
+export const topicScheduleColumns = {
+	frequency: topics.frequency,
+	scheduledTime: topics.scheduledTime,
+	scheduledDayOfWeek: topics.scheduledDayOfWeek,
+	scheduledWeekOfMonth: topics.scheduledWeekOfMonth,
+	scheduledTimeZone: topics.scheduledTimeZone,
+}
+
 // how far back a slot's date is read: as far as a slot can still be due, and a day more because the read compares
 // UTC dates, so a slot dated in a time zone behind UTC stays in it
 const SCHEDULE_CHANGE_LOOKBACK_MS = SCHEDULED_SLOT_LOOKBACK_MS + DAY_MS

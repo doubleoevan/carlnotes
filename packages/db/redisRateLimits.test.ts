@@ -7,6 +7,7 @@ import {
 	decrementRateLimitWindow,
 	incrementRateLimitWindow,
 	incrementSharedRateLimitWindow,
+	loadTakenRateLimitSlots,
 	takeRateLimitSlot,
 } from "./redisRateLimits"
 
@@ -20,6 +21,18 @@ beforeEach(() => {
 // restore every spy after each test, the console included
 afterEach(() => {
 	mock.restore()
+})
+
+test("only held slots skip a claim and unread slots still need a claim", async () => {
+	// Reserve one slot and check it with an available slot.
+	await takeRateLimitSlot({ key: "taken", slotMs: 10000 })
+	const keys = ["taken", "available"]
+	expect(await loadTakenRateLimitSlots(keys)).toEqual(new Set(["taken"]))
+
+	// Leave all claims to the atomic operation on read failure.
+	fakeRedisServer.isCommandFailing = true
+	expect(await loadTakenRateLimitSlots(keys)).toEqual(new Set())
+	expect(await loadTakenRateLimitSlots([])).toEqual(new Set())
 })
 
 // the first hit counts one with the whole rate limit window left, the second counts two, a hit that Redis could not

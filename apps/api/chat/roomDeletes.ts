@@ -2,18 +2,18 @@
 // delete's permission check
 
 import { db } from "@carlnotes/db"
-import { chatRoomAttachments, chatRoomMessages, chatRoomSummaries } from "@carlnotes/db/schema/chat"
+import { chatRoomAttachments, chatRoomClears, chatRoomMessages, chatRoomSummaries } from "@carlnotes/db/schema/chat"
+import { teams } from "@carlnotes/db/schema/teams"
 import { attachmentStream, deleteStoredObjects } from "@carlnotes/db/store"
-import { and, eq } from "drizzle-orm"
+import { and, eq, lte, max, sql } from "drizzle-orm"
 import type { Context } from "hono"
 import { isLeaderRole, loadUserAccess } from "../authorization"
-import { trackBackgroundWork } from "../backgroundWork"
 import { currentUser } from "../currentUser"
 import { toTeamRole } from "../team/members"
 import { toStoredFileHeaders } from "../topic/attachments"
 import { streamVideoAttachment } from "./chatAttachmentReads"
 import { loadChatRoom, toTopicFilter } from "./roomAccess"
-import { deleteChatRoomAttachmentRows } from "./roomAttachments"
+import { deleteChatRoomAttachmentRows, deleteMessageAttachments, toRoomClearScope } from "./roomAttachments"
 
 // a team leader or an admin clears the chat room for the whole team
 export async function clearChatRoom(context: Context, topicId: string | null, teamId: string): Promise<Response> {
@@ -29,27 +29,47 @@ export async function clearChatRoom(context: Context, topicId: string | null, te
 		return context.json({ error: "not found" }, 404)
 	}
 
-	// delete the shared files' rows and record their keys, then the chat messages with their mentions, and the summary,
-	// in one transaction. shared text has no stored object, so only the file rows reach storage
-	const objectKeys = await db.transaction(async (transaction) => {
-		// the shared files' rows, with their keys as pending
-		const objectKeys = await deleteChatRoomAttachmentRows(
-			transaction,
-			and(toTopicFilter(chatRoomAttachments.topicId, topicId), eq(chatRoomAttachments.teamId, chatRoom.teamId)),
-		)
+	// Retry an interrupted clear with its original cutoff, even if people posted in the meantime.
+	const scope = toRoomClearScope(topicId)
+	const roomClear = and(eq(chatRoomClears.teamId, teamId), eq(chatRoomClears.scope, scope))
+	const roomMessages = and(toTopicFilter(chatRoomMessages.topicId, topicId), eq(chatRoomMessages.teamId, teamId))
+	const throughMessageId = await db.transaction(async (transaction) => {
+		// Serialize the boundary with late uploads before reading the newest message.
+		await transaction.select({ id: teams.id }).from(teams).where(eq(teams.id, teamId)).for("update")
+		const [existing] = await transaction
+			.select({ through: chatRoomClears.throughMessageId })
+			.from(chatRoomClears)
+			.where(roomClear)
+		if (existing?.through != null) {
+			return existing.through
+		}
 
-		// the chat messages and the summary
-		await transaction
-			.delete(chatRoomMessages)
-			.where(and(toTopicFilter(chatRoomMessages.topicId, topicId), eq(chatRoomMessages.teamId, chatRoom.teamId)))
-		await transaction
-			.delete(chatRoomSummaries)
-			.where(and(toTopicFilter(chatRoomSummaries.topicId, topicId), eq(chatRoomSummaries.teamId, chatRoom.teamId)))
-		return objectKeys
+		// Store the cutoff before committing any attachment deletes.
+		const [latest] = await transaction
+			.select({ id: max(chatRoomMessages.id) })
+			.from(chatRoomMessages)
+			.where(roomMessages)
+		const through = latest?.id ?? 0
+		await transaction.insert(chatRoomClears).values({ teamId, scope, throughMessageId: through })
+		return through
 	})
 
-	// delete the objects once the rows are gone, without holding the response
-	trackBackgroundWork(deleteStoredObjects(objectKeys))
+	// Leave new posts and their files intact while draining the earlier attachments.
+	const roomFiles = and(toTopicFilter(chatRoomAttachments.topicId, topicId), eq(chatRoomAttachments.teamId, teamId))
+	await deleteChatRoomAttachmentRows(sql`${roomFiles} and ${chatRoomAttachments.messageId} <= ${throughMessageId}`)
+
+	// Commit the messages, summary and completion marker together.
+	await db.transaction(async (transaction) => {
+		await transaction.delete(chatRoomMessages).where(and(roomMessages, lte(chatRoomMessages.id, throughMessageId)))
+		await transaction
+			.delete(chatRoomSummaries)
+			.where(and(toTopicFilter(chatRoomSummaries.topicId, topicId), eq(chatRoomSummaries.teamId, teamId)))
+
+		// Remove only this cutoff, even when two requests resume the same clear.
+		await transaction
+			.delete(chatRoomClears)
+			.where(and(roomClear, eq(chatRoomClears.throughMessageId, throughMessageId)))
+	})
 	return context.json({ ok: true })
 }
 
@@ -96,7 +116,7 @@ export async function deleteChatRoomAttachment(
 
 	// delete the row with its key recorded in one transaction, then delete the object
 	const objectKeys = await db.transaction((transaction) =>
-		deleteChatRoomAttachmentRows(transaction, eq(chatRoomAttachments.id, chatRoomAttachment.id)),
+		deleteMessageAttachments(transaction, eq(chatRoomAttachments.id, chatRoomAttachment.id)),
 	)
 	await deleteStoredObjects(objectKeys)
 	return context.json({ ok: true })
@@ -134,7 +154,7 @@ export async function deleteChatRoomMessage(
 	// which takes its chat mention rows with it, in one transaction
 	const objectKeys = await db.transaction(async (transaction) => {
 		// the shared file rows, with their keys as pending
-		const objectKeys = await deleteChatRoomAttachmentRows(
+		const objectKeys = await deleteMessageAttachments(
 			transaction,
 			eq(chatRoomAttachments.messageId, chatRoomMessage.id),
 		)

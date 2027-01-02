@@ -45,20 +45,23 @@ export function usePlatformDashboard({
 	const selections = [...new Set(Object.values(chartChoices))].filter((selection) => selection !== "topic")
 	const seriesQueries = useQueries({
 		queries: selections.map((selection) => ({
-			queryKey: ["platformDashboard", dashboardWindow, page.data?.version, selection],
+			queryKey: ["platformDashboard", dashboardWindow, selection],
 			queryFn: ({ signal }: { signal: AbortSignal }) =>
 				fetchPlatformDashboardSeries(dashboardWindow, selection, signal),
-			enabled: !!page.data,
 			refetchInterval: selection === chartChoices.bar ? toDashboardAiSummaryRefetchInterval : (false as const),
 		})),
 	})
-	const hasVersionChanged = seriesQueries.some(
-		(seriesQuery) => seriesQuery.data && seriesQuery.data.version !== page.data?.version,
-	)
-	const [revisionAttempts, setRevisionAttempts] = useState(0)
+	const hasVersionChanged =
+		!!page.data &&
+		seriesQueries.some((seriesQuery) => seriesQuery.data && seriesQuery.data.version !== page.data?.version)
+	const pageVersion = page.data?.version
+	const [retry, setRetry] = useState({ window: dashboardWindow, version: pageVersion, attempts: 0 })
+	const revisionAttempts = retry.window === dashboardWindow && retry.version === pageVersion ? retry.attempts : 0
 	useEffect(() => {
 		if (!hasVersionChanged) {
-			setRevisionAttempts(0)
+			if (retry.attempts) {
+				setRetry({ window: dashboardWindow, version: pageVersion, attempts: 0 })
+			}
 			return
 		}
 		if (revisionAttempts >= 3) {
@@ -69,12 +72,12 @@ export function usePlatformDashboard({
 			() => {
 				void client
 					.invalidateQueries({ queryKey: ["platformDashboard", dashboardWindow] })
-					.then(() => setRevisionAttempts((n) => n + 1))
+					.then(() => setRetry({ window: dashboardWindow, version: pageVersion, attempts: revisionAttempts + 1 }))
 			},
 			500 * 2 ** revisionAttempts,
 		)
 		return () => clearTimeout(timer)
-	}, [client, dashboardWindow, hasVersionChanged, revisionAttempts])
+	}, [client, dashboardWindow, pageVersion, hasVersionChanged, revisionAttempts, retry.attempts])
 
 	// Publish only reads from this page version. An out-of-date chart waits for its replacement.
 	const reads = new Map<
@@ -95,7 +98,8 @@ export function usePlatformDashboard({
 	selections.forEach((selection, index) => {
 		// match each AI summary and its series to the page version
 		const seriesQuery = seriesQueries[index]
-		const currentSeriesRead = seriesQuery?.data?.version === page.data?.version ? seriesQuery?.data : undefined
+		const currentSeriesRead =
+			page.data && seriesQuery?.data?.version === page.data.version ? seriesQuery?.data : undefined
 		reads.set(selection, {
 			series: currentSeriesRead?.series,
 			aiSummary: currentSeriesRead?.aiSummary,
@@ -111,7 +115,9 @@ export function usePlatformDashboard({
 		isPending: page.isPending,
 		isRefreshing: page.isRefetching || seriesQueries.some((seriesQuery) => seriesQuery.isRefetching),
 		refresh: () => {
-			setRevisionAttempts(0)
+			if (retry.attempts) {
+				setRetry({ window: dashboardWindow, version: pageVersion, attempts: 0 })
+			}
 			return client.invalidateQueries({ queryKey: ["platformDashboard", dashboardWindow] })
 		},
 		charts: (

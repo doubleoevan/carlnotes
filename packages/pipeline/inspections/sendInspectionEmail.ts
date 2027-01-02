@@ -2,22 +2,18 @@ import { db } from "@carlnotes/db"
 import { readRedisJson, saveRedisJson, saveRedisJsonIfAbsent } from "@carlnotes/db/redis"
 import { waitForResendSlot } from "@carlnotes/db/resendRateLimit"
 import { topicEmailSends } from "@carlnotes/db/schema/topicEmailSends"
-import {
-	type EmailMessage,
-	isSendableAddress,
-	RESEND_BATCH_LIMIT,
-	reportDroppedAddresses,
-	sendIdempotentEmailCall,
-} from "@carlnotes/emails/email"
+import { type EmailMessage, sendIdempotentEmailCall } from "@carlnotes/emails/email"
 import { inspectionAttempt, retryOperation } from "@carlnotes/server/inspectionRetry"
 import { decryptPrivateText, encryptPrivateText } from "@carlnotes/server/privateText"
 import { loadTopicScanEmailSubscribers } from "../notify"
+import { toInspectionEmailProps, toInspectionMessage, toRestrictedInspectionEmailProps } from "./inspectionEmailContent"
 import {
-	toChapterOrderedInspectionFindings,
-	toInspectionEmailProps,
-	toInspectionMessage,
-	toRestrictedInspectionEmailProps,
-} from "./inspectionEmailContent"
+	INSPECTION_EMAIL_RETRY_MS,
+	type InspectionEmailPlan,
+	type InspectionEmailRecipient,
+	inspectionRecipientBatches,
+	planInspectionRecipients,
+} from "./inspectionEmailPages"
 import {
 	type EmailInspection,
 	loadEmailInspection,
@@ -26,14 +22,10 @@ import {
 	loadInspectionEmailRecipientUserIds,
 } from "./inspectionEmailRead"
 
-// Retain the original delivery for the provider's idempotency window.
-const INSPECTION_EMAIL_RETRY_MS = 24 * 60 * 60 * 1000
-
 type InspectionEmailDelivery = ReturnType<typeof toInspectionEmailProps | typeof toRestrictedInspectionEmailProps> & {
 	inspectionId: string
 	topicId: string
-	recipients: { userId: string; email: string }[]
-}
+} & InspectionEmailPlan
 
 /**
  * Sends an Inspection's email to every recipient it has not reached, and returns how many it reached now. An
@@ -46,33 +38,25 @@ export async function sendInspectionEmail(inspectionId: string): Promise<number>
 		return 0
 	}
 
-	// the Topic's email subscribers the Inspection has not reached, with each address Resend would reject left out
+	// Freeze the report and subscriber pages before the first provider call.
 	const { topic } = emailInspection
-	const [subscribers, sentUserIds] = await Promise.all([
-		loadTopicScanEmailSubscribers(topic.id),
-		loadInspectionEmailRecipientUserIds(inspectionId),
-	])
-	const unsentRecipients = subscribers.filter((subscriber) => !sentUserIds.has(subscriber.userId))
-	const recipients = unsentRecipients
-		.filter((recipient) => isSendableAddress(recipient.email))
-		.sort((left, right) => left.userId.localeCompare(right.userId))
-	if (recipients.length < unsentRecipients.length) {
-		reportDroppedAddresses("inspection", unsentRecipients.length - recipients.length)
-	}
-
-	if (!recipients.length) {
+	const savedDelivery = await loadInspectionEmailDelivery({ inspectionId, emailInspection })
+	if (!savedDelivery) {
 		return 0
 	}
-
-	// Freeze the report and batch boundaries across retries, even if an earlier receipt failed to save.
-	let inspectionEmailDelivery = await loadInspectionEmailDelivery({ inspectionId, emailInspection, recipients })
+	// Keep any disclosure downgrade for the remaining batches.
+	let inspectionEmailDelivery = savedDelivery
 	let sentCount = 0
-	for (let batchStart = 0; batchStart < inspectionEmailDelivery.recipients.length; batchStart += RESEND_BATCH_LIMIT) {
-		const batch = inspectionEmailDelivery.recipients.slice(batchStart, batchStart + RESEND_BATCH_LIMIT)
+	for await (const { batchStart, batch } of inspectionRecipientBatches(inspectionEmailDelivery)) {
+		const sentUserIds = await loadInspectionEmailRecipientUserIds(
+			inspectionId,
+			batch.map(({ userId }) => userId),
+		)
 		if (batch.every(({ userId }) => sentUserIds.has(userId))) {
 			continue
 		}
 
+		// Recheck the shared copy after a wait without replacing the saved page.
 		const recheckDelivery = async (): Promise<InspectionEmailDelivery> => {
 			inspectionEmailDelivery = await recheckInspectionDelivery(inspectionEmailDelivery, emailInspection)
 			return inspectionEmailDelivery
@@ -88,19 +72,26 @@ export async function sendInspectionEmail(inspectionId: string): Promise<number>
 		if (!acceptedRecipients.length) {
 			continue
 		}
-		const sentRows = acceptedRecipients.map(({ userId }) => ({
-			topicId: topic.id,
-			emailKind: "inspection",
-			recipientUserId: userId,
-			inspectionId,
-		}))
+		// A recovered receipt can include readers already recorded by a previous attempt.
+		const sentRows = acceptedRecipients
+			.filter(({ userId }) => !sentUserIds.has(userId))
+			.map(({ userId }) => ({
+				topicId: topic.id,
+				emailKind: "inspection",
+				recipientUserId: userId,
+				inspectionId,
+			}))
+		if (!sentRows.length) {
+			continue
+		}
+		// Keep the existing conflict guard for overlapping retries.
 		await db
 			.insert(topicEmailSends)
 			.values(sentRows)
 			.onConflictDoNothing({ target: [topicEmailSends.inspectionId, topicEmailSends.recipientUserId] })
 
 		// the batch's recipients count as reached now
-		sentCount += acceptedRecipients.length
+		sentCount += sentRows.length
 	}
 	return sentCount
 }
@@ -147,10 +138,10 @@ async function deliverInspectionBatch({
 }: {
 	inspectionId: string
 	recheckDelivery: () => Promise<InspectionEmailDelivery>
-	batch: InspectionEmailDelivery["recipients"]
+	batch: InspectionEmailRecipient[]
 	batchStart: number
 	sentUserIds: Set<string>
-}): Promise<InspectionEmailDelivery["recipients"]> {
+}): Promise<InspectionEmailRecipient[]> {
 	// A receipt contains offsets in this exact encrypted batch, never addresses.
 	const deliveryId = `${inspectionId}/${batchStart}`
 	const batchHash = new Bun.CryptoHasher("sha256").update(JSON.stringify(batch)).digest("hex")
@@ -267,28 +258,28 @@ async function postInspectionBatch({
 async function loadInspectionEmailDelivery({
 	inspectionId,
 	emailInspection,
-	recipients,
 }: {
 	inspectionId: string
 	emailInspection: EmailInspection
-	recipients: InspectionEmailDelivery["recipients"]
-}): Promise<InspectionEmailDelivery> {
+}): Promise<InspectionEmailDelivery | null> {
 	const deliveryKey = `inspection-email:delivery:${inspectionId}`
 	let encryptedDelivery = await readRedisJson<string>(deliveryKey)
 	if (!encryptedDelivery) {
 		// the first attempt builds the copy from the Inspection Findings as they are now
 		const topicId = emailInspection.topic.id
+		const plan = await planInspectionRecipients(inspectionId, topicId)
+		if (!plan) {
+			return null
+		}
+		// Share the same report content across all recipient pages.
 		const inspectionEmailContent = emailInspection.isPublicRepository
 			? toInspectionEmailProps({ ...emailInspection, inspectionFindings: await loadEmailInspectionFindings(topicId) })
-			: toRestrictedInspectionEmailProps(
-					emailInspection,
-					toChapterOrderedInspectionFindings(await loadEmailInspectionFindingTitles(topicId)),
-				)
+			: toRestrictedInspectionEmailProps(emailInspection, await loadEmailInspectionFindingTitles(topicId))
 		const inspectionEmailDelivery = {
 			inspectionId,
 			topicId,
 			...inspectionEmailContent,
-			recipients: recipients.map(({ userId, email }) => ({ userId, email })),
+			...plan,
 		}
 
 		// save it unless a concurrent attempt saved one first, then read whichever copy won

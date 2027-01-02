@@ -1,13 +1,16 @@
+import { toChunks } from "@carlnotes/contracts/arrays"
+import type { InspectionKind } from "@carlnotes/contracts/enums"
 import {
 	type PublishedSkill,
 	publishedSkill,
 	type SkillEntry,
 	skillPackageKey,
 } from "@carlnotes/contracts/packageSkills"
-import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm"
+import { and, eq, gt, inArray, isNotNull, isNull, sql } from "drizzle-orm"
 import { db } from "./index"
 import {
 	packageSkills,
+	skillCatalogVersion,
 	skillEntries,
 	skillEntryRevisions,
 	skillExtractions,
@@ -35,11 +38,17 @@ const provenEntry = and(
 	isNull(skillEntryRevisions.failure),
 )
 
+const SKILL_PAGE_SIZE = 100
+
 /**
  * Return only entries observed on the current assignment's confirmed tree.
  */
-async function publishedRevisions(names: string[], topicId?: string) {
-	return db
+async function publishedRevisions(
+	names: string[],
+	topicId?: string,
+	inspection?: { kind: InspectionKind; afterId?: string },
+) {
+	const query = db
 		.select({
 			assignment: topics.packageSkill,
 			entry: skillEntryRevisions.entry,
@@ -49,6 +58,7 @@ async function publishedRevisions(names: string[], topicId?: string) {
 			topicId: packageSkills.topicId,
 			revision: skillEntryRevisions.digest,
 			createdAt: skillEntryRevisions.createdAt,
+			entryId: skillEntries.id,
 		})
 		.from(packageSkills)
 		.innerJoin(
@@ -63,9 +73,14 @@ async function publishedRevisions(names: string[], topicId?: string) {
 				topicId ? eq(packageSkills.topicId, topicId) : isNotNull(packageSkills.topicId),
 				inArray(packageSkills.name, names),
 				provenEntry,
+				inspection
+					? sql`${skillEntryRevisions.entry}->'kinds' @> ${JSON.stringify([inspection.kind])}::jsonb`
+					: undefined,
+				inspection?.afterId ? gt(skillEntries.id, inspection.afterId) : undefined,
 			),
 		)
 		.orderBy(skillEntries.id)
+	return inspection ? query.limit(SKILL_PAGE_SIZE) : query
 }
 
 export type PublishedInspectionEntry = {
@@ -100,12 +115,26 @@ export function inspectionEntryScope({
 	return path ? { removedNames: [path] } : {}
 }
 
-// Read every matching publication in one local query and discard executable checks before returning.
-export async function loadInspectionEntries(names: string[]): Promise<PublishedInspectionEntry[]> {
-	if (!names.length) {
-		return []
+// Page by the stored entry ID before filtering out stale assignments.
+export async function* loadInspectionEntries(
+	names: string[],
+	kind: InspectionKind,
+): AsyncGenerator<PublishedInspectionEntry> {
+	for (const batch of toChunks(names, SKILL_PAGE_SIZE)) {
+		let afterId: string | undefined
+		while (true) {
+			const rows = await publishedRevisions(batch, undefined, { kind, afterId })
+			yield* inspectionEntries(rows)
+			// Advance past rejected entries as well as accepted ones.
+			if (rows.length < SKILL_PAGE_SIZE) {
+				break
+			}
+			afterId = rows.at(-1)?.entryId
+		}
 	}
-	const rows = await publishedRevisions(names)
+}
+
+function inspectionEntries(rows: Awaited<ReturnType<typeof publishedRevisions>>): PublishedInspectionEntry[] {
 	// Reject an assignment that has changed since verification.
 	return rows.flatMap(({ assignment, entry, commit, topicId, key, slug, revision, createdAt }) => {
 		if (!assignment || skillPackageKey(assignment) !== key) {
@@ -183,20 +212,15 @@ export async function hasInspectionSkills(): Promise<boolean> {
 
 // Invalidate stored quotes after publication, reassignment or withdrawal.
 export async function inspectionCatalogVersion() {
-	// Return a single digest per preview poll even for a large public catalog.
-	const [catalog] = await db
-		.select({
-			version: sql<string>`encode(sha256(convert_to(coalesce(string_agg(jsonb_build_array(
-				${packageSkills.topicId}, ${packageSkills.generation}, ${skillPublications.confirmed},
-				${skillEntries.published}, ${topics.packageSkill}
-			)::text, ',' order by ${skillEntries.id}), ''), 'UTF8')), 'hex')`,
-		})
-		.from(packageSkills)
-		// Match the publication filter used at dispatch.
-		.innerJoin(topics, and(eq(packageSkills.topicId, topics.id), eq(topics.visibility, "public")))
-		.innerJoin(skillPublications, eq(skillPublications.name, packageSkills.name))
-		.innerJoin(skillEntries, eq(skillEntries.name, packageSkills.name))
-		.innerJoin(skillEntryRevisions, publishedRevision)
-		.where(provenEntry)
+	// Use the live aggregate only if the singleton is missing.
+	const storedVersion = db
+		.select({ version: skillCatalogVersion.version })
+		.from(skillCatalogVersion)
+		.where(eq(skillCatalogVersion.singleton, true))
+	const {
+		rows: [catalog],
+	} = await db.execute<{ version: string }>(
+		sql`select coalesce((${storedVersion}),compute_skill_catalog_version()) as version`,
+	)
 	return catalog?.version
 }

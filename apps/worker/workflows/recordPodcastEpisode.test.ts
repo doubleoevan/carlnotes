@@ -6,7 +6,10 @@ import { afterAll, beforeAll, expect, test } from "bun:test"
 import {
 	PODCAST_EPISODE_ENCODE_TASK_QUEUE,
 	PODCAST_EPISODE_SCHEDULED_CHAPTER_TASK_QUEUE,
+	PODCAST_EPISODE_STANDARD_CHAPTER_TASK_QUEUE,
 	PODCAST_EPISODE_TASK_QUEUE,
+	PODCAST_EPISODE_WRITE_TASK_QUEUE,
+	RECENT_UPDATES_BOOKEND_TASK_QUEUE,
 } from "@carlnotes/contracts/podcastEpisodeWork"
 import {
 	TOPIC_VIDEO_TASK_QUEUE,
@@ -207,9 +210,48 @@ test("a recording started again writes no script, records its saved script's cha
 	expect(publishedChapterPositions).toEqual([[0, 1]])
 }, 60_000)
 
+test("recent updates speech and its recovery share only the interactive queue", async () => {
+	// Use a successful intro and an interrupted outro to exercise both proxies.
+	const calls: string[] = []
+	const activities = {
+		recordRecentUpdatesVideoBookendActivity: async ({ id }: { id: string }) => {
+			calls.push(id)
+			return id === "intro"
+		},
+		settleInterruptedBookend: async (id: string) => {
+			calls.push(`settle ${id}`)
+		},
+	}
+
+	// Keep the workflow itself on the podcast worker.
+	const result = await runTestWorkflow({
+		testEnvironment,
+		workflowName: "recordRecentUpdatesVideoWorkflow",
+		workflowArgs: [[{ id: "intro" }, { id: "outro" }]],
+		taskQueue: PODCAST_EPISODE_TASK_QUEUE,
+		workers: [
+			{
+				taskQueue: PODCAST_EPISODE_TASK_QUEUE,
+				workflowsPath: RECORDING_WORKFLOWS_PATH,
+				activities: {
+					recordRecentUpdatesVideoBookendActivity: async () => {
+						throw new Error("wrong queue")
+					},
+				},
+			},
+			{ taskQueue: RECENT_UPDATES_BOOKEND_TASK_QUEUE, activities },
+		],
+	})
+	expect(result).toBeUndefined()
+	expect(calls).toEqual(["intro", "outro", "settle outro"])
+}, 60_000)
+
 // run a recording of two chapters for a trigger, with a Worker on the recording queue and an activities-only Worker on
 // the scheduled chapter queue and on the encode queue, and return which queue's Worker ran each activity
-async function runRecordingOnBothQueues(trigger: "scheduled" | "manual"): Promise<Record<string, string[]>> {
+async function runRecordingOnBothQueues(
+	trigger: "scheduled" | "manual",
+	useRecordingQueues = false,
+): Promise<Record<string, string[]>> {
 	// each Worker's activities note the queue they ran on
 	const activityQueues: Record<string, string[]> = {}
 	const toQueueActivities = (taskQueue: string): Partial<typeof recordActivities> => {
@@ -243,7 +285,9 @@ async function runRecordingOnBothQueues(trigger: "scheduled" | "manual"): Promis
 	const recordingResult = await runTestWorkflow({
 		testEnvironment,
 		workflowName: "recordPodcastEpisodeWorkflow",
-		workflowArgs: [{ scanId: `scan-${trigger}`, topicId: "topic-1", billedUserId: "owner-1", trigger }],
+		workflowArgs: [
+			{ scanId: `scan-${trigger}`, topicId: "topic-1", billedUserId: "owner-1", trigger, useRecordingQueues },
+		],
 		taskQueue: PODCAST_EPISODE_TASK_QUEUE,
 		workers: [
 			{
@@ -256,11 +300,26 @@ async function runRecordingOnBothQueues(trigger: "scheduled" | "manual"): Promis
 				activities: toQueueActivities(PODCAST_EPISODE_SCHEDULED_CHAPTER_TASK_QUEUE),
 			},
 			toEncodeWorker(toQueueActivities(PODCAST_EPISODE_ENCODE_TASK_QUEUE)),
+			...[PODCAST_EPISODE_WRITE_TASK_QUEUE, PODCAST_EPISODE_STANDARD_CHAPTER_TASK_QUEUE].map((taskQueue) => ({
+				taskQueue,
+				activities: toQueueActivities(taskQueue),
+			})),
 		],
 	})
 	expect(recordingResult).toBeUndefined()
 	return activityQueues
 }
+
+test("separate manual chapter speech, planning and scripts after rollout", async () => {
+	// Verify all paths use the recorded routing choice.
+	const queues = await runRecordingOnBothQueues("manual", true)
+	expect(queues.plan).toEqual([PODCAST_EPISODE_WRITE_TASK_QUEUE])
+	expect(queues.outline).toEqual([PODCAST_EPISODE_TASK_QUEUE])
+	expect(queues.chapter).toEqual([
+		PODCAST_EPISODE_STANDARD_CHAPTER_TASK_QUEUE,
+		PODCAST_EPISODE_STANDARD_CHAPTER_TASK_QUEUE,
+	])
+}, 60_000)
 
 // a chapter that waits hours for speech capacity never holds a recording slot that a script needs, and encodes that
 // arrive together wait for a core on their own queue

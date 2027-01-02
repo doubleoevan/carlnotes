@@ -10,7 +10,7 @@ import { reportError } from "@carlnotes/server/monitoring"
 import { and, eq, inArray, or } from "drizzle-orm"
 import { toTopicAccessFilter } from "../topic/permissions"
 import { saveSkillTeamLanguage } from "../topic/skillTeam"
-import { saveTeamTopicSubscriptions } from "./members"
+import { saveTeamTopicSubscriptions } from "./teamSubscriptions"
 
 /**
  * Create a team with the user as its leader, attaching eligible owned and shared Topics. Rejected past

@@ -3,7 +3,7 @@
 import { isAdminRole } from "@carlnotes/contracts/enums"
 import { type InspectionFrequency, inspectionOwnerFrequency } from "@carlnotes/contracts/plans"
 import { db } from "@carlnotes/db"
-import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
+import { inspectionRepositories } from "@carlnotes/db/schema/inspectionRepositories"
 import { users } from "@carlnotes/db/schema/users"
 import { eq, inArray } from "drizzle-orm"
 

@@ -18,5 +18,6 @@ export const userBlocks = pgTable(
 	(table) => [
 		primaryKey({ columns: [table.blockerUserId, table.blockedUserId] }),
 		index("user_blocks_blocked_user_id_idx").on(table.blockedUserId),
+		index("user_blocks_by_time_idx").on(table.blockerUserId, table.createdAt.desc(), table.blockedUserId.desc()),
 	],
 )

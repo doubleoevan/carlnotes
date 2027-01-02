@@ -9,9 +9,9 @@ import { topics } from "@carlnotes/db/schema/topics"
 import { trackEvent } from "@carlnotes/server/analytics"
 import { eq } from "drizzle-orm"
 import type { Context } from "hono"
-import { isAllowed, isLeaderRole, isMonthlySpendExhausted, topicsRemaining } from "../authorization"
+import { isAllowed, isMonthlySpendExhausted, topicsRemaining } from "../authorization"
 import { toAnalyticsProperties } from "../currentUser"
-import { loadTeamSummaries } from "../team/helpers"
+import { loadLeaderTeamChoices } from "../team/defaultTeam"
 import { toTeamRole } from "../team/members"
 import { type ChatPage, toChatPageId } from "./chatPages"
 
@@ -189,10 +189,10 @@ export async function authorizeNewTopicChatTurn(userId: string | null): Promise<
 
 	// ask the gate whether the chat turn keeps its text.
 	// load how many more topics the plan allows and the teams that the user belongs to
-	const [isPersistAllowed, remainingTopics, teamSummaries] = await Promise.all([
+	const [isPersistAllowed, remainingTopics, leaderTeams] = await Promise.all([
 		isAllowed(userId, "chat:persist"),
 		topicsRemaining(userId),
-		loadTeamSummaries(userId),
+		loadLeaderTeamChoices(userId),
 	])
 	return {
 		status: "allowed",
@@ -201,11 +201,7 @@ export async function authorizeNewTopicChatTurn(userId: string | null): Promise<
 		isPersisted: isPersistAllowed,
 		canEditTopic: false,
 		topicsRemaining: remainingTopics,
-		// the teams that the user leads, which carl may put the topic on, the default team first
-		leaderTeams: teamSummaries
-			.filter((teamSummary) => isLeaderRole(teamSummary.role))
-			.toSorted((teamSummaryA, teamSummaryB) => Number(teamSummaryB.isDefaultTeam) - Number(teamSummaryA.isDefaultTeam))
-			.map((teamSummary) => ({ teamId: teamSummary.teamId, name: teamSummary.name })),
+		leaderTeams,
 	}
 }
 

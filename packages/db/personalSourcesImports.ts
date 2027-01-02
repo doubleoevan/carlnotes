@@ -8,7 +8,7 @@ import {
 import { toAuthSecretSignature } from "@carlnotes/server/hmac"
 import { personalSourcesReceivingFailure } from "@carlnotes/server/personalSourcesSettings"
 import { encryptPrivateText } from "@carlnotes/server/privateText"
-import { and, eq, inArray, sql } from "drizzle-orm"
+import { and, eq, sql } from "drizzle-orm"
 import { type DbTransaction, db } from "./index"
 import { decidePersonalSourcesCapability } from "./personalSourcesAuthority"
 import { decryptPersonalSourceEntry, invalidatePersonalSourcesContext } from "./personalSourcesLifecycle"
@@ -19,12 +19,8 @@ import {
 	resolvePersonalSource,
 	toPersonalSourcesPayloadDigest,
 } from "./personalSourcesReceive"
-import {
-	personalSourceEntries,
-	personalSourcesDeliveries,
-	personalSourcesLinks,
-	topicPersonalSourceContexts,
-} from "./schema/personalSources"
+import { loadPriorDeliveries, writePersonalSourceLinks } from "./personalSourceWrites"
+import { personalSourceEntries, personalSourcesDeliveries, topicPersonalSourceContexts } from "./schema/personalSources"
 
 /**
  * Accepts an explicit bounded selection without using daily allowance or requiring a connected AI Agent.
@@ -151,18 +147,7 @@ async function checkImportRetries(
 	entries: Map<string, ReceivePersonalSourceEntryOptions>,
 ): Promise<PersonalSourcesImportResult | { entryIds: Set<string>; pending: PendingImportEntry[] }> {
 	// A deleted or unreadable prior entry still prevents replay. Check all conflicts before writing.
-	const priorRows = await transaction
-		.select({ delivery: personalSourcesDeliveries, encryptedPayload: personalSourceEntries.encryptedPayload })
-		.from(personalSourcesDeliveries)
-		.leftJoin(personalSourceEntries, eq(personalSourceEntries.id, personalSourcesDeliveries.entryId))
-		.where(
-			and(
-				eq(personalSourcesDeliveries.userId, userId),
-				eq(personalSourcesDeliveries.senderIdentity, senderIdentity),
-				inArray(personalSourcesDeliveries.requestId, [...entries.keys()]),
-			),
-		)
-	const priorByRequest = new Map(priorRows.map((row) => [row.delivery.requestId, row]))
+	const priorByRequest = await loadPriorDeliveries(transaction, userId, senderIdentity, [...entries.keys()])
 	const entryIds = new Set<string>()
 	const pending = []
 	for (const entry of entries.values()) {
@@ -230,13 +215,7 @@ async function insertImportEntries(
 				fingerprint: toPersonalSourcesLinkFingerprint(url),
 			})),
 		)
-		// write links in batches
-		for (let offset = 0; offset < links.length; offset += 1000) {
-			await transaction
-				.insert(personalSourcesLinks)
-				.values(links.slice(offset, offset + 1000))
-				.onConflictDoNothing()
-		}
+		await writePersonalSourceLinks(transaction, links)
 		// invalidate the context and record deliveries
 		await invalidatePersonalSourcesContext(transaction, { topicId, userId })
 		await transaction.insert(personalSourcesDeliveries).values(

@@ -86,7 +86,7 @@ test("a visitor reads the popular section of the topics page in its order", asyn
 	const page = await listTopicSectionTopics(VISITOR, "popular", null)
 
 	// the section's topics in the section's order, read with no user
-	expect(loadTopicSectionIds).toHaveBeenCalledWith(null, "popular")
+	expect(loadTopicSectionIds).toHaveBeenCalledWith(null, "popular", { limit: results.MCP_PAGE_SIZE + 1, offset: 0 })
 	expect(page.items.map((mcpTopic) => mcpTopic.topicId)).toEqual(["topic-2", "topic-1"])
 })
 

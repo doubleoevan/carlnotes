@@ -3,6 +3,7 @@
 
 import { type ScanSchedule, type ScheduledSlotChange, toCurrentScheduledSlot } from "@carlnotes/contracts/scanSchedule"
 import { db } from "@carlnotes/db"
+import { topicScheduleColumns } from "@carlnotes/db/scheduleChanges"
 import { isCompletedScan } from "@carlnotes/db/scheduledScanReads"
 import { scans } from "@carlnotes/db/schema/scans"
 import { topics } from "@carlnotes/db/schema/topics"
@@ -82,11 +83,7 @@ export async function loadScanTopicScheduleRows(afterTopicId?: string): Promise<
 	return db
 		.select({
 			topicId: topics.id,
-			frequency: topics.frequency,
-			scheduledTime: topics.scheduledTime,
-			scheduledDayOfWeek: topics.scheduledDayOfWeek,
-			scheduledWeekOfMonth: topics.scheduledWeekOfMonth,
-			scheduledTimeZone: topics.scheduledTimeZone,
+			...topicScheduleColumns,
 			scheduledWeekStart: topics.scheduledWeekStart,
 			scheduleSetAt: topics.scheduleSetAt,
 			hasCompletedScan: sql<boolean>`${completedScanQuery}`,

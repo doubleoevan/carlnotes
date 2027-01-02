@@ -2,7 +2,7 @@
 import { expect, spyOn } from "bun:test"
 import { db } from "@carlnotes/db"
 import * as clearPagesModule from "@carlnotes/db/clearPages"
-import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
+import { inspectionRepositories } from "@carlnotes/db/schema/inspectionRepositories"
 import { invites } from "@carlnotes/db/schema/invites"
 import { podcastFeedTokens } from "@carlnotes/db/schema/podcast"
 import { teamTopics } from "@carlnotes/db/schema/teamTopics"
@@ -51,6 +51,7 @@ const CHANGED_TABLE_NAMES = [
 	"topic_repositories",
 	"topic_transfer_offers",
 	"topics",
+	"user_storage_totals",
 ]
 
 // the tables of what the former owner paid for and of what people wrote

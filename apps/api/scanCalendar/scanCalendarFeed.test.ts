@@ -265,19 +265,26 @@ test("the feed keeps owned and Team Topics and leaves out a push inspection, a p
 	// an owned weekly Topic, a Team's daily Topic inside the limit, a push inspection, a paused inspection, and a daily
 	// Topic past the limit
 	const weeklySchedule = { ...DAILY_SCHEDULE, frequency: "weekly" } as const
-	spyOn(topicScheduledSlotSchedules, "loadTopicScheduledSlotSchedules").mockResolvedValue([
-		toTopicScheduledSlotSchedule("owned-weekly", weeklySchedule),
-		toTopicScheduledSlotSchedule("team-daily", DAILY_SCHEDULE),
-		toTopicScheduledSlotSchedule("push-inspection", null, { isPaused: false }),
-		toTopicScheduledSlotSchedule("paused-inspection", weeklySchedule, { isPaused: true }),
-		toTopicScheduledSlotSchedule("daily-past-limit", DAILY_SCHEDULE),
-	])
+	// Fill page one with paused repositories, then serve the active schedules.
+	const firstPage = Array.from({ length: 100 }, (_, i) =>
+		toTopicScheduledSlotSchedule("paused-" + i, weeklySchedule, { isPaused: true }),
+	)
+	const schedulePages = spyOn(topicScheduledSlotSchedules, "loadTopicScheduledSlotSchedules")
+		.mockResolvedValueOnce(firstPage)
+		.mockResolvedValueOnce([
+			toTopicScheduledSlotSchedule("owned-weekly", weeklySchedule),
+			toTopicScheduledSlotSchedule("team-daily", DAILY_SCHEDULE),
+			toTopicScheduledSlotSchedule("push-inspection", null, { isPaused: false }),
+			toTopicScheduledSlotSchedule("paused-inspection", weeklySchedule, { isPaused: true }),
+			toTopicScheduledSlotSchedule("daily-past-limit", DAILY_SCHEDULE),
+		])
 	spyOn(dailyTopicLimits, "loadDailyTopicIdsForOwners").mockResolvedValue(
 		new Map([["owner-1", new Set(["team-daily"])]]),
 	)
 
 	// two events, each named for its Topic with a link to its page
 	const { events } = toParsedFeed(await loadScanCalendarFeedIcs({ userId: "user-1", now: NOW }))
+	expect(schedulePages).toHaveBeenLastCalledWith(expect.objectContaining({ afterId: "paused-99" }), NOW)
 	expect(events.map((event) => event.getFirstPropertyValue("summary"))).toEqual(["owned-weekly", "team-daily"])
 	expect(events.map((event) => String(event.getFirstPropertyValue("url")))).toEqual([
 		expect.stringMatching(/\/topics\/owned-weekly\/owned-weekly$/),

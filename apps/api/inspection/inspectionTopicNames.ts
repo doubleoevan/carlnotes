@@ -4,7 +4,7 @@ import { toInspectionTopicName } from "@carlnotes/contracts/topics"
 import { db } from "@carlnotes/db"
 import { toTopicRoleFilter } from "@carlnotes/db/contentFilters"
 import { authorizedRepositoryColumns } from "@carlnotes/db/inspectionMetadata"
-import { githubRepositoryGrants, inspectionRepositories } from "@carlnotes/db/schema/inspections"
+import { githubRepositoryGrants, inspectionRepositories } from "@carlnotes/db/schema/inspectionRepositories"
 import { topics } from "@carlnotes/db/schema/topics"
 import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm"
 

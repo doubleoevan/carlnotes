@@ -2,7 +2,8 @@
 // podcast episodes, a film among the home films, or a Topic Post among the home Topic Posts: the write that inserts
 // it at a position and the release that closes the gap it leaves, for one row and for every row of a topic
 
-import { and, eq, isNotNull } from "drizzle-orm"
+import { HOME_FEATURED_LIMIT } from "@carlnotes/contracts/topicPayloads"
+import { and, inArray, isNotNull } from "drizzle-orm"
 import {
 	type FeaturedOrderTable,
 	releaseFeaturedOrder,
@@ -15,7 +16,7 @@ import type { DbHandle, DbTransaction } from "./index"
 /**
  * Sets a row's position among its table's rows featured on the home, inside the caller's transaction. Position 0 clears
  * it. Any other position inserts the row there and pushes whatever held it, and everything below, down one. A
- * position past the end appends.
+ * position past the end appends. Return false if the section has no room for a new item.
  */
 export async function setHomeOrder({
 	table,
@@ -27,8 +28,14 @@ export async function setHomeOrder({
 	id: string
 	position: number
 	transaction: DbTransaction
-}): Promise<void> {
-	await setFeaturedOrders({ featuredOrder: { table, columnKey: "homeOrder" }, moves: [{ id, position }], transaction })
+}): Promise<boolean> {
+	const applied = await setFeaturedOrders({
+		featuredOrder: { table, columnKey: "homeOrder" },
+		moves: [{ id, position }],
+		limit: HOME_FEATURED_LIMIT,
+		transaction,
+	})
+	return applied === 1
 }
 
 /**
@@ -53,17 +60,17 @@ export function releaseHomeOrder({
  */
 export async function releaseTopicHomeOrders({
 	table,
-	topicId,
+	topicIds,
 	handle,
 }: {
 	table: TopicFeaturedOrderTable
-	topicId: string
+	topicIds: string[]
 	handle: DbHandle
 }): Promise<boolean> {
 	const homeOrderRows = await handle
 		.select({ id: table.id })
 		.from(table)
-		.where(and(eq(table.topicId, topicId), isNotNull(table.homeOrder)))
+		.where(and(inArray(table.topicId, topicIds), isNotNull(table.homeOrder)))
 	return releaseHomeOrders({ table, ids: homeOrderRows.map(({ id }) => id), handle })
 }
 

@@ -96,29 +96,37 @@ test("the visitor feed's cache hit request stays inside its maximum", async () =
 	expect(cacheHitRequest.queryCount).toBeLessThanOrEqual(MAX_TOPIC_FEED_CACHE_HIT_QUERIES)
 })
 
-// a full Journal's count rides the scans read: a number for the rows that stand alone and only the rows that can group
-test("the topic page counts a Journal of 100 topic memories inside its scans read", async () => {
-	// one succeeded Scan whose row holds 98 ungrouped rows and two statements of one fact
-	const groupRow = { subject: '["cafe"]', claimType: "price", value: "usd 10", factDate: null }
-	const groupRows = [
-		{ ...groupRow, id: "memory-1", embeddingModel: TOPIC_MEMORY_EMBEDDING_MODEL, embedding: [1, 0] },
-		{ ...groupRow, id: "memory-2", embeddingModel: TOPIC_MEMORY_EMBEDDING_MODEL, embedding: [0.99, 0.1] },
-	]
+// Count singleton rows with the Scan and read just the matching candidates separately.
+test("the topic page counts a Journal of 100 topic memories in the page budget", async () => {
+	const groupRows = ["[1,0]", "[0.99,0.1]"].map((embedding, index) => [
+		`memory-${index}`,
+		null,
+		'["cafe"]',
+		"price",
+		"usd 10",
+		TOPIC_MEMORY_EMBEDDING_MODEL,
+		embedding,
+		1,
+	])
+	// Supply one Scan and its independent candidate batch.
 	const startedAt = new Date("2026-11-18T09:00:00Z")
 	const scanRow = ["scan-1", "succeeded", startedAt, startedAt, null, 5, 2, 3, "0.1", null]
 	const headColumnsAndRecaps = [null, null, null, null, "0.1", null]
+	// Match the counts and vector reads separately.
 	sentQueries = stubBudgetConnectionPool((sentQuery) =>
-		sentQuery.text.includes("'ungroupedCount'")
-			? [[...scanRow, { ungroupedCount: 98, groupRows }, ...headColumnsAndRecaps]]
-			: toBudgetQueryRows(sentQuery),
+		sentQuery.text.includes('"memory_counts"')
+			? [[...scanRow, { ungrouped: 98, candidates: 2 }, ...headColumnsAndRecaps]]
+			: sentQuery.text.includes('"key_rank"')
+				? groupRows
+				: toBudgetQueryRows(sentQuery),
 	)
 	const { response, queryCount } = await requestAsUser("/api/topics/topic-1", "user-1")
 
-	// the two statements count as one group beside the 98, with no read of the Journal apart from the scans read
+	// Keep both statements in a single candidate batch and keep the entire page in budget.
 	expect(response.status).toBe(200)
 	expect(await response.json()).toMatchObject({ topicMemoryCount: 99 })
 	expect(queryCount).toBeLessThanOrEqual(MAX_TOPIC_PAGE_QUERIES)
-	expect(sentQueries.filter((sentQuery) => sentQuery.text.includes('from "topic_memories"'))).toHaveLength(1)
+	expect(sentQueries.filter((sentQuery) => sentQuery.text.includes('from "topic_memories"'))).toHaveLength(2)
 })
 
 // a signed-in topic page reads the user's access row once and their topic role once, however many checks it makes

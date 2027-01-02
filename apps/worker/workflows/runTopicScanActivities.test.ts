@@ -8,7 +8,7 @@ import { restoreConnectionPool, stubConnectionPool, toTableRow } from "@carlnote
 import { scans } from "@carlnotes/db/schema/scans"
 import * as statusReadCaches from "@carlnotes/db/statusReadCaches"
 import * as litellm from "@carlnotes/models/litellm"
-import { newBudget, toCheckpointBudget, toResumedBudget } from "@carlnotes/models/scanBudget"
+import { chargeLimitExempt, newBudget, toCheckpointBudget, toResumedBudget } from "@carlnotes/models/scanBudget"
 import * as ingest from "@carlnotes/pipeline/ingest/index"
 import * as meanVectors from "@carlnotes/pipeline/meanVectors"
 import * as review from "@carlnotes/pipeline/review/index"
@@ -24,10 +24,50 @@ import {
 	finishScan,
 	type IngestStageResult,
 	ingestForScan,
+	retryXSourceForScan,
 	reviewForScan,
 	stopScan,
 	toModelCallWaitDeadlineBudget,
 } from "./runTopicScanActivities"
+
+test("an X retry reads only its original Source and skips a deleted handle", async () => {
+	// Return no Source. No second read should touch other Sources or paid search.
+	const queries = stubConnectionPool()
+	const retry = { sourceId: "limited", handle: "coffee", startTime: "2026-11-30T00:00:00Z", retryAt: 1 }
+	const result = await retryXSourceForScan("scan", "topic", retry, newBudget())
+	expect(result.resources).toEqual([])
+	expect(queries).toHaveLength(1)
+	expect(queries[0]?.values).toEqual(["topic", "limited", "x"])
+})
+
+test("a stop between two X retries keeps the first charge and the other pending Source", async () => {
+	// Start with two skipped Sources and one successful paid retry.
+	const queries = stubConnectionPool()
+	const retry = { sourceId: "x1", handle: "coffee", startTime: "2026-12-01T00:00:00Z", retryAt: 1 }
+	const source = { sourceId: "x1", sourceKind: "x", label: "coffee", durationMs: 10 }
+	const pending = ingest.toScanSummary([
+		{ ...source, status: "skipped" },
+		{ ...source, sourceId: "x2", status: "skipped" },
+	])
+	const sourceOutcomes: ingest.SourceOutcome[] = [{ ...source, status: "ok", resources: [], costDollars: 0.02 }]
+	const budget = newBudget()
+
+	// Simulate the provider billing the first Source.
+	spyOn(ingest, "ingestFromTopicSources").mockImplementation(async () => {
+		chargeLimitExempt(budget, "ingestion", 0.02)
+		return { sourceOutcomes, summary: ingest.toScanSummary(sourceOutcomes) }
+	})
+	await retryXSourceForScan("scan", "topic", retry, budget, pending.sourceResults)
+
+	// Inspect the durable progress before a second activity or review can start.
+	const progress = queries.find((query) => query.text.includes('"ingest_source_results" ='))
+	const saved = progress?.values.find((value): value is string => typeof value === "string" && value.includes("x1"))
+	expect(JSON.parse(saved ?? "null").sources).toMatchObject([
+		{ sourceId: "x1", status: "ok", durationMs: 20, costDollars: 0.02 },
+		{ sourceId: "x2", status: "skipped" },
+	])
+	expect(progress?.values).toContain("0.02")
+})
 
 // the connection pool's own query, put back after each test along with the spies
 afterEach(() => {

@@ -13,7 +13,7 @@ afterEach(() => {
 // the own group's first page of a week, read by the person whose news it is
 const ownNewsRead: LoadNewsEventRowsOptions = {
 	group: "own",
-	topicIds: toTopicIdsByUpdatesGroup(["topic-1"], [], []),
+	topicIds: toTopicIdsByUpdatesGroup({ profileUserId: "person-1", profileReadAccess: "person" }),
 	profileUserId: "person-1",
 	readerUserId: "person-1",
 	profileReadAccess: "person",

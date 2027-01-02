@@ -58,6 +58,7 @@ export function TeamSubtables({
 				))}
 			{teamPage && openSubtable === "members" && (
 				<TeamMembersTable
+					memberPage={teamPage}
 					teamId={teamId}
 					members={teamPage.members}
 					hiddenMemberCount={teamPage.hiddenMemberCount}

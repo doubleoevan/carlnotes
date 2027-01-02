@@ -6,6 +6,7 @@ import { notificationsEmailSends } from "@carlnotes/db/schema/notificationsEmail
 import {
 	type EmailMessage,
 	type ResendCallResult,
+	type ResendFailure,
 	sendIdempotentEmailCall,
 	toEmailRetryDelayMs,
 } from "@carlnotes/emails/email"
@@ -52,27 +53,55 @@ async function sendTakenEmails(recipientEmails: RecipientEmail[], sentDay: strin
 		return recipientEmails.length
 	}
 
-	// Resend rejects a whole batch for one bad message, so send each message alone
-	const { httpStatus, resendError } = resendCallResult.failure
-	if (recipientEmails.length > 1 && REJECTED_MESSAGE_STATUSES.includes(httpStatus ?? 0)) {
-		let sentCount = 0
-		for (const recipientEmail of recipientEmails) {
-			sentCount += await sendTakenEmails([recipientEmail], sentDay)
-		}
-		return sentCount
+	// Retry each message separately when one address can cause the whole batch to fail.
+	const { failure } = resendCallResult
+	if (recipientEmails.length > 1 && REJECTED_MESSAGE_STATUSES.includes(failure.httpStatus ?? 0)) {
+		return sendIndividualEmails(recipientEmails, sentDay)
 	}
 
-	// report what Resend said, then delete the day's rows so the next sweep sends the same items
+	// Release every recipient when the whole batch failed.
+	reportFailedSend(failure)
+	await releaseFailedSends(
+		recipientEmails.map(({ userId }) => userId),
+		sentDay,
+	)
+	return 0
+}
+
+// Release only known failures, even if a later call throws before the end of the batch.
+async function sendIndividualEmails(recipientEmails: RecipientEmail[], sentDay: string): Promise<number> {
+	const failedUserIds: string[] = []
+	try {
+		// Keep the send order and retry each recipient under the same key.
+		for (const recipientEmail of recipientEmails) {
+			const result = await sendEmailCallWithRetries([recipientEmail], sentDay)
+			// Record the failure before reporting it.
+			if (result.outcome !== "accepted") {
+				failedUserIds.push(recipientEmail.userId)
+				reportFailedSend(result.failure)
+			}
+		}
+		return recipientEmails.length - failedUserIds.length
+	} finally {
+		// Release all known failures for the next sweep together.
+		if (failedUserIds.length) {
+			await releaseFailedSends(failedUserIds, sentDay)
+		}
+	}
+}
+
+function reportFailedSend({ httpStatus, resendError }: ResendFailure): void {
 	reportError(new Error("resend did not accept notifications emails"), "email", {
 		emailKind: "notifications",
 		status: String(httpStatus ?? "no response"),
 		resendError,
 	})
-	const userIds = recipientEmails.map(({ userId }) => userId)
+}
+
+async function releaseFailedSends(userIds: string[], sentDay: string): Promise<void> {
 	await db
 		.delete(notificationsEmailSends)
 		.where(and(inArray(notificationsEmailSends.userId, userIds), eq(notificationsEmailSends.sentDay, sentDay)))
-	return 0
 }
 
 // send one call, and repeat it under the same key while Resend may still accept it. Resend sends a repeated key's

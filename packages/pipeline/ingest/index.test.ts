@@ -1,9 +1,10 @@
 // ingest tests: how toScanSummary aggregates Source outcomes, and the order and labels that ingestFromTopicSources
 // reads the topic's Sources in
-import { afterEach, expect, test } from "bun:test"
+import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { restoreConnectionPool, stubConnectionPool, toTableRow } from "@carlnotes/db/connectionPoolStub"
 import { sources } from "@carlnotes/db/schema/topics"
 import { newBudget } from "@carlnotes/models/scanBudget"
+import * as feed from "./feed"
 import { ingestFromTopicSources, type SourceOutcome, toScannedSource, toScanSummary } from "./index"
 import { toResourceDiscovery } from "./ingester"
 import { MAX_SNIPPET_CHARS } from "./normalize"
@@ -14,6 +15,7 @@ const UNREAD_OUTCOME_FIELDS = { label: "a source", durationMs: 0 }
 // put the connection pool's own query back after each test
 afterEach(() => {
 	restoreConnectionPool()
+	mock.restore()
 })
 
 // one Source outcome, defaulting to a clean run that found one Resource
@@ -144,6 +146,34 @@ test("ingest reads the topic's Sources in creation order", async () => {
 	const sentQueries = stubConnectionPool()
 	await ingestFromTopicSources({ topicId: "topic-1", budget: newBudget() })
 	expect(sentQueries[0]?.text).toContain('order by "sources"."created_at" asc, "sources"."id" asc')
+})
+
+test("a Scan reads at most five feeds together and credits Sources in their original order", async () => {
+	// Give the Scan ten times as many feeds as slots.
+	const sourceIds = Array.from({ length: 50 }, (_, index) => "rss-" + index)
+	const rows = sourceIds.map((id) =>
+		toTableRow(sources, {
+			id,
+			topicId: "topic-1",
+			kind: "rss",
+			status: "ready",
+			config: { url: "https://example.org/" + id },
+		}),
+	)
+	stubConnectionPool(({ text }) => (text.includes('from "sources"') && text.includes("order by") ? rows : []))
+	// Keep each slot occupied until its siblings have started.
+	let active = 0
+	let peak = 0
+	spyOn(feed, "fetchFeed").mockImplementation(async () => {
+		peak = Math.max(peak, ++active)
+		await Promise.resolve()
+		active--
+		return []
+	})
+	// Every Source should still have a result.
+	const result = await ingestFromTopicSources({ topicId: "topic-1", budget: newBudget() })
+	expect(peak).toBe(5)
+	expect(result.sourceOutcomes.map((row) => row.sourceId)).toEqual(sourceIds)
 })
 
 // an ingester may save a name during the Scan, so each outcome is labeled from the row read after the ingesters ran,

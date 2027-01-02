@@ -10,7 +10,13 @@ import {
 	toStoredJson,
 } from "@carlnotes/db/connectionPoolStub"
 import { EMBED_MODEL_NAME } from "@carlnotes/db/schema/scans"
-import { deletePodcastEpisodeVectors, savePodcastEpisodeVector, saveTopicVectors } from "./meanVectors"
+import {
+	deletePodcastEpisodeVectors,
+	savePodcastEpisodeVector,
+	savePodcastEpisodeVectorBatch,
+	saveTopicVectorBatch,
+	saveTopicVectors,
+} from "./meanVectors"
 import { markPodcastEpisodesRemoved } from "./podcast/removePodcastEpisode"
 
 // put the real connection pool back after each test
@@ -20,7 +26,10 @@ afterEach(() => {
 
 // the insert's returned row if the mean found rows, and no rows for every other query
 function toUpsertRows(hasMean: boolean): (sentQuery: SentQuery) => unknown[] {
-	return (sentQuery) => (hasMean && sentQuery.text.startsWith("insert into") ? [["row-1"]] : [])
+	return (sentQuery) =>
+		hasMean && sentQuery.text.startsWith("insert into")
+			? [[sentQuery.text.startsWith('insert into "episode_vectors"') ? "episode-1" : "topic-1"]]
+			: []
 }
 
 // the one insert among the sent queries
@@ -73,7 +82,7 @@ test("a topic's vectors save whether it is public and shown on its podcast episo
 	expect(updateQuery?.text).toContain('"topics"."visibility" = $')
 
 	// only the topic's rows whose flag differs are written
-	expect(updateQuery?.text).toContain('"episode_vectors"."topic_id" = $')
+	expect(updateQuery?.text).toContain('"episode_vectors"."topic_id" in ($')
 	expect(updateQuery?.text).toContain('"episode_vectors"."is_topic_public_and_shown" <> exists (')
 	expect(updateQuery?.values).toContain("topic-1")
 })
@@ -85,9 +94,26 @@ test("a topic with no embedded kept finding has its vector deleted", async () =>
 
 	// the upsert wrote nothing, so the topic's vector is deleted
 	const deleteQuery = sentQueries.find((sentQuery) => sentQuery.text.startsWith("delete"))
-	expect(deleteQuery?.text).toContain('delete from "topic_vectors" where "topic_vectors"."topic_id" = $1')
+	expect(deleteQuery?.text).toContain('delete from "topic_vectors" where "topic_vectors"."topic_id" in ($1)')
 	expect(deleteQuery?.values).toEqual(["topic-1"])
 	expect(isTopicVectorSaved).toBe(false)
+})
+
+test("a batch deletes only rows whose mean is absent and computes visibility per Topic", async () => {
+	const queries = stubConnectionPool(toUpsertRows(true))
+	const topics = await saveTopicVectorBatch(["topic-1", "topic-2"], db)
+	const episodes = await savePodcastEpisodeVectorBatch(["episode-1", "episode-2"], db)
+	expect(topics).toEqual(["topic-1"])
+	expect(episodes).toEqual(["episode-1"])
+
+	// Check both deletions and the correlation with the current episode.
+	expect(queries.filter((query) => query.text.startsWith("delete")).map((query) => query.values)).toEqual([
+		["topic-2"],
+		["episode-2"],
+	])
+	const update = queries.find((query) => query.text.startsWith("update"))
+	expect(update?.text).toContain('"topics"."id" = "episode_vectors"."topic_id"')
+	expect(update?.values).toContain("topic-2")
 })
 
 // a podcast episode's mean averages its chapters' current model embeddings, under its topic

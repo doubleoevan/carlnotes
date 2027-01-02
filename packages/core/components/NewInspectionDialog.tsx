@@ -3,7 +3,6 @@ import {
 	sendInspectionCreate,
 	sendInspectionPreview,
 } from "@carlnotes/client/inspectionClient"
-import { sendUserInvite } from "@carlnotes/client/topicClient"
 import type { Visibility } from "@carlnotes/contracts/enums"
 import { SECURITY_MODEL_UNAVAILABLE_LINE } from "@carlnotes/contracts/inspectionProviders"
 import type {
@@ -43,6 +42,7 @@ import {
 	withSecurityModelUnavailable,
 } from "../lib/newInspection"
 import { toPickerModules, toPickerTotal, withToggledModule } from "../lib/newInspectionModules"
+import { sendInspectionInvites } from "../lib/saveTopic"
 import { InspectionRepositoryPicker } from "./InspectionRepositoryPicker"
 import { InspectionWorkspacesSection } from "./InspectionWorkspacesSection"
 import { NewInspectionTopicFields } from "./NewInspectionTopicFields"
@@ -235,16 +235,7 @@ export function NewInspectionDialog({
 		if (!visibility || visibility === "private") {
 			return
 		}
-		const addresses = [
-			...settings.emailInvites.map((email) => ({ email, label: email })),
-			...settings.usernameInvites.map((username) => ({ username, label: `@${username}` })),
-		]
-		for (const { label, ...address } of addresses) {
-			const rejection = await sendUserInvite({ topicId }, address).catch(() => "failed")
-			if (rejection) {
-				onWarning(`The invite to ${label} didn't go through.`)
-			}
-		}
+		await sendInspectionInvites(topicId, settings, onWarning)
 		await topicTeam
 			.assignTopicTeam(topicId)
 			.catch((error: unknown) => onWarning(error instanceof Error ? error.message : "The topic's teams didn't save."))

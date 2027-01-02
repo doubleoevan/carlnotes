@@ -27,6 +27,8 @@ const toActivity =
 mock.module("@temporalio/workflow", () => ({
 	...temporalWorkflow,
 	proxyActivities: () => ({
+		prepareTopicPostPreview: toActivity("preview"),
+		queueTopicPostSummary: toActivity("queue"),
 		writeTopicPostSummary: toActivity("summary"),
 		startTopicPostImageRender: toActivity("image"),
 		startTopicPostPublishDiscussionActivity: toActivity("discussion"),
@@ -40,9 +42,12 @@ mock.module("@temporalio/workflow", () => ({
 	},
 	patched: () => isPatched,
 }))
-const { publishExplainerTopicPostWorkflow, publishTopicPostWorkflow, summarizeTopicPostWorkflow } = await import(
-	"./publishTopicPost"
-)
+const {
+	refreshTopicPostLinkWorkflow,
+	publishExplainerTopicPostWorkflow,
+	publishTopicPostWorkflow,
+	summarizeTopicPostWorkflow,
+} = await import("./publishTopicPost")
 
 // start each test with no step taken, none failing, and the patched code
 beforeEach(() => {
@@ -60,6 +65,17 @@ test("a publish writes the summary at once, starts the image, then waits 15 minu
 		`sleep:${TOPIC_POST_DISCUSSION_WAIT_MS}`,
 		"discussion:post-1",
 	])
+})
+
+test("a link tries its stored preview before the summary and fallback render", async () => {
+	await publishTopicPostWorkflow({ topicPostId: "post-1", isLink: true })
+	expect(steps.slice(0, 3)).toEqual(["preview:post-1", "summary:post-1", "image:post-1"])
+})
+// Exercise the summary handoff after the last activity attempt.
+test("an edit queues its summary even when the preview fails", async () => {
+	failingSteps = ["preview"]
+	await refreshTopicPostLinkWorkflow({ topicPostId: "post-1", previousImageHash: "old" })
+	expect(steps).toEqual(["preview:post-1", "queue:post-1"])
 })
 
 test("each step is best effort, so a failed step stops none of the steps after it", async () => {

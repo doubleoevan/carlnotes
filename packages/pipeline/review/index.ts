@@ -1,14 +1,15 @@
 // review turns a Scan's discovered Resources into topic findings
 
+import { toChunks } from "@carlnotes/contracts/arrays"
 import { db } from "@carlnotes/db"
 import { findings, type scans } from "@carlnotes/db/schema/scans"
 import { loadSharedCommentTexts } from "@carlnotes/db/sharedComments"
 import { type Budget, canScoreResource, scoredResourcesCount } from "@carlnotes/models/scanBudget"
 import { traceStage } from "@carlnotes/models/telemetry"
-import { eq } from "drizzle-orm"
+import { and, eq, inArray } from "drizzle-orm"
 import { buildTopicScanContext } from "../attach"
 import type { ResourceDiscovery } from "../ingest/ingester"
-import { considerReviewLinks, loadPersonalSourcesReviewLinks } from "../personalSources/linkQueue"
+import { considerReviewLinks, loadPersonalSourcesReviewLinks, reviewLinkCallbacks } from "../personalSources/linkQueue"
 import { dedupeResources } from "./dedupe"
 import { gateResources, loadResourcesToReview, loadUrlSourcePageUrls, rankBySimilarity } from "./filter"
 import { loadFilteredResourceIdsForContext } from "./filteredFindings"
@@ -101,8 +102,8 @@ export async function reviewScan(
 	})
 	// remember whether the review kept each page, for the filter at the end
 	const isPageKeptByUrl = new Map<string, boolean>()
-	const filterFindingsAfterReview = (): ReturnType<typeof filterTopicFindings> =>
-		filterTopicFindings(topicId, toListedPageUrls(releasePageList, isPageKeptByUrl))
+	const filterFindingsAfterReview = (reviewUrls: string[] = []): ReturnType<typeof filterTopicFindings> =>
+		filterTopicFindings(topicId, toListedPageUrls(releasePageList, isPageKeptByUrl), reviewUrls)
 	if (resourcesToReview.length === 0) {
 		// filter anyway, so a lowered max topic findings takes effect even when a scan finds nothing new
 		const { filteredFindingCount } = await filterFindingsAfterReview()
@@ -114,10 +115,18 @@ export async function reviewScan(
 	const earlierFoundCount = resourcesToReview.filter((reviewResource) => !discoveredUrls.has(reviewResource.url)).length
 
 	// the Resources the Topic already holds Findings for. they are in the feed, so they pass the gate and win a dedupe
-	const topicResourceRows = await db
-		.select({ resourceId: findings.resourceId })
-		.from(findings)
-		.where(eq(findings.topicId, topicId))
+	const resourceIdsToReview = resourcesToReview.map((reviewResource) => reviewResource.id)
+	const topicResourceIds: string[] = []
+	const filteredResourceIds: string[] = []
+	for (const resourceIds of toChunks(resourceIdsToReview, 500)) {
+		const topicResourceRows = await db
+			.select({ resourceId: findings.resourceId })
+			.from(findings)
+			.where(and(eq(findings.topicId, topicId), inArray(findings.resourceId, resourceIds)))
+		// Count only the pages the Scan will actually consider.
+		topicResourceIds.push(...topicResourceRows.map((row) => row.resourceId))
+		filteredResourceIds.push(...(await loadFilteredResourceIdsForContext({ topicId, topicContextHash, resourceIds })))
+	}
 
 	// the url Sources' own pages pass the gate and skip the dedupe, so the model reads a page the user picked
 	const urlSourcePageUrls = new Set(await loadUrlSourcePageUrls(topicId))
@@ -128,31 +137,22 @@ export async function reviewScan(
 	)
 
 	// the Resources that pass the gate whatever they measure and rank ahead of the similarity-ranked candidates
-	const priorityResourceIds = new Set([
-		...topicResourceRows.map((topicResourceRow) => topicResourceRow.resourceId),
-		...urlSourcePageIds,
-	])
+	const priorityResourceIds = new Set([...topicResourceIds, ...urlSourcePageIds])
 
 	// let a page that an earlier Scan scored against this same context pass the gate too. the embedding model returns a
 	// slightly different vector for the same text on each call, which can move a page across the relevance threshold
-	const resourceIdsToReview = resourcesToReview.map((reviewResource) => reviewResource.id)
-	const filteredResourceIds = await loadFilteredResourceIdsForContext({
-		topicId,
-		topicContextHash,
-		resourceIds: resourceIdsToReview,
-	})
 	const gateExemptResourceIds = new Set(
 		releasePageList ? resourceIdsToReview : [...priorityResourceIds, ...filteredResourceIds],
 	)
 
 	// the running totals for this review. each stage below traces as its own span with what it spent
 	const reviewOutcome = emptyReviewOutcome()
+	const linkReview = reviewLinkCallbacks(topicId, topicScan.id, personalSourcesReview.claimedUrls)
+	reviewOutcome.flushDuplicateLinks = linkReview.flushDuplicateLinks
 	reviewOutcome.onResourceConsidered = async (resourceUrl, resourceOutcome) => {
 		// the review gives a reason for a page that it drops
 		isPageKeptByUrl.set(resourceUrl, !resourceOutcome?.reviewReason)
-		if (personalSourcesReview.claimedUrls.has(resourceUrl)) {
-			await considerReviewLinks({ topicId, scanId: topicScan.id, urls: [resourceUrl], ...resourceOutcome })
-		}
+		await linkReview.onResourceConsidered?.(resourceUrl, resourceOutcome)
 	}
 
 	// embed the topic's effective context once for the relevance gate.
@@ -291,7 +291,9 @@ export async function reviewScan(
 
 	// count this scan's new findings, then keep only the topic's top maxTopicFindings
 	const newFindingCount = reviewOutcome.keptFindings.filter((topicFinding) => topicFinding.isNew).length
-	const { keptFindingUrls, filteredFindingCount } = await filterFindingsAfterReview()
+	const { keptFindingUrls, filteredFindingCount } = await filterFindingsAfterReview(
+		reviewOutcome.keptFindings.map(({ url }) => url),
+	)
 	reviewOutcome.keptFindings = reviewOutcome.keptFindings.filter((topicFinding) =>
 		keptFindingUrls.has(topicFinding.url),
 	)

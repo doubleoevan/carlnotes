@@ -13,6 +13,7 @@ import type { ProposeTopicEditPayload } from "@carlnotes/contracts/topicPayloads
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { trackEvent } from "@carlnotes/server/analytics"
 import type { AnalyticsProperties } from "../currentUser"
+import { loadPendingInviteSummary } from "../invite/invites"
 import { addTopicToTeam, removeTopicFromTeam } from "../team/teams"
 import { toEmptyChatTurnToolCalls, toRejectionToast } from "../tool/chatTools"
 import { applyTopicEditSaves, type TopicEditSaveBinding, toTopicEditRejectionCall } from "../tool/topicEditSaves"
@@ -112,8 +113,12 @@ export async function editTopic({
 	}
 
 	// an edit that needs the user's agreement returns its preview until a confirmation for it comes back
-	const topicEditConfirmationOptions = { userId, topicId, topicEdit, topicTeamChange, editableTopicFields }
-	const topicEditConfirmationReasons = toTopicEditConfirmationReasons(topicEditConfirmationOptions)
+	const subject = { userId, topicId, topicEdit, topicTeamChange, editableTopicFields }
+	const topicEditConfirmationReasons = toTopicEditConfirmationReasons(subject)
+	// Include changes beyond the owner's preview only when this edit needs confirmation.
+	const pendingInvites =
+		topicPage.inviteCursor && topicEditConfirmationReasons.length ? await loadPendingInviteSummary(topicId) : undefined
+	const topicEditConfirmationOptions = { ...subject, pendingInvites }
 	const isConfirmed = confirmation !== null && isTopicEditConfirmed(topicEditConfirmationOptions, confirmation)
 	if (topicEditConfirmationReasons.length > 0 && !isConfirmed) {
 		// the preview: the topic after the edit, each change in words, and the confirmation that saves it
@@ -185,6 +190,7 @@ export function toEditableTopicFields(topicPage: TopicResponse): EditableTopicFi
 		maxTopicFindings: topicPage.maxTopicFindings,
 		podcast: topicPage.podcast,
 		sources: topicPage.sources.map(({ id, sourceKind, summary }) => ({ id, sourceKind, summary })),
+		inviteCursor: topicPage.inviteCursor,
 		inviteEmails: topicPage.inviteEmails,
 		invites: topicPage.invites.map(({ email }) => ({ email })),
 	}

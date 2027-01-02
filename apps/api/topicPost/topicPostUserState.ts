@@ -5,7 +5,7 @@ import type { TopicPostResponse } from "@carlnotes/contracts/topicPosts"
 import { loadCommentCounts, loadReplyCounts, loadReportedCommentIds } from "../social/commentRows"
 import { loadReactionSummaries } from "../social/reactionRows"
 import type { SocialReader } from "../social/socialRows"
-import { loadUserBlocksBetween } from "../userBlocks"
+import { hasAnyUserBlock, loadUserBlocksBetween } from "../userBlocks"
 import { loadTopicPostHtmlWithoutReportedImages, toTopicPostHtmlForReader } from "./topicPostBodyImages"
 import { toTopicPostTarget } from "./topicPostCards"
 import { isTopicPostImageReported, type TopicPostRow } from "./topicPosts"
@@ -34,23 +34,25 @@ export async function loadTopicPostUserState({
 		...listedCommentIds.map((commentId) => ({ kind: "comment" as const, id: commentId })),
 	]
 
-	// the reactions, the reports, the body as the user reads it, and the user blocks, read together
-	const [reactionSummaries, reportedCommentIds, isImageReported, readerHtml, { userBlockUserIds }] = await Promise.all([
-		loadReactionSummaries({ userId, targets: socialTargets }),
-		loadReportedCommentIds(userId, listedCommentIds),
-		isTopicPostImageReported(userId, topicPostRow.topicPost),
-		loadTopicPostHtmlWithoutReportedImages(userId, topicPostRow),
-		loadUserBlocksBetween(userId),
-	])
+	// Match only listed authors but count hidden replies from anyone in a block.
+	const authorIds = listedComments.flatMap(({ author }) => (author ? [author.userId] : []))
+	const [reactionSummaries, reportedCommentIds, isImageReported, readerHtml, { userBlockUserIds }, hasBlocks] =
+		await Promise.all([
+			loadReactionSummaries({ userId, targets: socialTargets }),
+			loadReportedCommentIds(userId, listedCommentIds),
+			isTopicPostImageReported(userId, topicPostRow.topicPost),
+			loadTopicPostHtmlWithoutReportedImages(userId, topicPostRow),
+			loadUserBlocksBetween(userId, authorIds),
+			hasAnyUserBlock(userId),
+		])
 
 	// a user in a user block counts the thread without the people in one with them
 	const reader: SocialReader = { userId, canModerate: false, canShare: false }
 	const commentTarget: CommentTarget = { kind: "post", id: topicPost.id }
 	const topLevelCommentIds = (topicPost.commentThread?.comments ?? []).map((comment) => comment.id)
-	const blockedCommentCounts =
-		userBlockUserIds.size > 0
-			? await Promise.all([loadCommentCounts(reader, commentTarget), loadReplyCounts(reader, topLevelCommentIds)])
-			: null
+	const blockedCommentCounts = hasBlocks
+		? await Promise.all([loadCommentCounts(reader, commentTarget), loadReplyCounts(reader, topLevelCommentIds)])
+		: null
 	return {
 		userId,
 		reactionsByTargetKey: Object.fromEntries(
@@ -64,13 +66,7 @@ export async function loadTopicPostUserState({
 		isImageReported,
 		// the copy's body is the saved one, so a body that reported no image changes nothing
 		html: readerHtml === topicPostRow.topicPost.html ? null : toTopicPostHtmlForReader(readerHtml, { isSigned: false }),
-		blockedUserIds: [
-			...new Set(
-				listedComments.flatMap((comment) =>
-					comment.author && userBlockUserIds.has(comment.author.userId) ? [comment.author.userId] : [],
-				),
-			),
-		],
+		blockedUserIds: [...new Set(authorIds.filter((authorId) => userBlockUserIds.has(authorId)))],
 		blockedCommentCounts: blockedCommentCounts
 			? {
 					...blockedCommentCounts[0],

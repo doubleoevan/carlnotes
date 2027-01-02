@@ -4,7 +4,10 @@ import { type Invite, type InviteSource, inviteCreateResponse } from "@carlnotes
 import { type TableQuery, toTableQuery } from "@carlnotes/contracts/pagination"
 import type { CreateTeamPayload, UpdateTeamPayload } from "@carlnotes/contracts/payloads"
 import {
+	collectReceivedTeamInvites,
+	collectTeamSummaries,
 	type TeamDeleteResponse,
+	type TeamMembersPage,
 	type TeamPageResponse,
 	type TeamSummary,
 	type TeamsPageResponse,
@@ -13,6 +16,7 @@ import {
 	teamCreateResponse,
 	teamDeleteResponse,
 	teamGateResponse,
+	teamMembersPage,
 	teamNameTakenResponse,
 	teamPageResponse,
 	teamsPageResponse,
@@ -36,7 +40,13 @@ export type CreateTeamRejection = "quota" | "name-taken" | "failed"
 
 // fetch the teams the user belongs to, for the teams page
 export async function fetchTeams(): Promise<TeamsPageResponse> {
-	const response = await apiClient().api.teams.$get({ query: { deferSentInvites: "1" } })
+	const memberships = await collectTeamSummaries(await fetchTeamsPage(""), (cursor) => fetchTeamsPage(cursor))
+	return collectReceivedTeamInvites(memberships, (cursor) => fetchTeamsPage("", cursor))
+}
+
+// Continue only the list the cursor names.
+async function fetchTeamsPage(cursor: string, receivedInvitesCursor?: string): Promise<TeamsPageResponse> {
+	const response = await apiClient().api.teams.$get({ query: { deferSentInvites: "1", cursor, receivedInvitesCursor } })
 	if (!response.ok) {
 		throw new Error(`teams load failed: ${response.status}`)
 	}
@@ -125,6 +135,24 @@ export async function fetchTeamTopicCardsPage(
 			query: { page: String(page), topicKind: topicFeedKindsQuery },
 		}),
 		"team topic cards",
+	)
+}
+
+/** Load the next members in join order or a numbered page in table order. */
+export async function fetchTeamMembersPage(
+	teamId: string,
+	options: { cursor?: string; table?: TableQuery; signal?: AbortSignal } = {},
+): Promise<TeamMembersPage> {
+	return readPageResponse(
+		teamMembersPage,
+		apiClient().api.teams[":id"].members.$get(
+			{
+				param: { id: teamId },
+				query: { cursor: options.cursor, ...(options.table ? toTableQuery(options.table) : {}) },
+			},
+			{ init: { signal: options.signal } },
+		),
+		"team members",
 	)
 }
 

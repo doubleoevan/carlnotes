@@ -1,3 +1,4 @@
+import { toChunks } from "@carlnotes/contracts/arrays"
 import { sql } from "drizzle-orm"
 import type { NeonDatabase } from "drizzle-orm/neon-serverless"
 
@@ -114,22 +115,53 @@ export async function verifyCopySequences(
 	if (expected.size) {
 		throw new CopyVerificationError(`Missing sequence ${expected.keys().next().value}`)
 	}
-	// Keep both the last value and the unused-sequence flag.
-	for (const { name } of names.rows) {
-		const read = sql`select last_value::text as value,is_called as called from ${sql.identifier(name)}`
-		const [state] = (await source.execute<{ value: string; called: boolean }>(read)).rows
-		if (!state) {
-			throw new CopyVerificationError(`Missing sequence ${name}`)
-		}
-		// Set positions only during the copy.
+	// Read public sequences directly because the catalog omits is_called.
+	for (const batch of toChunks(names.rows, 100)) {
+		const read = sql.join(
+			batch.map(
+				({ name }) =>
+					sql`select ${name}::text as name,last_value::text as value,is_called as called from public.${sql.identifier(name)}`,
+			),
+			sql` union all `,
+		)
+		// Index the results by sequence name independent of reply order.
+		const states = await source.execute<SequenceState>(read)
+		const byName = new Map(states.rows.map((state) => [state.name, state]))
+
+		// Validate the entire batch before changing its target positions.
+		const ordered = batch.map(({ name }) => {
+			const state = byName.get(name)
+			if (!state) {
+				throw new CopyVerificationError(`Missing sequence ${name}`)
+			}
+			return state
+		})
+		// Write positions only when copying the database.
 		if (shouldCopy) {
-			await target.execute(sql`select setval(${name}::regclass,${state.value}::bigint,${state.called})`)
+			await copySequencePositions(target, ordered)
 		}
-		// Compare the stored sequence with its archived state.
-		const [stored] = (await target.execute(read)).rows
-		if (JSON.stringify(state) !== JSON.stringify(stored)) {
-			throw new CopyVerificationError(`Sequence mismatch ${name}`)
+
+		// Read the target separately and report the first mismatch in catalog order.
+		const stored = await target.execute<SequenceState>(read)
+		const storedByName = new Map(stored.rows.map((state) => [state.name, state]))
+		// Compare the exact next-value behavior.
+		for (const { name, value, called } of ordered) {
+			const actual = storedByName.get(name)
+			// Reject a changed last value or next-call flag.
+			if (actual?.value !== value || actual.called !== called) {
+				throw new CopyVerificationError(`Sequence mismatch ${name}`)
+			}
 		}
 	}
 	return names.rows.length
+}
+
+type SequenceState = { name: string; value: string; called: boolean }
+
+async function copySequencePositions(target: CopyDatabase, states: SequenceState[]): Promise<void> {
+	// Retain the original bigint precision and quote catalog names as identifiers.
+	const values = states.map(({ name, value, called }) => sql`(${name}::text,${value}::bigint,${called}::boolean)`)
+	await target.execute(
+		sql`select setval(format('public.%I',s.name)::regclass,s.value,s.called) from (values ${sql.join(values, sql`,`)}) s(name,value,called)`,
+	)
 }

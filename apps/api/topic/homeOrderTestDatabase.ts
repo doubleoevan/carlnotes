@@ -2,6 +2,12 @@
 // run on, so a test reads each row's home order after a write. only tests import it
 
 import { Database } from "bun:sqlite"
+import { type SentQuery, toSqliteRows } from "@carlnotes/db/connectionPoolStub"
+
+// Run the order statements on SQLite. Only Postgres takes an advisory lock.
+export function toHomeOrderRows(database: Database, query: SentQuery): unknown[][] {
+	return query.text.includes("pg_advisory_xact_lock") ? [] : toSqliteRows(database, query)
+}
 
 // a table of featured rows: its name, the column that holds the home order, and each row's home order by id
 type HomeOrderTable = { tableName: string; columnName: string; homeOrderById: Record<string, number | null> }

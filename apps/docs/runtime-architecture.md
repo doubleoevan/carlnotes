@@ -83,7 +83,7 @@ Topic's episode page is marked noindex and shows the Topic's gate to anyone who 
 over `apps/docs/design/podcast/cover-base.png`.
 
 `PODCAST_SPEECH_MODEL` set empty turns episodes off, and `PODCAST_RECORDING_CONCURRENCY` (16 by default) limits the
-episode activities on each worker replica. A scheduled scan's chapters record on a queue of their own,
+script slots and the total concurrent standard speech requests per replica. New recordings can use six dedicated standard chapter slots and four write slots. A scheduled scan's chapters record on a queue of their own,
 `episode-scheduled-chapters`, with `PODCAST_SCHEDULED_CHAPTER_CONCURRENCY` slots on a replica (32 by default), because
 each may wait hours for speech capacity and would otherwise hold the slots that a script or a person's own chapter
 needs. The join of an episode's audio runs on `episode-encodes`, with `PODCAST_ENCODE_CONCURRENCY` slots on a replica (2

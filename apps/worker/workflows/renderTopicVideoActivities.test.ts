@@ -137,6 +137,24 @@ test.each(["the worker's stop signal", "Temporal's cancellation"])(
 	},
 )
 
+test("a rebuild interrupted during an encode reports the attempt to its workflow", async () => {
+	// Simulate SIGTERM while the encoder holds the rebuild slot.
+	const workerStop = new AbortController()
+	spyOn(temporalWorkers, "workerStopSignal").mockReturnValue(workerStop.signal)
+	const environment = new MockActivityEnvironment({ attempt: 2 }, { logger: new DefaultLogger("ERROR") })
+	spyOn(topicVideoRebuilds, "rebuildTopicVideo").mockImplementation(async (_episodeId, signal) => {
+		// Stop between chapter shots.
+		workerStop.abort()
+		signal?.throwIfAborted()
+		return { outcome: "rebuilt", renderSeconds: 5 }
+	})
+	await expect(environment.run(rebuildTopicPodcastEpisodeVideoActivity, "episode-1", true)).rejects.toMatchObject({
+		type: "WorkerShutdown",
+		nonRetryable: true,
+		details: [2],
+	})
+})
+
 test("a rebuild that fails clears its heartbeat interval", async () => {
 	// a rebuild that throws, and the signal it was given
 	const rebuildSignals: (AbortSignal | undefined)[] = []

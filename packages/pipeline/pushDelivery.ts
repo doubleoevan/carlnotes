@@ -22,7 +22,7 @@ import {
 	sendPushMessageChunk,
 } from "@carlnotes/server/expoPush"
 import { reportError } from "@carlnotes/server/monitoring"
-import { and, eq, gt, inArray, type SQL } from "drizzle-orm"
+import { and, eq, gt, inArray, type SQL, sql } from "drizzle-orm"
 
 // how a push send ended: sent to every phone it could reach, skipped with no one to reach, or failed, retryable if
 // another attempt can help and rejected if it cannot
@@ -74,6 +74,23 @@ export function toPushEventFilter(pushEvent: PushEvent): SQL {
 		: eq(pushNotificationSends.roomMessageId, pushEvent.chatMessageId)
 }
 
+// Split each page on the same boundaries as Expo. Keep targets aligned with tickets.
+async function* pushChunks(
+	event: PushEvent,
+	targets: PushTarget[] | AsyncIterable<PushTarget[]>,
+): AsyncGenerator<PushTarget[]> {
+	const pages = Array.isArray(targets) ? [targets] : targets
+	for await (const page of pages) {
+		const messages = page.map((target) => toPushMessage(event.kind, target))
+		// Keep the same order when selecting each chunk's original targets.
+		let start = 0
+		for (const chunk of chunkPushMessages(messages)) {
+			yield page.slice(start, start + chunk.length)
+			start += chunk.length
+		}
+	}
+}
+
 /**
  * Sends one push per phone that the event has not reached yet, in the service's chunks, recording each chunk's
  * accepted pushes as soon as it returns. A chunk the service rejects as final is kept as an error and the next chunks
@@ -81,49 +98,43 @@ export function toPushEventFilter(pushEvent: PushEvent): SQL {
  */
 export async function deliverPushes(
 	pushEvent: PushEvent,
-	pushTargets: PushTarget[],
+	pushTargets: PushTarget[] | AsyncIterable<PushTarget[]>,
 	pushProgress: PushProgress,
 ): Promise<PushOutcome> {
-	// leave out every phone that an earlier attempt already reached
-	const recordedPushPairKeys = await loadRecordedPushPairs(pushEvent)
-	const unsentPushTargets = pushTargets.filter(
-		(pushTarget) => !recordedPushPairKeys.has(toPushPairKey(pushTarget.recipientUserId, pushTarget.pushDeviceId)),
-	)
-	if (unsentPushTargets.length === 0) {
-		return { outcome: "skipped" }
-	}
-
-	// one message per phone, in the targets' order, so each ticket maps back to its phone
-	const pushMessages = unsentPushTargets.map((pushTarget) => toPushMessage(pushEvent.kind, pushTarget))
+	let hasUnsentPhone = false
 	const pushDeliveryTally: PushChunkTally = { acceptedCount: 0, retryableError: null, rejectedError: null }
-	let messageIndex = 0
-	for (const pushMessageChunk of chunkPushMessages(pushMessages)) {
+	for await (const targets of pushChunks(pushEvent, pushTargets)) {
 		// a cancelled attempt stops between chunks, and a chunk reports that the send is alive before its first read
 		if (pushProgress.isCancelled()) {
 			return { outcome: "retryable", pushError: "cancelled" }
 		}
+		// Recheck only these phones. An earlier attempt may have reached the whole chunk.
 		pushProgress.onProgress()
-
-		// the chunk's own targets, in the same order as its messages
-		const plannedPushTargets = unsentPushTargets.slice(messageIndex, messageIndex + pushMessageChunk.length)
-		messageIndex += pushMessageChunk.length
+		const recorded = await loadRecordedPushPairs(pushEvent, targets)
+		if (pushProgress.isCancelled()) {
+			return { outcome: "retryable", pushError: "cancelled" }
+		}
+		const plannedPushTargets = targets.filter(
+			(target) => !recorded.has(toPushPairKey(target.recipientUserId, target.pushDeviceId)),
+		)
+		if (!plannedPushTargets.length) {
+			continue
+		}
+		hasUnsentPhone = true
 
 		// keep only the phones still bound to their recipient's live session, so a phone that moved to another account
 		// since the plan gets nothing of the earlier account's
 		const boundPushDeviceIds = await loadBoundPushDeviceIds(plannedPushTargets)
 		const chunkPushTargets = plannedPushTargets.filter((pushTarget) => boundPushDeviceIds.has(pushTarget.pushDeviceId))
-		const boundPushMessages = pushMessageChunk.filter((_, index) =>
-			boundPushDeviceIds.has(plannedPushTargets[index]?.pushDeviceId ?? ""),
-		)
 		if (chunkPushTargets.length === 0) {
 			continue
 		}
 
 		// each message's app icon badge shows its recipient's update count, counted for this chunk's accounts together
 		const updateCountsByUserId = await loadChunkUpdateCounts(chunkPushTargets)
-		const badgedPushMessages = boundPushMessages.map((pushMessage, index) => ({
-			...pushMessage,
-			badge: updateCountsByUserId.get(chunkPushTargets[index]?.recipientUserId ?? ""),
+		const badgedPushMessages = chunkPushTargets.map((target) => ({
+			...toPushMessage(pushEvent.kind, target),
+			badge: updateCountsByUserId.get(target.recipientUserId),
 		}))
 
 		// a rate limit, a server error, or no response ends the send for its retry, after the earlier chunks were recorded
@@ -137,8 +148,18 @@ export async function deliverPushes(
 		pushDeliveryTally.retryableError ??= pushChunkTally.retryableError
 		pushDeliveryTally.rejectedError ??= pushChunkTally.rejectedError
 		pushProgress.onProgress()
+		if (pushProgress.isCancelled()) {
+			return { outcome: "retryable", pushError: "cancelled" }
+		}
 	}
 
+	return toPushOutcome(pushDeliveryTally, hasUnsentPhone)
+}
+
+function toPushOutcome(pushDeliveryTally: PushChunkTally, hasUnsentPhone: boolean): PushOutcome {
+	if (!hasUnsentPhone) {
+		return { outcome: "skipped" }
+	}
 	// return a retryable error first, then a final one, then the sent count
 	if (pushDeliveryTally.retryableError) {
 		return { outcome: "retryable", pushError: pushDeliveryTally.retryableError }
@@ -297,14 +318,25 @@ async function loadChunkUpdateCounts(pushTargets: PushTarget[]): Promise<Map<str
 }
 
 // the recipient and phone pairs that the event already reached
-async function loadRecordedPushPairs(pushEvent: PushEvent): Promise<Set<string>> {
+async function loadRecordedPushPairs(pushEvent: PushEvent, targets: PushTarget[]): Promise<Set<string>> {
+	const devices = targets.map((target) => target.pushDeviceId)
+	const users = targets.map((target) => target.recipientUserId)
+	// Match exact pairs even if an earlier recipient in this chunk used the same phone.
+	const pairs = sql`(${pushNotificationSends.recipientUserId},${pushNotificationSends.pushDeviceId}) in (select * from unnest(${sql.param(users)}::text[],${sql.param(devices)}::text[]))`
 	const recordedRows = await db
 		.select({
 			recipientUserId: pushNotificationSends.recipientUserId,
 			pushDeviceId: pushNotificationSends.pushDeviceId,
 		})
 		.from(pushNotificationSends)
-		.where(toPushEventFilter(pushEvent))
+		.where(
+			and(
+				toPushEventFilter(pushEvent),
+				inArray(pushNotificationSends.pushDeviceId, devices),
+				inArray(pushNotificationSends.recipientUserId, [...new Set(users)]),
+				pairs,
+			),
+		)
 	return new Set(
 		recordedRows.map((recordedRow) => toPushPairKey(recordedRow.recipientUserId, recordedRow.pushDeviceId)),
 	)

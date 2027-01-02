@@ -3,7 +3,7 @@
 import { afterEach, expect, test } from "bun:test"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import { toScanHistory } from "./helpers"
-import { startTopicScanRowsRead, type TopicScanRowWithGroups, toTopicScanFields } from "./topicScanRows"
+import { startTopicScanRowsRead, type TopicScanRowWithCount, toTopicScanFields } from "./topicScanRows"
 
 // put the connection pool's own query back after each test
 afterEach(() => {
@@ -54,14 +54,14 @@ const SCAN_ROW_WITH_COST = {
 	keptCount: 2,
 	filteredCount: 1,
 	cost: "0.25",
-	topicMemoryGroups: null,
+	topicMemoryCount: null,
 	shownFindingCount: null,
 	newestShownFindingAt: null,
 	lastScanSummary: null,
 	headScanSummary: null,
 	monthCost: 1.5,
 	scanCount: 1,
-} as TopicScanRowWithGroups
+} as TopicScanRowWithCount
 
 // the cost of every scan row and the month's sum, as a reader who may or may not see the owner's details reads them
 function toScanCosts(canViewOwnerDetails: boolean): unknown {

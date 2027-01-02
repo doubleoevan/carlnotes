@@ -59,7 +59,16 @@ export async function decidePersonalSourcesCapability({
 		return true
 	}
 
-	// paid receiving checks entitlement after personal authority
+	return canUsePersonalSourcesPlan(userId, capability, transaction)
+}
+
+/** Check paid receiving once for every destination under the sender lock. */
+export async function canUsePersonalSourcesPlan(
+	userId: string,
+	capability: "personalSources:email" | "personalSources:apiKey",
+	transaction: DbHandle,
+) {
+	// Preserve administrator access regardless of plan.
 	const userAccess = await loadUserAccess(userId, transaction)
 	return (
 		userAccess.isAdmin ||

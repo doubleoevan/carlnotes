@@ -12,7 +12,7 @@ import {
 } from "@carlnotes/db/connectionPoolStub"
 import { activityRoute, loadActivity, loadInvitedTopicSubscriptions, toSubscriptionRows } from "./activity"
 import { toCents } from "./activityScans"
-import { loadTopics, toActivityTopics } from "./activityTopics"
+import { loadOwnedTopics, loadTopics, toActivityTopics } from "./activityTopics"
 import { toSignedInApp } from "./testSession"
 import * as topicOwners from "./topic/topicOwners"
 
@@ -263,7 +263,9 @@ function stubSubscriptionAndInviteRows(memberUserId: string | null): SentQuery[]
 test("Activity and the badge poll credit the invitation sender and keep the Topic owner as the byline", async () => {
 	// check both reads against the recorded sender
 	const badgeQuery = await readPendingInvitationsQuery(true)
-	expect(badgeQuery?.text).toContain('"topic_inviters"."id" = "invites"."invited_by_user_id"')
+	expect(badgeQuery?.text).toContain('"topic_inviters"."id" = "invite_page"."invited_by_user_id"')
+	expect(badgeQuery?.text).toContain('distinct on ("invites"."topic_id")')
+	expect(badgeQuery?.values).toContain(51)
 	const activityQueries = stubSubscriptionAndInviteRows(null)
 	const { subscriptions } = await loadActivity("user-1", "user-1")
 	expect(activityQueries.some(({ text }) => text.includes('"topic_inviters"."id" = "invited_by_user_id"'))).toBe(true)
@@ -310,6 +312,27 @@ test("a non-admin asking for another user's activity gets a 404", async () => {
 	const response = await toSignedInApp(activityRoute, "user-1").request("/activity?userId=user-2")
 	expect(response.status).toBe(404)
 	expect(await response.json()).toEqual({ error: "not found" })
+})
+
+test("an empty owner page stops after counting and selecting the keys", async () => {
+	// keep the Activity limit even when an internal admin caller asks for more
+	const queries = stubConnectionPool(({ text }) => (text.includes("count(*)") ? [["0"]] : []))
+	const cursor = { at: "2026-08-01T00:00:00.123456Z", id: "last" }
+	const page = await loadOwnedTopics({
+		userId: "owner",
+		signedInUserId: "admin",
+		cursor,
+		adminTable: { pageSize: 500 },
+	})
+	expect(page.topics).toEqual([])
+	expect(page.nextCursor).toBeNull()
+	expect(queries).toHaveLength(2)
+
+	// retain every fractional digit in the seek predicate
+	const keys = queries.find((query) => query.text.includes("order by"))
+	expect(keys?.values).toContain(cursor.at)
+	expect(keys?.values).toContain(51)
+	expect(keys?.text).not.toContain("scans")
 })
 
 // a table's page asks the database for that page alone, in the table's order

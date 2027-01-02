@@ -4,10 +4,16 @@
 import type { ApiRouteContract } from "./apiRouteContracts"
 import { idParam } from "./routeShapes"
 import {
+	calendarStatusRequest,
+	calendarStatusResponse,
 	scanCalendarFeedResponse,
+	scanCalendarHistory,
+	scanCalendarHistoryQuery,
 	scanCalendarQuery,
 	scanCalendarResponse,
 	scanCalendarScanNote,
+	scanCalendarTopicPage,
+	scanCalendarTopicsQuery,
 	scheduleChangePayload,
 	scheduleChangeSavedResponse,
 	scheduleSavedResponse,
@@ -23,6 +29,24 @@ export const scanCalendarRouteContracts: Record<string, ApiRouteContract> = {
 		path: "/api/scan-calendar",
 		query: scanCalendarQuery,
 		response: scanCalendarResponse,
+	},
+	"scanCalendarClient.fetchScanCalendar#topics": {
+		method: "GET",
+		path: "/api/scan-calendar/topics",
+		query: scanCalendarTopicsQuery,
+		response: scanCalendarTopicPage,
+	},
+	"scanCalendarClient.fetchScanCalendar#history": {
+		method: "GET",
+		path: "/api/scan-calendar/history",
+		query: scanCalendarHistoryQuery,
+		response: scanCalendarHistory,
+	},
+	"scanCalendarClient.fetchRunningCalendarEntries": {
+		method: "POST",
+		path: "/api/scan-calendar/status",
+		body: { json: calendarStatusRequest },
+		response: calendarStatusResponse,
 	},
 	"scanCalendarClient.fetchScanCalendarFeedUrl": {
 		method: "GET",

@@ -24,7 +24,7 @@ import type { PodcastEpisodePageParams } from "./podcastEpisodeClient"
  * Returns a profile's page read for the audience, or null if no person has that id. The read holds one page of the
  * person's Topic Posts.
  */
-export function fetchProfilePageRead(
+export async function fetchProfilePageRead(
 	userId: string,
 	audience?: ProfileAudience,
 	{ topicPostsPage }: { topicPostsPage?: number } = {},
@@ -33,7 +33,10 @@ export function fetchProfilePageRead(
 	const pageQuery = { paged: "1" as const, topicPostsPage: toPageQuery(topicPostsPage) }
 	return readPageRead(
 		profilePageRead,
-		apiClient().api.profiles[":userId"].page.$get({ param: { userId }, query: { audience, ...pageQuery } }),
+		apiClient().api.profiles[":userId"].page.$get({
+			param: { userId },
+			query: { audience, pagedTeams: "1", ...pageQuery },
+		}),
 	)
 }
 

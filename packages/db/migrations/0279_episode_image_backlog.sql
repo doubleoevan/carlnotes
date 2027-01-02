@@ -1,0 +1,2 @@
+SET LOCAL lock_timeout = '3s';--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "episodes_missing_image_idx" ON "episodes" USING btree ("published_at","id") WHERE "episodes"."status" = 'published' and "episodes"."image_hash" is null;

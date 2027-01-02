@@ -31,6 +31,19 @@ test("topic_post_discussions null their billed user and index the post and the u
 	)
 })
 
+test("store each reply and Comment reaction recipient on writes from both releases", () => {
+	// Keep other targets and Comments without an account nullable.
+	expect(comments.parentAuthorUserId.notNull).toBe(false)
+	expect(reactions.commentAuthorUserId.notNull).toBe(false)
+	const migrations = allMigrationsSql()
+	expect(migrations).toContain("CREATE TRIGGER reply_recipient")
+	expect(migrations).toContain("CREATE TRIGGER comment_reaction_recipient")
+
+	// Start each news lookup at the recipient and narrow by date.
+	expect(migrations).toContain('("parent_author_user_id","created_at")')
+	expect(migrations).toContain('("comment_author_user_id","created_at")')
+})
+
 // a mention is unseen while its seen time is null, the unseen ones are indexed by user, and the mentions from before
 // the column count as seen
 test("comment_mentions.seen_at is nullable, backfilled as seen, and indexed while null", () => {

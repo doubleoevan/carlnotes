@@ -4,11 +4,13 @@ import {
 	sendCreateTopic,
 	sendDeleteAttachment,
 	sendUpdateTopic,
+	sendUserInvite,
 } from "@carlnotes/client/topicClient"
 import { packageSkill } from "@carlnotes/contracts/packageSkills"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { type TopicFields, toUpdateTopicPayload } from "../hooks/useTopicFields"
 import type { TopicTeamField } from "../hooks/useTopicTeamChoice"
+import type { NewInspectionSettings } from "./newInspection"
 import { visitAction } from "./visitActions"
 
 // the topic being edited, the id a failed Save already created, the editable fields, and the topic's team
@@ -85,6 +87,55 @@ export async function saveTopic<Attachment>({
 	return topicId
 }
 
+const USERNAME_INVITE_BATCH_SIZE = 4
+
+/** Send emails first so each daily limit check observes previous writes, then try every username. */
+export async function sendInspectionInvites(
+	topicId: string,
+	{ emailInvites, usernameInvites }: Pick<NewInspectionSettings, "emailInvites" | "usernameInvites">,
+	onWarning: (message: string) => void,
+): Promise<void> {
+	for (const email of emailInvites) {
+		// Keep a failed email independent of the other invitations.
+		const rejection = await sendUserInvite({ topicId }, { email }).catch(() => "failed")
+		if (rejection) {
+			onWarning(`The invite to ${email} didn't go through.`)
+		}
+	}
+	await sendPendingUsernameInvites(topicId, usernameInvites, onWarning, undefined, "continue")
+}
+
+/** Send a bounded group at a time and report its outcomes in editor order. */
+export async function sendPendingUsernameInvites(
+	topicId: string,
+	usernames: string[],
+	onWarning: (message: string) => void,
+	onSent?: (message: string) => void,
+	onRequestFailure: "stop" | "continue" = "stop",
+): Promise<void> {
+	for (let start = 0; start < usernames.length; start += USERNAME_INVITE_BATCH_SIZE) {
+		const usernameBatch = usernames.slice(start, start + USERNAME_INVITE_BATCH_SIZE)
+		const inviteResults = await Promise.allSettled(
+			usernameBatch.map((username) => sendUserInvite({ topicId }, { username })),
+		)
+		// Let the other invitations finish even when one request fails.
+		inviteResults.forEach((inviteResult, index) => {
+			const username = usernameBatch[index]
+			if (inviteResult.status === "rejected" || inviteResult.value) {
+				onWarning(`The invite to @${username} didn't go through.`)
+			} else {
+				onSent?.(`Invited @${username}. They'll find it on their Activity page.`)
+			}
+		})
+		// Preserve the save's general warning and stop before the next batch on a thrown request.
+		const failedInvite = inviteResults.find((inviteResult) => inviteResult.status === "rejected")
+		if (failedInvite && onRequestFailure === "stop") {
+			throw failedInvite.reason
+		}
+	}
+}
+
+// the feedback for each missing required field
 // the feedback for each missing required field, and for each field that Make a Skill could not fill in
 export const MISSING_FIELD_NOTES = {
 	name: "Please give the topic a title.",

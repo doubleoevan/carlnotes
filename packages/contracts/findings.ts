@@ -48,6 +48,8 @@ export const topicFinding = z.object({
 	isBookmarked: z.boolean(),
 	// the teammates who bookmarked this finding, for the Bookmarked view's Team scope. empty off a team
 	teamBookmarks: z.array(profileIdentity).default([]),
+	teamBookmarkCount: z.number().int().nonnegative().optional(),
+	teamBookmarksIncludeViewer: z.boolean().optional(),
 	// the finding's reactions at a glance. absent from a read that does not load them
 	reactions: reactionSummary.optional(),
 	// how many comments and replies the user sees on the finding. absent from a read that does not load it
@@ -59,6 +61,10 @@ export const topicFinding = z.object({
 })
 
 export type TopicFinding = z.infer<typeof topicFinding>
+
+// Read additional Team bookmarks for one visible Finding at a time.
+export const teamBookmarksQuery = z.object({ cursor: z.string().min(1).max(256) })
+export const teamBookmarksPage = z.object({ bookmarks: z.array(profileIdentity), nextCursor: z.string().nullable() })
 
 // the feed sort modes, which the search sorts by too. all three are read-side orderings, never persisted
 export const TOPIC_FINDING_SORTS = ["relevant", "newest", "trending"] as const

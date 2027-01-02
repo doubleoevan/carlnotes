@@ -13,6 +13,7 @@ import {
 	type McpSection,
 	type McpTopicTableRow,
 	packPage,
+	toCursor,
 	toFencedNullable,
 	toMcpSection,
 	toMcpTopicTableRow,
@@ -50,7 +51,9 @@ type McpTeamPage = {
 	hasRequestedToJoin: boolean
 	pageUrl: string
 	// the lists the page shows, each limited, and the members who keep off the public list
-	members: McpSection<{ userId: string; username: string; role: string; isActive: boolean }>
+	members: McpSection<{ userId: string; username: string; role: string; isActive: boolean }> & {
+		nextCursor: string | null
+	}
 	hiddenMemberCount: number
 	topics: McpSection<McpTopicTableRow>
 	notes: McpSection<McpNote>
@@ -61,7 +64,16 @@ type McpTeamPage = {
 /**
  * Returns the caller's teams as the model reads them, paged under the result limit, with their names fenced.
  */
-export function toMcpTeamsPage(teamSummaries: TeamSummary[], offset: number): { notice: string } & McpPage<McpTeam> {
+export function toMcpTeamsPage(
+	{
+		teams: teamSummaries,
+		hasMore,
+	}: {
+		teams: Pick<TeamSummary, "teamId" | "name" | "description" | "role" | "isPublic" | "memberCount" | "topicCount">[]
+		hasMore: boolean
+	},
+	offset: number,
+): { notice: string } & McpPage<McpTeam> {
 	// each team's name and description are someone's words
 	const toFencedText = toUntrustedFence()
 	const mcpTeams = teamSummaries.map((teamSummary) => ({
@@ -75,7 +87,13 @@ export function toMcpTeamsPage(teamSummaries: TeamSummary[], offset: number): { 
 		topicCount: teamSummary.topicCount,
 		url: `${SITE_URL}${toTeamPath(teamSummary.teamId)}`,
 	}))
-	return { notice: UNTRUSTED_TEXT_NOTICE, ...packPage(mcpTeams, offset, MCP_PAGE_MAX_CHARS) }
+	// Continue from the last emitted item when the character budget cuts the window short.
+	const { items } = packPage(mcpTeams, 0, MCP_PAGE_MAX_CHARS)
+	return {
+		notice: UNTRUSTED_TEXT_NOTICE,
+		items,
+		nextCursor: hasMore || items.length < mcpTeams.length ? toCursor(offset + items.length) : null,
+	}
 }
 
 /**
@@ -93,6 +111,20 @@ export function toMcpTeamPage({
 }): McpTeamPage {
 	// the names, descriptions, and messages are someone's words
 	const toFencedText = toUntrustedFence()
+	const members = toMcpSection(
+		teamPage.members.map((member) => ({
+			userId: member.userId,
+			username: toFencedText(member.username),
+			role: member.role,
+			isActive: member.isActive,
+		})),
+		TEAM_SECTION_MAX_CHARS,
+	)
+	// Resume after the last emitted member even if the text budget cut a page short.
+	const nextCursor =
+		members.items.length < teamPage.members.length
+			? teamPage.members[members.items.length - 1]?.cursor
+			: teamPage.nextMembersCursor
 	const mcpTeamPage: McpTeamPage = {
 		notice: UNTRUSTED_TEXT_NOTICE,
 		teamId: teamPage.teamId,
@@ -104,15 +136,11 @@ export function toMcpTeamPage({
 		hasRequestedToJoin: teamPage.hasRequestedToJoin,
 		pageUrl: `${SITE_URL}${toTeamPath(teamPage.teamId)}`,
 		// the members, topics, and notes the page shows, each limited
-		members: toMcpSection(
-			teamPage.members.map((member) => ({
-				userId: member.userId,
-				username: toFencedText(member.username),
-				role: member.role,
-				isActive: member.isActive,
-			})),
-			TEAM_SECTION_MAX_CHARS,
-		),
+		members: {
+			...members,
+			totalCount: teamPage.memberTotals?.rowCount ?? members.totalCount,
+			nextCursor: nextCursor ?? null,
+		},
 		hiddenMemberCount: teamPage.hiddenMemberCount,
 		// the topics of the table's first page, counted across its pages
 		topics: {

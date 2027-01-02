@@ -1,31 +1,33 @@
-// atomic confirmation: current identity, allowance, personal authority, and encrypted persistence
-import {
-	type AiAgentSourceConfig,
-	PERSONAL_SOURCES_DAILY_SEND_LIMIT,
-	type PersonalSourceEntryPayload,
-	type PersonalSourcesSendResult,
+// Authorize and confirm one sender's deliveries under the same lock.
+import type {
+	AiAgentSourceConfig,
+	PersonalSourceEntryPayload,
+	PersonalSourcesSendResult,
 } from "@carlnotes/contracts/personalSources"
 import { toTopicPath } from "@carlnotes/contracts/seo"
-import { DAY_MS, toUtcDay } from "@carlnotes/contracts/time"
 import { appUrl } from "@carlnotes/server/appUrl"
 import { toAuthSecretSignature } from "@carlnotes/server/hmac"
-import { encryptPrivateText } from "@carlnotes/server/privateText"
-import { and, countDistinct, eq, ne, sql } from "drizzle-orm"
+import { and, inArray } from "drizzle-orm"
 import { type DbTransaction, db } from "./index"
-import { decidePersonalSourcesCapability } from "./personalSourcesAuthority"
-import { decryptPersonalSourceEntry, invalidatePersonalSourcesContext } from "./personalSourcesLifecycle"
-import { toPersonalSourcesLinkFingerprint } from "./personalSourcesLinkQueue"
-import { lockPersonalSourcesSender, lockPersonalSourcesTopic } from "./personalSourcesLocks"
-import { readPersonalSourcesDailyCount } from "./personalSourcesQuota"
+import { canUsePersonalSourcesPlan } from "./personalSourcesAuthority"
+import { decryptPersonalSourceEntry } from "./personalSourcesLifecycle"
+import { lockPersonalSourcesSender, lockPersonalSourcesTopics } from "./personalSourcesLocks"
+import { readPersonalSourcesAllowance } from "./personalSourcesQuota"
 import {
-	personalSourceEntries,
-	personalSourcesDailyCounts,
-	personalSourcesDeliveries,
-	personalSourcesLinks,
-	topicPersonalSourceContexts,
-} from "./schema/personalSources"
-import { sources, type topics } from "./schema/topics"
-import { users } from "./schema/users"
+	chargePersonalSourcesConfirmation,
+	loadPriorDeliveries,
+	loadWaitingLinkCounts,
+	resolvePersonalSources,
+	writePersonalSourceEntries,
+} from "./personalSourceWrites"
+import type { personalSourcesDeliveries } from "./schema/personalSources"
+import { topics } from "./schema/topics"
+import { toPersonalSourcesTopicFilter } from "./topicPermissions"
+
+const DESTINATIONS_PER_WRITE = 200
+type Confirmation = Extract<PersonalSourcesSendResult, { status: "accepted" }>
+type Refusal = Exclude<PersonalSourcesSendResult, Confirmation>
+type Delivery = Omit<ReceivePersonalSourceEntryOptions, "topicId">
 
 // authenticated adapters supply the delivery identity
 export type ReceivePersonalSourceEntryOptions = {
@@ -40,9 +42,6 @@ export type ReceivePersonalSourceEntryOptions = {
 	payload: PersonalSourceEntryPayload
 	omittedLinkCount?: number
 	existingSourceId?: string
-	// a send to several Topics, or one conversation of an import
-	sendBatch?: { topicIds: string[]; isFirstTopic: boolean }
-
 	// the adapter's check, under the sender's lock, that the sender is still connected
 	authorizeSender: (transaction: DbTransaction) => Promise<boolean>
 }
@@ -54,279 +53,217 @@ export async function receivePersonalSourceEntry(
 	options: ReceivePersonalSourceEntryOptions,
 	transaction?: DbTransaction,
 ): Promise<PersonalSourcesSendResult> {
-	if (transaction) {
-		return receiveLockedPersonalSourceEntry(transaction, options)
-	}
-	return db.transaction((lockedTransaction) => receiveLockedPersonalSourceEntry(lockedTransaction, options))
+	// Preserve the original single-entry retry identity and response.
+	const receive = (tx: DbTransaction) => receivePersonalSourceDeliveries(tx, options, [options.topicId], false)
+	return transaction ? receive(transaction) : db.transaction(receive)
 }
 
-// revocation and confirmation share this user's lock, including every conversation in an atomic import
-async function receiveLockedPersonalSourceEntry(
+/** Share the sender lock, connection check, clock and charge across a sorted selection. */
+export async function receivePersonalSourceDeliveries(
 	transaction: DbTransaction,
-	options: ReceivePersonalSourceEntryOptions,
+	delivery: Delivery,
+	topicIds: string[],
+	isBatch = true,
 ): Promise<PersonalSourcesSendResult> {
-	// a sender whose connection is gone gets a disconnected result
 	if (
-		!(await lockPersonalSourcesSender(transaction, options.userId)) ||
-		!(await options.authorizeSender(transaction))
+		!(await lockPersonalSourcesSender(transaction, delivery.userId)) ||
+		!(await delivery.authorizeSender(transaction))
 	) {
 		return { status: "disconnected" }
 	}
-	return acceptIdentifiedEntry(transaction, options)
+	// Check the common daily budget and email entitlement under the sender lock.
+	const allowance = await readPersonalSourcesAllowance({ userId: delivery.userId, transaction })
+	const canReceive =
+		delivery.origin !== "email" ||
+		(await canUsePersonalSourcesPlan(delivery.userId, "personalSources:email", transaction))
+	const confirmations: Confirmation[] = []
+
+	// Bound mail fan-out while preserving refusal order and the savepoint around the whole send.
+	for (let start = 0; start < topicIds.length; start += DESTINATIONS_PER_WRITE) {
+		const pageTopicIds = topicIds.slice(start, start + DESTINATIONS_PER_WRITE)
+		const result = await receivePage({
+			transaction,
+			delivery,
+			topicIds: pageTopicIds,
+			// Bind retries to the whole selection even for later pages.
+			batchTopicIds: isBatch ? topicIds : undefined,
+			isFirstPage: start === 0,
+			canReceive,
+			allowance,
+		})
+		// Propagate refusals to the savepoint around the entire delivery.
+		if (!Array.isArray(result)) {
+			return result
+		}
+		confirmations.push(...result)
+	}
+
+	// Keep the original response shape for callers delivering one entry directly.
+	const first = confirmations[0]
+	if (!first) {
+		throw new Error("An accepted send requires a confirmation")
+	}
+	// Include all destinations only on the multi-Topic endpoint.
+	if (!isBatch) {
+		return first
+	}
+	return {
+		...first,
+		confirmations: confirmations.map(({ topic, entryId, queuedLinkCount }) => ({ topic, entryId, queuedLinkCount })),
+	}
 }
 
-// allowance is inspected before looking up the target Topic
-async function acceptIdentifiedEntry(
-	transaction: DbTransaction,
-	options: ReceivePersonalSourceEntryOptions,
-): Promise<PersonalSourcesSendResult> {
-	const { userId, senderIdentity, requestId, origin } = options
-	const [priorDelivery] = await transaction
-		.select()
-		.from(personalSourcesDeliveries)
-		.where(
-			and(
-				eq(personalSourcesDeliveries.userId, userId),
-				eq(personalSourcesDeliveries.senderIdentity, senderIdentity),
-				eq(personalSourcesDeliveries.requestId, requestId),
-			),
-		)
-		.limit(1)
-	// read the database clock
-	const [clock] = await transaction
-		.select({ now: sql<string>`clock_timestamp()::text` })
-		.from(users)
-		.where(eq(users.id, userId))
-	const now = new Date(clock?.now ?? "")
-	if (!Number.isFinite(now.getTime())) {
-		throw new Error("Personal sources confirmation requires the database clock")
+type DeliveryPage = {
+	transaction: DbTransaction
+	delivery: Delivery
+	topicIds: string[]
+	batchTopicIds?: string[]
+	isFirstPage: boolean
+	canReceive: boolean
+	allowance: Awaited<ReturnType<typeof readPersonalSourcesAllowance>>
+}
+
+async function receivePage({
+	transaction,
+	delivery,
+	topicIds,
+	batchTopicIds,
+	isFirstPage,
+	canReceive,
+	allowance,
+}: DeliveryPage): Promise<Refusal | Confirmation[]> {
+	const { userId, senderIdentity, requestId, origin } = delivery
+	const locked = await lockPersonalSourcesTopics(transaction, topicIds)
+	// Keep the original request ID on the first destination only.
+	const requests = topicIds.map((topicId, index) => ({
+		topicId,
+		// Derive a stable identity for every subsequent destination.
+		requestId:
+			isFirstPage && index === 0
+				? requestId
+				: toAuthSecretSignature({
+						value: JSON.stringify([requestId, topicId]),
+						purpose: "personal sources send batch",
+						encoding: "hex",
+					}),
+	}))
+
+	// Check prior acceptance before refusing a new request over quota.
+	const priorByRequest = await loadPriorDeliveries(
+		transaction,
+		userId,
+		senderIdentity,
+		requests.map((request) => request.requestId),
+	)
+
+	// Accept a retry even when the account has filled its last slot.
+	const shouldCharge = isFirstPage && origin !== "import" && !priorByRequest.has(requestId)
+	if (shouldCharge && !allowance.isAvailable) {
+		return { status: "quota", resetAt: allowance.resetAt }
 	}
-
-	// an accepted retry bypasses a fresh allowance but still requires current Topic authority
-	const day = toUtcDay(now)
-
-	// a new delivery needs the day's allowance
-	if (
-		!priorDelivery &&
-		options.sendBatch?.isFirstTopic !== false &&
-		origin !== "import" &&
-		!(await hasPersonalSourcesAllowance(transaction, { userId, day }))
-	) {
-		return { status: "quota", resetAt: new Date(Date.parse(`${day}T00:00:00Z`) + DAY_MS).toISOString() }
-	}
-
-	// the Topic must exist
-	const topic = await lockPersonalSourcesTopic(transaction, options.topicId)
-	if (!topic) {
+	if (!canReceive) {
 		return { status: "not_found" }
 	}
 
-	// the sender must hold the capability for this origin
-	const capability =
-		origin === "email"
-			? "personalSources:email"
-			: origin === "import"
-				? "personalSources:import"
-				: "personalSources:send"
+	// Check current edit rights for both new and replayed destinations before decryption.
+	const permitted = await transaction
+		.select({ id: topics.id })
+		.from(topics)
+		.where(and(inArray(topics.id, topicIds), toPersonalSourcesTopicFilter(userId)))
+	const allowedIds = new Set(permitted.map((row) => row.id))
+	// Resolve duplicate and missing destinations in request order.
+	const prepared = prepareDeliveries({ delivery, batchTopicIds, requests, locked, allowedIds, priorByRequest })
+	if ("status" in prepared) {
+		return prepared
+	}
+	const { pending, confirmations } = prepared
 
-	// a sender without the capability gets the same result as a missing Topic
-	if (!(await decidePersonalSourcesCapability({ userId, capability, topic, transaction }))) {
+	// Preserve the stored counts of retries and fill only the new destinations.
+	if (!pending.length) {
+		return confirmations
+	}
+	const counts = await writePersonalSourceEntries(transaction, delivery, pending, allowance.now)
+	if (!counts) {
 		return { status: "not_found" }
 	}
-
-	// preserve retry identity independently of deleted content
-	const payloadDigest = toPersonalSourcesPayloadDigest(options)
-	if (priorDelivery) {
-		return replayPersonalSourcesDelivery(transaction, { priorDelivery, payloadDigest, topic })
+	// Charge only the first new destination across the entire request.
+	if (shouldCharge) {
+		await chargePersonalSourcesConfirmation(transaction, delivery, allowance.day)
 	}
-	return persistPersonalSourceEntry(transaction, { ...options, now, day, payloadDigest, topic })
+	for (const confirmation of confirmations) {
+		confirmation.queuedLinkCount = counts.get(confirmation.topic.id) ?? confirmation.queuedLinkCount
+	}
+	return confirmations
 }
 
-// the user's lock makes this check and the eventual increment one acceptance reservation
-async function hasPersonalSourcesAllowance(
-	transaction: DbTransaction,
-	{ userId, day }: { userId: string; day: string },
-): Promise<boolean> {
-	return (await readPersonalSourcesDailyCount({ userId, day, transaction })) < PERSONAL_SOURCES_DAILY_SEND_LIMIT
+type DeliveryRequest = { topicId: string; requestId: string }
+type PriorDelivery = { delivery: typeof personalSourcesDeliveries.$inferSelect; encryptedPayload: string | null }
+
+function prepareDeliveries({
+	delivery,
+	batchTopicIds,
+	requests,
+	locked,
+	allowedIds,
+	priorByRequest,
+}: {
+	delivery: Delivery
+	batchTopicIds?: string[]
+	requests: DeliveryRequest[]
+	locked: Map<string, typeof topics.$inferSelect>
+	allowedIds: Set<string>
+	priorByRequest: Map<string, PriorDelivery>
+}):
+	| Refusal
+	| { pending: (DeliveryRequest & { entryId: string; payloadDigest: string })[]; confirmations: Confirmation[] } {
+	const pending = []
+	const confirmations: Confirmation[] = []
+
+	// Resolve refusals in the original sorted order, even when a later Topic is missing.
+	for (const request of requests) {
+		const topic = locked.get(request.topicId)
+		if (!topic || !allowedIds.has(topic.id)) {
+			return { status: "not_found" }
+		}
+		const payloadDigest = toPersonalSourcesPayloadDigest({ ...delivery, ...request }, batchTopicIds)
+		const prior = priorByRequest.get(request.requestId)
+
+		// Assign new IDs before writing so that return order cannot change receipt identities.
+		if (!prior) {
+			const entryId = crypto.randomUUID()
+			pending.push({ ...request, payloadDigest, entryId })
+			confirmations.push(
+				toPersonalSourcesConfirmation({ topic, entryId, title: delivery.payload.title, queuedLinkCount: 0 }),
+			)
+			continue
+		}
+
+		// A changed retry or a removed entry must never recreate content.
+		if (prior.delivery.payloadDigest !== payloadDigest || prior.delivery.topicId !== topic.id) {
+			return { status: "conflict", reason: "retry_mismatch" }
+		}
+		// Recover the original title only from an entry the sender still retains.
+		const payload = prior.encryptedPayload ? decryptPersonalSourceEntry(prior.encryptedPayload) : null
+		if (!payload) {
+			return { status: "conflict", reason: "removed" }
+		}
+		confirmations.push(toPersonalSourcesConfirmation({ ...prior.delivery, topic, title: payload.title }))
+	}
+
+	return { pending, confirmations }
 }
 
-// encrypted content and queue metadata enter storage only after every acceptance check
-async function persistPersonalSourceEntry(
-	transaction: DbTransaction,
-	options: ReceivePersonalSourceEntryOptions & {
-		now: Date
-		day: string
-		payloadDigest: string
-		topic: typeof topics.$inferSelect
-	},
-): Promise<PersonalSourcesSendResult> {
-	const encryptedPayload = encryptPrivateText(JSON.stringify(options.payload))
-	const topicSource = await resolvePersonalSource(transaction, options)
-	if (!topicSource) {
-		return { status: "not_found" }
-	}
-
-	// activation remains after every entry and Source has gone
-	await transaction
-		.insert(topicPersonalSourceContexts)
-		.values({ topicId: options.topicId, userId: options.userId, publicOutputsVersion: 1 })
-		.onConflictDoNothing()
-	const [entry] = await transaction
-		.insert(personalSourceEntries)
-		.values({
-			sourceId: topicSource.id,
-			topicId: options.topicId,
-			userId: options.userId,
-			origin: options.origin,
-			encryptedPayload,
-			omittedLinkCount: options.omittedLinkCount ?? 0,
-			receivedAt: options.now,
-		})
-		.returning({ id: personalSourceEntries.id })
-	if (!entry) {
-		throw new Error("Personal sources entry insertion returned no id")
-	}
-	await persistPersonalSourcesLinks(transaction, entry.id, options.payload.links)
-	await invalidatePersonalSourcesContext(transaction, { topicId: options.topicId, userId: options.userId })
-	await chargePersonalSourcesConfirmation(transaction, options)
-
-	// count distinct waiting links without copying their plaintext into retry metadata
-	const queuedLinkCount =
-		options.origin === "import"
-			? 0
-			: await countWaitingPersonalSourcesLinks(transaction, {
-					topicId: options.topicId,
-					userId: options.userId,
-				})
-	await transaction.insert(personalSourcesDeliveries).values({
-		userId: options.userId,
-		topicId: options.topicId,
-		senderIdentity: options.senderIdentity,
-		requestId: options.requestId,
-		payloadDigest: options.payloadDigest,
-		entryId: entry.id,
-		queuedLinkCount,
-	})
-	return toPersonalSourcesConfirmation({
-		topic: options.topic,
-		entryId: entry.id,
-		title: options.payload.title,
-		queuedLinkCount,
-	})
-}
-
-// an existing provider confirmation must never recreate a removed Source
-export async function resolvePersonalSource(
-	transaction: DbTransaction,
-	options: ReceivePersonalSourceEntryOptions,
-): Promise<{ id: string } | undefined> {
-	const [topicSource] = await transaction
-		.select({ id: sources.id })
-		.from(sources)
-		.where(
-			and(
-				eq(sources.topicId, options.topicId),
-				eq(sources.personalSourcesUserId, options.userId),
-				options.existingSourceId
-					? eq(sources.id, options.existingSourceId)
-					: eq(sources.personalSourcesIdentity, options.senderIdentity),
-			),
-		)
-		.limit(1)
-	if (topicSource || options.existingSourceId) {
-		return topicSource
-	}
-	const [createdSource] = await transaction
-		.insert(sources)
-		.values({
-			topicId: options.topicId,
-			kind: options.origin === "email" ? "email" : "ai_agent",
-			config: options.config,
-			personalSourcesIdentity: options.senderIdentity,
-			personalSourcesUserId: options.userId,
-			status: "ready",
-		})
-		.returning({ id: sources.id })
-	return createdSource
-}
-
-// queue rows identify encrypted links by position and a keyed fingerprint
-async function persistPersonalSourcesLinks(
-	transaction: DbTransaction,
-	entryId: string,
-	links: string[],
-): Promise<void> {
-	if (links.length === 0) {
-		return
-	}
-	await transaction
-		.insert(personalSourcesLinks)
-		.values(
-			links.map((url, position) => ({
-				entryId,
-				position,
-				fingerprint: toPersonalSourcesLinkFingerprint(url),
-			})),
-		)
-		.onConflictDoNothing()
-}
-
-// charge accepted sends and mail only, preserving consumption after deletion
-async function chargePersonalSourcesConfirmation(
-	transaction: DbTransaction,
-	options: ReceivePersonalSourceEntryOptions & { day: string },
-): Promise<void> {
-	if (options.origin === "import" || options.sendBatch?.isFirstTopic === false) {
-		return
-	}
-	await transaction
-		.insert(personalSourcesDailyCounts)
-		.values({ userId: options.userId, day: options.day, kind: options.origin, acceptedCount: 1 })
-		.onConflictDoUpdate({
-			target: [personalSourcesDailyCounts.userId, personalSourcesDailyCounts.day, personalSourcesDailyCounts.kind],
-			set: { acceptedCount: sql`${personalSourcesDailyCounts.acceptedCount} + 1` },
-		})
-}
-
-// replay only entries the sender still retains
-async function replayPersonalSourcesDelivery(
-	transaction: DbTransaction,
-	{
-		priorDelivery,
-		payloadDigest,
-		topic,
-	}: {
-		priorDelivery: typeof personalSourcesDeliveries.$inferSelect
-		payloadDigest: string
-		topic: typeof topics.$inferSelect
-	},
-): Promise<PersonalSourcesSendResult> {
-	// a retry with another payload or topic conflicts
-	if (priorDelivery.payloadDigest !== payloadDigest || priorDelivery.topicId !== topic.id) {
-		return { status: "conflict", reason: "retry_mismatch" }
-	}
-
-	// the entry the first delivery stored
-	const [entry] = await transaction
-		.select({ encryptedPayload: personalSourceEntries.encryptedPayload })
-		.from(personalSourceEntries)
-		.where(and(eq(personalSourceEntries.id, priorDelivery.entryId)))
-
-	// an entry the sender removed conflicts, and a retained one returns the first delivery's confirmation
-	const payload = entry ? decryptPersonalSourceEntry(entry.encryptedPayload) : null
-	if (!payload) {
-		return { status: "conflict", reason: "removed" }
-	}
-	return toPersonalSourcesConfirmation({
-		topic,
-		entryId: priorDelivery.entryId,
-		title: payload.title,
-		queuedLinkCount: priorDelivery.queuedLinkCount,
-	})
+/** Resolve the single provider Source for an import. */
+export async function resolvePersonalSource(transaction: DbTransaction, options: ReceivePersonalSourceEntryOptions) {
+	const id = (await resolvePersonalSources(transaction, options, [options.topicId])).get(options.topicId)
+	return id ? { id } : undefined
 }
 
 // bind a retry digest to the complete accepted content and destination
-export function toPersonalSourcesPayloadDigest(options: ReceivePersonalSourceEntryOptions): string {
+export function toPersonalSourcesPayloadDigest(
+	options: ReceivePersonalSourceEntryOptions,
+	batchTopicIds?: string[],
+): string {
 	return toAuthSecretSignature({
 		value: JSON.stringify([
 			options.topicId,
@@ -337,33 +274,19 @@ export function toPersonalSourcesPayloadDigest(options: ReceivePersonalSourceEnt
 			options.payload.senderKind,
 			options.payload.links,
 			options.payload.chatUrl,
-			...(options.sendBatch ? [options.sendBatch.topicIds] : []),
+			...(batchTopicIds ? [batchTopicIds] : []),
 		]),
 		purpose: "personal sources retries",
 		encoding: "hex",
 	})
 }
 
-/**
- * Counts distinct live URLs still waiting for a durable review outcome.
- */
+/** Count waiting links on a single destination. */
 export async function countWaitingPersonalSourcesLinks(
 	transaction: DbTransaction,
 	{ topicId, userId }: { topicId: string; userId: string },
-): Promise<number> {
-	const [linkCount] = await transaction
-		.select({ count: countDistinct(personalSourcesLinks.fingerprint) })
-		.from(personalSourcesLinks)
-		.innerJoin(personalSourceEntries, eq(personalSourceEntries.id, personalSourcesLinks.entryId))
-		.where(
-			and(
-				eq(personalSourceEntries.topicId, topicId),
-				eq(personalSourceEntries.userId, userId),
-
-				ne(personalSourcesLinks.state, "considered"),
-			),
-		)
-	return linkCount?.count ?? 0
+) {
+	return (await loadWaitingLinkCounts(transaction, userId, [topicId])).get(topicId) ?? 0
 }
 
 // cards and text share a confirmation without private transcript or chat-reference fields
@@ -377,7 +300,7 @@ function toPersonalSourcesConfirmation({
 	entryId: string
 	title: string
 	queuedLinkCount: number
-}): PersonalSourcesSendResult {
+}): Confirmation {
 	return {
 		status: "accepted",
 		topic: { id: topic.id, name: topic.name, url: `${appUrl()}${toTopicPath(topic)}` },

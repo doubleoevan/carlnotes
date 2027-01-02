@@ -26,7 +26,6 @@ import {
 	HEARTBEAT_TIMEOUT_MS,
 	INSPECTION_FLEX_CHAPTER_TIMEOUT_MS,
 	INSPECTION_PODCAST_ENCODE_TIMEOUT_MS,
-	INSPECTION_SNAPSHOT_TIMEOUT_MS,
 	INSPECTION_STANDARD_CHAPTER_TIMEOUT_MS,
 	PODCAST_CHAPTER_RETRY_POLICY,
 	PODCAST_ENCODE_ATTEMPTS,
@@ -34,9 +33,6 @@ import {
 	PODCAST_IMAGE_TIMEOUT_MS,
 	PODCAST_SCRIPT_TIMEOUT_MS,
 	PODCAST_SCRIPT_TOTAL_TIMEOUT_MS,
-	PODCAST_WRITE_ATTEMPTS,
-	PODCAST_WRITE_TIMEOUT_MS,
-	STANDARD_CHAPTER_TOTAL_TIMEOUT_MS,
 } from "@carlnotes/pipeline/stageTimeouts"
 import {
 	ApplicationFailure,
@@ -48,29 +44,11 @@ import {
 	startChild,
 	workflowInfo,
 } from "@temporalio/workflow"
+import { recordingQueues } from "./recordingQueues"
 import type * as podcastEpisodeActivities from "./recordPodcastEpisodeActivities"
 import type { RecordedChapterAttempt } from "./recordPodcastEpisodeActivities"
 
-// the writes and the topic video setting's read are idempotent, so they may retry
-const WRITE_RETRY = { maximumAttempts: PODCAST_WRITE_ATTEMPTS }
-const {
-	planInspectionPodcastEpisode,
-	narrateStoredInspection,
-	saveInspectionPodcastEpisodeScript,
-	failPodcastEpisode,
-	selectNewTopicVideoRenderVersion,
-} = proxyActivities<typeof podcastEpisodeActivities>({
-	taskQueue: PODCAST_EPISODE_TASK_QUEUE,
-	startToCloseTimeout: PODCAST_WRITE_TIMEOUT_MS,
-	retry: WRITE_RETRY,
-})
-
-// the publish reads the pinned snapshot for the code stills before its write
-const { publishInspectionPodcastEpisode } = proxyActivities<typeof podcastEpisodeActivities>({
-	taskQueue: PODCAST_EPISODE_TASK_QUEUE,
-	startToCloseTimeout: INSPECTION_SNAPSHOT_TIMEOUT_MS,
-	retry: WRITE_RETRY,
-})
+type RecordingWrites = ReturnType<typeof recordingQueues>["writes"]
 
 // a script activity fails for good on a spent budget or on a script rejected on every draft, and retries any other
 // failure until an hour after it was scheduled
@@ -97,14 +75,6 @@ const interimScriptActivities = proxyActivities<typeof podcastEpisodeActivities>
 	startToCloseTimeout: "45 seconds",
 	scheduleToCloseTimeout: "2 minutes",
 	retry: { initialInterval: "10 seconds", maximumAttempts: 2 },
-})
-
-// a creation or manual Inspection's chapter on the standard tier, on the recording queue
-const { recordPodcastEpisodeChapter: recordStandardChapter } = proxyActivities<typeof podcastEpisodeActivities>({
-	taskQueue: PODCAST_EPISODE_TASK_QUEUE,
-	startToCloseTimeout: INSPECTION_STANDARD_CHAPTER_TIMEOUT_MS,
-	scheduleToCloseTimeout: STANDARD_CHAPTER_TOTAL_TIMEOUT_MS,
-	retry: PODCAST_CHAPTER_RETRY_POLICY,
 })
 
 // a scheduled Inspection's chapter on the flex tier, on the scheduled chapter queue, waiting up to six hours
@@ -146,7 +116,14 @@ export async function recordInspectionPodcastEpisodeWorkflow({
 	fromStoredReport,
 	interim,
 	replaceInterim,
+	useRecordingQueues = false,
 }: InspectionPodcastEpisodeWorkflowInput): Promise<InspectionPodcastEpisodeResult> {
+	// Keep active recordings on their original queues.
+	const { writes, publishInspectionPodcastEpisode, recordStandardChapter } = recordingQueues(
+		useRecordingQueues,
+		INSPECTION_STANDARD_CHAPTER_TIMEOUT_MS,
+	)
+	const { planInspectionPodcastEpisode, narrateStoredInspection, failPodcastEpisode } = writes
 	// the row, written whatever the Topic's podcast switch holds, and its plan
 	const { podcastEpisodeId, billedUserId, speechTier, plan } = await (fromStoredReport
 		? planInspectionPodcastEpisode(inspectionId, true)
@@ -167,6 +144,7 @@ export async function recordInspectionPodcastEpisodeWorkflow({
 		}
 		const savedInspectionScript = isScriptRecoveryEnabled
 			? await prepareScript(
+					writes,
 					{
 						...scriptCallOptions,
 						fromStoredReport,
@@ -177,7 +155,7 @@ export async function recordInspectionPodcastEpisodeWorkflow({
 				)
 			: await (fromStoredReport
 					? narrateStoredInspection(scriptCallOptions)
-					: writeInspectionScript(scriptCallOptions).catch((error) => {
+					: writeInspectionScript(writes, scriptCallOptions).catch((error) => {
 							// Preserve cancellation and old workflow histories.
 							if (isCancellation(error) || !patched("inspection-script-from-report")) {
 								throw error
@@ -196,7 +174,7 @@ export async function recordInspectionPodcastEpisodeWorkflow({
 		}
 		// Record the saved narration regardless of how it was written.
 		const recordChaptersOptions = { podcastEpisodeId, billedUserId, speechTier, chapterCount: chapterTitles.length }
-		const recordedChapters = await recordChapters(recordChaptersOptions)
+		const recordedChapters = await recordChapters(recordChaptersOptions, recordStandardChapter)
 
 		// join the recorded chapters with the cues and their titles' markers, then publish
 		const recordedChapterPositions = recordedChapters.map((recordedChapter) => recordedChapter.position)
@@ -218,7 +196,7 @@ export async function recordInspectionPodcastEpisodeWorkflow({
 
 	// the published podcast episode's own image, then its topic video
 	await drawPodcastEpisodeImageActivity(podcastEpisodeId).catch(() => undefined)
-	const hasStartedTopicVideo = await startTopicVideo(podcastEpisodeId, isInterimEpisode, replaceInterim)
+	const hasStartedTopicVideo = await startTopicVideo(writes, podcastEpisodeId, isInterimEpisode, replaceInterim)
 	return {
 		podcastEpisodeId,
 		isTopicVideoStarted: hasStartedTopicVideo && !(isScriptRecoveryEnabled && isInterimEpisode),
@@ -226,11 +204,16 @@ export async function recordInspectionPodcastEpisodeWorkflow({
 }
 
 // Keep report membership separate from the decision to narrate an interim.
-async function prepareScript(options: InspectionScriptCallOptions, interim?: boolean): Promise<SavedInspectionScript> {
+async function prepareScript(
+	writes: RecordingWrites,
+	options: InspectionScriptCallOptions,
+	interim?: boolean,
+): Promise<SavedInspectionScript> {
 	// A read provider outage can leave the separate script route available.
 	try {
 		// Stage a final report script even when the parent omitted the replacement flag.
 		return await writeInspectionScript(
+			writes,
 			options.fromStoredReport && !interim ? { ...options, replaceInterim: true } : options,
 		)
 	} catch (error) {
@@ -238,7 +221,7 @@ async function prepareScript(options: InspectionScriptCallOptions, interim?: boo
 		if (isCancellation(error)) {
 			throw error
 		}
-		return narrateStoredInspection(options)
+		return writes.narrateStoredInspection(options)
 	}
 }
 
@@ -257,7 +240,10 @@ async function tryScriptWithFallback<T>(call: (shouldUseFallback: boolean) => Pr
 
 // write the outline, each chapter against it in parallel, and the saved script. a recording that already saved its
 // script gets no chapter title from the outline, writes no chapter, and keeps the saved script
-async function writeInspectionScript(scriptCallOptions: InspectionScriptCallOptions): Promise<SavedInspectionScript> {
+async function writeInspectionScript(
+	writes: RecordingWrites,
+	scriptCallOptions: InspectionScriptCallOptions,
+): Promise<SavedInspectionScript> {
 	// Bound only the interim edition. Pre-patch recordings still use the original activities.
 	const { scriptRunId: scriptEdition } = scriptCallOptions
 	const shouldRetryScript = !!scriptEdition
@@ -282,7 +268,7 @@ async function writeInspectionScript(scriptCallOptions: InspectionScriptCallOpti
 	)
 	// Settle sibling receipts before switching to a temporary recording.
 	const writtenChapters = shouldRetryScript ? await settleScriptChapters(chapters) : await Promise.all(chapters)
-	return saveInspectionPodcastEpisodeScript({
+	return writes.saveInspectionPodcastEpisodeScript({
 		podcastEpisodeId: scriptCallOptions.podcastEpisodeId,
 		plan: scriptCallOptions.plan,
 		...(shouldRetryScript &&
@@ -308,14 +294,11 @@ async function settleScriptChapters<T>(chapters: Promise<T>[]): Promise<T[]> {
 
 // record every chapter in parallel, on the flex tier's queue for a scheduled Inspection. a chapter whose speech fails
 // for good fails the podcast episode, because each chapter is a planned finding's
-async function recordChapters({
-	podcastEpisodeId,
-	billedUserId,
-	speechTier,
-	chapterCount,
-}: RecordChaptersOptions): Promise<RecordedChapterAttempt[]> {
-	// a script with no chapter has nothing to record. only a Temporal failure ends the workflow, because Temporal repeats
-	// the step after any other error
+async function recordChapters(
+	{ podcastEpisodeId, billedUserId, speechTier, chapterCount }: RecordChaptersOptions,
+	recordStandardChapter: ReturnType<typeof recordingQueues>["recordStandardChapter"],
+): Promise<RecordedChapterAttempt[]> {
+	// a script with no chapter has nothing to record
 	if (chapterCount === 0) {
 		throw ApplicationFailure.nonRetryable(`podcast episode ${podcastEpisodeId} has no chapter to record`)
 	}
@@ -340,6 +323,7 @@ async function recordChapters({
 
 // Wait for an interim topic video before replacing its source recording.
 async function startTopicVideo(
+	{ selectNewTopicVideoRenderVersion }: RecordingWrites,
 	podcastEpisodeId: string,
 	interim?: boolean,
 	replaceInterim?: boolean,

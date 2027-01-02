@@ -126,6 +126,42 @@ test("a seen mark clears the user's cached read and reports each Comment by its 
 	])
 })
 
+test("a concurrent seen mark can win an entire batch without hiding later mentions", async () => {
+	// Lose the first update to another request.
+	const firstBatch = Array.from({ length: 500 }, (_, index) => ["comment-" + index])
+	let reads = 0
+	let updates = 0
+	// Check each ID list and simulate the two writes.
+	stubConnectionPool(({ text, values }) => {
+		expect(values.filter((value) => String(value).startsWith("comment-")).length).toBeLessThanOrEqual(500)
+		if (text.startsWith("update")) {
+			return ++updates === 1 ? [] : [["comment-500"]]
+		}
+		if (text.includes('from "comments"')) {
+			return [["comment-500", "topic-1"]]
+		}
+		// Require the next read to advance even after an empty update.
+		if (++reads === 1) {
+			return firstBatch
+		}
+		expect(values).toContain("comment-499")
+		return [["comment-500"]]
+	})
+
+	// Only this request's own mark clears the cache and sends an event.
+	const clearCache = spyOn(redis, "deleteRedisKeys").mockResolvedValue(0)
+	const reportEvent = spyOn(analytics, "trackEvent").mockImplementation(() => {})
+	expect(
+		await saveSeenCommentMentions({
+			userId: "user-ava",
+			payload: { isEveryMention: true },
+			analyticsProperties: ANALYTICS_PROPERTIES,
+		}),
+	).toBe(1)
+	expect(clearCache).toHaveBeenCalledTimes(1)
+	expect(reportEvent).toHaveBeenCalledTimes(1)
+})
+
 test("a seen mark that marks nothing clears no cache and reports no event", async () => {
 	stubConnectionPool(() => [])
 	const deleteRedisKeysSpy = spyOn(redis, "deleteRedisKeys").mockResolvedValue(0)

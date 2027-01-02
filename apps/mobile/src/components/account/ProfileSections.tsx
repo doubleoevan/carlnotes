@@ -5,6 +5,7 @@ import {
 	type ProfileSectionsElements,
 	ProfileSections as SharedProfileSections,
 } from "@carlnotes/core/components/ProfileSections"
+import { useProfileTeams } from "@carlnotes/core/hooks/useProfileTeams"
 import { toProfileOwnTopicTablePages, toProfileTopicTablePages } from "@carlnotes/core/lib/profileSections"
 import { PAGE_SECTIONS_ELEMENTS } from "@/components/common/pageSectionsElements"
 import { TopicUpdatesList } from "@/components/social/TopicUpdatesList"
@@ -13,9 +14,7 @@ import { TeamsMembershipTable } from "@/components/table/TeamsMembershipTable"
 import { TopicsTable } from "@/components/table/TopicsTable"
 import { NewTopicEmptyCard } from "@/components/topic/NewTopicEmptyCard"
 
-/**
- * Renders a profile screen's sections: the person's news, their card sections, and their topics and teams tables.
- */
+/** Show the profile tables and cards with the reader’s current access. */
 export function ProfileSections({
 	profile,
 	firstNewsPage,
@@ -29,6 +28,7 @@ export function ProfileSections({
 	onReload: () => void
 }) {
 	const { data: session } = authClient().useSession()
+	const teams = useProfileTeams(profile)
 	return (
 		<SharedProfileSections
 			profile={profile}
@@ -52,7 +52,7 @@ export function ProfileSections({
 					isOwnerShown
 				/>
 			}
-			teamsTable={<TeamsMembershipTable teams={profile.teams} isReadOnly={!isOwnProfile} onChanged={onReload} />}
+			teamsTable={<TeamsMembershipTable teams={teams} isReadOnly={!isOwnProfile} onChanged={onReload} />}
 			elements={PROFILE_SECTIONS_ELEMENTS}
 		/>
 	)

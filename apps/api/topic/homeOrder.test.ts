@@ -21,6 +21,14 @@ function stubFeaturedTopic(homeOrder: number | null): {
 	clearFeedCachesSpy: ReturnType<typeof spyOn>
 } {
 	const sentQueries = stubConnectionPool(({ text }) => {
+		// Return each requested topic for the batch read.
+		if (text.startsWith('select "id", "visibility" from "topics"')) {
+			return [
+				["first", "public"],
+				["second", "public"],
+			]
+		}
+
 		// the topic's visibility and position, then the reads of the write
 		if (text.startsWith('select "visibility", "feature_order" from "topics"')) {
 			return [["public", homeOrder]]
@@ -100,11 +108,106 @@ test("only an admin can reorder Home and the batch clears shared caches once", a
 	expect(clearFeedCachesSpy).toHaveBeenCalledTimes(1)
 })
 
+test("apply an eligible prefix, keeping media on topics already in their requested position", async () => {
+	// A moves down, which shifts B into the position its move requests.
+	const queries = stubConnectionPool(({ text }) => {
+		if (text.includes('from "users"')) {
+			return [ADMIN_USER_ACCESS_ROW]
+		}
+		if (text.startsWith('select "id", "visibility"')) {
+			return [
+				["a", "public"],
+				["b", "public"],
+				["hidden", "private"],
+			]
+		}
+
+		// Lock the original order once.
+		return text.includes('from "topics"') && text.includes("for no key update")
+			? [
+					["a", 1],
+					["b", 2],
+				]
+			: []
+	})
+	spyOn(edgeCache, "purgeHomeAtEdge").mockResolvedValue(undefined)
+	const clear = spyOn(feedCaches, "clearSharedTopicFeedCaches").mockResolvedValue()
+	const response = await toSignedInApp(homeRoute, "admin-1").request("/home-order", {
+		method: "PATCH",
+		headers: { "content-type": "application/json" },
+		body: JSON.stringify({
+			section: "topics",
+			moves: [
+				{ id: "a", position: 2 },
+				{ id: "b", position: 1 },
+				{ id: "hidden", position: 0 },
+				{ id: "a", position: 1 },
+			],
+		}),
+	})
+
+	// Reject the private topic, preserving the earlier move and the single cache purge.
+	expect(response.status).toBe(409)
+	expect(queries.filter((query) => query.text.includes("for no key update"))).toHaveLength(1)
+	expect(queries.filter((query) => query.text.startsWith('update "topics"'))).toHaveLength(1)
+
+	// Leave the second topic and its media in place.
+	const releases = queries.filter((query) => query.text.includes('from "episodes"'))
+	expect(releases.length).toBeGreaterThan(0)
+	for (const release of releases) {
+		expect(release.values).toEqual(["a"])
+	}
+	expect(clear).toHaveBeenCalledTimes(1)
+})
+
+test.each(["posts", "films", "podcasts"])(
+	"allow a clear on a hidden %s row before the first missing item",
+	async (section) => {
+		// Model the same item as a draft post, an unpublished episode or an unfinished film.
+		const queries = stubConnectionPool(({ text }) => {
+			if (text.includes('from "users"')) {
+				return [ADMIN_USER_ACCESS_ROW]
+			}
+
+			// Keep the hidden row in the result so a zero can clear it.
+			if (text.includes("left join")) {
+				return section === "films" ? [["item", "item", "failed", "draft", null]] : [["item", null, null]]
+			}
+			return text.includes("for no key update") ? [["item", 1]] : []
+		})
+
+		// Stop on the next missing id after the clear has taken effect.
+		spyOn(edgeCache, "purgeHomeAtEdge").mockResolvedValue(undefined)
+		const clear = spyOn(feedCaches, "clearSharedTopicFeedCaches").mockResolvedValue()
+		const response = await toSignedInApp(homeRoute, "admin-1").request("/home-order", {
+			method: "PATCH",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({
+				section,
+				moves: [
+					{ id: "item", position: 0 },
+					{ id: "missing", position: 1 },
+				],
+			}),
+		})
+
+		// Check the unfeatured state and the single purge.
+		expect(response.status).toBe(404)
+		expect(queries.find((query) => query.text.startsWith("update"))?.values).toEqual(
+			expect.arrayContaining(["item", null]),
+		)
+		expect(clear).toHaveBeenCalledTimes(1)
+	},
+)
+
 test("a batch of film moves writes each film and clears shared caches once", async () => {
 	// a ready film of a public topic for every move, and the admin's access row
 	const sentQueries = stubConnectionPool(({ text }) => {
 		if (text.startsWith('select "topic_videos"."id"')) {
-			return [["film-1", "ready", "published", "topic-1"]]
+			return [
+				["film-1", "episode-1", "ready", "published", "topic-1"],
+				["film-2", "episode-2", "ready", "published", "topic-1"],
+			]
 		}
 		return text.includes('from "users"') ? [ADMIN_USER_ACCESS_ROW] : []
 	})

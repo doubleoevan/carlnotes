@@ -65,7 +65,7 @@ test("empty comments and badges are successful responses", async () => {
 	stubFetch(Response.json({ comments: [], nextCursor: null }))
 	expect(await fetchNoteComments("note-1")).toEqual({ comments: [], nextCursor: null })
 	stubFetch(Response.json({ badges: [] }))
-	expect(await fetchNoteBadges()).toEqual([])
+	expect(await fetchNoteBadges()).toEqual({ badges: [] })
 })
 
 test("an earlier comment page sends its cursor and returns the cursor before it", async () => {

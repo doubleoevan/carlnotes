@@ -1,5 +1,5 @@
 import { isLeaderRole } from "@carlnotes/contracts/enums"
-import type { TeamMember } from "@carlnotes/contracts/teams"
+import type { TeamMember, TeamMemberTotals } from "@carlnotes/contracts/teams"
 import { toCountLabel } from "@carlnotes/contracts/text"
 import type { ReactNode } from "react"
 import type { TableColumn } from "../components/DataTable"
@@ -17,6 +17,7 @@ export const memberSortValues = {
  */
 export function toTeamMembersTableColumns({
 	members,
+	totals,
 	hiddenMemberCount,
 	hasRemovalColumns,
 	renderText,
@@ -27,6 +28,7 @@ export function toTeamMembersTableColumns({
 	renderRemove,
 }: {
 	members: TeamMember[]
+	totals?: TeamMemberTotals
 	hiddenMemberCount: number
 	hasRemovalColumns: boolean
 	// the cell renderers each app supplies with its own elements
@@ -39,7 +41,8 @@ export function toTeamMembersTableColumns({
 }): TableColumn<TeamMember>[] {
 	// include hidden active members in the total while preserving their privacy
 	const activeMembers = members.filter((member) => member.isActive)
-	const totalLabel = toCountLabel(activeMembers.length + hiddenMemberCount, "member")
+	const activeCount = totals?.activeCount ?? activeMembers.length
+	const totalLabel = toCountLabel(activeCount + hiddenMemberCount, "member")
 
 	// the member column's footer holds the total
 	return [
@@ -56,7 +59,12 @@ export function toTeamMembersTableColumns({
 			label: "Role",
 			width: 128,
 			render: renderRole,
-			footer: renderText(toCountLabel(activeMembers.filter((member) => isLeaderRole(member.role)).length, "leader")),
+			footer: renderText(
+				toCountLabel(
+					totals?.leaderCount ?? activeMembers.filter((member) => isLeaderRole(member.role)).length,
+					"leader",
+				),
+			),
 		},
 		{
 			key: "visibility",
@@ -64,7 +72,7 @@ export function toTeamMembersTableColumns({
 			width: 128,
 			render: renderVisibility,
 			footer: renderText(
-				`${activeMembers.filter((member) => member.isMemberVisible).length}/${activeMembers.length} shown`,
+				`${totals?.shownCount ?? activeMembers.filter((member) => member.isMemberVisible).length}/${activeCount} shown`,
 			),
 		},
 		// the active and remove columns show only to a member who can manage the team

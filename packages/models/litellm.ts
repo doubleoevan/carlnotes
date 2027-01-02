@@ -9,7 +9,7 @@ import { topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
 import { runWithConcurrency } from "@carlnotes/server/concurrency"
 import { reportError } from "@carlnotes/server/monitoring"
-import { and, eq, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm"
+import { and, eq, gt, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm"
 import {
 	deleteLiteLLMKey,
 	type LiteLLMKeyBudget,
@@ -20,6 +20,7 @@ import {
 
 // how many key replacements the reset runs against the proxy at once
 const MONTHLY_BUDGET_RESET_CONCURRENCY = 4
+const MONTHLY_RESET_PAGE_SIZE = 500
 
 // a user's stored key, the email and budget that a new key for the user is created with,
 // and the role, plan, and budget override that the budget is computed from
@@ -222,8 +223,16 @@ export async function deleteUserLiteLLMKey(userId: string): Promise<void> {
  * Returns true for a user with no key, who has nothing to replace.
  */
 export async function replaceUserLiteLLMKey(userId: string): Promise<boolean> {
-	// a user whose key was never created has nothing to replace
-	const litellmKeyOwner = await loadLiteLLMKeyOwner(userId)
+	return replaceOwnerKey(userId, await loadLiteLLMKeyOwner(userId))
+}
+
+// Retry a stale page snapshot once using a fresh owner read.
+async function replaceOwnerKey(
+	userId: string,
+	litellmKeyOwner: LiteLLMKeyOwner | undefined,
+	reset?: { signal?: AbortSignal; monthStart: Date; hasRetried?: boolean },
+): Promise<boolean> {
+	// A user without a stored key has nothing to replace.
 	if (!litellmKeyOwner?.litellmVirtualKey) {
 		return true
 	}
@@ -241,6 +250,8 @@ export async function replaceUserLiteLLMKey(userId: string): Promise<boolean> {
 				and(
 					eq(users.id, userId),
 					eq(users.litellmVirtualKey, litellmVirtualKey),
+					eq(users.email, litellmKeyOwner.email),
+					// Reject a change to any budget input.
 					eq(users.role, role),
 					eq(users.plan, plan),
 					sql`${users.budgetOverrideCents} is not distinct from ${budgetOverrideCents}`,
@@ -253,6 +264,17 @@ export async function replaceUserLiteLLMKey(userId: string): Promise<boolean> {
 		// new key that no row has is deleted, and the stored key counts as replaced only if its budget is current
 		if (updatedUserIds.length === 0) {
 			await deleteUnstoredLiteLLMKey(userId, replacementKey)
+			if (reset) {
+				reset.signal?.throwIfAborted()
+				// Keep any key another reset already issued this month.
+				const dueOwner = await loadLiteLLMKeyOwner(userId, reset.monthStart)
+				reset.signal?.throwIfAborted()
+				// A second lost update succeeds only if the key is no longer due.
+				if (reset.hasRetried || !dueOwner) {
+					return !dueOwner
+				}
+				return replaceOwnerKey(userId, dueOwner, { ...reset, hasRetried: true })
+			}
 			return !(await isUserLiteLLMKeyBudgetStale(userId))
 		}
 
@@ -263,6 +285,7 @@ export async function replaceUserLiteLLMKey(userId: string): Promise<boolean> {
 		})
 		return true
 	} catch (error) {
+		reset?.signal?.throwIfAborted()
 		// report a failed replacement and return false instead of throwing an error.
 		// the old key stays, sized to the old budget
 		console.error(`litellm key replace failed for user ${userId}`, error)
@@ -282,58 +305,87 @@ export type ResetMonthlyBudgetsOptions = {
 
 /**
  * Replaces every key created before the current month began, so each user's spend starts the month at zero.
- * One attempt per user. A failure is reported, and the next reset tries that user's key again.
+ * Retry one stale page snapshot with fresh inputs. A failure is reported, and the next reset tries that user's key again.
  * A reset whose signal aborts stops before its next replacement and rejects with the signal's reason.
  */
 export async function resetMonthlyBudgets({
 	signal,
-	replaceLiteLLMKey = replaceUserLiteLLMKey,
+	replaceLiteLLMKey,
 }: ResetMonthlyBudgetsOptions = {}): Promise<BudgetResetSummary> {
-	// the users whose key predates the month. a user with no key has nothing to reset
-	const dueUsers = await db
-		.select({ id: users.id })
-		.from(users)
-		.where(and(isNotNull(users.litellmVirtualKey), lt(users.litellmKeyCreatedAt, startOfUtcMonth(new Date()))))
-
-	// replace each due user's key. a failed replacement leaves that key due for the next reset.
-	// a lost claim stops the reset before the next replacement, outside the per-user catch
-	const replaceLiteLLMKeyResults = await runWithConcurrency(dueUsers, MONTHLY_BUDGET_RESET_CONCURRENCY, (user) => {
+	// Fix one month boundary for the whole run and advance past failures too.
+	const monthStart = startOfUtcMonth(new Date())
+	const budgetResetSummary = { replacedCount: 0, failedCount: 0 }
+	let afterUserId: string | undefined
+	while (true) {
+		// Keep the injected ID-only path free of key material.
 		signal?.throwIfAborted()
-		return replaceLiteLLMKey(user.id).catch((error: unknown) => {
-			// a read that fails before the replacement starts is this user's failure, never the reset's
-			console.error(`monthly budget reset could not replace the key for user ${user.id}`, error)
-			reportError(error, "billing", { userId: user.id })
-			return false
-		})
-	})
+		const dueUsers = await db
+			.select({ id: users.id, owner: replaceLiteLLMKey ? sql<null>`null` : keyOwnerColumns })
+			.from(users)
+			.where(
+				and(
+					isNotNull(users.litellmVirtualKey),
+					// Compare every page against the same month.
+					lt(users.litellmKeyCreatedAt, monthStart),
+					afterUserId === undefined ? undefined : gt(users.id, afterUserId),
+				),
+			)
+			.orderBy(users.id)
+			.limit(MONTHLY_RESET_PAGE_SIZE)
 
-	// count the replaced keys and the failed replacements
-	const replacedKeysCount = replaceLiteLLMKeyResults.filter(Boolean).length
-	return { replacedCount: replacedKeysCount, failedCount: dueUsers.length - replacedKeysCount }
+		// Stop on a lost lease while counting a proxy failure against just its owner.
+		await runWithConcurrency(dueUsers, MONTHLY_BUDGET_RESET_CONCURRENCY, async ({ id, owner }) => {
+			signal?.throwIfAborted()
+			try {
+				const isKeyReplaced = replaceLiteLLMKey
+					? await replaceLiteLLMKey(id)
+					: await replaceOwnerKey(id, owner ? toKeyOwner(owner) : undefined, { signal, monthStart })
+				// Count only completed attempts.
+				if (isKeyReplaced) {
+					budgetResetSummary.replacedCount++
+				} else {
+					budgetResetSummary.failedCount++
+				}
+			} catch (error) {
+				// Preserve the abort reason even if a retry was about to begin.
+				signal?.throwIfAborted()
+				console.error(`monthly budget reset could not replace the key for user ${id}`, error)
+				reportError(error, "billing", { userId: id })
+				budgetResetSummary.failedCount++
+			}
+		})
+		// Stop after the last partial page.
+		signal?.throwIfAborted()
+		if (dueUsers.length < MONTHLY_RESET_PAGE_SIZE) {
+			return budgetResetSummary
+		}
+		afterUserId = dueUsers.at(-1)?.id
+	}
 }
 
-// load a user's stored key, and the email and budget that a new key is created with.
-// return undefined if the user is gone
-async function loadLiteLLMKeyOwner(userId: string): Promise<LiteLLMKeyOwner | undefined> {
-	// load the user's row, and return undefined if the user is gone
-	const [user] = await db
-		.select({
-			email: users.email,
-			litellmVirtualKey: users.litellmVirtualKey,
-			// what the user's budget is computed from
-			role: users.role,
-			plan: users.plan,
-			budgetOverrideCents: users.budgetOverrideCents,
-			// a closing account's model calls stop
-			closingAt: users.closingAt,
-		})
-		.from(users)
-		.where(eq(users.id, userId))
-	if (!user) {
-		return undefined
-	}
+// Read the same key and budget inputs for individual replacements and reset pages.
+const keyOwnerColumns = {
+	email: users.email,
+	litellmVirtualKey: users.litellmVirtualKey,
+	role: users.role,
+	plan: users.plan,
+	budgetOverrideCents: users.budgetOverrideCents,
+	closingAt: users.closingAt,
+}
 
-	// the budget that a new key is sized to
+// Load an owner's current key and budget, or nothing if the owner is gone.
+async function loadLiteLLMKeyOwner(userId: string, createdBefore?: Date): Promise<LiteLLMKeyOwner | undefined> {
+	// A concurrent reset already paid for a new key this month.
+	const due = createdBefore ? lt(users.litellmKeyCreatedAt, createdBefore) : undefined
+	const [user] = await db
+		.select(keyOwnerColumns)
+		.from(users)
+		.where(and(eq(users.id, userId), due))
+	return user ? toKeyOwner(user) : undefined
+}
+
+// Size the key from the same owner snapshot the store checks.
+function toKeyOwner(user: Omit<LiteLLMKeyOwner, "budgetCents">): LiteLLMKeyOwner {
 	const budgetCents = userBudgetCents({
 		isAdmin: isAdminRole(user.role),
 		plan: user.plan,

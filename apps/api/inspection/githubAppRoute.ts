@@ -1,10 +1,15 @@
 import { createHash } from "node:crypto"
+import { repositoryPickerQuery } from "@carlnotes/contracts/inspectionRepositories"
 import { db } from "@carlnotes/db"
 import { replaceGitHubRepositoryGrants } from "@carlnotes/db/inspectionMetadata"
-import { githubRepositoryGrants as grants, githubSetupStates as states } from "@carlnotes/db/schema/inspections"
-import { refreshChangedTopic } from "@carlnotes/pipeline/topicIndexing"
+import {
+	githubRepositoryGrants as grants,
+	githubSetupStates as states,
+} from "@carlnotes/db/schema/inspectionRepositories"
+import { DASHBOARD_TASK_QUEUE } from "@carlnotes/pipeline/dashboardWorkflowClient"
+import { refreshRestoredInspectionTopics } from "@carlnotes/pipeline/restoredInspectionTopics"
+import { startWorkflowOnce } from "@carlnotes/pipeline/temporalClient"
 import { trackEvent } from "@carlnotes/server/analytics"
-import { runWithConcurrency } from "@carlnotes/server/concurrency"
 import {
 	GitHubAppConfigurationError,
 	githubSetupState,
@@ -14,6 +19,7 @@ import {
 } from "@carlnotes/server/githubApp"
 import { isSameSignature } from "@carlnotes/server/hmac"
 import { reportErrorName } from "@carlnotes/server/monitoring"
+import { zValidator } from "@hono/zod-validator"
 import { and, eq, gt, isNull, lt } from "drizzle-orm"
 import { Hono } from "hono"
 import { type AppContext, type AppEnv, currentSessionId, currentUser } from "../currentUser"
@@ -94,14 +100,29 @@ async function connectRepositories(
 		githubUserId,
 	)
 
-	// Keep a failed refresh from invalidating the completed connection or skipping other Topics.
-	await runWithConcurrency(restoredTopics, 4, async (topicChange) => {
-		try {
-			await refreshChangedTopic(topicChange)
-		} catch (error) {
-			reportErrorName(error, "inspection", { topicId: topicChange.savedTopic.id, step: "refreshChangedTopic" })
-		}
-	})
+	// Queue one refresh after the grants commit, sending only identifiers and the previous visibility.
+	if (!restoredTopics.length) {
+		return
+	}
+	const changes = restoredTopics.map(({ savedTopic, previousTopic }) => ({
+		topicId: savedTopic.id,
+		ownerId: previousTopic.ownerId,
+		teamId: previousTopic.teamId,
+		previousVisibility: previousTopic.visibility,
+	}))
+
+	// Preserve the redirect and refresh inline if the queue is unavailable.
+	try {
+		await startWorkflowOnce({
+			workflow: "refreshRestoredTopics",
+			taskQueue: DASHBOARD_TASK_QUEUE,
+			workflowId: `restored-topics-${crypto.randomUUID()}`,
+			args: [changes],
+		})
+	} catch (error) {
+		reportErrorName(error, "inspection", { step: "queueRestoredTopics" })
+		await refreshRestoredInspectionTopics(changes)
+	}
 }
 
 // A signed-in owner can connect GitHub before choosing a plan. The webhook has its own signature.
@@ -177,10 +198,33 @@ export const githubAppRoute = new Hono<AppEnv>()
 	})
 
 	// list only this account’s active grants
-	.get("/github-app/repositories", async (c) => {
-		const repositories = await db
-			.select({ id: grants.id, fullName: grants.fullName, isPrivate: grants.isPrivate })
+	.get("/github-app/repositories", zValidator("query", repositoryPickerQuery), async (context) => {
+		// Page over the owner's unique GitHub IDs, leaving encrypted names out of the cursor.
+		const { cursor } = context.req.valid("query")
+		const pageSize = 100
+		const grantRows = await db
+			.select({
+				id: grants.id,
+				fullName: grants.fullName,
+				isPrivate: grants.isPrivate,
+				githubRepositoryId: grants.githubRepositoryId,
+			})
 			.from(grants)
-			.where(and(eq(grants.ownerId, setupSession(c).userId), isNull(grants.revokedAt)))
-		return c.json({ repositories })
+			.where(
+				and(
+					eq(grants.ownerId, setupSession(context).userId),
+					isNull(grants.revokedAt),
+					cursor ? gt(grants.githubRepositoryId, Number(cursor)) : undefined,
+				),
+			)
+			.orderBy(grants.githubRepositoryId)
+			.limit(pageSize + 1)
+
+		// Keep the GitHub ID out of each displayed option.
+		const repositories = grantRows
+			.slice(0, pageSize)
+			.map(({ id, fullName, isPrivate }) => ({ id, fullName, isPrivate }))
+		const lastGrant = grantRows[pageSize - 1]
+		const nextCursor = grantRows.length > pageSize && lastGrant ? String(lastGrant.githubRepositoryId) : null
+		return context.json({ repositories, nextCursor })
 	})

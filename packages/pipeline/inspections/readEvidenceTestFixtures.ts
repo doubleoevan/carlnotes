@@ -1,6 +1,7 @@
 // the evidence of a read for the tests, the evidence's stored value, and a comparison with a stored baseline
 import { type SentQuery, stubConnectionPool, toSelectionRow } from "@carlnotes/db/connectionPoolStub"
-import { inspectionRepositories, inspections } from "@carlnotes/db/schema/inspections"
+import { inspectionRepositories } from "@carlnotes/db/schema/inspectionRepositories"
+import { inspections } from "@carlnotes/db/schema/inspections"
 import { type InspectionReadEvidence, loadInspectionFileChanges } from "./inspectionReadHistory"
 import { INSPECTION_MAP_VERSION } from "./inspectionRepositoryMap"
 import { EMPTY_ARCHITECTURE } from "./readInspectionArchitecture"

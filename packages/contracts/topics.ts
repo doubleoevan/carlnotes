@@ -393,6 +393,10 @@ export type SuggestSourcesResponse = z.infer<typeof suggestSourcesResponse>
 // the manual scan response which is how many manual scans the user has left today
 export const manualScanResponse = z.object({ remainingScans: z.number() })
 
+// A page of tag choices in database order. The last tag is the next page's exclusive boundary.
+export const topicTagsQuery = z.object({ cursor: z.string().optional() })
+export const topicTagsPage = z.object({ tags: z.array(z.string()), nextCursor: z.string().nullable() })
+
 // the homepage payload. the collapsible sections of topic feeds, plus the user's topic-creation quota
 export const topicFeedResponse = z.object({
 	// each section pairs its key with its topic feeds
@@ -400,7 +404,6 @@ export const topicFeedResponse = z.object({
 		z.object({
 			key: displayEnum(topicSectionKeys),
 			position: cardsPagePosition.optional(),
-			allTags: z.array(z.string()).optional(),
 			// the first matching topics' ids and names for chat when the cards span multiple pages, up to the limit below
 			topicChoices: z.array(z.object({ id: z.string(), name: z.string() })).optional(),
 			topics: z.array(topicFeed),

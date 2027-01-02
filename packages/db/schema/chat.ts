@@ -178,10 +178,30 @@ export const chatAttachments = pgTable(
 	},
 	// the read path always filters by exactly this pair
 	(chatAttachmentColumns) => [
+		index("chat_attachments_pending_kept_idx")
+			.on(chatAttachmentColumns.createdAt)
+			.where(sql`${chatAttachmentColumns.status} = 'pending' and ${chatAttachmentColumns.isKept}`),
 		index("chat_attachments_user_topic_idx").on(chatAttachmentColumns.userId, chatAttachmentColumns.topicId),
 		check("chat_attachments_context_ciphertext", toCiphertextCheckSql(chatAttachmentColumns.context)),
 		check("chat_attachments_raw_text_ciphertext", toCiphertextCheckSql(chatAttachmentColumns.rawText)),
 	],
+)
+
+// Reserve this scope for deleting every room when its team goes away.
+export const TEAM_DELETE_SCOPE = "team"
+
+// Remember the message boundary across short deletion batches and retries.
+export const chatRoomClears = pgTable(
+	"room_clears",
+	{
+		teamId: text("team_id")
+			.notNull()
+			.references(() => teams.id, { onDelete: "cascade" }),
+		// Distinguish a whole team deletion from its own room or a particular topic room.
+		scope: text("scope").notNull(),
+		throughMessageId: bigint("through_message_id", { mode: "number" }),
+	},
+	(table) => [primaryKey({ columns: [table.teamId, table.scope] })],
 )
 
 // a file a member shared with the chat room. the uploader clears on account deletion and a leader may still delete it
@@ -208,11 +228,16 @@ export const chatRoomAttachments = pgTable(
 		// encrypted like the chat messages
 		context: encryptedText("context").notNull(),
 		status: attachmentStatus("status").notNull().default("pending"),
+		// Record the single recovery attempt when a shutdown interrupts an image description.
+		restartedAt: timestamp("restarted_at", { withTimezone: true }),
 		createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 	},
 	// the chat room turn and the chat messages both read one chat room's files at once. a team's own chat room has no
 	// topic, so its reads find the room by team
 	(chatRoomAttachmentColumns) => [
+		index("room_attachments_pending_images_idx")
+			.on(chatRoomAttachmentColumns.createdAt)
+			.where(sql`${chatRoomAttachmentColumns.status} = 'pending' and ${chatRoomAttachmentColumns.kind} = 'image'`),
 		index("room_attachments_topic_id_idx").on(chatRoomAttachmentColumns.topicId),
 		index("room_attachments_team_id_idx").on(chatRoomAttachmentColumns.teamId, chatRoomAttachmentColumns.topicId),
 		check("room_attachments_context_ciphertext", toCiphertextCheckSql(chatRoomAttachmentColumns.context)),

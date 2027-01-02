@@ -215,20 +215,33 @@ function toSuccessfulToolUseIds(pass: InspectionFindingPassCheckpoint): Set<stri
 	return new Set(successfulToolResults.map((block) => (block.type === "tool_result" ? block.tool_use_id : "")))
 }
 
+// Reserve room for a full reply and the next request's framing.
+export const INSPECTION_INPUT_LIMIT = 240000 - INSPECTION_OUTPUT_TOKENS - 4096
+
+export function fitsInspectionContext(inputTokens: number, resultBytes: number): boolean {
+	return inputTokens + resultBytes < INSPECTION_INPUT_LIMIT
+}
+
+// Count cached input and output that the next request will retain.
+export function retainedInspectionTokens(usage: Anthropic.Beta.BetaUsage): number {
+	return (
+		usage.input_tokens +
+		(usage.cache_creation_input_tokens ?? 0) +
+		(usage.cache_read_input_tokens ?? 0) +
+		usage.output_tokens
+	)
+}
+
 // the pass with the turn's reads recorded, in a fresh partition if the next turn would not fit the context
 function nextPartition(
 	pass: InspectionFindingPassCheckpoint,
 	message: Anthropic.Beta.BetaMessage,
 	resultBytes: number,
 ): InspectionFindingPassCheckpoint {
-	// reported input already includes the cached prefix. count each new tool byte as at most one token
-	const usage = message.usage
-	const cacheTokenCount = (usage.cache_creation_input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0)
-	const usedTokenCount = usage.input_tokens + cacheTokenCount + usage.output_tokens
 	const trackedPass = trackEvidence(pass, message)
 
 	// keep the context while the next turn fits, and start a fresh partition once it does not
-	if (usedTokenCount + resultBytes + INSPECTION_OUTPUT_TOKENS + 4096 < 240000) {
+	if (fitsInspectionContext(retainedInspectionTokens(message.usage), resultBytes)) {
 		return trackedPass
 	}
 	return { ...trackedPass, partition: (pass.partition ?? 0) + 1, messages: [] }

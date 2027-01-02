@@ -1,5 +1,5 @@
 import { expect, spyOn, test } from "bun:test"
-import type { InspectionPackageChange } from "@carlnotes/contracts/inspectionPackageChanges"
+import { type InspectionPackageChange, inspectionPathExclusion } from "@carlnotes/contracts/inspectionPackageChanges"
 import { db } from "@carlnotes/db"
 import {
 	authorizedRepositoryColumns,
@@ -7,13 +7,9 @@ import {
 	protectedRepository,
 	reconnectInspectionRepositories,
 } from "@carlnotes/db/inspectionMetadata"
-import {
-	githubRepositoryGrants,
-	inspectionFindings,
-	inspectionRepositories,
-	inspections,
-	repositoryTakeaways,
-} from "@carlnotes/db/schema/inspections"
+import { repositoryTakeaways } from "@carlnotes/db/schema/inspectionFieldNotes"
+import { githubRepositoryGrants, inspectionRepositories } from "@carlnotes/db/schema/inspectionRepositories"
+import { inspectionFindings, inspections } from "@carlnotes/db/schema/inspections"
 import { teams } from "@carlnotes/db/schema/teams"
 import { topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
@@ -339,6 +335,7 @@ test("Tech Stack keeps citations through retries and isolates corrections across
 			fingerprint: "order-pages",
 			findingType: "adoptPackageFeature",
 			filePath,
+			isPackagePathExcluded: !!inspectionPathExclusion(filePath),
 			symbolName: "page",
 			startLine: 2,
 			endLine: 2,
@@ -395,6 +392,7 @@ test("Tech Stack keeps citations through retries and isolates corrections across
 				fingerprint: "batch-time",
 				findingType: "synchronousIoOnHotPath",
 				filePath,
+				isPackagePathExcluded: !!inspectionPathExclusion(filePath),
 				symbolName: "page",
 				startLine: 2,
 				endLine: 2,

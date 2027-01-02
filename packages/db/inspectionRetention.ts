@@ -4,7 +4,7 @@ import { inspectionFindingCounts } from "@carlnotes/contracts/inspectionFindings
 import { inspectionProviderPauses, inspectionProviders } from "@carlnotes/contracts/inspectionProviders"
 import { storedInspectionReportCard } from "@carlnotes/contracts/inspectionReportCards"
 import { inspectionFailureReasons, inspectionSubjects } from "@carlnotes/contracts/inspections"
-import { and, eq, gt, inArray, isNull, sql } from "drizzle-orm"
+import { and, eq, gt, inArray, isNull, type SQL, sql } from "drizzle-orm"
 import { z } from "zod"
 import { type DbHandle, db } from "./index"
 import { retireFileNotes } from "./inspectionFileNotes"
@@ -182,22 +182,39 @@ async function clearInspectionContentPage({
 
 	// most rows already have valid accounting. clear those together under the same locks
 	const inspectionIdsToClear: string[] = []
-	let repairedInspectionCount = 0
+	const repairs: SQL[] = []
 	for (const { id, hasContent, ...storedInspectionAccounting } of inspectionRows) {
 		const validatedInspectionAccounting = retainedInspectionAccounting.parse(storedInspectionAccounting)
 		if (!isDeepStrictEqual(validatedInspectionAccounting, storedInspectionAccounting)) {
-			// dirty JSON and unrecognized codes require the individual sanitized projection
-			await handle
-				.update(inspections)
-				.set({ ...inspectionCleanupValues, ...validatedInspectionAccounting })
-				.where(and(eq(inspections.id, id), inspectionScope))
-			repairedInspectionCount++
+			// Bind only the fields retained by validation.
+			repairs.push(accountingValues(id, validatedInspectionAccounting))
 		} else if (hasContent) {
 			// collect Inspections that need only the shared fields cleared
 			inspectionIdsToClear.push(id)
 		}
 	}
 
+	// Repair mismatched values under the same locks and Topic scope.
+	if (repairs.length) {
+		await handle
+			.update(inspections)
+			.set({
+				...inspectionCleanupValues,
+				failureReason: sql`repaired.reason`,
+				provider: sql`repaired.provider`,
+				providerPause: sql`repaired.pause`,
+				inspectionPayer: sql`repaired.payer`,
+				readMode: sql`repaired.mode`,
+				repositoryVisibility: sql`repaired.visibility`,
+				findingCounts: sql`repaired.counts`,
+				findingUsage: sql`repaired.usage`,
+				reportCard: sql`repaired.report`,
+			})
+			.from(
+				sql`(values ${sql.join(repairs, sql`,`)}) as repaired(id,reason,provider,pause,payer,mode,visibility,counts,usage,report)`,
+			)
+			.where(and(eq(inspections.id, sql`repaired.id`), inspectionScope))
+	}
 	// avoid touching previously cleared rows on a repeat pass
 	if (inspectionIdsToClear.length) {
 		await handle
@@ -207,7 +224,21 @@ async function clearInspectionContentPage({
 	}
 	// a full page may have a successor
 	return {
-		affectedInspectionCount: repairedInspectionCount + inspectionIdsToClear.length,
+		affectedInspectionCount: repairs.length + inspectionIdsToClear.length,
 		lastInspectionId: inspectionRows.length === INSPECTION_CLEANUP_BATCH_SIZE ? inspectionRows.at(-1)?.id : undefined,
 	}
+}
+
+function accountingValues(id: string, accounting: z.infer<typeof retainedInspectionAccounting>): SQL {
+	// Use the column encoders for JSON and keep database nulls distinct from JSON null.
+	return sql`(${sql.param(id, inspections.id)}::text,
+		${sql.param(accounting.failureReason, inspections.failureReason)}::text,
+		${sql.param(accounting.provider, inspections.provider)}::text,
+		${sql.param(accounting.providerPause, inspections.providerPause)}::text,
+		${sql.param(accounting.inspectionPayer, inspections.inspectionPayer)}::text,
+		${sql.param(accounting.readMode, inspections.readMode)}::text,
+		${sql.param(accounting.repositoryVisibility, inspections.repositoryVisibility)}::text,
+		${sql.param(accounting.findingCounts, inspections.findingCounts)}::jsonb,
+		${sql.param(accounting.findingUsage, inspections.findingUsage)}::jsonb,
+		${sql.param(accounting.reportCard, inspections.reportCard)}::jsonb)`
 }

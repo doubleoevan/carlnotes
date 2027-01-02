@@ -8,13 +8,49 @@ import * as analytics from "@carlnotes/server/analytics"
 import { pushDevicesRoute } from "./pushDevices"
 import { termsAcceptanceRoute } from "./termsAcceptance"
 import { toJsonRequest, toSignedInApp } from "./testSession"
-import { deleteUserBlock, saveUserBlock, userBlocksRoute } from "./userBlocks"
+import {
+	deleteUserBlock,
+	hasAnyUserBlock,
+	loadUserBlockedIds,
+	loadUserBlocksBetween,
+	saveUserBlock,
+	userBlocksRoute,
+} from "./userBlocks"
 import { saveNotificationsEmailSwitch } from "./users"
 
 // put the spied Redis delete and the connection pool back after each test
 afterEach(() => {
 	mock.restore()
 	restoreConnectionPool()
+})
+
+test("chat reads only outgoing blocks with the batch's authors", async () => {
+	const queries = stubConnectionPool(() => [["hidden"]])
+	expect((await loadUserBlockedIds("me", [])).size).toBe(0)
+	expect(await loadUserBlockedIds("me", ["shown", "hidden"])).toEqual(new Set(["hidden"]))
+	expect(queries).toHaveLength(1)
+	expect(queries[0]?.values).toEqual(["me", "shown", "hidden"])
+})
+
+test("match only the listed authors in both directions and check hidden blocks separately", async () => {
+	const queries = stubConnectionPool(({ text }) =>
+		text.includes("limit")
+			? [["hidden"]]
+			: [
+					["reader", "a"],
+					["b", "reader"],
+				],
+	)
+	const matches = await loadUserBlocksBetween("reader", ["a", "b", "a"])
+	expect(matches.userBlockUserIds).toEqual(new Set(["a", "b"]))
+	expect(matches.blockedUserIds).toEqual(new Set(["a"]))
+	expect(queries[0]?.values).toEqual(["reader", "a", "b", "reader", "a", "b"])
+	// Check an unlisted block without loading any pairs for an empty thread.
+	expect((await loadUserBlocksBetween("reader", [])).userBlockUserIds.size).toBe(0)
+	expect(await hasAnyUserBlock("reader")).toBe(true)
+	expect(queries).toHaveLength(2)
+	stubConnectionPool(() => [])
+	expect(await hasAnyUserBlock("reader")).toBe(false)
 })
 
 // a block of a known user inserts the pair, ignoring a repeat, and drops the user's cached mention count
@@ -69,6 +105,26 @@ test("an unblock removes the pair, and the list names each blocked person", asyn
 			},
 		],
 	})
+})
+
+test("the list rejects a bad cursor, returns 50 rows and continues at the last exact time and id", async () => {
+	const at = "2026-10-29T10:00:00.000123Z"
+	const rows = Array.from({ length: 51 }, (_, index) => [String(100 - index), "vienna", "generated", null, at, at])
+	const queries = stubConnectionPool(() => rows)
+	const app = toSignedInApp(userBlocksRoute, "reader")
+	expect((await app.request("/users/me/blocks?limit=50&cursor=bad")).status).toBe(400)
+	// Read one extra row, excluding it from the page and cursor.
+	const page = (await (await app.request("/users/me/blocks?limit=50")).json()) as {
+		blockedUsers: unknown[]
+		nextCursor: string
+	}
+	expect(page.blockedUsers).toHaveLength(50)
+	expect(queries).toHaveLength(1)
+	expect(queries[0]?.values).toContain(51)
+	// Keep all six fractional digits in the next page boundary.
+	await app.request(`/users/me/blocks?limit=50&cursor=${page.nextCursor}`)
+	expect(queries[1]?.values).toContain(at)
+	expect(queries[1]?.values).toContain("51")
 })
 
 // the module itself rejects a self block before any query, as the MCP block_user tool calls it

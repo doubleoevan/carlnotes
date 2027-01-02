@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, mock, setSystemTime, spyOn, test } from 
 import type { ScanCalendarResponse, ScanCalendarTopic } from "@carlnotes/contracts/scanCalendar"
 import { SCAN_CALENDAR_FORBIDDEN_TEXT } from "@carlnotes/contracts/scanCalendarRefusals"
 import { toTestScanCalendarTopic } from "@carlnotes/contracts/scanCalendarTestFixtures"
+import { toJsonCursor } from "../cursors"
 import * as scanCalendarRead from "../scanCalendar/scanCalendarRead"
 import * as scheduleChangeSaves from "../scanCalendar/scheduleChangeSaves"
 import * as scheduleChangeUndo from "../scanCalendar/scheduleChangeUndo"
@@ -146,6 +147,7 @@ test("a read with no dates covers the next seven days, with each start, schedule
 		from: NOW,
 		to: new Date("2026-12-14T12:00:00Z"),
 		isFollowedShown: false,
+		isToolRead: true,
 		now: NOW,
 	})
 
@@ -183,6 +185,25 @@ test("the Scans of Releases count for an agent that reads the older count of Sca
 		inspectionsLeftThisMonth: 2,
 		startsLeftThisMonthByTopicKind: remainingCountsByTopicKind,
 	})
+})
+
+test("return and accept the history cursor and reject a malformed one", async () => {
+	// Continue the same range from a tied Inspection.
+	const boundary = { id: "past-1", kind: "inspection", at: "2026-12-07T09:00:00.000001Z" }
+	const cursor = toJsonCursor(boundary)
+	const read = spyOn(scanCalendarRead, "loadScanCalendar").mockResolvedValue({
+		...SCAN_CALENDAR,
+		nextCursor: cursor,
+		nextTopicCursor: "editable:topic-2",
+	})
+	const calendar = toToolHandler("read_scan_calendar")
+	expect(toStructuredContent(await calendar({})).nextCursor).toBe(cursor)
+
+	// Refuse bad input before another read.
+	await calendar({ cursor, topic_cursor: "editable:topic-1" })
+	expect(read).toHaveBeenLastCalledWith(expect.objectContaining({ cursor: boundary, topicCursor: "editable:topic-1" }))
+	await calendar({ cursor: "invalid" })
+	expect(read).toHaveBeenCalledTimes(2)
 })
 
 test("named dates read from midnight to the midnight after the last in the call's zone, which the starts use", async () => {

@@ -11,7 +11,7 @@ import {
 	toTopicMemoryPageNumber,
 } from "@carlnotes/contracts/topicMemories"
 import { TOPIC_MEMORY_GROUP_CANDIDATE_LIMIT, toMostPreciseTopicMemoryDate } from "@carlnotes/contracts/topicMemoryWork"
-import { type AnyColumn, and, eq, inArray, ne, or, type SQL, sql } from "drizzle-orm"
+import { type AnyColumn, and, count, desc, eq, inArray, isNotNull, ne, or, type SQL, sql } from "drizzle-orm"
 import { alias } from "drizzle-orm/pg-core"
 import { toActivatedScanFilter, toPlatformAdminFilter, toTopicRoleFilter } from "./contentFilters"
 import { type DbHandle, db } from "./index"
@@ -105,7 +105,10 @@ export async function loadTopicMemoriesPage({
 	page: number
 	visibility?: (typeof topics.$inferSelect)["visibility"]
 }): Promise<JournalPage> {
-	return loadJournalPage({ handle: db, page, topicId, userId, visibility })
+	return db.transaction((handle) => loadJournalPage({ handle, page, topicId, userId, visibility }), {
+		isolationLevel: "repeatable read",
+		accessMode: "read only",
+	})
 }
 
 /**
@@ -149,20 +152,40 @@ async function loadJournalPage({
 	page,
 	...visibleOptions
 }: VisibleTopicMemoriesOptions & { handle: DbHandle; page: number }): Promise<JournalPage> {
-	// rank groups by their first saved row and show the most recently added groups first
-	const groupRows = await selectVisibleTopicMemoryGroupRows(visibleOptions, handle).orderBy(
-		topicMemories.createdAt,
-		topicMemories.id,
-	)
-	const topicMemoryGroups = groupTopicMemories(groupRows).reverse()
+	// Count singletons without transferring their grouping fields.
+	const visible = selectVisibleTopicMemoryGroupRows(visibleOptions, handle).as("visible_memories")
+	const [singletons] = await handle.select({ total: count() }).from(visible).where(sql`${visible.embedding} is null`)
+	const candidates = await handle
+		.select()
+		.from(visible)
+		.where(isNotNull(visible.embedding))
+		.orderBy(visible.createdAt, visible.id)
 
-	// clamp to the last page
-	const pageCount = Math.ceil(topicMemoryGroups.length / TOPIC_MEMORY_PAGE_SIZE)
-	const firstGroupIndex = (toTopicMemoryPageNumber(page, pageCount) - 1) * TOPIC_MEMORY_PAGE_SIZE
-	const pageGroups = topicMemoryGroups.slice(firstGroupIndex, firstGroupIndex + TOPIC_MEMORY_PAGE_SIZE)
-	if (pageGroups.length === 0) {
+	// Keep the earliest visible member as the leader, even if a different member supplies the text.
+	const groups = groupTopicMemories(candidates)
+	const groupsByLeader = new Map(groups.map((group) => [group[0]?.id, group]))
+	const pageCount = Math.ceil(((singletons?.total ?? 0) + groups.length) / TOPIC_MEMORY_PAGE_SIZE)
+	if (!pageCount || page < 1) {
 		return { items: [], pageCount }
 	}
+
+	// Skip later group members before ordering and limiting the page.
+	const memberIds = groups.flatMap((group) => group.slice(1).map((row) => row.id))
+	const leaders = await handle
+		.select({ id: topicMemories.id })
+		.from(topicMemories)
+		.innerJoin(scans, eq(scans.id, topicMemories.firstScanId))
+		.innerJoin(topics, eq(topics.id, topicMemories.topicId))
+		.where(
+			and(
+				toVisibleTopicMemories(visibleOptions),
+				memberIds.length ? sql`${topicMemories.id} <> all(${sql.param(memberIds)}::text[])` : undefined,
+			),
+		)
+		.orderBy(desc(topicMemories.createdAt), desc(topicMemories.id))
+		.limit(TOPIC_MEMORY_PAGE_SIZE)
+		.offset((toTopicMemoryPageNumber(page, pageCount) - 1) * TOPIC_MEMORY_PAGE_SIZE)
+	const pageGroups = leaders.map(({ id }) => groupsByLeader.get(id) ?? [{ id }])
 
 	// the page's rows in full, back in their groups
 	const pageTopicMemoryIds = pageGroups.flatMap((topicMemoryGroup) => topicMemoryGroup.map(({ id }) => id))
@@ -218,6 +241,22 @@ function selectTopicMemoryRows({
 		.where(inArray(topicMemories.id, topicMemoryIds))
 }
 
+/** Apply the same candidate limit before ranking and before loading vectors. */
+export function canGroupTopicMemory(groupVectorLimit?: number) {
+	// include the whole group that starts at the boundary, up to the per-group candidate cap
+	const isWithinGroupVectorLimit =
+		groupVectorLimit === undefined
+			? sql`true`
+			: sql`rank() over (order by ${topicMemories.subject},${topicMemories.claimType},${topicMemories.value}) <= ${groupVectorLimit}`
+
+	return sql<boolean>`${topicMemories.subject} is not null
+			and ${topicMemories.claimType} is not null
+			and ${topicMemories.value} is not null
+			and ${topicMemories.embeddingModel} = ${TOPIC_MEMORY_EMBEDDING_MODEL}
+			and ${isWithinGroupVectorLimit} and count(*) over (partition by ${topicMemories.subject}, ${topicMemories.claimType}, ${topicMemories.value}) > 1
+			and row_number() over (partition by ${topicMemories.subject}, ${topicMemories.claimType}, ${topicMemories.value} order by ${topicMemories.id}) <= ${TOPIC_MEMORY_GROUP_CANDIDATE_LIMIT}`
+}
+
 /**
  * Limits stored vectors to rows that can form a group.
  */
@@ -227,22 +266,12 @@ export function topicMemoryGroupingColumns(groupVectorLimit?: number): Pick<
 > & {
 	embedding: SQL.Aliased<number[] | null>
 } {
-	// include the whole group that starts at the boundary, up to the per-group candidate cap
-	const isWithinGroupVectorLimit =
-		groupVectorLimit === undefined
-			? sql`true`
-			: sql`rank() over (order by ${topicMemories.subject},${topicMemories.claimType},${topicMemories.value}) <= ${groupVectorLimit}`
 	return {
 		subject: topicMemories.subject,
 		claimType: topicMemories.claimType,
 		value: topicMemories.value,
 		embeddingModel: topicMemories.embeddingModel,
-		embedding: sql<number[] | null>`case when ${topicMemories.subject} is not null
-			and ${topicMemories.claimType} is not null
-			and ${topicMemories.value} is not null
-			and ${topicMemories.embeddingModel} = ${TOPIC_MEMORY_EMBEDDING_MODEL}
-			and ${isWithinGroupVectorLimit} and count(*) over (partition by ${topicMemories.subject}, ${topicMemories.claimType}, ${topicMemories.value}) > 1
-			and row_number() over (partition by ${topicMemories.subject}, ${topicMemories.claimType}, ${topicMemories.value} order by ${topicMemories.id}) <= ${TOPIC_MEMORY_GROUP_CANDIDATE_LIMIT}
+		embedding: sql<number[] | null>`case when ${canGroupTopicMemory(groupVectorLimit)}
 			then ${topicMemories.embedding} end`
 			.mapWith(topicMemories.embedding)
 			.as("group_embedding"),
@@ -278,48 +307,81 @@ type VisibleTopicMemoriesOptions = {
 	visibility?: (typeof topics.$inferSelect)["visibility"]
 }
 
-function selectVisibleTopicMemoryGroupRows(options: VisibleTopicMemoriesOptions, handle: DbHandle = db) {
+function selectVisibleTopicMemoryGroupRows(options: VisibleTopicMemoriesOptions, handle: DbHandle, afterKey?: SQL) {
 	return handle
 		.select({
 			id: topicMemories.id,
 			factDate: topicMemories.factDate,
 			...topicMemoryGroupingColumns(),
+			createdAt: topicMemories.createdAt,
 		})
 		.from(topicMemories)
 		.innerJoin(scans, eq(scans.id, topicMemories.firstScanId))
 		.innerJoin(topics, eq(topics.id, topicMemories.topicId))
-		.where(toVisibleTopicMemories(options))
+		.where(and(toVisibleTopicMemories(options), afterKey))
 }
 
-type VisibleTopicMemoryGroupRow = Awaited<ReturnType<typeof selectVisibleTopicMemoryGroupRows>>[number]
+export type TopicMemoryCounts = { ungrouped: number; candidates: number }
 
-// what a count of a Topic's Journal groups reads: how many visible rows can join no group, and the rows that can
-export type VisibleTopicMemoryGroups = { ungroupedCount: number; groupRows: VisibleTopicMemoryGroupRow[] }
-
-/**
- * Projects the authorized inputs of a Journal group count into the existing Topic Scan query. A row with no vector
- * read for it can join no group, so it is counted in SQL, and only the rows that share a subject, a claim type, and a
- * value with another row are returned for grouping.
- */
-export function toVisibleTopicMemoryGroups(options: VisibleTopicMemoriesOptions): SQL<VisibleTopicMemoryGroups> {
-	// decode only the candidate vectors rather than exposing any text or feedback
-	const rows = selectVisibleTopicMemoryGroupRows(options).as("visible_topic_memory_groups")
-	const groupRow = sql`json_build_object(
-		'id', ${rows.id}, 'subject', ${rows.subject}, 'claimType', ${rows.claimType}, 'value', ${rows.value},
-		'factDate', ${rows.factDate}, 'embeddingModel', ${rows.embeddingModel},
-		'embedding', ${rows.embedding}::text::json
-	)`
-	return sql<VisibleTopicMemoryGroups>`(select json_build_object(
-		'ungroupedCount', count(*) filter (where ${rows.embedding} is null),
-		'groupRows', coalesce(json_agg(${groupRow}) filter (where ${rows.embedding} is not null), '[]'::json)
-	) from ${rows})`
+/** Count singletons and check whether the Journal needs any vector batches. */
+export function toTopicMemoryCounts(options: VisibleTopicMemoriesOptions): SQL<TopicMemoryCounts> {
+	const visible = selectVisibleTopicMemoryGroupRows(options, db).as("visible_topic_memory_groups")
+	return sql<TopicMemoryCounts>`(select json_build_object(
+		'ungrouped',count(*) filter (where ${visible.embedding} is null),
+		'candidates',count(${visible.embedding})
+	) from ${visible})`
 }
 
-/**
- * Returns how many groups a Topic's Journal shows the user whose grouping inputs these are.
- */
-export function toTopicMemoryGroupCount(groups: VisibleTopicMemoryGroups | null | undefined): number {
-	return groups ? groups.ungroupedCount + groupTopicMemories(groups.groupRows).length : 0
+// Keep whole claim keys together even when a key has the maximum number of candidates.
+const JOURNAL_KEYS_PER_BATCH = 50
+
+/** Count each visible group in the same snapshot as the Scan's singleton count. */
+export async function loadTopicMemoryGroupCount(
+	handle: DbHandle,
+	options: VisibleTopicMemoriesOptions,
+	ungroupedCount: number,
+): Promise<number> {
+	// Advance by complete keys so each window sees every row for its key.
+	let afterKey: SQL | undefined
+	let total = ungroupedCount
+	while (true) {
+		const visible = selectVisibleTopicMemoryGroupRows(options, handle, afterKey).as("visible_memories")
+		const keyRank = sql<number>`dense_rank() over (order by ${visible.subject},${visible.claimType},${visible.value})`
+			.mapWith(Number)
+			.as("key_rank")
+
+		// Rank only keys with eligible vectors. Keep excess members in the singleton count.
+		const candidates = handle
+			.select({
+				id: visible.id,
+				factDate: visible.factDate,
+				subject: visible.subject,
+				claimType: visible.claimType,
+				value: visible.value,
+				embeddingModel: visible.embeddingModel,
+				embedding: visible.embedding,
+				keyRank,
+			})
+			.from(visible)
+			.where(isNotNull(visible.embedding))
+			.as("journal_candidates")
+		// Select complete keys in cursor order.
+		const rows = await handle
+			.select()
+			.from(candidates)
+			.where(sql`${candidates.keyRank} <= ${JOURNAL_KEYS_PER_BATCH}`)
+			.orderBy(candidates.subject, candidates.claimType, candidates.value)
+
+		// Add the whole batch before moving past its final key.
+		total += groupTopicMemories(rows).length
+		const last = rows.at(-1)
+		if (!last || last.keyRank < JOURNAL_KEYS_PER_BATCH) {
+			return total
+		}
+		// Exclude all keys through the one just counted.
+		afterKey = sql`(${topicMemories.subject},${topicMemories.claimType},${topicMemories.value})
+			> (${last.subject},${last.claimType},${last.value})`
+	}
 }
 
 function toVisibleTopicMemories({ topicId, userId, visibility }: VisibleTopicMemoriesOptions): SQL | undefined {

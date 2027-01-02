@@ -163,6 +163,8 @@ def serve():
         raise ValueError("Missing adapter authentication")
     cipher = AESGCM(hmac.digest(secret, b"inspection-adapter-v1", hashlib.sha256))
     used_request_nonces = {}
+    # Reserve one of the four provider processes for chat under helper load.
+    helper_slots = asyncio.Semaphore(3)
     provider_slots = asyncio.Semaphore(4)
 
     def seal(payload_bytes, associated_data):
@@ -217,7 +219,7 @@ def serve():
             if grant["role"] == "chat":
                 chat_packets = frames(decrypted_request, request_nonce, grant["expires"], streams_chat(grant))
                 return StreamingResponse(chat_packets, media_type="application/octet-stream")
-            async with provider_slots:
+            async with helper_slots, provider_slots:
                 if time.time() > grant["expires"]:
                     return Response(status_code=408)
                 async with aclosing(execute(decrypted_request, False)) as response_lines:

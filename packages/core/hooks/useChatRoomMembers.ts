@@ -1,4 +1,4 @@
-import { fetchTeamPage } from "@carlnotes/client/teamClient"
+import { fetchTeamMembersPage, fetchTeamPage } from "@carlnotes/client/teamClient"
 import { isLeaderRole } from "@carlnotes/contracts/enums"
 import type { TeamPageResponse } from "@carlnotes/contracts/teams"
 import { useEffect, useMemo, useState } from "react"
@@ -21,33 +21,38 @@ export function useChatRoomMembers(
 	const matchingTeam = loadedTeam?.teamId === teamId ? loadedTeam : undefined
 	const [team, setTeam] = useState<TeamPageResponse | null>(matchingTeam ?? null)
 	useEffect(() => {
-		if (matchingTeam) {
-			setTeam(matchingTeam)
-			return
-		}
-		// load members for the selected account and Team
-		let isStale = false
+		// Keep additional reads within this chat and this account.
 		const isCurrentChat = toCurrentChatGuard()
-		setTeam(null)
-		// fetch the team for this chat
-		fetchTeamPage(teamId)
-			.then((teamPage) => {
-				if (isStale || !isCurrentChat()) {
+		const controller = new AbortController()
+		const isCurrent = (): boolean => !controller.signal.aborted && isCurrentChat()
+		setTeam(matchingTeam ?? null)
+		async function loadChatMembers(): Promise<void> {
+			// Keep the team page bounded until someone opens its chat.
+			const teamPage = matchingTeam ? { status: "visible" as const, team: matchingTeam } : await fetchTeamPage(teamId)
+			if (!isCurrent() || teamPage.status !== "visible") {
+				return
+			}
+			let loadedTeamPage = teamPage.team
+			setTeam(loadedTeamPage)
+			while (loadedTeamPage.nextMembersCursor) {
+				// Retain the member list already loaded if another page fails or access changes.
+				const membersCursor = loadedTeamPage.nextMembersCursor
+				const nextMembersPage = await fetchTeamMembersPage(teamId, { cursor: membersCursor, signal: controller.signal })
+				if (!isCurrent() || nextMembersPage.nextMembersCursor === membersCursor) {
 					return
 				}
-				// show only a visible team
-				setTeam(teamPage.status === "visible" ? teamPage.team : null)
-			})
-			.catch(() => {
-				// clear a failed lookup for the current chat
-				if (!isStale && isCurrentChat()) {
-					setTeam(null)
+				// Extend the suggestions only for this chat.
+				loadedTeamPage = {
+					...loadedTeamPage,
+					...nextMembersPage,
+					members: [...loadedTeamPage.members, ...nextMembersPage.members],
 				}
-			})
-		// retire this request on cleanup
-		return () => {
-			isStale = true
+				setTeam(loadedTeamPage)
+			}
 		}
+		// Keep existing suggestions if a later page fails.
+		void loadChatMembers().catch(() => {})
+		return () => controller.abort()
 	}, [teamId, matchingTeam])
 	// include the reader in the chat room's member list, but leave them out of their own mention suggestions
 	const currentTeam = team?.teamId === teamId ? team : null

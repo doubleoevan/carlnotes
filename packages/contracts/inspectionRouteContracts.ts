@@ -1,4 +1,4 @@
-import { repositoryPicker } from "./inspectionRepositories"
+import { repositoryPicker, repositoryPickerQuery } from "./inspectionRepositories"
 import { inspectionReadPreview } from "./inspections"
 // the inspection routes the app reaches: the preview and the create of an inspection Topic, the start and the stop of
 // an Inspection of an inspection Topic, the read of its Inspection Findings, of one finding, and of the findings of a
@@ -52,6 +52,7 @@ export const inspectionRouteContracts: Record<string, ApiRouteContract> = {
 	"inspectionClient.readInstalledRepositories": {
 		method: "GET",
 		path: "/api/github-app/repositories",
+		query: repositoryPickerQuery,
 		response: repositoryPicker,
 	},
 	"inspectionClient.sendInspectionReadPreview": {

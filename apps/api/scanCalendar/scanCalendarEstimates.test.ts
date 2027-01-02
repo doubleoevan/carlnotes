@@ -30,7 +30,9 @@ beforeEach(() => {
 	spyOn(dailyTopicLimits, "loadDailyTopicIdsForOwners").mockResolvedValue(new Map([["owner-1", new Set(["topic-1"])]]))
 	spyOn(scheduledScanReads, "loadDailyScansCutoffOwnerIds").mockResolvedValue(new Set())
 	spyOn(scanEstimates, "loadScanEstimateCents").mockResolvedValue(new Map([["topic-1", 35]]))
-	spyOn(inspectionEstimates, "loadInspectionEstimateCents").mockResolvedValue(600)
+	spyOn(inspectionEstimates, "loadInspectionEstimateCentsByTopicId").mockImplementation(
+		async (topicIds) => new Map(topicIds.map((id) => [id, 600])),
+	)
 	spyOn(inspectionHistories, "loadInspectionHistories").mockResolvedValue(new Map())
 	stubConnectionPool(({ text }) => {
 		// the cost so far, then the Topic's last start and last succeeded start
@@ -155,7 +157,7 @@ test("an inspection Topic reads its existing estimate", async () => {
 		scheduledLeftCount: 3,
 		monthEstimateCents: 2220,
 	})
-	expect(inspectionEstimates.loadInspectionEstimateCents).toHaveBeenCalledWith("topic-1")
+	expect(inspectionEstimates.loadInspectionEstimateCentsByTopicId).toHaveBeenCalledWith(["topic-1"])
 })
 
 test("a teammate who does not pay for the Topic gets no estimate", async () => {

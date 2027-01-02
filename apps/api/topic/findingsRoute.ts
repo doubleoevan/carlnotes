@@ -1,5 +1,6 @@
 // Per-Finding reads and writes for the Topic Finding popup.
 
+import { teamBookmarksQuery } from "@carlnotes/contracts/findings"
 import {
 	bookmarkPayload,
 	consumedPayload,
@@ -36,11 +37,20 @@ import {
 } from "./findingFeedback"
 import { isTopicFindingVisible } from "./findingPermissions"
 import { makeSkill } from "./makeSkill"
+import { loadTeamBookmarkPage } from "./teamBookmarks"
 import { toCreateTopicResponse } from "./topicSaveResponses"
 
 // the per-finding routes. rating, consume, bookmark, and record a view need a signed-in user, and Make a Skill an
 // admin. the link preview card the topic finding popup shows is for anyone who can see the finding
 export const findingsRoute = new Hono<AppEnv>()
+	.get("/topic-findings/:id/team-bookmarks", zValidator("query", teamBookmarksQuery), async (context) => {
+		// Recheck access on every continuation, even when the first five names came from a cached feed.
+		const findingId = context.req.param("id")
+		if (!(await isTopicFindingVisible(currentUser(context), findingId))) {
+			return context.json({ error: "not found" }, 404)
+		}
+		return context.json(await loadTeamBookmarkPage(findingId, context.req.valid("query").cursor))
+	})
 	.get("/topic-findings/:id/link-preview", linkPreviewRateLimiter, async (context) => {
 		// a visitor sees the card wherever they can see a topic finding
 		const userId = currentUser(context)

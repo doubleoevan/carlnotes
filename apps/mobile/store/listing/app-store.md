@@ -19,9 +19,9 @@ cinema. Same account as carlnotes.com.
 
 Promotional text changes without a new build, so it can follow a launch or a new feature later.
 
-## Keywords (97 of 100)
+## Keywords (89 of 100)
 
-news,research,ai,topics,feed,podcast,notes,team,chat,raccoon,coffee,rss,summaries,briefing,digest
+news,research,ai,topics,feed,podcast,notes,team,chat,coffee,rss,summaries,briefing,digest
 
 Apple already searches the name and the subtitle, so no keyword repeats a word from either.
 

@@ -1,6 +1,6 @@
 // the topics table on the user's own profile, also opened as a subtable in the admin console: each topic's scans this
 // month, subscribers, schedule, emails, and cost
-import { fetchAdminTopicSubscribers } from "@carlnotes/client/billingClient"
+import { fetchAdminTopicSubscribers } from "@carlnotes/client/adminClient"
 import { fetchScanNote } from "@carlnotes/client/topicClient"
 import {
 	TEST_INSPECTION_OWNER_TOPICS,

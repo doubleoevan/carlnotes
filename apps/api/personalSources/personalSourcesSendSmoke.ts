@@ -40,7 +40,16 @@ export async function checkPersonalSourcesMultiSend(): Promise<void> {
 	// send one delivery to multiple topics
 	const delivery = personalSourcesSmokeDelivery(owner, "multi-retry")
 	const topicIds = [owner.topicId, secondId]
-	const failed = await receivePersonalSourcesSend({ ...delivery, topicIds: [...topicIds, "zz-missing"] })
+	let senderChecks = 0
+	const failed = await receivePersonalSourcesSend({
+		...delivery,
+		topicIds: [...topicIds, "zz-missing"],
+		authorizeSender: async () => {
+			senderChecks += 1
+			return true
+		},
+	})
+	checkPersonalSources("one sender check covers all destinations", senderChecks === 1)
 	// check the failure response
 	checkPersonalSources("a refused final destination rolls back the batch", failed.status === "not_found")
 	checkPersonalSources(

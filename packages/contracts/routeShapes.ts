@@ -14,9 +14,6 @@ import { socialId } from "./social"
 import { proposeTopicEditPayload, topicDraftPayload } from "./topicPayloads"
 import { TOPIC_FEED_KINDS } from "./topics"
 
-// every pending invitation address for the topic editor
-export const pendingTopicInviteEmails = z.array(z.string())
-
 // continue a notes page by cursor or select a linked note by id
 export const notesQuery = tableQuery.extend({ cursor: z.string().optional(), noteId: z.string().optional() })
 
@@ -96,6 +93,7 @@ export const chatConversationQuery = z.object({
 export const chatRoomsQuery = z.object({
 	cursor: z.string().max(512).optional(),
 	openTopicIds: z.string().max(512).optional(),
+	openTeamIds: z.string().max(512).optional(),
 	sharedMembers: z.literal("1").optional(),
 })
 
@@ -121,6 +119,7 @@ export const topicAttachmentUploadResponse = z.object({ id: z.string(), filename
 export const appSignupChallengeResponse = z.object({ challenge: z.string() })
 
 // the pending topic invitations, as the badge poll reads them
+export const topicInviteBadgesQuery = z.object({ cursor: z.string().min(1).max(512).optional() })
 export const topicInviteBadgesResponse = z.array(topicInviteBadge)
 
 // the conversation with its topic draft parsed through the draft payload

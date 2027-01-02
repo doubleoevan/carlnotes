@@ -10,7 +10,7 @@ import {
 	githubRepositoryGrants,
 	githubSetupStates,
 	inspectionRepositories,
-} from "@carlnotes/db/schema/inspections"
+} from "@carlnotes/db/schema/inspectionRepositories"
 import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
 import { subscriptions, topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
@@ -222,7 +222,7 @@ async function verifySetup(ownerId: string): Promise<void> {
 				: "Could not verify your selected repositories. Reconnect GitHub.",
 	})
 	expect((await app.request(`${callback}&code=already-consumed`)).status).toBe(400)
-	expect(await (await app.request("/github-app/repositories")).json()).toEqual({ repositories: [] })
+	expect(await (await app.request("/github-app/repositories")).json()).toEqual({ repositories: [], nextCursor: null })
 }
 
 // Exercise a second insert batch, repeat IDs, renames, deselection and a separate installation.
@@ -236,13 +236,26 @@ async function verifyGrantSelection(ownerId: string, secret: string, ids: string
 	await replaceGitHubRepositoryGrants(ownerId, 987, selection)
 	// read the repository list through the app
 	const read = async (): Promise<{ id: string; fullName: string; isPrivate: boolean }[]> => {
-		const response = await app.request("/github-app/repositories")
-		expect(response.status).toBe(200)
-		return (await response.json()).repositories
+		const repositories: { id: string; fullName: string; isPrivate: boolean }[] = []
+		let cursor: string | null = null
+		do {
+			// Follow only this owner's active grants, including a short final page.
+			const response = await app.request(`/github-app/repositories${cursor ? "?cursor=" + cursor : ""}`)
+			expect(response.status).toBe(200)
+			expect(response.headers.get("Cache-Control")).toContain("no-store")
+			// Collect only the visible page.
+			const page = await response.json()
+			expect(page.repositories.length).toBeLessThanOrEqual(100)
+			repositories.push(...page.repositories)
+			cursor = page.nextCursor
+		} while (cursor)
+		return repositories
 	}
 	// find the expected grant
 	const first = await read()
 	expect(first).toHaveLength(501)
+	expect(new Set(first.map((row) => row.id)).size).toBe(501)
+	expect((await app.request("/github-app/repositories?cursor=1e3")).status).toBe(400)
 	const grant = first.find((repository) => repository.fullName === "selected/repo-123")
 	if (!grant) {
 		throw new Error("Missing selected repository")

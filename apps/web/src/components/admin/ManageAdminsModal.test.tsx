@@ -1,6 +1,6 @@
 // Manage admins lists the signed-in admin first, removes another admin, and adds a user from the search
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
-import * as billingClient from "@carlnotes/client/billingClient"
+import * as adminClient from "@carlnotes/client/adminClient"
 import { EVAN_ADMIN, JO_USER, LAURA_ADMIN } from "@carlnotes/contracts/adminTestFixtures"
 import type { UserSearchMenuProps } from "@carlnotes/core/components/UserSearchMenu"
 import { act, type ReactElement, type ReactNode } from "react"
@@ -88,7 +88,7 @@ type OpenedManageAdmins = {
 
 // open the modal for the admin evan, with both admins loaded
 async function openManageAdmins(): Promise<OpenedManageAdmins> {
-	const fetchUserSearchPageSpy = spyOn(billingClient, "fetchUserSearchPage").mockResolvedValue({
+	const fetchUserSearchPageSpy = spyOn(adminClient, "fetchUserSearchPage").mockResolvedValue({
 		users: [LAURA_ADMIN, EVAN_ADMIN],
 		userPageCursor: null,
 	})

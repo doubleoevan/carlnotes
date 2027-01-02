@@ -6,7 +6,6 @@ import { resources } from "@carlnotes/db/schema/scans"
 import * as dashboardRebuild from "../dashboardRebuild"
 import type { FilteredResource } from "./filteredFindings"
 import { filterTopicFindings, findingIdsToFilter, loadFilteredResourcesInsideLimit } from "./maxTopicFindings"
-import * as reactionSignals from "./reactionSignals"
 import * as scoreExamplePages from "./scoreExamplePages"
 
 // put the pool and every spy back after each test
@@ -84,7 +83,6 @@ function toTopicFindingRow(
 // stub the Topic's limit and its Findings, with nobody's bookmark or Comment, and return the queries sent
 function stubTopicFindings(maxTopicFindings: number, topicFindingRows: unknown[][]): SentQuery[] {
 	spyOn(scoreExamplePages, "loadBookmarkedFindingRows").mockResolvedValue([])
-	spyOn(reactionSignals, "loadFindingIdsWithComments").mockResolvedValue([])
 
 	// the Topic's limit, then its Findings
 	return stubConnectionPool(({ text }) => {

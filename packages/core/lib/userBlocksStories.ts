@@ -27,13 +27,17 @@ export const BLOCKED_USER_FIXTURES: UserBlock[] = [
 /**
  * Returns a loaded list, which each state story changes, with each app's story functions.
  */
-export function toLoadedUserBlocksList({ retry, unblock }: Pick<UserBlocksList, "retry" | "unblock">): UserBlocksList {
+export function toLoadedUserBlocksList({
+	loadPage,
+	unblock,
+}: Pick<UserBlocksList, "loadPage" | "unblock">): UserBlocksList {
 	return {
 		userBlocks: BLOCKED_USER_FIXTURES,
 		isLoading: false,
+		hasMore: false,
 		hasError: false,
 		unblockingUserIds: new Set(),
-		retry,
+		loadPage,
 		unblock,
 	}
 }

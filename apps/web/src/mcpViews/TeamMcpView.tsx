@@ -75,6 +75,18 @@ export function TeamMcpView({ mcpViewTeam }: { mcpViewTeam: McpViewTeam }) {
 						membersTable={
 							<TableCard className="mb-2">
 								<TeamMembersTable
+									memberPage={teamPage}
+									readMembers={async (table) => {
+										const teamResult = await callMcpViewTool(READ_TEAM_TOOL, {
+											team_id: teamPage.teamId,
+											members_table: table,
+										})
+										const nextTeamPage = teamResult.isError ? null : toMcpViewData(teamResult._meta).team?.teamPage
+										if (!nextTeamPage || nextTeamPage.teamId !== teamPage.teamId) {
+											throw new Error(PAGE_FAILED_TEXT)
+										}
+										return nextTeamPage.members
+									}}
 									teamId={teamPage.teamId}
 									members={teamPage.members}
 									hiddenMemberCount={teamPage.hiddenMemberCount}

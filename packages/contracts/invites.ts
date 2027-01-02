@@ -17,6 +17,27 @@ export type Invite = z.infer<typeof invite>
 
 export type PendingTopicInvitesPage = { invites: Invite[]; nextCursor?: string }
 
+// Page the addresses an owner can edit in the same order as the mixed list of links and addresses.
+export const pendingInviteEmailsQuery = z.object({ cursor: z.string().min(1).max(512).optional() })
+export const pendingInviteEmailsPage = z.object({ emails: z.array(z.string()), nextCursor: z.string().nullable() })
+export type PendingInviteEmailsPage = z.infer<typeof pendingInviteEmailsPage>
+
+/** Finish the owner's address list before an editor can reconcile it on save. */
+export async function collectPendingInviteEmails(
+	{ invites, inviteCursor }: { invites: Invite[]; inviteCursor?: string },
+	loadPage: (cursor: string) => Promise<PendingInviteEmailsPage>,
+): Promise<string[]> {
+	// Reuse the first page of mixed invitations, ignoring its links.
+	const emails = invites.flatMap((invite) => (invite.email === null ? [] : [invite.email]))
+	let cursor: string | null | undefined = inviteCursor
+	// Collect all later pages before exposing the list.
+	while (cursor) {
+		const page = await loadPage(cursor)
+		emails.push(...page.emails)
+		cursor = page.nextCursor
+	}
+	return emails
+}
 // the typed email address of a person to invite, trimmed and in lowercase as an account stores it
 export const inviteEmailAddress = z.string().trim().toLowerCase().pipe(z.email())
 

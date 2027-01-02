@@ -121,16 +121,14 @@ export async function listTopicSectionTopics(
 	topicSectionArgument: TopicSectionArgument,
 	cursor: string | null,
 ): Promise<McpPage<McpTopic>> {
-	const topicIds = await loadTopicSectionIds(
-		toToolCallerUserId(toolCaller),
-		TOPIC_SECTION_ARGUMENTS[topicSectionArgument],
-	)
-	// the rows of the window past the cursor alone, one topic more than a page holds
+	// Ask for one extra ID so a full window can advertise its continuation.
 	const offset = fromCursor(cursor)
-	const windowRows = await loadTopicRowsInOrder(
-		toToolCallerUserId(toolCaller),
-		topicIds.slice(offset, offset + MCP_PAGE_SIZE + 1),
-	)
+	const userId = toToolCallerUserId(toolCaller)
+	const topicIds = await loadTopicSectionIds(userId, TOPIC_SECTION_ARGUMENTS[topicSectionArgument], {
+		limit: MCP_PAGE_SIZE + 1,
+		offset,
+	})
+	const windowRows = await loadTopicRowsInOrder(userId, topicIds)
 	return toMcpTopicWindowPage(windowRows, offset)
 }
 

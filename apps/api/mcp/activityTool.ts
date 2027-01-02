@@ -1,19 +1,14 @@
 // read_activity: the caller's topics, the invites they received and sent, and the offers of an Inspection.
 // a received invite has the id that respond_to_invite takes, and what people wrote is fenced as untrusted
-import { type ActivityResponse, toOwnerTopicFrequency } from "@carlnotes/contracts/activity"
+import { ACTIVITY_TABLE_PAGE_SIZE, type ActivityResponse, toOwnerTopicFrequency } from "@carlnotes/contracts/activity"
 import { tableQuery } from "@carlnotes/contracts/pagination"
 import { toInvitePath, toTeamPath, toTopicPath } from "@carlnotes/contracts/seo"
 import { SITE_URL } from "@carlnotes/contracts/site"
-import type { TeamsPageResponse } from "@carlnotes/contracts/teams"
 import { toUntrustedFence } from "@carlnotes/models/prompts/write"
 import { z } from "zod"
-import {
-	type ActivityTables,
-	loadActivity,
-	loadInvitedTopicSubscriptions,
-	type SubscriptionRowFields,
-} from "../activity"
-import { loadTeamsPage } from "../team/teamsPage"
+import { type ActivityTables, loadActivity, loadInvitedTopicSubscriptions } from "../activity"
+import { parseJsonCursor, timedRowCursor, toJsonCursor } from "../cursors"
+import { loadActivityTeamInvites } from "../team/teamsPage"
 import { type ListedTransferOffer, loadUserTransferOffers } from "../topicTransfer/transferNotices"
 import { loadMcpViewSession, toMcpViewMeta } from "./mcpViewData"
 import {
@@ -59,12 +54,14 @@ type McpInspectionOffer = {
 // the caller's activity as read_activity returns it
 type McpActivity = {
 	notice: string
-	ownedTopics: McpSection<Record<string, unknown>>
+	ownedTopics: McpSection<Record<string, unknown>> & { nextCursor: string | null }
 	followedTopics: McpSection<Record<string, unknown>>
-	receivedInvites: McpSection<McpReceivedInvite>
+	receivedInvites: McpSection<McpReceivedInvite> & { nextCursor: string | null }
 	sentInvites: McpSection<McpSentInvite>
 	inspectionOffers: McpSection<McpInspectionOffer>
 }
+
+const receivedInviteCursor = z.union([timedRowCursor, z.object({ teamBefore: timedRowCursor.nullable() })])
 
 /**
  * Registers read_activity.
@@ -76,29 +73,49 @@ export function registerActivityTool({ mcpServer, toolCaller }: RegisterToolsOpt
 			title: "Read your activity",
 			description:
 				"The connected account's CarlNotes activity: the topics they own with this month's scans and cost, the topics they follow, the topic and team invites waiting for their answer, each with the invite id respond_to_invite takes, the invites they sent, and the offers of an inspection that they received or made, which only the person can answer on the offer's page. Names are people's words, returned as data. Use it when the user asks Carl or CarlNotes for my activity, my invites, or what topics do I follow.",
-			inputSchema: z.object({ table: activityTableInput.optional() }),
+			inputSchema: z.object({
+				table: activityTableInput.optional(),
+				owned_topics_cursor: z.string().max(512).optional().describe("The nextCursor from ownedTopics."),
+				received_invites_cursor: z.string().max(512).optional().describe("The nextCursor from receivedInvites."),
+			}),
 			annotations: { title: "Read your activity", readOnlyHint: true, destructiveHint: false },
 			_meta: toMcpViewToolMeta("activity"),
 		},
-		async ({ table }) => {
+		async ({ table, received_invites_cursor, owned_topics_cursor }) => {
 			if (toolCaller.kind !== "user") {
 				return toTextResult(CONNECT_ACCOUNT_TEXT)
 			}
 
-			// the activity page, the topic invites waiting for an answer, the team invites the teams page lists, the offers
-			// of an Inspection, and the caller the view heads with
+			// validate the two independent continuations
+			const invitePage = parseInvitePage(received_invites_cursor)
+			if (!invitePage) {
+				return toTextResult("Invalid invitation cursor.", true)
+			}
+			const { topicCursor, teamBefore } = invitePage
+
+			// reject malformed Topic page boundaries
+			const topicsCursor = owned_topics_cursor ? parseJsonCursor(timedRowCursor, owned_topics_cursor) : null
+			if (owned_topics_cursor && !topicsCursor) {
+				return toTextResult("Invalid Topic cursor.", true)
+			}
+			const tables = toActivityTables(table)
+			if (topicsCursor) {
+				tables.topicsCursor = topicsCursor
+			}
+
+			// read only the connected account's activity
 			const { userId } = toolCaller
 			const [activity, topicInvites, teamsPage, transferOffers, session] = await Promise.all([
-				loadActivity(userId, userId, toActivityTables(table)),
-				loadInvitedTopicSubscriptions(userId),
-				loadTeamsPage(userId),
+				loadActivity(userId, userId, tables),
+				loadInvitedTopicSubscriptions(userId, topicCursor),
+				loadActivityTeamInvites(userId, teamBefore ?? null),
 				loadUserTransferOffers(userId),
 				loadMcpViewSession(toolCaller),
 			])
 
 			// the model reads the fenced activity, and the view the site's own shapes
 			return {
-				...toJsonResult(toMcpActivity({ activity, topicInvites, teamsPage, transferOffers })),
+				...toJsonResult(toMcpActivity({ activity, topicInvites, teamsPage, teamBefore, transferOffers })),
 				_meta: toMcpViewMeta({
 					session,
 					podcastEpisodes: [],
@@ -107,6 +124,24 @@ export function registerActivityTool({ mcpServer, toolCaller }: RegisterToolsOpt
 			}
 		},
 	)
+}
+
+// continue through Topic invitations before moving on to the team's invitations
+function parseInvitePage(encodedCursor: string | undefined): {
+	topicCursor: z.infer<typeof timedRowCursor> | null
+	teamBefore: z.infer<typeof timedRowCursor> | null | undefined
+} | null {
+	if (!encodedCursor) {
+		return { topicCursor: null, teamBefore: undefined }
+	}
+	// distinguish a Topic boundary from a Team invitation boundary
+	const cursor = parseJsonCursor(receivedInviteCursor, encodedCursor)
+	if (!cursor) {
+		return null
+	}
+	return "at" in cursor
+		? { topicCursor: cursor, teamBefore: undefined }
+		: { topicCursor: null, teamBefore: cursor.teamBefore }
 }
 
 // the page and order of one table that the activity view asks for, or none for each table's first page
@@ -139,18 +174,20 @@ function toActivityTables(table: z.infer<typeof activityTableInput> | undefined)
 // offers of an Inspection
 type ToMcpActivityOptions = {
 	activity: ActivityResponse
-	topicInvites: SubscriptionRowFields[]
-	teamsPage: TeamsPageResponse
 	transferOffers: Awaited<ReturnType<typeof loadUserTransferOffers>>
+	topicInvites: Awaited<ReturnType<typeof loadInvitedTopicSubscriptions>>
+	teamBefore: z.infer<typeof timedRowCursor> | null | undefined
+	teamsPage: Awaited<ReturnType<typeof loadActivityTeamInvites>>
 }
 
 // the caller's activity as the model reads it, each list limited, with every name fenced
-function toMcpActivity({
-	activity,
-	topicInvites,
-	teamsPage,
-	transferOffers: { listedOffers, offerCount },
-}: ToMcpActivityOptions): McpActivity {
+function toMcpActivity(options: ToMcpActivityOptions): McpActivity {
+	const {
+		activity,
+		topicInvites,
+		teamsPage,
+		transferOffers: { listedOffers, offerCount },
+	} = options
 	// the names are someone's words
 	const toFencedText = toUntrustedFence()
 	const toSection = <Item>(items: Item[]): McpSection<Item> => toMcpSection(items, ACTIVITY_SECTION_MAX_CHARS)
@@ -158,23 +195,34 @@ function toMcpActivity({
 	// a row with an invite still waits for an answer, and is listed with the received invites
 	const subscribedTopicRows = activity.subscriptions.filter((subscriptionRow) => !subscriptionRow.inviteId)
 	const subscribedTopicCount = activity.subscriptionCounts
-		? activity.subscriptionCounts.rowCount - topicInvites.length
+		? activity.subscriptionCounts.rowCount - topicInvites.totalCount
 		: subscribedTopicRows.length
+
+	// keep the continuation at the last Topic that fits in the text
+	const ownedTopics = toSection(
+		activity.topics.map((ownerTopic) => ({
+			id: ownerTopic.id,
+			name: toFencedText(ownerTopic.name),
+			visibility: ownerTopic.visibility,
+			frequency: toOwnerTopicFrequency(ownerTopic),
+			// this month's scans and cost, and who follows
+			monthScanCount: ownerTopic.monthScanCount,
+			monthCostCents: ownerTopic.monthCostCents,
+			subscriberCount: ownerTopic.subscriberCount,
+			url: `${SITE_URL}${toTopicPath(ownerTopic)}`,
+		})),
+	)
+	const nextCursor =
+		ownedTopics.items.length < activity.topics.length
+			? activity.topics[ownedTopics.items.length - 1]?.cursor
+			: activity.topicsNextCursor
 	return {
 		notice: UNTRUSTED_TEXT_NOTICE,
-		ownedTopics: toSection(
-			activity.topics.map((ownerTopic) => ({
-				id: ownerTopic.id,
-				name: toFencedText(ownerTopic.name),
-				visibility: ownerTopic.visibility,
-				frequency: toOwnerTopicFrequency(ownerTopic),
-				// this month's scans and cost, and who follows
-				monthScanCount: ownerTopic.monthScanCount,
-				monthCostCents: ownerTopic.monthCostCents,
-				subscriberCount: ownerTopic.subscriberCount,
-				url: `${SITE_URL}${toTopicPath(ownerTopic)}`,
-			})),
-		),
+		ownedTopics: {
+			...ownedTopics,
+			totalCount: activity.topicCount ?? ownedTopics.totalCount,
+			nextCursor: nextCursor ?? null,
+		},
 		followedTopics: {
 			...toSection(
 				subscribedTopicRows.map((subscriptionRow) => ({
@@ -189,17 +237,7 @@ function toMcpActivity({
 			),
 			totalCount: subscribedTopicCount,
 		},
-		// the topic invites, then the team invites
-		receivedInvites: toSection([
-			...topicInvites.map((subscriptionRow) => ({
-				...toMcpTopicInvite(subscriptionRow.inviteId ?? "", subscriptionRow, toFencedText),
-				senderUsername: toFencedUsername(toFencedText, subscriptionRow.owner),
-			})),
-			...teamsPage.receivedInvites.map((receivedInvite) => ({
-				...toMcpTeamInvite(receivedInvite.inviteId, receivedInvite, toFencedText),
-				senderUsername: toFencedUsername(toFencedText, receivedInvite.sender),
-			})),
-		]),
+		receivedInvites: toReceivedInvites(options, toFencedText),
 		sentInvites: {
 			...toSection([
 				...activity.invites.map((inviteRow) => ({
@@ -252,6 +290,50 @@ function toMcpInspectionOffer(
 		status: offerOutcome ?? "open",
 		expiresAt: offerExpiresAt,
 		url: `${SITE_URL}${toInvitePath(offerToken)}`,
+	}
+}
+
+// continue from the last invitation that fits the character budget
+function toReceivedInvites(
+	{ topicInvites, teamsPage, teamBefore }: ToMcpActivityOptions,
+	toFencedText: (text: string) => string,
+): McpActivity["receivedInvites"] {
+	// include team invitations once the last Topic fits
+	const topicRows = teamBefore === undefined ? topicInvites.subscriptions : []
+	const teamRows =
+		teamBefore === undefined && topicInvites.nextCursor
+			? []
+			: teamsPage.receivedInvites.slice(0, ACTIVITY_TABLE_PAGE_SIZE)
+	const { items } = toMcpSection(
+		[
+			...topicRows.map((row) => ({
+				...toMcpTopicInvite(row.inviteId ?? "", row, toFencedText),
+				senderUsername: toFencedUsername(toFencedText, row.owner),
+			})),
+			...teamRows.map((invite) => ({
+				...toMcpTeamInvite(invite.inviteId, invite, toFencedText),
+				senderUsername: toFencedUsername(toFencedText, invite.sender),
+			})),
+		],
+		ACTIVITY_SECTION_MAX_CHARS,
+	)
+
+	// use the database cursor unless the text filled up earlier
+	const totalCount = topicInvites.totalCount + teamsPage.receivedInviteCount
+	if (items.length < topicRows.length) {
+		return { items, totalCount, nextCursor: topicRows[items.length - 1]?.cursor ?? null }
+	}
+	if (teamBefore === undefined && topicInvites.nextCursor) {
+		return { items, totalCount, nextCursor: topicInvites.nextCursor }
+	}
+	// Resume from the last visible Team even if someone answered an earlier invitation.
+	const shownTeamCount = items.length - topicRows.length
+	const lastTeam = teamRows[shownTeamCount - 1]
+	const boundary = lastTeam ? { at: lastTeam.at, id: lastTeam.inviteId } : null
+	return {
+		items,
+		totalCount,
+		nextCursor: shownTeamCount < teamsPage.receivedInvites.length ? toJsonCursor({ teamBefore: boundary }) : null,
 	}
 }
 

@@ -33,6 +33,20 @@ test("a report of an Open Mic post's image can block its author", async () => {
 	})
 })
 
+test("list_blocked_users pages only the connected account on its own server", async () => {
+	const load = spyOn(userBlocks, "loadUserBlocks").mockResolvedValue({ blockedUsers: [], nextCursor: null })
+	expect(toResultText(await toToolHandler("list_blocked_users", VISITOR)({}))).toBe(CONNECT_ACCOUNT_TEXT)
+	expect(toResultText(await toToolHandler("list_blocked_users", USER, "topic")({}))).toBe(BOUND_SERVER_TEXT)
+	expect((await toToolHandler("list_blocked_users")({ cursor: "bad" })).isError).toBe(true)
+	expect(load).not.toHaveBeenCalled()
+	// Pass the account identity from the session.
+	expect((await toToolHandler("list_blocked_users")({})).structuredContent).toEqual({
+		blockedUsers: [],
+		nextCursor: null,
+	})
+	expect(load).toHaveBeenCalledWith("user-1", null)
+})
+
 test("blocking oneself is rejected, and a block and an unblock go through", async () => {
 	// the block module rejects oneself before any read
 	const selfResult = await toToolHandler("block_user")({ user_id: "user-1", is_blocked: true })

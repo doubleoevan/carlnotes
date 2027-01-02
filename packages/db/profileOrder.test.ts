@@ -1,5 +1,5 @@
 // profile order tests: an owner features inside their own topics, podcast episodes, and films, up to the limit, and an
-// author inside their own Topic Posts, with no limit, each batch in one read and one update, and a topic that leaves
+// author inside their own Topic Posts, with the same limit, each batch with one lock, one read and one update, and a topic that leaves
 // the public set and a removed podcast episode release their featured items in a fixed number of statements
 import { afterEach, describe, expect, test } from "bun:test"
 import type { FeaturedOrderBatch } from "@carlnotes/contracts/topicPayloads"
@@ -33,7 +33,8 @@ async function sendMoves(
 	const appliedMoveCount = await db.transaction((transaction) =>
 		setProfileOrders({ section, ownerId: "owner-1", moves, transaction }),
 	)
-	return { appliedMoveCount, sentQueries }
+	expect(sentQueries[0]?.text).toContain("pg_advisory_xact_lock")
+	return { appliedMoveCount, sentQueries: sentQueries.slice(1) }
 }
 
 // the ids of a full section
@@ -47,7 +48,7 @@ describe("a moved order", () => {
 			{ id: "d", position: 2 },
 			{ id: "e", position: 9 },
 		]
-		expect(toMovedOrder({ featuredIds: ["a", "b", "c"], moves })).toEqual({
+		expect(toMovedOrder({ featuredIds: ["a", "b", "c"], moves, limit: 12 })).toEqual({
 			orderedIds: ["c", "d", "b", "e"],
 			appliedMoveCount: 4,
 		})
@@ -87,7 +88,7 @@ describe("a profile order", () => {
 
 		// the first topic keeps its position, so the update leaves it out
 		expect(sentQueries.map(({ text }) => text)).toEqual([
-			'select "id", "profile_order" from "topics" where ("topics"."profile_order" is not null and "topics"."owner_id" in ($1)) order by "topics"."profile_order" asc, "topics"."id" asc for no key update',
+			'select "id", "profile_order" from "topics" where ("topics"."profile_order" is not null and "topics"."owner_id" in ($1)) order by "topics"."profile_order" asc, "topics"."id" asc limit $2 for no key update',
 			'update "topics" set "profile_order" = moved.position, "updated_at" = $1 from (values ($2::text,$3::integer),($4::text,$5::integer),($6::text,$7::integer)) as moved(id,position) where "topics"."id" = moved.id',
 		])
 		expect(sentQueries[1]?.values).toEqual([UPDATED_AT, "topic-9", 2, "topic-2", 3, "topic-3", null])
@@ -99,21 +100,14 @@ describe("a profile order", () => {
 		expect(sentQueries).toHaveLength(1)
 	})
 
-	test("a thirteenth featured topic, film, or podcast episode is rejected and writes nothing, and a Topic Post is set", async () => {
-		for (const section of ["topics", "films", "podcasts"] as const) {
+	test("reject a thirteenth featured item in every section without a write", async () => {
+		for (const section of ["topics", "films", "podcasts", "posts"] as const) {
 			const { appliedMoveCount, sentQueries } = await sendMoves(section, FULL_SECTION_IDS, [
 				{ id: "new-1", position: 1 },
 			])
 			expect(appliedMoveCount).toBe(0)
 			expect(sentQueries).toHaveLength(1)
 		}
-
-		// an author's featured Topic Posts have no limit
-		const { appliedMoveCount, sentQueries } = await sendMoves("posts", FULL_SECTION_IDS, [
-			{ id: "new-1", position: 20 },
-		])
-		expect(appliedMoveCount).toBe(1)
-		expect(sentQueries[1]?.values).toEqual([UPDATED_AT, "new-1", 13])
 	})
 
 	test("a podcast episode's, a film's, and a Topic Post's featured items are its owner's alone", async () => {
@@ -126,7 +120,7 @@ describe("a profile order", () => {
 		for (const section of ["podcasts", "films", "posts"] as const) {
 			const { sentQueries } = await sendMoves(section, [], [{ id: "item-1", position: 1 }])
 			expect(sentQueries[0]?.text).toContain(scopeFilters[section])
-			expect(sentQueries[0]?.values).toEqual(["owner-1"])
+			expect(sentQueries[0]?.values).toEqual(["owner-1", 13])
 		}
 	})
 
@@ -182,8 +176,8 @@ describe("a profile order", () => {
 			const rowsByQueryText: [queryText: string, rows: unknown[][]][] = [
 				['select "owner_id" from "topics"', [["owner-1"]]],
 				[
-					'select "id", "author_user_id" from "topic_posts"',
-					Array.from({ length: topicPostCount }, (_, index) => [`post-${index}`, `author-${index % 2}`]),
+					'with "cleared_posts" as (update "topic_posts"',
+					Array.from({ length: Math.min(2, topicPostCount) }, (_, index) => [`author-${index}`]),
 				],
 				['select "id" from "episodes"', [["episode-1"]]],
 				['from "topic_videos" inner join "episodes"', [["film-1", "owner-1"]]],
@@ -204,8 +198,13 @@ describe("a profile order", () => {
 		// each release clears its rows and closes the gaps they leave
 		const clearedTables = sentQueries
 			.filter(({ text }) => text.includes('"profile_order" = $1'))
-			.map(({ text }) => text.split('"')[1])
+			.map(({ text }) => text.match(/update "([^"]+)"/)?.[1])
 		expect(clearedTables).toEqual(["topic_posts", "episodes", "topic_videos", "topics"])
+
+		// Check that the clear binds the Topic once and returns only distinct authors.
+		const clearedPosts = sentQueries.find(({ text }) => text.startsWith('with "cleared_posts"'))
+		expect(clearedPosts?.text).toContain('select distinct "author_user_id"')
+		expect(clearedPosts?.values).toEqual([null, UPDATED_AT, "topic-1"])
 
 		// the film read takes the featured films of the topic's podcast episodes
 		const filmRead = sentQueries.find(({ text }) => text.includes('from "topic_videos" inner join'))

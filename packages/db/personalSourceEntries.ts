@@ -15,7 +15,7 @@ import { loadPersonalSourceLinkOutcomes } from "./personalSourceLinkOutcomes"
 import { PERSONAL_SOURCE_READ_BYTES, personalSourcePayloadBytes } from "./personalSourcePayloads"
 import { loadTopicPersonalSources } from "./personalSources"
 import { decryptPersonalSourceEntry } from "./personalSourcesLifecycle"
-import { readRedisJson, saveRedisJson } from "./redis"
+import { cacheJson, readRedisJson, saveRedisJson } from "./redis"
 import { personalSourceEntries, topicPersonalSourceContexts } from "./schema/personalSources"
 import { topics } from "./schema/topics"
 
@@ -77,43 +77,61 @@ export async function loadPersonalSourcesEntries({
 	return readSelectedEntries({ candidates, isTitlePage })
 }
 
-/**
- * Reads this sender's retained send links still waiting for review in one accepted entry.
- */
-export async function loadPersonalSourcesConfirmationLinks({
-	userId,
-	topicId,
-	entryId,
-}: {
-	userId: string
-	topicId: string
-	entryId: string
-}): Promise<{ url: string; title?: string }[]> {
-	// repeat Topic authority and sender isolation before decrypting a confirmation
-	const [topic] = await db.select().from(topics).where(eq(topics.id, topicId)).limit(1)
-	if (!topic || !(await isAllowed(userId, "personalSources:read", topic))) {
-		return []
-	}
-	// look up the entry within the allowed scope
-	const [entry] = await db
-		.select()
-		.from(personalSourceEntries)
-		.where(
-			and(
-				eq(personalSourceEntries.id, entryId),
-				eq(personalSourceEntries.topicId, topicId),
-				eq(personalSourceEntries.userId, userId),
-				eq(personalSourceEntries.origin, "send"),
-			),
-		)
-		.limit(1)
-	if (!entry) {
-		return []
-	}
+type SendConfirmation = { topicId: string; entryId: string }
+type ConfirmationLinks = { entryId: string; links: { url: string; title?: string }[] }
 
-	// reuse the Topic's durable outcomes and known page titles
-	const [confirmationEntry] = await loadPersonalSourceLinkOutcomes([toPersonalSourceEntry(entry)])
-	const queuedLinks = confirmationEntry?.linkOutcomes.filter((link) => link.status === "queued") ?? []
+/** Read queued links in confirmation order, with one permission check per distinct Topic. */
+export async function loadPersonalSourcesConfirmationLinks(
+	userId: string,
+	confirmations: SendConfirmation[],
+): Promise<ConfirmationLinks[]> {
+	const topicIds = [...new Set(confirmations.map((confirmation) => confirmation.topicId))]
+	const requestedTopics = topicIds.length ? await db.select().from(topics).where(inArray(topics.id, topicIds)) : []
+	// Check access once for each distinct Topic the database returned.
+	const permittedTopics = new Set<string>()
+	await Promise.all(
+		requestedTopics.map(async (topic) => {
+			if (await isAllowed(userId, "personalSources:read", topic)) {
+				permittedTopics.add(topic.id)
+			}
+		}),
+	)
+
+	// Restrict the query to this sender's accepted sends and check the precise pair before decryption.
+	const allowed = confirmations.filter(({ topicId }) => permittedTopics.has(topicId))
+	const rows = allowed.length
+		? await db
+				.select()
+				.from(personalSourceEntries)
+				.where(
+					and(
+						eq(personalSourceEntries.userId, userId),
+						eq(personalSourceEntries.origin, "send"),
+						inArray(
+							personalSourceEntries.id,
+							allowed.map((entry) => entry.entryId),
+						),
+						inArray(personalSourceEntries.topicId, [...permittedTopics]),
+					),
+				)
+		: []
+	const entries = rows
+		.filter((row) => allowed.some(({ entryId, topicId }) => row.id === entryId && row.topicId === topicId))
+		.map(toPersonalSourceEntry)
+
+	// A link outcome belongs to the first entry's Topic, so resolve each Topic separately.
+	const byTopic = Object.groupBy(entries, (entry) => entry.topicId)
+	const resolved = await Promise.all(Object.values(byTopic).map((group) => loadPersonalSourceLinkOutcomes(group ?? [])))
+	const byId = new Map(resolved.flat().map((entry) => [entry.id, entry]))
+	return confirmations.map(({ topicId, entryId }) => {
+		const entry = byId.get(entryId)
+		return { entryId, links: entry?.topicId === topicId ? queuedConfirmationLinks(entry) : [] }
+	})
+}
+
+// Keep only the first ten distinct URLs still awaiting review.
+function queuedConfirmationLinks(entry: PersonalSourceEntry): ConfirmationLinks["links"] {
+	const queuedLinks = entry.linkOutcomes.filter((link) => link.status === "queued")
 	const uniqueLinks = new Map(queuedLinks.map(({ url, title }) => [url, { url, title }]))
 	return [...uniqueLinks.values()].slice(0, PERSONAL_SOURCES_SEND_LINK_LIMIT)
 }
@@ -143,11 +161,35 @@ type NumberedEntryPage = {
 	pagination: NonNullable<PersonalSourceEntryPage["pagination"]>
 }
 type EntryPageScope = { topicId: string; userId: string; sourceIds?: string[]; cursor?: string }
-async function selectNumberedPage(
-	scope: SQL | undefined,
-	requestedPage: number,
-	sender: EntryPageScope,
-): Promise<NumberedEntryPage> {
+const ENTRY_PAGE_TTL_MS = 15 * MINUTE_MS
+
+// Keep only counts and byte lengths in Redis. A missing context must bypass both caches.
+async function loadEntryPageScope(sender: EntryPageScope) {
+	const [context] = await db
+		.select({
+			revision: topicPersonalSourceContexts.revision,
+			entriesRevision: topicPersonalSourceContexts.entriesRevision,
+		})
+		.from(topicPersonalSourceContexts)
+		.where(
+			and(
+				eq(topicPersonalSourceContexts.topicId, sender.topicId),
+				eq(topicPersonalSourceContexts.userId, sender.userId),
+			),
+		)
+	if (!context) {
+		return null
+	}
+	return [
+		sender.topicId,
+		sender.userId,
+		sender.sourceIds?.toSorted(),
+		sender.cursor,
+		context.entriesRevision ?? context.revision,
+	]
+}
+
+async function loadEntryPageStats(scope: SQL | undefined) {
 	const [stats] = await db
 		.select({
 			total: count(),
@@ -155,9 +197,22 @@ async function selectNumberedPage(
 		})
 		.from(personalSourceEntries)
 		.where(scope)
-	// use fixed page sizes when even the largest entries fit the byte limit
-	const totalEntryCount = stats?.total ?? 0
-	if ((stats?.largest ?? 0) * PERSONAL_SOURCES_ITEMS_PER_PAGE <= PERSONAL_SOURCE_READ_BYTES) {
+	return stats ?? { total: 0, largest: 0 }
+}
+
+async function selectNumberedPage(
+	scope: SQL | undefined,
+	requestedPage: number,
+	sender: EntryPageScope,
+): Promise<NumberedEntryPage> {
+	// Bind the aggregate and the offsets to the same authorized selection.
+	const pageScope = await loadEntryPageScope(sender)
+	const load = () => loadEntryPageStats(scope)
+	const { total: totalEntryCount, largest } = pageScope
+		? await cacheJson({ key: `personal-source-stats:${JSON.stringify(pageScope)}`, ttlMs: ENTRY_PAGE_TTL_MS, load })
+		: await load()
+	// Use fixed sizes when every combination fits the byte limit.
+	if (largest * PERSONAL_SOURCES_ITEMS_PER_PAGE <= PERSONAL_SOURCE_READ_BYTES) {
 		// clamp the page to the available range
 		const pageCount = Math.max(1, Math.ceil(totalEntryCount / PERSONAL_SOURCES_ITEMS_PER_PAGE))
 		const pageNumber = Math.min(Math.max(1, requestedPage), pageCount)
@@ -167,20 +222,8 @@ async function selectNumberedPage(
 		return { candidates, pagination: { pageNumber, pageCount, entryOffset, totalEntryCount } }
 	}
 
-	// a new confirmation or deletion changes this sender's revision, so a later poll reuses only current page offsets
-	const [context] = await db
-		.select({ revision: topicPersonalSourceContexts.revision })
-		.from(topicPersonalSourceContexts)
-		.where(
-			and(
-				eq(topicPersonalSourceContexts.topicId, sender.topicId),
-				eq(topicPersonalSourceContexts.userId, sender.userId),
-			),
-		)
-	// derive a cache key from the context
-	const key = context
-		? `personal-source-pages:${JSON.stringify([sender.topicId, sender.userId, sender.sourceIds?.toSorted(), sender.cursor, context.revision, totalEntryCount])}`
-		: null
+	// Include the total in the offset key as well as the selection and revision.
+	const key = pageScope ? `personal-source-pages:${JSON.stringify([...pageScope, totalEntryCount])}` : null
 	// locate the requested page in the offsets
 	const offsets = (key && (await readRedisJson<number[]>(key))) || (await loadPageOffsets(scope, key))
 	const pageNumber = Math.min(requestedPage, offsets.length)
@@ -216,7 +259,7 @@ async function loadPageOffsets(scope: SQL | undefined, key: string | null): Prom
 	}
 	// cache offsets for this context
 	if (key) {
-		await saveRedisJson({ key, value: offsets, ttlMs: 15 * MINUTE_MS })
+		await saveRedisJson({ key, value: offsets, ttlMs: ENTRY_PAGE_TTL_MS })
 	}
 	return offsets
 }

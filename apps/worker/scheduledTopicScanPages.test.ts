@@ -9,6 +9,7 @@ import * as scheduledScanReads from "@carlnotes/db/scheduledScanReads"
 import * as scan from "@carlnotes/pipeline/scan"
 import * as temporalClient from "@carlnotes/pipeline/temporalClient"
 import * as monitoring from "@carlnotes/server/monitoring"
+import * as scanQueue from "./scanQueue"
 import * as scheduledTopicFilter from "./scheduledTopicFilter"
 import * as scheduledTopicLimits from "./scheduledTopicLimits"
 import * as scheduledTopicPages from "./scheduledTopicPages"
@@ -76,6 +77,7 @@ function stubPagedSweep(
 		}),
 	)
 
+	spyOn(scanQueue, "loadWaitingScanTopicIds").mockResolvedValue(new Set())
 	// a page is the Topics of the page's ids, in the order of the ids
 	spyOn(scheduledTopicPages, "loadScheduledTopics").mockImplementation(async (topicIds) => {
 		pagedSweep.pageReads.push({ firstTopicId: topicIds[0], topicCount: topicIds.length })
@@ -112,7 +114,7 @@ function startPagedSweep(
 	return startScheduledTopicScanPages({
 		now,
 		cutoffState: {} as never,
-		waitingScanTopicIds: new Set(),
+		startedScanIds: [],
 		dispatchableScanCount,
 		signal: new AbortController().signal,
 	})

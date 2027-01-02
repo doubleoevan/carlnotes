@@ -1,7 +1,14 @@
 // the invite links: creating a topic or team link, the target a token opens, a topic's pending invites, and the
 // link routes
 
-import type { Invite, InviteSource, PendingTopicInvitesPage } from "@carlnotes/contracts/invites"
+import {
+	collectPendingInviteEmails,
+	type Invite,
+	type InviteSource,
+	type PendingInviteEmailsPage,
+	type PendingTopicInvitesPage,
+	pendingInviteEmailsQuery,
+} from "@carlnotes/contracts/invites"
 import { inviteCreatePayload } from "@carlnotes/contracts/payloads"
 import { PLANS } from "@carlnotes/contracts/plans"
 import { DAY_MS } from "@carlnotes/contracts/time"
@@ -13,8 +20,8 @@ import { invites } from "@carlnotes/db/schema/invites"
 import { topics } from "@carlnotes/db/schema/topics"
 import { trackEvent } from "@carlnotes/server/analytics"
 import { zValidator } from "@hono/zod-validator"
-import { and, desc, eq, isNull, or, sql } from "drizzle-orm"
-import { Hono } from "hono"
+import { and, desc, eq, isNotNull, isNull, or, sql } from "drizzle-orm"
+import { Hono, type MiddlewareHandler } from "hono"
 import { isAllowed } from "../authorization"
 import type { AnalyticsProperties } from "../currentUser"
 import { type AppEnv, currentUser, toAnalyticsProperties } from "../currentUser"
@@ -157,16 +164,35 @@ export async function toInviteTarget(token: string): Promise<InviteTokenTarget |
 /**
  * A topic's pending invites, the ones that can still be accepted, for its owner's invite list.
  */
-export async function loadPendingTopicInviteEmails(topicId: string): Promise<string[]> {
-	const [row] = await db
-		.select({
-			emails: sql<
-				string[]
-			>`array_agg(${invites.email} order by ${invites.invitedAt},${invites.id}) filter(where ${invites.email} is not null)`,
-		})
+export async function loadPendingTopicInviteEmails(topicId: string, cursor?: string): Promise<PendingInviteEmailsPage> {
+	const after = cursor ? parseJsonCursor(timedRowCursor, cursor) : null
+	const pageSize = 50
+	if (cursor && !after) {
+		throw new Error("Invalid pending invitation cursor")
+	}
+
+	// Read at most one extra address. A link may have supplied the first page boundary.
+	const rows = await db
+		.select({ id: invites.id, email: invites.email, at: toCursorTimestamp(invites.invitedAt) })
 		.from(invites)
-		.where(pendingTopicInviteFilter(topicId))
-	return row?.emails ?? []
+		.where(
+			and(
+				pendingTopicInviteFilter(topicId),
+				isNotNull(invites.email),
+				toTimedRowCursorFilter({
+					timedRowCursor: after,
+					timeColumn: invites.invitedAt,
+					idColumn: invites.id,
+					direction: "after",
+				}),
+			),
+		)
+		.orderBy(invites.invitedAt, invites.id)
+		.limit(pageSize + 1)
+
+	// Return no tokens or row IDs beyond the next page boundary.
+	const { pageRows, nextCursor } = toTimedRowPage({ pageRowsPlusOne: rows, pageSize })
+	return { emails: pageRows.flatMap((row) => (row.email === null ? [] : [row.email])), nextCursor }
 }
 
 function pendingTopicInviteFilter(topicId: string) {
@@ -176,6 +202,19 @@ function pendingTopicInviteFilter(topicId: string) {
 		or(isNull(invites.expiresAt), sql`${invites.expiresAt} > now()`),
 		sql`${invites.usedCount} < ${invites.maxUses}`,
 	)
+}
+
+/** Invalidate an edit confirmation when an invite outside the preview is added or removed. */
+export async function loadPendingInviteSummary(topicId: string) {
+	// Only a count and newest timestamp cross the database boundary.
+	const [summary] = await db
+		.select({
+			count: sql<number>`count(*)`.mapWith(Number),
+			latest: sql<string | null>`max(${invites.invitedAt})::text`,
+		})
+		.from(invites)
+		.where(and(pendingTopicInviteFilter(topicId), isNotNull(invites.email)))
+	return summary
 }
 
 export async function loadPendingTopicInvites(topicId: string, cursor?: string): Promise<PendingTopicInvitesPage> {
@@ -267,29 +306,62 @@ export function toInvite(invite: Pick<typeof invites.$inferSelect, keyof Invite>
 	}
 }
 
-// the link routes: creating a topic's or a team's link, and accepting a join token
+/** Check ownership before returning pending email addresses to an editor or MCP view. */
+export async function ownsInviteList(userId: string, topicId: string): Promise<boolean> {
+	const [owned] = await db
+		.select({ id: topics.id })
+		.from(topics)
+		.where(and(eq(topics.id, topicId), eq(topics.ownerId, userId)))
+	return Boolean(owned)
+}
+
+// Protect the original mobile array and the paged editor with the same owner check.
+const requireInviteOwner: MiddlewareHandler<AppEnv> = async (context, next) => {
+	// only the owner can open the editor's pending invitations
+	const userId = currentUser(context)
+	if (!userId) {
+		return context.json({ error: "unauthorized" }, 401)
+	}
+
+	// the topic the user owns, or a 404
+	const topicId = context.req.param("id")
+	if (!topicId) {
+		return context.json({ error: "not found" }, 404)
+	}
+	if (!(await ownsInviteList(userId, topicId))) {
+		return context.json({ error: "not found" }, 404)
+	}
+
+	// the topic's pending invite emails, never cached
+	context.header("Cache-Control", "private, no-store")
+	await next()
+}
+
+// Keep the complete array for the frozen mobile editor, which replaces every address on save.
 export const invitesRoute = new Hono<AppEnv>()
-	.get("/topics/:id/invite-emails", async (context) => {
-		// only the owner can open the editor's pending invitations
-		const userId = currentUser(context)
-		if (!userId) {
-			return context.json({ error: "unauthorized" }, 401)
-		}
-
-		// the topic the user owns, or a 404
+	.get("/topics/:id/invite-emails", requireInviteOwner, async (context) => {
 		const topicId = context.req.param("id")
-		const [owned] = await db
-			.select({ id: topics.id })
-			.from(topics)
-			.where(and(eq(topics.id, topicId), eq(topics.ownerId, userId)))
-		if (!owned) {
-			return context.json({ error: "not found" }, 404)
-		}
-
-		// the topic's pending invite emails, never cached
-		context.header("Cache-Control", "private, no-store")
-		return context.json(await loadPendingTopicInviteEmails(topicId))
+		const firstEmailPage = await loadPendingTopicInviteEmails(topicId)
+		const remainingEmails = await collectPendingInviteEmails(
+			{ invites: [], inviteCursor: firstEmailPage.nextCursor ?? undefined },
+			(cursor) => loadPendingTopicInviteEmails(topicId, cursor),
+		)
+		return context.json([...firstEmailPage.emails, ...remainingEmails])
 	})
+	.get(
+		"/topics/:id/invite-emails/page",
+		requireInviteOwner,
+		zValidator("query", pendingInviteEmailsQuery),
+		async (context) => {
+			// Check the cursor before passing it to the timed read.
+			const topicId = context.req.param("id")
+			const { cursor } = context.req.valid("query")
+			if (cursor && !parseJsonCursor(timedRowCursor, cursor)) {
+				return context.json({ error: "Invalid invitation cursor" }, 400)
+			}
+			return context.json(await loadPendingTopicInviteEmails(topicId, cursor))
+		},
+	)
 	.post("/topics/:id/invites", zValidator("json", inviteCreatePayload), async (context) => {
 		// reject a signed-out visitor
 		const userId = currentUser(context)

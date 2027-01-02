@@ -47,7 +47,9 @@ type McpProfile = {
 	podcastEpisodes: McpSection<McpProfilePodcastEpisode>
 	topicPosts: McpSection<{ id: string; title: string; topicName: string; publishedAt: string | null; url: string }>
 	topicTable: McpSection<McpTopicTableRow>
-	teams: McpSection<{ teamId: string; name: string; isPublic: boolean; memberCount: number; url: string }>
+	teams: McpSection<{ teamId: string; name: string; isPublic: boolean; memberCount: number; url: string }> & {
+		nextCursor?: string | null
+	}
 }
 
 /**

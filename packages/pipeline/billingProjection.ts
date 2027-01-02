@@ -20,7 +20,7 @@ import { isUserLiteLLMKeyBudgetStale, replaceUserLiteLLMKey } from "@carlnotes/m
 import { trackEvent } from "@carlnotes/server/analytics"
 import { reportError } from "@carlnotes/server/monitoring"
 import { webBillingClient } from "@carlnotes/server/webBillingClient"
-import { eq } from "drizzle-orm"
+import { eq, sql } from "drizzle-orm"
 
 // the billing_subscriptions values for an active paid subscription or admin plan change
 export type BillingProjection = {
@@ -43,7 +43,7 @@ export type ApplyBillingProjectionOptions = {
 	userId: string
 	providers: readonly [BillingSubscriptionProvider, ...BillingSubscriptionProvider[]]
 	projection: BillingProjection | null
-	// Web events are hints. Load current state only after acquiring the owner's subscription lock.
+	// Web events are hints. Validate the stored subscription again after the provider read.
 	reconcileWebSubscription?: (storedSubscriptionId?: string) => Promise<BillingProjection | null | undefined>
 	writeWithProjection?: (transaction: DbTransaction) => Promise<void>
 	eventProperties?: AnalyticsEventProperties
@@ -78,19 +78,13 @@ export async function applyBillingProjection({
 	writeWithProjection,
 	eventProperties,
 }: ApplyBillingProjectionOptions): Promise<boolean> {
-	// write the billing row, users.plan, and the caller's write under the user's row lock
-	const writtenProjection = await db.transaction(async (transaction) => {
-		const writtenBillingProjection = await writeBillingProjection(transaction, {
-			userId,
-			providers,
-			projection,
-			reconcileWebSubscription,
-		})
-		// the caller's write commits only with a written projection
-		if (writtenBillingProjection) {
-			await writeWithProjection?.(transaction)
-		}
-		return writtenBillingProjection
+	// Keep network reads outside the transaction, repeating the read once if another writer committed.
+	const writtenProjection = await commitBillingProjection({
+		userId,
+		providers,
+		projection,
+		reconcileWebSubscription,
+		writeWithProjection,
 	})
 
 	// another provider's row stayed, or the sessions follow the written plan
@@ -137,6 +131,74 @@ async function cancelDisplacedWebSubscription(userId: string, webSubscriptionId:
 	}
 }
 
+type BillingSnapshot = {
+	revision: number
+	provider: BillingSubscriptionProvider | null
+	subscriptionId: string | null
+}
+
+// Read the owner and optional billing row from a single database snapshot.
+async function loadBillingSnapshot(userId: string): Promise<BillingSnapshot | undefined> {
+	const [snapshot] = await db
+		.select({
+			revision: users.billingRevision,
+			provider: billingSubscriptions.provider,
+			subscriptionId: billingSubscriptions.providerSubscriptionId,
+		})
+		.from(users)
+		.leftJoin(billingSubscriptions, eq(billingSubscriptions.userId, users.id))
+		.where(eq(users.id, userId))
+	return snapshot
+}
+
+// Retry one stale read without holding a transaction open during either provider request.
+async function commitBillingProjection({
+	userId,
+	providers,
+	projection,
+	reconcileWebSubscription,
+	writeWithProjection,
+}: ApplyBillingProjectionOptions): Promise<WrittenProjection | null> {
+	for (let attempt = 0; attempt < 2; attempt++) {
+		// Preserve the distinction between an absent subscription and an event for a different subscription.
+		const snapshot = reconcileWebSubscription ? await loadBillingSnapshot(userId) : undefined
+		if (reconcileWebSubscription && !snapshot) {
+			return null
+		}
+		const storedId = snapshot?.provider === WEB_BILLING_PROVIDER ? (snapshot.subscriptionId ?? undefined) : undefined
+		const current = reconcileWebSubscription ? await reconcileWebSubscription(storedId) : projection
+
+		// Commit any companion write only with an accepted projection.
+		const result = await db.transaction(async (transaction) => {
+			const written = await writeBillingProjection(transaction, { userId, providers, projection: current, snapshot })
+			if (written && written !== "changed") {
+				await writeWithProjection?.(transaction)
+			}
+			return written
+		})
+		// Read the provider again only for a changed owner snapshot.
+		if (result !== "changed") {
+			return result
+		}
+	}
+	throw new Error("Billing state changed during both reconciliation attempts")
+}
+
+const nextBillingRevision = sql`${users.billingRevision}+1`
+
+// Include the provider and subscription ID to reject a replacement even across a rolling upgrade.
+function isBillingSnapshotChanged(
+	snapshot: BillingSnapshot,
+	revision: number | undefined,
+	stored: IsStoredRowKeptOptions["storedBillingSubscription"],
+): boolean {
+	return (
+		revision !== snapshot.revision ||
+		(stored?.provider ?? null) !== snapshot.provider ||
+		(stored?.providerSubscriptionId ?? null) !== snapshot.subscriptionId
+	)
+}
+
 // lock the user's row, then write the projection's billing row and users.plan. returns null if another provider's row
 // stays
 async function writeBillingProjection(
@@ -145,12 +207,15 @@ async function writeBillingProjection(
 		userId,
 		providers,
 		projection,
-		reconcileWebSubscription,
-	}: Omit<ApplyBillingProjectionOptions, "eventProperties" | "writeWithProjection">,
-): Promise<WrittenProjection | null> {
+		snapshot,
+	}: Pick<ApplyBillingProjectionOptions, "userId" | "providers"> & {
+		projection: BillingProjection | null | undefined
+		snapshot?: BillingSnapshot
+	},
+): Promise<WrittenProjection | null | "changed"> {
 	// the user's plan, locked until the transaction ends, and the billing row before this projection
 	const [user] = await transaction
-		.select({ plan: users.plan })
+		.select({ plan: users.plan, ...(snapshot ? { revision: users.billingRevision } : {}) })
 		.from(users)
 		.where(eq(users.id, userId))
 		.for("no key update")
@@ -162,29 +227,28 @@ async function writeBillingProjection(
 		})
 		.from(billingSubscriptions)
 		.where(eq(billingSubscriptions.userId, userId))
-	// A delayed cancellation must never clear a newer subscription. Undefined means leave this row untouched.
-	if (reconcileWebSubscription) {
-		const current = await reconcileWebSubscription(
-			storedBillingSubscription?.provider === WEB_BILLING_PROVIDER
-				? storedBillingSubscription.providerSubscriptionId
-				: undefined,
-		)
-		if (current === undefined) {
-			return null
-		}
-		projection = current
+	// Validate all three fields after acquiring the lock, including the no-subscription case.
+	if (snapshot && isBillingSnapshotChanged(snapshot, user?.revision, storedBillingSubscription)) {
+		return "changed"
 	}
-	const planBeforeProjection = user?.plan ?? "free"
 
-	// keep the stored row if this projection may not replace or clear it
-	if (isStoredRowKept({ userId, providers, projection, storedBillingSubscription })) {
+	// Even an ignored cancellation must invalidate an in-flight active read.
+	if (projection === undefined || isStoredRowKept({ userId, providers, projection, storedBillingSubscription })) {
+		// Rejected admin edits leave provider-owned accounts untouched.
+		if (!providers.includes("admin")) {
+			await transaction.update(users).set({ billingRevision: nextBillingRevision }).where(eq(users.id, userId))
+		}
 		return null
 	}
+	const planBeforeProjection = user?.plan ?? "free"
 
 	// a null projection clears the row and reverts the user to free
 	if (!projection) {
 		await transaction.delete(billingSubscriptions).where(eq(billingSubscriptions.userId, userId))
-		await transaction.update(users).set({ plan: "free" }).where(eq(users.id, userId))
+		await transaction
+			.update(users)
+			.set({ plan: "free", billingRevision: nextBillingRevision })
+			.where(eq(users.id, userId))
 		return { plan: "free", planBeforeProjection, provider: storedBillingSubscription?.provider ?? providers[0] }
 	}
 
@@ -196,7 +260,11 @@ async function writeBillingProjection(
 			target: billingSubscriptions.userId,
 			set: { ...projection, inspectionPayer: projection.inspectionPayer ?? "platform" },
 		})
-	await transaction.update(users).set({ plan: projection.plan }).where(eq(users.id, userId))
+	// Publish the plan and the new revision together.
+	await transaction
+		.update(users)
+		.set({ plan: projection.plan, billingRevision: nextBillingRevision })
+		.where(eq(users.id, userId))
 	await requestInspectionChecks(userId, transaction)
 	const isWebSubscriptionDisplaced =
 		storedBillingSubscription?.provider === WEB_BILLING_PROVIDER && projection.provider !== WEB_BILLING_PROVIDER

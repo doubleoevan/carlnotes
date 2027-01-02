@@ -69,6 +69,12 @@ test("the users table's page is ordered, filtered and limited in the query, and 
 	expect(userTable.blockedUserCount).toBe(206)
 	expect(userTable.storageAndCostTotals).toEqual({ attributedBytes: 1234, monthVariableCostCents: 1851 })
 
+	// Keep whole-table totals and sorting off the underlying Resources and uploads.
+	const totals = sentQueries.find((query) => query.text.includes('group by "users"."plan"'))
+	expect(totals?.text).toContain('"user_storage_totals"')
+	expect(totals?.text).not.toContain('"findings"')
+	expect(totals?.text).not.toContain('"chat_attachments"')
+
 	// one query reads the page's ids
 	const userIdQueries = sentQueries.filter(({ text }) => text.startsWith('select "users"."id" from "users"'))
 	expect(userIdQueries).toHaveLength(1)

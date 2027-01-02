@@ -3,9 +3,11 @@
 import { TOPIC_POST_BODY_IMAGES_PATH, toTopicPostBodyImageIds } from "@carlnotes/contracts/topicPostBodyImages"
 import { type DbHandle, db } from "@carlnotes/db"
 import { topicPostDiscussions, topicPosts } from "@carlnotes/db/schema/topicPosts"
-import { and, eq, isNotNull, like, or, type SQL, sql } from "drizzle-orm"
+import { and, eq, gt, isNotNull, like, or, type SQL, sql } from "drizzle-orm"
 import { toTopicPostImageObjectKeys } from "../topicImages/topicImageFiles"
 import { toTopicPostBodyImageObjectKeys } from "./topicPostBodyImageFiles"
+
+const POST_OBJECT_PAGE_SIZE = 100
 
 // whose Topic Posts: one post, every post on a Topic, or every post an author wrote
 export type TopicPostObjectKeyFilter = { topicPostId: string } | { topicId: string } | { authorUserId: string }
@@ -18,36 +20,69 @@ export async function loadTopicPostObjectKeys(
 	filter: TopicPostObjectKeyFilter,
 	handle: DbHandle = db,
 ): Promise<string[]> {
-	// the Topic Posts that have an image or a body image, with the body and an unpublished edit's body of a Topic Post
-	// with a body image alone, and the discussions of the Topic Posts that still have audio
+	// Keep the cover keys ahead of all body images, even across page boundaries.
 	const isTopicPostNamed = toTopicPostCondition(filter)
+	const coverKeys: string[] = []
+	const bodyKeys: string[] = []
+	let lastPostId: string | undefined
 	const publishedAndPendingHtml = sql<string>`${topicPosts.html} || coalesce(${topicPosts.pendingEdit} ->> 'html', '')`
 	const hasBodyImage = like(publishedAndPendingHtml, `%${TOPIC_POST_BODY_IMAGES_PATH}/%`)
 	const bodyImageHtml = sql<string | null>`case when ${hasBodyImage} then ${publishedAndPendingHtml} end`
-	const [topicPostImageRows, discussionAudioRows] = await Promise.all([
-		handle
+
+	// Read the body only when either version contains an image.
+	do {
+		const page = await handle
 			.select({ id: topicPosts.id, imageHash: topicPosts.imageHash, html: bodyImageHtml })
 			.from(topicPosts)
-			.where(and(isTopicPostNamed, or(isNotNull(topicPosts.imageHash), hasBodyImage))),
-		handle
-			.select({ audioKey: topicPostDiscussions.audioKey })
+			.where(
+				and(
+					isTopicPostNamed,
+					or(isNotNull(topicPosts.imageHash), hasBodyImage),
+					lastPostId === undefined ? undefined : gt(topicPosts.id, lastPostId),
+				),
+			)
+			.orderBy(topicPosts.id)
+			.limit(POST_OBJECT_PAGE_SIZE)
+		// Retain only keys when advancing to the next page.
+		for (const { id, imageHash, html } of page) {
+			if (imageHash) {
+				coverKeys.push(...toTopicPostImageObjectKeys(id, imageHash))
+			}
+			for (const imageId of toTopicPostBodyImageIds(html ?? "", id)) {
+				bodyKeys.push(...toTopicPostBodyImageObjectKeys(id, imageId))
+			}
+		}
+		// Stop after a short page.
+		lastPostId = page.length === POST_OBJECT_PAGE_SIZE ? page.at(-1)?.id : undefined
+	} while (lastPostId !== undefined)
+
+	const audioKeys = await loadDiscussionAudioKeys(isTopicPostNamed, handle)
+	return [...coverKeys, ...bodyKeys, ...audioKeys]
+}
+
+async function loadDiscussionAudioKeys(isTopicPostNamed: SQL, handle: DbHandle): Promise<string[]> {
+	// Read recordings on the same handle so an account close keeps its transaction.
+	const audioKeys: string[] = []
+	let lastDiscussionId: string | undefined
+	do {
+		const page = await handle
+			.select({ audioKey: topicPostDiscussions.audioKey, id: topicPostDiscussions.id })
 			.from(topicPostDiscussions)
 			.innerJoin(topicPosts, eq(topicPosts.id, topicPostDiscussions.topicPostId))
-			.where(and(isTopicPostNamed, isNotNull(topicPostDiscussions.audioKey))),
-	])
-
-	// each image's files, each body image's files, then each recording's audio
-	return [
-		...topicPostImageRows.flatMap((topicPostRow) =>
-			topicPostRow.imageHash ? toTopicPostImageObjectKeys(topicPostRow.id, topicPostRow.imageHash) : [],
-		),
-		...topicPostImageRows.flatMap((topicPostRow) =>
-			toTopicPostBodyImageIds(topicPostRow.html ?? "", topicPostRow.id).flatMap((imageId) =>
-				toTopicPostBodyImageObjectKeys(topicPostRow.id, imageId),
-			),
-		),
-		...discussionAudioRows.flatMap((discussionRow) => (discussionRow.audioKey ? [discussionRow.audioKey] : [])),
-	]
+			// Skip discussions already read, including other recordings of the same post.
+			.where(
+				and(
+					isTopicPostNamed,
+					isNotNull(topicPostDiscussions.audioKey),
+					lastDiscussionId === undefined ? undefined : gt(topicPostDiscussions.id, lastDiscussionId),
+				),
+			)
+			.orderBy(topicPostDiscussions.id)
+			.limit(POST_OBJECT_PAGE_SIZE)
+		audioKeys.push(...page.flatMap(({ audioKey }) => (audioKey ? [audioKey] : [])))
+		lastDiscussionId = page.length === POST_OBJECT_PAGE_SIZE ? page.at(-1)?.id : undefined
+	} while (lastDiscussionId !== undefined)
+	return audioKeys
 }
 
 // the condition on the posts table that a filter names

@@ -1,6 +1,6 @@
 import { fetchTeamTopicCardsPage } from "@carlnotes/client/teamClient"
 import { SEARCH_RESULT_KINDS, type SearchResultKind } from "@carlnotes/contracts/search"
-import type { TeamPageResponse } from "@carlnotes/contracts/teams"
+import { type TeamPageResponse, toTeamMemberCount } from "@carlnotes/contracts/teams"
 import { toCountLabel } from "@carlnotes/contracts/text"
 import type { ComponentType, ReactNode } from "react"
 import { useTopicCardPages } from "../hooks/useTopicCardPages"
@@ -48,7 +48,7 @@ export function TeamSections({
 }) {
 	// the active members, shown or not, as the header counts them
 	const { hiddenMemberCount } = teamPage
-	const memberCount = teamPage.members.filter((member) => member.isActive).length + hiddenMemberCount
+	const memberCount = toTeamMemberCount(teamPage)
 	// which card sections the kept kinds show, and the topic cards of the kept kinds, which the server pages
 	const { isPodcastEpisodeCardsShown, isTopicPostCardsShown } = toShownCardSections(searchResultKinds)
 	const topicCards = useTopicCardPages({

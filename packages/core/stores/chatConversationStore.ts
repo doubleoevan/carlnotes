@@ -82,6 +82,12 @@ export function toOpenTopicIds(): string[] {
 	return [...new Set(openTopicIds.filter((topicId): topicId is string => Boolean(topicId)))]
 }
 
+/** Return the teams of the open page and the selected conversation. */
+export function toOpenTeamIds(): string[] {
+	const teamIds = [pageContext?.teamId, chatId?.kind === "room" ? chatId.teamId : null]
+	return [...new Set(teamIds.filter((teamId): teamId is string => Boolean(teamId)))]
+}
+
 /**
  * Switches the chat panel to a chat room or a private chat.
  */

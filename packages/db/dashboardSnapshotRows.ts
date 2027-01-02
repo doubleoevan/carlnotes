@@ -88,8 +88,22 @@ export async function deleteDashboardSnapshotRows(
 	const subjectsToLock = toUniqueDashboardSubjects(subjects).sort((first, second) =>
 		toSnapshotGenerationKey(first).localeCompare(toSnapshotGenerationKey(second)),
 	)
-	for (const subject of subjectsToLock) {
-		await startDashboardSnapshotGeneration(handle, subject)
+	const [onlySubject] = subjectsToLock
+	if (subjectsToLock.length === 1 && onlySubject) {
+		await startDashboardSnapshotGeneration(handle, onlySubject)
+	} else {
+		// Preserve the same lock order on the server instead of making two round trips per subject.
+		const keys = subjectsToLock.map(toSnapshotGenerationKey)
+		await handle.execute(
+			sql`select pg_advisory_xact_lock(hashtext(key)) from jsonb_array_elements_text(${JSON.stringify(keys)}::jsonb) with ordinality as locks(key,position) order by position`,
+		)
+		await handle
+			.insert(dashboardSnapshotGenerations)
+			.values(subjectsToLock)
+			.onConflictDoUpdate({
+				target: [dashboardSnapshotGenerations.dashboardKind, dashboardSnapshotGenerations.subjectId],
+				set: { generation: sql`${dashboardSnapshotGenerations.generation}+1` },
+			})
 	}
 
 	// delete each Dashboard's snapshots, returning their share images' keys

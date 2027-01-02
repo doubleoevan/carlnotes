@@ -4,9 +4,7 @@ import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
 import type { ActivityResponse } from "@carlnotes/contracts/activity"
 import { MCP_VIEW_META_KEY } from "@carlnotes/contracts/mcpViews"
 import { SITE_URL } from "@carlnotes/contracts/site"
-import type { TeamsPageResponse } from "@carlnotes/contracts/teams"
 import { UNTRUSTED_DATA_TAG } from "@carlnotes/models/prompts/write"
-import type { SubscriptionRowFields } from "../activity"
 import * as activity from "../activity"
 import * as receivedInvites from "../invite/receivedInvites"
 import * as teamsPage from "../team/teamsPage"
@@ -38,13 +36,19 @@ test("respond_to_invite accepts a team invite by the id read_activity lists", as
 		subscriptions: [{ topicId: "topic-1", name: "Espresso", owner: SENDER, inviteId: "invite-1" }],
 		invites: [],
 	} as unknown as ActivityResponse)
-	spyOn(activity, "loadInvitedTopicSubscriptions").mockResolvedValue([
-		{ topicId: "topic-1", name: "Espresso", owner: SENDER, inviteId: "invite-1" },
-	] as unknown as SubscriptionRowFields[])
-	spyOn(teamsPage, "loadTeamsPage").mockResolvedValue({
+	spyOn(activity, "loadInvitedTopicSubscriptions").mockResolvedValue({
+		totalCount: 1,
+		nextCursor: null,
+		expiresAt: null,
+		subscriptions: [
+			{ topicId: "topic-1", name: "Espresso", owner: SENDER, inviteId: "invite-1" },
+		] as unknown as Awaited<ReturnType<typeof activity.loadInvitedTopicSubscriptions>>["subscriptions"],
+	})
+	spyOn(teamsPage, "loadActivityTeamInvites").mockResolvedValue({
+		receivedInviteCount: 1,
 		receivedInvites: [{ inviteId: "invite-2", teamId: "team-1", name: "Roasters", sender: SENDER }],
 		sentInvites: [],
-	} as unknown as TeamsPageResponse)
+	} as unknown as Awaited<ReturnType<typeof teamsPage.loadActivityTeamInvites>>)
 	spyOn(mcpViewData, "loadMcpViewSession").mockResolvedValue(null)
 	const toolResult = await toToolHandler("read_activity")({})
 	const receivedInviteItems = (toolResult.structuredContent as { receivedInvites: { items: McpReceivedInvite[] } })
@@ -82,13 +86,19 @@ test("a table argument reads that table's page, and the totals count every row",
 		invites: [],
 		inviteCounts: { rowCount: 70, acceptedCount: 3 },
 	} as unknown as ActivityResponse)
-	spyOn(activity, "loadInvitedTopicSubscriptions").mockResolvedValue([
-		{ topicId: "topic-1", name: "Pour over", owner: SENDER, inviteId: "invite-1" },
-	] as unknown as SubscriptionRowFields[])
-	spyOn(teamsPage, "loadTeamsPage").mockResolvedValue({
+	spyOn(activity, "loadInvitedTopicSubscriptions").mockResolvedValue({
+		totalCount: 1,
+		nextCursor: null,
+		expiresAt: null,
+		subscriptions: [
+			{ topicId: "topic-1", name: "Pour over", owner: SENDER, inviteId: "invite-1" },
+		] as unknown as Awaited<ReturnType<typeof activity.loadInvitedTopicSubscriptions>>["subscriptions"],
+	})
+	spyOn(teamsPage, "loadActivityTeamInvites").mockResolvedValue({
+		receivedInviteCount: 0,
 		receivedInvites: [],
 		sentInvites: [],
-	} as unknown as TeamsPageResponse)
+	} as unknown as Awaited<ReturnType<typeof teamsPage.loadActivityTeamInvites>>)
 	spyOn(mcpViewData, "loadMcpViewSession").mockResolvedValue(null)
 	const toolResult = await toToolHandler("read_activity")({
 		table: { name: "subscriptions", page: 1, page_size: 5, sort_key: "name", is_descending: false },
@@ -112,11 +122,17 @@ function stubActivityWithOwnedTopics(ownedTopics: object[]): void {
 		subscriptions: [],
 		invites: [],
 	} as unknown as ActivityResponse)
-	spyOn(activity, "loadInvitedTopicSubscriptions").mockResolvedValue([])
-	spyOn(teamsPage, "loadTeamsPage").mockResolvedValue({
+	spyOn(activity, "loadInvitedTopicSubscriptions").mockResolvedValue({
+		totalCount: 0,
+		subscriptions: [],
+		expiresAt: null,
+		nextCursor: null,
+	})
+	spyOn(teamsPage, "loadActivityTeamInvites").mockResolvedValue({
+		receivedInviteCount: 0,
 		receivedInvites: [],
 		sentInvites: [],
-	} as unknown as TeamsPageResponse)
+	} as unknown as Awaited<ReturnType<typeof teamsPage.loadActivityTeamInvites>>)
 	spyOn(mcpViewData, "loadMcpViewSession").mockResolvedValue(null)
 }
 
@@ -176,6 +192,46 @@ test("an offer of an inspection comes with its state and its page, and its names
 	])
 	expect(inspectionOffers.items[0]?.repositoryName).toContain(UNTRUSTED_DATA_TAG)
 	expect(inspectionOffers.items[0]?.otherPersonName).toContain(UNTRUSTED_DATA_TAG)
+})
+
+test("a character-limited page resumes at the last visible Topic and invitation", async () => {
+	// make a single row fill the text budget
+	const ownerTopic = { id: "topic", name: "x".repeat(9500), frequency: "weekly", cursor: "topic-boundary" }
+	spyOn(activity, "loadActivity").mockResolvedValue({
+		topics: [ownerTopic, ownerTopic],
+		topicCount: 500,
+		subscriptions: [],
+		subscriptionCounts: { rowCount: 501 },
+		invites: [],
+	} as unknown as ActivityResponse)
+	const invitation = {
+		topicId: "topic",
+		name: ownerTopic.name,
+		owner: SENDER,
+		inviteId: "invite",
+		cursor: "invitation-boundary",
+	}
+	spyOn(activity, "loadInvitedTopicSubscriptions").mockResolvedValue({
+		subscriptions: [invitation, invitation],
+		totalCount: 500,
+		nextCursor: "later",
+	} as unknown as Awaited<ReturnType<typeof activity.loadInvitedTopicSubscriptions>>)
+	spyOn(teamsPage, "loadActivityTeamInvites").mockResolvedValue({
+		receivedInviteCount: 0,
+		receivedInvites: [],
+		sentInvites: [],
+	} as unknown as Awaited<ReturnType<typeof teamsPage.loadActivityTeamInvites>>)
+	spyOn(mcpViewData, "loadMcpViewSession").mockResolvedValue(null)
+
+	// count the hidden rows without skipping them on the next read
+	const activityTool = toToolHandler("read_activity")
+	expect((await activityTool({})).structuredContent).toMatchObject({
+		ownedTopics: { totalCount: 500, nextCursor: "topic-boundary" },
+		receivedInvites: { totalCount: 500, nextCursor: "invitation-boundary" },
+		followedTopics: { totalCount: 1 },
+	})
+	expect((await activityTool({ owned_topics_cursor: "broken" })).isError).toBe(true)
+	expect((await activityTool({ received_invites_cursor: "broken" })).isError).toBe(true)
 })
 
 test("a visitor is asked to connect an account", async () => {

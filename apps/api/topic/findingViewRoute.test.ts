@@ -8,6 +8,7 @@ import * as findingFeedback from "./findingFeedback"
 import { countVisitorFindingView } from "./findingFeedback"
 import * as findingPermissions from "./findingPermissions"
 import { findingsRoute } from "./findingsRoute"
+import * as teamBookmarks from "./teamBookmarks"
 
 // a browser's and a crawler's same-origin requests, each with its address
 const BROWSER_HEADERS = {
@@ -31,6 +32,22 @@ afterEach(() => {
 	restoreConnectionPool()
 	restoreRedisClient()
 	mock.restore()
+})
+
+test("a Team bookmark page requires the Finding to remain visible", async () => {
+	// Reject a missing cursor or hidden Finding before loading names.
+	const visible = spyOn(findingPermissions, "isTopicFindingVisible").mockResolvedValue(false)
+	const page = spyOn(teamBookmarks, "loadTeamBookmarkPage").mockResolvedValue({ bookmarks: [], nextCursor: null })
+	const path = "/topic-findings/kept/team-bookmarks"
+	expect((await findingsRoute.request(path)).status).toBe(400)
+	expect((await findingsRoute.request(path + "?cursor=last")).status).toBe(404)
+	expect(page).not.toHaveBeenCalled()
+
+	// Continue after the last displayed member.
+	visible.mockResolvedValue(true)
+	const response = await findingsRoute.request(path + "?cursor=last")
+	expect(await response.json()).toEqual({ bookmarks: [], nextCursor: null })
+	expect(page).toHaveBeenCalledWith("kept", "last")
 })
 
 // post a visitor's open of the finding with the given headers

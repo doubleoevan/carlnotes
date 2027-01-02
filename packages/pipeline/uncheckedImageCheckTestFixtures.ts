@@ -103,6 +103,15 @@ function toTopicVideoQueryRows({ text }: SentQuery): unknown[][] {
 		: [["film-hash-before", "topic-1", "public", "film-1"]]
 }
 
+// Return the subjects on a page or one subject's state under the lock.
+function topicQueryRows({ text, values }: SentQuery, rows: NonNullable<UncheckedImageFixture["topicRowById"]>) {
+	if (text.includes(" in (")) {
+		return values.flatMap((value) => (rows[String(value)] ? [[String(value)]] : []))
+	}
+	const topic = rows[String(values[0])]
+	return topic ? [[topic[0], String(values[0]), topic[1]]] : []
+}
+
 // stub the database with the unchecked images and their subjects, the stored objects, and the image moderation's
 // verdicts
 export function stubUncheckedImageCheck(
@@ -119,13 +128,12 @@ export function stubUncheckedImageCheck(
 
 		// the film of an unchecked film image
 		if (text.includes('from "topic_videos"')) {
-			return toTopicVideoQueryRows(sentQuery)
+			return text.includes(" in (") ? [["episode-1"]] : toTopicVideoQueryRows(sentQuery)
 		}
 
 		// a topic by its id, or no row for a topic that is gone
 		if (text.includes('from "topics"')) {
-			const topicRow = topicRowById[String(values[0])]
-			return topicRow ? [[topicRow[0], String(values[0]), topicRow[1]]] : []
+			return topicQueryRows(sentQuery, topicRowById)
 		}
 
 		// user-1's locked row for an avatar's write, or the user's id for a check's read of its subject

@@ -80,6 +80,16 @@ export async function decrementRateLimitWindow(key: string): Promise<void> {
 	}
 }
 
+/** Return held slots as a hint. Each missing slot still needs an atomic claim. */
+export async function loadTakenRateLimitSlots(keys: string[]): Promise<Set<string>> {
+	// Fall back to individual claims when the page read is unavailable.
+	if (!keys.length) {
+		return new Set()
+	}
+	const values = await runWithRedis("mget", (client) => client.mget(...keys))
+	return new Set(keys.filter((_key, index) => values?.[index] != null))
+}
+
 /**
  * Takes a rate limit slot that every process shares. Returns 0 if this call took the slot,
  * the milliseconds until the slot frees if another call holds it, or null if Redis could not run the script.

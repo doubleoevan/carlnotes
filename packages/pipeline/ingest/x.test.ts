@@ -1,4 +1,5 @@
 // the X ingester's test cases: its pure functions, and its requests against a stubbed fetch
+
 import { afterAll, afterEach, beforeEach, expect, spyOn, test } from "bun:test"
 import { X_PARTIAL_READ_FALLBACK_MODE } from "@carlnotes/contracts/sources"
 import { DAY_MS, MINUTE_MS } from "@carlnotes/contracts/time"
@@ -18,6 +19,7 @@ import {
 	XCreditsDepletedError,
 	xIngester,
 } from "./x"
+import { XReadDeferred } from "./xRequest"
 
 // one author, expanded the way recent search returns it
 const AUTHOR = { id: "100", username: "someone" }
@@ -347,6 +349,26 @@ test("xIngester retries a rate-limited page once", async () => {
 	await expect(xIngester(X_SOURCE)).rejects.toThrow("x recent search returned 429")
 	expect(fetchSpy).toHaveBeenCalledTimes(2)
 	randomSpy.mockRestore()
+})
+
+test("the workflow receives one long X reset with the original search window", async () => {
+	// Return a reset a minute away on both attempts.
+	const now = Date.now()
+	const resetSeconds = Math.floor(now / 1000) + 60
+	stubFetch(
+		async () => new Response("limited", { status: 429, headers: { "x-rate-limit-reset": String(resetSeconds) } }),
+	)
+	const deferred = await xIngester(X_SOURCE, { deferXRetries: true }).catch((error: unknown) => error)
+	if (!(deferred instanceof XReadDeferred)) {
+		throw Error("Missing X reset")
+	}
+	// Keep the reset margin and spread. A second 429 must fail immediately.
+	expect(deferred.retryAt).toBeGreaterThanOrEqual(resetSeconds * 1000 + 1000)
+	expect(deferred.retryAt).toBeLessThan(resetSeconds * 1000 + 6100)
+	const xRetry = { sourceId: X_SOURCE.id, ...deferred.search, retryAt: deferred.retryAt }
+	await expect(xIngester(X_SOURCE, { xRetry })).rejects.toThrow("429")
+	expect(fetchSpy).toHaveBeenCalledTimes(2)
+	expect(fetchSpy.mock.calls[0]?.[0]).toEqual(fetchSpy.mock.calls[1]?.[0])
 })
 
 // only the first page waits out a rate limit, so a later 429 keeps the pages read instead of holding the Scan

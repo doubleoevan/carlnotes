@@ -18,7 +18,9 @@ import { trackEvent } from "@carlnotes/server/analytics"
 import { reportError } from "@carlnotes/server/monitoring"
 import { encryptChatText } from "@carlnotes/server/privateText"
 import { and, eq } from "drizzle-orm"
+import { trackBackgroundWork } from "../backgroundWork"
 import type { AnalyticsProperties } from "../currentUser"
+import { roomWorkSignal } from "../drain"
 import { loadUsername } from "../usernames"
 import { FREE_USER_CHAT_REJECTION_ERRORS, loadFreeUserChatRejection } from "./chatTurnAuthorization"
 import { saveLinkPreviews } from "./linkPreviews"
@@ -112,19 +114,32 @@ export async function postChatRoomMessage(
 	// carl's chat turn runs after the post returns, its chat messages read serialized by the chat room lock.
 	// its reservation is released once the turn has saved its spend row or failed
 	if (isModelChatTurn) {
-		runModelChatRoomTurn(userId, chatRoom.topic, teamId, chatMessageId, customerChat, deviceTimeZone)
-			.catch(async (error) => {
-				if (!isBudgetRejection(error)) {
-					reportError(new Error("Chat room reply failed"), "chat", { teamId })
-				}
+		trackBackgroundWork(
+			runModelChatRoomTurn(
+				userId,
+				chatRoom.topic,
+				teamId,
+				chatMessageId,
+				customerChat,
+				deviceTimeZone,
+				roomWorkSignal(),
+			)
+				.catch(async (error) => {
+					if (!isBudgetRejection(error)) {
+						reportError(new Error("Chat room reply failed"), "chat", { teamId })
+					}
 
-				// every failure posts a rejection as carl's own chat message
-				const rejection = isBudgetRejection(error) ? SPENT_BUDGET_REJECTION : MODEL_CHAT_TURN_FAILED_REJECTION
-				await postModelRejection(chatRoom.topic?.id ?? null, teamId, chatMessageId, rejection).catch((rejectionError) =>
-					console.error("carl rejection post failed", rejectionError),
-				)
-			})
-			.finally(() => reservation?.release())
+					// every failure posts a rejection as carl's own chat message
+					const rejection = isBudgetRejection(error) ? SPENT_BUDGET_REJECTION : MODEL_CHAT_TURN_FAILED_REJECTION
+					await postModelRejection(chatRoom.topic?.id ?? null, teamId, chatMessageId, rejection).catch(
+						(rejectionError) => console.error("carl rejection post failed", rejectionError),
+					)
+				})
+				.finally(() => reservation?.release())
+				.catch(() => {
+					reportError(new Error("Chat room reservation release failed"), "chat", { teamId })
+				}),
+		)
 	}
 	return { chatMessageId, rejectionReason: null }
 }

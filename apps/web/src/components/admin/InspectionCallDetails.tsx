@@ -1,4 +1,4 @@
-import { fetchAdminInspectionCalls } from "@carlnotes/client/billingClient"
+import { fetchAdminInspectionCalls } from "@carlnotes/client/adminClient"
 import type { AdminInspectionWeekRow } from "@carlnotes/contracts/admin"
 import type { InspectionModelAttempt } from "@carlnotes/contracts/inspectionModelCalls"
 import { capitalize } from "@carlnotes/contracts/scheduleLabels"

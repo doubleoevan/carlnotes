@@ -1,8 +1,7 @@
 // the admin users table's row: the user's links, role select, topics and teams subtables, spend, budget override,
 // and admin block
-import { fetchAdminUserTeams, fetchAdminUserTopics, sendAdminBlock } from "@carlnotes/client/billingClient"
-import type { OwnerTopic } from "@carlnotes/contracts/activity"
-import type { TeamSummary } from "@carlnotes/contracts/teams"
+import { fetchAdminUserTeams, fetchAdminUserTopics, sendAdminBlock } from "@carlnotes/client/adminClient"
+import type { OwnedTopicsPage } from "@carlnotes/contracts/activity"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
 import { expect, fn, mocked, waitFor } from "storybook/test"
 import { STORY_ADMIN } from "../../../.storybook/fixtures"
@@ -13,7 +12,7 @@ import {
 	PLUS_USER_ROW,
 	SIGNED_IN_ADMIN_ROW,
 } from "../../../.storybook/fixtures/adminUsers"
-import { STORY_TEAMS } from "../../../.storybook/fixtures/teams"
+import { PLUS_USER_TEAM_FIXTURES } from "../../../.storybook/fixtures/teams"
 import { OWNER_TOPIC_FIXTURES } from "../../../.storybook/fixtures/topics"
 import { findLoadedDialog } from "../../../.storybook/play"
 import { StoryTable } from "../../../.storybook/tableDecorators"
@@ -24,22 +23,6 @@ import type { RowSort } from "./SortableHeader"
 // the users table's starting sort, by no column. a header click changes nothing in a story about one row
 const NO_COLUMN_SORT: RowSort = { sortKey: null, isDescending: false, toggleSort: () => {} }
 
-// the team the plus user leads, which the row's teams subtable lists
-const PLUS_USER_TEAM_FIXTURES: TeamSummary[] = [
-	{
-		...STORY_TEAMS.readingGroup,
-		isPublic: true,
-		memberCount: 3,
-		topicCount: 2,
-		scanSpendCents: 640,
-		chatSpendCents: 120,
-		role: "leader",
-		isOnlyLeader: true,
-		invitedBy: null,
-		chatMentions: [],
-	},
-]
-
 const meta = {
 	title: "Table/UserRow",
 	component: UserRow,
@@ -49,10 +32,14 @@ const meta = {
 		onReloadPage: { control: false },
 	},
 	parameters: { session: "admin" },
-	// the row's subtables load the user's teams and topics from the mocked billing client
+	// the row's subtables load the user's teams and topics from the mocked admin client
 	beforeEach: () => {
-		mocked(fetchAdminUserTeams).mockResolvedValue(PLUS_USER_TEAM_FIXTURES)
-		mocked(fetchAdminUserTopics).mockResolvedValue(OWNER_TOPIC_FIXTURES)
+		mocked(fetchAdminUserTeams).mockResolvedValue({ teams: PLUS_USER_TEAM_FIXTURES, nextCursor: null })
+		mocked(fetchAdminUserTopics).mockResolvedValue({
+			topics: OWNER_TOPIC_FIXTURES,
+			totalCount: OWNER_TOPIC_FIXTURES.length,
+			nextCursor: null,
+		})
 		mocked(sendAdminBlock).mockResolvedValue(true)
 	},
 	// the row renders in the users table's body, under its column headers and at its width
@@ -114,7 +101,7 @@ export const TopicsOpen: Story = {
 // the loading state a subtable shows while the user's topics load
 export const TopicsLoading: Story = {
 	beforeEach: () => {
-		mocked(fetchAdminUserTopics).mockReturnValue(new Promise<OwnerTopic[]>(() => {}))
+		mocked(fetchAdminUserTopics).mockReturnValue(new Promise<OwnedTopicsPage>(() => {}))
 	},
 	play: async ({ canvas, userEvent }) => {
 		await userEvent.click(canvas.getByRole("button", { name: /^Show vienna's topics, \d+$/ }))

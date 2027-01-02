@@ -13,6 +13,7 @@ import {
 	type UpdateBadges,
 	type UpdateSection,
 } from "@carlnotes/core/lib/updateCounts"
+import { loadNoteBadgeDetails } from "@carlnotes/core/stores/noteBadgeStore"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { type Href, router } from "expo-router"
 import { type ComponentRef, type ReactNode, type RefObject, useEffect, useRef, useState } from "react"
@@ -31,10 +32,13 @@ import { Sheet } from "./Sheet"
  */
 export function UpdateCountBadge({
 	chatMentions = [],
+	chatMentionCount,
 	commentMentions = [],
 	noteBadges = [],
+	noteTotals,
 	invites = [],
 	transferNotices = [],
+	topicInviteCount,
 	openReportCount = 0,
 	href,
 	onPress,
@@ -52,7 +56,17 @@ export function UpdateCountBadge({
 	countBadgeClassName?: string
 }) {
 	// share the long press and focus return with menu controls
-	const updateBadges = { chatMentions, commentMentions, noteBadges, invites, transferNotices, openReportCount }
+	const updateBadges = {
+		chatMentions,
+		chatMentionCount,
+		commentMentions,
+		noteBadges,
+		noteTotals,
+		invites,
+		topicInviteCount,
+		transferNotices,
+		openReportCount,
+	}
 	const { triggerRef, unreadCount, handleOpenUpdatesSheet, updatesSheetHint, updatesSheet } =
 		useUpdatesSheet(updateBadges)
 	if (unreadCount === 0) {
@@ -123,6 +137,7 @@ export function PageUpdateCountBadge({
 		chatMentions,
 		commentMentions = [],
 		noteBadges,
+		noteTotals,
 		invites,
 		hasChatMention,
 		chatTeamId,
@@ -144,6 +159,7 @@ export function PageUpdateCountBadge({
 				chatMentions={chatMentions}
 				commentMentions={commentMentions}
 				noteBadges={noteBadges}
+				noteTotals={noteTotals}
 				invites={invites}
 				countBadgeClassName={pendingTopicInvite ? "min-w-5 text-xs leading-5" : undefined}
 				href={hasChatMention ? toChatRoomHref({ topicId, teamId, chatTeamId }) : pageHref}
@@ -175,7 +191,15 @@ export function useUpdatesSheet(updateBadges?: UpdateBadges): {
 	const [isUpdatesSheetOpen, setIsUpdatesSheetOpen] = useState(false)
 	const unreadCount = updateBadges ? toUpdateCount(updateBadges) : 0
 	const updatesSheetHint = unreadCount > 0 ? "Long press to see what is waiting" : undefined
-	const handleOpenUpdatesSheet = unreadCount > 0 ? () => setIsUpdatesSheetOpen(true) : undefined
+	const handleOpenUpdatesSheet =
+		unreadCount > 0
+			? () => {
+					if (updateBadges?.noteTotals) {
+						void loadNoteBadgeDetails()
+					}
+					setIsUpdatesSheetOpen(true)
+				}
+			: undefined
 	// prevent later updates from reopening a sheet that cleared during a refresh
 	useEffect(() => {
 		if (unreadCount === 0) {

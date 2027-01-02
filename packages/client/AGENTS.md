@@ -57,8 +57,8 @@ session-only account routes. The one-time key response must remain in the curren
   does. `statusReadClient.ts` reads the status reads a page's poll sends in place of its page, a film's, a Topic Post
   Discussion's, a Topic's latest Scan's, and an inspection Topic's latest Inspection's, a public subject's without
   credentials, each null on a failed read.
-  `scanCalendarClient.ts` reads the Scan Calendar's range through `fetchScanCalendar`, null on a failed read, and sends
-  its writes: a Schedule Change through `sendScheduleChange`, its Undo through `sendUndoScheduleChange`, and the
+  `scanCalendarClient.ts` reads the Scan Calendar's range through `fetchScanCalendar`, null on a failed read. `fetchRunningCalendarEntries` checks at most 100 entries per request.
+  It sends a Schedule Change through `sendScheduleChange`, its Undo through `sendUndoScheduleChange`, and the
   schedule card's schedule through `sendTopicSchedule`, each returning the saved version or why the write was refused.
   `inspectionClient.ts` previews and creates an inspection Topic and starts an Inspection of one, each returning its
   body or its refusal, the preview's with the modules of a repository over the limit and the start's with the cents
@@ -157,4 +157,4 @@ player id that names a Topic Post's discussion from the post, and resolves its a
 
 ## Skill Topics
 
-billingClient.ts posts an entry retirement with its expected digest. The ordinary Topic client carries manual package assignments.
+`adminClient.ts` handles user search on web and mobile, web admin tables, account actions, settings and entry retirement with its expected digest. `topicClient.ts` sends manual package assignments.

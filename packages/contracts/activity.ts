@@ -32,6 +32,7 @@ export type ActivityScan = z.infer<typeof activityScan>
 // one owned-Topic row on the Activity page, including its month Scans for the sub-table
 export const ownerTopic = z.object({
 	id: z.string(),
+	cursor: z.string().optional(),
 	name: z.string(),
 	// who may see the topic, shown with the same icon the topic page's info card uses
 	visibility: z.enum(visibilities),
@@ -138,6 +139,30 @@ export const activityInvitesPage = z.object({ invites: z.array(inviteRow) })
 // one page of a topic's scans this month, in the order the table asks for
 export const activityScansPage = z.object({ scans: z.array(activityScan) })
 
+export const activityQuery = z.object({
+	userId: z.string().optional(),
+	topicsCursor: z.string().min(1).max(512).optional(),
+})
+export const adminUserTopicsQuery = tableQuery.extend({ cursor: activityQuery.shape.topicsCursor })
+
+export type OwnerTopicTotals = {
+	rowCount: number
+	scanCount: number
+	subscriberCount: number
+	publicCount: number
+	dailyCount: number
+	emailOnCount: number
+	emailCount: number
+	costCents: number
+}
+
+export type OwnedTopicsPage = {
+	topics: OwnerTopic[]
+	nextCursor: string | null
+	totalCount: number
+	totals?: OwnerTopicTotals
+}
+
 // the Activity payload: whose it is, metered variable spend against the budget, owned topics,
 export const activityResponse = z.object({
 	// whose activity this is: the user's own, or the user an admin is viewing
@@ -151,6 +176,8 @@ export const activityResponse = z.object({
 	// the monthly budget cutoffs, lowest share first
 	monthlyBudgetCutoffs: z.array(monthlyBudgetCutoff),
 	topics: z.array(ownerTopic),
+	topicsNextCursor: z.string().nullable().optional(),
+	topicCount: z.number().optional(),
 	// the first page of the followed topics and of the sent invites, newest first, with the counts over all of them. an
 	// api older than the counts sends every row
 	subscriptions: z.array(subscriptionRow),

@@ -12,10 +12,12 @@ import {
 import {
 	PODCAST_EPISODE_TASK_QUEUE,
 	PODCAST_EPISODE_WORKFLOW,
+	TOPIC_POST_DISCUSSION_TASK_QUEUE,
 	toPodcastEpisodeWorkflowId,
 } from "@carlnotes/contracts/podcastEpisodeWork"
 import { withTimeLimit } from "@carlnotes/contracts/time"
 import { TOPIC_POST_TASK_QUEUE } from "@carlnotes/contracts/topicPostWork"
+import { areRecordingQueuesEnabled } from "@carlnotes/server/podcastEpisodeSettings"
 import {
 	Client,
 	Connection,
@@ -114,8 +116,13 @@ export async function startWorkflowOnce({ workflow, ...workflowOptions }: StartW
 }
 
 /**
- * Returns the workflow id of an attachment's processing.
+ * Identify a kept chat attachment across dispatch attempts and cleanup.
  */
+export function toChatAttachmentWorkflowId(attachmentId: string): string {
+	return `chat-attachment-${attachmentId}`
+}
+
+/** Identify the workflow that extracts and summarizes a Topic attachment. */
 export function toAttachmentWorkflowId(attachmentId: string): string {
 	return `attachment-${attachmentId}`
 }
@@ -152,7 +159,15 @@ export type StartTopicImageWorkflowOptions = { topicId: string; renderId: string
 /**
  * Starts what follows a Topic Post's publish, named by the post so a second start for it is ignored.
  */
-export function startTopicPostPublishWorkflow(topicPostId: string): Promise<void> {
+export function startTopicPostPublishWorkflow(topicPostId: string, isLink = false): Promise<void> {
+	if (isLink) {
+		return startWorkflowOnce({
+			workflow: TOPIC_POST_PUBLISH_WORKFLOW,
+			workflowId: `topic-post-publish-${topicPostId}`,
+			taskQueue: TOPIC_POST_TASK_QUEUE,
+			args: [{ topicPostId, isLink }],
+		})
+	}
 	return startTopicPostWorkflow(TOPIC_POST_PUBLISH_WORKFLOW, `topic-post-publish-${topicPostId}`, topicPostId)
 }
 
@@ -160,7 +175,20 @@ export function startTopicPostPublishWorkflow(topicPostId: string): Promise<void
  * Starts the rewrite of a published Topic Post's summary after an edit, named by the post so the edits saved while
  * one waits share it.
  */
-export function startTopicPostSummaryWorkflow(topicPostId: string): Promise<void> {
+export function startTopicPostSummaryWorkflow(
+	topicPostId: string,
+	changedLink?: { version: number; previousImageHash: string },
+): Promise<void> {
+	// Refresh each different link even while the post's summary workflow is already waiting.
+	if (changedLink) {
+		return startWorkflowOnce({
+			workflow: "refreshTopicPostLinkWorkflow",
+			workflowId: `topic-post-link-${topicPostId}-${changedLink.version}`,
+			taskQueue: TOPIC_POST_TASK_QUEUE,
+			args: [{ topicPostId, previousImageHash: changedLink.previousImageHash }],
+			workflowIdReusePolicy: "REJECT_DUPLICATE",
+		})
+	}
 	return startTopicPostWorkflow(TOPIC_POST_SUMMARY_WORKFLOW, `topic-post-summary-${topicPostId}`, topicPostId)
 }
 
@@ -183,7 +211,7 @@ export async function startTopicPostDiscussionWorkflow({
 }: StartTopicPostDiscussionWorkflowOptions): Promise<void> {
 	await startWorkflowOnce({
 		workflow: TOPIC_POST_DISCUSSION_WORKFLOW,
-		taskQueue: PODCAST_EPISODE_TASK_QUEUE,
+		taskQueue: areRecordingQueuesEnabled() ? TOPIC_POST_DISCUSSION_TASK_QUEUE : PODCAST_EPISODE_TASK_QUEUE,
 		workflowId: toTopicPostDiscussionWorkflowId(discussionId),
 		args: [{ discussionId, hint }],
 	})
@@ -191,6 +219,7 @@ export async function startTopicPostDiscussionWorkflow({
 
 // the Scan whose Podcast Episode a recording is, its Topic, the user that the Scan billed, and what asked for the Scan
 export type RecordPodcastEpisodeWorkflowInput = {
+	useRecordingQueues?: boolean
 	scanId: string
 	topicId: string
 	billedUserId: string
@@ -209,7 +238,11 @@ export async function startPodcastEpisodeRecordingWorkflow(
 		workflow: PODCAST_EPISODE_WORKFLOW,
 		taskQueue: PODCAST_EPISODE_TASK_QUEUE,
 		workflowId: toPodcastEpisodeWorkflowId(recordPodcastEpisodeWorkflowInput.scanId),
-		args: [recordPodcastEpisodeWorkflowInput],
+		args: [
+			areRecordingQueuesEnabled()
+				? { ...recordPodcastEpisodeWorkflowInput, useRecordingQueues: true }
+				: recordPodcastEpisodeWorkflowInput,
+		],
 	})
 }
 

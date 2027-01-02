@@ -19,7 +19,7 @@ const MAX_EMBED_CHARS = 8000
 const MAX_TOPIC_CONTEXT_CHARS = 24_000
 
 // how many example pages of each kind the score prompt lists
-const MAX_SCORE_EXAMPLE_PAGES = 10
+export const MAX_SCORE_EXAMPLE_PAGES = 10
 
 // qwen3 is instruction-aware, so the query side is wrapped with this task instruction while documents stay plain
 const EMBED_QUERY_INSTRUCTION = "Given a topic's interest description, retrieve web resources relevant to it"

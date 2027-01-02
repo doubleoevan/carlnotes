@@ -17,9 +17,9 @@ import { type DbHandle, db } from "./index"
 import { billingSubscriptions } from "./schema/billing"
 import {
 	inspectionConnections as connections,
-	type inspections,
 	inspectionExecutionModels as models,
-} from "./schema/inspections"
+} from "./schema/inspectionRepositories"
+import type { inspections } from "./schema/inspections"
 
 // the model grant of a customer-paid Inspection, with the billed user's credential and its version
 export type CustomerInspectionGrant = {

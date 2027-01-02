@@ -7,7 +7,6 @@ import { toScheduleSentence } from "@carlnotes/contracts/scheduleLabels"
 import type { NewsEventKind, NewsEventScheduleChange } from "@carlnotes/contracts/topicUpdates"
 import { db } from "@carlnotes/db"
 import { scheduleChanges } from "@carlnotes/db/schema/scanCalendar"
-import { topics } from "@carlnotes/db/schema/topics"
 import { inArray } from "drizzle-orm"
 import { loadTopicScheduledSlotSchedules } from "../scanCalendar/topicScheduledSlotSchedules"
 
@@ -40,7 +39,7 @@ export async function loadNewsScheduleChanges(
 		...new Set(scheduleChangeRows.flatMap((row) => (row.kind === "moveAll" ? [row.topicId] : []))),
 	]
 	const topicScheduledSlotSchedules =
-		moveAllTopicIds.length > 0 ? await loadTopicScheduledSlotSchedules(inArray(topics.id, moveAllTopicIds), now) : []
+		moveAllTopicIds.length > 0 ? await loadTopicScheduledSlotSchedules({ topicIds: moveAllTopicIds }, now) : []
 	const schedulesByTopicId = new Map(topicScheduledSlotSchedules.map(({ topic, schedule }) => [topic.id, schedule]))
 
 	// each row's change

@@ -4,7 +4,7 @@ import { chatRoomAttachments, chatRoomMessages, chatRoomSummaries } from "@carln
 import { teams } from "@carlnotes/db/schema/teams"
 import { encryptPrivateText } from "@carlnotes/server/privateText"
 import { sql } from "drizzle-orm"
-import { buildModelRoomQuestion } from "../chat/roomQuestion"
+import { buildModelRoomQuestion, toModelRoomQuestion } from "../chat/roomQuestion"
 import type { toSignedInApp } from "../testSession"
 import { assertNoProtectedMarkers, assertStorageCheck } from "./storageCanary"
 
@@ -50,9 +50,10 @@ export async function verifyChatRoomSummary({
 	})
 	// two cursor positions exercise both insert and conflict update
 	for (const summarizedChatRoomMessageCount of [1, 2]) {
-		const chatRoomQuestion = await db.transaction((chatRoomTransaction) =>
+		const questionVariables = await db.transaction((chatRoomTransaction) =>
 			buildModelRoomQuestion(chatRoomTransaction, null, chatRoomTeamId),
 		)
+		const chatRoomQuestion = await toModelRoomQuestion(questionVariables)
 		const [chatRoomSummary] = await db.select().from(chatRoomSummaries)
 		// only the first 200 characters survive in each summary line
 		const expectedChatRoomSummary = [`tester: ${oldestChatRoomMessageText.slice(0, 200)}`, "tester: later"]

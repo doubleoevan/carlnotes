@@ -1,5 +1,6 @@
 import {
 	loadClosedInspectionTopicIds,
+	toInspectionRepositoryGrantFilter,
 	toReadableTopicFilter,
 	toTopicListingFilter,
 } from "@carlnotes/db/topicViewAccess"
@@ -14,7 +15,7 @@ import { cacheJson } from "@carlnotes/db/redis"
 import { subscriptions, topics } from "@carlnotes/db/schema/topics"
 import { TOPIC_SECTION_IDS_KEY, toVisitorTopicFeedKey } from "@carlnotes/db/topicFeedCaches"
 import { traceRequestStage } from "@carlnotes/server/monitoringTracing"
-import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, type SQL } from "drizzle-orm"
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, ne, type SQL, sql } from "drizzle-orm"
 import { toProfileIdentity } from "../avatars"
 import { attachTopicFindingFaviconPaths } from "../favicons"
 import { loadPrivateInspectionNames } from "../inspection/inspectionTopicNames"
@@ -117,7 +118,11 @@ async function publicSectionTopics(userId: string | null): Promise<{
  * Returns one section's topic ids in the feed's order, without building the section's feeds. A visitor has no own or
  * followed topics.
  */
-export async function loadTopicSectionIds(userId: string | null, sectionKey: TopicSectionKey): Promise<string[]> {
+export async function loadTopicSectionIds(
+	userId: string | null,
+	sectionKey: TopicSectionKey,
+	window?: { limit: number; offset: number },
+): Promise<string[]> {
 	// the own and followed sections, newest first
 	if (sectionKey === "yours" || sectionKey === "subscribed") {
 		if (!userId) {
@@ -125,17 +130,21 @@ export async function loadTopicSectionIds(userId: string | null, sectionKey: Top
 		}
 		// the section's own filter, the same one its feed reads
 		const sectionFilter = toUserTopicSectionFilter(userId, sectionKey)
-		const topicIdRows = await db
+		const topicIdsQuery = db
 			.select({ id: topics.id })
 			.from(topics)
 			.where(sectionFilter)
 			.orderBy(desc(topics.createdAt), topics.id)
+		// Keep the complete list available to callers that need it.
+		const topicIdRows = await (window ? topicIdsQuery.limit(window.limit).offset(window.offset) : topicIdsQuery)
 		return topicIdRows.map((topicIdRow) => topicIdRow.id)
 	}
 
 	// the public sections, with their visibility checked again
 	const { homeTopics, popularTopics } = await publicSectionTopics(userId)
-	return (sectionKey === "home" ? homeTopics : popularTopics).map((topic) => topic.id)
+	const sectionTopics = sectionKey === "home" ? homeTopics : popularTopics
+	const page = window ? sectionTopics.slice(window.offset, window.offset + window.limit) : sectionTopics
+	return page.map((topic) => topic.id)
 }
 
 // A subscription can outlive access. Apply the same predicate to the tag index and the page rows.
@@ -145,6 +154,31 @@ function toUserTopicSectionFilter(userId: string, section: "yours" | "subscribed
 			? eq(topics.ownerId, userId)
 			: and(ne(topics.ownerId, userId), inArray(topics.id, activeSubscriptionTopicIdQuery(userId)))
 	return and(membership, section === "yours" ? toTopicListingFilter(userId) : toReadableTopicFilter(userId))
+}
+
+// Limit each continuation independently of the number of Topics a reader follows.
+const TOPIC_TAG_CHOICES_LIMIT = 100
+
+/** Page all accessible tags when a reader opens a picker. Ignore the current page and tag selection. */
+export async function loadTopicTags(userId: string, cursor?: string) {
+	// Apply both sections' visibility checks before expanding any tags.
+	const sectionTags = (section: "yours" | "subscribed") =>
+		db
+			.select({ tag: sql<string>`unnest(${topics.tags})`.as("tag") })
+			.from(topics)
+			.where(and(toUserTopicSectionFilter(userId, section), toInspectionRepositoryGrantFilter()))
+	const choices = sectionTags("yours").unionAll(sectionTags("subscribed")).as("choices")
+
+	// Deduplicate across Topics and sections before taking a page.
+	const rows = await db
+		.selectDistinct({ tag: choices.tag })
+		.from(choices)
+		.where(cursor === undefined ? undefined : gt(choices.tag, cursor))
+		.orderBy(choices.tag)
+		.limit(TOPIC_TAG_CHOICES_LIMIT + 1)
+	// Resume after the final tag displayed, excluding the extra row.
+	const tags = rows.slice(0, TOPIC_TAG_CHOICES_LIMIT).map((row) => row.tag)
+	return { tags, nextCursor: rows.length > TOPIC_TAG_CHOICES_LIMIT ? (tags.at(-1) ?? null) : null }
 }
 
 /**
@@ -168,7 +202,7 @@ export async function buildTopicFeeds(
 							topicFeedQuery: pages,
 							isOwnedSection: true,
 						})
-					: Promise.resolve({ topicRows: [], pagePosition: undefined, allTags: undefined }),
+					: Promise.resolve({ topicRows: [], position: undefined }),
 				// subscribed topics never include one this user owns
 				userId
 					? loadUserTopicSection({
@@ -176,7 +210,7 @@ export async function buildTopicFeeds(
 							page: pages?.subscribed,
 							topicFeedQuery: pages,
 						})
-					: Promise.resolve({ topicRows: [], pagePosition: undefined, allTags: undefined }),
+					: Promise.resolve({ topicRows: [], position: undefined }),
 				publicSectionTopics(userId),
 			]),
 	)

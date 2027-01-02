@@ -12,7 +12,6 @@ import type { LoadNewsEventRowsOptions } from "./newsEventRows"
 const candidateComments = alias(comments, "candidate_comments")
 const candidateReactions = alias(reactions, "candidate_reactions")
 const candidateTopicPosts = alias(topicPosts, "candidate_topic_posts")
-const personComments = alias(comments, "person_comments")
 const personTopicPosts = alias(topicPosts, "person_topic_posts")
 
 // a time column's rows inside the window
@@ -38,17 +37,9 @@ export function toOwnCandidateFilter(
 // the own group's Topics as a list of reads: one read on them, or none if the person has no Topic the reader may open
 function toOwnTopicReads(
 	{ topicIds }: LoadNewsEventRowsOptions,
-	toTopicRead: (ownTopicIds: string[]) => SQLWrapper,
+	toTopicRead: (ownTopicIds: SQLWrapper) => SQLWrapper,
 ): SQLWrapper[] {
-	return topicIds.own.length > 0 ? [toTopicRead(topicIds.own)] : []
-}
-
-// the ids of the person's own Comments and of their own Topic Posts
-function toPersonCommentIds({ profileUserId }: LoadNewsEventRowsOptions): SQLWrapper {
-	return db
-		.select({ id: personComments.id })
-		.from(personComments)
-		.where(eq(personComments.authorUserId, sql`${profileUserId}`))
+	return topicIds.own ? [toTopicRead(topicIds.own)] : []
 }
 
 // the ids of the person's own Topic Posts
@@ -81,7 +72,7 @@ export function toCommentCandidateIdReads(options: LoadNewsEventRowsOptions): SQ
 			.from(candidateComments)
 			.where(and(filter, toWindowFilter(candidateComments.createdAt, options)))
 	return [
-		toIdRead(inArray(candidateComments.parentCommentId, toPersonCommentIds(options))),
+		toIdRead(eq(candidateComments.parentAuthorUserId, sql`${options.profileUserId}`)),
 		toIdRead(inArray(candidateComments.postId, toPersonTopicPostIds(options))),
 		...toOwnTopicReads(options, (ownTopicIds) => toIdRead(inArray(candidateComments.targetTopicId, ownTopicIds))),
 	]
@@ -101,7 +92,7 @@ export function toReactionCandidateIdReads(options: LoadNewsEventRowsOptions): S
 // Comment all hold its Topic, so either read finds every reaction a Comment's count reads
 export function toCommentReactionCandidateIdReads(options: LoadNewsEventRowsOptions): SQLWrapper[] {
 	return [
-		toReactionIdRead(inArray(candidateReactions.commentId, toPersonCommentIds(options)), options),
+		toReactionIdRead(eq(candidateReactions.commentAuthorUserId, sql`${options.profileUserId}`), options),
 		...toOwnTopicReads(options, (ownTopicIds) =>
 			toReactionIdRead(inArray(candidateReactions.targetTopicId, ownTopicIds), options),
 		),

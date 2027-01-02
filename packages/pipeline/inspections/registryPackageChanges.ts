@@ -18,6 +18,7 @@ import {
 import type { PackageDependency } from "./packageDependencies"
 import { createReleaseEnginesReader, type PackageReleaseEvidence } from "./packageReleaseEvidence"
 import { toVersionRules } from "./packageVersions"
+import { resumeRegistryRead } from "./registryCheckpoint"
 
 // how many packages one Inspection looks up. every Inspection shares the registry's pace, so the others wait for a long
 // list
@@ -71,7 +72,13 @@ export async function loadRegistryPackageChanges({
 }: LoadRegistryPackageChangesOptions): Promise<RegistryPackageChanges> {
 	const { ecosystem: packageEcosystem, versionLabel, isPublicVersion } = packageRegistry
 	const { asOf, isPrivate } = packageChangeRead
-	const loadPackageEvidence = createPackageEvidenceLoader({ packageRegistry, packageCoverageGaps, signal })
+	const replacements = new Map<string, PackageReleaseEvidence | null>()
+	const outage: { reason?: string } = {}
+	const loadPackageEvidence = createPackageEvidenceLoader(
+		{ packageRegistry, packageCoverageGaps, signal },
+		replacements,
+		outage,
+	)
 	const packageChangeList = createPackageChangeList(packageCoverageGaps)
 	const registryPackageChanges = { packageChanges: packageChangeList.packageChanges, hasEvidence: false }
 
@@ -81,13 +88,41 @@ export async function loadRegistryPackageChanges({
 		dependencies: repositoryDependencies,
 		packageCoverageGaps,
 	})
-	for (const [packageName, packageDependencies] of checkedPackages) {
-		// stop after a stop request and keep what was read, because a long list takes many minutes
-		if (await stopRequested?.()) {
-			packageCoverageGaps.push({ packageCoverageReason: stoppedLookupsReason(packageEcosystem) })
-			break
-		}
+	const progress = await resumeRegistryRead({
+		ecosystem: packageEcosystem,
+		packageChangeRead,
+		checkedPackages,
+		packageChangeList,
+		result: registryPackageChanges,
+		replacements,
+		outage,
+	})
+	if (packageChangeList.remainingSteps <= 0) {
+		return registryPackageChanges
+	}
+	try {
+		for (const [packageName, packageDependencies] of checkedPackages.slice(progress?.start ?? 0)) {
+			signal?.throwIfAborted()
+			// Keep completed lookups when the reader stops the Inspection.
+			if (await stopRequested?.()) {
+				packageCoverageGaps.push({ packageCoverageReason: stoppedLookupsReason(packageEcosystem) })
+				break
+			}
 
+			// Record a package only after its last workspace.
+			const full = await checkPackage(packageName, packageDependencies)
+			await progress?.finishPackage()
+			if (full) {
+				break
+			}
+		}
+	} finally {
+		// Flush the last completed packages on cancellation too.
+		await progress?.flush()
+	}
+	return registryPackageChanges
+
+	async function checkPackage(packageName: string, packageDependencies: PackageDependency[]): Promise<boolean> {
 		// look up a private repository's package only at a version that is on record as public
 		const dependenciesToCheck = packageDependencies.filter(
 			(packageDependency) => !isPrivate || isPublicVersion(packageDependency),
@@ -97,7 +132,7 @@ export async function loadRegistryPackageChanges({
 			packageCoverageGaps.push(privatePackageGap(packageEcosystem, packageCoverageReason, packageName))
 		}
 		if (!dependenciesToCheck.length) {
-			continue
+			return false
 		}
 
 		// read the package's releases once for every installed version
@@ -106,7 +141,7 @@ export async function loadRegistryPackageChanges({
 		)
 		const releaseEvidence = await loadPackageEvidence(packageName, [...installedVersions])
 		if (!releaseEvidence) {
-			continue
+			return false
 		}
 
 		// add the coverage reasons and the changes of each workspace that requires the package
@@ -126,11 +161,11 @@ export async function loadRegistryPackageChanges({
 
 			// stop once the list is full
 			if (packageChanges && !(await addPackageChanges({ packageChangeList, packageChanges, packageRepositoryUrl }))) {
-				return registryPackageChanges
+				return true
 			}
 		}
+		return false
 	}
-	return registryPackageChanges
 }
 
 type ListCheckedPackagesOptions = Pick<LoadRegistryPackageChangesOptions, "dependencies" | "packageCoverageGaps"> & {
@@ -255,18 +290,18 @@ async function findPackageChanges({
 	return packageChanges
 }
 
-function createPackageEvidenceLoader({
-	packageRegistry: { ecosystem: packageEcosystem, readEvidence },
-	packageCoverageGaps,
-	signal,
-}: Pick<
-	LoadRegistryPackageChangesOptions,
-	"packageRegistry" | "packageCoverageGaps" | "signal"
->): PackageEvidenceLoader {
-	const lookUpPackage = createRegistryLookup({ ecosystem: packageEcosystem, packageCoverageGaps, signal })
+function createPackageEvidenceLoader(
+	{
+		packageRegistry: { ecosystem: packageEcosystem, readEvidence },
+		packageCoverageGaps,
+		signal,
+	}: Pick<LoadRegistryPackageChangesOptions, "packageRegistry" | "packageCoverageGaps" | "signal">,
+	replacementEvidenceByName: Map<string, PackageReleaseEvidence | null>,
+	outage: { reason?: string },
+): PackageEvidenceLoader {
+	const lookUpPackage = createRegistryLookup({ ecosystem: packageEcosystem, packageCoverageGaps, signal, outage })
 	// keep the read of a replacement, so several packages that name one replacement ask about it once. a package's own
 	// read is not kept, so its release notes are freed after the package
-	const replacementEvidenceByName = new Map<string, PackageReleaseEvidence | null>()
 	return async (packageName, installedVersions) => {
 		// return the read of a replacement if it already ended, with or without evidence. a replacement is read with no
 		// installed version

@@ -7,6 +7,7 @@ import { teamMembers, teams } from "@carlnotes/db/schema/teams"
 import { teamTopics } from "@carlnotes/db/schema/teamTopics"
 import { topics } from "@carlnotes/db/schema/topics"
 import { and, asc, eq } from "drizzle-orm"
+import { toCursorTimestamp, toTimedRowCursorFilter } from "../cursors"
 import { addTopicToTeam } from "./teams"
 
 /**
@@ -25,6 +26,57 @@ export async function loadDefaultTeam(userId: string): Promise<TopicDraftTeam | 
 
 	// none for a user who leads no team
 	return defaultTeam ?? null
+}
+
+/** Read every Team chat may offer without loading counts, invitations or messages. */
+export async function loadLeaderTeamChoices(userId: string): Promise<TopicDraftTeam[]> {
+	// The default comes first, followed by the other led teams in creation order.
+	const defaultTeam = await loadDefaultTeam(userId)
+	if (!defaultTeam) {
+		return []
+	}
+	const teamChoices: TopicDraftTeam[] = []
+	let cursor: { at: string; id: string } | null = null
+	const pageSize = 50
+	while (true) {
+		// Read only labels and the exact boundary for the next page.
+		const afterTeamFilter = toTimedRowCursorFilter({
+			timedRowCursor: cursor,
+			timeColumn: teams.createdAt,
+			idColumn: teams.id,
+			direction: "after",
+		})
+		const leaderTeamRows = await db
+			.select({ id: teams.id, name: teams.name, at: toCursorTimestamp(teams.createdAt) })
+			.from(teamMembers)
+			.innerJoin(teams, eq(teams.id, teamMembers.teamId))
+			.where(
+				and(
+					eq(teamMembers.userId, userId),
+					eq(teamMembers.isActive, true),
+					eq(teamMembers.role, "leader"),
+					afterTeamFilter,
+				),
+			)
+			.orderBy(teams.createdAt, teams.id)
+			.limit(pageSize)
+
+		// Include the default only if the user still leads it.
+		for (const { id, name } of leaderTeamRows) {
+			const team = { teamId: id, name }
+			if (id === defaultTeam.teamId) {
+				teamChoices.unshift(team)
+			} else {
+				teamChoices.push(team)
+			}
+		}
+		// Advance through all led teams before preparing the chat choices.
+		const lastTeam = leaderTeamRows.at(-1)
+		if (!lastTeam || leaderTeamRows.length < pageSize) {
+			return teamChoices
+		}
+		cursor = lastTeam
+	}
 }
 
 /**

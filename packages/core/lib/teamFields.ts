@@ -1,5 +1,5 @@
 import type { TeamIdentity } from "@carlnotes/contracts/teamIdentity"
-import type { TeamPageResponse } from "@carlnotes/contracts/teams"
+import { type TeamPageResponse, toTeamMemberCount } from "@carlnotes/contracts/teams"
 import { toCountLabel } from "@carlnotes/contracts/text"
 import { toTopicTableCount } from "./cardSections"
 import { toCountDetails } from "./detailsLine"
@@ -38,7 +38,10 @@ export function toAddTopicOptions(addableTopics: TopicOption[], topicFilter: str
 
 // what the team page's details line reads of the page, and the count its notes section reports once the notes load
 type ToTeamDetailsOptions = {
-	teamPage: Pick<TeamPageResponse, "members" | "hiddenMemberCount" | "topics" | "topicsPage" | "podcastEpisodeCards">
+	teamPage: Pick<
+		TeamPageResponse,
+		"members" | "memberTotals" | "hiddenMemberCount" | "topics" | "topicsPage" | "podcastEpisodeCards"
+	>
 	noteCount: number | null | undefined
 }
 
@@ -48,7 +51,7 @@ type ToTeamDetailsOptions = {
  * active ones, shown or not, so a join request never raises the count.
  */
 export function toTeamDetails({ teamPage, noteCount }: ToTeamDetailsOptions): string[] {
-	const memberCount = teamPage.members.filter((member) => member.isActive).length + teamPage.hiddenMemberCount
+	const memberCount = toTeamMemberCount(teamPage)
 	return [
 		toCountLabel(memberCount, "member"),
 		toCountLabel(toTopicTableCount(teamPage), "topic"),

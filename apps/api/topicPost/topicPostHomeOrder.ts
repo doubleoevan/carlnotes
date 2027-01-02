@@ -12,7 +12,7 @@ import { and, asc, desc, eq, isNotNull } from "drizzle-orm"
 import { Hono } from "hono"
 import { toAllowedUserId } from "../authorization"
 import type { AppEnv } from "../currentUser"
-import { type HomeOrderResult, writeHomeOrder } from "../topic/homeOrder"
+import { HOME_SECTION_FULL, type HomeOrderResult, writeHomeOrder } from "../topic/homeOrder"
 
 // how many of the newest published Topic Posts the admin's rank dialog offers to feature
 // ponytail: limits the picker to the newest posts. search the posts on the server past it
@@ -103,6 +103,11 @@ export const topicPostHomeOrderRoute = new Hono<AppEnv>()
 			topicPostId: context.req.param("id"),
 			position: context.req.valid("json").position,
 		})
+		// Report the section limit separately from visibility restrictions.
+		if (homeOrderResult === "full") {
+			return context.json(HOME_SECTION_FULL, 409)
+		}
+		// Distinguish missing rows from ineligible rows.
 		if (homeOrderResult === "missing") {
 			return context.json({ error: "not found" }, 404)
 		}

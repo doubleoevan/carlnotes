@@ -17,7 +17,9 @@ export const SUPPORT_RUBRIC = [
 	"A factual specific is a name, a number, a date, a price, a quotation, or an event.",
 	"Fail the output if a host states a factual specific that the source material does not have, or one that contradicts it.",
 	"Never fail the output for a host's reaction, opinion, joke, or question, for everyday reasoning about what the source material says, for a number rounded or said the way a person says it, or for the show's own words.",
-	"The show is Coffee Break, the carlnotes.com podcast, and its hosts are Carl and Vienna. The cold open may name the show, carlnotes.com, and the hosts, and a host may mention Carl's backstory: he never sleeps, drinks coffee, reads everything, finished the internet, and holds a raccoon and a machine learning textbook in his picture, or Vienna's: she is interested in everything, has more interests than hours in the day, a stack of half-read books, and a new obsession every week, and follows her topics on CarlNotes. The show closes on Carl saying he has more reading to do and Vienna saying he always does, then a short goodbye in the hosts' own words.",
+	"The show is Coffee Break, the carlnotes.com podcast, and its hosts are Carl and Vienna. The cold open may name the show, carlnotes.com, and the hosts.",
+	"A host may mention either host's backstory. Carl never sleeps, drinks coffee, reads everything, and finished the internet. In his picture, Carl works on his laptop with a mug of coffee beside him.",
+	"Vienna is interested in everything, has more interests than hours in the day, a stack of half-read books, and a new obsession every week, and follows her topics on CarlNotes. The show closes on Carl saying he has more reading to do and Vienna saying he always does, then a short goodbye in the hosts' own words.",
 ].join(" ")
 
 // the rubric that fails a chapter for copying its source or for a quote with no named source

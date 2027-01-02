@@ -1,7 +1,10 @@
 // retrieval tests: the topic ranking's query collects the topics' findings in a materialized common table expression
 // and ranks that set, and recency breaks a near-tie in that order
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
+import { CHAT_ATTACHMENT_KEEP_LIMIT } from "@carlnotes/contracts/chat"
+import { MAX_ATTACHMENT_CONTEXT_CHARS } from "@carlnotes/contracts/topics"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
+import { chatAttachments } from "@carlnotes/db/schema/chat"
 import * as topicMemorySelection from "@carlnotes/db/topicMemorySelection"
 import * as models from "@carlnotes/models/models"
 import { retrieveChatContext, searchTopicFindings, toRelevanceThenRecencyOrder } from "./retrieve"
@@ -11,6 +14,29 @@ import { retrieveTeamChatContext } from "./retrieveTeam"
 afterEach(() => {
 	restoreConnectionPool()
 	mock.restore()
+})
+
+test("chat retrieval fits the newest kept files and separators inside the context budget", async () => {
+	// Supply two encrypted files that exceed the budget together.
+	const firstFile = "a".repeat(MAX_ATTACHMENT_CONTEXT_CHARS - 3)
+	const sentQueries = stubConnectionPool(({ text }) => {
+		if (text.startsWith('select "name"')) {
+			return [["Topic", "Prompt", "daily", null, null, "first", "UTC", "private", [], 10, null]]
+		}
+		// Keep a blank summary between the files to check separator accounting.
+		if (text.includes('from "chat_attachments"')) {
+			return [firstFile, " ", "second"].map((context) => [chatAttachments.context.mapToDriverValue(context)])
+		}
+		return []
+	})
+	// Break ties by ID and keep only the first letter of the older file.
+	const result = await retrieveChatContext("topic-1", "question", "owner", true, { isCustomerPaid: true })
+	const attachmentQuery = sentQueries.find((query) => query.text.includes('from "chat_attachments"'))
+	expect(attachmentQuery?.text).toContain(
+		'order by "chat_attachments"."created_at" desc, "chat_attachments"."id" desc limit',
+	)
+	expect(attachmentQuery?.values.at(-1)).toBe(CHAT_ATTACHMENT_KEEP_LIMIT)
+	expect(result?.chatAttachmentContext).toBe(firstFile + "\n\ns")
 })
 
 // the ranking's statement: the topic filter inside the materialized expression, the order by distance outside it

@@ -23,12 +23,8 @@ import {
 import { db } from "@carlnotes/db"
 import { authorizedRepositoryColumns } from "@carlnotes/db/inspectionMetadata"
 import { toUnmergedFindingFilter } from "@carlnotes/db/inspectionReports"
-import {
-	inspectionFindingRatings,
-	inspectionFindings,
-	inspectionRepositories,
-	inspections,
-} from "@carlnotes/db/schema/inspections"
+import { inspectionRepositories } from "@carlnotes/db/schema/inspectionRepositories"
+import { inspectionFindingRatings, inspectionFindings, inspections } from "@carlnotes/db/schema/inspections"
 import { restoreFindingServerNames, type ServerNames } from "@carlnotes/pipeline/inspections/serverPlaceholders"
 import { toClippedText } from "@carlnotes/pipeline/podcast/podcastEpisodeScript"
 import { and, asc, desc, eq, inArray, isNotNull, isNull, or, type SQL, sql } from "drizzle-orm"
@@ -117,6 +113,8 @@ export type InspectionFindingRow = Omit<
 	typeof inspectionFindings.$inferSelect,
 	| "topicId"
 	| "fingerprint"
+	| "hasCreditedTests"
+	| "isPackagePathExcluded"
 	| "fixSketch"
 	| "fixGuidance"
 	| "skillEntries"

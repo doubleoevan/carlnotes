@@ -182,7 +182,7 @@ export function matchCheckedOwnership(
 	})
 }
 
-function sameCheckedLookup(storedFinding: RecheckableInspectionFinding, report: Report): boolean {
+export function sameCheckedLookup(storedFinding: RecheckableInspectionFinding, report: Report): boolean {
 	if (!storedFinding.fix || !storedFinding.focusLine || !storedFinding.qualityEvidence?.pathSiteCount) {
 		return false
 	}

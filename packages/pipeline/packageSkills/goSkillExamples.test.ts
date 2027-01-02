@@ -21,25 +21,27 @@ const GUIDE_SECTION: SkillEvidence = {
 	versions: ["v3.0.0", "v3.1.0"],
 }
 
-test.each(Object.entries(goExamples.accepted))("the app accepts %s", (_formDescription, goExpression) => {
-	expect(readExampleProposal({ bad: goExpression }).reason).toBeUndefined()
+test.each(Object.entries(goExamples.accepted))("the app accepts %s", async (_formDescription, goExpression) => {
+	expect((await readExampleProposal({ bad: goExpression })).reason).toBeUndefined()
 })
 
 // the contract refuses a text that is too short for any call
-test.each(Object.entries(goExamples.refused))("the app refuses %s", (_formDescription, goExpression) => {
-	const { entry, reason } = readExampleProposal({ bad: goExpression })
+test.each(Object.entries(goExamples.refused))("the app refuses %s", async (_formDescription, goExpression) => {
+	const { entry, reason } = await readExampleProposal({ bad: goExpression })
 	expect(entry).toBeUndefined()
 	expect(reason).toMatch(
 		/^(?:Use one Go expression|Use the package binding|Unsupported language expression|check\.bad Too small)/,
 	)
 })
 
-test("a Go result is recorded as one compact JSON text with sorted keys", () => {
+test("a Go result is recorded as one compact JSON text with sorted keys", async () => {
 	const recordedObservation =
 		'value:{"error":true,"message":"empty <text>","value":{"a":[1,{"b":2,"c":null}],"type":"*acme.Row"}}'
 	const writtenObservation =
 		'value: { "value": {"type": "*acme.Row", "a": [1, {"c": null, "b": 2}]}, "message": "empty \\u003ctext\\u003e", "error": true }'
-	expect(readExampleProposal({ after: writtenObservation }).entry?.check).toMatchObject({ after: recordedObservation })
+	expect((await readExampleProposal({ after: writtenObservation })).entry?.check).toMatchObject({
+		after: recordedObservation,
+	})
 
 	// any other observation stays as it is
 	expect(toRecordedObservation("value:1.50")).toBe("value:1.5")
@@ -48,7 +50,7 @@ test("a Go result is recorded as one compact JSON text with sorted keys", () => 
 	}
 })
 
-test("the result of a Go call needs an error flag and a value", () => {
+test("the result of a Go call needs an error flag and a value", async () => {
 	expect(toGoCallResult('value:{"error":false,"value":3}')).toEqual({ error: false, value: 3 })
 	expect(toGoCallResult('value:{"error":true,"message":"empty","value":null}')?.message).toBe("empty")
 	for (const exampleObservation of [
@@ -61,58 +63,58 @@ test("the result of a Go call needs an error flag and a value", () => {
 	}
 })
 
-test("a Go call can return no error before the release or with the correction", () => {
+test("a Go call can return no error before the release or with the correction", async () => {
 	const failedCallObservation = 'value:{"error":true,"message":"empty","value":null}'
-	expect(readExampleProposal({ after: failedCallObservation }).entry).toBeDefined()
-	expect(readExampleProposal({ before: failedCallObservation }).reason).toContain(
+	expect((await readExampleProposal({ after: failedCallObservation })).entry).toBeDefined()
+	expect((await readExampleProposal({ before: failedCallObservation })).reason).toContain(
 		"Expect a change and a working correction",
 	)
-	expect(readExampleProposal({ corrected: failedCallObservation }).reason).toContain(
+	expect((await readExampleProposal({ corrected: failedCallObservation })).reason).toContain(
 		"Expect a change and a working correction",
 	)
-	expect(readExampleProposal({ after: "value:{error: true}" }).reason).toContain(
+	expect((await readExampleProposal({ after: "value:{error: true}" })).reason).toContain(
 		"Write an observed value as compact JSON",
 	)
 })
 
-test("the public text can claim only the error and the value that the call returned", () => {
+test("the public text can claim only the error and the value that the call returned", async () => {
 	const failedCallObservation = 'value:{"error":true,"message":"empty","value":null}'
 	const workingCallObservation = 'value:{"error":false,"value":7}'
 	for (const why of ["Parse returns an error.", "Parse returns null.", "Parse gives a parse error."]) {
-		expect(readExampleProposal({ why, after: failedCallObservation }).entry?.why).toBe(why)
-		expect(readExampleProposal({ why, after: workingCallObservation }).entry).toBeUndefined()
+		expect((await readExampleProposal({ why, after: failedCallObservation })).entry?.why).toBe(why)
+		expect((await readExampleProposal({ why, after: workingCallObservation })).entry).toBeUndefined()
 	}
 
 	// the opposite claims are true for a call without an error
 	for (const why of ["Parse no longer returns an error.", "Parse returns 7.", "Parse returns a nil error."]) {
-		expect(readExampleProposal({ why, after: workingCallObservation }).entry?.why).toBe(why)
+		expect((await readExampleProposal({ why, after: workingCallObservation })).entry?.why).toBe(why)
 	}
 
 	// the refusal says which part of the result differs
 	for (const errorClaim of ["returns no error", "returns a nil error", "no longer returns an error"]) {
-		expect(readExampleProposal({ why: `Parse ${errorClaim}.`, after: failedCallObservation }).reason).toBe(
+		expect((await readExampleProposal({ why: `Parse ${errorClaim}.`, after: failedCallObservation })).reason).toBe(
 			"Unobserved error",
 		)
 	}
-	expect(readExampleProposal({ why: "Parse returns 8.", after: workingCallObservation }).reason).toBe(
+	expect((await readExampleProposal({ why: "Parse returns 8.", after: workingCallObservation })).reason).toBe(
 		"Unobserved value",
 	)
 
 	// a value alone, a panic and a compiler message have no returned error
 	for (const observationAfterRelease of ["value:2", "error:Panic", "diagnostic:undefined"]) {
-		expect(readExampleProposal({ why: "Parse returns an error.", after: observationAfterRelease }).reason).toBe(
+		expect((await readExampleProposal({ why: "Parse returns an error.", after: observationAfterRelease })).reason).toBe(
 			"Unobserved error",
 		)
 	}
 })
 
-test("the public text can have a name of the Go package that ends in Error", () => {
+test("the public text can have a name of the Go package that ends in Error", async () => {
 	const errorNameExample = { api: "NewParseError", bad: 'pkg.NewParseError("a")', good: 'pkg.NewParseError("a", 1)' }
 	const why = "NewParseError needs a code."
-	expect(readExampleProposal({ ...errorNameExample, why, after: "diagnostic:not enough arguments" }).entry?.why).toBe(
-		why,
-	)
-	expect(readExampleProposal({ why: "Parse throws ParseError.", after: "error:Panic" }).reason).toBe(
+	expect(
+		(await readExampleProposal({ ...errorNameExample, why, after: "diagnostic:not enough arguments" })).entry?.why,
+	).toBe(why)
+	expect((await readExampleProposal({ why: "Parse throws ParseError.", after: "error:Panic" })).reason).toBe(
 		"Unobserved exception",
 	)
 })
@@ -128,7 +130,11 @@ type ExampleEntryDraftOptions = {
 }
 
 // read the writer's draft of one example. the draft is valid except for the given fields
-function readExampleProposal({ api = "Parse", why, ...exampleFields }: ExampleEntryDraftOptions): SkillProposal {
+function readExampleProposal({
+	api = "Parse",
+	why,
+	...exampleFields
+}: ExampleEntryDraftOptions): Promise<SkillProposal> {
 	const exampleCheck = {
 		mode: "example",
 		bad: 'pkg.Parse("")',

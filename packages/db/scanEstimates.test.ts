@@ -26,7 +26,9 @@ test("a Topic's estimate averages its ten latest succeeded Scans that were not s
 	expect(text).toContain('"scans"."stopped_at" is null')
 
 	// the ten newest of the Topic, each with its Podcast Episode and film
-	expect(text).toContain('row_number() over (partition by "scans"."topic_id" order by "scans"."started_at" desc)')
+	expect(text).toContain("cross join lateral")
+	expect(text).toContain('order by "scans"."started_at" desc limit')
+	expect(text).toContain('row_number() over (partition by "topics"."id" order by "latest_scans"."started_at" desc)')
 	expect(text).toContain('"scan_rank" <= $')
 	expect(values).toContain(10)
 	expect(text).toContain('left join "topic_videos" on "topic_videos"."episode_id" = "episodes"."id"')

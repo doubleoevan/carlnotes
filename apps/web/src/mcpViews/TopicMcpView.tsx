@@ -1,9 +1,11 @@
+import { pendingInviteEmailsPage } from "@carlnotes/contracts/invites"
 import type { McpViewTopicResult } from "@carlnotes/contracts/mcpViews"
 import type { PersonalSourcesSendResult } from "@carlnotes/contracts/personalSources"
 import { toPersonalSourcesSendText } from "@carlnotes/contracts/personalSourcesSendText"
 import { DEFAULT_SOURCES } from "@carlnotes/contracts/sources"
+import type { ExistingTopicDraft } from "@carlnotes/contracts/topicEdits"
 import { ExternalLink, Plus } from "lucide-react"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { TopicDraftCard } from "@/components/chat/TopicDraftCard"
 import { AnchorLink } from "@/components/common/AnchorLink"
 import { Button } from "@/components/primitives/button"
@@ -38,6 +40,57 @@ export function TopicMcpView({
 		/>
 	) : (
 		<PersonalSourcesSendConfirmation result={mcpViewTopicResult} />
+	)
+}
+
+// Continue a read-only card while it is open. Confirmation saves only the original tool arguments.
+function TopicPreview({
+	topicDraft,
+	topicId,
+	isTopicEditProposed,
+}: {
+	topicDraft: ExistingTopicDraft
+	topicId: string | null
+	isTopicEditProposed: boolean
+}) {
+	const [preview, setPreview] = useState({ original: topicDraft, draft: topicDraft })
+	useEffect(() => {
+		if (!topicId || !topicDraft.inviteCursor) {
+			return
+		}
+		let isClosed = false
+		async function loadInviteEmails() {
+			let cursor: string | null = topicDraft.inviteCursor ?? null
+			const emails = [...topicDraft.inviteEmails]
+			while (cursor && !isClosed) {
+				const inviteEmailsResult = await callMcpViewTool("read_topic_invite_emails", { topic_id: topicId, cursor })
+				const inviteEmailPage = pendingInviteEmailsPage.safeParse(inviteEmailsResult._meta?.pendingInviteEmails)
+				if (
+					isClosed ||
+					inviteEmailsResult.isError ||
+					!inviteEmailPage.success ||
+					inviteEmailPage.data.nextCursor === cursor
+				) {
+					return
+				}
+				emails.push(...inviteEmailPage.data.emails)
+				cursor = inviteEmailPage.data.nextCursor
+			}
+			if (!isClosed) {
+				setPreview({ original: topicDraft, draft: { ...topicDraft, inviteEmails: emails } })
+			}
+		}
+		void loadInviteEmails().catch(() => {})
+		return () => {
+			isClosed = true
+		}
+	}, [topicDraft, topicId])
+	return (
+		<TopicDraftCard
+			topicDraft={preview.original === topicDraft ? preview.draft : topicDraft}
+			topicId={topicId}
+			isTopicEditProposed={isTopicEditProposed}
+		/>
 	)
 }
 
@@ -149,7 +202,7 @@ function TopicEditMcpView({
 					shouldFillHeight={shouldFillHeight}
 				/>
 			) : (
-				<TopicDraftCard
+				<TopicPreview
 					topicDraft={shownTopicMcpViewResult.afterTopicDraft}
 					topicId={shownTopicMcpViewResult.topicId}
 					isTopicEditProposed={shownTopicMcpViewResult.status === "confirmRequired"}

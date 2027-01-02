@@ -16,7 +16,8 @@ import { loadInspectionHistories } from "./inspectionHistories"
 import { isInspectionBlocked } from "./inspectionMetadata"
 import { loadScheduleChanges } from "./scheduleChanges"
 import { billingSubscriptions } from "./schema/billing"
-import { inspectionFindings, inspectionModelCalls, inspectionRepositories, inspections } from "./schema/inspections"
+import { inspectionRepositories } from "./schema/inspectionRepositories"
+import { inspectionFindings, inspectionModelCalls, inspections } from "./schema/inspections"
 import { podcastEpisodes, topicVideos } from "./schema/podcast"
 import { topics } from "./schema/topics"
 import { users } from "./schema/users"
@@ -39,6 +40,34 @@ type PlannedInspectionWork = {
 	mode: "full" | "incremental"
 }
 
+const estimateColumns = {
+	inspectionKind: inspectionRepositories.inspectionKind,
+	inspectableBytes: inspectionRepositories.inspectableBytes,
+	inspectionModel: inspectionRepositories.inspectionModel,
+}
+
+/** Price the calendar's full reads together using the same history as a single Topic. */
+export async function loadInspectionEstimateCentsByTopicId(
+	topicIds: string[],
+	handle: DbHandle = db,
+): Promise<Map<string, number>> {
+	// Skip both reads for a calendar without Inspections.
+	if (topicIds.length === 0) {
+		return new Map()
+	}
+	const repositories = await handle
+		.select({
+			topicId: inspectionRepositories.topicId,
+			...estimateColumns,
+		})
+		.from(inspectionRepositories)
+		.where(inArray(inspectionRepositories.topicId, topicIds))
+
+	// Keep each estimate tied to that repository's own model and history.
+	const costs = await loadSucceededInspectionCostsByTopicId(topicIds, { handle, readMode: "full" })
+	return new Map(repositories.map((row) => [row.topicId, toEstimateCents(row, costs.get(row.topicId) ?? [])]))
+}
+
 /**
  * Prices the planned selection from comparable complete Inspections or the kind’s measured defaults.
  */
@@ -49,11 +78,7 @@ export async function loadInspectionEstimateCents(
 ): Promise<number | null> {
 	// the Inspection Repository's kind and measured size
 	const [inspectionRepository] = await handle
-		.select({
-			inspectionKind: inspectionRepositories.inspectionKind,
-			inspectableBytes: inspectionRepositories.inspectableBytes,
-			inspectionModel: inspectionRepositories.inspectionModel,
-		})
+		.select(estimateColumns)
 		.from(inspectionRepositories)
 		.where(eq(inspectionRepositories.topicId, topicId))
 
@@ -81,9 +106,7 @@ export async function loadScheduledInspectionCentsLeft(userId: string, now: Date
 	const ownedTopics = await db
 		.select({
 			topicId: inspectionRepositories.topicId,
-			inspectionKind: inspectionRepositories.inspectionKind,
-			inspectableBytes: inspectionRepositories.inspectableBytes,
-			inspectionModel: inspectionRepositories.inspectionModel,
+			...estimateColumns,
 			scheduledTime: topics.scheduledTime,
 			scheduledDayOfWeek: topics.scheduledDayOfWeek,
 			scheduledWeekOfMonth: inspectionRepositories.scheduledWeekOfMonth,

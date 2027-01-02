@@ -15,7 +15,7 @@ import { toTeamPageHeadFromPage } from "../share/pageHead"
 import { loadTopicsUserState } from "../topic/topicsUserState"
 import { toTopicFeedKindFilter } from "../topicRowPages"
 import { overlayUncheckedTeamAvatar } from "../uncheckedImageOverlays"
-import { loadUserBlocksBetween } from "../userBlocks"
+import { hasAnyUserBlock } from "../userBlocks"
 import {
 	isAllTeamTopicsShown,
 	loadTeamPage,
@@ -216,13 +216,13 @@ type LoadTeamUserStateOptions = { userId: string; team: TeamPageResponse; teamPa
 // the user's own part of a team page they are not a member of: their join request, their unseen chat mentions, and the
 // topics' part
 async function loadTeamUserState({ userId, team, teamPageAccess }: LoadTeamUserStateOptions): Promise<TeamUserState> {
-	const [{ userBlockUserIds }, chatMentionsByTeam] = await Promise.all([
-		loadUserBlocksBetween(userId),
+	const [isInUserBlock, chatMentionsByTeam] = await Promise.all([
+		hasAnyUserBlock(userId),
 		loadTeamChatMentions(userId, [team.teamId]),
 	])
 	const topicsUserState = await loadTopicsUserState({
 		userId,
-		isInUserBlock: userBlockUserIds.size > 0,
+		isInUserBlock,
 		topics: team.topics,
 		topicCards: team.topicCards,
 	})

@@ -48,10 +48,10 @@ export function skillReviewMessage(
 	group: ReviewGroup,
 	prompts: Awaited<ReturnType<typeof skillReviewPrompts>>,
 	findings: VerifiedInspectionFinding[],
+	nonce: string,
 ) {
 	const { kind, rules, checks, schema } = prompts
 	const entries = JSON.stringify(entryRows(group.files[0]?.pairs ?? []))
-	const nonce = crypto.randomUUID()
 	const system = writePrompt(prompts.background, {}, { entries: fenceUntrusted(entries, nonce) })
 	// Send masked text with stable line numbers and no private placeholder dictionary.
 	const files = group.files.map(({ path, text, note }, index) => {

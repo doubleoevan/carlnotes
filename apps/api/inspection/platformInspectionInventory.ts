@@ -13,7 +13,7 @@ import {
 } from "@carlnotes/contracts/inspectionProviders"
 import { db } from "@carlnotes/db"
 import { cacheJson, deleteRedisKeys } from "@carlnotes/db/redis"
-import { inspectionExecutionModels } from "@carlnotes/db/schema/inspections"
+import { inspectionExecutionModels } from "@carlnotes/db/schema/inspectionRepositories"
 import { discoverInspectionModels, providerContext } from "@carlnotes/server/inspectionInventory"
 import { and, eq, sql } from "drizzle-orm"
 

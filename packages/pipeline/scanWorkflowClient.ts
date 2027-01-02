@@ -1,6 +1,7 @@
 // the Temporal calls for a Scan. it starts a Scan on the queue of its trigger and cancels one under the Topic's
 // workflow id, and reads the Scan queue's pollers and backlog
 
+import { areRecordingQueuesEnabled } from "@carlnotes/server/podcastEpisodeSettings"
 import { WorkflowExecutionAlreadyStartedError, WorkflowNotFoundError } from "@temporalio/client"
 import { getClient, withClientDeadline } from "./temporalClient"
 import { type BacklogCrossing, describeTaskQueue, type TaskQueueDescription } from "./temporalTaskQueues"
@@ -49,6 +50,7 @@ export async function startTopicScanWorkflow(
 	topicId: string,
 	ownerId: string,
 	trigger: ScanTrigger,
+	isManualOverage = false,
 ): Promise<ScanStart> {
 	const client = await getClient()
 	try {
@@ -57,7 +59,13 @@ export async function startTopicScanWorkflow(
 			client.workflow.start(SCAN_WORKFLOW, {
 				taskQueue: toScanTaskQueue(trigger),
 				workflowId: `scan-${topicId}`,
-				args: [scanId, topicId, ownerId, trigger],
+				args: [
+					scanId,
+					topicId,
+					ownerId,
+					trigger,
+					...(areRecordingQueuesEnabled() ? [isManualOverage, true] : isManualOverage ? [true] : []),
+				],
 			}),
 		)
 		// return the wait as a call that opens its long-poll only when asked

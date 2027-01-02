@@ -5,15 +5,16 @@ import { defaultInspectionModel } from "@carlnotes/server/inspectionSettings"
 import { and, eq, sql } from "drizzle-orm"
 import { type DbHandle, type DbTransaction, db } from "./index"
 import { type CustomerInspectionGrant, customerInspectionGrant, loadInspectionPayer } from "./inspectionBillingPin"
-import { inspectionChatAttempts } from "./schema/inspectionChat"
+import { customerCommittedCents } from "./inspectionCommitments"
+
+export { customerCommittedCents } from "./inspectionCommitments"
+
 import {
-	inspectionModelCalls as calls,
 	inspectionConnections as connections,
 	inspectionConnectionEvents as events,
 	inspectionRepositories,
-	inspectionSteps,
-	inspections,
-} from "./schema/inspections"
+} from "./schema/inspectionRepositories"
+import { inspectionSteps, inspections } from "./schema/inspections"
 
 // Identify durable recording requests independently of the encrypted payload.
 export const PENDING_INSPECTION_SCRIPT_STEP_KEY = "report-script-pending"
@@ -260,50 +261,4 @@ export async function reserveInspectionModels(
 			)
 		return cents
 	})
-}
-
-// Under the billed user's provider lock, count finished calls in their own UTC month. Only outstanding obligations
-// cross the month boundary. Keep the unused allowance until the last billable stage ends.
-export async function customerCommittedCents(
-	handle: DbHandle,
-	billedUserId: string,
-	inspectionIdForHoldReplacement?: string,
-): Promise<number> {
-	// each Inspection's settled cost this month, its pending cents, and its unused hold
-	const monthStart = sql`date_trunc('month',now(),'UTC')`
-	const settledInspectionCents = sql`(select ceil(coalesce(sum((${calls.measurement}->>'costDollars')::numeric),0)*100)
-		from ${calls} where ${calls.inspectionId}=${inspections.id} and ${calls.startedAt}>=${monthStart})`
-	const pendingInspectionCents = sql`(select coalesce(sum(${calls.pendingCents}),0) from ${calls} where ${calls.inspectionId}=${inspections.id})`
-	const unusedInspectionHoldCents = sql`case when
-		(${inspections.status}='running' or (${inspections.status}='succeeded' and ${inspections.stage}='recording' and ${inspections.progressRevision} is not null))
-		and ${inspections.id} is distinct from ${inspectionIdForHoldReplacement ?? null}
-		then ${inspections.customerHoldCents}-${inspections.customerModelCents} else 0 end`
-
-	// the settled cost plus the larger of the pending cents and the unused hold, over the billed user's customer-paid
-	// Inspections
-	const [inspectionCommitment] = await handle
-		.select({
-			cents:
-				sql<number>`coalesce(sum(${settledInspectionCents}+greatest(${pendingInspectionCents},${unusedInspectionHoldCents})),0)`.mapWith(
-					Number,
-				),
-		})
-		.from(inspections)
-		.where(and(eq(inspections.billedUserId, billedUserId), eq(inspections.inspectionPayer, "customer")))
-	// chat holds are independent of the Inspection whose report a member reads
-	const [chatCommitment] = await handle
-		.select({
-			cents:
-				sql<number>`coalesce(sum(${inspectionChatAttempts.pendingCents}),0) + ceil(coalesce(sum(${inspectionChatAttempts.costDollars}) filter (where ${inspectionChatAttempts.startedAt} >= ${monthStart}),0)*100)`.mapWith(
-					Number,
-				),
-		})
-		.from(inspectionChatAttempts)
-		.where(
-			and(
-				eq(inspectionChatAttempts.ownerId, billedUserId),
-				sql`(${inspectionChatAttempts.startedAt} >= ${monthStart} or ${inspectionChatAttempts.pendingCents} > 0)`,
-			),
-		)
-	return (inspectionCommitment?.cents ?? 0) + (chatCommitment?.cents ?? 0)
 }

@@ -70,6 +70,32 @@ function toClosingWorker(events: string[]): WorkflowTestWorker {
 	}
 }
 
+test("stopping a Scan during an X reset closes it without retrying the Source", async () => {
+	// Let the first activity return a reset well past the test deadline.
+	const events: string[] = []
+	const worker = toScanWorker(SCAN_TASK_QUEUE, events)
+	worker.activities = {
+		ingestForScan: async () => ({ budget: {}, xRetries: [{ sourceId: "x", retryAt: Date.now() + 60000 }] }),
+		retryXSourceForScan: async () => events.push("retried"),
+	}
+	const closing = { taskQueue: SCAN_CLOSING_TASK_QUEUE, activities: { stopScan: async () => events.push("stopped") } }
+	// Cancel only once the durable timer is visible in history.
+	await runWithTestWorkers(testEnvironment, [worker, closing], async () => {
+		const workflow = await testEnvironment.client.workflow.start("runTopicScanWorkflow", {
+			taskQueue: SCAN_TASK_QUEUE,
+			workflowId: crypto.randomUUID(),
+			args: ["stop", "topic", "owner", "manual"],
+		})
+		while (!(await workflow.fetchHistory()).events?.some((event) => event.timerStartedEventAttributes)) {
+			await Bun.sleep(20)
+		}
+		// Stop the timer before the workflow can claim another slot.
+		await workflow.cancel()
+		await workflow.result()
+	})
+	expect(events).toEqual(["stopped"])
+}, 30000)
+
 test("a manual Scan runs to its end while scheduled Scans hold and wait for the scheduled queue's only slot", async () => {
 	// a scheduled Worker with one activity slot, whose ingest holds the slot until the test releases it
 	const events: string[] = []
@@ -224,6 +250,40 @@ test("a Scan ends as usual if the workflow of its explainer Topic Post can't sta
 	const unstartedWorkflowHandle = testEnvironment.client.workflow.getHandle("explainer-topic-post-topic-unstarted")
 	await expect(unstartedWorkflowHandle.describe()).rejects.toThrow("not found")
 }, 30_000)
+
+test("a manual overage retries on the closing queue without repeating the Scan", async () => {
+	const events: string[] = []
+	const closing = toClosingWorker(events)
+	let attempts = 0
+	// Simulate one retryable provider failure.
+	const reportManualScanOverage = async (scanId: string) => {
+		events.push(`meter ${scanId}`)
+		if (++attempts === 1) {
+			throw new Error("provider temporarily unavailable")
+		}
+	}
+
+	// Fail one attempt after the normal closing write.
+	await runTestWorkflow({
+		testEnvironment,
+		workflowName: "runTopicScanWorkflow",
+		// Pass the saved overage decision with this manual Scan.
+		workflowArgs: ["extra", "topic-1", "owner-1", "manual", true],
+		taskQueue: SCAN_TASK_QUEUE,
+		workers: [
+			toScanWorker(SCAN_TASK_QUEUE, events),
+			{ ...closing, activities: { ...closing.activities, reportManualScanOverage } },
+		],
+	})
+	// Verify both attempts belong to one completed Scan.
+	expect(events).toEqual([
+		`${SCAN_TASK_QUEUE} ingest extra`,
+		`${SCAN_TASK_QUEUE} review extra`,
+		"closed extra",
+		"meter extra",
+		"meter extra",
+	])
+}, 30000)
 
 test("the trigger picks the queue that a Scan's workflow starts on", () => {
 	expect(toScanTaskQueue("scheduled")).toBe("topic-scans-scheduled")

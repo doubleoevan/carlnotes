@@ -1,66 +1,107 @@
 // the teams page read: the user's teams, the team invites waiting for an answer, and the team invites sent
 
+import { ACTIVITY_TABLE_PAGE_SIZE } from "@carlnotes/contracts/activity"
 import { toAvatarKeyVersion } from "@carlnotes/contracts/avatars"
 import { toShownPageIndex } from "@carlnotes/contracts/cardPages"
 import type { TableQuery } from "@carlnotes/contracts/pagination"
-import { SENT_TEAM_INVITES_PAGE_SIZE, type TeamsPageResponse } from "@carlnotes/contracts/teams"
+import { collectReceivedTeamInvites, TEAM_INVITES_PAGE_SIZE, type TeamsPageResponse } from "@carlnotes/contracts/teams"
 import { type DbHandle, db } from "@carlnotes/db"
 import { toNotUserBlockedAuthorFilter } from "@carlnotes/db/contentFilters"
 import { invites } from "@carlnotes/db/schema/invites"
 import { teamMembers, teams } from "@carlnotes/db/schema/teams"
 import { users } from "@carlnotes/db/schema/users"
-import { and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, or, type SQL, sql } from "drizzle-orm"
+import { and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, notExists, or, type SQL, sql } from "drizzle-orm"
 import { alias } from "drizzle-orm/pg-core"
 import { toProfileIdentity } from "../avatars"
+import { parseJsonCursor, timedRowCursor, toCursorTimestamp, toJsonCursor, toTimedRowCursorFilter } from "../cursors"
 import { toMillisecondSortColumn, toNameSortColumn } from "../tableSorts"
 import { verifiedEmailQuery } from "../topic/permissions"
-import { loadTeamSummaries, senders, toCountsByTeamId, toSpendByTeamId } from "./helpers"
+import { loadAllTeamSummaries, loadTeamSummaries, senders, toCountsByTeamId, toSpendByTeamId } from "./helpers"
 
 /**
  * The teams page sections: the user's teams, the team invites waiting for an answer, and the team invites sent.
  */
-export async function loadTeamsPage(userId: string, shouldDeferSentTeamInvites = false): Promise<TeamsPageResponse> {
-	// the team ids that the user is a member of
-	const userTeamSummaries = await loadTeamSummaries(userId)
-	const userTeamIds = new Set(userTeamSummaries.map((teamSummary) => teamSummary.teamId))
+export async function loadTeamsPage(
+	userId: string,
+	shouldDeferSentTeamInvites = false,
+	cursor?: TeamInviteBoundary | null,
+	beforeInvite?: TeamInviteBoundary | null,
+): Promise<TeamsPageResponse> {
+	// A continuation only needs one list.
+	if (beforeInvite) {
+		return { teams: [], sentInvites: [], ...(await readReceivedTeamInvites(userId, beforeInvite)) }
+	}
 
-	// the team invites waiting for an answer
-	const inviteRows = await db
-		.select({
-			inviteId: invites.id,
-			teamId: teams.id,
-			name: teams.name,
-			isPublic: teams.isPublic,
-			description: teams.description,
-			avatarKey: teams.avatarKey,
-			invitedAt: invites.invitedAt,
-			// the sender's account, null if it has closed
-			sender: {
-				userId: senders.id,
-				username: senders.username,
-				avatarSource: senders.avatarSource,
-				avatarKey: senders.avatarKey,
-			},
-		})
-		.from(invites)
-		.innerJoin(teams, eq(teams.id, invites.teamId))
-		.leftJoin(senders, eq(senders.id, invites.invitedByUserId))
-		.where(
-			// pending means unanswered: no spent use, no decline, no revocation, no passed expiry.
-			// an address matches only once the account verified it
-			and(
-				or(eq(invites.invitedUserId, userId), inArray(invites.email, verifiedEmailQuery(userId))),
-				eq(invites.usedCount, 0),
-				isNull(invites.declinedAt),
-				or(isNull(invites.expiresAt), gt(invites.expiresAt, new Date())),
-				// an invitation from a person the user has blocked is not shown
-				toNotUserBlockedAuthorFilter(userId, invites.invitedByUserId),
-			),
-		)
-		.orderBy(desc(invites.invitedAt))
+	// Load the reader's Teams and exclude memberships from invitations in SQL.
+	const memberships =
+		cursor === undefined ? await loadAllTeamSummaries(userId) : await loadTeamSummaries(userId, cursor)
+	if (cursor) {
+		return { ...memberships, receivedInvites: [], sentInvites: [] }
+	}
 
-	// a team the user already belongs to does not show an invite
-	const receivedInviteRows = inviteRows.filter((inviteRow) => !userTeamIds.has(inviteRow.teamId))
+	// Older apps omit the paging parameter and still need every invitation.
+	const [receivedInvitePage, sentInvitePage] = await Promise.all([
+		readReceivedTeamInvites(userId, null),
+		readSentInvites(userId, shouldDeferSentTeamInvites),
+	])
+	const firstTeamsPage = { ...memberships, ...receivedInvitePage, ...sentInvitePage }
+	if (cursor !== undefined) {
+		return firstTeamsPage
+	}
+	// Follow each server-issued boundary for an older app.
+	return collectReceivedTeamInvites(firstTeamsPage, (nextInviteCursor) => {
+		const inviteBoundary = parseJsonCursor(timedRowCursor, nextInviteCursor)
+		if (!inviteBoundary) {
+			throw new Error("Invalid received invite cursor")
+		}
+		return readReceivedTeamInvites(userId, inviteBoundary)
+	})
+}
+
+async function readReceivedTeamInvites(userId: string, beforeInvite: TeamInviteBoundary | null) {
+	// Use one eligibility filter for both the total and the invitation window.
+	const pendingInviteFilter = receivedTeamInviteFilter(userId)
+	const olderInviteFilter = toTimedRowCursorFilter({
+		timedRowCursor: beforeInvite,
+		timeColumn: invites.invitedAt,
+		idColumn: invites.id,
+		direction: "before",
+	})
+	const [[inviteCount], inviteRows] = await Promise.all([
+		db.select({ value: count() }).from(invites).where(pendingInviteFilter),
+		db
+			.select({
+				inviteId: invites.id,
+				at: toCursorTimestamp(invites.invitedAt),
+				teamId: teams.id,
+				name: teams.name,
+				isPublic: teams.isPublic,
+				description: teams.description,
+				avatarKey: teams.avatarKey,
+				invitedAt: invites.invitedAt,
+				// the sender's account, null if it has closed
+				sender: {
+					userId: senders.id,
+					username: senders.username,
+					avatarSource: senders.avatarSource,
+					avatarKey: senders.avatarKey,
+				},
+			})
+			.from(invites)
+			.innerJoin(teams, eq(teams.id, invites.teamId))
+			.leftJoin(senders, eq(senders.id, invites.invitedByUserId))
+			.where(and(pendingInviteFilter, olderInviteFilter))
+			.orderBy(desc(invites.invitedAt), desc(invites.id))
+			.limit(TEAM_INVITES_PAGE_SIZE + 1),
+	])
+
+	// Keep the lookahead out of both enrichment queries.
+	const receivedInviteRows = inviteRows.slice(0, TEAM_INVITES_PAGE_SIZE)
+	const lastInvite = receivedInviteRows.at(-1)
+	const receivedInvitesCursor =
+		lastInvite && inviteRows.length > TEAM_INVITES_PAGE_SIZE
+			? toJsonCursor({ id: lastInvite.inviteId, at: lastInvite.at })
+			: null
 
 	// each remaining invite includes the counts and spend its table row shows, read in one pass each
 	const invitedTeamIds = receivedInviteRows.map((inviteRow) => inviteRow.teamId)
@@ -83,6 +124,84 @@ export async function loadTeamsPage(userId: string, shouldDeferSentTeamInvites =
 		invitedAt: inviteRow.invitedAt.toISOString(),
 	}))
 
+	return { receivedInvites, receivedInvitesCursor, receivedInviteCount: inviteCount?.value ?? 0 }
+}
+
+// Exclude already joined Teams before the limit and the total.
+function receivedTeamInviteFilter(userId: string): SQL | undefined {
+	return and(
+		isNotNull(invites.teamId),
+		or(eq(invites.invitedUserId, userId), inArray(invites.email, verifiedEmailQuery(userId))),
+		eq(invites.usedCount, 0),
+		isNull(invites.declinedAt),
+		or(isNull(invites.expiresAt), gt(invites.expiresAt, new Date())),
+		toNotUserBlockedAuthorFilter(userId, invites.invitedByUserId),
+		notExists(
+			db
+				.select({ id: teamMembers.teamId })
+				.from(teamMembers)
+				.where(
+					and(eq(teamMembers.teamId, invites.teamId), eq(teamMembers.userId, userId), eq(teamMembers.isActive, true)),
+				),
+		),
+	)
+}
+
+type TeamInviteBoundary = { at: string; id: string }
+type SentInvites = Pick<TeamsPageResponse, "sentInvites" | "sentInviteCount">
+type ActivityTeamInvites = SentInvites & {
+	receivedInviteCount: number
+	receivedInvites: (Pick<TeamsPageResponse["receivedInvites"][number], "teamId" | "name" | "inviteId" | "sender"> & {
+		at: string
+	})[]
+}
+
+/** Read only the names Activity displays, with a separate count across every page. */
+export async function loadActivityTeamInvites(
+	userId: string,
+	beforeInvite: TeamInviteBoundary | null,
+): Promise<ActivityTeamInvites> {
+	// Share both the membership check and the expiry cutoff with the count.
+	const pendingInviteFilter = receivedTeamInviteFilter(userId)
+	const olderInviteFilter = toTimedRowCursorFilter({
+		timedRowCursor: beforeInvite,
+		timeColumn: invites.invitedAt,
+		idColumn: invites.id,
+		direction: "before",
+	})
+	const [[inviteCount], inviteRows, sentInvitePage] = await Promise.all([
+		db.select({ value: count() }).from(invites).where(pendingInviteFilter),
+		db
+			.select({
+				inviteId: invites.id,
+				at: toCursorTimestamp(invites.invitedAt),
+				teamId: teams.id,
+				name: teams.name,
+				sender: {
+					userId: senders.id,
+					username: senders.username,
+					avatarSource: senders.avatarSource,
+					avatarKey: senders.avatarKey,
+				},
+			})
+			.from(invites)
+			.innerJoin(teams, eq(teams.id, invites.teamId))
+			.leftJoin(senders, eq(senders.id, invites.invitedByUserId))
+			.where(and(pendingInviteFilter, olderInviteFilter))
+			.orderBy(desc(invites.invitedAt), desc(invites.id))
+			.limit(ACTIVITY_TABLE_PAGE_SIZE + 1),
+		readSentInvites(userId, false),
+	])
+
+	// Keep one extra row so a full page can distinguish the end of the list.
+	return {
+		...sentInvitePage,
+		receivedInviteCount: inviteCount?.value ?? 0,
+		receivedInvites: inviteRows.map((row) => ({ ...row, sender: toProfileIdentity(row.sender) })),
+	}
+}
+
+async function readSentInvites(userId: string, shouldDeferSentTeamInvites: boolean): Promise<SentInvites> {
 	// the user sent team invitations showing whether each invitee joined
 	const [[total], sentInvites] = await Promise.all([
 		db
@@ -92,7 +211,7 @@ export async function loadTeamsPage(userId: string, shouldDeferSentTeamInvites =
 			.where(sentTeamInviteFilter(userId)),
 		shouldDeferSentTeamInvites ? [] : loadSentTeamInvites(userId),
 	])
-	return { teams: userTeamSummaries, receivedInvites, sentInvites, sentInviteCount: total?.value ?? 0 }
+	return { sentInvites, sentInviteCount: total?.value ?? 0 }
 }
 
 // the sent team invitations, matched by email or by account. declined rows stay stored but are hidden here
@@ -129,7 +248,7 @@ export async function loadSentTeamInvites(
 					.from(invites)
 					.innerJoin(teams, eq(teams.id, invites.teamId))
 					.where(sentTeamInviteFilter(userId))
-				const lastPage = Math.ceil((total?.value ?? 0) / (table.pageSize ?? SENT_TEAM_INVITES_PAGE_SIZE)) - 1
+				const lastPage = Math.ceil((total?.value ?? 0) / (table.pageSize ?? TEAM_INVITES_PAGE_SIZE)) - 1
 				return lastPage < 0 ? [] : readSentTeamInvites(transaction, userId, lastPage, table)
 			},
 			{ isolationLevel: "repeatable read", accessMode: "read only" },
@@ -178,7 +297,7 @@ async function readSentTeamInviteKeys(
 		.select({ total: count(), accepted: count(sentTeamInviteRows.joinedAt) })
 		.from(sentTeamInviteRows)
 	const sentTeamInviteTotal = sentTeamInviteCounts?.total ?? 0
-	const size = table.pageSize ?? SENT_TEAM_INVITES_PAGE_SIZE
+	const size = table.pageSize ?? TEAM_INVITES_PAGE_SIZE
 	const pageStartOffset = toShownPageIndex({ page, totalCount: sentTeamInviteTotal, pageSize: size }) * size
 
 	// read the page's ids by the lowercased name in the root ICU collation, which ignores case like the shared table.
@@ -212,7 +331,7 @@ async function readSentTeamInvites(
 	// the invitee's account by id or by email, and the page size
 	const usersByEmail = alias(users, "users_by_email")
 	const inviteeId = sql<string | null>`coalesce(${users.id}, ${usersByEmail.id})`
-	const size = table.pageSize ?? SENT_TEAM_INVITES_PAGE_SIZE
+	const size = table.pageSize ?? TEAM_INVITES_PAGE_SIZE
 
 	// the requested column's order
 	const sort = table.descending ? desc : asc

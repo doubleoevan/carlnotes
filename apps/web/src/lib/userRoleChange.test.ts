@@ -1,7 +1,7 @@
 import { expect, spyOn, test } from "bun:test"
+import * as adminClient from "@carlnotes/client/adminClient"
+import { fetchAdminConsole } from "@carlnotes/client/adminClient"
 import * as client from "@carlnotes/client/apiClient"
-import * as billing from "@carlnotes/client/billingClient"
-import { fetchAdminConsole } from "@carlnotes/client/billingClient"
 import { applyAdminUserChange, changeUserRole } from "./userRoleChange"
 
 test("a saved admin edit keeps the other pages and their totals without another request", async () => {
@@ -53,7 +53,7 @@ test("a saved admin edit keeps the other pages and their totals without another 
 test("role changes for one user finish in order even if the first fails", async () => {
 	// hold the first change while another account finishes
 	const first = Promise.withResolvers<boolean>()
-	const save = spyOn(billing, "sendUserRole")
+	const save = spyOn(adminClient, "sendUserRole")
 		.mockImplementationOnce(() => first.promise)
 		.mockResolvedValue(true)
 	try {

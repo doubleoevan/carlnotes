@@ -26,12 +26,23 @@ export type NoteBadge = z.infer<typeof noteBadge>
 /**
  * Sums the unread edits and comments of every note badge.
  */
-export function toNoteCount(noteBadges: NoteBadge[]): number {
+export function toNoteCount(noteBadges: Pick<NoteBadge, "unreadEdits" | "unreadComments">[]): number {
 	return noteBadges.reduce((total, noteBadge) => total + noteBadge.unreadEdits + noteBadge.unreadComments, 0)
 }
 
-// the badges payload: only the notes with unread edits or comments
-export const noteBadgesResponse = z.object({ badges: z.array(noteBadge) })
+// Keep the total for each page independent of the list of individual notes.
+export const noteBadgesQuery = z.object({ cursor: z.string().min(1).max(512).optional() })
+const notePageTotal = noteBadge
+	.pick({ topicId: true, teamId: true, teamIds: true, unreadEdits: true, unreadComments: true })
+	.extend({ noteCount: z.number() })
+export type NotePageTotal = z.infer<typeof notePageTotal>
+export const noteBadgesResponse = z.object({
+	badges: z.array(noteBadge),
+	version: z.string().optional(),
+	totals: z.array(notePageTotal).optional(),
+	nextCursor: z.string().nullable().optional(),
+})
+export type NoteBadgesResponse = z.infer<typeof noteBadgesResponse>
 
 // the longest HTML body a note keeps. the save route's own body limit admits any UTF-8 encoding of a string this long
 export const NOTE_HTML_MAX_CHARS = 512 * 1024

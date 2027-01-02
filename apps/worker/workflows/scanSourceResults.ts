@@ -1,6 +1,15 @@
 import type { StoredScanSourceResults, StoredSourceResult } from "@carlnotes/contracts/scanSourceResults"
 import type { ResourceDiscovery } from "@carlnotes/pipeline/ingest/ingester"
 
+/** Combine time and cost across both attempts at a rate-limited Source. */
+export function toRetriedSourceResult(original: StoredSourceResult, retry: StoredSourceResult): StoredSourceResult {
+	return {
+		...retry,
+		durationMs: original.durationMs + retry.durationMs,
+		costDollars: original.costDollars + retry.costDollars,
+	}
+}
+
 // a Source's result as ingest returns it, the Resources the Scan discovered, and the urls of the Scan's kept Findings
 type ToScanSourceResultsOptions = {
 	ingestSourceResults: StoredSourceResult[]

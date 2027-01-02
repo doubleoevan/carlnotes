@@ -207,7 +207,7 @@ export async function canSeeTopic(
 /**
  * Returns a subquery of this user's email, empty until they verify it.
  */
-export function verifiedEmailQuery(userId: string): SQLWrapper {
+export function verifiedEmailQuery(userId: string | SQLWrapper): SQLWrapper {
 	return db
 		.select({ email: users.email })
 		.from(users)
@@ -236,7 +236,7 @@ export function toFindableTopicFilter({ isAdmin, viewFilter }: ToFindableTopicFi
  * Returns the topics a user may open through their account in SQL: a topic they have a role on, and an invite topic
  * that names their verified email or that they subscribe to.
  */
-export function toTopicAccessFilter(userId: string): SQL | undefined {
+export function toTopicAccessFilter(userId: string | SQLWrapper): SQL | undefined {
 	// the invite topics that name one of the user's verified addresses
 	const invitedTopicIds = db
 		.select({ topicId: invites.topicId })

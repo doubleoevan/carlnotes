@@ -14,11 +14,11 @@ import { topics } from "@carlnotes/db/schema/topics"
 import * as statusReadCaches from "@carlnotes/db/statusReadCaches"
 import * as litellm from "@carlnotes/models/litellm"
 import { restoreLiteLLMTest, stubUnreachableProxy } from "@carlnotes/models/litellmTestFixtures"
+import * as billing from "@carlnotes/pipeline/manualScanOverage"
 import * as scan from "@carlnotes/pipeline/scan"
 import * as staleScans from "@carlnotes/pipeline/staleScans"
 import { quietErrorReports } from "@carlnotes/server/monitoringTestFixtures"
 import * as authorization from "../authorization"
-import * as billing from "../billing"
 import type { AnalyticsProperties } from "../currentUser"
 import { toSignedInApp } from "../testSession"
 import { runManualScan, scansRoute, toSourceResultsView } from "./scans"
@@ -64,7 +64,6 @@ function spyOnManualScan(isOverage: boolean): ManualScanSpies {
 	})
 	spyOn(authorization, "isMonthlySpendExhausted").mockResolvedValue(false)
 	spyOn(monthlyBudgetCutoffs, "isMonthlyBudgetCutoffPassed").mockResolvedValue(false)
-	spyOn(scan, "loadScan").mockResolvedValue(undefined)
 	return {
 		startTopicScanSpy: spyOn(scan, "startTopicScan").mockResolvedValue({
 			status: "started",
@@ -154,7 +153,7 @@ test("a failed budget read starts the manual Scan", async () => {
 	const response = await sendManualScan("owner-1")
 	expect(fetchMock).toHaveBeenCalledTimes(1)
 	expect(response.status).toBe(200)
-	expect(startTopicScanSpy).toHaveBeenCalledWith("topic-1", "owner-1", "manual")
+	expect(startTopicScanSpy).toHaveBeenCalledWith("topic-1", "owner-1", "manual", null, false)
 })
 
 // an admin's scan bills the admin's own key, so the budget check reads the admin's budget
@@ -170,7 +169,7 @@ test("an admin's manual Scan checks the admin's own budget", async () => {
 	const response = await sendManualScan("admin-1")
 	expect(response.status).toBe(200)
 	expect(isUserLiteLLMKeyBudgetExhaustedSpy).toHaveBeenCalledWith("admin-1")
-	expect(startTopicScanSpy).toHaveBeenCalledWith("topic-1", "admin-1", "manual")
+	expect(startTopicScanSpy).toHaveBeenCalledWith("topic-1", "admin-1", "manual", null, false)
 })
 
 // a start that throws, such as a Temporal that cannot be reached, is reported and responds as unavailable, never a 500
@@ -215,7 +214,7 @@ test("the topic page's request past the daily quota still starts a billed overag
 	// the page's default bills past the daily quota, and a started Scan names its id
 	const response = await sendManualScan("owner-1")
 	expect(response.status).toBe(200)
-	expect(startTopicScanSpy).toHaveBeenCalledWith("topic-1", "owner-1", "manual")
+	expect(startTopicScanSpy).toHaveBeenCalledWith("topic-1", "owner-1", "manual", null, true)
 })
 
 // a manual Scan asked for while the Topic's first scan waits returns running and leaves that row alone
@@ -274,7 +273,7 @@ test("a paid user's manual Scan starts at once past the scheduled scans cutoff",
 		remainingScans: 2,
 	})
 	expect(isManualScanWaitingSpy).toHaveBeenCalledWith("owner-1")
-	expect(startTopicScanSpy).toHaveBeenCalledWith("topic-1", "owner-1", "manual")
+	expect(startTopicScanSpy).toHaveBeenCalledWith("topic-1", "owner-1", "manual", null, false)
 })
 
 // a url Source with a token in its query that ran, a reddit Source that fell back, an rss feed that failed, and a url

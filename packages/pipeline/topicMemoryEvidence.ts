@@ -1,23 +1,11 @@
 // selects the public Findings and existing Topic Memories used to update topic memories
 
 import { toUtcDay } from "@carlnotes/contracts/time"
-import type { TopicMemoryPerson } from "@carlnotes/contracts/topicMemories"
-import {
-	TOPIC_MEMORY_FACT_FORMAT_VERSION,
-	TOPIC_MEMORY_GROUP_CANDIDATE_LIMIT,
-	TOPIC_MEMORY_NEIGHBOR_LIMIT,
-} from "@carlnotes/contracts/topicMemoryWork"
+import { TOPIC_MEMORY_FACT_FORMAT_VERSION } from "@carlnotes/contracts/topicMemoryWork"
 import { type DbHandle, db, isFindingShown } from "@carlnotes/db"
 import { findings, resources, scans } from "@carlnotes/db/schema/scans"
-import { TOPIC_MEMORY_EMBEDDING_MODEL, topicMemories } from "@carlnotes/db/schema/topicMemories"
 import { getResourceContent } from "@carlnotes/db/store"
-import {
-	type TopicMemoryPromptFeedback,
-	topicMemoryGroupingColumns,
-	topicMemoryPromptFeedback,
-} from "@carlnotes/db/topicMemories"
-import { groupTopicMemories } from "@carlnotes/db/topicMemoryGroups"
-import { and, cosineDistance, desc, eq, inArray, isNotNull, isNull, or, type SQL, sql } from "drizzle-orm"
+import { and, desc, eq, inArray, or, type SQL, sql } from "drizzle-orm"
 import { toExternalTopicMemorySourceFilter } from "./review/ownTopicPages"
 import { meetsMemoryScore } from "./review/scorePolicy"
 
@@ -39,8 +27,6 @@ export type TopicMemoryFinding = {
 	articleContext?: string | null
 	publicationDateHint?: string | null
 }
-
-type TopicMemoryRow = typeof topicMemories.$inferSelect
 
 // both extraction and claim checking read the same bounded public review explanation
 const TOPIC_MEMORY_REVIEW_EXPLANATION_CHARS = 800
@@ -140,80 +126,6 @@ function toTopicMemoryScanFindingFilter(scanId: string, topicId: string): SQL | 
 	return and(toTopicMemoryFindingFilter(topicId), or(eq(findings.scanId, scanId), eq(findings.foundScanId, scanId)))
 }
 
-/**
- * Returns at most five active or outdated neighbors, with rejected topic memories excluded.
- */
-export async function loadTopicMemoryNeighbors(
-	topicId: string,
-	embedding: number[],
-	{ activeOnly = false }: { activeOnly?: boolean } = {},
-): Promise<
-	(Pick<TopicMemoryRow, "id" | "kind" | "text" | "status" | "factDate" | "isAtomic"> & {
-		person: TopicMemoryPerson | null
-		lastSeenAt: Date
-		updatedAt: Date
-		feedback: TopicMemoryPromptFeedback[]
-	})[]
-> {
-	// shortlist by distance before running grouping windows and reading feedback
-	const distance = cosineDistance(topicMemories.embedding, embedding)
-	const nearest = db.$with("nearest_topic_memories").as(
-		db
-			.select({ id: topicMemories.id, distance: distance.as("distance") })
-			.from(topicMemories)
-			.where(
-				and(
-					eq(topicMemories.topicId, topicId),
-					isNotNull(topicMemories.subject),
-					isNotNull(topicMemories.claimType),
-					inArray(topicMemories.status, activeOnly ? ["active"] : ["active", "outdated"]),
-					isNull(topicMemories.replacedById),
-					eq(topicMemories.embeddingModel, TOPIC_MEMORY_EMBEDDING_MODEL),
-					eq(topicMemories.isAtomic, true),
-					eq(topicMemories.needsReview, false),
-				),
-			)
-			.orderBy(distance, topicMemories.id)
-			.limit(TOPIC_MEMORY_GROUP_CANDIDATE_LIMIT),
-	)
-	const candidates = await db
-		.with(nearest)
-		.select({
-			id: topicMemories.id,
-			kind: topicMemories.kind,
-			text: topicMemories.text,
-			factDate: topicMemories.factDate,
-			person: topicMemories.person,
-			isAtomic: topicMemories.isAtomic,
-			feedback: topicMemoryPromptFeedback,
-			status: topicMemories.status,
-			lastSeenAt: scans.startedAt,
-			updatedAt: topicMemories.updatedAt,
-			...topicMemoryGroupingColumns(),
-		})
-		.from(nearest)
-		.innerJoin(topicMemories, eq(topicMemories.id, nearest.id))
-		.innerJoin(scans, eq(scans.id, topicMemories.lastSeenScanId))
-		.orderBy(nearest.distance, nearest.id)
-	// one row a group, nearest first, without its grouping columns
-	return groupTopicMemories(candidates)
-		.slice(0, TOPIC_MEMORY_NEIGHBOR_LIMIT)
-		.flatMap(([first]) => {
-			if (!first) {
-				return []
-			}
-			const {
-				subject: _subject,
-				claimType: _claimType,
-				value: _value,
-				embedding: _embedding,
-				embeddingModel: _model,
-				...row
-			} = first
-			return [row]
-		})
-}
-
 // read a stored article once an update. a failed read is an empty article, which the next claim does not try again
 function readStoredArticle(contentKey: string, articleReads: ArticleReads): Promise<string> {
 	const startedRead = articleReads.get(contentKey) ?? getResourceContent(contentKey).catch(() => "")
@@ -257,27 +169,74 @@ export async function loadTopicMemoryFindingEvidence(
 	if (!findingIds.length) {
 		return new Map()
 	}
-	// recheck each source's visibility on the caller's handle
-	const rows = await handle
+	const rows = await loadEvidenceRows(
+		handle,
+		and(toTopicMemoryFindingFilter(topicId), inArray(findings.id, findingIds)),
+		Boolean(claimText),
+	)
+	return toClaimEvidence(rows, findingIds, claimText, articleReads)
+}
+
+// Read the public fields once per Finding, keeping each ID tied to its Topic.
+function loadEvidenceRows(handle: DbHandle, filter: SQL | undefined, includeArticles: boolean) {
+	return handle
 		.select({
 			id: findings.id,
 			startedAt: scans.startedAt,
 			title: sql<string | null>`left(${resources.title}, 180)`,
-			snippet: sql<string | null>`left(${resources.snippet}, ${claimText ? 6000 : 240})`,
+			snippet: sql<string | null>`left(${resources.snippet}, ${includeArticles ? 6000 : 240})`,
 			description: sql<string>`left(${findings.relevanceExplanation}, ${TOPIC_MEMORY_REVIEW_EXPLANATION_CHARS})`,
-			article: claimText ? sql<string | null>`left(${resources.content}, 6000)` : sql<null>`null`,
+			article: includeArticles ? sql<string | null>`left(${resources.content}, 6000)` : sql<null>`null`,
 			contentKey: resources.contentKey,
 			publicationDateHint: topicMemoryPublicationDateHint,
+			topicId: findings.topicId,
 		})
 		.from(findings)
 		.innerJoin(resources, eq(resources.id, findings.resourceId))
 		.innerJoin(scans, eq(scans.id, findings.scanId))
-		.where(and(toTopicMemoryFindingFilter(topicId), inArray(findings.id, findingIds)))
+		.where(filter)
+}
+
+type EvidenceRows = Awaited<ReturnType<typeof loadEvidenceRows>>
+
+// Read the page's public sources once. Excerpt them later inside the existing repair concurrency limit.
+export async function loadBatchFindingEvidence(
+	requests: { topicId: string; findingIds: string[] }[],
+	articles: ArticleReads = new Map(),
+) {
+	const byTopic = Map.groupBy(requests, (request) => request.topicId)
+	const filters = []
+	// Restrict each Topic to its requested public IDs.
+	for (const [topicId, group] of byTopic) {
+		const ids = [...new Set(group.flatMap((request) => request.findingIds))]
+		if (ids.length) {
+			filters.push(and(toTopicMemoryFindingFilter(topicId), inArray(findings.id, ids)))
+		}
+	}
+	// Keep one article read per content key across the page.
+	const rows = filters.length ? await loadEvidenceRows(db, or(...filters), true) : []
+	const byId = new Map(rows.map((row) => [row.id, row]))
+	return (topicId: string, ids: string[], text: string) => {
+		// Preserve source order and exclude IDs from other Topics.
+		const sources = [...new Set(ids)].flatMap((id) => {
+			const row = byId.get(id)
+			return row?.topicId === topicId ? [row] : []
+		})
+		return toClaimEvidence(sources, ids, text, articles)
+	}
+}
+
+async function toClaimEvidence(
+	rows: EvidenceRows,
+	findingIds: string[],
+	claimText: string | undefined,
+	articleReads: ArticleReads,
+): Promise<Map<string, TopicMemoryFindingEvidence>> {
 	// load at most three public articles outside the write transaction
 	const evidence = await Promise.all(
 		rows
 			.toSorted((a, b) => findingIds.indexOf(a.id) - findingIds.indexOf(b.id))
-			.map(async ({ id, startedAt, article: inline, contentKey, ...finding }, index) => {
+			.map(async ({ id, topicId: _topicId, startedAt, article: inline, contentKey, ...finding }, index) => {
 				const article = { inline, contentKey, snippet: finding.snippet, articleReads }
 				const articleContext = claimText && index < 3 ? await toArticleExcerpt({ ...article, claimText }) : undefined
 				return [

@@ -1,6 +1,9 @@
 // the X ingester
 
-import { setTimeout as sleep } from "node:timers/promises"
+import { MAX_RATE_LIMIT_WAIT_MS, RATE_LIMIT_RETRY_SPREAD_MS, requestX } from "./xRequest"
+
+export { toRateLimitWaitMs, XCreditsDepletedError } from "./xRequest"
+
 import { X_HANDLE_PATTERN, X_PARTIAL_READ_FALLBACK_MODE } from "@carlnotes/contracts/sources"
 import { DAY_MS, MINUTE_MS } from "@carlnotes/contracts/time"
 import { loadSourceLastReadAt } from "@carlnotes/db/sourceLastRead"
@@ -27,16 +30,6 @@ export const MAX_TWEETS_PER_SOURCE = SEARCH_PAGE_SIZE * MAX_SEARCH_PAGES
 const SEARCH_TIMEOUT_MS = 10_000
 const USER_LOOKUP_TIMEOUT_MS = 7000
 
-// the longest wait before the one retry of a rate-limited first page, X's whole fifteen-minute window. a later page and
-// a handle check are not retried
-const MAX_RATE_LIMIT_WAIT_MS = 15 * MINUTE_MS + 5000
-
-// the wait if a 429 names no reset time, and the margin past a named reset time. the spread keeps the Scans that X
-// limited at once from retrying in the same second
-const RATE_LIMIT_FALLBACK_WAIT_MS = 5000
-const RATE_LIMIT_RESET_MARGIN_MS = 1000
-const RATE_LIMIT_RETRY_SPREAD_MS = 5000
-
 // recent search refuses a start_time older than seven days. every page sends the start_time the Scan began with, so
 // the margin covers the longest rate-limit wait and the page requests after it
 const SEARCH_WINDOW_LIMIT_MS = 7 * DAY_MS
@@ -49,17 +42,6 @@ const SHORTENED_LINK_PATTERN = /https:\/\/t\.co\/\w+/g
 const RECENT_SEARCH_ENDPOINT = "https://api.x.com/2/tweets/search/recent"
 const USER_LOOKUP_ENDPOINT = "https://api.x.com/2/users/by/username"
 
-/**
- * The error a 402 from X becomes: the operator's pay-per-use credits are spent, so no X request can run until someone
- * adds credits.
- */
-export class XCreditsDepletedError extends Error {
-	constructor() {
-		super("x api credits are depleted, so no x request can run until credits are added")
-		this.name = "XCreditsDepletedError"
-	}
-}
-
 // read one handle's recent tweets as Resources. an x Source names the account to follow
 export const xIngester: SourceIngester = async (source: Source, ingestContext?: IngestContext) => {
 	// the handle is required
@@ -69,11 +51,16 @@ export const xIngester: SourceIngester = async (source: Source, ingestContext?: 
 	}
 
 	// that account's tweets since its last read, up to the page limit
-	const lastReadAt = await loadSourceLastReadAt({ topicId: source.topicId, sourceId: source.id })
+	const { xRetry, deferXRetries, stopSignal } = ingestContext ?? {}
+	const startTime =
+		xRetry?.startTime ??
+		toStartTime(Date.now(), await loadSourceLastReadAt({ topicId: source.topicId, sourceId: source.id }))
 	const { searchResponses, isPartialRead } = await runSearchPages({
 		handle,
-		lastReadAt,
-		stopSignal: ingestContext?.stopSignal,
+		startTime,
+		stopSignal,
+		deferXRetries,
+		isRetry: Boolean(xRetry),
 	})
 
 	// a read that a later page cut short is not a last read, so the next Scan reads the same window again
@@ -181,18 +168,6 @@ export function toStartTime(nowMs: number, lastReadAt: Date | null): string {
 }
 
 /**
- * How long to wait out a 429 before the retry, from X's x-rate-limit-reset header in epoch seconds, before the spread.
- */
-export function toRateLimitWaitMs(resetHeader: string | null, nowMs: number): number {
-	// a missing or unreadable header gets the short fallback wait
-	const resetSeconds = Number(resetHeader)
-	if (!resetHeader || !Number.isFinite(resetSeconds)) {
-		return RATE_LIMIT_FALLBACK_WAIT_MS
-	}
-	return Math.max(resetSeconds * 1000 - nowMs + RATE_LIMIT_RESET_MARGIN_MS, 0)
-}
-
-/**
  * The Resources and the cost across every response, deduped by url.
  */
 export function mergeSearchResponses(responses: SearchResponse[]): IngestResult {
@@ -266,22 +241,30 @@ export function toSearchCost(responses: SearchResponse[]): number {
 	return postCount * X_COST_PER_POST_READ + userIds.size * X_COST_PER_USER_READ
 }
 
-// the handle to read, when the Source last read, and the Scan's stop signal
-type SearchPagesOptions = { handle: string; lastReadAt: Date | null; stopSignal?: AbortSignal }
+// Reuse the original start time on every page and on the single retry.
+type SearchPagesOptions = {
+	handle: string
+	startTime: string
+	stopSignal?: AbortSignal
+	deferXRetries?: boolean
+	isRetry: boolean
+}
 
 // the pages a search read, and whether a later page's failure cut it short
 type SearchPagesResult = { searchResponses: SearchResponse[]; isPartialRead: boolean }
 
 // read the handle's pages one at a time, following the cursor up to the page limit, until the Scan is stopped
-async function runSearchPages({ handle, lastReadAt, stopSignal }: SearchPagesOptions): Promise<SearchPagesResult> {
-	// this ingest runs as a Temporal activity, so reading the clock here is fine. every page shares one start_time
-	const startTime = toStartTime(Date.now(), lastReadAt)
-
-	// the first page's failure fails the Source, so the Scan records why. only the first page waits out a rate limit,
-	// so one Source's waits stay inside the ingest timeout
-	const searchResponses = [
-		await runSearch({ handle, startTime, maxRateLimitWaitMs: MAX_RATE_LIMIT_WAIT_MS, stopSignal }),
-	]
+async function runSearchPages({
+	handle,
+	startTime,
+	stopSignal,
+	deferXRetries,
+	isRetry,
+}: SearchPagesOptions): Promise<SearchPagesResult> {
+	// Only the first request can schedule a retry.
+	const maxRateLimitWaitMs = isRetry ? 0 : MAX_RATE_LIMIT_WAIT_MS
+	const deferredSearch = deferXRetries ? { handle, startTime } : undefined
+	const searchResponses = [await runSearch({ handle, startTime, maxRateLimitWaitMs, stopSignal, deferredSearch })]
 
 	// a later page's failure keeps the pages already read, whose posts X has already billed
 	let nextToken = searchResponses[0]?.meta?.next_token
@@ -303,6 +286,7 @@ async function runSearchPages({ handle, lastReadAt, stopSignal }: SearchPagesOpt
 // one recent search page's request: the handle, its start_time, the cursor of the page before it, how long a rate
 // limit may hold it, and the Scan's stop signal
 type SearchPageRequest = {
+	deferredSearch?: { handle: string; startTime: string }
 	handle: string
 	startTime: string
 	nextToken?: string
@@ -326,53 +310,4 @@ async function runSearch({
 		throw new Error(`x recent search returned ${response.status}`)
 	}
 	return (await response.json()) as SearchResponse
-}
-
-// how one X request runs: how long a rate limit may hold it before its one retry, how long each attempt may take, and
-// the signal that abandons it
-type XRequestOptions = { maxRateLimitWaitMs: number; timeoutMs: number; stopSignal?: AbortSignal }
-
-// request X with the operator token, retrying once after the rate-limit reset if the wait fits the request's limit
-async function requestX(url: string, xRequestOptions: XRequestOptions): Promise<Response> {
-	// X requires an operator-level bearer token. without one nothing here can run at all, so throw an error
-	const bearerToken = Bun.env.X_API_BEARER_TOKEN
-	if (!bearerToken) {
-		throw new Error("X_API_BEARER_TOKEN is not set")
-	}
-
-	// the first attempt returns unless X rate-limited it
-	const response = await fetchX(url, bearerToken, xRequestOptions)
-	if (response.status !== 429) {
-		return throwIfCreditsDepleted(response)
-	}
-
-	// a request that may not wait, or a reset too far off for it, returns the 429 instead of holding the request
-	const rateLimitWaitMs = toRateLimitWaitMs(response.headers.get("x-rate-limit-reset"), Date.now())
-	if (xRequestOptions.maxRateLimitWaitMs === 0 || rateLimitWaitMs > xRequestOptions.maxRateLimitWaitMs) {
-		return response
-	}
-
-	// one more attempt once the rate-limit window has reset. a stopped Scan ends the wait by throwing an error
-	const retrySpreadMs = Math.floor(Math.random() * RATE_LIMIT_RETRY_SPREAD_MS)
-	await sleep(rateLimitWaitMs + retrySpreadMs, undefined, { signal: xRequestOptions.stopSignal })
-	return throwIfCreditsDepleted(await fetchX(url, bearerToken, xRequestOptions))
-}
-
-// one X request with the operator token, bounded by its timeout and abandoned if the Scan is stopped
-function fetchX(url: string, bearerToken: string, { timeoutMs, stopSignal }: XRequestOptions): Promise<Response> {
-	const timeoutSignal = AbortSignal.timeout(timeoutMs)
-	return fetch(url, {
-		headers: { Authorization: `Bearer ${bearerToken}` },
-		signal: stopSignal ? AbortSignal.any([stopSignal, timeoutSignal]) : timeoutSignal,
-	})
-}
-
-// a 402 means the pay-per-use credits are spent, which throws its own error instead of reading as a failed request.
-// the logs keep X's body, which names where to add credits
-async function throwIfCreditsDepleted(response: Response): Promise<Response> {
-	if (response.status !== 402) {
-		return response
-	}
-	console.error(`x api returned 402: ${await response.text()}`)
-	throw new XCreditsDepletedError()
 }

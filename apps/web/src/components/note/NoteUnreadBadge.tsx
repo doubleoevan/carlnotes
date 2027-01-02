@@ -4,7 +4,7 @@ import {
 	NoteUnreadBadge as SharedNoteUnreadBadge,
 } from "@carlnotes/core/components/NoteUnreadBadge"
 import { toNoteBadgeDetails } from "@carlnotes/core/lib/noteBadges"
-import { usePageNoteBadges } from "@carlnotes/core/stores/noteBadgeStore"
+import { useNoteBadgeDetails, usePageNoteBadges, usePageNoteTotals } from "@carlnotes/core/stores/noteBadgeStore"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/primitives/tooltip"
 
@@ -49,13 +49,8 @@ export function NoteUnreadBadge(props: NoteUnreadBadgeProps) {
  * Combines a page's note changes beside the Tasting Notes heading.
  */
 export function PageNoteBadge({ pageType, pageId }: { pageType: "topic" | "team"; pageId: string }) {
+	useNoteBadgeDetails()
 	const badges = usePageNoteBadges(pageType === "topic" ? pageId : null, pageType === "team" ? pageId : undefined)
-	const counts = badges.reduce(
-		(sum, badge) => ({
-			unreadEdits: sum.unreadEdits + badge.unreadEdits,
-			unreadComments: sum.unreadComments + badge.unreadComments,
-		}),
-		{ unreadEdits: 0, unreadComments: 0 },
-	)
+	const counts = usePageNoteTotals(pageType === "topic" ? pageId : null, pageType === "team" ? pageId : undefined)
 	return <NoteUnreadBadge {...counts} details={toNoteBadgeDetails(badges)} isOutline />
 }

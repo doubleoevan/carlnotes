@@ -2,12 +2,8 @@
 // a test compares all rows that mention the Topic or its people before and after a takeover
 import { db } from "@carlnotes/db"
 import { chatTurns } from "@carlnotes/db/schema/chat"
-import {
-	inspectionFindingRatings,
-	inspectionFindings,
-	inspections,
-	repositoryTakeaways as journalFacts,
-} from "@carlnotes/db/schema/inspections"
+import { repositoryTakeaways as journalFacts } from "@carlnotes/db/schema/inspectionFieldNotes"
+import { inspectionFindingRatings, inspectionFindings, inspections } from "@carlnotes/db/schema/inspections"
 import { invites } from "@carlnotes/db/schema/invites"
 import { notes } from "@carlnotes/db/schema/notes"
 import { podcastEpisodes, podcastFeedTokens } from "@carlnotes/db/schema/podcast"

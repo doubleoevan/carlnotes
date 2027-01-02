@@ -25,10 +25,7 @@ import {
 	PODCAST_IMAGE_TIMEOUT_MS,
 	PODCAST_SCRIPT_TIMEOUT_MS,
 	PODCAST_SCRIPT_TOTAL_TIMEOUT_MS,
-	PODCAST_WRITE_ATTEMPTS,
-	PODCAST_WRITE_TIMEOUT_MS,
 	STANDARD_CHAPTER_TIMEOUT_MS,
-	STANDARD_CHAPTER_TOTAL_TIMEOUT_MS,
 } from "@carlnotes/pipeline/stageTimeouts"
 import type { RecordPodcastEpisodeWorkflowInput } from "@carlnotes/pipeline/temporalClient"
 import {
@@ -38,10 +35,11 @@ import {
 	proxyActivities,
 	startChild,
 } from "@temporalio/workflow"
+import { recordingQueues } from "./recordingQueues"
 import type * as podcastEpisodeActivities from "./recordPodcastEpisodeActivities"
 import { podcastEpisodeOutlineSettledSignal } from "./sendScanEmail"
 
-// the Topic Post Discussion's recording runs on this same queue, and one bundle holds both workflows
+// Keep existing Discussions and recent updates videos on their original queue for replay.
 export { recordRecentUpdatesVideoWorkflow } from "./recordRecentUpdatesVideo"
 export { recordTopicPostDiscussionWorkflow } from "./recordTopicPostDiscussion"
 
@@ -57,33 +55,12 @@ const SCHEDULED_CHAPTER_QUEUE_PATCH = "scheduled-chapter-queue"
 // encode on the recording queue. the patch id must not change, because workflow histories record it
 const ENCODE_QUEUE_PATCH = "podcast-episode-encode-queue"
 
-// the writes and the films setting's read are idempotent, so they may retry
-const {
-	planPodcastEpisode,
-	savePodcastEpisodeScript,
-	publishPodcastEpisode,
-	failPodcastEpisode,
-	isTopicPodcastEpisodeVideoEnabled,
-	selectNewTopicVideoRenderVersion,
-} = proxyActivities<typeof podcastEpisodeActivities>({
-	startToCloseTimeout: PODCAST_WRITE_TIMEOUT_MS,
-	retry: { maximumAttempts: PODCAST_WRITE_ATTEMPTS },
-})
-
 // a script activity fails for good on a spent budget or on a script rejected on every draft. any other failure
 // retries with the chapter's backoff until an hour after the activity was scheduled, so a model's rate limit delays
 // the podcast episode
 const { outlinePodcastEpisode, writePodcastEpisodeSegment } = proxyActivities<typeof podcastEpisodeActivities>({
 	startToCloseTimeout: PODCAST_SCRIPT_TIMEOUT_MS,
 	scheduleToCloseTimeout: PODCAST_SCRIPT_TOTAL_TIMEOUT_MS,
-	retry: PODCAST_CHAPTER_RETRY_POLICY,
-})
-
-// a chapter's activity fails for good on a rejection and retries a failure that another attempt can fix, until an
-// hour after the chapter was scheduled
-const { recordPodcastEpisodeChapter: recordStandardChapter } = proxyActivities<typeof podcastEpisodeActivities>({
-	startToCloseTimeout: STANDARD_CHAPTER_TIMEOUT_MS,
-	scheduleToCloseTimeout: STANDARD_CHAPTER_TOTAL_TIMEOUT_MS,
 	retry: PODCAST_CHAPTER_RETRY_POLICY,
 })
 
@@ -133,7 +110,11 @@ export async function recordPodcastEpisodeWorkflow({
 	topicId,
 	billedUserId,
 	trigger,
+	useRecordingQueues = false,
 }: RecordPodcastEpisodeWorkflowInput): Promise<void> {
+	// Route writes and standard chapters according to this recording's input.
+	const { writes, recordStandardChapter } = recordingQueues(useRecordingQueues, STANDARD_CHAPTER_TIMEOUT_MS)
+	const { planPodcastEpisode, savePodcastEpisodeScript, publishPodcastEpisode, failPodcastEpisode } = writes
 	// plan the Podcast Episode. if the plan fails or finds nothing to record, end the email's wait and stop
 	const podcastEpisodePlan = await planPodcastEpisode({ scanId, topicId, billedUserId }).catch(
 		async (error: unknown) => {
@@ -214,12 +195,15 @@ export async function recordPodcastEpisodeWorkflow({
 
 	// the film renders on its own queue as an abandoned child, so the recording never waits for it or fails with it
 	if (patched(TOPIC_VIDEO_PATCH)) {
-		await startTopicVideo(podcastEpisodeId)
+		await startTopicVideo(podcastEpisodeId, writes)
 	}
 }
 
 // start the podcast episode's film if films are on. a film already started, or a failed start, leaves no film
-async function startTopicVideo(podcastEpisodeId: string): Promise<void> {
+async function startTopicVideo(
+	podcastEpisodeId: string,
+	{ selectNewTopicVideoRenderVersion, isTopicPodcastEpisodeVideoEnabled }: ReturnType<typeof recordingQueues>["writes"],
+): Promise<void> {
 	try {
 		// a recording from before version 4 reads the films setting, and a newer one records the render version it was
 		// admitted at

@@ -29,7 +29,7 @@ export {
 } from "./storedObjectKeys"
 
 // how many keys one write of the pending rows names, and how many objects are deleted at once
-const PENDING_OBJECT_DELETION_BATCH_SIZE = 500
+export const PENDING_OBJECT_DELETION_BATCH_SIZE = 500
 const OBJECT_DELETE_CONCURRENCY = 10
 
 // how long the sweep waits before it deletes an uploaded object with no row
@@ -63,9 +63,14 @@ export async function recordPendingObjectDeletions({
  * Records an upload's key as a pending deletion that the sweep may first try after the upload grace period.
  */
 export function recordPendingObjectDeletionBeforeUpload(objectKey: string): Promise<void> {
+	return recordPendingObjectDeletionsBeforeUpload([objectKey])
+}
+
+// Grant every object in a bounded upload batch the same sweep grace period.
+export function recordPendingObjectDeletionsBeforeUpload(objectKeys: string[]): Promise<void> {
 	return recordPendingObjectDeletions({
 		handle: db,
-		objectKeys: [objectKey],
+		objectKeys,
 		nextTryAt: new Date(Date.now() + UPLOAD_GRACE_MS),
 	})
 }

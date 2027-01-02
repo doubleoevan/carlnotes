@@ -52,7 +52,7 @@ export function runFakeViewerCountCommand(
 	}
 
 	// an existence check counts the key, and any other command returns undefined
-	return command === "EXISTS" ? Number(storedValueByKey.has(key)) : undefined
+	return command === "EXISTS" || command === "EXPIRE" ? Number(storedValueByKey.has(key)) : undefined
 }
 
 /**

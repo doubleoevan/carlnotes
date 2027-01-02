@@ -1,10 +1,13 @@
 // the read side of topic chat
 
+import { CHAT_ATTACHMENT_KEEP_LIMIT } from "@carlnotes/contracts/chat"
 import type { InspectionKind, TopicKind } from "@carlnotes/contracts/enums"
 import { toSourceSummary } from "@carlnotes/contracts/sources"
 import { isInspectionTopic } from "@carlnotes/contracts/topicKinds"
+import { MAX_ATTACHMENT_CONTEXT_CHARS } from "@carlnotes/contracts/topics"
 import { db } from "@carlnotes/db"
 import { isReadySharedSource, toActivatedScanFilter } from "@carlnotes/db/contentFilters"
+import { topicScheduleColumns } from "@carlnotes/db/scheduleChanges"
 import { chatAttachments } from "@carlnotes/db/schema/chat"
 import { scans } from "@carlnotes/db/schema/scans"
 import { attachments, sources, topics } from "@carlnotes/db/schema/topics"
@@ -98,11 +101,7 @@ export async function retrieveChatContext(
 		.select({
 			name: topics.name,
 			prompt: topics.prompt,
-			frequency: topics.frequency,
-			scheduledTime: topics.scheduledTime,
-			scheduledDayOfWeek: topics.scheduledDayOfWeek,
-			scheduledWeekOfMonth: topics.scheduledWeekOfMonth,
-			scheduledTimeZone: topics.scheduledTimeZone,
+			...topicScheduleColumns,
 			visibility: topics.visibility,
 			tags: topics.tags,
 			maxTopicFindings: topics.maxTopicFindings,
@@ -327,7 +326,7 @@ async function readAttachmentContext(topicId: string): Promise<string> {
 		.join("\n\n")
 }
 
-// every chat attachment the chat user kept for this topic, merged and scoped to the chat user
+// Read the newest kept files first, including when concurrent uploads exceeded the keep limit.
 async function readChatAttachmentContext(userId: string, topicId: string): Promise<string> {
 	const attachmentRows = await db
 		.select({ context: chatAttachments.context })
@@ -341,9 +340,13 @@ async function readChatAttachmentContext(userId: string, topicId: string): Promi
 			),
 		)
 
-	// merge into one block, skipping the ones whose context came back empty
+		.orderBy(desc(chatAttachments.createdAt), desc(chatAttachments.id))
+		.limit(CHAT_ATTACHMENT_KEEP_LIMIT)
+
+	// Apply the shared budget after decryption so a SQL prefix never cuts a ciphertext.
 	return attachmentRows
 		.map((attachmentRow) => attachmentRow.context)
 		.filter((chatAttachmentContext) => chatAttachmentContext.trim().length > 0)
 		.join("\n\n")
+		.slice(0, MAX_ATTACHMENT_CONTEXT_CHARS)
 }

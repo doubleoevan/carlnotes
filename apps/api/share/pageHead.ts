@@ -4,7 +4,7 @@
 import type { PageHead } from "@carlnotes/contracts/pageHead"
 import type { ProfileResponse } from "@carlnotes/contracts/profilePage"
 import { toInvitePath, toPodcastFeedPath } from "@carlnotes/contracts/seo"
-import type { TeamPageResponse } from "@carlnotes/contracts/teams"
+import { type TeamPageResponse, toTeamMemberCount } from "@carlnotes/contracts/teams"
 import { toTopicImageUrls } from "@carlnotes/contracts/topicImages"
 import { isOfferToken } from "@carlnotes/contracts/topicTransfers"
 import type { PodcastEpisodePageAddress } from "@carlnotes/db/visitorPageCaches"
@@ -16,11 +16,8 @@ import type { AppEnv } from "../currentUser"
 import { isRestrictedInspection } from "../inspection/restrictedInspection"
 import { toInviteTarget } from "../invite/invites"
 import { lastScan, type ScanFinding, scanFindings, toCreativeWorkLd, toFindingListLd } from "../jsonLd"
-import {
-	loadPodcastEpisodePageRow,
-	loadPublishedPodcastEpisodeRows,
-	type PodcastEpisodePageRow,
-} from "../podcast/podcastEpisodeRows"
+import { loadPodcastEpisodePageRow, type PodcastEpisodePageRow } from "../podcast/podcastEpisodePageRow"
+import { loadPublishedPodcastEpisodeRows } from "../podcast/podcastEpisodeRows"
 import { toPodcastSeries, toPodcastSeriesLd } from "../podcast/podcastSeo"
 import { loadTopicFeedUpdatedAt } from "../seo"
 import { loadTopicRow } from "../topic/accessibleFindings"
@@ -257,13 +254,13 @@ export async function loadProfilePageHeadFromProfile(profile: ProfileResponse): 
  */
 export function toTeamPageHeadFromPage(
 	team: { id: string; name: string; avatarKey: string | null },
-	teamPage: Pick<TeamPageResponse, "members" | "hiddenMemberCount" | "topics">,
+	teamPage: Pick<TeamPageResponse, "members" | "memberTotals" | "hiddenMemberCount" | "topics">,
 ): PageHead {
 	const teamPreview: TeamPreview = {
 		teamId: team.id,
 		name: team.name,
 		avatar: team.avatarKey ? { avatarKey: team.avatarKey } : null,
-		memberCount: teamPage.members.filter((member) => member.isActive).length + teamPage.hiddenMemberCount,
+		memberCount: toTeamMemberCount(teamPage),
 		topicCount: teamPage.topics.filter((topic) => topic.visibility === "public").length,
 	}
 	return toTeamPageHead(teamPreview, appUrl())

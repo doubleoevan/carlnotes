@@ -58,6 +58,10 @@ export const scans = pgTable(
 		stoppedAt: timestamp("stopped_at", { withTimezone: true }),
 		// true if the owner triggered this scan by hand with "Run now". scheduled and seeded scans stay false
 		isManual: boolean("is_manual").notNull().default(false),
+		// Carry an authorized manual overage across deploys and remember the provider's acknowledgement.
+		isManualOverage: boolean("is_manual_overage").notNull().default(false),
+		overageAttemptedAt: timestamp("overage_attempted_at", { withTimezone: true }),
+		overageReportedAt: timestamp("overage_reported_at", { withTimezone: true }),
 		// the Scheduled Slot a scheduled Scan recorded, by the instant its schedule named. null for a manual and a
 		// first Scan
 		scheduledSlotAt: timestamp("scheduled_slot_at", { withTimezone: true }),
@@ -265,6 +269,14 @@ export const findings = pgTable(
 		index("findings_topic_created_idx").on(table.topicId, table.createdAt),
 	],
 )
+
+// Resume after the last earlier Finding offered for review, even when its score failed.
+export const findingReviewCursors = pgTable("finding_review_cursors", {
+	topicId: text("topic_id")
+		.primaryKey()
+		.references(() => topics.id, { onDelete: "cascade" }),
+	resourceId: text("resource_id").notNull(),
+})
 
 // a filtered finding is the record that a topic's max-results filter removed its finding of a resource. it holds what
 // the page was scored against and how it scored, and no text. while it holds, a later scan skips the page

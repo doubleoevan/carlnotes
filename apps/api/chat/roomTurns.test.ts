@@ -1,6 +1,7 @@
 // chat room turn tests: carl posts his own rejection instead of a reply if the billed member's LiteLLM key cannot be
 // created, his reply to a spoken chat message is spoken too, and a topic edit is applied only through the proposal rule
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
+import { type DbTransaction, db } from "@carlnotes/db"
 import { restoreConnectionPool, type SentQuery, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import * as litellm from "@carlnotes/models/litellm"
 import { MODEL_CHAT_TURN_FAILED_REJECTION } from "@carlnotes/models/models"
@@ -98,6 +99,28 @@ test("a chat room turn makes no suggested reply call", async () => {
 	expect(writeSuggestedReplySpy).not.toHaveBeenCalled()
 })
 
+test("finish the room transaction before rendering a question, including when the registry fails", async () => {
+	// Record completion because the shared test pool omits transaction statements.
+	const { streamChatReplySpy } = stubChatRoomTurn({ promptContent: "@carl hello" })
+	let committed = false
+	db.transaction = async (runTransaction) => {
+		const result = await runTransaction(db as unknown as DbTransaction)
+		committed = true
+		return result
+	}
+
+	// Fail the render after the database work has settled.
+	spyOn(roomQuestion, "toModelRoomQuestion").mockImplementationOnce(async () => {
+		expect(committed).toBe(true)
+		throw new Error("template unavailable")
+	})
+
+	// Propagate the failure to the room's rejection handler without rolling back its summary.
+	await expect(runModelChatRoomTurn("member-1", null, "team-1", 7)).rejects.toThrow("template unavailable")
+	expect(streamChatReplySpy).not.toHaveBeenCalled()
+	expect(committed).toBe(true)
+})
+
 // the prompt chat message's words, and whether it was spoken
 type StubChatRoomTurnOptions = { promptContent: string; isSpoken?: boolean }
 
@@ -110,7 +133,12 @@ function stubChatRoomTurn({ promptContent, isSpoken = false }: StubChatRoomTurnO
 } {
 	// the billed member's key, and the composed question, read without the window
 	spyOn(litellm, "loadOrProvisionUserLiteLLMKey").mockResolvedValue("sk-member")
-	spyOn(roomQuestion, "buildModelRoomQuestion").mockResolvedValue("the composed question")
+	spyOn(roomQuestion, "buildModelRoomQuestion").mockResolvedValue({
+		summary: "summary",
+		chatRoomAttachmentsBlock: "",
+		chatMessages: "transcript",
+	})
+	spyOn(roomQuestion, "toModelRoomQuestion").mockResolvedValue("the composed question")
 
 	// the prompt chat message's row, no shared images, carl's inserted reply, and the spend row's id
 	const sentQueries = stubConnectionPool(({ text }) => {

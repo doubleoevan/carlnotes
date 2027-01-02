@@ -1,15 +1,24 @@
 // what the worker adds to its minute line: the pollers, the backlog, and the oldest wait of each queue it gauges, with
 // the backlogs that have waited too long, and the Redis gauges
 
-import { INSPECTION_TASK_QUEUE } from "@carlnotes/contracts/inspectionWork"
+import {
+	INSPECTION_ENRICHMENT_TASK_QUEUE,
+	INSPECTION_LARGE_PREVIEW_TASK_QUEUE,
+	INSPECTION_TASK_QUEUE,
+} from "@carlnotes/contracts/inspectionWork"
 import {
 	PODCAST_EPISODE_ENCODE_TASK_QUEUE,
 	PODCAST_EPISODE_SCHEDULED_CHAPTER_TASK_QUEUE,
+	RECENT_UPDATES_BOOKEND_TASK_QUEUE,
 } from "@carlnotes/contracts/podcastEpisodeWork"
 import { SKILL_EXTRACTION_TASK_QUEUE } from "@carlnotes/contracts/skillExtractionWork"
 import { HOUR_MS, MINUTE_MS } from "@carlnotes/contracts/time"
 import { TOPIC_MEMORY_TASK_QUEUE } from "@carlnotes/contracts/topicMemoryWork"
-import { TOPIC_VIDEO_TASK_QUEUE, TOPIC_VIDEO_WRITE_TASK_QUEUE } from "@carlnotes/contracts/topicVideoWork"
+import {
+	TOPIC_VIDEO_BACKFILL_TASK_QUEUE,
+	TOPIC_VIDEO_TASK_QUEUE,
+	TOPIC_VIDEO_WRITE_TASK_QUEUE,
+} from "@carlnotes/contracts/topicVideoWork"
 import { readRedisExtraGauges } from "@carlnotes/db/redisGauges"
 import {
 	SCAN_BACKLOG_CROSSING,
@@ -80,6 +89,16 @@ const MAIN_GAUGED_QUEUES: GaugedQueue[] = [
 		taskQueue: PODCAST_EPISODE_ENCODE_TASK_QUEUE,
 		backlogCrossing: PODCAST_ENCODE_BACKLOG_CROSSING,
 	},
+	{
+		field: "recentUpdatesBookendQueue",
+		taskQueue: RECENT_UPDATES_BOOKEND_TASK_QUEUE,
+		backlogCrossing: {
+			alertMs: MINUTE_MS,
+			condition: "recent-updates-bookend-backlog",
+			message: "a recent updates video recording waited over a minute for a slot",
+		},
+	},
+	{ field: "inspectionEnrichmentQueue", taskQueue: INSPECTION_ENRICHMENT_TASK_QUEUE },
 	{ field: "topicMemoryQueue", taskQueue: TOPIC_MEMORY_TASK_QUEUE, backlogCrossing: TOPIC_MEMORY_BACKLOG_CROSSING },
 	{ field: "skillExtractionQueue", taskQueue: SKILL_EXTRACTION_TASK_QUEUE },
 ]
@@ -114,6 +133,11 @@ const INSPECTION_BACKLOG_CROSSING: BacklogCrossing = {
 // the queue that an inspection replica gauges: an Inspection's workflow and its long steps
 const INSPECTION_GAUGED_QUEUES: GaugedQueue[] = [
 	{ field: "inspectionQueue", taskQueue: INSPECTION_TASK_QUEUE, backlogCrossing: INSPECTION_BACKLOG_CROSSING },
+	{ field: "largePreviewQueue", taskQueue: INSPECTION_LARGE_PREVIEW_TASK_QUEUE },
+]
+
+const BACKFILL_GAUGED_QUEUES: GaugedQueue[] = [
+	{ field: "topicVideoBackfillQueue", taskQueue: TOPIC_VIDEO_BACKFILL_TASK_QUEUE },
 ]
 
 // the queues that each queue group gauges: only the queues its own Workers poll, and every queue for a worker with no
@@ -121,8 +145,9 @@ const INSPECTION_GAUGED_QUEUES: GaugedQueue[] = [
 const GAUGED_QUEUES_BY_QUEUE_GROUP: Record<WorkerQueueGroup, GaugedQueue[]> = {
 	main: MAIN_GAUGED_QUEUES,
 	films: FILM_GAUGED_QUEUES,
+	"film-backfill": BACKFILL_GAUGED_QUEUES,
 	inspections: INSPECTION_GAUGED_QUEUES,
-	all: [...MAIN_GAUGED_QUEUES, ...FILM_GAUGED_QUEUES, ...INSPECTION_GAUGED_QUEUES],
+	all: [...MAIN_GAUGED_QUEUES, ...FILM_GAUGED_QUEUES, ...BACKFILL_GAUGED_QUEUES, ...INSPECTION_GAUGED_QUEUES],
 }
 
 /**

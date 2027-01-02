@@ -5,7 +5,7 @@ import { INSPECTION_RECORDING_RESERVATION_CENTS, toInspectionReservationCents } 
 import type { InspectionReadPreviewInput, NextInspectionOwner } from "@carlnotes/contracts/inspectionWork"
 import type { PendingWait } from "@carlnotes/contracts/pendingWork"
 import { createConcurrencyLimiter } from "@carlnotes/server/concurrency"
-import { defaultInspectionModel } from "@carlnotes/server/inspectionSettings"
+import { defaultInspectionModel, isLargeInspectionPreviewQueueEnabled } from "@carlnotes/server/inspectionSettings"
 import { reportErrorName } from "@carlnotes/server/monitoring"
 import { decryptPrivateText, encryptPrivateText } from "@carlnotes/server/privateText"
 import {
@@ -140,6 +140,7 @@ export async function previewInspectionReadOptions(
 			...previewRequest,
 			includeFullInspection,
 			isSmallSelection,
+			...(!isSmallSelection && isLargeInspectionPreviewQueueEnabled() ? { useLargePreviewQueue: true } : {}),
 			previewKey: previewWorkflowKey(previewRepository),
 			draft: draft
 				? {

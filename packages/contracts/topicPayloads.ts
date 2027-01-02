@@ -211,6 +211,8 @@ export const attachmentUrlPayload = z.object({ url: z.string().trim().min(1).max
 // order. zero clears it
 export const featuredOrderPayload = z.object({ position: z.number().int().min(0) })
 
+// Keep a complete Home section within one reorder request.
+export const HOME_FEATURED_LIMIT = 100
 export const FEATURED_ORDER_BATCH_SIZE = 100
 
 // Preserve the requested sequence, including removals at position zero.

@@ -53,7 +53,7 @@ under `doppler run`. The LiteLLM proxy is a separate service with its own image 
 | Target | Services | Holds | Builds |
 |---|---|---|---|
 | `web` | `app`, `web` | the api, the packages, the source reader's binary, the built web app and component browser, and the built docs site | the web app, Storybook, and the docs site |
-| `worker` | `temporal-worker`, `temporal-films`, `temporal-inspections`, every job and cron job | the api and the worker, the packages, and the source reader's binary | nothing: it compiles neither the web app nor the docs |
+| `worker` | `temporal-worker`, `temporal-films`, `temporal-film-backfill`, `temporal-inspections`, every job and cron job | the api and the worker, the packages, and the source reader's binary | nothing: it compiles neither the web app nor the docs |
 | `all-services` | any service, for a build service with no target set and for a local build | both | both |
 
 Each target copies the root `package.json`, `bun.lock`, and every workspace's `package.json` before the install, so
@@ -232,6 +232,24 @@ The read-only check after migration and the nightly Dev schema report compare th
 replay. Lag alone is informational. A mismatched receipt or schema fails the check. Pull requests use only local
 Postgres with pgvector. They receive no hosted database credentials.
 
+## Note badge rollout
+
+Deploy both badge readers before switching writes. Leave `TEAM_NOTE_BADGES_ENABLED` unset on the first release.
+Migration 0269 keeps account invalidation until every app and web replica runs the Team-aware reader.
+After verifying both services, set `TEAM_NOTE_BADGES_ENABLED=true` on the migration job and run it again.
+This inserts the persistent `mode:team-note-badges` marker. The isolated test database enables it automatically.
+Confirm a shared note edit and a comment refresh both Teams. A private edit should refresh the owner alone.
+
+Before rolling back either reader, unset the job setting, remove the marker and renew the shared version together.
+The shared change prevents an older reader from using an entry cached before the rollback.
+
+```sql
+BEGIN;
+DELETE FROM badge_versions WHERE scope = 'mode:team-note-badges';
+INSERT INTO badge_versions(scope) VALUES ('shared') ON CONFLICT (scope) DO UPDATE SET version=gen_random_uuid();
+COMMIT;
+```
+
 ## Release jobs
 
 After a push to `main`, CI requires a successful `migration-replay` and waits for the `source-reader` and
@@ -244,7 +262,7 @@ passes, and no release starts.
 
 The workflow builds the newest commit on `main` twice at once, the `worker` target on `build` and the `web` target on
 `build-web`, so both read `main` at the same moment, and runs the migration job against the worker build. Only then does it
-deploy `app`, then `web`, from the web build, purge the edge, run the `inspections-release` job, deploy `temporal-films`
+deploy `app`, then `web`, from the web build, purge the edge, run the `inspections-release` job, deploy `temporal-film-backfill`, `temporal-films`
 and `temporal-worker` from the worker build, and finish with the docs embed. So new code never meets an old schema. Each
 deploy step waits up to ten minutes for its replicas to run, and a rollout that never runs fails the workflow before the
 next step. The workflow's definition is [infra/northflank/release-main.json](../../infra/northflank/release-main.json).
@@ -312,8 +330,9 @@ decide which one serves a request.
 | `app` | the image's command, the same as `bun run api` | 1 vCPU and 2,048 MB, 2 to 4 replicas autoscaled at 70% CPU | `/api`, `/mcp`, `/.well-known/oauth-authorization-server`, `/.well-known/oauth-protected-resource` | `app-health-checks.json` |
 | `web` | `bun run web` | the same plan and autoscaling as `app` | the base path, and the higher-priority routes below | `app-health-checks.json` |
 | `temporal-worker` | `bun run temporal:main` | 2 vCPU and 4,096 MB, 2 to 4 replicas autoscaled on `carlnotes_scan_demand` at 16 | none | none |
+| `temporal-film-backfill` | `bun run temporal:film-backfill` | 2 vCPU and 4 GB, 3 GB disk, one replica and one render slot | none | none |
 | `temporal-films` | `bun run temporal:films` | 4 vCPU and 8 GB, 5 GB disk, `TOPIC_VIDEO_CONCURRENCY=2`, 1 to 4 replicas autoscaled on `carlnotes_film_demand` at 2 | none | none |
-| `temporal-inspections` | `bun run temporal:inspections` | 4 vCPU and 8 GB, 5 GB disk, private port 9464, 1 to 4 replicas autoscaled on `carlnotes_inspection_demand` at 2 | none | none |
+| `temporal-inspections` | `bun run temporal:inspections` | 4 vCPU and 12 GB, 8 GB disk, private port 9464, 1 to 4 replicas autoscaled on `carlnotes_inspection_demand` at 2 | none | none |
 | `inspections-release` job | `bun run inspections:release` | 1 vCPU and 1,024 MB, run by `release-main` alone, `NORTHFLANK_API_TOKEN` in its own runtime variables | none | a failed run reported under `job` |
 | `skills-publish` cron job | `bun run skills:publish` | 1 vCPU and 1,024 MB | none | the `skills-publish` cron monitor |
 | `scan-sweep` cron job | `bun run schedule` | 1 vCPU and 1,024 MB | none | the `scan-sweep` cron monitor |
@@ -367,6 +386,34 @@ fail the release. A new table's indexes are created with the table and need none
    good. Drop it with `DROP INDEX CONCURRENTLY "<name>";` and build it again.
 4. Push. The migration opens with a 3-second lock timeout and declares each index with `IF NOT EXISTS`, so it finds
    them built and adds nothing.
+
+Before deploying the news, call owner, deletion and journal migrations, add the nullable columns. The migration installs triggers and backfills the existing recipients after the schema locks are released.
+
+```sql
+ALTER TABLE inspection_model_calls ADD COLUMN IF NOT EXISTS owner_id text;
+ALTER TABLE comments ADD COLUMN IF NOT EXISTS parent_author_user_id text;
+ALTER TABLE reactions ADD COLUMN IF NOT EXISTS comment_author_user_id text;
+ALTER TABLE repository_takeaways ADD COLUMN IF NOT EXISTS path_signature text;
+ALTER TABLE pending_object_deletions ADD COLUMN IF NOT EXISTS deletion_batch_id text;
+```
+
+Build these indexes before deploying the Inspection, admin block, attachment, episode and news migrations. The migration job fills call owners in batches after installing the trigger. Wait for that job before rolling out reservation readers.
+
+```sql
+CREATE INDEX CONCURRENTLY IF NOT EXISTS pending_deletion_batch_idx ON pending_object_deletions (deletion_batch_id, object_key) WHERE deletion_batch_id IS NOT NULL;
+CREATE INDEX CONCURRENTLY IF NOT EXISTS episodes_topic_id_idx ON episodes (topic_id,id);
+CREATE INDEX CONCURRENTLY IF NOT EXISTS episodes_missing_image_idx ON episodes (published_at,id) WHERE status='published' AND image_hash IS NULL;
+CREATE INDEX CONCURRENTLY IF NOT EXISTS "inspection_findings_topic_created_idx" ON inspection_findings (topic_id,created_at,id);
+CREATE INDEX CONCURRENTLY IF NOT EXISTS "inspection_model_calls_owner_started_idx" ON inspection_model_calls (owner_id, started_at);
+CREATE INDEX CONCURRENTLY IF NOT EXISTS "inspection_model_calls_pending_owner_idx" ON inspection_model_calls (owner_id) WHERE pending_cents>0;
+CREATE INDEX CONCURRENTLY IF NOT EXISTS "inspections_customer_holds_idx" ON inspections (owner_id,id) WHERE inspection_payer='customer' AND customer_hold_cents>0 AND (status='running' OR (status='succeeded' AND stage='recording' AND progress_revision IS NOT NULL));
+CREATE INDEX CONCURRENTLY IF NOT EXISTS "user_blocks_by_time_idx" ON user_blocks (blocker_user_id, created_at DESC NULLS LAST, blocked_user_id DESC NULLS LAST);
+CREATE INDEX CONCURRENTLY IF NOT EXISTS "comments_parent_author_created_idx" ON comments (parent_author_user_id, created_at) WHERE parent_author_user_id IS NOT NULL;
+CREATE INDEX CONCURRENTLY IF NOT EXISTS "reactions_comment_author_created_idx" ON reactions (comment_author_user_id, created_at) WHERE comment_author_user_id IS NOT NULL;
+CREATE INDEX CONCURRENTLY IF NOT EXISTS "chat_attachments_pending_kept_idx" ON "chat_attachments" USING btree ("created_at") WHERE "status" = 'pending' AND "is_kept";
+CREATE INDEX CONCURRENTLY IF NOT EXISTS "room_attachments_pending_images_idx" ON "room_attachments" USING btree ("created_at") WHERE "status" = 'pending' AND "kind" = 'image';
+CREATE INDEX CONCURRENTLY IF NOT EXISTS "comments_author_post_idx" ON "comments" USING btree ("author_user_id","post_id") WHERE "post_id" IS NOT NULL;
+```
 
 For Skill guide coverage, the normal migration job handles the concurrent build. After verifying the target, it
 runs `prepareSkillAssignmentIndex` before the migration transaction. It creates `skill_extraction_assignment`
@@ -496,7 +543,7 @@ The temporal workers are their own services and the scan sweep a cron job, all b
 command overridden. They pick up new code on every deploy, as the api does. `schedule` decides what to scan and
 `temporal` does the scan work. Each starts through a root script, so the command Northflank runs never names a file path
 and survives a file move. `temporal-worker` runs `bun run temporal:main`, `temporal-films` runs
-`bun run temporal:films`, and `temporal-inspections` runs `bun run temporal:inspections`. With no queue group set, one
+`bun run temporal:films`, `temporal-film-backfill` runs `bun run temporal:film-backfill`, and `temporal-inspections` runs `bun run temporal:inspections`. With no queue group set, one
 process hosts every Worker, as in development:
 
 ```bash
@@ -701,6 +748,14 @@ its versioned url with a made-up session cookie, which fails on anything but `HI
 bun run check:edge
 bun run check:edge https://carlnotes.com /api/status/<subject>
 ```
+
+## Manual Scan overages
+
+Apply the Scan migration and roll out the closing worker before new API replicas start recording overages.
+The worker needs the web billing provider configuration, including `STRIPE_SECRET_KEY` and the same
+`STRIPE_MANUAL_SCAN_OVERAGE_EVENT` setting as the API. An older workflow has no overage decision.
+The closing activity retries with the same [Stripe meter event identifier](https://docs.stripe.com/api/billing/meter-event/create).
+It stops resending after 23 hours. For an unacknowledged attempt, reconcile the event by Scan ID before any manual retry.
 
 ## Spend control settings
 
@@ -1023,23 +1078,24 @@ Every process holds a database pool, so the pool count comes first.
 
 1. **Raise the pool count, then restart.** One pool share is the connection pooler's share of `max_connections` divided
    by `DATABASE_POOL_COUNT`, 10 in production on 2026-11-13 (81 connections a share). An `app` replica, a `web` replica,
-   a `temporal-films` replica, a `temporal-inspections` replica, the sweep, and the monthly budget reset each hold one
+   a `temporal-films` replica, a `temporal-film-backfill` replica, a `temporal-inspections` replica, the sweep, and the monthly budget reset each hold one
    pool share, and a `temporal-worker` replica holds two, because a worker replica peaked at 78 open connections where
    an `app` replica peaked at 28. Count the pool shares that can be held at once after the change, with every service at
-   its autoscaling maximum, and add three for the replicas a rolling deploy overlaps with and the release jobs: 29 with
+   its autoscaling maximum, and add three for the replicas a rolling deploy overlaps with and the release jobs. Budget 30 shares with one backfill replica and
    `app`, `web`, `temporal-worker`, `temporal-films`, and `temporal-inspections` at four replicas each. Set
    `DATABASE_POOL_COUNT` in Doppler to that number and restart every service before adding a replica. A process reads
    the setting only at its start, and its startup line reads
-   `database pool sized to 54 connections, 2 of 29 pool shares, from max_connections 901`.
+   `database pool sized to 54 connections, 2 of 30 pool shares, from max_connections 901`.
 2. **Add the replicas or the size**, in Northflank, from the table below.
 
 | Service | What it runs | Size and replicas | Termination grace | Health checks | To add capacity |
 |---|---|---|---|---|---|
 | `app` | the api, the MCP server, and every stream | 1 vCPU and 2,048 MB, 2 to 4 replicas autoscaled at 70% CPU | 150 seconds | startup and liveness on `/api/health`, readiness on `/api/health/ready` | raise the autoscaler's maximum, then the plan |
 | `web` | every page render, document, and public image, once its routes are added | the same as `app` | 150 seconds | the same as `app` | raise the autoscaler's maximum, then the plan |
-| `temporal-worker` | every Temporal queue but the three that render films, `inspections`, and `inspection-previews`, with the films' and an Inspection's short writes | 2 vCPU and 4,096 MB, 2 to 4 replicas autoscaled on `carlnotes_scan_demand` at 16, 2 GB disk | 150 seconds | none | raise the autoscaler's maximum, or add replicas by hand |
-| `temporal-films` | the film queue, the rebuild queue, and the backfill's queue | 4 vCPU and 8 GB, 1 to 4 replicas autoscaled on `carlnotes_film_demand` at 2, 5 GB disk, `TOPIC_VIDEO_CONCURRENCY=2` | 180 seconds | none | raise the autoscaler's maximum, or add replicas by hand |
-| `temporal-inspections` | an Inspection's workflow, its long steps, a large selection's read preview, and its podcast episode's child workflow on `inspections`, and a person's other read previews on `inspection-previews` | 4 vCPU and 8 GB, 1 to 4 replicas autoscaled on `carlnotes_inspection_demand` at 2, 5 GB disk, `INSPECTION_CONCURRENCY` 2 by default | 150 seconds | none | raise the autoscaler's maximum, or add replicas by hand. A new `INSPECTION_CONCURRENCY` changes the autoscaling target and the disk with it |
+| `temporal-worker` | every Temporal queue but the three that render films, `inspections`, `inspection-previews` and `inspection-large-previews`, with the films' and an Inspection's short writes | 2 vCPU and 4,096 MB, 2 to 4 replicas autoscaled on `carlnotes_scan_demand` at 16, 2 GB disk | 150 seconds | none | raise the autoscaler's maximum, or add replicas by hand |
+| `temporal-film-backfill` | film backfill only | 2 vCPU and 4 GB, 3 GB disk, one replica | 180 seconds | none | change the backfill concurrency with the CPU limit |
+| `temporal-films` | the film and rebuild queues | 4 vCPU and 8 GB, 1 to 4 replicas autoscaled on `carlnotes_film_demand` at 2, 5 GB disk, `TOPIC_VIDEO_CONCURRENCY=2` | 180 seconds | none | raise the autoscaler's maximum, or add replicas by hand |
+| `temporal-inspections` | an Inspection's workflow, its long steps and its podcast child on `inspections`, plus `inspection-large-previews` and `inspection-previews` | 4 vCPU and 12 GB, 1 to 4 replicas autoscaled on `carlnotes_inspection_demand` at 2, 8 GB disk, `INSPECTION_CONCURRENCY` 2 by default | 150 seconds | none | raise the autoscaler's maximum, or add replicas by hand. A new `INSPECTION_CONCURRENCY` changes the autoscaling target and the disk with it |
 | `temporal` | the Temporal server | 1 vCPU and 1,024 MB, 1 replica | **Owner** | TCP liveness on 7233 | raise the plan |
 | `litellm` | the proxy in front of every model call | 1 vCPU and 4,096 MB, 2 replicas | **Owner** | liveness on `/health/liveliness` | add replicas |
 | `redis` addon | Redis 8.10.1, eviction `allkeys-lru` | 0.2 vCPU and 512 MB, 1 replica, 6 GB NVMe disk | not applicable | the platform's | raise the plan |
@@ -1082,6 +1138,10 @@ restarts inside one review fail that Scan.
 | `push-notifications` | `temporal-worker` | 4 | fixed |
 | `source-screening`, `attachment-processing`, `personal-sources`, `topic-images`, `topic-posts` | `temporal-worker` | 8 each | `SCREEN_CONCURRENCY` |
 | `episode-recordings` | `temporal-worker` | 16 | `PODCAST_RECORDING_CONCURRENCY` |
+| `episode-writes` | `temporal-worker` | 4 | fixed |
+| `episode-standard-chapters` | `temporal-worker` | 6 | up to `PODCAST_RECORDING_CONCURRENCY` |
+| `discussion-recordings` | `temporal-worker` | 4 | fixed |
+| `recent-updates-bookends` | `temporal-worker` | 4 | fixed |
 | `episode-scheduled-chapters` | `temporal-worker` | 32 | `PODCAST_SCHEDULED_CHAPTER_CONCURRENCY` |
 | `episode-encodes` | `temporal-worker` | 2, one for each of the replica's cores | `PODCAST_ENCODE_CONCURRENCY` |
 | `topic-memories` | `temporal-worker` | 2 | `TOPIC_MEMORY_CONCURRENCY` |
@@ -1089,14 +1149,20 @@ restarts inside one review fail that Scan.
 | `dashboard-snapshots` | `temporal-worker` | 2 | fixed |
 | `inspections` | `temporal-inspections` | 2 | `INSPECTION_CONCURRENCY` |
 | `inspection-previews` | `temporal-inspections` | 2 | fixed |
+| `inspection-large-previews` | `temporal-inspections` | 1 | fixed |
 | `inspection-writes` | `temporal-worker` | 8 | fixed |
+| `inspection-enrichment` | `temporal-worker` | 4 | fixed |
 | `episode-video-writes` | `temporal-worker` | 8 | fixed |
 | `episode-videos` | `temporal-films` | 1, and 2 once `TOPIC_VIDEO_CONCURRENCY=2` is set | `TOPIC_VIDEO_CONCURRENCY` |
 | `episode-video-rebuilds` | `temporal-films` | 1 | fixed |
-| `episode-video-backfill` | `temporal-films` | 1 | `TOPIC_VIDEO_BACKFILL_CONCURRENCY` |
+| `episode-video-backfill` | `temporal-film-backfill` | 1 | `TOPIC_VIDEO_BACKFILL_CONCURRENCY` |
 
-A film replica renders `TOPIC_VIDEO_CONCURRENCY` films at once, and a new film's render and a backfill's render wait
-in one line for those slots. A render is about two cores wide, so two fill the service's four cores. A render gives
+Before installing the release workflow, provision `temporal-film-backfill` from the worker image with the same
+worker configuration as `temporal-films`, one slot and its own CPU and disk. Start it first. Verify the
+`episode-video-backfill` poller before replacing `temporal-films`. The new service reports
+`carlnotes_film_backfill_demand`. Disable it by setting `TOPIC_VIDEO_BACKFILL_CONCURRENCY=0`.
+
+A film replica renders `TOPIC_VIDEO_CONCURRENCY` new films at once. A render is about two cores wide, so two fill the service's four cores. A render gives
 its slot back while it waits on a provider for an image, a chapter's plan, or a clip. The backfill starts no render
 while a new film waits in `episode-videos` for a film Worker, so the first step for a film backlog is to leave the
 backfill alone, and the second is another `temporal-films` replica. Each attempt may use 1 GiB of the replica's
@@ -1118,6 +1184,11 @@ its scheduled starts from the scheduled queue's backlog. A podcast episode's aud
 where encodes that arrive together wait for a core. A container reports its host's cores, so the worker cannot count
 its own: if `temporal-worker` moves to a plan with another vCPU count, set `PODCAST_ENCODE_CONCURRENCY` to it.
 
+Deploy the `inspection-enrichment` worker first with `INSPECTION_ENRICHMENT_QUEUE_ENABLED` unset.
+Once the main replicas poll it and the inspection replicas understand the new input, enable the setting
+with `true` for `app` and `scan-sweep` in a later release. Each new Inspection records that choice for
+its field notes, titles and ranks. To roll back, disable routing and keep both workers until those runs drain.
+
 An Inspection's long steps run on `inspections`, which only `temporal-inspections` polls: a finding pass holds its
 slot for up to 8 hours an attempt, so a replica runs `INSPECTION_CONCURRENCY` passes at once, 2 by default, and the
 next Inspection waits in the queue. Its stage writes, its comparison, and its email run on `inspection-writes` on
@@ -1130,11 +1201,10 @@ fixed five-minute window allows the lower count, and a replica it stops mid-pass
 on another replica. If `INSPECTION_CONCURRENCY` changes, set the autoscaling target to the new slot count and the disk
 from the formula below.
 
-A read preview of a selection above 50,000,000 bytes takes one of those slots for one read, because `app` and
-`scan-sweep` have neither the memory nor the cores to read it. The preview has 5 minutes. The api waits up to 90
-seconds for it and the sweep waits the 5 minutes. If every slot holds a finding pass for longer than that, or a first
-preview of a new commit near the size limit takes longer than the api waits, "Inspect again" shows that the estimate
-is unavailable. The preview keeps running, and asking again joins it. A scheduled Inspection whose preview fails
+Before enabling `INSPECTION_LARGE_PREVIEW_QUEUE_ENABLED=true` in `app` and `scan-sweep`, deploy the inspection
+workers, verify a poller on `inspection-large-previews` and resize each replica as below. A later release can
+enable the flag. Selections above 50,000,000 bytes then use one dedicated slot. Keep the activity on `inspections`
+until older runs finish. A preview has five minutes and the api waits up to 90 seconds. The preview keeps running, and asking again joins it. A scheduled Inspection whose preview fails
 waits for a later sweep. A waiting preview counts in `carlnotes_inspection_demand`. List the previews with
 `temporal workflow list --query 'WorkflowType="previewInspectionReadWorkflow"'`.
 
@@ -1143,13 +1213,14 @@ limit (`INSPECTION_SIZE_LIMIT_BYTES`), the unpacked tree's limit, and the child 
 2026-12-17, two slots at once read CarlNotes and VS Code repeated to 345 MB in the production image: the snapshot
 child, the reader child with the source reader, the static check children and the duplicate search. The files under
 the container's `/tmp`, sampled five times a second, peaked at 12 KB, because the archive and the snapshot stream move
-over pipes and the tree stays in memory. So the measured peak is 0, two slots give 4.3 GB, and the service gets 5 GB.
+over pipes and the tree stays in memory. So the measured peak is 0, two slots give 4.3 GB, and three full slots need 6.4 GB. Reserve 8 GB for those and the two small previews.
 
-The memory stays at 8 GB. With two slots at the limit, the container peaked at 4,231 MB of its 8,590 MB in the highest
+Budget 12 GB for three full reads and two small previews. With two slots at the limit, the container peaked at 4,231 MB of its 8,590 MB in the highest
 of 60 runs, 49.3%, counting 450 MB for the idle worker, and each process of a read stayed under half of its 768 MiB
 limit. The size limit is the largest size that keeps every one of those under half, so a higher `INSPECTION_CONCURRENCY`
 needs a new measurement with `bun run benchmark:inspection-reader --scaled --slots <count>` and not only more memory.
-Less memory needs a lower limit for the same reason.
+The old peak implies roughly 1.9 GB per full read above idle. Allowing that much for each of five slots
+gives 9.9 GB including idle. Verify the mixed load at the 345 MB limit before enabling the new slot.
 
 A large Inspection also costs memory on `temporal-worker` and storage in the database. The comparison and the fallback
 publication on `inspection-writes` read the stored selection back and hold it while they compare: up to about 0.35 GB
@@ -1163,8 +1234,15 @@ about 460 MB at the limit. Its read evidence at the limit is under 30 MB for Typ
 32 MB for PHP, about 42 MB for Java and Kotlin and about 43 MB for Ruby, in the Inspection's row and again in the
 repository's. The [measurement record](telemetry-coverage.md#comparing-readers) has all five.
 
+Deploy the new recording workers first. After checking their pollers, enable `PODCAST_RECORDING_QUEUES_ENABLED=true`
+on the api, sweep and recording starters in a later release. New Scan and Inspection recordings send their plan,
+save, publish, failure and render version calls to `episode-writes` and standard speech to `episode-standard-chapters`.
+New Topic Post Discussions start on `discussion-recordings`. Keep all activities on `episode-recordings` so earlier recordings can finish. On each replica a single limit of
+`PODCAST_RECORDING_CONCURRENCY` covers standard speech, discussions and video bookends across all these queues.
+At defaults that allows 16 alongside 32 scheduled calls. Verify the provider quota across replicas before activation.
+
 An Inspection's podcast episode records as a child workflow on `inspections`, and its activities run on the podcast
-episode queues: its script and publish on `episode-recordings`, a scheduled Inspection's chapters on
+episode queues: its script on `episode-recordings`, a scheduled Inspection's chapters on
 `episode-scheduled-chapters`, and its encode of up to 50 minutes on `episode-encodes`.
 
 ### Switches, as a last resort

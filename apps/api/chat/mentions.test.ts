@@ -4,7 +4,13 @@ import { Database } from "bun:sqlite"
 import { afterEach, expect, test } from "bun:test"
 import { restoreConnectionPool, stubConnectionPool, toSqliteRows } from "@carlnotes/db/connectionPoolStub"
 import { restoreRedisClient, stubRedisClient } from "@carlnotes/db/redisClientStub"
-import { loadTeamChatMentions, loadTopicChatMentions, saveChatMentions, saveSeenChatMentions } from "./mentions"
+import {
+	loadTeamChatMentions,
+	loadTeamTopicChatMentions,
+	loadTopicChatMentions,
+	saveChatMentions,
+	saveSeenChatMentions,
+} from "./mentions"
 
 // put the connection pool and the Redis client back after each test
 afterEach(() => {
@@ -34,6 +40,28 @@ function toChatMentionDatabase(): Database {
 	return chatMentionDatabase
 }
 
+test("page shared topics by the newest visible mention and count every older message", async () => {
+	// Give one topic two team rooms with interleaved messages and a blocked author.
+	const chatDatabase = toChatMentionDatabase()
+	chatDatabase.exec(`
+		insert into room_messages values (3,'team-2','topic-1','user-3','alex','hello',null,null),
+			(4,'team-1','topic-1','user-2','maya','again',null,null),
+			(5,'team-2','topic-1','user-4','bea','blocked',null,null);
+		insert into room_mentions values (3,'user-1',null),(4,'user-1',null),(5,'user-1',null);
+		insert into user_blocks values ('user-1','user-4');
+	`)
+	stubConnectionPool((query) => toSqliteRows(chatDatabase, { ...query, text: query.text.replaceAll("::text", "") }))
+
+	// Keep the oldest message on the first page and skip that room on the next.
+	const first = await loadTeamTopicChatMentions("user-1", ["team-1", "team-2"], 1)
+	expect(first.topicMentionCount).toBe(3)
+	expect(first.nextMentionId).toBe(4)
+	expect(first.mentionsByTopicId.get("topic-1")?.map((m) => m.chatMessageId)).toEqual([4, 2])
+	const second = await loadTeamTopicChatMentions("user-1", ["team-1", "team-2"], 1, first.nextMentionId ?? undefined)
+	expect(second.mentionsByTopicId.get("topic-1")?.map((m) => m.chatMessageId)).toEqual([3])
+	expect(second.nextMentionId).toBeNull()
+})
+
 test("a post reads only the members that it names or replies to, and none if it addresses nobody", async () => {
 	// maya and penny, as the member read returns them, and maya as the replied-to author
 	const sentQueries = stubConnectionPool(({ text }) => {
@@ -57,7 +85,29 @@ test("a post reads only the members that it names or replies to, and none if it 
 
 	// @all asks for every active member
 	expect(await saveChatMentions("team-1", "user-1", 9, "@all look", null)).toBe(2)
-	expect(toMemberReads()[1]?.values).toEqual(["team-1", true])
+	expect(toMemberReads()[1]?.values).toEqual(["team-1", true, "user-1", 500])
+})
+
+test("write each @all batch before reading the next active members", async () => {
+	// Return one full page and a tail, without looking up the replied-to author.
+	const batches: number[] = []
+	const queries = stubConnectionPool(({ text, values }) => {
+		if (text.includes('from "team_members"')) {
+			batches.push(-1)
+			return values?.includes("member-499")
+				? [["tail"]]
+				: Array.from({ length: 500 }, (_, index) => ["member-" + index])
+		}
+
+		// Count each pair of insert parameters.
+		batches.push((values?.length ?? 0) / 2)
+		return []
+	})
+
+	// Preserve the total that triggers a push after all inserts.
+	expect(await saveChatMentions("team-1", "sender", 42, "@all", 17)).toBe(501)
+	expect(batches).toEqual([-1, 500, -1, 1])
+	expect(queries[2]?.values).toEqual(["team-1", true, "sender", "member-499", 500])
 })
 
 test("a team room mention badges the team until the room is opened, and a topic room mention stays", async () => {

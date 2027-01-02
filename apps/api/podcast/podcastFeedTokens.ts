@@ -2,26 +2,21 @@
 // a feed token is created on first use, checked against the listener's access, and deleted with that access
 
 import { gunzipSync, gzipSync } from "node:zlib"
-import {
-	type PodcastEpisodeFormat,
-	type PodcastFeedUrlResponse,
-	podcastEpisodeFormats,
-} from "@carlnotes/contracts/podcast"
+import type { PodcastEpisodeFormat, PodcastFeedUrlResponse } from "@carlnotes/contracts/podcast"
 import { toPodcastFeedPath, toPodcastVideoFeedPath } from "@carlnotes/contracts/seo"
 import { DAY_MS } from "@carlnotes/contracts/time"
 import { type DbHandle, db } from "@carlnotes/db"
-import { toPodcastFeedCacheKey } from "@carlnotes/db/podcastFeedCache"
+import { toPodcastFeedCacheKey, toPodcastFeedCacheKeys } from "@carlnotes/db/podcastFeedCache"
 import { deleteRedisKeys, readRedisJson, saveRedisJson } from "@carlnotes/db/redis"
 import { podcastFeedTokens } from "@carlnotes/db/schema/podcast"
 import { topics } from "@carlnotes/db/schema/topics"
 import { appUrl } from "@carlnotes/server/appUrl"
-import { and, eq, inArray } from "drizzle-orm"
+import { and, eq, inArray, sql } from "drizzle-orm"
 import type { Context } from "hono"
 import { isAllowed } from "../authorization"
 import { isRestrictedInspection } from "../inspection/restrictedInspection"
-import { type PodcastFeedEpisode, toPodcastFeedXml } from "../share/podcastFeed"
-import { loadPublishedPodcastEpisodeRows } from "./podcastEpisodeRows"
-import { loadTopicVideos } from "./podcastEpisodeShapes"
+import { type PodcastFeedEpisode, toPodcastFeedDocument, toPodcastFeedItems } from "../share/podcastFeed"
+import { loadPodcastFeedBatches } from "./podcastFeedBatches"
 import { hasReadyTopicVideo } from "./topicVideos"
 
 // how long a rendered feed stays in Redis
@@ -133,6 +128,29 @@ export async function deleteTopicListenerTokens(topicId: string, userIds: string
 	await deleteListenerTokens([topicId], userIds, db)
 }
 
+/** Invalidate exactly the listener and Topic pairs that lost access in one Team save. */
+export async function deleteDetachedListenerTokens(
+	removed: { topicId: string; subscriberUserId: string }[],
+): Promise<void> {
+	const batchSize = 500
+	for (let start = 0; start < removed.length; start += batchSize) {
+		// Match pairs so a listener keeps feeds they still receive through another Team.
+		const batch = removed.slice(start, start + batchSize)
+		const pairs = batch.map((row) => sql`(${row.topicId},${row.subscriberUserId})`)
+		const deleted = await db
+			.delete(podcastFeedTokens)
+			.where(sql`(${podcastFeedTokens.topicId},${podcastFeedTokens.userId}) in (${sql.join(pairs, sql`, `)})`)
+			.returning({ token: podcastFeedTokens.token })
+
+		// Clear the token checks and both cached formats for each affected listener.
+		const keys = deleted.map((row) => toPodcastFeedTokenCheckKey(row.token))
+		for (const { topicId, subscriberUserId: listenerUserId } of batch) {
+			keys.push(...toPodcastFeedCacheKeys(topicId, listenerUserId))
+		}
+		await deleteRedisKeys(...keys)
+	}
+}
+
 // One side always has exactly one id. Bound SQL parameters and Redis command sizes on the other.
 async function deleteListenerTokens(topicIds: string[], userIds: string[], handle: DbHandle): Promise<void> {
 	if (!topicIds.length || !userIds.length) {
@@ -152,7 +170,7 @@ async function deleteListenerTokens(topicIds: string[], userIds: string[], handl
 		const keys = deleted.map((row) => toPodcastFeedTokenCheckKey(row.token))
 		for (const topicId of batchTopics) {
 			for (const listenerUserId of listeners) {
-				keys.push(...podcastEpisodeFormats.map((format) => toPodcastFeedCacheKey({ topicId, listenerUserId, format })))
+				keys.push(...toPodcastFeedCacheKeys(topicId, listenerUserId))
 			}
 		}
 
@@ -219,32 +237,8 @@ export async function loadRenderedPodcastFeed({
 		return { xml: gunzipSync(Buffer.from(gzippedXml, "base64")).toString(), etag, lastModifiedMs }
 	}
 
-	// the podcast episodes that the listener may listen to, newest first.
-	// a podcast episode missing a field that a feed item needs is left out
-	const publishedPodcastEpisodeRows = await loadPublishedPodcastEpisodeRows(topic, listener?.userId ?? null)
-	const podcastFeedEpisodes = publishedPodcastEpisodeRows.flatMap((podcastEpisodeRow): PodcastFeedEpisode[] => {
-		const { id, title, description, season, episodeNumber, durationSeconds, audioByteSize, publishedAt, imageHash } =
-			podcastEpisodeRow
-		if (!title || season === null || episodeNumber === null || !publishedAt) {
-			return []
-		}
-		// a description or a duration that was never saved is empty or zero
-		const descriptionAndDuration = { description: description ?? "", durationSeconds: durationSeconds ?? 0 }
-		return [
-			{
-				...{ id, title, season, episodeNumber, publishedAt, imageHash },
-				audioByteSize: audioByteSize ?? 0,
-				...descriptionAndDuration,
-			},
-		]
-	})
-
-	// the film feed keeps the podcast episodes with a ready film
-	const formatPodcastFeedEpisodes =
-		format === "video" ? await toFilmPodcastFeedEpisodes(podcastFeedEpisodes) : podcastFeedEpisodes
-
-	// build the feed, and return it as built if it bypasses the cache
-	const builtPodcastFeed = toRenderedPodcastFeed({ topic, listener, format }, formatPodcastFeedEpisodes)
+	// Finish all batches before saving either a feed or its version.
+	const builtPodcastFeed = await renderPodcastFeed({ topic, listener, format })
 	if (shouldBypassFeedCache) {
 		return builtPodcastFeed
 	}
@@ -305,34 +299,53 @@ export function toPodcastFeedResponse({
 	return context.body(renderedPodcastFeed.xml, 200, { ...contentTypeHeader, ...validatorHeaders, ...routeHeaders })
 }
 
-// keep the podcast episodes with a ready film, each with its film's size
-async function toFilmPodcastFeedEpisodes(podcastFeedEpisodes: PodcastFeedEpisode[]): Promise<PodcastFeedEpisode[]> {
-	// the ready films' sizes, then each podcast episode that has one
-	const { readyTopicVideos } = await loadTopicVideos(
-		podcastFeedEpisodes.map((podcastFeedEpisode) => podcastFeedEpisode.id),
-	)
-	return podcastFeedEpisodes.flatMap((podcastFeedEpisode) => {
-		const readyTopicVideo = readyTopicVideos.get(podcastFeedEpisode.id)
-		return readyTopicVideo ? [{ ...podcastFeedEpisode, videoByteSize: readyTopicVideo.byteSize }] : []
-	})
-}
-
 // a feed's xml with the etag and the modified time that a conditional request compares
-function toRenderedPodcastFeed(
-	{ topic, listener, format }: LoadRenderedPodcastFeedOptions,
-	podcastFeedEpisodes: PodcastFeedEpisode[],
-): RenderedPodcastFeed {
+async function renderPodcastFeed({
+	topic,
+	listener,
+	format = "audio",
+}: LoadRenderedPodcastFeedOptions): Promise<RenderedPodcastFeed> {
 	// a listener's own feed links its files at paths after the token and is blocked from podcast directories
 	const publicFeedPath = format === "video" ? toPodcastVideoFeedPath(topic.id) : toPodcastFeedPath(topic.id)
-	const podcastFeedXml = toPodcastFeedXml({
+	const channel = {
 		appUrl: appUrl(),
 		topic,
 		feedUrl: listener ? toListenerPodcastFeedUrl(listener.token, format) : `${appUrl()}${publicFeedPath}`,
 		podcastEpisodeFilesBaseUrl: `${appUrl()}/api${listener ? `/podcast-feeds/${listener.token}` : ""}/episodes`,
 		isBlockedFromPodcastDirectories: listener !== null,
-		podcastEpisodes: podcastFeedEpisodes,
 		format,
-	})
+	}
+
+	// Retain only the rendered XML when moving on to the next batch.
+	const items: string[] = []
+	for await (const rows of loadPodcastFeedBatches(topic, listener?.userId ?? null, format)) {
+		const episodes = rows.flatMap((row): PodcastFeedEpisode[] => {
+			const { id, title, season, episodeNumber, publishedAt, imageHash } = row
+			if (!title || season === null || episodeNumber === null || !publishedAt) {
+				return []
+			}
+
+			// Preserve the empty description and zero sizes of older recordings.
+			return [
+				{
+					id,
+					title,
+					season,
+					episodeNumber,
+					publishedAt,
+					imageHash,
+					description: row.description ?? "",
+					durationSeconds: row.durationSeconds ?? 0,
+					audioByteSize: row.audioByteSize ?? 0,
+					videoByteSize: row.videoByteSize ?? 0,
+				},
+			]
+		})
+
+		// Append only the rendered text.
+		items.push(toPodcastFeedItems(channel, episodes))
+	}
+	const podcastFeedXml = toPodcastFeedDocument(channel, items.join(""))
 
 	// the feed's etag, and this build's time rounded down to the second like an http date
 	return {

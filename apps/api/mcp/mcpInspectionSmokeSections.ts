@@ -9,12 +9,8 @@ import {
 	MAX_FIX_SKETCH_LINES,
 } from "@carlnotes/contracts/inspectionFindings"
 import { db } from "@carlnotes/db"
-import {
-	inspectionFindingEvents,
-	inspectionFindings,
-	inspectionRepositories,
-	inspections,
-} from "@carlnotes/db/schema/inspections"
+import { inspectionRepositories } from "@carlnotes/db/schema/inspectionRepositories"
+import { inspectionFindingEvents, inspectionFindings, inspections } from "@carlnotes/db/schema/inspections"
 import { teamMembers, teams } from "@carlnotes/db/schema/teams"
 import { teamTopics } from "@carlnotes/db/schema/teamTopics"
 import { topics } from "@carlnotes/db/schema/topics"
@@ -310,6 +306,7 @@ function toFindingRow(
 		topicId: inspectionTopicId,
 		fingerprint: `${id}-fingerprint`,
 		findingType: "nPlusOneQuery",
+		isPackagePathExcluded: false,
 		filePath: `src/${FORGED_DELIMITER}orders${index}.ts`,
 		symbolName: `OrderService.listOrders${index}`,
 		startLine: 120,

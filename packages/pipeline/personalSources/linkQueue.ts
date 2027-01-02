@@ -1,5 +1,6 @@
 // personal sources ingesters expose public URL-derived Resources and keep private provenance in Topic-local reads
 
+import { toChunks } from "@carlnotes/contracts/arrays"
 import { PERSONAL_SOURCE_SCORE_BONUS, type PersonalSourceScoreBonus } from "@carlnotes/contracts/sourceScoring"
 import {
 	claimPersonalSourcesLinks,
@@ -9,6 +10,7 @@ import {
 import { considerCommentLinks, loadWaitingCommentLinkUrls } from "@carlnotes/db/sharedComments"
 import type { DiscoveredResource, IngestContext, IngestResult, ResourceDiscovery, Source } from "../ingest/ingester"
 import { toFallbackTitle, toResourceKind } from "../ingest/normalize"
+import type { ReviewOutcome } from "../review/track"
 
 /**
  * Reads one Personal source's durable queue without copying private text into a global Resource.
@@ -56,10 +58,41 @@ export async function ingestSharedCommentLinks(topicId: string, foundUrls: Set<s
  * Marks the reviewed URLs as considered in Personal sources and shared Comments.
  */
 export async function considerReviewLinks(options: Parameters<typeof considerPersonalSourcesLinks>[0]): Promise<void> {
-	if (!options.urls.length) {
-		return
+	for (const urls of toChunks(options.urls, 500)) {
+		await Promise.all([considerPersonalSourcesLinks({ ...options, urls }), considerCommentLinks(options.topicId, urls)])
 	}
-	await Promise.all([considerPersonalSourcesLinks(options), considerCommentLinks(options.topicId, options.urls)])
+}
+
+/** Record duplicate decisions in ranked order and write claimed links with the same reason together. */
+export function reviewLinkCallbacks(
+	topicId: string,
+	scanId: string,
+	claimedUrls: Set<string>,
+): Pick<ReviewOutcome, "onResourceConsidered" | "flushDuplicateLinks"> {
+	const duplicateUrlsByReason = new Map<string, string[]>()
+	return {
+		async onResourceConsidered(url, outcome) {
+			if (!claimedUrls.has(url)) {
+				return
+			}
+			// Keep scoring outcomes durable as soon as a Resource finishes.
+			const reason = outcome?.reviewReason
+			if (outcome?.reviewOutcome !== "rejected" || (reason !== "duplicate content" && reason !== "near-duplicate")) {
+				await considerReviewLinks({ topicId, scanId, urls: [url], ...outcome })
+				return
+			}
+			// Group the distinct Resources that the dedupe walk rejected.
+			const urls = duplicateUrlsByReason.get(reason) ?? []
+			urls.push(url)
+			duplicateUrlsByReason.set(reason, urls)
+		},
+		async flushDuplicateLinks() {
+			for (const [reviewReason, urls] of duplicateUrlsByReason) {
+				await considerReviewLinks({ topicId, scanId, urls, reviewOutcome: "rejected", reviewReason })
+			}
+			duplicateUrlsByReason.clear()
+		},
+	}
 }
 
 /**

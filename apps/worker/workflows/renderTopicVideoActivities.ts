@@ -80,26 +80,41 @@ export async function renderTopicPodcastEpisodeVideoActivity({
 			{ checkOnHeartbeat: stopRemovedRender },
 		)
 	} catch (error) {
-		// a shutdown is no fault of the render, so the workflow schedules the render again and counts no attempt for it
-		const isWorkerStopping = workerStopSignal().aborted || activityContext.cancellationDetails?.workerShutdown
-		if (isShutdownRescheduled && isWorkerStopping) {
-			throw ApplicationFailure.create({
-				message: "the worker shut down during the render",
-				type: WORKER_SHUTDOWN_FAILURE_TYPE,
-				nonRetryable: true,
-				details: [attempt],
-			})
-		}
-		throw error
+		throw topicVideoActivityError(error, isShutdownRescheduled)
 	}
+}
+
+// Tell the workflow how many real failures preceded the interrupted attempt.
+function topicVideoActivityError(error: unknown, isShutdownRescheduled: boolean): unknown {
+	if (isShutdownRescheduled && (workerStopSignal().aborted || Context.current().cancellationDetails?.workerShutdown)) {
+		return ApplicationFailure.create({
+			message: "the worker shut down during the render",
+			type: WORKER_SHUTDOWN_FAILURE_TYPE,
+			nonRetryable: true,
+			details: [Context.current().info.attempt],
+		})
+	}
+	return error
 }
 
 /**
  * Rebuilds a ready film for the image its podcast episode shows now, heartbeating every 30 seconds, and stops the
  * rebuild once the attempt is cancelled.
  */
-export function rebuildTopicPodcastEpisodeVideoActivity(podcastEpisodeId: string): Promise<RebuildTopicVideoResult> {
-	return runWithHeartbeat((signal) => rebuildTopicVideo(podcastEpisodeId, signal))
+export async function rebuildTopicPodcastEpisodeVideoActivity(
+	podcastEpisodeId: string,
+	isShutdownRescheduled = false,
+): Promise<RebuildTopicVideoResult> {
+	try {
+		return await runWithHeartbeat((signal) =>
+			rebuildTopicVideo(
+				podcastEpisodeId,
+				isShutdownRescheduled ? AbortSignal.any([signal, workerStopSignal()]) : signal,
+			),
+		)
+	} catch (error) {
+		throw topicVideoActivityError(error, isShutdownRescheduled)
+	}
 }
 
 /**

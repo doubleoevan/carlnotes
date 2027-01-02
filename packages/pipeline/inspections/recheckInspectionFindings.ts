@@ -2,19 +2,11 @@
 // Skip files outside the snapshot and keep unresolved findings open. Save each paid result with its cost.
 
 import type { InspectionKind } from "@carlnotes/contracts/enums"
-import {
-	type InspectionFindingSeverity,
-	type InspectionFindingStatus,
-	recheckableInspectionFindingStatuses,
-} from "@carlnotes/contracts/inspectionFindings"
-import { inspectionPathExclusion } from "@carlnotes/contracts/inspectionPackageChanges"
+import type { InspectionFindingSeverity, InspectionFindingStatus } from "@carlnotes/contracts/inspectionFindings"
 import type { InspectionFindingType } from "@carlnotes/contracts/inspections"
 import type { SecurityProof, TestForm } from "@carlnotes/contracts/securityProof"
-import { db } from "@carlnotes/db"
-import { inspectionFindings } from "@carlnotes/db/schema/inspections"
 import { withInspectionBatch } from "@carlnotes/models/inspectionModelCalls"
 import { runWithConcurrency } from "@carlnotes/server/concurrency"
-import { and, eq, inArray, isNotNull, or, type SQL } from "drizzle-orm"
 import type { PackageRepository } from "./dependencyAddresses"
 import { MAX_PARALLEL_CHECKS, toRecheckedFindings } from "./inspectionCheckOrder"
 import type {
@@ -29,6 +21,7 @@ import { readSnapshotEvidence } from "./inspectionGuidanceEvidence"
 import { InspectionOutage } from "./inspectionPassEnding"
 import { verifyStoredEvidence } from "./inspectionRecheckEvidence"
 import { sendModelRecheck } from "./inspectionRecheckModel"
+import { type RecheckCandidate, recheckPages } from "./inspectionRecheckPages"
 import type { InspectionFileChanges } from "./inspectionRepositoryMap"
 import { inspectionWriteQueue } from "./inspectionSubjectPool"
 import type { PinnedInspectionRow } from "./pinnedInspection"
@@ -79,7 +72,7 @@ export type RecheckInspectionFindingsOptions = {
 	// the commit's files, its tree, the stored findings, and the checkpoint
 	snapshotFiles: Map<string, string>
 	treeEntries: RepositoryTreeEntry[]
-	storedFindings: RecheckableInspectionFinding[]
+	storedFindings: RecheckCandidate[]
 	checkpointStore: InspectionCheckpointStore
 }
 
@@ -149,92 +142,95 @@ export async function recheckInspectionFindings({
 	const isUnverifiedFinding = ({ id }: RecheckableInspectionFinding): boolean => !!unverifiedFindingIds?.has(id)
 	const toUnaffectedPaths = (inspectionFinding: RecheckableInspectionFinding): ReadonlySet<string> | undefined =>
 		isUnverifiedFinding(inspectionFinding) ? undefined : fileChanges?.unaffectedPaths
-	await withInspectionBatch(
-		() =>
-			runWithConcurrency(
-				recheckedFindings,
-				Math.max(1, Math.min(MAX_PARALLEL_CHECKS, Math.floor(rechecks.limitDollars * 2))),
-				async (inspectionFinding) => {
-					// Resolve local evidence before spending on a recheck.
-					signal?.throwIfAborted()
-					const fileText = snapshotFiles.get(inspectionFinding.filePath)
-					const verifyStoredEvidenceResult = verifyStoredEvidence(
-						inspectionFinding,
-						fileText,
-						treePaths,
-						snapshotEvidence,
-						toUnaffectedPaths(inspectionFinding),
-					)
-					if (verifyStoredEvidenceResult === "possiblyMoved") {
-						await queueCheckpointWrite(async () => {
-							recordDecision(
-								checkpoint.pass,
-								findingDecision(
-									inspectionFinding,
-									"recheck",
-									"unresolved",
-									"An excluded site or possible move prevents a local absence check.",
-								),
-							)
-							hasUnsavedResult = true
-						})
-						return
-					}
-
-					// Batch local judgments into the next checkpoint.
-					if (verifyStoredEvidenceResult) {
-						await queueCheckpointWrite(async () => {
-							if (verifyStoredEvidenceResult.mechanismStatus === "absent") {
-								const reason = treePaths.has(inspectionFinding.filePath)
-									? "The original symbol is absent from the file and the selected tree."
-									: "The pinned tree no longer contains the cited file or symbol."
-								// Retain the original coordinate even when the file disappeared.
-								recordDecision(checkpoint.pass, findingDecision(inspectionFinding, "recheck", "removed", reason))
-							}
-							rechecks = toRechecksWithResult(rechecks, inspectionFinding.id, verifyStoredEvidenceResult)
-							hasUnsavedResult = true
-						})
-						return
-					}
-					// Only verified local evidence can prove that a project adopted a change.
-					if (fileText === undefined || skipModelRecheck(inspectionKind, rechecks)) {
-						return
-					}
-
-					// Isolate a failed recheck to one finding.
-					const modelRecheck = await sendModelRecheck({
-						testProjects,
-						checkpointStore,
-						inspectionKind,
-						inspectionFinding,
-						isUnverifiedFinding: isUnverifiedFinding(inspectionFinding),
-						snapshotEvidence,
-						fileChanges,
-						litellmApiKey,
-						signal,
-						repository,
-					}).catch((error) => skipRecheck(error, checkpointStore, signal))
-					if (!modelRecheck) {
-						return
-					}
-
+	const recheckPage = async (page: RecheckableInspectionFinding[]) =>
+		runWithConcurrency(
+			page,
+			Math.max(1, Math.min(MAX_PARALLEL_CHECKS, Math.floor(rechecks.limitDollars * 2))),
+			async (inspectionFinding) => {
+				// Resolve local evidence before spending on a recheck.
+				signal?.throwIfAborted()
+				const fileText = snapshotFiles.get(inspectionFinding.filePath)
+				const verifyStoredEvidenceResult = verifyStoredEvidence(
+					inspectionFinding,
+					fileText,
+					treePaths,
+					snapshotEvidence,
+					toUnaffectedPaths(inspectionFinding),
+				)
+				if (verifyStoredEvidenceResult === "possiblyMoved") {
 					await queueCheckpointWrite(async () => {
-						// Retain the current status if the answer cannot be interpreted.
-						rechecks = { ...rechecks, spentDollars: rechecks.spentDollars + modelRecheck.dollars }
-						if (modelRecheck.decision) {
-							recordDecision(checkpoint.pass, modelRecheck.decision)
-						}
-						if (modelRecheck.result) {
-							rechecks = toRechecksWithResult(rechecks, inspectionFinding.id, modelRecheck.result)
-						}
-						// Save the charge and all preceding judgments atomically.
-						await checkpointStore.write({ ...checkpoint, rechecks }, modelRecheck.dollars)
-						hasUnsavedResult = false
+						recordDecision(
+							checkpoint.pass,
+							findingDecision(
+								inspectionFinding,
+								"recheck",
+								"unresolved",
+								"An excluded site or possible move prevents a local absence check.",
+							),
+						)
+						hasUnsavedResult = true
 					})
-				},
-			),
-		rechecks.limitDollars - rechecks.spentDollars,
-	).catch((error) => {
+					return
+				}
+
+				// Batch local judgments into the next checkpoint.
+				if (verifyStoredEvidenceResult) {
+					await queueCheckpointWrite(async () => {
+						if (verifyStoredEvidenceResult.mechanismStatus === "absent") {
+							const reason = treePaths.has(inspectionFinding.filePath)
+								? "The original symbol is absent from the file and the selected tree."
+								: "The pinned tree no longer contains the cited file or symbol."
+							// Retain the original coordinate even when the file disappeared.
+							recordDecision(checkpoint.pass, findingDecision(inspectionFinding, "recheck", "removed", reason))
+						}
+						rechecks = toRechecksWithResult(rechecks, inspectionFinding.id, verifyStoredEvidenceResult)
+						hasUnsavedResult = true
+					})
+					return
+				}
+				// Only verified local evidence can prove that a project adopted a change.
+				if (fileText === undefined || skipModelRecheck(inspectionKind, rechecks)) {
+					return
+				}
+
+				// Isolate a failed recheck to one finding.
+				const modelRecheck = await sendModelRecheck({
+					testProjects,
+					checkpointStore,
+					inspectionKind,
+					inspectionFinding,
+					snapshotEvidence,
+					isUnverifiedFinding: isUnverifiedFinding(inspectionFinding),
+					fileChanges,
+					litellmApiKey,
+					signal,
+					repository,
+				}).catch((error) => skipRecheck(error, checkpointStore, signal))
+				if (!modelRecheck) {
+					return
+				}
+
+				await queueCheckpointWrite(async () => {
+					// Retain the current status if the answer cannot be interpreted.
+					rechecks = { ...rechecks, spentDollars: rechecks.spentDollars + modelRecheck.dollars }
+					if (modelRecheck.decision) {
+						recordDecision(checkpoint.pass, modelRecheck.decision)
+					}
+					if (modelRecheck.result) {
+						rechecks = toRechecksWithResult(rechecks, inspectionFinding.id, modelRecheck.result)
+					}
+					// Save the charge and all preceding judgments atomically.
+					await checkpointStore.write({ ...checkpoint, rechecks }, modelRecheck.dollars)
+					hasUnsavedResult = false
+				})
+			},
+		)
+	// Share the same allowance across pages, keeping the global recheck order.
+	await withInspectionBatch(async () => {
+		for await (const page of recheckPages(recheckedFindings, signal)) {
+			await recheckPage(page)
+		}
+	}, rechecks.limitDollars - rechecks.spentDollars).catch((error) => {
 		throw error instanceof AggregateError ? error.errors[0] : error
 	})
 
@@ -243,66 +239,6 @@ export async function recheckInspectionFindings({
 		await checkpointStore.write({ ...checkpoint, rechecks }, 0)
 	}
 	return rechecks.results
-}
-
-/**
- * Returns a Topic's stored findings in a recheckable status and fixed Security findings with encrypted evidence.
- */
-export async function loadRecheckableInspectionFindings(
-	topicId: string,
-	inspectionKind: InspectionKind,
-): Promise<RecheckableInspectionFinding[]> {
-	const storedFindings = await selectStoredInspectionFindings(
-		topicId,
-		or(
-			inArray(inspectionFindings.status, recheckableInspectionFindingStatuses),
-			inspectionKind === "security"
-				? and(eq(inspectionFindings.status, "fixed"), isNotNull(inspectionFindings.securityProof))
-				: undefined,
-		),
-	)
-	// Historical fixture findings cannot be verified against the selected files.
-	return inspectionKind === "upgrades"
-		? storedFindings.filter((row) => !inspectionPathExclusion(row.filePath))
-		: storedFindings
-}
-
-/**
- * Returns a Topic's dismissed findings.
- */
-export function loadDismissedInspectionFindings(topicId: string): Promise<RecheckableInspectionFinding[]> {
-	return selectStoredInspectionFindings(topicId, eq(inspectionFindings.status, "dismissed"))
-}
-
-// a Topic's stored findings that meet a condition, the oldest first
-function selectStoredInspectionFindings(
-	topicId: string,
-	condition: SQL | undefined,
-): Promise<RecheckableInspectionFinding[]> {
-	return db
-		.select({
-			id: inspectionFindings.id,
-			focusLine: inspectionFindings.focusLine,
-			fix: inspectionFindings.fix,
-			fingerprint: inspectionFindings.fingerprint,
-			status: inspectionFindings.status,
-			filePath: inspectionFindings.filePath,
-			symbolName: inspectionFindings.symbolName,
-			findingType: inspectionFindings.findingType,
-			qualityEvidence: inspectionFindings.qualityEvidence,
-			startLine: inspectionFindings.startLine,
-			endLine: inspectionFindings.endLine,
-			symbolLinesHash: inspectionFindings.symbolLinesHash,
-			mechanism: inspectionFindings.mechanism,
-			severity: inspectionFindings.severity,
-			isOnHotPath: inspectionFindings.isOnHotPath,
-			securityProof: inspectionFindings.securityProof,
-			fixGuidance: inspectionFindings.fixGuidance,
-			evidenceDigest: inspectionFindings.evidenceDigest,
-		})
-		.from(inspectionFindings)
-		.where(and(eq(inspectionFindings.topicId, topicId), condition))
-		.orderBy(inspectionFindings.createdAt)
 }
 
 /**

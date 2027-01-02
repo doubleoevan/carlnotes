@@ -1,4 +1,4 @@
-// the films queue group's Workers: new films on one queue, rebuilds on another, and the backfill of each Topic's
+// the film and backfill queue groups' Workers: new films on one queue, rebuilds on another, and the backfill of each Topic's
 // latest podcast episode on a third, so none waits behind another for a Worker and none takes a recording's slot
 
 import {
@@ -9,7 +9,7 @@ import {
 import { startTopicVideoBackfillWorkflow } from "@carlnotes/pipeline/topicVideo/topicVideoWorkflowClient"
 import { reportError } from "@carlnotes/server/monitoring"
 import { topicVideoBackfillConcurrency, topicVideoConcurrency } from "@carlnotes/server/podcastEpisodeSettings"
-import type { CreateWorkerOptions } from "./temporalWorkers"
+import type { CreateWorkerOptions, readTopicVideoStartup } from "./temporalWorkers"
 import * as topicVideoBackfillActivities from "./workflows/backfillTopicVideosActivities"
 import * as topicVideoActivities from "./workflows/renderTopicVideoActivities"
 
@@ -19,25 +19,27 @@ import * as topicVideoActivities from "./workflows/renderTopicVideoActivities"
  */
 export function createTopicVideoWorkers<CreatedWorker>(
 	createWorker: (workerOptions: CreateWorkerOptions) => CreatedWorker,
-	{ isTopicVideoBackfillStarted }: { isTopicVideoBackfillStarted: boolean },
+	{ isTopicVideoQueuePolled, isTopicVideoBackfillStarted }: ReturnType<typeof readTopicVideoStartup>,
 ): CreatedWorker[] {
 	// renders a published podcast episode's film. it keeps the rebuild registered for a rebuild that started on this
 	// queue before the rebuilds had their own
-	const topicVideoWorkers = [
-		createWorker({
-			workflowsUrl: new URL("./workflows/renderTopicVideo.ts", import.meta.url),
-			activities: topicVideoActivities,
-			taskQueue: TOPIC_VIDEO_TASK_QUEUE,
-			maxConcurrentActivityTaskExecutions: topicVideoConcurrency(),
-		}),
-		// rebuilds a film for a new image, one at a time, in the rebuilds' own slot
-		createWorker({
-			workflowsUrl: new URL("./workflows/renderTopicVideo.ts", import.meta.url),
-			activities: topicVideoActivities,
-			taskQueue: TOPIC_VIDEO_REBUILD_TASK_QUEUE,
-			maxConcurrentActivityTaskExecutions: 1,
-		}),
-	]
+	const topicVideoWorkers = isTopicVideoQueuePolled
+		? [
+				createWorker({
+					workflowsUrl: new URL("./workflows/renderTopicVideo.ts", import.meta.url),
+					activities: topicVideoActivities,
+					taskQueue: TOPIC_VIDEO_TASK_QUEUE,
+					maxConcurrentActivityTaskExecutions: topicVideoConcurrency(),
+				}),
+				// rebuilds a film for a new image, one at a time, in the rebuilds' own slot
+				createWorker({
+					workflowsUrl: new URL("./workflows/renderTopicVideo.ts", import.meta.url),
+					activities: topicVideoActivities,
+					taskQueue: TOPIC_VIDEO_REBUILD_TASK_QUEUE,
+					maxConcurrentActivityTaskExecutions: 1,
+				}),
+			]
+		: []
 	if (!isTopicVideoBackfillStarted) {
 		return topicVideoWorkers
 	}

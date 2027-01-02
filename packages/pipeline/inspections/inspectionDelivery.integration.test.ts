@@ -2,13 +2,8 @@ import { expect, spyOn, test } from "bun:test"
 import { db } from "@carlnotes/db"
 import * as inspectionBillingPin from "@carlnotes/db/inspectionBillingPin"
 import * as inspectionPlan from "@carlnotes/db/inspectionPlan"
-import {
-	inspectionConnections,
-	inspectionModelCalls,
-	inspectionRepositories,
-	inspectionSteps,
-	inspections,
-} from "@carlnotes/db/schema/inspections"
+import { inspectionConnections, inspectionRepositories } from "@carlnotes/db/schema/inspectionRepositories"
+import { inspectionModelCalls, inspectionSteps, inspections } from "@carlnotes/db/schema/inspections"
 import { customerGrant } from "@carlnotes/models/inspectionGrantTestFixtures"
 import { eq } from "drizzle-orm"
 import * as temporal from "../temporalClient"

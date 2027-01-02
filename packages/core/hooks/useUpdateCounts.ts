@@ -6,13 +6,14 @@ import {
 	useAllChatMentions,
 	useAllTeamChatMentions,
 	useAllTopicChatMentions,
+	useChatMentionCount,
 	useTeamMentions,
 	useTopicMentions,
 } from "../stores/chatRoomStore"
 import { useCommentMentions, usePageCommentMentions } from "../stores/commentMentionStore"
-import { useAllNoteBadges, usePageNoteBadges } from "../stores/noteBadgeStore"
+import { useAllNoteBadges, useNoteTotals, usePageNoteBadges, usePageNoteTotals } from "../stores/noteBadgeStore"
 import { useOpenReportCount } from "../stores/openReportStore"
-import { useTopicInviteBadges } from "../stores/topicInviteStore"
+import { useTopicInviteBadges, useTopicInviteCount } from "../stores/topicInviteStore"
 import { useTransferNotices } from "../stores/transferNoticeStore"
 
 /**
@@ -20,12 +21,16 @@ import { useTransferNotices } from "../stores/transferNoticeStore"
  * report, for a menu trigger's one badge.
  */
 export function useAllUpdateBadges(): UpdateBadges {
+	const chatMentions = useAllChatMentions()
 	return {
-		chatMentions: useAllChatMentions(),
+		chatMentions,
+		chatMentionCount: useChatMentionCount(chatMentions),
 		commentMentions: useCommentMentions(),
 		noteBadges: useAllNoteBadges(),
+		noteTotals: useNoteTotals("all"),
 		invites: useTopicInviteBadges(),
 		transferNotices: useTransferNotices(),
+		topicInviteCount: useTopicInviteCount(),
 		openReportCount: useOpenReportCount(),
 	}
 }
@@ -48,15 +53,25 @@ export function useUserMenuUpdateBadges(): Record<UserMenuBadgeLabel, UpdateBadg
 	return {
 		Profile: {
 			chatMentions: topicChatMentions,
+			chatMentionCount: useChatMentionCount(topicChatMentions, "topic"),
+			noteTotals: useNoteTotals("topic"),
 			noteBadges: noteBadges.filter((noteBadge) => noteBadge.topicId !== null),
 			invites: [],
 		},
 		Teams: {
 			chatMentions: teamChatMentions,
+			chatMentionCount: useChatMentionCount(teamChatMentions, "team"),
+			noteTotals: useNoteTotals("team"),
 			noteBadges: noteBadges.filter((noteBadge) => noteBadge.teamId !== null),
 			invites: [],
 		},
-		Activity: { chatMentions: [], noteBadges: [], invites: topicInviteBadges, transferNotices },
+		Activity: {
+			chatMentions: [],
+			noteBadges: [],
+			transferNotices,
+			invites: topicInviteBadges,
+			topicInviteCount: useTopicInviteCount(),
+		},
 		Admin: { chatMentions: [], noteBadges: [], invites: [], openReportCount },
 	}
 }
@@ -99,6 +114,7 @@ export function usePageUpdateBadges({
 		chatMentions,
 		commentMentions,
 		noteBadges,
+		noteTotals: usePageNoteTotals(topicId, teamId),
 		invites: pendingTopicInvite && pendingTopicInvite.topicId === topicId ? [pendingTopicInvite] : [],
 		hasChatMention: chatMentions.length > 0,
 		chatTeamId: chatMentions[0]?.teamId,

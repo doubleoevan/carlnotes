@@ -4,9 +4,9 @@ import { toFreshInspectionFindingPass } from "./inspectionCheckpoint"
 import type { FileInput, InspectionFileNote } from "./inspectionFileNotes"
 import { toFindingPass } from "./inspectionFindingPrompts"
 import { collectLeads, type LocatedLead, scopeLeads } from "./inspectionLeads"
+import type { RecheckCandidate } from "./inspectionRecheckPages"
 import type { InspectionSourceRead } from "./inspectionSourceRead"
 import type { LeadJudgmentInstructions } from "./leadJudgmentInstructions"
-import type { RecheckableInspectionFinding } from "./recheckInspectionFindings"
 
 type ReadPreview = {
 	inspectionKind: InspectionKind
@@ -16,7 +16,7 @@ type ReadPreview = {
 	// what the finding pass adds to each lead's identity. without it a lead can be counted, but has no earlier verdict
 	leadIdentity?: LeadJudgmentInstructions["leadIdentity"]
 	// the Topic's stored findings, whose worker dispatches are no new leads
-	stored?: RecheckableInspectionFinding[]
+	stored?: RecheckCandidate[]
 }
 
 /** Count the same map checks, worker dispatches and file observations in quotes and offline scoring. */

@@ -16,7 +16,7 @@ import { db } from "@carlnotes/db"
 import { users } from "@carlnotes/db/schema/users"
 import { applyBillingProjection, type BillingProjection } from "@carlnotes/pipeline/billingProjection"
 import { isSameSignature } from "@carlnotes/server/hmac"
-import { eq } from "drizzle-orm"
+import { eq, inArray } from "drizzle-orm"
 import { z } from "zod"
 
 // the error for a webhook with a missing or wrong Authorization value, or a body that is not an event
@@ -25,6 +25,7 @@ export class RevenueCatWebhookRejectionError extends Error {}
 // the RevenueCat REST api, and how long a customer request may take
 const REVENUECAT_API_URL = "https://api.revenuecat.com/v1"
 const REVENUECAT_REQUEST_TIMEOUT_MS = 10_000
+const WEBHOOK_CUSTOMER_CONCURRENCY = 4
 
 // the providers whose billing row a store sync may write or clear
 const STORE_PROVIDERS = ["app_store", "play_store"] as const satisfies readonly [BillingProvider, ...BillingProvider[]]
@@ -162,25 +163,23 @@ export function toStoreProvider(store: string): StoreProvider | null {
 export async function syncStoreSubscription(userId: string, eventProperties?: AnalyticsEventProperties): Promise<void> {
 	const revenueCatAppUserId = await loadRevenueCatAppUserId(userId)
 	if (revenueCatAppUserId) {
-		await syncRevenueCatCustomer({ userId, revenueCatAppUserId, eventProperties })
+		const customer = await readRevenueCatCustomer(revenueCatAppUserId)
+		await applyStoreCustomer(userId, customer, eventProperties)
 	}
 }
 
-// the user, the RevenueCat app user id the app logs in with, and the properties the subscription events add
-type SyncRevenueCatCustomerOptions = {
-	userId: string
-	revenueCatAppUserId: string
-	eventProperties?: AnalyticsEventProperties
+// Use the webhook's shared deadline, or a fresh one for a single sync.
+async function readRevenueCatCustomer(appUserId: string, signal?: AbortSignal): Promise<RevenueCatCustomer> {
+	signal?.throwIfAborted()
+	const response = await requestRevenueCat("GET", appUserId, signal)
+	return revenueCatCustomer.parse(await response.json())
 }
 
-// read the RevenueCat customer and project it into the user's billing row
-async function syncRevenueCatCustomer({
-	userId,
-	revenueCatAppUserId,
-	eventProperties,
-}: SyncRevenueCatCustomerOptions): Promise<void> {
-	const customerResponse = await requestRevenueCat("GET", revenueCatAppUserId)
-	const customer = revenueCatCustomer.parse(await customerResponse.json())
+async function applyStoreCustomer(
+	userId: string,
+	customer: RevenueCatCustomer,
+	eventProperties?: AnalyticsEventProperties,
+): Promise<void> {
 	const projectedCustomer = isSandboxPurchaseAllowed(userId) ? customer : withoutSandboxPurchases(customer)
 	await applyBillingProjection({
 		userId,
@@ -245,11 +244,43 @@ export async function handleRevenueCatWebhook(rawBody: string, authorization: st
 			? [...(event.transferred_from ?? []), ...(event.transferred_to ?? [])]
 			: [event.app_user_id ?? ""]
 
-	// re-read each named user once, and skip an id that is not a user's
-	for (const revenueCatAppUserId of new Set(appUserIds)) {
-		const userId = await findRevenueCatUserId(revenueCatAppUserId)
-		if (userId) {
-			await syncRevenueCatCustomer({ userId, revenueCatAppUserId })
+	await syncWebhookCustomers(appUserIds)
+}
+
+async function syncWebhookCustomers(appUserIds: string[]): Promise<void> {
+	// Resolve a transfer in one query and keep the event's source-before-destination order.
+	const ids = [...new Set(appUserIds)].filter(Boolean)
+	if (!ids.length) {
+		return
+	}
+	// Read both identifiers for matching accounts only.
+	const rows = await db
+		.select({ id: users.id, appUserId: users.revenueCatAppUserId })
+		.from(users)
+		.where(inArray(users.revenueCatAppUserId, ids))
+	const userIds = new Map(rows.map((row) => [row.appUserId, row.id]))
+	// Skip unknown customers before assigning a request slot.
+	const knownCustomers = ids.flatMap((appUserId) => {
+		const userId = userIds.get(appUserId)
+		return userId ? [{ appUserId, userId }] : []
+	})
+
+	// Read four at a time under one deadline. A failed read leaves earlier writes intact for redelivery.
+	const signal = AbortSignal.timeout(REVENUECAT_REQUEST_TIMEOUT_MS)
+	for (let start = 0; start < knownCustomers.length; start += WEBHOOK_CUSTOMER_CONCURRENCY) {
+		const batch = knownCustomers.slice(start, start + WEBHOOK_CUSTOMER_CONCURRENCY)
+		const customers = await Promise.allSettled(
+			batch.map(async ({ userId, appUserId }) => ({
+				userId,
+				customer: await readRevenueCatCustomer(appUserId, signal),
+			})),
+		)
+		// Apply successful reads up to the first failure in event order.
+		for (const result of customers) {
+			if (result.status === "rejected") {
+				throw result.reason
+			}
+			await applyStoreCustomer(result.value.userId, result.value.customer)
 		}
 	}
 }
@@ -272,17 +303,12 @@ async function loadRevenueCatAppUserId(userId: string): Promise<string | null> {
 	return user?.revenueCatAppUserId ?? null
 }
 
-// the user a RevenueCat app user id belongs to, or null for an id that is no user's
-async function findRevenueCatUserId(revenueCatAppUserId: string): Promise<string | null> {
-	if (!revenueCatAppUserId) {
-		return null
-	}
-	const [user] = await db.select({ id: users.id }).from(users).where(eq(users.revenueCatAppUserId, revenueCatAppUserId))
-	return user?.id ?? null
-}
-
 // read or delete a RevenueCat customer with the secret key, and throw an error if the request fails
-async function requestRevenueCat(method: "GET" | "DELETE", revenueCatAppUserId: string): Promise<Response> {
+async function requestRevenueCat(
+	method: "GET" | "DELETE",
+	revenueCatAppUserId: string,
+	signal = AbortSignal.timeout(REVENUECAT_REQUEST_TIMEOUT_MS),
+): Promise<Response> {
 	// require the RevenueCat secret key
 	const secretKey = Bun.env.REVENUECAT_SECRET_API_KEY
 	if (!secretKey) {
@@ -293,7 +319,7 @@ async function requestRevenueCat(method: "GET" | "DELETE", revenueCatAppUserId: 
 	const response = await fetch(`${REVENUECAT_API_URL}/subscribers/${encodeURIComponent(revenueCatAppUserId)}`, {
 		method,
 		headers: { authorization: `Bearer ${secretKey}` },
-		signal: AbortSignal.timeout(REVENUECAT_REQUEST_TIMEOUT_MS),
+		signal,
 	})
 	if (!response.ok) {
 		throw new Error(`revenuecat customer ${method} failed: ${response.status}`)

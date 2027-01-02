@@ -6,11 +6,10 @@ import { streamSSE } from "hono/streaming"
 import { auth } from "../auth"
 import { type AppContext, currentUser } from "../currentUser"
 import { endStreamOnDrain } from "../drain"
-import { loadUserBlockedIds } from "../userBlocks"
 import { loadChatRoom } from "./roomAccess"
-import { loadChatRoomDeltas, loadChatRoomMessages } from "./roomMessages"
-import { onChatRoomMessage } from "./roomStream"
-import { toNotUserBlockedChatRoomMessages, toVisibleChatRoomMessages } from "./roomVisibility"
+import { loadChatRoomDeltas, loadChatRoomMessages, runChatRoomRead } from "./roomMessages"
+import { CATCH_UP_CHAT_MESSAGE_ID, hasRoomToolCalls, onChatRoomMessage } from "./roomStream"
+import { createRoomAuthorBlocks, toNotUserBlockedChatRoomMessages, toVisibleChatRoomMessages } from "./roomVisibility"
 
 // the maximum room connection age before reconnecting
 const CHAT_ROOM_STREAM_MAX_AGE_MS = 15 * 60 * 1000
@@ -37,6 +36,7 @@ async function runChatRoomStream({ context, stream, topicId, teamId }: RunChatRo
 	let cursor = toChatMessageIdParam(context.req.query("after"))
 	let isClosed = false
 	let heartbeatInterval: ReturnType<typeof setInterval> | undefined
+	let reconnectTimeout: ReturnType<typeof setTimeout> | undefined
 	let maxAgeTimeout: ReturnType<typeof setTimeout> | undefined
 	let stopListening = (): void => {}
 	let stopEndingOnDrain = (): void => {}
@@ -49,7 +49,10 @@ async function runChatRoomStream({ context, stream, topicId, teamId }: RunChatRo
 			// retire the connection and release the waiting response
 			isClosed = true
 			clearInterval(heartbeatInterval)
+			clearTimeout(reconnectTimeout)
 			clearTimeout(maxAgeTimeout)
+
+			// Detach both listeners before closing the response.
 			stopListening()
 			stopEndingOnDrain()
 			void stream.close()
@@ -57,33 +60,36 @@ async function runChatRoomStream({ context, stream, topicId, teamId }: RunChatRo
 		}
 
 		// re-read the session and room permissions outside the initial request's memo
-		const checkAccess = async (): Promise<boolean> => {
-			if (isClosed) {
-				return false
-			}
-			// require the original session and current room membership
-			const canReadRoom = await runWithRequestMemo(async () => {
-				const session = await auth.api.getSession({
-					headers: context.req.raw.headers,
-					query: { disableCookieCache: true, disableRefresh: true },
+		const checkAccess = (): Promise<boolean> =>
+			runChatRoomRead(async () => {
+				if (isClosed) {
+					return false
+				}
+				// require the original session and current room membership
+				const canReadRoom = await runWithRequestMemo(async () => {
+					const session = await auth.api.getSession({
+						headers: context.req.raw.headers,
+						query: { disableCookieCache: true, disableRefresh: true },
+					})
+					return Boolean(userId && session?.user.id === userId && (await loadChatRoom(userId, topicId, teamId)))
 				})
-				return Boolean(userId && session?.user.id === userId && (await loadChatRoom(userId, topicId, teamId)))
+				if (!canReadRoom) {
+					endStream()
+				}
+				return canReadRoom && !isClosed
 			})
-			if (!canReadRoom) {
-				endStream()
-			}
-			return canReadRoom && !isClosed
-		}
 
-		// the people this member blocked, read as the stream opens and again on each heartbeat
-		let blockedUserIds = new Set<string>()
+		// Remember only authors encountered during this connection.
+		const authorBlocks = userId ? createRoomAuthorBlocks(userId) : null
 		const toMemberChatMessages = async (
 			chatMessages: ChatRoomMessage[],
 			isHistory: boolean,
 		): Promise<ChatRoomMessage[]> => {
-			if (!userId) {
+			if (!userId || !authorBlocks) {
 				return chatMessages
 			}
+			// Check unseen authors before filtering history or live messages.
+			const blockedUserIds = await authorBlocks.forMessages(chatMessages)
 			return isHistory
 				? toVisibleChatRoomMessages(userId, chatMessages, blockedUserIds)
 				: toNotUserBlockedChatRoomMessages(chatMessages, blockedUserIds)
@@ -103,6 +109,11 @@ async function runChatRoomStream({ context, stream, topicId, teamId }: RunChatRo
 			// read pending messages, drop the ones this member reported or blocked, and recheck access before delivery.
 			// the history is filtered by a query, and a delta by the blocked people the stream holds
 			const loadedChatMessages = await loadPendingChatMessages(chatMessageId)
+			if (!loadedChatMessages.length && !roomToolCalls) {
+				return
+			}
+
+			// Recheck membership immediately before any data can leave the server.
 			const chatMessages = await toMemberChatMessages(loadedChatMessages, chatMessageId === undefined)
 			if (!(await checkAccess())) {
 				return
@@ -115,7 +126,7 @@ async function runChatRoomStream({ context, stream, topicId, teamId }: RunChatRo
 				isClosed: () => isClosed,
 			})
 			if (roomToolCalls && !isClosed) {
-				await writeRoomToolCalls(stream, roomToolCalls)
+				await stream.writeSSE({ event: "topicToolCalls", data: JSON.stringify(roomToolCalls) })
 			}
 		}
 
@@ -129,7 +140,6 @@ async function runChatRoomStream({ context, stream, topicId, teamId }: RunChatRo
 		}
 		// deliver initial history before installing heartbeat timers
 		enqueueDelivery(async () => {
-			blockedUserIds = userId ? await loadUserBlockedIds(userId) : blockedUserIds
 			await deliverChatMessages()
 			if (isClosed) {
 				return
@@ -138,7 +148,7 @@ async function runChatRoomStream({ context, stream, topicId, teamId }: RunChatRo
 			heartbeatInterval = setInterval(() => {
 				enqueueDelivery(async () => {
 					if (await checkAccess()) {
-						blockedUserIds = userId ? await loadUserBlockedIds(userId) : blockedUserIds
+						await authorBlocks?.refresh()
 						await stream.writeSSE({ event: "ping", data: "" })
 					}
 				})
@@ -146,10 +156,39 @@ async function runChatRoomStream({ context, stream, topicId, teamId }: RunChatRo
 			// the connection ends at its age limit whatever the room does
 			maxAgeTimeout = setTimeout(endStream, CHAT_ROOM_STREAM_MAX_AGE_MS)
 		})
-		// subscribe before delayed catch-up finishes
+		// Merge successive message notifications while a previous delivery is busy.
+		let queuedMessages: { latestId: number } | undefined
+		const enqueueMessages = (chatMessageId: number, roomToolCalls: RoomTopicToolCalls) => {
+			if (queuedMessages && !hasRoomToolCalls(roomToolCalls)) {
+				queuedMessages.latestId = Math.max(queuedMessages.latestId, chatMessageId)
+				return
+			}
+
+			// An edit outcome ends the group so it keeps its position in the stream.
+			const messages = { latestId: chatMessageId }
+			const outcome = hasRoomToolCalls(roomToolCalls) ? roomToolCalls : undefined
+			queuedMessages = outcome ? undefined : messages
+
+			// Let later notifications queue their own read once this one begins.
+			enqueueDelivery(() => {
+				if (queuedMessages === messages) {
+					queuedMessages = undefined
+				}
+				return deliverChatMessages(messages.latestId, outcome)
+			})
+		}
+
+		// Spread Redis catch-up reads across a short interval and retire timers with the stream.
 		stopListening = onChatRoomMessage(topicId, teamId, (chatMessageId, roomToolCalls) => {
-			enqueueDelivery(() => deliverChatMessages(chatMessageId, roomToolCalls))
+			if (chatMessageId === CATCH_UP_CHAT_MESSAGE_ID && !hasRoomToolCalls(roomToolCalls)) {
+				clearTimeout(reconnectTimeout)
+				reconnectTimeout = setTimeout(() => enqueueMessages(chatMessageId, roomToolCalls), Math.random() * 250)
+				return
+			}
+			enqueueMessages(chatMessageId, roomToolCalls)
 		})
+
+		// End deliveries if the reader disconnects.
 		stream.onAbort(endStream)
 
 		// a draining replica ends the stream, and the client reconnects past its cursor to a replica that is staying up
@@ -190,18 +229,4 @@ async function writeChatMessages({
 	}
 
 	return cursor
-}
-
-// publish every Topic edit outcome, including an explicit cancellation
-async function writeRoomToolCalls(stream: SSEStreamingApi, roomToolCalls: RoomTopicToolCalls): Promise<void> {
-	// one event if there is any outcome to tell
-	if (
-		roomToolCalls.topicSaves.length > 0 ||
-		roomToolCalls.topicSaveRejections.length > 0 ||
-		roomToolCalls.proposedToUserId !== undefined ||
-		roomToolCalls.isTopicEditCancelled === true
-	) {
-		// write the outcomes as one event
-		await stream.writeSSE({ event: "topicToolCalls", data: JSON.stringify(roomToolCalls) })
-	}
 }

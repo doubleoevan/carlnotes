@@ -2,7 +2,10 @@
 // once per person, podcast episode, and format in five minutes. a person reaches Redis only as a keyed hash. each daily
 // count row's count waits in one Redis hash and its people in one HyperLogLog sketch, until the minute sweep takes them
 // into Postgres
-import { toChunks } from "@carlnotes/contracts/arrays"
+import { TEMPORARY_KEY_SECONDS } from "./viewerSketches"
+
+export { countSketchGroups, mergeUniqueViewerCounters } from "./viewerSketches"
+
 import type { Place, ViewItemKind } from "@carlnotes/contracts/dashboards"
 import type { PodcastEpisodeFormat } from "@carlnotes/contracts/podcast"
 import { toUtcDay } from "@carlnotes/contracts/time"
@@ -42,25 +45,18 @@ const PLAY_CLAIM_SECONDS = 5 * 60
 // how long a row's sketch waits for the sweep before Redis drops it
 const SKETCH_SECONDS = 3 * 24 * 60 * 60
 
-// the hash of every buffered row's count, and the prefixes of the claim, sketch, taken sketch, merge, and counting keys
+// the hash of every buffered row's count, and the prefixes of the claim, sketch, taken sketch, and merge keys
 const COUNTS_KEY = "daily-counts:counts"
 const CLAIM_KEY_PREFIX = "daily-counts:claim:"
 const SKETCH_KEY_PREFIX = "daily-counts:people:"
 const TAKEN_SKETCH_KEY_PREFIX = "daily-counts:taken:"
 const MERGE_KEY_PREFIX = "daily-counts:merging:"
-const COUNT_KEY_PREFIX = "daily-counts:counting:"
 
 // how many sweeps in a row could not save a batch
 const FAILED_SWEEP_COUNT_KEY = "daily-counts:failed-sweeps"
 
 // how many rows one take returns, which one save transaction writes
 export const DAILY_COUNT_BATCH_SIZE = 100
-
-// how long a counting or merge key lives if its work stops before it drops the key
-const TEMPORARY_KEY_SECONDS = 600
-
-// how many sketches or groups one Redis call writes or counts
-const SKETCH_CHUNK_SIZE = 100
 
 // how many characters of a person's keyed hash Redis holds, 132 bits
 const PERSON_HASH_LENGTH = 22
@@ -276,64 +272,6 @@ export async function clearFailedDailyCountSweeps(): Promise<void> {
 	await runWithRedis("daily count failed sweep clear", (client) => client.del(FAILED_SWEEP_COUNT_KEY))
 }
 
-/**
- * Returns how many distinct people each group of sketches holds together, 0 for an empty group, or null if Redis
- * fails. A group lists indexes into the sketches, so a sketch counted in many groups is written once. Each Redis call
- * writes or counts one chunk.
- */
-export async function countSketchGroups(
-	sketches: Uint8Array[],
-	sketchIndexGroups: number[][],
-): Promise<number[] | null> {
-	if (sketches.length === 0) {
-		return sketchIndexGroups.map(() => 0)
-	}
-
-	// write each sketch to its own counting key, a chunk at a time
-	const countKeyPrefix = `${COUNT_KEY_PREFIX}${crypto.randomUUID()}:`
-	const keyedSketches = sketches.map((sketch, i) => ({ countKey: `${countKeyPrefix}${i}`, sketch }))
-	const countKeys = keyedSketches.map(({ countKey }) => countKey)
-	for (const sketchChunk of toChunks(keyedSketches, SKETCH_CHUNK_SIZE)) {
-		const setReplies = await runWithRedis("daily count sketch write", (client) =>
-			Promise.all(
-				sketchChunk.map(({ countKey, sketch }) => client.set(countKey, sketch, "EX", String(TEMPORARY_KEY_SECONDS))),
-			),
-		)
-		if (!setReplies) {
-			return null
-		}
-	}
-
-	// count each group's union, a chunk of groups at a time.
-	// ponytail: one group's union is still one PFCOUNT over all its sketches, which takes Redis about 4 ms per thousand
-	// sketches. merge a group in tiers if one outgrows that
-	const peopleCounts: number[] = []
-	for (const groupChunk of toChunks(sketchIndexGroups, SKETCH_CHUNK_SIZE)) {
-		const chunkCounts = await runWithRedis("daily count sketch count", (client) =>
-			Promise.all(
-				groupChunk.map((group) =>
-					group.length === 0
-						? 0
-						: client.send(
-								"PFCOUNT",
-								group.map((i) => countKeys[i] ?? ""),
-							),
-				),
-			),
-		)
-		if (!chunkCounts) {
-			return null
-		}
-		peopleCounts.push(...chunkCounts.map(Number))
-	}
-
-	// drop the counting keys a chunk at a time
-	for (const countKeyChunk of toChunks(countKeys, SKETCH_CHUNK_SIZE)) {
-		await runWithRedis("daily count sketch delete", (client) => client.del(...countKeyChunk))
-	}
-	return peopleCounts
-}
-
 // run the count script for one person's view or play of a row, under the person's keyed hash
 async function bufferDailyCountRow({
 	dailyCountRow,
@@ -375,44 +313,4 @@ function toDailyCountRow(dailyCountField: string): DailyCountRow | null {
 	} catch {
 		return null
 	}
-}
-
-// Collapse one batch into one HyperLogLog for the summary. Adding per-page estimates would count returning visitors twice.
-export async function mergeUniqueViewerCounters(uniqueViewerCounters: Uint8Array[]): Promise<Uint8Array | null> {
-	if (uniqueViewerCounters.length < 2) {
-		return uniqueViewerCounters[0] ?? null
-	}
-	// Give each bounded Redis operation its own timeout, carrying only the union to the next chunk.
-	let merged: Uint8Array | null = null
-	for (const chunk of toChunks(uniqueViewerCounters, SKETCH_CHUNK_SIZE - 1)) {
-		merged = await mergeViewerCounterChunk(merged ? [merged, ...chunk] : chunk)
-	}
-	return merged
-}
-
-async function mergeViewerCounterChunk(uniqueViewerCounters: Uint8Array[]): Promise<Uint8Array> {
-	const prefix = `${MERGE_KEY_PREFIX}${crypto.randomUUID()}:`
-	const result = await runWithRedis("dashboard sketch union", async (client) => {
-		const target = `${prefix}union`
-		const keys = uniqueViewerCounters.map((_, index) => prefix + index)
-		try {
-			await Promise.all(
-				uniqueViewerCounters.map((counter, index) =>
-					client.set(prefix + index, counter, "EX", String(TEMPORARY_KEY_SECONDS)),
-				),
-			)
-			// merge and expire the temporary count
-			await client.send("PFMERGE", [target, ...keys])
-			await client.send("EXPIRE", [target, String(TEMPORARY_KEY_SECONDS)])
-			return await client.getBuffer(target)
-		} finally {
-			// remove the temporary keys
-			await client.del(target, ...keys)
-		}
-	})
-	// reject a missing merge result
-	if (!result) {
-		throw new Error("Could not merge Dashboard visitors")
-	}
-	return result
 }

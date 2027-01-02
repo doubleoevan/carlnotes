@@ -98,10 +98,9 @@ export function toCheckedPodcastEpisodeSegment(options: ToCheckedPodcastEpisodeS
 /**
  * Checks drafts and retains valid chapters for this segment’s final repair.
  */
-export function createPodcastEpisodeSegmentCheck(): (
-	options: ToCheckedPodcastEpisodeSegmentOptions,
-) => PodcastEpisodeSegment {
-	const previousChaptersByFindingId = new Map<string, ScanChapterScript>()
+export function createPodcastEpisodeSegmentCheck(
+	previousChaptersByFindingId = new Map<string, ScanChapterScript>(),
+): (options: ToCheckedPodcastEpisodeSegmentOptions) => PodcastEpisodeSegment {
 	return (options) => checkSegmentDraft(options, previousChaptersByFindingId)
 }
 

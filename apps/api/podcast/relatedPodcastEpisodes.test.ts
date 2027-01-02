@@ -38,7 +38,7 @@ function isPublicRelatedPodcastEpisodesRead(sentQuery: SentQuery): boolean {
 
 // the user's own related podcast episodes read, found by the table it scores without candidates
 function isAccessibleRelatedPodcastEpisodesRead(sentQuery: SentQuery): boolean {
-	return sentQuery.text.includes('from "episode_vectors" inner join "episodes"')
+	return sentQuery.text.startsWith('with "accessible_episodes"')
 }
 
 // the read of the ranked podcast episodes as they stand now, found by its id list
@@ -126,12 +126,18 @@ test("a user's read also scores the published episodes they may listen to throug
 	const sentQueries = stubConnectionPool()
 	await loadRelatedPodcastEpisodeRows({ podcastEpisodeId: PODCAST_EPISODE_ID, topic: INVITE_TOPIC, userId: USER_ID })
 
-	// the user's read runs outside the iterative index scan, with no candidates to walk
+	// Keep the user's read outside the iterative index scan.
 	const accessibleReadIndex = sentQueries.findIndex(isAccessibleRelatedPodcastEpisodesRead)
 	const accessibleRead = sentQueries[accessibleReadIndex] as SentQuery
 	expect(accessibleReadIndex).toBeGreaterThan(-1)
 	expect(sentQueries[accessibleReadIndex - 1]?.text).not.toBe(ITERATIVE_INDEX_SCAN_SETTING)
 	expect(accessibleRead.text).not.toContain("related_episode_candidates")
+
+	// Bound the newest accessible IDs before loading any vector.
+	const selection = accessibleRead.text.split(') select "accessible_episodes"')[0] ?? ""
+	expect(selection).toContain('order by "episodes"."published_at" desc, "episodes"."id" limit')
+	expect(selection).not.toContain("episode_vectors")
+	expect(accessibleRead.values).toContain(RELATED_CANDIDATE_LIMIT)
 
 	// it keeps the episodes of topics the user has a role on, and an invite topic's episodes published after the
 	// user's subscription activated
@@ -144,7 +150,8 @@ test("a user's read also scores the published episodes they may listen to throug
 	// ordered by the score itself, up to fifty
 	expect(accessibleRead.text).toContain('"episodes"."status" = $')
 	expect(accessibleRead.text).toContain('"episodes"."topic_id" <> $')
-	expect(accessibleRead.text).toContain('("episode_vectors"."embedding" - $')
+	expect(accessibleRead.text).toContain('inner join lateral (select "embedding" from "episode_vectors"')
+	expect(accessibleRead.text).toContain('("candidate_vector"."embedding" - $')
 	expect(accessibleRead.text).not.toContain('order by "episode_vectors"."embedding" <=>')
 	expect(accessibleRead.values).toContain(MAX_RELATED_PODCAST_EPISODE_SCORE)
 	expect(accessibleRead.values.at(-1)).toBe(NO_SCRIPT_ROW_LIMIT)

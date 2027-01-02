@@ -15,6 +15,7 @@ import * as monitoring from "@carlnotes/server/monitoring"
 import { decryptChatText } from "@carlnotes/server/privateText"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
 import { Hono } from "hono"
+import * as backgroundWork from "../backgroundWork"
 import type { AppEnv } from "../currentUser"
 import { CALLER_RATE_LIMIT } from "../rateLimit"
 import { toJsonRequest, toSignedInApp } from "../testSession"
@@ -113,6 +114,42 @@ test("toChatMessagePage reports whether voice chat is on", () => {
 	}
 })
 
+test("shutdown waits for the room rejection and reservation release", async () => {
+	// Start a turn that cannot complete until its rejection is stored.
+	spyOn(roomAccess, "loadChatRoom").mockResolvedValue({ topic: null, teamId: "team-1" })
+	spyOn(roomQuestion, "loadModelRoomQuestionChars").mockResolvedValue(0)
+	const { reservation } = stubReservedUserSpend()
+	spyOn(roomAttachments, "prepareChatRoomAttachments").mockResolvedValue([])
+	stubConnectionPool(({ text }) =>
+		text.includes('from "users"') ? [["ann"]] : text.startsWith('insert into "room_messages"') ? [[42]] : [],
+	)
+
+	// Block only the rejection post.
+	spyOn(linkPreviews, "saveLinkPreviews").mockResolvedValue(undefined)
+	spyOn(roomStream, "notifyChatRoomMessage").mockResolvedValue(undefined)
+	spyOn(mentions, "saveChatMentions").mockResolvedValue(0)
+	spyOn(monitoring, "reportError").mockImplementation(() => {})
+	spyOn(roomTurns, "runModelChatRoomTurn").mockRejectedValue(new Error("timeout"))
+	const tracked = spyOn(backgroundWork, "trackBackgroundWork")
+	const stored = Promise.withResolvers<void>()
+	const post = spyOn(roomTurns, "postModelRejection").mockReturnValue(stored.promise)
+
+	// Keep the request nonblocking and the reservation live through the rejection.
+	await room.postChatRoomMessage("user-1", null, "team-1", "@carl test", null, [])
+	const drain = tracked.mock.calls[0]?.[0]
+	if (!drain) {
+		throw new Error("missing tracked room turn")
+	}
+	// Assert that the tracked promise cannot settle before the rejection is stored.
+	expect(await Promise.race([drain.then(() => true), Bun.sleep(10).then(() => false)])).toBe(false)
+	expect(reservation.release).not.toHaveBeenCalled()
+	// Let the rejection finish and verify the release ran once.
+	stored.resolve()
+	await drain
+	expect(post).toHaveBeenCalledTimes(1)
+	expect(reservation.release).toHaveBeenCalledTimes(1)
+})
+
 // a spoken chat message posts with the flag on its row, addresses carl through the mention the browser prefixed, and
 // reports itself as spoken
 test("a spoken chat message stores its flag, wakes carl, and reports itself spoken", async () => {
@@ -155,7 +192,15 @@ test("a spoken chat message stores its flag, wakes carl, and reports itself spok
 	expect(decryptChatText(String(insertQuery?.values[4]))).toBe("@carl who is hiring?")
 
 	// carl's turn starts for the chat message and releases its reservation once it ends, and the event says it was spoken
-	expect(runModelChatRoomTurnSpy).toHaveBeenCalledWith("user-1", null, "team-1", 42, undefined, undefined)
+	expect(runModelChatRoomTurnSpy).toHaveBeenCalledWith(
+		"user-1",
+		null,
+		"team-1",
+		42,
+		undefined,
+		undefined,
+		expect.any(AbortSignal),
+	)
 	await Bun.sleep(0)
 	expect(reservation.release).toHaveBeenCalledTimes(1)
 	expect(trackEventSpy).toHaveBeenCalledWith(
@@ -267,7 +312,15 @@ test("a reply to carl's chat message in the chat room wakes him", async () => {
 		chatMessageId: 43,
 		rejectionReason: null,
 	})
-	expect(runModelChatRoomTurnSpy).toHaveBeenCalledWith("user-1", null, "team-1", 43, undefined, undefined)
+	expect(runModelChatRoomTurnSpy).toHaveBeenCalledWith(
+		"user-1",
+		null,
+		"team-1",
+		43,
+		undefined,
+		undefined,
+		expect.any(AbortSignal),
+	)
 	await Bun.sleep(0)
 	expect(reservation.release).toHaveBeenCalledTimes(1)
 

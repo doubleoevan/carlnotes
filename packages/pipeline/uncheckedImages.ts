@@ -27,16 +27,19 @@ import {
 	type UncheckedImageSubject,
 	withUncheckedImageSubjectLock,
 } from "@carlnotes/db/uncheckedImages"
+import { createConcurrencyLimiter } from "@carlnotes/server/concurrency"
 import { and, eq, ne } from "drizzle-orm"
-import { replacePodcastEpisodeImage } from "./podcast/podcastEpisodeImageRenders"
+import {
+	type PublishImage,
+	type PublishUploadedImageOptions,
+	withImagePublication,
+} from "./topicImages/imagePublication"
 import {
 	toPodcastEpisodeImageObjectKeys,
 	toTopicImageObjectKeys,
 	toTopicPostImageObjectKeys,
 } from "./topicImages/topicImageFiles"
-import { replaceTopicImage } from "./topicImages/topicImageRenders"
-import { replaceTopicPostImage } from "./topicPosts/topicPostImageRenders"
-import { publishTopicVideoImage, toTopicVideoImageObjectKeys } from "./topicVideo/topicVideoImage"
+import { toTopicVideoImageObjectKeys } from "./topicVideo/topicVideoImage"
 
 // the two kinds of unchecked image that are an avatar, which is stored under its own key and no content hash
 type UncheckedAvatarKind = "userAvatar" | "teamAvatar"
@@ -57,55 +60,6 @@ export type UncheckedImageHashSubject = { subjectKind: UncheckedImageHashKind; s
 
 // how a stored upload ended: published as its subject's current image, or saved as unchecked for its uploader alone
 export type UploadedImageOutcome = "published" | "unchecked"
-
-// a stored upload to make its subject's current image: what it is for, its content hash, the pixel size of a topic
-// image's original, and a film image's film
-export type PublishUploadedImageOptions = UncheckedImageHashSubject & {
-	imageHash: string
-	width?: number
-	height?: number
-	topicVideoId?: string
-}
-
-/**
- * Makes a stored upload its subject's current image, as an upload of its kind that passed its check is. A film's image
- * also starts the rebuild of its intro and sign-off, and a film's image with no film named publishes nothing.
- */
-export async function publishUploadedImage({
-	subjectKind,
-	subjectId,
-	imageHash,
-	width,
-	height,
-	topicVideoId,
-}: PublishUploadedImageOptions): Promise<void> {
-	// an upload has no render, no image prompt, and no cost
-	const uploadedImageRow = { renderId: null, origin: "uploaded", imagePrompt: null, costDollars: 0 } as const
-	switch (subjectKind) {
-		// a topic's image becomes its current one at its original's pixel size
-		case "topicImage": {
-			const topicImageSize = { width: width ?? 0, height: height ?? 0 }
-			const topicImageRow = { ...uploadedImageRow, hash: imageHash, ...topicImageSize, scene: null, model: null }
-			return replaceTopicImage({ topicId: subjectId, ...topicImageRow })
-		}
-		// a podcast episode's and a Topic Post's image become their current ones
-		case "podcastEpisodeImage":
-			return replacePodcastEpisodeImage({ podcastEpisodeId: subjectId, ...uploadedImageRow, hash: imageHash })
-		case "topicPostImage":
-			await replaceTopicPostImage({ topicPostId: subjectId, ...uploadedImageRow, hash: imageHash })
-			return
-		// a film's image also starts the rebuild of its intro and sign-off
-		case "topicPodcastEpisodeVideoImage": {
-			if (!topicVideoId) {
-				return
-			}
-
-			// the film, its podcast episode, and the image's hash
-			const filmImageRow = { topicVideoId, podcastEpisodeId: subjectId, imageHash }
-			return publishTopicVideoImage({ ...filmImageRow, ...uploadedImageRow })
-		}
-	}
-}
 
 // a stored upload to publish or save as unchecked: the upload to publish, who uploaded it, and whether its image
 // moderation could not run
@@ -130,8 +84,8 @@ export async function publishOrSaveUncheckedImage({
 
 	// publish or save as unchecked under the subject's lock, so no other upload, drop, or check of the subject runs
 	// meanwhile
-	const { uploadedImageOutcome, deletedObjectKeys } = await runUncheckedImageSubjectTransaction(
-		async (transaction): Promise<UploadedImageResult> => {
+	const { uploadedImageOutcome, deletedObjectKeys } = await withImagePublication((publish) =>
+		runUncheckedImageSubjectTransaction(async (transaction): Promise<UploadedImageResult> => {
 			// an unchecked upload takes its Topic's image visibility lock first. a write that makes the Topic invite or
 			// public waits for the upload, and the upload waits for that write
 			if (topicId) {
@@ -144,17 +98,17 @@ export async function publishOrSaveUncheckedImage({
 
 			// an upload whose check could not run is saved as unchecked, or published and recorded
 			if (isUnchecked) {
-				return publishOrSaveFailedCheckUpload(transaction, uploadedImage)
+				return publishOrSaveFailedCheckUpload(transaction, uploadedImage, publish)
 			}
 
 			// an upload that passed its check is published in place of the subject's unchecked image
-			await publishUploadedImage(uploadedImage)
+			await publish(uploadedImage)
 			const droppedObjectKeys = await deleteSubjectUncheckedImage(transaction, {
 				uncheckedImageSubject,
 				keptImageHash: imageHash,
 			})
 			return { uploadedImageOutcome: "published", deletedObjectKeys: droppedObjectKeys }
-		},
+		}),
 	)
 
 	// delete the files recorded as pending, now that the lock's transaction has committed
@@ -197,14 +151,19 @@ export async function dropUnpublishedUncheckedImage(uncheckedImageSubject: Unche
  */
 export async function deleteFilesAfterUncheckedImageSubjectLock<ObjectKeys extends string[] | null>(
 	uncheckedImageSubject: UncheckedImageHashSubject,
-	recordFileDeletions: (transaction: DbTransaction) => Promise<ObjectKeys>,
+	recordFileDeletions: (transaction: DbTransaction, publish: PublishImage) => Promise<ObjectKeys>,
 ): Promise<ObjectKeys> {
-	const deletedObjectKeys = await withUncheckedImageSubjectLock(uncheckedImageSubject, recordFileDeletions)
+	const deletedObjectKeys = await withImagePublication((publish) =>
+		withUncheckedImageSubjectLock(uncheckedImageSubject, (transaction) => recordFileDeletions(transaction, publish)),
+	)
 	if (deletedObjectKeys) {
 		await deleteUncheckedImageFiles(uncheckedImageSubject, deletedObjectKeys)
 	}
 	return deletedObjectKeys
 }
+
+// Reserve one separate connection for deletes that wait on the bucket.
+const runImageDeletion = createConcurrencyLimiter(1)
 
 // delete the files that are still pending deletion, under their subject's lock. an upload of the same bytes clears its
 // files' pending deletions under that lock, so the files it saved stay
@@ -213,8 +172,12 @@ async function deleteUncheckedImageFiles(
 	objectKeys: string[],
 ): Promise<void> {
 	if (objectKeys.length > 0) {
-		await withUncheckedImageSubjectLock(uncheckedImageSubject, (transaction) =>
-			deletePendingStoredObjects(objectKeys, transaction),
+		await runImageDeletion(() =>
+			db.transaction(async (transaction) => {
+				// Protect a re-upload of the same bytes throughout the pending check and delete.
+				await lockUncheckedImageSubject(transaction, uncheckedImageSubject)
+				await deletePendingStoredObjects(objectKeys, transaction)
+			}),
 		)
 	}
 }
@@ -351,6 +314,7 @@ type UploadedImageResult = { uploadedImageOutcome: UploadedImageOutcome; deleted
 async function publishOrSaveFailedCheckUpload(
 	transaction: DbHandle,
 	uploadedImage: Omit<PublishOrSaveUncheckedImageOptions, "isUnchecked">,
+	publish: PublishImage,
 ): Promise<UploadedImageResult> {
 	// the subject's current image and its Topic's visibility, and the subject's unchecked image
 	const { subjectKind, subjectId, imageHash } = uploadedImage
@@ -360,7 +324,7 @@ async function publishOrSaveFailedCheckUpload(
 
 	// bytes that are already the subject's current image are published again, in place of an unpublished unchecked image
 	if (subjectState?.currentImageHash === imageHash) {
-		await publishUploadedImage(uploadedImage)
+		await publish(uploadedImage)
 		const droppedObjectKeys =
 			uncheckedImage && !uncheckedImage.isPublished
 				? await deleteSubjectUncheckedImage(transaction, { uncheckedImageSubject, keptImageHash: imageHash })
@@ -376,7 +340,7 @@ async function publishOrSaveFailedCheckUpload(
 		isPublished: isPrivate,
 	})
 	if (isPrivate) {
-		await publishUploadedImage(uploadedImage)
+		await publish(uploadedImage)
 	}
 
 	// the upload replaced the subject's earlier unchecked image, whose files go unless they are published or are this

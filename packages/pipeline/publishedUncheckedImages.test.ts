@@ -52,10 +52,10 @@ type PublishedUncheckedImageFixture = {
 
 // the row a read of a subject's current image returns, by the table the read starts from
 function toSubjectStateRow(text: string, currentImageHash: string): unknown[] {
-	if (text.includes('from "topic_videos"')) {
-		return [currentImageHash, "topic-1", "private", "film-1"]
+	if (text.includes('from "episodes"') || text.includes('from "topic_videos"')) {
+		return ["episode-1", currentImageHash]
 	}
-	return [currentImageHash, "topic-1", "private"]
+	return [text.includes('from "topic_posts"') ? "post-1" : "topic-1", currentImageHash]
 }
 
 // the hash of the image a subject's read names, which is its row's own unless the fixture gives another
@@ -156,19 +156,19 @@ test("a private topic that turns public returns each unchecked image to its uplo
 
 	// only a ready film drawn from the unpublished image stops playing: the Topic's films, then episode-1's film
 	// twice. the second value of each update is the time the row changed
-	const renderingFilmUpdates = sentQueries.filter(({ text }) => text.includes('"rendered_image_hash" = $'))
-	expect(renderingFilmUpdates.map(({ values }) => values.toSpliced(1, 1))).toEqual([
+	const renderingTopicVideoUpdates = sentQueries.filter(({ text }) => text.includes('"rendered_image_hash"'))
+	expect(renderingTopicVideoUpdates.map(({ values }) => values.toSpliced(1, 1))).toEqual([
 		["rendering", "topic-1", "ready", "unchecked-topic-hash"],
-		["rendering", "episode-1", "ready", "unchecked-episode-hash"],
-		["rendering", "episode-1", "ready", "unchecked-film-hash"],
+		["rendering", "ready", "episode-1", "unchecked-episode-hash"],
+		["rendering", "ready", "episode-1", "unchecked-film-hash"],
 	])
 
-	// each subject's row is locked before the read of its current image, so no render replaces the image in between
+	// Read the hash under the subject lock and order every lock set by ID.
 	const rowLockIndexes = sentQueries.flatMap(({ text }, i) => (text.includes("for no key update") ? [i] : []))
 	expect(rowLockIndexes).toHaveLength(4)
 	for (const rowLockIndex of rowLockIndexes) {
-		expect(sentQueries[rowLockIndex + 1]?.text).toStartWith("select")
-		expect(sentQueries[rowLockIndex + 1]?.text).not.toContain("for no key update")
+		expect(sentQueries[rowLockIndex]?.text).toContain('"image_hash"')
+		expect(sentQueries[rowLockIndex]?.text).toContain("order by")
 	}
 
 	// each unchecked image is marked unpublished by its id and the time it was uploaded

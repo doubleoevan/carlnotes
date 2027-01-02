@@ -34,6 +34,7 @@ export async function startTopicScan(
 	ownerId: string,
 	trigger: ScanTrigger,
 	scheduledSlotAt: Date | null = null,
+	isManualOverage = false,
 ): Promise<TopicScanStart> {
 	// a Topic can already have an open scan row with no workflow for it yet a missing dispatchedAt field is
 	const [openScan] = await db
@@ -45,7 +46,11 @@ export async function startTopicScan(
 
 	// the scan row is written before the workflow starts, so the topic page shows a scan already under way. A taken row
 	// changes its slot only for a scheduled start
-	const scanFields = { ownerId, isManual: trigger === "manual" }
+	const scanFields = {
+		ownerId,
+		isManual: trigger === "manual",
+		isManualOverage: trigger === "manual" && isManualOverage,
+	}
 	const slotFields = { scheduledSlotAt: trigger === "scheduled" ? scheduledSlotAt : null }
 	const takenFields = { ...scanFields, ...(trigger === "scheduled" ? slotFields : {}), startedAt: new Date() }
 
@@ -82,7 +87,7 @@ export async function scanTopic(
 	// kept for the sweep to dispatch. a start that hit its deadline may have started the workflow, so its row is kept too
 	let scanStart: ScanStart
 	try {
-		scanStart = await startTopicScanWorkflow(scan.id, topicId, ownerId, trigger)
+		scanStart = await startTopicScanWorkflow(scan.id, topicId, ownerId, trigger, scan.isManualOverage)
 	} catch (error) {
 		// delete a row this call opened unless the start hit its deadline, then throw the same error
 		if (!isExistingRow && !isGrpcDeadlineError(error)) {

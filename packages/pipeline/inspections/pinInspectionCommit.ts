@@ -12,7 +12,8 @@ import {
 	protectedModules,
 	protectedRepository,
 } from "@carlnotes/db/inspectionMetadata"
-import { inspectionRepositories, inspections } from "@carlnotes/db/schema/inspections"
+import { inspectionRepositories } from "@carlnotes/db/schema/inspectionRepositories"
+import { inspections } from "@carlnotes/db/schema/inspections"
 import { releaseUserSpendReservation } from "@carlnotes/models/spendReservations"
 import { retryOperation } from "@carlnotes/server/inspectionRetry"
 import { and, eq, isNull, sql } from "drizzle-orm"

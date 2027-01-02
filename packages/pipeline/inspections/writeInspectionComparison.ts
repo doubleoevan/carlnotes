@@ -1,6 +1,9 @@
+import { toChunks } from "@carlnotes/contracts/arrays"
 import type { InspectionKind } from "@carlnotes/contracts/enums"
+import { inspectionPathExclusion } from "@carlnotes/contracts/inspectionPackageChanges"
 import type { DbTransaction } from "@carlnotes/db"
 import { db } from "@carlnotes/db"
+import { saveInspectionServerNames } from "@carlnotes/db/inspectionServerNames"
 import {
 	inspectionFindingEvents,
 	inspectionFindings,
@@ -29,7 +32,7 @@ const FINDING_INSERT_BATCH_SIZE = 500
 
 // Load the most recent owner and verification events per finding.
 export async function readInspectionFindingMarks(
-	transaction: Pick<typeof db, "selectDistinctOn">,
+	transaction: Pick<typeof db, "selectDistinctOn" | "select">,
 	findingIds: string[],
 ): Promise<Map<string, InspectionFindingMarks>> {
 	// Skip the event query when no findings were marked fixed.
@@ -40,25 +43,41 @@ export async function readInspectionFindingMarks(
 
 	// Keep the newest event for each finding and event kind.
 	const { inspectionFindingId, kind: eventKind, createdAt } = inspectionFindingEvents
-	const latestEvents = await transaction
-		.selectDistinctOn([inspectionFindingId, eventKind], {
-			findingId: inspectionFindingId,
-			kind: eventKind,
-			commitSha: inspectionFindingEvents.commitSha,
-			createdAt,
-		})
-		.from(inspectionFindingEvents)
-		.where(and(inArray(inspectionFindingId, findingIds), inArray(eventKind, ["markedFixed", "confirmedFixed"])))
-		.orderBy(inspectionFindingId, eventKind, desc(createdAt))
+	for (const batchIds of toChunks(findingIds, 500)) {
+		// Keep both events for a finding in one bounded request.
+		const latestByKind = transaction
+			.selectDistinctOn([inspectionFindingId, eventKind], {
+				findingId: inspectionFindingId,
+				kind: eventKind,
+				commitSha: inspectionFindingEvents.commitSha,
+				createdAt,
+			})
+			.from(inspectionFindingEvents)
+			.where(
+				and(sql`${inspectionFindingId}=requested.finding_id`, inArray(eventKind, ["markedFixed", "confirmedFixed"])),
+			)
+			.orderBy(inspectionFindingId, eventKind, desc(createdAt))
+			.as("latest_marks")
+		// Probe the event index per finding instead of scanning the entire history once per batch.
+		const latestEvents = await transaction
+			.select({
+				findingId: latestByKind.findingId,
+				kind: latestByKind.kind,
+				commitSha: latestByKind.commitSha,
+				createdAt: latestByKind.createdAt,
+			})
+			.from(sql`unnest(${sql.param(batchIds)}::text[]) as requested(finding_id)`)
+			.innerJoinLateral(latestByKind, sql`true`)
 
-	// Compare owner marks with verified fixes.
-	for (const findingEvent of latestEvents) {
-		const findingMarks = marksByFindingId.get(findingEvent.findingId) ?? { markedFixedAt: null, fixedCommitSha: null }
-		const isMarkedFixed = findingEvent.kind === "markedFixed"
-		marksByFindingId.set(findingEvent.findingId, {
-			markedFixedAt: isMarkedFixed ? findingEvent.createdAt : findingMarks.markedFixedAt,
-			fixedCommitSha: isMarkedFixed ? findingMarks.fixedCommitSha : findingEvent.commitSha,
-		})
+		// Compare owner marks with verified fixes.
+		for (const findingEvent of latestEvents) {
+			const findingMarks = marksByFindingId.get(findingEvent.findingId) ?? { markedFixedAt: null, fixedCommitSha: null }
+			const isMarkedFixed = findingEvent.kind === "markedFixed"
+			marksByFindingId.set(findingEvent.findingId, {
+				markedFixedAt: isMarkedFixed ? findingEvent.createdAt : findingMarks.markedFixedAt,
+				fixedCommitSha: isMarkedFixed ? findingMarks.fixedCommitSha : findingEvent.commitSha,
+			})
+		}
 	}
 	return marksByFindingId
 }
@@ -69,7 +88,17 @@ function toUpdateValues(
 	lastSeenFields: { lastSeenInspectionId: string; lastSeenCommitSha: string },
 ): Partial<typeof inspectionFindings.$inferInsert> {
 	const { isLastSeen, ...values } = findingFields
-	return isLastSeen ? { ...values, ...lastSeenFields, lastSeenAt: new Date() } : values
+	// Update the test credit marker whenever the encrypted proof changes.
+	const credit =
+		values.securityProof === undefined
+			? {}
+			: { hasCreditedTests: !!values.securityProof?.behavior?.creditedTests?.length }
+	// Keep package filtering in step with a replaced path.
+	const pathFields =
+		values.filePath !== undefined ? { isPackagePathExcluded: !!inspectionPathExclusion(values.filePath) } : {}
+	return isLastSeen
+		? { ...values, ...credit, ...pathFields, ...lastSeenFields, lastSeenAt: new Date() }
+		: { ...values, ...credit, ...pathFields }
 }
 
 // The comparison can change two fields of the same finding in separate steps. Last write wins per field.
@@ -112,6 +141,12 @@ async function updateInspectionFindings(
 					updateBatch.map(([inspectionFindingId]) => inspectionFindingId),
 				),
 			)
+		// Keep lookup names in step with the complete replacement maps.
+		await saveInspectionServerNames(
+			transaction,
+			updateBatch.map(([id, values]) => ({ id, privateServerPlaceholders: values.privateServerPlaceholders })),
+			true,
+		)
 	}
 }
 
@@ -128,6 +163,8 @@ export async function applyFindingChanges(
 	const lastSeenFields = { lastSeenInspectionId: inspectionId, lastSeenCommitSha: commitSha }
 	const insertedRows = findingChanges.inserts.map((findingInsert) => ({
 		...findingInsert,
+		isPackagePathExcluded: !!inspectionPathExclusion(findingInsert.filePath),
+		hasCreditedTests: !!findingInsert.securityProof?.behavior?.creditedTests?.length,
 		topicId,
 		firstInspectionId: inspectionId,
 		...lastSeenFields,
@@ -136,6 +173,7 @@ export async function applyFindingChanges(
 	for (let batchOffset = 0; batchOffset < insertedRows.length; batchOffset += FINDING_INSERT_BATCH_SIZE) {
 		const insertBatch = insertedRows.slice(batchOffset, batchOffset + FINDING_INSERT_BATCH_SIZE)
 		await transaction.insert(inspectionFindings).values(insertBatch)
+		await saveInspectionServerNames(transaction, insertBatch)
 	}
 
 	// Preserve columns outside the current patch.
@@ -169,6 +207,7 @@ export async function applyFindingChanges(
 	const chapterFindings = await readInspectionChapterFindings(
 		transaction,
 		topicId,
+		inspectionId,
 		scope,
 		toChapterEvidence(recoveredReports),
 	)
@@ -207,15 +246,22 @@ export async function restoreInspectionChapters(
 	const historicalScope = await inspectionChapterScope(inspectionId, topicId, inspectionKind, true)
 	const scope = or(historicalScope, inArray(inspectionFindings.fingerprint, [...evidence.keys()]))
 	// Never overwrite a receipt added by a competing migration.
-	const chapterFindings = await readInspectionChapterFindings(db, topicId, scope, evidence)
+	const chapterFindings = await readInspectionChapterFindings(db, topicId, inspectionId, scope, evidence)
 	await db
 		.insert(inspectionSteps)
 		.values({ inspectionId, topicId, stepKey: REPORT_CHAPTER_FINDINGS, revision: 0, payload: chapterFindings })
 		.onConflictDoNothing()
 }
 
-export function toFixedFindingIds({ id: inspectionFindingId, status }: { id: string; status: string }): string[] {
-	return status === "fixed" || status === "fixedUnverified" ? [inspectionFindingId] : []
+// A confirmed fix needs an event only if this report can reopen it. Unverified marks also gate rechecks.
+export function toFixedFindingIds(
+	findings: { id: string; status: string; fingerprint: string }[],
+	reports: { fingerprint: string; mergedFingerprints?: string[] }[],
+): string[] {
+	const keys = new Set(reports.flatMap((report) => [report.fingerprint, ...(report.mergedFingerprints ?? [])]))
+	return findings
+		.filter(({ status, fingerprint }) => status === "fixedUnverified" || (status === "fixed" && keys.has(fingerprint)))
+		.map(({ id }) => id)
 }
 
 export function toPartialInspectionFields(

@@ -47,7 +47,7 @@ test("a late chat room list cannot restore a membership after a newer read remov
 test("the end of the chat room list reads the next page once, after a first page with the open topic", async () => {
 	// the first page has one more after it
 	activateChatAccount("reader")
-	setChatId({ kind: "private", topicId: "topic-open" })
+	setChatId({ kind: "room", topicId: "topic-open", teamId: "team-open" })
 	const requestedUrls: string[] = []
 	globalThis.fetch = (async (input: RequestInfo | URL) => {
 		const requestedUrl = input instanceof Request ? input.url : String(input)
@@ -63,6 +63,7 @@ test("the end of the chat room list reads the next page once, after a first page
 	await loadOlderChatRooms()
 	expect(requestedUrls).toHaveLength(2)
 	expect(requestedUrls[0]).toContain("openTopicIds=topic-open")
+	expect(requestedUrls[0]).toContain("openTeamIds=team-open")
 	expect(toChatRooms().map((chatRoom) => chatRoom.topicId)).toEqual([
 		UPDATE_STORY_TOPIC_CHAT_ROOM.topicId,
 		"topic-older",

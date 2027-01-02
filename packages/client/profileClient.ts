@@ -13,8 +13,10 @@ import {
 import {
 	type ProfileAudience,
 	type ProfileTeamStatus,
+	type ProfileTeamStatusesPage,
 	profileTeamStatusesResponse,
 } from "@carlnotes/contracts/profiles"
+import { collectTeamSummaries, type TeamSummariesPage, teamSummariesPage } from "@carlnotes/contracts/teams"
 import type { FeaturedOrderBatch } from "@carlnotes/contracts/topicPayloads"
 import { type TopicPostCardsPage, topicPostCardsPage } from "@carlnotes/contracts/topicPosts"
 import { apiClient, fetchApi, readApiErrorMessage, readApiResponse, readPageResponse } from "./apiClient"
@@ -22,15 +24,40 @@ import { apiClient, fetchApi, readApiErrorMessage, readApiResponse, readPageResp
 // a user's public profile by id, read for the user audience unless the visitor audience is named, or null if there is
 // no such user. any other rejected read throws
 export async function fetchProfile(userId: string, audience?: ProfileAudience): Promise<ProfileResponse | null> {
-	const response = await apiClient().api.profiles[":userId"].$get({ param: { userId }, query: { audience } })
+	const response = await apiClient().api.profiles[":userId"].$get({
+		param: { userId },
+		query: { audience, pagedTeams: "1" },
+	})
 	if (response.ok) {
-		return readApiResponse(profileResponse, response)
+		return collectTeamSummaries(await readApiResponse(profileResponse, response), (cursor) =>
+			fetchProfileTeamsPage(userId, cursor, audience),
+		)
 	}
 	// an access rejection is no such user, and any other rejection throws
 	if (response.status === 403 || response.status === 404) {
 		return null
 	}
 	throw new Error(`profile load failed: ${response.status}`)
+}
+
+/** Keep the original profile and audience on every subsequent Team read. */
+export async function fetchProfileTeamsPage(
+	userId: string,
+	cursor: string,
+	audience?: ProfileAudience,
+	signal?: AbortSignal,
+): Promise<TeamSummariesPage> {
+	const response = await apiClient().api.profiles[":userId"].teams.$get(
+		{
+			param: { userId },
+			query: { cursor, audience },
+		},
+		{ init: { signal } },
+	)
+	if (!response.ok) {
+		throw new Error(`profile teams load failed: ${response.status}`)
+	}
+	return readApiResponse(teamSummariesPage, response)
 }
 
 // one zero-based page of a person's Topic Posts as the user reads them, in the user audience unless the visitor
@@ -153,12 +180,26 @@ export async function sendDeleteAccount(): Promise<void> {
 }
 
 // the user's teams, each with the profile user's status there
-export async function fetchProfileTeamStatuses(profileUserId: string): Promise<ProfileTeamStatus[]> {
-	const response = await fetchApi(`/api/profiles/${encodeURIComponent(profileUserId)}/team-statuses`)
+export async function fetchProfileTeamStatuses(profileUserId: string, cursor = ""): Promise<ProfileTeamStatusesPage> {
+	const response = await fetchApi(
+		`/api/profiles/${encodeURIComponent(profileUserId)}/team-statuses?cursor=${encodeURIComponent(cursor)}`,
+	)
 	if (!response.ok) {
 		throw new Error(`profile team statuses load failed: ${response.status}`)
 	}
-	return (await readApiResponse(profileTeamStatusesResponse, response)).teams
+	return readApiResponse(profileTeamStatusesResponse, response)
+}
+
+/** Load the complete set for a profile's chat context. */
+export async function collectProfileTeamStatuses(profileUserId: string): Promise<ProfileTeamStatus[]> {
+	// Reuse one array as further pages arrive.
+	let page = await fetchProfileTeamStatuses(profileUserId)
+	const teams = page.teams
+	while (page.nextCursor) {
+		page = await fetchProfileTeamStatuses(profileUserId, page.nextCursor)
+		teams.push(...page.teams)
+	}
+	return teams
 }
 
 /**

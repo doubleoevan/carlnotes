@@ -1,16 +1,11 @@
 // applies exact structured facts under the Topic lock
-import {
-	areTopicMemoryDatesCompatible,
-	toMostPreciseTopicMemoryDate,
-	toNewestTopicMemoryFindingIds,
-} from "@carlnotes/contracts/topicMemoryWork"
+import { toMostPreciseTopicMemoryDate, toNewestTopicMemoryFindingIds } from "@carlnotes/contracts/topicMemoryWork"
 import type { DbTransaction } from "@carlnotes/db"
-import { scans } from "@carlnotes/db/schema/scans"
 import { TOPIC_MEMORY_EMBEDDING_MODEL, topicMemories, topicMemoryDecisions } from "@carlnotes/db/schema/topicMemories"
-import { topicMemoryCorrection } from "@carlnotes/db/topicMemories"
 import { toTopicMemorySimilarity } from "@carlnotes/db/topicMemoryGroups"
-import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm"
+import { and, eq, sql } from "drizzle-orm"
 import { applyTopicMemoryJournalUpdate } from "./applyTopicMemoryJournalUpdate"
+import { type ExactTopicMemory, loadExactTopicMemory } from "./exactTopicMemories"
 import { copyTopicMemoryFeedback } from "./topicMemoryCleanup"
 import {
 	normalizeTopicMemoryValue,
@@ -20,8 +15,6 @@ import {
 } from "./topicMemoryOperations"
 import type { TopicMemoryReconciliation } from "./topicMemoryReconciliation"
 import { loadTopicMemoryReplacementCandidate } from "./topicMemoryReplacements"
-
-const TOPIC_MEMORY_EXACT_CANDIDATE_LIMIT = 128
 
 export type EmbeddedTopicMemoryWrite = TopicMemoryWrite & {
 	embedding: number[]
@@ -45,6 +38,7 @@ export type ApplyTopicMemoryWriteOptions = {
 	// whether the Topic's rejected topic memories already withhold this write, if its caller read that for a whole
 	// Scan's writes at once
 	isRejected?: boolean
+	exactMatch?: ExactTopicMemory | null
 }
 
 /** Combines an exact value and only replaces a claim with a current semantic approval. */
@@ -70,14 +64,10 @@ export async function applyTopicMemoryWrite(
 	}
 
 	// match the value as well as the earliest keys so another value cannot mask an exact match
-	const existing = await loadExactTopicMemory(transaction, {
-		topicId,
-		subject,
-		claimType: write.claimType,
-		factDate: write.factDate,
-		value,
-		excludeId: options.existingRowId,
-	})
+	const existing =
+		options.exactMatch === undefined
+			? await loadExactTopicMemory(transaction, topicId, write, options.existingRowId)
+			: options.exactMatch
 	// an explicit add stays separate when the model saw distinct claims sharing structured fields
 	const canCombine =
 		write.reconciliation?.operation !== "add" ||
@@ -98,7 +88,6 @@ export async function applyTopicMemoryWrite(
 	return insertTopicMemoryValue(transaction, options, { subject, value, personMatchKey, replacement })
 }
 
-type ExactTopicMemory = NonNullable<Awaited<ReturnType<typeof loadExactTopicMemory>>>
 type TopicMemoryReplacementCandidate = Pick<
 	ExactTopicMemory,
 	"id" | "text" | "factDate" | "value" | "lastSeenScanId" | "lastSeenAt" | "updatedAt" | "embedding" | "embeddingModel"
@@ -256,89 +245,6 @@ async function insertTopicMemoryValue(
 		await saveExactDecision(transaction, options, replacement, added.id, "replace")
 	}
 	return added?.id
-}
-
-// find only an exact, current fact or an evicted fact without a replacement
-async function loadExactTopicMemory(
-	transaction: DbTransaction,
-	{
-		topicId,
-		subject,
-		claimType,
-		factDate,
-		value,
-		excludeId,
-	}: {
-		topicId: string
-		subject: string
-		claimType: EmbeddedTopicMemoryWrite["claimType"]
-		factDate: string | null
-		value: string
-		excludeId?: string
-	},
-) {
-	const firstScans = transaction.select({ id: scans.id, startedAt: scans.startedAt }).from(scans).as("first_brew")
-	const candidates = await transaction
-		.select({
-			id: topicMemories.id,
-			status: topicMemories.status,
-			text: topicMemories.text,
-			value: topicMemories.value,
-			factDate: topicMemories.factDate,
-			updatedAt: topicMemories.updatedAt,
-			importance: topicMemories.importance,
-			findingIds: topicMemories.findingIds,
-			firstScanId: topicMemories.firstScanId,
-			firstSeenAt: firstScans.startedAt,
-			lastSeenScanId: topicMemories.lastSeenScanId,
-			lastSeenAt: scans.startedAt,
-			hasCorrection: sql<boolean>`${topicMemoryCorrection} is not null`,
-			embedding: topicMemories.embedding,
-			embeddingModel: topicMemories.embeddingModel,
-		})
-		.from(topicMemories)
-		.innerJoin(firstScans, eq(firstScans.id, topicMemories.firstScanId))
-		.innerJoin(scans, eq(scans.id, topicMemories.lastSeenScanId))
-		.where(
-			and(
-				eq(topicMemories.topicId, topicId),
-				eq(topicMemories.subject, subject),
-				eq(topicMemories.claimType, claimType),
-				factDate
-					? sql`(${topicMemories.factDate} is null or ${topicMemories.factDate} = ${factDate}
-						or ${topicMemories.factDate} like ${`${factDate}-%`}
-						or ${factDate} like ${topicMemories.factDate} || '-%')`
-					: undefined,
-				eq(topicMemories.value, value),
-				excludeId ? sql`${topicMemories.id} <> ${excludeId}` : undefined,
-				eq(topicMemories.isAtomic, true),
-				eq(topicMemories.needsReview, false),
-				inArray(topicMemories.status, ["active", "outdated"]),
-				isNull(topicMemories.replacedById),
-			),
-		)
-		.orderBy(
-			sql`${topicMemories.status} = 'active' desc`,
-			desc(scans.startedAt),
-			desc(topicMemories.lastSeenScanId),
-			topicMemories.id,
-		)
-		.limit(TOPIC_MEMORY_EXACT_CANDIDATE_LIMIT + 1)
-	// a large candidate set may hide a conflict beyond the rows we can safely read
-	if (candidates.length > TOPIC_MEMORY_EXACT_CANDIDATE_LIMIT) {
-		return undefined
-	}
-	// a coarse or undated observation must never bridge conflicting dated occurrences
-	const mostPrecise = candidates.reduce(
-		(date, candidate) => toMostPreciseTopicMemoryDate(date, candidate.factDate),
-		factDate,
-	)
-	const first = candidates[0]
-	return first &&
-		(!excludeId || first.status === "active") &&
-		candidates.every(({ factDate }) => areTopicMemoryDatesCompatible(mostPrecise, factDate))
-		? first
-		: undefined
 }
 
 // retain both immutable texts for the blinded evaluation

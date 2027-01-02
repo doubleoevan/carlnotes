@@ -81,6 +81,28 @@ test("receipts are recorded, an unregistered phone is retired, and other errors 
 	expect(JSON.stringify(reportErrorSpy.mock.calls)).not.toContain("ExponentPushToken")
 })
 
+test("a later provider failure leaves settled receipt counts and alerts visible", async () => {
+	// Return a full first page and one more ticket.
+	const firstPage = Array.from({ length: 300 }, (_, index) => [`send-${index}`, `ticket-${index}`, null])
+	let pageCount = 0
+	stubConnectionPool(({ text }) =>
+		text.startsWith('select "id", "ticket_id"') ? (pageCount++ ? [["last", "last-ticket", null]] : firstPage) : [],
+	)
+
+	// Settle the first page with missing receipts, then lose the next response.
+	const trackEvent = spyOn(analytics, "trackBotEvent").mockImplementation(() => {})
+	const reportError = spyOn(monitoring, "reportError").mockImplementation(() => {})
+	const providerError = new Error("Receipt provider unavailable")
+	spyOn(expoPush, "readPushReceipts").mockResolvedValueOnce(new Map()).mockRejectedValueOnce(providerError)
+	await expect(checkPushReceipts({ kind: "topic-scan", scanId: "scan-1" })).rejects.toBe(providerError)
+	expect(reportError).toHaveBeenCalledTimes(1)
+	expect(trackEvent).toHaveBeenLastCalledWith(
+		"push_receipt_checked",
+		"worker",
+		expect.objectContaining({ errorCount: 300 }),
+	)
+})
+
 // an event whose sends all have receipts reads nothing from the service
 test("an event with no pending sends reads no receipts", async () => {
 	stubConnectionPool(() => [])

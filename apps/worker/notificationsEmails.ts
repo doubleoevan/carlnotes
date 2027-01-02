@@ -5,14 +5,13 @@ import { toSocialTargetPath, toTopicPostPath } from "@carlnotes/contracts/seo"
 import { REACTION_TYPE_LABELS } from "@carlnotes/contracts/social"
 import { DAY_MS, toUtcDay } from "@carlnotes/contracts/time"
 import { db } from "@carlnotes/db"
-import { loadVisibleTopicFindingIds } from "@carlnotes/db/findingPermissions"
+import { loadVisibleNotificationFindings } from "@carlnotes/db/findingPermissions"
 import { runWithJobLease } from "@carlnotes/db/jobLease"
-import { runWithRequestMemo } from "@carlnotes/db/requestMemo"
+import type { NotificationTarget } from "@carlnotes/db/notificationAccess"
 import { notificationsEmailSends } from "@carlnotes/db/schema/notificationsEmailSends"
 import { users } from "@carlnotes/db/schema/users"
-import { loadTopicSubscriptionStartDates } from "@carlnotes/db/topicPermissions"
 import { isAfterSubscriberActivation } from "@carlnotes/db/topicSubscriptions"
-import { loadViewableTopicIds } from "@carlnotes/db/topicViewAccess"
+import { loadNotificationTopics } from "@carlnotes/db/topicViewAccess"
 import {
 	type EmailMessage,
 	isSendableAddress,
@@ -99,15 +98,19 @@ async function sendRecipientEmails(recipients: Recipient[], sentDay: string, now
 		})),
 		endAt: now,
 	})
-	const activityRowsByRecipientId = Map.groupBy(activityRows, (activityRow) => activityRow.recipientUserId)
+	const { rowsByRecipientId, failedUserIds } = await toReadableActivityRows(activityRows)
 
 	// render a few recipients' emails at a time. one that throws an error is reported and stops nothing else
-	const renderResults = await runWithConcurrency(recipients, EMAIL_RENDER_CONCURRENCY, (recipient) =>
-		renderRecipientEmail(recipient, activityRowsByRecipientId.get(recipient.userId) ?? []).catch((error: unknown) => {
+	const renderResults = await runWithConcurrency(recipients, EMAIL_RENDER_CONCURRENCY, async (recipient) => {
+		if (failedUserIds.has(recipient.userId)) {
+			return "notRendered" as const
+		}
+		// Report a render failure without stopping the rest of the page.
+		return renderRecipientEmail(recipient, rowsByRecipientId.get(recipient.userId) ?? []).catch((error: unknown) => {
 			reportError(error, "email", { emailKind: "notifications" })
 			return "notRendered" as const
-		}),
-	)
+		})
+	})
 
 	// an address that Resend rejects fails its whole batch, so drop and report those first
 	const recipientEmails = renderResults.filter((renderResult) => typeof renderResult === "object")
@@ -237,62 +240,84 @@ function toNotificationsEmailItem(activityRow: NotificationsEmailRow): Notificat
 	}
 }
 
-// the rows a user may still read: all of them on their own Topic, and elsewhere what they may open. a Finding goes by
-// the Finding's rule, and anything else by its Topic's
-async function toReadableActivityRows(
-	userId: string,
-	activityRows: NotificationsEmailRow[],
-): Promise<NotificationsEmailRow[]> {
-	// the Findings and the Topics of other people that need a check
-	const otherOwnersActivityRows = activityRows.filter(({ topic }) => topic.ownerId !== userId)
-	if (otherOwnersActivityRows.length === 0) {
-		return activityRows
+// Keep each permission read bounded even when the same recipient has many different targets.
+const PERMISSION_BATCH_SIZE = 500
+
+function recipientTargetKey(userId: string, targetId: string): string {
+	return JSON.stringify([userId, targetId])
+}
+
+// Check each recipient and target once, regardless of how many times they appear on the page.
+async function toReadableActivityRows(activityRows: NotificationsEmailRow[]): Promise<{
+	rowsByRecipientId: Map<string, NotificationsEmailRow[]>
+	failedUserIds: Set<string>
+}> {
+	// Skip the owner's own rows and group the others by the rule that applies.
+	const findingTargets = new Map<string, NotificationTarget>()
+	const topicTargets = new Map<string, NotificationTarget>()
+	for (const { recipientUserId: userId, topic, findingId } of activityRows) {
+		if (topic.ownerId === userId) {
+			continue
+		}
+		// Deduplicate by both IDs so two recipients never share a permission.
+		const targets = findingId ? findingTargets : topicTargets
+		const targetId = findingId ?? topic.id
+		targets.set(recipientTargetKey(userId, targetId), { userId, targetId })
 	}
-	const findingIds = new Set(otherOwnersActivityRows.flatMap(({ findingId }) => findingId ?? []))
-	const topicRowById = new Map(
-		otherOwnersActivityRows.filter(({ findingId }) => !findingId).map(({ topic }) => [topic.id, topic]),
-	)
 
-	// what the user may open, and when their subscription to each invite Topic activated
-	const [visibleFindingIds, viewableTopicIds] = await Promise.all([
-		loadVisibleTopicFindingIds(userId, [...findingIds]),
-		loadViewableTopicIds(userId, [...topicRowById.keys()]),
-	])
-	const podcastEpisodeTopicIds = new Set(
-		otherOwnersActivityRows.flatMap(({ findingId, podcastEpisode, topic }) =>
-			!findingId && podcastEpisode ? topic.id : [],
-		),
+	// Keep every failed recipient eligible for a retry, including those with other readable rows.
+	const failedUserIds = new Set<string>()
+	const visibleFindings = await loadRecipientAccess(
+		[...findingTargets.values()],
+		loadVisibleNotificationFindings,
+		failedUserIds,
 	)
-	const subscriptionStartDateByTopicId = await loadTopicSubscriptionStartDates(
-		userId,
-		[...topicRowById.values()].filter(({ id }) => podcastEpisodeTopicIds.has(id)),
-	)
-
-	// an invite Topic's subscriber reads the Podcast Episodes published after their subscription activated
-	return activityRows.filter(({ topic, findingId, podcastEpisode }) => {
+	const readableTopics = await loadRecipientAccess([...topicTargets.values()], loadNotificationTopics, failedUserIds)
+	// Resolve each grant against the original activity in order.
+	const readableRows = activityRows.filter(({ recipientUserId: userId, topic, findingId, podcastEpisode }) => {
 		if (topic.ownerId === userId) {
 			return true
 		}
 		if (findingId) {
-			return visibleFindingIds.has(findingId)
+			return visibleFindings.has(recipientTargetKey(userId, findingId))
 		}
 
-		// any other row needs the Topic, and a Podcast Episode needs the subscription too
-		const subscriptionStartDate = subscriptionStartDateByTopicId.get(topic.id)
-		return (
-			viewableTopicIds.has(topic.id) &&
-			(!podcastEpisode || isAfterSubscriberActivation(podcastEpisode.publishedAt, subscriptionStartDate))
-		)
+		// Apply the activation date only to Podcast Episodes.
+		const access = readableTopics.get(recipientTargetKey(userId, topic.id))
+		return access && (!podcastEpisode || isAfterSubscriberActivation(podcastEpisode.publishedAt, access.activatedAt))
 	})
+	return { rowsByRecipientId: Map.groupBy(readableRows, (row) => row.recipientUserId), failedUserIds }
+}
+
+async function loadRecipientAccess<Access extends NotificationTarget>(
+	targets: NotificationTarget[],
+	load: (batch: NotificationTarget[]) => Promise<Access[]>,
+	failedUserIds: Set<string>,
+): Promise<Map<string, Access>> {
+	// Retain the user ID in every lookup, including for shared targets.
+	const accessByTarget = new Map<string, Access>()
+	for (const batch of toChunks(targets, PERMISSION_BATCH_SIZE)) {
+		try {
+			for (const access of await load(batch)) {
+				accessByTarget.set(recipientTargetKey(access.userId, access.targetId), access)
+			}
+		} catch (error) {
+			// Isolate database errors to recipients named by this batch.
+			reportError(error, "email", { emailKind: "notifications" })
+			for (const target of batch) {
+				failedUserIds.add(target.userId)
+			}
+		}
+	}
+	return accessByTarget
 }
 
 // render one recipient's email from what they may still read, or return quiet if that is nothing
 async function renderRecipientEmail(
 	recipient: Recipient,
-	activityRows: NotificationsEmailRow[],
+	readableActivityRows: NotificationsEmailRow[],
 ): Promise<RecipientEmail | "quiet"> {
-	// a quiet day sends nothing. the permission reads share one memo, so the recipient's access is read once
-	const readableActivityRows = await runWithRequestMemo(() => toReadableActivityRows(recipient.userId, activityRows))
+	// Skip recipients with no readable activity.
 	if (readableActivityRows.length === 0) {
 		return "quiet"
 	}

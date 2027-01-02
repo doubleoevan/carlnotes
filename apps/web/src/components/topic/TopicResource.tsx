@@ -105,7 +105,7 @@ export function TopicResource({
 				{/* the filled bookmark mark, sitting where the rank would be, unless it sits on the metadata line */}
 				{isBookmarkMarkShown && !isBookmarkOnLine && (
 					<BookmarkMark
-						teamBookmarks={resource.teamBookmarks}
+						resource={resource}
 						onRemove={handleRemoveBookmark}
 						className="absolute top-0 left-0 size-11 sm:top-1.5 sm:size-8"
 					/>
@@ -116,11 +116,7 @@ export function TopicResource({
 					    then the pill of the podcast episode chapter that narrates this finding */}
 					{children}
 					{isBookmarkMarkShown && isBookmarkOnLine && (
-						<BookmarkMark
-							teamBookmarks={resource.teamBookmarks}
-							onRemove={handleRemoveBookmark}
-							className="-my-1 size-6"
-						/>
+						<BookmarkMark resource={resource} onRemove={handleRemoveBookmark} className="-my-1 size-6" />
 					)}
 					<FindingChapterPill podcastEpisode={latestPodcastEpisode} findingId={resource.findingId} />
 				</TopicFindingSummary>
@@ -154,11 +150,11 @@ export function TopicResource({
 // the filled bookmark mark, which removes the bookmark. it stops the click so removing a bookmark never also opens the
 // note, and its tooltip names everyone who kept the finding
 function BookmarkMark({
-	teamBookmarks,
+	resource,
 	onRemove,
 	className,
 }: {
-	teamBookmarks: TopicFinding["teamBookmarks"]
+	resource: TopicFinding
 	onRemove: () => void
 	className: string
 }) {
@@ -176,19 +172,24 @@ function BookmarkMark({
 				<Bookmark className="size-3.75 fill-current" strokeWidth={2.5} />
 			</TooltipTrigger>
 			<TooltipContent>
-				<BookmarkMarkTooltip teamBookmarks={teamBookmarks} />
+				<BookmarkMarkTooltip resource={resource} />
 			</TooltipContent>
 		</Tooltip>
 	)
 }
 
 // the bookmark mark's tooltip, with the remove hint over everyone who kept the finding, the user first
-function BookmarkMarkTooltip({ teamBookmarks }: { teamBookmarks: TopicFinding["teamBookmarks"] }) {
+function BookmarkMarkTooltip({ resource }: { resource: TopicFinding }) {
+	const { teamBookmarks, teamBookmarkCount, teamBookmarksIncludeViewer } = resource
 	// the user, then each team member who kept the finding
 	const { data: session } = authClient().useSession()
 	const sessionUser = session?.user
 	const userBookmarks = sessionUser ? [toSessionProfileIdentity(sessionUser)] : []
 	const teamMemberBookmarks = teamBookmarks.filter((teamBookmark) => teamBookmark.userId !== sessionUser?.id)
+
+	// Count the reader once even when their Team bookmark is outside the preview.
+	const includesReader = teamBookmarksIncludeViewer ?? teamMemberBookmarks.length < teamBookmarks.length
+	const totalCount = (teamBookmarkCount ?? teamBookmarks.length) + (includesReader ? 0 : userBookmarks.length)
 
 	// each bookmarking user by username, beside the user's avatar
 	const bookmarkedByLines = [...userBookmarks, ...teamMemberBookmarks].map((bookmarkingUser) => ({
@@ -206,7 +207,7 @@ function BookmarkMarkTooltip({ teamBookmarks }: { teamBookmarks: TopicFinding["t
 	return (
 		<div className="space-y-1">
 			<p>Remove your bookmark</p>
-			<TooltipSection tooltipLines={bookmarkedByLines} />
+			<TooltipSection tooltipLines={bookmarkedByLines} totalLineCount={totalCount} />
 		</div>
 	)
 }

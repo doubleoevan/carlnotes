@@ -1,5 +1,5 @@
 // the unread note badge counts. what changed in a note since a user last opened it, and the read that clears it
-import type { NoteBadge } from "@carlnotes/contracts/notes"
+import type { NoteBadge, NotePageTotal } from "@carlnotes/contracts/notes"
 import {
 	and,
 	count,
@@ -24,34 +24,44 @@ import { teamMembers, teams } from "./schema/teams"
 import { teamTopics } from "./schema/teamTopics"
 import { topics } from "./schema/topics"
 
-/**
- * Every unread edit and comment count the signed-in user has. One entry per note that holds something.
- */
-export async function loadNoteBadges(userId: string | null, version?: string): Promise<NoteBadge[]> {
-	return userId
-		? readBadgeCache(
-				"noteBadges",
-				userId,
-				async () => loadPageNoteBadges(userId, await loadBadgedPages(userId)),
-				version,
-			)
-		: []
+const NOTE_BADGES_PAGE_SIZE = 50
+
+type NoteBadgePage = { badges: NoteBadge[]; totals?: NotePageTotal[]; nextNoteId: string | null }
+
+/** Cache only the initial page and its totals. Read continuations outside the shared cache. */
+export async function loadNoteBadges(
+	userId: string | null,
+	version?: string,
+	afterNoteId?: string,
+): Promise<NoteBadgePage> {
+	if (!userId) {
+		return { badges: [], totals: [], nextNoteId: null }
+	}
+
+	// Keep the initial page in a separate namespace from legacy arrays.
+	const read = async (): Promise<NoteBadgePage> => loadPageNoteBadges(userId, afterNoteId)
+	return afterNoteId ? read() : readBadgeCache("noteBadgePage", userId, read, version)
 }
 
 // the note badges on a user's pages
-async function loadPageNoteBadges(
-	userId: string,
-	{ topicIds, teamIds, teamIdsByTopicId }: BadgedPages,
-): Promise<NoteBadge[]> {
-	if (topicIds.length === 0 && teamIds.length === 0) {
-		return []
+async function loadPageNoteBadges(userId: string, afterNoteId?: string): Promise<NoteBadgePage> {
+	// Read active memberships once for the note filter and the page labels.
+	const memberships = await db
+		.select({ teamId: teamMembers.teamId })
+		.from(teamMembers)
+		.where(and(eq(teamMembers.userId, userId), eq(teamMembers.isActive, true)))
+	const teamIds = memberships.map(({ teamId }) => teamId)
+	if (!teamIds.length) {
+		return { badges: [], totals: [], nextNoteId: null }
 	}
 
-	// the notes on those pages the user may see. a private note is its owner's alone, so it never reaches anybody
-	// else's badge
+	// Keep owned and shared Topic IDs in the database, even for Teams with no unread notes.
+	const ownedTopics = db.select({ id: topics.id }).from(topics).where(inArray(topics.teamId, teamIds))
+	const sharedTopics = db.select({ id: teamTopics.topicId }).from(teamTopics).where(inArray(teamTopics.teamId, teamIds))
 	const pageFilter = or(
-		topicIds.length > 0 ? inArray(notes.topicId, topicIds) : undefined,
 		inArray(notes.teamId, teamIds),
+		inArray(notes.topicId, ownedTopics),
+		inArray(notes.topicId, sharedTopics),
 	)
 	const isViewable = or(ne(notes.visibility, "private"), eq(notes.ownerUserId, userId))
 
@@ -68,7 +78,9 @@ async function loadPageNoteBadges(
 	const hasUnreadChange = or(unreadEditFilter, exists(unreadCommentQuery))
 
 	// the notes that hold something unread, with the user's own read time beside each
-	const unreadNotes = await db
+	const readJoin = and(eq(noteReads.noteId, notes.id), eq(noteReads.userId, userId))
+	const visible = and(pageFilter, isViewable)
+	const pageQuery = db
 		.select({
 			id: notes.id,
 			name: notes.name,
@@ -81,16 +93,33 @@ async function loadPageNoteBadges(
 			readAt: noteReads.readAt,
 		})
 		.from(notes)
-		.leftJoin(noteReads, and(eq(noteReads.noteId, notes.id), eq(noteReads.userId, userId)))
+		.leftJoin(noteReads, readJoin)
 		.leftJoin(topics, eq(topics.id, notes.topicId))
 		.leftJoin(teams, eq(teams.id, notes.teamId))
-		.where(and(pageFilter, isViewable, hasUnreadChange))
+		.where(and(visible, hasUnreadChange, afterNoteId ? gt(notes.id, afterNoteId) : undefined))
+		.orderBy(notes.id)
+		.limit(NOTE_BADGES_PAGE_SIZE + 1)
 
-	// the comments each note received since this user last read it
-	const unreadCommentsByNoteId = await loadUnreadCommentCounts(
-		userId,
-		unreadNotes.map((unreadNote) => unreadNote.id),
-	)
+	// Count all visible unread changes once per owning page. Joined Teams share the same Topic total.
+	const [rows, pageCounts] = await Promise.all([
+		pageQuery,
+		afterNoteId ? undefined : loadPageNoteTotals(userId, visible, unreadEditFilter),
+	])
+	const unreadNotes = rows.slice(0, NOTE_BADGES_PAGE_SIZE)
+	const nextNoteId = rows.length > NOTE_BADGES_PAGE_SIZE ? (unreadNotes.at(-1)?.id ?? null) : null
+
+	// Include every page with unread changes in the totals, even beyond the first 50 notes.
+	const topicIds = [
+		...new Set([...(pageCounts ?? []), ...unreadNotes].flatMap(({ topicId }) => (topicId ? [topicId] : []))),
+	]
+	const [teamIdsByTopicId, unreadCommentsByNoteId] = await Promise.all([
+		loadTopicTeams(teamIds, topicIds),
+		loadUnreadCommentCounts(
+			userId,
+			unreadNotes.map(({ id }) => id),
+		),
+	])
+	const totals = pageCounts?.map((total) => ({ ...total, teamIds: toPageTeamIds(total, teamIdsByTopicId) }))
 
 	// a note with no updates is filtered out
 	const noteBadges: NoteBadge[] = []
@@ -111,7 +140,40 @@ async function loadPageNoteBadges(
 			unreadComments,
 		})
 	}
-	return noteBadges
+	return { badges: noteBadges, totals, nextNoteId }
+}
+
+// Count each unread note once, including comment-only notes whose body has never been edited.
+async function loadPageNoteTotals(userId: string, visible: SQL | undefined, unreadEditFilter: SQL | undefined) {
+	// Count comments in SQL without sending a list of every unread note ID.
+	const unreadComments = db
+		.select({ count: count() })
+		.from(noteComments)
+		.where(and(eq(noteComments.noteId, notes.id), toUnreadCommentFilter(userId)))
+	const changes = db
+		.select({
+			topicId: notes.topicId,
+			teamId: notes.teamId,
+			hasEdit: sql<boolean>`(${unreadEditFilter})`.as("has_edit"),
+			commentCount: sql<number>`(${unreadComments})`.as("comment_count"),
+		})
+		.from(notes)
+		.leftJoin(noteReads, and(eq(noteReads.noteId, notes.id), eq(noteReads.userId, userId)))
+		.where(visible)
+		.as("note_changes")
+
+	// Group only notes with an unread edit or comment.
+	return db
+		.select({
+			topicId: changes.topicId,
+			teamId: changes.teamId,
+			noteCount: count(),
+			unreadEdits: sql<number>`(count(*) filter (where ${changes.hasEdit}))::int`,
+			unreadComments: sql<number>`sum(${changes.commentCount})::int`,
+		})
+		.from(changes)
+		.where(or(eq(changes.hasEdit, true), gt(changes.commentCount, 0)))
+		.groupBy(changes.topicId, changes.teamId)
 }
 
 /**
@@ -242,42 +304,34 @@ function toPageTeamIds(
 	return note.teamId ? [note.teamId] : []
 }
 
-// the pages a badge can name: the user's teams, the topics those teams own or hold, and the teams holding each topic
-type BadgedPages = { topicIds: string[]; teamIds: string[]; teamIdsByTopicId: Map<string, string[]> }
-
-// the pages whose notes a user is badged for: their teams, and the topics those teams own or hold
-async function loadBadgedPages(userId: string): Promise<BadgedPages> {
-	// the teams the user is an active member of
-	const memberRows = await db
-		.select({ teamId: teamMembers.teamId })
-		.from(teamMembers)
-		.where(and(eq(teamMembers.userId, userId), eq(teamMembers.isActive, true)))
-	const teamIds = memberRows.map((memberRow) => memberRow.teamId)
-	if (teamIds.length === 0) {
-		return { topicIds: [], teamIds: [], teamIdsByTopicId: new Map() }
+// Load the owning Team first, then any additional Teams sharing the same unread Topic.
+async function loadTopicTeams(teamIds: string[], topicIds: string[]): Promise<Map<string, string[]>> {
+	const teamIdsByTopicId = new Map<string, string[]>()
+	if (!topicIds.length) {
+		return teamIdsByTopicId
 	}
-
-	// the topics those teams own, plus the ones shared with them
-	const ownedTopicRows = await db
+	// Use a single array parameter for each set of unread Topic IDs.
+	const unreadTopicIds = sql`any(${sql.param(topicIds)}::text[])`
+	const owned = db
 		.select({ topicId: topics.id, teamId: topics.teamId })
 		.from(topics)
-		.where(inArray(topics.teamId, teamIds))
-	const sharedTopicRows = await db
+		.where(and(inArray(topics.teamId, teamIds), eq(topics.id, unreadTopicIds)))
+	// Read matching shares with the owning Teams in one round trip.
+	const shared = db
 		.select({ topicId: teamTopics.topicId, teamId: teamTopics.teamId })
 		.from(teamTopics)
-		.where(inArray(teamTopics.teamId, teamIds))
+		.where(and(inArray(teamTopics.teamId, teamIds), eq(teamTopics.topicId, unreadTopicIds)))
+	const assignments = await owned.unionAll(shared)
 
-	// one topic can be on several teams, so every team holding it is collected under it
-	const teamIdsByTopicId = new Map<string, string[]>()
-	for (const topicRow of [...ownedTopicRows, ...sharedTopicRows]) {
+	// Count a Team only once when it holds both kinds of access.
+	for (const topicRow of assignments) {
 		const topicTeamIds = teamIdsByTopicId.get(topicRow.topicId) ?? []
 		if (topicRow.teamId && !topicTeamIds.includes(topicRow.teamId)) {
 			teamIdsByTopicId.set(topicRow.topicId, [...topicTeamIds, topicRow.teamId])
 		}
 	}
 
-	// every topic with the teams holding it
-	return { topicIds: [...teamIdsByTopicId.keys()], teamIds, teamIdsByTopicId }
+	return teamIdsByTopicId
 }
 
 // how many comments each note received since the user last read it, their own and their blocked people's left out

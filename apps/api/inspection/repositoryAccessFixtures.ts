@@ -2,7 +2,11 @@ import { expect, mock, spyOn } from "bun:test"
 import { createHmac } from "node:crypto"
 import { db } from "@carlnotes/db"
 import { protectedRepository, replaceGitHubRepositoryGrants } from "@carlnotes/db/inspectionMetadata"
-import { githubAppDeliveries, githubRepositoryGrants, inspectionRepositories } from "@carlnotes/db/schema/inspections"
+import {
+	githubAppDeliveries,
+	githubRepositoryGrants,
+	inspectionRepositories,
+} from "@carlnotes/db/schema/inspectionRepositories"
 import { topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
 import * as store from "@carlnotes/db/store"

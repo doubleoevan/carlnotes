@@ -1,6 +1,6 @@
 // the invented users the admin console lists: the users table's signed-in admin and three users, a topic's
 // subscribers, and the people that an admin's search finds
-import { fetchUserSearchPage } from "@carlnotes/client/billingClient"
+import { fetchUserSearchPage } from "@carlnotes/client/adminClient"
 import type {
 	AdminTopicSubscriberPage,
 	AdminTopicSubscriberRow,

@@ -1,6 +1,8 @@
 // the chat panel widget: the pill it collapses to, the docked frame, and the title bar
+
 import { CHAT_NAME, type ChatMention } from "@carlnotes/contracts/chat"
 import { type ChatPillElements, ChatPill as SharedChatPill } from "@carlnotes/core/components/ChatPill"
+import { useChatMentionCount } from "@carlnotes/core/stores/chatRoomStore"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { ICON_ACTION_CLASS } from "@carlnotes/nightshift/iconAction"
 import { Maximize2, Minimize2, Minus } from "lucide-react"
@@ -128,16 +130,19 @@ export function ChatPill({
 	onOpenChat: () => void
 	chatMentions: ChatMention[]
 }) {
+	const chatMentionCount = useChatMentionCount(chatMentions)
 	return (
 		<BodyPortal>
 			<SharedChatPill
 				onIntent={onIntent}
 				onOpenChat={onOpenChat}
 				chatMentions={chatMentions}
+				chatMentionCount={chatMentionCount}
 				elements={CHAT_PILL_ELEMENTS}
 				badge={
 					<UpdateCountBadge
 						chatMentions={chatMentions}
+						chatMentionCount={chatMentionCount}
 						className="absolute -top-1.5 -right-1"
 						countBadgeClassName="bg-card text-card-foreground h-5 min-w-5 border text-xs"
 					/>

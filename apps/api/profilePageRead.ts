@@ -26,9 +26,10 @@ import {
 } from "./profileCards"
 import { loadProfile, loadProfileTopicsPage } from "./profiles"
 import { loadProfilePageHeadFromProfile } from "./share/pageHead"
+import { completePublicTeams } from "./team/profileTeams"
 import { loadTopicsUserState } from "./topic/topicsUserState"
 import { toTopicFeedKindFilter } from "./topicRowPages"
-import { loadUserBlocksBetween } from "./userBlocks"
+import { hasAnyUserBlock, loadUserBlocksBetween } from "./userBlocks"
 
 /**
  * Serves `GET /api/profiles/:userId/page`, the profile's page read: the head, the profile, and the first page of the
@@ -42,10 +43,11 @@ export const profilePageReadRoute = new Hono<AppEnv>()
 		renderedPageReadCacheHeaders,
 		zValidator("query", profilePageReadQuery),
 		async (context) => {
-			const { audience, topicPostsPage = 0 } = context.req.valid("query")
+			const { audience, topicPostsPage = 0, pagedTeams } = context.req.valid("query")
 			const profilePageRead = await readProfilePageRead({
 				profileUserId: context.req.param("userId"),
 				sessionUserId: currentUser(context),
+				isTeamPageRequested: Boolean(pagedTeams),
 				topicPostsPage,
 				audienceUserId: currentProfileAudienceUser(context, audience),
 			})
@@ -139,6 +141,7 @@ async function readProfileTopicPostCards({
 	profileUserId,
 	sessionUserId,
 	audienceUserId,
+	isTeamPageRequested,
 	topicPostsPage = 0,
 }: ReadProfilePageReadOptions): Promise<TopicPostCardsPage | null> {
 	if (!sessionUserId) {
@@ -171,6 +174,7 @@ type ReadProfilePageReadOptions = {
 	profileUserId: string
 	sessionUserId: string | null
 	audienceUserId: string | null
+	isTeamPageRequested?: boolean
 	topicPostsPage?: number
 }
 
@@ -180,10 +184,22 @@ type ReadProfilePageReadOptions = {
  * their own part beside it. The person's own read, an admin's, and a read in the visitor audience are built for the
  * reader and never stored.
  */
-export async function readProfilePageRead({
+export async function readProfilePageRead(options: ReadProfilePageReadOptions): Promise<ProfilePageRead | null> {
+	// Cached pages from before pagination have no cursor and already hold all Teams.
+	const page = await readProfileForAudience(options)
+	if (options.isTeamPageRequested || !page?.profile.nextCursor) {
+		return page
+	}
+
+	// An owner's uncached read has already assembled legacy membership pages.
+	return { ...page, profile: await completePublicTeams(options.profileUserId, page.profile) }
+}
+
+async function readProfileForAudience({
 	profileUserId,
 	sessionUserId,
 	audienceUserId,
+	isTeamPageRequested,
 	topicPostsPage = 0,
 }: ReadProfilePageReadOptions): Promise<ProfilePageRead | null> {
 	if (!sessionUserId) {
@@ -192,10 +208,10 @@ export async function readProfilePageRead({
 
 	// the visitor audience never fills the copy, and the person and an admin read the profile built for them
 	if (!audienceUserId) {
-		return buildProfilePageRead({ profileUserId, topicPostsPage, userId: null })
+		return buildProfilePageRead({ profileUserId, topicPostsPage, userId: null, isTeamPageRequested })
 	}
 	if ((await loadProfileReadAccess(profileUserId, audienceUserId)) !== "public") {
-		return buildProfilePageRead({ profileUserId, topicPostsPage, userId: audienceUserId })
+		return buildProfilePageRead({ profileUserId, topicPostsPage, userId: audienceUserId, isTeamPageRequested })
 	}
 
 	// anyone else reads the visitors' copy with their own news and their own part
@@ -219,7 +235,7 @@ async function readVisitorProfilePageRead(
 	const cached = await readVisitorPage({
 		key: toVisitorProfilePageKey(profileUserId),
 		pageKind: "profile",
-		load: () => buildProfilePageRead({ profileUserId, topicPostsPage: 0, userId: null }),
+		load: () => buildProfilePageRead({ profileUserId, topicPostsPage: 0, userId: null, isTeamPageRequested: true }),
 		isShared: (profilePageRead) => profilePageRead !== null && profilePageRead.news !== null,
 	})
 	const cachedTopicPostsPage = cached?.profile.profileTopicPostsPage
@@ -240,10 +256,14 @@ type LoadProfileUserStateOptions = { userId: string; profile: ProfileResponse }
 
 // the reader's own part of someone else's profile: whether they blocked the person, and the topics' part
 async function loadProfileUserState({ userId, profile }: LoadProfileUserStateOptions): Promise<ProfileUserState> {
-	const { blockedUserIds, userBlockUserIds } = await loadUserBlocksBetween(userId)
+	// Check the profile owner's block and the need to recount reactions independently.
+	const [{ blockedUserIds }, isInUserBlock] = await Promise.all([
+		loadUserBlocksBetween(userId, [profile.userId]),
+		hasAnyUserBlock(userId),
+	])
 	const topicsUserState = await loadTopicsUserState({
 		userId,
-		isInUserBlock: userBlockUserIds.size > 0,
+		isInUserBlock,
 		topics: profile.topics,
 		topicCards: profile.profileTopics,
 	})
@@ -252,16 +272,22 @@ async function loadProfileUserState({ userId, profile }: LoadProfileUserStateOpt
 
 // the person whose profile it is, the reader the profile is built for, null for a visitor, and the zero-based page of the
 // Topic Posts
-type BuildProfilePageReadOptions = { profileUserId: string; userId: string | null; topicPostsPage: number }
+type BuildProfilePageReadOptions = {
+	isTeamPageRequested?: boolean
+	profileUserId: string
+	userId: string | null
+	topicPostsPage: number
+}
 
 // build the profile and the news together, then the head from the profile. the news is null if its own read fails
 async function buildProfilePageRead({
 	profileUserId,
 	userId,
 	topicPostsPage,
+	isTeamPageRequested,
 }: BuildProfilePageReadOptions): Promise<ProfilePageRead | null> {
 	const [profile, news] = await Promise.all([
-		loadProfile(profileUserId, userId, { includesOwnTopics: true, topicPostsPage }),
+		loadProfile(profileUserId, userId, { includesOwnTopics: true, topicPostsPage, isTeamPageRequested }),
 		loadFirstTopicUpdatesPage({ profileUserId, userId }),
 	])
 	return profile

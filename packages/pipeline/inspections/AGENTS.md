@@ -1,5 +1,6 @@
 # Inspection reports
 
+- `comparisonFindings.ts` reads publication targets under the Topic lock. Resolve encrypted aliases with the same matching rules as `inspectionFindingChanges.ts`.
 - An Inspection reports what Carl found. Fix Prompts are the product. The episode and film show the evidence.
 - Performance, Quality, Security and Tech Stack share one publication rule. Never fail closed or fast. A gap lowers coverage and carries a reason. Keep every finding and Fix Prompt, the report card and partial score, the podcast episode, film and one report email.
 - Grade finished areas only. If no area finished, store the card with no numeric score or trend and show the issue count and coverage on the report. The badge shows the score, or the issue count with no grade, and never says partial. Label the rest incomplete. Compare scores only across like coverage and keep the last complete read as the incremental baseline.
@@ -835,7 +836,7 @@ for the updated worker's sweep. It starts no workflow itself.
 `inspectionMediaRecovery.integration.test.ts`, `inspectionResultRecovery.integration.test.ts` and
 `inspectionResumeSource.integration.test.ts`.
 
-`backfillInspectionReports.ts` restores December reports using `recoverInspectionEvidence.ts`. Run `bun run inspection-reports:backfill` under Doppler to preview. Only `--apply` writes. Only production with `--media` may queue missing recordings.
+`backfillInspectionReports.ts` restores December reports in batches of ten per Topic. `recoverInspectionReports.ts` loads `recoverInspectionEvidence.ts` before the Topic lock and uses one savepoint per report. Run `bun run inspection-reports:backfill` under Doppler to preview. Only `--apply` writes. Only production with `--media` may queue missing recordings.
 
 `inspectionCursor.ts` stores the scope order, ordered file references and private coverage in encrypted Postgres steps.
 `inspectionResumeSource.ts` checks which prior read a retry can continue, `restoreInspectionCheckpoint.ts` restores the
@@ -907,8 +908,9 @@ to read planning. A different model cannot inherit that checkpoint or publish it
 For a qualified pair, `discoverInspectionFiles.ts` reuses masked facts and local leads. `inspectionFileNotes.ts`
 screens private values before and after cleaning copied lines. After two failed attempts on a range,
 `findMissingFiles.ts` runs the existing finder on the missing files. `inspectFileLeads.ts` combines local leads,
-map checks and rechecks. `analyzeInspectionLeads.ts` groups the work by file. After one targeted follow-up,
-`resolveOpenLeads.ts` keeps the remaining mechanisms in scoped tool sessions. Both paths checkpoint every charge
+map checks and rechecks. `inspectionRecheckPages.ts` pages prior identities, then fetches evidence in check order.
+`analyzeInspectionLeads.ts` groups the work by file. After one targeted follow-up,
+`resolveOpenLeads.ts` keeps the remaining mechanisms in scoped tool sessions. `leadSessionContext.ts` bounds their history when the model cannot compact it. Both paths checkpoint every charge
 and require visible evidence. Use the same read and analysis permissions on activity retries.
 
 Two Inspections of one repository wait for each other's files. A file that failed twice is given up (`isFileGivenUp`).

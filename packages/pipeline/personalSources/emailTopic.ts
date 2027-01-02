@@ -5,6 +5,7 @@ import { TOPIC_NAME_CHARS } from "@carlnotes/contracts/topics"
 import { db } from "@carlnotes/db"
 import { topics as topicTable } from "@carlnotes/db/schema/topics"
 import { toPersonalSourcesTopicFilter } from "@carlnotes/db/topicPermissions"
+import { and, count, gt, min, sql } from "drizzle-orm"
 import { matchPersonalSourcesTopics, toTopicNameSimilarity } from "./matchTopics"
 import { MIN_FILED_TOPIC_RELEVANCE } from "./topicRelevance"
 
@@ -127,32 +128,115 @@ export async function resolveEmailTopicSelection({
 	if (!selection.names.length) {
 		return selection.topicIds
 	}
-	// match each written name against the Topics that the user may edit
-	const catalog = await db
-		.select({ id: topicTable.id, name: topicTable.name })
-		.from(topicTable)
-		.where(toPersonalSourcesTopicFilter(userId))
-	for (const name of selection.names) {
-		const id = toWrittenTopicId(name, catalog)
-		// a name with no clear match makes the selection invalid
+	// Resolve unambiguous ASCII names in one read, retaining the reply's order.
+	const names = selection.names.map((name) => name.toLowerCase())
+	const matches = await loadExactTopicIds(userId, names)
+	const unresolved = [...new Set(names.filter((name) => !matches.has(name)))]
+	if (unresolved.length) {
+		await matchRemainingTopicNames(userId, unresolved, matches)
+	}
+	// Reject the entire selection if any name was ambiguous or unknown.
+	for (const name of names) {
+		const id = matches.get(name)
 		if (!id) {
 			return null
 		}
 		selection.topicIds.push(id)
 	}
+	// Deduplicate names that resolve to a numbered suggestion.
 	return [...new Set(selection.topicIds)]
 }
 
-// prefer exact names and accept a fuzzy name only when it clearly beats alternatives
-function toWrittenTopicId(name: string, catalog: { id: string; name: string }[]): string | null {
-	const exact = catalog.filter((topic) => topic.name.toLowerCase() === name.toLowerCase())
-	if (exact.length) {
-		return exact.length === 1 ? (exact[0]?.id ?? null) : null
+// Count case variants before accepting any ID.
+async function loadExactTopicIds(userId: string, names: string[]): Promise<Map<string, string | null>> {
+	const ascii = names.filter((name) => /^[\x20-\x7e]+$/.test(name))
+	if (!ascii.length) {
+		return new Map()
 	}
-	// rank the fuzzy names. the best name must score high and beat the next name by a margin
-	const ranked = catalog
-		.map((topic) => ({ id: topic.id, score: toTopicNameSimilarity({ name: topic.name, hint: name }) }))
-		.sort((left, right) => right.score - left.score)
-	const best = ranked[0]
-	return best && best.score >= 0.7 && best.score - (ranked[1]?.score ?? 0) >= 0.15 ? best.id : null
+	// Exclude dotted capital I because JavaScript keeps its dot when lowercasing.
+	const lowerName = sql<string>`lower(${topicTable.name})`
+	const rows = await db
+		.select({ name: lowerName, id: min(topicTable.id), total: count() })
+		.from(topicTable)
+		.where(
+			and(
+				toPersonalSourcesTopicFilter(userId),
+				sql`${lowerName}=any(${sql.param(ascii)}::text[])`,
+				sql`${topicTable.name} not like '%İ%'`,
+			),
+		)
+		.groupBy(lowerName)
+	return new Map(rows.map(({ name, id, total }) => [name, total === 1 ? id : null]))
+}
+
+type TopicNameMatch = {
+	hint: string
+	exact?: string | null
+	bestId: string | null
+	bestScore: number
+	secondScore: number
+}
+
+async function matchRemainingTopicNames(
+	userId: string,
+	names: string[],
+	matches: Map<string, string | null>,
+): Promise<void> {
+	const candidates: TopicNameMatch[] = names.map((hint) => ({ hint, bestId: null, bestScore: 0, secondScore: 0 }))
+	let afterId: string | undefined
+	// Share the same bounded pages across all names, including non-ASCII exact matches.
+	const pageSize = 500
+	while (true) {
+		const page = await db
+			.select({ id: topicTable.id, name: topicTable.name })
+			.from(topicTable)
+			.where(and(toPersonalSourcesTopicFilter(userId), afterId ? gt(topicTable.id, afterId) : undefined))
+			.orderBy(topicTable.id)
+			.limit(pageSize)
+		// Compare every Topic without keeping previous pages.
+		for (const topic of page) {
+			for (const candidate of candidates) {
+				considerTopicName(candidate, topic)
+			}
+		}
+		// Continue strictly after the last ID.
+		if (page.length < pageSize) {
+			break
+		}
+		afterId = page.at(-1)?.id
+	}
+	// Require the original confidence and margin when there was no exact match.
+	for (const candidate of candidates) {
+		matches.set(candidate.hint, chooseTopicId(candidate))
+	}
+}
+
+// Prefer an exact match even when another name has the same similarity.
+function chooseTopicId({ exact, bestScore, secondScore, bestId }: TopicNameMatch): string | null {
+	if (exact !== undefined) {
+		return exact
+	}
+	const clear = bestScore >= 0.7 && bestScore - secondScore >= 0.15
+	return clear ? bestId : null
+}
+
+function considerTopicName(match: TopicNameMatch, topic: { id: string; name: string }): void {
+	// A second exact match makes the name ambiguous, regardless of similarity.
+	if (topic.name.toLowerCase() === match.hint) {
+		match.exact = match.exact === undefined ? topic.id : null
+		return
+	}
+	if (match.exact !== undefined) {
+		return
+	}
+	// Retain ties as the runner-up to reject equally good guesses.
+	const score = toTopicNameSimilarity({ name: topic.name, hint: match.hint })
+	if (score > match.bestScore) {
+		match.secondScore = match.bestScore
+		match.bestScore = score
+		match.bestId = topic.id
+	} else {
+		// Keep the strongest alternative even on a tie.
+		match.secondScore = Math.max(match.secondScore, score)
+	}
 }

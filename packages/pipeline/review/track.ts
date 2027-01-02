@@ -32,6 +32,7 @@ export type ReviewOutcome = {
 		url: string,
 		outcome?: { reviewOutcome: "scored" | "rejected"; reviewReason?: string },
 	) => Promise<void>
+	flushDuplicateLinks?: () => Promise<void>
 	keptFindings: KeptFinding[]
 	filteredCounts: Record<FilterReason, number>
 	deferredCount: number

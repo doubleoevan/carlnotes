@@ -291,6 +291,11 @@ export function isSameTopicSource(
 	)
 }
 
+/** Read the shared cost history once per edit. */
+export function loadSourceScanCosts(topicId: string) {
+	return loadRecentScanCostDollars({ scanFilter: eq(scans.topicId, topicId), scanCount: COST_AVERAGE_SCAN_COUNT })
+}
+
 // the projected cost of one more source, from the topic's recent succeeded scans
 async function loadTopicSourceCostDelta(
 	topic: Pick<typeof topics.$inferSelect, "id" | "frequency">,
@@ -298,10 +303,7 @@ async function loadTopicSourceCostDelta(
 	sourceKind: string,
 ): Promise<TopicSourceCostDelta> {
 	// load the cost of the topic's newest succeeded scans
-	const recentScanCostDollars = await loadRecentScanCostDollars({
-		scanFilter: eq(scans.topicId, topic.id),
-		scanCount: COST_AVERAGE_SCAN_COUNT,
-	})
+	const recentScanCostDollars = await loadSourceScanCosts(topic.id)
 	return toTopicSourceCostDelta({
 		recentScanCostDollars,
 		readyTopicSourceCount,

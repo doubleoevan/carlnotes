@@ -3,10 +3,10 @@ import {
 	DAILY_TOPIC_LIMIT_HINTS,
 	type SaveTopicOptions,
 	saveTopic as saveSharedTopic,
+	sendPendingUsernameInvites,
 } from "@carlnotes/core/lib/saveTopic"
 import type { UseNavigateResult } from "@tanstack/react-router"
 import { toast } from "sonner"
-import { sendPendingUsernameInvites } from "@/components/invite/InviteEditor"
 import { toSeePlansToastAction } from "@/lib/toastActions"
 
 export { MISSING_FIELD_NOTES } from "@carlnotes/core/lib/saveTopic"
@@ -20,7 +20,7 @@ export function saveTopic(
 	return saveSharedTopic({
 		...options,
 		uploadAttachment: uploadTopicAttachment,
-		sendUsernameInvites: sendPendingUsernameInvites,
+		sendUsernameInvites: (topicId, usernames) => sendPendingUsernameInvites(topicId, usernames, toast.error, toast),
 		onWarning: (message) => toast.error(message),
 	})
 }

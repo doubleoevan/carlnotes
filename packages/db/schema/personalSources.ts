@@ -15,7 +15,7 @@ import {
 	uniqueIndex,
 } from "drizzle-orm/pg-core"
 import { primaryId, timestamps, toCiphertextCheckSql } from "./columns"
-import { findings, scans } from "./scans"
+import { findings, resources, scans } from "./scans"
 import { sources, topics } from "./topics"
 import { users } from "./users"
 
@@ -42,6 +42,8 @@ export const topicPersonalSourceContexts = pgTable(
 
 		dirtySince: timestamp("dirty_since", { withTimezone: true }),
 		...timestamps(),
+		// Invalidate page sizes without scheduling another summary on a payload rewrite.
+		entriesRevision: text("entries_revision"),
 	},
 	(table) => [
 		primaryKey({ columns: [table.topicId, table.userId] }),
@@ -55,6 +57,32 @@ export const topicPersonalSourceContexts = pgTable(
 			"topic_personal_source_contexts_ciphertext",
 			sql`${table.encryptedContext} is null or ${toCiphertextCheckSql(table.encryptedContext)}`,
 		),
+	],
+)
+
+// Keep only the latest unfinished score for a sender and page. Context deletion removes it too.
+export const personalSourceScores = pgTable(
+	"personal_source_scores",
+	{
+		topicId: text("topic_id").notNull(),
+		resourceId: text("resource_id")
+			.notNull()
+			.references(() => resources.id, { onDelete: "cascade" }),
+		userId: text("user_id").notNull(),
+		revision: integer("revision").notNull(),
+		inputHash: text("input_hash").notNull(),
+		encryptedScore: text("encrypted_score").notNull(),
+	},
+	(table) => [
+		// Discard scores when the source or its page disappears.
+		primaryKey({ columns: [table.topicId, table.resourceId, table.userId] }),
+		foreignKey({
+			columns: [table.topicId, table.userId],
+			foreignColumns: [topicPersonalSourceContexts.topicId, topicPersonalSourceContexts.userId],
+		}).onDelete("cascade"),
+		index("personal_source_scores_sender").on(table.topicId, table.userId),
+		index("personal_source_scores_resource").on(table.resourceId),
+		check("personal_source_scores_ciphertext", toCiphertextCheckSql(table.encryptedScore)),
 	],
 )
 

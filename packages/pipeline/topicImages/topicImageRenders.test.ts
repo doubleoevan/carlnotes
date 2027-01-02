@@ -35,6 +35,23 @@ test("a render whose workflow does not start takes its row back and throws the s
 	expect(deleteQuery?.values).toEqual(["render-1"])
 })
 
+test("a retry for the same link edit never dispatches a second render", async () => {
+	// Simulate a conflict with the first activity's render row.
+	const queries = stubConnectionPool(() => [])
+	const start = spyOn(temporalClient, "startTopicImageWorkflow").mockResolvedValue()
+	const renderId = await startTopicImageRender({
+		topicId: "topic-1",
+		topicPostId: "post",
+		renderId: "run",
+		userId: "author",
+		kind: "create",
+		model: "m",
+	})
+	expect(renderId).toBe("run")
+	expect(queries[0]?.text).toContain('on conflict ("id") do nothing')
+	expect(start).not.toHaveBeenCalled()
+})
+
 test("only a render that is still pending is deleted", async () => {
 	const sentQueries = stubConnectionPool(() => [["render-1"]])
 	expect(await deletePendingTopicImageRender("render-1")).toBe(true)

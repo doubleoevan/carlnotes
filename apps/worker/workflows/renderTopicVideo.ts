@@ -30,7 +30,7 @@ export const TOPIC_VIDEO_RENDER_OPTIONS = {
 	retry: { maximumAttempts: TOPIC_VIDEO_RENDER_ATTEMPTS },
 }
 
-// the render and the rebuild work on temp files and start over on a retry
+// Preserve the original activity options when replaying earlier histories.
 const { renderTopicPodcastEpisodeVideoActivity, rebuildTopicPodcastEpisodeVideoActivity } =
 	proxyActivities<typeof activities>(TOPIC_VIDEO_RENDER_OPTIONS)
 
@@ -142,7 +142,19 @@ function renderThroughShutdowns(
 export async function rebuildTopicPodcastEpisodeVideoWorkflow({
 	podcastEpisodeId,
 }: TopicVideoWorkflowInput): Promise<void> {
-	await rebuildTopicPodcastEpisodeVideoActivity(podcastEpisodeId)
+	// Keep the one-argument activity call in histories that predate rescheduling.
+	if (!patched("topic-video-rebuild-shutdown-reschedule")) {
+		await rebuildTopicPodcastEpisodeVideoActivity(podcastEpisodeId)
+		return
+	}
+	await runThroughShutdowns(TOPIC_VIDEO_RENDER_ATTEMPTS, (attemptsLeft) => {
+		// Spend attempts only on failures unrelated to shutdown.
+		const { rebuildTopicPodcastEpisodeVideoActivity: rebuild } = proxyActivities<typeof activities>({
+			...TOPIC_VIDEO_RENDER_OPTIONS,
+			retry: { maximumAttempts: attemptsLeft },
+		})
+		return rebuild(podcastEpisodeId, true)
+	})
 }
 
 // Ignore late signals when the Inspection has already closed.

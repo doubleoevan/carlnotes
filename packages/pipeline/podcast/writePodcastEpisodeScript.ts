@@ -6,7 +6,7 @@ import { FULL_PODCAST_EPISODE_MINUTES, SHORT_PODCAST_EPISODE_MINUTES } from "@ca
 import { toHostWithoutWww } from "@carlnotes/contracts/seo"
 import { db, isCurrentModelEmbedding, isFindingShown } from "@carlnotes/db"
 import { inspectionSteps } from "@carlnotes/db/schema/inspections"
-import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
+import { podcastEpisodes, podcastSegmentDrafts } from "@carlnotes/db/schema/podcast"
 import { findings, resources } from "@carlnotes/db/schema/scans"
 import { topics } from "@carlnotes/db/schema/topics"
 import { loadOrProvisionUserLiteLLMKey } from "@carlnotes/models/litellm"
@@ -34,6 +34,7 @@ import {
 	toSharedCommentPlacements,
 } from "./podcastEpisodeSharedComments"
 import { assertPodcastPersonalSourcesConverted } from "./podcastPersonalSourcesMigration"
+import { loadPodcastSegmentProgress } from "./podcastSegmentDraft"
 
 // what a script call needs. the Podcast Episode, its Topic, the user that the call bills, and the Findings to narrate
 export type PodcastEpisodeScriptCallOptions = {
@@ -133,6 +134,11 @@ export async function writePodcastEpisodeSegment({
 	})
 	// reuse the original Topic and Findings for the rewrite
 	const request = { ...scriptInput, topicMemoryPrompt, outline, segmentIndex, rewriteSignal }
+	const progress = await loadPodcastSegmentProgress(
+		scriptCallOptions.podcastEpisodeId,
+		scriptCallOptions.topicId,
+		request,
+	)
 	const checkedSegment = await writeCheckedPodcastEpisodeSegment(
 		request,
 		async (draftRequest) => {
@@ -148,6 +154,7 @@ export async function writePodcastEpisodeSegment({
 			}
 		},
 		toSegmentSharedComments(request),
+		progress,
 	)
 	// count the missing chapters against the outline, including an omitted draft chapter
 	if (checkedSegment.leftOutChapterCount) {
@@ -196,10 +203,13 @@ export async function savePodcastEpisodeScript(
 	}
 	// save any corrected summary with the same script
 	const { podcastEpisodeScript, shortenedSummary } = toCheckedPodcastEpisode(segments)
-	await db
-		.update(podcastEpisodes)
-		.set({ script: podcastEpisodeScript, ...shortenedSummary })
-		.where(eq(podcastEpisodes.id, podcastEpisodeId))
+	await db.transaction(async (tx) => {
+		await tx
+			.update(podcastEpisodes)
+			.set({ script: podcastEpisodeScript, ...shortenedSummary })
+			.where(eq(podcastEpisodes.id, podcastEpisodeId))
+		await tx.delete(podcastSegmentDrafts).where(eq(podcastSegmentDrafts.podcastEpisodeId, podcastEpisodeId))
+	})
 
 	// a shared Comment counts as read only if the finished script names its author
 	const chapterTurns = toChapterTurns(podcastEpisodeScript)

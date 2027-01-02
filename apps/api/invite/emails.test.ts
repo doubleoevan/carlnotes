@@ -5,6 +5,7 @@ import { toInvitePath } from "@carlnotes/contracts/seo"
 import { restoreConnectionPool, type SentQuery, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import * as emails from "@carlnotes/emails/email"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
+import { waitForBackgroundWork } from "../backgroundWork"
 import { startInviteEmails, startUserInviteEmail } from "./emails"
 
 // the app url that every invite link starts with, set before each test
@@ -83,18 +84,38 @@ test("a topic save's invitations go out one account email each, and only an acce
 	expect(toRecordedSends(sentQueries)).toHaveLength(1)
 })
 
+test("a Topic save records two accepted invitations in one write", async () => {
+	// Accept both sends and wait for the recorder.
+	const { sentQueries, firstRecordedSend } = stubInviteQueries()
+	spyOn(emails, "sendAccountEmail").mockResolvedValue(true)
+	startInviteEmails(TOPIC, INVITE_EMAILS)
+	await firstRecordedSend
+
+	// Count each recipient in the same statement.
+	const writes = toRecordedSends(sentQueries)
+	expect(writes).toHaveLength(1)
+	expect(writes[0]?.values.filter((value) => value === "topic-invite")).toHaveLength(2)
+})
+
 // an invitation that is still waiting for another attempt does not hold up the record of one that was accepted
 test("a topic save's accepted invitation is recorded while another is still being sent", async () => {
-	// the first invitee's send never ends, and the second's is accepted
+	// Keep the first delivery pending while the second is accepted.
+	const firstDelivery = Promise.withResolvers<boolean>()
 	const { sentQueries, firstRecordedSend } = stubInviteQueries()
 	spyOn(emails, "sendAccountEmail").mockImplementation((message) =>
-		message.to === "second@example.com" ? Promise.resolve(true) : new Promise<boolean>(() => {}),
+		message.to === "second@example.com" ? Promise.resolve(true) : firstDelivery.promise,
 	)
 
 	// the accepted send is recorded
 	startInviteEmails(TOPIC, INVITE_EMAILS)
 	await firstRecordedSend
 	expect(toRecordedSends(sentQueries)).toHaveLength(1)
+
+	// Let shutdown wait for the first delivery and its own write.
+	const drain = waitForBackgroundWork()
+	firstDelivery.resolve(true)
+	await drain
+	expect(toRecordedSends(sentQueries)).toHaveLength(2)
 })
 
 // a user invitation is one account email, a team invite for a team and a recorded topic invite for a topic

@@ -75,7 +75,7 @@ test("the rows from the pages of choices hold each choice once, the featured one
 	])
 	expect(rankChoiceItems.featuredItems).toEqual([{ id: "a", label: "Post a · Coffee" }])
 	expect(rankChoiceItems.candidateItems.map((candidateItem) => candidateItem.id)).toEqual(["a", "b", "c"])
-	expect(rankChoiceItems.limit).toBeUndefined()
+	expect(rankChoiceItems.limit).toBe(12)
 })
 
 test("the choices are read by the page unless the profile holds the whole section", () => {
@@ -192,9 +192,9 @@ test("a profile's card sections end with the Topic Posts, with no second Topic P
 	expect(PROFILE_SECTIONS.profileTopicPosts.title).toBe("Signature posts")
 })
 
-test("the posts dialog has no limit and words itself for posts, on a profile and on the home", () => {
+test("the profile posts dialog limits the section to twelve and words itself for posts, on a profile and on the home", () => {
 	const profileRankDialogItems = toProfileRankDialogItems("posts", EMPTY_PROFILE_CARDS)
-	expect(profileRankDialogItems).toEqual({ featuredItems: [], candidateItems: [] })
+	expect(profileRankDialogItems).toEqual({ featuredItems: [], candidateItems: [], limit: 12 })
 
 	// a post keeps its section name through the dialog and the removal confirmation
 	const profile = toProfileRankDialogLabels("posts")

@@ -1,6 +1,6 @@
 import { db } from "@carlnotes/db"
 import { deleteLeftoverNoteLinks } from "@carlnotes/db/copyFileNotes"
-import { retireFileNotes } from "@carlnotes/db/inspectionFileNotes"
+import { retireFileNotes, sweepUnlinkedFileNotes } from "@carlnotes/db/inspectionFileNotes"
 // the sweep's delete of each Inspection snapshot and each finding pass checkpoint object 90 days after it was written,
 // read from the object's own last modified time, with linked file evidence removed first. it runs under the sweep's job lease
 
@@ -31,7 +31,9 @@ export async function deleteExpiredInspectionObjects({
 	let deletedCount = 0
 	// delete the note links that an ended Transfer Offer left, and then the file notes without a link
 	await deleteLeftoverNoteLinks(now).catch((error) => reportError(error, "object-storage"))
+	signal.throwIfAborted()
 	await retireFileNotes(db, { now }).catch((error) => reportError(error, "object-storage"))
+	await sweepUnlinkedNotes().catch((error) => reportError(error, "object-storage"))
 	for (const keyPrefix of [INSPECTION_SNAPSHOTS_KEY_PREFIX, INSPECTION_CHECKPOINTS_KEY_PREFIX]) {
 		signal.throwIfAborted()
 		try {
@@ -70,6 +72,17 @@ export async function deleteExpiredInspectionObjects({
 		}
 	}
 	return deletedCount
+}
+
+// Persist one page of progress per sweep, with the same local fallback as snapshot listings.
+async function sweepUnlinkedNotes(): Promise<void> {
+	const cursorKey = "inspection-expiry:unlinked-notes"
+	const noteCursor = (await readRedisJson<string>(cursorKey)) ?? localCursorByPrefix.get(cursorKey) ?? ""
+	const nextNoteCursor = await sweepUnlinkedFileNotes(noteCursor)
+	localCursorByPrefix.set(cursorKey, nextNoteCursor)
+	await runWithRedis("save file note cleanup cursor", (client) =>
+		client.set(cursorKey, JSON.stringify(nextNoteCursor), "PX", 7 * DAY_MS),
+	)
 }
 
 async function expireObjects(prefix: string, keys: string[]): Promise<string[]> {

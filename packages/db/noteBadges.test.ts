@@ -49,12 +49,13 @@ function toBadgeQueryRows(sentQuery: SentQuery): unknown[] {
 	if (text.includes('from "team_members"')) {
 		return [["team-1"]]
 	}
-	if (text.includes('from "topics"') || text.includes('from "team_topics"')) {
-		return []
-	}
 
 	// the one note, which a teammate edited after the user's read, with two unread comments. the notes read also names
 	// note_comments, and it is matched first
+	if (text.includes('"note_changes"')) {
+		return [[null, "team-1", 1, 1, 2]]
+	}
+	// Return one note with changes in both categories.
 	if (text.includes('from "notes"')) {
 		return [["n1", "Beans", null, "team-1", null, "Reading Club", LATER.toISOString(), "u2", EARLIER.toISOString()]]
 	}
@@ -74,7 +75,12 @@ test("a note edited and commented on by a teammate badges both counts", async ()
 	// An empty cache exercises the note and comment queries on every run.
 	stubRedisClient()
 	const sentQueries = stubConnectionPool(toBadgeQueryRows)
-	expect(await loadNoteBadges("u1")).toEqual([
+	const page = await loadNoteBadges("u1")
+	expect(page.nextNoteId).toBeNull()
+	expect(page.totals).toEqual([
+		{ topicId: null, teamId: "team-1", teamIds: ["team-1"], noteCount: 1, unreadEdits: 1, unreadComments: 2 },
+	])
+	expect(page.badges).toEqual([
 		{
 			noteId: "n1",
 			topicId: null,
@@ -104,7 +110,12 @@ test("the notes read filters for an unread edit or an unread comment", async () 
 	await loadNoteBadges("u1")
 
 	// the unread edit filter and the unread comment filter, both against the user's own read
-	const notesQuery = sentQueries.find((sentQuery) => sentQuery.text.includes('from "notes"'))
+	const notesQuery = sentQueries.find(
+		(sentQuery) => sentQuery.text.includes('from "notes"') && !sentQuery.text.includes('"note_changes"'),
+	)
+	expect(notesQuery?.text).toContain('in (select "id" from "topics"')
+	expect(notesQuery?.text).toContain('in (select "topic_id" from "team_topics"')
+	// Check both ways a note can become unread.
 	expect(notesQuery?.text).toContain('"notes"."last_editor_user_id" is distinct from')
 	expect(notesQuery?.text).toContain('"notes"."body_edited_at" > "note_reads"."read_at"')
 	expect(notesQuery?.text).toContain('exists (select "note_id" from "note_comments"')

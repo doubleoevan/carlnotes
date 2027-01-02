@@ -22,6 +22,10 @@ test.each([false, true])(
 		stubConnectionPool(({ text, values }) => {
 			statements.push(text)
 			expect(values).toContain("owner")
+			expect(values.slice(-2)).toEqual([1000, 500])
+			expect(text.replaceAll(/\s+/g, " ")).toMatch(
+				/unnest.+from \(select.+order by .+desc limit .+\) "editable_topics" order by 1 limit/,
+			)
 			return [["terrarium"], ["humidity"]]
 		})
 		// simulate the cutoff and check the returned options

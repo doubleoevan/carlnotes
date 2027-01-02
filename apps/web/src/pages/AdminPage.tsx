@@ -1,9 +1,10 @@
-import { authClient } from "@carlnotes/client/authClient"
 import {
 	fetchAdminConsole,
+	fetchAdminSkills,
 	fetchFixPromptModelRecommendations,
 	retireSkillEntry,
-} from "@carlnotes/client/billingClient"
+} from "@carlnotes/client/adminClient"
+import { authClient } from "@carlnotes/client/authClient"
 import { fetchAdminReports } from "@carlnotes/client/reportClient"
 import type { AdminConsoleResponse, AdminInspectionWeekRow, AdminSkillRow } from "@carlnotes/contracts/admin"
 import { isAdminRole, isPaidPlan, plans } from "@carlnotes/contracts/enums"
@@ -35,6 +36,7 @@ import { UserProfileLink } from "@/components/common/UserProfileLink"
 import { Accordion } from "@/components/primitives/accordion"
 import { Button } from "@/components/primitives/button"
 import { AdminReportsTable } from "@/components/table/AdminReportsTable"
+import { AdminSubtable } from "@/components/table/AdminSubtable"
 import { AdminTeamsTable } from "@/components/table/AdminTeamsTable"
 import { AdminUsersTable } from "@/components/table/AdminUsersTable"
 import { DataTable } from "@/components/table/DataTable"
@@ -295,51 +297,64 @@ export function AdminPage() {
 						<InspectionWeeksTable inspectionWeeks={adminConsole.inspectionWeeks} />
 					</AccordionSection>
 					<AccordionSection value="skills" title="Skills">
-						<DataTable<AdminSkillRow>
+						<AdminSubtable<AdminSkillRow>
+							queryKey={["admin-skills", session.user.id]}
 							rows={adminConsole.skillRows ?? []}
-							getRowId={(row) => row.id}
-							initialSort={{ key: "package", isDescending: false }}
-							valueByKey={{
-								package: (row) => `${row.registry}:${row.name}`,
-								entry: (row) => row.api,
-								status: (row) => row.reason,
+							totalCount={adminConsole.skillRowCount ?? adminConsole.skillRows?.length ?? 0}
+							nextCursor={adminConsole.nextSkillCursor ?? null}
+							initialSortKey="package"
+							fetchPage={async (options) => {
+								const page = await fetchAdminSkills(options)
+								return { rows: page.skillRows, nextCursor: page.nextSkillCursor }
 							}}
-							columns={[
-								{ key: "package", label: "Package", width: 160, render: (row) => `${row.registry}:${row.name}` },
-								{
-									key: "entry",
-									label: "Entry",
-									width: 180,
-									render: (row) =>
-										row.pr ? (
-											<AnchorLink href={`https://github.com/carlnotes/skills/pull/${row.pr}`}>{row.api}</AnchorLink>
-										) : (
-											row.api
-										),
-								},
-								{ key: "status", label: "Reason", width: 240, render: (row) => row.reason },
-								{
-									key: "action",
-									label: "",
-									width: 100,
-									render: (row) =>
-										row.digest ? (
-											<Button
-												variant="outline"
-												onClick={() => {
-													if (row.digest) {
-														visitAction("visit_skill_action", { action: "retire" })
-														void retireSkillEntry(row.id, row.digest)
-															.then(loadConsole)
-															.catch((error) => toast.error(error.message))
-													}
-												}}
-											>
-												Retire
-											</Button>
-										) : null,
-								},
-							]}
+							renderTable={(rows) => (
+								<DataTable<AdminSkillRow>
+									rows={rows}
+									getRowId={(row) => row.id}
+									initialSort={{ key: "package", isDescending: false }}
+									valueByKey={{
+										package: (row) => `${row.registry}:${row.name}`,
+										entry: (row) => row.api,
+										status: (row) => row.reason,
+									}}
+									columns={[
+										{ key: "package", label: "Package", width: 160, render: (row) => `${row.registry}:${row.name}` },
+										{
+											key: "entry",
+											label: "Entry",
+											width: 180,
+											render: (row) =>
+												row.pr ? (
+													<AnchorLink href={`https://github.com/carlnotes/skills/pull/${row.pr}`}>{row.api}</AnchorLink>
+												) : (
+													row.api
+												),
+										},
+										{ key: "status", label: "Reason", width: 240, render: (row) => row.reason },
+										{
+											key: "action",
+											label: "",
+											width: 100,
+											render: (row) =>
+												row.digest ? (
+													<Button
+														variant="outline"
+														onClick={() => {
+															if (row.digest) {
+																visitAction("visit_skill_action", { action: "retire" })
+																void retireSkillEntry(row.id, row.digest)
+																	.then(loadConsole)
+																	.catch((error) => toast.error(error.message))
+															}
+														}}
+													>
+														Retire
+													</Button>
+												) : null,
+										},
+									]}
+								/>
+							)}
 						/>
 					</AccordionSection>
 					<AccordionSection value="inspectionModels" title="Inspection Models">

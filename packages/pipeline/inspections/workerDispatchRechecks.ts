@@ -10,9 +10,10 @@ import type { InspectionCheckpoint } from "./inspectionCheckpoint"
 import { type InspectionDecision, verificationRejection } from "./inspectionDecisions"
 import { toInspectionFindingFingerprint } from "./inspectionFindingFingerprint"
 import { type InspectionGuidanceInput, readSnapshotEvidence, type SnapshotEvidence } from "./inspectionGuidanceEvidence"
+import type { RecheckCandidate } from "./inspectionRecheckPages"
 import { MAX_PROMPT_CANDIDATES } from "./inspectionStaticChecks"
 import type { InspectionWithMissedChecks } from "./missedInspectionChecks"
-import type { RecheckableInspectionFinding, RecheckInspectionFindingsOptions } from "./recheckInspectionFindings"
+import type { RecheckInspectionFindingsOptions } from "./recheckInspectionFindings"
 import { type VerifiedInspectionFinding, verifyInspectionFinding } from "./verifyInspectionFinding"
 
 // Ask for the fields a finder would otherwise supply. A static signal has no severity or hot-path authority.
@@ -28,7 +29,7 @@ type WorkerDispatch = InspectionGuidanceInput & { fingerprint: string; focusLine
 export function unreportedWorkerDispatches(
 	checkpoint: InspectionCheckpoint,
 	snapshot: SnapshotEvidence,
-	storedFindings: RecheckableInspectionFinding[],
+	storedFindings: RecheckCandidate[],
 	allLeads = false,
 ): WorkerDispatch[] {
 	const candidates: WorkerDispatch[] = []

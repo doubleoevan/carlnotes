@@ -1,11 +1,10 @@
-import { toInspectionRepositoryGrantFilter } from "@carlnotes/db/topicViewAccess"
-// one page of the topic feed's own or followed section, with the section's tags and the topics the chat picker names
+// one page of the topic feed's own or followed section, with the topics the chat picker names
 
 import type { CardsPagePosition } from "@carlnotes/contracts/cardPages"
 import { TOPIC_CHOICES_LIMIT, TOPICS_PER_PAGE, type TopicFeedQuery } from "@carlnotes/contracts/topics"
 import { db } from "@carlnotes/db"
 import { topics } from "@carlnotes/db/schema/topics"
-import { and, asc, desc, type SQL, sql } from "drizzle-orm"
+import { and, asc, desc, type SQL } from "drizzle-orm"
 import { loadPrivateInspectionNames } from "../inspection/inspectionTopicNames"
 import { toTopicTagFilter } from "../search/searchFilters"
 import { topicFeedUpdatedAt } from "../seo"
@@ -21,18 +20,16 @@ type LoadUserTopicSectionOptions = {
 	isOwnedSection?: boolean
 }
 
-// the page's topics and where it sits, every tag of the section, and the first topics' names if the topics matching
+// the page's topics and where it sits, and the first topics' names if the topics matching
 // the feed's choices fill more than one page
 type UserTopicSection = {
 	topicRows: (typeof topics.$inferSelect)[]
-	pagePosition: CardsPagePosition
-	allTags: string[]
+	position: CardsPagePosition
 	topicChoices?: { id: string; name: string }[]
 }
 
 /**
- * Loads one page of the user's own or followed topics that match the feed's tags and kind, newest first or trending,
- * with every tag of the section, whatever the feed's choices.
+ * Loads one page of the user's own or followed topics that match the feed's tags and kind, newest first or trending.
  */
 export async function loadUserTopicSection({
 	sectionFilter,
@@ -48,13 +45,9 @@ export async function loadUserTopicSection({
 	)
 	const topicOrder = topicFeedQuery?.isTrending ? toTrendingOrder() : [desc(topics.createdAt)]
 
-	// the page, the section's distinct tags, and the names of the first matching topics
-	const [{ rows: topicRows, position: pagePosition }, tagRows, topicChoiceRows] = await Promise.all([
+	// the page and the names of the first matching topics
+	const [{ rows: topicRows, position }, topicChoiceRows] = await Promise.all([
 		loadTopicRowPage({ topicFilter, order: topicOrder, page, pageSize: TOPICS_PER_PAGE }),
-		db
-			.selectDistinct({ tag: sql<string>`unnest(${topics.tags})` })
-			.from(topics)
-			.where(and(sectionFilter, toInspectionRepositoryGrantFilter())),
 		db
 			.select({
 				id: topics.id,
@@ -68,10 +61,10 @@ export async function loadUserTopicSection({
 			.orderBy(...topicOrder, asc(topics.id))
 			.limit(TOPIC_CHOICES_LIMIT),
 	])
-	const userTopicSection = { topicRows, pagePosition, allTags: tagRows.map((tagRow) => tagRow.tag) }
+	const userTopicSection = { topicRows, position }
 
 	// leave out the topic choices if one page holds every match
-	if (pagePosition.totalCount <= TOPICS_PER_PAGE) {
+	if (position.totalCount <= TOPICS_PER_PAGE) {
 		return userTopicSection
 	}
 	const privateNames = isOwnedSection ? await loadPrivateInspectionNames(topicChoiceRows) : undefined

@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test"
 import { inspectionModels } from "@carlnotes/contracts/enums"
 import { db } from "@carlnotes/db"
-import { inspectionRepositories, inspections } from "@carlnotes/db/schema/inspections"
+import { inspectionRepositories } from "@carlnotes/db/schema/inspectionRepositories"
+import { inspections } from "@carlnotes/db/schema/inspections"
 import {
 	INSPECTION_FIXTURE_COMMIT_SHA,
 	isIsolatedInspectionDatabase,

@@ -289,7 +289,7 @@ device's time zone, and `toSavedWeekStart`, a biweekly schedule's week start. `i
 inspection Topic's schedule, when its next scheduled Inspection is due from the same slot rules, how many are left in
 the UTC month, and its upcoming starts with the retry. `upcomingScans.ts` holds a scan Topic's upcoming starts as the
 sweep runs them, with the daily Scans cutoff's seven day spacing, for the calendar's entries and its counts.
-`scanCalendar.ts` holds the calendar's read and writes: its query and response, a Schedule Change's request and what
+`scanCalendar.ts` holds the calendar's read and writes: its query and response, the bounded running entries read, a Schedule Change's request and what
 Undo restores, and the refusal reasons. `scanCalendarRefusals.ts` holds the refusals' words, the noun an entry's kind
 reads as, and the failed and forbidden lines, which both apps' toasts and the calendar's MCP tools say.
 `scanEstimates.ts` holds `DEFAULT_SCAN_ESTIMATE_CENTS` and `toScanEstimateCents`, one Scan's estimate from the Topic's

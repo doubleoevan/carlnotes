@@ -1,4 +1,4 @@
-import { db } from "@carlnotes/db"
+import { type DbHandle, db } from "@carlnotes/db"
 import { inspectionFindings, inspectionSteps, inspections } from "@carlnotes/db/schema/inspections"
 import { and, eq, inArray, sql } from "drizzle-orm"
 import { readInspectionStep } from "./inspectionCost"
@@ -7,6 +7,7 @@ import type { PlanInspectionFinding } from "./planInspectionPodcastEpisode"
 export const REPORT_CHAPTER_FINDINGS = "report-chapter-findings"
 
 export type ReportChapterFinding = PlanInspectionFinding & {
+	omittedFindingCount?: number
 	lastSeenInspectionId: string | null
 	title?: string | null
 	mechanism?: string
@@ -18,6 +19,31 @@ export function readReportChapters(inspectionId: string): Promise<ReportChapterF
 	return readInspectionStep(inspectionId, REPORT_CHAPTER_FINDINGS)
 }
 
+const CHAPTER_BATCH_SIZE = 100
+
+// Read large legacy receipts in pages while keeping a single version of the ranks.
+async function loadChapterRanks(handle: DbHandle, chapters: ReportChapterFinding[]) {
+	const ranks = new Map<string, Pick<ReportChapterFinding, "lastSeenInspectionId" | "severityRank" | "title">>()
+	for (let offset = 0; offset < chapters.length; offset += CHAPTER_BATCH_SIZE) {
+		const ids = chapters.slice(offset, offset + CHAPTER_BATCH_SIZE).map((chapter) => chapter.inspectionFindingId)
+		// Load only the fields enrichment can update and the version they belong to.
+		const rows = await handle
+			.select({
+				id: inspectionFindings.id,
+				title: inspectionFindings.title,
+				severityRank: inspectionFindings.severityRank,
+				lastSeenInspectionId: inspectionFindings.lastSeenInspectionId,
+			})
+			.from(inspectionFindings)
+			.where(inArray(inspectionFindings.id, ids))
+		// Merge each batch before fetching another.
+		for (const row of rows) {
+			ranks.set(row.id, row)
+		}
+	}
+	return ranks
+}
+
 /** Preserves enriched titles and ranks without changing the evidence or membership at publication. */
 export async function refreshReportChapterTitlesAndRanks(inspectionId: string): Promise<void> {
 	// Leave reports without saved chapter evidence untouched.
@@ -26,21 +52,13 @@ export async function refreshReportChapterTitlesAndRanks(inspectionId: string): 
 		return
 	}
 	// Read only the findings in this episode's original report.
-	const inspectionFindingRows = await db
-		.select({
-			id: inspectionFindings.id,
-			title: inspectionFindings.title,
-			severityRank: inspectionFindings.severityRank,
-			lastSeenInspectionId: inspectionFindings.lastSeenInspectionId,
-		})
-		.from(inspectionFindings)
-		.where(
-			inArray(
-				inspectionFindings.id,
-				chapters.map((chapter) => chapter.inspectionFindingId),
-			),
-		)
-	const inspectionFindingsById = new Map(inspectionFindingRows.map((row) => [row.id, row]))
+	const inspectionFindingsById =
+		chapters.length <= CHAPTER_BATCH_SIZE
+			? await loadChapterRanks(db, chapters)
+			: await db.transaction((transaction) => loadChapterRanks(transaction, chapters), {
+					isolationLevel: "repeatable read",
+					accessMode: "read only",
+				})
 	// Ignore a changed row once a later Inspection has seen it.
 	const payload = chapters.map((chapter) => {
 		const finding = inspectionFindingsById.get(chapter.inspectionFindingId)

@@ -2,7 +2,7 @@ import {
 	fetchAdminInspectionCalls,
 	fetchAdminInspectionContext,
 	fetchAdminInspections,
-} from "@carlnotes/client/billingClient"
+} from "@carlnotes/client/adminClient"
 // the admin console's Inspections section table: weeks with both shares, a week with Fix Prompts and no new finding,
 // and a week with nothing
 import type { AdminInspectionWeekRow } from "@carlnotes/contracts/admin"

@@ -162,7 +162,8 @@ test("each workflow emits its own terminal status on a live run and suppresses d
 					domain: domainEvents,
 				}))
 			})
-		expect(workflowRows).toHaveLength(29)
+		expect(workflowRows).toHaveLength(30)
+		expect(workflowRows.map(({ workflow }) => workflow)).toContain("refreshTopicPostLinkWorkflow")
 
 		// exercise every workflow with all six outcomes
 		for (const { workflow: workflowType, domain: domainEvents } of workflowRows) {
@@ -328,6 +329,9 @@ test("recovery observes a hard termination, resumes visibility pages and races a
 
 		// grant one claim per run across concurrent callers
 		const claimedKeys = new Set<string>()
+		const readSlots = spyOn(slots, "loadTakenRateLimitSlots").mockImplementation(
+			async (keys) => new Set(keys.filter((key) => claimedKeys.has(key))),
+		)
 		const claimSlotSpy = spyOn(slots, "takeRateLimitSlot").mockImplementation(async ({ key: slotKey }) => {
 			if (claimedKeys.has(slotKey)) {
 				return 1
@@ -377,10 +381,15 @@ test("recovery observes a hard termination, resumes visibility pages and races a
 			expect(trackBotEventSpy).not.toHaveBeenCalled()
 			listExecutionsSpy.mockClear()
 
+			// Count only new claims after the failed attempt.
+			claimSlotSpy.mockClear()
+			readSlots.mockClear()
 			// check the page limit and save the continuation token
 			listExecutionsSpy.mockResolvedValue(visibilityPage([closedExecution], new Uint8Array([11])))
 			await recoverWorkflowOutcomes()
 			expect(listExecutionsSpy).toHaveBeenCalledTimes(4)
+			expect(readSlots).toHaveBeenCalledTimes(4)
+			expect(claimSlotSpy).toHaveBeenCalledTimes(1)
 			expect(recoveryCursor).toMatchObject({ token: "Cw==" })
 
 			// check the single recovered outcome and original timestamps
@@ -431,6 +440,7 @@ test("recovery observes a hard termination, resumes visibility pages and races a
 				monitoringStartedSpy,
 				getClientSpy,
 				claimSlotSpy,
+				readSlots,
 				trackBotEventSpy,
 				traceWorkflowTimelineSpy,
 				recordOperationSpy,

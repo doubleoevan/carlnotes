@@ -7,8 +7,8 @@ import { topic } from "./profiles"
 import { teamSummary } from "./teams"
 import { topicPostCard } from "./topicPosts"
 
-// how many topics, films, and podcast episodes a person features at the top of their profile. their featured Topic Posts
-// have no limit
+// Limit each section of featured profile cards to twelve items.
+export const PROFILE_TOPIC_POST_LIMIT = 12
 export const PROFILE_TOPIC_LIMIT = 12
 export const PROFILE_TOPIC_VIDEO_LIMIT = 12
 export const PROFILE_PODCAST_EPISODE_LIMIT = 12
@@ -54,6 +54,8 @@ export const profileResponse = z.object({
 	ownTopics: z.array(ownerTopic).nullable().optional(),
 	// the teams this user belongs to, as the teams summary rows them. their own profile lists them all
 	teams: z.array(teamSummary),
+	teamCount: z.number().int().nonnegative().optional(),
+	nextCursor: z.string().nullable().optional(),
 	// one page of the person's topics the user may open, as cards: the featured ones in their order, then the rest in
 	// the home's trending order, with how many of the whole section are featured. each count below keeps the pinned
 	// name, because the frozen api contract reads it

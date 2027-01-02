@@ -6,7 +6,7 @@ import { db } from "@carlnotes/db"
 import { copyFileNotes, deleteLeftoverNoteLinks, hasEveryNoteCopy } from "@carlnotes/db/copyFileNotes"
 import { previewFileNotes, retireFileNotes } from "@carlnotes/db/inspectionFileNotes"
 import { inspectionFileNoteSources, inspectionFileNotes } from "@carlnotes/db/schema/inspectionFileNotes"
-import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
+import { inspectionRepositories } from "@carlnotes/db/schema/inspectionRepositories"
 import { topics } from "@carlnotes/db/schema/topics"
 import {
 	isolatedDatabaseTest,

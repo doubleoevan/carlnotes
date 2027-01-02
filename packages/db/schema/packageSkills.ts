@@ -1,6 +1,8 @@
 import type { SkillEntry, SkillEvidence } from "@carlnotes/contracts/packageSkills"
+import { sql } from "drizzle-orm"
 import {
 	boolean,
+	check,
 	doublePrecision,
 	index,
 	integer,
@@ -13,6 +15,16 @@ import {
 import { primaryId, timestamps } from "./columns"
 import { topics } from "./topics"
 
+// Keep one version for all public entries used by Inspection quotes.
+export const skillCatalogVersion = pgTable(
+	"skill_catalog_version",
+	{
+		singleton: boolean("singleton").primaryKey().default(true),
+		version: text("version").notNull(),
+	},
+	(table) => [check("skill_catalog_singleton", sql`${table.singleton}`)],
+)
+
 // Preserve the package identity and cleanup work when a Topic disappears.
 export const packageSkills = pgTable("package_skills", {
 	// Encode the registry with skillPackageKey, retaining legacy npm identifiers.
@@ -22,6 +34,10 @@ export const packageSkills = pgTable("package_skills", {
 		.unique()
 		.references(() => topics.id, { onDelete: "set null" }),
 	generation: integer("generation").notNull().default(1),
+	// Associate coverage with the exact assignment that produced it.
+	coverageGeneration: integer("coverage_generation"),
+	coverageTopicId: text("coverage_topic_id"),
+	coverageCounts: jsonb("coverage_counts").$type<Record<string, number>>(),
 	...timestamps(),
 })
 

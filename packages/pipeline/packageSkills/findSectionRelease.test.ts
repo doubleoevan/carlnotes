@@ -33,14 +33,17 @@ const SECTION_HEADINGS: [heading: string, url: string, release: string | undefin
 	["## v5.0.0", "https://lib.dev/guide", undefined],
 ]
 
-test.each(SECTION_HEADINGS)("the section %s of %s is about the release %s", (sectionHeading, url, releaseVersion) => {
-	const guideSection = createGuideSection({ url, text: `${sectionHeading}\n\nRemoved oldName. Use newName instead.` })
-	expect(findSectionRelease(guideSection)).toBe(releaseVersion)
+test.each(SECTION_HEADINGS)(
+	"the section %s of %s is about the release %s",
+	async (sectionHeading, url, releaseVersion) => {
+		const guideSection = createGuideSection({ url, text: `${sectionHeading}\n\nRemoved oldName. Use newName instead.` })
+		expect(findSectionRelease(guideSection)).toBe(releaseVersion)
 
-	// the reader refuses a valid entry only if the section names no release
-	const [skillProposal] = readSkillProposals(REMOVED_EXPORT_WRITER_RESPONSE, guideSection)
-	expect(skillProposal?.entry?.changedAt).toBe(releaseVersion)
-})
+		// the reader refuses a valid entry only if the section names no release
+		const [skillProposal] = await readSkillProposals(REMOVED_EXPORT_WRITER_RESPONSE, guideSection)
+		expect(skillProposal?.entry?.changedAt).toBe(releaseVersion)
+	},
+)
 
 test("a number in the first line below a release's heading does not change the release", () => {
 	const sectionText = "## v4.0.0\nReverts a change of 3.0.0. Removed oldName. Use newName instead."

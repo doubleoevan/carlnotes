@@ -1,14 +1,12 @@
 // the Scan Calendar's read of a range: once the range shows, every minute while the app is focused and online, and once
-// more as soon as a running Scan or Inspection on it stops running, through the status reads the Topic pages poll
-import { fetchScanCalendar } from "@carlnotes/client/scanCalendarClient"
-import { fetchTopicInspectionStatus, fetchTopicScanStatus } from "@carlnotes/client/statusReadClient"
-import type { ScanCalendarEntry, ScanCalendarResponse } from "@carlnotes/contracts/scanCalendar"
+// more as soon as a running Scan or Inspection on it stops running, through a shared status read
+import { fetchRunningCalendarEntries, fetchScanCalendar } from "@carlnotes/client/scanCalendarClient"
+import type { CalendarStatusEntry, ScanCalendarEntry, ScanCalendarResponse } from "@carlnotes/contracts/scanCalendar"
 import { STATUS_FIRST_POLL_MS } from "@carlnotes/contracts/statusReads"
 import { DAY_MS, MINUTE_MS } from "@carlnotes/contracts/time"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { startActivePoll } from "../lib/activePoll"
 import { isFocusedAndOnline, subscribeToFocusAndOnline } from "../lib/focusAndOnline"
-import { startStatusPoll } from "../lib/statusPoll"
 
 // how often the calendar is read
 const SCAN_CALENDAR_POLL_MS = MINUTE_MS
@@ -16,13 +14,14 @@ const SCAN_CALENDAR_POLL_MS = MINUTE_MS
 // how long a running entry's status is read before its poll stops: a day, past which the minute's read still updates it
 const RUNNING_STATUS_POLL_LIMIT_MS = DAY_MS
 
-// whether a running entry still runs, null for a failed read
-type RunningStatus = { isRunning: boolean } | null
+// Keep a single deadline per run even when the minute read returns it again.
+type RunningEntry = CalendarStatusEntry & { id: string; deadlineMs: number }
+const entryKey = ({ topicId, kind }: CalendarStatusEntry): string => `${kind}:${topicId}`
 
 // the calendar's read, the read of a running entry's status, and what each read feeds
 type StartScanCalendarPollOptions = {
 	readScanCalendar: (signal: AbortSignal) => Promise<ScanCalendarResponse | null>
-	readRunningStatus: (entry: ScanCalendarEntry) => Promise<RunningStatus>
+	readRunningEntries: typeof fetchRunningCalendarEntries
 	onScanCalendar: (scanCalendar: ScanCalendarResponse) => void
 	onFailed: () => void
 }
@@ -65,7 +64,7 @@ export function useScanCalendar({
 		const poll = startScanCalendarPoll({
 			readScanCalendar: (signal) =>
 				fetchScanCalendar({ from, to, followed: isFollowedShown ? "true" : undefined }, signal),
-			readRunningStatus,
+			readRunningEntries: fetchRunningCalendarEntries,
 			onScanCalendar: (scanCalendar) => setShownCalendar({ queryKey, scanCalendar }),
 			onFailed: () => setFailedQueryKey(queryKey),
 		})
@@ -85,19 +84,19 @@ export function useScanCalendar({
 }
 
 /**
- * Reads the calendar at once and every minute while the app is focused and online, and reads each running entry's
- * status at its Topic page's rate, reading the calendar again once the entry stops running. Returns the read now and
+ * Reads the calendar at once and every minute while the app is focused and online, and checks the running entries
+ * together at the shortest active interval. Reload once if one or more finish. Returns the read now and
  * the stop, which also aborts the read in progress and drops its result.
  */
 export function startScanCalendarPoll({
 	readScanCalendar,
-	readRunningStatus,
+	readRunningEntries,
 	onScanCalendar,
 	onFailed,
 }: StartScanCalendarPollOptions): { reload: () => Promise<void>; stop: () => void } {
-	// the stop aborts the read in progress, and each running entry has one status poll, by its kind and Topic
+	// Abort the calendar and any status pages together when the screen closes.
 	const abortController = new AbortController()
-	const statusPollStops = new Map<string, () => void>()
+	const statusPoll = createCalendarStatusPoll(readRunningEntries, reload, abortController.signal)
 
 	// read the calendar, then poll the status of each entry that runs. a reload asked for during a read shares it
 	let readInProgress: Promise<void> | null = null
@@ -120,35 +119,7 @@ export function startScanCalendarPoll({
 			return
 		}
 		onScanCalendar(scanCalendar)
-		syncStatusPolls(scanCalendar.entries)
-	}
-
-	// stop the polls of entries that no longer run, and start one for each entry that has begun
-	function syncStatusPolls(entries: ScanCalendarEntry[]): void {
-		const runningEntries = new Map(
-			entries.filter(({ state }) => state === "running").map((entry) => [`${entry.kind}:${entry.topicId}`, entry]),
-		)
-		for (const [entryKey, stopStatusPoll] of statusPollStops) {
-			if (!runningEntries.has(entryKey)) {
-				stopStatusPoll()
-				statusPollStops.delete(entryKey)
-			}
-		}
-
-		// a status out of running reads the calendar again, which stops that entry's poll
-		for (const [entryKey, entry] of runningEntries) {
-			if (statusPollStops.has(entryKey)) {
-				continue
-			}
-			const stopStatusPoll = startStatusPoll({
-				readStatus: () => readRunningStatus(entry),
-				isInProgress: (runningStatus) => runningStatus?.isRunning ?? false,
-				readPage: reload,
-				pollMs: STATUS_FIRST_POLL_MS[entry.kind],
-				limitMs: RUNNING_STATUS_POLL_LIMIT_MS,
-			})
-			statusPollStops.set(entryKey, stopStatusPoll)
-		}
+		statusPoll.sync(scanCalendar.entries)
 	}
 
 	// the minute's read, from the start
@@ -165,22 +136,97 @@ export function startScanCalendarPoll({
 			// abort the read, and stop the minute's read and every status poll
 			abortController.abort()
 			stopPoll()
-			for (const stopStatusPoll of statusPollStops.values()) {
-				stopStatusPoll()
-			}
+			statusPoll.stop()
 		},
 	}
 }
 
-// whether a running Scan or Inspection still runs, through its Topic's status read
-async function readRunningStatus(entry: ScanCalendarEntry): Promise<RunningStatus> {
-	// a Scan's status is its Topic's latest Scan
-	if (entry.kind === "scan") {
-		const scanStatus = await fetchTopicScanStatus({ id: entry.topicId, isPublic: false })
-		return scanStatus && { isRunning: scanStatus.scan?.status === "running" }
+// Keep one timer for the visible range, regardless of how many Scans and Inspections run.
+function createCalendarStatusPoll(
+	readRunningEntries: typeof fetchRunningCalendarEntries,
+	reload: () => Promise<void>,
+	signal: AbortSignal,
+): { sync: (entries: ScanCalendarEntry[]) => void; stop: () => void } {
+	let runningEntries = new Map<string, RunningEntry>()
+	let stopTimer: (() => void) | undefined
+	let intervalMs: number | undefined
+	// Unsubscribe before changing the polling interval or closing the range.
+	function stop(): void {
+		stopTimer?.()
+		stopTimer = undefined
+		intervalMs = undefined
 	}
 
-	// an Inspection's status is its Topic's latest Inspection
-	const inspectionStatus = await fetchTopicInspectionStatus({ id: entry.topicId, isPublic: false })
-	return inspectionStatus && { isRunning: inspectionStatus.status === "running" }
+	// Ignore expired runs until the calendar reports a new run for that Topic.
+	const activeEntries = (): RunningEntry[] =>
+		[...runningEntries.values()].filter((entry) => entry.deadlineMs > Date.now())
+	async function checkRunning(): Promise<void> {
+		const entriesToCheck = activeEntries()
+		if (!entriesToCheck.length) {
+			stop()
+			return
+		}
+		// Omit the local deadlines and run IDs from the request.
+		const entries = entriesToCheck.map(({ topicId, kind }) => ({ topicId, kind }))
+		const remainingEntries = await readRunningEntries(entries, signal)
+		if (signal.aborted) {
+			return
+		}
+
+		// Let the next minute read recover a failed batch. Exclude runs replaced during the read.
+		if (!remainingEntries) {
+			stop()
+			return
+		}
+		// Reload once for all completed entries.
+		const runningKeys = new Set(remainingEntries.map(entryKey))
+		const hasFinishedEntry = entriesToCheck.some(
+			(entry) => runningEntries.get(entryKey(entry)) === entry && !runningKeys.has(entryKey(entry)),
+		)
+		if (hasFinishedEntry) {
+			await reload()
+		}
+	}
+
+	// Carry each deadline forward when the minute read replaces the range.
+	function sync(entries: ScanCalendarEntry[]): void {
+		const nextRunningEntries = new Map<string, RunningEntry>()
+		for (const { id, kind, state, topicId } of entries) {
+			if (state !== "running") {
+				continue
+			}
+			// Preserve identity so a late reply cannot close a replacement run.
+			const key = entryKey({ kind, topicId })
+			const previous = runningEntries.get(key)
+			nextRunningEntries.set(
+				key,
+				previous?.id === id ? previous : { id, topicId, kind, deadlineMs: Date.now() + RUNNING_STATUS_POLL_LIMIT_MS },
+			)
+		}
+		runningEntries = nextRunningEntries
+
+		// Change the poll rate only when the fastest kind changes.
+		const entriesToCheck = activeEntries()
+		const pollDelayMs = entriesToCheck.some((entry) => entry.kind === "scan")
+			? STATUS_FIRST_POLL_MS.scan
+			: STATUS_FIRST_POLL_MS.inspection
+		if (!entriesToCheck.length) {
+			stop()
+			return
+		}
+		// Leave a pending tick in place when the interval stays the same.
+		if (intervalMs === pollDelayMs) {
+			return
+		}
+		stop()
+		intervalMs = pollDelayMs
+		// Resume immediately on foreground or reconnection.
+		stopTimer = startActivePoll({
+			reload: checkRunning,
+			toPollMs: () => pollDelayMs,
+			isActive: isFocusedAndOnline,
+			subscribe: subscribeToFocusAndOnline,
+		})
+	}
+	return { sync, stop }
 }

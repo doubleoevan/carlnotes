@@ -1,3 +1,4 @@
+import { useTopicTagChoices } from "@carlnotes/core/hooks/useTopicTagChoices"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { Plus, Search, X } from "lucide-react"
 import type * as React from "react"
@@ -22,8 +23,15 @@ type TagPickerProps = {
  * With canCreate, typing an unknown tag offers a Create row. Without it, the picker only filters known tags.
  * A label renders before the pills as a link-styled trigger opening the same picker.
  */
-export function TagPicker({ tags, knownTags, canCreate = false, openPickerLabel, onTagsChange }: TagPickerProps) {
+export function TagPicker({
+	tags,
+	knownTags: visibleTags,
+	canCreate = false,
+	openPickerLabel,
+	onTagsChange,
+}: TagPickerProps) {
 	const [isOpen, setIsOpen] = useState(false)
+	const { choices: knownTags, isLoading, retry } = useTopicTagChoices(isOpen, visibleTags)
 	const [tagQuery, setTagQuery] = useState("")
 
 	// the suggested tags are the known ones not already selected, narrowed by the tag search text
@@ -129,7 +137,15 @@ export function TagPicker({ tags, knownTags, canCreate = false, openPickerLabel,
 								{`+ Create "${newTag}"`}
 							</button>
 						)}
-						{suggestedTags.length === 0 && !canCreateTyped && (
+						{retry && (
+							<button type="button" onClick={retry} className={MENU_OPTION_CLASS}>
+								Retry loading tags
+							</button>
+						)}
+						{isLoading && suggestedTags.length === 0 && (
+							<p className="text-muted-foreground px-2 py-1.5 text-sm">Loading tags…</p>
+						)}
+						{!retry && !isLoading && suggestedTags.length === 0 && !canCreateTyped && (
 							<p className="text-muted-foreground px-2 py-1.5 text-sm">
 								{canCreate ? "Type to create a tag." : "No matching tags."}
 							</p>

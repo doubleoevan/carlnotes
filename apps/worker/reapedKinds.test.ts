@@ -19,7 +19,6 @@ import * as topicVideoWorkflowClient from "@carlnotes/pipeline/topicVideo/topicV
 import * as monitoring from "@carlnotes/server/monitoring"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
 import {
-	STALE_ATTACHMENTS,
 	STALE_PODCAST_EPISODES,
 	STALE_TOPIC_IMAGE_RENDERS,
 	STALE_TOPIC_POST_DISCUSSIONS,
@@ -27,6 +26,7 @@ import {
 } from "./reapedKinds"
 import { NOT_RESTARTABLE_REASON, REAPED_REASON, reapStaleRows } from "./reaper"
 import { A_DAY_AGO, NOW, spyOnTemporal } from "./reaperTestFixtures"
+import { STALE_ATTACHMENTS, STALE_CHAT_ATTACHMENTS, STALE_ROOM_IMAGES } from "./staleAttachments"
 import * as attachmentActivities from "./workflows/processAttachmentActivities"
 import * as recordingActivities from "./workflows/recordPodcastEpisodeActivities"
 
@@ -272,6 +272,43 @@ test("a pending image render draws again on its own row, and a second loss delet
 		renderId: "render-1",
 		reason: REAPED_REASON,
 	})
+})
+
+test("restart an abandoned room image once with its row id, then fail a second loss", async () => {
+	// Start only a pending image on the attachment queue.
+	const queries = stubStaleRowRead(["image-1", A_DAY_AGO, null])
+	const start = spyOn(temporalClient, "startWorkflowOnce").mockResolvedValue()
+	const reapedKind = STALE_ROOM_IMAGES
+	expect(await reapStaleRows({ reapedKind, now: NOW })).toMatchObject({ restarted: 1, failed: 0 })
+	expect(queries[0]?.text).toContain(`"room_attachments"."kind" = 'image'`)
+	expect(start).toHaveBeenCalledWith({
+		workflow: "recoverRoomImage",
+		taskQueue: temporalClient.ATTACHMENT_TASK_QUEUE,
+		workflowId: "room-image-image-1",
+		workflowIdReusePolicy: "REJECT_DUPLICATE",
+		args: ["image-1"],
+	})
+
+	// Mark the row failed only if it is still pending.
+	const second = stubConnectionPool(({ text }) =>
+		text.startsWith("select") ? [["image-1", A_DAY_AGO, A_DAY_AGO]] : [],
+	)
+	expect(await reapStaleRows({ reapedKind, now: NOW })).toMatchObject({ restarted: 0, failed: 1 })
+	expect(second.at(-1)?.values).toEqual(expect.arrayContaining(["failed", "image-1", "pending"]))
+	expect(start).toHaveBeenCalledTimes(1)
+})
+
+test("a missing chat summary releases its slot without charging another payer", async () => {
+	// Check the stable workflow ID before cleanup.
+	const queries = stubStaleRowRead(["upload", A_DAY_AGO])
+	const discard = spyOn(attachmentActivities, "failChatAttachmentSummary").mockResolvedValue(undefined)
+	expect(await reapStaleRows({ reapedKind: STALE_CHAT_ATTACHMENTS, now: NOW })).toMatchObject({
+		failed: 1,
+		restarted: 0,
+	})
+	expect(temporalClient.isWorkflowRunning).toHaveBeenCalledWith("chat-attachment-upload")
+	expect(discard).toHaveBeenCalledWith("upload")
+	expect(queries[0]?.text).toContain('"is_kept"')
 })
 
 test("a pending attachment is processed again on its own row, and a second loss fails it only if still pending", async () => {

@@ -4,6 +4,7 @@ import { checkSegmentAmounts, toChapterRejection, toRemainingChapter } from "./p
 import { toShortenedEpisodeSummary, writeCheckedPodcastEpisodeSegment } from "./podcastEpisodeChapterRepair"
 import { type PodcastEpisodeSegment, RejectedScriptError, toPodcastEpisodeScript } from "./podcastEpisodeScript"
 import { outline } from "./podcastEpisodeScriptFixtures"
+import type { PodcastSegmentProgress } from "./podcastSegmentDraft"
 
 const passage = "Some farmers shone a light on the fruit before picking it at sunrise."
 const finding = {
@@ -52,6 +53,38 @@ test("only the copied chapter goes back to the writer with its matching passage"
 	expect(draftRequests[2]?.rejectionReason).not.toContain(passage)
 	expect(checkedSegment.chapters).toEqual([rewrittenChapter, otherChapter])
 	expect(checkedSegment.coldOpen).toEqual(segment.coldOpen)
+})
+
+test("retry the interrupted chapter without repeating drafts or a completed rewrite", async () => {
+	let saved: PodcastSegmentProgress["draft"]
+	const progress = (): PodcastSegmentProgress => ({
+		draft: saved,
+		save: async (draft) => {
+			saved = structuredClone(draft)
+		},
+	})
+	const requests: string[] = []
+	// Return a copied first chapter and omit the second from all three drafts.
+	const write = async (request: GeneratePodcastEpisodeSegmentOptions): Promise<PodcastEpisodeSegment> => {
+		if (!request.isChapterRewrite) {
+			requests.push("draft")
+			return { ...segment, chapters: [copiedChapter] }
+		}
+		// Interrupt the second rewrite once.
+		const id = request.podcastEpisodeFindings[0]!.findingId
+		requests.push(id)
+		if (requests.length === 5) {
+			throw new Error("interrupted")
+		}
+		return { transition: [], chapters: [id === finding.findingId ? { ...copiedChapter, turns: [host] } : otherChapter] }
+	}
+	// Start each attempt from an independent copy of durable progress.
+	const run = () => writeCheckedPodcastEpisodeSegment(segmentRequest, write, undefined, progress())
+	await expect(run()).rejects.toThrow("interrupted")
+	// The saved draft and first rewrite survive a new activity invocation.
+	const repaired = await run()
+	expect(repaired.chapters).toEqual([{ ...copiedChapter, turns: [host] }, otherChapter])
+	expect(requests).toEqual(["draft", "draft", "draft", "finding-1", "finding-2", "finding-2"])
 })
 
 test("a failed rewrite removes just the copied sentence and keeps the surrounding exchange", async () => {

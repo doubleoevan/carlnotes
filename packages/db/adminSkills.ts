@@ -1,80 +1,26 @@
 // the Skills on the Admin page: the missing changes, the waiting publications, and the entries that can be retired
-import type { AdminSkillRow } from "@carlnotes/contracts/admin"
+
+import type { AdminSkillCursor, AdminSkillRow } from "@carlnotes/contracts/admin"
 import { skillPackageFromKey } from "@carlnotes/contracts/packageSkills"
+import type { TableQuery } from "@carlnotes/contracts/pagination"
 import { toCountLabel } from "@carlnotes/contracts/text"
-import { and, desc, eq, exists, gt, inArray, isNotNull, isNull, not, or, type SQL, sql } from "drizzle-orm"
-import { alias } from "drizzle-orm/pg-core"
+import { and, eq, isNull, sql } from "drizzle-orm"
 import { db } from "./index"
-import { currentSkillAssignmentFilter } from "./packageSkills"
 import {
 	packageSkills,
-	skillCoverageLines,
+	type skillCoverageLines,
 	skillEntries,
 	skillEntryRevisions,
-	skillExtractionCalls,
-	skillExtractions,
 	skillPublications,
 } from "./schema/packageSkills"
 import { topics } from "./schema/topics"
 import { clearVisitorTopicCaches } from "./topicFeedCaches"
 
-// returns the filter for the jobs whose changes count
-// these are the newest guide job that ended and the jobs of later Scans, or every job until the first guide job ends
-function countedSkillJobFilter(): SQL | undefined {
-	const guideJobs = alias(skillExtractions, "ended_guide_jobs")
-	const endedGuideJobFilter = and(
-		eq(guideJobs.name, skillExtractions.name),
-		eq(guideJobs.generation, skillExtractions.generation),
-		eq(guideJobs.topicId, skillExtractions.topicId),
-		isNull(guideJobs.scanId),
-		isNotNull(guideJobs.doneAt),
-	)
-	const hasEndedGuideJob = (guideJobFilter?: SQL): SQL =>
-		exists(db.select({ id: guideJobs.id }).from(guideJobs).where(and(endedGuideJobFilter, guideJobFilter)))
-	return and(
-		not(hasEndedGuideJob(gt(guideJobs.createdAt, skillExtractions.createdAt))),
-		or(isNotNull(skillExtractions.scanId), isNotNull(skillExtractions.doneAt), not(hasEndedGuideJob())),
-	)
-}
-
-// counts the missing changes of each package by the state of their latest attempt
-// biome-ignore lint/nursery/useExplicitReturnType: the query builder owns its generated result type
-function loadSkillCoverageCounts(packageKey?: string) {
-	const guideUrl = sql<string>`${skillExtractionCalls.source}->>'url'`
-	const guideVersion = sql<string>`${skillExtractionCalls.source}->>'version'`
-	const coverageLineKeyColumns = [skillExtractions.name, guideUrl, guideVersion, skillCoverageLines.line]
-	// Resolve the latest outcome for each source line in the current assignment.
-	const latestCoverageOutcomes = db
-		.selectDistinctOn(coverageLineKeyColumns, {
-			name: skillExtractions.name,
-			state: skillCoverageLines.state,
-			digest: skillCoverageLines.digest,
-		})
-		.from(skillCoverageLines)
-		.innerJoin(skillExtractions, eq(skillExtractions.id, skillCoverageLines.extractionId))
-		.innerJoin(skillExtractionCalls, eq(skillExtractionCalls.id, skillCoverageLines.sourceId))
-		// Ignore superseded package assignments.
-		.innerJoin(packageSkills, currentSkillAssignmentFilter)
-		.where(and(countedSkillJobFilter(), packageKey ? eq(skillExtractions.name, packageKey) : undefined))
-		// Break ties consistently across repeat reads.
-		.orderBy(...coverageLineKeyColumns, desc(skillCoverageLines.createdAt), desc(skillCoverageLines.id))
-		.as("latest_skill_outcomes")
-	// Select the newest attempt before filtering, so a later proof cancels an old gap.
+// Read the same guide and Scan outcomes that populate the paged Admin table.
+function loadSkillCoverageCounts(packageKey: string) {
 	return db
-		.select({
-			name: latestCoverageOutcomes.name,
-			state: latestCoverageOutcomes.state,
-			changeCount: sql<number>`count(*)::integer`,
-		})
-		.from(latestCoverageOutcomes)
-		.where(
-			or(
-				inArray(latestCoverageOutcomes.state, ["gap", "disproved", "refused", "notTestable"]),
-				// Keep a distinct line displaced by a second example for the same API in the total.
-				and(eq(latestCoverageOutcomes.state, "superseded"), isNotNull(latestCoverageOutcomes.digest)),
-			),
-		)
-		.groupBy(latestCoverageOutcomes.name, latestCoverageOutcomes.state)
+		.select({ state: sql<string>`state`, changeCount: sql<number>`amount` })
+		.from(sql`skill_coverage_counts(${packageKey})`)
 }
 
 /**
@@ -97,75 +43,133 @@ export function toAdminSkillCoverageRow(coverageCount: {
 	state: typeof skillCoverageLines.$inferSelect.state
 	changeCount: number
 }): AdminSkillRow {
-	const outcomeLabels: Record<string, string> = {
-		refused: "Refused",
-		disproved: "Disproved",
-		notTestable: "Not testable",
-		superseded: "Superseded",
-	}
 	return {
 		id: `gaps-${coverageCount.name}-${coverageCount.state}`,
 		...skillPackageFromKey(coverageCount.name),
-		api: outcomeLabels[coverageCount.state] ?? "Coverage gaps",
+		api: coverageLabels[coverageCount.state] ?? "Coverage gaps",
 		reason: toCountLabel(coverageCount.changeCount, "change"),
 		digest: null,
 		pr: null,
 	}
 }
 
-/**
- * Returns the Admin rows of the missing changes, the waiting publications, and the entries that aren't retired.
- */
-export async function loadAdminSkills(): Promise<AdminSkillRow[]> {
-	const skillEntryRows = await db
+const coverageLabels: Record<string, string> = {
+	refused: "Refused",
+	disproved: "Disproved",
+	notTestable: "Not testable",
+	superseded: "Superseded",
+}
+
+// Give each source the same sortable columns before applying a single limit to their union.
+function adminSkillRows() {
+	// Format a coverage group after picking the latest outcome for each line.
+	const labels = sql.join(
+		Object.entries(coverageLabels).map(([state, label]) => sql`when ${state} then ${label}`),
+		sql` `,
+	)
+	const gaps = sql`select name, 0 as source, state as identity, '' as revision,
+		case state ${labels} else 'Coverage gaps' end as api,
+		amount::text || case when amount=1 then ' change' else ' changes' end as reason,
+		null::integer as pr, null::text as digest
+		from (
+      select ${packageSkills.name}, state, value::int as amount
+      from ${packageSkills} cross join lateral jsonb_each_text(${packageSkills.coverageCounts}) as counts(state,value)
+      where ${packageSkills.coverageGeneration}=${packageSkills.generation}
+        and ${packageSkills.coverageTopicId}=${packageSkills.topicId}
+    ) as coverage`
+
+	// Keep blockers without a pull request and avoid reading publication bookkeeping.
+	const waiting = sql`select ${skillPublications.name},1,'','',
+		coalesce('PR #' || ${skillPublications.pullRequest}::text,'Publication'),
+		coalesce(${skillPublications.blocker},'Waiting for checks'),${skillPublications.pullRequest},null
+		from ${skillPublications} where ${skillPublications.pullRequest} is not null or ${skillPublications.blocker} is not null`
+
+	// Return a retirement digest for the current revision alone.
+	const active = sql`${skillEntryRevisions.digest}=coalesce(${skillEntries.desired},${skillEntries.published})`
+	const entries = sql`select ${skillEntries.name},2,${skillEntries.id},${skillEntryRevisions.digest},${skillEntries.api},
+		coalesce(${skillEntryRevisions.failure},''),null,case when ${active} then ${skillEntryRevisions.digest} end
+		from ${skillEntries} inner join ${skillEntryRevisions} on ${skillEntryRevisions.entryId}=${skillEntries.id}
+		where ${skillEntries.retiredAt} is null and (${skillEntryRevisions.failure} is not null or ${active})`
+	return sql`${gaps} union all ${waiting} union all ${entries}`
+}
+
+// Preserve the identifiers that the admin table and its retirement action use.
+function adminSkillId(row: AdminSkillCursor & { name: string; digest: string | null }): string {
+	if (row.source === 0) {
+		return `gaps-${row.name}-${row.id}`
+	}
+	// Identify a publication independently of any of its entries.
+	if (row.source === 1) {
+		return `queue-${row.name}`
+	}
+	return row.digest ? row.id : `failed-${row.revision}`
+}
+
+/** Read one bounded page across all three sources, with the total for the table controls. */
+export async function loadAdminSkills({
+	cursor,
+	page = 0,
+	pageSize = 50,
+	sortKey,
+	descending,
+}: TableQuery & { cursor?: AdminSkillCursor } = {}): Promise<{
+	skillRows: AdminSkillRow[]
+	skillRowCount: number
+	nextSkillCursor: AdminSkillCursor | null
+}> {
+	// Compare the package label that the table displays including the implicit npm registry.
+	const size = Math.min(50, pageSize)
+	const column = sortKey === "entry" ? sql`api` : sortKey === "status" ? sql`reason` : sql`label`
+	const direction = descending ? sql`desc` : sql`asc`
+	const keyset = cursor
+		? sql`(lower(label collate "und-x-icu"),source,identity,revision) >
+		(lower(${cursor.label}::text collate "und-x-icu"),${cursor.source},${cursor.id},${cursor.revision})`
+		: undefined
+
+	// Limit the combined result inside Postgres, before transferring any rows.
+	const rows = await db
 		.select({
-			id: skillEntries.id,
-			name: skillEntries.name,
-			api: skillEntries.api,
-			digest: skillEntryRevisions.digest,
-			isCurrentRevision: sql<boolean>`${skillEntryRevisions.digest}=coalesce(${skillEntries.desired},${skillEntries.published})`,
-			failure: skillEntryRevisions.failure,
+			name: sql<string>`name`,
+			label: sql<string>`label`,
+			source: sql<number>`source`,
+			id: sql<string>`identity`,
+			revision: sql<string>`revision`,
+			api: sql<string>`api`,
+			reason: sql<string>`reason`,
+			pr: sql<number | null>`pr`,
+			digest: sql<string | null>`digest`,
+			total: sql<number>`total`,
 		})
-		.from(skillEntries)
-		.innerJoin(
-			skillEntryRevisions,
-			and(
-				eq(skillEntryRevisions.entryId, skillEntries.id),
-				or(
-					isNotNull(skillEntryRevisions.failure),
-					eq(skillEntryRevisions.digest, sql`coalesce(${skillEntries.desired},${skillEntries.published})`),
-				),
-			),
-		)
-		.where(isNull(skillEntries.retiredAt))
-		.orderBy(skillEntries.name)
-	// Read blockers even before GitHub assigns a PR number.
-	const waitingPublications = await db
-		.select()
-		.from(skillPublications)
-		.where(or(isNotNull(skillPublications.pullRequest), isNotNull(skillPublications.blocker)))
-	// Group current outcomes for Admin, including disproved claims.
-	const skillCoverageCounts = await loadSkillCoverageCounts()
-	return [
-		...skillCoverageCounts.map(toAdminSkillCoverageRow),
-		...waitingPublications.map((waitingPublication) => ({
-			id: `queue-${waitingPublication.name}`,
-			...skillPackageFromKey(waitingPublication.name),
-			api: waitingPublication.pullRequest ? `PR #${waitingPublication.pullRequest}` : "Publication",
-			reason: waitingPublication.blocker ?? "Waiting for checks",
-			digest: null,
-			pr: waitingPublication.pullRequest,
-		})),
-		// Give only the current revision a retirement action.
-		...skillEntryRows.map((skillEntryRow) => ({
-			id: skillEntryRow.isCurrentRevision ? skillEntryRow.id : `failed-${skillEntryRow.digest}`,
-			...skillPackageFromKey(skillEntryRow.name),
-			api: skillEntryRow.api,
-			reason: skillEntryRow.failure ?? "",
-			digest: skillEntryRow.isCurrentRevision ? skillEntryRow.digest : null,
-			pr: null,
-		})),
-	]
+		.from(sql`(select *, case when position(':' in name)=0 then 'npm:'||name else name end as label,
+		count(*) over ()::int as total from (${adminSkillRows()}) as skills) as admin_skills`)
+		.where(keyset)
+		.orderBy(sql`lower(${column} collate "und-x-icu") ${direction},source,identity,revision`)
+		.limit(size + 1)
+		.offset(page * size)
+
+	// Omit the lookahead and keep failed revisions read-only.
+	const shown = rows.slice(0, size)
+	const skillRows = shown.map((row) => ({
+		id: adminSkillId(row),
+		...skillPackageFromKey(row.name),
+		api: row.api,
+		reason: row.reason,
+		pr: row.pr,
+		digest: row.digest,
+	}))
+	// A cursor or offset past the end leaves no window count to read.
+	const skillRowCount = rows[0]?.total ?? (cursor || page > 0 ? await countAdminSkills() : 0)
+	const lastSkill = shown.at(-1)
+	const nextSkillCursor =
+		lastSkill && rows.length > size && !descending && (sortKey === undefined || sortKey === "package")
+			? { label: lastSkill.label, source: lastSkill.source, id: lastSkill.id, revision: lastSkill.revision }
+			: null
+	return { skillRows, skillRowCount, nextSkillCursor }
+}
+
+async function countAdminSkills(): Promise<number> {
+	const [skillCount] = await db.select({ total: sql<number>`count(*)::int` }).from(sql`(${adminSkillRows()}) as skills`)
+	return skillCount?.total ?? 0
 }
 
 /**

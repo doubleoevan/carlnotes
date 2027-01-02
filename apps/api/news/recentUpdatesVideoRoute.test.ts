@@ -9,6 +9,7 @@ import { restoreRedisClient, stubRedisClient } from "@carlnotes/db/redisClientSt
 import * as scope from "@carlnotes/db/topicUpdatesScope"
 import * as recording from "@carlnotes/pipeline/podcast/recentUpdatesVideoRecording"
 import * as temporal from "@carlnotes/pipeline/temporalClient"
+import { sql } from "drizzle-orm"
 import * as rate from "../rateLimit"
 import { toSignedInApp } from "../testSession"
 import * as topicOwners from "../topic/topicOwners"
@@ -68,7 +69,7 @@ function stubRecentUpdatesVideo() {
 			: [],
 	)
 	const access = spyOn(scope, "loadTopicUpdatesScope").mockResolvedValue({
-		topicIds: { team: ["coffee"], own: [], subscribed: [] },
+		topicIds: { team: sql`select 'coffee' as id`, own: null, subscribed: null },
 		readerUserId: null,
 		profileReadAccess: "public",
 	})

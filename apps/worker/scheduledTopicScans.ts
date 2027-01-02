@@ -1,19 +1,16 @@
 // the scheduled Topics' Scan starts, a page at a time, within each owner's quota, daily limits, and budget
 
-import { SCHEDULED_SCAN_SPENT_BUDGET_REASON } from "@carlnotes/contracts/scanFailure"
 import { MINUTE_MS } from "@carlnotes/contracts/time"
-import { db } from "@carlnotes/db"
 import type { DailySpendCutoffState } from "@carlnotes/db/dailySpendCutoffs"
 import { isWithinDailyTopicLimit, loadRemainingScansForOwners } from "@carlnotes/db/dailyTopicLimits"
 import { scansRemainingToday } from "@carlnotes/db/quotas"
-import { scans } from "@carlnotes/db/schema/scans"
 import type { topics } from "@carlnotes/db/schema/topics"
-import { clearStatusReads } from "@carlnotes/db/statusReadCaches"
 import { startTopicScan } from "@carlnotes/pipeline/scan"
 import { isTemporalTransportFailure } from "@carlnotes/pipeline/temporalClient"
 import { reportError, reportThresholdCrossing } from "@carlnotes/server/monitoring"
 import { scanLateReportMinutes } from "@carlnotes/server/scanSettings"
-import { and, eq } from "drizzle-orm"
+import { type OverBudgetTopic, saveOverBudgetScans } from "./overBudgetScans"
+import { loadWaitingScanTopicIds } from "./scanQueue"
 import { loadDailySpendCutoffOwnerIds, loadScheduledTopicLimits } from "./scheduledTopicLimits"
 import { loadScheduledTopicSlots, loadScheduledTopics } from "./scheduledTopicPages"
 
@@ -28,12 +25,12 @@ export type TopicSweepSummary = { scheduled: number; started: number; skippedWai
 const MIN_SCHEDULED_TOPIC_PAGE_SIZE = 20
 const MAX_SCHEDULED_TOPIC_PAGE_SIZE = 200
 
-// the moment the sweep reads at, the cutoff state the sweep read, the Topics whose Scan still waits, how many Scans
+// the moment the sweep reads at, the cutoff state the sweep read, the Scans selected for dispatch, how many Scans
 // this sweep may start, or null if the scheduled queue could not be read, and the signal that the sweep's lease aborts
 type StartScheduledTopicScanPagesOptions = {
 	now: Date
 	cutoffState: DailySpendCutoffState
-	waitingScanTopicIds: Set<string>
+	startedScanIds: string[]
 	dispatchableScanCount: number | null
 	signal: AbortSignal
 }
@@ -49,7 +46,8 @@ export async function startScheduledTopicScanPages({
 	now,
 	cutoffState,
 	dispatchableScanCount,
-	...startOptions
+	startedScanIds,
+	signal,
 }: StartScheduledTopicScanPagesOptions): Promise<TopicSweepSummary> {
 	// read the scheduled Topics once in sweep order with their slots, count them for the summary, and leave them all if
 	// the queue could not be read
@@ -75,7 +73,10 @@ export async function startScheduledTopicScanPages({
 		const remainingStartCount = dispatchableScanCount - topicSweepSummary.started
 		const pageSize = toScheduledTopicPageSize(remainingStartCount)
 		const pageTopicIds = scheduledTopicIds.slice(readTopicCount, readTopicCount + pageSize)
-		const scheduledTopics = await loadScheduledTopics(pageTopicIds)
+		const [scheduledTopics, waitingScanTopicIds] = await Promise.all([
+			loadScheduledTopics(pageTopicIds),
+			loadWaitingScanTopicIds(pageTopicIds, startedScanIds),
+		])
 		readTopicCount += pageTopicIds.length
 
 		// load the limits of this page's owners, and the owners past the scheduled scans cutoff, then start its Scans
@@ -88,7 +89,8 @@ export async function startScheduledTopicScanPages({
 			dispatchableScanCount: remainingStartCount,
 			remainingScanCountByOwner,
 			scheduledSlotAtByTopicId,
-			...startOptions,
+			waitingScanTopicIds,
+			signal,
 		})
 		addTopicSweepCounts(topicSweepSummary, pageStart.topicSweepSummary)
 		backlogTopicIds.push(...pageStart.backlogTopicIds)
@@ -206,6 +208,15 @@ export async function startScheduledTopicPage({
 		dispatchableScanCount,
 	})
 	// start a Scan for each scheduled Topic within its owner's quota, daily topic limit, daily scans cutoff, and budget
+	const overBudgetTopics: OverBudgetTopic[] = []
+	// Record visited slots even if Temporal becomes unreachable before the page ends.
+	const finishPage = async (isTemporalUnreachable: boolean): Promise<ScheduledTopicPageStart> => {
+		signal.throwIfAborted()
+		topicSweepSummary.skippedOverBudget = await saveOverBudgetScans(overBudgetTopics, signal)
+		return { topicSweepSummary, isTemporalUnreachable, backlogTopicIds }
+	}
+
+	// Stop at the first unreachable start.
 	for (const [topicIndex, topic] of scheduledTopics.entries()) {
 		// stop once the sweep's lease is lost
 		signal.throwIfAborted()
@@ -246,7 +257,7 @@ export async function startScheduledTopicPage({
 		// running
 		const scheduledSlotAt = scheduledSlotAtByTopicId.get(topic.id) ?? null
 		if (budgetExhaustedOwnerIds.has(topic.ownerId)) {
-			await failTopicOverBudget(topic, scheduledSlotAt, topicSweepSummary)
+			overBudgetTopics.push({ topicId: topic.id, ownerId: topic.ownerId, scheduledSlotAt })
 			continue
 		}
 
@@ -260,10 +271,10 @@ export async function startScheduledTopicPage({
 			// so the Topics after this one stay scheduled for the next sweep
 			case "unreachable":
 				topicSweepSummary.skippedTemporalOutage = scheduledTopics.length - topicIndex - 1
-				return { topicSweepSummary, isTemporalUnreachable: true, backlogTopicIds }
+				return finishPage(true)
 		}
 	}
-	return { topicSweepSummary, isTemporalUnreachable: false, backlogTopicIds }
+	return finishPage(false)
 }
 
 // how one scheduled Topic's start ended: a new Scan started, one was already running, the start failed, or the start
@@ -340,51 +351,6 @@ export function emptyTopicSweepSummary(scheduledTopicCount: number): TopicSweepS
 		failed: 0,
 		longestWaitMinutes: 0,
 	}
-}
-
-// save a failed Scan with the budget reason for a Topic whose owner's budget is spent, unless one of its Scans is running
-async function failTopicOverBudget(
-	topic: Topic,
-	scheduledSlotAt: Date | null,
-	topicSweepSummary: TopicSweepSummary,
-): Promise<void> {
-	if (await hasRunningScan(topic.id)) {
-		return
-	}
-	await saveFailedScan(topic, scheduledSlotAt)
-	topicSweepSummary.skippedOverBudget++
-}
-
-// whether the Topic has a Scan that is still running
-async function hasRunningScan(topicId: string): Promise<boolean> {
-	const [runningScan] = await db
-		.select({ id: scans.id })
-		.from(scans)
-		.where(and(eq(scans.topicId, topicId), eq(scans.status, "running")))
-		.limit(1)
-	return runningScan !== undefined
-}
-
-// save a failed Scan for a scheduled Topic whose owner's budget is spent, which records its slot, and clear the Topic's
-// scan status copy. a failed save is reported, and the Topic stays scheduled for the next sweep
-async function saveFailedScan(topic: Topic, scheduledSlotAt: Date | null): Promise<void> {
-	const now = new Date()
-	await db
-		.insert(scans)
-		.values({
-			topicId: topic.id,
-			ownerId: topic.ownerId,
-			status: "failed",
-			error: SCHEDULED_SCAN_SPENT_BUDGET_REASON,
-			scheduledSlotAt,
-			startedAt: now,
-			finishedAt: now,
-		})
-		.catch((error: unknown) => {
-			console.error(`could not save the failed scan for topic ${topic.id}`, error)
-			reportError(error, "scheduled-scan", { topicId: topic.id, ownerId: topic.ownerId })
-		})
-	await clearStatusReads("scan", topic.id)
 }
 
 // read in one query the remaining scan counts of the page's owners whose Topics the page may start, if there are two

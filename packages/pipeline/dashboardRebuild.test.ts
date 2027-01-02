@@ -61,7 +61,9 @@ function toSnapshotQueries(sentQueries: SentQuery[]): SentQuery[] {
 // the values of each snapshot delete sent, one Dashboard's kind and subject each
 function toSnapshotDeleteValues(sentQueries: SentQuery[]): unknown[][] {
 	const snapshotDeletes = sentQueries.filter(({ text }) => text.startsWith('delete from "dashboard_snapshots"'))
-	return snapshotDeletes.map(({ values }) => values)
+	return snapshotDeletes.flatMap(({ values }) =>
+		Array.from({ length: values.length / 2 }, (_, index) => values.slice(index * 2, index * 2 + 2)),
+	)
 }
 
 // values as sorted json, which compares what the Dashboards' concurrent rebuilds did in one order
@@ -107,11 +109,30 @@ test("a change that takes an item out of a topic deletes its Dashboards' snapsho
 	const startSpy = spyOn(dashboardWorkflows, "startDashboardRebuildWorkflow").mockResolvedValue()
 	await rebuildTopicDashboardsById("topic-1")
 
+	expect(toSnapshotQueries(sentQueries).filter((query) => query.text.startsWith("delete"))).toHaveLength(1)
 	// the team's and the owner's Dashboards each have their snapshots deleted and their rebuild started
 	expect(toSortedJson(toSnapshotDeleteValues(sentQueries))).toEqual(
 		toSortedJson(TOPIC_DASHBOARD_SUBJECTS.map(({ dashboardKind, subjectId }) => [dashboardKind, subjectId])),
 	)
 	expect(toSortedJson(startSpy.mock.calls.map(([subject]) => subject))).toEqual(toSortedJson(TOPIC_DASHBOARD_SUBJECTS))
+})
+
+test("a failed batch withdraws each Dashboard separately", async () => {
+	// Fail the multi-subject lock before changing any generations.
+	const sentQueries = stubConnectionPool(({ text }) => {
+		if (text.includes("jsonb_array_elements_text")) {
+			throw Error("batch unavailable")
+		}
+		return text.includes('from "topics"') ? [["user-1", "team-1"]] : []
+	})
+	const report = spyOn(monitoring, "reportError").mockImplementation(() => {})
+	spyOn(edgePurge, "purgeEdgeCacheTagsWithDeferredRetry").mockResolvedValue()
+	// Start each rebuild after its own withdrawal.
+	const start = spyOn(dashboardWorkflows, "startDashboardRebuildWorkflow").mockResolvedValue()
+	await rebuildTopicDashboardsById("topic-1")
+	expect(report).toHaveBeenCalledTimes(1)
+	expect(toSnapshotDeleteValues(sentQueries)).toHaveLength(3)
+	expect(toSortedJson(start.mock.calls.map(([subject]) => subject))).toEqual(toSortedJson(TOPIC_DASHBOARD_SUBJECTS))
 })
 
 test("a publication starts the rebuilds and leaves the snapshots, share images, and edge copies in place", async () => {

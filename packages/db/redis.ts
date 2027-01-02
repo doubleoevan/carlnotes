@@ -166,6 +166,15 @@ export async function cacheJson<Value>({
 	})
 }
 
+/** Pipeline existence checks without loading the values. A failed check leaves the batch for a retry. */
+export async function existingRedisKeys(keys: string[]): Promise<Set<string> | null> {
+	if (!keys.length) {
+		return new Set()
+	}
+	const results = await runWithRedis("exists", (client) => Promise.all(keys.map((key) => client.send("EXISTS", [key]))))
+	return results ? new Set(keys.filter((_, index) => results[index] === 1)) : null
+}
+
 /**
  * Returns the JSON value stored under each key, read in one call. A key that holds none has no entry, and a failed read
  * returns none.
@@ -193,6 +202,9 @@ export async function readRedisJsonBatch<Value>(keys: string[]): Promise<Map<str
 	}
 	return storedValueByKey
 }
+
+// Limit concurrent commands on the shared connection while keeping each key's expiry.
+const CACHE_WRITE_BATCH_SIZE = 50
 
 // the ids to read, the key of each one, the time to live, and the one load of every id that Redis does not hold
 type CacheJsonBatchOptions<Value> = {
@@ -235,7 +247,11 @@ export async function cacheJsonBatch<Value>({
 	// load the missing ids together, and store each loaded value
 	if (missingIds.length > 0) {
 		const loadedValueById = await loadMissing(missingIds)
-		await Promise.all([...loadedValueById].map(([id, value]) => saveRedisJson({ key: toKey(id), value, ttlMs })))
+		const loadedEntries = [...loadedValueById]
+		for (let start = 0; start < loadedEntries.length; start += CACHE_WRITE_BATCH_SIZE) {
+			const batch = loadedEntries.slice(start, start + CACHE_WRITE_BATCH_SIZE)
+			await Promise.all(batch.map(([id, value]) => saveRedisJson({ key: toKey(id), value, ttlMs })))
+		}
 
 		// add the loaded values to the stored ones
 		for (const [id, value] of loadedValueById) {

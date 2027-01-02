@@ -2,22 +2,20 @@
 
 import { PLANS, type Plan } from "@carlnotes/contracts/plans"
 import { type DbHandle, type DbTransaction, db } from "@carlnotes/db"
-import { lockTopics } from "@carlnotes/db/personalSourcesLocks"
-import { chatRoomMentions, chatRoomMessages } from "@carlnotes/db/schema/chat"
+import { chatRoomClears, chatRoomMentions, chatRoomMessages, TEAM_DELETE_SCOPE } from "@carlnotes/db/schema/chat"
 import { teamMembers, teams } from "@carlnotes/db/schema/teams"
 import { teamTopics } from "@carlnotes/db/schema/teamTopics"
-import { subscriptions, topics } from "@carlnotes/db/schema/topics"
+import { topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
 import { countActiveTeamMembers } from "@carlnotes/db/teamMembers"
 import { clearUnseenCommentMentions } from "@carlnotes/db/unseenCommentMentions"
 import { trackEvent } from "@carlnotes/server/analytics"
-import { and, count, eq, inArray, not, notInArray } from "drizzle-orm"
+import { and, count, eq, inArray, or, sql } from "drizzle-orm"
 import { isAdminRole, isLeaderRole } from "../authorization"
 import type { AnalyticsProperties } from "../currentUser"
 import { clearTeamMemberPages } from "../edgeCache"
 import { clearOwnTopicUpdates } from "../news/topicUpdatesCaches"
-import { deletePodcastFeedTokens } from "../podcast/podcastFeedTokens"
-import { updateTopicSubscriberCounts } from "../topic/subscriberCounts"
+import { deactivateTeamTopicSubscriptions, reportTeamSubscription, subscribeTeamMember } from "./teamSubscriptions"
 
 /**
  * The user's role on a team, or null for a non-member. The one team authority answer routes build on.
@@ -41,6 +39,30 @@ export async function toTeamRole(
 	return membership?.role ?? null
 }
 
+/** Lock all held Topics in the same order as a takeover before changing Team membership. */
+export async function lockTeam(transaction: DbTransaction, teamId: string): Promise<boolean> {
+	await lockTeamTopics(transaction, [teamId])
+	// Confirm the Team survived while waiting for its Topics.
+	const [teamRow] = await transaction.select({ id: teams.id }).from(teams).where(eq(teams.id, teamId)).for("update")
+	return teamRow !== undefined
+}
+
+/** Lock a page of Teams' Topics in a single order without returning their IDs to the app. */
+export async function lockTeamTopics(transaction: DbTransaction, teamIds: string[]): Promise<void> {
+	const shares = transaction
+		.select({ id: teamTopics.topicId })
+		.from(teamTopics)
+		.where(inArray(teamTopics.teamId, teamIds))
+	// Lock the owned and shared Topics together in ascending order.
+	const heldTopics = transaction
+		.select({ id: topics.id })
+		.from(topics)
+		.where(or(inArray(topics.teamId, teamIds), inArray(topics.id, shares)))
+		.orderBy(topics.id)
+		.for("no key update")
+	await transaction.execute(sql`select count(*) from (${heldTopics}) as held_topics`)
+}
+
 /**
  * Joins a user to the team, writing the membership and a non-active email subscription per team topic in one transaction.
  * The invite acceptance and any later join path both come through here.
@@ -50,13 +72,22 @@ export async function joinTeam(userId: string, teamId: string, invitedByUserId: 
 	const memberLimit = await teamMemberLimit(teamId)
 
 	// the member limit check and the team membership write share one transaction.
-	const isJoined = await db.transaction(async (transaction) => {
-		// the team is locked first, so a join lands either completely before its team is deleted or not at all
+	const subscribedTopicIds = await db.transaction(async (transaction) => {
+		// Serialize joins with Team deletion and Topic transfers.
 		if (!(await lockTeam(transaction, teamId))) {
 			return false
 		}
 
-		// stop at the member limit
+		// A deletion may span several transactions while it drains the team's files.
+		const [deletion] = await transaction
+			.select({ teamId: chatRoomClears.teamId })
+			.from(chatRoomClears)
+			.where(and(eq(chatRoomClears.teamId, teamId), eq(chatRoomClears.scope, TEAM_DELETE_SCOPE)))
+		if (deletion) {
+			return false
+		}
+
+		// Apply the team limit under the same lock.
 		const memberCount = await countActiveTeamMembers(teamId, transaction)
 		if (memberLimit !== null && memberCount >= memberLimit) {
 			return false
@@ -67,16 +98,20 @@ export async function joinTeam(userId: string, teamId: string, invitedByUserId: 
 			.insert(teamMembers)
 			.values({ teamId, userId, invitedByUserId })
 			.onConflictDoUpdate({ target: [teamMembers.teamId, teamMembers.userId], set: { isActive: true } })
-		// one active subscription per team topic, with email off until the new member turns it on
-		await saveTeamTopicSubscriptions(transaction, teamId, [userId], await loadTeamTopics(transaction, teamId))
-		return true
+		// one subscription per team topic, active so the topic reaches them, with email off until they turn it on
+		return subscribeTeamMember(transaction, teamId, userId)
 	})
 
-	// the team's page and the new member's profile show the membership
-	if (isJoined) {
-		await clearTeamMemberPages({ teamId, userId })
+	// Emit nothing if a later batch or the commit failed.
+	if (!subscribedTopicIds) {
+		return false
 	}
-	return isJoined
+	for (const topicId of subscribedTopicIds) {
+		reportTeamSubscription(teamId, topicId, userId)
+	}
+	// Refresh the Team and profile now that the membership is visible.
+	await clearTeamMemberPages({ teamId, userId })
+	return true
 }
 
 /**
@@ -140,96 +175,6 @@ export async function approveJoinTeamRequest(
 }
 
 /**
- * Locks a team with its topics before the first write. Returns false if the team is gone. The topics come first, as in
- * every write that changes the team of a topic. Read the topics after this, because one can have left meanwhile.
- */
-export async function lockTeam(transaction: DbTransaction, teamId: string): Promise<boolean> {
-	await lockTeamTopics(transaction, teamId)
-	const [teamRow] = await transaction.select({ id: teams.id }).from(teams).where(eq(teams.id, teamId)).for("update")
-	return teamRow !== undefined
-}
-
-// locks the topics that the team has now, as a takeover locks its topic before the first write
-async function lockTeamTopics(transaction: DbTransaction, teamId: string): Promise<void> {
-	const teamTopicRows = await loadTeamTopics(transaction, teamId)
-	await lockTopics(
-		transaction,
-		teamTopicRows.map((teamTopicRow) => teamTopicRow.id),
-	)
-}
-
-// the topics the team has: its own plus the ones it shares
-async function loadTeamTopics(
-	transaction: DbTransaction,
-	teamId: string,
-): Promise<{ id: string; frequency: (typeof topics.$inferSelect)["frequency"] }[]> {
-	// the topics the team owns and can edit
-	const ownedTopicRows = await transaction
-		.select({ id: topics.id, frequency: topics.frequency })
-		.from(topics)
-		.where(eq(topics.teamId, teamId))
-
-	// the shared team topics that the team does not own and can't edit
-	const sharedTopicRows = await transaction
-		.select({ id: topics.id, frequency: topics.frequency })
-		.from(teamTopics)
-		.innerJoin(topics, eq(topics.id, teamTopics.topicId))
-		.where(eq(teamTopics.teamId, teamId))
-	return [...ownedTopicRows, ...sharedTopicRows]
-}
-
-/**
- * Subscribes team members to the team topics with email off.
- */
-export async function saveTeamTopicSubscriptions(
-	transaction: DbTransaction,
-	teamId: string,
-	userIds: string[],
-	teamTopics: { id: string; frequency: (typeof topics.$inferSelect)["frequency"] }[],
-): Promise<void> {
-	// nothing to write with no members or no topics
-	if (userIds.length === 0 || teamTopics.length === 0) {
-		return
-	}
-
-	// every user-topic pair goes into one multi-row upsert instead of a round-trip each
-	const topicRows = teamTopics.flatMap((teamTopic) =>
-		userIds.map((userId) => ({
-			topicId: teamTopic.id,
-			subscriberUserId: userId,
-			isEmailEnabled: false,
-			frequency: teamTopic.frequency,
-		})),
-	)
-	// an already active subscription is left alone, so the rows returned are the ones the team made
-	const savedSubscriptionRows = await transaction
-		.insert(subscriptions)
-		.values(topicRows)
-		.onConflictDoUpdate({
-			target: [subscriptions.topicId, subscriptions.subscriberUserId],
-			set: { isActive: true },
-			setWhere: not(subscriptions.isActive),
-		})
-		.returning({ topicId: subscriptions.topicId, subscriberUserId: subscriptions.subscriberUserId })
-
-	// update each topic's subscriber count
-	await updateTopicSubscriberCounts(
-		teamTopics.map((topic) => topic.id),
-		transaction,
-	)
-
-	// report each subscription the team made, keyed to its subscriber
-	for (const savedSubscriptionRow of savedSubscriptionRows) {
-		trackEvent("topic_subscribed", savedSubscriptionRow.subscriberUserId, {
-			entryPoint: "web",
-			subscriptionSource: "team",
-			topicId: savedSubscriptionRow.topicId,
-			teamId,
-		})
-	}
-}
-
-/**
  * Remove a team member. A leader removes anyone. A member removes only themself.
  * A team must have at least one leader, so a leader cannot remove themself if they are the only leader.
  */
@@ -272,9 +217,10 @@ export async function removeTeamMemberInTransaction(
 	teamId: string,
 	removeUserId: string,
 ): Promise<void> {
-	// the subscriptions first, because their write locks the team's topics
-	await deactivateTeamTopicSubscriptions(transaction, teamId, [removeUserId])
+	// Wait for pending Topic attachments before reading the subscriptions this departure ends.
+	await lockTeam(transaction, teamId)
 	await transaction.delete(teamMembers).where(and(eq(teamMembers.teamId, teamId), eq(teamMembers.userId, removeUserId)))
+	await deactivateTeamTopicSubscriptions(transaction, [teamId], [removeUserId])
 
 	// the chat mentions still waiting for them, found through the team's own chat room messages to be deleted.
 	// only their chat mentions are deleted, leaving the messages themselves for the rest of the chat room
@@ -285,70 +231,6 @@ export async function removeTeamMemberInTransaction(
 	await transaction
 		.delete(chatRoomMentions)
 		.where(and(eq(chatRoomMentions.userId, removeUserId), inArray(chatRoomMentions.messageId, teamMessageIds)))
-}
-
-/**
- * Deactivates a team member's subscriptions on the team's topics.
- * A team member that the topic can still reach through another of their teams keeps their subscription to it.
- * A topic that another of their teams owns keeps their subscription to it.
- * A topic the team member owns themself keeps their subscription to it.
- */
-export async function deactivateTeamTopicSubscriptions(
-	transaction: DbTransaction,
-	teamId: string,
-	userIds: string[],
-): Promise<void> {
-	// nothing to deactivate on a team with no topics or no members. a takeover can have taken a topic out of the team
-	// while this waited for its lock
-	await lockTeamTopics(transaction, teamId)
-	const teamTopicIds = (await loadTeamTopics(transaction, teamId)).map((topicRow) => topicRow.id)
-	if (teamTopicIds.length === 0 || userIds.length === 0) {
-		return
-	}
-
-	// a team member that the topic can still reach through another of their teams keeps their subscription to it
-	// biome-ignore lint/nursery/useExplicitReturnType: drizzle's select builder type is generated, and naming it here would break on an upgrade
-	const subscribedTopicIds = (userId: string) =>
-		transaction
-			.select({ topicId: teamTopics.topicId })
-			.from(teamTopics)
-			.innerJoin(teamMembers, and(eq(teamMembers.teamId, teamTopics.teamId), eq(teamMembers.isActive, true)))
-			.where(and(eq(teamMembers.userId, userId), notInArray(teamTopics.teamId, [teamId])))
-	// a topic another of their teams owns keeps their subscription to it
-	// biome-ignore lint/nursery/useExplicitReturnType: drizzle's select builder type is generated, and naming it here would break on an upgrade
-	const teamOwnedTopicIds = (userId: string) =>
-		transaction
-			.select({ topicId: topics.id })
-			.from(topics)
-			.innerJoin(teamMembers, and(eq(teamMembers.teamId, topics.teamId), eq(teamMembers.isActive, true)))
-			.where(and(eq(teamMembers.userId, userId), notInArray(topics.teamId, [teamId])))
-	// a topic the team member owns themself keeps their subscription to it
-	// biome-ignore lint/nursery/useExplicitReturnType: drizzle's select builder type is generated, and naming it here would break on an upgrade
-	const userOwnedTopicIds = (userId: string) =>
-		transaction.select({ topicId: topics.id }).from(topics).where(eq(topics.ownerId, userId))
-
-	// the rows deactivate instead of being deleted, and the user's podcast feed token for each of those topics is deleted
-	for (const userId of userIds) {
-		const deactivatedSubscriptionRows = await transaction
-			.update(subscriptions)
-			.set({ isActive: false, isEmailEnabled: false })
-			.where(
-				and(
-					inArray(subscriptions.topicId, teamTopicIds),
-					eq(subscriptions.subscriberUserId, userId),
-					notInArray(subscriptions.topicId, subscribedTopicIds(userId)),
-					notInArray(subscriptions.topicId, teamOwnedTopicIds(userId)),
-					notInArray(subscriptions.topicId, userOwnedTopicIds(userId)),
-				),
-			)
-			.returning({ topicId: subscriptions.topicId })
-		await deletePodcastFeedTokens(
-			deactivatedSubscriptionRows.map((row) => row.topicId),
-			userId,
-			transaction,
-		)
-	}
-	await updateTopicSubscriberCounts(teamTopicIds, transaction)
 }
 
 /**

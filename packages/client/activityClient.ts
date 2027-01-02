@@ -19,8 +19,8 @@ import { topicInviteBadgesResponse } from "@carlnotes/contracts/routeShapes"
 import { apiClient, readApiResponse, readPageResponse } from "./apiClient"
 
 // the activity payload: monthly spend against budget, owned topics, subscriptions, and sent invitations
-export async function fetchActivity(userId?: string): Promise<ActivityResponse> {
-	const response = await apiClient().api.activity.$get({ query: userId ? { userId } : {} })
+export async function fetchActivity(userId?: string, topicsCursor?: string): Promise<ActivityResponse> {
+	const response = await apiClient().api.activity.$get({ query: { userId, topicsCursor } })
 	if (!response.ok) {
 		throw new Error(`activity failed: ${response.status}`)
 	}
@@ -97,10 +97,15 @@ export async function sendDeclineInvite(inviteId: string): Promise<void> {
 /**
  * Fetches the topic invitations waiting for the user's response.
  */
-export async function fetchTopicInviteBadges(): Promise<TopicInviteBadge[]> {
-	const pendingInvitesResponse = await apiClient().api.invites.topics.pending.$get()
+export async function fetchTopicInviteBadges(
+	cursor?: string,
+): Promise<{ invites: TopicInviteBadge[]; totalCount: number; nextCursor: string | null }> {
+	const pendingInvitesResponse = await apiClient().api.invites.topics.pending.$get({ query: { cursor } })
 	if (!pendingInvitesResponse.ok) {
 		throw new Error(`topic invite badges failed: ${pendingInvitesResponse.status}`)
 	}
-	return readApiResponse(topicInviteBadgesResponse, pendingInvitesResponse)
+	// read the total separately so a preview can represent more than one page
+	const invites = await readApiResponse(topicInviteBadgesResponse, pendingInvitesResponse)
+	const totalCount = Number(pendingInvitesResponse.headers.get("X-Total-Count") ?? invites.length)
+	return { invites, totalCount, nextCursor: pendingInvitesResponse.headers.get("X-Next-Cursor") }
 }

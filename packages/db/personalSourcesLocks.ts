@@ -68,6 +68,23 @@ export async function lockTopics(handle: DbHandle, topicIds: string[]): Promise<
 }
 
 /**
+ * Locks a send's destinations in a consistent order after the sender lock.
+ */
+export async function lockPersonalSourcesTopics(
+	transaction: DbTransaction,
+	topicIds: string[],
+): Promise<Map<string, typeof topics.$inferSelect>> {
+	// acquire every existing destination lock in one statement
+	const lockedTopics = await transaction
+		.select()
+		.from(topics)
+		.where(inArray(topics.id, topicIds))
+		.orderBy(topics.id)
+		.for("no key update")
+	return new Map(lockedTopics.map((topic) => [topic.id, topic]))
+}
+
+/**
  * Keeps legacy generated text private until its migration completes.
  */
 export async function assertPersonalSourcesConverted(

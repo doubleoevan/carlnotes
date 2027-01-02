@@ -111,9 +111,8 @@ test("a published change keeps its evidence in a package below a Java source roo
 			id: inspectionFindings.id,
 			fingerprint: inspectionFindings.fingerprint,
 			status: inspectionFindings.status,
-			filePath: inspectionFindings.filePath,
 		},
-		{ id: "finding-1", fingerprint: "order-client", status: "open", filePath: sourceRootFilePath },
+		{ id: "finding-1", fingerprint: "order-client", status: "open" },
 	)
 	stubConnectionPool(({ text }) => (text.includes('from "inspections"') ? [publicationRow] : [findingRow]))
 

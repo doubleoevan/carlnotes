@@ -45,9 +45,11 @@ export const ConnectedRepositories: Story = {
 	args: {
 		requests: {
 			...NEW_INSPECTION_STORY_REQUESTS,
-			readInstalledRepositories: async () => [
-				{ id: "76729fe7-cd67-4267-b09e-354388cde931", fullName: "roastery-labs/bean-market", isPrivate: false },
-			],
+			readInstalledRepositories: async () => ({
+				repositories: [
+					{ id: "76729fe7-cd67-4267-b09e-354388cde931", fullName: "roastery-labs/bean-market", isPrivate: false },
+				],
+			}),
 		},
 	},
 	play: async ({ canvasElement }) => {

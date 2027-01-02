@@ -11,7 +11,7 @@ import {
 } from "@carlnotes/db/connectionPoolStub"
 import { toSignedInApp } from "../testSession"
 import * as topicHomeOrder from "../topic/homeOrder"
-import { toHomeOrderById, toHomeOrderDatabase } from "../topic/homeOrderTestDatabase"
+import { toHomeOrderById, toHomeOrderDatabase, toHomeOrderRows } from "../topic/homeOrderTestDatabase"
 import {
 	podcastEpisodeHomeOrderRoute,
 	setPodcastEpisodeHomeOrder,
@@ -75,7 +75,7 @@ function stubPodcastEpisode({
 			})
 			return featuredRows.map(([id, homeOrder]) => [id, String(id), 1, 1, "topic-1", "Home espresso", homeOrder])
 		}
-		return toSqliteRows(homeOrderDatabase, sentQuery)
+		return toHomeOrderRows(homeOrderDatabase, sentQuery)
 	})
 	return homeOrderDatabase
 }

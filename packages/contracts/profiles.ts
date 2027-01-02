@@ -14,6 +14,8 @@ export type ProfileAudience = (typeof profileAudiences)[number]
 
 // a profile read's query, which reads as the signed-in user unless it names the visitor audience
 export const profileQuery = z.object({ audience: z.enum(profileAudiences).default("user") })
+export const profileTeamsQuery = profileQuery.extend({ cursor: z.string().min(1).optional() })
+export const profileWithTeamsQuery = profileQuery.extend({ pagedTeams: z.literal("1").optional() })
 
 // the user identity for a profile page link, with the avatar's source and the version that its url names
 export const profileIdentity = z.object({
@@ -90,7 +92,12 @@ const profileTeamStatus = z.object({
 export type ProfileTeamStatus = z.infer<typeof profileTeamStatus>
 
 // what the profile team statuses route returns: the user's teams, each with the profile user's status there
-export const profileTeamStatusesResponse = z.object({ teams: z.array(profileTeamStatus) })
+export const profileTeamStatusesQuery = z.object({ cursor: z.string().optional() })
+export const profileTeamStatusesResponse = z.object({
+	teams: z.array(profileTeamStatus),
+	nextCursor: z.string().nullable().optional(),
+})
+export type ProfileTeamStatusesPage = z.infer<typeof profileTeamStatusesResponse>
 
 // the account page's billing state
 export const billingState = z.object({

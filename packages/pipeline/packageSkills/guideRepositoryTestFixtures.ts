@@ -69,9 +69,9 @@ export function toNpmVersions(packageName: string, versions: string[]): SkillPac
 /**
  * Returns what a draft becomes if the writer returns it alone for a section.
  */
-export function readDraftProposal(draft: object, guideSection: SkillEvidence): SkillProposal {
+export async function readDraftProposal(draft: object, guideSection: SkillEvidence): Promise<SkillProposal> {
 	const writerResponse = JSON.stringify({ changes: ["An empty text is rejected"], entries: [draft] })
-	const [proposal] = readSkillProposals(writerResponse, guideSection)
+	const [proposal] = await readSkillProposals(writerResponse, guideSection)
 	if (!proposal) {
 		throw new Error("The writer's response has no proposal")
 	}
@@ -81,8 +81,8 @@ export function readDraftProposal(draft: object, guideSection: SkillEvidence): S
 /**
  * Returns the entry of a draft. A refused draft fails the test with its reason.
  */
-export function readDraftEntry(draft: object, guideSection: SkillEvidence): SkillEntry {
-	const { entry, reason } = readDraftProposal(draft, guideSection)
+export async function readDraftEntry(draft: object, guideSection: SkillEvidence): Promise<SkillEntry> {
+	const { entry, reason } = await readDraftProposal(draft, guideSection)
 	if (!entry) {
 		throw new Error(reason)
 	}

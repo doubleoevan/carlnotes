@@ -7,7 +7,7 @@ import { loadProfileReadAccess, type ProfileReadAccess } from "./profileReadAcce
 import { topics } from "./schema/topics"
 import { loadTeamPageAccess } from "./teamPageAccess"
 import { toTopicViewFilter } from "./topicPermissions"
-import { loadTopicIdsByUpdatesGroup, type TopicIdsByUpdatesGroup } from "./topicUpdatesGroups"
+import { type TopicIdsByUpdatesGroup, toTopicIdsByUpdatesGroup } from "./topicUpdatesGroups"
 
 export type TopicUpdatesTarget =
 	| { profileUserId: string; teamId?: never; place?: "home" }
@@ -31,19 +31,18 @@ export async function loadTopicUpdatesScope(
 			return null
 		}
 		// use the team's own and shared Topics, limited to those this member or visitor may open
-		const rows = await db
+		const team = db
 			.select({ id: topics.id })
 			.from(topics)
 			.where(
 				and(toTeamTopicFilter({ teamIds: [target.teamId], isPublicOnly: !access.role }), toTopicViewFilter(userId)),
 			)
-		const topicIds = { own: [], team: rows.map(({ id }) => id), subscribed: [] }
-		return { topicIds, readerUserId: userId, profileReadAccess: null }
+		return { topicIds: { own: null, team, subscribed: null }, readerUserId: userId, profileReadAccess: null }
 	}
 
 	// a person's own, team and subscribed groups retain their profile audience
 	const profileUserId = target.profileUserId
 	const profileReadAccess = await loadProfileReadAccess(profileUserId, userId)
-	const topicIds = await loadTopicIdsByUpdatesGroup({ profileUserId, profileReadAccess })
+	const topicIds = toTopicIdsByUpdatesGroup({ profileUserId, profileReadAccess })
 	return { topicIds, readerUserId: profileReadAccess === "public" ? userId : profileUserId, profileReadAccess }
 }

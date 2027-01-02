@@ -31,9 +31,9 @@ const PACKAGE_PARTS: [packageKey: string, packagePart: string, member: string, a
 	["nuget:nunit", "nunit.framework", "NUnit.Framework.Assert", "NUnit.Framework.Assert"],
 ]
 
-test.each(PACKAGE_PARTS)("a removal in %s names the part %s", (packageKey, packagePart, member, api) => {
+test.each(PACKAGE_PARTS)("a removal in %s names the part %s", async (packageKey, packagePart, member, api) => {
 	const guideSection = toGuideSection({ packageKey, text: `${member} was removed.` })
-	const entryWithPackagePart = readDraftEntry({ check: { mode: "removed", packagePart, member } }, guideSection)
+	const entryWithPackagePart = await readDraftEntry({ check: { mode: "removed", packagePart, member } }, guideSection)
 	expect(entryWithPackagePart).toMatchObject({
 		api,
 		lookFor: `Uses of ${api}.`,
@@ -42,12 +42,12 @@ test.each(PACKAGE_PARTS)("a removal in %s names the part %s", (packageKey, packa
 	})
 
 	// the same name without the package part is another change with its own proof
-	const entryWithoutPackagePart = readDraftEntry({ check: { mode: "removed", member } }, guideSection)
+	const entryWithoutPackagePart = await readDraftEntry({ check: { mode: "removed", member } }, guideSection)
 	expect(entryWithoutPackagePart.id).not.toBe(entryWithPackagePart.id)
 	expect(skillProofKey(entryWithoutPackagePart)).not.toBe(skillProofKey(entryWithPackagePart))
 })
 
-test("the API of an example starts with the package part, even if the writer leaves out the part", () => {
+test("the API of an example starts with the package part, even if the writer leaves out the part", async () => {
 	const goGuideSection = toGuideSection({
 		packageKey: "go:example.org/acme/v3",
 		text: "client.Parse now rejects an empty text.",
@@ -59,21 +59,21 @@ test("the API of an example starts with the package part, even if the writer lea
 	] as const) {
 		// write the name without and with its package part
 		for (const draftApi of ["Parse", `${packagePartPrefix}Parse`]) {
-			const exampleEntry = readDraftEntry(toExampleEntryDraft({ api: draftApi, packagePart }), guideSection)
+			const exampleEntry = await readDraftEntry(toExampleEntryDraft({ api: draftApi, packagePart }), guideSection)
 			expect(exampleEntry.api).toBe(`${packagePartPrefix}Parse`)
 			expect(exampleEntry.why).toBe(`${draftApi} returns 2.`)
 		}
 	}
 })
 
-test("two package parts can have the same call", () => {
+test("two package parts can have the same call", async () => {
 	const guideSection = toGuideSection({
 		packageKey: "go:example.org/acme/v3",
 		text: "Parse now rejects an empty text.",
 	})
-	const toExampleEntry = (packagePart?: string): SkillEntry =>
+	const toExampleEntry = (packagePart?: string): Promise<SkillEntry> =>
 		readDraftEntry(toExampleEntryDraft({ api: "Parse", packagePart }), guideSection)
-	const exampleEntries = [toExampleEntry(), toExampleEntry("client"), toExampleEntry("server")]
+	const exampleEntries = [await toExampleEntry(), await toExampleEntry("client"), await toExampleEntry("server")]
 
 	// each entry keeps its own id and its own proof
 	expect(new Set(exampleEntries.map(({ id }) => id)).size).toBe(3)
@@ -81,7 +81,7 @@ test("two package parts can have the same call", () => {
 	expect(exampleEntries.map(({ api }) => api)).toEqual(["Parse", "client.Parse", "server.Parse"])
 })
 
-test("a package part needs the spelling of its registry", () => {
+test("a package part needs the spelling of its registry", async () => {
 	const refusedPackagePartsByRegistry: Partial<Record<SkillRegistry, string[]>> = {
 		go: ["internal", "client/internal/text", "../other", "client/", "/client", "example.com/other", "client other"],
 		pypi: ["_private", "acme._private", "acme-client", "acme/client", "acme.", "acme.io"],
@@ -107,16 +107,16 @@ test("a package part needs the spelling of its registry", () => {
 	expect(skillFact.shape.check.safeParse(npmCheckWithPackagePart).success).toBe(false)
 })
 
-test("the API of an entry has to name the package part", () => {
+test("the API of an entry has to name the package part", async () => {
 	const checkWithPackagePart = { mode: "removed", packagePart: "client", member: "Acme.Parse" } as const
 	expect(() => verifiedSkillEntry({ ...toRemovalEntry("go"), check: checkWithPackagePart })).toThrow(
 		"Name the package part in the API",
 	)
 })
 
-test("a section that names only the package part names no API", () => {
+test("a section that names only the package part names no API", async () => {
 	const guideSection = toGuideSection({ packageKey: "go:example.org/acme/v3", text: "The client package is faster." })
-	const skillProposal = readDraftProposal(
+	const skillProposal = await readDraftProposal(
 		{ check: { mode: "removed", packagePart: "client", member: "Parse" } },
 		guideSection,
 	)
@@ -124,7 +124,7 @@ test("a section that names only the package part names no API", () => {
 	expect(skillProposal?.reason).toContain("source")
 })
 
-test("only the four npm checks that run or compile a program can name a peer", () => {
+test("only the four npm checks that run or compile a program can name a peer", async () => {
 	const skillCheckSchema = skillFact.shape.check
 	const checkModesWithPeer = skillCheckSchema.options
 		.filter((checkModeSchema) => "peerPackage" in checkModeSchema.shape)
@@ -140,12 +140,12 @@ test("only the four npm checks that run or compile a program can name a peer", (
 	expect(skillCheckSchema.safeParse({ mode: "import", path: "drizzle-orm/pg", peerPackage }).success).toBe(false)
 })
 
-test("a program can import the peer that its check names, if the package declares the peer", () => {
+test("a program can import the peer that its check names, if the package declares the peer", async () => {
 	const guideSection = {
 		...toGuideSection({ packageKey: "drizzle-orm", text: "drizzle now returns an object with the client." }),
 		peerPackages: ["postgres", "pg"],
 	}
-	const peerEntry = readDraftEntry(toPeerEntryDraft({ peerPackage: "postgres" }), guideSection)
+	const peerEntry = await readDraftEntry(toPeerEntryDraft({ peerPackage: "postgres" }), guideSection)
 	expect(peerEntry.check).toMatchObject({ mode: "runtime", peerPackage: "postgres" })
 
 	// each refusal names what the writer can change
@@ -161,7 +161,7 @@ test("a program can import the peer that its check names, if the package declare
 		],
 	]
 	for (const [entryDraft, peerPackages, refusalReason] of refusedEntryDrafts) {
-		const skillProposal = readDraftProposal(entryDraft, { ...guideSection, peerPackages })
+		const skillProposal = await readDraftProposal(entryDraft, { ...guideSection, peerPackages })
 		expect(skillProposal?.reason).toContain(refusalReason)
 	}
 })
@@ -177,28 +177,28 @@ test("the writer gets the peers of a section", async () => {
 	expect(prepareSkillWriterSpy.mock.lastCall?.[0]).not.toHaveProperty("peerPackages")
 })
 
-test("a repair can correct only the package part of its change", () => {
+test("a repair can correct only the package part of its change", async () => {
 	const guideSection = toGuideSection({
 		packageKey: "go:example.org/acme/v3",
 		text: "Parse and Format now reject an empty text.",
 	})
-	const toExampleEntry = (entryDraftOptions: ExampleEntryDraftOptions): SkillEntry =>
+	const toExampleEntry = (entryDraftOptions: ExampleEntryDraftOptions): Promise<SkillEntry> =>
 		readDraftEntry(toExampleEntryDraft(entryDraftOptions), guideSection)
-	const entryWithoutPackagePart = toExampleEntry({ api: "Parse" })
-	const clientPartEntry = toExampleEntry({ api: "Parse", packagePart: "client" })
+	const entryWithoutPackagePart = await toExampleEntry({ api: "Parse" })
+	const clientPartEntry = await toExampleEntry({ api: "Parse", packagePart: "client" })
 
 	// an entry with another package part or with no package part is about the same change
-	const serverPartEntry = toExampleEntry({ api: "Parse", packagePart: "server" })
+	const serverPartEntry = await toExampleEntry({ api: "Parse", packagePart: "server" })
 	expect(isSameSkillChange({ failedEntry: entryWithoutPackagePart, repairedEntry: clientPartEntry })).toBe(true)
 	expect(isSameSkillChange({ failedEntry: clientPartEntry, repairedEntry: serverPartEntry })).toBe(true)
 	expect(isSameSkillChange({ failedEntry: clientPartEntry, repairedEntry: entryWithoutPackagePart })).toBe(true)
 
 	// an entry with another name, another release or another kind of check is about another change
 	for (const otherChangeEntry of [
-		toExampleEntry({ api: "Format", packagePart: "client" }),
-		toExampleEntry({ api: "Format" }),
+		await toExampleEntry({ api: "Format", packagePart: "client" }),
+		await toExampleEntry({ api: "Format" }),
 		{ ...clientPartEntry, changedAt: "v3.0.0" },
-		readDraftEntry({ check: { mode: "removed", packagePart: "client", member: "Parse" } }, guideSection),
+		await readDraftEntry({ check: { mode: "removed", packagePart: "client", member: "Parse" } }, guideSection),
 	]) {
 		expect(isSameSkillChange({ failedEntry: entryWithoutPackagePart, repairedEntry: otherChangeEntry })).toBe(false)
 	}

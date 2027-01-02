@@ -1,15 +1,16 @@
 // persist the public Finding and its encrypted sender-only annotations atomically
 import { CUSTOM_SOURCE_SCORE_BONUS, type PersonalSourceScoreBonus } from "@carlnotes/contracts/sourceScoring"
 import { type DbTransaction, db } from "@carlnotes/db"
+import { discardPersonalSourceScores } from "@carlnotes/db/personalSourceScores"
 import {
-	isPersonalSourcesContextCurrent,
+	arePersonalSourcesContextsCurrent,
 	type PersonalSourcesReviewContext,
 } from "@carlnotes/db/personalSourcesContext"
 import { lockPersonalSourcesTopic } from "@carlnotes/db/personalSourcesLocks"
 import { findingPersonalAnnotations } from "@carlnotes/db/schema/personalSources"
 import { findings, type scans } from "@carlnotes/db/schema/scans"
 import { encryptPrivateText } from "@carlnotes/server/privateText"
-import { eq, sql } from "drizzle-orm"
+import { and, eq, inArray, sql } from "drizzle-orm"
 import { linkPodcastEpisodeChapters, toPodcastEpisodeChapterRatingSql } from "../podcast/podcastEpisodeChapters"
 import type { Resource } from "./filter"
 import { clampScore } from "./scorePolicy"
@@ -109,11 +110,10 @@ export async function upsertFinding({
 	const findingRow = await db.transaction(async (transaction) => {
 		// serialize privacy checks with entry confirmation and deletion
 		await lockPersonalSourcesTopic(transaction, topicId)
-		for (const context of personalSources ?? []) {
-			if (!(await isPersonalSourcesContextCurrent(context, transaction))) {
-				throw new Error("Personal sources changed before the Finding commit")
-			}
+		if (!(await arePersonalSourcesContextsCurrent(personalSources ?? [], transaction))) {
+			throw new Error("Personal sources changed before the Finding commit")
 		}
+		// Persist the Finding only after validating every sender.
 		const [savedFinding] = await transaction
 			.insert(findings)
 			// the finding includes the relevance score and explanation, the scan that produced them and first found the
@@ -144,10 +144,19 @@ export async function upsertFinding({
 			throw new Error("Finding persistence returned no row")
 		}
 
-		// replace private annotations atomically with their corresponding public explanation
-		await transaction
-			.delete(findingPersonalAnnotations)
-			.where(eq(findingPersonalAnnotations.findingId, savedFinding.id))
+		// Replace only the annotations of senders included in this review.
+		if (personalSources?.length) {
+			await discardPersonalSourceScores(topicId, resource.id, transaction)
+			const senderIds = personalSources.map(({ userId }) => userId)
+			await transaction
+				.delete(findingPersonalAnnotations)
+				.where(
+					and(
+						eq(findingPersonalAnnotations.findingId, savedFinding.id),
+						inArray(findingPersonalAnnotations.userId, senderIds),
+					),
+				)
+		}
 		await saveAnnotations({ transaction, findingId: savedFinding.id, topicId, annotations, personalSources })
 		return savedFinding
 	})
@@ -204,19 +213,23 @@ async function saveAnnotations({
 	annotations: UpsertFindingOptions["annotations"]
 	personalSources: UpsertFindingOptions["personalSources"]
 }): Promise<void> {
-	for (const annotation of annotations ?? []) {
+	const senderIds = new Set(personalSources?.map((context) => context.userId))
+	const rows = (annotations ?? []).map((annotation) => {
 		// an annotation needs the context of the user who sent it
-		const context = personalSources?.find((context) => context.userId === annotation.userId)
-		if (!context) {
+		if (!senderIds.has(annotation.userId)) {
 			throw new Error("Finding annotation has no matching sender context")
 		}
 
 		// store the annotation's text encrypted
-		await transaction.insert(findingPersonalAnnotations).values({
+		return {
 			findingId,
 			topicId,
 			userId: annotation.userId,
 			encryptedText: encryptPrivateText(annotation.text),
-		})
+		}
+	})
+	// Insert all validated annotations under the existing Topic lock.
+	if (rows.length) {
+		await transaction.insert(findingPersonalAnnotations).values(rows)
 	}
 }

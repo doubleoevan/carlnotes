@@ -5,8 +5,8 @@ import {
 	type InviteSource,
 	inviteAcceptResponse,
 	inviteCreateResponse,
+	pendingInviteEmailsPage,
 } from "@carlnotes/contracts/invites"
-import { pendingTopicInviteEmails } from "@carlnotes/contracts/routeShapes"
 import { MANUAL_SCAN_PAUSED_LABEL } from "@carlnotes/contracts/scanFailure"
 import { EMPTY_SCAN_NOTE, type ScanNote, scanNote } from "@carlnotes/contracts/scanSourceResults"
 import {
@@ -32,6 +32,7 @@ import {
 	topicCreateResponse,
 	topicFeedResponse,
 	topicScansPage,
+	topicTagsPage,
 } from "@carlnotes/contracts/topics"
 import {
 	type ApiResponse,
@@ -81,6 +82,12 @@ export async function sendAcceptInvite(token: string): Promise<InviteAcceptRespo
 		throw new Error(`invite accept failed: ${response.status}`)
 	}
 	return readApiResponse(inviteAcceptResponse, response)
+}
+
+/** Read one page of tag choices for the current account. */
+export async function fetchTopicTags(cursor: string | undefined, signal: AbortSignal) {
+	const response = await apiClient().api["topic-feed"].tags.$get({ query: { cursor } }, { init: { signal } })
+	return readApiResponse(topicTagsPage, response)
 }
 
 // fetch the topic feed, rejecting a failed read. includeConsumed adds already consumed topic findings
@@ -164,10 +171,13 @@ export async function fetchTopicPage(
 	return readTopicPageResult(
 		response,
 		shouldLoadAllPendingInviteEmails
-			? () =>
+			? (cursor) =>
 					readPageResponse(
-						pendingTopicInviteEmails,
-						apiClient().api.topics[":id"]["invite-emails"].$get({ param: { id: topicId } }, { init: { signal } }),
+						pendingInviteEmailsPage,
+						apiClient().api.topics[":id"]["invite-emails"].page.$get(
+							{ param: { id: topicId }, query: { cursor } },
+							{ init: { signal } },
+						),
 						"pending invitations",
 					)
 			: undefined,

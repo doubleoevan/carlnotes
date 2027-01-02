@@ -1,7 +1,7 @@
 // tests for the user search that Manage admins and the transfer dialog share: which users it lists, when it offers an
 // address without an account, and what a pick does
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
-import * as billingClient from "@carlnotes/client/billingClient"
+import * as adminClient from "@carlnotes/client/adminClient"
 import type { SearchedUser, UserSearchPage } from "@carlnotes/contracts/admin"
 import { EVAN_ADMIN, JO_USER, LAURA_ADMIN } from "@carlnotes/contracts/adminTestFixtures"
 import {
@@ -40,7 +40,7 @@ const RECORDING_ELEMENTS: UserSearchMenuElements = {
 }
 
 // search the three accounts as the api does, and record each search
-let sentSearches: Parameters<typeof billingClient.fetchUserSearchPage>[0][]
+let sentSearches: Parameters<typeof adminClient.fetchUserSearchPage>[0][]
 beforeEach(() => {
 	sentSearches = []
 	stubUserSearch(async ({ role, searchText = "" }) => ({
@@ -142,7 +142,7 @@ test("a second page follows the first, and a failed search says so", async () =>
 
 // stub the api's search and record each query
 function stubUserSearch(searchUsers: (searchQuery: (typeof sentSearches)[number]) => Promise<UserSearchPage>): void {
-	spyOn(billingClient, "fetchUserSearchPage").mockImplementation((searchQuery) => {
+	spyOn(adminClient, "fetchUserSearchPage").mockImplementation((searchQuery) => {
 		sentSearches.push(searchQuery)
 		return searchUsers(searchQuery)
 	})

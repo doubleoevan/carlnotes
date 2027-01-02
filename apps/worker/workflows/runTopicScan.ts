@@ -5,6 +5,7 @@ import { isWorkflowAlreadyStarted, toWorkflowFailureReason } from "@carlnotes/co
 import { SKILL_EXTRACTION_TASK_QUEUE, toSkillExtractionWorkflowId } from "@carlnotes/contracts/skillExtractionWork"
 import { TOPIC_MEMORY_TASK_QUEUE } from "@carlnotes/contracts/topicMemoryWork"
 import { EXPLAINER_TOPIC_POST_WORKFLOW, TOPIC_POST_TASK_QUEUE } from "@carlnotes/contracts/topicPostWork"
+import type * as overageActivities from "@carlnotes/pipeline/manualScanOverage"
 import { PUSH_TASK_QUEUE } from "@carlnotes/pipeline/pushWorkflows"
 import type { ScanTrigger } from "@carlnotes/pipeline/scanWorkflowClient"
 // the attempt counts the retry policies that the temporal activities read
@@ -34,6 +35,7 @@ import type { publishExplainerTopicPostWorkflow } from "./publishTopicPost"
 // the workflow that records a succeeded Scan's Podcast Episode
 import { recordPodcastEpisodeWorkflow } from "./recordPodcastEpisode"
 import type * as scanActivities from "./runTopicScanActivities"
+import { retryRateLimitedSources } from "./scanXRetries"
 // the workflow that pushes a scheduled Scan's new Findings to phones
 import { sendScanPushWorkflow } from "./sendPushNotifications"
 // the workflow that emails a completed Scan's outcome, the queue that it runs on, and the signal that ends its wait
@@ -71,17 +73,31 @@ const { reviewForScan } = proxyActivities<typeof scanActivities>({
 // their own queue with no schedule-to-close bound, so a closing write can fail only by running and never by waiting
 const {
 	finishScan,
+	reportManualScanOverage,
 	failScan,
 	stopScan,
 	reportScanEmailNotStarted,
 	reportScanPushNotStarted,
 	reportPodcastEpisodeRecordingNotStarted,
 	reportTopicMemoriesNotStarted,
-} = proxyActivities<typeof scanActivities>({
+} = proxyActivities<typeof scanActivities & typeof overageActivities>({
 	taskQueue: SCAN_CLOSING_TASK_QUEUE,
 	startToCloseTimeout: FINISH_TIMEOUT_MS,
 	retry: { maximumAttempts: FINISH_ATTEMPTS },
 })
+
+// Keep the old activity input on replay and let new Scans defer long rate limits.
+async function ingestScanSources(scanId: string, topicId: string): Promise<scanActivities.IngestStageResult> {
+	const ingestDeadlineMs = Date.now() + QUEUED_STAGE_TIMEOUT_MS
+	const ingestResult = patched("scan-x-reset-timer")
+		? await ingestForScan(scanId, topicId, true)
+		: await ingestForScan(scanId, topicId)
+	// Keep Scans with no long resets on the existing path.
+	if (ingestResult.xRetries?.length) {
+		await retryRateLimitedSources(scanId, topicId, ingestResult, ingestDeadlineMs)
+	}
+	return ingestResult
+}
 
 /**
  * Runs one Topic's Scan to a terminal status. The Scan row is opened by whoever started this workflow,
@@ -92,6 +108,8 @@ export async function runTopicScanWorkflow(
 	topicId: string,
 	ownerId: string,
 	trigger: ScanTrigger,
+	isManualOverage = false,
+	useRecordingQueues?: boolean,
 ): Promise<void> {
 	// the Budget spent so far, and the status that the finishScan activity saved
 	let spentBudget: scanActivities.IngestStageResult["budget"] | undefined
@@ -100,7 +118,7 @@ export async function runTopicScanWorkflow(
 
 	// a stage that throws an error ends the Scan as failed with whatever it had already spent
 	try {
-		const ingestResult = await ingestForScan(scanId, topicId)
+		const ingestResult = await ingestScanSources(scanId, topicId)
 		spentBudget = ingestResult.budget
 		await startExplainerTopicPost(topicId, ingestResult)
 
@@ -163,12 +181,22 @@ export async function runTopicScanWorkflow(
 			topicId,
 			billedUserId: ownerId,
 			trigger,
+			useRecordingQueues,
 		})
 
 		// end the email's wait if the podcast episode recording never started
 		if (!isPodcastEpisodeRecordingStarted) {
 			await signalPodcastEpisodeOutlineSettled(scanId)
 		}
+	}
+	// Report after the Scan closes so a billing retry cannot repeat the Scan or its notifications.
+	await reportOverageAfterScan(scanId, trigger, isManualOverage)
+}
+
+// Leave older histories and unbilled Scans unchanged.
+async function reportOverageAfterScan(scanId: string, trigger: ScanTrigger, isManualOverage: boolean): Promise<void> {
+	if (trigger === "manual" && isManualOverage && patched("manual-scan-overage")) {
+		await reportManualScanOverage(scanId)
 	}
 }
 

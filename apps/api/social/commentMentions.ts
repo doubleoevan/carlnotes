@@ -17,7 +17,7 @@ import { users } from "@carlnotes/db/schema/users"
 import { toTopicAccessFilter } from "@carlnotes/db/topicPermissions"
 import { clearUnseenCommentMentions, toUnseenCommentMentionsKey } from "@carlnotes/db/unseenCommentMentions"
 import { trackEvent } from "@carlnotes/server/analytics"
-import { and, desc, eq, inArray, isNull, notInArray, or, sql } from "drizzle-orm"
+import { and, desc, eq, gt, inArray, isNull, notInArray, or, sql } from "drizzle-orm"
 import type { AnalyticsProperties } from "../currentUser"
 import { toRowCommentTarget } from "./socialTargetColumns"
 import { toOpenSocialTargetFilter, withSocialTargetJoins } from "./socialTargetJoins"
@@ -145,6 +145,8 @@ type SaveSeenCommentMentionsOptions = {
 	analyticsProperties: AnalyticsProperties
 }
 
+const SEEN_MENTION_BATCH_SIZE = 500
+
 /**
  * Marks the user's unseen mentions in the Comments named, or every one of them, as seen, and returns how many it
  * marked. Each one marked reports its event with the Comment's id and its Topic's id.
@@ -154,26 +156,62 @@ export async function saveSeenCommentMentions({
 	payload,
 	analyticsProperties,
 }: SaveSeenCommentMentionsOptions): Promise<number> {
-	const seenRows = await db
-		.update(commentMentions)
-		.set({ seenAt: new Date() })
-		.where(
-			and(
-				eq(commentMentions.mentionedUserId, userId),
-				isNull(commentMentions.seenAt),
-				"commentIds" in payload ? inArray(commentMentions.commentId, payload.commentIds) : undefined,
-			),
-		)
-		.returning({ commentId: commentMentions.commentId })
-	if (seenRows.length === 0) {
-		return 0
-	}
+	// Keep the same scope when two devices mark the same comments.
+	const unseenMentions = and(eq(commentMentions.mentionedUserId, userId), isNull(commentMentions.seenAt))
+	const selectedComments = "commentIds" in payload ? inArray(commentMentions.commentId, payload.commentIds) : undefined
+	let afterCommentId: string | undefined
+	let seenCount = 0
+	while (true) {
+		// Advance past the selected comments even when a concurrent update wins the whole batch.
+		const batch = await db
+			.select({ commentId: commentMentions.commentId })
+			.from(commentMentions)
+			.where(
+				and(
+					unseenMentions,
+					selectedComments,
+					afterCommentId === undefined ? undefined : gt(commentMentions.commentId, afterCommentId),
+				),
+			)
+			.orderBy(commentMentions.commentId)
+			.limit(SEEN_MENTION_BATCH_SIZE)
+		if (!batch.length) {
+			return seenCount
+		}
 
+		// Report only mentions this update changed.
+		const commentIds = batch.map((row) => row.commentId)
+		const seenRows = await db
+			.update(commentMentions)
+			.set({ seenAt: new Date() })
+			.where(and(unseenMentions, inArray(commentMentions.commentId, commentIds)))
+			.returning({ commentId: commentMentions.commentId })
+		if (seenRows.length) {
+			await reportSeenCommentMentions(
+				userId,
+				seenRows.map((row) => row.commentId),
+				analyticsProperties,
+			)
+			seenCount += seenRows.length
+		}
+
+		// Finish after the last partial batch.
+		if (batch.length < SEEN_MENTION_BATCH_SIZE) {
+			return seenCount
+		}
+		afterCommentId = batch.at(-1)?.commentId
+	}
+}
+
+async function reportSeenCommentMentions(
+	userId: string,
+	seenCommentIds: string[],
+	analyticsProperties: AnalyticsProperties,
+): Promise<void> {
 	// the next read counts without them
 	await clearUnseenCommentMentions([userId])
 
 	// report each one by its Comment and its Topic
-	const seenCommentIds = seenRows.map((seenRow) => seenRow.commentId)
 	const commentRows = await db
 		.select({ id: comments.id, targetTopicId: comments.targetTopicId })
 		.from(comments)
@@ -185,7 +223,6 @@ export async function saveSeenCommentMentions({
 			...(commentRow.targetTopicId ? { topicId: commentRow.targetTopicId } : {}),
 		})
 	}
-	return seenRows.length
 }
 
 // how many users one comment mentions at most

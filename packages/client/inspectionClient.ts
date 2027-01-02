@@ -463,9 +463,9 @@ export async function sendInspectionSelectionEstimate(
 
 export type InstalledRepository = z.infer<typeof repositoryPicker>["repositories"][number]
 /** The API returns eligible repository grants, never installation credentials. */
-export async function readInstalledRepositories(): Promise<InstalledRepository[]> {
-	const response = await apiClient().api["github-app"].repositories.$get()
-	return (await readApiResponse(repositoryPicker, response)).repositories
+export async function readInstalledRepositories(cursor?: string): Promise<z.infer<typeof repositoryPicker>> {
+	const response = await apiClient().api["github-app"].repositories.$get({ query: cursor ? { cursor } : {} })
+	return readApiResponse(repositoryPicker, response)
 }
 /** Begin setup only on a user gesture. */
 export async function startGithubInstallation(): Promise<string> {

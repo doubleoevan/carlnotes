@@ -107,6 +107,7 @@ export async function pinnedPackageChangeRead({
 		repositoryUrl: `${toGitHubRepositoryUrl(repository)}/blob/${commitSha}`,
 		performanceSites: () => performanceSites(topicId, pinned.topicOwnerId, commitSha),
 		rankScope: rankHash?.digest("hex"),
+		registryCheckpoint: { inspectionId, topicId, commitSha },
 		asOf: pinned.startedAt,
 		metadata,
 		isPrivate: repository.visibility !== "public",

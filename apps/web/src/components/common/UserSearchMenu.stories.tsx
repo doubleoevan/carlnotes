@@ -1,5 +1,5 @@
 // the field that opens an admin's search for a user, as Manage admins and a transfer use it
-import { fetchUserSearchPage } from "@carlnotes/client/billingClient"
+import { fetchUserSearchPage } from "@carlnotes/client/adminClient"
 import { TRANSFER_STORY_RECIPIENT_EMAIL } from "@carlnotes/core/lib/topicTransferStories"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
 import { expect, fn, mocked, screen, userEvent } from "storybook/test"

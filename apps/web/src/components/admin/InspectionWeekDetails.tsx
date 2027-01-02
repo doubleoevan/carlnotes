@@ -1,4 +1,4 @@
-import { fetchAdminInspections } from "@carlnotes/client/billingClient"
+import { fetchAdminInspections } from "@carlnotes/client/adminClient"
 import type { AdminInspectionRow, AdminInspectionWeekRow } from "@carlnotes/contracts/admin"
 import { INSPECTION_KIND_NAMES } from "@carlnotes/contracts/inspections"
 import type { TableColumn } from "@carlnotes/core/components/DataTable"

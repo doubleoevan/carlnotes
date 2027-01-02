@@ -59,6 +59,7 @@ test("the release deploys web right after app and before the edge purge, and the
 		"deploy-web",
 		"run-edge-purge",
 		"run-inspections-release",
+		"deploy-film-backfill",
 		"deploy-films",
 		"deploy-worker",
 		"run-docs-sync",
@@ -69,6 +70,7 @@ test("the release deploys web right after app and before the edge purge, and the
 	expect(deployedServices).toEqual([
 		["deploy-app", "app"],
 		["deploy-web", "web"],
+		["deploy-film-backfill", "temporal-film-backfill"],
 		["deploy-films", "temporal-films"],
 		["deploy-worker", "temporal-worker"],
 	])
@@ -87,6 +89,7 @@ test("app and web deploy the web build, the workers deploy the worker build, and
 	expect(deployOrigins).toEqual([
 		["deploy-app", "build-web"],
 		["deploy-web", "build-web"],
+		["deploy-film-backfill", "build"],
 		["deploy-films", "build"],
 		["deploy-worker", "build"],
 	])

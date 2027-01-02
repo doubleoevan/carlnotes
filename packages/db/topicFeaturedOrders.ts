@@ -20,8 +20,8 @@ export async function releaseTopicFeaturedOrders(
 	handle: DbHandle = db,
 ): Promise<ReleasedTopicFeaturedOrders> {
 	// the topic's home podcasts, home films, and home Topic Posts leave the home with it
-	const isPodcastEpisodeOrderReleased = await releaseTopicPodcastEpisodeHomeOrders(topicId, handle)
-	const isTopicPostOrderReleased = await releaseTopicHomeOrders({ table: topicPosts, topicId, handle })
+	const isPodcastEpisodeOrderReleased = await releaseTopicPodcastEpisodeHomeOrders([topicId], handle)
+	const isTopicPostOrderReleased = await releaseTopicHomeOrders({ table: topicPosts, topicIds: [topicId], handle })
 	const isTopicOrderReleased = await releaseHomeOrder({ table: topics, id: topicId, handle })
 
 	// the featured profile items that name the topic or its items

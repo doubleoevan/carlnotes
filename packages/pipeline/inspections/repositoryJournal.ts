@@ -4,9 +4,13 @@ import type { InspectionPackageChange } from "@carlnotes/contracts/inspectionPac
 import type { RepositoryTakeawayTag, TopicMemoryFeedback } from "@carlnotes/contracts/topicMemories"
 import { type DbHandle, db } from "@carlnotes/db"
 import { isAllowed } from "@carlnotes/db/authorization"
-import { repositoryTakeaways as facts, repositoryTakeawayFeedback as votes } from "@carlnotes/db/schema/inspections"
+import { journalPathSignature } from "@carlnotes/db/journalPaths"
+import {
+	repositoryTakeaways as facts,
+	repositoryTakeawayFeedback as votes,
+} from "@carlnotes/db/schema/inspectionFieldNotes"
 import { loadTopicRole } from "@carlnotes/db/topicPermissions"
-import { and, eq, inArray, sql } from "drizzle-orm"
+import { and, eq, inArray, ne, sql } from "drizzle-orm"
 import type { InspectionRepositoryMap } from "./inspectionRepositoryMap"
 import {
 	eligibleFacts,
@@ -43,7 +47,7 @@ export async function publishRepositoryTakeaways(
 	const current = await handle
 		.select()
 		.from(facts)
-		.where(and(eq(facts.pool, scope.pool), inArray(facts.tag, [...publishedKindTags])))
+		.where(and(eq(facts.pool, scope.pool), inArray(facts.tag, [...publishedKindTags]), ne(facts.status, "outdated")))
 	// derive this read's claims. A Tech Stack read only replaces package evidence.
 	const claims = scope.inspectionKind === "upgrades" ? [] : toRepositoryTakeaways(map.files, scope.inspectionKind)
 	appendPackageChangeFacts(claims, map, inspectionPackageChanges)
@@ -73,6 +77,7 @@ export async function publishRepositoryTakeaways(
 				pool: scope.pool,
 				tag,
 				identity,
+				pathSignature: journalPathSignature(scope.pool, evidence.path),
 				evidence,
 			})),
 		)
@@ -91,12 +96,9 @@ function toStaleFactIds({
 	scope: JournalScope
 	readableSourceIds: Set<string>
 }): string[] {
-	// compare each earlier fact that is not outdated
+	// Compare the current facts with the pending claims.
 	const staleJournalFactIds: string[] = []
 	for (const priorJournalFact of priorFacts) {
-		if (priorJournalFact.status === "outdated") {
-			continue
-		}
 		// another Topic's fact keeps a duplicate claim out only if this Topic may read it
 		if (priorJournalFact.sourceTopicId !== journalScope.id) {
 			const isReadableFact =
@@ -157,7 +159,7 @@ export async function rateRepositoryTakeaway(
 			return false
 		}
 		// rate only a fact that the rater may read
-		const fact = (await eligibleFacts(tx, current, userId)).find((row) => row.id === takeawayId)
+		const [fact] = await eligibleFacts(tx, current, userId, { takeawayId, limit: 1 })
 		if (!fact) {
 			return false
 		}

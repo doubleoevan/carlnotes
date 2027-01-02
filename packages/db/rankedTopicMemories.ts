@@ -1,17 +1,17 @@
 // the ranked topic memories a prompt reads: a Topic's active set ordered by feedback, relevance, and importance
 import { toNamedTopicMemoryText } from "@carlnotes/contracts/topicMemories"
 import { TOPIC_MEMORY_FINDING_LIMIT, TOPIC_MEMORY_PROMPT_LIMIT } from "@carlnotes/contracts/topicMemoryWork"
-import { and, cosineDistance, desc, eq, sql } from "drizzle-orm"
+import { and, cosineDistance, desc, eq, inArray, sql } from "drizzle-orm"
 import { db } from "./index"
 import { scans } from "./schema/scans"
 import { TOPIC_MEMORY_EMBEDDING_MODEL, topicMemories } from "./schema/topicMemories"
 import { topics } from "./schema/topics"
 import {
+	canGroupTopicMemory,
 	TOPIC_MEMORY_FEEDBACK_PER_PROMPT,
 	type TopicMemoryPromptFeedback,
 	toActiveTopicMemories,
 	topicMemoryCorrection,
-	topicMemoryGroupingColumns,
 	topicMemoryIsSaved,
 	topicMemoryPromptFeedback,
 } from "./topicMemories"
@@ -54,11 +54,57 @@ export async function loadRankedTopicMemories({
 	const publicOnly = isPublicOnly
 		? sql`exists (select 1 from ${topics} where ${topics.id} = ${topicMemories.topicId} and ${topics.visibility} = 'public')`
 		: undefined
+	// Rank only IDs and grouping keys. A row without a grouping vector is its own bucket.
+	const order = sql.join(
+		[
+			feedbackPriority,
+			...relevance,
+			desc(topicMemories.importance),
+			desc(topicMemories.updatedAt),
+			sql`${topicMemories.id}`,
+		],
+		sql`, `,
+	)
+	const bucket = sql`case when ${canGroupTopicMemory()}
+    then jsonb_build_array(${topicMemories.subject},${topicMemories.claimType},${topicMemories.value})
+    else jsonb_build_array(${topicMemories.id}) end`
+	// Keep the activity and visibility checks in the ranked set.
+	const ranked = db.$with("ranked_memories").as(
+		db
+			.select({
+				id: topicMemories.id,
+				bucket: bucket.as("memory_bucket"),
+				position: sql<number>`row_number() over (order by ${order})`.as("memory_position"),
+			})
+			.from(topicMemories)
+			.where(and(toActiveTopicMemories(topicId), eq(topicMemories.needsReview, false), publicOnly)),
+	)
+
+	// Each bucket contributes at least one group. Keep all candidates from the first twenty buckets.
+	const bestBuckets = db
+		.select({ bucket: ranked.bucket })
+		.from(ranked)
+		.groupBy(ranked.bucket)
+		.orderBy(sql`min(${ranked.position})`)
+		.limit(TOPIC_MEMORY_PROMPT_LIMIT)
+	// Only the three-part claim keys represent groups with usable vectors.
+	const groupEmbedding = sql<
+		number[] | null
+	>`case when jsonb_array_length(${ranked.bucket})=3 then ${topicMemories.embedding} end`
+		.mapWith(topicMemories.embedding)
+		.as("group_embedding")
+
+	// Load wording, evidence and feedback only for the surviving IDs.
 	const rankedTopicMemoryRows = await db
+		.with(ranked)
 		.select({
 			id: topicMemories.id,
 			text: topicMemories.text,
-			...topicMemoryGroupingColumns(),
+			subject: topicMemories.subject,
+			claimType: topicMemories.claimType,
+			value: topicMemories.value,
+			embeddingModel: topicMemories.embeddingModel,
+			embedding: groupEmbedding,
 			correction: topicMemoryCorrection,
 			factDate: topicMemories.factDate,
 			person: topicMemories.person,
@@ -66,16 +112,11 @@ export async function loadRankedTopicMemories({
 			findingIds: sql<string[]>`${topicMemories.findingIds}[1:${TOPIC_MEMORY_FINDING_LIMIT}]`,
 			lastSeenAt: scans.startedAt,
 		})
-		.from(topicMemories)
+		.from(ranked)
+		.innerJoin(topicMemories, eq(topicMemories.id, ranked.id))
 		.innerJoin(scans, eq(scans.id, topicMemories.lastSeenScanId))
-		.where(and(toActiveTopicMemories(topicId), eq(topicMemories.needsReview, false), publicOnly))
-		.orderBy(
-			feedbackPriority,
-			...relevance,
-			desc(topicMemories.importance),
-			desc(topicMemories.updatedAt),
-			topicMemories.id,
-		)
+		.where(inArray(ranked.bucket, bestBuckets))
+		.orderBy(ranked.position)
 	// use the Journal grouping and retain each group's bounded feedback and source links
 	return groupTopicMemories(rankedTopicMemoryRows, preferTopicMemoryRepresentative)
 		.slice(0, TOPIC_MEMORY_PROMPT_LIMIT)

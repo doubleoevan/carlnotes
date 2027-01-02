@@ -12,7 +12,11 @@ afterEach(restoreEnvSettings)
 
 test("the Workers start with the built source reader", () => {
 	delete Bun.env.SOURCE_READER_PATH
-	expect(createInspectionWorkers((workerOptions) => workerOptions)).toHaveLength(2)
+	const workers = createInspectionWorkers((workerOptions) => workerOptions)
+	expect(workers).toHaveLength(3)
+	const large = workers.find((worker) => worker.taskQueue === "inspection-large-previews")
+	expect(large?.maxConcurrentActivityTaskExecutions).toBe(1)
+	expect(Object.keys(large?.activities ?? {})).toEqual(["previewInspectionReadActivity"])
 })
 
 test("a missing source reader stops the start and names its path", () => {

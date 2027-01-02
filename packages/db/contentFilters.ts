@@ -19,7 +19,7 @@ import {
 } from "drizzle-orm"
 import { type DbHandle, db } from "./index"
 import { toClosedRepositoryFilter } from "./inspectionMetadata"
-import { githubRepositoryGrants, inspectionRepositories } from "./schema/inspections"
+import { githubRepositoryGrants, inspectionRepositories } from "./schema/inspectionRepositories"
 import { reports } from "./schema/reports"
 import { scans } from "./schema/scans"
 import { teamMembers } from "./schema/teams"

@@ -1,10 +1,10 @@
 import { readBadgeCache, readBadgeVersion } from "@carlnotes/db/badgeCache"
-import { loadNoteBadges } from "@carlnotes/db/noteBadges"
 import { Hono } from "hono"
 import { isAdminRole, isAllowed } from "./authorization"
 import { countUnseenChatMentions } from "./chat/rooms"
 import type { AppEnv } from "./currentUser"
 import { loadTopicInviteBadges } from "./invite/receivedInvites"
+import { readNoteBadgePage } from "./note/notes"
 import { countOpenReports } from "./report/adminReports"
 import { loadUnseenCommentMentions } from "./social/commentMentions"
 import { loadTransferNotices } from "./topicTransfer/transferNotices"
@@ -27,7 +27,7 @@ export const badgesRoute = new Hono<AppEnv>().get("/badges", async (context) => 
 	const [count, topicInvites, badges, commentMentions, transferNotices, openReportCount] = await Promise.all([
 		loadChatMentionCount(user.id, version),
 		loadTopicInviteBadges(user.id, version),
-		loadNoteBadges(user.id, version),
+		readNoteBadgePage(user.id, version),
 		loadUnseenCommentMentions(user.id, version),
 		loadTransferNotices({ userId: user.id, version }),
 		admin
@@ -42,8 +42,9 @@ export const badgesRoute = new Hono<AppEnv>().get("/badges", async (context) => 
 	context.header("Cache-Control", "private, no-store")
 	return context.json({
 		chat: { count },
-		topicInvites,
-		notes: { badges },
+		topicInvites: topicInvites.topicInviteBadges,
+		topicInviteCount: topicInvites.totalCount,
+		notes: badges,
 		mentions: { commentMentions },
 		transferNotices,
 		...(openReportCount === null ? {} : { reports: { openReportCount } }),

@@ -6,6 +6,7 @@ import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { restoreConnectionPool, type SentQuery, stubConnectionPool, toTableRow } from "@carlnotes/db/connectionPoolStub"
 import { uncheckedImages } from "@carlnotes/db/schema/uncheckedImages"
 import * as store from "@carlnotes/db/store"
+import { withImagePublication } from "./topicImages/imagePublication"
 import { toTopicImageObjectKeys } from "./topicImages/topicImageFiles"
 import * as topicImageRenders from "./topicImages/topicImageRenders"
 import { dropUncheckedImage, dropUnpublishedUncheckedImage, publishOrSaveUncheckedImage } from "./uncheckedImages"
@@ -89,6 +90,27 @@ function toUncheckedImageWrites(sentQueries: SentQuery[]): { hasInsert: boolean;
 		hasDelete: sentQueries.some(({ text }) => text.startsWith('delete from "unchecked_images"')),
 	}
 }
+
+test("a committed upload runs its follow-up once even when the subject transaction fails", async () => {
+	// Hold the purge until the publish returns and the outer transaction rejects.
+	const steps: string[] = []
+	spyOn(topicImageRenders, "replaceTopicImage").mockImplementation(async (_, afterPublish) => {
+		await afterPublish?.(async () => {
+			steps.push("purge")
+		})
+		steps.push("published")
+	})
+
+	// Preserve the failure while running the committed image's follow-up.
+	await expect(
+		withImagePublication(async (publish) => {
+			await publish({ ...TOPIC_IMAGE_SUBJECT, imageHash: "new-hash" })
+			steps.push("rollback")
+			throw new Error("lock transaction failed")
+		}),
+	).rejects.toThrow("lock transaction failed")
+	expect(steps).toEqual(["published", "rollback", "purge"])
+})
 
 // an upload that passed its check is published under the subject's lock, and the unchecked image before it leaves no
 // file

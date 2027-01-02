@@ -167,6 +167,7 @@
 		"web": "doppler run -- env PROCESS_NAME=web bun apps/api/index.ts",
 		"temporal": "doppler run -- bun apps/worker/temporal.ts",
 		"temporal:main": "doppler run -- env WORKER_QUEUE_GROUP=main bun apps/worker/temporal.ts",
+		"temporal:film-backfill": "doppler run -- env WORKER_QUEUE_GROUP=film-backfill bun apps/worker/temporal.ts",
 		"temporal:films": "doppler run -- env WORKER_QUEUE_GROUP=films bun apps/worker/temporal.ts",
 		"temporal:inspections": "doppler run -- env WORKER_QUEUE_GROUP=inspections bun apps/worker/temporal.ts",
 		"skills:publish": "doppler run -- bun apps/worker/runMonitoredJob.ts skills-publish -- bun apps/worker/publishSkills.ts",

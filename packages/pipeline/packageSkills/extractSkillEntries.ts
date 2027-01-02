@@ -26,12 +26,7 @@ import {
 } from "./skillGuideAttempts"
 import { focusOnUncoveredChanges, publishedChangesInSection, skillGuideReads } from "./skillGuideReads"
 import type { SkillEvidence } from "./skillGuideSources"
-import {
-	isUnrunCheckRepair,
-	releaseRefusedSkillHold,
-	type SkillCoverageLine,
-	type SkillExtraction,
-} from "./skillWriterReceipts"
+import { isUnrunCheckRepair, releaseRefusedSkillHold, type SkillExtraction } from "./skillWriterReceipts"
 
 // The gap that a job saves before its guides are collected a second time, so that no third time follows.
 const SECOND_COLLECTION_GAP = "Guides collected a second time"
@@ -77,37 +72,90 @@ export function selectUnpaidSkillSections(
 }
 // Give each rejected entry one validation repair and each failed proof one check repair.
 async function repairSkillLines(job: SkillExtraction, ownerId: string, signal: AbortSignal, checks: boolean) {
-	for (const state of checks ? (["repair", "validation"] as const) : (["validation"] as const)) {
-		const pending = await db
-			.select({ line: skillCoverageLines, source: skillExtractionCalls.source })
-			.from(skillCoverageLines)
-			.innerJoin(skillExtractionCalls, eq(skillExtractionCalls.id, skillCoverageLines.sourceId))
-			.where(and(eq(skillCoverageLines.extractionId, job.id), eq(skillCoverageLines.state, state)))
-			.orderBy(skillCoverageLines.createdAt)
-		// Consume each stage once, even after a worker restart.
-		for (const { line, source } of pending) {
-			const used = state === "validation" ? line.validationUsed : line.checkUsed
-			const id = `${line.id}:${state}`
-			if (source && !used && (await requestSkillEntries(job, ownerId, signal, source, id, line))) {
+	if (checks) {
+		await repairSkillStage(job, ownerId, signal, "repair")
+	}
+	await repairSkillStage(job, ownerId, signal, "validation")
+}
+
+async function repairSkillStage(
+	job: SkillExtraction,
+	ownerId: string,
+	signal: AbortSignal,
+	state: "validation" | "repair",
+) {
+	// Fix the stage order once, even if a successful repair leaves a line pending.
+	const pending = await db
+		.select({ id: skillCoverageLines.id })
+		.from(skillCoverageLines)
+		.where(and(eq(skillCoverageLines.extractionId, job.id), eq(skillCoverageLines.state, state)))
+		.orderBy(skillCoverageLines.createdAt, skillCoverageLines.id)
+	// Track only IDs of lines with no further attempt.
+	const refusedIds: string[] = []
+	const unrunIds: string[] = []
+	try {
+		for (const { id } of pending) {
+			// Recheck each line and load its source only when the stage still has a repair.
+			const pendingLine = await loadRepairLine(id, state)
+			if (!pendingLine) {
 				continue
 			}
-			// Keep an unavailable, unaffordable or already dispatched repair out of the folder.
-			await db
-				.update(skillCoverageLines)
-				.set(toUnrepairedLine(line))
-				.where(and(eq(skillCoverageLines.id, line.id), eq(skillCoverageLines.state, state)))
-			// Refresh the published count when a repair cannot run.
-			await db.update(skillPublications).set({ nextRun: new Date() }).where(eq(skillPublications.name, job.name))
+			// Let a request keep its own settlement.
+			const { line, source } = pendingLine
+			if (source && (await requestSkillEntries(job, ownerId, signal, source, `${id}:${state}`, line))) {
+				continue
+			}
+			// Keep the special state and prior reason when a check never ran.
+			refusedIds.push(id)
+			if (isUnrunCheckRepair(line)) {
+				unrunIds.push(id)
+			}
+		}
+	} finally {
+		// Settle earlier refusals even when a later request reached its deadline.
+		if (refusedIds.length) {
+			await refuseSkillRepairs(job.name, state, refusedIds, unrunIds)
 		}
 	}
 }
 
-// End a line without its repair. A check without a result keeps its reason, because no check can show that change.
-function toUnrepairedLine(line: SkillCoverageLine): Pick<SkillCoverageLine, "state" | "reason"> {
+async function loadRepairLine(id: string, state: "validation" | "repair") {
+	const used = state === "validation" ? skillCoverageLines.validationUsed : skillCoverageLines.checkUsed
+	const [pending] = await db
+		.select({
+			line: skillCoverageLines,
+			source: sql`case when not ${used} then ${skillExtractionCalls.source} end`.mapWith(skillExtractionCalls.source),
+		})
+		.from(skillCoverageLines)
+		.innerJoin(skillExtractionCalls, eq(skillExtractionCalls.id, skillCoverageLines.sourceId))
+		// Skip a line that another writer has already settled.
+		.where(and(eq(skillCoverageLines.id, id), eq(skillCoverageLines.state, state)))
+	return pending
+}
+
+async function refuseSkillRepairs(
+	name: string,
+	state: "validation" | "repair",
+	refusedIds: string[],
+	unrunIds: string[],
+) {
+	// Preserve the previous reason when a check had no observations.
 	const reason = "No further repair available"
-	return isUnrunCheckRepair(line)
-		? { state: "notTestable", reason: `${reason}. ${line.reason}` }
-		: { state: "refused", reason }
+	const unrun = sql`${skillCoverageLines.id}=any(${sql.param(unrunIds)}::text[])`
+	await db.transaction(async (transaction) => {
+		// Refuse only the lines still waiting for this repair.
+		await transaction
+			.update(skillCoverageLines)
+			.set({
+				state: sql`case when ${unrun} then 'notTestable' else 'refused' end`,
+				reason: sql`case when ${unrun} then ${reason} || '. ' || coalesce(${skillCoverageLines.reason},'null') else ${reason} end`,
+			})
+			.where(
+				and(sql`${skillCoverageLines.id}=any(${sql.param(refusedIds)}::text[])`, eq(skillCoverageLines.state, state)),
+			)
+		// Refresh the publication once per stage, including when a later request throws.
+		await transaction.update(skillPublications).set({ nextRun: new Date() }).where(eq(skillPublications.name, name))
+	})
 }
 
 async function readGuidePass({

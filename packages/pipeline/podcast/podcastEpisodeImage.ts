@@ -7,7 +7,7 @@ import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
 import { deleteStoredObjects } from "@carlnotes/db/store"
 import { loadOrProvisionUserLiteLLMKey } from "@carlnotes/models/litellm"
 import { topicImageCostDollars, topicImageModel } from "@carlnotes/models/topicImageModel"
-import { and, asc, eq, isNull, sql } from "drizzle-orm"
+import { and, asc, eq, gt, isNull, lte, sql } from "drizzle-orm"
 import {
 	deleteDrawnImage,
 	renderTopicImageOriginal,
@@ -119,14 +119,48 @@ async function deleteUnusedImageFiles(podcastEpisodeId: string, hash: string): P
 	}
 }
 
-/**
- * Returns the ids of the published podcast episodes that have no image yet, oldest first.
- */
-export async function loadPodcastEpisodeIdsWithoutImage(): Promise<string[]> {
-	const podcastEpisodeRows = await db
-		.select({ id: podcastEpisodes.id })
+// Preserve the original microseconds and keep undated episodes last.
+type ImageCursor = { id: string; publishedAt: string | null }
+type ImagePageOptions = { startedAt: Date; after?: ImageCursor; limit?: number }
+
+/** Load one page of published episodes awaiting a cover at the start of this run. */
+export async function loadPodcastEpisodeIdsWithoutImage({
+	startedAt,
+	after,
+	limit = 500,
+}: ImagePageOptions): Promise<{ ids: string[]; after?: ImageCursor }> {
+	const { id, publishedAt, createdAt, status, imageHash } = podcastEpisodes
+	const missing = and(eq(status, "published"), isNull(imageHash), lte(createdAt, startedAt))
+	const ids: string[] = []
+	// Seek dated episodes by the indexed pair and return a timestamp only for the cursor.
+	if (after?.publishedAt !== null) {
+		const later = after ? sql`(${publishedAt},${id})>(${after.publishedAt}::timestamptz,${after.id})` : undefined
+		const cursor = sql<
+			string | null
+		>`case when row_number() over (order by ${publishedAt},${id})=${limit} then ${publishedAt}::text end`
+		// Let the partial index stop the scan at the page boundary.
+		const rows = await db
+			.select({ id, publishedAt: cursor })
+			.from(podcastEpisodes)
+			.where(and(missing, lte(publishedAt, startedAt), later))
+			.orderBy(asc(publishedAt), asc(id))
+			.limit(limit)
+		// Advance past failed draws as well as successful ones.
+		ids.push(...rows.map((row) => row.id))
+		if (ids.length === limit) {
+			return { ids, after: rows.at(-1) }
+		}
+	}
+	// Use the remaining space for undated episodes, continuing by ID within that group.
+	const laterId = after?.publishedAt === null ? gt(id, after.id) : undefined
+	const undated = await db
+		.select({ id })
 		.from(podcastEpisodes)
-		.where(and(eq(podcastEpisodes.status, "published"), isNull(podcastEpisodes.imageHash)))
-		.orderBy(asc(podcastEpisodes.publishedAt))
-	return podcastEpisodeRows.map((podcastEpisodeRow) => podcastEpisodeRow.id)
+		.where(and(missing, isNull(publishedAt), laterId))
+		.orderBy(asc(id))
+		.limit(limit - ids.length)
+	// Continue from the last undated ID if this page is also full.
+	ids.push(...undated.map((row) => row.id))
+	const lastId = ids.at(-1)
+	return { ids, after: ids.length === limit && lastId ? { id: lastId, publishedAt: null } : undefined }
 }

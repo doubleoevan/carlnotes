@@ -3,11 +3,14 @@
 // progress. a stop signal that arrives twice leaves the process to finish
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test"
 import {
+	INSPECTION_ENRICHMENT_TASK_QUEUE,
+	INSPECTION_LARGE_PREVIEW_TASK_QUEUE,
 	INSPECTION_READ_PREVIEW_TASK_QUEUE,
 	INSPECTION_TASK_QUEUE,
 	INSPECTION_WORKFLOW,
 	INSPECTION_WRITE_TASK_QUEUE,
 } from "@carlnotes/contracts/inspectionWork"
+import { TOPIC_POST_DISCUSSION_TASK_QUEUE } from "@carlnotes/contracts/podcastEpisodeWork"
 import { WORKER_SHUTDOWN_FAILURE_TYPE } from "@carlnotes/contracts/scanFailure"
 import { SKILL_EXTRACTION_TASK_QUEUE } from "@carlnotes/contracts/skillExtractionWork"
 import {
@@ -68,8 +71,13 @@ test("the main and inspections queue groups leave film polling to the isolated f
 		Bun.env.WORKER_QUEUE_GROUP = queueGroup
 		expect(readTopicVideoStartup()).toEqual({ isTopicVideoQueuePolled: false, isTopicVideoBackfillStarted: false })
 	}
+	// Keep new films independent of the backfill switch.
 	Bun.env.WORKER_QUEUE_GROUP = "films"
-	expect(readTopicVideoStartup().isTopicVideoQueuePolled).toBe(true)
+	expect(readTopicVideoStartup()).toEqual({ isTopicVideoQueuePolled: true, isTopicVideoBackfillStarted: false })
+	Bun.env.WORKER_QUEUE_GROUP = "film-backfill"
+	expect(readTopicVideoStartup()).toEqual({ isTopicVideoQueuePolled: false, isTopicVideoBackfillStarted: true })
+	Bun.env[BACKFILL_CONCURRENCY_SETTING] = "0"
+	expect(readTopicVideoStartup()).toEqual({ isTopicVideoQueuePolled: false, isTopicVideoBackfillStarted: false })
 })
 
 // main keeps an Inspection's short writes, and an inspection replica polls the inspection and read preview queues
@@ -78,7 +86,7 @@ test("each queue group polls only its own task queues, and a worker with no queu
 	const readQueueGroupTaskQueues = async (queueGroup: WorkerQueueGroup): Promise<string[]> => {
 		const topicVideoStartup = {
 			isTopicVideoQueuePolled: queueGroup === "films" || queueGroup === "all",
-			isTopicVideoBackfillStarted: queueGroup === "films" || queueGroup === "all",
+			isTopicVideoBackfillStarted: queueGroup === "film-backfill" || queueGroup === "all",
 		}
 		const workerOptionsList = await createQueueGroupWorkers({
 			queueGroup,
@@ -93,20 +101,25 @@ test("each queue group polls only its own task queues, and a worker with no queu
 	const mainTaskQueues = await readQueueGroupTaskQueues("main")
 	expect(mainTaskQueues).toContain(SCAN_TASK_QUEUE)
 	expect(mainTaskQueues).toContain(INSPECTION_WRITE_TASK_QUEUE)
+	expect(mainTaskQueues).toContain(INSPECTION_ENRICHMENT_TASK_QUEUE)
+	expect(mainTaskQueues).toContain(TOPIC_POST_DISCUSSION_TASK_QUEUE)
 	expect(mainTaskQueues).not.toContain(INSPECTION_TASK_QUEUE)
 	expect(mainTaskQueues.filter((taskQueue) => topicVideoTaskQueues.includes(taskQueue))).toEqual([])
 
 	// films and inspections poll their own queues alone, and a worker with no queue group polls every queue
-	expect(await readQueueGroupTaskQueues("films")).toEqual(topicVideoTaskQueues)
+	expect(await readQueueGroupTaskQueues("films")).toEqual([TOPIC_VIDEO_TASK_QUEUE, TOPIC_VIDEO_REBUILD_TASK_QUEUE])
+	expect(await readQueueGroupTaskQueues("film-backfill")).toEqual([TOPIC_VIDEO_BACKFILL_TASK_QUEUE])
 	expect(await readQueueGroupTaskQueues("inspections")).toEqual([
 		INSPECTION_TASK_QUEUE,
 		INSPECTION_READ_PREVIEW_TASK_QUEUE,
+		INSPECTION_LARGE_PREVIEW_TASK_QUEUE,
 	])
 	expect(await readQueueGroupTaskQueues("all")).toEqual([
 		...mainTaskQueues,
 		...topicVideoTaskQueues,
 		INSPECTION_TASK_QUEUE,
 		INSPECTION_READ_PREVIEW_TASK_QUEUE,
+		INSPECTION_LARGE_PREVIEW_TASK_QUEUE,
 	])
 })
 

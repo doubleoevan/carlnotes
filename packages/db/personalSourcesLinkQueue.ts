@@ -8,7 +8,7 @@ import {
 	type PersonalSourceScoreBonus,
 } from "@carlnotes/contracts/sourceScoring"
 import { toAuthSecretSignature } from "@carlnotes/server/hmac"
-import { and, asc, eq, inArray, isNull, ne, or, type SQL, sql } from "drizzle-orm"
+import { and, asc, eq, inArray, isNull, notInArray, or, type SQL, sql } from "drizzle-orm"
 import { type DbHandle, db } from "./index"
 import { personalSourcePayloadBytes, readPersonalSourcePayloads } from "./personalSourcePayloads"
 import { isPersonalSourcesTopic } from "./personalSourcesAuthority"
@@ -69,7 +69,7 @@ export async function claimPersonalSourcesLinks({
 		}
 
 		// a finished Scan or an expired lease releases every unfinished candidate
-		const finishedScanIds = transaction.select({ id: scans.id }).from(scans).where(ne(scans.status, "running"))
+		const runningScanIds = transaction.select({ id: scans.id }).from(scans).where(sql`${scans.status} = 'running'`)
 		const candidates = await readLiveLinks(
 			transaction,
 			and(
@@ -82,7 +82,7 @@ export async function claimPersonalSourcesLinks({
 						or(
 							eq(personalSourcesLinks.scanId, scanId),
 							isNull(personalSourcesLinks.scanId),
-							inArray(personalSourcesLinks.scanId, finishedScanIds),
+							notInArray(personalSourcesLinks.scanId, runningScanIds),
 							sql`${personalSourcesLinks.claimExpiresAt} <= clock_timestamp()`,
 						),
 					),

@@ -4,7 +4,7 @@ import type { Visibility } from "@carlnotes/contracts/enums"
 import { isSecurityVisibilityRefused, SECURITY_VISIBILITY_REFUSAL } from "@carlnotes/contracts/inspections"
 import { isInspectionTopic } from "@carlnotes/contracts/topicKinds"
 import { type DbHandle, db } from "@carlnotes/db"
-import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
+import { inspectionRepositories } from "@carlnotes/db/schema/inspectionRepositories"
 import type { topics } from "@carlnotes/db/schema/topics"
 import { eq } from "drizzle-orm"
 

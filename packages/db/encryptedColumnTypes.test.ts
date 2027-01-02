@@ -6,7 +6,8 @@ import { restoreConnectionPool, stubConnectionPool, toStoredJson, toStoredText }
 import { db } from "./index"
 import { chatAttachments, chatRoomAttachments, chatRoomSummaries } from "./schema/chat"
 import { packReadEvidence, unpackReadEvidence } from "./schema/columns"
-import { inspectionFieldNotes, inspectionFindings, inspections } from "./schema/inspections"
+import { inspectionFieldNotes } from "./schema/inspectionFieldNotes"
+import { inspectionFindings, inspections } from "./schema/inspections"
 import { podcastEpisodes } from "./schema/podcast"
 import { attachments } from "./schema/topics"
 

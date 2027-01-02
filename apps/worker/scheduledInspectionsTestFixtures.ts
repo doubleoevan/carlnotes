@@ -293,6 +293,9 @@ export function stubScheduledInspectionStage(): void {
 	sentQueries = stubConnectionPool(answerQuery)
 
 	// the plan, the admin's pause, and the start, each stubbed
+	spyOn(inspectionPlan, "loadEligibleInspectionTopicIds").mockImplementation(
+		async (repositories) => new Set(repositories.filter((row) => row.ownerId !== "off-plan").map((row) => row.topicId)),
+	)
 	spyOn(inspectionPlan, "hasInspectionPlan").mockImplementation(async (userId) => userId !== "off-plan")
 	spyOn(startInspectionModule, "startInspection").mockImplementation(async ({ topicId }) => {
 		startedTopicIds.push(topicId)

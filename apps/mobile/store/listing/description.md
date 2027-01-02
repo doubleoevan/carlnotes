@@ -1,15 +1,15 @@
 # Store description
 
 The long description both stores share, ready to paste into the App Store's Description and Google Play's Full
-description (3,886 of 4,000, counted with each paragraph on one line). The lines below wrap at 120, so join each
+description (3,869 of 4,000, counted with each paragraph on one line). The lines below wrap at 120, so join each
 paragraph's lines into one when pasting. Every feature named here exists in the app: the page inventory in
 `../../parity.md` and the sections of `../../AGENTS.md` are the source. The short fields are in `app-store.md` and
 `google-play.md`.
 
 ```text
-Carl is a raccoon. He drinks coffee and reads everything. You give him a topic you care about, and he reads its
-sources on a schedule, keeps what matches your prompt, and writes a note on why each finding matters. Then he puts a
-pot on and does it again. CarlNotes is where you read what he kept.
+Carl drinks coffee and reads everything. You give him a topic you care about, and he reads its sources on a schedule,
+keeps what matches your prompt, and writes a note on why each finding matters. Then he puts a pot on and does it again.
+CarlNotes is where you read what he kept.
 
 The app signs in with the same account as carlnotes.com. Your topics, your teams, and your chats are the same ones.
 

@@ -1,6 +1,6 @@
 // a role change from the admin console, with a toast for its result
 
-import { sendUserRole } from "@carlnotes/client/billingClient"
+import { sendUserRole } from "@carlnotes/client/adminClient"
 import type { AdminUserRow } from "@carlnotes/contracts/admin"
 import { isAdminRole } from "@carlnotes/contracts/enums"
 import { userBudgetCents } from "@carlnotes/contracts/plans"

@@ -23,6 +23,16 @@ export function defaultInspectionModel(
 	return inspectionModel
 }
 
+/** Enable routing only after every main worker polls the enrichment queue. */
+export function isInspectionEnrichmentQueueEnabled(): boolean {
+	return Bun.env.INSPECTION_ENRICHMENT_QUEUE_ENABLED === "true"
+}
+
+/** Record dedicated preview routing only after inspection workers poll the queue. */
+export function isLargeInspectionPreviewQueueEnabled(): boolean {
+	return Bun.env.INSPECTION_LARGE_PREVIEW_QUEUE_ENABLED === "true"
+}
+
 // two finding passes at once on a replica by default. a pass holds its slot for up to eight hours
 const DEFAULT_INSPECTION_CONCURRENCY = 2
 

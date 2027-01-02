@@ -6,9 +6,11 @@ import type { InspectionFailureReason } from "./inspections"
 
 // an Inspection's long activities run on its own queue, and its short writes on another, both in the main queue group
 export const INSPECTION_TASK_QUEUE = "inspections"
+export const INSPECTION_ENRICHMENT_TASK_QUEUE = "inspection-enrichment"
 export const INSPECTION_WRITE_TASK_QUEUE = "inspection-writes"
 
-// the queue of a person's read previews of a small selection. it has slots of its own, apart from the finding passes
+// Reserve separate capacity for small and large previews.
+export const INSPECTION_LARGE_PREVIEW_TASK_QUEUE = "inspection-large-previews"
 export const INSPECTION_READ_PREVIEW_TASK_QUEUE = "inspection-previews"
 export const INSPECTION_WORKFLOW = "runInspectionWorkflow"
 export const INSPECTION_PODCAST_EPISODE_WORKFLOW = "recordInspectionPodcastEpisodeWorkflow"
@@ -17,7 +19,13 @@ export const INSPECTION_READ_PREVIEW_WORKFLOW = "previewInspectionReadWorkflow"
 // Preserve the signal names in existing Temporal histories.
 export const INSPECTION_TOPIC_VIDEO_SETTLED = "inspectionFilmSettled"
 export const STOP_INSPECTION_FINDING_PASS = "stopInspectionFindingPass"
-export type InspectionWorkflowInput = { inspectionId: string; reservedCents: number; scopedReads?: boolean }
+export type InspectionWorkflowInput = {
+	inspectionId: string
+	reservedCents: number
+	scopedReads?: boolean
+	useEnrichmentQueue?: boolean
+	useRecordingQueues?: boolean
+}
 
 // the failure type of a snapshot whose archive is past its limits, which the workflow fails the Inspection with as its
 // reason
@@ -30,6 +38,7 @@ export type InspectionPodcastEpisodeWorkflowInput = {
 	fromStoredReport?: boolean
 	interim?: boolean
 	replaceInterim?: boolean
+	useRecordingQueues?: boolean
 }
 export type InspectionPodcastEpisodeResult = { podcastEpisodeId: string; isTopicVideoStarted: boolean }
 
@@ -47,6 +56,7 @@ export type InspectionReadPreviewInput = {
 	includeFullInspection: boolean
 	chosenInspectionModel?: ReleasedInspectionModel
 	isSmallSelection?: boolean
+	useLargePreviewQueue?: boolean
 	previewKey?: string
 	draft?: { inspectionModel: ReleasedInspectionModel; encryptedModulePaths: string }
 	nextOwner?: NextInspectionOwner

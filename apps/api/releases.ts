@@ -6,9 +6,11 @@ import { db } from "@carlnotes/db"
 import { releases } from "@carlnotes/db/schema/releases"
 import { appUrl } from "@carlnotes/server/appUrl"
 import { isSameSignature, toHmacDigest } from "@carlnotes/server/hmac"
-import { and, desc, eq } from "drizzle-orm"
+import { and, desc, eq, sql } from "drizzle-orm"
 import { Hono } from "hono"
+import type { z } from "zod"
 import { toContentHtml, toPageHtml } from "./content"
+import { parseJsonCursor, timedRowCursor, toCursorTimestamp, toTimedRowCursorFilter, toTimedRowPage } from "./cursors"
 
 // what a release body puts above its auto-generated pull request list. the index renders only what
 // sits above it, and a body written without it renders whole
@@ -27,7 +29,9 @@ export const RELEASES_PATH = "/releases"
 export const RELEASE_PATH = "/releases/:tag"
 
 // one release as the pages and the feed read it
-export type ReleaseRow = typeof releases.$inferSelect
+type ReleaseRow = Pick<typeof releases.$inferSelect, "name" | "body" | "tag" | "releasedAt">
+const RELEASE_PAGE_SIZE = 50
+const releaseCursor = timedRowCursor.refine(({ id }) => id.length > 0 && !id.includes("\0"))
 
 // what a write needs, which is the same shape the webhook and the sync script both produce
 export type ReleaseUpsert = {
@@ -40,8 +44,7 @@ export type ReleaseUpsert = {
 }
 
 /**
- * Store one release under its tag. The one write path the webhook and the sync script share,
- * so a re-delivery and a re-run both land on the existing row instead of adding a second.
+ * Store a webhook delivery or preview under its tag, replacing an earlier delivery.
  */
 export async function saveRelease(release: ReleaseUpsert): Promise<void> {
 	await db
@@ -63,12 +66,71 @@ export async function saveRelease(release: ReleaseUpsert): Promise<void> {
 	console.log("release stored", release.tag)
 }
 
-/**
- * Every release the pages may show, newest first. A prerelease is stored but never read,
- * and a draft never reaches the table at all.
- */
-export async function loadReleases(): Promise<ReleaseRow[]> {
-	return db.select().from(releases).where(eq(releases.isPrerelease, false)).orderBy(desc(releases.releasedAt))
+/** Write one GitHub page atomically, keeping the last entry for each tag. */
+export async function saveReleases(page: ReleaseUpsert[]): Promise<void> {
+	// Do not ask PostgreSQL to update the same row twice in one statement.
+	if (page.length === 0) {
+		return
+	}
+	const byTag = new Map(page.map((release) => [release.tag, release]))
+	await db
+		.insert(releases)
+		.values([...byTag.values()])
+		.onConflictDoUpdate({
+			target: releases.tag,
+			// Refresh each field from that tag's incoming row.
+			set: {
+				name: sql`excluded.name`,
+				body: sql`excluded.body`,
+				releasedAt: sql`excluded.released_at`,
+				htmlUrl: sql`excluded.html_url`,
+				isPrerelease: sql`excluded.is_prerelease`,
+			},
+		})
+
+	// Log each accepted release only after the whole page succeeds.
+	for (const release of page) {
+		console.log("release stored", release.tag)
+	}
+}
+
+/** Load one page of public releases. Only the index needs to know if another page follows. */
+export async function loadReleases({
+	before = null,
+	includeNext = false,
+}: {
+	before?: z.infer<typeof releaseCursor> | null
+	includeNext?: boolean
+} = {}): Promise<{ rows: ReleaseRow[]; nextCursor: string | null }> {
+	// Keep the feed to 50 and let the index request one extra row.
+	const pageRowsPlusOne = await db
+		.select({
+			id: releases.tag,
+			at: toCursorTimestamp(releases.releasedAt),
+			name: releases.name,
+			body: releases.body,
+			releasedAt: releases.releasedAt,
+		})
+		.from(releases)
+		.where(
+			and(
+				eq(releases.isPrerelease, false),
+				// Match the date and tag together, including ties at the page boundary.
+				toTimedRowCursorFilter({
+					timedRowCursor: before,
+					timeColumn: releases.releasedAt,
+					idColumn: releases.tag,
+					direction: "before",
+				}),
+			),
+		)
+		.orderBy(desc(releases.releasedAt), desc(releases.tag))
+		.limit(includeNext ? RELEASE_PAGE_SIZE + 1 : RELEASE_PAGE_SIZE)
+
+	// Return the tag by its domain name outside the cursor helpers.
+	const { pageRows, nextCursor } = toTimedRowPage({ pageRowsPlusOne, pageSize: RELEASE_PAGE_SIZE })
+	const rows = pageRows.map(({ id, name, body, releasedAt }) => ({ tag: id, name, body, releasedAt }))
+	return { rows, nextCursor }
 }
 
 /**
@@ -150,10 +212,13 @@ function toReleaseCard(release: ReleaseRow): string {
 }
 
 /**
- * The releases index: every published release newest first, each linking to its own page.
+ * Render one page of releases with a link to older entries when there are more.
  */
-async function serveReleaseIndex(): Promise<string> {
-	const releaseCards = (await loadReleases()).map(toReleaseCard).join("")
+async function serveReleaseIndex(before: z.infer<typeof releaseCursor> | null): Promise<string> {
+	// Only the last card of a complete page can lead to an older one.
+	const { rows, nextCursor } = await loadReleases({ before, includeNext: true })
+	const releaseCards = rows.map(toReleaseCard).join("")
+	const older = nextCursor ? `<p><a href="${RELEASES_PATH}?cursor=${nextCursor}">Older releases</a></p>` : ""
 	return toContentHtml({
 		title: "Releases",
 		description: "What shipped, and what changed.",
@@ -161,7 +226,7 @@ async function serveReleaseIndex(): Promise<string> {
 		jsonLd: "",
 		bodyHtml: `
 			<h1>Releases</h1>
-			${releaseCards}`,
+			${releaseCards}${older}`,
 	})
 }
 
@@ -200,8 +265,15 @@ async function serveRelease(tag: string): Promise<string | null> {
 // the release routes: the index, one release's page, and the webhook that writes the table
 export const releasesRoute = new Hono()
 	.get(RELEASES_PATH, async (context) => {
-		return context.html(await serveReleaseIndex())
+		// Reject malformed boundaries instead of silently returning the first page.
+		const cursor = context.req.query("cursor")
+		const before = cursor ? parseJsonCursor(releaseCursor, cursor) : null
+		if (cursor !== undefined && !before) {
+			return context.text("Invalid release cursor", 400)
+		}
+		return context.html(await serveReleaseIndex(before))
 	})
+	// Render the full text only for an individual release.
 	.get(RELEASE_PATH, async (context) => {
 		const page = await serveRelease(context.req.param("tag"))
 		return page ? context.html(page) : context.notFound()

@@ -11,6 +11,7 @@ import {
 	declineTopicInvite,
 	setTopicInviteBadges,
 	useTopicInviteBadges,
+	useTopicInviteCount,
 } from "@carlnotes/core/stores/topicInviteStore"
 import { act } from "react"
 import { renderWithRouter } from "@/components/chat/renderWithRouter"
@@ -83,6 +84,26 @@ test("an admin reading someone else's Activity sees the invitation status withou
 	const tableHtml = await renderSubscriptions({ subscriptions: TEST_SUBSCRIPTIONS, isReadOnly: true })
 	expect(tableHtml).toContain("Invited")
 	expect(tableHtml).not.toContain("1 topic invite")
+})
+
+test("an expired invitation outside the preview leaves the confirmed total intact while offline", async () => {
+	// Simulate an Activity row that predates the latest poll.
+	setTopicInviteBadges([], 7)
+	const count = await renderTestHook(useTopicInviteCount)
+	const refresh = spyOn(activityClient, "fetchTopicInviteBadges").mockRejectedValue(new Error("Offline"))
+	const accept = spyOn(activityClient, "sendAcceptInvite").mockResolvedValue({ status: "expired" })
+	try {
+		await act(async () => {
+			expect(await acceptTopicInvite("old-invite")).toBe(INVITE_REJECTIONS.expired)
+		})
+		expect(count.read()).toBe(7)
+	} finally {
+		// Leave no account state behind.
+		accept.mockRestore()
+		refresh.mockRestore()
+		await count.close()
+		setTopicInviteBadges([])
+	}
 })
 
 test("an expired or answered invitation clears only its count even if a refresh fails", async () => {

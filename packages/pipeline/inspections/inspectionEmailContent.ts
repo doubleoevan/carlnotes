@@ -143,6 +143,9 @@ export function toInspectionEmailProps({
 	}
 }
 
+// Keep a link for every finding while naming only the first five.
+export const RESTRICTED_EMAIL_TITLE_LIMIT = 5
+
 /**
  * Builds a restricted report from finding titles or the original selection on a retry.
  */
@@ -154,7 +157,7 @@ export function toRestrictedInspectionEmailProps(
 	const appUrl = appBaseUrl()
 	const episodeLinkTopic = { id: topic.id, name: "inspection" }
 	const findingTitles = inspectionFindings.map(({ title }, index) =>
-		index < 5 && title?.trim() ? title : `Fix Prompt ${index + 1}`,
+		index < RESTRICTED_EMAIL_TITLE_LIMIT && title?.trim() ? title : `Fix Prompt ${index + 1}`,
 	)
 	const fixPromptUrls = inspectionFindings.map(({ id: inspectionFindingId }) =>
 		toFixPromptUrl(appUrl, topic.id, inspectionFindingId),

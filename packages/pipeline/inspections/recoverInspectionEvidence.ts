@@ -6,7 +6,7 @@ import { getAttachmentBytes, listStoredObjectKeys } from "@carlnotes/db/store"
 import { reportError } from "@carlnotes/server/monitoring"
 import { decryptPrivateBytes } from "@carlnotes/server/privateBytes"
 import { runWithRetries } from "@carlnotes/server/retry"
-import { and, desc, eq, like, or } from "drizzle-orm"
+import { and, desc, eq, gt, like, lt, or } from "drizzle-orm"
 import type { InspectionCheckpoint } from "./inspectionCheckpoint"
 import { readInspectionProgress } from "./inspectionProgress"
 import { mergeInspectionEvidence } from "./mergeInspectionEvidence"
@@ -45,35 +45,13 @@ export async function recoverInspectionEvidence(
 		.where(
 			and(eq(inspectionReportedFindings.inspectionId, inspectionId), eq(inspectionReportedFindings.topicId, topicId)),
 		)
-	const storedSteps = await db
-		.select({ payload: inspectionSteps.payload })
-		.from(inspectionSteps)
-		.where(
-			and(
-				eq(inspectionSteps.inspectionId, inspectionId),
-				eq(inspectionSteps.topicId, topicId),
-				or(
-					eq(inspectionSteps.stepKey, "cursor"),
-					like(inspectionSteps.stepKey, "finding%"),
-					like(inspectionSteps.stepKey, "step:%"),
-				),
-			),
-		)
-		.orderBy(desc(inspectionSteps.revision))
-
-	// Prefer an exact stored checkpoint. Keep rejected private records out of the public report.
-	const savedCursor = storedSteps
-		.map((storedStep) => storedStep.payload as InspectionCheckpoint | null)
-		.find(
-			(savedCheckpoint) =>
-				savedCheckpoint?.pass && (!savedCheckpoint.inspectionId || savedCheckpoint.inspectionId === inspectionId),
-		)
+	const { savedCursor, stepFindings, hasSteps } = await recoverStoredSteps(source)
+	// Read the archive only after releasing the database connection.
 	const archive = savedCursor ? undefined : await readArchivedCheckpoint(source)
 	const checkpoint = savedCursor ?? archive?.checkpoint ?? null
-	const reports = collectVerifiedReports(checkpoint, [...storedSteps, ...reportedFindings])
 	return {
 		checkpoint,
-		reports,
+		reports: collectVerifiedReports(checkpoint, stepFindings, reportedFindings),
 		archivedSelectionHash: archive?.selectionHash,
 		archiveReadFailed: archive?.readFailed,
 		source: savedCursor
@@ -82,7 +60,7 @@ export async function recoverInspectionEvidence(
 				? "R2"
 				: reportedFindings.length
 					? "reports"
-					: storedSteps.length
+					: hasSteps
 						? "steps"
 						: "none",
 	}
@@ -90,29 +68,85 @@ export async function recoverInspectionEvidence(
 
 function collectVerifiedReports(
 	checkpoint: InspectionCheckpoint | null,
-	storedReports: { payload: unknown }[],
-): VerifiedInspectionFinding[] {
-	// Honor rejections from the last durable cursor.
-	const excludedFingerprints = new Set(checkpoint?.excludedFindingFingerprints)
+	stepFindings: Map<string, VerifiedInspectionFinding>,
+	reportedFindings: { payload: unknown }[],
+) {
 	const reports = new Map<string, VerifiedInspectionFinding>()
-	for (const findingReport of [
-		...(checkpoint?.pass.findings ?? []),
-		...storedReports.map((storedReport) => storedReport.payload),
-	]) {
-		// Accept only a previously verified finding with its stable identity and citation.
-		const verifiedFinding = findingReport as VerifiedInspectionFinding | null
-		if (
-			verifiedFinding?.fingerprint &&
-			verifiedFinding.filePath &&
-			verifiedFinding.findingType &&
-			!excludedFingerprints.has(verifiedFinding.fingerprint) &&
-			!reports.has(verifiedFinding.fingerprint)
-		) {
-			// Keep the cursor's evidence ahead of receipts in descending revision order.
-			reports.set(verifiedFinding.fingerprint, verifiedFinding)
-		}
+	// Give the selected checkpoint priority over step receipts and individual reports.
+	for (const finding of checkpoint?.pass.findings ?? []) {
+		keepFirstFinding(reports, finding)
+	}
+	for (const finding of stepFindings.values()) {
+		keepFirstFinding(reports, finding)
+	}
+	// Fill any gaps from individual reports, then apply the settled exclusions.
+	for (const { payload } of reportedFindings) {
+		keepFirstFinding(reports, payload)
+	}
+	for (const fingerprint of checkpoint?.excludedFindingFingerprints ?? []) {
+		reports.delete(fingerprint)
 	}
 	return mergeInspectionEvidence([...reports.values()])
+}
+
+// Retain the first valid receipt for each fingerprint in descending revision order.
+function keepFirstFinding(reports: Map<string, VerifiedInspectionFinding>, payload: unknown) {
+	const finding = payload as VerifiedInspectionFinding | null
+	if (finding?.fingerprint && finding.filePath && finding.findingType && !reports.has(finding.fingerprint)) {
+		reports.set(finding.fingerprint, finding)
+	}
+}
+
+const STEP_PAGE_SIZE = 50
+
+function toSavedCursor(payload: unknown, inspectionId: string) {
+	const checkpoint = payload as InspectionCheckpoint | null
+	return checkpoint?.pass && (!checkpoint.inspectionId || checkpoint.inspectionId === inspectionId)
+		? checkpoint
+		: undefined
+}
+
+async function recoverStoredSteps({ inspectionId, topicId }: InspectionEvidenceSource) {
+	return db.transaction(
+		async (transaction) => {
+			const { revision, stepKey, payload } = inspectionSteps
+			const stepFindings = new Map<string, VerifiedInspectionFinding>()
+			let savedCursor: InspectionCheckpoint | undefined
+			let cursor: { revision: number; stepKey: string } | undefined
+			// Break revision ties by the unique key within the Inspection.
+			while (true) {
+				const after = cursor
+					? or(lt(revision, cursor.revision), and(eq(revision, cursor.revision), gt(stepKey, cursor.stepKey)))
+					: undefined
+				// Read only receipt keys in this Inspection and Topic.
+				const page = await transaction
+					.select({ revision, stepKey, payload })
+					.from(inspectionSteps)
+					.where(
+						and(
+							eq(inspectionSteps.inspectionId, inspectionId),
+							eq(inspectionSteps.topicId, topicId),
+							or(eq(stepKey, "cursor"), like(stepKey, "finding%"), like(stepKey, "step:%")),
+							after,
+						),
+					)
+					.orderBy(desc(revision), stepKey)
+					.limit(STEP_PAGE_SIZE)
+				// Keep one checkpoint and the first finding receipts. Drop every other payload with the page.
+				for (const row of page) {
+					savedCursor ??= toSavedCursor(row.payload, inspectionId)
+					// Advance on every row, including an invalid or duplicate payload.
+					keepFirstFinding(stepFindings, row.payload)
+					cursor = { revision: row.revision, stepKey: row.stepKey }
+				}
+				// Distinguish an empty history from steps that contained no valid reports.
+				if (page.length < STEP_PAGE_SIZE) {
+					return { savedCursor, stepFindings, hasSteps: !!cursor }
+				}
+			}
+		},
+		{ isolationLevel: "repeatable read", accessMode: "read only" },
+	)
 }
 
 // Recognize earlier cache keys by their pinned commit.

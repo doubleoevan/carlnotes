@@ -6,11 +6,11 @@ import { db } from "@carlnotes/db"
 import { runWithJobLease } from "@carlnotes/db/jobLease"
 import { resourceImages, resources } from "@carlnotes/db/schema/scans"
 import {
-	clearPendingObjectDeletion,
+	clearPendingObjectDeletions,
 	deleteStoredObjects,
 	getResourceContent,
-	recordPendingObjectDeletionBeforeUpload,
 	recordPendingObjectDeletions,
+	recordPendingObjectDeletionsBeforeUpload,
 	toResourceImageKey,
 	uploadAttachment,
 } from "@carlnotes/db/store"
@@ -88,17 +88,26 @@ export async function loadOrFetchResourceImages(
 		.where(inArray(resources.id, distinctResourceIds))
 	const storedResourceImages = await loadStoredResourceImages(distinctResourceIds)
 
+	// Load inline text only if a fetch still needs it after taking its lease.
+	const inlineIds = narratedResources
+		.filter((row) => !row.isUnsafe && !row.contentKey && !isFetchedUnderCurrentFilter(row))
+		.map((row) => row.id)
+	let inlineContent: Promise<Map<string, string>> | undefined
+	const loadInlineContent = () => (inlineContent ??= loadInlineResourceContent(inlineIds))
+
 	// settle a few Resources at once
 	await runWithConcurrency(narratedResources, NARRATED_RESOURCE_CONCURRENCY, async (narratedResource) => {
 		const storedImages = storedResourceImages.get(narratedResource.id) ?? []
-		const settledImages = await settleResourceImages({ narratedResource, storedImages, signal })
+		const settledImages = await settleResourceImages({ narratedResource, storedImages, signal, loadInlineContent })
 		resourceImagesById.set(narratedResource.id, settledImages)
 	})
 	return resourceImagesById
 }
 
 // a Resource, the images stored for it, and the signal that stops its fetch
+type LoadInlineContent = () => Promise<Map<string, string>>
 type SettleResourceImagesOptions = {
+	loadInlineContent: LoadInlineContent
 	narratedResource: NarratedResource
 	storedImages: ResourceImage[]
 	signal?: AbortSignal
@@ -109,6 +118,7 @@ type SettleResourceImagesOptions = {
 async function settleResourceImages({
 	narratedResource,
 	storedImages,
+	loadInlineContent,
 	signal,
 }: SettleResourceImagesOptions): Promise<ResourceImage[]> {
 	// an unsafe Resource shows no image, and loses any stored for it
@@ -125,7 +135,7 @@ async function settleResourceImages({
 	try {
 		const fetchedImages = await runWithJobLease({
 			jobName: `resource-images-${narratedResource.id}`,
-			runTask: () => fetchResourceImages(narratedResource, signal),
+			runTask: () => fetchResourceImages(narratedResource, loadInlineContent, signal),
 		})
 		return fetchedImages ?? (await waitForFetchedResourceImages(narratedResource.id, signal))
 	} catch (error) {
@@ -220,7 +230,11 @@ async function deleteResourceImages(resourceId: string, storedImages: ResourceIm
 }
 
 // fetch one Resource's images: the ones its stored Markdown shows, then its link preview image, filtered and stored
-async function fetchResourceImages(narratedResource: NarratedResource, signal?: AbortSignal): Promise<ResourceImage[]> {
+async function fetchResourceImages(
+	narratedResource: NarratedResource,
+	loadInlineContent: LoadInlineContent,
+	signal?: AbortSignal,
+): Promise<ResourceImage[]> {
 	// a fetch that finished before this one took the lease has stored the Resource's images
 	const fetchedImages = await loadFetchedResourceImages(narratedResource.id)
 	if (fetchedImages) {
@@ -232,7 +246,7 @@ async function fetchResourceImages(narratedResource: NarratedResource, signal?: 
 	await deleteResourceImages(narratedResource.id, olderImages)
 
 	// the images the page's own content shows, in the page's order
-	const markdown = await loadResourceMarkdown(narratedResource)
+	const markdown = await loadResourceMarkdown(narratedResource, loadInlineContent)
 	const candidateUrls = toResourceImageCandidateUrls(markdown, narratedResource.url)
 
 	// fetch a few at once and filter them in, until enough are kept or the fetch is stopped
@@ -273,12 +287,22 @@ async function addResourceImages(
 
 // the Markdown the Scan stored for a Resource's page, in object storage or on its row, or no text for a Resource with
 // none. a read that fails throws an error, so the fetch is not recorded without the page's images
-async function loadResourceMarkdown({ id, contentKey }: NarratedResource): Promise<string> {
+async function loadResourceMarkdown(
+	{ id, contentKey }: NarratedResource,
+	loadInlineContent: LoadInlineContent,
+): Promise<string> {
 	if (contentKey) {
 		return getResourceContent(contentKey)
 	}
-	const [resource] = await db.select({ content: resources.content }).from(resources).where(eq(resources.id, id))
-	return resource?.content ?? ""
+	return (await loadInlineContent()).get(id) ?? ""
+}
+
+async function loadInlineResourceContent(ids: string[]): Promise<Map<string, string>> {
+	const rows = await db
+		.select({ id: resources.id, content: resources.content })
+		.from(resources)
+		.where(inArray(resources.id, ids))
+	return new Map(rows.map((row) => [row.id, row.content ?? ""]))
 }
 
 // store a Resource's kept images under their positions, and record that its fetch ran
@@ -318,10 +342,11 @@ async function storeResourceImages(
 		}
 
 		// the uploaded keys now belong to the Resource
-		for (const { objectKey } of fetchedImages) {
-			await clearPendingObjectDeletion(objectKey, transaction)
-		}
 		if (resourceImageRows.length > 0) {
+			await clearPendingObjectDeletions(
+				fetchedImages.map((image) => image.objectKey),
+				transaction,
+			)
 			await transaction.insert(resourceImages).values(resourceImageRows)
 		}
 		return true
@@ -343,9 +368,9 @@ type FetchedResourceImage = ResourceImage & { jpegBytes: Uint8Array; sourceUrl: 
 async function uploadFetchedResourceImages(fetchedImages: FetchedResourceImage[]): Promise<void> {
 	const uploadedObjectKeys: string[] = []
 	try {
-		// record each key before its upload
+		// Reserve every key before the first upload. The sweep can reclaim unattempted keys.
+		await recordPendingObjectDeletionsBeforeUpload(fetchedImages.map((image) => image.objectKey))
 		for (const { objectKey, jpegBytes } of fetchedImages) {
-			await recordPendingObjectDeletionBeforeUpload(objectKey)
 			await uploadAttachment(objectKey, jpegBytes, "image/jpeg")
 			uploadedObjectKeys.push(objectKey)
 		}

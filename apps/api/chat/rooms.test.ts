@@ -4,11 +4,19 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import type { ChatMention } from "@carlnotes/contracts/chat"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
-import { parseJsonCursor, timedRowCursor } from "../cursors"
+import { parseJsonCursor, timedRowCursor, toJsonCursor } from "../cursors"
 import { toSignedInApp } from "../testSession"
 import * as mentions from "./mentions"
+import { CHAT_ROOM_MEMBER_PREVIEW_SIZE } from "./roomMemberPreviews"
 import { chatRoomRoute } from "./roomRoute"
-import { CHAT_ROOM_MEMBER_PREVIEW_SIZE, CHAT_ROOMS_PAGE_SIZE, loadChatRooms } from "./rooms"
+import { CHAT_ROOMS_PAGE_SIZE, loadChatRooms } from "./rooms"
+
+test("reject timed cursors with an invalid database ID", () => {
+	for (const id of ["", "a\0b", "a".repeat(513)]) {
+		const cursor = toJsonCursor({ id, at: "2026-12-01T00:00:00.000000Z" })
+		expect(parseJsonCursor(timedRowCursor, cursor)).toBeNull()
+	}
+})
 
 // put the connection pool and the mention spies back after each test
 afterEach(() => {
@@ -32,8 +40,14 @@ function stubChatRoomsDatabase({
 }: StubChatRoomsDatabaseOptions): unknown[][] {
 	// the unseen mentions of the topics
 	spyOn(mentions, "loadTeamChatMentions").mockResolvedValue(new Map())
-	spyOn(mentions, "loadTeamTopicChatMentions").mockResolvedValue(topicChatMentions)
-	spyOn(mentions, "loadTopicChatMentions").mockResolvedValue(topicChatMentions)
+	spyOn(mentions, "loadTeamTopicChatMentions").mockResolvedValue({
+		mentionsByTopicId: topicChatMentions,
+		topicMentionCount: topicChatMentions.size,
+		nextMentionId: null,
+	})
+	spyOn(mentions, "loadTopicChatMentions").mockImplementation(
+		async (_userId, topicIds) => new Map([...topicChatMentions].filter(([topicId]) => topicIds.includes(topicId))),
+	)
 	const toTopicRow = (topicId: string, createdAt: string) => [
 		`${topicId}:team-1`,
 		createdAt,
@@ -47,8 +61,11 @@ function stubChatRoomsDatabase({
 	const topicReadParameters: unknown[][] = []
 	stubConnectionPool(({ text, values }) => {
 		if (text.includes('inner join "teams"')) {
-			return [["team-1", "Roasters", null, "2026-01-01T00:00:00.000Z"]]
+			return (values ?? [])
+				.filter((id) => String(id).startsWith("team-"))
+				.map((teamId) => [teamId, "Roasters", null, "2026-01-01T00:00:00.000Z"])
 		}
+		// Return the capped member preview after the Team rows.
 		if (text.includes('"ranked_members"')) {
 			return Array.from({ length: Math.min(memberCount, CHAT_ROOM_MEMBER_PREVIEW_SIZE) }, (_, i) => [
 				"team-1",
@@ -63,7 +80,7 @@ function stubChatRoomsDatabase({
 
 		// the older topic that the first page asks for by id, or a page of topics
 		topicReadParameters.push(values ?? [])
-		if (!text.includes("limit")) {
+		if (values?.at(-1) === CHAT_ROOMS_PAGE_SIZE) {
 			return [toTopicRow("topic-old", "2026-01-15T00:00:00.000000Z")]
 		}
 		return Array.from({ length: Math.min(topicCount, CHAT_ROOMS_PAGE_SIZE + 1) }, (_, i) =>
@@ -81,7 +98,16 @@ test("the first page lists the newest topics, and an older one that holds a ment
 		topicCount: 500,
 		topicChatMentions: new Map([["topic-old", [chatMention]]]),
 	})
-	const { rooms: chatRooms, nextCursor } = await loadChatRooms("user-1", { openTopicIds: ["topic-open"] })
+	// Count all unseen messages even when the Team room shows just the latest preview.
+	spyOn(mentions, "loadTeamChatMentions").mockResolvedValue(
+		new Map([["team-1", [{ ...chatMention, additionalMentionCount: 499 }]]]),
+	)
+	const {
+		rooms: chatRooms,
+		nextCursor,
+		teamMentionCount,
+	} = await loadChatRooms("user-1", { openTopicIds: ["topic-open"] })
+	expect(teamMentionCount).toBe(500)
 
 	// the page's topics, then the older topic, then the team, which is the oldest
 	expect(chatRooms).toHaveLength(CHAT_ROOMS_PAGE_SIZE + 2)
@@ -96,13 +122,38 @@ test("the first page lists the newest topics, and an older one that holds a ment
 	})
 })
 
-test("a cursor's page lists only topic chat rooms after the cursor", async () => {
+test("include all mentioned Teams even when they outnumber the Topic room page", async () => {
+	// Leave one Topic for a second page so the first page needs older Team rooms.
+	stubChatRoomsDatabase({ memberCount: 1, topicCount: CHAT_ROOMS_PAGE_SIZE + 1 })
+	const mentionedTeams = Array.from({ length: CHAT_ROOMS_PAGE_SIZE + 1 }, (_, index) => "team-" + (index + 1))
+	spyOn(mentions, "loadTeamChatMentions").mockResolvedValue(
+		new Map(
+			mentionedTeams.map((teamId, index) => [
+				teamId,
+				[{ teamId, chatMessageId: index + 1, authorUsername: "ana", isReply: false, excerpt: "hi" }],
+			]),
+		),
+	)
+	// Preserve every mentioned Team while limiting extra Topics.
+	const { rooms, teamMentionCount } = await loadChatRooms("user-1")
+	expect(rooms.filter((room) => room.topicId === null).map((room) => room.teamId)).toEqual(mentionedTeams)
+	expect(teamMentionCount).toBe(mentionedTeams.length)
+})
+
+test("skip the extra lookup when the current page has every room", async () => {
+	const reads = stubChatRoomsDatabase({ memberCount: 3, topicCount: 2 })
+	await loadChatRooms("user-1", { openTopicIds: ["topic-0"] })
+	expect(reads).toHaveLength(1)
+	expect(mentions.loadTeamTopicChatMentions).not.toHaveBeenCalled()
+})
+
+test("a cursor page returns the requested topics and their team member preview", async () => {
 	const topicReadParameters = stubChatRoomsDatabase({ memberCount: 3, topicCount: 2 })
 	const cursor = { at: "2026-02-01T00:00:10.000000Z", id: "topic-49:team-1" }
 	const { rooms: chatRooms, nextCursor } = await loadChatRooms("user-1", { cursor })
 
-	// the team's own chat room and its members came with the first page
-	expect(chatRooms.map((chatRoom) => chatRoom.topicId)).toEqual(["topic-0", "topic-1"])
+	// Include the owning team even when its own row is outside this time range.
+	expect(chatRooms.map((chatRoom) => chatRoom.topicId)).toEqual(["topic-0", "topic-1", null])
 	expect(nextCursor).toBeNull()
 	expect(topicReadParameters).toHaveLength(1)
 	expect(topicReadParameters[0]).toEqual(expect.arrayContaining([cursor.at, cursor.id]))

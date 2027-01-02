@@ -2,7 +2,7 @@
 // the emails, an Inspection's short writes, and every other queue outside films and an Inspection's long steps
 
 import { ACCOUNT_CLOSE_TASK_QUEUE } from "@carlnotes/contracts/accountCloseWork"
-import { INSPECTION_WRITE_TASK_QUEUE } from "@carlnotes/contracts/inspectionWork"
+import { INSPECTION_ENRICHMENT_TASK_QUEUE, INSPECTION_WRITE_TASK_QUEUE } from "@carlnotes/contracts/inspectionWork"
 import {
 	PERSONAL_SOURCES_EMAIL_TASK_QUEUE,
 	PERSONAL_SOURCES_TASK_QUEUE,
@@ -10,22 +10,30 @@ import {
 import {
 	PODCAST_EPISODE_ENCODE_TASK_QUEUE,
 	PODCAST_EPISODE_SCHEDULED_CHAPTER_TASK_QUEUE,
+	PODCAST_EPISODE_STANDARD_CHAPTER_TASK_QUEUE,
 	PODCAST_EPISODE_TASK_QUEUE,
+	PODCAST_EPISODE_WRITE_TASK_QUEUE,
+	RECENT_UPDATES_BOOKEND_TASK_QUEUE,
+	TOPIC_POST_DISCUSSION_TASK_QUEUE,
 } from "@carlnotes/contracts/podcastEpisodeWork"
 import { SKILL_EXTRACTION_TASK_QUEUE } from "@carlnotes/contracts/skillExtractionWork"
 import { TOPIC_MEMORY_TASK_QUEUE } from "@carlnotes/contracts/topicMemoryWork"
 import { TOPIC_POST_TASK_QUEUE } from "@carlnotes/contracts/topicPostWork"
 import { TOPIC_VIDEO_WRITE_TASK_QUEUE } from "@carlnotes/contracts/topicVideoWork"
 import { DASHBOARD_TASK_QUEUE } from "@carlnotes/pipeline/dashboardWorkflowClient"
+import { reportManualScanOverage } from "@carlnotes/pipeline/manualScanOverage"
 import { PUSH_TASK_QUEUE } from "@carlnotes/pipeline/pushWorkflows"
 import { SCAN_TASK_QUEUE, SCHEDULED_SCAN_TASK_QUEUE } from "@carlnotes/pipeline/scanWorkflowClient"
 import { ATTACHMENT_TASK_QUEUE, SOURCE_TASK_QUEUE, TOPIC_IMAGE_TASK_QUEUE } from "@carlnotes/pipeline/temporalClient"
+import { createConcurrencyLimiter } from "@carlnotes/server/concurrency"
 import { toPositiveInteger } from "@carlnotes/server/envSettings"
 import { podcastEncodeConcurrency, podcastScheduledChapterConcurrency } from "@carlnotes/server/podcastEpisodeSettings"
 import { topicMemoryConcurrency } from "@carlnotes/server/topicMemorySettings"
+import { runWithHeartbeat } from "./activityHeartbeat"
 import type { CreateWorkerOptions } from "./temporalWorkers"
 import * as dashboardActivities from "./workflows/buildDashboardSnapshotsActivities"
 import * as accountCloseActivities from "./workflows/closeAccountActivities"
+import * as inspectionEnrichmentActivities from "./workflows/inspectionEnrichmentActivities"
 import * as attachmentActivities from "./workflows/processAttachmentActivities"
 import * as topicPostActivities from "./workflows/publishTopicPostActivities"
 import * as personalSourcesEmailActivities from "./workflows/receivePersonalSourcesEmailActivities"
@@ -70,6 +78,9 @@ const PUSH_CONCURRENCY = 4
 // the rest of a burst of recordings waits in the Temporal queue
 const DEFAULT_PODCAST_RECORDING_CONCURRENCY = 16
 
+// Reserve four slots for interactive recordings and settlement.
+const RECENT_UPDATES_BOOKEND_CONCURRENCY = 4
+
 // how many Dashboard build batches run at once on this replica. each reads a year of daily counts per Dashboard
 const DASHBOARD_CONCURRENCY = 2
 
@@ -87,6 +98,34 @@ const TOPIC_VIDEO_WRITE_CONCURRENCY = 8
 // how many Skill jobs run at once on this replica: six in all on production's two replicas, and twelve at its most, four.
 // each job waits on one model call at a time, and the calls share the provider's rate limit with the Inspections
 const SKILL_EXTRACTION_CONCURRENCY = 3
+
+// Apply the same per-process limit to every recording worker during a rolling deployment.
+function limitRecordingSpeech(
+	activities: typeof podcastEpisodeActivities,
+	podcastRecordingConcurrency: number,
+): typeof podcastEpisodeActivities {
+	// Share the existing speech ceiling across new and legacy workers during rollout.
+	const limitSpeech = createConcurrencyLimiter(podcastRecordingConcurrency)
+	// Heartbeat while waiting for a provider slot and skip an attempt cancelled in the meantime.
+	function withSpeechLimit<Args extends unknown[], Result>(
+		record: (...args: Args) => Promise<Result>,
+	): (...args: Args) => Promise<Result> {
+		return (...args) =>
+			runWithHeartbeat((signal) =>
+				limitSpeech(() => {
+					// Check cancellation before starting paid work.
+					signal.throwIfAborted()
+					return record(...args)
+				}),
+			)
+	}
+	return {
+		...activities,
+		recordPodcastEpisodeChapter: withSpeechLimit(activities.recordPodcastEpisodeChapter),
+		recordTopicPostDiscussionAudioActivity: withSpeechLimit(activities.recordTopicPostDiscussionAudioActivity),
+		recordRecentUpdatesVideoBookendActivity: withSpeechLimit(activities.recordRecentUpdatesVideoBookendActivity),
+	}
+}
 
 /**
  * Creates the main queue group's Workers through the create function and returns them: recording dispatch, the scans,
@@ -106,6 +145,7 @@ export function createMainWorkers<CreatedWorker>(
 		Bun.env.PODCAST_RECORDING_CONCURRENCY,
 		DEFAULT_PODCAST_RECORDING_CONCURRENCY,
 	)
+	const recordingActivities = limitRecordingSpeech(podcastEpisodeActivities, podcastRecordingConcurrency)
 	return [
 		// receive bounded mail independently of model calls and Scan slots
 		createWorker({
@@ -158,7 +198,7 @@ export function createMainWorkers<CreatedWorker>(
 		}),
 		// records a Scan's outcome: the closing writes on their own queue, with every scan activity registered
 		createWorker({
-			activities: scanActivities,
+			activities: { ...scanActivities, reportManualScanOverage },
 			taskQueue: SCAN_CLOSING_TASK_QUEUE,
 			maxConcurrentActivityTaskExecutions: SCAN_CLOSING_CONCURRENCY,
 		}),
@@ -179,9 +219,37 @@ export function createMainWorkers<CreatedWorker>(
 		// records a succeeded Scan's Podcast Episode, one activity per script call and per chapter
 		createWorker({
 			workflowsUrl: new URL("./workflows/recordPodcastEpisode.ts", import.meta.url),
-			activities: podcastEpisodeActivities,
+			activities: recordingActivities,
 			taskQueue: PODCAST_EPISODE_TASK_QUEUE,
 			maxConcurrentActivityTaskExecutions: podcastRecordingConcurrency,
+		}),
+		// Start new Discussions on their own workflow and activity slots.
+		createWorker({
+			workflowsUrl: new URL("./workflows/recordTopicPostDiscussion.ts", import.meta.url),
+			activities: {
+				writeTopicPostDiscussionScriptActivity: recordingActivities.writeTopicPostDiscussionScriptActivity,
+				recordTopicPostDiscussionAudioActivity: recordingActivities.recordTopicPostDiscussionAudioActivity,
+				failTopicPostDiscussionActivity: recordingActivities.failTopicPostDiscussionActivity,
+			},
+			taskQueue: TOPIC_POST_DISCUSSION_TASK_QUEUE,
+			maxConcurrentActivityTaskExecutions: 4,
+		}),
+		// Give chapter speech and short writes independent slots without another workflow poller.
+		createWorker({
+			activities: recordingActivities,
+			taskQueue: PODCAST_EPISODE_STANDARD_CHAPTER_TASK_QUEUE,
+			maxConcurrentActivityTaskExecutions: Math.min(6, podcastRecordingConcurrency),
+		}),
+		createWorker({
+			activities: recordingActivities,
+			taskQueue: PODCAST_EPISODE_WRITE_TASK_QUEUE,
+			maxConcurrentActivityTaskExecutions: 4,
+		}),
+		// Keep interactive intros and outros out of the script backlog.
+		createWorker({
+			activities: recordingActivities,
+			taskQueue: RECENT_UPDATES_BOOKEND_TASK_QUEUE,
+			maxConcurrentActivityTaskExecutions: RECENT_UPDATES_BOOKEND_CONCURRENCY,
 		}),
 		// records a scheduled Scan's chapters on their own queue, with every recording activity registered and no workflow
 		// bundle, so a chapter that waits for speech capacity never holds a recording slot
@@ -235,6 +303,12 @@ export function createMainWorkers<CreatedWorker>(
 			activities: inspectionActivities,
 			taskQueue: INSPECTION_WRITE_TASK_QUEUE,
 			maxConcurrentActivityTaskExecutions: INSPECTION_WRITE_CONCURRENCY,
+		}),
+		// Reserve four slots for model calls and keep old tasks registered on inspection-writes.
+		createWorker({
+			activities: inspectionEnrichmentActivities,
+			taskQueue: INSPECTION_ENRICHMENT_TASK_QUEUE,
+			maxConcurrentActivityTaskExecutions: 4,
 		}),
 		// builds the Dashboards' snapshots, nightly and after a change to who may see a Dashboard's items
 		createWorker({

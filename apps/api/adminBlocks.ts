@@ -2,12 +2,14 @@
 import { db } from "@carlnotes/db"
 import { comments } from "@carlnotes/db/schema/social"
 import { users } from "@carlnotes/db/schema/users"
-import { clearUnseenCommentMentions, loadAuthorMentionedUserIds } from "@carlnotes/db/unseenCommentMentions"
-import { and, eq, isNotNull } from "drizzle-orm"
+import { clearUnseenCommentMentions, loadAuthorMentionPages } from "@carlnotes/db/unseenCommentMentions"
+import { and, eq, gt, isNotNull } from "drizzle-orm"
 import { Hono } from "hono"
 import { toAllowedUserId } from "./authorization"
 import type { AppContext, AppEnv } from "./currentUser"
 import { clearTopicPostPages } from "./edgeCache"
+
+const TOPIC_POST_BATCH_SIZE = 500
 
 /**
  * Sets or clears the admin block on a user, and clears the cached unseen Comment Mentions of each user their Comments
@@ -26,13 +28,38 @@ export async function setAdminBlock(userId: string, blockingAdminUserId: string 
 
 	// the block hides the user's Comments and clearing it shows them, so each user they mention reads again, and each
 	// Topic Post page that shows one of their Comments is read again
-	await clearUnseenCommentMentions(await loadAuthorMentionedUserIds(userId))
-	const commentedTopicPostRows = await db
-		.selectDistinct({ topicPostId: comments.postId })
-		.from(comments)
-		.where(and(eq(comments.authorUserId, userId), isNotNull(comments.postId)))
-	await clearTopicPostPages(...commentedTopicPostRows.flatMap(({ topicPostId }) => (topicPostId ? [topicPostId] : [])))
+	for await (const recipients of loadAuthorMentionPages(userId)) {
+		await clearUnseenCommentMentions(recipients)
+	}
+	await clearCommentedTopicPosts(userId)
 	return true
+}
+
+// clear each distinct Topic Post once and release the batch before fetching more
+async function clearCommentedTopicPosts(userId: string): Promise<void> {
+	let cursor: string | undefined
+	while (true) {
+		// seek past the last cleared post for this author
+		const after = cursor === undefined ? undefined : gt(comments.postId, cursor)
+		const posts: { topicPostId: string | null }[] = await db
+			.selectDistinct({ topicPostId: comments.postId })
+			.from(comments)
+			.where(and(eq(comments.authorUserId, userId), isNotNull(comments.postId), after))
+			.orderBy(comments.postId)
+			.limit(TOPIC_POST_BATCH_SIZE)
+
+		// stop after a short batch or an empty final read
+		const postIds = posts.flatMap(({ topicPostId }) => (topicPostId === null ? [] : [topicPostId]))
+		cursor = postIds.at(-1)
+		if (cursor === undefined) {
+			return
+		}
+		// finish clearing this batch before starting the next read
+		await clearTopicPostPages(...postIds)
+		if (posts.length < TOPIC_POST_BATCH_SIZE) {
+			return
+		}
+	}
 }
 
 // sets or clears the admin block on a user as the signed-in admin. clearing it restores what it hid

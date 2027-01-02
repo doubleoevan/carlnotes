@@ -36,15 +36,49 @@ function toSoloTeamRows({ text }: SentQuery, teamRole: string): unknown[] {
 	return text.startsWith('delete from "teams"') ? [[null]] : []
 }
 
+test("a competing removal retries successor selection under the team lock", async () => {
+	// Both locking reads lose a race. The next check still finds a candidate.
+	stubRedisClient()
+	let locks = 0
+	const queries = stubConnectionPool((query) => {
+		const { text } = query
+		if (!text.includes('from "team_members"')) {
+			return toSoloTeamRows(query, "leader")
+		}
+		// Let the departing leader pass the initial membership check.
+		if (text.startsWith('select "role"')) {
+			return [["leader"]]
+		}
+		if (!text.includes('"role"')) {
+			return [["user-1"], ["user-2"]]
+		}
+
+		// Find the oldest remaining member on the second attempt.
+		if (text.endsWith("for update") && ++locks < 4) {
+			return []
+		}
+		return [["user-2", "member"]]
+	})
+	expect((await deleteTeam("user-1", "team-1")).status).toBe("handedOver")
+	expect(locks).toBe(4)
+
+	// Bound every successor lock and promote once in the same transaction.
+	const selections = queries.filter(({ text }) => text.includes('from "team_members"') && text.endsWith("for update"))
+	expect(selections.every(({ text, values }) => text.includes(" limit ") && values.at(-1) === 1)).toBe(true)
+	expect(queries.filter(({ text }) => text.startsWith('update "team_members"'))).toHaveLength(1)
+})
+
 test("a team deleted with nobody else on it purges its avatar, its page, and its Team Dashboard from the edge", async () => {
-	// a leader alone on the team, and object deletes that never finish, which the delete does not wait for
+	// Hold object deletion until the request returns, then release it for the process-wide drain.
+	const pendingDelete = Promise.withResolvers<void>()
 	const fetchSpy = stubEdgePurge()
 	stubRedisClient()
-	spyOn(store, "deleteStoredObjects").mockReturnValue(new Promise<void>(() => {}))
+	spyOn(store, "deleteStoredObjects").mockReturnValue(pendingDelete.promise)
 	stubConnectionPool((sentQuery) => toSoloTeamRows(sentQuery, "leader"))
 
 	// the delete removes the team row and purges the team's three tags in one request
 	expect(await deleteTeam("user-1", "team-1")).toEqual({ status: "deleted" })
+	pendingDelete.resolve()
 	expect(fetchSpy.mock.calls.filter(([url]) => String(url).endsWith("/purge_cache"))).toHaveLength(1)
 	expect(toPurgedTags(fetchSpy)).toEqual(["dashboard:teamDashboard:team-1", "team-avatar:team-1", "team:team-1"])
 })

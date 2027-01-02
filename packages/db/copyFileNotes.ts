@@ -21,9 +21,9 @@ import {
 } from "drizzle-orm"
 import { type AnyPgColumn, alias } from "drizzle-orm/pg-core"
 import { type DbHandle, type DbTransaction, db } from "./index"
-import { lockFileNotes, lockNotesByDigest, toVerifiedNotePayload } from "./inspectionFileNotes"
+import { deleteUnlinkedNotes, lockFileNotes, lockNotesByDigest, toVerifiedNotePayload } from "./inspectionFileNotes"
 import { inspectionFileNotes as notes, inspectionFileNoteSources as sources } from "./schema/inspectionFileNotes"
-import { inspectionRepositories as repositories } from "./schema/inspections"
+import { inspectionRepositories as repositories } from "./schema/inspectionRepositories"
 import { topicTransferOffers } from "./schema/topicTransfers"
 import { isOpenTransferOffer } from "./topicTransfers"
 
@@ -277,10 +277,16 @@ export async function deleteLeftoverNoteLinks(now: Date): Promise<void> {
 	// delete the links in batches, because a large repository has a link for each file, kind and commit
 	let deletedLinkCount = NOTE_LINK_BATCH_SIZE
 	while (deletedLinkCount === NOTE_LINK_BATCH_SIZE) {
-		const deleteNoteLinksResult = await db
-			.delete(sources)
-			.where(sql`(${sources.noteId}, ${sources.topicId}, ${sources.snapshot}) in ${leftoverNoteLinks}`)
-		deletedLinkCount = deleteNoteLinksResult.rowCount ?? 0
+		deletedLinkCount = await db.transaction(async (transaction) => {
+			// Collect note IDs as the obsolete links are removed.
+			const deleted = await transaction
+				.delete(sources)
+				.where(sql`(${sources.noteId}, ${sources.topicId}, ${sources.snapshot}) in ${leftoverNoteLinks}`)
+				.returning({ noteId: sources.noteId })
+			// Delete each note only if no other Topic or snapshot still uses it.
+			await deleteUnlinkedNotes(transaction, [...new Set(deleted.map(({ noteId }) => noteId))])
+			return deleted.length
+		})
 	}
 }
 

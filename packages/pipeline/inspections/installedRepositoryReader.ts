@@ -1,7 +1,7 @@
 import type { NextInspectionOwner } from "@carlnotes/contracts/inspectionWork"
 import { db } from "@carlnotes/db"
 import { queueRevokedRepositories } from "@carlnotes/db/inspectionMetadata"
-import { githubRepositoryGrants as grants, inspectionRepositories } from "@carlnotes/db/schema/inspections"
+import { githubRepositoryGrants as grants, inspectionRepositories } from "@carlnotes/db/schema/inspectionRepositories"
 import { GitHubAccessRemovedError, mintRepositoryToken } from "@carlnotes/server/githubApp"
 import { fetchPublicUrl } from "@carlnotes/server/publicFetch"
 import { and, eq, isNull } from "drizzle-orm"

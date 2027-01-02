@@ -1,7 +1,9 @@
 // the Activity page's payload, the user's own or, for an admin, any user's
 
 import {
+	ACTIVITY_TABLE_PAGE_SIZE,
 	type ActivityResponse,
+	activityQuery,
 	activityTableQuery,
 	type MonthlySpend,
 	type SubscriptionRow,
@@ -18,15 +20,29 @@ import { teamMembers, teams } from "@carlnotes/db/schema/teams"
 import { topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
 import { zValidator } from "@hono/zod-validator"
-import { desc, eq } from "drizzle-orm"
+import { countDistinct, desc, eq, min, type SQL } from "drizzle-orm"
 import { type Context, Hono } from "hono"
+import type { z } from "zod"
 import { loadMonthScansPage } from "./activityScans"
 import { loadSentInviteCounts, loadSentInviteRowsPage } from "./activitySentInvites"
-import { loadSubscriptionCounts, loadSubscriptionRowsPage, topicInviters } from "./activitySubscriptions"
+import {
+	loadSubscriptionCounts,
+	loadSubscriptionRowsPage,
+	newestTopicInvites,
+	topicInviters,
+} from "./activitySubscriptions"
 import { loadOwnedTopics } from "./activityTopics"
 import { isAllowed, loadUserAccess, monthlySpendDollars, userBudgetCents } from "./authorization"
 import { toTeamIdentity, withAvatarVersion } from "./avatars"
 import type { AppEnv } from "./currentUser"
+import {
+	parseJsonCursor,
+	timedRowCursor,
+	toCursorTimestamp,
+	toJsonCursor,
+	toTimedRowCursorFilter,
+	toTimedRowPage,
+} from "./cursors"
 import { loadLatestPodcastEpisodeSummaries } from "./podcast/latestPodcastEpisodes"
 import { OWNER_AND_TEAM_COLUMNS, toActiveMembershipJoinCondition } from "./topic/ownerAndTeamColumns"
 
@@ -38,7 +54,11 @@ export type SubscriptionRowFields = Omit<SubscriptionRow, "subscribedAt" | "late
 }
 
 // the page and order of each table on the Activity page, the first page in its own order by default
-export type ActivityTables = { subscriptions?: TableQuery; invites?: TableQuery }
+export type ActivityTables = {
+	subscriptions?: TableQuery
+	invites?: TableQuery
+	topicsCursor?: z.infer<typeof timedRowCursor>
+}
 
 /**
  * Assembles the user's Activity payload for the signed-in user: the user, or an admin viewing the user's activity.
@@ -66,7 +86,7 @@ export async function loadActivity(
 		loadSubscriptionCounts(userId),
 		loadSentInviteRowsPage(userId, tables.invites),
 		loadSentInviteCounts(userId),
-		loadOwnedTopics({ userId, signedInUserId }),
+		loadOwnedTopics({ userId, signedInUserId, cursor: tables.topicsCursor }),
 	])
 
 	return {
@@ -78,7 +98,9 @@ export async function loadActivity(
 			avatarVersion: toAvatarVersion(userRow ?? {}),
 		},
 		...spendMeter,
-		topics: ownedTopics,
+		topics: ownedTopics.topics,
+		topicsNextCursor: ownedTopics.nextCursor,
+		topicCount: ownedTopics.totalCount,
 		subscriptions,
 		subscriptionCounts,
 		invites: sentInvites,
@@ -130,70 +152,103 @@ export async function loadMonthlySpend(userId: string): Promise<MonthlySpend> {
 	}
 }
 
-/**
- * Loads the topic invitations waiting for the user's answer, shaped as the subscription rows they will become.
- */
-export async function loadInvitedTopicSubscriptions(userId: string): Promise<SubscriptionRowFields[]> {
-	return (await loadPendingTopicInviteRows(userId)).subscriptions
+type TopicInviteCursor = z.infer<typeof timedRowCursor>
+type InvitedTopicPage = {
+	subscriptions: (SubscriptionRowFields & { cursor: string })[]
+	totalCount: number
+	nextCursor: string | null
+	expiresAt: number | null
 }
 
-/** The earliest pending invite expiry bounds the cache, including invites hidden by a newer one. */
-export async function loadPendingTopicInviteRows(
+/**
+ * Reads one page of distinct Topic invitations and the earliest expiry across all pending invitations.
+ */
+export async function loadInvitedTopicSubscriptions(
 	userId: string,
-): Promise<{ subscriptions: SubscriptionRowFields[]; expiresAt: number | null }> {
-	// the user's address, which an email invitation matches
+	cursor: TopicInviteCursor | null = null,
+): Promise<InvitedTopicPage> {
+	// match email invitations only for verified recipients
 	const userEmail = await loadUserEmail(userId)
 	if (!userEmail) {
-		return { subscriptions: [], expiresAt: null }
+		return { subscriptions: [], totalCount: 0, nextCursor: null, expiresAt: null }
 	}
 
-	// read the sender and owner separately to match the Activity table
-	const invitedRows = await db
-		.select({
-			inviteId: invites.id,
-			topicId: topics.id,
-			name: topics.name,
-			...OWNER_AND_TEAM_COLUMNS,
-			visibility: topics.visibility,
-			imageHash: topics.imageHash,
-			invitedAt: invites.invitedAt,
-			expiresAt: invites.expiresAt,
-			inviterUsername: topicInviters.username,
-		})
-		.from(invites)
-		.innerJoin(topics, eq(topics.id, invites.topicId))
-		.innerJoin(users, eq(users.id, topics.ownerId))
-		.leftJoin(topicInviters, eq(topicInviters.id, invites.invitedByUserId))
-		.leftJoin(teams, eq(teams.id, topics.teamId))
-		// whether this user belongs to the owning team, which decides if a private one may be named
-		.leftJoin(teamMembers, toActiveMembershipJoinCondition(userId))
-		.where(toPendingTopicInviteFilter({ userId, ...userEmail }))
-		.orderBy(desc(invites.invitedAt))
+	// include older invitations and other pages in the cache deadline
+	const inviteFilter = toPendingTopicInviteFilter({ userId, ...userEmail })
+	const [inviteRows, [totals]] = await Promise.all([
+		loadPendingTopicInviteRows({ userId, inviteFilter, cursor }),
+		db
+			.select({ totalCount: countDistinct(invites.topicId), expiresAt: min(invites.expiresAt) })
+			.from(invites)
+			.where(inviteFilter),
+	])
 
-	// a person can hold an email invitation and a username invitation to the same topic. the newest invite is shown.
-	const newestByTopic = new Map<string, (typeof invitedRows)[number]>()
-	for (const row of invitedRows.toReversed()) {
-		newestByTopic.set(row.topicId, row)
-	}
-
-	// show pending invites beside subscriptions until the user responds
-	const subscriptions = [...newestByTopic.values()].toReversed().map((inviteRow) => ({
-		topicId: inviteRow.topicId,
-		name: inviteRow.name,
-		imageHash: inviteRow.imageHash,
-		owner: withAvatarVersion(inviteRow.owner),
-		team: toTeamIdentity(inviteRow.team),
-		visibility: inviteRow.visibility,
-		subscribedAt: inviteRow.invitedAt,
+	// keep the exact time on each row in case the MCP character limit ends the page early
+	const { pageRows, nextCursor } = toTimedRowPage({ pageRowsPlusOne: inviteRows, pageSize: ACTIVITY_TABLE_PAGE_SIZE })
+	const subscriptions = pageRows.map(({ id, at, owner, team, ...inviteRow }) => ({
+		...inviteRow,
+		inviteId: id,
+		cursor: toJsonCursor({ at, id }),
+		owner: withAvatarVersion(owner),
+		team: toTeamIdentity(team),
 		isActive: false,
 		isEmailEnabled: false,
-		inviteId: inviteRow.inviteId,
-		inviterUsername: inviteRow.inviterUsername,
 	}))
-	const expiresAt = invitedRows.reduce<number | null>((earliest, row) => {
-		return row.expiresAt ? Math.min(earliest ?? Infinity, row.expiresAt.getTime()) : earliest
-	}, null)
-	return { subscriptions, expiresAt }
+	return {
+		subscriptions,
+		nextCursor,
+		totalCount: totals?.totalCount ?? 0,
+		expiresAt: totals?.expiresAt?.getTime() ?? null,
+	}
+}
+
+type LoadPendingTopicInviteRowsOptions = {
+	userId: string
+	inviteFilter: SQL | undefined
+	cursor: TopicInviteCursor | null
+}
+
+// page the invitation keys before joining the Topic, owner, sender and team
+function loadPendingTopicInviteRows({ userId, inviteFilter, cursor }: LoadPendingTopicInviteRowsOptions) {
+	const latestInvitesByTopic = newestTopicInvites(inviteFilter)
+	const invitePage = db
+		.select()
+		.from(latestInvitesByTopic)
+		.where(
+			toTimedRowCursorFilter({
+				timedRowCursor: cursor,
+				timeColumn: latestInvitesByTopic.subscribedAt,
+				idColumn: latestInvitesByTopic.inviteId,
+				direction: "before",
+			}),
+		)
+		.orderBy(desc(latestInvitesByTopic.subscribedAt), desc(latestInvitesByTopic.inviteId))
+		.limit(ACTIVITY_TABLE_PAGE_SIZE + 1)
+		.as("invite_page")
+
+	// preserve the page order and hide private teams from nonmembers
+	return (
+		db
+			.select({
+				id: invitePage.inviteId,
+				at: toCursorTimestamp(invitePage.subscribedAt),
+				subscribedAt: invitePage.subscribedAt,
+				topicId: topics.id,
+				name: topics.name,
+				...OWNER_AND_TEAM_COLUMNS,
+				visibility: topics.visibility,
+				imageHash: topics.imageHash,
+				inviterUsername: topicInviters.username,
+			})
+			.from(invitePage)
+			.innerJoin(topics, eq(topics.id, invitePage.topicId))
+			.innerJoin(users, eq(users.id, topics.ownerId))
+			.leftJoin(topicInviters, eq(topicInviters.id, invitePage.invitedByUserId))
+			// check the recipient’s membership before naming a private team
+			.leftJoin(teams, eq(teams.id, topics.teamId))
+			.leftJoin(teamMembers, toActiveMembershipJoinCondition(userId))
+			.orderBy(desc(invitePage.subscribedAt), desc(invitePage.inviteId))
+	)
 }
 
 /**
@@ -214,13 +269,21 @@ export function toSubscriptionRows(
 // the activity page routes: the page's read, and one page of each of its tables in the order the table asks for. an
 // admin may name another user to read, and everyone else reads themselves
 export const activityRoute = new Hono<AppEnv>()
-	.get("/activity", async (context) => {
+	.get("/activity", zValidator("query", activityQuery), async (context) => {
 		// the whole page
 		const activityUsers = await toActivityUsers(context)
 		if (activityUsers instanceof Response) {
 			return activityUsers
 		}
-		return context.json(await loadActivity(activityUsers.userId, activityUsers.signedInUserId))
+		// validate the page boundary before reading any owned Topics
+		const { topicsCursor } = context.req.valid("query")
+		const cursor = topicsCursor ? parseJsonCursor(timedRowCursor, topicsCursor) : null
+		if (topicsCursor && !cursor) {
+			return context.json({ error: "invalid cursor" }, 400)
+		}
+		return context.json(
+			await loadActivity(activityUsers.userId, activityUsers.signedInUserId, { topicsCursor: cursor ?? undefined }),
+		)
 	})
 	.get("/activity/subscriptions", zValidator("query", activityTableQuery), async (context) => {
 		// one page of the followed topics

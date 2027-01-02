@@ -5,9 +5,11 @@ import { CHAT_ROOM_ATTACHMENT_LIMIT, clipAttachmentText } from "@carlnotes/contr
 import type { ChatAttachment } from "@carlnotes/contracts/payloads"
 import { type DbTransaction, db } from "@carlnotes/db"
 import type { CustomerChat } from "@carlnotes/db/inspectionChat"
-import { chatRoomAttachments } from "@carlnotes/db/schema/chat"
+import { chatRoomAttachments, chatRoomClears, chatRoomMessages, TEAM_DELETE_SCOPE } from "@carlnotes/db/schema/chat"
+import { teams } from "@carlnotes/db/schema/teams"
 import {
 	clearPendingObjectDeletion,
+	PENDING_OBJECT_DELETION_BATCH_SIZE,
 	recordPendingObjectDeletionBeforeUpload,
 	recordPendingObjectDeletions,
 	toChatRoomAttachmentKey,
@@ -17,7 +19,9 @@ import {
 import { loadOrProvisionUserLiteLLMKey } from "@carlnotes/models/litellm"
 import { generateImageContext } from "@carlnotes/pipeline/attach"
 import { toCanonicalContentType } from "@carlnotes/pipeline/attachContentType"
-import { and, count, eq, type SQL } from "drizzle-orm"
+import { and, count, eq, gte, inArray, or, type SQL } from "drizzle-orm"
+import { trackBackgroundWork } from "../backgroundWork"
+import { roomWorkSignal } from "../drain"
 import { toExtractionDeadline } from "./attachmentExtraction"
 import {
 	contentTypeFromDataUrl,
@@ -30,12 +34,40 @@ import {
 import { toTopicFilter } from "./roomAccess"
 
 /**
- * Deletes the chat room attachment rows the filter names, records their keys as pending, and returns the keys.
+ * Drain the matching rows in short transactions. The existing pending-deletion sweep removes the objects.
  */
-export async function deleteChatRoomAttachmentRows(
-	transaction: DbTransaction,
-	attachmentFilter: SQL | undefined,
-): Promise<string[]> {
+export async function deleteChatRoomAttachmentRows(attachmentFilter: SQL): Promise<void> {
+	for (;;) {
+		// Lock one batch and record the keys before committing the deletes.
+		const deletedCount = await db.transaction(async (transaction) => {
+			const batch = transaction
+				.select({ id: chatRoomAttachments.id })
+				.from(chatRoomAttachments)
+				.where(attachmentFilter)
+				.orderBy(chatRoomAttachments.id)
+				.limit(PENDING_OBJECT_DELETION_BATCH_SIZE)
+				.for("update")
+
+			// Keep the selected ids in SQL and return only the storage keys.
+			const deleted = await transaction
+				.delete(chatRoomAttachments)
+				.where(inArray(chatRoomAttachments.id, batch))
+				.returning({ objectKey: chatRoomAttachments.objectKey })
+			await recordPendingObjectDeletions({ handle: transaction, objectKeys: toStoredObjectKeys(deleted) })
+			return deleted.length
+		})
+
+		// Confirm the filter is empty even if a concurrent deletion shortened this batch.
+		if (!deletedCount) {
+			return
+		}
+	}
+}
+
+/**
+ * Remove one file or the bounded files on a single message in the caller's transaction.
+ */
+export async function deleteMessageAttachments(transaction: DbTransaction, attachmentFilter: SQL): Promise<string[]> {
 	const chatRoomAttachmentRows = await transaction
 		.delete(chatRoomAttachments)
 		.where(attachmentFilter)
@@ -161,6 +193,48 @@ async function prepareExtractableChatRoomAttachment({
 	return { attachment, contextText: clipAttachmentText(chatAttachmentText.text), bytes, contentType }
 }
 
+// Prevent an upload that was in flight at the cutoff from recreating a cleared attachment.
+async function canStoreRoomAttachment(
+	transaction: DbTransaction,
+	teamId: string,
+	topicId: string | null,
+	messageId: number,
+) {
+	// Serialize with the start of a room clear or team deletion and lock the parent message.
+	await transaction.select({ id: teams.id }).from(teams).where(eq(teams.id, teamId)).for("key share")
+
+	// Skip a late upload whose message disappeared during the object write.
+	const [message] = await transaction
+		.select({ id: chatRoomMessages.id })
+		.from(chatRoomMessages)
+		.where(eq(chatRoomMessages.id, messageId))
+		.for("key share")
+	if (!message) {
+		return false
+	}
+
+	// A team delete applies to all rooms. A clear stops at the saved message boundary.
+	const [clear] = await transaction
+		.select({ scope: chatRoomClears.scope })
+		.from(chatRoomClears)
+		.where(
+			and(
+				eq(chatRoomClears.teamId, teamId),
+				or(
+					eq(chatRoomClears.scope, TEAM_DELETE_SCOPE),
+					and(eq(chatRoomClears.scope, toRoomClearScope(topicId)), gte(chatRoomClears.throughMessageId, messageId)),
+				),
+			),
+		)
+		.limit(1)
+	return !clear
+}
+
+// Keep a team's own conversation separate from a deletion of the entire team.
+export function toRoomClearScope(topicId: string | null) {
+	return topicId === null ? "room" : `topic:${topicId}`
+}
+
 // store the shared file beside its chat message
 export async function storeChatRoomAttachment(
 	userId: string,
@@ -187,7 +261,12 @@ export async function storeChatRoomAttachment(
 	}
 
 	// the row, with the key's pending deletion cleared in the same transaction
-	await db.transaction(async (transaction) => {
+	const stored = await db.transaction(async (transaction) => {
+		if (!(await canStoreRoomAttachment(transaction, teamId, topicId, chatMessageId))) {
+			return false
+		}
+
+		// Leave a discarded upload pending so that the sweep removes its object.
 		await transaction.insert(chatRoomAttachments).values({
 			id: attachmentId,
 			topicId,
@@ -206,12 +285,17 @@ export async function storeChatRoomAttachment(
 		if (objectKey) {
 			await clearPendingObjectDeletion(objectKey, transaction)
 		}
+		return true
 	})
 
 	// an image's description arrives after the post, on the room's chat route
-	if (preparedAttachment.attachment.kind === "image" && "dataUrl" in preparedAttachment.attachment) {
+	if (stored && preparedAttachment.attachment.kind === "image" && "dataUrl" in preparedAttachment.attachment) {
 		const { dataUrl } = preparedAttachment.attachment
-		void describeChatRoomImage({ attachmentId, userId, dataUrl, customerChat })
+		trackBackgroundWork(
+			describeChatRoomImage({ attachmentId, userId, dataUrl, customerChat }).catch(() => {
+				console.error("Failed to update the room image status", attachmentId)
+			}),
+		)
 	}
 }
 
@@ -234,18 +318,23 @@ export async function describeChatRoomImage({
 	dataUrl,
 }: DescribeChatRoomImageOptions): Promise<void> {
 	try {
+		const signal = roomWorkSignal()
 		// write the description, which fills the row's context and marks it ready
 		const chatRoomImageDescription = await generateImageContext(
 			dataUrl,
 			customerChat ?? (await loadOrProvisionUserLiteLLMKey(userId)),
+			signal,
 		)
 		await db
 			.update(chatRoomAttachments)
 			.set({ context: clipAttachmentText(chatRoomImageDescription), status: "ready" })
-			.where(eq(chatRoomAttachments.id, attachmentId))
-	} catch (error) {
+			.where(and(eq(chatRoomAttachments.id, attachmentId), eq(chatRoomAttachments.status, "pending")))
+	} catch {
 		// a failed description is saved to the chat room attachment row, so carl's chat turns skip it instead of reading an empty one
-		console.error(`room image description failed for attachment ${attachmentId}`, error)
-		await db.update(chatRoomAttachments).set({ status: "failed" }).where(eq(chatRoomAttachments.id, attachmentId))
+		console.error(`room image description failed for attachment ${attachmentId}`)
+		await db
+			.update(chatRoomAttachments)
+			.set({ status: "failed" })
+			.where(and(eq(chatRoomAttachments.id, attachmentId), eq(chatRoomAttachments.status, "pending")))
 	}
 }

@@ -1,5 +1,6 @@
 import { inspectionConnectionChange, inspectionConnectionState } from "./inspectionProviders"
 import { inspectionRepositoryChoices, repositoryPriorities } from "./inspectionRepositoryChoices"
+import { teamSummariesPage } from "./teams"
 import { featuredOrderBatch } from "./topicPayloads"
 // the account routes the app reaches: activity, the app sign-up gate, billing, profiles and the account, push, and the
 // Terms
@@ -7,6 +8,7 @@ import { featuredOrderBatch } from "./topicPayloads"
 import { z } from "zod"
 import {
 	activityInvitesPage,
+	activityQuery,
 	activityResponse,
 	activityScansPage,
 	activitySubscriptionsPage,
@@ -33,13 +35,20 @@ import {
 	profileTopicCardsPage,
 	profileTopicsPage,
 } from "./profilePage"
-import { billingWireState, profileQuery, profileTeamStatusesResponse } from "./profiles"
+import {
+	billingWireState,
+	profileTeamStatusesQuery,
+	profileTeamStatusesResponse,
+	profileTeamsQuery,
+	profileWithTeamsQuery,
+} from "./profiles"
 import { pushDeviceDeletePayload, pushDevicePayload, pushPreferencePayload } from "./pushDevices"
 import {
 	appSignupChallengeResponse,
 	idParam,
 	multipartFile,
 	okResponse,
+	topicInviteBadgesQuery,
 	topicInviteBadgesResponse,
 	userIdParam,
 	userIdQuery,
@@ -55,7 +64,7 @@ export const accountRouteContracts: Record<string, ApiRouteContract> = {
 	"activityClient.fetchActivity": {
 		method: "GET",
 		path: "/api/activity",
-		query: userIdQuery,
+		query: activityQuery,
 		response: activityResponse,
 	},
 	"activityClient.fetchActivitySubscriptions": {
@@ -80,6 +89,7 @@ export const accountRouteContracts: Record<string, ApiRouteContract> = {
 	"activityClient.fetchTopicInviteBadges": {
 		method: "GET",
 		path: "/api/invites/topics/pending",
+		query: topicInviteBadgesQuery,
 		response: topicInviteBadgesResponse,
 	},
 	"activityClient.sendAcceptInvite": {
@@ -157,7 +167,7 @@ export const accountRouteContracts: Record<string, ApiRouteContract> = {
 		response: billingWireState,
 	},
 	// an admin's search for users
-	"billingClient.fetchUserSearchPage": {
+	"adminClient.fetchUserSearchPage": {
 		method: "GET",
 		path: "/api/admin/console/accounts",
 		query: userSearchQuery,
@@ -181,7 +191,7 @@ export const accountRouteContracts: Record<string, ApiRouteContract> = {
 		method: "GET",
 		path: "/api/profiles/:userId",
 		params: userIdParam,
-		query: profileQuery,
+		query: profileWithTeamsQuery,
 		response: profileResponse,
 	},
 	"profileClient.fetchProfileTopicPostsPage": {
@@ -205,10 +215,18 @@ export const accountRouteContracts: Record<string, ApiRouteContract> = {
 		query: profilePageQuery,
 		response: profileTopicsPage,
 	},
+	"profileClient.fetchProfileTeamsPage": {
+		method: "GET",
+		path: "/api/profiles/:userId/teams",
+		params: userIdParam,
+		query: profileTeamsQuery,
+		response: teamSummariesPage,
+	},
 	"profileClient.fetchProfileTeamStatuses": {
 		method: "GET",
 		path: "/api/profiles/:userId/team-statuses",
 		params: userIdParam,
+		query: profileTeamStatusesQuery,
 		response: profileTeamStatusesResponse,
 	},
 	"profileClient.sendAvatarSource": {

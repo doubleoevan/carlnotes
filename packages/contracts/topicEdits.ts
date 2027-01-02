@@ -22,6 +22,7 @@ export type EditableTopicFields = Pick<
 	// include podcast and invitation settings
 	| "podcast"
 	| "inviteEmails"
+	| "inviteCursor"
 	// each Source as its option key and summary, and each invite as its email
 > & {
 	// how often the topic runs, by its inspections if it is an inspection topic
@@ -33,7 +34,11 @@ export type EditableTopicFields = Pick<
 }
 
 // the draft of a topic that exists, which may be an inspection topic that runs on each push
-export type ExistingTopicDraft = Omit<TopicDraft, "frequency"> & { frequency: TopicFrequency; isInspection?: boolean }
+export type ExistingTopicDraft = Omit<TopicDraft, "frequency"> & {
+	frequency: TopicFrequency
+	isInspection?: boolean
+	inviteCursor?: string
+}
 
 /**
  * A topic's fields in the card's shape, with each source as its option key and summary, the team it is on,
@@ -56,6 +61,7 @@ export function toEditableTopicDraft(
 		name: proposedTopicEdit?.name ?? topic.name,
 		prompt: proposedTopicEdit?.prompt ?? topic.prompt,
 		sources: [...keptSources, ...(proposedTopicEdit?.addSources ?? [])],
+		...(topic.inviteCursor && !topic.inviteEmails ? { inviteCursor: topic.inviteCursor } : {}),
 		inviteEmails: topic.inviteEmails ?? topic.invites.flatMap((invite) => (invite.email ? [invite.email] : [])),
 		visibility: proposedTopicEdit?.visibility ?? topic.visibility,
 		team: topic.team ? { teamId: topic.team.teamId, name: topic.team.name } : null,

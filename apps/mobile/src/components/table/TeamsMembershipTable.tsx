@@ -197,6 +197,7 @@ function TeamDetailsSheet({
 			{team ? (
 				kind === "members" ? (
 					<TeamMembersTable
+						memberPage={team}
 						teamId={teamId}
 						members={team.members}
 						hiddenMemberCount={team.hiddenMemberCount}

@@ -4,8 +4,8 @@
 `schema/inspectionChat.ts` defines `inspection_chat_attempts`. Its `id`, `logical_call_id`, `owner_id`, `topic_id`,
 `inspection_kind`, `role`, `payer`, `provider`, `provider_model_id` and `credential_version` identify the dispatch.
 `started_at`, `finished_at`, `status`, `pending_cents`, `rates`, `tokens`, `cost_dollars` and the hashed `receipt` track
-the charge. A deleted Topic leaves the charge in place. Under `lockInspectionProvider`, `customerCommittedCents`
-in `inspectionExecution.ts` counts chat and Inspection costs this UTC month and unresolved holds from any month.
+the charge. A deleted Topic leaves the charge in place. The `inspection_call_owner` trigger copies the billed owner to each model call. `migrate.ts` fills older calls in 1,000-row pages. Under `lockInspectionProvider`, `customerCommittedCents`
+in `inspectionCommitments.ts` counts chat and Inspection costs this UTC month and unresolved holds from any month.
 
 `personalSourcePayloads.ts` reads encrypted items in byte-bounded batches for the private link queue and context
 summarization. An oversized import occupies its own batch.
@@ -26,14 +26,14 @@ recovery. `resendRateLimit.ts` holds the two Resend limits, each a Redis slot: t
 that inbound retrieval and every other outbound send share. A call waits for its slot through `waitForRateLimitSlot.ts`.
 
 `personalSourcesImports.ts` revalidates selected transcripts and commits an entire batch with permanent content
-fingerprints. `personalSourcesContext.ts` reads bounded live excerpts and commits encrypted summaries only for the
+fingerprints. `personalSourceScores.ts` keeps encrypted per-sender scores until a page settles or the sender context changes. `personalSourcesContext.ts` reads bounded live excerpts and commits encrypted summaries only for the
 current revision. `personalSourcesWork.ts` exposes content-free deadlines and dirty Topic IDs for Temporal and sweep
 recovery. `personalSourcesLinkQueue.ts` claims bounded live links, recovers unfinished leases, and records durable
 review outcomes. Only canonical URL fingerprints and positions live in queue metadata. Private sender preference is read
 per Topic. `recordedSpend.ts` includes `personal_source_distillation_spends` in monthly totals. Unknown attempts keep
 a conservative cost estimate.
 
-`personalSourcesReceive.ts` accepts encrypted content, links, counters, and retry metadata in one transaction.
+`personalSourcesReceive.ts` checks authority and retries for each group of up to 200 destinations. `personalSourceWrites.ts` stores encrypted entries, links, counters and receipts in the same transaction.
 `personalSourcesLocks.ts` locks the sender before the Topic when filing. Competing sends and access changes wait, while
 a Scan can reference both rows. Its `lockTopicWithSameOwner` refuses a write if the Topic has another owner than the one
 that the caller checked, and `lockTopics` locks several Topics in one fixed order. `personalSourcesQuota.ts` reads the
@@ -70,10 +70,10 @@ and `@carlnotes/contracts`, with `drizzle-orm` and `@neondatabase/serverless`.
   bonus, and no text, and `resource_images`, the images of a Resource's own page that its films show, with
   `resources.images_fetched_at` and `images_filter_version` recording that their fetch ran and under which version of
   the image filter), `topicEmailSends.ts` (the emails a Topic sent), `teams.ts`, `teamTopics.ts` (the topics shared into
-  a team beyond its owning team), `invites.ts`, `chat.ts`, `notes.ts`, `podcast.ts`, `billing.ts` (each user's one
+  a team beyond its owning team), `invites.ts`, `chat.ts` (including the `room_clears` cutoff for interrupted room and Team deletes), `notes.ts`, `podcast.ts`, `billing.ts` (each user's one
   billing subscription and the provider that bills it, or `admin` for an admin plan change, and `admin_plan_changes`,
   the log of each admin plan change's admin and plan), `releases.ts`, `jobLeases.ts` (each job's lease row),
-  `storage.ts` (favicons and the pending object deletions), `mobileMinimumVersions.ts` (the minimum app version of each
+  `storage.ts` (favicons, user storage totals and pending object deletions), `mobileMinimumVersions.ts` (the minimum app version of each
   platform), `spendControlSettings.ts` (the one row of admin overrides on the daily spend cutoffs, the first scan
   dispatch limit, the hourly signup alert, and a film's generated image limit, with the switches: the unverified
   accounts switch, the pauses on new podcast episodes and on new films, and the home that shows featured items only),
@@ -86,17 +86,17 @@ and `@carlnotes/contracts`, with `drizzle-orm` and `@neondatabase/serverless`.
   Expo push token, bound to the session that registered it so ending the session or closing the account deletes it, and
   the push sends the push service accepted, one per event, recipient, and phone, with each receipt, indexed by phone and
   recipient for the cascades), `viewerCounts.ts` (the saved HyperLogLog counter of each topic's viewers and each podcast
-  episode's listeners), `topicPosts.ts` (a topic's Topic Posts and the recorded discussions of them), `inspections.ts`
-  (each inspection Topic's `topic_repositories` row, its `inspections`, its `inspection_findings` unique on the Topic
+  episode's listeners), `topicPosts.ts` (a topic's Topic Posts and the recorded discussions of them), `inspectionRepositories.ts`
+  (repository access, connections and each inspection Topic's `topic_repositories` row), `inspections.ts`
+  (each Topic's `inspections`, its `inspection_findings` unique on the Topic
   and the fingerprint with a nullable title of at most 80 characters and a nullable `severity_rank`, Carl's place for
   it among the Topic's 30 most severe, and in `private_server_placeholders` the real name of each private package server
   that its text names by a placeholder, their `inspection_finding_events`, each reader's
-  thumbs in `inspection_finding_ratings`, one per user and finding, and the Topic's `inspection_field_notes`, active or
-  outdated, each with the Inspections that first and last saw it, with one partial unique index that holds a Topic to
-  one running Inspection), `fixPrompts.ts` (`fix_prompt_model_recommendations`, the admin-edited tested model lines of a
+  thumbs in `inspection_finding_ratings`, one per user and finding, and a partial unique index for one running Inspection per Topic),
+  `inspectionFieldNotes.ts` (the Topic's field notes, the Inspections that first and last saw each, repository takeaways and feedback), `fixPrompts.ts` (`fix_prompt_model_recommendations`, the admin-edited tested model lines of a
   Fix Prompt, one ordered list for each inspection kind and case), `dailyCounts.ts` (the daily view and play daily
   counts per item, UTC day, and place, with each row's sketch of distinct people and no address or individual event),
-  `dashboards.ts` (the nightly dashboard snapshots, one per Dashboard, selection, and access level), `vectors.ts` (the
+  `dashboards.ts` (the nightly dashboard snapshots, one per Dashboard, selection, and access level), `vectors.ts` (pending Topic vector updates and the
   topic and podcast episode vectors that rank related topics, related podcast episodes, and the podcast episode search,
   each table kept apart from the row it ranks so a read of a whole row never includes a vector, and each table's public
   and shown flag with its partial HNSW index), and `columns.ts` (the pgEnums, the column helpers they share, and the
@@ -131,7 +131,7 @@ and `@carlnotes/contracts`, with `drizzle-orm` and `@neondatabase/serverless`.
   `isSourcePending` write their status into the SQL, so the sweep's and the reaper's reads keep the partial indexes
   `scans_running_started_idx` and `sources_pending_topic_idx` under a prepared statement's generic plan too.
 - `attachmentKeys.ts` names files attached to Topics, private chats, and chat rooms. `storedObjectKeys.ts` names media, Resource and Dashboard objects. `store.ts` exports both sets of keys.
-- `inspectionMetadata.ts` stores encrypted repository names, replaces the owner’s authorized repository selection for one installation in a transaction and reconnects Inspections by the Topic owner and GitHub repository ID. `accessChange` separates a public lookup, a move and deliberate removal from a loss of private access. `visibilityBeforePause` and `scheduleResumedAt` protect sharing and skip missed starts. `topicViewAccess.ts` permits a recovery link in the owner's list independently of report access.
+- `inspectionMetadata.ts` stores encrypted repository names, replaces the owner’s authorized repository selection for one installation in a transaction and reconnects Inspections by the Topic owner and GitHub repository ID. `saveRepositoryConnections.ts` writes 500 verified rows at a time, then restores Topic sharing. `accessChange` separates a public lookup, a move and deliberate removal from a loss of private access. `visibilityBeforePause` and `scheduleResumedAt` protect sharing and skip missed starts. `topicViewAccess.ts` permits a recovery link in the owner's list independently of report access.
   Its `authorizedRepositoryColumns` leave out the read baseline and add `hasReadBaseline`, and its
   `inspectionColumnsWithoutReadEvidence` are every Inspection column but the read evidence.
 - `inspectionReports.ts` — `publishedReportFilter`, a Topic's Inspections with a published report,
@@ -146,7 +146,7 @@ and `@carlnotes/contracts`, with `drizzle-orm` and `@neondatabase/serverless`.
   reads, the object keys, `deleteStoredObject`, and `deleteStoredObjectBatch`, which deletes many keys at once and
   writes both outcomes in one statement each. `listStoredObjects` lists a prefix's keys with their last modified
   times, and `deleteListedStoredObjects` deletes listed keys with no pending row and returns the keys that failed. It deletes through the bucket and clears the key's row in
-  `pending_object_deletions`, and a failed delete writes its failure to that row with the next try pushed back. A write
+  `pending_object_deletions`. Its optional `deletionBatchId` groups chat files across a cascade. A failed delete writes its failure to that row with the next try pushed back. A write
   that deletes or fails the row naming an object records the key with `recordPendingObjectDeletions` in the same
   transaction, and an upload records its key first with `recordPendingObjectDeletionBeforeUpload`, with a grace period,
   and clears it with `clearPendingObjectDeletion` in the row insert's transaction. `clearPendingObjectDeletions` returns
@@ -333,7 +333,7 @@ and `@carlnotes/contracts`, with `drizzle-orm` and `@neondatabase/serverless`.
   Topic's image visibility lock. `runUncheckedImageSubjectTransaction` runs the transactions that take a subject's lock
   one at a time in a process, because a publish inside one writes on a second connection.
   `loadTopicPublishedUncheckedImages` returns the published unchecked images under a Topic, and
-  `saveUncheckedImageUnpublished` unpublishes one. `loadUncheckedImagesToCheck` returns the sweep's next page,
+  `saveUncheckedImagesUnpublished` unpublishes matching uploads in a batch. `loadUncheckedImagesToCheck` returns the sweep's next page,
   `isUncheckedImageStillStored` and `deleteUncheckedImageById` match an unchecked image by its id and upload time,
   `countFailedUncheckedImageCheck` raises an image's attempt count, `saveUncheckedImageReported` records that an image
   unchecked for over a day was reported, and `deleteUncheckedImage` drops an unchecked image. `publishUncheckedAvatar`
@@ -373,7 +373,7 @@ and `@carlnotes/contracts`, with `drizzle-orm` and `@neondatabase/serverless`.
   keyed hash of their viewer element, so no user id reaches Redis or a saved sketch, and nothing is counted without
   `BETTER_AUTH_SECRET`. `returnDailyCountEntries` returns whether Redis put a failed batch back, and
   `countFailedDailyCountSweep` and `clearFailedDailyCountSweeps` keep the count of sweeps in a row that failed one.
-  `redisFakeDailyCounts.ts` holds its scripts for the Redis test fake.
+  `redisFakeDailyCounts.ts` holds its scripts for the Redis test fake. `viewerSketches.ts` merges and counts groups of at most 100 sketch keys per Redis command.
 - `dailyCountPlaces.ts` — the place of a daily count row: `toPlaceKey` names a place by a hash of its values, or
   `unknown` for no place, and `toPlaceColumns` and `toDailyCountPlace` turn a place into a row's place columns and back.
 - `dashboardAiSummaryBudget.ts` reserves and settles the UTC day’s shared Dashboard spending in Redis. `claimDailyJob` in
@@ -491,6 +491,11 @@ and `@carlnotes/contracts`, with `drizzle-orm` and `@neondatabase/serverless`.
   `checkSchemaDrift.ts` uses `migrationHistory.ts`, `replayDatabase.ts` and `schemaReport.ts` for local replay and the
   live read-only report. `copyDevelopmentDatabase.ts` and `developmentTables.ts` copy and verify the allowlisted archive
   and clean development databases using `ARCHIVE_DATABASE_URL` and `DATABASE_URL`.
+- Migration 0262 copies the parent Comment's author onto replies and the reacted-to Comment's author onto reactions. Insert triggers cover both releases. `migrate.ts` backfills both after the schema changes commit. Deleting a Comment deletes its replies and reactions.
+- `inspectionTestCredits.ts` fills the test credit flag from encrypted proofs. A null flag still requires a check.
+- `journalPaths.ts` signs evidence paths within each repository pool and backfills them 100 at a time. A read checks legacy rows and verifies each decrypted path.
+- `inspectionPackagePaths.ts` fills the package exclusion flag from encrypted finding paths. Refresh this flag when the file policy changes.
+- `inspectionServerNames.ts` indexes each finding’s opaque placeholders with separately encrypted names. The comparison writes both inside one transaction. Migration fills missing entries in batches.
 - `migrate.ts` verifies converted text, encrypts older columns, applies pending migrations, then sets the role's
   `statement_timeout` to 30 seconds, which the connection pooler's server connections take as the role's default, so a
   runaway query is cancelled instead of holding a pooled connection. A migration that needs longer puts
@@ -514,13 +519,12 @@ and `@carlnotes/contracts`, with `drizzle-orm` and `@neondatabase/serverless`.
 `authorization.ts` owns the shared capability gate. `topicViewAccess.ts` shares Topic visibility rules between single
 and paged reads. `topicScanAuthorization.ts` checks monthly spend, Topic limits and manual scan eligibility.
 `topicPermissions.ts`, `topicSubscriptions.ts`, and `findingPermissions.ts` supply its existing visibility,
-subscription, and collection grant rules; the API keeps compatibility exports. `loadVisibleTopicFindingIds` applies the
-Finding rule to many Findings in the same few reads. `toPersonalSourcesTopicFilter` in `topicPermissions.ts` is the
+subscription, and collection grant rules; the API keeps compatibility exports. `notificationAccess.ts` pairs each recipient with the Topics and Findings checked by `loadNotificationTopics` and `loadVisibleNotificationFindings`. `toPersonalSourcesTopicFilter` in `topicPermissions.ts` is the
 editable Topics less every inspection Topic, which every Personal sources read files into. `toOwnedDailyTopicFilter` in
 `dailyTopicLimits.ts` is the one count of a user's daily Topics for the gate and the sweep, and it leaves out every
 inspection Topic. `isOverRepositoryLimit` in `inspectionPlan.ts` counts the distinct repositories of a user's inspection
 Topics. `personalSourcesAuthority.ts` adds the sender isolation within normal Topic edit authority and preserves cleanup
-after downgrade. `schema/personalSources.ts` stores encrypted Personal sources items, derived context and lasting
+after downgrade. `schema/podcast.ts` stores encrypted segment drafts while a script is unfinished. `schema/personalSources.ts` stores encrypted Personal sources items, derived context and lasting
 activation, queue claims, retry identities, daily confirmation counters, API-key digests, encrypted private annotations
 and pending replies, durable mail confirmations, and summarization spend. Composite references keep each entry's Source,
 Topic, and sender consistent.
@@ -559,9 +563,9 @@ its discussion and, for one reader, its chat. `store.ts` holds a discussion's au
 
 `schema/topicMemories.ts` stores Topic Memories, year or month or day event dates, each rater's feedback, and exact
 decision records. `topicMemoryGroups.ts` computes reversible groups within the same subject, claim type and value.
-`toVisibleTopicMemoryGroups` in `topicMemories.ts` is the read behind a Journal count: it counts in SQL the rows that
-can join no group and returns only the rows that share a key with another row, and `toTopicMemoryGroupCount` adds the
-two. The grouping reads only the columns that group a row, and a page then reads its own rows whole. `topicMemories.ts`
+`toUngroupedTopicMemoryCount` in `topicMemories.ts` counts singletons in the Scan read. In the same snapshot,
+`loadTopicMemoryGroupCount` adds the matching groups in batches of 50 complete keys. Journal pages fetch full
+rows for their leaders and members alone. `topicMemories.ts`
 applies access filtering before grouping, and `loadRankedTopicMemories` in
 `rankedTopicMemories.ts` selects a bounded set of ranked claims for prompts.
 `topicMemorySelection.ts` binds Topic chat to a live grant and Scan review to the billed Scan and current owner.
@@ -585,16 +589,22 @@ on one line. A thumbs-down with no note rejects every statement of the fact that
 A Journal page item carries the caller's own rating and note from the statement they rated, with that statement's id, so
 a newer statement of the fact never hides them, and a correction on any statement marks the item and reaches the prompt.
 
+## User storage
+
+`userStorage.ts` counts a Resource once per owner and adds both kinds of uploads. Migration 0265 marks owners
+for refresh on Finding, Resource, upload and ownership changes. The migration job backfills legacy byte lengths
+in batches. Both the sweep and the admin table refresh changed owners under row locks before reading totals.
+
 ## Layout badge caches and film keys
 
-`badgeCache.ts` reads the account and shared badge versions by primary key, plus the reports version for an admin.
+`badgeCache.ts` reads the account and shared versions, active Team versions and the reports version for an admin in one query. Migration 0268 updates each affected account once per mention, membership or subscription statement. Migration 0269 keeps previous readers current until `TEAM_NOTE_BADGES_ENABLED` enables owner and Team scopes after reader rollout.
 Postgres changes the versions in the same transaction as access or content changes. Redis stores the results.
 
 The film cleanup keys include each poster's page, list and thumbnail WebPs at both densities.
 
 Published episodes keep their opening music end and closing music start in `episodes.music_bounds`. The podcast schema’s `recent_updates_video_recordings` rows hold each claimed intro or outro, its transient paid speech and its expiry. The two recording kinds in `recordedSpend.ts` charge the listener’s podcast budget or the platform for a visitor.
 
-The API and recording worker read the same audience through `topicUpdatesScope.ts`, `topicUpdatesGroups.ts`, `profileReadAccess.ts`, `memberTeamTopics.ts` and `teamPageAccess.ts`. The same `podcastEpisodeFilters.ts` governs episode reads and playable chapters. `recentUpdatesVideoChapters.ts` reads eligibility and music-free ranges. Film, caption and chapter-start requests look up the requested chapter's Finding and check its newest eligible narration. `recentUpdatesVideoWindow.ts` signs the reader’s selected window. `recentUpdatesVideo.ts` selects the full playlist and its recording key for a Play press or a spoken bookend.
+The API and recording worker read the same audience through `topicUpdatesScope.ts`, `topicUpdatesGroups.ts`, `profileReadAccess.ts`, `memberTeamTopics.ts` and `teamPageAccess.ts`. The same `podcastEpisodeFilters.ts` governs episode reads and playable chapters. `recentUpdatesVideoChapters.ts` reads eligibility and music-free ranges. Film, caption and chapter-start requests look up the requested chapter's Finding and check its newest eligible narration. `recentUpdatesVideoWindow.ts` signs the reader’s selected window. `recentUpdatesVideo.ts` selects the newest narration per Finding and up to 600 chapters in playback order. The spoken names still cover the full window. Both clients of the recording key use that same selection for a Play press or a spoken bookend.
 
 `schema/dashboards.ts` also declares `platform_dashboard_snapshots`. `platformDashboardSnapshots.ts` locks its two window rows in order, advances their generation on changes, and retains their date when withdrawing their public bodies. Platform Dashboard reads select just the requested series.
 
@@ -641,8 +651,9 @@ Topic's owner. `isInspectionCoveredByPlans` in `inspectionPlan.ts` checks the pl
 Customer grants retain their provider and credential pins.
 
 `schema/inspectionFileNotes.ts` defines the encrypted notes and their snapshot links.
-`inspectionFileNotes.ts` claims inputs and publishes encrypted file notes with the step receipt. The source links
+`inspectionFileNotes.ts` claims inputs. `publishFileNotes.ts` stores encrypted notes in groups of 100 with the step receipt. The source links
 hold the expiry of each authorizing snapshot. Keep owner and numeric repository checks on hits and publication.
+`retireFileNotes` checks removed links in the same transaction. `sweepUnlinkedFileNotes` advances one page for links removed by repository cascades.
 `releaseFileClaims` ends the claims on files that an Inspection has given up. A claim and a publication lock their rows
 in digest order, so two Inspections of one repository never block each other.
 Replay the shared Inspection reads migration only against an isolated database before release.
@@ -665,5 +676,11 @@ No code reads `resources.engagement`, `findings.viewer_count`, or `package_skill
 trigger and its function `fill_topic_kind`.
 
 ## Inspection Skills
+
+Migration 0273 changes the entry page revision on insert, delete and payload rewrites. The numbered page cache holds counts, byte lengths and offsets for 15 minutes. Encryption key rotation leaves the summary revision alone.
+
+Migration 0272 keeps the public Skill catalog version on a single row. Each relevant writer locks it before recomputing the digest. Quote reads fall back to the same SQL function when the row is missing.
+
+Migration 0271 stores current coverage counts on each package assignment. Statement triggers lock the affected packages in name order and count the latest outcome per guide, version and line. The Admin table reads only matching generations and Topics. Migration 0284 counts the latest completed guide and later Scans for both Admin and the public count. Completing a replacement guide refreshes the stored total even with no new lines.
 
 `packageSkills.ts` shares the confirmed proof and published revision query with the Skill Topic. Read assignments again before linking a Topic. Store the version, commit, references and recoverable partial pairs in encrypted `inspections.skills_used`. Store accepted citations in encrypted `inspection_findings.skill_entries` and migration entries in encrypted upgrade rows. Keep ciphertext checks, rotation and retention in step with both fields.

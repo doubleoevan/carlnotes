@@ -20,7 +20,6 @@ import {
 	rebuildTopicDashboardsById,
 } from "@carlnotes/pipeline/dashboardRebuild"
 import { startTopicPostPublishWorkflow } from "@carlnotes/pipeline/temporalClient"
-import { setLinkTopicPostImage } from "@carlnotes/pipeline/topicPosts/linkTopicPostImage"
 import { trackEvent } from "@carlnotes/server/analytics"
 import { HOME_PAGE_CACHE_TAG, toTopicPageCacheTag } from "@carlnotes/server/edgePurge"
 import { zValidator } from "@hono/zod-validator"
@@ -255,10 +254,13 @@ export const topicPostsRoute = new Hono<AppEnv>()
 				...toTopicPostEventProperties(context, userId, topicPostRow),
 				isLinkTopicPost: topicPost.kind === "link",
 			})
-			startTopicPostWorkflowBestEffort(async () => {
-				await setLinkTopicPostImage(topicPost)
-				await startTopicPostPublishWorkflow(topicPost.id)
-			}, topicPost.id)
+			startTopicPostWorkflowBestEffort(
+				() =>
+					topicPost.kind === "link"
+						? startTopicPostPublishWorkflow(topicPost.id, true)
+						: startTopicPostPublishWorkflow(topicPost.id),
+				topicPost.id,
+			)
 
 			// a public topic's new Topic Post joins the home's cards and its author's profile page
 			if (topicPostRow.topic.visibility === "public") {

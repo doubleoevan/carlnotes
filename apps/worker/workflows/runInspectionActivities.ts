@@ -30,6 +30,7 @@ import {
 	releaseReportEmail,
 } from "@carlnotes/pipeline/inspections/inspectionPublication"
 import { loadInspectionFileChanges, markPartialRead } from "@carlnotes/pipeline/inspections/inspectionReadHistory"
+import { loadRecheckCandidates } from "@carlnotes/pipeline/inspections/inspectionRecheckPages"
 import { findInspectionResumeSource } from "@carlnotes/pipeline/inspections/inspectionResumeSource"
 import {
 	endFailedInspection,
@@ -48,8 +49,6 @@ import { type InspectionContext, readInspectionContext } from "@carlnotes/pipeli
 import {
 	hasCompleteRechecks,
 	hasUnverifiedEarlierFindings,
-	loadDismissedInspectionFindings,
-	loadRecheckableInspectionFindings,
 	type RecheckInspectionFindingsOptions,
 	recheckInspectionFindings,
 	toUnverifiedFindingIds,
@@ -228,19 +227,15 @@ export async function recheckInspectionFindingsActivity({
 	if (revision !== undefined && (pinned.progressRevision ?? 0) < revision) {
 		throw new Error("Inspection progress unavailable")
 	}
-	const [{ snapshotFiles, treeEntries }, storedFindings, dismissedFindings] = await Promise.all([
-		pinned.progressRevision != null
-			? readInspectionCommitPages(pinned).then((commit) => {
-					// require private evidence for every new recheck.
-					if (!commit) {
-						throw new Error("Missing private Inspection pages")
-					}
-					return commit
-				})
-			: readInspectionCommit(pinned),
-		loadRecheckableInspectionFindings(pinned.topicId, pinned.inspectionKind),
-		loadDismissedInspectionFindings(pinned.topicId),
-	])
+	const { snapshotFiles, treeEntries } = await (pinned.progressRevision != null
+		? readInspectionCommitPages(pinned).then((commit) => {
+				// require private evidence for every new recheck.
+				if (!commit) {
+					throw new Error("Missing private Inspection pages")
+				}
+				return commit
+			})
+		: readInspectionCommit(pinned))
 	const checkpointStore = toPinnedCheckpointStore(pinned, reservedCents)
 	await prepareInspectionRequests({ inspectionId, isDurable: pinned.progressRevision != null, outageWaitMs })
 
@@ -257,20 +252,41 @@ export async function recheckInspectionFindingsActivity({
 		inspectionKind: pinned.inspectionKind,
 		snapshotFiles,
 		treeEntries,
-		storedFindings,
 		fileChanges,
-		unverifiedFindingIds:
-			lastInspection &&
-			toUnverifiedFindingIds({ inspectionKind: pinned.inspectionKind, storedFindings }, lastInspection.checkpoint),
 	}
 	return runWithHeartbeat((signal) =>
 		withInspectionCalls(inspectionId, "recheck", async () => {
-			const options = { ...recheckOptions, checkpointStore, signal, reservedCents, chargedDollars: Number(pinned.cost) }
-			// add what the last Inspection missed, find the repeated queries, then check the stored findings and the new ones
+			// Match the entire checkpoint before starting any paged verification.
+			const checkpoint = await checkpointStore.read()
+			if (!checkpoint?.architecture) {
+				throw Error("Missing inspection evidence")
+			}
+			const candidates = await loadRecheckCandidates({
+				topicId: pinned.topicId,
+				inspectionKind: pinned.inspectionKind,
+				reports: checkpoint.pass.findings,
+				changedPaths: fileChanges?.changedPaths,
+				includeDismissed: true,
+				signal,
+			})
+			// Include dismissed queries only when identifying repeated reports.
+			const storedFindings = candidates.filter(({ status }) => status !== "dismissed")
+			const options = {
+				...recheckOptions,
+				unverifiedFindingIds:
+					lastInspection &&
+					toUnverifiedFindingIds({ inspectionKind: pinned.inspectionKind, storedFindings }, lastInspection.checkpoint),
+				storedFindings,
+				checkpointStore,
+				signal,
+				reservedCents,
+				chargedDollars: Number(pinned.cost),
+			}
+			// Read the checkpoint again after these steps can add dispatch paths or repeated queries.
 			if (lastInspection) {
 				await addMissedDispatchFiles(options, lastInspection)
 			}
-			await saveRepeatedQueries({ ...options, storedFindings: [...storedFindings, ...dismissedFindings] })
+			await saveRepeatedQueries({ ...options, storedFindings: candidates })
 			await recheckInspectionFindings(options)
 			await prepareInspectionGuidance(options)
 			// Reuse the title route and claim its normal step before publishing a stopped read.

@@ -14,12 +14,11 @@ import { toTeamFields } from "../topic/helpers"
 import { loadEditorImageRegenerationQuota } from "../topic/imageEdits"
 import { toHomePodcastEpisodes } from "./podcastEpisodeHomeOrder"
 import {
-	type AccessiblePodcastEpisode,
 	loadPodcastEpisodePageRow,
 	type PodcastEpisodePageRef,
 	type PodcastEpisodePageRow,
-	toAccessiblePodcastEpisode,
-} from "./podcastEpisodeRows"
+} from "./podcastEpisodePageRow"
+import { type AccessiblePodcastEpisode, toAccessiblePodcastEpisode } from "./podcastEpisodeRows"
 import { loadPodcastEpisode, loadPodcastEpisodeSummaries, loadTopicVideos } from "./podcastEpisodeShapes"
 import { loadRelatedPodcastEpisodeRows, loadTopicPodcastEpisodeRows } from "./relatedPodcastEpisodes"
 import { toHomeTopicVideos } from "./topicVideoHomeOrder"

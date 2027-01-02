@@ -1,7 +1,18 @@
 import { type ChatLinkPreview, linkPreviewResponse } from "@carlnotes/contracts/chat"
+import { teamBookmarksPage } from "@carlnotes/contracts/findings"
 import { findingRatingNoteResponse } from "@carlnotes/contracts/payloads"
 import { apiClient, readApiResponse } from "./apiClient"
 import { showFailedWrite } from "./clientWrite"
+
+/** Read the next names in one Finding's Team bookmark list. */
+export async function fetchTeamBookmarks(findingId: string, cursor: string, signal: AbortSignal) {
+	// Stop reading when the Finding closes.
+	const response = await apiClient().api["topic-findings"][":id"]["team-bookmarks"].$get(
+		{ param: { id: findingId }, query: { cursor } },
+		{ init: { signal } },
+	)
+	return readApiResponse(teamBookmarksPage, response)
+}
 
 // feedback callers can retain unsent words after a rejected write
 type SendFindingFeedbackOptions = { findingId: string; feedback: string; shouldThrowOnError?: boolean }

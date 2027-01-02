@@ -5,7 +5,7 @@ import * as store from "@carlnotes/db/store"
 import * as storedLinkPreviews from "../storedLinkPreviews"
 import * as strictImageModeration from "../strictImageModeration"
 import * as topicImageFiles from "../topicImages/topicImageFiles"
-import { replaceChangedLinkTopicPostImage, setLinkTopicPostImage } from "./linkTopicPostImage"
+import { prepareLinkTopicPostImage, setLinkTopicPostImage } from "./linkTopicPostImage"
 import * as topicPostImageRenders from "./topicPostImageRenders"
 
 // put back the connection pool and every spy after each test
@@ -115,30 +115,29 @@ test("an unsafe Resource's stored preview image is not read and leaves the Topic
 	expect(replaceImageSpy).not.toHaveBeenCalled()
 })
 
-// a published link Topic Post whose image came from its page
-const PUBLISHED_LINK_TOPIC_POST = {
-	id: "post-1",
-	topicId: "topic-1",
-	authorUserId: "member-1",
-	publishedAt: new Date(),
-	linkUrl: "https://example.com/essay",
-	imageHash: "old-hash",
-	imageOrigin: "linkPreview",
-} as const
+// Simulate the new link and retained hash after an edit clears the previous origin.
+function stubChangedLink(origin: string | null = null, hash = "old-hash", publishedAt: Date | null = new Date()) {
+	stubConnectionPool(() => [
+		["post-1", "link", "topic-1", "member-1", publishedAt, "https://example.com/another-essay", hash, origin],
+	])
+}
 
 test("a changed link takes its new page's image while the image came from the old page", async () => {
 	const { replaceImageSpy, drawnRenderSpy } = stubLinkTopicPostImage()
-	await replaceChangedLinkTopicPostImage(PUBLISHED_LINK_TOPIC_POST, "https://example.com/another-essay")
+	stubChangedLink()
+	await prepareLinkTopicPostImage("post-1", "old-hash")
 	expect(replaceImageSpy).toHaveBeenCalledTimes(1)
 	expect(drawnRenderSpy).not.toHaveBeenCalled()
 })
 
 test("a changed link to a page with no image to use draws the Topic Post an image in place of the old page's", async () => {
 	const { replaceImageSpy, drawnRenderSpy } = stubLinkTopicPostImage({ hasPreviewImage: false })
-	await replaceChangedLinkTopicPostImage(PUBLISHED_LINK_TOPIC_POST, "https://example.com/another-essay")
+	stubChangedLink()
+	await prepareLinkTopicPostImage("post-1", "old-hash")
 	expect(replaceImageSpy).not.toHaveBeenCalled()
 	expect(drawnRenderSpy).toHaveBeenCalledWith({
-		...PUBLISHED_LINK_TOPIC_POST,
+		topicId: "topic-1",
+		authorUserId: "member-1",
 		topicPostId: "post-1",
 	})
 })
@@ -146,7 +145,8 @@ test("a changed link to a page with no image to use draws the Topic Post an imag
 test("a changed link whose Topic Post's image or link changed while its image was made draws no image", async () => {
 	const { replaceImageSpy, drawnRenderSpy } = stubLinkTopicPostImage()
 	replaceImageSpy.mockResolvedValue(false)
-	await replaceChangedLinkTopicPostImage(PUBLISHED_LINK_TOPIC_POST, "https://example.com/another-essay")
+	stubChangedLink()
+	await prepareLinkTopicPostImage("post-1", "old-hash")
 	expect(replaceImageSpy.mock.calls[0]?.[0]).toMatchObject({
 		expectedImageAndLink: { imageHash: "old-hash", linkUrl: "https://example.com/another-essay" },
 	})
@@ -155,16 +155,15 @@ test("a changed link whose Topic Post's image or link changed while its image wa
 
 test("an uploaded or regenerated image stays after a link change, and an unchanged link changes nothing", async () => {
 	const { replaceImageSpy, drawnRenderSpy } = stubLinkTopicPostImage()
-	for (const imageOrigin of ["uploaded", "generated"] as const) {
-		await replaceChangedLinkTopicPostImage(
-			{ ...PUBLISHED_LINK_TOPIC_POST, imageOrigin },
-			"https://example.com/another-essay",
-		)
+	for (const origin of ["uploaded", "generated", "linkPreview"]) {
+		stubChangedLink(origin)
+		await prepareLinkTopicPostImage("post-1", "old-hash")
 	}
-
-	// an unchanged link and a draft change no image either
-	await replaceChangedLinkTopicPostImage(PUBLISHED_LINK_TOPIC_POST, PUBLISHED_LINK_TOPIC_POST.linkUrl)
-	await replaceChangedLinkTopicPostImage({ ...PUBLISHED_LINK_TOPIC_POST, publishedAt: null }, "https://example.com/b")
+	// A newer image and an unpublished post both supersede the job.
+	stubChangedLink(null, "new-hash")
+	await prepareLinkTopicPostImage("post-1", "old-hash")
+	stubChangedLink(null, "old-hash", null)
+	await prepareLinkTopicPostImage("post-1", "old-hash")
 	expect(replaceImageSpy).not.toHaveBeenCalled()
 	expect(drawnRenderSpy).not.toHaveBeenCalled()
 })

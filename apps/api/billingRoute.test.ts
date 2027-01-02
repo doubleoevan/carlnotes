@@ -142,7 +142,11 @@ async function postPlusSubscriptionEvent({
 	// the user's plan before the event, and nothing for every other query
 	const reportErrorSpy = configureWebhook()
 	stubConnectionPool((sentQuery) =>
-		sentQuery.text.startsWith('select "plan" from "users"') ? [[planBeforeEvent]] : [],
+		sentQuery.text.startsWith('select "plan", "billing_revision"')
+			? [[planBeforeEvent, 0]]
+			: sentQuery.text.includes('left join "billing_subscriptions"')
+				? [[0, null, null]]
+				: [],
 	)
 
 	// the key's budget check, the key reissue, and a reissue backoff that waits no time
@@ -224,7 +228,12 @@ test("a portal switch to the Enterprise price sets the plan and reissues the key
 	const sentQueries: { text: string; values: unknown[] }[] = []
 	stubConnectionPool((sentQuery) => {
 		sentQueries.push({ text: sentQuery.text, values: sentQuery.values ?? [] })
-		return sentQuery.text.startsWith('select "plan" from "users"') ? [["premium"]] : []
+		// Match the initial snapshot with the owner lock.
+		return sentQuery.text.startsWith('select "plan", "billing_revision"')
+			? [["premium", 0]]
+			: sentQuery.text.includes('left join "billing_subscriptions"')
+				? [[0, null, null]]
+				: []
 	})
 	const replaceUserLiteLLMKeySpy = spyOn(litellm, "replaceUserLiteLLMKey").mockResolvedValue(true)
 
@@ -253,21 +262,49 @@ test("a portal switch to the Enterprise price sets the plan and reissues the key
 	expect(userBudgetCents({ isAdmin: false, plan: "enterprise", budgetOverrideCents: null })).toBe(25000)
 })
 
+test("two intervening billing revisions fail the webhook without a stale write", async () => {
+	// Change the revision before each lock. Neither attempt may apply its provider result.
+	configureWebhook()
+	let revision = 0
+	const queries = stubConnectionPool(({ text }) => {
+		if (text.includes('left join "billing_subscriptions"')) {
+			return [[revision, null, null]]
+		}
+		// Have the lock observe a newer write.
+		if (text.startsWith('select "plan", "billing_revision"')) {
+			return [["plus", ++revision]]
+		}
+		return []
+	})
+
+	// Leave the failure to webhook redelivery after one local retry.
+	expect((await postSignedPlusSubscriptionUpdate()).status).toBe(500)
+	expect(revision).toBe(2)
+	expect(queries.some(({ text }) => /^(delete|update|insert)/i.test(text))).toBe(false)
+})
+
 // a canceled event for an older subscription writes nothing over the user's newer web subscription
 test("a canceled subscription cannot clear a newer web subscription", async () => {
 	configureWebhook("price_plus_monthly", "canceled")
 	const sentQueries = stubConnectionPool(({ text }) => {
 		// the user is on enterprise through the newer web subscription sub_new
-		if (text.startsWith('select "plan" from "users"')) {
-			return [["enterprise"]]
+		if (text.includes('left join "billing_subscriptions"')) {
+			return [[1, WEB_BILLING_PROVIDER, "sub_new"]]
 		}
+		if (text.startsWith('select "plan", "billing_revision"')) {
+			return [["enterprise", 1]]
+		}
+		// Read the same stored identity under lock.
 		if (text.startsWith('select "provider", "plan"')) {
 			return [[WEB_BILLING_PROVIDER, "enterprise", "sub_new"]]
 		}
 		return []
 	})
 
-	// the webhook succeeds, and no row is written
+	// Only the revision advances. Neither the plan nor its subscription changes.
 	expect((await postSignedPlusSubscriptionUpdate()).status).toBe(200)
-	expect(sentQueries.some(({ text }) => /^(delete|update|insert)/i.test(text))).toBe(false)
+	const writes = sentQueries.filter(({ text }) => /^(delete|update|insert)/i.test(text))
+	expect(writes).toHaveLength(1)
+	expect(writes[0]?.text).toStartWith('update "users" set "billing_revision"')
+	expect(writes[0]?.text).not.toContain('"plan"')
 })

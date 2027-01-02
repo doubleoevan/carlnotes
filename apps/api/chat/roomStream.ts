@@ -98,13 +98,20 @@ export function toChatRoomPayload({
 	roomToolCalls,
 }: ToChatRoomPayloadOptions): string {
 	// join the parts with colons, with the tool calls as a fifth part only if a topic tool left any
-	const hasToolCalls =
+	const toolCallsSuffix = hasRoomToolCalls(roomToolCalls)
+		? `:${Buffer.from(JSON.stringify(roomToolCalls)).toString("base64url")}`
+		: ""
+	return `${senderInstanceId}:${toChatRoomKey({ topicId, teamId })}:${chatMessageId}${toolCallsSuffix}`
+}
+
+// Keep every save, rejection, proposal and cancellation in the delivery queue.
+export function hasRoomToolCalls(roomToolCalls: RoomTopicToolCalls): boolean {
+	return (
 		roomToolCalls.topicSaves.length > 0 ||
 		roomToolCalls.topicSaveRejections.length > 0 ||
 		roomToolCalls.proposedToUserId !== undefined ||
 		roomToolCalls.isTopicEditCancelled === true
-	const toolCallsSuffix = hasToolCalls ? `:${Buffer.from(JSON.stringify(roomToolCalls)).toString("base64url")}` : ""
-	return `${senderInstanceId}:${toChatRoomKey({ topicId, teamId })}:${chatMessageId}${toolCallsSuffix}`
+	)
 }
 
 // re-emit another instance's payload to this instance's subscribers for the payload's chat room

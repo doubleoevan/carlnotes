@@ -1,13 +1,15 @@
 // the activity rows for a set of topics: each topic's month scans, counts, chat mentions, and latest podcast episode
-import type { OwnerTopic } from "@carlnotes/contracts/activity"
+import { ACTIVITY_TABLE_PAGE_SIZE, type OwnedTopicsPage, type OwnerTopic } from "@carlnotes/contracts/activity"
 import type { ChatMention } from "@carlnotes/contracts/chat"
+import type { TableQuery } from "@carlnotes/contracts/pagination"
 import type { InspectionFrequency } from "@carlnotes/contracts/plans"
 import type { PodcastEpisodeSummary } from "@carlnotes/contracts/podcast"
 import { db } from "@carlnotes/db"
 import { topicEmailSends } from "@carlnotes/db/schema/topicEmailSends"
 import { subscriptions, topics } from "@carlnotes/db/schema/topics"
 import { toTopicCostSince } from "@carlnotes/db/topicMonthCosts"
-import { and, count, eq, gte, inArray } from "drizzle-orm"
+import { and, count, desc, eq, gte, inArray } from "drizzle-orm"
+import type { z } from "zod"
 import {
 	loadMonthScanTotals,
 	loadNewestMonthScans,
@@ -16,9 +18,12 @@ import {
 	toActivityScan,
 	toCents,
 } from "./activityScans"
+import { loadOwnerTopicTotals, toAdminTopicOrder } from "./adminTopicColumns"
 import { loadTopicChatMentions } from "./chat/mentions"
+import { type timedRowCursor, toCursorTimestamp, toJsonCursor, toTimedRowCursorFilter, toTimedRowPage } from "./cursors"
 import { loadInspectionFrequencies } from "./inspection/inspectionFrequencies"
 import { loadLatestPodcastEpisodeSummaries } from "./podcast/latestPodcastEpisodes"
+import { toPageWindow, toRowsInOrder } from "./tableSorts"
 import { startOfUtcMonth } from "./topic/quotas"
 import { isActiveNonOwnerTopicSubscription } from "./topic/subscriberCounts"
 import { loadTopicOwners, type TopicOwner } from "./topic/topicOwners"
@@ -44,22 +49,74 @@ type TopicRow = {
 type LoadTopicsOptions = { topicIds: string[]; signedInUserId: string; mentionUserId?: string | null }
 
 // the user whose owned topics to load, and the signed-in user viewing the rows
-type LoadOwnedTopicsOptions = { userId: string; signedInUserId: string }
+export type LoadOwnedTopicsOptions = {
+	userId: string
+	signedInUserId: string
+	cursor?: z.infer<typeof timedRowCursor>
+	adminTable?: TableQuery
+}
 
 /**
- * Loads the activity rows of the topics a user owns.
+ * Reads a page of owned Topics before loading their scans, owners and expenses.
  */
-export async function loadOwnedTopics({ userId, signedInUserId }: LoadOwnedTopicsOptions): Promise<OwnerTopic[]> {
-	// the ids of the topics that the user owns
-	const ownedTopicRows = await db.select({ id: topics.id }).from(topics).where(eq(topics.ownerId, userId))
-
-	// only the user's own view reads the user's chat mentions
-	const mentionUserId = signedInUserId === userId ? userId : null
-	return loadTopics({
-		topicIds: ownedTopicRows.map((ownedTopicRow) => ownedTopicRow.id),
-		signedInUserId,
-		mentionUserId,
+export async function loadOwnedTopics({
+	userId,
+	signedInUserId,
+	cursor,
+	adminTable,
+}: LoadOwnedTopicsOptions): Promise<OwnedTopicsPage> {
+	// use a keyset for sequential reads and the requested position for admin table jumps
+	const { pageSize, offset } = toPageWindow({
+		...adminTable,
+		pageSize: Math.min(adminTable?.pageSize ?? ACTIVITY_TABLE_PAGE_SIZE, ACTIVITY_TABLE_PAGE_SIZE),
 	})
+	const ownerFilter = eq(topics.ownerId, userId)
+	const pageFilter = toTimedRowCursorFilter({
+		timedRowCursor: cursor ?? null,
+		timeColumn: topics.createdAt,
+		idColumn: topics.id,
+		direction: "before",
+	})
+
+	// order the keys before fetching full Topic rows
+	const order = adminTable?.sortKey ? await toAdminTopicOrder(userId, adminTable) : []
+	const topicKeys = db
+		.select({ id: topics.id, at: toCursorTimestamp(topics.createdAt) })
+		.from(topics)
+		.where(and(ownerFilter, pageFilter))
+		.orderBy(...order, desc(topics.createdAt), desc(topics.id))
+		.limit(pageSize + 1)
+		.offset(cursor ? 0 : offset)
+
+	// calculate footer totals only for the initial admin expansion
+	const needsTotals = adminTable && !cursor && !offset && !adminTable.sortKey
+	const [pageRowsPlusOne, totals] = await Promise.all([
+		topicKeys,
+		needsTotals ? loadOwnerTopicTotals(userId) : undefined,
+	])
+	// Reuse a complete first page or count after the key read to stay within the concurrency budget.
+	const totalCount =
+		totals?.rowCount ??
+		(!cursor && !offset && pageRowsPlusOne.length <= pageSize
+			? pageRowsPlusOne.length
+			: await db.$count(topics, ownerFilter))
+	const { pageRows, nextCursor } = toTimedRowPage({ pageRowsPlusOne, pageSize })
+	const topicIds = pageRows.map((row) => row.id)
+
+	// keep mentions private and restore the order of the selected keys
+	const topicRows = await loadTopics({
+		topicIds,
+		signedInUserId,
+		mentionUserId: signedInUserId === userId ? userId : null,
+	})
+	const cursorById = new Map(pageRows.map((row) => [row.id, toJsonCursor(row)]))
+	const orderedTopics = toRowsInOrder(topicRows, topicIds, (topic) => topic.id)
+	return {
+		topics: orderedTopics.map((topic) => ({ ...topic, cursor: cursorById.get(topic.id) })),
+		nextCursor: adminTable?.sortKey ? null : nextCursor,
+		totalCount,
+		totals,
+	}
 }
 
 /**

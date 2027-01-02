@@ -6,6 +6,15 @@ import { podcastEpisodes } from "./podcast"
 import { EMBED_DIMENSIONS } from "./scans"
 import { topics } from "./topics"
 
+// Keep one durable request per Topic until its latest rating change has reached the vectors.
+export const pendingTopicVectors = pgTable("pending_topic_vectors", {
+	topicId: text("topic_id")
+		.primaryKey()
+		.references(() => topics.id, { onDelete: "cascade" }),
+	revision: text("revision").notNull(),
+	requestedAt: timestamp("requested_at", { withTimezone: true }).defaultNow().notNull(),
+})
+
 // a topic's vector: the mean of its kept findings' resource embeddings
 export const topicVectors = pgTable(
 	"topic_vectors",

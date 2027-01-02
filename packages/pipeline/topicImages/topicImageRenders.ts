@@ -11,6 +11,7 @@ import { clearVisitorPagesOfTopic } from "@carlnotes/db/visitorPageCaches"
 import { purgeEdgeCacheTagsWithDeferredRetry, toTopicImageCacheTag } from "@carlnotes/server/edgePurge"
 import { and, desc, eq, getTableColumns } from "drizzle-orm"
 import { startTopicImageWorkflow } from "../temporalClient"
+import type { AfterImagePublish } from "./imagePublication"
 import { forgetTopicCovers } from "./topicCovers"
 import { toTopicImageObjectKeys } from "./topicImageFiles"
 import { MAX_SCENE_FINDING_TITLES, type TopicImageSceneInput } from "./writeTopicImageScene"
@@ -25,6 +26,7 @@ export type TopicImageRenderRow = typeof topicImageRenders.$inferSelect & { topi
 // topic's own, the user it bills or null for the platform, why it runs, the model that draws it, and the editor's
 // image prompt, which goes to the workflow and never to a row
 export type StartTopicImageRenderOptions = {
+	renderId?: string
 	topicId: string
 	podcastEpisodeId?: string
 	topicPostId?: string
@@ -40,6 +42,7 @@ export type StartTopicImageRenderOptions = {
  * Writes a pending render row and starts its workflow. Returns the render's id.
  */
 export async function startTopicImageRender({
+	renderId,
 	topicId,
 	podcastEpisodeId,
 	topicPostId,
@@ -52,8 +55,13 @@ export async function startTopicImageRender({
 	// the row first, so the workflow finds it, then the workflow named by the row
 	const [renderRow] = await db
 		.insert(topicImageRenders)
-		.values({ topicId, podcastEpisodeId, topicPostId, topicVideoId, userId, kind, model })
+		.values({ id: renderId, topicId, podcastEpisodeId, topicPostId, topicVideoId, userId, kind, model })
+		.onConflictDoNothing({ target: topicImageRenders.id })
 		.returning()
+	// Leave recovery of a pending render to the reaper after a lost acknowledgement.
+	if (!renderRow && renderId) {
+		return renderId
+	}
 	if (!renderRow) {
 		throw new Error(`no render row was written for topic ${topicId}`)
 	}
@@ -187,18 +195,10 @@ export type ReplaceTopicImageOptions = {
  * Makes a stored image the topic's current one, schedules the replaced image's objects for deletion after a grace, and
  * closes the render row as succeeded with its cost.
  */
-export async function replaceTopicImage({
-	topicId,
-	renderId,
-	hash,
-	origin,
-	scene,
-	model,
-	imagePrompt,
-	width,
-	height,
-	costDollars,
-}: ReplaceTopicImageOptions): Promise<void> {
+export async function replaceTopicImage(
+	{ topicId, renderId, hash, origin, scene, model, imagePrompt, width, height, costDollars }: ReplaceTopicImageOptions,
+	afterPublish: AfterImagePublish = (work) => work(),
+): Promise<void> {
 	const topicRow = await db.transaction(async (transaction) => {
 		// the image this one replaces, if any, and whether the topic is public
 		const [topicRow] = await transaction
@@ -226,18 +226,20 @@ export async function replaceTopicImage({
 		return topicRow
 	})
 
-	// the covers drawn over the replaced image, or over the illustration before a first image, go with the visitor
-	// pages that name the replaced file, and a public topic's replaced files leave the edge
-	if (topicRow && topicRow.previousHash !== hash) {
-		try {
-			await Promise.all([forgetTopicCovers(topicId), clearVisitorPagesOfTopic(topicId)])
-		} finally {
-			// a public topic's replaced files leave the edge even if a clear fails
-			if (topicRow.previousHash && topicRow.visibility === "public") {
-				await purgeEdgeCacheTagsWithDeferredRetry(toTopicImageCacheTag(topicId))
+	await afterPublish(async () => {
+		// the covers drawn over the replaced image, or over the illustration before a first image, go with the visitor
+		// pages that name the replaced file, and a public topic's replaced files leave the edge
+		if (topicRow && topicRow.previousHash !== hash) {
+			try {
+				await Promise.all([forgetTopicCovers(topicId), clearVisitorPagesOfTopic(topicId)])
+			} finally {
+				// a public topic's replaced files leave the edge even if a clear fails
+				if (topicRow.previousHash && topicRow.visibility === "public") {
+					await purgeEdgeCacheTagsWithDeferredRetry(toTopicImageCacheTag(topicId))
+				}
 			}
 		}
-	}
+	})
 }
 
 /**

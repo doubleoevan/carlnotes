@@ -174,8 +174,7 @@ export async function sendAccountEmail(message: AccountEmailMessage): Promise<bo
 	// one delivery id for every attempt, so an attempt whose response was lost sends no second copy
 	const deliveryId = crypto.randomUUID()
 
-	// ponytail: the attempts wait in this process's memory, and a restart drops an email waiting for its next attempt.
-	// a Temporal workflow would finish the attempts after a restart if deploys during a Resend outage lose mail
+	// Keep one delivery ID across retries. The API drain waits for active sends up to its shutdown deadline.
 	try {
 		// attempt the send until Resend accepts it or no other attempt can help
 		await runWithRetries({

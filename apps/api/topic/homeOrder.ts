@@ -14,7 +14,8 @@ import type { AppEnv } from "../currentUser"
 import { purgeHomeAtEdge } from "../edgeCache"
 
 // whether the home order was applied, and if not, which rule rejected it
-export type HomeOrderResult = "ranked" | "missing" | "notPublic"
+export const HOME_SECTION_FULL = { error: "This Home section is full. Remove a featured item first." }
+export type HomeOrderResult = "ranked" | "missing" | "notPublic" | "full"
 
 // the topic, the position an admin chose, and whether the caller clears the home's caches itself
 type SetTopicHomeOrderOptions = { topicId: string; position: number; shouldDeferCacheClear?: boolean }
@@ -25,7 +26,7 @@ type SetTopicHomeOrderOptions = { topicId: string; position: number; shouldDefer
  * A topic that is already featured moves: it leaves its old position, and the gap closes before it is inserted into its new position.
  * A position the topic already holds changes nothing.
  */
-export async function setTopicHomeOrder({
+async function setTopicHomeOrder({
 	topicId,
 	position,
 	shouldDeferCacheClear = false,
@@ -49,11 +50,18 @@ export async function setTopicHomeOrder({
 		return "ranked"
 	}
 
-	// the topic's home podcasts and films leave the home, then the topic moves to its new position
-	await db.transaction(async (transaction) => {
-		await releaseTopicPodcastEpisodeHomeOrders(topicId, transaction)
-		await setHomeOrder({ table: topics, id: topicId, position, transaction })
+	// Leave the topic's media in place if the Home section is full.
+	const applied = await db.transaction(async (transaction) => {
+		const moved = await setHomeOrder({ table: topics, id: topicId, position, transaction })
+		if (moved) {
+			await releaseTopicPodcastEpisodeHomeOrders([topicId], transaction)
+		}
+		return moved
 	})
+	// Avoid invalidating the home for a rejected change.
+	if (!applied) {
+		return "full"
+	}
 
 	// clear the home's caches now, unless a batch of home orders clears them once at its end
 	if (!shouldDeferCacheClear) {
@@ -89,14 +97,18 @@ export async function writeHomeOrder({
 	}
 
 	// the row leaves its old position and takes the new one
-	await db.transaction(async (homeOrderTransaction) => {
-		await setHomeOrder({
+	const applied = await db.transaction((homeOrderTransaction) =>
+		setHomeOrder({
 			table: homeOrderTable,
 			id: homeOrderRowId,
 			position,
 			transaction: homeOrderTransaction,
-		})
-	})
+		}),
+	)
+	// Avoid invalidating the home for a rejected change.
+	if (!applied) {
+		return "full"
+	}
 
 	// clear the home's caches now, unless a batch of home orders clears them once at its end
 	if (!shouldDeferCacheClear) {
@@ -148,6 +160,11 @@ export const homeOrderRoute = new Hono<AppEnv>().patch(
 			topicId: context.req.param("id"),
 			position: context.req.valid("json").position,
 		})
+		// Report the section limit separately from visibility restrictions.
+		if (homeOrderResult === "full") {
+			return context.json(HOME_SECTION_FULL, 409)
+		}
+		// Distinguish missing rows from ineligible rows.
 		if (homeOrderResult === "missing") {
 			return context.json({ error: "not found" }, 404)
 		}

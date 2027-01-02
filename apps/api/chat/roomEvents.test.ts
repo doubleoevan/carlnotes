@@ -75,6 +75,31 @@ test("a tool-only cancellation is delivered only while room access remains valid
 	}
 })
 
+test("merge queued empty deltas without skipping the access check for each edit", async () => {
+	const connection = await openRoomStream()
+	try {
+		// Queue a burst behind history with two separate outcomes.
+		await connection.reader.read()
+		connection.loadChatRoomDeltasSpy.mockResolvedValue([])
+		connection.loadChatRoomSpy.mockClear()
+		for (let id = 2; id <= 11; id++) {
+			connection.notifyChatRoomMessage(id)
+		}
+
+		// Require both outcomes in order, with no extra session check for the empty read.
+		connection.notifyChatRoomMessage(12, { topicSaves: ["first"], topicSaveRejections: [] })
+		connection.notifyChatRoomMessage(13, { topicSaves: [], topicSaveRejections: ["second"] })
+		expect((await connection.reader.read()).value).toContain("first")
+		expect((await connection.reader.read()).value).toContain("second")
+
+		// Compare the empty read with the two authorized writes.
+		expect(connection.loadChatRoomDeltasSpy).toHaveBeenCalledTimes(3)
+		expect(connection.loadChatRoomSpy).toHaveBeenCalledTimes(2)
+	} finally {
+		await connection.reader.cancel()
+	}
+})
+
 // a connected reader and the server inputs each test can change
 type RoomStreamTestConnection = {
 	reader: ReadableStreamDefaultReader<string>

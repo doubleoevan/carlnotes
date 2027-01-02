@@ -9,7 +9,7 @@ provider key.
 `billingProjection.ts` writes a billing provider's subscription or an admin plan change into the one billing row per
 user, syncs `users.plan`, refreshes the sessions, reports the subscription event, and reissues the LiteLLM key at the
 new budget. An admin plan change never replaces a provider's row, and any provider's projection replaces an admin plan
-change. `adminPlanChanges.ts` writes an admin plan change through it with an `admin_plan_changes` log row.
+change. A web event reads the billing revision, provider and subscription ID before contacting the provider. Under the user lock it checks the three values and retries one changed read. Each provider projection advances the revision, including an ignored cancellation. A rejected admin edit writes nothing. `adminPlanChanges.ts` writes an admin plan change through it with an `admin_plan_changes` log row.
 
 `updatesRecap.ts` builds the recap prompt and writes Carl's recap above an updates list.
 `personalSources/topicRelevance.ts` holds the attachment score weight and the minimum relevances, and raises a Topic's
@@ -72,6 +72,7 @@ ends in: what the api starts, the worker's activities run, and the evals measure
 it; it imports `@carlnotes/models`, `@carlnotes/emails`, `@carlnotes/db`, `@carlnotes/server`, and
 `@carlnotes/contracts`, with `@temporalio/client`, `rss-parser`, `ai`, `unpdf`, `mammoth`, `exceljs`, and `zod`.
 
+- `manualScanOverage.ts` reports the authorized unit after a manual Scan finishes. The event ID comes from the Scan ID.
 - `scan.ts` starts a Scan: `startTopicScan` opens the row and the workflow, `stopTopicScan` cancels one or saves a
   Waiting Scan with no workflow as stopped, and `scanTopic` and `failUnstartedScan` are what the sweep calls for a row
   it dispatches or fails. `temporalClient.ts` is the Temporal client: the task queue names and the workflow starts, each
@@ -135,8 +136,10 @@ it; it imports `@carlnotes/models`, `@carlnotes/emails`, `@carlnotes/db`, `@carl
   kind a Resource gets before it is stored, and `toLimitedSnippet`, which cuts a snippet to `MAX_SNIPPET_CHARS`, 8,000.
   `youtubeSourceIds.ts` resolves the handle, url, or id a YouTube Source is written as to the YouTube channel or
   playlist id `youtube.ts` reads, and every save path resolves a new YouTube Source through it.
-  `index.ts` reads a topic's Sources oldest first, runs and times each through its ingester, and stores what they find
+  `xRequest.ts` handles X requests and the one first-page retry, returning long waits to the Scan workflow.
+  `index.ts` reads a topic's Sources oldest first, runs and times five at once, and stores what they find
   through `storeResources.ts`, which inserts Resources by canonical url and keeps the bodies the ingesters fetched.
+  Its optional insert tracking scopes the links smoke cleanup to that run, including on failure.
   `url.ts`'s `loadStoredPage` reads a page's stored Resource: whether it is unsafe and its stored text, fresh or at any
   age.
   `reportIngestFailure.ts` reports a failure that stops one Source or a part of it.
@@ -152,7 +155,7 @@ it; it imports `@carlnotes/models`, `@carlnotes/emails`, `@carlnotes/db`, `@carl
   bills query generation to that key. `topicMemorySearch.ts` supplies up to one extra query beyond the five default
   queries. Its words come from a cited public Finding. `ingest/selectTopicMemorySearchQuery.ts` uses rating notes to
   choose among those queries by number. `review/` — filtering and scoring (`ownTopicPages.ts` the topic's own CarlNotes
-  pages that a Scan drops first, `filter.ts` the selection of the pages worth scoring and the relevance gate,
+  pages that a Scan drops first, `earlierFindings.ts` the rotating review of 100 earlier Findings per Scan, `filter.ts` the selection of the pages worth scoring and the relevance gate,
   `topicContext.ts` the public/private review context, hash, and query embedding, `scoreExamplePages.ts` the pages Carl
   reads as examples, `reactionSignals.ts` a Finding's reaction signal, `dedupe.ts` the content hash and near-duplicate
   pass, which compares a candidate with the pages its own Topic has judged and never with a page that only another Topic
@@ -251,7 +254,7 @@ it; it imports `@carlnotes/models`, `@carlnotes/emails`, `@carlnotes/db`, `@carl
   marks the episode short on a free Topic or past the billed user's full podcast episodes cutoff. It records nothing new while the spend
   control settings pause new podcast episodes. `podcastEpisodeSharedComments.ts` takes the comments shared with the
   podcast by reactions, runs the classification on them, and places each one in a chapter or the closing turns.
-  `writePodcastEpisodeScript.ts` writes and saves the script. Each segment's prompt lists its chapters' shared comments,
+  `writePodcastEpisodeScript.ts` writes and saves the script. `podcastSegmentDraft.ts` preserves the final draft, fallback lines and completed rewrites in encrypted storage until the script is saved. Each segment's prompt lists its chapters' shared comments,
   and the last segment's also lists the closing ones. `generatePodcastEpisodeScript.ts` makes its outline and segment
   calls on `score-model`, and `podcastEpisodeHosts.ts` writes the hosts block that those prompts and the podcast
   question's chat prompt splice. For Coffee Break, `podcastEpisodeDocs.ts` looks up public guide sections once
@@ -290,7 +293,9 @@ it; it imports `@carlnotes/models`, `@carlnotes/emails`, `@carlnotes/db`, `@carl
   with `deleteDrawnImage` once the image is current: a topic image render's activity, a published podcast episode's
   first image, and a film's first image each do. `topicImageFiles.ts` decodes an upload by its bytes under a pixel
   limit, center-crops to the format's ratio with sharp, derives the three sizes at 1x and 2x as webp, and stores them
-  under the original's hash. `topicImageRenders.ts` writes a render row, naming a podcast episode, a Topic Post, or a
+  under the original's hash. `topicPosts/linkTopicPostImage.ts` reads the published link for the worker and checks
+  the previous image before replacement. `storedLinkPreviews.ts` and `strictImageModeration.ts` share the stored preview
+  checks and strict image moderation with the API. `topicImageRenders.ts` writes a render row, naming a podcast episode, a Topic Post, or a
   film for one that draws its image, and starts its workflow, replaces a topic's image (the row, `topics.image_hash`,
   and the old files' pending deletions), removes an upload, and marks a render failed; a change to a public topic's
   image purges its files at the edge. Every image swap and removal, a podcast episode's publish and removal, a film's
@@ -307,8 +312,8 @@ it; it imports `@carlnotes/models`, `@carlnotes/emails`, `@carlnotes/db`, `@carl
   Topic is saved as unchecked: its files are stored, its `unchecked_images` row is written, and the subject's current
   image stays. An unchecked upload on a private Topic is published at once with a row marked published. It runs under
   the subject's lock and returns `published` or `unchecked`, and an unchecked upload first takes its Topic's image
-  visibility lock, shared. `publishUploadedImage` makes a stored upload its subject's current image by its kind, for
-  the upload and the sweep alike. `dropUncheckedImage` drops any unchecked image, and `dropUnpublishedUncheckedImage`,
+  visibility lock, shared. `topicImages/imagePublication.ts` releases the subject lock before cache purges and
+  film rebuild starts for uploads and sweeps. Bucket deletes have their own slot and retake the subject lock. `dropUncheckedImage` drops any unchecked image, and `dropUnpublishedUncheckedImage`,
   a regenerate's, keeps a published one. An unchecked image's files are recorded as pending in the transaction that
   deletes or replaces it, and `deleteFilesAfterUncheckedImageSubjectLock` deletes them once that transaction has
   committed. That delete takes the subject's lock again and deletes only the files still pending. An upload clears its
@@ -367,7 +372,7 @@ it; it imports `@carlnotes/models`, `@carlnotes/emails`, `@carlnotes/db`, `@carl
   then renders, uploads, and bills a film, writing a failed row for missing inputs. A recorded podcast episode's film
   renders in full whatever its owner's spend. Its owner was under the podcast episodes cutoff when the podcast episode
   was planned. A ready film below the current render version renders again under versioned keys while it keeps playing,
-  and one guarded update swaps it in. `rebuildTopicVideo.ts` publishes a rebuilt film. `rebuildFilmFiles.ts` renders the
+  and one guarded update swaps it in. `rebuildTopicVideo.ts` reuses stored shots by episode, version and shot inputs, then removes them after publication. `rebuildFilmFiles.ts` renders the
   intro and sign-off for its new image and retains the published narration and captions. `rebuildVideoChapters.ts` copies verified chapters or uses the full chapter
   encoder with the approved pictures and cached animation. It also rebuilds a film marked rendering that still has its
   files, whatever the person who pays for it spent, and marks it ready. A film draws no unchecked upload:
@@ -466,9 +471,10 @@ it; it imports `@carlnotes/models`, `@carlnotes/emails`, `@carlnotes/db`, `@carl
   the Maven Central releases that `inspections/mavenCentralTestFixtures.ts` serves, the Packagist lists that
   `inspections/phpPackageTestFixtures.ts` serves and the RubyGems.org lists that
   `inspections/rubyPackageTestFixtures.ts` serves.
+- `pendingTopicVectors.ts` refreshes a rated Topic after commit. The worker sweep retries pending revisions.
 - `meanVectors.ts` saves the vectors that rank related topics, related podcast episodes, and the podcast episode search,
   each the mean of the current model's resource embeddings behind it, computed in SQL: a Topic's after every Scan ends,
-  succeeded, stopped, or failed, after a save that changes its visibility, and after a rating, from its kept Findings,
+  succeeded, stopped, or failed, after a save that changes its visibility, and after a rating moves to or from down, from its kept Findings,
   and a Podcast Episode's in its publish transaction, from its chapters. Every Topic with an embedded kept Finding keeps
   a vector, saved with whether the Topic is public and shown, a published Podcast Episode keeps one for the related
   episodes and the podcast episode search, an empty mean deletes the vector, and marking a Podcast Episode removed
@@ -476,7 +482,7 @@ it; it imports `@carlnotes/models`, `@carlnotes/emails`, `@carlnotes/db`, `@carl
   with the Topic's vectors. `scripts/backfill-vectors.ts` saves every existing Topic's and published Podcast Episode's
   vector through the same writes.
 - `indexNow.ts` tells search engines a public Topic's urls changed. A missing `INDEXNOW_KEY` sends nothing, and a
-  failed send never fails its caller. `topicIndexing.ts` holds `refreshChangedTopic`, the one refresh after a committed
+  failed send never fails its caller. `restoredInspectionTopics.ts` rechecks visibility after GitHub reconnects before refreshing each Topic. `topicIndexing.ts` holds `refreshChangedTopic`, the one refresh after a committed
   change to a Topic's name or visibility, which the api's update, the chat's settings tool, and an `unavailable` pause
   call: the cached copies and the edge, and if the visibility changed, the unseen Comment Mentions, the Dashboards, and
   the vectors, with IndexNow told the urls the change made or removed.
@@ -523,9 +529,8 @@ labels.
   cleanup and object deletes, over `deleteTopicWithDeferredCleanup`, which the worker's account close runs to return the
   cleanup and the object keys for later. Lock the Topic before collecting the row keys and clearing all its Inspections' content.
   The retained rows keep accounting and grades. Closing the account of their billed user removes those rows. An
-  Inspection on another owner's Topic stays, with that owner as its billed user. `chat/chatAttachmentObjectKeys.ts`
-  lists a user's or a topic's chat attachment files, and `topicPosts/topicPostObjectKeys.ts` a Topic Post's stored
-  objects, for the deletes that schedule them.
+  Inspection on another owner's Topic stays, with that owner as its billed user. `chat/chatAttachmentObjectKeys.ts` queues chat files before a cascade and drains 500 keys at a time after commit.
+  `topicPosts/topicPostObjectKeys.ts` lists a Topic Post's stored objects.
 - `topicPosts/` — what follows a Topic Post's publish. `summarizeTopicPost.ts` builds the `summarize-topic-post` prompt
   with the title and the text fenced and writes the summary, or for a link Topic Post the `summarize-link-topic-post`
   prompt with its Topic, its site, the first 12,000 characters of its page's text, and its note fenced, written once
@@ -579,7 +584,7 @@ chat turn reads of a Topic Post, its text, or a link Topic Post's link, domain, 
 its shared Comments the reader may see, and `chat/topicPostQuestionPrompt.ts` builds the `chat-topic-post` fragment and
 the fenced post block the topic chat prompt splices on that turn alone.
 
-`updateTopicMemories.ts` groups similar public Findings and sends them through claim checks and reconciliation. A Topic
+`draftTopicMemoryGroups.ts` groups similar public Findings and saves each extraction under the Scan lease. `updateTopicMemories.ts` checks the claims and reconciles them. A Topic
 whose saved topic memories and corrections fill its limit gets its Scan marked updated with no model call, because a new
 topic memory would be retired in the write that adds it. `topicMemoryModelCall.ts` holds what every model call of an
 update is given and `runTopicMemoryModelCall`, which sends a call through the retry runner in
@@ -599,7 +604,7 @@ timeout of its own. It allows the writer to combine a surplus candidate after ch
 storage. `applyTopicMemoryJournalUpdate.ts` checks the approved ID under the Topic lock and keeps replaced wording and
 evidence in history. It takes the candidate's wording only for a row that no one has rated, from a Scan no older than
 the row's last one. A rated row keeps the wording its rater saw and still gains the evidence. `topicMemoryEmbeddings.ts`
-embeds checked claim text. `repairTopicMemoryClaims.ts` powers `topic-memories:repair-dev`. Pass `--compound-ids
+embeds checked claim text. `topicMemoryRepairRows.ts` selects each repair page. `prepareTopicMemoryRepairs.ts` groups feedback and evidence by repair page. `repairTopicMemoryClaims.ts` powers `topic-memories:repair-dev`. Pass `--compound-ids
 <json-file>` to repair the topic memories marked compound by a dev audit. The file contains an array of row IDs. Pass
 `--audit <json-file>` with a map of row IDs to compound, incomplete, or nonclaim to repair a reviewed batch. Incomplete
 claims use their linked Findings for a rewrite. Nonclaims move to history with their feedback. `topicMemoryEvidence.ts`
@@ -638,6 +643,9 @@ Topic chat and Scan review use `selectTopicMemories.ts` for direct evidence and 
 `chat/topicMemoryAnswers.ts` checks complete ordinary sentences before delivery and keeps advice beside checked history.
 `chat/chatReplyTools.ts` binds the tools and controls edit previews. `chat/chatWritingTask.ts` selects the same writer for the budget and stream. Its tests check each page and protected route. `chat/chatReplyParts.ts` streams checked ordinary sentences even on a partial page. It holds historical answers, prices and text after tool calls for final validation. It matches streamed text to the saved answer.
 `chat/chatTurnCost.ts` reserves prior output on later steps and agreement only for a possible edit preview.
+`exactTopicMemories.ts` preloads exact matches and revisits keys changed during a Scan commit.
+`topicMemoryNeighbors.ts` reads nearby claims for an extraction or a batch of Journal comparisons.
+`topicMemoryReviewProgress.ts` saves encrypted drafts and review decisions until the Scan commits.
 `review/resourceTopicMemories.ts` batches up to 64 Resource vectors and returns one prompt per Resource ID.
 The first Resource with text starts the shared read. A batch with no usable page skips it. A sparse page can match on the first 500 characters of fetched public text using the same read. Both scoring tiers use the same prompt. The reader's feedback affects priority and qualification. Private notes never enter it.
 

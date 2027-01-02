@@ -114,13 +114,20 @@ async function rebuildDashboards({ dashboardTopics, shouldDeleteSnapshots }: Reb
 
 	// each Dashboard once, rebuilt up to the last completed day
 	const lastDay = toLastCompletedUtcDay()
+	const uniqueSubjects = toUniqueDashboardSubjects(subjects)
+	const deletedTogether = shouldDeleteSnapshots && (await withdrawDashboardBatch(uniqueSubjects))
 	await Promise.all(
-		toUniqueDashboardSubjects(subjects).map(async (subject) => {
+		uniqueSubjects.map(async (subject) => {
 			try {
 				// the snapshots leave before the rebuild starts, with a new generation. snapshots that stay get the new
 				// generation alone, so a build that loaded before the change never writes over the rebuild's snapshots
 				if (shouldDeleteSnapshots) {
-					await deleteDashboardSnapshots(subject)
+					if (!deletedTogether) {
+						await withdrawDashboardSnapshots([subject])
+					}
+					// Purge public copies only once the withdrawal commits.
+					await clearVisitorDashboardPages(subject)
+					await purgeEdgeCacheTagsWithDeferredRetry(toDashboardCacheTag(subject))
 				} else {
 					await db.transaction((transaction) => startDashboardSnapshotGeneration(transaction, subject))
 				}
@@ -134,14 +141,29 @@ async function rebuildDashboards({ dashboardTopics, shouldDeleteSnapshots }: Reb
 	)
 }
 
-// delete one Dashboard's snapshots and share image, then clear its page's visitor copy and purge its edge copies. the
-// route serves an empty Dashboard until the rebuild writes new snapshots. a build that loaded before the delete skips
-// its write
-async function deleteDashboardSnapshots(subject: DashboardSubject): Promise<void> {
-	const imageKeys = await db.transaction((transaction) => deleteDashboardSnapshotRows(transaction, [subject]))
-	await deleteStoredObjects(imageKeys)
-	await clearVisitorDashboardPages(subject)
-	await purgeEdgeCacheTagsWithDeferredRetry(toDashboardCacheTag(subject))
+// Fall back to independent transactions only if the whole batch rolled back.
+async function withdrawDashboardBatch(subjects: DashboardSubject[]): Promise<boolean> {
+	if (subjects.length === 0) {
+		return true
+	}
+	// Leave committed withdrawals alone if only object storage fails.
+	try {
+		await withdrawDashboardSnapshots(subjects)
+		return true
+	} catch (error) {
+		reportError(error, "dashboard", { dashboardCount: String(subjects.length) })
+		return false
+	}
+}
+
+// Remove the share images after commit. The pending rows cover storage retries.
+async function withdrawDashboardSnapshots(subjects: DashboardSubject[]): Promise<void> {
+	const imageKeys = await db.transaction((transaction) => deleteDashboardSnapshotRows(transaction, subjects))
+	try {
+		await deleteStoredObjects(imageKeys)
+	} catch (error) {
+		reportError(error, "dashboard", { imageCount: String(imageKeys.length) })
+	}
 }
 
 /** Purges withdrawn windows and schedules one rebuild for both periods. */

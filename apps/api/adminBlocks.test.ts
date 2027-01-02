@@ -11,6 +11,7 @@ import * as redis from "@carlnotes/db/redis"
 import { Hono } from "hono"
 import { adminBlocksRoute, setAdminBlock } from "./adminBlocks"
 import type { AppEnv } from "./currentUser"
+import * as edgeCache from "./edgeCache"
 import { toSignedInApp } from "./testSession"
 
 // put the connection pool and the spies back after each test
@@ -41,7 +42,12 @@ test("an admin block and its clear each clear the cached reads of the users the 
 		if (text.startsWith('update "users"')) {
 			return [["user-2"]]
 		}
-		return text.includes('from "comment_mentions"') ? [["user-ava"], ["user-ben"]] : []
+		return text.includes('from "comment_mentions"')
+			? [
+					["comment-1", "user-ava"],
+					["comment-1", "user-ben"],
+				]
+			: []
 	})
 	const deleteRedisKeysSpy = spyOn(redis, "deleteRedisKeys").mockResolvedValue(0)
 
@@ -76,6 +82,31 @@ test("an admin block clears the copies of each Topic Post page that shows one of
 	const deleteRedisKeysSpy = spyOn(redis, "deleteRedisKeys").mockResolvedValue(0)
 	await setAdminBlock("user-2", "admin-1")
 	expect(deleteRedisKeysSpy.mock.calls).toContainEqual(["visitor-page:topic-post:v2:post-1"])
+})
+
+test("a failed batch stops invalidation and retry starts from the first post", async () => {
+	// supply one full batch followed by a single post
+	const firstBatch = Array.from({ length: 500 }, (_, i) => ["post-" + i])
+	const queries = stubConnectionPool(({ text, values }) => {
+		if (text.startsWith('update "users"')) {
+			return [["user"]]
+		}
+		// ignore the mention lookup
+		if (!text.startsWith('select distinct "post_id"')) {
+			return []
+		}
+		return values.includes("post-499") ? [["post-500"]] : firstBatch
+	})
+
+	// fail after clearing the first batch
+	const purge = spyOn(edgeCache, "clearTopicPostPages").mockResolvedValue(undefined)
+	purge.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("offline"))
+	await expect(setAdminBlock("user", null)).rejects.toThrow("offline")
+	expect(await setAdminBlock("user", null)).toBe(true)
+	expect(purge.mock.calls.map((ids) => ids.length)).toEqual([500, 1, 500, 1])
+	expect(queries.filter((q) => q.text.startsWith('select distinct "post_id"') && q.values.includes(500))).toHaveLength(
+		4,
+	)
 })
 
 test("a user who is not an admin and a visitor block nobody", async () => {

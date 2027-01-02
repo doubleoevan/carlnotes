@@ -4,7 +4,10 @@
 // its reset, and the feed itself, which its token alone authorizes
 
 import {
+	calendarStatusRequest,
+	scanCalendarHistoryQuery,
 	scanCalendarQuery,
+	scanCalendarTopicsQuery,
 	scheduleChangePayload,
 	topicSchedulePayload,
 	undoScheduleChangePayload,
@@ -16,6 +19,7 @@ import { type AppEnv, currentUser } from "../currentUser"
 import { PRIVATE_NO_STORE_CACHE_CONTROL } from "../edgeCache"
 import { socialReadRateLimiter, toolCallerRateLimiter } from "../rateLimit"
 import { NOINDEX_HEADER } from "../responseHeaders"
+import { parseHistoryCursor } from "./calendarHistory"
 import type { UnsavedScheduleWrite } from "./editableScheduledSlots"
 import { loadTopicEstimate } from "./scanCalendarEstimates"
 import { loadScanCalendarFeedIcs } from "./scanCalendarFeed"
@@ -24,7 +28,12 @@ import {
 	loadScanCalendarFeedUserId,
 	resetScanCalendarFeedUrl,
 } from "./scanCalendarFeedTokens"
-import { loadScanCalendar } from "./scanCalendarRead"
+import {
+	loadCalendarHistory,
+	loadCalendarTopicPage,
+	loadRunningCalendarEntries,
+	loadScanCalendar,
+} from "./scanCalendarRead"
 import { saveScheduleChange } from "./scheduleChangeSaves"
 import { undoScheduleChange } from "./scheduleChangeUndo"
 import { updateTopicSchedule } from "./updateTopicSchedule"
@@ -44,6 +53,61 @@ export const scanCalendarRoute = new Hono<AppEnv>()
 			await loadScanCalendar({ userId, from: new Date(from), to: new Date(to), isFollowedShown: followed === "true" }),
 		)
 	})
+	.post("/scan-calendar/status", socialReadRateLimiter, zValidator("json", calendarStatusRequest), async (context) => {
+		// Use the signed-in calendar's permissions and never cache a running set.
+		const userId = currentUser(context)
+		if (!userId) {
+			return context.json({ error: "unauthorized" }, 401)
+		}
+		context.header("Cache-Control", PRIVATE_NO_STORE_CACHE_CONTROL)
+		return context.json({ running: await loadRunningCalendarEntries(userId, context.req.valid("json").entries) })
+	})
+	.get(
+		"/scan-calendar/topics",
+		socialReadRateLimiter,
+		zValidator("query", scanCalendarTopicsQuery),
+		async (context) => {
+			// Keep later pages under the same account and range checks as the first.
+			const userId = currentUser(context)
+			if (!userId) {
+				return context.json({ error: "unauthorized" }, 401)
+			}
+			const { from, to, followed, topicCursor } = context.req.valid("query")
+			context.header("Cache-Control", PRIVATE_NO_STORE_CACHE_CONTROL)
+			// Leave forecasts and past entries to their own reads.
+			return context.json(
+				await loadCalendarTopicPage({
+					userId,
+					from: new Date(from),
+					to: new Date(to),
+					isFollowedShown: followed === "true",
+					topicCursor,
+				}),
+			)
+		},
+	)
+	.get(
+		"/scan-calendar/history",
+		socialReadRateLimiter,
+		zValidator("query", scanCalendarHistoryQuery),
+		async (context) => {
+			// Check the session and the cursor before reading history.
+			const userId = currentUser(context)
+			if (!userId) {
+				return context.json({ error: "unauthorized" }, 401)
+			}
+			const query = context.req.valid("query")
+			// Reject cursors that do not identify a past entry.
+			const after = parseHistoryCursor(query.cursor)
+			if (!after) {
+				return context.json({ error: "Invalid calendar cursor" }, 400)
+			}
+
+			// Continue only the past entries for this account.
+			context.header("Cache-Control", PRIVATE_NO_STORE_CACHE_CONTROL)
+			return context.json(await loadCalendarHistory(userId, query, after))
+		},
+	)
 	.get("/scan-calendar/feed", async (context) => {
 		// reject a signed-out visitor
 		const userId = currentUser(context)

@@ -10,7 +10,27 @@ test("attachment extracts, summaries and failures stay encrypted throughout Temp
 	const attachmentTextMarker = crypto.randomUUID()
 	const finalizedSummaries: string[] = []
 	const attachmentFailureMessages: string[] = []
+	// Record only chat row IDs for this worker.
+	const completedChatRows: string[] = []
+	const cleanedUp: string[] = []
+	const failUpload = async (id: string) => {
+		cleanedUp.push(id)
+	}
 	const attachmentActivities = {
+		failRoomImage: failUpload,
+		failChatAttachmentSummary: failUpload,
+		describeStoredRoomImage: async (id: string) => {
+			if (id.startsWith("fail")) {
+				throw ApplicationFailure.nonRetryable(attachmentTextMarker)
+			}
+			completedChatRows.push(id)
+		},
+		writeChatAttachmentSummary: async (id: string) => {
+			if (id.startsWith("fail")) {
+				throw ApplicationFailure.nonRetryable(attachmentTextMarker)
+			}
+			completedChatRows.push(id)
+		},
 		extractAttachmentText: async () => ({
 			chunks: [attachmentTextMarker],
 			charCount: attachmentTextMarker.length,
@@ -43,6 +63,41 @@ test("attachment extracts, summaries and failures stay encrypted throughout Temp
 				},
 			],
 			async () => {
+				// Execute one chat summary on the same bounded worker queue without passing the file.
+				await workflowTestEnvironment.client.workflow.execute("summarizeChatAttachment", {
+					args: ["chat-row", null],
+					taskQueue,
+					workflowId: crypto.randomUUID(),
+				})
+				expect(completedChatRows).toEqual(["chat-row"])
+
+				// Check that room recovery also passes only the row id.
+				await workflowTestEnvironment.client.workflow.execute("recoverRoomImage", {
+					args: ["room-image"],
+					taskQueue,
+					workflowId: crypto.randomUUID(),
+				})
+				expect(completedChatRows).toEqual(["chat-row", "room-image"])
+
+				// Exhausted retries should fail the execution once after cleanup.
+				for (const workflow of ["recoverRoomImage", "summarizeChatAttachment"]) {
+					const id = "fail-" + workflow
+					const handle = await workflowTestEnvironment.client.workflow.start(workflow, {
+						args: workflow === "recoverRoomImage" ? [id] : [id, null],
+						taskQueue,
+						workflowId: crypto.randomUUID(),
+					})
+					// Require a terminal failure rather than a workflow timeout.
+					const didFail = await handle.result().then(
+						() => false,
+						() => true,
+					)
+					expect(didFail).toBe(true)
+					expect((await handle.describe()).status.name).toBe("FAILED")
+					expect(cleanedUp).toContain(id)
+				}
+
+				// Check both completion paths for Topic attachments.
 				for (const attachmentId of ["ready", "fail"]) {
 					const attachmentWorkflowRun = await workflowTestEnvironment.client.workflow.start("processAttachment", {
 						args: [attachmentId],

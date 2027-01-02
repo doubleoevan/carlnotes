@@ -1,3 +1,4 @@
+import { toChunks } from "@carlnotes/contracts/arrays"
 import { FINDING_TYPE_SUBJECTS, isPerformanceControlSubject } from "@carlnotes/contracts/inspections"
 import { withInspectionBatch } from "@carlnotes/models/inspectionModelCalls"
 import { runWithConcurrency } from "@carlnotes/server/concurrency"
@@ -7,13 +8,14 @@ import type { InspectionCheckpoint, InspectionRecheckResult } from "./inspection
 import { findingDecision, recordDecision } from "./inspectionDecisions"
 import { matchStoredInspectionFindings } from "./inspectionFindingFingerprint"
 import { readSnapshotEvidence } from "./inspectionGuidanceEvidence"
+import { RECHECK_PAGE_SIZE, type RecheckCandidate, readRecheckPage, recheckPages } from "./inspectionRecheckPages"
 import { inspectionWriteQueue } from "./inspectionSubjectPool"
 import { type Judgment, judge, remainingGuidanceDollars } from "./judgeInspectionGuidance"
 import type { RecheckableInspectionFinding, RecheckInspectionFindingsOptions } from "./recheckInspectionFindings"
 import { readServerNames } from "./redactInspectionModelFiles"
 import { refreshProofTests } from "./refreshProofTests"
 import { supportsExpectedBehavior } from "./securityBehavior"
-import { matchCheckedOwnership } from "./securityRepairs"
+import { matchCheckedOwnership, sameCheckedLookup } from "./securityRepairs"
 import { securityTestForms } from "./securityTestForms"
 import { keepServerNames } from "./serverPlaceholders"
 import { unreportedWorkerDispatches, verifyWorkerDispatch } from "./workerDispatchRechecks"
@@ -127,7 +129,7 @@ export async function prepareInspectionGuidance(options: RecheckInspectionFindin
 	const matched = matchStoredInspectionFindings({ storedFindings, reports: checkpoint.pass.findings })
 	const reports =
 		checkpoint.pass.leadDecisions && options.inspectionKind === "security"
-			? matchCheckedOwnership(matched, storedFindings, checkpoint.rechecks?.results ?? {}, options.snapshotFiles)
+			? await matchStoredOwnership(matched, options, checkpoint)
 			: matched
 	// Resolve package ownership once per pinned selection outside the model read.
 	if (options.inspectionKind === "security") {
@@ -160,6 +162,36 @@ export async function prepareInspectionGuidance(options: RecheckInspectionFindin
 	}
 }
 
+// Restrict the earlier ownership evidence to rechecked lookups with a surviving result.
+async function matchStoredOwnership(
+	reports: InspectionCheckpoint["pass"]["findings"],
+	options: RecheckInspectionFindingsOptions,
+	checkpoint: InspectionCheckpoint,
+) {
+	if (!reports.some((report) => report.findingType === "missingAuthorization" && !report.evidenceDigest)) {
+		return reports
+	}
+	// Select only findings with completed rechecks.
+	const results = checkpoint.rechecks?.results ?? {}
+	const eligible = options.storedFindings.filter(
+		(row) =>
+			row.findingType === "insecureDirectObjectReference" &&
+			results[row.id]?.mechanismStatus === "present" &&
+			!results[row.id]?.isCut,
+	)
+	// Preserve ambiguous matches across pages without retaining unrelated evidence.
+	const matches: RecheckableInspectionFinding[] = []
+	for await (const page of recheckPages(eligible, options.signal)) {
+		matches.push(
+			...page.filter((row) =>
+				reports.some((report) => report.findingType === "missingAuthorization" && sameCheckedLookup(row, report)),
+			),
+		)
+	}
+	// Apply the existing uniqueness check across all pages.
+	return matchCheckedOwnership(reports, matches, results, options.snapshotFiles)
+}
+
 // Make every second check in one queue, so that a small allowance never leaves out a critical finding. A new finding
 // goes before a stored one of the same order, and a rechecked one goes by the severity that its recheck found.
 async function makeSecondChecks(
@@ -172,7 +204,10 @@ async function makeSecondChecks(
 	const storedFindingsByFingerprint = new Map(storedFindings.map((row) => [row.fingerprint, row]))
 	// Serialize each decision with its charge.
 	const queueCheckpointWrite = inspectionWriteQueue()
-	const checkReport = async (findingReport: (typeof reports)[number]): Promise<void> => {
+	const checkReport = async (
+		findingReport: (typeof reports)[number],
+		stored?: RecheckableInspectionFinding,
+	): Promise<void> => {
 		// Skip completed decisions on recovery.
 		if (findingReport.evidenceDigest || checkpoint.unverifiedFingerprints?.includes(findingReport.fingerprint)) {
 			return
@@ -183,7 +218,7 @@ async function makeSecondChecks(
 			options,
 			checkpoint,
 			findingReport,
-			storedFindingsByFingerprint.get(findingReport.fingerprint),
+			stored,
 			false,
 			options.testForm?.(findingReport.filePath),
 		)
@@ -203,12 +238,14 @@ async function makeSecondChecks(
 	// Let a stored finding that a shared read reported again wait for the verdict on its report. A confirmed report
 	// already has the guidance of its repair.
 	const reportedFingerprints = new Set(checkpoint.pass.leadDecisions ? reports.map((row) => row.fingerprint) : [])
-	const checkReportThenStoredFinding = async (findingReport: (typeof reports)[number]): Promise<void> => {
-		await checkReport(findingReport)
+	const checkReportThenStoredFinding = async (
+		findingReport: (typeof reports)[number],
+		storedFinding?: RecheckableInspectionFinding,
+	): Promise<void> => {
+		await checkReport(findingReport, storedFinding)
 
 		// check the stored finding only if its report was rejected
 		const { fingerprint } = findingReport
-		const storedFinding = storedFindingsByFingerprint.get(fingerprint)
 		const isReportKept = checkpoint.pass.findings.some((report) => report.fingerprint === fingerprint)
 		if (storedFinding && reportedFingerprints.has(fingerprint) && !isReportKept) {
 			await checkStoredFinding(storedFinding)
@@ -217,30 +254,40 @@ async function makeSecondChecks(
 
 	// Put both in one order.
 	const orderedChecks = [
-		...reports.map((report) => ({
-			checkOrder: toCheckOrder(report.severity, storedFindingsByFingerprint.get(report.fingerprint)),
-			runCheck: () => checkReportThenStoredFinding(report),
-		})),
+		...reports.map((report) => {
+			const stored = storedFindingsByFingerprint.get(report.fingerprint)
+			return { report, stored, checkOrder: toCheckOrder(report.severity, stored) }
+		}),
+		// A stored finding without a result has no guidance to refresh.
 		...storedFindings
-			.filter((inspectionFinding) => !reportedFingerprints.has(inspectionFinding.fingerprint))
-			.map((inspectionFinding) => ({
-				checkOrder: toCheckOrder(
-					checkpoint.rechecks?.results[inspectionFinding.id]?.severity ?? inspectionFinding.severity,
-					inspectionFinding,
-				),
-				runCheck: () => checkStoredFinding(inspectionFinding),
+			.filter((row) => !reportedFingerprints.has(row.fingerprint) && checkpoint.rechecks?.results[row.id])
+			.map((stored) => ({
+				report: undefined,
+				stored,
+				checkOrder: toCheckOrder(checkpoint.rechecks?.results[stored.id]?.severity ?? stored.severity, stored),
 			})),
 	].toSorted((firstCheck, secondCheck) => firstCheck.checkOrder - secondCheck.checkOrder)
-
-	// Run the checks side by side within what the allowance has left.
-	await withInspectionBatch(
-		() =>
-			runWithConcurrency(orderedChecks, MAX_PARALLEL_CHECKS, async ({ runCheck }) => {
+	// Load each page after ordering reports and stored findings together.
+	await withInspectionBatch(async () => {
+		for (const page of toChunks(orderedChecks, RECHECK_PAGE_SIZE)) {
+			options.signal?.throwIfAborted()
+			const candidates: RecheckCandidate[] = page.flatMap((check) => check.stored ?? [])
+			const details = await readRecheckPage(candidates)
+			const byId = new Map(details.map((row) => [row.id, row]))
+			// Share the allowance and serialize checkpoints across every page.
+			await runWithConcurrency(page, MAX_PARALLEL_CHECKS, async ({ report, stored }) => {
 				options.signal?.throwIfAborted()
-				await runCheck()
-			}),
-		remainingGuidanceDollars(checkpoint),
-	)
+				// Pair each report with its original finding when available.
+				const finding = stored && byId.get(stored.id)
+				if (report) {
+					await checkReportThenStoredFinding(report, finding)
+				} else if (finding) {
+					// Refresh the stored result without a new report.
+					await checkStoredFinding(finding)
+				}
+			})
+		}
+	}, remainingGuidanceDollars(checkpoint))
 }
 
 // Preserve the original verified fix unless the judgment disproves it at a pinned location.

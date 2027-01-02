@@ -9,14 +9,15 @@ import type {
 	AdminUserTotals,
 } from "@carlnotes/contracts/admin"
 import type { teamSortValues, userSortValues } from "@carlnotes/contracts/adminSort"
-import { toShownPageIndex } from "@carlnotes/contracts/cardPages"
 import { isAdminRole, isPaidPlan, plans } from "@carlnotes/contracts/enums"
-import { DEFAULT_PAGE_SIZE, type TableQuery } from "@carlnotes/contracts/pagination"
+import type { TableQuery } from "@carlnotes/contracts/pagination"
 import { db } from "@carlnotes/db"
 import { toOpenAccountFilter } from "@carlnotes/db/accountClosing"
 import { toSpendByUserQuery } from "@carlnotes/db/recordedSpend"
+import { userStorageTotals } from "@carlnotes/db/schema/storage"
 import { teams } from "@carlnotes/db/schema/teams"
 import { users } from "@carlnotes/db/schema/users"
+import { refreshUserStorageTotals } from "@carlnotes/db/userStorage"
 import { and, count, eq, isNotNull, type SQL, sql } from "drizzle-orm"
 import type { AnyPgColumn } from "drizzle-orm/pg-core"
 import { loadAdminTeamRows, loadAdminUserRows } from "./adminConsole"
@@ -26,7 +27,6 @@ import { startOfUtcMonth } from "./topic/quotas"
 import {
 	toMemberCountsByTeamQuery,
 	toSpendByTeamQuery,
-	toStorageByUserQuery,
 	toTeamCountsByUserQuery,
 	toTopicCountsByTeamQuery,
 	toTopicCountsByUserQuery,
@@ -50,6 +50,8 @@ export async function loadAdminUserTable(
 	isBlockedOnly: boolean,
 	signal: AbortSignal,
 ): Promise<AdminUserTable> {
+	// Include changes since the last sweep before totaling and sorting.
+	await refreshUserStorageTotals(signal)
 	// the sums of the users with each plan, role and block
 	const planRoleTotals = await loadPlanRoleTotals()
 	signal.throwIfAborted()
@@ -260,7 +262,7 @@ function toUserTotalsQueries() {
 	return {
 		topicCounts: toTopicCountsByUserQuery(),
 		teamCounts: toTeamCountsByUserQuery(),
-		userStorage: toStorageByUserQuery(),
+		userStorage: userStorageTotals,
 		userSpend: toSpendByUserQuery(startOfUtcMonth(new Date())),
 	}
 }

@@ -556,6 +556,11 @@ export const CONTRACT_FIXTURES: Record<string, ContractFixture> = {
 
 	// profiles and the account
 	"profileClient.fetchProfile": toFixture(profilesRoute, { params: { userId: USER_ID } }, { users: USER_COLUMNS }),
+	"profileClient.fetchProfileTeamsPage": toFixture(
+		profilesRoute,
+		{ params: { userId: "user-2" } },
+		{ ...TEAM_TABLES, users: { ...USER_COLUMNS, id: "user-2" } },
+	),
 	"profileClient.fetchProfileTeamStatuses": toFixture(
 		profilesRoute,
 		{ params: { userId: "user-2" } },

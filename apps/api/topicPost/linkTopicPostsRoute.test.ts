@@ -7,8 +7,8 @@ import { SPENT_BUDGET_LINE } from "@carlnotes/contracts/chat"
 import { restoreConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import * as socialLimits from "@carlnotes/db/socialLimits"
 import * as temporalClient from "@carlnotes/pipeline/temporalClient"
-import * as linkTopicPostImage from "@carlnotes/pipeline/topicPosts/linkTopicPostImage"
 import * as linkTopicPostScreen from "@carlnotes/pipeline/topicPosts/linkTopicPostScreen"
+import { waitForBackgroundWork } from "../backgroundWork"
 import * as linkPreviews from "../chat/linkPreviews"
 import * as moderation from "../moderation"
 import { toolCallerRateLimitStore, toRateLimitKey } from "../rateLimit"
@@ -193,24 +193,9 @@ test("a read page publishes with its title, its note, and its card classified, a
 	const classifySpy = spyOn(moderation, "toObjectionableCategory").mockResolvedValue(null)
 	spyOn(linkPreviews, "loadOrFetchLinkPreview").mockResolvedValue(DESCRIBED_LINK_PREVIEW)
 
-	// the page's image is set before the publish workflow starts, so it draws no image over it
-	const workflowStartSpy = spyOn(temporalClient, "startTopicPostPublishWorkflow").mockResolvedValue()
-	const workflowStartCounts: number[] = []
-	const setImageSpy = spyOn(linkTopicPostImage, "setLinkTopicPostImage").mockImplementation(async () => {
-		workflowStartCounts.push(workflowStartSpy.mock.calls.length)
-		return "set"
-	})
-
-	// the publish returns, then the image is set with the workflow not yet started
+	// Dispatch the preview step without sending the page URL.
 	expect((await toPublish()).status).toBe(200)
-	await Bun.sleep(0)
-	expect(setImageSpy.mock.calls[0]?.[0]).toMatchObject({
-		id: "post-1",
-		kind: "link",
-		linkUrl: "https://example.com/essay",
-	})
-	expect(workflowStartCounts).toEqual([0])
-	expect(workflowStartSpy).toHaveBeenCalledWith("post-1")
+	expect(temporalClient.startTopicPostPublishWorkflow).toHaveBeenCalledWith("post-1", true)
 
 	// the title, the note, and the card's title and description are classified, and the event names the link Topic Post
 	// with no url
@@ -229,10 +214,20 @@ test("a publish returns before the page's image is set", async () => {
 	spyOn(linkTopicPostScreen, "screenLinkTopicPostPage").mockResolvedValue("read")
 	spyOn(linkPreviews, "loadOrFetchLinkPreview").mockResolvedValue(ESSAY_LINK_PREVIEW)
 
-	// an image step that never ends holds back the workflow and not the response
-	spyOn(linkTopicPostImage, "setLinkTopicPostImage").mockReturnValue(new Promise(() => {}))
+	// Hold the workflow start through the response and a simulated shutdown.
+	const start = Promise.withResolvers<void>()
+	spyOn(temporalClient, "startTopicPostPublishWorkflow").mockReturnValue(start.promise)
 	expect((await toPublish()).status).toBe(200)
-	expect(temporalClient.startTopicPostPublishWorkflow).not.toHaveBeenCalled()
+	let drained = false
+	const drain = waitForBackgroundWork().then(() => {
+		drained = true
+	})
+	// Verify shutdown waits only until Temporal accepts the start.
+	await Bun.sleep(0)
+	expect(drained).toBe(false)
+	start.resolve()
+	await drain
+	expect(drained).toBe(true)
 })
 
 test("an unread page publishes on its card, and a flagged card title keeps the draft", async () => {
@@ -240,7 +235,6 @@ test("an unread page publishes on its card, and a flagged card title keeps the d
 	const { publishSpy } = stubTopicPostRoutes(LINK_TOPIC_POST_DRAFT_ROW)
 	spyOn(linkTopicPostScreen, "screenLinkTopicPostPage").mockResolvedValue("unread")
 	spyOn(linkPreviews, "loadOrFetchLinkPreview").mockResolvedValue(DESCRIBED_LINK_PREVIEW)
-	spyOn(linkTopicPostImage, "setLinkTopicPostImage").mockResolvedValue("none")
 
 	// a flagged card title is rejected as a flagged text is
 	const classifySpy = spyOn(moderation, "toObjectionableCategory").mockResolvedValue("harassment")
@@ -281,7 +275,6 @@ test("a link Topic Post publishes with no note and no 300 words, and a note over
 	const { publishSpy } = stubTopicPostRoutes(emptyNoteRow)
 	spyOn(linkTopicPostScreen, "screenLinkTopicPostPage").mockResolvedValue("read")
 	spyOn(linkPreviews, "loadOrFetchLinkPreview").mockResolvedValue(ESSAY_LINK_PREVIEW)
-	spyOn(linkTopicPostImage, "setLinkTopicPostImage").mockResolvedValue("none")
 	expect((await toPublish()).status).toBe(200)
 	expect(publishSpy).toHaveBeenCalledTimes(1)
 
@@ -300,11 +293,14 @@ test("a link Topic Post publishes with no note and no 300 words, and a note over
 
 test("a published edit's changed link is screened and its card classified at its publish, and its new image and summary follow", async () => {
 	// the publish of an edit to another article
-	const { publishEditSpy } = stubTopicPostRoutes(toPendingLinkEditRow("https://example.com/another-essay"))
+	const row = toPendingLinkEditRow("https://example.com/another-essay")
+	row.topicPost.imageOrigin = "linkPreview"
+	row.topicPost.imageHash = "old"
+	const { publishEditSpy } = stubTopicPostRoutes(row)
 	const screenSpy = spyOn(linkTopicPostScreen, "screenLinkTopicPostPage").mockResolvedValue("read")
 	spyOn(linkPreviews, "loadOrFetchLinkPreview").mockResolvedValue(DESCRIBED_LINK_PREVIEW)
 	const classifySpy = spyOn(moderation, "toObjectionableCategory").mockResolvedValue(null)
-	const changedImageSpy = spyOn(linkTopicPostImage, "replaceChangedLinkTopicPostImage").mockResolvedValue()
+
 	const response = await toUserApp("member-1").request("/topic-posts/post-1/publish", PUBLISH_REQUEST)
 	await Bun.sleep(0)
 
@@ -313,14 +309,19 @@ test("a published edit's changed link is screened and its card classified at its
 	expect(screenSpy.mock.calls[0]?.[0]).toMatchObject({ linkUrl: "https://example.com/another-essay" })
 	expect(classifySpy.mock.calls.at(-1)?.[0].text).toBe("An essay\n\nOn burrs.")
 	expect(publishEditSpy).toHaveBeenCalledTimes(1)
-	expect(changedImageSpy.mock.calls[0]?.[1]).toBe("https://example.com/another-essay")
-	expect(temporalClient.startTopicPostSummaryWorkflow).toHaveBeenCalledWith("post-1")
+	expect(temporalClient.startTopicPostSummaryWorkflow).toHaveBeenCalledWith("post-1", {
+		previousImageHash: "old",
+		version: row.topicPost.version + 1,
+	})
 	expect(temporalClient.startTopicPostPublishWorkflow).not.toHaveBeenCalled()
 })
 
 test("a published edit's changed link counts against the day before its page is screened", async () => {
 	// the day's limit is reached
-	const { publishEditSpy } = stubTopicPostRoutes(toPendingLinkEditRow("https://example.com/another-essay"))
+	const row = toPendingLinkEditRow("https://example.com/another-essay")
+	row.topicPost.imageOrigin = "linkPreview"
+	row.topicPost.imageHash = "old"
+	const { publishEditSpy } = stubTopicPostRoutes(row)
 	spyOn(socialLimits, "countSocialWriteToday").mockResolvedValue(false)
 	const screenSpy = spyOn(linkTopicPostScreen, "screenLinkTopicPostPage")
 	const response = await toUserApp("member-1").request("/topic-posts/post-1/publish", PUBLISH_REQUEST)
@@ -333,7 +334,10 @@ test("a published edit's changed link counts against the day before its page is 
 })
 
 test("a published edit's changed link to a page whose check failed, or on a spent budget, never publishes", async () => {
-	const { publishEditSpy } = stubTopicPostRoutes(toPendingLinkEditRow("https://example.com/another-essay"))
+	const row = toPendingLinkEditRow("https://example.com/another-essay")
+	row.topicPost.imageOrigin = "linkPreview"
+	row.topicPost.imageHash = "old"
+	const { publishEditSpy } = stubTopicPostRoutes(row)
 	const screenSpy = spyOn(linkTopicPostScreen, "screenLinkTopicPostPage").mockResolvedValue("unchecked")
 	const toEditPublish = (): Promise<Response> =>
 		Promise.resolve(toUserApp("member-1").request("/topic-posts/post-1/publish", PUBLISH_REQUEST))

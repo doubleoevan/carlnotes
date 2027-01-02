@@ -7,30 +7,27 @@ import { type DbTransaction, db } from "@carlnotes/db"
 import { podcastEpisodes, topicVideos } from "@carlnotes/db/schema/podcast"
 import { topicPosts } from "@carlnotes/db/schema/topicPosts"
 import { topics } from "@carlnotes/db/schema/topics"
+import { clearStatusReads } from "@carlnotes/db/statusReadCaches"
 import {
-	deleteUncheckedImageById,
-	isUncheckedImageStillStored,
+	deleteReplacedUncheckedImages,
 	loadTopicPublishedUncheckedImages,
+	loadUnchangedImageIds,
 	lockTopicImageVisibility,
 	lockUncheckedImageSubject,
-	saveUncheckedImageUnpublished,
+	saveUncheckedImagesUnpublished,
 	type UncheckedImageRow,
 } from "@carlnotes/db/uncheckedImages"
 import { clearVisitorPagesOfTopic } from "@carlnotes/db/visitorPageCaches"
 import { reportError } from "@carlnotes/server/monitoring"
-import { and, eq, isNotNull, isNull, or } from "drizzle-orm"
-import { clearPodcastEpisodeImage } from "./podcast/podcastEpisodeImageRenders"
+import { and, eq, gt, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm"
+import { clearPodcastEpisodeImages } from "./podcast/podcastEpisodeImageRenders"
 import { forgetTopicCovers } from "./topicImages/topicCovers"
 import { clearTopicImage } from "./topicImages/topicImageRenders"
-import { clearTopicPostImage } from "./topicPosts/topicPostImageRenders"
-import { clearTopicVideoImage } from "./topicVideo/topicVideoImage"
+import { clearTopicPostImages } from "./topicPosts/topicPostImageRenders"
+import { clearTopicVideoImages } from "./topicVideo/topicVideoImage"
 import { saveImageTopicVideosRendering } from "./topicVideo/topicVideoRows"
 import { startTopicVideoRebuild } from "./topicVideo/topicVideoWorkflowClient"
-import {
-	isUncheckedAvatarKind,
-	loadUncheckedImageSubjectState,
-	type UncheckedImageHashSubject,
-} from "./uncheckedImages"
+import { isUncheckedAvatarKind, type UncheckedImageHashSubject } from "./uncheckedImages"
 
 // a Topic's visibility write: the Topic, and the visibility the write gives it
 export type UnpublishTopicUncheckedImagesOptions = { topicId: string; visibility: Visibility }
@@ -67,13 +64,29 @@ export async function unpublishTopicUncheckedImages(
 		await lockUncheckedImageSubject(transaction, publishedUncheckedImage)
 	}
 
-	// each image goes back to its uploader alone
-	const uncheckedImageSubjects: UncheckedImageHashSubject[] = []
-	for (const publishedUncheckedImage of publishedUncheckedImages) {
-		const uncheckedImageSubject = await unpublishUncheckedImage(transaction, publishedUncheckedImage)
-		uncheckedImageSubjects.push(...(uncheckedImageSubject ? [uncheckedImageSubject] : []))
+	// Process each kind together, then restore the original upload order.
+	const imagesBySubjectKind = new Map<SubjectKind, UncheckedImageRow[]>()
+	for (const image of publishedUncheckedImages) {
+		if (isUncheckedAvatarKind(image.subjectKind)) {
+			continue
+		}
+		// Group the remaining uploads by the table that owns their hash.
+		const group = imagesBySubjectKind.get(image.subjectKind) ?? []
+		group.push(image)
+		imagesBySubjectKind.set(image.subjectKind, group)
 	}
-	return uncheckedImageSubjects
+	// Remember only uploads that still belong to the same subject and image.
+	const withdrawnImageIds = new Set<string>()
+	for (const [kind, images] of imagesBySubjectKind) {
+		const current = await withdrawImages(transaction, kind, images)
+		for (const image of current) {
+			withdrawnImageIds.add(image.id)
+		}
+	}
+	// Return subjects in the order their advisory locks were taken.
+	return publishedUncheckedImages.flatMap(({ id, subjectKind, subjectId }) =>
+		withdrawnImageIds.has(id) && !isUncheckedAvatarKind(subjectKind) ? [{ subjectKind, subjectId }] : [],
+	)
 }
 
 /**
@@ -101,124 +114,193 @@ export async function redrawUnpublishedImageFiles(
  * podcast episode.
  */
 export async function startImageTopicVideoRebuilds(uncheckedImageSubjects: UncheckedImageHashSubject[]): Promise<void> {
-	// the podcast episodes whose own image or whose film's image is one of the images
-	const podcastEpisodeIds = uncheckedImageSubjects
-		.filter(({ subjectKind }) => subjectKind !== "topicImage" && subjectKind !== "topicPostImage")
-		.map(({ subjectId }) => subjectId)
-
-	// a Topic's image is drawn into each film that has no image of its own or of its podcast episode
+	// Start episodes named directly before reading the Topics whose covers changed.
+	const directPodcastEpisodeIds = new Set<string>()
+	const topicIds = new Set<string>()
+	// Omit posts because their images never appear in films.
 	for (const { subjectKind, subjectId } of uncheckedImageSubjects) {
 		if (subjectKind === "topicImage") {
-			podcastEpisodeIds.push(...(await loadTopicImageFilmPodcastEpisodeIds(subjectId)))
+			topicIds.add(subjectId)
+		} else if (subjectKind !== "topicPostImage") {
+			directPodcastEpisodeIds.add(subjectId)
 		}
 	}
-
-	// start each film's rebuild once. a failed start is reported, and the film's next play starts the rebuild
-	for (const podcastEpisodeId of new Set(podcastEpisodeIds)) {
-		await startTopicVideoRebuild(podcastEpisodeId).catch((error: unknown) => {
-			reportError(error, "topic-video", { podcastEpisodeId, step: "rebuild" })
-		})
+	// Start a film only once if both of its images changed.
+	for (const episodeId of directPodcastEpisodeIds) {
+		await tryStartTopicVideoRebuild(episodeId)
+	}
+	// Each episode belongs to one Topic. Retain only the directly named IDs across pages.
+	for (const topicId of topicIds) {
+		await rebuildTopicVideos(topicId, directPodcastEpisodeIds)
 	}
 }
 
-// unpublish one published unchecked image, so its uploader alone sees it. an unchecked image that is no longer its
-// subject's current one is deleted instead. returns the subject whose image was unpublished, or null
-async function unpublishUncheckedImage(
-	transaction: DbTransaction,
-	publishedUncheckedImage: UncheckedImageRow,
-): Promise<UncheckedImageHashSubject | null> {
-	// an avatar's unchecked image is never marked published, and an unchecked image that was dropped while this
-	// transaction waited for its lock is gone
-	const { subjectKind, subjectId, imageHash } = publishedUncheckedImage
-	if (
-		isUncheckedAvatarKind(subjectKind) ||
-		!(await isUncheckedImageStillStored(transaction, publishedUncheckedImage))
-	) {
-		return null
+async function rebuildTopicVideos(topicId: string, directPodcastEpisodeIds: Set<string>): Promise<void> {
+	let afterPodcastEpisodeId: string | undefined
+	while (true) {
+		const ids = await loadPodcastEpisodeIdsUsingTopicImage(topicId, afterPodcastEpisodeId)
+		// Skip any direct start even when it failed.
+		for (const id of ids) {
+			if (!directPodcastEpisodeIds.has(id)) {
+				await tryStartTopicVideoRebuild(id)
+			}
+		}
+		// Advance even when a film start failed.
+		if (ids.length < TOPIC_VIDEO_PAGE_SIZE) {
+			break
+		}
+		afterPodcastEpisodeId = ids.at(-1)
 	}
-
-	// lock the subject's row, so no render makes another image the subject's current one between the read and the clear
-	const uncheckedImageSubject = { subjectKind, subjectId }
-	await lockSubjectRow(transaction, uncheckedImageSubject)
-
-	// an image that another image replaced has its unchecked image deleted
-	const subjectState = await loadUncheckedImageSubjectState(uncheckedImageSubject, transaction)
-	if (subjectState?.currentImageHash !== imageHash) {
-		await deleteUncheckedImageById(transaction, publishedUncheckedImage)
-		return null
-	}
-
-	// the subject shows no image, and the image is shown to its uploader alone until its check runs
-	await clearSubjectImage(transaction, uncheckedImageSubject)
-	await saveUncheckedImageUnpublished(transaction, publishedUncheckedImage)
-
-	// no film drawn from the image plays until it is rebuilt
-	if (imageHash) {
-		await saveImageTopicVideosRendering(transaction, { ...uncheckedImageSubject, imageHash })
-	}
-	return uncheckedImageSubject
 }
 
-// lock the row that names a subject's current image on the caller's transaction, as a render's write of that image
-// does
-async function lockSubjectRow(
-	transaction: DbTransaction,
-	{ subjectKind, subjectId }: UncheckedImageHashSubject,
-): Promise<void> {
-	switch (subjectKind) {
-		// a topic's row
+const TOPIC_VIDEO_PAGE_SIZE = 100
+
+// Report one failed start and leave its next play free to retry.
+async function tryStartTopicVideoRebuild(podcastEpisodeId: string): Promise<void> {
+	await startTopicVideoRebuild(podcastEpisodeId).catch((error: unknown) => {
+		reportError(error, "topic-video", { podcastEpisodeId, step: "rebuild" })
+	})
+}
+
+type SubjectKind = UncheckedImageHashSubject["subjectKind"]
+
+async function withdrawImages(
+	tx: DbTransaction,
+	kind: SubjectKind,
+	images: UncheckedImageRow[],
+): Promise<UncheckedImageRow[]> {
+	// Discard uploads replaced during the advisory lock wait.
+	const unchanged = await loadUnchangedImageIds(tx, images)
+	const stored = images.filter((image) => unchanged.has(image.id))
+	if (!stored.length) {
+		return []
+	}
+	const rows = await lockImageSubjects(
+		tx,
+		kind,
+		stored.map((image) => image.subjectId),
+	)
+	const hashes = new Map(rows.map((row) => [row.id, row.hash]))
+	// Only the exact image seen under the row lock can be cleared.
+	const current = stored.filter((image) => hashes.get(image.subjectId) === image.imageHash)
+	const replaced = stored.filter((image) => hashes.get(image.subjectId) !== image.imageHash)
+	if (replaced.length) {
+		await deleteReplacedUncheckedImages(tx, replaced)
+	}
+	if (!current.length) {
+		return []
+	}
+	// Keep clearing and invalidation in the same transaction.
+	await clearSubjectImages(
+		tx,
+		kind,
+		current.map((image) => image.subjectId),
+	)
+	await saveUncheckedImagesUnpublished(tx, current)
+	await markAffectedTopicVideos(tx, kind, current)
+	return current
+}
+
+async function lockImageSubjects(
+	tx: DbTransaction,
+	kind: SubjectKind,
+	ids: string[],
+): Promise<{ id: string; hash: string | null }[]> {
+	// Take the row lock and read the current hash together in subject order.
+	switch (kind) {
 		case "topicImage":
-			await transaction.select({ id: topics.id }).from(topics).where(eq(topics.id, subjectId)).for("no key update")
-			return
-		// a podcast episode's row
-		case "podcastEpisodeImage":
-			await transaction
-				.select({ id: podcastEpisodes.id })
-				.from(podcastEpisodes)
-				.where(eq(podcastEpisodes.id, subjectId))
+			return tx
+				.select({ id: topics.id, hash: topics.imageHash })
+				.from(topics)
+				.where(inArray(topics.id, ids))
+				.orderBy(topics.id)
 				.for("no key update")
-			return
-		// a Topic Post's row
+		// Lock posts by their own ID.
 		case "topicPostImage":
-			await transaction
-				.select({ id: topicPosts.id })
+			return tx
+				.select({ id: topicPosts.id, hash: topicPosts.imageHash })
 				.from(topicPosts)
-				.where(eq(topicPosts.id, subjectId))
+				.where(inArray(topicPosts.id, ids))
+				.orderBy(topicPosts.id)
 				.for("no key update")
-			return
-		// a film's row, which its podcast episode names
+		// Ignore removed episodes and their films.
+		case "podcastEpisodeImage":
+			return tx
+				.select({ id: podcastEpisodes.id, hash: podcastEpisodes.imageHash })
+				.from(podcastEpisodes)
+				.where(and(inArray(podcastEpisodes.id, ids), ne(podcastEpisodes.status, "removed")))
+				.orderBy(podcastEpisodes.id)
+				.for("no key update")
+		// Identify films by episode while locking in film order.
 		case "topicPodcastEpisodeVideoImage":
-			await transaction
-				.select({ id: topicVideos.id })
-				.from(topicVideos)
-				.where(eq(topicVideos.podcastEpisodeId, subjectId))
-				.for("no key update")
+			return (
+				tx
+					.select({ id: topicVideos.podcastEpisodeId, hash: topicVideos.imageHash })
+					.from(topicVideos)
+					.innerJoin(podcastEpisodes, eq(podcastEpisodes.id, topicVideos.podcastEpisodeId))
+					// Lock just the film rows of existing episodes.
+					.where(and(inArray(topicVideos.podcastEpisodeId, ids), ne(podcastEpisodes.status, "removed")))
+					.orderBy(topicVideos.id)
+					.for("no key update", { of: topicVideos })
+			)
 	}
 }
 
-// clear a subject's current image on the caller's transaction, and keep the image's files
-async function clearSubjectImage(
-	transaction: DbTransaction,
-	{ subjectKind, subjectId }: UncheckedImageHashSubject,
+async function markAffectedTopicVideos(
+	tx: DbTransaction,
+	kind: SubjectKind,
+	images: UncheckedImageRow[],
 ): Promise<void> {
+	// A Topic owns one cover, and a post never contributes to a film.
+	if (kind === "topicPostImage") {
+		return
+	}
+	const first = images[0]
+	// Resolve a Topic cover through all its episodes.
+	if (kind === "topicImage") {
+		if (first?.imageHash) {
+			const { subjectId, imageHash } = first
+			await saveImageTopicVideosRendering(tx, { subjectKind: kind, subjectId, imageHash })
+		}
+		return
+	}
+	// Match each episode with its own rendered hash. Never combine hashes across episodes.
+	const pairs = images.flatMap(({ subjectId, imageHash }) => (imageHash ? [sql`(${subjectId},${imageHash})`] : []))
+	if (!pairs.length) {
+		return
+	}
+	const match = sql`(${topicVideos.podcastEpisodeId},${topicVideos.renderedImageHash}) in (values ${sql.join(pairs, sql`,`)})`
+	// Invalidate the status of every film that stopped playing.
+	const changed = await tx
+		.update(topicVideos)
+		.set({ status: "rendering" })
+		.where(and(eq(topicVideos.status, "ready"), match))
+		.returning({ id: topicVideos.podcastEpisodeId })
+	await clearStatusReads("topicVideo", ...changed.map((row) => row.id))
+}
+
+// Clear every matching hash while the caller still holds the subject locks.
+async function clearSubjectImages(transaction: DbTransaction, subjectKind: SubjectKind, ids: string[]): Promise<void> {
 	switch (subjectKind) {
-		// a topic's image, and a podcast episode's
 		case "topicImage":
-			return clearTopicImage(transaction, subjectId)
+			return clearTopicImage(transaction, ids[0]!)
 		case "podcastEpisodeImage":
-			return clearPodcastEpisodeImage(transaction, subjectId)
-		// a Topic Post's image, and a film's, which its podcast episode names
+			return clearPodcastEpisodeImages(transaction, ids)
+		// Keep post files and film posters available to their uploaders.
 		case "topicPostImage":
-			return clearTopicPostImage(transaction, subjectId)
+			return clearTopicPostImages(transaction, ids)
 		case "topicPodcastEpisodeVideoImage":
-			return clearTopicVideoImage(transaction, subjectId)
+			return clearTopicVideoImages(transaction, ids)
 	}
 }
 
 // the podcast episodes of a Topic whose film is rebuilt for the Topic's image. a ready film shows the Topic's image
 // if neither the film nor its podcast episode has an image of its own, and a film marked rendering with its stored
 // film was drawn from an image that was unpublished
-async function loadTopicImageFilmPodcastEpisodeIds(topicId: string): Promise<string[]> {
+async function loadPodcastEpisodeIdsUsingTopicImage(
+	topicId: string,
+	afterPodcastEpisodeId?: string,
+): Promise<string[]> {
 	const isTopicImageShown = and(
 		eq(topicVideos.status, "ready"),
 		isNull(podcastEpisodes.imageHash),
@@ -226,11 +308,26 @@ async function loadTopicImageFilmPodcastEpisodeIds(topicId: string): Promise<str
 	)
 	const isMarkedRendering = and(eq(topicVideos.status, "rendering"), isNotNull(topicVideos.filmKey))
 
-	// the Topic's podcast episodes whose film matches either case
+	// Probe one film per indexed episode so later pages never rescan the earlier films.
+	const film = db
+		.select({ id: topicVideos.id })
+		.from(topicVideos)
+		.where(and(eq(topicVideos.podcastEpisodeId, podcastEpisodes.id), or(isTopicImageShown, isMarkedRendering)))
+		.limit(1)
+		.as("affected_film")
+	// Stop as soon as this page is full.
 	const podcastEpisodeRows = await db
 		.select({ id: podcastEpisodes.id })
-		.from(topicVideos)
-		.innerJoin(podcastEpisodes, eq(podcastEpisodes.id, topicVideos.podcastEpisodeId))
-		.where(and(eq(podcastEpisodes.topicId, topicId), or(isTopicImageShown, isMarkedRendering)))
+		.from(podcastEpisodes)
+		.innerJoinLateral(film, sql`true`)
+		.where(
+			and(
+				eq(podcastEpisodes.topicId, topicId),
+				afterPodcastEpisodeId ? gt(podcastEpisodes.id, afterPodcastEpisodeId) : undefined,
+			),
+		)
+		.orderBy(podcastEpisodes.id)
+		.limit(TOPIC_VIDEO_PAGE_SIZE)
+	// Return only the IDs the rebuild workflow needs.
 	return podcastEpisodeRows.map((podcastEpisodeRow) => podcastEpisodeRow.id)
 }

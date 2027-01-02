@@ -5,7 +5,6 @@ import { PENDING_WAIT_HEADER } from "@carlnotes/contracts/pendingWork"
 import { restoreConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import { restoreRedisClient, stubRedisClient, stubUnreachableRedisClient } from "@carlnotes/db/redisClientStub"
 import * as socialLimits from "@carlnotes/db/socialLimits"
-import * as linkTopicPostImage from "@carlnotes/pipeline/topicPosts/linkTopicPostImage"
 import * as linkTopicPostScreen from "@carlnotes/pipeline/topicPosts/linkTopicPostScreen"
 import * as linkPreviews from "../chat/linkPreviews"
 import { toolCallerRateLimitStore, toRateLimitKey } from "../rateLimit"
@@ -44,7 +43,6 @@ test("a client that polls gets a 202 while the page is screened, and one publish
 	deleteRedisKeysSpy.mockRestore()
 	const countSpy = spyOn(socialLimits, "countSocialWriteToday").mockResolvedValue(true)
 	spyOn(linkPreviews, "loadOrFetchLinkPreview").mockResolvedValue(ESSAY_LINK_PREVIEW)
-	spyOn(linkTopicPostImage, "setLinkTopicPostImage").mockResolvedValue("none")
 
 	// the held screen, and a clock that each wait moves on a second
 	const pageScreen = Promise.withResolvers<"read" | "unsafe">()

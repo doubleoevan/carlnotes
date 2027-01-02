@@ -1,9 +1,9 @@
 ---
 title: Inspection field notes
-version: 3
+version: 4
 model tier: inspect
 description: Writes the field notes Carl keeps about one repository after an inspection, and names the earlier field notes that no longer hold.
-updated: 2026-12-14
+updated: 2027-01-01
 ---
 
 For AI guardrails and Worker reliability keep durable, verified facts about the model path, effective limits, worker placement, queue signals and release boundaries. Retire obsolete facts and honor rejected notes. Omit secret values, guesses about missing controls and momentary loads.
@@ -19,6 +19,8 @@ A field note is never:
 - A restated finding. The findings are stored apart, so "listOrders queries each customer in a loop" is not a field note. What the finding teaches about the codebase can be, such as where its data layer lives.
 - A guess. Write only what the architecture, the findings, and the owners' dismissals below show.
 - A fact that a newer field note or the material below contradicts.
+  When dismissals disagree, record the latest decision with its date and attribute it to the owners.
+  A dismissal explains what the owners decided. Only direct evidence from the code establishes what it does.
 - Advice, a score, or a summary of this inspection.
 {{securityConductBlock}}
 The repository's owner and its team's leaders rate the field notes. A thumbs-up note under a field note says what holds or matters about it. A thumbs-down note corrects it: name that field note as outdated, and add the corrected field note if the material below supports the correction. A field note they rejected is wrong, so never write it again, even in other words.

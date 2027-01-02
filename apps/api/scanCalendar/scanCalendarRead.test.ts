@@ -13,6 +13,7 @@ import * as scanEstimates from "@carlnotes/db/scanEstimates"
 import * as scheduledScanReads from "@carlnotes/db/scheduledScanReads"
 import type { topics } from "@carlnotes/db/schema/topics"
 import { toSignedInApp } from "../testSession"
+import { loadPastEntries, parseHistoryCursor } from "./calendarHistory"
 import { loadScanCalendar } from "./scanCalendarRead"
 import { scanCalendarRoute } from "./scanCalendarRoute"
 import type { TopicScheduledSlotSchedule } from "./topicScheduledSlotSchedules"
@@ -149,7 +150,9 @@ beforeEach(() => {
 	spyOn(scanEstimates, "loadScanEstimateCents").mockImplementation(
 		async (estimatedTopics) => new Map(estimatedTopics.map(({ id }) => [id, 35])),
 	)
-	spyOn(inspectionEstimates, "loadInspectionEstimateCents").mockResolvedValue(600)
+	spyOn(inspectionEstimates, "loadInspectionEstimateCentsByTopicId").mockImplementation(
+		async (topicIds) => new Map(topicIds.map((id) => [id, 600])),
+	)
 	stubCalendarDatabase()
 })
 
@@ -195,15 +198,15 @@ function stubCalendarDatabase(): void {
 			return [["inspection", "scheduled", "failed", "2026-12-09T09:00:00.000Z"]]
 		}
 		if (text.includes('from "inspections"')) {
-			return [["inspection-1", "inspection", "failed", "2026-12-09T09:00:00.000Z"]]
+			return [["inspection-1", "inspection", "failed", "2026-12-09T09:00:00.000Z", "2026-12-09T09:00:00.000000Z"]]
 		}
 
 		// a scheduled Scan that succeeded, a manual one that failed, and the running one
 		if (text.includes('from "scans"')) {
 			return [
-				["scan-1", "daily", "succeeded", "2026-12-09T17:00:00.000Z"],
-				["scan-2", "daily", "failed", "2026-12-07T20:00:00.000Z"],
-				["scan-3", "weekly", "running", "2026-12-09T09:00:00.000Z"],
+				["scan-1", "daily", "succeeded", "2026-12-09T17:00:00.000Z", "2026-12-09T17:00:00.000000Z"],
+				["scan-2", "daily", "failed", "2026-12-07T20:00:00.000Z", "2026-12-07T20:00:00.000000Z"],
+				["scan-3", "weekly", "running", "2026-12-09T09:00:00.000Z", "2026-12-09T09:00:00.000000Z"],
 			]
 		}
 
@@ -225,6 +228,26 @@ async function toEntryLabels(isFollowedShown = false): Promise<string[]> {
 	})
 	return scanCalendar.entries.map(({ startsAt, topicId, state }) => `${startsAt} ${topicId} ${state}`).sort()
 }
+
+test("continue tied starts from Scans into Inspections without losing an identical ID", async () => {
+	// End page one on the last Scan, with an Inspection at the same microsecond.
+	const at = "2026-12-09T09:00:00.000123Z"
+	const rows = Array.from({ length: 100 }, (_, i) => [String(i), "daily", "succeeded", at, at])
+	const queries = stubConnectionPool(({ text }) =>
+		text.includes('from "inspections"') ? [rows[99]] : text.includes("::timestamptz") ? [] : rows,
+	)
+	const first = await loadPastEntries(["daily"], RANGE_FROM, RANGE_TO)
+	expect(first.entries).toHaveLength(100)
+
+	// Include the other table at the boundary, with the same limit on both reads.
+	const cursor = parseHistoryCursor(first.nextCursor ?? "")
+	expect(cursor).toEqual({ kind: "scan", id: "99", at })
+	const last = await loadPastEntries(["daily"], RANGE_FROM, RANGE_TO, cursor ?? undefined)
+	expect(last.entries.map((entry) => entry.kind)).toEqual(["inspection"])
+	expect(last.nextCursor).toBeNull()
+	expect(queries.every((query) => query.values.at(-1) === 101)).toBe(true)
+	expect(queries[3]?.text).toContain('"started_at" >=')
+})
 
 test("the calendar shows past runs and the starts each sweep will run", async () => {
 	stubTopics([DAILY, WEEKDAYS, WEEKLY, MONTHLY, INSPECTION, PAUSED_INSPECTION])
@@ -334,7 +357,10 @@ test("the estimate adds each paid Topic's upcoming starts at its estimate to its
 			monthEstimateCents: 0,
 		},
 	])
-	expect(inspectionEstimates.loadInspectionEstimateCents).toHaveBeenCalledWith("inspection")
+	expect(inspectionEstimates.loadInspectionEstimateCentsByTopicId).toHaveBeenCalledWith([
+		"inspection",
+		"paused-inspection",
+	])
 
 	// the totals, with no budget and no overage, and no row for the teammate's weekly Topic
 	expect(Object.keys(estimate ?? {}).sort()).toEqual([

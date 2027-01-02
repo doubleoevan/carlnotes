@@ -17,6 +17,7 @@ import { toHomePodcastEpisodeLabel } from "@carlnotes/contracts/podcast"
 import {
 	PROFILE_PODCAST_EPISODE_LIMIT,
 	PROFILE_TOPIC_LIMIT,
+	PROFILE_TOPIC_POST_LIMIT,
 	PROFILE_TOPIC_VIDEO_LIMIT,
 	type ProfilePodcastEpisodeCard,
 	type ProfileRankChoicesPage,
@@ -191,7 +192,7 @@ export function toRankChoiceItems(
 	return {
 		featuredItems: [...rankChoiceById.values()].filter((rankChoice) => rankChoice.isFeatured).map(toRankedItem),
 		candidateItems: [...rankChoiceById.values()].map(toRankedItem),
-		limit: section === "topics" ? PROFILE_TOPIC_LIMIT : undefined,
+		limit: section === "topics" ? PROFILE_TOPIC_LIMIT : PROFILE_TOPIC_POST_LIMIT,
 	}
 }
 
@@ -289,7 +290,7 @@ type ProfileRankCards = ProfileTopicCards & ProfileTopicVideoCards & ProfilePodc
 
 /**
  * Returns the rows and the limit of a profile's rank dialog for the topics, the films, the podcast episodes, or the
- * Topic Posts, which have no limit.
+ * Topic Posts.
  */
 export function toProfileRankDialogItems(rankedNoun: RankedNoun, profile: ProfileRankCards): ProfileRankItems {
 	// the topics, or the films, which are named as their podcast episodes are
@@ -304,10 +305,10 @@ export function toProfileRankDialogItems(rankedNoun: RankedNoun, profile: Profil
 		}
 	}
 
-	// the podcast episodes, or the Topic Posts, which a person features without a limit
+	// the podcast episodes, or the Topic Posts
 	return rankedNoun === "podcasts"
 		? { ...toProfilePodcastEpisodeRankItems(profile), limit: PROFILE_PODCAST_EPISODE_LIMIT }
-		: toProfileTopicPostRankItems(profile)
+		: { ...toProfileTopicPostRankItems(profile), limit: PROFILE_TOPIC_POST_LIMIT }
 }
 
 // what a profile's action menu offers its person to feature, in the card sections' order

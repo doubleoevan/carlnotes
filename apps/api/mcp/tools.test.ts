@@ -3,7 +3,11 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { MCP_VIEW_META_KEY, MCP_VIEW_VERSION } from "@carlnotes/contracts/mcpViews"
 import { searchRequestPayload } from "@carlnotes/contracts/search"
+import { toJsonCursor } from "../cursors"
+import * as invites from "../invite/invites"
+import * as permissions from "../topic/findingPermissions"
 import * as subscriptions from "../topic/subscriptions"
+import * as teamBookmarks from "../topic/teamBookmarks"
 import * as findingResults from "./findingResults"
 import { toMcpToolContractIssues } from "./mcpContractTestFixtures"
 import * as mcpViewDataModule from "./mcpViewData"
@@ -14,6 +18,41 @@ import { type RegisteredToolHandler, toRegisteredTools, USER, VISITOR } from "./
 // put the spies back after each test
 afterEach(() => {
 	mock.restore()
+})
+
+test("an invite continuation is bound to the Topic, owner and app", async () => {
+	// Keep the result private even for a known boundary.
+	const owner = spyOn(invites, "ownsInviteList").mockResolvedValue(false)
+	const page = spyOn(invites, "loadPendingTopicInviteEmails").mockResolvedValue({
+		emails: ["kept@example.org"],
+		nextCursor: null,
+	})
+	const cursor = toJsonCursor({ id: "old", at: "2026-01-01T00:00:00.000000Z" })
+	const handler = toRegisteredTools(USER, "topic").get("read_topic_invite_emails")?.handler
+	expect((await handler?.({ topic_id: "other", cursor }))?.isError).toBe(true)
+	expect((await handler?.({ cursor }))?.isError).toBe(true)
+	expect(page).not.toHaveBeenCalled()
+
+	// Send addresses only in the view metadata.
+	owner.mockResolvedValue(true)
+	const result = await handler?.({ cursor })
+	expect(result?._meta).toMatchObject({ pendingInviteEmails: { emails: ["kept@example.org"] } })
+	expect(JSON.stringify(result?.content)).not.toContain("kept@example.org")
+})
+
+test("bookmark tooltips load more names only while the Finding is visible", async () => {
+	// Respect a server bound to a single Topic.
+	const visible = spyOn(permissions, "isTopicFindingVisible").mockResolvedValue(false)
+	const page = spyOn(teamBookmarks, "loadTeamBookmarkPage").mockResolvedValue({ bookmarks: [], nextCursor: null })
+	const handler = toRegisteredTools(USER, "topic").get("read_team_bookmarks")?.handler
+	const args = { finding_id: "finding", cursor: "last" }
+	expect((await handler?.(args))?.isError).toBe(true)
+	expect(page).not.toHaveBeenCalled()
+
+	// Read after the previous member ID.
+	visible.mockResolvedValue(true)
+	await handler?.(args)
+	expect(page).toHaveBeenCalledWith("finding", "last", "topic")
 })
 
 test.each([VISITOR, USER])("every tool has its directory title and safety hints for $kind", (toolCaller) => {

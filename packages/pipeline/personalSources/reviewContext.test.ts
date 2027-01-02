@@ -54,7 +54,7 @@ beforeEach(() => {
 	// supply public Topic data and a separately loaded private context
 	stubConnectionPool(({ text }) => (text.includes('from "topics"') ? [["Coffee", "Public Topic prompt"]] : []))
 	spyOn(contexts, "loadPersonalSourcesReviewContexts").mockResolvedValue([senderReviewContext])
-	spyOn(contexts, "isPersonalSourcesContextCurrent").mockResolvedValue(true)
+	spyOn(contexts, "arePersonalSourcesContextsCurrent").mockResolvedValue(true)
 
 	// point the models at a fake proxy with telemetry off, and start each test with no requests
 	Bun.env.LITELLM_BASE_URL = "http://litellm.test"
@@ -177,7 +177,7 @@ test("a stale or unowned private context cannot cross a model boundary or persis
 		budget: newBudget(),
 	}
 	await expect(loadTopicContext(topicContextOptions)).rejects.toThrow("Private personal sources review")
-	spyOn(contexts, "isPersonalSourcesContextCurrent").mockResolvedValue(false)
+	spyOn(contexts, "arePersonalSourcesContextsCurrent").mockResolvedValue(false)
 	await expect(loadTopicContext({ ...topicContextOptions, litellmApiKey: "fixture-owner" })).rejects.toThrow(
 		"Private personal sources review",
 	)
@@ -242,7 +242,7 @@ test("invalid private structured output remains charged", async () => {
 })
 
 test("deletion while a scoring request runs discards its result", async () => {
-	spyOn(contexts, "isPersonalSourcesContextCurrent").mockResolvedValueOnce(true).mockResolvedValue(false)
+	spyOn(contexts, "arePersonalSourcesContextsCurrent").mockResolvedValueOnce(true).mockResolvedValue(false)
 	await expect(
 		scoreResource("A public article about replay sets.", "Public Topic", newBudget(), "fixture-owner", [
 			senderReviewContext,

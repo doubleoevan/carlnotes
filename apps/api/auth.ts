@@ -42,6 +42,7 @@ import {
 	toGithubProfileUser,
 } from "./authHooks"
 import { userBudgetCents } from "./authorization"
+import { trackBackgroundWork } from "./backgroundWork"
 import { verifyGateToken } from "./signupGate"
 import { saveDefaultUserTeam } from "./team/userTeams"
 import { authIpAddressOptions } from "./trustedProxies"
@@ -69,10 +70,12 @@ export type SessionUser = typeof auth.$Infer.Session.user
  * Sends an auth email without holding the request, and logs and reports a send that throws.
  */
 export function sendAuthEmailInBackground(emailKind: string, emailSendPromise: Promise<void>): void {
-	emailSendPromise.catch((error: unknown) => {
-		console.error(`the ${emailKind} email could not be sent`, error)
-		reportError(error, "email", { emailKind })
-	})
+	trackBackgroundWork(
+		emailSendPromise.catch((error: unknown) => {
+			console.error(`the ${emailKind} email could not be sent`, error)
+			reportError(error, "email", { emailKind })
+		}),
+	)
 }
 
 /**

@@ -54,13 +54,20 @@ test("objects older than 90 days are deleted and younger ones are kept", async (
 		[`${INSPECTION_SNAPSHOTS_KEY_PREFIX}old.json.gz`],
 		[`${INSPECTION_CHECKPOINTS_KEY_PREFIX}old.json`],
 	])
-	const deleteQueries = sentQueries.filter(({ text }) => text.startsWith("delete"))
-	expect(deleteQueries.map(({ text }) => text.split(" ")[2])).toEqual([
-		'"inspection_file_note_sources"',
-		'"inspection_file_notes"',
-		'"inspection_file_note_sources"',
-	])
-	expect(sentQueries.at(-1)?.values).toContain(Bun.SHA256.hash(`${INSPECTION_SNAPSHOTS_KEY_PREFIX}old.json.gz`, "hex"))
+	// Lock a bounded set of links for both expiry and snapshot deletion.
+	expect(sentQueries).toHaveLength(4)
+	expect(sentQueries[0]?.text).toContain('"ended_offers"')
+	for (const query of [sentQueries[1], sentQueries[3]]) {
+		expect(query?.text).toContain('delete from "inspection_file_note_sources"')
+		expect(query?.text).toContain("for update")
+		expect(query?.values.at(-1)).toBe(1000)
+	}
+	// Check the independent orphan sweep and the exact expired key.
+	expect(sentQueries[2]?.text).toContain('from "inspection_file_notes"')
+	expect(sentQueries[2]?.values.at(-1)).toBe(1000)
+	expect(sentQueries.at(-1)?.values[0]).toContain(
+		Bun.SHA256.hash(`${INSPECTION_SNAPSHOTS_KEY_PREFIX}old.json.gz`, "hex"),
+	)
 	expect(reportErrorSpy).not.toHaveBeenCalled()
 })
 

@@ -25,7 +25,10 @@ test("a removed Podcast Episode clears the cached reads of the users its comment
 	// the published Podcast Episode with no script and no image, and the two users its comments mention
 	const sentQueries = stubConnectionPool(({ text }) => {
 		if (text.includes('from "comment_mentions"')) {
-			return [["user-ava"], ["user-ben"]]
+			return [
+				["comment-1", "user-ava"],
+				["comment-1", "user-ben"],
+			]
 		}
 		return text.startsWith("select") && text.includes('"status"')
 			? [["podcast-episode-1", "published", null, null, null]]

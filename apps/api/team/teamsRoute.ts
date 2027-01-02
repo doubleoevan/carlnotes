@@ -9,17 +9,23 @@ import {
 	updateTeamPayload,
 } from "@carlnotes/contracts/payloads"
 import { topicCardsPageQuery } from "@carlnotes/contracts/routeShapes"
-import { sentTeamInvitesQuery, teamPageQuery, teamsQuery, teamTopicChanges } from "@carlnotes/contracts/teams"
+import {
+	sentTeamInvitesQuery,
+	teamMembersPageQuery,
+	teamPageQuery,
+	teamsQuery,
+	teamTopicChanges,
+} from "@carlnotes/contracts/teams"
 import { db } from "@carlnotes/db"
 import { invites } from "@carlnotes/db/schema/invites"
 import { teamMembers, teams } from "@carlnotes/db/schema/teams"
 import { trackEvent } from "@carlnotes/server/analytics"
-import { reportError } from "@carlnotes/server/monitoring"
 import { zValidator } from "@hono/zod-validator"
 import { and, eq, sql } from "drizzle-orm"
 import { Hono } from "hono"
 import { isLeaderRole } from "../authorization"
 import { type AppEnv, currentUser, toAnalyticsProperties } from "../currentUser"
+import { parseJsonCursor, timedRowCursor } from "../cursors"
 import { clearTeamMemberPages, renderedPageReadCacheHeaders } from "../edgeCache"
 import { toObjectionableCategory, toObjectionableContentResponse } from "../moderation"
 import { toolCallerRateLimiter } from "../rateLimit"
@@ -33,10 +39,11 @@ import {
 	setTeamMemberRole,
 	toTeamRole,
 } from "./members"
+import { readTeamMembers } from "./teamPage"
 import { readTeamPageRead, readTeamTopicCards, readTeamTopicPostCards, readTeamTopics } from "./teamPageRead"
 import {
 	addTopicToTeam,
-	applyTeamTopicChange,
+	applyTeamTopicChanges,
 	createTeam,
 	removeTopicFromTeam,
 	updateTeam,
@@ -77,7 +84,16 @@ export const teamsRoute = new Hono<AppEnv>()
 		if (!userId) {
 			return context.json({ error: "unauthorized" }, 401)
 		}
-		return context.json(await loadTeamsPage(userId, !!context.req.valid("query").deferSentInvites))
+		// Continue memberships without repeating invitation reads.
+		const { cursor, receivedInvitesCursor, deferSentInvites } = context.req.valid("query")
+		const boundary = cursor ? parseJsonCursor(timedRowCursor, cursor) : null
+		const beforeInvite = receivedInvitesCursor ? parseJsonCursor(timedRowCursor, receivedInvitesCursor) : null
+		if ((cursor && !boundary) || (receivedInvitesCursor && (!beforeInvite || cursor))) {
+			return context.json({ error: "invalid cursor" }, 400)
+		}
+		return context.json(
+			await loadTeamsPage(userId, Boolean(deferSentInvites), cursor === undefined ? undefined : boundary, beforeInvite),
+		)
 	})
 	.post("/teams", toolCallerRateLimiter, zValidator("json", createTeamPayload), async (context) => {
 		// reject a signed-out visitor
@@ -156,6 +172,18 @@ export const teamsRoute = new Hono<AppEnv>()
 			topicFeedKindsQuery,
 		})
 		return topicCards ? context.json(topicCards) : context.json({ error: "not found" }, 404)
+	})
+	.get("/teams/:id/members", zValidator("query", teamMembersPageQuery), async (context) => {
+		// Recheck access and visibility before returning another page.
+		const page = await readTeamMembers({
+			userId: currentUser(context),
+			teamId: context.req.param("id"),
+			...context.req.valid("query"),
+		})
+		if (page === "invalidCursor") {
+			return context.json({ error: "invalid cursor" }, 400)
+		}
+		return page ? context.json(page) : context.json({ error: "not found" }, 404)
 	})
 	.get("/teams/:id/topics", zValidator("query", cardsPageQuery), async (context) => {
 		// one later page of the team's topic table, as the reader may see it, and a 404 for a team they may not open
@@ -265,7 +293,7 @@ export const teamsRoute = new Hono<AppEnv>()
 		return context.json(deleteTeamResult)
 	})
 	.patch("/teams/:id/topics", zValidator("json", teamTopicChanges), async (context) => {
-		// Permission and visibility checks stay in the same per-topic writes as the single routes.
+		// Require a signed-in editor before checking individual Topic permissions.
 		const userId = currentUser(context)
 		if (!userId) {
 			return context.json({ error: "unauthorized" }, 401)
@@ -274,24 +302,16 @@ export const teamsRoute = new Hono<AppEnv>()
 		const teamId = context.req.param("id")
 		const edits = context.req.valid("json").changes
 		return withTeamDashboardChanges(async (changes) => {
-			let applied = 0
-			for (const { action, topicId } of edits) {
-				// Return the accepted prefix so the editor can retry without repeating a successful addition.
-				const rejection = await applyTeamTopicChange(userId, teamId, topicId, action, changes).catch((error) => {
-					reportError(error, "api-route", { teamId })
-					return "That topic couldn't be saved. Try again."
-				})
-				if (rejection) {
-					return context.json({ applied, rejection })
-				}
+			const saved = await applyTeamTopicChanges(userId, teamId, edits, changes)
+			// Report each accepted action in submission order.
+			for (const { action, topicId } of edits.slice(0, saved.applied)) {
 				trackEvent(action === "add" ? "team_topic_added" : "team_topic_removed", userId, {
 					...toAnalyticsProperties(context),
 					teamId,
 					topicId,
 				})
-				applied++
 			}
-			return context.json({ applied, rejection: null })
+			return context.json(saved)
 		})
 	})
 	.post("/teams/:id/topics", zValidator("json", addTopicPayload), async (context) => {

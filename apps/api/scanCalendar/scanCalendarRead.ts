@@ -2,20 +2,21 @@
 // there, the Topics they belong to, the Scans and Inspections left this UTC month, and the month's estimate on the
 // Topics the user pays for
 
-import { type TopicKind, topicKinds } from "@carlnotes/contracts/enums"
 import { effectiveInspectionFrequency } from "@carlnotes/contracts/inspectionSchedule"
 import { canScheduleWeeklyInspections, canStartInspectionsOnPush } from "@carlnotes/contracts/plans"
 import {
+	type CalendarStatusEntry,
 	type ScanCalendarEntry,
+	type ScanCalendarQuery,
 	type ScanCalendarResponse,
 	type ScanCalendarTopic,
+	type ScanCalendarTopicPage,
 	toScanCalendarEntryKind,
 } from "@carlnotes/contracts/scanCalendar"
 import { SCHEDULED_SLOT_LOOKAHEAD_MS, SCHEDULED_SLOT_LOOKBACK_MS } from "@carlnotes/contracts/scanSchedule"
 import { toUtcDay } from "@carlnotes/contracts/time"
 import { toTopicImageUrlsOrNull } from "@carlnotes/contracts/topicImages"
-import { INSPECTION_TOPIC_KINDS, SCAN_TOPIC_KINDS } from "@carlnotes/contracts/topicKinds"
-import { toMonthRemainingStartCount, type UpcomingStart } from "@carlnotes/contracts/upcomingScans"
+import type { UpcomingStart } from "@carlnotes/contracts/upcomingScans"
 import { db } from "@carlnotes/db"
 import { toVisibleAuthorFilter } from "@carlnotes/db/contentFilters"
 import { inspections } from "@carlnotes/db/schema/inspections"
@@ -24,13 +25,15 @@ import { scans } from "@carlnotes/db/schema/scans"
 import { subscriptions, topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
 import { toOwningTeamEditFilter, toTopicViewFilter } from "@carlnotes/db/topicPermissions"
-import { and, eq, gte, inArray, lt, ne, not, type SQL, sql } from "drizzle-orm"
+import { and, desc, eq, gte, inArray, lt, ne, not, or, type SQL, type SQLWrapper, sql } from "drizzle-orm"
 import { toProfileIdentity } from "../avatars"
 import { loadLatestPodcastEpisodeSummaries } from "../podcast/latestPodcastEpisodes"
 import { toScheduledTimeWithoutSeconds } from "../topic/helpers"
-import { loadScanCalendarEstimate } from "./scanCalendarEstimates"
+import { type HistoryCursor, loadPastEntries } from "./calendarHistory"
+import { loadCalendarMonth } from "./scanCalendarEstimates"
 import {
 	loadTopicScheduledSlotSchedules,
+	SCHEDULE_PAGE_SIZE,
 	type TopicScheduledSlotSchedule,
 	toPausedTopicScheduledSlotSchedule,
 } from "./topicScheduledSlotSchedules"
@@ -42,38 +45,108 @@ type CalendarTopicScheduledSlotSchedule = TopicScheduledSlotSchedule & { canEdit
 // an upcoming start, or a slot of a paused schedule, as an entry shows it
 type CalendarEntryStart = Omit<UpcomingStart, "state"> & { state: ScanCalendarEntry["state"] }
 
-/**
- * Returns the calendar of the Topics a user owns or may edit through their Team, and of the Topics they follow while
- * those are shown: the range's entries, past and upcoming, the Topics, and the Scans and Inspections left this UTC
- * month on the Topics the user may edit, with the month's estimate on the Topics they pay for.
- */
-export async function loadScanCalendar({
-	userId,
-	from,
-	to,
-	isFollowedShown,
-	now = new Date(),
-}: {
+type CalendarRead = {
 	userId: string
 	from: Date
 	to: Date
 	isFollowedShown: boolean
+	cursor?: HistoryCursor
+	topicCursor?: string
+	routeTopicId?: string
+	// Scope tool history to the Topics its response can name.
+	isToolRead?: boolean
 	now?: Date
-}): Promise<ScanCalendarResponse> {
-	// the Topics the user may edit, then the followed Topics they may see but not edit
+}
+
+type ProjectedPage = ScanCalendarTopicPage & {
+	editableTopics: TopicScheduledSlotSchedule[]
+	upcomingStartsByTopicId: Map<string, UpcomingStart[]>
+}
+
+// Start with editable Topics, then fill any remaining room with followed Topics.
+async function loadTopicPage(
+	{ userId, topicCursor, routeTopicId, isFollowedShown }: CalendarRead,
+	now: Date,
+): Promise<{
+	calendarTopics: CalendarTopicScheduledSlotSchedule[]
+	nextTopicCursor: string | null
+}> {
 	const editableFilter = toOwningTeamEditFilter(userId)
-	const editableTopics = (await loadTopicScheduledSlotSchedules(editableFilter, now)).map(
-		(topicScheduledSlotSchedule) => ({
-			...topicScheduledSlotSchedule,
-			canEdit: true,
-		}),
-	)
-	const followedTopics = isFollowedShown
-		? (await loadTopicScheduledSlotSchedules(and(toFollowedTopicFilter(userId), not(editableFilter)), now)).map(
-				(topicScheduledSlotSchedule) => ({ ...topicScheduledSlotSchedule, canEdit: false }),
+	const scope = routeTopicId ? eq(topics.id, routeTopicId) : undefined
+	const afterId = topicCursor?.slice(topicCursor.indexOf(":") + 1)
+	const isFollowedCursor = topicCursor?.startsWith("followed:")
+	// Resume the editable list unless a prior page reached followed Topics.
+	const editableSchedules = isFollowedCursor
+		? []
+		: await loadTopicScheduledSlotSchedules(
+				{
+					filter: and(editableFilter, scope) ?? sql`false`,
+					afterId,
+				},
+				now,
 			)
-		: []
-	const calendarTopics: CalendarTopicScheduledSlotSchedule[] = [...editableTopics, ...followedTopics]
+
+	// Fill spare Topic slots with followed schedules the reader cannot edit.
+	const remainingTopicSlots = SCHEDULE_PAGE_SIZE - editableSchedules.length
+	const followedSchedules =
+		remainingTopicSlots && isFollowedShown
+			? await loadTopicScheduledSlotSchedules(
+					{
+						filter: and(toFollowedTopicFilter(userId), not(editableFilter), scope) ?? sql`false`,
+						afterId: isFollowedCursor ? afterId : undefined,
+					},
+					now,
+				)
+			: []
+	// Leave unused followed rows for the next page.
+	const calendarTopics = [
+		...editableSchedules.map((schedule) => ({ ...schedule, canEdit: true })),
+		...followedSchedules.slice(0, remainingTopicSlots).map((schedule) => ({ ...schedule, canEdit: false })),
+	]
+
+	// Keep the two lists disjoint even when the first followed Topic shares a page with editable ones.
+	const lastCalendarTopic = calendarTopics.at(-1)
+	const nextTopicCursor =
+		lastCalendarTopic && calendarTopics.length === SCHEDULE_PAGE_SIZE
+			? `${lastCalendarTopic.canEdit ? "editable" : "followed"}:${lastCalendarTopic.topic.id}`
+			: null
+	return { calendarTopics, nextTopicCursor }
+}
+
+/** Read a full month's counts alongside one page of Topic cards and past entries. */
+export async function loadScanCalendar(options: CalendarRead): Promise<ScanCalendarResponse> {
+	const { userId, from, to, isFollowedShown, cursor, isToolRead, now = new Date() } = options
+	const page = await projectCalendarTopics(options, now)
+	const historyTopics =
+		!isToolRead && page.nextTopicCursor
+			? selectVisibleCalendarTopicIds(userId, isFollowedShown)
+			: page.topics.map((topic) => topic.id)
+	// Price editable Topics independently of the displayed page.
+	const [history, month] = await Promise.all([
+		loadPastEntries(historyTopics, from, to, cursor),
+		loadCalendarMonth(options, page, now),
+	])
+
+	// Send upcoming entries once and keep past entries in date order.
+	return {
+		...month,
+		nextCursor: history.nextCursor,
+		nextTopicCursor: page.nextTopicCursor,
+		entries: [...history.entries, ...(cursor ? [] : page.entries)].sort((a, b) => a.startsAt.localeCompare(b.startsAt)),
+		topics: page.topics,
+	}
+}
+
+/** Load later Topic cards and upcoming slots without pricing the month or reading history again. */
+export async function loadCalendarTopicPage(options: CalendarRead): Promise<ScanCalendarTopicPage> {
+	const { topics, entries, nextTopicCursor } = await projectCalendarTopics(options, options.now ?? new Date())
+	return { topics, entries, nextTopicCursor }
+}
+
+async function projectCalendarTopics(options: CalendarRead, now: Date): Promise<ProjectedPage> {
+	const { userId, from, to } = options
+	const { calendarTopics, nextTopicCursor } = await loadTopicPage(options, now)
+	const editableTopics = calendarTopics.filter(({ canEdit }) => canEdit)
 
 	// each Topic's upcoming starts from the range's start, far enough ahead for its next, and the slots a paused
 	// schedule would have, which show muted and count for nothing
@@ -96,11 +169,9 @@ export async function loadScanCalendar({
 	const upcomingStartsByTopicId = new Map([...startsByTopicId].filter(([topicId]) => !pausedTopicIds.has(topicId)))
 	const pausedStartsByTopicId = new Map([...startsByTopicId].filter(([topicId]) => pausedTopicIds.has(topicId)))
 
-	// the range's past Scans and Inspections, the upcoming starts, who changed each slot, the month's estimate, and
-	// each Topic's latest podcast episode the user may listen to
+	// Only the selected page needs change authors, player details and projected slots.
 	const topicIds = calendarTopics.map(({ topic }) => topic.id)
-	const [pastEntries, scheduleChangeAuthors, estimate, latestPodcastEpisodeByTopicId] = await Promise.all([
-		loadPastEntries(topicIds, from, to),
+	const [scheduleChangeAuthors, latestPodcastEpisodeByTopicId] = await Promise.all([
 		loadScheduleChangeAuthors({
 			userId,
 			topicIds,
@@ -108,7 +179,6 @@ export async function loadScanCalendar({
 			from: new Date(Math.min(from.getTime(), now.getTime())),
 			to: projectionTo,
 		}),
-		loadScanCalendarEstimate({ userId, topicScheduledSlotSchedules: editableTopics, upcomingStartsByTopicId, now }),
 		loadLatestPodcastEpisodeSummaries(
 			calendarTopics.map(({ topic }) => topic),
 			userId,
@@ -175,26 +245,69 @@ export async function loadScanCalendar({
 		}),
 	)
 
-	// the Scans and Inspections still to start this UTC month on the Topics of some kinds that the user may edit,
-	// whatever the range
-	const toRemainingCount = (countedTopicKinds: TopicKind[]): number =>
-		toMonthRemainingStartCount(
-			editableTopics
-				.filter(({ topic }) => countedTopicKinds.includes(topic.topicKind))
-				.flatMap(({ topic }) => upcomingStartsByTopicId.get(topic.id) ?? []),
-			now,
-		)
-	return {
-		entries: [...pastEntries, ...upcomingEntries].sort((left, right) => left.startsAt.localeCompare(right.startsAt)),
-		topics: responseTopics,
-		scansLeftCount: toRemainingCount(SCAN_TOPIC_KINDS),
-		skillsLeftCount: toRemainingCount(["skill"]),
-		inspectionsLeftCount: toRemainingCount(INSPECTION_TOPIC_KINDS),
-		remainingCountsByTopicKind: Object.fromEntries(
-			topicKinds.map((topicKind) => [topicKind, toRemainingCount([topicKind])]),
-		),
-		estimate,
+	return { topics: responseTopics, entries: upcomingEntries, nextTopicCursor, editableTopics, upcomingStartsByTopicId }
+}
+
+/** Recheck visibility on each continuation without rebuilding the month's forecasts. */
+export function loadCalendarHistory(
+	userId: string,
+	{ from, to, followed }: ScanCalendarQuery,
+	cursor: HistoryCursor,
+): ReturnType<typeof loadPastEntries> {
+	return loadPastEntries(
+		selectVisibleCalendarTopicIds(userId, followed === "true"),
+		new Date(from),
+		new Date(to),
+		cursor,
+	)
+}
+
+function selectVisibleCalendarTopicIds(userId: string, isFollowedShown: boolean): SQLWrapper {
+	return db
+		.select({ id: topics.id })
+		.from(topics)
+		.where(or(toOwningTeamEditFilter(userId), isFollowedShown ? toFollowedTopicFilter(userId) : undefined))
+}
+
+/** Check only the latest run of each requested kind on the caller's visible calendar. */
+export async function loadRunningCalendarEntries(
+	userId: string,
+	entries: CalendarStatusEntry[],
+): Promise<CalendarStatusEntry[]> {
+	// Use the same permission checks as the calendar history, including active follows.
+	const visibleTopicIds = selectVisibleCalendarTopicIds(userId, true)
+	async function running(kind: CalendarStatusEntry["kind"]): Promise<CalendarStatusEntry[]> {
+		const requestedTopicIds = entries.filter((entry) => entry.kind === kind).map((entry) => entry.topicId)
+		if (!requestedTopicIds.length) {
+			return []
+		}
+
+		// Probe one status per Topic using the same ordering as the Topic page.
+		const table = kind === "scan" ? scans : inspections
+		const latestRun = db
+			.select({ status: table.status })
+			.from(table)
+			.where(eq(table.topicId, topics.id))
+			.orderBy(desc(table.startedAt), table.id)
+			.limit(1)
+			.as("latest")
+		// Restrict both the selected IDs and the reader before returning active pairs.
+		const rows = await db
+			.select({ topicId: topics.id })
+			.from(topics)
+			.innerJoinLateral(latestRun, sql`true`)
+			.where(
+				and(
+					inArray(topics.id, requestedTopicIds),
+					inArray(topics.id, visibleTopicIds),
+					eq(latestRun.status, "running"),
+				),
+			)
+		return rows.map(({ topicId }) => ({ topicId, kind }))
 	}
+	// Issue at most one query for each kind.
+	const [runningScans, runningInspections] = await Promise.all([running("scan"), running("inspection")])
+	return [...runningScans, ...runningInspections]
 }
 
 // the Topics the user follows and may still see
@@ -204,62 +317,6 @@ function toFollowedTopicFilter(userId: string): SQL | undefined {
 			and ${subscriptions.subscriberUserId} = ${userId} and ${subscriptions.isActive} = true)`,
 		toTopicViewFilter(userId),
 	)
-}
-
-// the range's Scans and Inspections, whatever started them
-async function loadPastEntries(topicIds: string[], from: Date, to: Date): Promise<ScanCalendarEntry[]> {
-	// no Topic reads nothing
-	if (topicIds.length === 0) {
-		return []
-	}
-
-	// the Scans and the Inspections that started inside the range
-	const [scanRows, inspectionRows] = await Promise.all([
-		db
-			.select({ id: scans.id, topicId: scans.topicId, status: scans.status, startedAt: scans.startedAt })
-			.from(scans)
-			.where(and(inArray(scans.topicId, topicIds), gte(scans.startedAt, from), lt(scans.startedAt, to))),
-		db
-			.select({
-				id: inspections.id,
-				topicId: inspections.topicId,
-				status: inspections.status,
-				startedAt: inspections.startedAt,
-			})
-			.from(inspections)
-			.where(
-				and(inArray(inspections.topicId, topicIds), gte(inspections.startedAt, from), lt(inspections.startedAt, to)),
-			),
-	])
-
-	// each Scan and Inspection as an entry. a past Scan opens its note by its id
-	const toPastEntry = (
-		kind: ScanCalendarEntry["kind"],
-		{
-			id,
-			topicId,
-			status,
-			startedAt,
-		}: { id: string; topicId: string | null; status: ScanCalendarEntry["state"]; startedAt: Date },
-	): ScanCalendarEntry[] =>
-		topicId
-			? [
-					{
-						id,
-						topicId,
-						kind,
-						state: status,
-						startsAt: startedAt.toISOString(),
-						scanId: kind === "scan" ? id : null,
-						scheduledSlotDate: null,
-						scheduleChange: null,
-					},
-				]
-			: []
-	return [
-		...scanRows.flatMap((scanRow) => toPastEntry("scan", scanRow)),
-		...inspectionRows.flatMap((inspectionRow) => toPastEntry("inspection", inspectionRow)),
-	]
 }
 
 // the move or the skip of each slot the range can show, with who made it, keyed by the Topic and the slot's date

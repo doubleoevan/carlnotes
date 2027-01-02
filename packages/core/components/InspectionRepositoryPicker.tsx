@@ -1,5 +1,5 @@
 import type { InstalledRepository, readInstalledRepositories } from "@carlnotes/client/inspectionClient"
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { isFocusedAndOnline, subscribeToFocusAndOnline } from "../lib/focusAndOnline"
 import type { NewInspectionDialogElements } from "./NewInspectionDialog"
 
@@ -20,21 +20,48 @@ export function InspectionRepositoryPicker({
 	onPick: (repository: InstalledRepository) => void
 }) {
 	const [repositories, setRepositories] = useState<InstalledRepository[] | null>()
+	const [nextCursor, setNextCursor] = useState<string | null>()
+	const [isLoadingMore, setIsLoadingMore] = useState(false)
+	const requestNumber = useRef(0)
+	async function loadMore(): Promise<void> {
+		if (!nextCursor || isLoadingMore) {
+			return
+		}
+		const requestNumberAtStart = ++requestNumber.current
+		setIsLoadingMore(true)
+		try {
+			const repositoryPage = await loadRepositories(nextCursor)
+			if (requestNumberAtStart === requestNumber.current) {
+				setRepositories((previousRepositories) => [...(previousRepositories ?? []), ...repositoryPage.repositories])
+				setNextCursor(repositoryPage.nextCursor)
+			}
+		} catch {
+			if (requestNumberAtStart === requestNumber.current) {
+				onWarning("Couldn’t load more repositories. Try again.")
+			}
+		} finally {
+			if (requestNumberAtStart === requestNumber.current) {
+				setIsLoadingMore(false)
+			}
+		}
+	}
 	useEffect(() => {
 		if (!connectGithub) {
 			return
 		}
-		let requestNumber = 0
 		function refreshRepositories(): void {
-			const requestNumberAtStart = ++requestNumber
+			const requestNumberAtStart = ++requestNumber.current
+			setIsLoadingMore(false)
+			setNextCursor(null)
 			loadRepositories().then(
-				(rows) => {
-					if (requestNumberAtStart === requestNumber) {
-						setRepositories(rows)
+				(repositoryPage) => {
+					if (requestNumberAtStart === requestNumber.current) {
+						setRepositories(repositoryPage.repositories)
+						setNextCursor(repositoryPage.nextCursor)
 					}
 				},
 				() => {
-					if (requestNumberAtStart === requestNumber) {
+					if (requestNumberAtStart === requestNumber.current) {
 						setRepositories(null)
 					}
 				},
@@ -47,7 +74,7 @@ export function InspectionRepositoryPicker({
 			}
 		})
 		return () => {
-			requestNumber++
+			requestNumber.current++
 			unsubscribe()
 		}
 	}, [connectGithub, loadRepositories])
@@ -81,6 +108,14 @@ export function InspectionRepositoryPicker({
 					}}
 					isDisabled={isBusy}
 					emptyLabel="Nothing matches."
+				/>
+			)}
+			{nextCursor && (
+				<Button
+					label={isLoadingMore ? "Loading repositories…" : "Load more repositories"}
+					variant="outline"
+					isDisabled={isBusy || isLoadingMore}
+					onPress={loadMore}
 				/>
 			)}
 			<Alternative label="or" />

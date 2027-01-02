@@ -33,15 +33,14 @@ const evidence = {
 	url: "https://widget.test/upgrade",
 }
 const structural = { check: { mode: "import", path: "widget/legacy" }, replacement: "widget/new" }
-const entry = readSkillProposals(
-	JSON.stringify({ changes: ["Removed entry point"], entries: [structural] }),
-	evidence,
+const entry = (
+	await readSkillProposals(JSON.stringify({ changes: ["Removed entry point"], entries: [structural] }), evidence)
 )[0]!.entry!
 
-test("derive metadata phrases and retain exact validation issues beside missing proposals", () => {
+test("derive metadata phrases and retain exact validation issues beside missing proposals", async () => {
 	expect(entry.lookFor).toBe("Imports of widget/legacy.")
 	expect(entry.why).toBe("The widget/legacy subpath no longer resolves.")
-	const lines = readSkillProposals(
+	const lines = await readSkillProposals(
 		JSON.stringify({
 			changes: ["Method removed", "Forged", "Missing"],
 			entries: [

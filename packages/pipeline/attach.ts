@@ -1,6 +1,6 @@
 import { TOPIC_ATTACHMENT_MAX_BYTES } from "@carlnotes/contracts/attachmentTypes"
 import { toHtmlText, toOneLineText } from "@carlnotes/contracts/text"
-import { db } from "@carlnotes/db"
+import { type DbHandle, db } from "@carlnotes/db"
 import { isNotExplainerTopicPost } from "@carlnotes/db/contentFilters"
 import type { CustomerChat } from "@carlnotes/db/inspectionChat"
 import {
@@ -252,13 +252,19 @@ export async function generateAttachmentContext(text: string, chatRoute?: string
 }
 
 // Describe an attached image on the reader’s billing route.
-export async function generateImageContext(dataUrl: string, chatRoute?: string | CustomerChat): Promise<string> {
+export async function generateImageContext(
+	dataUrl: string,
+	chatRoute?: string | CustomerChat,
+	abortSignal?: AbortSignal,
+): Promise<string> {
 	// fetch and write the prompt. it takes no variables, and the image includes everything the model reads
 	const { template } = await fetchPromptTemplate("attach-image-context")
 	const prompt = writePrompt(template, {})
+	abortSignal?.throwIfAborted()
 
 	// send the prompt and the image as one user message
 	const { text } = await generateText({
+		abortSignal,
 		model:
 			typeof chatRoute === "object"
 				? customerChatModel(chatRoute, "attachment")
@@ -296,25 +302,16 @@ export async function buildTopicScanContext({
 		throw new Error(`topic ${topicId} not found`)
 	}
 
-	// read every ready attachment's context for the topic. a pending or failed attachment has no settled context to read
-	const attachmentContexts = await db
-		.select({ filename: attachments.filename, context: attachments.context })
-		.from(attachments)
-		.where(and(eq(attachments.topicId, topicId), eq(attachments.status, "ready")))
-		.orderBy(attachments.filename, attachments.id)
-
-	// label each attachment context with its file
-	const labeledAttachmentContexts = attachmentContexts
-		.filter((contextRow) => (contextRow.context ?? "").trim())
-		.map((contextRow) => `[attachment: ${contextRow.filename}]\n${(contextRow.context ?? "").trim()}`)
-	const context = [topic.prompt.trim(), ...labeledAttachmentContexts].filter(Boolean).join("\n\n")
+	// Search still uses the entire attachment context.
+	const prompt = topic.prompt.trim()
 	if (purpose === "search") {
-		return { name: topic.name, context }
+		const rows = await selectReadyAttachments(db, topicId)
+		return { name: topic.name, context: appendAttachmentContexts(prompt, rows) }
 	}
 
 	// stop once the prompt, attachments and newest published Topic Posts fill the review
 	const budget = Math.max(0, MAX_REVIEW_CONTEXT_CHARS - topic.name.length - 2)
-	const publicContext = await loadReviewContext(topicId, context, budget)
+	const publicContext = await loadReviewContext(topicId, prompt, budget)
 
 	// retain public context separately from sender-private review inputs
 	const personalSources = await loadPersonalSourcesReviewContexts(topicId)
@@ -332,12 +329,51 @@ export async function buildTopicScanContext({
 	}
 }
 
+// Use identical visibility and tie breaking for search and review.
+function selectReadyAttachments(handle: DbHandle, topicId: string) {
+	return handle
+		.select({ filename: attachments.filename, context: attachments.context })
+		.from(attachments)
+		.where(and(eq(attachments.topicId, topicId), eq(attachments.status, "ready")))
+		.orderBy(attachments.filename, attachments.id)
+}
+
+// Count each label and separator while omitting empty contexts.
+function appendAttachmentContexts(context: string, rows: { filename: string; context: string | null }[]): string {
+	const labeled = rows.flatMap((row) => {
+		const text = row.context?.trim()
+		return text ? [`[attachment: ${row.filename}]\n${text}`] : []
+	})
+	return [context, ...labeled].filter(Boolean).join("\n\n")
+}
+
+const REVIEW_ATTACHMENT_PAGE_SIZE = 8
+
+// Load only the attachment pages that can contribute to the review.
+async function loadReviewAttachments(
+	handle: DbHandle,
+	topicId: string,
+	prompt: string,
+	budget: number,
+): Promise<string> {
+	let review = prompt.slice(0, budget)
+	for (let offset = 0; review.length < budget; offset += REVIEW_ATTACHMENT_PAGE_SIZE) {
+		// Use stable offsets within the review transaction.
+		const rows = await selectReadyAttachments(handle, topicId).limit(REVIEW_ATTACHMENT_PAGE_SIZE).offset(offset)
+		review = appendAttachmentContexts(review, rows).slice(0, budget)
+		if (rows.length < REVIEW_ATTACHMENT_PAGE_SIZE) {
+			break
+		}
+	}
+	return review
+}
+
 // keep the same labels and separators across pages, including the last partial extract
 async function loadReviewContext(topicId: string, context: string, budget: number): Promise<string> {
 	return db.transaction(
 		async (transaction) => {
 			let pageSize = 8
-			let review = context.slice(0, budget)
+			let review = await loadReviewAttachments(transaction, topicId, context, budget)
 			for (let offset = 0; review.length < budget; ) {
 				// read one batch in stable publication order, without the link Topic Post that the app published by itself
 				const rows = await transaction

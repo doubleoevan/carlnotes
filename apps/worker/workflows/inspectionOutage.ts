@@ -14,7 +14,11 @@ import {
 } from "./inspectionWorkflowActivities"
 import type { InspectionActivityInput } from "./runInspectionActivities"
 
-export type InterimMedia = { publication?: Promise<void>; recording?: Promise<InspectionPodcastEpisodeResult | null> }
+export type InterimMedia = {
+	useRecordingQueues?: boolean
+	publication?: Promise<void>
+	recording?: Promise<InspectionPodcastEpisodeResult | null>
+}
 
 // Share the same bounded provider wait across the finding and verification stages.
 export async function retryDuringOutage<Result>(
@@ -123,7 +127,14 @@ async function publishInterimReport(input: InspectionActivityInput, media: Inter
 				{
 					workflowId: toInspectionPodcastEpisodeWorkflowId(input.inspectionId),
 					taskQueue: INSPECTION_TASK_QUEUE,
-					args: [{ inspectionId: input.inspectionId, fromStoredReport: true, interim: true }],
+					args: [
+						{
+							inspectionId: input.inspectionId,
+							fromStoredReport: true,
+							interim: true,
+							...(media.useRecordingQueues ? { useRecordingQueues: true } : {}),
+						},
+					],
 					workflowExecutionTimeout: INSPECTION_PODCAST_EPISODE_RECORDING_MS,
 					parentClosePolicy: "ABANDON",
 				},

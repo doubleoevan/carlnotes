@@ -84,6 +84,9 @@ export async function dedupeResources({
 		resourcesToScore.push(resource)
 	}
 
+	// Finish the queued rejections before publishing any winners.
+	await reviewOutcome.flushDuplicateLinks?.()
+
 	// Only winners publish hashes. Keep the ranked walk independent of database result order.
 	for (const batch of toChunks(hashes, 500)) {
 		const rows = batch.map(({ id, hash }) => sql`(${id}::text,${hash}::text)`)

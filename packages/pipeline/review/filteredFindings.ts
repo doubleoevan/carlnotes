@@ -50,8 +50,26 @@ export function toCurrentFilteredFindingFilter({
 	)
 }
 
+// Retain just the fields the gate and the following fetch use. Read vectors at the gate.
+export const reviewResourceFields = {
+	id: resources.id,
+	url: resources.url,
+	kind: resources.kind,
+	title: resources.title,
+	snippet: resources.snippet,
+	contentHash: resources.contentHash,
+	contentKey: resources.contentKey,
+	fetchedAt: resources.fetchedAt,
+	etag: resources.etag,
+	lastModified: resources.lastModified,
+	transcriptUrl: resources.transcriptUrl,
+}
+
 // a page that this Scan rediscovered whose filtered finding still holds: its Resource and the score it was removed at
-export type FilteredResource = { resource: typeof resources.$inferSelect; relevanceScore: number }
+export type FilteredResource = {
+	resource: Pick<typeof resources.$inferSelect, keyof typeof reviewResourceFields>
+	relevanceScore: number
+}
 
 /**
  * Loads the pages among the urls that a Scan discovered whose filtered findings still hold, best scored first.
@@ -67,7 +85,7 @@ export async function loadFilteredResources(
 
 	// each filtered row with its Resource, among the urls alone
 	return db
-		.select({ resource: resources, relevanceScore: filteredFindings.relevanceScore })
+		.select({ resource: reviewResourceFields, relevanceScore: filteredFindings.relevanceScore })
 		.from(filteredFindings)
 		.innerJoin(resources, eq(filteredFindings.resourceId, resources.id))
 		.where(and(toCurrentFilteredFindingFilter(storedReviewMatch), inArray(resources.url, urls)))

@@ -118,7 +118,7 @@ export const NEW_INSPECTION_STORY_TEAM = { teamId: "team-roasters", name: "Roast
  */
 export const NEW_INSPECTION_STORY_REQUESTS: NewInspectionRequests = {
 	inspectionKindOptions: INSPECTION_KIND_OPTIONS,
-	readInstalledRepositories: async () => [],
+	readInstalledRepositories: async () => ({ repositories: [] }),
 	readInspectionPreview: async (state) => toStoryInspectionPreview(state),
 	sendInspectionCreate: async () => ({ topicId: "topic-bean-market", inspectionId: "inspection-bean-market" }),
 }

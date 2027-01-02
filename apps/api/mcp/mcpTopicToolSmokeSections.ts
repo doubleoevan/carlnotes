@@ -32,6 +32,7 @@ const ACCOUNT_TOOL_CALLS = [
 	{ name: "read_activity", arguments: {} },
 	{ name: "read_account", arguments: {} },
 	{ name: "report_content", arguments: { subject_kind: "finding", subject_id: "finding-1" } },
+	{ name: "list_blocked_users", arguments: {} },
 	{ name: "block_user", arguments: { user_id: "user-2", is_blocked: true } },
 	{ name: "delete_hot_take", arguments: { comment_id: "comment-1" } },
 ]

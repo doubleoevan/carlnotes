@@ -1,7 +1,8 @@
 // the team page read: the team, its members, its topics, and what the user may do on it
 import { toAvatarKeyVersion, toAvatarVersion } from "@carlnotes/contracts/avatars"
 import { type CardsPagePosition, TOPIC_TABLE_PAGE_SIZE } from "@carlnotes/contracts/cardPages"
-import type { TeamPageResponse, TeamTopicsPage } from "@carlnotes/contracts/teams"
+import type { TableQuery } from "@carlnotes/contracts/pagination"
+import type { TeamMembersPage, TeamPageResponse, TeamTopicsPage } from "@carlnotes/contracts/teams"
 import { db } from "@carlnotes/db"
 import { toOwnedOrSharedTopicFilter } from "@carlnotes/db/memberTeamTopics"
 import { teamMembers } from "@carlnotes/db/schema/teams"
@@ -11,6 +12,15 @@ import { loadTeamPageAccess, type TeamPageAccess } from "@carlnotes/db/teamPageA
 import { and, asc, eq, type SQL, sql } from "drizzle-orm"
 import { isLeaderRole } from "../authorization"
 import { loadTeamChatMentions } from "../chat/mentions"
+import {
+	parseJsonCursor,
+	timedRowCursor,
+	toCursorTimestamp,
+	toJsonCursor,
+	toTimedRowCursorFilter,
+	toTimedRowPage,
+} from "../cursors"
+import { toNameSortColumn, toPageWindow, toSortOrder } from "../tableSorts"
 import { toTopicTableRows } from "../topic/topicTableRows"
 import { loadProfileOrderTopicPostPage, toTopicPostCards } from "../topicPost/topicPostCards"
 import { loadClampedPage, loadTopicRowPage } from "../topicRowPages"
@@ -22,8 +32,116 @@ export type TeamPageResult =
 	| { status: "gated"; teamName: string; hasRequestedToJoin: boolean }
 	| { status: "missing" }
 
+const TEAM_MEMBERS_PAGE_SIZE = 50
+type MemberPage = { cursor?: { at: string; id: string } | null; table?: TableQuery }
+
+/** Load a later page only if the reader can still open this team. */
+export async function readTeamMembers({
+	userId,
+	teamId,
+	cursor,
+	...table
+}: TableQuery & { userId: string | null; teamId: string; cursor?: string }): Promise<
+	TeamMembersPage | null | "invalidCursor"
+> {
+	// Keep cursor and numbered table requests separate.
+	const boundary = cursor ? parseJsonCursor(timedRowCursor, cursor) : null
+	if (cursor && (!boundary || table.sortKey || table.page)) {
+		return "invalidCursor"
+	}
+	const access = await loadTeamPageAccess(userId, teamId)
+	return access?.canOpen ? loadTeamMemberRows(access, { cursor: boundary, table }) : null
+}
+
+// Read a team in join order unless a table requests an explicit sort.
+async function loadTeamMemberRows(
+	{ team, role }: TeamPageAccess,
+	{ cursor = null, table = {} }: MemberPage = {},
+): Promise<TeamMembersPage> {
+	// Show join requests to leaders alone and hide private rows from visitors.
+	const teamFilter = eq(teamMembers.teamId, team.id)
+	const active = eq(teamMembers.isActive, true)
+	const visible = eq(teamMembers.isMemberVisible, true)
+	const filter = and(teamFilter, role && isLeaderRole(role) ? undefined : active, role ? undefined : visible)
+	const after = toTimedRowCursorFilter({
+		timedRowCursor: cursor,
+		timeColumn: teamMembers.createdAt,
+		idColumn: teamMembers.userId,
+		direction: "after",
+	})
+
+	// Break ties in every order by join time and user ID.
+	const order = toSortOrder(table, {
+		member: toNameSortColumn(sql`${users.username}`),
+		role: sql`${teamMembers.role}::text`,
+		visibility: sql`${teamMembers.isMemberVisible}`,
+		active: sql`${teamMembers.isActive}`,
+	})
+	const { offset, pageSize } = toPageWindow({
+		...table,
+		pageSize: Math.min(table.pageSize ?? TEAM_MEMBERS_PAGE_SIZE, TEAM_MEMBERS_PAGE_SIZE),
+	})
+
+	// Count the full visible list and active members separately for the table footers.
+	const included = role ? sql`true` : visible
+	const [[counts], pageRowsPlusOne] = await Promise.all([
+		db
+			.select({
+				rowCount: sql`count(*) filter(where ${included})`.mapWith(Number),
+				activeCount: sql`count(*) filter(where ${included} and ${active})`.mapWith(Number),
+				leaderCount: sql`count(*) filter(where ${included} and ${active} and ${teamMembers.role}='leader')`.mapWith(
+					Number,
+				),
+				shownCount: sql`count(*) filter(where ${active} and ${visible})`.mapWith(Number),
+				hiddenMemberCount: sql`count(*) filter(where not (${included}) and ${active})`.mapWith(Number),
+			})
+			.from(teamMembers)
+			.where(and(teamFilter, role && isLeaderRole(role) ? undefined : active)),
+		db
+			.select({
+				id: teamMembers.userId,
+				at: toCursorTimestamp(teamMembers.createdAt),
+				username: users.username,
+				avatarSource: users.avatarSource,
+				avatarKey: users.avatarKey,
+				role: teamMembers.role,
+				isMemberVisible: teamMembers.isMemberVisible,
+				isActive: teamMembers.isActive,
+			})
+			.from(teamMembers)
+			.innerJoin(users, eq(users.id, teamMembers.userId))
+			.where(and(filter, after))
+			.orderBy(...order, asc(teamMembers.createdAt), asc(teamMembers.userId))
+			.limit(pageSize + 1)
+			.offset(offset),
+	])
+
+	// Keep a boundary for a tool result shortened by its text budget.
+	const { pageRows, nextCursor } = toTimedRowPage({ pageRowsPlusOne, pageSize })
+	const members = pageRows.map(({ id, at, avatarKey, ...member }) => ({
+		...member,
+		userId: id,
+		avatarVersion: toAvatarVersion({ ...member, avatarKey }),
+		cursor: order.length ? undefined : toJsonCursor({ at, id }),
+	}))
+	// Separate the public hidden count from the visible table's totals.
+	const { hiddenMemberCount, ...memberTotals } = counts ?? {
+		rowCount: 0,
+		activeCount: 0,
+		leaderCount: 0,
+		shownCount: 0,
+		hiddenMemberCount: 0,
+	}
+	return {
+		members,
+		memberTotals,
+		hiddenMemberCount,
+		nextMembersCursor: order.length ? null : nextCursor,
+	}
+}
+
 // the zero-based page of the team's Topic Posts
-type TeamPagePages = { topicPostsPage?: number }
+type TeamPagePages = { topicPostsPage?: number; memberPage?: MemberPage }
 
 /**
  * Loads a team's page as the user may see it, with one page of each list it pages, or the gate a private team shows a
@@ -33,7 +151,7 @@ export async function loadTeamPage(
 	userId: string | null,
 	teamId: string,
 	loadedTeamPageAccess?: TeamPageAccess,
-	{ topicPostsPage = 0 }: TeamPagePages = {},
+	{ topicPostsPage = 0, memberPage }: TeamPagePages = {},
 ): Promise<TeamPageResult> {
 	// check access before reading the page, unless the caller already did
 	const teamPageAccess = loadedTeamPageAccess ?? (await loadTeamPageAccess(userId, teamId))
@@ -48,53 +166,23 @@ export async function loadTeamPage(
 		return { status: "gated", teamName: team.name, hasRequestedToJoin }
 	}
 
-	// only a leader sees who asked to join
-	const isTeamLeader = isMember && isLeaderRole(role)
-
-	// the activated members alone, so a request to join never shows through the count of the hidden ones
-	const activeMemberFilter = and(eq(teamMembers.teamId, team.id), eq(teamMembers.isActive, true))
-
-	// the team page's independent reads run together: the members, one page of the topic table, which lists every topic
-	// to a member or someone with a pending invite and the public ones to anyone else, the cards, which show every topic
-	// to a member and the public ones to anyone else, a pending invitee included, and the user's chat mentions
-	const [shownMembers, hiddenMemberCount, topicTablePage, { topicVideoCards, ...teamCards }, chatMentionsByTeam] =
-		await Promise.all([
-			// every activated member for a member, with the requests to join for a leader alone, and the visible ones for
-			// anyone else, with a count of the hidden
-			db
-				.select({
-					userId: users.id,
-					username: users.username,
-					avatarSource: users.avatarSource,
-					avatarKey: users.avatarKey,
-					role: teamMembers.role,
-					isMemberVisible: teamMembers.isMemberVisible,
-					isActive: teamMembers.isActive,
-				})
-				.from(teamMembers)
-				.innerJoin(users, eq(users.id, teamMembers.userId))
-				.where(
-					and(
-						isTeamLeader ? eq(teamMembers.teamId, team.id) : activeMemberFilter,
-						isMember ? undefined : eq(teamMembers.isMemberVisible, true),
-					),
-				)
-				.orderBy(teamMembers.createdAt),
-			isMember ? 0 : db.$count(teamMembers, and(activeMemberFilter, eq(teamMembers.isMemberVisible, false))),
-			loadTeamTopicsPage({
-				userId,
-				teamId: team.id,
-				isAllTopicsShown: isAllTeamTopicsShown(teamPageAccess),
-				page: 0,
-			}),
-			loadTeamCards({
-				topicFilter: toShownTeamTopicFilter({ teamId: team.id, isAllTopicsShown: isMember }),
-				userId,
-				topicCardsPage: 0,
-				topicPostsPage,
-			}),
-			loadTeamChatMentions(userId, [team.id]),
-		])
+	// Read just the first page of each list alongside the team's cards and mentions.
+	const [membersPage, topicTablePage, { topicVideoCards, ...teamCards }, chatMentionsByTeam] = await Promise.all([
+		loadTeamMemberRows(teamPageAccess, memberPage),
+		loadTeamTopicsPage({
+			userId,
+			teamId: team.id,
+			isAllTopicsShown: isAllTeamTopicsShown(teamPageAccess),
+			page: 0,
+		}),
+		loadTeamCards({
+			topicFilter: toShownTeamTopicFilter({ teamId: team.id, isAllTopicsShown: isMember }),
+			userId,
+			topicCardsPage: 0,
+			topicPostsPage,
+		}),
+		loadTeamChatMentions(userId, [team.id]),
+	])
 
 	// build the page from the members and topics the user may see
 	const teamPage: TeamPageResponse = {
@@ -105,16 +193,7 @@ export async function loadTeamPage(
 		avatarVersion: toAvatarKeyVersion(team.avatarKey),
 		role,
 		hasRequestedToJoin,
-		members: shownMembers.map((memberRow) => ({
-			userId: memberRow.userId,
-			username: memberRow.username,
-			avatarSource: memberRow.avatarSource,
-			avatarVersion: toAvatarVersion(memberRow),
-			role: memberRow.role,
-			isMemberVisible: memberRow.isMemberVisible,
-			isActive: memberRow.isActive,
-		})),
-		hiddenMemberCount,
+		...membersPage,
 		chatMentions: chatMentionsByTeam.get(team.id) ?? [],
 		topics: topicTablePage.topics,
 		topicsPage: { page: topicTablePage.page, totalCount: topicTablePage.totalCount },

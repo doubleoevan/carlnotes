@@ -7,6 +7,7 @@ import {
 	type ResourceMetadataComponents,
 	ResourceMetadata as SharedResourceMetadata,
 } from "@carlnotes/core/components/ResourceMetadata"
+import { useTeamBookmarks } from "@carlnotes/core/hooks/useTeamBookmarks"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { fontFamilies } from "@carlnotes/nightshift/typography"
 import { Bookmark } from "lucide-react-native"
@@ -14,7 +15,7 @@ import type { ComponentRef, ReactNode, RefObject } from "react"
 import { Pressable, Text, View } from "react-native"
 import { HostFavicon } from "@/components/common/HostFavicon"
 import { FindingChapterPill } from "@/components/podcast/PodcastEpisodePill"
-import { toTouchTargetHitSlop } from "@/components/primitives/button"
+import { Button, toTouchTargetHitSlop } from "@/components/primitives/button"
 import { Icon } from "@/components/primitives/icon"
 import { useFontScaledSize } from "@/hooks/useFontScaledSize"
 import { toTypeRoleStyle } from "@/typeRoleStyles"
@@ -177,10 +178,34 @@ export function ResourceMetadata({
 					<Icon as={Bookmark} className="size-3.5 text-link" fill="currentColor" accessibilityLabel="Bookmarked" />
 				) : null}
 			</View>
-			{resource.teamBookmarks.length > 0 ? (
-				<Text style={toTypeRoleStyle("caption")} className="text-muted-foreground">
-					{`Bookmarked by ${resource.teamBookmarks.map((profile) => profile.username).join(", ")}`}
-				</Text>
+			{resource.teamBookmarks.length > 0 ? <BookmarkNames resource={resource} /> : null}
+		</View>
+	)
+}
+
+// Request the next page only when the reader asks to see more names.
+function BookmarkNames({ resource }: { resource: TopicFinding }) {
+	const { members, remainingMemberCount, canLoadMore, isFetching, isError, loadMore } = useTeamBookmarks(resource)
+	const memberNames = members.map((profile) => profile.username).join(", ")
+	const loadMoreLabel = isError ? "Try again" : isFetching ? "Loading…" : `and ${remainingMemberCount} more`
+	return (
+		<View className="flex-row flex-wrap items-center gap-2">
+			<Text style={toTypeRoleStyle("caption")} className="text-muted-foreground">
+				{`Bookmarked by ${memberNames}`}
+			</Text>
+			{canLoadMore ? (
+				<Button
+					accessibilityLabel="Load more bookmarks"
+					variant="link"
+					hasFullTouchTarget
+					disabled={isFetching}
+					onPress={(event) => {
+						event.stopPropagation()
+						void loadMore()
+					}}
+				>
+					<Text>{loadMoreLabel}</Text>
+				</Button>
 			) : null}
 		</View>
 	)

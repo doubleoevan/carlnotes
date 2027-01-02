@@ -113,7 +113,13 @@ function toFakeRedisClient(fakeRedisServer: FakeRedisServer): FakeRedisClient {
 		async mget(...keys: string[]): Promise<(string | null)[]> {
 			throwIfCommandFailing()
 			await stallIfCommandStalled()
-			return keys.map((key) => fakeRedisServer.storedValueByKey.get(key) ?? null)
+			// Model the string stored by the slot script until its expiry.
+			const now = Date.now()
+			return keys.map((key) =>
+				(fakeRedisServer.slotFreesAtByKey.get(key) ?? 0) > now
+					? "1"
+					: (fakeRedisServer.storedValueByKey.get(key) ?? null),
+			)
 		},
 		// a get-and-delete fails and hangs as a get does, then reads a shared key and deletes it
 		async getdel(key: string): Promise<string | null> {

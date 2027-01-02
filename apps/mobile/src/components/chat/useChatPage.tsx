@@ -1,6 +1,6 @@
 import { ApiResponseError } from "@carlnotes/client/apiClient"
 import { authClient } from "@carlnotes/client/authClient"
-import { fetchProfile, fetchProfileTeamStatuses } from "@carlnotes/client/profileClient"
+import { collectProfileTeamStatuses, fetchProfile } from "@carlnotes/client/profileClient"
 import { fetchTeamPage } from "@carlnotes/client/teamClient"
 import { fetchTopicPage } from "@carlnotes/client/topicClient"
 import { toTeamAvatarImagePath } from "@carlnotes/contracts/avatars"
@@ -97,7 +97,7 @@ export function useChatPage({
 		queryFn: async () => {
 			const [pageContext] = await Promise.all([
 				loadChatPageContext({ topicId, teamId, profileUserId, userId }),
-				reloadChatRooms(topicId),
+				reloadChatRooms(topicId, teamId ?? chatTeamId),
 			])
 			return { pageContext, isVisible: pageContext !== null }
 		},
@@ -205,7 +205,7 @@ async function loadChatPageContext({
 	// the page
 	const [profile, profileTeamStatuses] = await Promise.all([
 		fetchProfile(profileUserId),
-		fetchProfileTeamStatuses(profileUserId).catch((error: unknown) => {
+		collectProfileTeamStatuses(profileUserId).catch((error: unknown) => {
 			if (error instanceof ApiResponseError) {
 				throw error
 			}

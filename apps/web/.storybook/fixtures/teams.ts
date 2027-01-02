@@ -1,7 +1,7 @@
 // the invented teams the stories show: each team's identity, and builders for a team member, a team page, and a
 // teams table row
 import type { ProfileIdentity, Topic } from "@carlnotes/contracts/profiles"
-import type { TeamPageResponse, TeamRowFields } from "@carlnotes/contracts/teams"
+import type { TeamPageResponse, TeamRowFields, TeamSummary } from "@carlnotes/contracts/teams"
 import { toStoryProfile } from "../fixtures"
 
 /** One member of a team page, as the team page payload sends them. */
@@ -93,3 +93,19 @@ export function toStoryTeamRowFields(
 		chatSpendCents,
 	}
 }
+
+// the team the plus user leads, which the row's teams subtable lists
+export const PLUS_USER_TEAM_FIXTURES: TeamSummary[] = [
+	{
+		...STORY_TEAMS.readingGroup,
+		isPublic: true,
+		memberCount: 3,
+		topicCount: 2,
+		scanSpendCents: 640,
+		chatSpendCents: 120,
+		role: "leader",
+		isOnlyLeader: true,
+		invitedBy: null,
+		chatMentions: [],
+	},
+]

@@ -1,37 +1,13 @@
 // reading chat attachments: the kept ones and their context for a chat turn, a chat turn's own, and a download
 
 import type { ChatMessageAttachment, KeptChatAttachment } from "@carlnotes/contracts/chat"
-import type { ChatAttachment } from "@carlnotes/contracts/payloads"
 import { db } from "@carlnotes/db"
-import type { CustomerChat } from "@carlnotes/db/inspectionChat"
 import { chatAttachments } from "@carlnotes/db/schema/chat"
 import { attachmentRangeStream, attachmentStream } from "@carlnotes/db/store"
-import { generateAttachmentContext, generateImageContext } from "@carlnotes/pipeline/attach"
 import { and, eq, inArray } from "drizzle-orm"
 import type { Context } from "hono"
 import { toStoredFileHeaders } from "../topic/attachments"
 import { toVideoRange } from "./videoRange"
-
-/**
- * Returns what future chat turns read for a kept attachment file. A PDF gives its extracted words, an image generated
- * notes, a video a fixed line
- */
-export async function toKeptAttachmentContext(
-	attachment: Exclude<ChatAttachment, { kind: "text" }>,
-	documentText: string,
-	chatRoute?: string | CustomerChat,
-): Promise<string> {
-	// a pdf, word file, or workbook summarizes from the words already extracted
-	if (attachment.kind === "pdf" || attachment.kind === "document") {
-		return generateAttachmentContext(documentText, chatRoute)
-	}
-
-	// a video's line only names the file
-	if (attachment.kind === "video") {
-		return `The reader attached a video named "${attachment.name}". Carl can't watch videos yet.`
-	}
-	return generateImageContext(attachment.dataUrl, chatRoute)
-}
 
 /**
  * The attachments that this user keeps for the topic, oldest first.

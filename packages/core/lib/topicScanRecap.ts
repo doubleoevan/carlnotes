@@ -42,7 +42,7 @@ export function toScanRecapPlaceholder(scan: Pick<ScanRecapFields, "status" | "e
 	}
 
 	// it succeeded, so the findings are real even though writing them up failed
-	return "No entry for this one.\nThe raccoon stole my keyboard.\nFindings are there though."
+	return "No entry for this one.\nThe coffee was weak.\nFindings are there though."
 }
 
 /**

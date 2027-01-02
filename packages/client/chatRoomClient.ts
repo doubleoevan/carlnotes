@@ -213,12 +213,18 @@ export async function sendDeleteChatRoomMessage(
 export async function fetchChatRooms({
 	cursor,
 	openTopicIds = [],
+	openTeamIds = [],
 }: {
 	cursor?: string
 	openTopicIds?: string[]
+	openTeamIds?: string[]
 } = {}): Promise<ChatRoomsResponse> {
 	const response = await apiClient().api.rooms.$get({
-		query: { cursor, openTopicIds: openTopicIds.join(",") || undefined },
+		query: {
+			cursor,
+			openTopicIds: openTopicIds.join(",") || undefined,
+			openTeamIds: openTeamIds.join(",") || undefined,
+		},
 	})
 	if (!response.ok) {
 		throw new Error(`chat rooms load failed: ${response.status}`)

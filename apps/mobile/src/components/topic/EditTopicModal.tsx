@@ -1,6 +1,6 @@
 import { showClientError } from "@carlnotes/client/apiClient"
 import { authClient } from "@carlnotes/client/authClient"
-import { DailyTopicLimitError, sendCreateTopicInvite, sendUserInvite } from "@carlnotes/client/topicClient"
+import { DailyTopicLimitError, sendCreateTopicInvite } from "@carlnotes/client/topicClient"
 import { isAdminRole } from "@carlnotes/contracts/enums"
 import { PURCHASE_COPY } from "@carlnotes/contracts/plans"
 import { toInvitePath } from "@carlnotes/contracts/seo"
@@ -17,7 +17,12 @@ import {
 import { toUpdateTopicPayload, useTopicFields } from "@carlnotes/core/hooks/useTopicFields"
 import { useTopicTeamChoice } from "@carlnotes/core/hooks/useTopicTeamChoice"
 import { toEditTopicTitle } from "@carlnotes/core/lib/inspectionTopicPage"
-import { DAILY_TOPIC_LIMIT_HINTS, MISSING_FIELD_NOTES, saveTopic } from "@carlnotes/core/lib/saveTopic"
+import {
+	DAILY_TOPIC_LIMIT_HINTS,
+	MISSING_FIELD_NOTES,
+	saveTopic,
+	sendPendingUsernameInvites,
+} from "@carlnotes/core/lib/saveTopic"
 import { PODCAST_COMMENTS_LABEL } from "@carlnotes/core/lib/socialLabels"
 import { TOPIC_IMAGE_LABEL, toTopicImageEditorKey } from "@carlnotes/core/lib/topicImageEditor"
 import { usePurchaseOffers } from "@carlnotes/core/stores/purchaseOffersStore"
@@ -128,14 +133,7 @@ export function EditTopicModal({
 				deletePickedFile(file)
 			},
 			onWarning: showClientError,
-			sendUsernameInvites: async (id, usernames) => {
-				for (const username of usernames) {
-					const rejection = await sendUserInvite({ topicId: id }, { username })
-					if (rejection) {
-						showClientError(`The invite to @${username} didn't go through.`)
-					}
-				}
-			},
+			sendUsernameInvites: (id, usernames) => sendPendingUsernameInvites(id, usernames, showClientError),
 		}).catch((error: unknown) => {
 			// a daily topic limit adds the way past it, as the web's toast does, naming a bigger plan only if one is sold
 			if (error instanceof DailyTopicLimitError) {

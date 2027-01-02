@@ -1,5 +1,6 @@
-import { afterEach, expect, test } from "bun:test"
+import { afterEach, expect, spyOn, test } from "bun:test"
 import { configureApiClient } from "@carlnotes/client/apiClient"
+import * as authentication from "@carlnotes/client/authClient"
 import type { SearchResultsPage } from "@carlnotes/contracts/search"
 import {
 	toTestTopicFeed,
@@ -10,6 +11,7 @@ import {
 import type { TopicFeedResponse } from "@carlnotes/contracts/topics"
 import { topicFeedQueryOptions, useTopicFeedState } from "@carlnotes/core/hooks/useTopicFeedState"
 import { usePageTopicFeedHandlers, useTopicFindingActions } from "@carlnotes/core/hooks/useTopicFindingActions"
+import { useTopicTagChoices } from "@carlnotes/core/hooks/useTopicTagChoices"
 import { applySearchFindingChanges, type TopicFindingChange } from "@carlnotes/core/lib/topicFindingChanges"
 import { onlineManager } from "@tanstack/react-query"
 import { act } from "react"
@@ -392,6 +394,35 @@ test("a disabled reader stays idle through reheat and reuses a fresh intent pref
 	expect(reads).toBe(1)
 })
 
+test("a closed picker sends nothing and a failed continuation can retry", async () => {
+	// Scope the picker to one account and fail its second request once.
+	const session = spyOn(authentication, "authClient").mockReturnValue({
+		useSession: () => ({ data: { user: { id: "reader" } } }),
+	} as never)
+	let tagRequestCount = 0
+	stubRequests(async (url) => {
+		const cursor = new URL(url).searchParams.get("cursor")
+		tagRequestCount++
+		if (tagRequestCount === 2) {
+			return new Response("", { status: 500 })
+		}
+		return Response.json(cursor ? { tags: ["coffee", "tea"], nextCursor: null } : { tags: ["a,b"], nextCursor: "a,b" })
+	})
+	try {
+		const harness = await renderTestHook(() => useTopicTagChoices(false, ["tea"]))
+		cleanups.push(harness.close)
+		expect(tagRequestCount).toBe(0)
+		await harness.render(() => useTopicTagChoices(true, ["tea"]))
+		await waitForHook(() => Boolean(harness.read().retry))
+		expect(harness.read().choices).toEqual(["a,b", "tea"])
+		await act(async () => harness.read().retry?.())
+		await waitForHook(() => harness.read().choices.length === 3)
+		expect(harness.read().choices).toEqual(["a,b", "coffee", "tea"])
+	} finally {
+		session.mockRestore()
+	}
+})
+
 test("large sections fetch only the selected page, including under tag filters and trending", async () => {
 	const urls: URL[] = []
 	stubRequests(async (url) => {
@@ -403,7 +434,6 @@ test("large sections fetch only the selected page, including under tag filters a
 				key: "yours",
 				topics: [toTestTopicFeed({ tags: ["tea", "a,b"] })],
 				position: { page: Number(request.searchParams.get("yours")), totalCount: 501 },
-				allTags: ["tea", "a,b", "coffee"],
 			},
 		]
 		return Response.json(feed)
@@ -425,7 +455,7 @@ test("large sections fetch only the selected page, including under tag filters a
 	await act(async () => harness.read().openTopicFeedPage?.("yours", 100))
 	await waitForHook(() => harness.read().topicFeed?.sections[0]?.position?.page === 100)
 	expect(urls).toHaveLength(3)
-	expect(harness.read().knownTags).toEqual(["a,b", "coffee", "tea"])
+	expect(harness.read().knownTags).toEqual(["a,b", "tea"])
 	// A selection change must never fetch page 100 of the new result first.
 	await act(async () => harness.read().setTagMatchMode("any"))
 	await waitForHook(() => urls.length >= 4 && !harness.read().isFetching)

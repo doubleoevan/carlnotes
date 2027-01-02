@@ -125,12 +125,10 @@ test("a draft and a Topic Post of a topic that is not public are each a conflict
 	expect(privateQueries.some(({ text }) => text.startsWith("update"))).toBe(false)
 })
 
-test("an author's featured Topic Posts have no limit, so a thirteenth featured item is set", async () => {
-	// the author already holds twelve featured items, and the thirteenth takes the next position
+test("an author cannot feature a thirteenth Topic Post", async () => {
 	const sentQueries = stubTopicPostRow({ featuredCount: 12 })
-	expect((await sendTopicPostProfileOrder("author-1", 13)).status).toBe(200)
-	const orderWrite = sentQueries.find(({ text }) => text.startsWith('update "topic_posts" set "profile_order"'))
-	expect(orderWrite?.values.slice(1)).toEqual(["post-1", 13])
+	expect((await sendTopicPostProfileOrder("author-1", 13)).status).toBe(409)
+	expect(sentQueries.some(({ text }) => text.startsWith("update"))).toBe(false)
 })
 
 // a film row with its status, its podcast episode's status, and its topic in the gated columns' order, and the count of
@@ -230,7 +228,8 @@ test("a profile batch stops at the first unavailable topic and clears the accept
 	expect(purge).toHaveBeenCalledTimes(1)
 	const orderWrites = queries.filter(({ text }) => text.startsWith("update"))
 	expect(orderWrites.map(({ values }) => values.slice(1))).toEqual([["first", 1]])
-	expect(queries).toHaveLength(3)
+	expect(queries[1]?.text).toContain("pg_advisory_xact_lock")
+	expect(queries).toHaveLength(4)
 })
 
 test("a page of rank choices is the signed-in user's own, and rejects a visitor and a section with no pages", async () => {

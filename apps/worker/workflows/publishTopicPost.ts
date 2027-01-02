@@ -20,7 +20,7 @@ const START_TIMEOUT_MS = 60 * 1000
 const START_ATTEMPTS = 3
 
 // the summary writer fails for good on a spent budget, and retries anything else
-const { writeTopicPostSummary } = proxyActivities<typeof activities>({
+const { writeTopicPostSummary, prepareTopicPostPreview, queueTopicPostSummary } = proxyActivities<typeof activities>({
 	startToCloseTimeout: SUMMARY_TIMEOUT_MS,
 	retry: { maximumAttempts: SUMMARY_ATTEMPTS },
 })
@@ -40,13 +40,17 @@ const { saveExplainerTopicPost } = proxyActivities<typeof activities>({
 })
 
 // the published Topic Post
-export type TopicPostWorkflowInput = { topicPostId: string }
+export type TopicPostWorkflowInput = { topicPostId: string; isLink?: boolean }
 
 /**
  * Runs what follows a Topic Post's publish: its summary at once, the render of its image, and, 15 minutes later, the
  * start of its first discussion. A failed step blocks nothing.
  */
-export async function publishTopicPostWorkflow({ topicPostId }: TopicPostWorkflowInput): Promise<void> {
+export async function publishTopicPostWorkflow({ topicPostId, isLink }: TopicPostWorkflowInput): Promise<void> {
+	// Older publishes already tried the page image before dispatch.
+	if (isLink && patched("topic-post-preview")) {
+		await runBestEffort(() => prepareTopicPostPreview(topicPostId))
+	}
 	// the summary of the text as published, then the image
 	await runBestEffort(() => writeTopicPostSummary(topicPostId))
 	await runBestEffort(() => startTopicPostImageRender(topicPostId))
@@ -54,6 +58,19 @@ export async function publishTopicPostWorkflow({ topicPostId }: TopicPostWorkflo
 	// the discussion waits 15 minutes, so a correction made right after the publish reaches the recording
 	await sleep(TOPIC_POST_DISCUSSION_WAIT_MS)
 	await runBestEffort(() => startTopicPostPublishDiscussionActivity(topicPostId))
+}
+
+/** Finish a changed link's image before joining the summary's quiet wait. */
+export async function refreshTopicPostLinkWorkflow({
+	topicPostId,
+	previousImageHash,
+}: {
+	topicPostId: string
+	previousImageHash: string
+}): Promise<void> {
+	// Queue the text summary even when the preview fails.
+	await runBestEffort(() => prepareTopicPostPreview(topicPostId, previousImageHash))
+	await queueTopicPostSummary(topicPostId)
 }
 
 /**

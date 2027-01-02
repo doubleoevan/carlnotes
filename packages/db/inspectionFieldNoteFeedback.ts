@@ -6,7 +6,7 @@ import { and, eq, sql } from "drizzle-orm"
 import { canRateTopicMemories } from "./findingPermissions"
 import { type DbTransaction, db } from "./index"
 import { lockPersonalSourcesTopic } from "./personalSourcesLocks"
-import { inspectionFieldNoteFeedback, inspectionFieldNotes } from "./schema/inspections"
+import { inspectionFieldNoteFeedback, inspectionFieldNotes } from "./schema/inspectionFieldNotes"
 import { TOPIC_MEMORY_FEEDBACK_PER_PROMPT, type TopicMemoryPromptFeedback, toRaterCanRate } from "./topicMemories"
 
 // a field note's rating counts only while its rater may still rate the Topic's notes

@@ -306,7 +306,7 @@ async function run(): Promise<void> {
 	// the note part equals the sum of the note badges that the app shows each account
 	const noteCounts = await loadNoteCounts(countedUserIds)
 	for (const countedUserId of countedUserIds) {
-		const shownNoteCount = toNoteCount(await loadNoteBadges(countedUserId))
+		const shownNoteCount = toNoteCount((await loadNoteBadges(countedUserId)).totals ?? [])
 		const isSameAsShown = (noteCounts.get(countedUserId) ?? 0) === shownNoteCount
 		check(`${countedUserId}'s note count equals their note badges`, isSameAsShown, [shownNoteCount, ...noteCounts])
 	}

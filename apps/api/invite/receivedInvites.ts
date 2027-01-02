@@ -4,14 +4,17 @@ import { readBadgeCache } from "@carlnotes/db/badgeCache"
 
 import { toTopicInviteBadge } from "@carlnotes/contracts/activity"
 import type { TopicInviteBadge } from "@carlnotes/contracts/invites"
+import { topicInviteBadgesQuery } from "@carlnotes/contracts/routeShapes"
 import { db } from "@carlnotes/db"
 import { loadUserEmail } from "@carlnotes/db/inviteFilters"
 import { invites } from "@carlnotes/db/schema/invites"
 import { trackEvent } from "@carlnotes/server/analytics"
+import { zValidator } from "@hono/zod-validator"
 import { eq } from "drizzle-orm"
 import { Hono } from "hono"
-import { loadPendingTopicInviteRows } from "../activity"
+import { loadInvitedTopicSubscriptions } from "../activity"
 import { type AnalyticsProperties, type AppEnv, currentUser, toAnalyticsProperties } from "../currentUser"
+import { parseJsonCursor, timedRowCursor } from "../cursors"
 import {
 	acceptTeamInvite,
 	acceptTopicInvite,
@@ -93,32 +96,60 @@ export async function declineInvite(
 	return true
 }
 
-/** Returns the pending invitations shown in the account's badges. */
-export async function loadTopicInviteBadges(userId: string, version?: string): Promise<TopicInviteBadge[]> {
-	const result = await readBadgeCache(
-		"topicInvites",
+type TopicInviteBadgePage = {
+	topicInviteBadges: TopicInviteBadge[]
+	totalCount: number
+	nextCursor: string | null
+	expiresAt: number | null
+}
+
+/**
+ * Caches only the first page, through the earliest expiry across all pages.
+ */
+export async function loadTopicInviteBadges(userId: string, version?: string): Promise<TopicInviteBadgePage> {
+	return readBadgeCache(
+		"topicInvitePage",
 		userId,
-		async () => {
-			const { subscriptions: invitedRows, expiresAt } = await loadPendingTopicInviteRows(userId)
-			// match each badge to its Activity row
-			const topicInviteBadges = invitedRows.map(toTopicInviteBadge).filter((invite) => invite !== null)
-			return { topicInviteBadges, expiresAt }
-		},
+		() => readTopicInviteBadges(userId, null),
 		version,
-		(value) => value.expiresAt,
+		(page) => page.expiresAt,
 	)
-	return result.topicInviteBadges
+}
+
+async function readTopicInviteBadges(
+	userId: string,
+	cursor: ReturnType<typeof timedRowCursor.parse> | null,
+): Promise<TopicInviteBadgePage> {
+	// match each badge to its Activity row
+	const { subscriptions, ...page } = await loadInvitedTopicSubscriptions(userId, cursor)
+	const topicInviteBadges = subscriptions.map(toTopicInviteBadge).filter((invite) => invite !== null)
+	return { topicInviteBadges, ...page }
 }
 
 // the received-invite routes: the topic invitations waiting for the user, and accepting or declining one
 export const receivedInvitesRoute = new Hono<AppEnv>()
 	// the topic invitations waiting for this user's answer
-	.get("/invites/topics/pending", async (context) => {
+	.get("/invites/topics/pending", zValidator("query", topicInviteBadgesQuery), async (context) => {
 		const user = context.get("user")
 		if (!user) {
 			return context.json({ error: "unauthorized" }, 401)
 		}
-		return context.json(await loadTopicInviteBadges(user.id))
+		// retain the released array response and return its page details in headers
+		const { cursor } = context.req.valid("query")
+		const inviteCursor = cursor ? parseJsonCursor(timedRowCursor, cursor) : null
+		if (cursor && !inviteCursor) {
+			return context.json({ error: "invalid cursor" }, 400)
+		}
+		// cache the preview and read subsequent pages directly
+		const page = inviteCursor
+			? await readTopicInviteBadges(user.id, inviteCursor)
+			: await loadTopicInviteBadges(user.id)
+		// expose the total and continuation to both clients
+		context.header("X-Total-Count", String(page.totalCount))
+		if (page.nextCursor) {
+			context.header("X-Next-Cursor", page.nextCursor)
+		}
+		return context.json(page.topicInviteBadges)
 	})
 	.post("/invites/:id/accept", async (context) => {
 		// reject a signed-out visitor

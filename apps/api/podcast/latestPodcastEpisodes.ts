@@ -8,7 +8,7 @@ import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
 import { topics } from "@carlnotes/db/schema/topics"
 import { loadTopicSubscriptionStartDates } from "@carlnotes/db/topicPermissions"
 import { isAfterSubscriberActivation } from "@carlnotes/db/topicSubscriptions"
-import { loadViewableTopicIds } from "@carlnotes/db/topicViewAccess"
+import { loadViewableNonPublicTopicIds } from "@carlnotes/db/topicViewAccess"
 import { isPodcastEpisodeRecordingConfigured } from "@carlnotes/server/podcastEpisodeSettings"
 import { and, desc, eq, inArray, sql } from "drizzle-orm"
 import { isRestrictedInspection } from "../inspection/restrictedInspection"
@@ -173,6 +173,6 @@ async function loadUnviewableInspectionTopicIds(
 	const restrictedTopicIds = topicRows
 		.filter((topicRow) => isRestrictedInspection(topicRow) && topicRow.ownerId !== userId)
 		.map((topicRow) => topicRow.id)
-	const viewableTopicIds = userId ? await loadViewableTopicIds(userId, restrictedTopicIds) : new Set<string>()
+	const viewableTopicIds = userId ? await loadViewableNonPublicTopicIds(userId, restrictedTopicIds) : new Set<string>()
 	return new Set(restrictedTopicIds.filter((topicId) => !viewableTopicIds.has(topicId)))
 }

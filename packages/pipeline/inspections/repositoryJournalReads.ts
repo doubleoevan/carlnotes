@@ -4,16 +4,16 @@ import {
 	type RepositoryTakeawayTag,
 	TOPIC_MEMORY_PAGE_SIZE,
 	type TopicMemoriesPage,
-	toTopicMemoryPageNumber,
 } from "@carlnotes/contracts/topicMemories"
 import { db } from "@carlnotes/db"
 import { isAllowed } from "@carlnotes/db/authorization"
-import { inspectionFindings, inspections, repositoryTakeawayFeedback as votes } from "@carlnotes/db/schema/inspections"
+import { repositoryTakeawayFeedback as votes } from "@carlnotes/db/schema/inspectionFieldNotes"
+import { inspectionFindings, inspections } from "@carlnotes/db/schema/inspections"
 import { loadTopicRole } from "@carlnotes/db/topicPermissions"
 import { and, desc, eq, inArray } from "drizzle-orm"
 import type { InspectionRepositoryMap } from "./inspectionRepositoryMap"
 import type { PerformanceSite } from "./packageReplacementReviews"
-import { eligibleFacts, loadJournalScope, readableSources } from "./repositoryJournalScope"
+import { eligibleFacts, journalFactPage, loadJournalScope, readableSources } from "./repositoryJournalScope"
 
 // the label that leads each fact in the Codebase checklist
 const journalTagLabels = {
@@ -95,15 +95,24 @@ export async function repositoryReadContext(
 		repositoryMap.files.map((repositoryMapFile) => [repositoryMapFile.path, repositoryMapFile.hash]),
 	)
 	const journalFactStatuses = readPurpose === "read" ? (["active", "rejected"] as const) : (["active"] as const)
-	const readableJournalFacts = (await eligibleFacts(db, journalScope, ownerId, [...journalFactStatuses])).filter(
-		(journalFact) => fileHashesByPath.has(journalFact.evidence.path),
-	)
+	const readableJournalFacts = (
+		await eligibleFacts(db, journalScope, ownerId, {
+			statuses: [...journalFactStatuses],
+			paths: fileHashesByPath.keys(),
+		})
+	).filter((journalFact) => fileHashesByPath.has(journalFact.evidence.path))
 	if (!readableJournalFacts.length) {
 		return { ...emptyReadContext, rankScope: JSON.stringify([journalScope.pool, journalScope.visibility]) }
 	}
 	// read each rater's latest vote on those facts
-	const journalFactVotes = await db
-		.select()
+	const latestVotes = db
+		.selectDistinctOn([votes.takeawayId, votes.userId], {
+			takeawayId: votes.takeawayId,
+			userId: votes.userId,
+			version: votes.version,
+			rating: votes.rating,
+			note: votes.note,
+		})
 		.from(votes)
 		.where(
 			inArray(
@@ -111,21 +120,17 @@ export async function repositoryReadContext(
 				readableJournalFacts.map((journalFact) => journalFact.id),
 			),
 		)
-		.orderBy(desc(votes.version))
+		.orderBy(votes.takeawayId, votes.userId, desc(votes.version))
+		.as("latest_votes")
+	// Keep the ten newest corrections across facts and raters.
+	const journalFactVotes = await db.select().from(latestVotes).orderBy(desc(latestVotes.version))
 	// collect the up-voted facts and a read's corrections on rejected facts
 	const upVotedJournalFactIds = new Set<string>()
-	const seenRaterKeys = new Set<string>()
 	const correctionLines: string[] = []
 	const rejectedJournalFactIds = new Set(
 		readableJournalFacts.filter((journalFact) => journalFact.status === "rejected").map((f) => f.id),
 	)
 	for (const journalFactVote of journalFactVotes) {
-		// count only each rater's latest vote
-		const raterKey = `${journalFactVote.takeawayId}:${journalFactVote.userId}`
-		if (seenRaterKeys.has(raterKey)) {
-			continue
-		}
-		seenRaterKeys.add(raterKey)
 		// note an up-vote
 		if (journalFactVote.rating === "up") {
 			upVotedJournalFactIds.add(journalFactVote.takeawayId)
@@ -221,57 +226,51 @@ export async function readRepositoryJournal(
 		return null
 	}
 	// keep the readable facts with a chosen tag
-	const readableJournalFacts = await eligibleFacts(db, journalScope, userId)
 	const chosenTags = typeof journalFactTag === "string" ? [journalFactTag] : journalFactTag
-	const visibleJournalFacts = readableJournalFacts.filter(
-		(journalFact) => !chosenTags || chosenTags.includes(journalFact.tag),
-	)
-	// read the votes on those facts, oldest first
-	const journalFactVotes = visibleJournalFacts.length
-		? await db
-				.select()
-				.from(votes)
-				.where(
-					inArray(
-						votes.takeawayId,
-						visibleJournalFacts.map((journalFact) => journalFact.id),
-					),
-				)
-				.orderBy(votes.version)
-		: []
-	// put the facts with a latest up-vote first
+	const visibleJournalFacts = await journalFactPage(db, journalScope, userId, pageNumber, chosenTags)
+	// Read only the latest vote per fact and rater.
+	const journalFactVotes =
+		userId && visibleJournalFacts.length
+			? await db
+					.selectDistinctOn([votes.takeawayId, votes.userId], {
+						takeawayId: votes.takeawayId,
+						userId: votes.userId,
+						rating: votes.rating,
+						note: votes.note,
+					})
+					.from(votes)
+					.where(
+						and(
+							eq(votes.userId, userId),
+							inArray(
+								votes.takeawayId,
+								visibleJournalFacts.map((journalFact) => journalFact.id),
+							),
+						),
+					)
+					.orderBy(votes.takeawayId, votes.userId, desc(votes.version))
+			: []
+	// Match each latest vote to its rater on the ranked page.
 	const latestVotesByRater = new Map(
 		journalFactVotes.map((journalFactVote) => [
 			`${journalFactVote.takeawayId}:${journalFactVote.userId}`,
 			journalFactVote,
 		]),
 	)
-	const upVotedJournalFactIds = new Set(
-		[...latestVotesByRater.values()]
-			.filter((journalFactVote) => journalFactVote.rating === "up")
-			.map((v) => v.takeawayId),
-	)
-	visibleJournalFacts.sort(
-		(firstJournalFact, secondJournalFact) =>
-			Number(upVotedJournalFactIds.has(secondJournalFact.id)) - Number(upVotedJournalFactIds.has(firstJournalFact.id)),
-	)
-	// show the page with the viewer's own vote on each fact
-	const pageCount = Math.ceil(visibleJournalFacts.length / TOPIC_MEMORY_PAGE_SIZE)
-	const pageStartIndex = (toTopicMemoryPageNumber(pageNumber, pageCount) - 1) * TOPIC_MEMORY_PAGE_SIZE
+	// Read the total alongside the page to avoid a separate count.
+	const pageCount = Math.ceil((visibleJournalFacts[0]?.total ?? 0) / TOPIC_MEMORY_PAGE_SIZE)
 	const canRate = !!userId && !!(await loadTopicRole({ userId, topic: journalScope, handle: db }))
-	const journalItems = visibleJournalFacts
-		.slice(pageStartIndex, pageStartIndex + TOPIC_MEMORY_PAGE_SIZE)
-		.map((journalFact) => {
-			const userVote = latestVotesByRater.get(`${journalFact.id}:${userId}`)
-			return {
-				id: journalFact.id,
-				kind: "fact" as const,
-				text: `${journalTagLabels[journalFact.tag]} · ${journalFact.evidence.text} (${journalFact.evidence.path}:${journalFact.evidence.line} at ${journalFact.learnedSha.slice(0, 7)})`,
-				firstScanAt: journalFact.createdAt.toISOString(),
-				episodeNumber: null,
-				rating: userVote?.rating ?? null,
-				note: userVote?.note ?? null,
-			}
-		})
+	const journalItems = visibleJournalFacts.map((journalFact) => {
+		const userVote = latestVotesByRater.get(`${journalFact.id}:${userId}`)
+		return {
+			id: journalFact.id,
+			kind: "fact" as const,
+			text: `${journalTagLabels[journalFact.tag]} · ${journalFact.evidence.text} (${journalFact.evidence.path}:${journalFact.evidence.line} at ${journalFact.learnedSha.slice(0, 7)})`,
+			firstScanAt: journalFact.createdAt.toISOString(),
+			episodeNumber: null,
+			rating: userVote?.rating ?? null,
+			note: userVote?.note ?? null,
+		}
+	})
 	return { items: journalItems, pageCount, canRate }
 }

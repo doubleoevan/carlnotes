@@ -23,6 +23,9 @@ export type ViewerCountRef = { kind: ViewerCountKind; id: string }
 export type SavedViewerCounter = { viewerCountRef: ViewerCountRef; counter: Uint8Array }
 export type ViewerCountSeed = { viewerCountRef: ViewerCountRef; elements: string[] }
 
+// Limit each Redis deadline to at most fifty counters.
+const COUNTERS_PER_BATCH = 50
+
 // how many elements one PFADD sends, so a long list never makes one huge command
 const SEED_ELEMENTS_PER_ADD = 500
 
@@ -118,20 +121,21 @@ export async function restoreViewerCounters({
 	savedCounters: SavedViewerCounter[] | AsyncIterable<SavedViewerCounter>
 	viewerCountSeeds: ViewerCountSeed[] | AsyncIterable<ViewerCountSeed[]>
 }): Promise<boolean> {
-	for await (const { viewerCountRef, counter } of savedCounters) {
-		// write the saved bytes to a temporary key, merge them into the live counter, and drop the temporary key
-		const restoreKey = `${RESTORE_KEY_PREFIX}${toChangedSetMember(viewerCountRef)}`
-		const isMerged = await runWithRedis("viewer counter restore", async (client) => {
-			await client.set(restoreKey, counter)
-			await client.send("PFMERGE", [toCounterKey(viewerCountRef), toCounterKey(viewerCountRef), restoreKey])
-			await client.del(restoreKey)
-			return true
-		})
-
-		// stop the restore if a counter fails to merge, and the next sync runs it again from the start
-		if (!isMerged) {
-			return false
+	// Merge complete batches before advancing the Postgres stream.
+	const batch: SavedViewerCounter[] = []
+	for await (const saved of savedCounters) {
+		batch.push(saved)
+		// Stop at the first failed batch.
+		if (batch.length === COUNTERS_PER_BATCH) {
+			if (!(await restoreCounterBatch(batch))) {
+				return false
+			}
+			batch.length = 0
 		}
+	}
+	// Flush the last partial batch before seeding.
+	if (batch.length && !(await restoreCounterBatch(batch))) {
+		return false
 	}
 
 	// add the signed-in people, and stop if Redis fails
@@ -146,17 +150,66 @@ export async function restoreViewerCounters({
 	return (await runWithRedis("viewer count restored write", (client) => client.set(RESTORED_KEY, "1"))) !== null
 }
 
+// Keep each counter's three commands in order and wait for every independent merge.
+async function restoreCounterBatch(batch: SavedViewerCounter[]): Promise<boolean> {
+	const merged = await runWithRedis("viewer counter restore", async (client) => {
+		const results = await Promise.allSettled(
+			batch.map(async ({ viewerCountRef, counter }) => {
+				// Preserve live views by merging the saved binary sketch into the current one.
+				const restoreKey = `${RESTORE_KEY_PREFIX}${toChangedSetMember(viewerCountRef)}`
+				const liveKey = toCounterKey(viewerCountRef)
+				await client.set(restoreKey, counter)
+				await client.send("PFMERGE", [liveKey, liveKey, restoreKey])
+				await client.del(restoreKey)
+			}),
+		)
+
+		// Report a batch failure once and leave the restored marker unset.
+		const failure = results.find((result) => result.status === "rejected")
+		if (failure) {
+			throw failure.reason
+		}
+		return true
+	})
+	return merged === true
+}
+
+// Bound both the number of independent PFADDs and the total elements sent together.
+function* toViewerSeedBatches(seeds: ViewerCountSeed[]): Generator<string[][]> {
+	let commands: string[][] = []
+	let elementCount = 0
+	for (const { viewerCountRef, elements } of seeds) {
+		// Split even a single busy Topic across groups when needed.
+		const key = toCounterKey(viewerCountRef)
+		let start = 0
+		while (start < elements.length) {
+			const slice = elements.slice(start, start + SEED_ELEMENTS_PER_ADD - elementCount)
+			commands.push([key, ...slice])
+			start += slice.length
+			elementCount += slice.length
+			// Flush on either limit.
+			if (commands.length === COUNTERS_PER_BATCH || elementCount === SEED_ELEMENTS_PER_ADD) {
+				yield commands
+				commands = []
+				elementCount = 0
+			}
+		}
+	}
+	// Keep the final partial group.
+	if (commands.length) {
+		yield commands
+	}
+}
+
 // add each seed's elements to its counter a batch at a time, and list each seeded ref as changed
 async function seedViewerCounters(viewerCountSeeds: ViewerCountSeed[]): Promise<boolean> {
-	for (const { viewerCountRef, elements } of viewerCountSeeds) {
-		for (let start = 0; start < elements.length; start += SEED_ELEMENTS_PER_ADD) {
-			const elementBatch = elements.slice(start, start + SEED_ELEMENTS_PER_ADD)
-			const addResult = await runWithRedis("viewer count seed", (client) =>
-				client.send("PFADD", [toCounterKey(viewerCountRef), ...elementBatch]),
-			)
-			if (addResult === null) {
-				return false
-			}
+	// Let Redis pipeline a bounded group before marking anything on this page as changed.
+	for (const batch of toViewerSeedBatches(viewerCountSeeds)) {
+		const added = await runWithRedis("viewer count seed", (client) =>
+			Promise.all(batch.map((args) => client.send("PFADD", args))),
+		)
+		if (added === null) {
+			return false
 		}
 	}
 

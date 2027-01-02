@@ -4,7 +4,7 @@ import type { Visibility } from "@carlnotes/contracts/enums"
 import { toTopicPath } from "@carlnotes/contracts/seo"
 import type { topics } from "@carlnotes/db/schema/topics"
 import { clearVisitorTopicCaches } from "@carlnotes/db/topicFeedCaches"
-import { clearUnseenCommentMentions, loadTopicMentionedUserIds } from "@carlnotes/db/unseenCommentMentions"
+import { clearTopicUnseenCommentMentions } from "@carlnotes/db/unseenCommentMentions"
 import { appUrl } from "@carlnotes/server/appUrl"
 import { reportError } from "@carlnotes/server/monitoring"
 import { rebuildTopicDashboards } from "./dashboardRebuild"
@@ -59,7 +59,7 @@ export async function saveTopicVectorsOnVisibilityChange({
 /**
  * Saves a topic's vectors again, reporting a failed save instead of throwing it.
  */
-export async function saveTopicVectorsReportingFailure(topicId: string): Promise<void> {
+async function saveTopicVectorsReportingFailure(topicId: string): Promise<void> {
 	await saveTopicVectors(topicId).catch((error: unknown) => reportError(error, "database", { topicId }))
 }
 
@@ -98,7 +98,7 @@ export async function refreshChangedTopic({
 	// a changed visibility changes who may read the topic's comments and see it on a Dashboard, so clear the cached
 	// mentions of its mentioned users and rebuild its Dashboards
 	if (savedTopic.visibility !== previousTopic.visibility) {
-		await clearUnseenCommentMentions(await loadTopicMentionedUserIds(savedTopic.id))
+		await clearTopicUnseenCommentMentions(savedTopic.id)
 		await rebuildTopicDashboards(previousTopic)
 	}
 

@@ -15,7 +15,7 @@ import {
 	lockTopicImageVisibility,
 	saveUncheckedImage,
 	saveUncheckedImageReported,
-	saveUncheckedImageUnpublished,
+	saveUncheckedImagesUnpublished,
 	type UncheckedImageRow,
 	withUncheckedImageSubjectLock,
 } from "./uncheckedImages"
@@ -176,7 +176,7 @@ test("the published unchecked images under a topic are its own, its podcast epis
 	)
 
 	// a published unchecked image is unpublished by its id and the time it was uploaded
-	await saveUncheckedImageUnpublished(db, UNCHECKED_IMAGE)
+	await saveUncheckedImagesUnpublished(db, [UNCHECKED_IMAGE])
 	expect(sentQueries[1]?.text).toContain('update "unchecked_images" set "is_published" = $1')
 	expect(sentQueries[1]?.values).toEqual([false, "unchecked-1", UPLOADED_AT.toISOString()])
 })

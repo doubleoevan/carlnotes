@@ -7,7 +7,11 @@ import { z } from "zod"
 // one a page returned
 export const timedRowCursor = z.object({
 	at: z.iso.datetime({ precision: 6 }).refine((at) => !at.startsWith("0000-")),
-	id: z.string(),
+	id: z
+		.string()
+		.min(1)
+		.max(512)
+		.refine((id) => !id.includes("\0")),
 })
 
 // a page boundary's time and row id, as a page read returns it in its cursor

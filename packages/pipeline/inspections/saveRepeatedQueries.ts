@@ -2,8 +2,9 @@
 import { toRecheckedFindings } from "./inspectionCheckOrder"
 import { matchStoredInspectionFindings, readSymbolLines, toSymbolLinesHash } from "./inspectionFindingFingerprint"
 import { readSnapshotEvidence } from "./inspectionGuidanceEvidence"
+import { recheckPages } from "./inspectionRecheckPages"
 import type { RecheckInspectionFindingsOptions } from "./recheckInspectionFindings"
-import { findRepeatedQueries, hasSeveralQueries, type QueryFinding } from "./repeatedQueries"
+import { findRepeatedQueries, hasSeveralQueries, isQueryFinding, type QueryFinding } from "./repeatedQueries"
 
 /**
  * Saves the fingerprint of each finding that reports a query again, with the fingerprint of the finding at the query. The
@@ -25,25 +26,34 @@ export async function saveRepeatedQueries({
 	// add the stored findings that the pass did not report, if their lines are still the ones that an Inspection last saw
 	const reports = matchStoredInspectionFindings({ storedFindings, reports: checkpoint.pass.findings })
 	const reportedFingerprints = new Set(reports.map((report) => report.fingerprint))
-	const unreportedFindings = [
+	const unreportedQueries = [
 		...toRecheckedFindings({ storedFindings, reports, results: {} }),
 		...storedFindings.filter(
 			({ status, fingerprint }) => status === "dismissed" && !reportedFingerprints.has(fingerprint),
 		),
-	].flatMap((storedFinding) => {
-		const { filePath, focusLine, symbolLinesHash } = storedFinding
-		const fileText = snapshotFiles.get(filePath)
-		if (fileText === undefined || !focusLine) {
-			return []
+	].filter(isQueryFinding)
+	if (!hasSeveralQueries([...reports, ...unreportedQueries])) {
+		return
+	}
+
+	// Read only the pages of query findings and keep their matching sites.
+	const inspectionFindings: (QueryFinding & { fingerprint: string })[] = [...reports]
+	for await (const page of recheckPages(unreportedQueries, signal)) {
+		for (const storedFinding of page) {
+			const { filePath, focusLine, symbolLinesHash, findingType, fingerprint, qualityEvidence } = storedFinding
+			const fileText = snapshotFiles.get(filePath)
+			if (fileText === undefined || !focusLine) {
+				continue
+			}
+
+			// Skip a query if its lines have changed since the earlier report.
+			const currentLinesHash = toSymbolLinesHash(readSymbolLines({ ...storedFinding, fileText }))
+			if (currentLinesHash === symbolLinesHash) {
+				inspectionFindings.push({ filePath, focusLine, findingType, fingerprint, qualityEvidence })
+			}
 		}
-
-		// compare the lines with the ones that were last seen
-		const currentLinesHash = toSymbolLinesHash(readSymbolLines({ ...storedFinding, fileText }))
-		return currentLinesHash === symbolLinesHash ? [{ ...storedFinding, focusLine }] : []
-	})
-
-	// stop here if no two findings can report one query
-	const inspectionFindings = [...reports, ...unreportedFindings]
+	}
+	// Avoid reading the repository map when fewer than two current queries remain.
 	if (!hasSeveralQueries(inspectionFindings)) {
 		return
 	}

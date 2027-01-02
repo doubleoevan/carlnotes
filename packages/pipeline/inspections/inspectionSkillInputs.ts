@@ -39,12 +39,17 @@ export type SkillInputs = {
 	references: Map<string, string[]>
 	scriptUses?: InspectionSourceRead["scriptUses"]
 }
+export type InspectionEntryLoader = (
+	names: string[],
+	kind: InspectionKind,
+) => Promise<PublishedInspectionEntry[]> | AsyncIterable<PublishedInspectionEntry>
+
 type LocalInputs = {
 	files: Map<string, string>
 	source?: InspectionSourceRead
 	dependencies?: Dependency[]
 	kind: InspectionKind
-	load?: typeof loadInspectionEntries
+	load?: InspectionEntryLoader
 	signal?: AbortSignal
 }
 
@@ -110,6 +115,30 @@ function canonicalKey(dependency: Dependency) {
 	return identity.success ? skillPackageKey(identity.data) : undefined
 }
 
+// Consume each page as it arrives, including a fixture's supplied entries.
+async function groupInspectionEntries(
+	names: string[],
+	kind: InspectionKind,
+	load: InspectionEntryLoader,
+	signal?: AbortSignal,
+) {
+	const published = new Map<string, PublishedInspectionEntry[]>()
+	if (names.length) {
+		for await (const row of await load(names, kind)) {
+			signal?.throwIfAborted()
+			if (!row.entry.kinds.includes(kind)) {
+				continue
+			}
+			// Preserve entry order within a package across page boundaries.
+			const key = skillPackageKey(row.entry)
+			const entries = published.get(key) ?? []
+			entries.push(row)
+			published.set(key, entries)
+		}
+	}
+	return published
+}
+
 /** Project verified direct dependencies without changing discovery inputs or candidate selection. */
 export async function inspectionSkillInputs({
 	files,
@@ -126,11 +155,7 @@ export async function inspectionSkillInputs({
 	const { resolved, unknownVersions } = exactDependencies(local, files)
 	// Index only entries serving this Inspection kind.
 	const names = [...new Set(resolved.map((row) => row.key))]
-	const entries = names.length ? await load(names) : []
-	const published = Map.groupBy(
-		entries.filter((row) => row.entry.kinds.includes(kind)),
-		(row) => skillPackageKey(row.entry),
-	)
+	const published = await groupInspectionEntries(names, kind, load, signal)
 	// Match unqualified Swift uses to one direct dependency in the importing project.
 	const swiftPathsByDependency = swiftImportPaths(
 		usage,

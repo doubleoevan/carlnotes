@@ -137,6 +137,14 @@ export const inspectionRepositoryCheckResponse = z.object({ pauseReason: inspect
 export type InspectionRepositoryCheckResponse = z.infer<typeof inspectionRepositoryCheckResponse>
 
 // the GitHub App's installed repositories an owner picks from
+export const repositoryPickerQuery = z.object({
+	cursor: z
+		.string()
+		.regex(/^[1-9][0-9]{0,15}$/)
+		.refine((value) => Number.isSafeInteger(Number(value)))
+		.optional(),
+})
 export const repositoryPicker = z.object({
+	nextCursor: z.string().nullish(),
 	repositories: z.array(z.object({ id: z.uuid(), fullName: z.string(), isPrivate: z.boolean() })),
 })

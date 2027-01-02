@@ -45,9 +45,15 @@ const LIVE_PUSH_DEVICE_ROWS = [
 
 // stub the pool to answer each select from the first matching rows, recording every query sent
 function stubDatabase(queryRows: QueryRows[]): SentQuery[] {
-	return stubConnectionPool(({ text: sql }) =>
-		sql.startsWith("select") ? (queryRows.find((queryRow) => queryRow.sqlPattern.test(sql))?.rows ?? []) : [],
-	)
+	return stubConnectionPool(({ text: sql, values }) => {
+		const rows = sql.startsWith("select") ? (queryRows.find((query) => query.sqlPattern.test(sql))?.rows ?? []) : []
+		// Model keyset pagination separately from the session binding recheck.
+		if (!sql.includes('from "push_devices"') || !sql.includes("order by")) {
+			return rows
+		}
+		const offset = rows.findIndex((row) => values.includes(row[0])) + 1
+		return rows.slice(offset, offset + Number(values.at(-1)))
+	})
 }
 
 // the sent query whose SQL starts with the given text
@@ -403,12 +409,12 @@ test("a send reports each chunk and stops once cancelled", async () => {
 	})
 	expect(onProgress).toHaveBeenCalledTimes(4)
 
-	// each chunk's first read, of the phones still bound, is sent right after a report
-	const boundPhoneReadIndexes = sentQueries.flatMap((sentQuery, index) =>
-		sentQuery.text.includes('"push_devices"."id" in') ? [index] : [],
+	// Each chunk checks its receipts immediately after reporting progress.
+	const receiptReadIndexes = sentQueries.flatMap((sentQuery, index) =>
+		sentQuery.text.includes('from "push_notification_sends"') ? [index] : [],
 	)
-	expect(boundPhoneReadIndexes).toHaveLength(2)
-	expect(boundPhoneReadIndexes.every((readIndex) => sentQueryCountsAtProgress.includes(readIndex))).toBe(true)
+	expect(receiptReadIndexes).toHaveLength(2)
+	expect(receiptReadIndexes.every((readIndex) => sentQueryCountsAtProgress.includes(readIndex))).toBe(true)
 
 	// a cancel during the first chunk stops the second
 	let isCancelled = false

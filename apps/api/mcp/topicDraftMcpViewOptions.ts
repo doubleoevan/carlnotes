@@ -4,7 +4,7 @@ import { db } from "@carlnotes/db"
 import { isMonthlyBudgetCutoffPassed } from "@carlnotes/db/monthlyBudgetCutoffs"
 import { topics } from "@carlnotes/db/schema/topics"
 import { toEditableTopicFilter } from "@carlnotes/db/topicPermissions"
-import { sql } from "drizzle-orm"
+import { desc, sql } from "drizzle-orm"
 import type { ToolCaller } from "./toolCaller"
 
 /**
@@ -16,11 +16,22 @@ export async function loadTopicDraftMcpViewOptions(
 	if (toolCaller.kind !== "user") {
 		return { knownTags: [], isPodcastEnabledByDefault: false }
 	}
+	// Bound the editable Topics before expanding their tags, including for administrators.
+	const editableTopics = db
+		.select({ tags: topics.tags })
+		.from(topics)
+		.where(toEditableTopicFilter(toolCaller.userId))
+		.orderBy(desc(topics.id))
+		.limit(1000)
+		.as("editable_topics")
+
+	// Select a stable subset of suggestions. The picker still accepts typed tags.
 	const [tags, isPastPodcastCutoff] = await Promise.all([
 		db
-			.selectDistinct({ tag: sql<string>`unnest(${topics.tags})` })
-			.from(topics)
-			.where(toEditableTopicFilter(toolCaller.userId)),
+			.selectDistinct({ tag: sql<string>`unnest(${editableTopics.tags})` })
+			.from(editableTopics)
+			.orderBy(sql`1`)
+			.limit(500),
 		isMonthlyBudgetCutoffPassed(toolCaller.userId, "podcastEpisodes"),
 	])
 	return {

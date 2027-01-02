@@ -381,6 +381,22 @@ test("leads without a verdict stand on their own, or above the areas that Carl d
 	}
 })
 
+for (const { isPassStoppedAtBudget, readReasons } of [
+	{ isPassStoppedAtBudget: false, readReasons: ["incomplete"] },
+	{ isPassStoppedAtBudget: false, readReasons: null },
+	{ isPassStoppedAtBudget: true, readReasons: null },
+]) {
+	test(`saved recheck counts explain a historical read with budget stop ${isPassStoppedAtBudget} and reasons ${readReasons}`, async () => {
+		// Prefer recorded checks even when an old flag is missing or less specific.
+		const recoveryMetrics = { partial_recheck: 1 }
+		latestCoverage = [["previous", null, isPassStoppedAtBudget, readReasons, null, "succeeded", null, recoveryMetrics]]
+		const [, body] = await readReportCard(null)
+		expect(inspectionReportCardResponse.parse(body).coverage?.lines).toEqual([
+			{ reason: "Some issues weren't double-checked" },
+		])
+	})
+}
+
 test("pre-change budget stops still explain missing coverage", async () => {
 	latestCoverage = [["previous", null, true, null]]
 	const [, body] = await readReportCard("member-1")

@@ -44,9 +44,34 @@ export const teamSummary = teamRowFields.extend({
 })
 
 export type TeamSummary = z.infer<typeof teamSummary>
+export const teamSummariesPage = z.object({ teams: z.array(teamSummary), nextCursor: z.string().nullable() })
+export type TeamSummariesPage = z.infer<typeof teamSummariesPage>
+
+/** Keep existing full-list consumers working while each read enriches just one page. */
+export async function collectTeamSummaries<Page extends { teams: TeamSummary[]; nextCursor?: string | null }>(
+	firstPage: Page,
+	loadNext: (cursor: string) => Promise<{ teams: TeamSummary[]; nextCursor?: string | null }>,
+): Promise<Page> {
+	if (!firstPage.nextCursor) {
+		return firstPage
+	}
+
+	// Accumulate in order and propagate any failure to the caller.
+	const teams = [...firstPage.teams]
+	let nextCursor: string | null | undefined = firstPage.nextCursor
+	while (nextCursor) {
+		const teamPage = await loadNext(nextCursor)
+		teams.push(...teamPage.teams)
+		nextCursor = teamPage.nextCursor
+	}
+	// Preserve the first page’s invitations and profile fields.
+	return { ...firstPage, teams, nextCursor: null }
+}
+export const adminUserTeamsQuery = z.object({ cursor: z.string().min(1).max(1024).optional() })
 
 // one member of a team page
 const teamMember = z.object({
+	cursor: z.string().optional(),
 	userId: z.string(),
 	username: z.string(),
 	avatarSource: displayEnum(avatarSources).nullable(),
@@ -58,6 +83,24 @@ const teamMember = z.object({
 })
 
 export type TeamMember = z.infer<typeof teamMember>
+
+const teamMemberTotals = z.object({
+	rowCount: z.number(),
+	activeCount: z.number(),
+	leaderCount: z.number(),
+	shownCount: z.number(),
+})
+export type TeamMemberTotals = z.infer<typeof teamMemberTotals>
+export type AdminTeamMembersPage = { members: TeamMember[]; nextCursor: string | null; totals: TeamMemberTotals }
+export const teamMembersPageQuery = tableQuery.extend({ cursor: z.string().min(1).max(1024).optional() })
+
+export const teamMembersPage = z.object({
+	members: z.array(teamMember),
+	memberTotals: teamMemberTotals,
+	nextMembersCursor: z.string().nullable(),
+	hiddenMemberCount: z.number(),
+})
+export type TeamMembersPage = z.infer<typeof teamMembersPage>
 
 // the team page payload
 export const teamPageResponse = teamIdentity.extend({
@@ -72,6 +115,8 @@ export const teamPageResponse = teamIdentity.extend({
 	// whether the user has asked to join, which flips the join button to a withdraw
 	hasRequestedToJoin: z.boolean(),
 	members: z.array(teamMember),
+	memberTotals: teamMemberTotals.optional(),
+	nextMembersCursor: z.string().nullable().optional(),
 	// how many members opted out of the public members list, so the team never appears smaller than it is
 	hiddenMemberCount: z.number(),
 	// the user's unseen chat mentions in the team's chat room, latest first, for the title badge and the pill
@@ -109,6 +154,15 @@ export const teamPageResponse = teamIdentity.extend({
 
 export type TeamPageResponse = z.infer<typeof teamPageResponse>
 
+/** Count active members across pages, including those who opted out of the public list. */
+export function toTeamMemberCount(
+	team: Pick<TeamPageResponse, "memberTotals" | "members" | "hiddenMemberCount">,
+): number {
+	return (
+		(team.memberTotals?.activeCount ?? team.members.filter((member) => member.isActive).length) + team.hiddenMemberCount
+	)
+}
+
 // one later page of a team's topic cards, and how many cards the whole section holds
 export const teamTopicCardsPage = toCardsListPage("topicCards", topicCard)
 
@@ -133,6 +187,9 @@ export const teamGateResponse = z.object({ teamName: z.string(), hasRequestedToJ
 
 // the teams index: memberships and both directions of invitations
 export const teamsPageResponse = z.object({
+	receivedInviteCount: z.number().optional(),
+	receivedInvitesCursor: z.string().nullable().optional(),
+	nextCursor: z.string().nullable().optional(),
 	teams: z.array(teamSummary),
 	// the team invitations waiting for an answer, each naming its sender. the page links only where it opens
 	receivedInvites: z.array(
@@ -159,6 +216,28 @@ export const teamsPageResponse = z.object({
 })
 
 export type TeamsPageResponse = z.infer<typeof teamsPageResponse>
+
+type ReceivedTeamInvites = Pick<TeamsPageResponse, "receivedInvites" | "receivedInvitesCursor" | "receivedInviteCount">
+
+/** Continue received invitations independently from the member and sent lists. */
+export async function collectReceivedTeamInvites<Page extends ReceivedTeamInvites>(
+	firstPage: Page,
+	read: (cursor: string) => Promise<ReceivedTeamInvites>,
+): Promise<Page> {
+	if (!firstPage.receivedInvitesCursor) {
+		return firstPage
+	}
+	// Preserve the first page's total and order.
+	const receivedInvites = [...firstPage.receivedInvites]
+	let nextInviteCursor: string | null | undefined = firstPage.receivedInvitesCursor
+	while (nextInviteCursor) {
+		const invitePage = await read(nextInviteCursor)
+		receivedInvites.push(...invitePage.receivedInvites)
+		nextInviteCursor = invitePage.receivedInvitesCursor
+	}
+	// Mark the assembled list complete.
+	return { ...firstPage, receivedInvites, receivedInvitesCursor: null }
+}
 
 // what the name check returns: whether another team already has the name
 export const teamNameTakenResponse = z.object({ isTaken: z.boolean() })
@@ -188,9 +267,13 @@ export function toAlphabeticalTeams<Team extends { name: string }>(teams: Team[]
 	return [...teams].sort((first, second) => first.name.localeCompare(second.name, undefined, { sensitivity: "base" }))
 }
 
-export const SENT_TEAM_INVITES_PAGE_SIZE = 100
+export const TEAM_INVITES_PAGE_SIZE = 100
 export const sentTeamInvitesQuery = tableQuery.extend({ page: z.coerce.number().int().min(0).max(10000000) })
-export const teamsQuery = z.object({ deferSentInvites: z.literal("1").optional() })
+export const teamsQuery = z.object({
+	receivedInvitesCursor: z.string().min(1).max(2048).optional(),
+	cursor: z.string().min(1).max(2048).optional(),
+	deferSentInvites: z.literal("1").optional(),
+})
 export const TEAM_TOPIC_CHANGE_BATCH_SIZE = 50
 export const teamTopicChanges = z.object({
 	changes: z

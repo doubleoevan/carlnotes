@@ -45,6 +45,28 @@ export function toAccountSignalWeight(input: { accountAgeDays: number; acceptedS
 	return ageFactor * reputationFactor
 }
 
+/** Weight the joined author using only their indexed invitation history. */
+export function accountSignalWeightSql() {
+	const now = Date.now()
+	const invitationCutoff = new Date(now - REPUTATION_AGE_DAYS * DAY_MS)
+	const establishedBy = new Date(now - YOUNG_ACCOUNT_DAYS * DAY_MS)
+	// Treat no measured invitations as full reputation.
+	const share = db
+		.select({ accepted: sql<number>`avg(case when ${invites.usedCount}>0 then 1 else 0 end)` })
+		.from(invites)
+		.where(
+			and(
+				eq(invites.invitedByUserId, users.id),
+				or(isNotNull(invites.email), isNotNull(invites.invitedUserId)),
+				lte(invites.invitedAt, invitationCutoff),
+			),
+		)
+	// Apply the same age and reputation cutoffs used by the daily invitation limit.
+	const ageFactor = sql`case when ${users.createdAt}>${establishedBy.toISOString()}::timestamptz then ${YOUNG_ACCOUNT_FACTOR}::numeric else 1 end`
+	const reputationFactor = sql`case when (${share})<${LOW_REPUTATION_SHARE}::numeric then ${LOW_REPUTATION_FACTOR}::numeric else 1 end`
+	return sql`case when ${users.id} is null then 0 else ${ageFactor} * ${reputationFactor} end`
+}
+
 /**
  * Returns each sender's accepted share among their user invitations at least a week old. A sender with none to
  * measure has no entry.

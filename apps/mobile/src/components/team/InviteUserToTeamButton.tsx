@@ -1,12 +1,11 @@
 import { authClient } from "@carlnotes/client/authClient"
-import { fetchProfileTeamStatuses } from "@carlnotes/client/profileClient"
 import { sendDeleteTeamInvite, sendRemoveTeamMember } from "@carlnotes/client/teamClient"
 import { sendUserInvite } from "@carlnotes/client/topicClient"
 import { isLeaderRole } from "@carlnotes/contracts/enums"
 import type { ProfileTeamStatus } from "@carlnotes/contracts/profiles"
 import { toProfilePath } from "@carlnotes/contracts/seo"
+import { useProfileTeamStatuses } from "@carlnotes/core/hooks/useProfileTeamStatuses"
 import { toDeleteSentInviteConfirmation, toRemoveMemberConfirmation } from "@carlnotes/core/lib/confirmationCopy"
-import { useQuery } from "@tanstack/react-query"
 import { Plus, Users, X } from "lucide-react-native"
 import { useState } from "react"
 import { View } from "react-native"
@@ -38,15 +37,14 @@ export function InviteUserToTeamButton({
 	const { data: session } = authClient().useSession()
 	const [isOpen, setIsOpen] = useState(false)
 	const [isCreating, setIsCreating] = useState(false)
-	const query = useQuery({
-		queryKey: ["profile-team-statuses", session?.user.id, profileUserId],
-		queryFn: () => fetchProfileTeamStatuses(profileUserId),
-		enabled: Boolean(session),
-	})
+	const { profileTeamStatuses, handleLoadProfileTeamStatuses, error } = useProfileTeamStatuses(
+		session?.user.id,
+		profileUserId,
+	)
 	const mutation = usePageMutation(() => {
-		void query.refetch()
+		handleLoadProfileTeamStatuses()
 	})
-	const isFilled = query.data?.some((team) => team.status !== "none")
+	const isInviteUserToTeamIconFilled = profileTeamStatuses?.some((team) => team.status !== "none")
 	return (
 		<>
 			<Button
@@ -64,17 +62,21 @@ export function InviteUserToTeamButton({
 					}
 					// load team choices for the signed-in account
 					setIsOpen(true)
-					void query.refetch()
+					handleLoadProfileTeamStatuses()
 				}}
 			>
-				<Icon as={Users} className={PLAIN_PAGE_BUTTON_ICON_CLASS} fill={isFilled ? "currentColor" : "none"} />
+				<Icon
+					as={Users}
+					className={PLAIN_PAGE_BUTTON_ICON_CLASS}
+					fill={isInviteUserToTeamIconFilled ? "currentColor" : "none"}
+				/>
 				<Text className={PLAIN_PAGE_BUTTON_TEXT_CLASS}>Team Up</Text>
 			</Button>
 			{isOpen && (
 				<Sheet title="Team Up" onClose={() => setIsOpen(false)}>
-					{query.isPending && <CoffeeLoading />}
-					{query.error && <Text className="text-destructive">{query.error.message}</Text>}
-					{query.data?.map((team) => (
+					{profileTeamStatuses === null && <CoffeeLoading />}
+					{error && <Text className="text-destructive">{error.message}</Text>}
+					{profileTeamStatuses?.map((team) => (
 						<View key={team.teamId} className="flex-row items-center gap-2">
 							{team.status === "none" ? (
 								<Button

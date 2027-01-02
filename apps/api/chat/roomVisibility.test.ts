@@ -4,7 +4,7 @@ import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import type { ChatRoomMessage } from "@carlnotes/contracts/chat"
 import * as reports from "../report/reports"
 import * as userBlocks from "../userBlocks"
-import { toNotUserBlockedChatRoomMessages, toVisibleChatRoomMessages } from "./roomVisibility"
+import { createRoomAuthorBlocks, toNotUserBlockedChatRoomMessages, toVisibleChatRoomMessages } from "./roomVisibility"
 
 afterEach(() => mock.restore())
 
@@ -33,6 +33,29 @@ test("a loaded batch loses the member's reported messages and their blocked peop
 	spyOn(userBlocks, "loadUserBlockedIds").mockResolvedValue(new Set(["user-blocked"]))
 	const visibleChatMessages = await toVisibleChatRoomMessages("user-reader", toChatMessages())
 	expect(visibleChatMessages.map((chatMessage) => chatMessage.id)).toEqual([3])
+})
+
+test("a stream checks new authors, then refreshes only a bounded set of recent authors", async () => {
+	const read = spyOn(userBlocks, "loadUserBlockedIds").mockResolvedValue(new Set())
+	const stream = createRoomAuthorBlocks("reader")
+	await stream.refresh()
+	await stream.forMessages([toChatMessage(1, null)])
+	expect(read).not.toHaveBeenCalled()
+	// Deduplicate authors and apply a block added while the stream remains open.
+	const messages = [toChatMessage(2, "friend"), toChatMessage(3, "friend")]
+	await stream.forMessages(messages)
+	await stream.forMessages(messages)
+	expect(read.mock.calls).toEqual([["reader", ["friend"]]])
+	read.mockResolvedValue(new Set(["friend"]))
+	await stream.refresh()
+	expect((await stream.forMessages(messages)).has("friend")).toBe(true)
+	// Evict an older author, then check again if they return.
+	read.mockResolvedValue(new Set())
+	await stream.forMessages(Array.from({ length: 500 }, (_, id) => toChatMessage(id, String(id))))
+	await stream.refresh()
+	expect(read.mock.calls.at(-1)?.[1]).toHaveLength(500)
+	expect((await stream.forMessages(messages)).has("friend")).toBe(false)
+	expect(read.mock.calls.at(-1)?.[1]).toEqual(["friend"])
 })
 
 test("a member who hid nothing sees the batch as loaded, and a delta is filtered without a query", async () => {

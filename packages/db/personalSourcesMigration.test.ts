@@ -4,8 +4,6 @@ import { decryptPrivateText } from "@carlnotes/server/privateText"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
 import { restoreConnectionPool, stubConnectionPool, toTableRow } from "./connectionPoolStub"
 import { migratePersonalSourcesPrivacy } from "./personalSourcesMigration"
-import { topicPersonalSourceContexts } from "./schema/personalSources"
-import { findings } from "./schema/scans"
 import { topics } from "./schema/topics"
 
 let restoreEnvSettings: () => void
@@ -32,16 +30,7 @@ function stubLegacyRows(): ReturnType<typeof stubConnectionPool> {
 		}
 		// return it only until conversion
 		if (text.includes('from "topic_personal_source_contexts"')) {
-			return isConverted
-				? []
-				: [
-						toTableRow(topicPersonalSourceContexts, {
-							topicId: "topic",
-							userId: "sender",
-							activatedAt: activation,
-							publicOutputsVersion: 0,
-						}),
-					]
+			return isConverted ? [] : [["topic", "sender", activation]]
 		}
 		// return the legacy topic
 		if (text.includes('from "topics"')) {
@@ -49,7 +38,7 @@ function stubLegacyRows(): ReturnType<typeof stubConnectionPool> {
 		}
 		// provide its findings
 		if (text.includes('from "findings"')) {
-			return [toTableRow(findings, { id: "finding", topicId: "topic", relevanceExplanation: "Private finding canary" })]
+			return [["finding", "Private finding canary"]]
 		}
 		return text.includes('from "scans"') ? [["scan", "Private report canary"]] : []
 	})

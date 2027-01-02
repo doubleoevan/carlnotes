@@ -3,13 +3,14 @@
 
 import type { PersonalSourceScoreBonus } from "@carlnotes/contracts/sourceScoring"
 import { db } from "@carlnotes/db"
+import { toVisibleAuthorFilter } from "@carlnotes/db/contentFilters"
 import { hasPublicSkill } from "@carlnotes/db/findingSkills"
 import { findings, resources } from "@carlnotes/db/schema/scans"
+import { comments } from "@carlnotes/db/schema/social"
 import { topics } from "@carlnotes/db/schema/topics"
-import { eq, inArray, isNotNull, sql } from "drizzle-orm"
+import { and, eq, exists, inArray, isNotNull, not, or, sql } from "drizzle-orm"
 import { rebuildTopicDashboardsById } from "../dashboardRebuild"
 import { type FilteredResource, saveFilteredFindings } from "./filteredFindings"
-import { loadFindingIdsWithComments } from "./reactionSignals"
 import { loadBookmarkedFindingRows } from "./scoreExamplePages"
 
 // a row that the limit ranks: its id, its score, when it was found, and whether it is exempt from the limit
@@ -43,9 +44,10 @@ const FILTERED_RESOURCE_CREATED_AT = new Date(0)
 export async function filterTopicFindings(
 	topicId: string,
 	chosenPageUrls?: ReadonlySet<string>,
+	reviewUrls?: string[],
 ): Promise<{ keptFindingUrls: Set<string>; filteredFindingCount: number }> {
 	// a deleted Topic has nothing to filter
-	const topicFindings = await loadTopicFindings(topicId)
+	const topicFindings = await loadTopicFindings(topicId, reviewUrls)
 	if (!topicFindings) {
 		return { keptFindingUrls: new Set(), filteredFindingCount: 0 }
 	}
@@ -92,7 +94,7 @@ export async function loadFilteredResourcesInsideLimit(
 	filteredResources: FilteredResource[],
 ): Promise<FilteredResource["resource"][]> {
 	// no filtered page asks for no ranking
-	const topicFindings = filteredResources.length > 0 ? await loadTopicFindings(topicId) : null
+	const topicFindings = filteredResources.length > 0 ? await loadTopicFindings(topicId, []) : null
 	if (!topicFindings) {
 		return []
 	}
@@ -125,10 +127,8 @@ export function findingIdsToFilter(findingRows: RankedFindingRow[], maxTopicFind
 	return rankedFilterableRows.slice(maxTopicFindings).map((findingRow) => findingRow.id)
 }
 
-/**
- * Returns the Topic's limit on kept Findings and its Findings as the limit reads them, or null for a deleted Topic.
- */
-export async function loadTopicFindings(topicId: string): Promise<TopicFindings | null> {
+// the Topic's limit on kept Findings and its Findings as the limit reads them, or null for a Topic that is gone
+export async function loadTopicFindings(topicId: string, reviewUrls?: string[]): Promise<TopicFindings | null> {
 	// the Topic's limit on kept Findings, and what the access check needs
 	const [topic] = await db
 		.select({ maxTopicFindings: topics.maxTopicFindings, ownerId: topics.ownerId, teamId: topics.teamId })
@@ -138,14 +138,19 @@ export async function loadTopicFindings(topicId: string): Promise<TopicFindings 
 		return null
 	}
 
-	// the Findings bookmarked by someone who still has access, and the ones that hold someone's Comment, which a
-	// re-score must never delete
-	const [bookmarkedFindingRows, findingIdsWithComments] = await Promise.all([
-		loadBookmarkedFindingRows(topicId, topic),
-		loadFindingIdsWithComments(topicId, topic.ownerId),
-	])
-	const exemptFindingIds = [...bookmarkedFindingRows.map(({ findingId }) => findingId), ...findingIdsWithComments]
+	// Count visible Comments in place so no commented Finding is lost to an ID list limit.
+	const hasComment = exists(
+		db
+			.select({ id: comments.id })
+			.from(comments)
+			.where(and(eq(comments.findingId, findings.id), toVisibleAuthorFilter(topic.ownerId, comments.authorUserId))),
+	)
+	const bookmarks = await loadBookmarkedFindingRows(topicId, topic)
+	const bookmarkedIds = bookmarks.map(({ findingId }) => findingId)
 
+	// Skip all exempt rows for ranking. At close, include the Scan's own exempt pages in the kept set.
+	const isExempt = sql<boolean>`(${hasPublicSkill} or ${hasComment} or ${inArray(findings.id, bookmarkedIds)} or ${isNotNull(findings.rating)})`
+	const includeFinding = reviewUrls ? or(not(isExempt), inArray(resources.url, reviewUrls)) : undefined
 	// the Topic's Findings with their ranking scores, when each was found, the url it points at, whether it is exempt
 	// from the limit, and what its filtered finding would keep. a rating exempts a Finding, and so does a public Skill
 	const findingRows = await db
@@ -154,10 +159,7 @@ export async function loadTopicFindings(topicId: string): Promise<TopicFindings 
 			relevanceScore: findings.relevanceScore,
 			createdAt: findings.createdAt,
 			url: resources.url,
-			isExempt:
-				sql<boolean>`(${inArray(findings.id, exemptFindingIds)} or ${isNotNull(findings.rating)} or ${hasPublicSkill})`.mapWith(
-					Boolean,
-				),
+			isExempt: isExempt.mapWith(Boolean),
 			resourceId: findings.resourceId,
 			reviewedContextHash: findings.reviewedContextHash,
 			reviewedContentHash: findings.reviewedContentHash,
@@ -168,6 +170,6 @@ export async function loadTopicFindings(topicId: string): Promise<TopicFindings 
 		})
 		.from(findings)
 		.innerJoin(resources, eq(findings.resourceId, resources.id))
-		.where(eq(findings.topicId, topicId))
+		.where(and(eq(findings.topicId, topicId), includeFinding))
 	return { maxTopicFindings: topic.maxTopicFindings, findingRows }
 }

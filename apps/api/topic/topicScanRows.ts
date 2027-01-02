@@ -2,14 +2,10 @@
 
 import { TOPIC_SCANS_PAGE_SIZE } from "@carlnotes/contracts/cardPages"
 import type { TopicResponse, TopicScan } from "@carlnotes/contracts/topics"
-import { db, isFindingShown } from "@carlnotes/db"
+import { type DbHandle, db, isFindingShown } from "@carlnotes/db"
 import { findings, scans } from "@carlnotes/db/schema/scans"
 import type { topics } from "@carlnotes/db/schema/topics"
-import {
-	toTopicMemoryGroupCount,
-	toVisibleTopicMemoryGroups,
-	type VisibleTopicMemoryGroups,
-} from "@carlnotes/db/topicMemories"
+import { loadTopicMemoryGroupCount, type TopicMemoryCounts, toTopicMemoryCounts } from "@carlnotes/db/topicMemories"
 import { toScanCostWithPodcastEpisode, toTopicCostSince } from "@carlnotes/db/topicMonthCosts"
 import { and, desc, eq, gt, isNull, type SQL, sql } from "drizzle-orm"
 import { toLastTopicScanFields, toScanHistory } from "./helpers"
@@ -17,7 +13,7 @@ import { startOfUtcMonth } from "./quotas"
 
 // the scan rows, the scan history built from them, and whether the user sees what the scans cost
 type ToTopicScanFieldsOptions = {
-	scanRows: TopicScanRowWithGroups[]
+	scanRows: TopicScanRowWithCount[]
 	scanHistory: TopicScan[]
 	canViewOwnerDetails: boolean
 }
@@ -38,7 +34,7 @@ export function toTopicScanFields({
 		...toLastTopicScanFields(scanHistory, newestScanRow?.lastScanSummary ?? null),
 		monthCostDollars: canViewOwnerDetails ? (newestScanRow?.monthCost ?? 0) : null,
 		scansPage: { page: 0, totalCount: newestScanRow?.scanCount ?? 0 },
-		topicMemoryCount: toTopicMemoryGroupCount(newestScanRow?.topicMemoryGroups),
+		topicMemoryCount: newestScanRow?.topicMemoryCount ?? 0,
 	}
 }
 
@@ -47,7 +43,7 @@ type StartTopicScanRowsReadOptions = Pick<TopicScanRowsQueryOptions, "topic" | "
 
 // the started read of a topic's newest page of scans, and the ids of the scans that the page lists
 type TopicScanRowsReads = {
-	scanRowsRead: Promise<TopicScanRowWithGroups[]>
+	scanRowsRead: Promise<TopicScanRowWithCount[]>
 	pageScanIds: Promise<ReadonlySet<string>>
 }
 
@@ -63,8 +59,26 @@ export function startTopicScanRowsRead({
 }: StartTopicScanRowsReadOptions): TopicScanRowsReads {
 	// the newest page of scans, and its ids once the page is read. a topic whose every scan was stopped has an empty
 	// history, so its newest stopped scan is read instead, whose row holds the month's cost and the Journal groups
-	const scanRowsRead = toTopicScanRowsQuery({ topic, userId, isHeadRead, scansPage: 0 }).then((scanRows) =>
-		scanRows.length > 0 ? scanRows : toNewestStoppedScanRowQuery({ topic, userId, isHeadRead }),
+	const scanRowsRead = db.transaction(
+		async (handle) => {
+			// Read the Scan and every batch of Journal candidates from one snapshot.
+			const options = { topic, userId, isHeadRead }
+			const scanHistory = await toTopicScanRowsQuery({ ...options, scansPage: 0 }, handle)
+			const scanRows = scanHistory.length ? scanHistory : await toNewestStoppedScanRowQuery(options, handle)
+			const newestScanRow = scanRows[0]
+			if (!newestScanRow) {
+				return []
+			}
+
+			// Include the Journal count only on the newest Scan.
+			const topicAccess = { topicId: topic.id, userId, visibility: topic.visibility }
+			const scanMemoryCounts = newestScanRow.memoryCounts
+			const topicMemoryCount = scanMemoryCounts?.candidates
+				? await loadTopicMemoryGroupCount(handle, topicAccess, scanMemoryCounts.ungrouped)
+				: (scanMemoryCounts?.ungrouped ?? 0)
+			return scanRows.map((row, index) => ({ ...row, topicMemoryCount: index === 0 ? topicMemoryCount : null }))
+		},
+		{ isolationLevel: "repeatable read", accessMode: "read only" },
 	)
 	const pageScanIds = scanRowsRead.then((scanRows) => new Set(scanRows.map((scanRow) => scanRow.id)))
 	pageScanIds.catch(() => undefined)
@@ -91,8 +105,8 @@ type TopicScanRow = Pick<
 // a scan row with what the newest scan's row also holds: the reader's Journal groups, for a head read the topic's
 // shown finding count and when its newest shown finding was created, the newest recap, for a head read the newest recap
 // of a scan that kept findings, and the month's cost. a page's rows also hold how many scans the history lists
-export type TopicScanRowWithGroups = TopicScanRow & {
-	topicMemoryGroups: VisibleTopicMemoryGroups | null
+export type TopicScanRowWithCount = TopicScanRow & {
+	topicMemoryCount: number | null
 	shownFindingCount: number | null
 	newestShownFindingAt: Date | null
 	// the recaps, the month's cost, and the scan count
@@ -116,8 +130,11 @@ type TopicScanRowsQueryOptions = {
  * lists, without the scans' recaps. The newest scan's row reads one recap, and two for a head read.
  */
 // biome-ignore lint/nursery/useExplicitReturnType: the query's type is drizzle's generated builder type
-export function toTopicScanRowsQuery({ topic, userId, isHeadRead, scansPage }: TopicScanRowsQueryOptions) {
-	return toScanRowsSelect({ topic, userId, isHeadRead, isScanCountRead: true })
+export function toTopicScanRowsQuery(
+	{ topic, userId, isHeadRead, scansPage }: TopicScanRowsQueryOptions,
+	handle: DbHandle = db,
+) {
+	return toScanRowsSelect(handle, { topic, userId, isHeadRead, isScanCountRead: true })
 		.where(toHistoryScansFilter(topic.id))
 		.orderBy(desc(scans.startedAt), scans.id)
 		.limit(TOPIC_SCANS_PAGE_SIZE)
@@ -126,8 +143,11 @@ export function toTopicScanRowsQuery({ topic, userId, isHeadRead, scansPage }: T
 
 // the read of a topic's newest scan, stopped or not, for a topic whose history lists none
 // biome-ignore lint/nursery/useExplicitReturnType: the query's type is drizzle's generated builder type
-function toNewestStoppedScanRowQuery({ topic, userId, isHeadRead }: Omit<TopicScanRowsQueryOptions, "scansPage">) {
-	return toScanRowsSelect({ topic, userId, isHeadRead, isScanCountRead: false })
+function toNewestStoppedScanRowQuery(
+	{ topic, userId, isHeadRead }: Omit<TopicScanRowsQueryOptions, "scansPage">,
+	handle: DbHandle,
+) {
+	return toScanRowsSelect(handle, { topic, userId, isHeadRead, isScanCountRead: false })
 		.where(eq(scans.topicId, topic.id))
 		.orderBy(desc(scans.startedAt), scans.id)
 		.limit(1)
@@ -138,16 +158,14 @@ type ScanRowsSelectOptions = Omit<TopicScanRowsQueryOptions, "scansPage"> & { is
 
 // the select of a topic's scan rows, with what the newest row also holds
 // biome-ignore lint/nursery/useExplicitReturnType: the query's type is drizzle's generated builder type
-function toScanRowsSelect({
-	topic: { id: topicId, visibility },
-	userId,
-	isHeadRead,
-	isScanCountRead,
-}: ScanRowsSelectOptions) {
-	// read the visible group inputs once with the newest scan
+function toScanRowsSelect(
+	handle: DbHandle,
+	{ topic: { id: topicId, visibility }, userId, isHeadRead, isScanCountRead }: ScanRowsSelectOptions,
+) {
+	// Count visible singletons once with the newest scan
 	const isNewestScan = sql`row_number() over (order by ${scans.startedAt} desc, ${scans.id}) = 1`
-	const topicMemoryGroups = sql<VisibleTopicMemoryGroups | null>`case when ${isNewestScan}
-		then ${toVisibleTopicMemoryGroups({ topicId, userId, visibility })} end`
+	const memoryCounts = sql<TopicMemoryCounts | null>`case when ${isNewestScan}
+		then ${toTopicMemoryCounts({ topicId, userId, visibility })} end`.as("memory_counts")
 
 	// a head read's shown finding count and newest shown finding time, once with the newest scan, and null otherwise
 	const shownTopicFindings = and(eq(findings.topicId, topicId), isFindingShown)
@@ -180,7 +198,7 @@ function toScanRowsSelect({
 	const monthCost = sql<number | null>`case when ${isNewestScan}
 		then ${toTopicCostSince(topicId, startOfUtcMonth(new Date()))} end`.mapWith(Number)
 	const scanCount = isScanCountRead ? sql<number>`count(*) over ()`.mapWith(Number) : sql<null>`null`
-	return db
+	return handle
 		.select({
 			id: scans.id,
 			status: scans.status,
@@ -192,7 +210,7 @@ function toScanRowsSelect({
 			filteredCount: scans.filteredCount,
 			cost: toScanCostWithPodcastEpisode(),
 			error: scans.error,
-			topicMemoryGroups,
+			memoryCounts,
 			shownFindingCount,
 			newestShownFindingAt,
 			lastScanSummary,

@@ -1,16 +1,11 @@
 // the home films' order route: only an admin may feature, and only a ready film of a public topic
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
-import {
-	restoreConnectionPool,
-	type SentQuery,
-	stubConnectionPool,
-	toSqliteRows,
-} from "@carlnotes/db/connectionPoolStub"
+import { restoreConnectionPool, type SentQuery, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import * as analytics from "@carlnotes/server/analytics"
 import * as authorization from "../authorization"
 import { toSignedInApp } from "../testSession"
 import * as topicHomeOrder from "../topic/homeOrder"
-import { toHomeOrderById, toHomeOrderDatabase } from "../topic/homeOrderTestDatabase"
+import { toHomeOrderById, toHomeOrderDatabase, toHomeOrderRows } from "../topic/homeOrderTestDatabase"
 import { topicVideoHomeOrderRoute } from "./topicVideoHomeOrder"
 
 // the film read's row in its select order: the film's id, its status, its podcast episode's status, and its topic's id
@@ -120,9 +115,11 @@ async function sendFilmPosition({
 }): Promise<{ homeOrderResponse: Response; homeOrderById: Record<string, number | null> }> {
 	// the film read returns the row, and every home order read and write runs on the database
 	const homeOrderDatabase = toHomeOrderDatabase({ ...FILM_HOME_ORDER_TABLE, homeOrderById: FEATURED_FILM_HOME_ORDERS })
-	stubConnectionPool((sentQuery) =>
-		sentQuery.text.startsWith('select "topic_videos"."id"') ? [filmRow] : toSqliteRows(homeOrderDatabase, sentQuery),
-	)
+	stubConnectionPool((sentQuery) => {
+		return sentQuery.text.startsWith('select "topic_videos"."id"')
+			? [filmRow]
+			: toHomeOrderRows(homeOrderDatabase, sentQuery)
+	})
 
 	// the request, then each film's home order after it
 	const homeOrderResponse = await toSignedInApp(topicVideoHomeOrderRoute, "user-1").request(

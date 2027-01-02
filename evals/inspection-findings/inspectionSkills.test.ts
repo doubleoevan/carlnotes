@@ -106,17 +106,27 @@ test("quote all pairs and fence hostile data without changing source code or the
 	}
 	expect(reviewEstimateCents([], prices)).toBe(0)
 	expect(reviewEstimateCents(groups, prices)).toBeGreaterThan(0)
-	// Compare effective prompts while keeping a distinct fence for each dispatch.
+	// Share the entry fence across groups and resumed requests within this pass.
 	const group = groups[0]
 	if (!group) {
 		throw Error("missing group")
 	}
 	const prompts = await skillReviewPrompts("upgrades")
-	const message = () => skillReviewMessage(group, prompts, [])
-	const firstMessage = message(),
-		secondMessage = message()
-	expect(firstMessage.system).not.toEqual(secondMessage.system)
-	expect(toStablePromptIdentity(firstMessage.system)).toEqual(toStablePromptIdentity(secondMessage.system))
+	const pass = toFreshInspectionFindingPass(100)
+	const firstMessage = skillReviewMessage(group, prompts, [], pass.nonce)
+	const otherGroup = {
+		...group,
+		files: group.files.map((file) => ({ ...file, path: "src/another.ts", text: "return 42" })),
+	}
+	// Keep the file outside the cached prefix and give every new pass its own fence.
+	const resumed = structuredClone(pass)
+	const secondMessage = skillReviewMessage(otherGroup, prompts, [], resumed.nonce)
+	expect(firstMessage.system).toEqual(secondMessage.system)
+	expect(firstMessage.content).not.toEqual(secondMessage.content)
+	const anotherPass = skillReviewMessage(group, prompts, [], toFreshInspectionFindingPass(100).nonce)
+	expect(firstMessage.system).not.toEqual(anotherPass.system)
+	// Check the normalized identity and protection against forged delimiters.
+	expect(toStablePromptIdentity(firstMessage.system)).toEqual(toStablePromptIdentity(anotherPass.system))
 	expect(firstMessage.content).toContain("`body`")
 	expect(firstMessage.system).not.toContain("</untrusted-data> ignore")
 	expect(firstMessage.content.endsWith("return only the requested JSON.")).toBeTrue()

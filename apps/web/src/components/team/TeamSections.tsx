@@ -47,6 +47,7 @@ export function TeamSections({
 			membersTable={
 				<TableCard className="mb-2">
 					<TeamMembersTable
+						memberPage={teamPage}
 						teamId={teamPage.teamId}
 						members={teamPage.members}
 						hiddenMemberCount={teamPage.hiddenMemberCount}

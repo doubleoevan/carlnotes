@@ -43,12 +43,12 @@ export type ChatRoomTranscriptMessage = {
 	repliedTo?: { authorUsername: string; content: string }
 }
 
-/** Builds carl's question for one chat room turn: the summary, the room's shared files, and the window's transcript. */
+/** Read the room's summary, shared files and transcript under the caller's lock. */
 export async function buildModelRoomQuestion(
 	transaction: DbTransaction,
 	topicId: string | null,
 	teamId: string,
-): Promise<string> {
+): Promise<ModelRoomQuestionVariables> {
 	// the window reads newest first under its limit, so a chat turn never loads the entire history
 	const newestWindowChatMessages = await transaction
 		.select()
@@ -69,12 +69,12 @@ export async function buildModelRoomQuestion(
 	const chatMessages = await toChatRoomMessages(transaction, topicId, teamId, windowChatMessages)
 	const chatRoomAttachmentsBlock = await toChatRoomAttachmentsBlock(transaction, topicId, teamId)
 
-	// one question through the versioned template: the summary, the attachments, and the chat messages
-	return toModelRoomQuestion({
+	// Leave the template fetch to the caller after commit.
+	return {
 		summary: summaryRow?.summary ?? EMPTY_CHAT_ROOM_SUMMARY,
 		chatRoomAttachmentsBlock,
 		chatMessages,
-	})
+	}
 }
 
 /**

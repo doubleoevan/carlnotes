@@ -8,7 +8,8 @@ import {
 	type TransferOfferPayload,
 } from "@carlnotes/contracts/topicTransfers"
 import { db, isUniqueViolation } from "@carlnotes/db"
-import { inspectionRepositories, inspections } from "@carlnotes/db/schema/inspections"
+import { inspectionRepositories } from "@carlnotes/db/schema/inspectionRepositories"
+import { inspections } from "@carlnotes/db/schema/inspections"
 import { topicTransferOffers } from "@carlnotes/db/schema/topicTransfers"
 import { userBlocks } from "@carlnotes/db/schema/userBlocks"
 import { users } from "@carlnotes/db/schema/users"

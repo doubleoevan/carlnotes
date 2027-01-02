@@ -1,4 +1,4 @@
-import { sendPlatformInspectionInventory } from "@carlnotes/client/billingClient"
+import { sendPlatformInspectionInventory } from "@carlnotes/client/adminClient"
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import type { PlatformInspectionInventory, PlatformInspectionRequest } from "@carlnotes/contracts/inspectionProviders"
 import { useEffect, useState } from "react"

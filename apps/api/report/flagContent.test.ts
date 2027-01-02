@@ -60,14 +60,20 @@ function toReportQueryRows(isMember: boolean) {
 	}
 }
 
-// stub an email that never finishes sending, with a promise that resolves once the send starts
-function stubUnfinishedEmail(): { sendEmailSpy: Mock<typeof emails.sendEmail>; emailStarted: Promise<void> } {
+// Hold the send until the response returns, then let the drain finish.
+function stubUnfinishedEmail(): {
+	sendEmailSpy: Mock<typeof emails.sendEmail>
+	emailStarted: Promise<void>
+	finishEmail: () => void
+} {
+	// Track the start and completion separately.
 	const emailStart = Promise.withResolvers<void>()
+	const pending = Promise.withResolvers<boolean>()
 	const sendEmailSpy = spyOn(emails, "sendEmail").mockImplementation(() => {
 		emailStart.resolve()
-		return new Promise<boolean>(() => {})
+		return pending.promise
 	})
-	return { sendEmailSpy, emailStarted: emailStart.promise }
+	return { sendEmailSpy, emailStarted: emailStart.promise, finishEmail: () => pending.resolve(true) }
 }
 
 // the fiftieth report of a day is allowed and the next is rejected. the reports count under the user's Redis key for
@@ -106,7 +112,7 @@ test("a refund lowers the count on the user's key", async () => {
 test("a room message report is stored, blocks its author, and is mailed", async () => {
 	Bun.env.SUPPORT_EMAIL = "support@carlnotes.test"
 	spyOn(redisRateLimits, "incrementRateLimitWindow").mockResolvedValue({ count: 1, resetAt: 0 })
-	const { sendEmailSpy, emailStarted } = stubUnfinishedEmail()
+	const { sendEmailSpy, emailStarted, finishEmail } = stubUnfinishedEmail()
 	const sentQueries = stubConnectionPool(toReportQueryRows(true))
 
 	// the report, with the author blocked in the same submission. the response does not wait for the email
@@ -128,6 +134,7 @@ test("a room message report is stored, blocks its author, and is mailed", async 
 
 	// the email starts in the background
 	await emailStarted
+	finishEmail()
 	expect(sendEmailSpy).toHaveBeenCalledTimes(1)
 	const sentEmail = sendEmailSpy.mock.calls[0]?.[0]
 	expect(sentEmail?.to).toBe("support@carlnotes.test")

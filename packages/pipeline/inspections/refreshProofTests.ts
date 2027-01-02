@@ -4,6 +4,7 @@ import { z } from "zod"
 import type { InspectionCheckpoint } from "./inspectionCheckpoint"
 import { isInspectionTestPath } from "./inspectionFilePriority"
 import { buildInspectionFindingRecheckPrompt } from "./inspectionRecheckModel"
+import { recheckPages } from "./inspectionRecheckPages"
 import { matchingTests } from "./proofTestContext"
 import type { RecheckableInspectionFinding, RecheckInspectionFindingsOptions } from "./recheckInspectionFindings"
 import { redactInspectionModelFiles } from "./redactInspectionModelFiles"
@@ -22,7 +23,11 @@ type CheckOptions = {
 export async function refreshProofTests(input: CheckOptions): Promise<void> {
 	const { options, checkpoint } = input
 	const fixed = options.storedFindings.filter(
-		(row) => row.status === "fixed" && row.securityProof?.behavior?.creditedTests?.length,
+		(row) =>
+			row.status === "fixed" &&
+			(row.mechanism === undefined
+				? row.hasCreditedTests !== false
+				: row.securityProof?.behavior?.creditedTests?.length),
 	)
 	if (!fixed.length) {
 		return
@@ -33,20 +38,23 @@ export async function refreshProofTests(input: CheckOptions): Promise<void> {
 	const testProjects = new Set(options.treeEntries.filter((entry) => entry.isTestProject).map((entry) => entry.path))
 	checkpoint.securityProofUpdates ??= {}
 	const updates = checkpoint.securityProofUpdates
-	for (const row of fixed) {
-		// Resume a prior paid judgment before reading the stored revision.
-		const proof = updates[row.id] ?? row.securityProof
-		if (!proof?.behavior?.creditedTests?.length) {
-			continue
+	// Keep only one page of saved proof details alongside the shared evidence.
+	for await (const page of recheckPages(fixed, options.signal)) {
+		for (const row of page) {
+			// Resume a prior paid judgment before reading the stored revision.
+			const proof = updates[row.id] ?? row.securityProof
+			if (!proof?.behavior?.creditedTests?.length) {
+				continue
+			}
+			const tests = proof.behavior.creditedTests
+			// Identify all changes before paying for any one of them.
+			const changes = changedTests(tests, files, tree, testProjects)
+			// Skip all model work for unchanged tests.
+			if (!changes.size) {
+				continue
+			}
+			await reassessChanged(input, row, proof, changes)
 		}
-		const tests = proof.behavior.creditedTests
-		// Identify all changes before paying for any one of them.
-		const changes = changedTests(tests, files, tree, testProjects)
-		// Skip all model work for unchanged tests.
-		if (!changes.size) {
-			continue
-		}
-		await reassessChanged(input, row, proof, changes)
 	}
 	// Flush local deletions along with charged checks.
 	if (Object.keys(updates).length) {

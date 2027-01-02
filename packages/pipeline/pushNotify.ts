@@ -4,7 +4,7 @@ import { isInspectionTopic } from "@carlnotes/contracts/topicKinds"
 import { db } from "@carlnotes/db"
 import { toNotUserBlockedAuthorFilter, toTeamHoldsTopicFilter, toUnreportedFilter } from "@carlnotes/db/contentFilters"
 import { chatRoomMentions, chatRoomMessages } from "@carlnotes/db/schema/chat"
-import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
+import { inspectionRepositories } from "@carlnotes/db/schema/inspectionRepositories"
 import { pushDevices } from "@carlnotes/db/schema/pushDevices"
 import { scans } from "@carlnotes/db/schema/scans"
 import { teamMembers, teams } from "@carlnotes/db/schema/teams"
@@ -13,7 +13,13 @@ import { sessions, users } from "@carlnotes/db/schema/users"
 import { appBaseUrl } from "@carlnotes/server/appUrl"
 import { and, eq, gt, inArray, ne, type SQLWrapper, sql } from "drizzle-orm"
 import { toTopicScanEmailSubscriberIdsQuery } from "./notify"
-import { deliverPushes, type PushOutcome, type PushProgress, UNWATCHED_PUSH_PROGRESS } from "./pushDelivery"
+import {
+	deliverPushes,
+	type PushOutcome,
+	type PushProgress,
+	type PushTarget,
+	UNWATCHED_PUSH_PROGRESS,
+} from "./pushDelivery"
 import { toChatMentionPushBody, toScanPushBody } from "./pushNotificationCopy"
 import { newFindingsForScan } from "./scanEmailContent"
 
@@ -49,13 +55,13 @@ export async function sendScanPush(
 
 	// the topic scan email's recipients who turned Topic pushes on, at each live phone
 	const { topic } = scanTopic
-	const livePushDevices = await loadLivePushDevices(toTopicScanEmailSubscriberIdsQuery(topic.id), "topic-scan")
+	const subscribers = toTopicScanEmailSubscriberIdsQuery(topic.id)
 
 	// every phone gets the same push, which opens the Topic
 	const body = toScanPushBody(newFindings.length, newFindings[0]?.title ?? null)
 	const url = `${appUrl}${toTopicPath(topic)}`
-	const pushTargets = livePushDevices.map((livePushDevice) => ({ ...livePushDevice, title: topic.name, body, url }))
-	return deliverPushes({ kind: "topic-scan", scanId }, pushTargets, pushProgress)
+	const pages = scanPushPages(subscribers, { title: topic.name, body, url })
+	return deliverPushes({ kind: "topic-scan", scanId }, pages, pushProgress)
 }
 
 /**
@@ -175,10 +181,33 @@ async function loadRepliedToUserId(replyToMessageId: number | null): Promise<str
 	return repliedToRow?.authorUserId ?? null
 }
 
+const PUSH_DEVICE_PAGE_SIZE = 100
+
+async function* scanPushPages(
+	subscribers: SQLWrapper,
+	message: Pick<PushTarget, "title" | "body" | "url">,
+): AsyncGenerator<PushTarget[]> {
+	let after: string | undefined
+	// Continue from the last live device, even when every push on the page was already recorded.
+	while (true) {
+		const devices = await loadLivePushDevices(subscribers, "topic-scan", after)
+		if (!devices.length) {
+			return
+		}
+		// Let delivery finish before loading more devices.
+		yield devices.map((device) => ({ ...device, ...message }))
+		if (devices.length < PUSH_DEVICE_PAGE_SIZE) {
+			return
+		}
+		after = devices.at(-1)?.pushDeviceId
+	}
+}
+
 // the phones of the given users who turned this kind on, each bound to a session that has not ended
 async function loadLivePushDevices(
 	userIds: string[] | SQLWrapper,
 	kind: PushNotificationKind,
+	after?: string,
 ): Promise<LivePushDevice[]> {
 	if (Array.isArray(userIds) && userIds.length === 0) {
 		return []
@@ -186,7 +215,7 @@ async function loadLivePushDevices(
 
 	// a phone's session must still be live, since an expired row can outlast its session until it is cleaned up
 	const pushPreferenceColumn = kind === "topic-scan" ? users.isTopicPushEnabled : users.isChatMentionPushEnabled
-	return db
+	const query = db
 		.select({
 			pushDeviceId: pushDevices.id,
 			expoPushToken: pushDevices.expoPushToken,
@@ -196,6 +225,13 @@ async function loadLivePushDevices(
 		.innerJoin(sessions, eq(pushDevices.sessionId, sessions.id))
 		.innerJoin(users, eq(pushDevices.userId, users.id))
 		.where(
-			and(inArray(pushDevices.userId, userIds), gt(sessions.expiresAt, new Date()), eq(pushPreferenceColumn, true)),
+			and(
+				inArray(pushDevices.userId, userIds),
+				gt(sessions.expiresAt, new Date()),
+				eq(pushPreferenceColumn, true),
+				after ? gt(pushDevices.id, after) : undefined,
+			),
 		)
+	// Page the subscriber query, keeping the existing order for mentions.
+	return kind === "topic-scan" ? query.orderBy(pushDevices.id).limit(PUSH_DEVICE_PAGE_SIZE) : query
 }

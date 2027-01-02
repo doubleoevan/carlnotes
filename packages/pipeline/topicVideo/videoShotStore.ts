@@ -54,26 +54,28 @@ export async function runWithStoredVideoShots<RenderResult>(
  * is stored while the next one encodes. A shot that cannot be stored is reported and leaves the render as it is.
  */
 export async function encodeVideoShots(videoShotEncodes: VideoShotEncode[], signal?: AbortSignal): Promise<void> {
-	// each shot's key, and the deletion date of the shots this run stores. a rebuild keeps no shots
+	// Give shots from both renders and rebuilds a deletion date before uploading.
 	const shotKeys = await toNewShotKeys(videoShotEncodes)
 	const uploads: Promise<void>[] = []
-	for (const [i, videoShotEncode] of videoShotEncodes.entries()) {
-		// a stored shot is downloaded
-		const shotKey = shotKeys?.[i]
-		const isStored = shotKey !== undefined && storedVideoShots.getStore()?.storedShotKeys.has(shotKey)
-		if (isStored && (await downloadStoredShot(shotKey, videoShotEncode.shotPath, signal))) {
-			continue
-		}
+	try {
+		for (const [i, videoShotEncode] of videoShotEncodes.entries()) {
+			// a stored shot is downloaded
+			const shotKey = shotKeys?.[i]
+			const isStored = shotKey !== undefined && storedVideoShots.getStore()?.storedShotKeys.has(shotKey)
+			if (isStored && (await downloadStoredShot(shotKey, videoShotEncode.shotPath, signal))) {
+				continue
+			}
 
-		// any other shot is encoded, and stored while the shots after it encode
-		await encodeVideoShot(videoShotEncode, signal)
-		if (shotKey !== undefined) {
-			uploads.push(storeShot(shotKey, videoShotEncode.shotPath, signal))
+			// any other shot is encoded, and stored while the shots after it encode
+			await encodeVideoShot(videoShotEncode, signal)
+			if (shotKey !== undefined) {
+				uploads.push(storeShot(shotKey, videoShotEncode.shotPath, signal))
+			}
 		}
+	} finally {
+		// Finish pending uploads before a failed encode removes the work directory.
+		await Promise.all(uploads)
 	}
-
-	// the shots' files are deleted once their segment is joined, so every upload ends first
-	await Promise.all(uploads)
 }
 
 // the key of each of a segment's shots, with a deletion date recorded for the ones not stored yet, or null if the

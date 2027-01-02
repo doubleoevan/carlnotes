@@ -6,7 +6,6 @@ import { restoreConnectionPool, type SentQuery, stubConnectionPool, toTableRow }
 import { resources } from "@carlnotes/db/schema/scans"
 import { loadResourcesToReview } from "./filter"
 import { deleteFilteredFinding, loadFilteredResourceIdsForContext } from "./filteredFindings"
-import * as reactionSignals from "./reactionSignals"
 import * as scoreExamplePages from "./scoreExamplePages"
 
 // put the pool and every spy back after each test
@@ -36,7 +35,6 @@ function stubSelectionRows({
 }: SelectionRows): SentQuery[] {
 	// nobody bookmarked or commented on a Finding
 	spyOn(scoreExamplePages, "loadBookmarkedFindingRows").mockResolvedValue([])
-	spyOn(reactionSignals, "loadFindingIdsWithComments").mockResolvedValue([])
 
 	// each read by the table it starts from
 	const rowsByRead: [string, unknown[][]][] = [
@@ -82,7 +80,7 @@ test("the selection skips a filtered page inside its first branch, and reads a u
 	)
 
 	// the url Source's own page is the other branch, outside that group
-	expect(selectionText).toEndWith(' or "resources"."url" in ($13)))')
+	expect(selectionText).toEndWith(' or "resources"."url" in ($17)))')
 	expect(findSelectionRead(sentQueries)?.values.at(-1)).toBe(URL_SOURCE_PAGE_URL)
 })
 
@@ -133,7 +131,12 @@ test("a filtered page that ranks inside the Topic's limit goes back to the model
 test("a Scan that discovered nothing reads no filtered page and no limit", async () => {
 	const sentQueries = stubSelectionRows({})
 	await loadResourcesToReview({ topicId: "topic-1", discoveredResources: [], topicContextHash: "context-1" })
-	expect(sentQueries).toHaveLength(2)
+	expect(sentQueries).toHaveLength(4)
+	// Check that only a bounded earlier page follows the priority read.
+	expect(sentQueries[2]?.text).toContain('from "finding_review_cursors"')
+	expect(sentQueries[3]?.text).toContain('order by "findings"."resource_id" limit')
+	expect(sentQueries[3]?.values.at(-1)).toBe(100)
+	expect(sentQueries.some(({ text }) => text.includes('"embedding"'))).toBe(false)
 	expect(sentQueries[0]?.text).toStartWith('select "config" from "sources"')
 	expect(sentQueries[1]?.text).toContain(' from "resources" where ')
 })

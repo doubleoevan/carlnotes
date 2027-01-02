@@ -194,6 +194,7 @@ export async function loadTopicPodcastEpisodeObjectKeys(topicId: string, handle:
 				audioKey: podcastEpisodes.audioKey,
 				script: podcastEpisodes.script,
 				...TOPIC_VIDEO_KEY_COLUMNS,
+				episodeImageHash: podcastEpisodes.imageHash,
 			})
 			.from(podcastEpisodes)
 			.leftJoin(topicVideos, eq(topicVideos.podcastEpisodeId, podcastEpisodes.id))
@@ -203,6 +204,10 @@ export async function loadTopicPodcastEpisodeObjectKeys(topicId: string, handle:
 
 		// list each one's audio keys and film keys
 		for (const podcastEpisodeRow of podcastEpisodeRows) {
+			if (podcastEpisodeRow.episodeImageHash) {
+				objectKeys.push(...toPodcastEpisodeImageObjectKeys(podcastEpisodeRow.id, podcastEpisodeRow.episodeImageHash))
+			}
+			// Keep the film image hash separate from the episode cover.
 			const chapterCount = toChapterCount(podcastEpisodeRow.script)
 			objectKeys.push(
 				...toPodcastEpisodeAudioKeys(podcastEpisodeRow),

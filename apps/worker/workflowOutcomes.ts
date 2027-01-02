@@ -1,7 +1,7 @@
 import type { BotAnalyticsEvent } from "@carlnotes/contracts/analyticsEvents"
 import { HOUR_MS } from "@carlnotes/contracts/time"
 import { readRedisJson, saveRedisJson } from "@carlnotes/db/redis"
-import { takeRateLimitSlot } from "@carlnotes/db/redisRateLimits"
+import { loadTakenRateLimitSlots, takeRateLimitSlot } from "@carlnotes/db/redisRateLimits"
 import { getClient, withClientDeadline } from "@carlnotes/pipeline/temporalClient"
 import { trackBotEvent } from "@carlnotes/server/analytics"
 import { isMonitoringStarted, recordOperation } from "@carlnotes/server/monitoring"
@@ -87,6 +87,10 @@ export async function withWorkflowTelemetryDeadline<OperationResult>(
 	}
 }
 
+function workflowClaimKey(runId: string): string {
+	return `workflow-telemetry:${runId}`
+}
+
 /** Reports a live or recovered workflow outcome after checking the run claim. */
 export async function finishWorkflow(
 	runId: string,
@@ -100,9 +104,7 @@ export async function finishWorkflow(
 	}
 
 	// honor a late denial even after the live sink stops waiting
-	const claimWaitMs = await takeRateLimitSlot({ key: `workflow-telemetry:${runId}`, slotMs: 48 * HOUR_MS }).catch(
-		() => null,
-	)
+	const claimWaitMs = await takeRateLimitSlot({ key: workflowClaimKey(runId), slotMs: 48 * HOUR_MS }).catch(() => null)
 
 	// retry a visibility page before advancing past a missing claim
 	if (claimWaitMs === null && outcomeSource === "recovery") {
@@ -267,7 +269,16 @@ function activityIntervals(
 	return activityStages
 }
 
-async function recordClosedWorkflows(temporalClient: TemporalClient, visibilityPage: VisibilityPage): Promise<void> {
+type RecoverableRun = {
+	runId: string
+	workflowType: string
+	timeline: WorkflowTimeline
+	terminatedRun: ClosedWorkflowRun | undefined
+}
+
+function toRecoverableRuns(visibilityPage: VisibilityPage): RecoverableRun[] {
+	// Collect only complete, recoverable executions for this page.
+	const eligibleRuns: RecoverableRun[] = []
 	for (const closedWorkflowRun of visibilityPage.executions ?? []) {
 		const workflowType = closedWorkflowRun.type?.name
 		const runId = closedWorkflowRun.execution?.runId
@@ -290,18 +301,35 @@ async function recordClosedWorkflows(temporalClient: TemporalClient, visibilityP
 		) {
 			continue
 		}
-		// reconstruct the terminal timeline from the visibility record
+		// Reconstruct the timeline before reading claims so incomplete rows need no Redis lookup.
+		const timeline: WorkflowTimeline = {
+			start: timestampMs(closedWorkflowRun.startTime),
+			end: timestampMs(closedWorkflowRun.closeTime),
+			stages: [],
+			outcome: Number(closedWorkflowRun.status) === 4 ? "stopped" : "failed",
+		}
+		const terminatedRun = Number(closedWorkflowRun.status) === 5 ? closedWorkflowRun : undefined
+		eligibleRuns.push({ runId, workflowType, timeline, terminatedRun })
+	}
+
+	return eligibleRuns
+}
+
+async function recordClosedWorkflows(temporalClient: TemporalClient, visibilityPage: VisibilityPage): Promise<void> {
+	const eligibleRuns = toRecoverableRuns(visibilityPage)
+	// Skip previously claimed runs but let the atomic claim settle a race with a live sink.
+	const heldKeys = await loadTakenRateLimitSlots(eligibleRuns.map((run) => workflowClaimKey(run.runId)))
+	for (const { runId, workflowType, timeline, terminatedRun } of eligibleRuns) {
+		if (heldKeys.has(workflowClaimKey(runId))) {
+			continue
+		}
+		// Keep the history read behind the claim for terminated runs.
 		await finishWorkflow(
 			runId,
 			workflowType,
-			{
-				start: timestampMs(closedWorkflowRun.startTime),
-				end: timestampMs(closedWorkflowRun.closeTime),
-				stages: [],
-				outcome: Number(closedWorkflowRun.status) === 4 ? "stopped" : "failed",
-			},
+			timeline,
 			"recovery",
-			Number(closedWorkflowRun.status) === 5 ? () => terminatedStages(temporalClient, closedWorkflowRun) : undefined,
+			terminatedRun ? () => terminatedStages(temporalClient, terminatedRun) : undefined,
 		)
 	}
 }

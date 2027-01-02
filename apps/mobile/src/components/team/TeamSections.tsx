@@ -46,6 +46,7 @@ export function TeamSections({
 				}
 				membersTable={
 					<TeamMembersTable
+						memberPage={teamPage}
 						teamId={teamId}
 						members={teamPage.members}
 						hiddenMemberCount={teamPage.hiddenMemberCount}

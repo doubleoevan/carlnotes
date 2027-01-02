@@ -13,7 +13,7 @@ import type { AnyPgColumn } from "drizzle-orm/pg-core"
 import { Hono } from "hono"
 import { toAllowedUserId } from "../authorization"
 import type { AppEnv } from "../currentUser"
-import { type HomeOrderResult, writeHomeOrder } from "../topic/homeOrder"
+import { HOME_SECTION_FULL, type HomeOrderResult, writeHomeOrder } from "../topic/homeOrder"
 
 // the podcast episode, the position an admin chose, and whether the caller clears the home's caches itself
 type SetPodcastEpisodeHomeOrderOptions = {
@@ -148,6 +148,11 @@ export const podcastEpisodeHomeOrderRoute = new Hono<AppEnv>().patch(
 			podcastEpisodeId: context.req.param("id"),
 			position: context.req.valid("json").position,
 		})
+		// Report the section limit separately from visibility restrictions.
+		if (homeOrderResult === "full") {
+			return context.json(HOME_SECTION_FULL, 409)
+		}
+		// Distinguish missing rows from ineligible rows.
 		if (homeOrderResult === "missing") {
 			return context.json({ error: "not found" }, 404)
 		}

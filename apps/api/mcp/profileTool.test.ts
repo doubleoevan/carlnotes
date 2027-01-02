@@ -63,11 +63,37 @@ test("another person reads a profile as the profile page shows it to them, with 
 	const readProfileResult = toolResult.structuredContent as ReadProfileResult
 
 	// the reader's id decides what the page shows, and the public topic comes back fenced
-	expect(loadProfileSpy).toHaveBeenCalledWith("user-2", "user-1")
+	expect(loadProfileSpy).toHaveBeenCalledWith("user-2", "user-1", { isTeamPageRequested: true })
 	expect(readProfileResult.includesNonPublicTopics).toBe(false)
 	expect(readProfileResult.username).toContain(UNTRUSTED_DATA_TAG)
 	expect(readProfileResult.topicTable.items).toHaveLength(1)
 	expect(readProfileResult.topicTable.items[0]?.name).toContain(UNTRUSTED_DATA_TAG)
+})
+
+test("the model can continue a Team section cut short by the text budget", async () => {
+	// Load more long Team names than fit in one result.
+	stubProfile()
+	const teams = Array.from({ length: 50 }, (_, i) => ({
+		teamId: `team-${i}`,
+		name: "Espresso".repeat(8),
+		memberCount: 2,
+		isPublic: true,
+	}))
+	spyOn(profiles, "loadProfile").mockResolvedValue({ ...PUBLIC_PROFILE, teams } as ProfileResponse)
+	const read = toToolHandler("read_profile")
+	let cursor: string | undefined
+	const ids: string[] = []
+	do {
+		// Follow text offsets without skipping rows at a database boundary.
+		const { structuredContent } = await read({ user_id: "user-2", teams_cursor: cursor })
+		const { teams: section } = structuredContent as {
+			teams: { items: { teamId: string }[]; nextCursor?: string; totalCount: number }
+		}
+		expect(section.totalCount).toBe(50)
+		ids.push(...section.items.map((row) => row.teamId))
+		cursor = section.nextCursor
+	} while (cursor && ids.length < 51)
+	expect(ids).toEqual(teams.map((row) => row.teamId))
 })
 
 test("the MCP view reads the unfenced page, its first page of news, and whose profile it is", async () => {
@@ -98,6 +124,7 @@ test("a visitor reads a named profile from the profile page read's copy, and mus
 		profileUserId: "user-2",
 		sessionUserId: null,
 		audienceUserId: null,
+		isTeamPageRequested: true,
 	})
 	expect(loadProfileSpy).not.toHaveBeenCalled()
 

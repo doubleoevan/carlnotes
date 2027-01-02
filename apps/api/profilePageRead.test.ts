@@ -104,6 +104,7 @@ test("a signed-in reader of someone else's profile shares the copy with their ow
 	// the reader reads as a visitor would, blocked the person, and follows one topic
 	const readCachedTopicUpdatesSpy = spyOn(topicUpdatesCaches, "readCachedTopicUpdates").mockResolvedValue(NEWS)
 	spyOn(profileReadAccess, "loadProfileReadAccess").mockResolvedValue("public")
+	spyOn(userBlocks, "hasAnyUserBlock").mockResolvedValue(true)
 	spyOn(userBlocks, "loadUserBlocksBetween").mockResolvedValue({
 		blockedUserIds: new Set(["person-1"]),
 		userBlockUserIds: new Set(["person-1"]),

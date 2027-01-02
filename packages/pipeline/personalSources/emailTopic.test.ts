@@ -169,7 +169,9 @@ test.each([
 ])(
 	"written Topics resolve exact or clear fuzzy names and reject ambiguity: $text",
 	async ({ text, catalog, expected }) => {
-		const statements = stubConnectionPool(() => catalog.map((row) => [...row]))
+		const statements = stubConnectionPool(({ text }) =>
+			text.includes("group by") ? [] : catalog.map((row) => [...row]),
+		)
 		expect(
 			await resolveEmailTopicSelection({
 				userId: "owner",
@@ -183,11 +185,13 @@ test.each([
 
 test("written names can select every editable Topic without a separate reply-count cap", async () => {
 	const catalog = Array.from({ length: 25 }, (_, index) => [`topic-${index}`, `Topic ${index}`])
-	stubConnectionPool(() => catalog)
+	const statements = stubConnectionPool(() => catalog.map(([id, name]) => [name!.toLowerCase(), id, 1]))
 	const selected = await resolveEmailTopicSelection({
 		userId: "owner",
 		text: catalog.map((topic) => topic[1]).join(", "),
 		topics: [],
 	})
 	expect(selected).toHaveLength(25)
+	expect(statements).toHaveLength(1)
+	expect(statements[0]?.text).toContain("group by")
 })

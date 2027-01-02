@@ -10,11 +10,8 @@ import {
 	toSelectionRow,
 	toTableRow,
 } from "@carlnotes/db/connectionPoolStub"
-import {
-	inspectionRepositories,
-	repositoryTakeawayFeedback,
-	repositoryTakeaways,
-} from "@carlnotes/db/schema/inspections"
+import { repositoryTakeawayFeedback, repositoryTakeaways } from "@carlnotes/db/schema/inspectionFieldNotes"
+import { inspectionRepositories } from "@carlnotes/db/schema/inspectionRepositories"
 import { topics } from "@carlnotes/db/schema/topics"
 import { gatedTopicColumns } from "@carlnotes/db/topicPermissions"
 import { publishRepositoryTakeaways } from "./repositoryJournal"
@@ -118,43 +115,48 @@ function stubJournal(journalFacts: Fact[], votes: Vote[] = []): SentQuery[] {
 	return stubConnectionPool(({ text, values }) => {
 		// a Topic's scope
 		if (text.includes('from "topics" inner join "topic_repositories"')) {
-			const scopeKind = (Object.keys(TOPIC_IDS) as Kind[]).find((topicKind) => TOPIC_IDS[topicKind] === values[0])
-			const journalScope = {
-				id: values[0],
-				ownerId: OWNER_ID,
-				visibility: "private",
-				teamId: null,
-				inspectionKind: scopeKind,
-			}
-			return scopeKind
-				? [
-						toSelectionRow(SCOPE_SELECTION, {
-							...journalScope,
-							repositoryId: REPOSITORY_ID,
-							repositoryVisibility: "public",
-						}),
-					]
-				: []
-		}
-		// the Topics that inspect the repository. A grant check finds no revoked grant.
-		if (text.startsWith('select "topic_id" from "topic_repositories" where')) {
-			return Object.values(TOPIC_IDS).map((topicId) => [topicId])
+			// Return one row for a Topic lookup or all sources for a repository lookup.
+			const allSources = values[0] === REPOSITORY_ID && values[1] === OWNER_ID
+			return Object.entries(TOPIC_IDS)
+				.filter(([, id]) => allSources || id === values[0])
+				.map(([inspectionKind, id]) =>
+					toSelectionRow(SCOPE_SELECTION, {
+						id,
+						inspectionKind,
+						ownerId: OWNER_ID,
+						visibility: "private",
+						teamId: null,
+						repositoryId: REPOSITORY_ID,
+						repositoryVisibility: "public",
+					}),
+				)
 		}
 		// the facts that the where clause matches
 		if (text.startsWith("select") && text.includes('from "repository_takeaways"')) {
 			const whereClause = text.slice(text.indexOf(" where "))
-			const factFilters = FACT_FILTER_COLUMNS.filter(([column]) =>
-				whereClause.includes(`"repository_takeaways"."${column}"`),
+			const factFilters = FACT_FILTER_COLUMNS.filter(
+				([column]) =>
+					whereClause.includes(`"repository_takeaways"."${column}"`) &&
+					!(column === "status" && values.includes("outdated")),
 			)
-			return journalFacts
+			const selected = journalFacts
 				.filter((journalFact) => factFilters.every(([, field]) => values.includes(journalFact[field])))
 				.map((journalFact) => toTableRow(repositoryTakeaways, journalFact))
+			return text.includes('"fact_count"') ? selected.map((row) => [...row, selected.length]) : selected
 		}
 		// the votes on the selected facts
 		if (text.includes('from "repository_takeaway_feedback"')) {
 			return votes
 				.filter((journalFactVote) => values.includes(journalFactVote.takeawayId))
-				.map((journalFactVote) => toTableRow(repositoryTakeawayFeedback, journalFactVote))
+				.map((journalFactVote) => {
+					const { takeawayId, userId, rating, note, version } = repositoryTakeawayFeedback
+					return toSelectionRow(
+						text.includes('"latest_votes"')
+							? { takeawayId, userId, version, rating, note }
+							: { takeawayId, userId, rating, note },
+						journalFactVote,
+					)
+				})
 		}
 		return []
 	})

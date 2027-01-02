@@ -11,6 +11,7 @@ import * as topicDeletion from "@carlnotes/pipeline/topicDeletion"
 import { TEST_ANALYTICS_PROPERTIES } from "./analyticsTestFixtures"
 import { auth } from "./auth"
 import { stubEdgePurge, toPurgedTags } from "./edgePurgeTestFixtures"
+import * as teamDeletion from "./team/deleteTeam"
 import { toJsonRequest, toSignedInApp } from "./testSession"
 import * as apiTopicDeletion from "./topic/deleteTopic"
 import { startAccountClose, usersRoute } from "./users"
@@ -69,6 +70,35 @@ function toPendingObjectDeletionInserts(sentQueries: SentQuery[]): SentQuery[] {
 	return sentQueries.filter(({ text }) => text.startsWith('insert into "pending_object_deletions"'))
 }
 
+test("account closure locks, deletes and purges each sole-leader page once", async () => {
+	delete Bun.env.REDIS_URL
+	spyOn(sessions, "revokeUserSessions").mockResolvedValue(true)
+	stubAccountCloseStart()
+	const purge = spyOn(teamDeletion, "purgeDeletedTeamsAtEdge").mockResolvedValue()
+	const first = Array.from({ length: 500 }, (_, index) => [String(1000 + index)])
+	let pages = 0
+	// Simulate a survivor on the first page and a final solo team.
+	const queries = stubConnectionPool((query) => {
+		if (query.text.includes("having")) {
+			return ++pages === 1 ? first : [["1500"]]
+		}
+		if (query.text.includes('from "teams"') && query.text.endsWith("for update")) {
+			return pages === 1 ? first : [["1500"]]
+		}
+		// Keep the team whose successor was promoted.
+		if (query.text.startsWith('update "team_members"') && pages === 1) {
+			return [["1001"]]
+		}
+		return toClosingUserRows(query)
+	})
+	// Verify bounded deletes and continuation past the entire first page.
+	expect(await startAccountClose("user-1", "user-1", TEST_ANALYTICS_PROPERTIES)).toBe("started")
+	expect(queries.filter((q) => q.text.includes("having")).at(1)?.values).toContain("1499")
+	expect(queries.filter((q) => q.text.startsWith('delete from "teams"'))).toHaveLength(2)
+	expect(purge.mock.calls.map(([ids]) => ids.length)).toEqual([499, 1])
+	expect(purge.mock.calls[0]?.[0]).not.toContain("1001")
+})
+
 // a team the user led alone is deleted with the request, its chat room attachment and avatar keys recorded in the
 // deleting transaction for the sweep to delete, and its avatar and Team Dashboard purged from the edge
 test("a close deletes a solo team with its chat room attachments and avatar", async () => {
@@ -82,6 +112,11 @@ test("a close deletes a solo team with its chat room attachments and avatar", as
 	const sentQueries = stubConnectionPool(({ text }) => {
 		// the only-leader read names the team, and the next-leader read finds nobody
 		if (text.includes('from "team_members"') && text.includes("having")) {
+			return [["team-1"]]
+		}
+
+		// Lock the sole leader's team before reserving deletion.
+		if (text.includes('from "teams"') && text.includes("for update")) {
 			return [["team-1"]]
 		}
 

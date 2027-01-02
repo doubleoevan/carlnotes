@@ -3,7 +3,7 @@ import { fetchChatRooms } from "@carlnotes/client/chatRoomClient"
 import { useEffect } from "react"
 import { isFocusedAndOnline, subscribeToFocusAndOnline } from "../lib/focusAndOnline"
 import { startUpdateBadgePoll } from "../lib/updateBadgePoll"
-import { toCurrentChatAccountGuard, toOpenTopicIds } from "../stores/chatConversationStore"
+import { toCurrentChatAccountGuard, toOpenTeamIds, toOpenTopicIds } from "../stores/chatConversationStore"
 import { addChatRooms, markChatRoomsLoadFailed, setChatRooms, toNextChatRoomsCursor } from "../stores/chatRoomStore"
 import { beginCommentMentionsRead, setCommentMentions } from "../stores/commentMentionStore"
 import { resetNoteBadges } from "../stores/noteBadgeStore"
@@ -42,9 +42,9 @@ export function useUpdateBadges(userId: string | null | undefined, reloadChatRoo
 				const applyInvites = beginTopicInviteBadgeRead()
 				return (badges) => {
 					// update each badge list and the open report count
-					applyNotes(badges.notes.badges)
+					applyNotes(badges.notes)
 					applyMentions(badges.mentions.commentMentions)
-					applyInvites(badges.topicInvites)
+					applyInvites(badges.topicInvites, badges.topicInviteCount)
 					setTransferNotices(badges.transferNotices ?? [])
 					setOpenReportCount(badges.reports?.openReportCount ?? 0)
 				}
@@ -62,21 +62,28 @@ let loadingChatRoomsCursor: string | null = null
  * of a topic that the caller is about to open. Returns whether this read settled for the current account before a newer
  * read replaced it.
  */
-export async function reloadChatRooms(openingTopicId?: string): Promise<boolean> {
+export async function reloadChatRooms(openingTopicId?: string, openingTeamId?: string): Promise<boolean> {
 	// a menu refresh can finish after a subsequent join or leave has already reloaded the list
 	const isCurrentAccount = toCurrentChatAccountGuard()
 	const version = ++chatRoomListReadVersion
 	const openTopicIds = [...new Set([...toOpenTopicIds(), ...(openingTopicId ? [openingTopicId] : [])])]
-	const chatRoomsPage = await fetchChatRooms({ openTopicIds }).catch(() => null)
+	const openTeamIds = [...new Set([...toOpenTeamIds(), ...(openingTeamId ? [openingTeamId] : [])])]
+	const chatRoomsPage = await fetchChatRooms({ openTopicIds, openTeamIds }).catch(() => null)
 	if (!isCurrentAccount() || version !== chatRoomListReadVersion) {
 		return false
 	}
 
 	// only the newest read can change membership. a failed refresh keeps the last confirmed chat rooms
 	if (chatRoomsPage === null) {
-		markChatRoomsLoadFailed(openTopicIds)
+		markChatRoomsLoadFailed(openTopicIds, openTeamIds)
 	} else {
-		setChatRooms(chatRoomsPage.rooms, { nextCursor: chatRoomsPage.nextCursor, openTopicIds })
+		setChatRooms(chatRoomsPage.rooms, {
+			nextCursor: chatRoomsPage.nextCursor,
+			openTopicIds,
+			topicMentionCount: chatRoomsPage.topicMentionCount,
+			teamMentionCount: chatRoomsPage.teamMentionCount,
+			openTeamIds,
+		})
 	}
 	return true
 }

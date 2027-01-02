@@ -21,7 +21,7 @@ import {
 	text,
 	vector,
 } from "drizzle-orm/pg-core"
-import { primaryId, rating, timestamps } from "./columns"
+import { encryptedJson, primaryId, rating, timestamps, toJsonCiphertextCheckSql } from "./columns"
 import { EMBED_DIMENSIONS, EMBED_MODEL_NAME, findings, scans } from "./scans"
 import { topics } from "./topics"
 import { users } from "./users"
@@ -33,6 +33,25 @@ export const TOPIC_MEMORY_EMBEDDING_MODEL = `${EMBED_MODEL_NAME}:claim`
 export const topicMemoryKind = pgEnum("topic_memory_kind", topicMemoryKinds)
 /** @public Drizzle Kit uses this export to generate the enum before creating the table. */
 export const topicMemoryStatus = pgEnum("topic_memory_status", topicMemoryStatuses)
+
+// Remove the private resume state with either the Scan or its Topic.
+export const topicMemoryReviews = pgTable(
+	"topic_memory_reviews",
+	{
+		scanId: text("scan_id")
+			.primaryKey()
+			.references(() => scans.id, { onDelete: "cascade" }),
+		topicId: text("topic_id")
+			.notNull()
+			.references(() => topics.id, { onDelete: "cascade" }),
+		inputHash: text("input_hash").notNull(),
+		progress: encryptedJson("progress").$type<unknown>().notNull(),
+	},
+	(table) => [
+		index("topic_memory_reviews_topic_idx").on(table.topicId),
+		check("topic_memory_reviews_ciphertext", toJsonCiphertextCheckSql(table.progress)),
+	],
+)
 
 export const topicMemories = pgTable(
 	"topic_memories",

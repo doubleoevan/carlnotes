@@ -4,10 +4,14 @@ import type { ChatLinkPreview, ChatRoomMessage } from "@carlnotes/contracts/chat
 import { db } from "@carlnotes/db"
 import { chatRoomAttachments, chatRoomMessages } from "@carlnotes/db/schema/chat"
 import { users } from "@carlnotes/db/schema/users"
+import { createConcurrencyLimiter } from "@carlnotes/server/concurrency"
 import { decryptChatText } from "@carlnotes/server/privateText"
 import { and, asc, desc, eq, gt, inArray, lt } from "drizzle-orm"
 import { loadChatLinkPreviews } from "./linkPreviews"
 import { toTopicFilter } from "./roomAccess"
+
+// Bound concurrent stream reads across all rooms on this instance.
+export const runChatRoomRead = createConcurrencyLimiter(8)
 
 // how many chat messages one load returns. a page this long may have another above it
 export const CHAT_ROOM_LOAD_LIMIT = 500
@@ -172,7 +176,7 @@ export function loadChatRoomDeltas(
 	}
 
 	// the fetch clears its slot when it settles
-	const chatRoomDeltas = loadChatRoomMessages(topicId, teamId, afterChatMessageId).finally(() =>
+	const chatRoomDeltas = runChatRoomRead(() => loadChatRoomMessages(topicId, teamId, afterChatMessageId)).finally(() =>
 		chatRoomDeltasByKey.delete(key),
 	)
 	chatRoomDeltasByKey.set(key, chatRoomDeltas)

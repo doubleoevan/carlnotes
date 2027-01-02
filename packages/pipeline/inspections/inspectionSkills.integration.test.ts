@@ -60,7 +60,8 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 				// Require the same advice as the public Topic.
 				const publishedCatalog = await inspectionCatalogVersion()
 				expect(publishedCatalog).toMatch(/^[a-f0-9]{64}$/)
-				const [row] = await loadInspectionEntries([name])
+				const [row] = await Array.fromAsync(loadInspectionEntries([name], "upgrades"))
+				expect(await Array.fromAsync(loadInspectionEntries([name], "quality"))).toEqual([])
 				// Bind the guide link to the same assignment and confirmed commit as the advice.
 				expect(row).toMatchObject({ topicId, slug: name, commit, revision: digest })
 				expect(row?.entry).toEqual((await loadPublishedSkill(topicId, name))?.entries[0])
@@ -75,21 +76,21 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 					{ failure: null, commit: "other" },
 				]) {
 					await db.update(skillEntryRevisions).set(change).where(where)
-					expect(await loadInspectionEntries([name])).toEqual([])
+					expect(await Array.fromAsync(loadInspectionEntries([name], "upgrades"))).toEqual([])
 					expect(await inspectionCatalogVersion()).not.toBe(publishedCatalog)
 				}
 				// Retire a verified revision and then switch the Topic's package.
 				await db.update(skillEntryRevisions).set({ commit }).where(where)
-				expect(await loadInspectionEntries([name])).toHaveLength(1)
+				expect(await Array.fromAsync(loadInspectionEntries([name], "upgrades"))).toHaveLength(1)
 				await db.update(skillEntries).set({ retiredAt: new Date() }).where(eq(skillEntries.name, name))
-				expect(await loadInspectionEntries([name])).toEqual([])
+				expect(await Array.fromAsync(loadInspectionEntries([name], "upgrades"))).toEqual([])
 				// Check reassignment separately from retirement.
 				await db.update(skillEntries).set({ retiredAt: null }).where(eq(skillEntries.name, name))
 				await db
 					.update(topics)
 					.set({ packageSkill: { ...assignment, name: "other" } })
 					.where(eq(topics.id, topicId))
-				expect(await loadInspectionEntries([name])).toEqual([])
+				expect(await Array.fromAsync(loadInspectionEntries([name], "upgrades"))).toEqual([])
 				expect(await loadPublishedSkill(topicId, name)).toBeNull()
 			} finally {
 				// Remove only this public test identity.

@@ -121,14 +121,16 @@ test("a deleted post leaves the home's featured items and its author's featured 
 
 test("a deleted post clears the cached unseen Comment Mentions of the users its Comments mention", async () => {
 	// the one user the post's Comments mention, read before the post's row is deleted
-	const sentQueries = stubConnectionPool(({ text }) => (text.includes('from "comment_mentions"') ? [["user-ava"]] : []))
+	const sentQueries = stubConnectionPool(({ text }) =>
+		text.includes('from "comment_mentions"') ? [["comment-1", "user-ava"]] : [],
+	)
 	const deleteRedisKeysSpy = spyOn(redis, "deleteRedisKeys").mockResolvedValue(0)
 	await deleteTopicPost("post-1")
 
 	// the read names the post, and the mentioned user's cached read is cleared
 	const queryTexts = sentQueries.map(({ text }) => text)
 	const mentionReadIndex = queryTexts.findIndex((text) => text.includes('from "comment_mentions"'))
-	expect(sentQueries[mentionReadIndex]?.values).toEqual(["post-1"])
+	expect(sentQueries[mentionReadIndex]?.values).toEqual(["post-1", 500])
 	expect(mentionReadIndex).toBeLessThan(queryTexts.findIndex((text) => text.startsWith('delete from "topic_posts"')))
 	expect(deleteRedisKeysSpy).toHaveBeenCalledWith(
 		"unseen-comment-mentions:user-ava",

@@ -27,6 +27,11 @@ const prices = {
 	"chat-model": TOPIC_CHAT_RATES,
 }
 
+/** Identify the route whose scores can resume after an interrupted review. */
+export function personalScoreModelName(): string {
+	return writers.personalScore
+}
+
 /** Keep the caller's billing key on each task. */
 export function writingModel(task: WritingTask, litellmApiKey?: string): LanguageModel {
 	return createModelProxyClient(litellmApiKey).chat(writers[task])

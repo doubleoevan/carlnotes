@@ -41,9 +41,9 @@ Apps, the deployable entry points:
 	  and the document routes (public inspection badges, the sitemap, the feeds, the llms files, the IndexNow key, and
 	  security.txt). Two services start its one entry: `app`, and `web` under the process name `web` (`bun run web`), which
 	  the public domain's path routes send the pages, documents, and public images to.
-- `apps/worker/` — the Temporal worker, its workflows and their activities under `workflows/`, an Inspection's
-  among them, the scheduled sweep, the monthly budget reset, the docs embed, the nightly dashboard
-  snapshots, and the modules only the sweep reads.
+- `apps/worker/` — Temporal workflows and activities under `workflows/`, including Inspections, the film
+  backfill (`bun run temporal:film-backfill`), scheduled sweep and its modules, monthly budget reset, docs embed
+  and nightly dashboard snapshots.
 - `apps/docs/` — the Starlight docs site, built to static files the api serves at `/docs`, with the architecture, development services, deployment, design, and release notes guides beside it.
 - `apps/mobile/` — the Expo app: CarlNotes for iOS and Android on a development build, with the routes under
   `apps/mobile/app/`, the Nightshift theme through Uniwind, its implementations of the Nightshift component contracts

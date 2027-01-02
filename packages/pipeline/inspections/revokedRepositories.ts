@@ -3,8 +3,8 @@ import {
 	githubAppDeliveries as deliveries,
 	githubRepositoryGrants as grants,
 	inspectionRepositories,
-	inspections,
-} from "@carlnotes/db/schema/inspections"
+} from "@carlnotes/db/schema/inspectionRepositories"
+import { inspections } from "@carlnotes/db/schema/inspections"
 import { runWithConcurrency } from "@carlnotes/server/concurrency"
 import { reportError } from "@carlnotes/server/monitoring"
 import { and, eq, isNotNull, or, sql } from "drizzle-orm"

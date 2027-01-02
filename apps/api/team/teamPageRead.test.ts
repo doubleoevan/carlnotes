@@ -32,10 +32,7 @@ beforeEach(() => {
 	spyOn(uncheckedImageOverlays, "overlayUncheckedTeamAvatar").mockImplementation(async (team) => team)
 
 	// the reader in no user block, with no chat mention, and the topics' part
-	spyOn(userBlocks, "loadUserBlocksBetween").mockResolvedValue({
-		blockedUserIds: new Set(),
-		userBlockUserIds: new Set(),
-	})
+	spyOn(userBlocks, "hasAnyUserBlock").mockResolvedValue(false)
 	spyOn(chatMentions, "loadTeamChatMentions").mockResolvedValue(new Map())
 	spyOn(topicsUserStates, "loadTopicsUserState").mockResolvedValue(TOPICS_USER_STATE)
 })

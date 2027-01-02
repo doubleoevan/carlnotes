@@ -16,7 +16,7 @@ import {
 	inspectionConnections as connections,
 	inspectionConnectionEvents as events,
 	inspectionExecutionModels as executions,
-} from "@carlnotes/db/schema/inspections"
+} from "@carlnotes/db/schema/inspectionRepositories"
 import { fetchPromptTemplate } from "@carlnotes/models/prompts/fetch"
 import { writePrompt } from "@carlnotes/models/prompts/write"
 import { runWithConcurrency } from "@carlnotes/server/concurrency"

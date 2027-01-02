@@ -1,7 +1,7 @@
 // counts the listed changes of a Skill on a real database, over the jobs of several writer versions and Scans
 import { expect, test } from "bun:test"
 import { db } from "@carlnotes/db"
-import { loadMissingSkillChangeCount } from "@carlnotes/db/adminSkills"
+import { loadAdminSkills, loadMissingSkillChangeCount } from "@carlnotes/db/adminSkills"
 import { skillCoverageLines, skillExtractionCalls, skillExtractions } from "@carlnotes/db/schema/packageSkills"
 import { eq } from "drizzle-orm"
 import { isIsolatedInspectionDatabase } from "../inspections/inspectionRecoveryFixtures"
@@ -53,7 +53,14 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 					})),
 				)
 			}
-			const readMissingChangeCount = (): Promise<number> => loadMissingSkillChangeCount(packageName)
+			// Check the Admin page and the public count against the same guide and Scan history.
+			const readMissingChangeCount = async (): Promise<number> => {
+				const count = await loadMissingSkillChangeCount(packageName)
+				const { skillRows } = await loadAdminSkills()
+				const row = skillRows.find(({ id }) => id === `gaps-${packageName}-notTestable`)
+				expect(row?.reason).toBe(count ? `${count} changes` : undefined)
+				return count
+			}
 
 			// the guide job of the first writer version and a later Scan list three changes
 			await db.delete(skillExtractions).where(eq(skillExtractions.id, skillExtractionId))
@@ -86,6 +93,21 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 				scanId: `2-${packageName}`,
 			})
 			expect(await readMissingChangeCount()).toBe(4)
+
+			// A later guide with no gaps supersedes every earlier change when it finishes.
+			const emptyGuideId = `empty:${packageName}`
+			await db.insert(skillExtractions).values({
+				id: emptyGuideId,
+				topicId,
+				name: packageName,
+				generation: 1,
+				budget: 10,
+				createdAt: new Date(Date.UTC(2026, 11, 1, 5)),
+			})
+			expect(await readMissingChangeCount()).toBe(4)
+			// Finish without adding a coverage line.
+			await db.update(skillExtractions).set({ doneAt: new Date() }).where(eq(skillExtractions.id, emptyGuideId))
+			expect(await readMissingChangeCount()).toBe(0)
 		})
 	},
 )

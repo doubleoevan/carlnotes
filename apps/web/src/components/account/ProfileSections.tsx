@@ -5,6 +5,7 @@ import {
 	type ProfileSectionsElements,
 	ProfileSections as SharedProfileSections,
 } from "@carlnotes/core/components/ProfileSections"
+import { useProfileTeams } from "@carlnotes/core/hooks/useProfileTeams"
 import {
 	PROFILE_SECTION_VALUES,
 	toProfileOwnTopicTablePages,
@@ -22,10 +23,7 @@ import { NewTopicEmptyCard } from "@/components/topic/NewTopicEmptyCard"
 import { FLUSH_FIRST_SECTION_CLASS } from "@/lib/styleClasses"
 import { useSearchBarResultKinds } from "@/stores/searchBarStore"
 
-/**
- * The person's news, their card sections, and their topics and teams tables, each in an accordion section. The card
- * sections show the kinds the search bar's Filters menu keeps.
- */
+/** Show the profile tables and cards with the reader’s current access. */
 export function ProfileSections({
 	profile,
 	isOwnProfile,
@@ -40,6 +38,7 @@ export function ProfileSections({
 }) {
 	const navigate = useNavigate()
 	const { data: session } = authClient().useSession()
+	const teams = useProfileTeams(profile)
 	const searchResultKinds = useSearchBarResultKinds()
 	return (
 		<div className="mt-2">
@@ -72,7 +71,7 @@ export function ProfileSections({
 				}
 				teamsTable={
 					<TeamsMembershipTable
-						teams={profile.teams}
+						teams={teams}
 						receivedInvites={[]}
 						isReadOnly={!isOwnProfile}
 						onLeave={() => navigate({ to: "/teams" })}

@@ -22,7 +22,7 @@ import { toUntrustedFence } from "@carlnotes/models/prompts/write"
 import type { UnsavedScheduleWrite } from "../scanCalendar/editableScheduledSlots"
 import { toDollarText, UNTRUSTED_TEXT_NOTICE } from "./results"
 
-// ponytail: a read returns its first 200 entries, which a week of every Topic fits. a cursor if a month needs more
+// Keep the tool response finite even when a range has many upcoming starts.
 const SCAN_CALENDAR_TOOL_ENTRY_LIMIT = 200
 
 // the lines a write tool says where the page says something else: a slot date with no slot, a time off the quarter
@@ -40,7 +40,7 @@ export function toReadResult(
 	timeZone: string | null,
 	routeTopicId: string | null,
 ): Record<string, unknown> {
-	const { entries, topics: calendarTopics, estimate } = scanCalendar
+	const { entries, nextCursor, nextTopicCursor, topics: calendarTopics, estimate } = scanCalendar
 
 	// the Topics the result names, by id, with their names and the Schedule Change authors' fenced as someone's words
 	const toFencedText = toUntrustedFence()
@@ -87,6 +87,8 @@ export function toReadResult(
 		notice: UNTRUSTED_TEXT_NOTICE,
 		topics: resultTopics,
 		entries: resultEntries,
+		...(nextCursor ? { nextCursor } : {}),
+		...(nextTopicCursor ? { nextTopicCursor } : {}),
 		...(shownEntries.length > resultEntries.length ? { moreEntriesNotice: "Name fewer dates to read the rest." } : {}),
 		scansLeftThisMonth,
 		inspectionsLeftThisMonth: remainingCountsByTopicKind.inspection ?? 0,
@@ -97,7 +99,7 @@ export function toReadResult(
 			forecast: toDollarText(estimate.forecastCents),
 			monthEstimate: toDollarText(estimate.monthEstimateCents),
 			topics: estimate.topics
-				.filter((topicEstimate) => !routeTopicId || topicEstimate.topicId === routeTopicId)
+				.filter((topicEstimate) => topicsById.has(topicEstimate.topicId))
 				.map((topicEstimate) => ({
 					topicId: topicEstimate.topicId,
 					name: topicNamesById.get(topicEstimate.topicId) ?? "",

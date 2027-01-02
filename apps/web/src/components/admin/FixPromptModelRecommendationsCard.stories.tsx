@@ -1,9 +1,6 @@
 // the admin console's Fix Prompt model recommendations: two lines, none, a save, a delete, a refused save, and a line
 // kept back before it is sent
-import {
-	sendDeleteFixPromptModelRecommendation,
-	sendFixPromptModelRecommendation,
-} from "@carlnotes/client/billingClient"
+import { sendDeleteFixPromptModelRecommendation, sendFixPromptModelRecommendation } from "@carlnotes/client/adminClient"
 import type { FixPromptModelRecommendationRow } from "@carlnotes/contracts/fixPrompts"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
 import { expect, fn, mocked, waitFor, within } from "storybook/test"

@@ -54,7 +54,24 @@ export async function createTopicEmailSend({
 	isAccepted: boolean
 }): Promise<void> {
 	if (isAccepted) {
-		await db.insert(topicEmailSends).values({ topicId, emailKind, recipientUserId })
+		await createTopicEmailSends({ topicId, emailKind, recipientUserIds: [recipientUserId] })
+	}
+}
+
+/** Record the recipients accepted in one batch, keeping one row per delivery. */
+export async function createTopicEmailSends({
+	topicId,
+	emailKind,
+	recipientUserIds,
+}: {
+	topicId: string
+	emailKind: EmailKind
+	recipientUserIds: (string | null)[]
+}): Promise<void> {
+	if (recipientUserIds.length) {
+		await db
+			.insert(topicEmailSends)
+			.values(recipientUserIds.map((recipientUserId) => ({ topicId, emailKind, recipientUserId })))
 	}
 }
 
@@ -219,14 +236,19 @@ type PlannedRecipient = Pick<Recipient, "userId" | "email">
 const PLANNED_RECIPIENT_PAGE_SIZE = 1000
 
 // the Scan, its Topic, and the last user id of the page before
-type LoadPlannedRecipientPageOptions = { scanId: string; topicId: string; afterUserId: string }
+type LoadPlannedRecipientPageOptions = { topicId: string; afterUserId: string } & (
+	| { scanId: string }
+	| { inspectionId: string }
+)
 
 // a page of the Topic's current email subscribers that the Scan's email has not reached yet, in user id order
-function loadPlannedRecipientPage({
-	scanId,
-	topicId,
-	afterUserId,
-}: LoadPlannedRecipientPageOptions): Promise<PlannedRecipient[]> {
+export function loadPlannedRecipientPage(options: LoadPlannedRecipientPageOptions): Promise<PlannedRecipient[]> {
+	const { topicId, afterUserId } = options
+	const isInspection = "inspectionId" in options
+	const deliveryFilter = isInspection
+		? eq(topicEmailSends.inspectionId, options.inspectionId)
+		: eq(topicEmailSends.scanId, options.scanId)
+	// Restrict both kinds of delivery to unsent subscribers on this page.
 	return db
 		.select({ userId: users.id, email: users.email })
 		.from(subscriptions)
@@ -235,12 +257,12 @@ function loadPlannedRecipientPage({
 		.where(
 			and(
 				toTopicScanEmailSubscriptionFilter(topicId),
-				toUnsentScanEmailFilter(scanId),
+				toUnsentEmailFilter(deliveryFilter),
 				gt(subscriptions.subscriberUserId, afterUserId),
 			),
 		)
 		.orderBy(asc(subscriptions.subscriberUserId))
-		.limit(PLANNED_RECIPIENT_PAGE_SIZE)
+		.limit(isInspection ? RESEND_BATCH_LIMIT : PLANNED_RECIPIENT_PAGE_SIZE)
 }
 
 // the Scan, its Topic, and the user ids planned for one batch
@@ -255,7 +277,7 @@ function loadUnsentRecipients({
 	return selectTopicScanEmailSubscribers(
 		and(
 			toTopicScanEmailSubscriptionFilter(topicId),
-			toUnsentScanEmailFilter(scanId),
+			toUnsentEmailFilter(eq(topicEmailSends.scanId, scanId)),
 			inArray(subscriptions.subscriberUserId, recipientUserIds),
 		),
 	)
@@ -263,14 +285,11 @@ function loadUnsentRecipients({
 
 /**
  * Returns the subscribers a Topic's scan email and inspection email go to, each user with an active subscription and
- * email on who can still read the Topic, limited to the given user ids if any.
+ * email on who can still read the Topic, limited to the given user ids.
  */
-export async function loadTopicScanEmailSubscribers(topicId: string, userIds?: string[]): Promise<Recipient[]> {
+export async function loadTopicScanEmailSubscribers(topicId: string, userIds: string[]): Promise<Recipient[]> {
 	return selectTopicScanEmailSubscribers(
-		and(
-			toTopicScanEmailSubscriptionFilter(topicId),
-			userIds ? inArray(subscriptions.subscriberUserId, userIds) : undefined,
-		),
+		and(toTopicScanEmailSubscriptionFilter(topicId), inArray(subscriptions.subscriberUserId, userIds)),
 	)
 }
 
@@ -308,15 +327,13 @@ function toTopicScanEmailSubscriptionFilter(topicId: string): SQL | undefined {
 	)
 }
 
-// a subscriber that the Scan's email has not reached yet
-function toUnsentScanEmailFilter(scanId: string): SQL {
+// Exclude subscribers with a receipt for this Scan or Inspection.
+function toUnsentEmailFilter(deliveryFilter: SQL): SQL {
 	return notExists(
 		db
 			.select({ one: sql`1` })
 			.from(topicEmailSends)
-			.where(
-				and(eq(topicEmailSends.scanId, scanId), eq(topicEmailSends.recipientUserId, subscriptions.subscriberUserId)),
-			),
+			.where(and(deliveryFilter, eq(topicEmailSends.recipientUserId, subscriptions.subscriberUserId))),
 	)
 }
 

@@ -2,9 +2,15 @@ import type { InspectionKind } from "@carlnotes/contracts/enums"
 import type { InspectionFindingUsage } from "@carlnotes/contracts/inspectionFindings"
 import { INSPECTION_KINDS } from "@carlnotes/contracts/inspections"
 import { closedInspectionPass } from "@carlnotes/db/inspectionDispatchLimits"
-import { type Anthropic, INSPECTION_OUTPUT_TOKENS, inspectModel } from "@carlnotes/models/models"
+import {
+	type Anthropic,
+	INSPECTION_OUTPUT_TOKENS,
+	type InspectionModelClient,
+	inspectModel,
+} from "@carlnotes/models/models"
 import { inspectionAttempt, isTransientDependency } from "@carlnotes/server/inspectionRetry"
 import type { InspectionFindingPassCheckpoint } from "./inspectionCheckpoint"
+import { limitLeadContext } from "./leadSessionContext"
 import { skipFailedInspectionRequest } from "./schemaLockedInspectionCall"
 import type { InspectionTool } from "./snapshotReadTools"
 
@@ -16,9 +22,39 @@ export type InspectionFindingPassPrompts = {
 	compaction: string
 }
 
+// Use the same provider selection for a lead request and its checkpoint.
+export async function sendLeadSessionTurn(
+	options: Pick<
+		Parameters<typeof sendInspectionFindingPassTurn>[0],
+		"inspectionKind" | "litellmApiKey" | "prompts" | "tools" | "pass" | "signal"
+	>,
+	isResuming: boolean,
+	restartCustomerSession?: () => void,
+) {
+	const { inspectionKind, litellmApiKey, prompts, tools, pass } = options
+	const model = inspectModel(inspectionKind, litellmApiKey, "fullRead")
+	const context = { pass, sessionRule: prompts.taskLine, system: prompts.system, tools, model, restartCustomerSession }
+	if (isResuming) {
+		limitLeadContext(context)
+	}
+	// Check the next turn after processing its tools, before saving the charge.
+	const message = await sendInspectionFindingPassTurn({
+		...options,
+		model,
+		role: "fullRead",
+		isLastStep: false,
+		isCombinedSubjectRead: false,
+	})
+	if (!message) {
+		throw Error("No lead session response")
+	}
+	return { message, limitHistory: (resultBytes: number) => limitLeadContext(context, message.usage, resultBytes) }
+}
+
 /** Keep the tools stable across turns and disable tool calls on the final step. */
 export function sendInspectionFindingPassTurn({
 	role,
+	model,
 	inspectionKind,
 	litellmApiKey,
 	prompts,
@@ -28,6 +64,7 @@ export function sendInspectionFindingPassTurn({
 	signal,
 	isCombinedSubjectRead,
 }: {
+	model?: InspectionModelClient
 	isCombinedSubjectRead: boolean
 	role: "fullRead" | "incrementalRead"
 	inspectionKind: InspectionKind
@@ -47,7 +84,7 @@ export function sendInspectionFindingPassTurn({
 	}
 
 	// the turn, with the same tools on every step so the cache holds
-	const { client, aiModelAlias, isUsingAnthropicOptions } = inspectModel(inspectionKind, litellmApiKey, role)
+	const { client, aiModelAlias, isUsingAnthropicOptions } = model ?? inspectModel(inspectionKind, litellmApiKey, role)
 	const request = client.beta.messages.create(
 		{
 			model: aiModelAlias,

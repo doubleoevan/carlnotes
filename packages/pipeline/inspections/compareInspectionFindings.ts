@@ -15,16 +15,17 @@ import type { SecurityProof } from "@carlnotes/contracts/securityProof"
 import { type DbTransaction, db } from "@carlnotes/db"
 import { inspectionLineage } from "@carlnotes/db/inspectionDispatchLimits"
 import { publishedReportFilter } from "@carlnotes/db/inspectionReports"
-import { inspectionFindings, inspections } from "@carlnotes/db/schema/inspections"
+import { type inspectionFindings, inspections } from "@carlnotes/db/schema/inspections"
 import { topics } from "@carlnotes/db/schema/topics"
 import { clearStatusReads } from "@carlnotes/db/statusReadCaches"
 import { clearVisitorPagesOfTopic } from "@carlnotes/db/visitorPageCaches"
 import { trackBotEvent } from "@carlnotes/server/analytics"
 import { reportError } from "@carlnotes/server/monitoring"
 import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm"
+import { loadComparisonFindings } from "./comparisonFindings"
 import { type InspectionApplicableSubjects, toInspectionApplicableSubjects } from "./inspectionApplicableSubjects"
 import type { InspectionRecheckResult } from "./inspectionCheckpoint"
-import { type InspectionFindingMarks, toInspectionFindingChanges } from "./inspectionFindingChanges"
+import { type InspectionFindingMarks, toMatchedFindingChanges } from "./inspectionFindingChanges"
 import { mergeInspectionGaps } from "./inspectionProgress"
 import { countInspectedLines, toInspectionReportCard, toWrittenInspectionFindings } from "./inspectionReportCard"
 import { readSnapshotSource } from "./readAvailableSource"
@@ -138,38 +139,18 @@ export async function compareInspectionFindings(
 		}
 
 		// each stored finding read again under the lock, and the latest marks of the fixed ones
-		const allInspectionFindings = await transaction
-			.select({
-				id: inspectionFindings.id,
-				fingerprint: inspectionFindings.fingerprint,
-				firstInspectionId: inspectionFindings.firstInspectionId,
-				lastSeenInspectionId: inspectionFindings.lastSeenInspectionId,
-				status: inspectionFindings.status,
-				filePath: inspectionFindings.filePath,
-				symbolName: inspectionFindings.symbolName,
-				findingType: inspectionFindings.findingType,
-				startLine: inspectionFindings.startLine,
-				endLine: inspectionFindings.endLine,
-				symbolLinesHash: inspectionFindings.symbolLinesHash,
-				isNotInspected: inspectionFindings.isNotInspected,
-				privateServerPlaceholders: inspectionFindings.privateServerPlaceholders,
-				securityProof: inspectionFindings.securityProof,
-				// and the fields the report card grades
-				subject: inspectionFindings.subject,
-				severity: inspectionFindings.severity,
-				impact: inspectionFindings.impact,
-				isOnHotPath: inspectionFindings.isOnHotPath,
-			})
-			.from(inspectionFindings)
-			.where(eq(inspectionFindings.topicId, topicId))
 		// A resumed checkpoint can contain the same historical fixture as a stored finding.
 		const isInspectionFindingInScope = ({ filePath }: { filePath: string }): boolean =>
 			inspectionKind !== "upgrades" || !inspectionPathExclusion(filePath)
-		const storedFindings = allInspectionFindings.filter(isInspectionFindingInScope)
-		const fixedIds = storedFindings.flatMap(toFixedFindingIds)
+		const { storedFindings, reports } = await loadComparisonFindings(
+			transaction,
+			topicId,
+			options,
+			isInspectionFindingInScope,
+		)
 		const marksByFindingId = options.withoutComparison
 			? new Map<string, InspectionFindingMarks>()
-			: await readInspectionFindingMarks(transaction, fixedIds)
+			: await readInspectionFindingMarks(transaction, toFixedFindingIds(storedFindings, reports))
 
 		// the findings that the last report merged into another one
 		const [lastReport] = await transaction
@@ -185,10 +166,10 @@ export async function compareInspectionFindings(
 		const isPartialReport = isInspectionIncomplete(options, { ...writtenRow, gaps: reportedGaps })
 		const gaps = reportedGaps ?? missingCoverage(options, isPartialReport, writtenRow?.budget)
 		// keep unjudged findings when an independent stage added a gap under the lock.
-		const changes = toInspectionFindingChanges({
+		const changes = toMatchedFindingChanges({
 			...options,
 			preserveUnjudged: isPartialReport || options.preserveUnjudged,
-			reports: options.reports.filter(isInspectionFindingInScope),
+			reports,
 			inspection: { id: inspectionId, commitSha, startedAt },
 			storedFindings,
 			marksByFindingId,
@@ -468,7 +449,7 @@ function isInspectionIncomplete(
 function countProofTests(
 	inspectionKind: string,
 	reportCard: StoredInspectionReportCard,
-	changes: ReturnType<typeof toInspectionFindingChanges>,
+	changes: ReturnType<typeof toMatchedFindingChanges>,
 ): void {
 	if (inspectionKind === "security") {
 		reportCard.fixedWithProofTestCount = changes.updates.filter(

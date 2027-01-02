@@ -24,12 +24,8 @@ import {
 	toSavedTopicPromptText,
 	toUpdateTopicFieldsText,
 } from "./chatTools"
-import {
-	type AddTopicSourceResult,
-	addTopicSource,
-	type RemoveTopicSourceResult,
-	removeTopicSource,
-} from "./topicSourceTools"
+import { saveTopicSourceEdits } from "./topicSourceEdits"
+import type { AddTopicSourceResult, RemoveTopicSourceResult } from "./topicSourceTools"
 import { loadEditableTopic, type UpdateTopicFieldsResult, updateTopicFields, updateTopicPrompt } from "./topicTools"
 
 // the user and topic a save acts on, the adapter it saves from, the turn's tool calls the save is listed in, and the
@@ -129,10 +125,30 @@ export async function applyTopicEditSaves(
 	topicEditSaveBinding: TopicEditSaveBinding,
 	topicEdit: ProposeTopicEditPayload,
 ): Promise<ChatToolCall[]> {
+	// Save the prompt and fields before evaluating the Source edits.
 	const serverToolCalls: ChatToolCall[] = []
-	for (const topicEditSave of toTopicEditSaves(topicEdit)) {
-		const output = await applyTopicEditSave(topicEditSaveBinding, topicEditSave)
-		serverToolCalls.push({ ...topicEditSave, output })
+	const edits = toTopicEditSaves(topicEdit)
+	// Keep settings ahead of the Source batch.
+	for (const save of edits) {
+		if (save.toolName === "updateTopicPrompt") {
+			serverToolCalls.push({ ...save, output: await saveTopicPromptEdit(topicEditSaveBinding, save.input.prompt) })
+		} else if (save.toolName === "updateTopicFields") {
+			serverToolCalls.push({ ...save, output: await saveTopicFieldsEdit(topicEditSaveBinding, save.input) })
+		}
+	}
+
+	// Count every source call before writing and retain each tool's output and toast.
+	const sources = edits.filter((edit) => edit.toolName === "addSource" || edit.toolName === "removeSource")
+	const { toolCalls } = topicEditSaveBinding
+	toolCalls.count += sources.length
+	// Match the message order used by one Source at a time.
+	for (const save of await saveTopicSourceEdits(topicEditSaveBinding, sources)) {
+		const output =
+			save.toolName === "addSource"
+				? recordAddedSource(toolCalls, save.result)
+				: recordRemovedSource(toolCalls, save.result)
+		// Keep the original input beside each tool response.
+		serverToolCalls.push({ toolName: save.toolName, input: save.input, output })
 	}
 	return serverToolCalls
 }
@@ -164,22 +180,6 @@ export function toTopicEditSaves(topicEdit: ProposeTopicEditPayload): TopicEditS
 		...removeSourceIds.map((sourceId): TopicEditSave => ({ toolName: "removeSource", input: { sourceId } })),
 		...addSources.map((topicSource): TopicEditSave => ({ toolName: "addSource", input: topicSource })),
 	]
-}
-
-// apply one save through the path its save tool takes, and return the save's result text
-function applyTopicEditSave(topicEditSaveBinding: TopicEditSaveBinding, topicEditSave: TopicEditSave): Promise<string> {
-	switch (topicEditSave.toolName) {
-		// the prompt and the settings fields
-		case "updateTopicPrompt":
-			return saveTopicPromptEdit(topicEditSaveBinding, topicEditSave.input.prompt)
-		case "updateTopicFields":
-			return saveTopicFieldsEdit(topicEditSaveBinding, topicEditSave.input)
-		// one source removed or added
-		case "removeSource":
-			return saveRemovedTopicSource(topicEditSaveBinding, topicEditSave.input.sourceId)
-		case "addSource":
-			return saveAddedTopicSource(topicEditSaveBinding, topicEditSave.input)
-	}
 }
 
 /**
@@ -246,23 +246,7 @@ async function saveTopicFieldsEdit(
 	return toSavedTopicFieldsText(updateTopicFieldsResult.topicName, updateTopicFieldsResult.defaultTeamName)
 }
 
-/**
- * Adds a source for a topic edit, listing the save or what stopped it for the toast. Returns the save's result text.
- */
-async function saveAddedTopicSource(
-	{ userId, topicId, origin, toolCalls, analyticsProperties }: TopicEditSaveBinding,
-	{ sourceOption, value }: AddTopicSourcePayload,
-): Promise<string> {
-	// count the call before the write. a failed write still counts
-	toolCalls.count += 1
-	const addTopicSourceResult = await addTopicSource({
-		userId,
-		topicId,
-		sourceOption,
-		value,
-		origin,
-		analyticsProperties,
-	})
+function recordAddedSource(toolCalls: ChatTurnToolCalls, addTopicSourceResult: AddTopicSourceResult): string {
 	// list the save, or what stopped it, for the toast
 	if (addTopicSourceResult.status === "saved") {
 		toolCalls.topicSaves.push(`Carl added ${addTopicSourceResult.topicSourceLabel}.`)
@@ -272,24 +256,7 @@ async function saveAddedTopicSource(
 	return toAddTopicSourceText(addTopicSourceResult)
 }
 
-/**
- * Removes a source for a topic edit, listing the save or its rejection for the toast. Returns the save's result
- * text.
- */
-async function saveRemovedTopicSource(
-	{ userId, topicId, origin, toolCalls, analyticsProperties }: TopicEditSaveBinding,
-	sourceId: string,
-): Promise<string> {
-	// count the call before the write. a failed write still counts
-	toolCalls.count += 1
-	const removeTopicSourceResult = await removeTopicSource({
-		userId,
-		topicId,
-		sourceId,
-		origin,
-		analyticsProperties,
-	})
-
+function recordRemovedSource(toolCalls: ChatTurnToolCalls, removeTopicSourceResult: RemoveTopicSourceResult): string {
 	// list the rejection, or the removal unless the row was already gone, for the toast
 	if (removeTopicSourceResult.status !== "saved") {
 		toolCalls.topicSaveRejections.push(toRemoveTopicSourceToast(removeTopicSourceResult))

@@ -23,6 +23,11 @@ export function isPodcastEpisodeRecordingConfigured(): boolean {
 	return podcastEpisodeSpeechModel() !== null
 }
 
+/** Enable the new queues for recordings started after all pollers deploy. */
+export function areRecordingQueuesEnabled(): boolean {
+	return Bun.env.PODCAST_RECORDING_QUEUES_ENABLED === "true"
+}
+
 // how many of a scheduled Scan's chapters record at once on a worker replica by default. a chapter holds an open speech
 // request while it waits for capacity, and little else, so the limit is the speech provider's and not the worker's
 const DEFAULT_PODCAST_SCHEDULED_CHAPTER_CONCURRENCY = 32

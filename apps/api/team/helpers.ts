@@ -2,8 +2,8 @@
 
 import type { AdminTeamTopicsPage } from "@carlnotes/contracts/admin"
 import { toAvatarKeyVersion } from "@carlnotes/contracts/avatars"
-import type { ProfileTeamStatus } from "@carlnotes/contracts/profiles"
-import type { TeamSummary } from "@carlnotes/contracts/teams"
+import type { ProfileTeamStatusesPage } from "@carlnotes/contracts/profiles"
+import { collectTeamSummaries, type TeamSummariesPage, type TeamSummary } from "@carlnotes/contracts/teams"
 import { db } from "@carlnotes/db"
 import { invites } from "@carlnotes/db/schema/invites"
 import { teamMembers, teams } from "@carlnotes/db/schema/teams"
@@ -14,6 +14,14 @@ import { loadTopics } from "../activityTopics"
 import { isLeaderRole } from "../authorization"
 import { toProfileIdentity } from "../avatars"
 import { loadTeamChatMentions } from "../chat/mentions"
+import {
+	parseJsonCursor,
+	timedRowCursor,
+	toCursorTimestamp,
+	toJsonCursor,
+	toTimedRowCursorFilter,
+	toTimedRowPage,
+} from "../cursors"
 import { toRowsInOrder } from "../tableSorts"
 import { startOfUtcMonth } from "../topic/quotas"
 import { toMemberCountsByTeamQuery, toSpendByTeamQuery, toTopicCountsByTeamQuery } from "../userAndTeamTotals"
@@ -26,22 +34,43 @@ export const senders = alias(users, "senders")
 // the users table under a third name, so a membership can join whoever invited the user
 const inviters = alias(users, "inviters")
 
+export const TEAM_PAGE_SIZE = 50
+type TeamBoundary = { at: string; id: string }
+
 /**
  * Returns the user's teams, each with the profile user's status there, an active member, invited, or neither.
  */
-export async function loadProfileTeamStatuses(userId: string, profileUserId: string): Promise<ProfileTeamStatus[]> {
-	// the user's active teams with their role in each
-	const userTeams = await db
-		.select({ teamId: teams.id, name: teams.name, avatarKey: teams.avatarKey, role: teamMembers.role })
+export async function loadProfileTeamStatuses(
+	userId: string,
+	profileUserId: string,
+	cursor: TeamBoundary | null = null,
+): Promise<ProfileTeamStatusesPage> {
+	// Keep timestamp precision through ties across pages.
+	const afterTeamFilter = toTimedRowCursorFilter({
+		timedRowCursor: cursor,
+		timeColumn: teams.createdAt,
+		idColumn: teams.id,
+		direction: "after",
+	})
+	const pageRowsPlusOne = await db
+		.select({
+			id: teams.id,
+			at: toCursorTimestamp(teams.createdAt),
+			name: teams.name,
+			avatarKey: teams.avatarKey,
+			role: teamMembers.role,
+		})
 		.from(teamMembers)
 		.innerJoin(teams, eq(teams.id, teamMembers.teamId))
-		.where(and(eq(teamMembers.userId, userId), eq(teamMembers.isActive, true)))
-		.orderBy(teams.createdAt)
+		.where(and(eq(teamMembers.userId, userId), eq(teamMembers.isActive, true), afterTeamFilter))
+		.orderBy(teams.createdAt, teams.id)
+		.limit(TEAM_PAGE_SIZE + 1)
 
-	// no teams means there is nothing further to look up
-	const teamIds = userTeams.map((teamRow) => teamRow.teamId)
-	if (teamIds.length === 0) {
-		return []
+	// Exclude the extra row before reading members and invites.
+	const { pageRows, nextCursor } = toTimedRowPage({ pageRowsPlusOne, pageSize: TEAM_PAGE_SIZE })
+	const teamIds = pageRows.map((row) => row.id)
+	if (!teamIds.length) {
+		return { teams: [], nextCursor }
 	}
 
 	// the profile user's active memberships among those teams, and the pending invites to the profile user
@@ -73,22 +102,19 @@ export async function loadProfileTeamStatuses(userId: string, profileUserId: str
 	// each team row names its status: a member row wins over an invited one, and neither type reads as none
 	const membersByTeamId = new Set(memberRows.map((memberRow) => memberRow.teamId))
 	const invitesByTeamId = new Map(inviteRows.map((inviteRow) => [inviteRow.teamId, inviteRow]))
-	return userTeams.map((teamRow) => {
-		const invite = invitesByTeamId.get(teamRow.teamId)
+	const statuses = pageRows.map((teamRow) => {
+		const invite = invitesByTeamId.get(teamRow.id)
 		return {
-			teamId: teamRow.teamId,
+			teamId: teamRow.id,
 			name: teamRow.name,
 			avatarVersion: toAvatarKeyVersion(teamRow.avatarKey),
 			role: teamRow.role,
-			status: membersByTeamId.has(teamRow.teamId)
-				? ("member" as const)
-				: invite
-					? ("invited" as const)
-					: ("none" as const),
+			status: membersByTeamId.has(teamRow.id) ? ("member" as const) : invite ? ("invited" as const) : ("none" as const),
 			inviteId: invite?.inviteId ?? null,
 			canDeleteInvite: Boolean(invite && (isLeaderRole(teamRow.role) || invite.invitedByUserId === userId)),
 		}
 	})
+	return { teams: statuses, nextCursor }
 }
 
 /**
@@ -140,12 +166,31 @@ export async function toSpendByTeamId(
 	)
 }
 
-/**
- * The teams the user belongs to with their role in each, for the teams page.
- */
-export async function loadTeamSummaries(userId: string): Promise<TeamSummary[]> {
-	// one join returns the team and the user's role
-	const teamRows = await db
+/** Collect the released response in pages for consumers without a cursor. */
+export async function loadAllTeamSummaries(userId: string): Promise<TeamSummariesPage> {
+	return collectTeamSummaries(await loadTeamSummaries(userId), (cursor) => {
+		// Decode only a boundary emitted by the preceding query.
+		const boundary = parseJsonCursor(timedRowCursor, cursor)
+		if (!boundary) {
+			throw new Error("Invalid team membership cursor")
+		}
+		return loadTeamSummaries(userId, boundary)
+	})
+}
+
+/** Page active memberships before reading costs, leaders or mentions. */
+export async function loadTeamSummaries(
+	userId: string,
+	cursor: TeamBoundary | null = null,
+): Promise<TeamSummariesPage> {
+	// Preserve microseconds at the page boundary even for teams created from one import.
+	const afterTeamFilter = toTimedRowCursorFilter({
+		timedRowCursor: cursor,
+		timeColumn: teams.createdAt,
+		idColumn: teams.id,
+		direction: "after",
+	})
+	const query = db
 		.select({
 			teamId: teams.id,
 			name: teams.name,
@@ -153,6 +198,7 @@ export async function loadTeamSummaries(userId: string): Promise<TeamSummary[]> 
 			isPublic: teams.isPublic,
 			description: teams.description,
 			avatarKey: teams.avatarKey,
+			at: toCursorTimestamp(teams.createdAt),
 			// who invited the user, null if they joined on their own or the inviter's account closed
 			inviter: {
 				userId: inviters.id,
@@ -164,8 +210,17 @@ export async function loadTeamSummaries(userId: string): Promise<TeamSummary[]> 
 		.from(teamMembers)
 		.innerJoin(teams, eq(teams.id, teamMembers.teamId))
 		.leftJoin(inviters, eq(inviters.id, teamMembers.invitedByUserId))
-		.where(and(eq(teamMembers.userId, userId), eq(teamMembers.isActive, true)))
-		.orderBy(teams.createdAt)
+		.where(and(eq(teamMembers.userId, userId), eq(teamMembers.isActive, true), afterTeamFilter))
+		.orderBy(teams.createdAt, teams.id)
+
+	// Exclude the extra row from every downstream query.
+	const membershipRows = await query.limit(TEAM_PAGE_SIZE + 1)
+	const teamRows = membershipRows.slice(0, TEAM_PAGE_SIZE)
+	const lastTeam = teamRows.at(-1)
+	const nextCursor =
+		membershipRows.length > teamRows.length && lastTeam?.at
+			? toJsonCursor({ id: lastTeam.teamId, at: lastTeam.at })
+			: null
 
 	// each team's counts, shared with the received invitations that render beside these rows
 	const teamIds = teamRows.map((teamRow) => teamRow.teamId)
@@ -187,7 +242,7 @@ export async function loadTeamSummaries(userId: string): Promise<TeamSummary[]> 
 		loadTeamChatMentions(userId, teamIds),
 		loadDefaultTeam(userId),
 	])
-	return teamRows.map(({ avatarKey, inviter, ...row }) => ({
+	const summaries = teamRows.map(({ at: _at, avatarKey, inviter, ...row }) => ({
 		...row,
 		invitedBy: toProfileIdentity(inviter),
 		isOnlyLeader: isLeaderRole(row.role) && (leaderCountByTeamId.get(row.teamId) ?? 0) <= 1,
@@ -199,53 +254,43 @@ export async function loadTeamSummaries(userId: string): Promise<TeamSummary[]> 
 		chatSpendCents: spendByTeamId.get(row.teamId)?.chatCents ?? 0,
 		chatMentions: mentionsByTeamId.get(row.teamId) ?? [],
 	}))
+	return { teams: summaries, nextCursor }
 }
 
-/**
- * The teams a user belongs to as another user sees them: the public ones they are a member of.
- * Who invited them and their unopened chat mentions belong to the user's teams page.
- */
-export async function loadPublicTeams(userId: string): Promise<TeamSummary[]> {
-	// a membership to a team that isn't public does not show up on the profile for a visitor
-	const teamRows = await db
+type ToolTeam = Pick<
+	TeamSummary,
+	"teamId" | "name" | "description" | "isPublic" | "role" | "memberCount" | "topicCount"
+>
+
+/** Read just the teams and counts list_teams displays. */
+export async function loadToolTeams(
+	userId: string,
+	offset: number,
+	pageSize: number,
+): Promise<{ teams: ToolTeam[]; hasMore: boolean }> {
+	// Use the tool's offset for this bounded window.
+	const rows = await db
 		.select({
 			teamId: teams.id,
 			name: teams.name,
 			description: teams.description,
 			isPublic: teams.isPublic,
-			avatarKey: teams.avatarKey,
 			role: teamMembers.role,
 		})
 		.from(teamMembers)
 		.innerJoin(teams, eq(teams.id, teamMembers.teamId))
-		.where(
-			and(
-				eq(teamMembers.userId, userId),
-				eq(teamMembers.isActive, true),
-				eq(teamMembers.isMemberVisible, true),
-				eq(teams.isPublic, true),
-			),
-		)
-		.orderBy(teams.name)
+		.where(and(eq(teamMembers.userId, userId), eq(teamMembers.isActive, true)))
+		.orderBy(teams.createdAt, teams.id)
+		.offset(offset)
+		.limit(pageSize + 1)
 
-	// the counts the team row's subtables open, loaded for every listed team at once
-	const countsByTeamId = await toCountsByTeamId(teamRows.map((teamRow) => teamRow.teamId))
-	return teamRows.map((teamRow) => ({
-		teamId: teamRow.teamId,
-		name: teamRow.name,
-		description: teamRow.description,
-		isPublic: teamRow.isPublic,
-		avatarVersion: toAvatarKeyVersion(teamRow.avatarKey),
-		memberCount: countsByTeamId.get(teamRow.teamId)?.memberCount ?? 0,
-		topicCount: countsByTeamId.get(teamRow.teamId)?.topicCount ?? 0,
-		// a team's spend is its members' business, so a profile visitor is told none of it
-		scanSpendCents: 0,
-		chatSpendCents: 0,
-		role: teamRow.role,
-		isOnlyLeader: false,
-		invitedBy: null,
-		chatMentions: [],
-	}))
+	// Count only the page and leave the extra team for the next call.
+	const page = rows.slice(0, pageSize)
+	const counts = await toCountsByTeamId(page.map((row) => row.teamId))
+	return {
+		teams: page.map((row) => ({ ...row, ...(counts.get(row.teamId) ?? { memberCount: 1, topicCount: 0 }) })),
+		hasMore: rows.length > pageSize,
+	}
 }
 
 /**

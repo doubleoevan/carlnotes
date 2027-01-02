@@ -35,17 +35,15 @@ import {
 	compareInspectionFindingsActivity,
 	failInspectionActivity,
 	INSPECTION_FINDING_ACTIVITY_OPTIONS,
+	inspectionEnrichmentActivities,
 	pinInspectionCommitActivity,
 	publishInspectionFallbackActivity,
-	rankInspectionFindingsActivity,
 	readInspectionContextActivity,
 	readInspectionTopicVideoStatusActivity,
 	recheckInspectionFindingsActivity,
 	sendInspectionEmailActivity,
 	storeInspectionSnapshotActivity,
 	succeedInspectionActivity,
-	updateInspectionFieldNotesActivity,
-	writeInspectionFindingTitlesActivity,
 	writeInspectionStageActivity,
 } from "./inspectionWorkflowActivities"
 import { runLegacyInspection, toInspectionFailureReason, waitForTopicVideo } from "./legacyInspectionWorkflow"
@@ -139,9 +137,11 @@ async function recheckWithRecovery(
 
 // Finish the report before any optional model work or recording
 async function runDurableInspection(
-	{ inspectionId, reservedCents }: InspectionWorkflowInput,
+	{ inspectionId, reservedCents, useEnrichmentQueue, useRecordingQueues }: InspectionWorkflowInput,
 	isStopRequested?: () => boolean,
 ): Promise<void> {
+	const { updateInspectionFieldNotesActivity, writeInspectionFindingTitlesActivity, rankInspectionFindingsActivity } =
+		inspectionEnrichmentActivities(useEnrichmentQueue)
 	const input: InspectionActivityInput = { inspectionId, reservedCents, isDurable: true, gaps: [] }
 	const writeStage = (inspectionStage: InspectionStage): Promise<void> =>
 		writeInspectionStageActivity({ ...input, stage: inspectionStage })
@@ -162,7 +162,7 @@ async function runDurableInspection(
 
 		// carry only the committed revision through workflow history
 		await writeStage("finding")
-		const media: InterimMedia = {}
+		const media: InterimMedia = { useRecordingQueues }
 		const findingPassResult = await attemptInspectionActivity(
 			() =>
 				runInspectionFindingPass(input, media, context ?? { releases: [], pages: [], costDollars: 0 }, isStopRequested),
@@ -279,7 +279,12 @@ async function finishInspectionRecording(
 								taskQueue: INSPECTION_TASK_QUEUE,
 								workflowExecutionTimeout: INSPECTION_PODCAST_EPISODE_RECORDING_MS,
 								// Pin the published findings while the child decides how to write them.
-								args: [recordingInput(inspectionId, replaceInterim, hasEndedDuringOutage)],
+								args: [
+									{
+										...recordingInput(inspectionId, replaceInterim, hasEndedDuringOutage),
+										...(media.useRecordingQueues ? { useRecordingQueues: true } : {}),
+									},
+								],
 							},
 						),
 					null,

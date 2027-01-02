@@ -137,7 +137,8 @@ settings change the defaults:
 - `PODCAST_SPEECH_MODEL` names the speech model (default `gemini-3.8-flash-tts`).
 - `CHAT_TRANSCRIPTION_MODEL` names the transcription model (default `gemini-3.5-transcribe`). LiteLLM's Gemini
   pass-through calls it by Google's name, with no alias.
-- `PODCAST_RECORDING_CONCURRENCY` sets how many recording activities one worker runs at once (default 16).
+- `PODCAST_RECORDING_CONCURRENCY` limits recording scripts and shared standard speech separately (default 16 each).
+- Enable `PODCAST_RECORDING_QUEUES_ENABLED=true` after the recording workers start to separate chapters and writes.
 - `PODCAST_SCHEDULED_CHAPTER_CONCURRENCY` sets how many of a scheduled scan's chapters one worker records at once on
   the `episode-scheduled-chapters` queue (default 32).
 - `PODCAST_ENCODE_CONCURRENCY` sets how many episodes one worker encodes at once on the `episode-encodes` queue

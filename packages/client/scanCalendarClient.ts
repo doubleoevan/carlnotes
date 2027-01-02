@@ -1,6 +1,9 @@
 // the Scan Calendar's read and writes: a range's entries, a Schedule Change's save and its Undo, and the schedule
 // card's schedule save. Each write returns what happened
 import {
+	CALENDAR_STATUS_PAGE_SIZE,
+	type CalendarStatusEntry,
+	calendarStatusResponse,
 	type ScanCalendarQuery,
 	type ScanCalendarResponse,
 	type ScanCalendarScanNote,
@@ -8,8 +11,10 @@ import {
 	type ScheduleChangePayload,
 	type ScheduleChangeRefusalReason,
 	scanCalendarFeedResponse,
+	scanCalendarHistory,
 	scanCalendarResponse,
 	scanCalendarScanNote,
+	scanCalendarTopicPage,
 	scheduleChangeRefusedResponse,
 	scheduleChangeSavedResponse,
 	scheduleSavedResponse,
@@ -22,10 +27,85 @@ export async function fetchScanCalendar(
 	query: ScanCalendarQuery,
 	signal?: AbortSignal,
 ): Promise<ScanCalendarResponse | null> {
-	const calendarReadResponse = await apiClient()
-		.api["scan-calendar"].$get({ query }, { init: toReadRequestInit({ isPublic: false, signal }) })
-		.catch(() => null)
-	return calendarReadResponse?.ok ? readApiResponse(scanCalendarResponse, calendarReadResponse).catch(() => null) : null
+	// Keep the first page's upcoming starts and totals. Fail the whole read if any later page fails.
+	const init = toReadRequestInit({ isPublic: false, signal })
+	const client = apiClient().api["scan-calendar"]
+	const firstResponse = await client.$get({ query }, { init }).catch(() => null)
+	// Require a valid first page before following either cursor.
+	const calendar = firstResponse?.ok
+		? await readApiResponse(scanCalendarResponse, firstResponse).catch(() => null)
+		: null
+	if (!calendar) {
+		return null
+	}
+	// Retain the complete month's totals from the first page.
+	while (calendar.nextTopicCursor) {
+		const topicResponse = await client.topics
+			.$get({ query: { ...query, topicCursor: calendar.nextTopicCursor } }, { init })
+			.catch(() => null)
+		// Reject a missing page or a cursor that would repeat this read.
+		const topicPage = topicResponse?.ok
+			? await readApiResponse(scanCalendarTopicPage, topicResponse).catch(() => null)
+			: null
+		if (!topicPage || topicPage.nextTopicCursor === calendar.nextTopicCursor) {
+			return null
+		}
+
+		// Keep every card and its upcoming entries available together.
+		calendar.topics.push(...topicPage.topics)
+		calendar.entries.push(...topicPage.entries)
+		calendar.nextTopicCursor = topicPage.nextTopicCursor
+	}
+
+	// Continue with the same range, followed filter and abort signal.
+	while (calendar.nextCursor) {
+		const historyResponse = await client.history
+			.$get({ query: { ...query, cursor: calendar.nextCursor } }, { init })
+			.catch(() => null)
+		// Stop a stale history cursor from reloading the same entries.
+		const historyPage = historyResponse?.ok
+			? await readApiResponse(scanCalendarHistory, historyResponse).catch(() => null)
+			: null
+		if (!historyPage || historyPage.nextCursor === calendar.nextCursor) {
+			return null
+		}
+
+		// Merge the history into the same chronological list on web and mobile.
+		calendar.entries.push(...historyPage.entries)
+		calendar.nextCursor = historyPage.nextCursor
+	}
+	calendar.entries.sort((a, b) => a.startsAt.localeCompare(b.startsAt))
+	return calendar
+}
+
+/** Read all running pairs in bounded pages. Never treat a failed page as a completion. */
+export async function fetchRunningCalendarEntries(
+	entries: CalendarStatusEntry[],
+	signal?: AbortSignal,
+): Promise<CalendarStatusEntry[] | null> {
+	const runningEntries: CalendarStatusEntry[] = []
+	const init = toReadRequestInit({ isPublic: false, signal })
+	for (let start = 0; start < entries.length; start += CALENDAR_STATUS_PAGE_SIZE) {
+		// Stop sending pages when the calendar closes.
+		if (signal?.aborted) {
+			return null
+		}
+		// Send only the requested Topic IDs and kinds.
+		const statusBatch = entries.slice(start, start + CALENDAR_STATUS_PAGE_SIZE)
+		const statusResponse = await apiClient()
+			.api["scan-calendar"].status.$post({ json: { entries: statusBatch } }, { init })
+			.catch(() => null)
+		// Discard partial results when a page fails.
+		const calendarStatus = statusResponse?.ok
+			? await readApiResponse(calendarStatusResponse, statusResponse).catch(() => null)
+			: null
+		if (!calendarStatus) {
+			return null
+		}
+		// Keep each running entry for the next calendar refresh.
+		runningEntries.push(...calendarStatus.running)
+	}
+	return runningEntries
 }
 
 // read the user's private feed url, created on the first read, or null if the read fails or the caller aborts it

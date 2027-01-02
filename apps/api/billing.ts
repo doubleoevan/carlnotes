@@ -40,6 +40,20 @@ type WebSubscriptionFields = {
 
 // how long past its period end a store row waits for its expiration event before the account page re-reads it
 const STALE_STORE_ROW_MS = DAY_MS
+const STORE_RETRY_MS = 60_000
+const storeRetryAt = new Map<string, number>()
+
+// Bound failed refreshes to one minute of recent accounts in this API process.
+function deferStoreRefresh(userId: string): void {
+	const now = Date.now()
+	for (const [accountId, retryAt] of storeRetryAt) {
+		if (retryAt <= now) {
+			storeRetryAt.delete(accountId)
+		}
+	}
+	// Start the delay when the failed call settles.
+	storeRetryAt.set(userId, now + STORE_RETRY_MS)
+}
 
 /**
  * Start a web checkout Session for the plan's price and return its URL. Checkout creates the customer from
@@ -112,14 +126,20 @@ export async function loadBillingState(userId: string): Promise<BillingState> {
 		Date.now() - storedBillingSubscription.currentPeriodEnd.getTime() > STALE_STORE_ROW_MS
 
 	// re-read a stale store row from RevenueCat. a failed re-read is reported, and the stored row is read instead
-	const billingSubscription = isStaleStoreRow
-		? await syncStoreSubscription(userId)
-				.then(() => loadBillingSubscription(userId))
-				.catch((error: unknown) => {
-					reportError(error, "billing", { outcome: "stale store row read failed" })
-					return storedBillingSubscription
-				})
-		: storedBillingSubscription
+	const billingSubscription =
+		isStaleStoreRow && Date.now() >= (storeRetryAt.get(userId) ?? 0)
+			? await syncStoreSubscription(userId)
+					.then(() => {
+						storeRetryAt.delete(userId)
+						return loadBillingSubscription(userId)
+					})
+					.catch((error: unknown) => {
+						// Delay only the automatic account read. Purchases, restores and webhooks still sync immediately.
+						deferStoreRefresh(userId)
+						reportError(error, "billing", { outcome: "stale store row read failed" })
+						return storedBillingSubscription
+					})
+			: storedBillingSubscription
 
 	// the plan and the RevenueCat app user id from the user row, and today's scan count against the daily limit
 	const [user] = await db
@@ -239,28 +259,6 @@ export function toPaidSubscription(subscription: WebSubscriptionFields): Billing
 	}
 }
 
-/**
- * Report one metered manual-scan overage unit to the web billing provider. A reporting failure never blocks the scan.
- * SETUP: the meter for STRIPE_PRICE_MANUAL_SCAN_OVERAGE must use the event_name in STRIPE_MANUAL_SCAN_OVERAGE_EVENT.
- */
-export async function reportManualScanOverage(userId: string): Promise<void> {
-	// only a web subscriber with a card reaches overage, so look up their web billing customer first
-	const webBillingSubscription = await loadWebBillingSubscription(userId)
-	if (!webBillingSubscription) {
-		return
-	}
-	try {
-		// a meter event increments the customer's usage. The web billing provider rolls it onto the subscription's overage line
-		await webBillingClient().billing.meterEvents.create({
-			event_name: Bun.env.STRIPE_MANUAL_SCAN_OVERAGE_EVENT ?? "manual_scan_overage",
-			payload: { stripe_customer_id: webBillingSubscription.providerCustomerId, value: "1" },
-		})
-	} catch (error) {
-		// a metering failure is not worth failing the user's scan over. log it and move on
-		console.error(`web billing overage metering failed for user ${userId}`, error)
-	}
-}
-
 // how long a revenue total stays fresh after its read settles
 const REVENUE_FRESH_MS = 60_000
 
@@ -303,15 +301,36 @@ export function readWebBillingTotalRevenueCents(sinceUnixSeconds: number): Promi
 
 async function loadNetRevenue(sinceUnixSeconds: number): Promise<number | null> {
 	try {
-		// sum every balance transaction since the cutoff. the SDK auto-paginates over the async iterator 100 at a time
-		let totalCents = 0
-		for await (const transaction of webBillingClient().balanceTransactions.list({
-			created: { gte: sinceUnixSeconds },
-			limit: 100,
-		})) {
-			totalCents += transaction.net
-		}
-		return totalCents
+		// Split elapsed seconds into disjoint ranges. The last also includes newly arrived transactions.
+		const elapsed = Math.max(0, Math.floor(Date.now() / 1000) - sinceUnixSeconds)
+		const client = webBillingClient()
+		const windows = Array.from({ length: 4 }, (_, index) => {
+			const gte = sinceUnixSeconds + Math.floor((elapsed * index) / 4)
+			const lt = index === 3 ? undefined : sinceUnixSeconds + Math.floor((elapsed * (index + 1)) / 4)
+			return { gte, lt }
+		})
+
+		// Keep dependent pages in order and drain sibling ranges before allowing another refresh.
+		const results = await Promise.allSettled(
+			windows
+				.filter(({ gte, lt }) => lt === undefined || gte < lt)
+				.map(async (created) => {
+					// Sum a single iterator in provider order.
+					let cents = 0
+					for await (const transaction of client.balanceTransactions.list({ created, limit: 100 })) {
+						cents += transaction.net
+					}
+					return cents
+				}),
+		)
+
+		// Never publish a partial total.
+		return results.reduce((total, result) => {
+			if (result.status === "rejected") {
+				throw result.reason
+			}
+			return total + result.value
+		}, 0)
 	} catch (error) {
 		// a web billing read failure is not fatal to the admin view. treat failed revenue as unavailable
 		console.error("web billing net revenue read failed", error)
@@ -335,7 +354,7 @@ async function applySubscriptionState(subscription: WebBillingSdk.Subscription):
 	})
 }
 
-// Read after the account lock so a delayed delivery cannot replace newer billing terms.
+// Read before taking the account lock. The projection rechecks the revision and ownership under lock.
 async function reconcileWebSubscription(
 	userId: string,
 	subscriptionId: string,

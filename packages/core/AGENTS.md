@@ -22,6 +22,7 @@ the in-place section fixtures. Personal sources stay outside the fetched Source 
   the web, in the mobile app, and in the MCP view: Carl's AI summary and five chart sections in four rows, each chart
   drawn by the platform renderer an app supplies, opening on the default selection on every page, and opening
   `DashboardPointDetail` for a point, a pin, or a trend day. `RadioGroup` is a row of choices of which one is on, and
+  `hooks/useProfileTeams.ts` loads the remaining Team rows after the first profile render. `hooks/useProfileTeamStatuses.ts` loads Team Up pages for web and mobile, scoped to the account and profile.
   `TeamDropdown` is the team dropdown over a user's own teams in alphabetical order. `AvatarHeader` is a page's person
   or team, laid out like the profile page, with an optional details line, and `AvatarHeaderSkeleton` holds its place.
   Specials, Teams, Activity, and Account open with it. `DashboardSubjectHeader` is the Dashboard page's
@@ -113,8 +114,8 @@ the in-place section fixtures. Personal sources stay outside the fetched Source 
   invitations while the app is focused and online, which reloads the chat rooms into the store when the count changes
   and drops a response from a replaced account; and `usePolledCounts.ts`, a page's viewer, follower, or listener counts
   read once the page shows and then every minute while the app is focused and online; and `useScanCalendar.ts`, the
-  Scan Calendar's range read at once and every minute while the app is focused and online, with each running entry's
-  status read at its Topic page's rate and the range read again once that entry stops running.
+  Scan Calendar's range read at once and every minute while the app is focused and online, with one status poll
+  for all running entries at the shortest active interval and a single range refresh when any finish.
 - `lib/` — pure rules and formatting: `pageReads.ts` (a topic's and a podcast episode's page read as the page's
   result, and the counts a page was read with, which its counts poll shows first), `pageUserStates.ts` (merges the user
   state into a shared profile, team page, or Topic Post read, which web and mobile both call), `dashboardCharts.ts` (the
@@ -278,6 +279,8 @@ for the Team leader's Add Topic menu.
 `hooks/useRowSort.ts` owns column ordering and `usePaginatedRowSort.ts` returns to page one after sorting.
 Web adds its server-rendered row policy; mobile renders the same selection with native page and row-count controls.
 
+`hooks/useTopicTagChoices.ts` pages the open tag picker. `hooks/useTeamBookmarks.ts` continues a Finding’s visible member list.
+
 `hooks/useTopicFeedState.ts` owns account-keyed Feed reads, optional visitor hydration, filter state, and reheat
 generations. Its exported `useTopicFeedFilters` also serves query-free component stories. Apps reset filters when their
 navigation changes. Reheat advances only when every requested read succeeds. A known-offline refresh returns
@@ -316,7 +319,8 @@ buttons. A section given `serverPages` pages through `hooks/useServerPagedCards`
 and `components/TopicPostsSection` takes a topic's. `lib/profileSections.ts` holds a profile's
 four Featured sections, Featured Films right before Featured
 Podcasts and Featured Posts last with every post of the person, the rows of its rank dialogs for topics, films,
-podcasts, and posts, whose featured items have no limit, the send of their moves, and which of them the action menu offers.
+podcasts, and posts, the send of their moves, and which of them the action menu offers. Each profile section allows
+12 featured items. The rank dialogs use the limits in `lib/profileSections.ts` and the server enforces them on save.
 `lib/searchResultKindCards.ts` returns which card sections and topic cards a page shows for the search result kinds the
 web Filters menu keeps, an inspection Topic under inspections and any other topic under topics, and the one topic kind a
 server-paged topic read keeps.
@@ -420,9 +424,8 @@ own budget labels and checkpoint calculations. `lib/spendMeterStoryFixtures` sup
 to both component browsers. `lib/storyFixtures` holds `FIXTURE_DATE`, the date that the web component browser's fixtures
 share.
 
-`hooks/useTopicFields`, `usePackageField`, `useTopicSourceEditor`, `useTopicTeamChoice`, `useTeamFields`, and
-`useTopicEmails` own the
-portable form state. `lib/saveTopic`, `saveTeam`, `teamFields`, `teamInvites`, `topicSourceEditor`, and
+`hooks/useTopicFields`, `usePackageField`, `useTopicSourceEditor`, `useTopicTeamChoice`, `useTeamFields`, and `useTopicEmails` own the
+portable form state. `lib/saveTopic` sends username invites four at a time with results in editor order on both platforms. `lib/saveTopic`, `saveTeam`, `teamFields`, `teamInvites`, `topicSourceEditor`, and
 `topicTeamChoices` own payloads, validation helpers, retry bookkeeping, and invitation delivery.
 The Topic Team selector remembers accepted writes and adds selected Teams before removing existing memberships.
 Source recommendations merge into current selections and respect the remaining capacity when their response arrives.

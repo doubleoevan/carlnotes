@@ -92,6 +92,17 @@ function toEditTopicOptions(topicEdit: ProposeTopicEditPayload, confirmation: st
 	}
 }
 
+test("an edit previews one invite page and sends only named fields to the save", async () => {
+	// A later page has invites this preview never reads.
+	topicPage = { ...topicPage, inviteCursor: "next", invites: [{ email: "first@example.org" } as never] }
+	const result = await editTopic(toEditTopicOptions({ name: "Tea" }))
+	expect(result).toMatchObject({
+		status: "saved",
+		beforeTopicDraft: { inviteCursor: "next", inviteEmails: ["first@example.org"] },
+	})
+	expect(updateTopicFieldsSpy).toHaveBeenCalledWith(expect.objectContaining({ topicFields: { name: "Tea" } }))
+})
+
 test("an edit saves each field through the chat's save path with the mcp origin", async () => {
 	const editTopicResult = await editTopic(
 		toEditTopicOptions({

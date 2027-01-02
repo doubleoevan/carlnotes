@@ -14,7 +14,10 @@ import { users } from "@carlnotes/db/schema/users"
 import { deleteStoredObjects, recordPendingObjectDeletions } from "@carlnotes/db/store"
 import { deleteUncheckedImage } from "@carlnotes/db/uncheckedImages"
 import { deleteLiteLLMKey } from "@carlnotes/models/litellmProxy"
-import { loadChatAttachmentObjectKeys } from "@carlnotes/pipeline/chat/chatAttachmentObjectKeys"
+import {
+	deleteQueuedChatAttachments,
+	queueChatAttachmentDeletions,
+} from "@carlnotes/pipeline/chat/chatAttachmentObjectKeys"
 import { rebuildPlatformDashboard, rebuildTopicDashboards } from "@carlnotes/pipeline/dashboardRebuild"
 import { type DeletedTopicCleanup, deleteTopicWithDeferredCleanup } from "@carlnotes/pipeline/topicDeletion"
 import { loadTopicPostObjectKeys } from "@carlnotes/pipeline/topicPosts/topicPostObjectKeys"
@@ -82,6 +85,7 @@ export async function deleteClosingAccountTopicGroupActivity({
 			// the failed delete that stopped the group, and each committed delete's stored objects
 			let topicDeleteFailure: unknown
 			const deletedObjectKeys: string[] = []
+			const chatDeletionBatches: string[] = []
 
 			// delete the topics one at a time, and run each committed delete's cleanup before the next delete, so the
 			// heartbeat holds its cache tags and Dashboard topic if the worker stops. a failed delete stops the group, and
@@ -92,6 +96,9 @@ export async function deleteClosingAccountTopicGroupActivity({
 
 					// keep the delete's stored objects and Dashboard topic
 					deletedObjectKeys.push(...deletedTopicCleanup.objectKeys)
+					if (deletedTopicCleanup.chatDeletionBatchId) {
+						chatDeletionBatches.push(deletedTopicCleanup.chatDeletionBatchId)
+					}
 					dashboardTopics.push(deletedTopicCleanup.topic)
 
 					// run the delete's cleanup, keeping a failed cleanup's failure
@@ -105,6 +112,9 @@ export async function deleteClosingAccountTopicGroupActivity({
 
 			// delete the group's stored objects before the next group starts
 			await deleteStoredObjects(deletedObjectKeys)
+			for (const batchId of chatDeletionBatches) {
+				await deleteQueuedChatAttachments(batchId)
+			}
 			return topicDeleteFailure
 		},
 		{ toHeartbeatDetails },
@@ -154,10 +164,13 @@ export async function deleteClosedAccountActivity({
 }: AccountCloseInput): Promise<void> {
 	// record the keys of everything kept in chat, on any topic, of the topic posts written on other users' topics, of
 	// the Dashboards' share images, of the avatar, and of the user's unchecked avatar, then delete the user row
-	// and the unchecked image's row in one transaction, so the keys survive the cascade.
-	// before the delete, keep the reports that this account paid for on the Topics of other owners
-	const { deletedUserRow, objectKeys } = await db.transaction(async (accountDeleteTransaction) => {
-		const chatAttachmentObjectKeys = await loadChatAttachmentObjectKeys({ userId }, accountDeleteTransaction)
+	// and the unchecked image's row in one transaction, so the keys survive the cascade
+	const { deletedUserRow, objectKeys, chatDeletionBatchId } = await db.transaction(async (accountDeleteTransaction) => {
+		// Block new references before queueing the files that would lose their rows.
+		await accountDeleteTransaction.select({ id: users.id }).from(users).where(eq(users.id, userId)).for("update")
+		const chatDeletionBatchId = await queueChatAttachmentDeletions({ userId }, accountDeleteTransaction)
+		// Collect the remaining account objects.
+
 		const topicPostObjectKeys = await loadTopicPostObjectKeys({ authorUserId: userId }, accountDeleteTransaction)
 		const dashboardImageKeys = await deleteDashboardSnapshotRows(
 			accountDeleteTransaction,
@@ -173,14 +186,13 @@ export async function deleteClosedAccountActivity({
 
 		// every key as pending
 		const objectKeys = [
-			...chatAttachmentObjectKeys,
 			...topicPostObjectKeys,
 			...dashboardImageKeys,
 			...(deletedUserRow?.avatarKey ? [deletedUserRow.avatarKey] : []),
 			...(deletedUserRow?.uncheckedAvatarKey ? [deletedUserRow.uncheckedAvatarKey] : []),
 		]
 		await recordPendingObjectDeletions({ handle: accountDeleteTransaction, objectKeys })
-		return { deletedUserRow, objectKeys }
+		return { deletedUserRow, objectKeys, chatDeletionBatchId }
 	})
 
 	// delete a LiteLLM key that was stored while the account was closing.
@@ -207,6 +219,7 @@ export async function deleteClosedAccountActivity({
 	await clearAccountPages(userId)
 	await rebuildPlatformDashboard(true)
 	await deleteStoredObjects(objectKeys)
+	await deleteQueuedChatAttachments(chatDeletionBatchId)
 }
 
 // the closing account, and the failures that stopped its close

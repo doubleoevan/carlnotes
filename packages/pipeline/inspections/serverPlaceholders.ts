@@ -119,6 +119,20 @@ export function hasServerPlaceholder(modelText: string): boolean {
 	return PLACEHOLDER_IN_ADDRESS_PATTERN.test(modelText)
 }
 
+/** Collect each placeholder once, including paths in escaped addresses. */
+export function collectServerPlaceholders(texts: string[]): string[] {
+	const placeholders = new Set<string>()
+	for (const text of texts) {
+		// Ignore a path-like SVG identifier outside an address.
+		if (hasServerPlaceholder(text)) {
+			for (const match of text.match(SERVER_PLACEHOLDER_PATTERN) ?? []) {
+				placeholders.add(match.toLowerCase())
+			}
+		}
+	}
+	return [...placeholders]
+}
+
 /**
  * Returns the real name of each placeholder that one of the texts holds, or null if the texts hold no known
  * placeholder.

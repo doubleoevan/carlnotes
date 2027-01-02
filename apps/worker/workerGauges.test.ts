@@ -40,6 +40,8 @@ test("a main worker gauges the two scan queues, the scheduled chapter queue, and
 		"topic-scans-scheduled",
 		"episode-scheduled-chapters",
 		"episode-encodes",
+		"recent-updates-bookends",
+		"inspection-enrichment",
 		"topic-memories",
 		"skill-extractions",
 	])
@@ -49,6 +51,8 @@ test("a main worker gauges the two scan queues, the scheduled chapter queue, and
 		scheduledScanQueue: IDLE_QUEUE,
 		scheduledChapterQueue: { ...IDLE_QUEUE, backlogCount: 7 },
 		podcastEncodeQueue: IDLE_QUEUE,
+		recentUpdatesBookendQueue: IDLE_QUEUE,
+		inspectionEnrichmentQueue: IDLE_QUEUE,
 		topicMemoryQueue: IDLE_QUEUE,
 		skillExtractionQueue: IDLE_QUEUE,
 		redis: { isConnected: true },
@@ -94,16 +98,20 @@ test("a worker with no queue group hosts every Worker and gauges every queue", (
 		"topic-scans-scheduled",
 		"episode-scheduled-chapters",
 		"episode-encodes",
+		"recent-updates-bookends",
+		"inspection-enrichment",
 		"topic-memories",
 		"skill-extractions",
 		"episode-videos",
 		"episode-video-writes",
+		"episode-video-backfill",
 		"inspections",
+		"inspection-large-previews",
 	])
 })
 
 // a finding pass holds its slot for hours, so only a step that waited an hour for one is reported
-test("an inspection replica gauges the inspection queue alone, and a step that waited over an hour crosses its threshold", async () => {
+test("an inspection replica gauges Inspections and large previews, and a step that waited over an hour crosses its threshold", async () => {
 	spyOnRedisGauges()
 	const readQueueNames: string[] = []
 	const toInspectionLine = async (oldestBacklogAgeMs: number | null): ReturnType<typeof readWorkerExtraGauges> => {
@@ -119,9 +127,10 @@ test("an inspection replica gauges the inspection queue alone, and a step that w
 
 	// the line names the group and the inspection queue's numbers, and an hour exactly crosses nothing
 	const hourLine = await toInspectionLine(60 * 60 * 1000)
-	expect(readQueueNames).toEqual(["inspections"])
+	expect(readQueueNames).toEqual(["inspections", "inspection-large-previews"])
 	expect(hourLine.gauges).toEqual({
 		queueGroup: "inspections",
+		largePreviewQueue: { pollerCount: 2, backlogCount: 3, oldestBacklogAgeMs: 60 * 60 * 1000 },
 		inspectionQueue: { pollerCount: 2, backlogCount: 3, oldestBacklogAgeMs: 60 * 60 * 1000 },
 		redis: { isConnected: true },
 	})
@@ -136,6 +145,19 @@ test("an inspection replica gauges the inspection queue alone, and a step that w
 			values: { backlogCount: 3, oldestBacklogAgeMs: 61 * 60 * 1000 },
 		},
 	])
+})
+
+test("a recent updates video waiting for a recording slot for over a minute alerts", async () => {
+	// Queue only interactive speech work.
+	spyOnRedisGauges()
+	const { thresholdCrossings } = await readWorkerExtraGauges({
+		queueGroup: "main",
+		readTaskQueue: async (queue) =>
+			queue === "recent-updates-bookends"
+				? { pollerCount: 2, backlogCount: 1, oldestBacklogAgeMs: 61_000 }
+				: IDLE_QUEUE,
+	})
+	expect(thresholdCrossings).toMatchObject([{ condition: "recent-updates-bookend-backlog" }])
 })
 
 // a scheduled chapter may wait six hours in all, so an hour's wait for a slot is reported long before one is left out
@@ -211,6 +233,8 @@ test("a queue that cannot be read is reported with its name, and the other queue
 		scheduledScanQueue: IDLE_QUEUE,
 		scheduledChapterQueue: IDLE_QUEUE,
 		podcastEncodeQueue: IDLE_QUEUE,
+		recentUpdatesBookendQueue: IDLE_QUEUE,
+		inspectionEnrichmentQueue: IDLE_QUEUE,
 		topicMemoryQueue: IDLE_QUEUE,
 		skillExtractionQueue: IDLE_QUEUE,
 		redis: { isConnected: true },

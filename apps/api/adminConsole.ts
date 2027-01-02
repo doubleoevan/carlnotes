@@ -1,27 +1,31 @@
 // the admin console data: the users table with status and cost, the teams table, the platform totals with a
 // contribution figure, and the expandable rows behind a user or a team
 
-import type { OwnerTopic } from "@carlnotes/contracts/activity"
+import type { OwnedTopicsPage } from "@carlnotes/contracts/activity"
 import type { AdminTeamRow, AdminTotals, AdminUserRow } from "@carlnotes/contracts/admin"
 import { toAvatarKeyVersion, toAvatarVersion } from "@carlnotes/contracts/avatars"
+import type { TableQuery } from "@carlnotes/contracts/pagination"
 import { toCentsFromDollars } from "@carlnotes/contracts/plans"
-import type { TeamPageResponse, TeamSummary } from "@carlnotes/contracts/teams"
+import type { AdminTeamMembersPage, TeamSummariesPage } from "@carlnotes/contracts/teams"
 import { db } from "@carlnotes/db"
 import { toSpendByUserQuery } from "@carlnotes/db/recordedSpend"
 import { teamMembers, teams } from "@carlnotes/db/schema/teams"
 import { users } from "@carlnotes/db/schema/users"
+import { toStorageByUserQuery } from "@carlnotes/db/userStorage"
 import { readLiteLLMSpends } from "@carlnotes/models/litellmProxy"
 import { createConcurrencyLimiter } from "@carlnotes/server/concurrency"
 import { toPositiveInteger } from "@carlnotes/server/envSettings"
-import { and, eq, inArray } from "drizzle-orm"
-import { loadOwnedTopics } from "./activityTopics"
+import { and, count, eq, inArray, sql } from "drizzle-orm"
+import { z } from "zod"
+import { type LoadOwnedTopicsOptions, loadOwnedTopics } from "./activityTopics"
 import { isAdminRole, userBudgetCents } from "./authorization"
 import { withAvatarVersion } from "./avatars"
 import { readWebBillingTotalRevenueCents } from "./billing"
-import { toRowsInOrder } from "./tableSorts"
+import { parseJsonCursor, timedRowCursor, toJsonCursor } from "./cursors"
+import { toNameSortColumn, toPageWindow, toRowsInOrder, toSortOrder } from "./tableSorts"
 import { loadTeamSummaries, toCountsByTeamId, toSpendByTeamId } from "./team/helpers"
 import { startOfUtcMonth } from "./topic/quotas"
-import { toStorageByUserQuery, toTeamCountsByUserQuery, toTopicCountsByUserQuery } from "./userAndTeamTotals"
+import { toTeamCountsByUserQuery, toTopicCountsByUserQuery } from "./userAndTeamTotals"
 
 // Concurrent console reads share a single proxy request limit and share one request for identical pages.
 const limitSpendReads = createConcurrencyLimiter(8)
@@ -52,16 +56,17 @@ function readSpendPage(rows: { litellmVirtualKey: string | null }[]): Promise<Ma
 export async function loadAdminUserTopics({
 	userId,
 	adminUserId,
-}: {
-	userId: string
+	cursor,
+	adminTable = {},
+}: Pick<LoadOwnedTopicsOptions, "userId" | "cursor" | "adminTable"> & {
 	adminUserId: string
-}): Promise<OwnerTopic[] | null> {
+}): Promise<OwnedTopicsPage | null> {
 	// the loader keys off the user, so an admin reads exactly what that user reads, with no second query to drift
 	const [user] = await db.select({ id: users.id }).from(users).where(eq(users.id, userId))
 	if (!user) {
 		return null
 	}
-	return loadOwnedTopics({ userId: user.id, signedInUserId: adminUserId })
+	return loadOwnedTopics({ userId: user.id, signedInUserId: adminUserId, cursor, adminTable })
 }
 
 /**
@@ -147,17 +152,52 @@ export async function loadAdminUserRows(userIds: string[]): Promise<AdminUserRow
 	return toRowsInOrder(adminUserRows, userIds, (row) => row.id)
 }
 
+const adminMemberCursor = z.object({ username: z.string(), userId: z.string() })
+const ADMIN_MEMBERS_PAGE_SIZE = 100
+
 /**
- * One team's active members in the team page's members table shape, for the admin console's expandable row.
+ * Reads active members in the member table's username order, breaking ties by account.
  */
-export async function loadAdminTeamMembers(teamId: string): Promise<TeamPageResponse["members"] | null> {
+export async function loadAdminTeamMembers(
+	teamId: string,
+	table: TableQuery & { cursor?: string } = {},
+): Promise<AdminTeamMembersPage | null | "invalidCursor"> {
+	// restrict keyset cursors to the default order
+	const cursor = table.cursor ? parseJsonCursor(adminMemberCursor, table.cursor) : null
+	if (table.cursor && (!cursor || table.page || table.sortKey)) {
+		return "invalidCursor"
+	}
 	const [team] = await db.select({ id: teams.id }).from(teams).where(eq(teams.id, teamId))
 	if (!team) {
 		return null
 	}
 
-	// the same columns the team page's members table reads, so the same table renders them
-	const teamMemberRows = await db
+	// preserve the member table's ascending username order across page boundaries
+	const active = and(eq(teamMembers.teamId, teamId), eq(teamMembers.isActive, true))
+	const name = toNameSortColumn(sql`${users.username}`)
+	const order = toSortOrder(table, {
+		member: name,
+		role: sql`${teamMembers.role}::text`,
+		visibility: sql`${teamMembers.isMemberVisible}`,
+	})
+	const after = cursor
+		? sql`(${name},${teamMembers.userId}) > (${toNameSortColumn(sql`${cursor.username}::text`)},${cursor.userId})`
+		: undefined
+	const { pageSize, offset } = toPageWindow({
+		...table,
+		pageSize: Math.min(table.pageSize ?? ADMIN_MEMBERS_PAGE_SIZE, ADMIN_MEMBERS_PAGE_SIZE),
+	})
+
+	// count all active members before applying the cursor
+	const totalsQuery = db
+		.select({
+			activeCount: count(),
+			leaderCount: sql`count(*) filter(where ${teamMembers.role}='leader')`.mapWith(Number),
+			shownCount: sql`count(*) filter(where ${teamMembers.isMemberVisible})`.mapWith(Number),
+		})
+		.from(teamMembers)
+		.where(active)
+	const memberQuery = db
 		.select({
 			userId: users.id,
 			username: users.username,
@@ -169,16 +209,39 @@ export async function loadAdminTeamMembers(teamId: string): Promise<TeamPageResp
 		})
 		.from(teamMembers)
 		.innerJoin(users, eq(users.id, teamMembers.userId))
-		.where(and(eq(teamMembers.teamId, teamId), eq(teamMembers.isActive, true)))
-	return teamMemberRows.map(withAvatarVersion)
+		.where(and(active, after))
+		.orderBy(...order, name, teamMembers.userId)
+		.limit(pageSize + 1)
+		.offset(offset)
+
+	// return the boundary of the last member actually displayed
+	const [memberRows, [counts]] = await Promise.all([memberQuery, totalsQuery])
+	const members = memberRows.slice(0, pageSize).map(withAvatarVersion)
+	const lastMember = members.at(-1)
+	const nextCursor =
+		!table.sortKey && lastMember && memberRows.length > pageSize
+			? toJsonCursor({ username: lastMember.username, userId: lastMember.userId })
+			: null
+
+	// count only active members in the admin table
+	const totals = counts ?? { activeCount: 0, leaderCount: 0, shownCount: 0 }
+	return { members, nextCursor, totals: { ...totals, rowCount: totals.activeCount } }
 }
 
 /**
  * The teams a user actively belongs to, in the teams table shape, for the admin console's expandable row.
  */
-export async function loadAdminUserTeams(userId: string): Promise<TeamSummary[] | null> {
+export async function loadAdminUserTeams(
+	userId: string,
+	cursor?: string,
+): Promise<TeamSummariesPage | null | "invalidCursor"> {
+	// Validate the continuation before looking up the account.
+	const boundary = cursor ? parseJsonCursor(timedRowCursor, cursor) : null
+	if (cursor && !boundary) {
+		return "invalidCursor"
+	}
 	const [user] = await db.select({ id: users.id }).from(users).where(eq(users.id, userId))
-	return user ? loadTeamSummaries(userId) : null
+	return user ? loadTeamSummaries(userId, boundary) : null
 }
 
 /**

@@ -4,12 +4,11 @@ import { customerInspectionGrant, loadInspectionPayer } from "@carlnotes/db/insp
 import { hasPendingInspectionScript } from "@carlnotes/db/inspectionExecution"
 import { hasInspectionPlan } from "@carlnotes/db/inspectionPlan"
 import {
-	inspectionModelCalls as calls,
 	inspectionConnections as connections,
 	githubRepositoryGrants as grants,
 	inspectionRepositories,
-	inspections,
-} from "@carlnotes/db/schema/inspections"
+} from "@carlnotes/db/schema/inspectionRepositories"
+import { inspectionModelCalls as calls, inspections } from "@carlnotes/db/schema/inspections"
 import { releaseUserSpendReservation } from "@carlnotes/models/spendReservations"
 import { retryOperation } from "@carlnotes/server/inspectionRetry"
 import { reportError } from "@carlnotes/server/monitoring"

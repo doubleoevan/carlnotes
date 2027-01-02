@@ -3,10 +3,10 @@ import { db } from "@carlnotes/db"
 import { PENDING_INSPECTION_SCRIPT_STEP_KEY } from "@carlnotes/db/inspectionExecution"
 import { inspectionColumnsWithoutReadEvidence } from "@carlnotes/db/inspectionMetadata"
 import { runWithJobLease } from "@carlnotes/db/jobLease"
+import { inspectionRepositories } from "@carlnotes/db/schema/inspectionRepositories"
 import {
 	inspectionModelCalls,
 	inspectionReportedFindings,
-	inspectionRepositories,
 	inspectionSteps,
 	inspections,
 } from "@carlnotes/db/schema/inspections"
@@ -193,16 +193,26 @@ export async function notifyInspectionEnding(inspectionId: string): Promise<void
  * Chooses the report email's link once at the first delivery and reuses the existing list of accepted recipients.
  */
 export async function releaseReportEmail(inspectionId: string): Promise<void> {
-	// prefer an available episode only when delivery first becomes due
-	const [episode] = await db
-		.select({ id: podcastEpisodes.id })
-		.from(podcastEpisodes)
-		.where(and(eq(podcastEpisodes.inspectionId, inspectionId), eq(podcastEpisodes.status, "published")))
-	// Freeze the link choice before sending the first batch.
+	await chooseReportEmailLinks([inspectionId])
+	await sendReleasedReportEmail(inspectionId)
+}
+
+// Freeze each waiting report's link once without renewing its recording deadline.
+async function chooseReportEmailLinks(inspectionIds: string[]): Promise<void> {
+	if (!inspectionIds.length) {
+		return
+	}
+	const hasEpisode = sql`exists (select 1 from ${podcastEpisodes} where ${podcastEpisodes.inspectionId}=inspections.id and ${podcastEpisodes.status}='published')`
 	await db
 		.update(inspections)
-		.set({ emailState: episode ? "episode" : "report", updatedAt: sql`${inspections.updatedAt}` })
-		.where(and(eq(inspections.id, inspectionId), eq(inspections.emailState, "waiting")))
+		.set({
+			emailState: sql`case when ${hasEpisode} then 'episode' else 'report' end`,
+			updatedAt: sql`${inspections.updatedAt}`,
+		})
+		.where(and(inArray(inspections.id, inspectionIds), eq(inspections.emailState, "waiting")))
+}
+
+async function sendReleasedReportEmail(inspectionId: string): Promise<void> {
 	// Serialize deliveries and mark them sent after the last eligible batch.
 	await runWithJobLease({
 		jobName: `inspection-email-${inspectionId}`,
@@ -306,6 +316,7 @@ async function recoverReportDeliveries(signal: AbortSignal): Promise<void> {
 				id: inspections.id,
 				emailState: inspections.emailState,
 				isMediaStale: staleMedia,
+				hasUnfinishedEpisode: sql<boolean>`${podcastEpisodes.status} is not null and ${podcastEpisodes.status} not in ('published','failed')`,
 			})
 			.from(inspections)
 			.leftJoin(podcastEpisodes, eq(podcastEpisodes.inspectionId, inspections.id))
@@ -321,6 +332,15 @@ async function recoverReportDeliveries(signal: AbortSignal): Promise<void> {
 			)
 			.orderBy(inspections.id)
 			.limit(pageSize)
+		// Leave unfinished media to the individual recovery. A failed page keeps waiting links for the next sweep.
+		signal.throwIfAborted()
+		const waiting = pendingDeliveries.filter(
+			(row) => row.emailState === "waiting" && !row.isMediaStale && !row.hasUnfinishedEpisode,
+		)
+		await chooseReportEmailLinks(waiting.map((row) => row.id)).catch((error) =>
+			reportError(error, "inspection", { step: "delivery" }),
+		)
+		// Recheck each link under its own delivery lease.
 		for (const pendingDelivery of pendingDeliveries) {
 			signal.throwIfAborted()
 			await recoverReportDelivery(pendingDelivery, staleBefore)
@@ -337,6 +357,7 @@ type PendingReportDelivery = {
 	id: string
 	emailState: typeof inspections.$inferSelect.emailState
 	isMediaStale: boolean
+	hasUnfinishedEpisode: boolean
 }
 
 async function recoverReportDelivery(pendingDelivery: PendingReportDelivery, staleBefore: Date): Promise<void> {
@@ -347,8 +368,14 @@ async function recoverReportDelivery(pendingDelivery: PendingReportDelivery, sta
 		}
 		// retry released mail independently of stale media.
 		if (pendingDelivery.emailState && pendingDelivery.emailState !== "sent") {
-			await releaseReportEmail(pendingDelivery.id)
+			// Pick a link at the last moment for media that could still finish.
+			if (pendingDelivery.isMediaStale || pendingDelivery.hasUnfinishedEpisode) {
+				await releaseReportEmail(pendingDelivery.id)
+			} else {
+				await sendReleasedReportEmail(pendingDelivery.id)
+			}
 		}
+		// Leave failed sends available to the next sweep.
 	} catch (error) {
 		reportError(error, "inspection", { step: "delivery" })
 	}

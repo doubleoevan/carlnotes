@@ -13,8 +13,8 @@ import {
 	isTopicMemoryFindingEligible,
 	loadTopicMemoryFindingEvidence,
 	loadTopicMemoryFindings,
-	loadTopicMemoryNeighbors,
 } from "./topicMemoryEvidence"
+import { loadTopicMemoryNeighbors } from "./topicMemoryNeighbors"
 import { saveTopicMemoryUpdates } from "./topicMemoryWrites"
 
 afterEach(restoreConnectionPool)
@@ -168,10 +168,11 @@ test("twenty writes of one Scan send one read of rejected wording and one insert
 	)
 	await saveTopicMemoryUpdates({ topicId: "topic-1", scanId: "brew-2", writes, signal: new AbortController().signal })
 
-	// every write was added, with two statements each between the one read and the one insert around them
+	// Read all exact candidates together and insert the writes in their original order.
 	const toCount = (fragment: string): number => queries.filter(({ text }) => text.includes(fragment)).length
 	expect(toCount('insert into "topic_memories"')).toBe(20)
 	expect(toCount("regexp_replace")).toBe(1)
+	expect(toCount('"first_brew"')).toBe(1)
 	expect(toCount('insert into "topic_memory_subject_aliases"')).toBe(1)
 	const subjects = queries.find(({ text }) => text.includes('insert into "topic_memory_subject_aliases"'))
 	expect(subjects?.values.filter((value) => typeof value === "string" && value.startsWith("Cafe "))).toHaveLength(40)

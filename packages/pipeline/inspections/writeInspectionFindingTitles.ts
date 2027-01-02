@@ -13,8 +13,7 @@ import {
 } from "@carlnotes/contracts/inspections"
 import { toOneLineText } from "@carlnotes/contracts/text"
 import { db } from "@carlnotes/db"
-import { billingSubscriptions } from "@carlnotes/db/schema/billing"
-import { inspectionFindings, inspectionRepositories, inspections } from "@carlnotes/db/schema/inspections"
+import { inspectionFindings } from "@carlnotes/db/schema/inspections"
 import { clearVisitorPagesOfTopic } from "@carlnotes/db/visitorPageCaches"
 import { type BuiltPrompt, fetchPromptTemplate } from "@carlnotes/models/prompts/fetch"
 import { loadSecurityConductBlock } from "@carlnotes/models/prompts/fragment"
@@ -26,22 +25,12 @@ import { redactInspectionSecretValues } from "./secretValues"
 import type { VerifiedInspectionFinding } from "./verifyInspectionFinding"
 
 // the most findings one call titles, the most words a title holds, and the most the shorter title the call adds holds
-const TITLE_BATCH_SIZE = 100
+export const TITLE_BATCH_SIZE = 100
 const MAX_TITLE_WORDS = 8
 const MAX_SHORTER_TITLE_WORDS = 5
 
 // a quotation mark or a backtick, which no title holds
 const QUOTE_PATTERN = /["`“”]/
-
-// Legacy backfills have no owner credential. Check both the original charge and current plan before reading text.
-const PLATFORM_PAID_PUBLIC_FINDING = sql`exists (select 1 from ${inspectionRepositories}
-	join ${inspections} on ${inspections.id}=${inspectionFindings.firstInspectionId}
-	join ${billingSubscriptions} on ${billingSubscriptions.userId}=${inspectionRepositories.ownerId}
-	where ${inspectionRepositories.topicId}=${inspectionFindings.topicId}
-	and ${inspections.topicId}=${inspectionRepositories.topicId}
-	and ${inspectionRepositories.repositoryVisibility}='public' and ${inspections.repositoryVisibility}='public'
-	and ${inspectionRepositories.githubGrantId} is null and ${inspectionRepositories.pauseReason} is null
-	and ${billingSubscriptions.inspectionPayer}='platform' and ${inspections.inspectionPayer}='platform')`
 
 // the call's output. code checks each title's words, length, and id, which structured outputs do not enforce
 const inspectionFindingTitlesOutput = z.strictObject({
@@ -68,18 +57,21 @@ type SavedTitleBatch = Pick<InspectionFindingTitlesResult, "titledCount" | "doll
 export async function writeInspectionFindingTitles({
 	topicId,
 	inspectionKind,
-	isBackfill = false,
+	backfillFindings,
 	reportSavedBatch,
+	signal,
 }: {
-	isBackfill?: boolean
+	signal?: AbortSignal
+	backfillFindings?: UntitledInspectionFinding[]
 	topicId: string
 	inspectionKind: InspectionKind
 	reportSavedBatch?: (savedBatch: SavedTitleBatch) => void
 }): Promise<InspectionFindingTitlesResult> {
 	return requestTitleBatches({
 		inspectionKind,
-		inspectionFindings: await loadUntitledInspectionFindings(topicId, isBackfill),
+		inspectionFindings: backfillFindings ?? (await loadUntitledInspectionFindings(topicId)),
 		reportSavedBatch,
+		signal,
 		saveTitles: async (batchTitles) => {
 			// no visitor's copy of the Topic's page shows the findings untitled
 			const savedTitleCount = await saveInspectionFindingTitles(topicId, batchTitles)
@@ -97,7 +89,9 @@ async function requestTitleBatches({
 	inspectionFindings,
 	saveTitles,
 	reportSavedBatch,
+	signal,
 }: {
+	signal?: AbortSignal
 	inspectionKind: InspectionKind
 	inspectionFindings: UntitledInspectionFinding[]
 	saveTitles: (batchTitles: Map<string, string>) => Promise<number>
@@ -107,7 +101,11 @@ async function requestTitleBatches({
 	let dollars = 0
 	for (const findingBatch of toChunks(inspectionFindings, TITLE_BATCH_SIZE)) {
 		// title the batch, and count what it cost even if it titles nothing
-		const titleBatch = await requestInspectionFindingTitles({ inspectionKind, inspectionFindings: findingBatch })
+		const titleBatch = await requestInspectionFindingTitles({
+			inspectionKind,
+			inspectionFindings: findingBatch,
+			signal,
+		})
 		dollars += titleBatch.dollars
 
 		// save its titles before the next call
@@ -129,17 +127,20 @@ async function requestTitleBatches({
  * result returns no title.
  */
 export async function requestInspectionFindingTitles({
+	signal,
 	inspectionKind,
 	inspectionFindings,
 }: {
 	inspectionKind: InspectionKind
 	inspectionFindings: UntitledInspectionFinding[]
+	signal?: AbortSignal
 }): Promise<{ titles: Map<string, string>; dollars: number }> {
 	// the call over their types and mechanisms
 	const { prompt: titlesPrompt } = await buildInspectionFindingTitlesPrompt({ inspectionKind, inspectionFindings })
 	const call = await sendSchemaLockedInspectionCall({
 		inspectionKind,
 		role: "inspectionFindingTitles",
+		signal,
 		prompt: titlesPrompt,
 		outputSchema: inspectionFindingTitlesOutput,
 	})
@@ -240,7 +241,7 @@ function isUsableTitle(title: string, filePath: string): boolean {
 }
 
 // a Topic's untitled findings, oldest first
-function loadUntitledInspectionFindings(topicId: string, isBackfill: boolean): Promise<UntitledInspectionFinding[]> {
+function loadUntitledInspectionFindings(topicId: string): Promise<UntitledInspectionFinding[]> {
 	return db
 		.select({
 			id: inspectionFindings.id,
@@ -250,13 +251,7 @@ function loadUntitledInspectionFindings(topicId: string, isBackfill: boolean): P
 			mechanism: inspectionFindings.mechanism,
 		})
 		.from(inspectionFindings)
-		.where(
-			and(
-				eq(inspectionFindings.topicId, topicId),
-				isNull(inspectionFindings.title),
-				isBackfill ? PLATFORM_PAID_PUBLIC_FINDING : undefined,
-			),
-		)
+		.where(and(eq(inspectionFindings.topicId, topicId), isNull(inspectionFindings.title)))
 		.orderBy(asc(inspectionFindings.createdAt), asc(inspectionFindings.id))
 }
 

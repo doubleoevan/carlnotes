@@ -4,21 +4,16 @@
 // read returns only activated rows unless the reader is a leader
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { CARDS_PAGE_SIZE, TOPIC_TABLE_PAGE_SIZE } from "@carlnotes/contracts/cardPages"
-import {
-	restoreConnectionPool,
-	type SentQuery,
-	stubConnectionPool,
-	toCountRow,
-	toTableRow,
-} from "@carlnotes/db/connectionPoolStub"
+import { restoreConnectionPool, type SentQuery, stubConnectionPool, toTableRow } from "@carlnotes/db/connectionPoolStub"
 import { topics } from "@carlnotes/db/schema/topics"
 import * as teamPageAccess from "@carlnotes/db/teamPageAccess"
 import * as mentions from "../chat/mentions"
+import { toJsonCursor } from "../cursors"
 import * as topicCards from "../home/topicCards"
 import * as topicTableRows from "../topic/topicTableRows"
 import * as topicPostCards from "../topicPost/topicPostCards"
 import type { TopicPostRow } from "../topicPost/topicPosts"
-import { loadTeamPage, type TeamPageResult } from "./teamPage"
+import { loadTeamPage, readTeamMembers, type TeamPageResult } from "./teamPage"
 
 // put the connection pool and the spies back after each test
 afterEach(() => {
@@ -322,13 +317,14 @@ async function loadTeamPageMembers(
 		// the hidden members' count
 		const memberRows = toFilteredMemberRows(sentQuery)
 		if (sentQuery.text.startsWith("select count(*)")) {
-			return [toCountRow(memberRows.length)]
+			return [[memberRows.length, memberRows.length, 1, 2, role ? 0 : 1]]
 		}
 
 		// the members read returns the rows in its column order
 		fetchedMemberRowCount += memberRows.length
 		return memberRows.map(([userId, isActive, isMemberVisible, memberRole]) => [
 			userId,
+			"2026-08-07T09:15:00.000001Z",
 			userId,
 			null,
 			null,
@@ -346,6 +342,19 @@ async function loadTeamPageMembers(
 	const memberIds = teamPageResult.team.members.map((teamMember) => teamMember.userId)
 	return { memberIds, hiddenMemberCount: teamPageResult.team.hiddenMemberCount, fetchedMemberRowCount }
 }
+
+test("rejects mixed pagination and repeats the access check on a later member page", async () => {
+	// Keep malformed boundaries out of Postgres.
+	const cursor = toJsonCursor({ at: "2026-08-07T09:15:00.000001Z", id: "member1" })
+	const page = { teamId: "team-1", userId: "user-1", cursor }
+	expect(await readTeamMembers({ ...page, page: 2 })).toBe("invalidCursor")
+	expect(await readTeamMembers({ ...page, cursor: "bad" })).toBe("invalidCursor")
+
+	// Deny the next page after access is lost.
+	const access = spyOn(teamPageAccess, "loadTeamPageAccess").mockResolvedValue(null)
+	expect(await readTeamMembers(page)).toBeNull()
+	expect(access).toHaveBeenCalledWith("user-1", "team-1")
+})
 
 test("a visitor sees the visible active members and a count of the hidden active ones, and reads no hidden row", async () => {
 	const teamPageMembers = await loadTeamPageMembers(null)

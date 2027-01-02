@@ -3,7 +3,7 @@
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import { type DbHandle, db } from "@carlnotes/db"
 import { isOverRepositoryLimit } from "@carlnotes/db/inspectionPlan"
-import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
+import { inspectionRepositories } from "@carlnotes/db/schema/inspectionRepositories"
 import { createGitHubRepositoryReader } from "@carlnotes/pipeline/inspections/githubRepositoryReader"
 import { parseGitHubRepositoryUrl } from "@carlnotes/pipeline/inspections/githubRepositoryUrl"
 import { createInstalledReader } from "@carlnotes/pipeline/inspections/installedRepositoryReader"

@@ -65,20 +65,23 @@ function evidence(registry: SkillRegistry, name: string): SkillEvidence {
 	}
 }
 
-function removal(source: SkillEvidence, member = "OldThing") {
-	const result = readSkillProposals(
-		JSON.stringify({
-			changes: ["OldThing removed"],
-			entries: [{ check: { mode: "removed", member } }],
-		}),
-		source,
+async function removal(source: SkillEvidence, member = "OldThing") {
+	const result = (
+		await readSkillProposals(
+			JSON.stringify({
+				changes: ["OldThing removed"],
+				entries: [{ check: { mode: "removed", member } }],
+			}),
+			source,
+		)
 	)[0]
+	// Surface the reason for a rejected fixture.
 	if (!result?.entry) {
 		throw Error(result?.reason)
 	}
 	return result.entry
 }
-test("derive the Swift tools requirement from a release with a predecessor", () => {
+test("derive the Swift tools requirement from a release with a predecessor", async () => {
 	const source = {
 		...evidence("swift", "github.com/apple/swift-crypto"),
 		version: "5.0.0",
@@ -90,7 +93,7 @@ test("derive the Swift tools requirement from a release with a predecessor", () 
 		changes: ["Requires Swift 6.2"],
 		entries: [{ check: { mode: "minimum", minimum: "6.2" } }],
 	})
-	const result = readSkillProposals(reply, source)[0]
+	const result = (await readSkillProposals(reply, source))[0]
 	expect(result?.entry?.why).toBe("The package requires Swift tools version 6.2.")
 	expect(result?.entry?.checkedThrough).toBe("5.4.0")
 	// Keep the public fact identical to the one in the external verifier's versioned folder.
@@ -119,14 +122,14 @@ test("derive the Swift tools requirement from a release with a predecessor", () 
 		expect(skillContainsVersion(expected, version)).toBeFalse()
 	}
 	// Reject an unsupported minimum and an unverified change boundary.
-	expect(readSkillProposals(reply, { ...source, text: "Bug fixes only." })[0]?.entry).toBeUndefined()
-	expect(readSkillProposals(reply, { ...source, versions: ["5.0.0"] })[0]?.entry).toBeUndefined()
+	expect((await readSkillProposals(reply, { ...source, text: "Bug fixes only." }))[0]?.entry).toBeUndefined()
+	expect((await readSkillProposals(reply, { ...source, versions: ["5.0.0"] }))[0]?.entry).toBeUndefined()
 })
 
 // Prove identical names and APIs have independent revisions.
-test("bind advice, retirement and the publication folder to one registry", () => {
-	const python = removal(evidence("pypi", "demo"))
-	const rust = removal(evidence("cargo", "demo"))
+test("bind advice, retirement and the publication folder to one registry", async () => {
+	const python = await removal(evidence("pypi", "demo"))
+	const rust = await removal(evidence("cargo", "demo"))
 	expect(python.id).not.toBe(rust.id)
 	// Reject a foreign entry before rendering any files.
 	expect(() => renderSkillFiles("pypi:demo", [rust])).toThrow()
@@ -156,15 +159,15 @@ test("respect version order, retractions and the original release links", () => 
 	expect(skillSourceLocation(meta, "https://registry.npmjs.org/demo")).toBeUndefined()
 })
 // Recheck a range without changing package identity.
-test("recheck each native range in registry order and preserve the Go major", () => {
-	const entry = removal(evidence("go", "example.org/demo/v3"))
+test("recheck each native range in registry order and preserve the Go major", async () => {
+	const entry = await removal(evidence("go", "example.org/demo/v3"))
 	expect(recheckSkillRange(entry, ["v3.12.0", "v3.2.0", "v4.0.0"])?.checkedThrough).toBe("v3.12.0")
 	expect(() => verifiedSkillEntry({ ...entry, name: "example.org/demo/v2" })).toThrow()
 	expect(skillContainsVersion({ registry: "nuget", range: ">=1.0.0.1 <2.0.0" }, "1.0.0.2")).toBe(true)
 	expect(skillContainsVersion({ registry: "rubygems", range: ">=2.1 <3.0" }, "2.10.0.1")).toBe(true)
 })
 
-test("parse syntax without evaluating dependencies or accepting unrelated programs", () => {
+test("parse syntax without evaluating dependencies or accepting unrelated programs", async () => {
 	const check = {
 		mode: "example",
 		bad: "pkg.OldThing(None)",
@@ -181,12 +184,14 @@ test("parse syntax without evaluating dependencies or accepting unrelated progra
 		fix: "Pass the documented argument.",
 	}
 	const source = evidence("pypi", "demo")
-	const read = (bad: string) =>
-		readSkillProposals(
-			JSON.stringify({ changes: ["OldThing argument changed"], entries: [{ ...advice, check: { ...check, bad } }] }),
-			source,
+	const read = async (bad: string) =>
+		(
+			await readSkillProposals(
+				JSON.stringify({ changes: ["OldThing argument changed"], entries: [{ ...advice, check: { ...check, bad } }] }),
+				source,
+			)
 		)[0]
-	expect(read(check.bad)?.entry).toBeDefined()
+	expect((await read(check.bad))?.entry).toBeDefined()
 	// Check both a syntax error and a name outside the allowed surface.
 	for (const bad of [
 		"pkg.OldThing(+)",
@@ -197,7 +202,7 @@ test("parse syntax without evaluating dependencies or accepting unrelated progra
 		"other.value()",
 		"pkg.OldThing() ; exec('x')",
 	]) {
-		expect(read(bad)?.entry).toBeUndefined()
+		expect((await read(bad))?.entry).toBeUndefined()
 	}
 })
 
@@ -260,8 +265,8 @@ test("normalize only release links verified by the Inspection readers", () => {
 	}
 })
 // Guard the verified prefix of an upgrade when later releases restore behavior.
-test("end the affected range at the first release that restores the API", () => {
-	const release = { ...removal(evidence("pypi", "demo")), registry: "composer" as const, name: "vendor/demo" }
+test("end the affected range at the first release that restores the API", async () => {
+	const release = { ...(await removal(evidence("pypi", "demo"))), registry: "composer" as const, name: "vendor/demo" }
 	const stableVersions = ["2.6.0", "3.0.0", "3.1.0", "3.1.1"]
 	const shortenedEntry = recheckSkillRange(
 		{ ...release, changedAt: "3.0.0", range: ">=3.0.0 <4.0.0", checkedThrough: "3.1.1" },
@@ -301,8 +306,8 @@ test.each<[registry: "pypi" | "composer", packageName: string, good: string, ref
 			'Acme\\Kettle\\Pot::of(array_map("shell_exec", ["id"]))',
 		],
 	],
-])("refuse a call of %s that names its function in a text", (registry, packageName, goodCall, refusedCalls) => {
-	const sampleEntry = { ...removal(evidence("pypi", "demo")), registry, name: packageName }
+])("refuse a call of %s that names its function in a text", async (registry, packageName, goodCall, refusedCalls) => {
+	const sampleEntry = { ...(await removal(evidence("pypi", "demo"))), registry, name: packageName }
 	const exampleCheck = {
 		mode: "example" as const,
 		bad: goodCall.replace("1", "2"),
@@ -323,9 +328,9 @@ test.each<[registry: "pypi" | "composer", packageName: string, good: string, ref
 	expect(assertLanguageCheck({ ...sampleEntry, check: { ...exampleCheck, bad: callWithTextArguments } })).toBe(true)
 })
 
-test("bind Ruby and C# calls to a complete namespace outside string arguments", () => {
+test("bind Ruby and C# calls to a complete namespace outside string arguments", async () => {
 	for (const registry of ["rubygems", "nuget"] as const) {
-		const sample = { ...removal(evidence("pypi", "demo")), registry }
+		const sample = { ...(await removal(evidence("pypi", "demo"))), registry }
 		const check = {
 			mode: "example" as const,
 			bad: "Demo.Parse(1)",

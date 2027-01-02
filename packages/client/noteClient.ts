@@ -3,7 +3,7 @@
 import type { noteVisibilities } from "@carlnotes/contracts/enums"
 import {
 	type Note,
-	type NoteBadge,
+	type NoteBadgesResponse,
 	type NoteBodySaveResult,
 	type NoteComment,
 	type NoteCommentsResponse,
@@ -208,15 +208,15 @@ export async function deleteNoteComment(noteId: string, commentId: string): Prom
 /**
  * Reads unread note counts and rejects failed requests so confirmed counts remain visible.
  */
-export async function fetchNoteBadges(): Promise<NoteBadge[]> {
+export async function fetchNoteBadges(cursor?: string): Promise<NoteBadgesResponse> {
 	// reject failures without replacing the last confirmed counts
-	const response = await apiClient().api["note-badges"].$get()
+	const response = await apiClient().api["note-badges"].$get({ query: cursor ? { cursor } : {} })
 	if (!response.ok) {
 		throw new NoteReadError(response.status)
 	}
 
 	// the payload holds only the notes with unread edits or comments
-	return (await readApiResponse(noteBadgesResponse, response)).badges
+	return readApiResponse(noteBadgesResponse, response)
 }
 
 /**

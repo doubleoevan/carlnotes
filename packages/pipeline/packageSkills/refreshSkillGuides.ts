@@ -1,3 +1,4 @@
+import { toChunks } from "@carlnotes/contracts/arrays"
 import { SKILL_GUIDE_BUDGET_DOLLARS, type SkillEntry, type SkillEvidence } from "@carlnotes/contracts/packageSkills"
 import { type DbTransaction, db } from "@carlnotes/db"
 import {
@@ -72,11 +73,30 @@ export async function currentSkillJobFilter(): Promise<SQL | undefined> {
 
 // Preserve settled calls and the original budget when a package changes hands.
 export async function scheduleSkillGuide(tx: DbTransaction, topicId: string, name: string, generation: number) {
-	const id = guideExtractionId(name, await currentWriterVersion())
+	await saveGuideAssignments(tx, [{ topicId, name, generation }])
+}
+
+type GuideAssignment = Pick<typeof packageSkills.$inferSelect, "name" | "topicId" | "generation">
+
+async function saveGuideAssignments(tx: DbTransaction, assignments: GuideAssignment[]): Promise<void> {
+	// Resolve a single writer revision for the locked assignments.
+	const version = await currentWriterVersion()
+	const rows = assignments.flatMap(({ name, topicId, generation }) =>
+		topicId
+			? [{ id: guideExtractionId(name, version), topicId, name, generation, budget: SKILL_GUIDE_BUDGET_DOLLARS }]
+			: [],
+	)
+	if (!rows.length) {
+		return
+	}
+	// Keep the existing spending, progress and call receipts on conflict.
 	await tx
 		.insert(skillExtractions)
-		.values({ id, topicId, name, generation, budget: SKILL_GUIDE_BUDGET_DOLLARS })
-		.onConflictDoUpdate({ target: skillExtractions.id, set: { topicId, generation } })
+		.values(rows)
+		.onConflictDoUpdate({
+			target: skillExtractions.id,
+			set: { topicId: sql`excluded.topic_id`, generation: sql`excluded.generation` },
+		})
 }
 
 // Enqueue existing Skills even when no admin has touched their Topic since deployment.
@@ -94,11 +114,7 @@ export async function queueSkillGuideRefreshes(): Promise<void> {
 			.limit(50)
 			.for("update", { of: packageSkills, skipLocked: true })
 		// Serialize concurrent sweeps with assignment changes. Never reset an existing job.
-		for (const assignment of missing) {
-			if (assignment.topicId) {
-				await scheduleSkillGuide(tx, assignment.topicId, assignment.name, assignment.generation)
-			}
-		}
+		await saveGuideAssignments(tx, missing)
 	})
 }
 
@@ -149,55 +165,101 @@ export async function reviewPreviousSkills(name: string, extractionId: string) {
 			return
 		}
 		// Keep the original source when a release recheck moved the range to a new digest.
-		const receipts = await tx
+		const receipts = await readActiveSkillReceipts(
+			tx,
+			active.map(({ revision }) => revision),
+		)
+		const { repairs, clearDesired, clearPublished } = reviewActiveEntries(extractionId, active, receipts)
+		if (!clearDesired.length && !clearPublished.length) {
+			return
+		}
+		// The locked entry rows keep the selected pointers stable until commit.
+		for (const batch of toChunks(repairs, 1000)) {
+			await tx.insert(skillCoverageLines).values(batch)
+		}
+		if (clearDesired.length) {
+			await tx.update(skillEntries).set({ desired: null }).where(openEntryIds(clearDesired))
+		}
+		// Withdraw public pointers independently of pending replacements.
+		if (clearPublished.length) {
+			await tx.update(skillEntries).set({ published: null }).where(openEntryIds(clearPublished))
+		}
+		await tx.update(skillPublications).set({ nextRun: new Date() }).where(eq(skillPublications.name, name))
+	})
+}
+
+function reviewActiveEntries(
+	extractionId: string,
+	active: { row: typeof skillEntries.$inferSelect; revision: typeof skillEntryRevisions.$inferSelect }[],
+	receipts: Awaited<ReturnType<typeof readActiveSkillReceipts>>,
+) {
+	// Ignore additional readings linked to an existing proof. Only its original bytes may invalidate it.
+	const evidence = new Map(
+		receipts
+			.filter((receipt) => receipt.source && skillDigest(receipt.source) === receipt.evidence)
+			.map((receipt) => [`${receipt.evidence}:${receipt.entryId}`, receipt]),
+	)
+	// Collect only the repairs and pointers that need changing.
+	const repairs: (typeof skillCoverageLines.$inferInsert)[] = []
+	const clearDesired: string[] = []
+	const clearPublished: string[] = []
+	// Withdraw invalid pointers only. Never edit a proof, a retirement or the immutable history.
+	for (const { row, revision } of active) {
+		const receipt = evidence.get(`${revision.evidence}:${revision.entryId}`)
+		const reason = priorEntryIssue(revision.entry, receipt?.source)
+		if (!reason) {
+			continue
+		}
+		// Queue a single validation repair for old prose using the original excerpt and program.
+		if (receipt?.proposal && needsSkillRewrite(reason)) {
+			const { sourceId, line, proposal } = receipt
+			repairs.push({ extractionId, sourceId, proposal, line, state: "validation", reason })
+		}
+		// Keep a valid pointer when only its sibling revision is invalid.
+		if (row.desired === revision.digest) {
+			clearDesired.push(row.id)
+		}
+		if (row.published === revision.digest) {
+			clearPublished.push(row.id)
+		}
+	}
+
+	return { repairs, clearDesired, clearPublished }
+}
+
+function openEntryIds(ids: string[]) {
+	return and(isNull(skillEntries.retiredAt), sql`${skillEntries.id}=any(${sql.param(ids)}::text[])`)
+}
+
+async function readActiveSkillReceipts(
+	tx: DbTransaction,
+	active: Pick<typeof skillEntryRevisions.$inferSelect, "entryId" | "evidence">[],
+) {
+	// Pair the entry with its original evidence, even if a later release changed its checked range.
+	const entries = active.filter((revision) => revision.evidence)
+	if (!entries.length) {
+		return []
+	}
+	// Match exact pairs with two array parameters.
+	const ids = entries.map((revision) => revision.entryId)
+	const evidence = entries.map((revision) => revision.evidence)
+	return (
+		tx
 			.select({
 				evidence: skillEntryRevisions.evidence,
 				source: skillExtractionCalls.source,
+				// Keep the proposal tied to its original excerpt.
 				sourceId: skillCoverageLines.sourceId,
 				proposal: skillCoverageLines.proposal,
 				line: skillCoverageLines.line,
 				entryId: skillEntryRevisions.entryId,
 			})
+			// Load only receipts whose identity is still under review.
 			.from(skillEntryRevisions)
 			.innerJoin(skillCoverageLines, eq(skillCoverageLines.digest, skillEntryRevisions.digest))
 			.innerJoin(skillExtractionCalls, eq(skillExtractionCalls.id, skillCoverageLines.sourceId))
-			.innerJoin(skillEntries, eq(skillEntries.id, skillEntryRevisions.entryId))
-			.where(eq(skillEntries.name, name))
-		// Ignore additional readings linked to an existing proof. Only its original bytes may invalidate it.
-		const evidence = new Map(
-			receipts
-				.filter((r) => r.source && skillDigest(r.source) === r.evidence)
-				.map((r) => [`${r.evidence}:${r.entryId}`, r]),
-		)
-		// Withdraw invalid pointers only. Never edit a proof, a retirement or the immutable history.
-		for (const { row, revision } of active) {
-			const receipt = evidence.get(`${revision.evidence}:${revision.entryId}`)
-			const reason = priorEntryIssue(revision.entry, receipt?.source)
-			if (!reason) {
-				continue
-			}
-			// Queue a single validation repair for old prose using the original excerpt and program.
-			if (receipt?.proposal && needsSkillRewrite(reason)) {
-				const { sourceId, line, proposal } = receipt
-				await tx
-					.insert(skillCoverageLines)
-					.values({ extractionId, sourceId, proposal, line, state: "validation", reason })
-			}
-			// Withdraw the invalid entry before the next publication.
-			await clearInvalidEntry(tx, row, revision.digest)
-			await tx.update(skillPublications).set({ nextRun: new Date() }).where(eq(skillPublications.name, name))
-		}
-	})
-}
-
-async function clearInvalidEntry(tx: DbTransaction, row: typeof skillEntries.$inferSelect, digest: string) {
-	const clear = {
-		...(row.desired === digest ? { desired: null } : {}),
-		...(row.published === digest ? { published: null } : {}),
-	}
-	// Guard against a concurrent retirement before queueing withdrawal.
-	await tx
-		.update(skillEntries)
-		.set(clear)
-		.where(and(eq(skillEntries.id, row.id), isNull(skillEntries.retiredAt)))
+			.where(
+				sql`(${skillEntryRevisions.entryId},${skillEntryRevisions.evidence}) in (select * from unnest(${sql.param(ids)}::text[],${sql.param(evidence)}::text[]))`,
+			)
+	)
 }

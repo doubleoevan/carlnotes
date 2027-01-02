@@ -15,6 +15,7 @@ export function ChatPill({
 	onOpenChat,
 	onIntent,
 	chatMentions,
+	chatMentionCount,
 	badge,
 	elements: { Button, Label, CoffeeCup },
 }: {
@@ -22,10 +23,11 @@ export function ChatPill({
 	onIntent?: () => void
 	// the unread chat mentions, which the pill's own name reads after its name, and each platform's badge for them
 	chatMentions: ChatMention[]
+	chatMentionCount?: number
 	badge?: ReactNode
 	elements: ChatPillElements
 }) {
-	const badgeLabel = toUpdateLabel({ chatMentions, noteBadges: [], invites: [] })
+	const badgeLabel = toUpdateLabel({ chatMentions, chatMentionCount, noteBadges: [], invites: [] })
 	return (
 		<Button onIntent={onIntent} onOpenChat={onOpenChat} label={badgeLabel ? `${CHAT_NAME}, ${badgeLabel}` : CHAT_NAME}>
 			<CoffeeCup />

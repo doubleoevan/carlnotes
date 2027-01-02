@@ -187,15 +187,18 @@ test("an upload is cropped to the film's frame, stored as an upload, and returns
 	// the stored original is the film's frame, and the upload costs nothing and follows no image prompt
 	const [, storedOriginal] = storeImageSpy.mock.calls[0] ?? []
 	expect([storedOriginal?.width, storedOriginal?.height]).toEqual([1280, 720])
-	expect(publishImageSpy).toHaveBeenCalledWith({
-		topicVideoId: "film-1",
-		podcastEpisodeId: "episode-1",
-		imageHash: "hash-new",
-		renderId: null,
-		origin: "uploaded",
-		imagePrompt: null,
-		costDollars: 0,
-	})
+	expect(publishImageSpy).toHaveBeenCalledWith(
+		{
+			topicVideoId: "film-1",
+			podcastEpisodeId: "episode-1",
+			imageHash: "hash-new",
+			renderId: null,
+			origin: "uploaded",
+			imagePrompt: null,
+			costDollars: 0,
+		},
+		expect.any(Function),
+	)
 })
 
 test("an upload whose check could not run is saved as unchecked, and its publish with the rebuild never starts", async () => {

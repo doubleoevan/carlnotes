@@ -1,11 +1,12 @@
 import { and, eq, getTableColumns, inArray, isNotNull, isNull, or, type SQL, sql } from "drizzle-orm"
 import { type DbHandle, db } from "./index"
+import { saveRepositoryConnections } from "./saveRepositoryConnections"
 import {
 	githubAppDeliveries,
 	githubRepositoryGrants as grants,
 	inspectionRepositories,
-	inspections,
-} from "./schema/inspections"
+} from "./schema/inspectionRepositories"
+import { inspections } from "./schema/inspections"
 import { topics } from "./schema/topics"
 import { users } from "./schema/users"
 
@@ -239,12 +240,15 @@ export async function reconnectInspectionRepositories(
 	}
 	// Collect changes for cache and search refreshes after the transaction commits.
 	const restoredTopics: RestoredInspectionTopic[] = []
-	for (const repository of matchingRepositories) {
-		if (blockedGrantIds.includes(repository.grantId) || !canReconnectRepository(repository)) {
-			continue
-		}
-		await reconnectRepository(repository)
-	}
+	const blocked = new Set(blockedGrantIds)
+	const connections = matchingRepositories
+		.filter((row) => !blocked.has(row.grantId) && canReconnectRepository(row))
+		.map(toConnection)
+	await saveRepositoryConnections(
+		database,
+		connections,
+		restoredTopics.map(({ savedTopic }) => savedTopic),
+	)
 	return restoredTopics
 
 	function canReconnectRepository(repository: (typeof matchingRepositories)[number]): boolean {
@@ -264,7 +268,7 @@ export async function reconnectInspectionRepositories(
 		)
 	}
 
-	async function reconnectRepository(repository: (typeof matchingRepositories)[number]): Promise<void> {
+	function toConnection(repository: (typeof matchingRepositories)[number]) {
 		// Preserve pauses for size or archiving.
 		const isRepositoryUnavailable = repository.pauseReason === "unavailable"
 
@@ -272,40 +276,10 @@ export async function reconnectInspectionRepositories(
 		const { githubOwner, githubName } = parseVerifiedRepositoryName(repository.fullName)
 		const repositoryVisibility = repository.isPrivate ? "private" : repository.repositoryVisibility
 		const shouldSkipMissedStarts = isRepositoryUnavailable || !!repository.accessChange
-		// Clear any delivery window that belongs to the old installation.
-		const reconnectedAt = new Date()
-		await database
-			.update(inspectionRepositories)
-			.set({
-				githubGrantId: repository.grantId,
-				repositoryVisibility,
-				accessChange: null,
-				...protectedRepository(
-					{ githubOwner, githubName, defaultBranch: repository.defaultBranch },
-					repositoryVisibility,
-				),
-				...protectedModules(repository.modulePaths, repositoryVisibility),
-				...(isRepositoryUnavailable ? { pauseReason: null, pausedAt: null, visibilityBeforePause: null } : {}),
-				...(shouldSkipMissedStarts
-					? {
-							firstPushAt: null,
-							latestPushAt: null,
-							scheduleResumedAt: reconnectedAt,
-							nextInspectionCheckAt: reconnectedAt,
-							commitCheckedAt: null,
-						}
-					: {}),
-			})
-			.where(eq(inspectionRepositories.topicId, repository.topicId))
-
 		// Keep older Topics private if the pause saved no sharing setting.
 		const restoredTopicVisibility =
 			isRepositoryUnavailable && repositoryVisibility === "public" ? toRestoredTopicVisibility(repository) : null
 		if (restoredTopicVisibility && restoredTopicVisibility !== repository.topicVisibility) {
-			await database
-				.update(topics)
-				.set({ visibility: restoredTopicVisibility })
-				.where(eq(topics.id, repository.topicId))
 			// Keep both visibility settings for the cache refresh after commit.
 			restoredTopics.push({
 				previousTopic: {
@@ -316,6 +290,19 @@ export async function reconnectInspectionRepositories(
 				},
 				savedTopic: { id: repository.topicId, name: repository.topicName, visibility: restoredTopicVisibility },
 			})
+		}
+		// Prepare public fields and protected values for the same batch.
+		return {
+			topicId: repository.topicId,
+			grantId: repository.grantId,
+			repositoryVisibility,
+			...protectedRepository(
+				{ githubOwner, githubName, defaultBranch: repository.defaultBranch },
+				repositoryVisibility,
+			),
+			...protectedModules(repository.modulePaths, repositoryVisibility),
+			wasUnavailable: isRepositoryUnavailable,
+			resetSchedule: shouldSkipMissedStarts,
 		}
 	}
 }

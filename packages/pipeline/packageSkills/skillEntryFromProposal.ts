@@ -131,7 +131,11 @@ function qualifySkillApi(proposedFact: z.infer<typeof skillFact>, guideSection: 
  * Returns the checked entry of one proposal for a change of a guide section. Throws an error if the proposal, the
  * section or the check breaks a rule.
  */
-export function toSkillEntry(entryProposal: unknown, guideSection: SkillEvidence, changeLine: string): SkillEntry {
+export async function toSkillEntry(
+	entryProposal: unknown,
+	guideSection: SkillEvidence,
+	changeLine: string,
+): Promise<SkillEntry> {
 	const isStructuralProposal = isStructuralDraft(entryProposal)
 	const factInput = isStructuralProposal ? structuralSkillAdvice(entryProposal, guideSection.registry) : entryProposal
 	if (!factInput || typeof factInput !== "object") {
@@ -180,8 +184,8 @@ export function toSkillEntry(entryProposal: unknown, guideSection: SkillEvidence
 	})
 	// Parse the source only after the shared input checks.
 	if (skillEntry.check.mode === "example") {
-		parseLanguageExample(skillEntry.check.language ?? registry, skillEntry.check.bad)
-		parseLanguageExample(skillEntry.check.language ?? registry, skillEntry.check.good)
+		await parseLanguageExample(skillEntry.check.language ?? registry, skillEntry.check.bad)
+		await parseLanguageExample(skillEntry.check.language ?? registry, skillEntry.check.good)
 	}
 	return skillEntry
 }
@@ -301,15 +305,15 @@ function normalizeObservations({ check }: z.infer<typeof skillFact>): void {
 }
 
 // Let the source reader parse the expression without opening any package.
-function parseLanguageExample(grammarKey: SkillRegistry | "kotlin", exampleExpression: string): void {
-	const parseExampleResult = Bun.spawnSync([toSourceReaderPath(), "--parse-skill-example", grammarKey], {
+async function parseLanguageExample(grammarKey: SkillRegistry | "kotlin", exampleExpression: string): Promise<void> {
+	const parseExampleResult = Bun.spawn([toSourceReaderPath(), "--parse-skill-example", grammarKey], {
 		stdin: new TextEncoder().encode(exampleExpression),
 		env: {},
 		timeout: 2000,
 		stdout: "ignore",
 		stderr: "ignore",
 	})
-	if (!parseExampleResult.success) {
+	if ((await parseExampleResult.exited) !== 0) {
 		throw Error(grammarKey === "go" ? GO_EXAMPLE_RULE : "Expected one valid expression in the package language")
 	}
 }

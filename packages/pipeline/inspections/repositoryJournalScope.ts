@@ -1,12 +1,18 @@
 // the scope of an inspection Topic's repository journal: the Topic with its repository and fact pool, the pool's lock,
 // and the source Topics and facts that a reader of the Topic may read
 import { isInspectionTopic } from "@carlnotes/contracts/topicKinds"
+import { type RepositoryTakeawayTag, TOPIC_MEMORY_PAGE_SIZE } from "@carlnotes/contracts/topicMemories"
 import type { DbHandle } from "@carlnotes/db"
 import { isAllowed } from "@carlnotes/db/authorization"
-import { repositoryTakeaways as facts, inspectionRepositories } from "@carlnotes/db/schema/inspections"
+import { journalPathFilter } from "@carlnotes/db/journalPaths"
+import {
+	repositoryTakeaways as facts,
+	repositoryTakeawayFeedback as votes,
+} from "@carlnotes/db/schema/inspectionFieldNotes"
+import { inspectionRepositories } from "@carlnotes/db/schema/inspectionRepositories"
 import { topics } from "@carlnotes/db/schema/topics"
 import { gatedTopicColumns } from "@carlnotes/db/topicPermissions"
-import { and, desc, eq, inArray, sql } from "drizzle-orm"
+import { and, desc, eq, getTableColumns, inArray, type SQL, sql } from "drizzle-orm"
 import { repositoryPool } from "./repositoryTakeaways"
 
 // an inspection Topic with its repository and the pool its facts belong to
@@ -29,7 +35,12 @@ const sharedTags = ["performance", "product", "upgrades", "quality"] as const
  * repository.
  */
 export async function loadJournalScope(handle: DbHandle, topicId: string): Promise<JournalScope | null> {
-	const [journalTopicRow] = await handle
+	const [journalTopicRow] = await journalScopes(handle).where(eq(topics.id, topicId))
+	return journalTopicRow ? toJournalScope(journalTopicRow) : null
+}
+
+function journalScopes(handle: DbHandle) {
+	return handle
 		.select({
 			...gatedTopicColumns,
 			inspectionKind: topics.inspectionKind,
@@ -41,8 +52,14 @@ export async function loadJournalScope(handle: DbHandle, topicId: string): Promi
 			inspectionRepositories,
 			and(eq(topics.id, inspectionRepositories.topicId), eq(topics.ownerId, inspectionRepositories.ownerId)),
 		)
-		.where(eq(topics.id, topicId))
-	// refuse a Topic that runs no Inspections, and a public Topic on a private repository
+}
+
+function toJournalScope(
+	journalTopicRow: Omit<JournalScope, "pool" | "inspectionKind"> & {
+		inspectionKind: (typeof topics.$inferSelect)["inspectionKind"]
+	},
+): JournalScope | null {
+	// refuse a Topic without a kind, and a public Topic on a private repository
 	if (
 		!isInspectionTopic(journalTopicRow) ||
 		(journalTopicRow.repositoryVisibility !== "public" && journalTopicRow.visibility === "public")
@@ -72,19 +89,16 @@ export async function readableSources(
 	userId: string | null,
 ): Promise<string[]> {
 	// list the owner's Topics that inspect this repository
-	const repositoryTopicRows = await handle
-		.select({ id: inspectionRepositories.topicId })
-		.from(inspectionRepositories)
-		.where(
-			and(
-				eq(inspectionRepositories.githubRepositoryId, destinationScope.repositoryId),
-				eq(inspectionRepositories.ownerId, destinationScope.ownerId),
-			),
-		)
+	const repositoryTopicRows = await journalScopes(handle).where(
+		and(
+			eq(inspectionRepositories.githubRepositoryId, destinationScope.repositoryId),
+			eq(inspectionRepositories.ownerId, destinationScope.ownerId),
+		),
+	)
 	// keep a source in the same pool and visibility
 	const sourceTopicIds: string[] = []
 	for (const repositoryTopicRow of repositoryTopicRows) {
-		const sourceScope = await loadJournalScope(handle, repositoryTopicRow.id)
+		const sourceScope = toJournalScope(repositoryTopicRow)
 
 		// skip a source in another pool or visibility
 		if (
@@ -109,29 +123,108 @@ export async function readableSources(
 /**
  * Returns the facts that a Topic's reader may read, newest first.
  */
+type FactSelection = {
+	statuses?: ("active" | "rejected")[]
+	takeawayId?: string
+	paths?: Iterable<string>
+	tags?: RepositoryTakeawayTag[]
+	cursor?: { createdAt: string; id: string }
+	limit?: number
+}
+
+async function readableFactFilter(
+	handle: DbHandle,
+	journalScope: JournalScope,
+	userId: string | null,
+	{ statuses = ["active"], takeawayId, paths, tags, cursor }: FactSelection,
+) {
+	const sourceTopicIds = await readableSources(handle, journalScope, userId)
+	if (!sourceTopicIds.length) {
+		return undefined
+	}
+	// Intersect requested tags with the kinds this Topic may read.
+	const allowedTags: RepositoryTakeawayTag[] =
+		journalScope.inspectionKind === "security" ? [...sharedTags, "security"] : [...sharedTags]
+	const visibleTags = tags ? allowedTags.filter((tag) => tags.includes(tag)) : allowedTags
+	if (!visibleTags.length) {
+		return undefined
+	}
+	// Apply all access checks before selecting any encrypted evidence.
+	return and(
+		eq(facts.pool, journalScope.pool),
+		inArray(facts.status, statuses),
+		eq(facts.sourceVisibility, journalScope.visibility),
+		inArray(facts.sourceTopicId, sourceTopicIds),
+		inArray(facts.tag, visibleTags),
+		// Narrow only within the authorized facts.
+		takeawayId !== undefined ? eq(facts.id, takeawayId) : undefined,
+		paths ? journalPathFilter(journalScope.pool, paths) : undefined,
+		cursor ? sql`(${facts.createdAt},${facts.id})<(${cursor.createdAt}::timestamptz,${cursor.id})` : undefined,
+	)
+}
+
 export async function eligibleFacts(
 	handle: DbHandle,
 	journalScope: JournalScope,
 	userId: string | null,
-	journalFactStatuses: ("active" | "rejected")[] = ["active"],
-): Promise<(typeof facts.$inferSelect)[]> {
-	const sourceTopicIds = await readableSources(handle, journalScope, userId)
-	if (!sourceTopicIds.length) {
+	selection: FactSelection = {},
+) {
+	const filter = await readableFactFilter(handle, journalScope, userId, selection)
+	if (!filter) {
 		return []
 	}
-	// select the readable sources' facts in this pool and visibility
+	const query = handle.select().from(facts).where(filter).orderBy(desc(facts.createdAt), desc(facts.id))
+	return selection.limit === undefined ? query : query.limit(selection.limit)
+}
+
+// Rank only IDs, preserving newest-first ties within each up-vote group.
+function rankedJournalFacts(handle: DbHandle, filter: SQL) {
+	const upVoted = sql`exists (select 1 from (
+ select distinct on (${votes.userId}) ${votes.rating} from ${votes}
+ where ${votes.takeawayId}=${facts.id}
+ order by ${votes.userId}, ${votes.version} desc
+ ) latest where latest.rating='up')`
+	// Derive the total and page boundary in the same snapshot.
 	return handle
-		.select()
-		.from(facts)
-		.where(
-			and(
-				eq(facts.pool, journalScope.pool),
-				inArray(facts.status, journalFactStatuses),
-				eq(facts.sourceVisibility, journalScope.visibility),
-				inArray(facts.sourceTopicId, sourceTopicIds),
-				// only a Security Topic's reads, scripts and checklist include security facts
-				inArray(facts.tag, journalScope.inspectionKind === "security" ? [...sharedTags, "security"] : [...sharedTags]),
+		.select({
+			id: facts.id,
+			total: sql<number>`count(*) over ()`.mapWith(Number).as("fact_count"),
+			position: sql<number>`row_number() over (order by ${upVoted} desc,${facts.createdAt} desc,${facts.id} desc)`.as(
+				"position",
 			),
-		)
-		.orderBy(desc(facts.createdAt), desc(facts.id))
+		})
+		.from(facts)
+		.where(filter)
+		.as("ranked_facts")
+}
+
+export async function journalFactPage(
+	handle: DbHandle,
+	scope: JournalScope,
+	userId: string | null,
+	page: number,
+	tags?: RepositoryTakeawayTag[],
+) {
+	const filter = await readableFactFilter(handle, scope, userId, { tags })
+	if (!filter) {
+		return []
+	}
+	// Clamp requests beyond the last page before loading its evidence.
+	const ranked = rankedJournalFacts(handle, filter)
+	const size = TOPIC_MEMORY_PAGE_SIZE
+	const start = sql`least(${Math.max(0, page - 1)}::numeric,(${ranked.total}-1)/${size})*${size}`
+	// Take just the ranked keys on the requested page.
+	const pageIds = handle
+		.select()
+		.from(ranked)
+		.where(sql`${ranked.position}>${start}`)
+		.orderBy(ranked.position)
+		.limit(size)
+		.as("page_ids")
+	// Fetch only this page's full facts.
+	return handle
+		.select({ ...getTableColumns(facts), total: pageIds.total })
+		.from(pageIds)
+		.innerJoin(facts, eq(facts.id, pageIds.id))
+		.orderBy(pageIds.position)
 }

@@ -1,6 +1,7 @@
 import type { InspectionGap } from "@carlnotes/contracts/inspections"
 import { db } from "@carlnotes/db"
-import { inspectionRepositories, inspections } from "@carlnotes/db/schema/inspections"
+import { inspectionRepositories } from "@carlnotes/db/schema/inspectionRepositories"
+import { inspections } from "@carlnotes/db/schema/inspections"
 import { reportWarning } from "@carlnotes/server/monitoring"
 import { and, eq, sql } from "drizzle-orm"
 import { toEarlierModelByPath, toPathsByEarlierModel, toStoredLeadDecisions } from "./earlierModelReads"

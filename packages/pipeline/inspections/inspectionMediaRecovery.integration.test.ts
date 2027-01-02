@@ -78,6 +78,44 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 	},
 )
 
+test.skipIf(!isIsolatedInspectionDatabase)(
+	"a missed send retries with the original episode link and deadline",
+	async () => {
+		await withInspectionFixture("performance", async ({ charge: { billedUserId, inspectionId }, topicId }) => {
+			// Make a published episode available before the first attempt.
+			const updatedAt = new Date(0)
+			await db
+				.update(inspections)
+				.set({ status: "succeeded", stage: "done", emailState: "waiting", updatedAt })
+				.where(eq(inspections.id, inspectionId))
+			await db
+				.insert(podcastEpisodes)
+				.values({ topicId, billedUserId, inspectionId, kind: "inspection", status: "published" })
+			// Fail the first delivery before marking it sent.
+			const send = spyOn(mail, "sendInspectionEmail").mockRejectedValueOnce(Error("unavailable")).mockResolvedValue(1)
+			spyOn(monitoring, "reportError").mockImplementation(() => {})
+			// Remove the episode between attempts to verify a retry keeps its chosen link.
+			const sweep = () => maintainInspectionReports(new AbortController().signal)
+			await sweep()
+			await db.update(podcastEpisodes).set({ status: "removed" }).where(eq(podcastEpisodes.inspectionId, inspectionId))
+			// Read the link and deadline from the committed attempt.
+			const readDelivery = async () =>
+				(
+					await db
+						.select({ emailState: inspections.emailState, updatedAt: inspections.updatedAt })
+						.from(inspections)
+						.where(eq(inspections.id, inspectionId))
+				)[0]
+			expect(await readDelivery()).toEqual({ emailState: "episode", updatedAt })
+			// Stop retrying after one successful send.
+			await sweep()
+			await sweep()
+			expect(send).toHaveBeenCalledTimes(2)
+			expect(await readDelivery()).toEqual({ emailState: "sent", updatedAt })
+		})
+	},
+)
+
 for (const stage of ["done", "recording"] as const) {
 	test.skipIf(!isIsolatedInspectionDatabase)(
 		`unreachable email recipients cannot starve the next batch of published reports during ${stage}`,

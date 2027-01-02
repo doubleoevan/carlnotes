@@ -2,7 +2,7 @@
 
 import { expect, test } from "bun:test"
 import type { DbTransaction } from "@carlnotes/db"
-import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
+import { inspectionRepositories } from "@carlnotes/db/schema/inspectionRepositories"
 import { topics } from "@carlnotes/db/schema/topics"
 import { bumpScheduleVersion } from "./scheduleVersions"
 

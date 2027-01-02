@@ -128,7 +128,7 @@ export async function readTopicUpdates({
 		loadTopicUpdatesPodcastEpisodes(newsEventRows, userId),
 		loadNewsScheduleChanges(newsEventRows),
 		(target.teamId ? undefined : windowCursor?.v) ??
-			hasRecentUpdatesVideo({ topicIds: Object.values(topicIds).flat(), userId, since, until }),
+			hasRecentUpdatesVideo({ topicIds: topicIds, userId, since, until }),
 	])
 	const anchor = toWindowAnchor(windowCursor, playable, target, userId, window, until)
 

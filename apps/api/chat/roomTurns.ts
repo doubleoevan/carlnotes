@@ -21,7 +21,7 @@ import type { ChatProposalResult } from "./chatProposals"
 import { recordChatRoomTurn } from "./chatSpendRows"
 import { saveLinkPreviews } from "./linkPreviews"
 import { answerChatRoomProposal, recordChatRoomProposal } from "./roomProposals"
-import { buildModelRoomQuestion } from "./roomQuestion"
+import { buildModelRoomQuestion, toModelRoomQuestion } from "./roomQuestion"
 import { notifyChatRoomMessage } from "./roomStream"
 
 /**
@@ -37,6 +37,7 @@ export async function runModelChatRoomTurn(
 	customerChat?: CustomerChat,
 	// the time zone of the poster's device, which a schedule edit that the chat message agrees to reads in
 	deviceTimeZone?: string,
+	chatTurnSignal?: AbortSignal,
 ): Promise<void> {
 	// each customer attempt reserves against the owner's monthly limit
 	const litellmApiKey = await loadRoomChatKey({ postingUserId, teamId, customerChat })
@@ -45,13 +46,18 @@ export async function runModelChatRoomTurn(
 		return
 	}
 
+	chatTurnSignal?.throwIfAborted()
 	// the lock serializes the chat messages read and the summary roll
-	const roomQuestion = await db.transaction(async (roomTransaction) => {
+	const questionVariables = await db.transaction(async (roomTransaction) => {
 		await roomTransaction.execute(
 			sql`select pg_advisory_xact_lock(hashtext(${`${roomTopic?.id ?? "team"}:${teamId}`}))`,
 		)
 		return buildModelRoomQuestion(roomTransaction, roomTopic?.id ?? null, teamId)
 	})
+
+	// Release the room lock and connection before reading the prompt registry.
+	chatTurnSignal?.throwIfAborted()
+	const roomQuestion = await toModelRoomQuestion(questionVariables)
 
 	// when retrieval uses embeddings it ranks by the mentioning chat message alone.
 	// a spoken chat message has carl answer out loud, and marks his reply
@@ -64,6 +70,7 @@ export async function runModelChatRoomTurn(
 	// the images shared with the prompt chat message, read back for carl's reply
 	const promptImages = await loadPromptMessageImages(promptChatMessageId)
 
+	chatTurnSignal?.throwIfAborted()
 	// read the member's own words, and answer their standing preview if they may edit the topic
 	const toolCalls = toEmptyChatTurnToolCalls()
 	const promptChatMessageText = promptChatMessage
@@ -77,10 +84,13 @@ export async function runModelChatRoomTurn(
 		toolCalls,
 		litellmApiKey,
 		deviceTimeZone,
+		chatTurnSignal,
 	})
 
 	// the same reply path the private chat uses
+	chatTurnSignal?.throwIfAborted()
 	const replyStream = await streamChatReply({
+		chatTurnSignal,
 		customerChat,
 		// the tools that put a proposed change on the topic's card and take it back off
 		...(isTopicEditor ? toTopicEditPreviewTools({ toolCalls }) : {}),
@@ -99,6 +109,7 @@ export async function runModelChatRoomTurn(
 		serverToolCalls: chatProposalResult?.serverToolCalls,
 		proposalOutcome: chatProposalResult?.proposalOutcome,
 	})
+	chatTurnSignal?.throwIfAborted()
 	if (!replyStream) {
 		return
 	}
@@ -106,6 +117,7 @@ export async function runModelChatRoomTurn(
 	// read the whole stream into the one chat message the chat room posts
 	const roomReplyText = await toReplyText(replyStream.replyParts)
 	const roomReplyCompletion = await replyStream.completion
+	chatTurnSignal?.throwIfAborted()
 
 	// carl's answer is stored once the completion is done, marked spoken if the chat message it answers was
 	const [modelChatMessage] = await db
@@ -187,6 +199,7 @@ type AnswerChatRoomTopicEditOptions = {
 	litellmApiKey: string
 	// the time zone of the member's device, which a schedule edit reads in
 	deviceTimeZone?: string
+	chatTurnSignal?: AbortSignal
 }
 
 // answer the preview standing for the member who addressed carl, if that member may edit the topic
@@ -198,6 +211,7 @@ async function answerChatRoomTopicEdit({
 	toolCalls,
 	litellmApiKey,
 	deviceTimeZone,
+	chatTurnSignal,
 }: AnswerChatRoomTopicEditOptions): Promise<{ isTopicEditor: boolean; chatProposalResult?: ChatProposalResult }> {
 	// Only editors of scan Topics can preview changes in a room.
 	if (!topic || isInspectionTopic(topic) || !(await isAllowed(postingUserId, "topic:edit", topic))) {
@@ -213,6 +227,7 @@ async function answerChatRoomTopicEdit({
 		toolCalls,
 		litellmApiKey,
 		deviceTimeZone,
+		chatTurnSignal,
 	})
 	return { isTopicEditor: true, chatProposalResult }
 }

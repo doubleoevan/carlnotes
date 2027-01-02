@@ -1,5 +1,5 @@
 // the modal where an admin adds and removes other admins
-import { fetchUserSearchPage, sendUserRole } from "@carlnotes/client/billingClient"
+import { fetchUserSearchPage, sendUserRole } from "@carlnotes/client/adminClient"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
 import { expect, fn, mocked, screen, userEvent, waitFor } from "storybook/test"
 import { STORY_ADMIN } from "../../../.storybook/fixtures"

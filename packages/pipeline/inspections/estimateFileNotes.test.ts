@@ -8,9 +8,9 @@ import * as promptRegistry from "@carlnotes/models/prompts/fetch"
 import * as monitoring from "@carlnotes/server/monitoring"
 import { estimateFileNotes } from "./estimateFileNotes"
 import type { InspectionReadPlan } from "./inspectionReadHistory"
+import * as recheckPages from "./inspectionRecheckPages"
 import { type LeadRun, runLeadPass, type TestToolCall } from "./leadPassTestFixtures"
 import type { PreviewRepository } from "./previewRepository"
-import * as storedFindings from "./recheckInspectionFindings"
 import { readTestSource } from "./sourceReadTestFixtures"
 
 // three files with a lead each. the next commit changes the last one
@@ -42,7 +42,7 @@ async function readQuoteInputs({ fixturePair, prior }: LeadRun): Promise<estimat
 	spyOn(proxy, "readLiteLLMModelPrices").mockResolvedValue({} as never)
 	spyOn(savedNotes, "previewFileNotes").mockResolvedValue(fixturePair.notes)
 	spyOn(savedNotes, "fileReadSamples").mockResolvedValue([])
-	spyOn(storedFindings, "loadRecheckableInspectionFindings").mockResolvedValue([])
+	spyOn(recheckPages, "loadRecheckCandidates").mockResolvedValue([])
 	const priceSpy = spyOn(estimates, "fileReadEstimate")
 
 	// quote the read of the next commit

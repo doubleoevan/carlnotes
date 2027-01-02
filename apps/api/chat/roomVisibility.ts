@@ -3,6 +3,52 @@
 import type { ChatRoomMessage } from "@carlnotes/contracts/chat"
 import { loadReportedSubjectIds } from "../report/reports"
 import { loadUserBlockedIds } from "../userBlocks"
+import { CHAT_ROOM_LOAD_LIMIT, runChatRoomRead } from "./roomMessages"
+
+// Ignore Carl and closed accounts and check each human author at most once per batch.
+function toRoomAuthorIds(messages: ChatRoomMessage[]): string[] {
+	return [...new Set(messages.flatMap((message) => (message.authorUserId ? [message.authorUserId] : [])))]
+}
+
+/** Keep at most one room page of recent authors between serialized deliveries. */
+export function createRoomAuthorBlocks(userId: string) {
+	const seenAuthorIds = new Set<string>()
+	let blockedAuthorIds = new Set<string>()
+	async function refresh(): Promise<void> {
+		if (seenAuthorIds.size) {
+			blockedAuthorIds = await runChatRoomRead(() => loadUserBlockedIds(userId, [...seenAuthorIds]))
+		}
+	}
+	// Check a new author before the first message from them can be delivered.
+	async function forMessages(messages: ChatRoomMessage[]): Promise<Set<string>> {
+		const authorIds = toRoomAuthorIds(messages)
+		const newAuthorIds = authorIds.filter((id) => !seenAuthorIds.has(id))
+		if (newAuthorIds.length) {
+			// Remember the result until the next heartbeat.
+			const newBlockedAuthorIds = await runChatRoomRead(() => loadUserBlockedIds(userId, newAuthorIds))
+			for (const id of newBlockedAuthorIds) {
+				blockedAuthorIds.add(id)
+			}
+		}
+		// Keep recent authors together so a heartbeat refresh stays bounded.
+		for (const id of authorIds) {
+			seenAuthorIds.delete(id)
+			seenAuthorIds.add(id)
+		}
+		// Evicted authors will be looked up again before their next delivery.
+		while (seenAuthorIds.size > CHAT_ROOM_LOAD_LIMIT) {
+			const oldestAuthorId = seenAuthorIds.values().next().value
+			if (oldestAuthorId === undefined) {
+				break
+			}
+			seenAuthorIds.delete(oldestAuthorId)
+			blockedAuthorIds.delete(oldestAuthorId)
+		}
+		// Each delivered batch is limited to one room page.
+		return blockedAuthorIds
+	}
+	return { refresh, forMessages }
+}
 
 /**
  * Returns the messages a user sees from a loaded batch, leaving out their reported messages and their blocked
@@ -25,7 +71,7 @@ export async function toVisibleChatRoomMessages(
 			"chatMessage",
 			chatMessages.map((chatMessage) => String(chatMessage.id)),
 		),
-		knownUserBlockedIds ?? loadUserBlockedIds(userId),
+		knownUserBlockedIds ?? loadUserBlockedIds(userId, toRoomAuthorIds(chatMessages)),
 	])
 	if (reportedChatMessageIds.size === 0 && blockedUserIds.size === 0) {
 		return chatMessages

@@ -7,7 +7,8 @@ import { topics } from "@carlnotes/db/schema/topics"
 import { recordPendingObjectDeletions } from "@carlnotes/db/store"
 import { clearVisitorPagesOfTopic } from "@carlnotes/db/visitorPageCaches"
 import { purgeEdgeCacheTagsWithDeferredRetry, toTopicImageCacheTag } from "@carlnotes/server/edgePurge"
-import { asc, eq } from "drizzle-orm"
+import { asc, eq, inArray } from "drizzle-orm"
+import type { AfterImagePublish } from "../topicImages/imagePublication"
 import { toPodcastEpisodeImageObjectKeys } from "../topicImages/topicImageFiles"
 import { recordReplacedImageDeletions, succeedTopicImageRender } from "../topicImages/topicImageRenders"
 import { MAX_SCENE_FINDING_TITLES, type TopicImageSceneInput } from "../topicImages/writeTopicImageScene"
@@ -59,14 +60,10 @@ export type ReplacePodcastEpisodeImageOptions = {
  * Makes a stored image the podcast episode's current one, schedules the replaced image's objects for deletion after a
  * grace, and closes the render row as succeeded with its cost.
  */
-export async function replacePodcastEpisodeImage({
-	podcastEpisodeId,
-	renderId,
-	hash,
-	origin,
-	imagePrompt,
-	costDollars,
-}: ReplacePodcastEpisodeImageOptions): Promise<void> {
+export async function replacePodcastEpisodeImage(
+	{ podcastEpisodeId, renderId, hash, origin, imagePrompt, costDollars }: ReplacePodcastEpisodeImageOptions,
+	afterPublish: AfterImagePublish = (work) => work(),
+): Promise<void> {
 	const replacedImage = await db.transaction(async (transaction) => {
 		// the image this one replaces, and the topic whose visibility decides the edge purge
 		const [podcastEpisode] = await transaction
@@ -93,20 +90,25 @@ export async function replacePodcastEpisodeImage({
 		return podcastEpisode
 	})
 
-	// the topic's visitor pages and a public topic's replaced files leave the caches
-	if (replacedImage?.previousHash && replacedImage.previousHash !== hash) {
-		await clearReplacedImageCopies(replacedImage)
-	}
+	await afterPublish(async () => {
+		// the topic's visitor pages and a public topic's replaced files leave the caches
+		if (replacedImage?.previousHash && replacedImage.previousHash !== hash) {
+			await clearReplacedImageCopies(replacedImage)
+		}
+	})
 }
 
 /**
  * Clears a podcast episode's current image on the caller's transaction, and keeps the image's files.
  */
-export async function clearPodcastEpisodeImage(transaction: DbTransaction, podcastEpisodeId: string): Promise<void> {
+export async function clearPodcastEpisodeImages(
+	transaction: DbTransaction,
+	podcastEpisodeIds: string[],
+): Promise<void> {
 	await transaction
 		.update(podcastEpisodes)
 		.set({ imageHash: null, imageOrigin: null, imagePrompt: null })
-		.where(eq(podcastEpisodes.id, podcastEpisodeId))
+		.where(inArray(podcastEpisodes.id, podcastEpisodeIds))
 }
 
 /**
@@ -132,7 +134,7 @@ export async function removePodcastEpisodeImageUpload(podcastEpisodeId: string):
 		}
 
 		// the hash goes with its files
-		await clearPodcastEpisodeImage(transaction, podcastEpisodeId)
+		await clearPodcastEpisodeImages(transaction, [podcastEpisodeId])
 		await recordPendingObjectDeletions({
 			handle: transaction,
 			objectKeys: toPodcastEpisodeImageObjectKeys(podcastEpisodeId, podcastEpisode.imageHash),

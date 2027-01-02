@@ -54,6 +54,31 @@ afterEach(() => {
 	restoreConnectionPool()
 })
 
+test("limit status checks to 100 pairs and read the latest visible run once per kind", async () => {
+	// Return one matched pair per query.
+	const entries = [
+		{ topicId: "coffee", kind: "scan" },
+		{ topicId: "books", kind: "inspection" },
+	]
+	const sent = stubConnectionPool(({ text }) => (text.includes('from "scans"') ? [["coffee"]] : [["books"]]))
+	const app = toSignedInApp(scanCalendarRoute, "owner")
+	const request = (pairs: typeof entries) => app.request("/scan-calendar/status", toJsonRequest({ entries: pairs }))
+	expect((await request(Array(101).fill(entries[0]))).status).toBe(400)
+	expect(sent).toHaveLength(0)
+	// Both branches must check calendar access and send private results.
+	const response = await request(entries)
+	expect(response.status).toBe(200)
+	expect(response.headers.get("Cache-Control")).toContain("no-store")
+	expect(await response.json()).toEqual({ running: entries })
+	expect(sent).toHaveLength(2)
+	// Check both kinds against the signed-in account.
+	for (const { text, values } of sent) {
+		expect(text).toContain("lateral")
+		expect(text).toContain("subscriptions")
+		expect(values).toContain("owner")
+	}
+})
+
 // the Topic's estimate after a write, for its owner
 const TOPIC_ESTIMATE = {
 	topicId: "topic-1",

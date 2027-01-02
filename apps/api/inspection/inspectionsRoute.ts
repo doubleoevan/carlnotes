@@ -17,7 +17,7 @@ import {
 import { PENDING_WAIT_HEADER, toPendingWait } from "@carlnotes/contracts/pendingWork"
 import { db } from "@carlnotes/db"
 import { loadInspectionBilling } from "@carlnotes/db/inspectionBillingPin"
-import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
+import { inspectionRepositories } from "@carlnotes/db/schema/inspectionRepositories"
 import {
 	type InspectionReadOptions,
 	type InspectionReadQuote,

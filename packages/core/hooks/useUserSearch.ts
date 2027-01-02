@@ -1,5 +1,5 @@
 // the users that an admin's search finds by email or username, a page at a time
-import { fetchUserSearchPage } from "@carlnotes/client/billingClient"
+import { fetchUserSearchPage } from "@carlnotes/client/adminClient"
 import type { SearchedUser } from "@carlnotes/contracts/admin"
 import { keepPreviousData, type UseInfiniteQueryResult, useInfiniteQuery } from "@tanstack/react-query"
 

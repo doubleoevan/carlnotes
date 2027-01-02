@@ -212,13 +212,14 @@ export const ProfileFilms: Story = {
 	},
 }
 
-// a person's own featured posts, each named by its title and its topic, with no limit, and the picker that offers
+// a person's own featured posts, each named by its title and its topic, with the profile limit, and the picker that offers
 // their other posts
 export const ProfilePosts: Story = {
 	args: {
 		labels: toProfileRankDialogLabels("posts"),
 		pageItem: undefined,
 		featuredItems: [{ id: "post-1", label: "Dialing in a new grinder · Home espresso" }],
+		limit: 12,
 		candidateItems: [
 			{ id: "post-1", label: "Dialing in a new grinder · Home espresso" },
 			{ id: "post-2", label: "What a scale changes · Home espresso" },
@@ -233,7 +234,7 @@ export const ProfilePosts: Story = {
 	},
 }
 
-// the admin's home posts, opened from the home page: no page item, no limit, and the picker over the newest posts
+// the admin's home posts, opened from the home page: no page item, the Home limit, and the picker over the newest posts
 export const HomePosts: Story = {
 	args: {
 		labels: toHomeRankDialogLabels("posts"),
@@ -279,6 +280,7 @@ export const ProfilePostsPage: Story = {
 		labels: toProfileRankDialogLabels("posts"),
 		pageItem: { id: "post-2", label: "What a scale changes · Home espresso" },
 		featuredItems: [{ id: "post-1", label: "Dialing in a new grinder · Home espresso" }],
+		limit: 12,
 		candidateItems: [
 			{ id: "post-1", label: "Dialing in a new grinder · Home espresso" },
 			{ id: "post-2", label: "What a scale changes · Home espresso" },

@@ -151,6 +151,22 @@ export const scheduleSavedResponse = z.object({
 const scanCalendarEntryKinds = ["scan", "inspection"] as const
 export type ScanCalendarEntryKind = (typeof scanCalendarEntryKinds)[number]
 
+// Keep a calendar status check small even when the reader follows many Topics.
+export const CALENDAR_STATUS_PAGE_SIZE = 100
+const calendarStatusEntry = z.object({
+	topicId: z
+		.string()
+		.min(1)
+		.max(256)
+		.refine((id) => !id.includes("\0")),
+	kind: z.enum(scanCalendarEntryKinds),
+})
+export type CalendarStatusEntry = z.infer<typeof calendarStatusEntry>
+export const calendarStatusRequest = z.object({
+	entries: z.array(calendarStatusEntry).min(1).max(CALENDAR_STATUS_PAGE_SIZE),
+})
+export const calendarStatusResponse = z.object({ running: z.array(calendarStatusEntry).max(CALENDAR_STATUS_PAGE_SIZE) })
+
 /**
  * Returns whether a Topic starts Inspections or Scans.
  */
@@ -194,12 +210,25 @@ export const SCAN_CALENDAR_RANGE_MAX_DAYS = SCAN_CALENDAR_RANGE_MAX_MS / DAY_MS
 
 // the calendar read's range, at most 62 days within a year of now, and whether it lists the Topics the user follows
 export const scanCalendarQuery = z
-	.object({ from: z.iso.datetime(), to: z.iso.datetime(), followed: z.enum(["true"]).optional() })
+	.object({
+		from: z.iso.datetime(),
+		to: z.iso.datetime(),
+		followed: z.enum(["true"]).optional(),
+	})
 	.refine(
 		({ from, to }) => isScanCalendarRange(Date.parse(from), Date.parse(to)),
 		`the range must end after it starts, cover at most ${SCAN_CALENDAR_RANGE_MAX_DAYS} days and fall within a year of today`,
 	)
 export type ScanCalendarQuery = z.infer<typeof scanCalendarQuery>
+
+// Continue just the history without requesting schedule projections or costs again.
+export const calendarTopicCursor = z
+	.string()
+	.max(512)
+	.regex(/^(editable|followed):[^\0]+$/)
+export const scanCalendarTopicsQuery = scanCalendarQuery.safeExtend({ topicCursor: calendarTopicCursor })
+export const scanCalendarHistoryQuery = scanCalendarQuery.safeExtend({ cursor: z.string().min(1).max(1024) })
+export const scanCalendarHistory = z.object({ entries: z.array(scanCalendarEntry), nextCursor: z.string().nullable() })
 
 // whether a read's range ends after it starts, covers at most 62 days and falls within a year of now
 export function isScanCalendarRange(fromMs: number, toMs: number, nowMs = Date.now()): boolean {
@@ -245,11 +274,16 @@ const scanCalendarTopic = z.object({
 })
 export type ScanCalendarTopic = z.infer<typeof scanCalendarTopic>
 
-// the calendar read. its counts are what is left this UTC month on the Topics that the user may edit
-// scansLeftCount includes every kind of Topic that runs Scans. estimate is null for a user who pays for no Topic
-export const scanCalendarResponse = z.object({
+// the calendar read: the range's entries, their Topics, the Scans and Inspections left this UTC month on the Topics the
+// user may edit, and the month's estimate, null for a user who pays for no Topic
+export const scanCalendarTopicPage = z.object({
+	nextTopicCursor: calendarTopicCursor.nullable().optional(),
 	entries: z.array(scanCalendarEntry),
 	topics: z.array(scanCalendarTopic),
+})
+export type ScanCalendarTopicPage = z.infer<typeof scanCalendarTopicPage>
+export const scanCalendarResponse = scanCalendarTopicPage.extend({
+	nextCursor: z.string().nullable().optional(),
 	scansLeftCount: z.number().int().nonnegative(),
 	inspectionsLeftCount: z.number().int().nonnegative(),
 	skillsLeftCount: z.number().int().nonnegative().optional(),

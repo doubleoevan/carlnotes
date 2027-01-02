@@ -2,7 +2,7 @@
 // returns, and the lock and bump of the Topic's schedule version inside a write
 
 import type { DbTransaction } from "@carlnotes/db"
-import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
+import { inspectionRepositories } from "@carlnotes/db/schema/inspectionRepositories"
 import { topics } from "@carlnotes/db/schema/topics"
 import { eq, sql } from "drizzle-orm"
 import { isAllowed } from "../authorization"

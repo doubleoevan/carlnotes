@@ -17,11 +17,11 @@ import {
 	type InspectionFileNote,
 } from "./inspectionFileNotes"
 import type { InspectionReadPlan } from "./inspectionReadHistory"
+import { loadRecheckCandidates } from "./inspectionRecheckPages"
 import type { InspectionRepositoryMapFile } from "./inspectionRepositoryMap"
 import { type LeadJudgmentInstructions, loadLeadJudgmentInstructions } from "./leadJudgmentInstructions"
 import { previewInspectionLeads } from "./previewInspectionLeads"
 import type { PreviewRepository } from "./previewRepository"
-import { loadRecheckableInspectionFindings } from "./recheckInspectionFindings"
 import { redactInspectionModelFiles } from "./redactInspectionModelFiles"
 
 // Estimate only a qualified platform read after the ordinary plan has established access.
@@ -152,7 +152,7 @@ async function countKnownLeads(countOptions: CountKnownLeadsOptions): Promise<Kn
 	const files = new Map(plan.map.files.map((file) => [file.path, file]))
 	const pass = toFreshInspectionFindingPass(0)
 	const leadIdentity = await loadLeadIdentity(countOptions, files)
-	const stored = await loadRecheckableInspectionFindings(topicId, inspectionKind)
+	const stored = await loadRecheckCandidates({ topicId, inspectionKind })
 	const leadSource = { inspectionKind, inputs, source: plan, snapshotFiles, leadIdentity, stored }
 	const leads = (await previewInspectionLeads(leadSource, notes, pass)).filter((lead) => notes.has(lead.path))
 

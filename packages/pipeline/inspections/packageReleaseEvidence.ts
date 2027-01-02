@@ -58,9 +58,10 @@ export type PackageReleaseEvidence = {
 /**
  * Returns the runtimes that a change's new version supports, or undefined if the workspace has no such change.
  */
-export type ReleaseEnginesReader = (
+type ReleaseEngines = [string, PackageVersionMetadata["engines"]][]
+export type ReleaseEnginesReader = ((
 	packageChange: Pick<InspectionPackageChange, "targetPackageVersion" | "replacementPackageVersion">,
-) => PackageVersionMetadata["engines"]
+) => PackageVersionMetadata["engines"]) & { savedVersions?: { releases: ReleaseEngines; replacements: ReleaseEngines } }
 
 type CreateReleaseEnginesReaderOptions = {
 	// the changes that the reader is asked about
@@ -92,10 +93,29 @@ export function createReleaseEnginesReader({
 	}
 
 	// a change is the same object or a copy with the same versions, so the versions find the release
-	return ({ replacementPackageVersion, targetPackageVersion = "" }) =>
+	return toEnginesReader(enginesByVersion, replacementEnginesByVersion)
+}
+
+export function restoreReleaseEnginesReader({
+	releases,
+	replacements,
+}: NonNullable<ReleaseEnginesReader["savedVersions"]>): ReleaseEnginesReader {
+	return toEnginesReader(new Map(releases), new Map(replacements))
+}
+
+function toEnginesReader(
+	enginesByVersion: Map<string, PackageVersionMetadata["engines"]>,
+	replacementEnginesByVersion: Map<string, PackageVersionMetadata["engines"]>,
+): ReleaseEnginesReader {
+	// Save only the versions that changes can name.
+	const readEngines: ReleaseEnginesReader = ({ replacementPackageVersion, targetPackageVersion = "" }) =>
 		replacementPackageVersion
 			? replacementEnginesByVersion.get(replacementPackageVersion)
 			: enginesByVersion.get(targetPackageVersion)
+	Object.defineProperty(readEngines, "savedVersions", {
+		get: () => ({ releases: [...enginesByVersion], replacements: [...replacementEnginesByVersion] }),
+	})
+	return readEngines
 }
 
 /**

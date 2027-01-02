@@ -1,6 +1,7 @@
 // invite link tests: a topic's link shared from a Topic Post names only a published post of that topic, and a link
 // shared from a post is reused apart from the topic's own
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
+import { collectPendingInviteEmails } from "@carlnotes/contracts/invites"
 import {
 	FREE_USER_ACCESS_ROW,
 	restoreConnectionPool,
@@ -15,6 +16,44 @@ import { toJsonRequest, toSignedInApp } from "../testSession"
 import type { TopicPostRow } from "../topicPost/topicPosts"
 import * as topicPosts from "../topicPost/topicPosts"
 import { invitesRoute, toInviteTarget } from "./invites"
+
+test("an editor keeps every pending address across tied timestamps and skips links", async () => {
+	// Hold the time constant and continue by invitation ID.
+	const rows = Array.from({ length: 51 }, (_, index) => [
+		String(index),
+		`test${index}@example.org`,
+		"2026-02-01T00:00:00.000000Z",
+	])
+	const queries = stubConnectionPool(({ text, values }) => {
+		if (text.includes('from "topics"')) {
+			return [["topic-1"]]
+		}
+		return values.includes("49") ? rows.slice(50) : rows
+	})
+	// Use the owner route for both reads.
+	const app = toSignedInApp(invitesRoute, "owner-1")
+	const legacy = "/topics/topic-1/invite-emails"
+	const path = `${legacy}/page`
+
+	// Read a full page and complete the remaining addresses before saving.
+	const first = await (await app.request(path)).json()
+	expect(first.emails).toHaveLength(50)
+	const emails = await collectPendingInviteEmails({ invites: [], inviteCursor: first.nextCursor }, async (cursor) => {
+		const response = await app.request(`${path}?cursor=${cursor}`)
+		return response.json()
+	})
+	expect([...first.emails, ...emails]).toEqual(rows.map((row) => row[1]))
+	// Give the frozen editor the complete address list too.
+	expect(await (await app.request(legacy)).json()).toEqual(rows.map((row) => row[1]))
+
+	// Preserve the limit, the filter and the error on a bad cursor.
+	expect(
+		queries
+			.filter(({ text }) => text.includes('from "invites"'))
+			.every(({ text, values }) => text.includes("is not null") && values.includes(51)),
+	).toBe(true)
+	expect((await app.request(`${path}?cursor=bad`)).status).toBe(400)
+})
 
 // the owner's invite topic, and the owner's live link shared from post-1
 const TOPIC_ROW = toTableRow(topics, { id: "topic-1", ownerId: "owner-1", name: "Coffee", visibility: "invite" })

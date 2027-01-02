@@ -95,20 +95,29 @@ async function toSubscribedAndInvitedTopicsQuery(userId: string) {
 		.from(subscriptions)
 		.innerJoin(topics, eq(subscriptions.topicId, topics.id))
 		.where(and(ne(topics.ownerId, userId), eq(subscriptions.subscriberUserId, userId)))
-	const invitedTopics = db
+	const invitedTopics = newestTopicInvites(
+		userEmail ? toPendingTopicInviteFilter({ userId, ...userEmail }) : sql`false`,
+	)
+	return unionAll(subscribedTopics, db.select().from(invitedTopics)).as("subscribed_and_invited_topics")
+}
+
+/**
+ * Selects the same invitation for each Topic in Activity, badges and MCP.
+ */
+export function newestTopicInvites(inviteFilter: SQL | undefined) {
+	return db
 		.selectDistinctOn([invites.topicId], {
 			topicId: sql<string>`${invites.topicId}`.as("topic_id"),
-			inviteId: sql<string | null>`${invites.id}`.as("invite_id"),
+			inviteId: sql<string>`${invites.id}`.as("invite_id"),
 			invitedByUserId: invites.invitedByUserId,
 			subscribedAt: invites.invitedAt,
 			isActive: sql<boolean>`false`.as("is_active"),
 			isEmailEnabled: sql<boolean>`false`.as("is_email_enabled"),
 		})
 		.from(invites)
-		.where(userEmail ? toPendingTopicInviteFilter({ userId, ...userEmail }) : sql`false`)
-		.orderBy(invites.topicId, desc(invites.invitedAt))
+		.where(inviteFilter)
+		.orderBy(invites.topicId, desc(invites.invitedAt), desc(invites.id))
 		.as("invited_topics")
-	return unionAll(subscribedTopics, db.select().from(invitedTopics)).as("subscribed_and_invited_topics")
 }
 
 // the order a column's sort asks for, then the newest subscription first

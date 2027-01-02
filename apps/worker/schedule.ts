@@ -18,12 +18,14 @@ import { sizeConnectionPool } from "@carlnotes/db"
 import { loadDailySpendCutoffState } from "@carlnotes/db/dailySpendCutoffs"
 import { runWithJobLease } from "@carlnotes/db/jobLease"
 import { deleteExpiredSessions } from "@carlnotes/db/sessions"
+import { refreshUserStorageTotals } from "@carlnotes/db/userStorage"
 import { shutdownTelemetry, startTelemetry } from "@carlnotes/models/telemetry"
 import { startDashboardSnapshotsWorkflow } from "@carlnotes/pipeline/dashboardWorkflowClient"
 import { reportFirecrawlCreditSpent } from "@carlnotes/pipeline/firecrawlCredit"
 import { refreshInspectionInventories } from "@carlnotes/pipeline/inspections/inspectionConnection"
 import { resumeProviderInspections } from "@carlnotes/pipeline/inspections/inspectionProviderRecovery"
 import { finishRepositoryRevocations } from "@carlnotes/pipeline/inspections/revokedRepositories"
+import { retryPendingTopicVectors } from "@carlnotes/pipeline/pendingTopicVectors"
 import { recoverPersonalSourcesWork } from "@carlnotes/pipeline/personalSources/work"
 import { screenPendingSources } from "@carlnotes/pipeline/screen"
 import { reapStaleScans } from "@carlnotes/pipeline/staleScans"
@@ -80,7 +82,7 @@ async function sweepScheduledTopics(signal: AbortSignal): Promise<TopicSweepSumm
 
 	// start what was opened and never dispatched within the dispatch count, then reap what has gone quiet
 	signal.throwIfAborted()
-	const waitingScanTopicIds = await startUndispatchedScans({ cutoffState, dispatchableScanCount })
+	const startedScanIds = await startUndispatchedScans({ cutoffState, dispatchableScanCount })
 	signal.throwIfAborted()
 	await reapStaleScans()
 
@@ -98,7 +100,7 @@ async function sweepScheduledTopics(signal: AbortSignal): Promise<TopicSweepSumm
 	const topicSweepSummary = await startScheduledTopicScanPages({
 		now: new Date(),
 		cutoffState,
-		waitingScanTopicIds,
+		startedScanIds,
 		dispatchableScanCount: dispatchableScheduledScanCount,
 		signal,
 	})
@@ -163,6 +165,8 @@ const SWEEP_STAGES: SweepStage[] = [
 		reportedStage: "object-storage",
 		run: () => deleteExpiredRecentUpdatesVideoRecordings(),
 	},
+	{ name: "user storage", reportedStage: "database", run: () => refreshUserStorageTotals() },
+	{ name: "Topic vectors", reportedStage: "database", run: () => retryPendingTopicVectors() },
 	{ name: "object deletions", reportedStage: "object-storage", run: () => retryPendingObjectDeletions() },
 	{ name: "unchecked images", reportedStage: "unchecked-image", run: () => checkUncheckedImages() },
 	{ name: "report reminders", reportedStage: "email", run: () => remindOpenReports() },
@@ -216,6 +220,25 @@ export async function runSweep(): Promise<string[]> {
 	return failedStageNames
 }
 
+// Keep the original sweep frequency without overlapping a long sweep.
+export function createSweepTick(sweep: () => Promise<string[]>): () => Promise<void> {
+	let isSweepRunning = false
+	return async () => {
+		if (isSweepRunning) {
+			console.warn("Skipping this sweep because the previous sweep is still running")
+			return
+		}
+
+		// Release the next tick even when a sweep throws.
+		isSweepRunning = true
+		try {
+			await sweep()
+		} finally {
+			isSweepRunning = false
+		}
+	}
+}
+
 // run one sweep and exit, so a platform cron can invoke this file on a schedule
 if (import.meta.main) {
 	// monitor, then trace, the scan path, in that order so Langfuse keeps its own provider beside Sentry's.
@@ -228,7 +251,7 @@ if (import.meta.main) {
 	const intervalMs = toPositiveInteger(Bun.env.SCHEDULE_INTERVAL_MS, 0)
 	if (intervalMs > 0) {
 		await runSweep()
-		setInterval(() => void runSweep(), intervalMs)
+		setInterval(createSweepTick(runSweep), intervalMs)
 	} else {
 		await runCronSweep()
 	}

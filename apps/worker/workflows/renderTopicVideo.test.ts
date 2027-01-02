@@ -281,6 +281,23 @@ test("a cancelled render settles its row as cancelled, at any render version", a
 	}
 }, 60_000)
 
+test("a rebuild keeps all three attempts across worker shutdowns", async () => {
+	// Interrupt three successive first attempts, then finish once.
+	const attempts: number[] = []
+	await runFilmWorkflow("rebuildTopicPodcastEpisodeVideoWorkflow", {
+		rebuildTopicPodcastEpisodeVideoActivity: async (_episodeId, reschedule) => {
+			// Identify each new activity execution.
+			expect(reschedule).toBeTrue()
+			attempts.push(Context.current().info.attempt)
+			if (attempts.length <= 3) {
+				throw toShutdownFailure(1)
+			}
+			return { outcome: "rebuilt", renderSeconds: 3 }
+		},
+	})
+	expect(attempts).toEqual([1, 1, 1, 1])
+}, 60_000)
+
 test("a rebuild runs its activity for the podcast episode", async () => {
 	// the rebuilds the activity was asked for
 	const rebuiltPodcastEpisodeIds: string[] = []

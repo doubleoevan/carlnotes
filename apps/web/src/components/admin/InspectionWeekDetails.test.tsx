@@ -1,5 +1,5 @@
 import { expect, spyOn, test } from "bun:test"
-import * as billing from "@carlnotes/client/billingClient"
+import * as adminClient from "@carlnotes/client/adminClient"
 import type { AdminInspectionRow, AdminInspectionWeekRow } from "@carlnotes/contracts/admin"
 import { act } from "react"
 import { renderTestHook, waitForHook } from "@/lib/hookTestHarness"
@@ -26,10 +26,11 @@ const PERFORMANCE_WEEK: AdminInspectionWeekRow = {
 }
 
 test("Show more inspections adds the week's next page under the first and leaves with the last page", async () => {
-	const fetchAdminInspectionsSpy = spyOn(billing, "fetchAdminInspections").mockImplementation(async (_week, cursor) =>
-		cursor
-			? { inspections: [{ ...FAILED_INSPECTION, id: "older", topicName: "Older topic" }], nextCursor: null }
-			: { inspections: [{ ...FAILED_INSPECTION, topicName: "Newer topic" }], nextCursor: "after-newer" },
+	const fetchAdminInspectionsSpy = spyOn(adminClient, "fetchAdminInspections").mockImplementation(
+		async (_week, cursor) =>
+			cursor
+				? { inspections: [{ ...FAILED_INSPECTION, id: "older", topicName: "Older topic" }], nextCursor: null }
+				: { inspections: [{ ...FAILED_INSPECTION, topicName: "Newer topic" }], nextCursor: "after-newer" },
 	)
 	const weekDetailsView = await renderTestHook(
 		() => PERFORMANCE_WEEK,
@@ -56,7 +57,7 @@ test("Show more inspections adds the week's next page under the first and leaves
 })
 
 test("an expanded week shows actual means with independent samples, byte units and a missing value", async () => {
-	const fetchAdminInspectionsSpy = spyOn(billing, "fetchAdminInspections").mockResolvedValue({
+	const fetchAdminInspectionsSpy = spyOn(adminClient, "fetchAdminInspections").mockResolvedValue({
 		inspections: [FAILED_INSPECTION],
 		nextCursor: null,
 	})

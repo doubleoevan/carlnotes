@@ -40,8 +40,12 @@ async function run(): Promise<void> {
 	// A disabled film replica can pass its deployment health check without opening database or queue connections.
 	const queueGroup = readWorkerQueueGroup()
 	const topicVideoStartup = readTopicVideoStartup()
-	if (queueGroup === "films" && !topicVideoStartup.isTopicVideoQueuePolled) {
-		console.info("Film worker idle while TOPIC_VIDEO_CONCURRENCY is zero")
+	if (
+		(queueGroup === "films" && !topicVideoStartup.isTopicVideoQueuePolled) ||
+		(queueGroup === "film-backfill" && !topicVideoStartup.isTopicVideoBackfillStarted)
+	) {
+		// Leave disabled services idle without starting an empty worker group.
+		console.info("Film worker idle while its queue is disabled")
 		for (;;) {
 			await Bun.sleep(86_400_000)
 		}
@@ -142,9 +146,9 @@ export async function createQueueGroupWorkers<CreatedWorker>({
 	const isInspectionGroup = queueGroup === "inspections" || queueGroup === "all"
 	const [mainWorkers, topicVideoWorkers, inspectionWorkers] = await Promise.all([
 		isMainGroup ? import("./mainWorkers").then(({ createMainWorkers }) => createMainWorkers(createWorker)) : [],
-		isTopicVideoQueuePolled
+		isTopicVideoQueuePolled || isTopicVideoBackfillStarted
 			? import("./topicVideoWorkers").then(({ createTopicVideoWorkers }) =>
-					createTopicVideoWorkers(createWorker, { isTopicVideoBackfillStarted }),
+					createTopicVideoWorkers(createWorker, { isTopicVideoQueuePolled, isTopicVideoBackfillStarted }),
 				)
 			: [],
 		isInspectionGroup

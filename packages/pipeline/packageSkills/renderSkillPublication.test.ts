@@ -3,18 +3,20 @@ import { readSkillProposals } from "./proposeSkillEntries"
 import { renderSkillPublication } from "./renderSkillPublication"
 
 // Keep an actual validated proposal at the publication boundary.
-const checkedEntry = readSkillProposals(
-	JSON.stringify({
-		changes: ["Removed adapter"],
-		entries: [{ check: { mode: "import", path: "hono/bun" }, replacement: "Use the separate Bun adapter." }],
-	}),
-	{
-		name: "hono",
-		url: "https://github.com/honojs/hono/blob/main/docs/MIGRATION.md",
-		version: "5.0.6",
-		versions: ["4.13.28", "5.0.0", "5.0.6"],
-		text: "v5.0.0 removed the hono/bun subpath.",
-	},
+const checkedEntry = (
+	await readSkillProposals(
+		JSON.stringify({
+			changes: ["Removed adapter"],
+			entries: [{ check: { mode: "import", path: "hono/bun" }, replacement: "Use the separate Bun adapter." }],
+		}),
+		{
+			name: "hono",
+			url: "https://github.com/honojs/hono/blob/main/docs/MIGRATION.md",
+			version: "5.0.6",
+			versions: ["4.13.28", "5.0.0", "5.0.6"],
+			text: "v5.0.0 removed the hono/bun subpath.",
+		},
+	)
 )[0]!.entry!
 const skillTopicId = "941f0e98-fd31-455b-b6ef-2cb99042d671"
 test("credit only a public Topic and describe the checked versions without changing proof inputs", () => {

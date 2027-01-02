@@ -16,14 +16,13 @@ import { scans } from "@carlnotes/db/schema/scans"
 import { topics } from "@carlnotes/db/schema/topics"
 import { clearStatusReads } from "@carlnotes/db/statusReadCaches"
 import { isUserLiteLLMKeyBudgetExhausted } from "@carlnotes/models/litellm"
-import { loadScan, startTopicScan } from "@carlnotes/pipeline/scan"
+import { startTopicScan } from "@carlnotes/pipeline/scan"
 import { reapStaleScans } from "@carlnotes/pipeline/staleScans"
 import { trackEvent } from "@carlnotes/server/analytics"
 import { reportError } from "@carlnotes/server/monitoring"
 import { and, eq, sql } from "drizzle-orm"
 import { Hono } from "hono"
 import { isAllowed, loadManualScanAuthorization, loadMonthlyBudgetCutoffStatus } from "../authorization"
-import { reportManualScanOverage } from "../billing"
 import type { AnalyticsProperties } from "../currentUser"
 import { type AppEnv, currentUser, toAnalyticsProperties } from "../currentUser"
 import { toTopicScan } from "./helpers"
@@ -103,6 +102,7 @@ export async function runManualScan(
 		topic,
 		userId,
 		remainingScans: authorization.remainingScans,
+		isManualOverage: authorization.isOverage,
 	})
 	if (saveWaitingManualScanResult?.status === "started") {
 		trackEvent("scan_requested", userId, { ...analyticsProperties, topicId })
@@ -112,11 +112,13 @@ export async function runManualScan(
 	}
 
 	// hand the scan to Temporal, and report a start that throws as unavailable
-	const startTopicScanResult = await startTopicScan(topicId, userId, "manual").catch((error: unknown) => {
-		console.error(`manual scan could not start for topic ${topicId}`, error)
-		reportError(error, "manual-scan", { topicId, userId })
-		return null
-	})
+	const startTopicScanResult = await startTopicScan(topicId, userId, "manual", null, authorization.isOverage).catch(
+		(error: unknown) => {
+			console.error(`manual scan could not start for topic ${topicId}`, error)
+			reportError(error, "manual-scan", { topicId, userId })
+			return null
+		},
+	)
 
 	// return an unavailable start, then a Scan already running
 	if (startTopicScanResult === null) {
@@ -126,29 +128,18 @@ export async function runManualScan(
 		return { status: "running" }
 	}
 
-	// an overage bills only once the scan finished
-	startTopicScanResult
-		.whenFinished()
-		.then(async () => {
-			// a Scan the user stopped gave its daily scan back, so the limit the overage bills for is no longer exceeded
-			const finishedScan = await loadScan(startTopicScanResult.scan.id)
-			if (authorization.isOverage && !finishedScan?.stoppedAt) {
-				await reportManualScanOverage(userId)
-			}
-		})
-		// report a failed scan and its error
-		.catch((error) => {
-			console.error(`manual scan failed for topic ${topicId}`, error)
-			reportError(error, "manual-scan", { topicId, userId })
-		})
-
 	// track the scan request analytics event, then return the quota that the user has left
 	trackEvent("scan_requested", userId, { ...analyticsProperties, topicId })
 	return { status: "started", remainingScans: authorization.remainingScans }
 }
 
 // the Topic, the user that the manual Scan bills, and the quota they have left
-type SaveWaitingManualScanOptions = { topic: typeof topics.$inferSelect; userId: string; remainingScans: number }
+type SaveWaitingManualScanOptions = {
+	topic: typeof topics.$inferSelect
+	userId: string
+	remainingScans: number
+	isManualOverage: boolean
+}
 
 // the result of a manual Scan that waits for the first scan dispatch limit, or null to start it now.
 // a Topic whose first Scan waits returns running and leaves that row alone. past the scheduled scans cutoff, a free
@@ -157,6 +148,7 @@ async function saveWaitingManualScan({
 	topic,
 	userId,
 	remainingScans,
+	isManualOverage,
 }: SaveWaitingManualScanOptions): Promise<ManualScanResult | null> {
 	// return running for a Topic whose first Scan waits, and null for a manual Scan that does not wait
 	if (await isTopicFirstScanWaiting(topic)) {
@@ -181,7 +173,7 @@ async function saveWaitingManualScan({
 		}
 
 		// save the manual row without a workflow
-		await transaction.insert(scans).values({ topicId: topic.id, ownerId: userId, isManual: true })
+		await transaction.insert(scans).values({ topicId: topic.id, ownerId: userId, isManual: true, isManualOverage })
 		return true
 	})
 

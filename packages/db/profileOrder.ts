@@ -1,11 +1,9 @@
-// a topic's, a podcast episode's, and a film's position among the rows their topic's owner featured on their profile,
-// and a Topic Post's among the ones its author featured on theirs: the write, within each section's limit except the
-// Topic Posts', which have none, and the releases that a visibility change, a delete, a removed podcast episode, and a
-// deleted Topic Post share
+// Set and release featured positions for each section of an owner's profile.
 
 import {
 	PROFILE_PODCAST_EPISODE_LIMIT,
 	PROFILE_TOPIC_LIMIT,
+	PROFILE_TOPIC_POST_LIMIT,
 	PROFILE_TOPIC_VIDEO_LIMIT,
 } from "@carlnotes/contracts/profilePage"
 import type { FeaturedOrderBatch } from "@carlnotes/contracts/topicPayloads"
@@ -15,6 +13,7 @@ import {
 	type FeaturedOrderMove,
 	releaseFeaturedOrder,
 	releaseFeaturedOrders,
+	renumberFeaturedOrders,
 	setFeaturedOrders,
 } from "./featuredOrder"
 import { type DbHandle, type DbTransaction, db } from "./index"
@@ -22,15 +21,15 @@ import { podcastEpisodes, topicVideos } from "./schema/podcast"
 import { topicPosts } from "./schema/topicPosts"
 import { topics } from "./schema/topics"
 
-// the order each section of a profile holds, and how many rows it may feature. a person's Topic Posts have no limit
+// the order each section of a profile holds, and how many rows it may feature
 const PROFILE_ORDERS: Record<
 	FeaturedOrderBatch["section"],
-	{ toFeaturedOrder: (ownerIds: string[]) => FeaturedOrder; limit?: number }
+	{ toFeaturedOrder: (ownerIds: string[]) => FeaturedOrder; limit: number }
 > = {
 	topics: { toFeaturedOrder: toTopicProfileOrder, limit: PROFILE_TOPIC_LIMIT },
 	films: { toFeaturedOrder: toTopicVideoProfileOrder, limit: PROFILE_TOPIC_VIDEO_LIMIT },
 	podcasts: { toFeaturedOrder: toPodcastEpisodeProfileOrder, limit: PROFILE_PODCAST_EPISODE_LIMIT },
-	posts: { toFeaturedOrder: toTopicPostProfileOrder },
+	posts: { toFeaturedOrder: toTopicPostProfileOrder, limit: PROFILE_TOPIC_POST_LIMIT },
 }
 
 /**
@@ -50,13 +49,40 @@ export function setProfileOrders({
 	transaction: DbTransaction
 }): Promise<number> {
 	const { toFeaturedOrder, limit } = PROFILE_ORDERS[section]
-	return setFeaturedOrders({ featuredOrder: toFeaturedOrder([ownerId]), moves, limit, transaction })
+	return setFeaturedOrders({ featuredOrder: toFeaturedOrder([ownerId]), ownerId, moves, limit, transaction })
+}
+
+const AUTHORS_PER_BATCH = 500
+
+// Return only the authors of posts that actually lost a profile position.
+async function releaseTopicPostsFromProfiles(topicId: string, handle: DbHandle) {
+	const cleared = handle.$with("cleared_posts").as(
+		handle
+			.update(topicPosts)
+			.set({ profileOrder: null })
+			.where(and(eq(topicPosts.topicId, topicId), isNotNull(topicPosts.profileOrder)))
+			.returning({ authorUserId: topicPosts.authorUserId }),
+	)
+
+	// Number each author's remaining posts once, including authors on the last partial page.
+	const authors = await handle
+		.with(cleared)
+		.selectDistinct({ authorUserId: cleared.authorUserId })
+		.from(cleared)
+		.orderBy(cleared.authorUserId)
+	// Bound each renumbering query by the number of authors, independent of the post count.
+	const authorIds = authors.map((row) => row.authorUserId)
+	for (let start = 0; start < authorIds.length; start += AUTHORS_PER_BATCH) {
+		const batch = authorIds.slice(start, start + AUTHORS_PER_BATCH)
+		await renumberFeaturedOrders(toTopicPostProfileOrder(batch), handle)
+	}
+	return authorIds
 }
 
 /**
  * Clears a topic's profile order and the profile orders of its podcast episodes, their films, and its Topic Posts,
- * closing the gaps among the featured items of the topic's owner and of each post's author. Sends the same number of
- * statements however many were featured. Returns the ids of the users whose featured items changed.
+ * closing the gaps among the featured items of the topic's owner and of each post's author. Returns the IDs
+ * of users whose items changed. Each group of 500 post authors needs one renumbering statement.
  */
 export async function releaseTopicProfileOrders(topicId: string, handle: DbHandle = db): Promise<string[]> {
 	// the topic's owner, whose featured items the topic, its podcast episodes, and their films sit among
@@ -65,16 +91,7 @@ export async function releaseTopicProfileOrders(topicId: string, handle: DbHandl
 		return []
 	}
 
-	// the topic's featured Topic Posts, released together among their authors' featured items
-	const featuredTopicPostRows = await handle
-		.select({ id: topicPosts.id, ownerId: topicPosts.authorUserId })
-		.from(topicPosts)
-		.where(and(eq(topicPosts.topicId, topicId), isNotNull(topicPosts.profileOrder)))
-	const authorUserIds = await releaseFeaturedRowsOfOwners({
-		toFeaturedOrder: toTopicPostProfileOrder,
-		featuredRows: featuredTopicPostRows,
-		handle,
-	})
+	const authorUserIds = await releaseTopicPostsFromProfiles(topicId, handle)
 
 	// the topic's featured podcast episodes, and the featured films of its podcast episodes
 	const featuredPodcastEpisodeRows = await handle

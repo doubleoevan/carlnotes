@@ -1,12 +1,13 @@
 // the release notes rules that hold without a database: the summary split, the webhook's signature check,
 // and what a GitHub release object becomes as a row
-import { expect, test } from "bun:test"
+import { expect, spyOn, test } from "bun:test"
 import { readFile } from "node:fs/promises"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import { toHmacDigest } from "@carlnotes/server/hmac"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
 import { isSignedByGitHub, releasesRoute, toReleaseSummary, toReleaseUpsert } from "./releases"
 import { toPreviewBody } from "./releases.preview"
+import { syncReleases } from "./releases.sync"
 
 // the header GitHub signs with, and the signature it would send for a body
 const SIGNATURE_HEADER = "x-hub-signature-256"
@@ -24,6 +25,76 @@ const PUBLISHED_RELEASE = {
 	prerelease: false,
 	draft: false,
 }
+
+test("a sync writes a whole page once and logs releases only after success", async () => {
+	// Include one draft in a full page and two releases for the first tag.
+	const page = Array.from({ length: 100 }, (_, index) => ({
+		...PUBLISHED_RELEASE,
+		tag_name: "v" + Math.max(index, 1),
+		name: "Release " + index,
+		draft: index === 99,
+	}))
+	const fetchReleases = spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json(page))
+	const log = spyOn(console, "log").mockImplementation(() => {})
+	try {
+		// Keep the last title and count both entries.
+		const queries = stubConnectionPool()
+		expect(await syncReleases()).toEqual({ storedReleaseCount: 99, skippedReleaseCount: 1 })
+		expect(queries).toHaveLength(1)
+		expect(queries[0]?.values).toContain("Release 1")
+		expect(queries[0]?.values).not.toContain("Release 0")
+		expect(log).toHaveBeenCalledTimes(99)
+
+		// Skip a page with no releases, then propagate a failed write.
+		fetchReleases.mockResolvedValueOnce(Response.json([]))
+		expect(await syncReleases()).toEqual({ storedReleaseCount: 0, skippedReleaseCount: 0 })
+		expect(queries).toHaveLength(1)
+		// Fail a second full page without logging it.
+		fetchReleases.mockResolvedValueOnce(Response.json(page))
+		stubConnectionPool(() => {
+			throw new Error("unavailable")
+		})
+		await expect(syncReleases()).rejects.toThrow()
+		expect(log).toHaveBeenCalledTimes(99)
+	} finally {
+		// Restore the original clients after both outcomes.
+		log.mockRestore()
+		fetchReleases.mockRestore()
+		restoreConnectionPool()
+	}
+})
+
+test("the index links to older releases on a date tie and hides the link on the last page", async () => {
+	// Return a full page with one extra row, then the final release alone.
+	const at = "2026-01-01T00:00:00.000001Z"
+	const rows = Array.from({ length: 51 }, (_, i) => [
+		`v${100 - i}`,
+		at,
+		`Version ${100 - i}`,
+		PUBLISHED_RELEASE.body,
+		at,
+	])
+	const queries = stubConnectionPool(({ values }) => (values.includes("v51") ? rows.slice(-1) : rows))
+	try {
+		// Show the summary and page by tag when the timestamps match.
+		const page = await (await releasesRoute.request("/releases")).text()
+		const older = page.match(/href="([^"]+)">Older releases</)?.[1]
+		expect(older).toBeTruthy()
+		expect(page).toContain("Version 51")
+		expect(page).not.toContain("Version 50")
+		expect(page).not.toContain("the list")
+
+		// Make the final release reachable once and reject a malformed cursor.
+		const last = await (await releasesRoute.request(older ?? "/releases")).text()
+		expect(last).toContain("Version 50")
+		expect(last).not.toContain("Older releases")
+		expect(queries[1]?.values).toEqual([false, at, "v51", 51])
+		// Reject invalid boundaries.
+		expect((await releasesRoute.request("/releases?cursor=bad")).status).toBe(400)
+	} finally {
+		restoreConnectionPool()
+	}
+})
 
 test("a preview inlines the same image at both repository addresses", async () => {
 	// include both owners and a link to an unrelated repository

@@ -118,7 +118,11 @@ export function ProfileSections({
 				>
 					{toTopicsSectionContent()}
 				</Section>
-				<Section value="teams" title="All Teams" countLabel={toSectionCountLabel(profile.teams.length, "team")}>
+				<Section
+					value="teams"
+					title="All Teams"
+					countLabel={toSectionCountLabel(profile.teamCount ?? profile.teams.length, "team")}
+				>
 					{profile.teams.length > 0 ? (
 						teamsTable
 					) : (

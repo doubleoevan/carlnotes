@@ -1,11 +1,20 @@
 import { isInspectionTopic } from "@carlnotes/contracts/topicKinds"
-import { and, eq, inArray, isNull, ne, not, notExists, or, type SQL } from "drizzle-orm"
+import { and, eq, inArray, isNull, ne, not, notExists, or, type SQL, type SQLWrapper, sql } from "drizzle-orm"
+import { toTopicRoleFilter } from "./contentFilters"
 import { db } from "./index"
 import { toClosedRepositoryFilter } from "./inspectionMetadata"
+import {
+	activeRecipientSubscription,
+	type NotificationTarget,
+	notificationRecipientId,
+	notificationTargetId,
+	toNotificationTargetRows,
+} from "./notificationAccess"
 import { toConvertedPersonalSourcesFilter } from "./personalSourcesAuthority"
 import { loadUserAccess } from "./quotas"
-import { githubRepositoryGrants, inspectionRepositories } from "./schema/inspections"
-import { topics } from "./schema/topics"
+import { githubRepositoryGrants, inspectionRepositories } from "./schema/inspectionRepositories"
+import { subscriptions, topics } from "./schema/topics"
+import { users } from "./schema/users"
 import { inspectionTopicFilter, scanTopicFilter } from "./topicKindFilters"
 import { toTopicAccessFilter } from "./topicPermissions"
 
@@ -85,7 +94,10 @@ export async function loadClosedInspectionTopicIds(
 }
 
 // Keep the current grant and private-source rules in the same query as the returned content.
-export function toReadableTopicFilter(userId: string | null, isAdmin = false): SQL | undefined {
+export function toReadableTopicFilter(
+	userId: string | SQLWrapper | null,
+	isAdmin: boolean | SQL = false,
+): SQL | undefined {
 	const access = userId
 		? or(eq(topics.visibility, "public"), toTopicAccessFilter(userId))
 		: eq(topics.visibility, "public")
@@ -93,7 +105,7 @@ export function toReadableTopicFilter(userId: string | null, isAdmin = false): S
 		and(inspectionTopicFilter, access, toInspectionRepositoryGrantFilter()),
 		and(
 			scanTopicFilter,
-			isAdmin ? undefined : access,
+			typeof isAdmin === "boolean" ? (isAdmin ? undefined : access) : or(isAdmin, access),
 			or(
 				ne(topics.visibility, "private"),
 				userId ? eq(topics.ownerId, userId) : undefined,
@@ -103,23 +115,31 @@ export function toReadableTopicFilter(userId: string | null, isAdmin = false): S
 	)
 }
 
-/**
- * Returns the ids of the topics the user may view among the given ones, in one read. It applies the rule of the
- * topic:view capability.
- */
-export async function loadViewableTopicIds(userId: string, topicIds: string[]): Promise<Set<string>> {
-	// an empty selection needs no database query
-	if (topicIds.length === 0) {
-		return new Set()
-	}
+// Read Topic access and the Podcast Episode gate together for each recipient.
+export async function loadNotificationTopics(
+	targets: NotificationTarget[],
+): Promise<(NotificationTarget & { activatedAt: Date | null | undefined })[]> {
+	// Apply the same visibility and repository checks as a direct read.
+	const isAdmin = eq(users.role, "admin")
+	const readableTopics = await db
+		.select({
+			userId: notificationRecipientId,
+			targetId: topics.id,
+			hasGate: sql<boolean>`${topics.visibility} = 'invite' and (${isAdmin}) is not true and (${toTopicRoleFilter(notificationRecipientId)}) is not true`,
+			activatedAt: subscriptions.createdAt,
+		})
+		.from(toNotificationTargetRows(targets))
+		.innerJoin(topics, eq(topics.id, notificationTargetId))
+		.innerJoin(users, eq(users.id, notificationRecipientId))
+		.leftJoin(subscriptions, activeRecipientSubscription)
+		.where(toReadableTopicFilter(notificationRecipientId, isAdmin))
 
-	// read the user's access and filter the requested topics
-	const { isAdmin } = await loadUserAccess(userId)
-	const viewableTopicRows = await db
-		.select({ id: topics.id })
-		.from(topics)
-		.where(and(inArray(topics.id, topicIds), toReadableTopicFilter(userId, isAdmin)))
-	return new Set(viewableTopicRows.map((viewableTopicRow) => viewableTopicRow.id))
+	// Keep a missing subscription distinct from a Topic with no gate.
+	return readableTopics.map(({ userId, targetId, hasGate, activatedAt }) => ({
+		userId,
+		targetId,
+		activatedAt: hasGate ? activatedAt : undefined,
+	}))
 }
 
 // Resolve the same non-public view gate in bulk for image references.

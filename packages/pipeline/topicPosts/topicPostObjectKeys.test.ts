@@ -18,7 +18,9 @@ test("a post's keys hold its cover's files, every body image its saved body show
 		`<img src="${toTopicPostBodyImagePath({ topicPostId, imageId })}" width="4" height="3" />`
 	const html = `<p>one</p>${toImageHtml(firstImageId)}${toImageHtml(secondImageId)}${toImageHtml(firstImageId)}`
 	const sentQueries = stubConnectionPool(({ text }) =>
-		text.includes('from "topic_post_discussions"') ? [["discussion-audio.mp3"]] : [[topicPostId, "hash-1", html]],
+		text.includes('from "topic_post_discussions"')
+			? [["discussion-audio.mp3", "discussion-1"]]
+			: [[topicPostId, "hash-1", html]],
 	)
 	const objectKeys = await loadTopicPostObjectKeys({ topicPostId })
 

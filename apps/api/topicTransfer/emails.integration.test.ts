@@ -2,7 +2,8 @@
 // the email names the repository and the grades, and nothing of Security's report
 import { expect } from "bun:test"
 import { db } from "@carlnotes/db"
-import { inspectionRepositories, inspections } from "@carlnotes/db/schema/inspections"
+import { inspectionRepositories } from "@carlnotes/db/schema/inspectionRepositories"
+import { inspections } from "@carlnotes/db/schema/inspections"
 import {
 	isolatedDatabaseTest,
 	setUpInspectionRecoveryTests,

@@ -176,7 +176,9 @@ test("a read that was running during the deploy goes on with the answers of its 
 })
 
 test("the estimate of an incremental read leaves out a review that another model or the previous release finished", async () => {
-	spyOn(packageSkills, "loadInspectionEntries").mockResolvedValue([FIXTURE_SKILL_ENTRY])
+	spyOn(packageSkills, "loadInspectionEntries").mockImplementation(async function* () {
+		yield FIXTURE_SKILL_ENTRY
+	})
 	spyOn(proxy, "readLiteLLMModelPrices").mockResolvedValue({
 		inputCostPerToken: 5e-6,
 		outputCostPerToken: 25e-6,

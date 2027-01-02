@@ -1,4 +1,4 @@
-import type { OwnerTopic } from "@carlnotes/contracts/activity"
+import type { OwnerTopic, OwnerTopicTotals } from "@carlnotes/contracts/activity"
 import type { ProfileIdentity } from "@carlnotes/contracts/profiles"
 import type { TeamIdentity } from "@carlnotes/contracts/teamIdentity"
 import { type ComponentType, type ReactNode, useState } from "react"
@@ -39,6 +39,7 @@ export type OwnerTopicsTableElements = {
  */
 export function OwnerTopicsTable({
 	topics,
+	totals,
 	tablePages,
 	profileUserId,
 	canListSubscribers = false,
@@ -60,6 +61,7 @@ export function OwnerTopicsTable({
 	},
 }: {
 	topics: OwnerTopic[]
+	totals?: OwnerTopicTotals
 	// the server's pages of the topics, or undefined for a table that holds every topic
 	tablePages?: ServerCardPages<OwnerTopic>
 	// on a profile, the person whose rows show the email switch and the month's cost. the rows of topics they don't
@@ -92,6 +94,7 @@ export function OwnerTopicsTable({
 	// the shared columns with this platform's cells
 	const columns = toOwnerTopicsTableColumns({
 		topics,
+		totals,
 		renderText: (text) => <Text>{text}</Text>,
 		renderName: (topic) => <Name topic={topic} />,
 		renderOwner:

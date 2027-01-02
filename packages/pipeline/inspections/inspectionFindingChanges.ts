@@ -125,6 +125,12 @@ export function toInspectionFindingChanges(options: InspectionFindingChangesOpti
 		// Resolve unambiguous symbol aliases before an interim insert can shadow the original issue.
 		onlyRollouts: options.withoutComparison && !options.interim,
 	})
+	return toMatchedFindingChanges({ ...options, reports: matchedReports })
+}
+
+// Reuse the accepted identities when publication has already matched the reports to fetch their events.
+export function toMatchedFindingChanges(options: InspectionFindingChangesOptions): InspectionFindingChanges {
+	const { storedFindings, reports: matchedReports } = options
 	const storedByFingerprint = new Map(storedFindings.map((storedFinding) => [storedFinding.fingerprint, storedFinding]))
 	const changes: CollectedChanges = { inserts: [], updates: [], events: [], countNames: new Map() }
 

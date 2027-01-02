@@ -5,7 +5,7 @@ import {
 	protectedRepository,
 	toRestoredTopicVisibility,
 } from "@carlnotes/db/inspectionMetadata"
-import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
+import { inspectionRepositories } from "@carlnotes/db/schema/inspectionRepositories"
 import { topics } from "@carlnotes/db/schema/topics"
 import { and, eq, isNull, sql } from "drizzle-orm"
 import { refreshChangedTopic } from "../topicIndexing"

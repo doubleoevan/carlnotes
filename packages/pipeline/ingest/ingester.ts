@@ -53,9 +53,18 @@ export function toResourceDiscovery(discoveredResource: DiscoveredResource): Res
 	}
 }
 
+// Preserve the search window and the single, spread-out retry across an activity boundary.
+export type XSourceRetry = { sourceId: string; handle: string; startTime: string; retryAt: number }
+
 // what the Scan gives an ingester beside the Source. the Scan owner's LiteLLM key bills an ingester's model calls, and
 // the stop signal aborts when the user stops the Scan
-export type IngestContext = { litellmApiKey?: string; scanId?: string; stopSignal?: AbortSignal }
+export type IngestContext = {
+	deferXRetries?: boolean
+	xRetry?: XSourceRetry
+	litellmApiKey?: string
+	scanId?: string
+	stopSignal?: AbortSignal
+}
 
 // the ingester for one source kind. it takes a Source and the Scan's ingest context.
 // it returns the Resources it fetched plus the cost it incurred

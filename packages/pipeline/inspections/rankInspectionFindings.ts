@@ -52,11 +52,13 @@ export type InspectionFindingRanksResult = { rankedCount: number; dollars: numbe
  * Replaces current ranks. Quality and Security rank in the database. An unreadable Performance result clears old ranks.
  */
 export async function rankInspectionFindings({
+	signal,
 	topicId,
 	inspectionKind,
 }: {
 	topicId: string
 	inspectionKind: InspectionKind
+	signal?: AbortSignal
 }): Promise<InspectionFindingRanksResult> {
 	// a kind ranked in code makes no call
 	const codeRankOrder = CODE_RANK_ORDERS[inspectionKind]
@@ -87,11 +89,23 @@ export async function rankInspectionFindings({
 			.orderBy(desc(inspections.startedAt))
 			.limit(1)
 
-		// the Topic's open and reopened issues by fingerprint, each once in the action list's order
-		const actions = await db
-			.select({ id: inspectionFindings.id, fingerprint: inspectionFindings.fingerprint })
-			.from(inspectionFindings)
-			.where(and(eq(inspectionFindings.topicId, topicId), inArray(inspectionFindings.status, ["open", "reopened"])))
+		// Match every named action before applying the ranking cap. Resolved actions cannot take a place.
+		const fingerprints = [
+			...new Set((latest?.rows?.rows ?? []).flatMap((row) => row.inspectionFindingFingerprint ?? [])),
+		]
+		const actions = fingerprints.length
+			? await db
+					.select({ id: inspectionFindings.id, fingerprint: inspectionFindings.fingerprint })
+					.from(inspectionFindings)
+					.where(
+						and(
+							eq(inspectionFindings.topicId, topicId),
+							inArray(inspectionFindings.status, ["open", "reopened"]),
+							inArray(inspectionFindings.fingerprint, fingerprints),
+						),
+					)
+			: []
+		// Preserve the original action order and count a repeated finding once.
 		const inspectionFindingIdByFingerprint = new Map(actions.map((row) => [row.fingerprint, row.id]))
 		const ids = [
 			...new Set(
@@ -116,7 +130,12 @@ export async function rankInspectionFindings({
 
 	// the call over their impacts, titles, and mechanisms
 	const { prompt } = await buildInspectionFindingRanksPrompt({ inspectionKind, findings })
-	const call = await sendSchemaLockedInspectionCall({ inspectionKind, prompt, outputSchema: findingRanksOutput })
+	const call = await sendSchemaLockedInspectionCall({
+		inspectionKind,
+		prompt,
+		signal,
+		outputSchema: findingRanksOutput,
+	})
 	if (!call.output) {
 		reportError(new Error(`the finding ranks call returned no result: ${call.stopReason}`), "inspection", { topicId })
 	}

@@ -15,7 +15,7 @@ import { shutdownTelemetry, startTelemetry } from "@carlnotes/models/telemetry"
 import { REVIEW_CONCURRENCY } from "@carlnotes/pipeline/review/score"
 import { loadScan } from "@carlnotes/pipeline/scan"
 import { cosineSimilarity } from "ai"
-import { and, eq, inArray, isNotNull, like } from "drizzle-orm"
+import { and, asc, eq, gt, inArray, isNotNull, like } from "drizzle-orm"
 import { checkFilteredFindings, checkReviewAgain, ingestLiveFeed, TOPIC_CONTEXT } from "./reviewAgainChecks"
 import { finishScan, reviewForScan } from "./workflows/runTopicScanActivities"
 
@@ -26,22 +26,41 @@ const FEED_HOST_PATTERN = "%simonwillison.net%"
 // the same instruction wrapper the relevance gate embeds its query side with
 const EMBED_QUERY_INSTRUCTION = "Given a topic's interest description, retrieve web resources relevant to it"
 
-// clear every cached field on the topic feed's Resources, so the next run redoes all of its work
+const RESET_BATCH_SIZE = 500
+const CLEARED_CACHE_FIELDS = {
+	contentKey: null,
+	contentBytes: null,
+	etag: null,
+	lastModified: null,
+	embedding: null,
+	embeddingModel: null,
+	contentHash: null,
+}
+
+// Clear the feed cache in ID order so each write locks at most one page.
 async function resetFeedResources(): Promise<number> {
-	const resetResources = await db
-		.update(resources)
-		.set({
-			contentKey: null,
-			contentBytes: null,
-			etag: null,
-			lastModified: null,
-			embedding: null,
-			embeddingModel: null,
-			contentHash: null,
-		})
-		.where(like(resources.url, FEED_HOST_PATTERN))
-		.returning({ id: resources.id })
-	return resetResources.length
+	let resetCount = 0
+	let lastId: string | undefined
+	while (true) {
+		// Read a single page after the previous ID.
+		const batch = await db
+			.select({ id: resources.id })
+			.from(resources)
+			.where(and(like(resources.url, FEED_HOST_PATTERN), lastId ? gt(resources.id, lastId) : undefined))
+			.orderBy(asc(resources.id))
+			.limit(RESET_BATCH_SIZE)
+		// Stop once the cursor passes the last matching Resource.
+		const lastRow = batch.at(-1)
+		if (!lastRow) {
+			return resetCount
+		}
+
+		// Count the page without returning its IDs a second time.
+		const resourceIds = batch.map((row) => row.id)
+		await db.update(resources).set(CLEARED_CACHE_FIELDS).where(inArray(resources.id, resourceIds))
+		resetCount += batch.length
+		lastId = lastRow.id
+	}
 }
 
 // one id per run, so fixture rows never collide with an earlier run's

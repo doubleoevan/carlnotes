@@ -195,8 +195,8 @@ type TopicVideoStartup = {
 }
 
 /**
- * Returns what a replica starts for films, read from the film settings. Only the films queue group and a worker with
- * no queue group render films. Films that are off start nothing, and a backfill concurrency of zero starts no backfill
+ * Returns what a replica starts for films, read from the film settings. Dedicated groups render new films and backfills separately.
+ * A worker without a group runs both. Films that are off start nothing, and a backfill concurrency of zero starts no backfill
  * and leaves the film queue polled.
  */
 export function readTopicVideoStartup(): TopicVideoStartup {
@@ -204,7 +204,8 @@ export function readTopicVideoStartup(): TopicVideoStartup {
 	const isRenderingTopicVideos = queueGroup === "films" || queueGroup === "all"
 	return {
 		isTopicVideoQueuePolled: isRenderingTopicVideos && topicVideoConcurrency() > 0,
-		isTopicVideoBackfillStarted: isRenderingTopicVideos && isTopicVideoBackfillEnabled(),
+		isTopicVideoBackfillStarted:
+			(queueGroup === "film-backfill" || queueGroup === "all") && isTopicVideoBackfillEnabled(),
 	}
 }
 

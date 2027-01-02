@@ -1,4 +1,4 @@
-import { sendSpendControlSettings } from "@carlnotes/client/billingClient"
+import { sendSpendControlSettings } from "@carlnotes/client/adminClient"
 import type { AdminDailySpendCutoffs } from "@carlnotes/contracts/admin"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
 import { expect, fn, mocked, waitFor } from "storybook/test"

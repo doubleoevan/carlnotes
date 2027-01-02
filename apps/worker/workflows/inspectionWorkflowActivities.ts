@@ -1,4 +1,8 @@
-import { INSPECTION_TASK_QUEUE, INSPECTION_WRITE_TASK_QUEUE } from "@carlnotes/contracts/inspectionWork"
+import {
+	INSPECTION_ENRICHMENT_TASK_QUEUE,
+	INSPECTION_TASK_QUEUE,
+	INSPECTION_WRITE_TASK_QUEUE,
+} from "@carlnotes/contracts/inspectionWork"
 import {
 	HEARTBEAT_TIMEOUT_MS,
 	INSPECTION_COMPARE_TIMEOUT_MS,
@@ -52,7 +56,7 @@ export const INSPECTION_FINDING_ACTIVITY_OPTIONS = {
 	heartbeatTimeout: HEARTBEAT_TIMEOUT_MS,
 }
 
-// Keep comparison, enrichment and email on the short-write queue.
+// Keep comparison and email on the short-write queue.
 export const { compareInspectionFindingsActivity, publishInspectionFallbackActivity } = proxyActivities<
 	typeof activities
 >({
@@ -60,21 +64,34 @@ export const { compareInspectionFindingsActivity, publishInspectionFallbackActiv
 	startToCloseTimeout: INSPECTION_COMPARE_TIMEOUT_MS,
 	retry: SHORT_RETRY,
 })
-export const { updateInspectionFieldNotesActivity } = proxyActivities<typeof activities>({
-	taskQueue: INSPECTION_WRITE_TASK_QUEUE,
-	startToCloseTimeout: INSPECTION_FIELD_NOTES_TIMEOUT_MS,
-	retry: SHORT_RETRY,
-})
-export const { writeInspectionFindingTitlesActivity } = proxyActivities<typeof activities>({
-	taskQueue: INSPECTION_WRITE_TASK_QUEUE,
-	startToCloseTimeout: INSPECTION_FINDING_TITLES_TIMEOUT_MS,
-	retry: SHORT_RETRY,
-})
-export const { rankInspectionFindingsActivity } = proxyActivities<typeof activities>({
-	taskQueue: INSPECTION_WRITE_TASK_QUEUE,
-	startToCloseTimeout: INSPECTION_FINDING_RANKS_TIMEOUT_MS,
-	retry: SHORT_RETRY,
-})
+// Retain the recorded queue when replaying a workflow from before the rollout.
+export function inspectionEnrichmentActivities(useEnrichmentQueue = false) {
+	const options = {
+		taskQueue: useEnrichmentQueue ? INSPECTION_ENRICHMENT_TASK_QUEUE : INSPECTION_WRITE_TASK_QUEUE,
+		retry: SHORT_RETRY,
+		...(useEnrichmentQueue ? { heartbeatTimeout: HEARTBEAT_TIMEOUT_MS } : {}),
+	}
+	const { updateInspectionFieldNotesActivity } = proxyActivities<typeof activities>({
+		...options,
+		startToCloseTimeout: INSPECTION_FIELD_NOTES_TIMEOUT_MS,
+	})
+	const { writeInspectionFindingTitlesActivity } = proxyActivities<typeof activities>({
+		...options,
+		startToCloseTimeout: INSPECTION_FINDING_TITLES_TIMEOUT_MS,
+	})
+	const { rankInspectionFindingsActivity } = proxyActivities<typeof activities>({
+		...options,
+		startToCloseTimeout: INSPECTION_FINDING_RANKS_TIMEOUT_MS,
+	})
+	return { updateInspectionFieldNotesActivity, writeInspectionFindingTitlesActivity, rankInspectionFindingsActivity }
+}
+
+// Keep the legacy workflow's activity names and options.
+export const {
+	updateInspectionFieldNotesActivity,
+	writeInspectionFindingTitlesActivity,
+	rankInspectionFindingsActivity,
+} = inspectionEnrichmentActivities()
 export const { sendInspectionEmailActivity } = proxyActivities<typeof activities>({
 	taskQueue: INSPECTION_WRITE_TASK_QUEUE,
 	startToCloseTimeout: INSPECTION_EMAIL_TIMEOUT_MS,

@@ -9,7 +9,7 @@ import { type DbTransaction, db, isDeadlock } from "@carlnotes/db"
 import { hasUserBlockBetween } from "@carlnotes/db/contentFilters"
 import { copyFileNotes } from "@carlnotes/db/copyFileNotes"
 import { lockTopics } from "@carlnotes/db/personalSourcesLocks"
-import { githubRepositoryGrants } from "@carlnotes/db/schema/inspections"
+import { githubRepositoryGrants } from "@carlnotes/db/schema/inspectionRepositories"
 import { topicTransferOffers } from "@carlnotes/db/schema/topicTransfers"
 import { users } from "@carlnotes/db/schema/users"
 import {

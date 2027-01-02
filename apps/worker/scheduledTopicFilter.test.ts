@@ -153,12 +153,16 @@ test("the spent slots are read for the Topics named, or for every Topic, a month
 	await loadRecordedScheduledSlotAts(["topic-1"], now)
 	expect(sentQueries[0]?.text).toContain('"scans"."scheduled_slot_at" >= $')
 	expect(sentQueries[0]?.values).toEqual(
-		expect.arrayContaining(["topic-1", new Date(now.getTime() - 33 * 86_400_000).toISOString()]),
+		expect.arrayContaining([["topic-1"], new Date(now.getTime() - 33 * 86_400_000).toISOString()]),
 	)
 
 	// the sweep's read names no Topic, so no id list grows with the Topics
 	await loadRecordedScheduledSlotAts(null, now)
-	expect(sentQueries[1]?.text).not.toContain('"scans"."topic_id" in')
+	expect(sentQueries[1]?.text).not.toContain('"scans"."topic_id" = any')
+	for (const query of sentQueries) {
+		expect(query.text).toContain('order by "scans"."topic_id", "scans"."scheduled_slot_at", "scans"."id"')
+		expect(query.values).toContain(500)
+	}
 })
 
 // the daily topic limit binds the Topics already there, not only the ones being written

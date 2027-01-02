@@ -13,6 +13,8 @@ import {
 	toPodcastEpisodeScript,
 } from "./podcastEpisodeScript"
 
+import type { PodcastSegmentProgress } from "./podcastSegmentDraft"
+
 type WriteSegmentDraft = (request: GeneratePodcastEpisodeSegmentOptions) => Promise<PodcastEpisodeSegment>
 type SegmentChapter = PodcastEpisodeSegment["chapters"][number]
 
@@ -23,14 +25,22 @@ export async function writeCheckedPodcastEpisodeSegment(
 	request: GeneratePodcastEpisodeSegmentOptions,
 	writeDraft: WriteSegmentDraft,
 	segmentSharedComments?: ToCheckedPodcastEpisodeSegmentOptions["segmentSharedComments"],
+	progress?: PodcastSegmentProgress,
 ): Promise<PodcastEpisodeSegment> {
 	const { outline, segmentIndex, podcastEpisodeFindings } = request
-	const checkSegment = createPodcastEpisodeSegmentCheck()
+	const previous = new Map(progress?.draft?.earlierChapters.map((chapter) => [chapter.findingId, chapter]))
+	const checkSegment = createPodcastEpisodeSegmentCheck(previous)
 	const plannedChapters = outline.segments[segmentIndex]?.chapters ?? []
-	return writeCheckedScriptDraft(async ({ rejectionReason, isLastScriptDraft }) => {
-		// leave working chapters and the surrounding dialogue alone
-		const draft = await writeDraft({ ...request, rejectionReason })
-		const segment = isLastScriptDraft ? await repairChapters(request, draft, writeDraft) : draft
+	const finishDraft = async (
+		draft: PodcastEpisodeSegment,
+		isLastScriptDraft: boolean,
+	): Promise<PodcastEpisodeSegment> => {
+		// Carry forward valid sentences from earlier attempts, even after an activity restart.
+		if (isLastScriptDraft && progress && !progress.draft) {
+			progress.draft = { segment: draft, earlierChapters: [...previous.values()], replacements: [] }
+			await progress.save(progress.draft)
+		}
+		const segment = isLastScriptDraft ? await repairChapters(request, draft, writeDraft, progress) : draft
 		const checkedSegment = checkSegment({
 			segment,
 			outline,
@@ -42,19 +52,28 @@ export async function writeCheckedPodcastEpisodeSegment(
 		// carry omissions to the activity that stores all segments together
 		const leftOutChapterCount = plannedChapters.length - checkedSegment.chapters.length
 		return leftOutChapterCount > 0 ? { ...checkedSegment, leftOutChapterCount } : checkedSegment
-	})
+	}
+	// Skip paid drafts once the final one and its fallback chapters are durable.
+	if (progress?.draft) {
+		return finishDraft(progress.draft.segment, true)
+	}
+	return writeCheckedScriptDraft(async ({ rejectionReason, isLastScriptDraft }) =>
+		finishDraft(await writeDraft({ ...request, rejectionReason }), isLastScriptDraft),
+	)
 }
 
 async function repairChapters(
 	request: GeneratePodcastEpisodeSegmentOptions,
 	draft: PodcastEpisodeSegment,
 	writeDraft: WriteSegmentDraft,
+	progress?: PodcastSegmentProgress,
 ): Promise<PodcastEpisodeSegment> {
 	const { outline, segmentIndex, podcastEpisodeFindings } = request
 	const plannedSegment = outline.segments[segmentIndex]
 	if (!plannedSegment) {
 		throw new RejectedScriptError("missing segment in episode outline")
 	}
+	// Keep the outline order when mixing original and repaired chapters.
 	const chapters: SegmentChapter[] = []
 	for (const plannedChapter of plannedSegment.chapters) {
 		// limit the work to one call per planned Finding, even for duplicate replies
@@ -73,7 +92,9 @@ async function repairChapters(
 		// give the writer a single numbered Finding and only its own shared comments
 		const originalChapter = chapterDrafts[0]
 		const singleChapterSegment = { ...plannedSegment, chapters: [plannedChapter] }
-		const replacementChapter = await rewriteChapter(
+		const replacementChapter = await resumeChapterRewrite(
+			progress,
+			findingId,
 			{
 				...request,
 				segmentIndex: 0,
@@ -99,6 +120,26 @@ async function repairChapters(
 		}
 	}
 	return { ...draft, chapters }
+}
+
+async function resumeChapterRewrite(
+	progress: PodcastSegmentProgress | undefined,
+	findingId: string,
+	request: GeneratePodcastEpisodeSegmentOptions,
+	writeDraft: WriteSegmentDraft,
+): Promise<SegmentChapter | undefined> {
+	// Reuse a prior answer, including an unusable reply.
+	const saved = progress?.draft?.replacements.find(([id]) => id === findingId)
+	if (saved) {
+		return saved[1] ?? undefined
+	}
+	const replacement = await rewriteChapter(request, writeDraft)
+	// Save the result before paying for another chapter.
+	if (progress?.draft && (replacement || !request.rewriteSignal?.aborted)) {
+		progress.draft.replacements.push([findingId, replacement ?? null])
+		await progress.save(progress.draft)
+	}
+	return replacement
 }
 
 function chooseChapter(

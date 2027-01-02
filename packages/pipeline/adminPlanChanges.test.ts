@@ -126,8 +126,11 @@ test("an admin projection never replaces a web billing row", async () => {
 			billingInterval: "monthly",
 		},
 	})
+	// Keep the provider's plan and revision intact on a rejected admin edit.
 	expect(isApplied).toBe(false)
 	expect(findQuery(sentQueries, 'insert into "billing_subscriptions"')).toBeUndefined()
+	expect(findQuery(sentQueries, 'update "users" set "billing_revision"')).toBeUndefined()
+	expect(findQuery(sentQueries, 'update "users" set "plan"')).toBeUndefined()
 })
 
 // a user with an admin plan change who subscribes through the web billing provider leaves the admin plan change for that subscription

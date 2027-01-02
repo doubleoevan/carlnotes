@@ -1,4 +1,4 @@
-import { fetchAdminInspectionContext } from "@carlnotes/client/billingClient"
+import { fetchAdminInspectionContext } from "@carlnotes/client/adminClient"
 import type { AdminInspectionContext } from "@carlnotes/contracts/admin"
 import { toRepositoryLineParts, toWorkspaceUrl } from "@carlnotes/core/lib/inspectionRepositoryLine"
 import { toModuleLabel } from "@carlnotes/core/lib/newInspection"

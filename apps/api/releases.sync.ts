@@ -4,7 +4,7 @@
 
 import { GITHUB_REPOSITORY } from "@carlnotes/contracts/site"
 import { connectionPool } from "@carlnotes/db"
-import { saveRelease, toReleaseUpsert } from "./releases"
+import { saveReleases, toReleaseUpsert } from "./releases"
 
 // the repository's GitHub releases endpoint
 const GITHUB_RELEASES_URL = `https://api.github.com/repos/${GITHUB_REPOSITORY}/releases?per_page=100`
@@ -13,7 +13,7 @@ const GITHUB_RELEASES_URL = `https://api.github.com/repos/${GITHUB_REPOSITORY}/r
  * Store every published release the repository holds. Drafts are skipped, and an existing row is
  * updated instead of duplicated, so this is safe to run at any time and as often as needed.
  */
-async function syncReleases(): Promise<{ storedReleaseCount: number; skippedReleaseCount: number }> {
+export async function syncReleases(): Promise<{ storedReleaseCount: number; skippedReleaseCount: number }> {
 	// a GitHub token only matters for a private repository. this one is public, so an unauthenticated read works
 	const githubToken = Bun.env.GITHUB_TOKEN
 
@@ -29,22 +29,11 @@ async function syncReleases(): Promise<{ storedReleaseCount: number; skippedRele
 		throw new Error(`github releases read failed: ${response.status}`)
 	}
 
-	// upsert releases into the database and return how many were stored or skipped
-	let storedReleaseCount = 0
-	let skippedReleaseCount = 0
+	// Count every publishable entry even if GitHub repeats a tag in the page.
 	const releases = (await response.json()) as Parameters<typeof toReleaseUpsert>[0][]
-	for (const release of releases) {
-		// skip a draft, or a release without a tag, a date, or a url
-		const releaseUpsert = toReleaseUpsert(release)
-		if (!releaseUpsert) {
-			skippedReleaseCount += 1
-			continue
-		}
-		// save the release and count it
-		await saveRelease(releaseUpsert)
-		storedReleaseCount += 1
-	}
-	return { storedReleaseCount, skippedReleaseCount }
+	const published = releases.map(toReleaseUpsert).filter((release) => release !== null)
+	await saveReleases(published)
+	return { storedReleaseCount: published.length, skippedReleaseCount: releases.length - published.length }
 }
 
 // sync releases from GitHub to the database and log the results

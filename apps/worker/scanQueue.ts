@@ -37,8 +37,8 @@ export function toDispatchableScanCount(scanQueueDescription: TaskQueueDescripti
 type StartUndispatchedScansOptions = { cutoffState: DailySpendCutoffState; dispatchableScanCount: number }
 
 /**
- * Starts the Temporal workflow for the Scans that were opened but never dispatched, and returns the Topic ids whose
- * Scan still waits.
+ * Starts the Temporal workflow for the Scans that were opened but never dispatched, and returns the IDs selected
+ * for dispatch so the scheduled sweep can check each page for other waiting Scans.
  * A row that is not waiting fell in the gap between writing a Scan row and starting its workflow, and starts with the
  * trigger its caller would have used. Its owner's spent key budget marks it failed instead, unless a user started it
  * by hand.
@@ -49,7 +49,7 @@ type StartUndispatchedScansOptions = { cutoffState: DailySpendCutoffState; dispa
 export async function startUndispatchedScans({
 	cutoffState,
 	dispatchableScanCount,
-}: StartUndispatchedScansOptions): Promise<Set<string>> {
+}: StartUndispatchedScansOptions): Promise<string[]> {
 	// the full rows this sweep starts: the oldest waiting scans up to the limit, and the oldest others up to the count
 	const waitingScanFilter = toWaitingScanFilter(cutoffState)
 	const [startedWaitingScans, startedOrphanedScans] = await Promise.all([
@@ -57,24 +57,16 @@ export async function startUndispatchedScans({
 		loadOldestUndispatchedScans(sql`(${waitingScanFilter}) is not true`, dispatchableScanCount),
 	])
 
-	// the Topics of every other undispatched row, which wait for a later sweep, by id alone
+	// Keep only the IDs selected within the two dispatch limits.
 	const startedScanIds = [...startedWaitingScans, ...startedOrphanedScans].map((startedScan) => startedScan.id)
-	const undispatchedScanTopicRows = await db
-		.selectDistinct({ topicId: scans.topicId })
-		.from(scans)
-		.where(and(undispatchedScanFilter, notInArray(scans.id, startedScanIds)))
-	const waitingScanTopicIds = new Set(
-		undispatchedScanTopicRows.map((undispatchedScanTopicRow) => undispatchedScanTopicRow.topicId as string),
-	)
-
 	// return early if this sweep starts no Scan
 	if (startedScanIds.length === 0) {
-		return waitingScanTopicIds
+		return startedScanIds
 	}
 
 	// log what this sweep starts
 	console.log(
-		`dispatching ${startedOrphanedScans.length} scans that were opened but never started and ${startedWaitingScans.length} waiting scans, and the scans of ${waitingScanTopicIds.size} topics wait`,
+		`dispatching ${startedOrphanedScans.length} scans that were opened but never started and ${startedWaitingScans.length} waiting scans`,
 	)
 
 	// one failing Scan never stops the others, and a Temporal server that cannot be reached stops them all: every
@@ -94,11 +86,30 @@ export async function startUndispatchedScans({
 			break
 		}
 	}
-	return waitingScanTopicIds
+	return startedScanIds
 }
 
 // the open rows still attached to a Topic that no caller dispatched
 const undispatchedScanFilter = and(isScanRunning, isNull(scans.dispatchedAt), isNotNull(scans.topicId))
+
+// Skip Topics waiting for a later sweep only on the page about to start.
+export async function loadWaitingScanTopicIds(topicIds: string[], startedScanIds: string[]): Promise<Set<string>> {
+	// Stop at the first pending row in the Topic's history, even when it has many Scans.
+	const pageTopicId = sql<string>`page.topic_id`
+	const pending = db
+		.select({ id: scans.id })
+		.from(scans)
+		.where(and(undispatchedScanFilter, eq(scans.topicId, pageTopicId), notInArray(scans.id, startedScanIds)))
+		.limit(1)
+		.as("pending")
+
+	// Probe the Topic index once per ID without scanning unrelated waiting Topics.
+	const rows = await db
+		.select({ topicId: pageTopicId })
+		.from(sql`unnest(${sql.param(topicIds)}::text[]) as page(topic_id)`)
+		.innerJoinLateral(pending, sql`true`)
+	return new Set(rows.map((row) => row.topicId))
+}
 
 // the oldest undispatched rows that match a filter, up to a limit, each with whether it is its Topic's first scan
 async function loadOldestUndispatchedScans(scanFilter: SQL, limit: number): Promise<UndispatchedScan[]> {

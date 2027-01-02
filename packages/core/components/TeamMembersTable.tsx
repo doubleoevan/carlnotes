@@ -1,13 +1,15 @@
 import { authClient } from "@carlnotes/client/authClient"
 import {
+	fetchTeamMembersPage,
 	sendApproveJoinRequest,
 	sendRemoveTeamMember,
 	sendTeamMemberRole,
 	setTeamMemberVisibility,
 } from "@carlnotes/client/teamClient"
 import { isLeaderRole } from "@carlnotes/contracts/enums"
-import type { TeamMember } from "@carlnotes/contracts/teams"
-import { type ComponentType, useRef, useState } from "react"
+import type { TableQuery } from "@carlnotes/contracts/pagination"
+import type { TeamMember, TeamMemberTotals, TeamPageResponse } from "@carlnotes/contracts/teams"
+import { type ComponentType, useId, useRef, useState } from "react"
 import {
 	type ConfirmationCopy,
 	isStepDown,
@@ -16,12 +18,19 @@ import {
 } from "../lib/confirmationCopy"
 import { toTeamMembersTableColumns } from "../lib/teamMembersTableColumns"
 import type { TableColumn } from "./DataTable"
+import { SortedTablePage, type TablePageFailedElement } from "./SortedTablePage"
 
 const VISIBILITY_FAILED_TEXT = "Your visibility didn't save. Try again."
 const ROLE_OPTIONS = ["member", "leader"]
 const VISIBILITY_OPTIONS = ["shown", "hidden"]
 
+export type TeamMemberPages = {
+	memberPage?: Pick<TeamPageResponse, "role" | "memberTotals" | "nextMembersCursor">
+	readMembers?: (table: TableQuery, signal: AbortSignal) => Promise<TeamMember[]>
+}
+
 export type TeamMembersTableElements = {
+	LoadFailed: TablePageFailedElement
 	Text: ComponentType<{ children: string }>
 	MemberLink: ComponentType<{ member: TeamMember }>
 	// a leader's role choice, and the member's own choice to show on the public page
@@ -45,23 +54,10 @@ export type TeamMembersTableElements = {
 	Table: ComponentType<{ members: TeamMember[]; columns: TableColumn<TeamMember>[] }>
 }
 
-/**
- * Renders a team's members: who belongs, the role a leader may change, each member's own visibility, and the active
- * switch and remove button for a leader and for the user's own row.
- */
-export function TeamMembersTable({
-	teamId,
-	members,
-	hiddenMemberCount,
-	isTeamLeader,
-	isReadOnly = false,
-	onChanged,
-	confirm,
-	notify,
-	elements: { Text, MemberLink, Select, ActiveSwitch, RemoveButton, Table },
-}: {
+type MemberRowsProps = TeamMemberPages & {
 	teamId: string
 	members: TeamMember[]
+	totals?: TeamMemberTotals
 	// how many opted out of the public members list
 	hiddenMemberCount: number
 	isTeamLeader: boolean
@@ -73,13 +69,56 @@ export function TeamMembersTable({
 	// what a change says once it saves or fails
 	notify: (text: string, isError: boolean) => void
 	elements: TeamMembersTableElements
-}) {
+}
+
+/** Keep the same alphabetical table order even when the team payload only contains its first fifty members. */
+export function TeamMembersTable(props: MemberRowsProps) {
+	const tableId = useId()
+	const { members, memberPage, teamId, readMembers, elements } = props
+	const totals = memberPage?.memberTotals
+	if (!totals || totals.rowCount <= members.length) {
+		return <MemberRows {...props} />
+	}
+	return (
+		<SortedTablePage
+			key={teamId + memberPage.role}
+			queryKey={["team-members", tableId, teamId, memberPage.role, members, totals]}
+			initialSortKey="member"
+			isInitialSortAscending
+			isLoadedInInitialOrder={false}
+			loadedRows={members}
+			rowCount={totals.rowCount}
+			fetchRows={
+				readMembers ?? (async (table, signal) => (await fetchTeamMembersPage(teamId, { table, signal })).members)
+			}
+			LoadFailed={elements.LoadFailed}
+			failedMessage="Couldn't load team members."
+			renderTable={(rows) => <MemberRows {...props} members={rows} totals={totals} />}
+		/>
+	)
+}
+
+// Render the member controls and the totals over the entire table.
+function MemberRows({
+	teamId,
+	members,
+	totals,
+	memberPage,
+	hiddenMemberCount,
+	isTeamLeader,
+	isReadOnly = false,
+	onChanged,
+	confirm,
+	notify,
+	elements: { Text, MemberLink, Select, ActiveSwitch, RemoveButton, Table },
+}: MemberRowsProps) {
 	// the user's own row and permissions. a read-only page grants neither
 	const { data: session } = authClient().useSession()
 	const currentUserId = isReadOnly ? null : (session?.user.id ?? null)
 	const canManage = isTeamLeader && !isReadOnly
 	const canRemove = (member: TeamMember): boolean => canManage || member.userId === currentUserId
-	const hasRemovalColumns = canManage || members.some((member) => member.userId === currentUserId)
+	const hasRemovalColumns =
+		canManage || (!isReadOnly && Boolean(memberPage?.role)) || members.some((member) => member.userId === currentUserId)
 
 	// one change at a time. it says what failed, says what saved, and reloads the page
 	const isMemberChangeSaving = useRef(false)
@@ -156,6 +195,7 @@ export function TeamMembersTable({
 	// the shared columns with this platform's cells. a reader reads the role and the visibility as text
 	const columns = toTeamMembersTableColumns({
 		members,
+		totals,
 		hiddenMemberCount,
 		hasRemovalColumns,
 		renderText: (text) => <Text>{text}</Text>,

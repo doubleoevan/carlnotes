@@ -168,6 +168,49 @@ test("a start that cannot reach Temporal is the sweep's last attempt, and it is 
 	expect(topicSweepSummary).toMatchObject({ started: 0, failed: 1, skippedTemporalOutage: 2 })
 })
 
+test("an unreachable start saves earlier spent slots and isolates a rejected row", async () => {
+	// Reject a batch and just one of its individual retries.
+	const queries = stubConnectionPool(({ text, values }) => {
+		if (text.startsWith('insert into "scans"') && values.includes("removed")) {
+			throw new Error("Topic gone")
+		}
+		return []
+	})
+	// Record cache invalidations and errors without logging the expected failures.
+	const clear = spyOn(statusReadCaches, "clearStatusReads").mockResolvedValue()
+	const report = spyOn(monitoring, "reportError").mockImplementation(() => {})
+	spyOn(console, "error").mockImplementation(() => {})
+
+	// Stop after two spent slots and before a third.
+	const failure = new temporalClient.TemporalConnectError(new Error("connection failed"))
+	spyOn(scan, "startTopicScan").mockRejectedValue(failure)
+	const summary = await startScheduledTestPage({
+		scheduledTopics: [
+			// Keep one good slot between the removed Topic and the outage.
+			toScheduledTopic("removed"),
+			toScheduledTopic("saved"),
+			toScheduledTopic("outage", "other"),
+			toScheduledTopic("later"),
+		],
+		// Give both owners enough quota.
+		remainingScanCountByOwner: new Map([
+			["owner-1", 5],
+			["other", 5],
+		]),
+		dailyTopicIdsByOwner: new Map(),
+		budgetExhaustedOwnerIds: new Set(["owner-1"]),
+	})
+
+	// Count both spent slots and invalidate the saved row only.
+	expect(summary).toMatchObject({ skippedOverBudget: 2, failed: 1, skippedTemporalOutage: 1 })
+	expect(queries.filter((query) => query.text.startsWith("insert"))).toHaveLength(3)
+	expect(clear.mock.calls).toEqual([["scan", "saved"]])
+	expect(report.mock.calls.map((call) => call[2])).toEqual([
+		{ topicId: "outage", ownerId: "other" },
+		{ topicId: "removed", ownerId: "owner-1" },
+	])
+})
+
 // an owner whose budget is spent gets a failed Scan row for each Topic instead of a started Scan
 test("each Topic whose owner's budget is spent saves a failed Scan with the budget reason and starts nothing", async () => {
 	// owner-1's budget is spent and owner-2's is not, and both have scans left today
@@ -210,17 +253,12 @@ test("each Topic whose owner's budget is spent saves a failed Scan with the budg
 
 	// each of owner-1's Topics saved one failed Scan with the budget reason, which records the slot it names
 	const scanInserts = sentQueries.filter((sentQuery) => sentQuery.text.startsWith('insert into "scans"'))
-	expect(scanInserts.map((scanInsert) => scanInsert.values)).toEqual([
-		expect.arrayContaining([
-			"a",
-			"owner-1",
-			"failed",
-			SCHEDULED_SCAN_SPENT_BUDGET_REASON,
-			SCHEDULED_SLOT_AT.toISOString(),
-		]),
-		expect.arrayContaining(["b", "owner-1", "failed", SCHEDULED_SCAN_SPENT_BUDGET_REASON]),
-	])
-	expect(scanInserts[1]?.values).not.toContain(SCHEDULED_SLOT_AT.toISOString())
+	expect(scanInserts).toHaveLength(1)
+	const values = scanInserts[0]?.values ?? []
+	expect(values).toEqual(expect.arrayContaining(["a", "b", "owner-1", "failed", SCHEDULED_SCAN_SPENT_BUDGET_REASON]))
+	expect(values.filter((value) => value === SCHEDULED_SCAN_SPENT_BUDGET_REASON)).toHaveLength(2)
+	expect(values.filter((value) => value === SCHEDULED_SLOT_AT.toISOString())).toHaveLength(1)
+	expect(values.indexOf(SCHEDULED_SLOT_AT.toISOString())).toBeLessThan(values.indexOf("b"))
 
 	// each failed Scan clears its Topic's scan status copy
 	expect(clearStatusReadsSpy.mock.calls).toEqual([
@@ -269,8 +307,8 @@ test("a daily Topic past its owner's daily topic limit saves no failed Scan", as
 
 // a Topic whose owner's budget is spent saves no failed Scan if the Topic has a Scan that is still running
 test("a Topic with a running Scan saves no failed Scan, even if its owner's budget is spent", async () => {
-	// every select returns a running Scan's id, and the owner has scans left today
-	const sentQueries = stubConnectionPool(() => [["scan-1"]])
+	// Return the running Scan's Topic and enough quota for another Scan.
+	const sentQueries = stubConnectionPool(() => [["a"]])
 	spyOn(quotas, "scansRemainingToday").mockResolvedValue(5)
 	const startTopicScanSpy = spyOn(scan, "startTopicScan")
 
@@ -283,7 +321,7 @@ test("a Topic with a running Scan saves no failed Scan, even if its owner's budg
 
 	// the Topic's running Scans were read, nothing was inserted or started, and the Topic is counted nowhere
 	expect(sentQueries.map((sentQuery) => sentQuery.text.split(" ")[0])).toEqual(["select"])
-	expect(sentQueries[0]?.text).toContain('"scans"."topic_id" = $1 and "scans"."status" = $2')
+	expect(sentQueries[0]?.text).toContain('"scans"."topic_id" in ($1) and "scans"."status" = $2')
 	expect(sentQueries[0]?.values).toEqual(expect.arrayContaining(["a", "running"]))
 	expect(startTopicScanSpy).not.toHaveBeenCalled()
 	expect(topicSweepSummary).toMatchObject({ started: 0, skippedOverBudget: 0, failed: 0 })

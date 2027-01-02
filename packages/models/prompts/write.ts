@@ -27,12 +27,12 @@ export function writePrompt(
 	template: string,
 	untrustedVariables: Record<string, string>,
 	trustedVariables: Record<string, string> = {},
+	nonce: string = crypto.randomUUID(),
 ): string {
 	// strip the frontmatter and comments first, so any comment inside a variable's value survives untouched
 	const body = template.replace(FRONTMATTER_PATTERN, "").replace(TEMPLATE_COMMENT_PATTERN, "")
 
 	// wrap every untrusted value in one random nonce, which a value's own text has no way to guess
-	const nonce = crypto.randomUUID()
 	const values: Record<string, string> = { ...trustedVariables }
 	for (const [name, value] of Object.entries(untrustedVariables)) {
 		values[name] = fenceUntrusted(value, nonce)

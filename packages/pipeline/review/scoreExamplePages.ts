@@ -6,9 +6,9 @@ import { bookmarks, findings, resources } from "@carlnotes/db/schema/scans"
 import { teamMembers } from "@carlnotes/db/schema/teams"
 import { teamTopics } from "@carlnotes/db/schema/teamTopics"
 import { topics } from "@carlnotes/db/schema/topics"
-import { and, desc, eq, inArray, isNotNull, max, or, sql } from "drizzle-orm"
-import { loadFindingReactionSignals } from "./reactionSignals"
-import type { ScoreExamplePage, ScoreExamplePages } from "./topicContext"
+import { and, desc, eq, gte, inArray, max, or, sql } from "drizzle-orm"
+import { findingReactionSignals } from "./reactionSignals"
+import { MAX_SCORE_EXAMPLE_PAGES, type ScoreExamplePage, type ScoreExamplePages } from "./topicContext"
 
 // the topic fields that decide whose bookmarks count
 type BookmarkTopic = { ownerId: string; teamId: string | null }
@@ -80,33 +80,83 @@ export async function loadScoreExamplePages(topicId: string): Promise<ScoreExamp
 		return { likedOrBookmarkedPages: [], ratedDownPages: [] }
 	}
 
-	// the bookmarked findings and each finding's reaction signal, then the rated and reacted findings best-scored first
-	const [bookmarkedFindingRows, findingReactionSignals] = await Promise.all([
-		loadBookmarkedFindingRows(topicId, topic),
-		loadFindingReactionSignals(topicId, topic.ownerId),
+	// Each group contains distinct pages. Even complete overlap cannot displace its first full list.
+	const [bookmarkedFindingRows, liked, disliked, reacted] = await Promise.all([
+		loadBookmarkedFindingRows(topicId, topic, MAX_SCORE_EXAMPLE_PAGES),
+		loadRatedPages(topicId, "up"),
+		loadRatedPages(topicId, "down"),
+		loadReactedPages(topicId, topic.ownerId),
 	])
-	const reactedFindingIds = [...findingReactionSignals.keys()]
-	const ratedOrReactedFindingRows = await db
-		.select({ findingId: findings.id, title: resources.title, url: resources.url, rating: findings.rating })
+	// Merge in prompt order, keeping only the first appearance of each page.
+	const examples = toScoreExamplePages({
+		bookmarkedFindingRows,
+		ratedOrReactedFindingRows: [...liked, ...disliked, ...reacted],
+		findingReactionSignals: new Map(reacted.map((row) => [row.findingId, row.signal])),
+	})
+	return { ...examples, likedOrBookmarkedPages: examples.likedOrBookmarkedPages.slice(0, MAX_SCORE_EXAMPLE_PAGES) }
+}
+
+// Select the highest scoring ratings before fetching page titles.
+function loadRatedPages(topicId: string, rating: "up" | "down") {
+	const rated = db
+		.select({
+			findingId: findings.id,
+			resourceId: findings.resourceId,
+			score: findings.relevanceScore,
+			rating: findings.rating,
+		})
 		.from(findings)
-		.innerJoin(resources, eq(findings.resourceId, resources.id))
-		.where(
-			and(
-				eq(findings.topicId, topicId),
-				or(
-					isNotNull(findings.rating),
-					reactedFindingIds.length > 0 ? inArray(findings.id, reactedFindingIds) : undefined,
-				),
-			),
-		)
-		.orderBy(desc(findings.relevanceScore))
-	return toScoreExamplePages({ bookmarkedFindingRows, ratedOrReactedFindingRows, findingReactionSignals })
+		.where(and(eq(findings.topicId, topicId), eq(findings.rating, rating)))
+		.orderBy(desc(findings.relevanceScore), findings.id)
+		.limit(MAX_SCORE_EXAMPLE_PAGES)
+		.as("rated")
+	// Join only the rated prefix to the page details.
+	return db
+		.select({ findingId: rated.findingId, rating: rated.rating, title: resources.title, url: resources.url })
+		.from(rated)
+		.innerJoin(resources, eq(resources.id, rated.resourceId))
+		.orderBy(desc(rated.score), rated.findingId)
+}
+
+// Skip down-rated pages before limiting, even if they fall outside the negative examples.
+function loadReactedPages(topicId: string, ownerId: string) {
+	const signals = findingReactionSignals(topicId, ownerId)
+	const reacted = db
+		.select({
+			findingId: findings.id,
+			resourceId: findings.resourceId,
+			score: findings.relevanceScore,
+			rating: findings.rating,
+			signal: signals.signal,
+		})
+		.from(signals)
+		.innerJoin(findings, eq(findings.id, signals.findingId))
+		.where(and(gte(signals.signal, MINIMUM_REACTION_SIGNAL), sql`${findings.rating} is distinct from 'down'`))
+		.orderBy(desc(signals.signal), desc(findings.relevanceScore), findings.id)
+		.limit(MAX_SCORE_EXAMPLE_PAGES)
+		.as("reacted")
+	// Retain the score tie-breaker through the join.
+	return db
+		.select({
+			findingId: reacted.findingId,
+			rating: reacted.rating,
+			title: resources.title,
+			url: resources.url,
+			signal: reacted.signal,
+		})
+		.from(reacted)
+		.innerJoin(resources, eq(resources.id, reacted.resourceId))
+		.orderBy(desc(reacted.signal), desc(reacted.score), reacted.findingId)
 }
 
 /**
  * Loads the topic's findings that someone who still has access bookmarked, with their pages, newest bookmark first.
  */
-export async function loadBookmarkedFindingRows(topicId: string, topic: BookmarkTopic): Promise<FindingPageRow[]> {
+export async function loadBookmarkedFindingRows(
+	topicId: string,
+	topic: BookmarkTopic,
+	limit?: number,
+): Promise<FindingPageRow[]> {
 	// a bookmark counts if its user owns the topic or is an active member of a team that holds it
 	const hasBookmarkUserAccess = or(
 		eq(bookmarks.userId, topic.ownerId),
@@ -129,16 +179,29 @@ export async function loadBookmarkedFindingRows(topicId: string, topic: Bookmark
 		),
 	)
 
-	// the bookmarked findings of the topic with their pages
-	return (
-		db
-			.select({ findingId: bookmarks.findingId, title: resources.title, url: resources.url })
-			.from(bookmarks)
-			.innerJoin(findings, eq(bookmarks.findingId, findings.id))
-			.innerJoin(resources, eq(findings.resourceId, resources.id))
-			.where(and(eq(findings.topicId, topicId), hasBookmarkUserAccess))
-			// one row per finding, ordered by its newest bookmark
-			.groupBy(bookmarks.findingId, resources.title, resources.url)
-			.orderBy(desc(max(bookmarks.createdAt)))
-	)
+	// Limit prompt examples before reading page titles. Keep every bookmark for the deletion exemption.
+	const ranked = db
+		.select({
+			findingId: bookmarks.findingId,
+			resourceId: findings.resourceId,
+			latest: max(bookmarks.createdAt).as("latest"),
+		})
+		.from(bookmarks)
+		.innerJoin(findings, eq(bookmarks.findingId, findings.id))
+		.where(
+			and(
+				eq(findings.topicId, topicId),
+				hasBookmarkUserAccess,
+				limit !== undefined ? sql`${findings.rating} is distinct from 'down'` : undefined,
+			),
+		)
+		.groupBy(bookmarks.findingId, findings.resourceId)
+		.orderBy(desc(max(bookmarks.createdAt)), bookmarks.findingId)
+	// Keep the order stable through the page lookup.
+	const selected = (limit === undefined ? ranked : ranked.limit(limit)).as("selected_bookmarks")
+	return db
+		.select({ findingId: selected.findingId, title: resources.title, url: resources.url })
+		.from(selected)
+		.innerJoin(resources, eq(resources.id, selected.resourceId))
+		.orderBy(desc(selected.latest), selected.findingId)
 }

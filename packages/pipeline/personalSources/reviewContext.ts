@@ -1,6 +1,6 @@
 // each private model boundary checks the revision again and strips content from provider errors
 import {
-	isPersonalSourcesContextCurrent,
+	arePersonalSourcesContextsCurrent,
 	type PersonalSourcesContextVersion,
 } from "@carlnotes/db/personalSourcesContext"
 import { toPrivateBudgetError } from "@carlnotes/models/privateModelErrors"
@@ -23,10 +23,8 @@ export class PersonalSourcesReviewError extends Error {
  * Refuses private input after its revision or the sender’s edit authority changes.
  */
 export async function assertPersonalSourcesReviewCurrent(versions?: PersonalSourcesContextVersion[]): Promise<void> {
-	for (const version of versions ?? []) {
-		if (!(await isPersonalSourcesContextCurrent(version))) {
-			throw new PersonalSourcesReviewError("context_changed")
-		}
+	if (!(await arePersonalSourcesContextsCurrent(versions ?? []))) {
+		throw new PersonalSourcesReviewError("context_changed")
 	}
 }
 

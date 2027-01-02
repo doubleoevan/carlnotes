@@ -47,10 +47,16 @@ export async function resumeInspectionReportMedia(inspectionId: string): Promise
 		inspectionId,
 		PENDING_INSPECTION_SCRIPT_STEP_KEY,
 	)
-	if (shouldWaitForScript(pendingScriptRetry, hasResumedAudio)) {
+	const action = toMediaAction(
+		pendingScriptRetry,
+		!!request?.replaceInterim,
+		hasResumedAudio,
+		storedEpisode?.film === "rendering",
+	)
+	if (action === "wait") {
 		return
 	}
-	const replaceInterim = (pendingScriptRetry || request?.replaceInterim) && !hasResumedAudio
+	const replaceInterim = action === "replace"
 	// A ready interim film is still playable while a new edition waits to start.
 	if (
 		!replaceInterim &&
@@ -58,10 +64,6 @@ export async function resumeInspectionReportMedia(inspectionId: string): Promise
 		(!hasResumedAudio || storedEpisode.filmKey?.includes("-resumed-"))
 	) {
 		return acknowledgeMedia(inspectionId, true)
-	}
-	// Leave an active render alone until the sweep can verify its output.
-	if (!replaceInterim && storedEpisode?.film === "rendering") {
-		return
 	}
 	// Keep a paused recording or film eligible for the next sweep.
 	if (!(await loadInspectionMediaBilledUserId(inspectionId))) {
@@ -89,6 +91,23 @@ export async function resumeInspectionReportMedia(inspectionId: string): Promise
 		)
 	}
 	await acknowledgeMedia(inspectionId)
+}
+
+// Apply the same retry and render checks on the page and immediately before a start.
+function toMediaAction(
+	pendingScript: PendingInspectionScript | undefined,
+	replaceInterim: boolean,
+	hasResumedAudio: boolean,
+	isRendering: boolean,
+): "wait" | "replace" | "resume" {
+	if (shouldWaitForScript(pendingScript, hasResumedAudio)) {
+		return "wait"
+	}
+	// Replace only the interim edition.
+	if ((pendingScript || replaceInterim) && !hasResumedAudio) {
+		return "replace"
+	}
+	return isRendering ? "wait" : "resume"
 }
 
 function shouldWaitForScript(
@@ -170,6 +189,62 @@ async function acknowledgeMedia(inspectionId: string, isFilmComplete = false): P
 	await db.delete(inspectionSteps).where(and(eq(inspectionSteps.inspectionId, inspectionId), completedRequestFilter))
 }
 
+// Exclude only work that would return without writing. Recheck everything else in resumeInspectionReportMedia.
+async function waitingMediaIds(inspectionIds: string[]): Promise<Set<string>> {
+	const episodes = await db
+		.select({
+			inspectionId: podcastEpisodes.inspectionId,
+			status: podcastEpisodes.status,
+			audioKey: podcastEpisodes.audioKey,
+			film: topicVideos.status,
+		})
+		.from(podcastEpisodes)
+		.leftJoin(topicVideos, eq(topicVideos.podcastEpisodeId, podcastEpisodes.id))
+		.where(inArray(podcastEpisodes.inspectionId, inspectionIds))
+	const byInspection = new Map(episodes.map((episode) => [episode.inspectionId, episode]))
+	// Read the two requests together, including reports without a recording.
+	const steps = await db
+		.select({
+			inspectionId: inspectionSteps.inspectionId,
+			stepKey: inspectionSteps.stepKey,
+			payload: inspectionSteps.payload,
+		})
+		.from(inspectionSteps)
+		.where(
+			and(
+				inArray(inspectionSteps.inspectionId, inspectionIds),
+				inArray(inspectionSteps.stepKey, ["interrupted-report", PENDING_INSPECTION_SCRIPT_STEP_KEY]),
+			),
+		)
+	const requests = Map.groupBy(steps, (step) => step.inspectionId)
+	// Always acknowledge removals, even if a script is waiting.
+	const waiting = new Set<string>()
+	for (const inspectionId of inspectionIds) {
+		const episode = byInspection.get(inspectionId)
+		if (episode?.status === "removed") {
+			continue
+		}
+		// Match both step keys to this request only.
+		const stored = requests.get(inspectionId)
+		const script = stored?.find((step) => step.stepKey === PENDING_INSPECTION_SCRIPT_STEP_KEY)?.payload as
+			| PendingInspectionScript
+			| undefined
+		// Leave the durable request in place until its delay or render ends.
+		const interrupted = stored?.find((step) => step.stepKey === "interrupted-report")?.payload as
+			| { replaceInterim?: boolean }
+			| undefined
+		// Treat already replaced audio like the individual recovery.
+		const hasResumedAudio = !!episode?.audioKey?.includes("/resumed/")
+		if (
+			toMediaAction(script, !!interrupted?.replaceInterim, hasResumedAudio, episode?.film === "rendering") === "wait"
+		) {
+			waiting.add(inspectionId)
+		}
+	}
+	// Pass only the IDs that can safely wait until the next sweep.
+	return waiting
+}
+
 /**
  * Pages through pending deliveries without letting one unavailable repository block others.
  */
@@ -196,9 +271,20 @@ export async function recoverInspectionReportMedia(signal: AbortSignal): Promise
 		if (!mediaRequestsPage.length) {
 			return
 		}
+		// Fall back to individual reads if the page cannot be checked.
+		signal.throwIfAborted()
+		const waiting = await waitingMediaIds(mediaRequestsPage.map((row) => row.id)).catch((error) => {
+			signal.throwIfAborted()
+			reportError(error, "inspection", { step: "recording" })
+			return new Set<string>()
+		})
+		// Advance the cursor on skipped requests too.
 		for (const { id: inspectionId } of mediaRequestsPage) {
 			signal.throwIfAborted()
 			lastInspectionId = inspectionId
+			if (waiting.has(inspectionId)) {
+				continue
+			}
 			// Preserve the request if the Temporal client cannot confirm a start.
 			try {
 				await resumeInspectionReportMedia(inspectionId)

@@ -251,7 +251,18 @@ test.each([true, false])("an AI summary is saved only to the snapshot used as in
 	spyOn(dashboardAiSummary, "writeDashboardAiSummaries").mockResolvedValue({ topic: "The topic had two visitors." })
 	const sentQueries = stubConnectionPool(({ text }) => {
 		if (text.startsWith('select "id", "content_hash", "selection"')) {
-			return [["id-summary", "hash-summary", "summary", "public", { dashboardKind: "topicDashboard", viewerCount: 2 }]]
+			return [
+				[
+					"id-summary",
+					"hash-summary",
+					"summary",
+					"public",
+					{ dashboardKind: "topicDashboard", viewerCount: 2 },
+					null,
+					SUBJECT.dashboardKind,
+					SUBJECT.subjectId,
+				],
+			]
 		}
 		return isCurrentSnapshot && text.startsWith('update "dashboard_snapshots"') ? [["id-summary"]] : []
 	})
@@ -331,8 +342,8 @@ test.each([true, false])(
 		const sentQueries = stubConnectionPool(({ text }) => {
 			if (text.startsWith('select "id", "selection"')) {
 				return [
-					["summary-1", "summary", {}, "hash-new", previousImageKey],
-					["topic-1", "topic", { bars }, "hash-topic", null],
+					["summary-1", "summary", {}, "hash-new", previousImageKey, SUBJECT.dashboardKind, SUBJECT.subjectId],
+					["topic-1", "topic", { bars }, "hash-topic", null, SUBJECT.dashboardKind, SUBJECT.subjectId],
 				]
 			}
 			return isCurrentSnapshot && text.startsWith('update "dashboard_snapshots"') ? [["summary-1"]] : []

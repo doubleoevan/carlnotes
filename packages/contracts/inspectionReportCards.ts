@@ -186,8 +186,25 @@ export function toInspectionCoverageGroups(
 /**
  * Shows how many leads got no verdict, as "3 leads due for another check".
  */
-export function toUnresolvedLeadsText(unresolvedLeadCount: number): string {
+function toUnresolvedLeadsText(unresolvedLeadCount: number): string {
 	return `${unresolvedLeadCount} ${unresolvedLeadCount === 1 ? "lead" : "leads"} due for another check`
+}
+
+// Label coverage consistently across the report, email and log.
+export function toLabeledCoverageGroups(gaps: readonly InspectionGap[], usage?: InspectionFindingUsage | null) {
+	const groups = toInspectionCoverageGroups(gaps, usage)
+	const labels: { label: string; items?: string[]; reason?: InspectionGap["reason"] }[] = groups.map(
+		({ reason, items }) => ({
+			reason,
+			label: inspectionGapLabels[reason] ?? "Read incomplete",
+			items,
+		}),
+	)
+	// Show pending leads on their own when every area finished.
+	if (usage?.unresolvedLeads && !groups.some(({ reason }) => reason === "subject")) {
+		labels.unshift({ label: toUnresolvedLeadsText(usage.unresolvedLeads) })
+	}
+	return labels
 }
 
 /**
@@ -263,8 +280,8 @@ export function toInspectionCoverageSummary(
 	const modelNote = inspectionModelNote(metrics)
 	const skipNote = inspectionSkipNote(metrics)
 	return [...(modelNote ? [modelNote] : []), ...(skipNote ? [skipNote] : [])].concat(
-		toInspectionCoverageGroups(gaps, usage).flatMap((gap) => [
-			inspectionGapLabels[gap.reason],
+		toLabeledCoverageGroups(gaps, usage).flatMap((gap) => [
+			gap.label,
 			...(gap.reason === "subject" ? (gap.items ?? []) : []),
 		]),
 	)

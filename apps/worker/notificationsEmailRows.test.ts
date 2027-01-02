@@ -100,7 +100,9 @@ test("a mention quotes its Comment's first line alone", async () => {
 		}
 		return text.startsWith('insert into "notifications_email_sends"') ? [["mentioned-1"]] : []
 	})
-	spyOn(topicViewAccess, "loadViewableTopicIds").mockImplementation(async (_userId, topicIds) => new Set(topicIds))
+	spyOn(topicViewAccess, "loadNotificationTopics").mockImplementation(async (targets) =>
+		targets.map((target) => ({ ...target, activatedAt: undefined })),
+	)
 
 	// the email holds the first line and neither of the other two
 	expect(await sendDayNotificationsEmails(NOW)).toBe(1)
@@ -138,7 +140,9 @@ test("a Comment on a member's Topic Post reaches the member, named by the post's
 		return text.startsWith('insert into "notifications_email_sends"') ? [["member-1"]] : []
 	})
 	// the topic is open to the member
-	spyOn(topicViewAccess, "loadViewableTopicIds").mockImplementation(async (_userId, topicIds) => new Set(topicIds))
+	spyOn(topicViewAccess, "loadNotificationTopics").mockImplementation(async (targets) =>
+		targets.map((target) => ({ ...target, activatedAt: undefined })),
+	)
 	expect(await sendDayNotificationsEmails(NOW)).toBe(1)
 
 	// the email quotes the Comment under the post's title, and links to the post's page

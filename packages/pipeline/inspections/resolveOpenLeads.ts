@@ -15,7 +15,7 @@ import { sendFileRequest, shouldStopFindingPass } from "./analyzeInspectionLeads
 import type { LeadSession } from "./inspectionCheckpoint"
 import { evidenceDigest } from "./inspectionFileNotes"
 import { distinctCitedSites } from "./inspectionFindingReports"
-import { addInspectionFindingTurnUsage, sendInspectionFindingPassTurn } from "./inspectionFindingTurn"
+import { addInspectionFindingTurnUsage, sendLeadSessionTurn } from "./inspectionFindingTurn"
 import type { AnalysisEvidence, InspectionLeadDecision, LeadDecisions } from "./inspectionLeads"
 import { createLeadVerifier, type LineRange } from "./inspectionLeadVerdicts"
 import {
@@ -108,6 +108,7 @@ async function resolveMechanism(input: LeadSessionInput): Promise<void> {
 	}
 	const prompts = { system: [{ type: "text" as const, text: system }], taskLine: sessionRule, compaction: sessionRule }
 	// Rebuild the scoped tools without granting new citations.
+	let isResuming = pass.messages.length > 0
 	let tools = sessionTools(input, visible, pass.leadSession.evidence)
 	const toToolCallDigest = createToolCallDigest({ visibleFiles: visible, repositoryMap: options.sourceRead.map })
 	// Bound every extra request by the same live Stop, deadline, model and money checks.
@@ -125,22 +126,19 @@ async function resolveMechanism(input: LeadSessionInput): Promise<void> {
 					"finder",
 					async () => {
 						const prices = await readInspectionModelPrices(inspectionKind, "fullRead")
-						// Ask the same analyzer to use the finder tools.
-						const message = await sendInspectionFindingPassTurn({
-							role: "fullRead",
-							inspectionKind,
-							litellmApiKey,
-							prompts,
-							tools,
-							pass,
-							isLastStep: false,
-							signal,
-							isCombinedSubjectRead: false,
-						})
-						// Refuse an empty transport result.
-						if (!message) {
-							throw Error("No lead session response")
-						}
+						// Check older checkpoints once before sending them to a model without compaction.
+						const { message, limitHistory } = await sendLeadSessionTurn(
+							{ inspectionKind, litellmApiKey, prompts, tools, pass, signal },
+							isResuming,
+							// A customer Anthropic connection strips the provider's compaction request.
+							inspectionCallContext.getStore()?.customerProvider === "anthropic"
+								? () => {
+										session.evidence.seen = []
+										pass.messages = [{ role: "user", content: toFirstSessionMessage(input, visible, session) }]
+									}
+								: undefined,
+						)
+						isResuming = false
 						// Include all tool and correction turns in the price.
 						const cost = completedInspectionCostDollars(inspectModelCost(message.usage, prices))
 						pass.step = step
@@ -151,6 +149,9 @@ async function resolveMechanism(input: LeadSessionInput): Promise<void> {
 						const measurements: { name: string; resultBytes: number }[] = []
 						processSessionTurn({ input, visible, session, message, tools, toToolCallDigest, measurements })
 						endStuckSession(input, session)
+						// Save the trimmed conversation alongside the evidence and this turn's charge.
+						const resultBytes = measurements.reduce((total, measurement) => total + measurement.resultBytes, 0)
+						limitHistory(resultBytes)
 						await recordInspectionTools(measurements)
 						await options.savePass(pass, cost)
 					},

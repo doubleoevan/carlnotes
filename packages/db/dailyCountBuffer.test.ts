@@ -127,6 +127,15 @@ test("each group counts the distinct people its sketches hold together, and an e
 	expect(await countSketchGroups(sketches, [[0, 1], [1], []])).toEqual([3, 2, 0])
 })
 
+test("merge large groups in chunks and remove all temporary keys", async () => {
+	// Count one returning viewer across ten batches and a smaller overlapping group.
+	const stored = stubRedisClient()
+	const sketches = Array.from({ length: 1000 }, (_, index) => Buffer.from(JSON.stringify(["shared", String(index)])))
+	const everyIndex = sketches.map((_, index) => index)
+	expect(await countSketchGroups(sketches, [everyIndex, [1, 2], [], everyIndex.slice(1)])).toEqual([1001, 3, 0, 1000])
+	expect(stored.size).toBe(0)
+})
+
 test("the Dashboard union counts a returning viewer only once across Redis chunks", async () => {
 	// Span three chunks with one viewer common to every counter.
 	stubRedisClient()

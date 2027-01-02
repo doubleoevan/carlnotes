@@ -331,7 +331,7 @@ test("a list of major versions gets a note for each place, and the next page tak
 
 	// the unsafe page and the page without a place are not on the list that the filter gets
 	expect(filterTopicFindingsSpy.mock.calls).toEqual([
-		["topic-1", new Set(["https://example.com/whisk", "https://example.com/mug"])],
+		["topic-1", new Set(["https://example.com/whisk", "https://example.com/mug"]), []],
 	])
 	expect(filter.loadResourcesToReview).not.toHaveBeenCalled()
 	expect(dedupe.dedupeResources).not.toHaveBeenCalled()

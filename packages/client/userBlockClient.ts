@@ -1,5 +1,5 @@
 // the user block calls: block a user, unblock them, and read the user's list
-import { type UserBlock, userBlocksResponse } from "@carlnotes/contracts/userBlocks"
+import { type UserBlocksPage, userBlocksResponse } from "@carlnotes/contracts/userBlocks"
 import { apiClient, readApiResponse } from "./apiClient"
 
 /**
@@ -25,10 +25,10 @@ export async function sendUserUnblock(blockedUserId: string): Promise<void> {
 /**
  * Reads the signed-in user's blocked people, newest user block first. Throws an error on a rejection.
  */
-export async function fetchUserBlocks(): Promise<UserBlock[]> {
-	const response = await apiClient().api.users.me.blocks.$get()
+export async function fetchUserBlocks(cursor?: string): Promise<UserBlocksPage> {
+	const response = await apiClient().api.users.me.blocks.$get({ query: { limit: "50", cursor } })
 	if (!response.ok) {
 		throw new Error(`block list failed: ${response.status}`)
 	}
-	return (await readApiResponse(userBlocksResponse, response)).blockedUsers
+	return readApiResponse(userBlocksResponse, response)
 }

@@ -8,7 +8,8 @@ import type { scans } from "@carlnotes/db/schema/scans"
 import { sources } from "@carlnotes/db/schema/topics"
 import { type Budget, charge, chargeLimitExempt } from "@carlnotes/models/scanBudget"
 import { traceStage } from "@carlnotes/models/telemetry"
-import { asc, eq } from "drizzle-orm"
+import { runWithConcurrency } from "@carlnotes/server/concurrency"
+import { and, asc, eq } from "drizzle-orm"
 import { ingestSharedCommentLinks } from "../personalSources/linkQueue"
 import type { ScannedSource } from "../review/summarize"
 import { aiAgentIngester } from "./aiAgent"
@@ -21,6 +22,7 @@ import type {
 	IngestResult,
 	Source,
 	SourceIngester,
+	XSourceRetry,
 } from "./ingester"
 import { PaidSourceError } from "./ingester"
 import { toCanonicalUrl, toFallbackTitle, toLimitedSnippet, toStorableText } from "./normalize"
@@ -33,8 +35,12 @@ import { searchOncePerScan } from "./scanSearchResult"
 import { searchIngester } from "./search"
 import { insertResources, storeFetchedBodies, updateReleasePages } from "./storeResources"
 import { urlIngester } from "./url"
-import { xIngester } from "./x"
+import { toSourceHandle, xIngester } from "./x"
+import { XReadDeferred } from "./xRequest"
 import { youtubeIngester } from "./youtube"
+
+// Leave room for other Scans when one Topic has many Sources.
+const SOURCE_INGEST_CONCURRENCY = 5
 
 // the ingester registry maps each source kind to its ingester
 const sourceIngesters: Partial<Record<Source["kind"], SourceIngester>> = {
@@ -63,7 +69,7 @@ export type SourceOutcome =
 	| ({ status: "ok" } & SourceOutcomeFields & IngestResult)
 	| ({ status: "fallback" } & SourceOutcomeFields & IngestResult)
 	| ({ status: "failed"; reason: string; costDollars?: number } & SourceOutcomeFields)
-	| ({ status: "skipped" } & SourceOutcomeFields)
+	| ({ status: "skipped"; xRetry?: XSourceRetry } & SourceOutcomeFields)
 
 // a Resource that survived the merge, whether a custom Source found it, and the Source credited with it
 type CreditedResource = IngestedResource & Pick<DiscoveredResource, "isFromCustomSource" | "sourceId">
@@ -80,15 +86,12 @@ export type ScanSummary = {
 }
 
 // what ingest returns to the Scan. the summary, plus each Source's own outcome for the Scan report
-export type IngestOutcome = { sourceOutcomes: SourceOutcome[]; summary: ScanSummary }
+export type IngestOutcome = { xRetries?: XSourceRetry[]; sourceOutcomes: SourceOutcome[]; summary: ScanSummary }
 
 // the topic whose Sources run, the Scan's Budget, and the Scan owner's LiteLLM key that bills an ingester's model calls
-type IngestFromTopicSourcesOptions = {
+type IngestFromTopicSourcesOptions = IngestContext & {
 	topicId: string
 	budget: Budget
-	litellmApiKey?: string
-	scanId?: string
-	stopSignal?: AbortSignal
 }
 
 /**
@@ -100,12 +103,19 @@ export async function ingestFromTopicSources({
 	litellmApiKey,
 	scanId,
 	stopSignal,
+	deferXRetries,
+	xRetry,
 }: IngestFromTopicSourcesOptions): Promise<IngestOutcome> {
 	// read the topic's Sources oldest first, so the merge credits a Resource that two Sources found to the older one
 	const topicSources = await db
 		.select()
 		.from(sources)
-		.where(eq(sources.topicId, topicId))
+		.where(
+			and(
+				eq(sources.topicId, topicId),
+				xRetry ? and(eq(sources.id, xRetry.sourceId), eq(sources.kind, "x")) : undefined,
+			),
+		)
 		.orderBy(asc(sources.createdAt), asc(sources.id))
 
 	// Historical duplicate search Sources share the Scan's search allowance.
@@ -116,10 +126,10 @@ export async function ingestFromTopicSources({
 		"ingest",
 		budget,
 		async () => {
-			const ranSourceOutcomes = await Promise.all(
-				topicSources.map((source) => ingestFromSource(source, { litellmApiKey, scanId, stopSignal }, searchSourceId)),
+			const ranSourceOutcomes = await runWithConcurrency(topicSources, SOURCE_INGEST_CONCURRENCY, (source) =>
+				ingestFromSource(source, { litellmApiKey, scanId, stopSignal, deferXRetries, xRetry }, searchSourceId),
 			)
-			const sourceOutcomes = await relabelSourceOutcomes(topicId, ranSourceOutcomes)
+			const sourceOutcomes = xRetry ? ranSourceOutcomes : await relabelSourceOutcomes(topicId, ranSourceOutcomes)
 			const summary = toScanSummary(sourceOutcomes)
 			// only a paid source like the web search reports a cost
 			const searchOutcome = sourceOutcomes.find(
@@ -133,14 +143,20 @@ export async function ingestFromTopicSources({
 				.reduce((spend, outcome) => spend + toSourceCost(outcome), 0)
 			charge(budget, "ingestion", summary.costDollars - xSpend - Math.min(budget.stageCosts.ingestion, searchSpend))
 			chargeLimitExempt(budget, "ingestion", xSpend)
-			return { sourceOutcomes, summary }
+			// Keep the original order for unready and deferred Sources.
+			const xRetries = sourceOutcomes.flatMap((outcome) =>
+				outcome.status === "skipped" && outcome.xRetry ? [outcome.xRetry] : [],
+			)
+			return { sourceOutcomes, summary, ...(xRetries.length ? { xRetries } : {}) }
 		},
 		(result) => ({ sourceCount: topicSources.length, foundCount: result.summary.foundCount }),
 	)
 
 	// the links in the topic's shared comments that no Scan reviewed yet join what the Sources found
-	const foundUrls = new Set(ingestOutcome.summary.resources.map((resource) => resource.url))
-	ingestOutcome.summary.resources.push(...(await ingestSharedCommentLinks(topicId, foundUrls)))
+	if (!xRetry) {
+		const foundUrls = new Set(ingestOutcome.summary.resources.map((resource) => resource.url))
+		ingestOutcome.summary.resources.push(...(await ingestSharedCommentLinks(topicId, foundUrls)))
+	}
 
 	// insert the deduped Resources, then store the bodies the ingesters fetched
 	if (ingestOutcome.summary.resources.length > 0) {
@@ -317,6 +333,14 @@ export function toScannedSource(sourceOutcome: SourceOutcome): ScannedSource {
 	return { sourceKind, status: status === "skipped" ? "skipped" : "ok" }
 }
 
+// Skip duplicate searches and any X handle that changed during the wait.
+function canIngestSource(source: Source, context: IngestContext, searchSourceId?: string): boolean {
+	if (context.xRetry && toSourceHandle(source.config) !== context.xRetry.handle) {
+		return false
+	}
+	return source.status === "ready" && (source.kind !== "search" || source.id === searchSourceId)
+}
+
 // run a Source through its registered ingester, turning any failure into an isolated outcome
 async function ingestFromSource(
 	source: Source,
@@ -330,14 +354,9 @@ async function ingestFromSource(
 		label: toSourceResultLabel(source.kind, source.config),
 	}
 
-	// Only the first ready search Source spends the shared query allowance.
-	if (source.status !== "ready" || (source.kind === "search" && source.id !== searchSourceId)) {
-		return { status: "skipped", ...sourceOutcomeFields, durationMs: 0 }
-	}
-
-	// a source kind with no registered ingester is a no-op skip, not a Scan failure
+	// Skip unsupported or unavailable Sources without failing the Scan.
 	const ingester = sourceIngesters[source.kind]
-	if (!ingester) {
+	if (!ingester || !canIngestSource(source, ingestContext, searchSourceId)) {
 		return { status: "skipped", ...sourceOutcomeFields, durationMs: 0 }
 	}
 
@@ -355,6 +374,11 @@ async function ingestFromSource(
 	} catch (error) {
 		// time the failed run, log every failure, and only report the failures our code could be at fault for
 		const durationMs = Math.round(performance.now() - startedAt)
+		if (error instanceof XReadDeferred) {
+			const xRetry = { sourceId: source.id, retryAt: error.retryAt, ...error.search }
+			return { status: "skipped", ...sourceOutcomeFields, durationMs, xRetry }
+		}
+		// Report only terminal failures.
 		reportIngestFailure({
 			failureMessage: `source ${source.id} (${source.kind}) failed`,
 			error,

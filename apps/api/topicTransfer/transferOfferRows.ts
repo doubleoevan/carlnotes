@@ -6,7 +6,7 @@ import type { TransferOfferOutcome, TransferPageReader, TransferPageTopic } from
 import { type DbTransaction, db } from "@carlnotes/db"
 import { authorizedRepositoryColumns } from "@carlnotes/db/inspectionMetadata"
 import { loadUserEmail } from "@carlnotes/db/inviteFilters"
-import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
+import { inspectionRepositories } from "@carlnotes/db/schema/inspectionRepositories"
 import { topics } from "@carlnotes/db/schema/topics"
 import { topicTransferOffers } from "@carlnotes/db/schema/topicTransfers"
 import { users } from "@carlnotes/db/schema/users"

@@ -5,7 +5,6 @@ import { expect, test } from "bun:test"
 import { TOPIC_MEMORY_ACTIVE_LIMIT, TOPIC_MEMORY_PAGE_SIZE } from "@carlnotes/contracts/topicMemories"
 import { db } from "@carlnotes/db"
 import { loadRankedTopicMemories } from "@carlnotes/db/rankedTopicMemories"
-import { EMBED_DIMENSIONS } from "@carlnotes/db/schema/scans"
 import { teamMembers, teams } from "@carlnotes/db/schema/teams"
 import { TOPIC_MEMORY_EMBEDDING_MODEL, topicMemories, topicMemoryFeedback } from "@carlnotes/db/schema/topicMemories"
 import { topics } from "@carlnotes/db/schema/topics"
@@ -13,8 +12,8 @@ import { users } from "@carlnotes/db/schema/users"
 import {
 	loadMemberTopicMemoriesPage,
 	loadTopicMemoriesPage,
-	toTopicMemoryGroupCount,
-	toVisibleTopicMemoryGroups,
+	loadTopicMemoryGroupCount,
+	toTopicMemoryCounts,
 } from "@carlnotes/db/topicMemories"
 import { saveTopicMemoryFeedback } from "@carlnotes/db/topicMemoryFeedback"
 import { eq } from "drizzle-orm"
@@ -145,17 +144,20 @@ export function checkTopicMemoryJournal(): void {
 					toRow("market", "The market roasts beans on Sundays.", 1),
 				])
 
-			// the count's read returns the two rows that can group and a count of the two that cannot
-			const [counted] = await db
-				.select({ groups: toVisibleTopicMemoryGroups({ topicId, userId: ownerId, visibility: "private" }) })
-				.from(topics)
-				.where(eq(topics.id, topicId))
-			expect(counted?.groups.ungroupedCount).toBe(2)
-			expect(counted?.groups.groupRows.map(({ subject }) => subject)).toEqual(["cafe", "cafe"])
-			expect(counted?.groups.groupRows.every(({ embedding }) => embedding?.length === EMBED_DIMENSIONS)).toBe(true)
-
-			// the count is the number of groups that the Journal's own pages show
-			expect(toTopicMemoryGroupCount(counted?.groups)).toBe(3)
+			// Match the two singletons and one duplicate pair to the Journal page.
+			const options = { topicId, userId: ownerId, visibility: "private" } as const
+			await db.transaction(
+				async (handle) => {
+					const [counted] = await handle
+						.select({ counts: toTopicMemoryCounts(options) })
+						.from(topics)
+						.where(eq(topics.id, topicId))
+					// Compare the SQL count with the final total.
+					expect(counted?.counts).toEqual({ ungrouped: 2, candidates: 2 })
+					expect(await loadTopicMemoryGroupCount(handle, options, counted?.counts.ungrouped ?? 0)).toBe(3)
+				},
+				{ isolationLevel: "repeatable read", accessMode: "read only" },
+			)
 			expect((await loadTopicMemoriesPage({ topicId, userId: ownerId, page: 1 })).items).toHaveLength(3)
 		})
 	})

@@ -8,7 +8,7 @@ import { findLoadedDialog } from "../../../.storybook/play"
 import { USER_BLOCKS_ELEMENTS } from "./AccountFields"
 
 // a loaded list, which each state story changes
-const LOADED_LIST = toLoadedUserBlocksList({ retry: fn(), unblock: fn(async () => true) })
+const LOADED_LIST = toLoadedUserBlocksList({ loadPage: fn(), unblock: fn(async () => true) })
 
 const meta = {
 	title: "Account/UserBlocksSection",
@@ -31,6 +31,7 @@ type Story = StoryObj<typeof meta>
 
 // two blocked people with their Unblock controls
 export const Default: Story = {}
+export const MorePeople: Story = { args: { userBlocksList: { ...LOADED_LIST, hasMore: true } } }
 
 // an unblock in flight, with its control disabled
 export const Unblocking: Story = {
@@ -50,7 +51,7 @@ export const Empty: Story = { args: { userBlocksList: { ...LOADED_LIST, userBloc
 export const FromClient: Story = {
 	render: ({ elements }) => <UserBlocksSection elements={elements} />,
 	beforeEach: () => {
-		mocked(fetchUserBlocks).mockResolvedValue(BLOCKED_USER_FIXTURES)
+		mocked(fetchUserBlocks).mockResolvedValue({ blockedUsers: BLOCKED_USER_FIXTURES, nextCursor: null })
 		mocked(sendUserUnblock).mockResolvedValue(undefined)
 	},
 	play: async ({ canvas, userEvent }) => {

@@ -25,6 +25,8 @@ export function MultiCombobox({
 	newOptionLabel = "New topic",
 	isLabelHidden = false,
 	isChoiceMissing = false,
+	onOpenChange,
+	onRetry,
 }: {
 	label: string
 	options: { value: string; label: string }[]
@@ -40,6 +42,8 @@ export function MultiCombobox({
 	isLabelHidden?: boolean
 	// true if the form opened because of this choice. its trigger has a red border
 	isChoiceMissing?: boolean
+	onOpenChange?: (open: boolean) => void
+	onRetry?: () => void
 }) {
 	// The web popover and native sheet share search, selection and closing behavior.
 
@@ -58,7 +62,10 @@ export function MultiCombobox({
 				disabled={isDisabled}
 				accessibilityLabel={label}
 				className={cn("justify-between", isChoiceMissing && "border-destructive")}
-				onPress={() => setOpen(true)}
+				onPress={() => {
+					setOpen(true)
+					onOpenChange?.(true)
+				}}
 			>
 				<Text numberOfLines={isSingleSelect ? 1 : undefined} className="flex-1 text-left">
 					{triggerLabel}
@@ -83,7 +90,13 @@ export function MultiCombobox({
 				</View>
 			)}
 			{isOpen && (
-				<Sheet title={label} onClose={() => setOpen(false)}>
+				<Sheet
+					title={label}
+					onClose={() => {
+						setOpen(false)
+						onOpenChange?.(false)
+					}}
+				>
 					<SessionTextInput label={`Search ${label.toLowerCase()}`} value={filter} onChangeText={setFilter} />
 					{shownOptions.map((option) => (
 						<Button
@@ -98,7 +111,12 @@ export function MultiCombobox({
 							{values.includes(option.value) && <Icon as={Check} className="size-4 text-link" />}
 						</Button>
 					))}
-					{!shownOptions.length && <Text className="text-sm text-muted-foreground">{emptyLabel}</Text>}
+					{onRetry && (
+						<Button variant="ghost" accessibilityLabel="Retry loading options" onPress={onRetry}>
+							<Text>Retry loading options</Text>
+						</Button>
+					)}
+					{!onRetry && !shownOptions.length && <Text className="text-sm text-muted-foreground">{emptyLabel}</Text>}
 					{onNewOption && (
 						<Button
 							variant="ghost"

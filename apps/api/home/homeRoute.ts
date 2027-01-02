@@ -21,25 +21,13 @@ import { toPodcastEpisodeCardsPage, toTopicPostCardsPage } from "../cardPages"
 import { type AppEnv, currentUser } from "../currentUser"
 import { renderedCacheHeaders } from "../edgeCache"
 import { loadFirstTopicUpdatesPage } from "../loadFirstTopicUpdatesPage"
-import { setPodcastEpisodeHomeOrder } from "../podcast/podcastEpisodeHomeOrder"
-import { setTopicVideoHomeOrder } from "../podcast/topicVideoHomeOrder"
 import { activeSubscriptionTopicIdQuery } from "../topic/feeds"
-import { clearHomeCaches, type HomeOrderResult, setTopicHomeOrder } from "../topic/homeOrder"
-import { setTopicPostHomeOrder } from "../topicPost/topicPostHomeOrder"
+import { HOME_SECTION_FULL } from "../topic/homeOrder"
 import { toEitherTopicFilter, toTopicFeedKindFilter } from "../topicRowPages"
 import { loadHomeCardIds } from "./homeCardIds"
 import { toPagedHome } from "./homeNewestPages"
+import { applyHomeOrderMoves } from "./homeOrderBatch"
 import { loadHomeCards, toPodcastEpisodeCardList, toTopicCards } from "./topicCards"
-
-// each section's home order write, which leaves the cache clear to the route's one clear after the batch
-const homeOrderWrites = {
-	topics: (topicId, position) => setTopicHomeOrder({ topicId, position, shouldDeferCacheClear: true }),
-	posts: (topicPostId, position) => setTopicPostHomeOrder({ topicPostId, position, shouldDeferCacheClear: true }),
-	podcasts: (podcastEpisodeId, position) =>
-		setPodcastEpisodeHomeOrder({ podcastEpisodeId, position, shouldDeferCacheClear: true }),
-	films: (podcastEpisodeId, position) =>
-		setTopicVideoHomeOrder({ podcastEpisodeId, position, shouldDeferCacheClear: true }),
-} satisfies Record<string, (sectionItemId: string, position: number) => Promise<HomeOrderResult>>
 
 // the home route
 export const homeRoute = new Hono<AppEnv>()
@@ -50,30 +38,21 @@ export const homeRoute = new Hono<AppEnv>()
 			return adminUserId
 		}
 
-		// A move can shift later rows. Apply them in order and purge once even on a partial rejection.
-		const { section, moves } = context.req.valid("json")
-		let hasChanges = false
-		try {
-			for (const { id, position } of moves) {
-				// stop at the first move that names a missing item or one that cannot be featured
-				const homeOrderWriteResult = await homeOrderWrites[section](id, position)
-				if (homeOrderWriteResult === "missing") {
-					return context.json({ error: "not found" }, 404)
-				}
-				if (homeOrderWriteResult !== "ranked") {
-					return context.json({ error: "This item cannot be featured." }, 409)
-				}
-				// this move applied, so the copies need a purge
-				hasChanges = true
-			}
-			// every move applied
-			return context.json({ ok: true })
-		} finally {
-			// purge the home's copies once if any move applied
-			if (hasChanges) {
-				await clearHomeCaches()
-			}
+		// Apply the valid prefix before reporting the first rejected move.
+		const result = await applyHomeOrderMoves(context.req.valid("json"))
+		// Report the section limit separately from visibility restrictions.
+		if (result === "full") {
+			return context.json(HOME_SECTION_FULL, 409)
 		}
+		if (result === "missing") {
+			return context.json({ error: "not found" }, 404)
+		}
+
+		// Keep the conflict response for an existing but ineligible item.
+		if (result !== "ranked") {
+			return context.json({ error: "This item cannot be featured." }, 409)
+		}
+		return context.json({ ok: true })
 	})
 	// public: a visitor's payload is one shared read from the home's copy that the edge caches too, and a user's adds
 	// their topics and, if the query names a window, the first page of their news in it. a query that asks for pages

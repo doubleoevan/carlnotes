@@ -2,17 +2,14 @@
 // console's tables sort and total by them, and a page's rows select their own ids from them
 
 import { db } from "@carlnotes/db"
-import { chatAttachments, chatTurns } from "@carlnotes/db/schema/chat"
-import { EMBED_DIMENSIONS, findings, resources, scans } from "@carlnotes/db/schema/scans"
+import { chatTurns } from "@carlnotes/db/schema/chat"
+import { scans } from "@carlnotes/db/schema/scans"
 import { teamMembers } from "@carlnotes/db/schema/teams"
 import { teamTopics } from "@carlnotes/db/schema/teamTopics"
-import { attachments, topics } from "@carlnotes/db/schema/topics"
+import { topics } from "@carlnotes/db/schema/topics"
 import { toScanCostWithPodcastEpisode } from "@carlnotes/db/topicMonthCosts"
-import { and, count, eq, gte, inArray, isNotNull, type SQL, sql } from "drizzle-orm"
-import { type AnyPgColumn, unionAll } from "drizzle-orm/pg-core"
-
-// the bytes one embedded Resource attributes. a float4 dimension is four bytes wide
-const EMBED_BYTES = EMBED_DIMENSIONS * 4
+import { and, count, eq, gte, isNotNull, type SQL, sql } from "drizzle-orm"
+import { unionAll } from "drizzle-orm/pg-core"
 
 /**
  * Groups every topic by its owner, with how many topics each user owns.
@@ -35,65 +32,6 @@ export function toTeamCountsByUserQuery() {
 		.where(eq(teamMembers.isActive, true))
 		.groupBy(teamMembers.userId)
 		.as("user_team_counts")
-}
-
-/**
- * Sums the attributed storage of each user in bytes, for the users given or for every user: distinct Resource content
- * and embeddings, attachments across their topics, and the chat attachments they kept.
- */
-export function toStorageByUserQuery(userIds?: string[]) {
-	// limit a read to the users given
-	const toUserFilter = (userColumn: AnyPgColumn): SQL | undefined =>
-		userIds ? inArray(userColumn, userIds) : undefined
-
-	// distinct (owner, resource) pairs so the same Resource in two of a user's topics counts once
-	const userResources = db
-		.selectDistinct({ userId: topics.ownerId, resourceId: findings.resourceId })
-		.from(topics)
-		.innerJoin(findings, eq(findings.topicId, topics.id))
-		.where(toUserFilter(topics.ownerId))
-		.as("user_resources")
-
-	// a Resource's content bytes, plus its embedding's if it has one
-	const embeddingBytes = sql`case when ${resources.embedding} is not null then ${sql.raw(String(EMBED_BYTES))} else 0 end`
-	const contentBytes = db
-		.select({
-			userId: sql<string>`${userResources.userId}`.as("storage_user_id"),
-			byteCount:
-				sql<number>`coalesce(${resources.contentBytes}, octet_length(coalesce(${resources.content}, ''))) + ${embeddingBytes}`.as(
-					"byte_count",
-				),
-		})
-		.from(userResources)
-		.innerJoin(resources, eq(resources.id, userResources.resourceId))
-
-	// attachments count toward the topic's owner, and a kept chat attachment toward the user who kept it
-	const topicAttachmentBytes = db
-		.select({
-			userId: sql<string>`${topics.ownerId}`.as("storage_user_id"),
-			byteCount: sql<number>`${attachments.byteSize}`.as("byte_count"),
-		})
-		.from(topics)
-		.innerJoin(attachments, eq(attachments.topicId, topics.id))
-		.where(toUserFilter(topics.ownerId))
-	const chatAttachmentBytes = db
-		.select({
-			userId: sql<string>`${chatAttachments.userId}`.as("storage_user_id"),
-			byteCount: sql<number>`${chatAttachments.byteSize}`.as("byte_count"),
-		})
-		.from(chatAttachments)
-		.where(toUserFilter(chatAttachments.userId))
-
-	// every byte count summed by user
-	const storedBytes = unionAll(contentBytes, topicAttachmentBytes, chatAttachmentBytes).as("stored_bytes")
-	return db
-		.select({
-			userId: storedBytes.userId,
-			attributedBytes: sql<number>`sum(${storedBytes.byteCount})`.mapWith(Number).as("attributed_bytes"),
-		})
-		.from(storedBytes)
-		.groupBy(storedBytes.userId)
-		.as("user_storage")
 }
 
 /**

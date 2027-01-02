@@ -5,6 +5,8 @@ import { SCAN_CALENDAR_PATH } from "@carlnotes/contracts/scanCalendar"
 import * as authorization from "@carlnotes/db/authorization"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import { toTopicIdsByUpdatesGroup } from "@carlnotes/db/topicUpdatesGroups"
+import { sql } from "drizzle-orm"
+import { PgDialect } from "drizzle-orm/pg-core"
 import { parseJsonCursor, toJsonCursor } from "../cursors"
 import type { NewsEventRow } from "./newsEventRows"
 import {
@@ -107,11 +109,16 @@ test("a page plays its Podcast Episode rows' own episodes and the latest of its 
 })
 
 test("a Topic stays in the first group that holds it", () => {
-	expect(toTopicIdsByUpdatesGroup(["own", "both"], ["both", "team", "team"], ["own", "team", "subscribed"])).toEqual({
-		own: ["own", "both"],
-		team: ["team"],
-		subscribed: ["subscribed"],
-	})
+	// Verify that the later groups exclude the earlier groups within SQL.
+	const dialect = new PgDialect()
+	const groups = toTopicIdsByUpdatesGroup({ profileUserId: "person-1", profileReadAccess: "person" })
+	const team = dialect.sqlToQuery(groups.team?.getSQL() ?? sql`false`).sql
+	const subscribed = dialect.sqlToQuery(groups.subscribed?.getSQL() ?? sql`false`).sql
+	expect(team).toContain('"topics"."id" not in (select "id" from "topics" where "topics"."owner_id"')
+	// Check both exclusions independently of the statement's parameter numbers.
+	expect(subscribed.replace(/\$\d+/g, "?")).toContain("not in (" + team.replace(/\$\d+/g, "?") + ")")
+	expect(subscribed).toContain('exists (select 1 from "subscriptions"')
+	expect(toTopicIdsByUpdatesGroup({ profileUserId: "person-1", profileReadAccess: "public" }).subscribed).toBeNull()
 })
 
 test("the first page takes the groups in order and counts each one", () => {
@@ -230,7 +237,7 @@ test("an admin reads someone's news as the person does, subscribed Topics includ
 
 	// the admin's read reads the Topics the person follows
 	const isSubscribedTopicRead = ({ text }: { text: string }): boolean =>
-		text.startsWith('select "topics"."id" from "subscriptions"')
+		text.includes('exists (select 1 from "subscriptions"')
 	const adminQueries = stubConnectionPool(() => [])
 	await readTopicUpdates({ ...topicUpdatesRead, userId: "admin-1" })
 	expect(adminQueries.some(isSubscribedTopicRead)).toBe(true)
@@ -277,13 +284,12 @@ test("the own group reads its Comments, reactions, and Topic Posts from candidat
 	// each arm keeps its filter and gains the candidate reads from the person's Comments and Topic Posts
 	const ownGroupText = sentQueries.find(({ text }) => text.includes("news_events"))?.text ?? ""
 	expect(ownGroupText).toContain('"comments"."id" in ((select "id" from "comments" "candidate_comments"')
-	expect(ownGroupText).toContain(
-		'"candidate_comments"."parent_comment_id" in (select "id" from "comments" "person_comments"',
-	)
+	expect(ownGroupText).toContain('"candidate_comments"."parent_author_user_id" =')
 	expect(ownGroupText).toContain(
 		'"candidate_comments"."post_id" in (select "id" from "topic_posts" "person_topic_posts"',
 	)
-	expect(ownGroupText).toContain('"candidate_reactions"."comment_id" in (select "id" from "comments" "person_comments"')
+	expect(ownGroupText).not.toContain('"person_comments"')
+	expect(ownGroupText).toContain('"candidate_reactions"."comment_author_user_id" =')
 	expect(ownGroupText).toContain('"topic_posts"."id" in ((select "id" from "topic_posts" "candidate_topic_posts"')
 })
 

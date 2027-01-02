@@ -55,12 +55,14 @@ export async function scoreResource(
 	personalSources?: PersonalSourcesReviewContext[],
 	topicMemoryPrompt?: string,
 	majorReleasePrompt?: string,
+	resourceId?: string,
 ): Promise<ScoredResource> {
 	if (personalSources?.length) {
 		if (!litellmApiKey) {
 			throw new Error("Private review requires the Topic Scan billing key")
 		}
 		return scorePersonalSourceResource({
+			resourceId,
 			resourceContent,
 			topicContext,
 			budget,

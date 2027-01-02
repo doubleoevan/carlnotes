@@ -73,3 +73,39 @@ test("one message that Resend rejects gives back its own day alone", async () =>
 	const deleteQueries = sentQueries.filter(({ text }) => text.startsWith("delete"))
 	expect(deleteQueries.map(({ values }) => values)).toEqual([["bad", SENT_DAY]])
 })
+
+test("an interrupted fallback releases only the known failures in one delete", async () => {
+	// Reject the batch and two individuals before the interruption.
+	const userIds = ["first", "accepted", "third", "interrupted", "later"]
+	const sentQueries = stubSentDay(userIds)
+	const rejected = { outcome: "rejected", failure: { httpStatus: 400, resendError: "validation_error" } } as const
+	// Interrupt the fourth individual call.
+	spyOn(email, "sendIdempotentEmailCall")
+		.mockResolvedValueOnce(rejected)
+		.mockResolvedValueOnce(rejected)
+		.mockResolvedValueOnce({ outcome: "accepted" })
+		.mockResolvedValueOnce(rejected)
+		.mockRejectedValueOnce(new Error("interrupted"))
+
+	// Keep the day for the accepted, uncertain and unattempted messages.
+	const emailBatch = toRecipientEmails(userIds)
+	await expect(sendEmailBatch({ emailBatch, sentDay: SENT_DAY, now: NOW })).rejects.toThrow("interrupted")
+	expect(sentQueries.filter(({ text }) => text.startsWith("delete")).map(({ values }) => values)).toEqual([
+		["first", "third", SENT_DAY],
+	])
+	expect(monitoring.reportError).toHaveBeenCalledTimes(2)
+})
+
+test("a successful fallback keeps every day without deleting rows", async () => {
+	// Accept both messages on their own.
+	const userIds = ["first", "second"]
+	const sentQueries = stubSentDay(userIds)
+	spyOn(email, "sendIdempotentEmailCall")
+		.mockResolvedValueOnce({ outcome: "rejected", failure: { httpStatus: 422, resendError: "validation_error" } })
+		.mockResolvedValue({ outcome: "accepted" })
+
+	// Count both sends and skip the empty delete.
+	const emailBatch = toRecipientEmails(userIds)
+	expect(await sendEmailBatch({ emailBatch, sentDay: SENT_DAY, now: NOW })).toBe(2)
+	expect(sentQueries.some(({ text }) => text.startsWith("delete"))).toBe(false)
+})

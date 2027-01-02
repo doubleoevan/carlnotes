@@ -21,12 +21,12 @@ import {
 	scopeLeads,
 } from "./inspectionLeads"
 import { closeFindingPass } from "./inspectionPassEnding"
+import { loadRecheckCandidates } from "./inspectionRecheckPages"
 import { toInspectionFindingPassWithLimits } from "./inspectionSubjectProgress"
 import { initializeSubjectUsage } from "./inspectionSubjectUsage"
 import { judgeFiles } from "./judgeInspectionFiles"
 import { loadLeadJudgmentInstructions } from "./leadJudgmentInstructions"
 import { findPackageChangeFindings } from "./packageChangeFinder"
-import { loadRecheckableInspectionFindings } from "./recheckInspectionFindings"
 
 /** Run masked discovery before prioritizing only the due judgments for this kind. */
 export async function inspectFileLeads(options: InspectionFinderOptions): Promise<InspectionFindingPassCheckpoint> {
@@ -58,7 +58,10 @@ async function runLeadPass(options: InspectionFinderOptions): Promise<Inspection
 	})
 	const files = new Map(sourceRead.map.files.map((file) => [file.path, file]))
 	const hashes = new Map(sourceRead.map.files.map((file) => [file.path, file.hash]))
-	const stored = options.pinned ? await loadRecheckableInspectionFindings(options.pinned.topicId, kind) : []
+	// Load identities only for recall and duplicate detection.
+	const stored = options.pinned
+		? await loadRecheckCandidates({ topicId: options.pinned.topicId, inspectionKind: kind, signal: options.signal })
+		: []
 	const unchanged = new Set(
 		[...hashes].filter(([path, hash]) => prior?.hashes.get(path) === hash).map(([path]) => path),
 	)

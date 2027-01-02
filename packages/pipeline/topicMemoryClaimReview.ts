@@ -1,6 +1,5 @@
 // checks claim boundaries and splits compound wording before embedding
 import { toChunks } from "@carlnotes/contracts/arrays"
-import { db } from "@carlnotes/db"
 import { cheapModelCost, premiumModelCost } from "@carlnotes/models/budget"
 import {
 	cheapModel,
@@ -19,7 +18,7 @@ import {
 	type TopicMemoryClaimFinding,
 	type TopicMemorySplitPromptOptions,
 } from "./topicMemoryClaimPrompts"
-import { type ArticleReads, loadTopicMemoryFindingEvidence } from "./topicMemoryEvidence"
+import { type ArticleReads, loadBatchFindingEvidence } from "./topicMemoryEvidence"
 import { runTopicMemoryModelCall, type TopicMemoryModelInput } from "./topicMemoryModelCall"
 import {
 	structuredTopicMemoryClaim,
@@ -28,11 +27,11 @@ import {
 	toTopicMemoryEmbeddingText,
 	toTopicMemoryWrite,
 } from "./topicMemoryOperations"
+import { CLAIM_REVIEW_CONCURRENCY, reviewInBatches, type TopicMemoryReviewProgress } from "./topicMemoryReviewProgress"
 import { canSpendOnTopicMemories, chargeTopicMemorySpend } from "./topicMemorySpend"
 import type { TopicMemorySubject } from "./topicMemorySubjects"
 
 const CLAIMS_PER_CHECK = 10
-const CLAIM_REVIEW_CONCURRENCY = 4
 const FINDINGS_PER_SPLIT = 12
 export const FEEDBACK_PER_SPLIT = 20
 
@@ -52,10 +51,11 @@ const splitClaims = z.object({ claims: z.array(splitClaim).max(8) })
 
 // a verdict and a checked claim as the model returns them
 type ClaimVerdict = z.infer<typeof claimVerdict>
-type CheckedClaim = z.infer<typeof checkedClaim>
+export type CheckedClaim = z.infer<typeof checkedClaim>
 
 // a check's claims, its model tier, whether it extracts fields, and the known subjects
 type ClaimCheck = TopicMemoryModelInput & {
+	progress?: TopicMemoryReviewProgress
 	claims: TopicMemoryClaim[]
 	usePremiumModel?: boolean
 	extractFields?: boolean
@@ -71,18 +71,21 @@ type SplitClaim = TopicMemoryClaim &
 
 export type TopicMemoryClaimCounts = { checked: number; split: number; rejected: number }
 type ProposedClaim = TopicMemoryWrite & { findingIds: string[] }
+export type CheckedProposal = { writes: ProposedClaim[]; split: number; skipped?: boolean }
 
 /**
  * Checks a Scan's proposals and returns only claims classified as single.
  */
 export async function validateTopicMemoryClaims({
 	proposals,
+	progress,
 	findings,
 	topicId,
 	...input
 }: TopicMemoryModelInput & {
 	// the Topic, the proposed claims, and the Scan's public Findings
 	topicId?: string
+	progress?: TopicMemoryReviewProgress
 	proposals: ProposedClaim[]
 	findings: TopicMemoryClaimFinding[]
 }): Promise<{
@@ -90,40 +93,29 @@ export async function validateTopicMemoryClaims({
 	counts: TopicMemoryClaimCounts
 }> {
 	// retain original order so otherwise identical drafts keep stable write priority
-	const verdicts = await checkTopicMemoryClaims({ ...input, claims: proposals })
-	const findingsById = new Map(findings.map((finding) => [finding.id, finding]))
-	const articleReads: ArticleReads = new Map()
+	const verdicts = await checkTopicMemoryClaims({ ...input, claims: proposals, progress })
+	const reviews = prepareClaimReviews(proposals, verdicts, findings, topicId)
 	const checked = await reviewInBatches(
-		proposals.map((proposal, index) => ({ proposal, verdict: verdicts[index] })),
+		reviews,
 		() => true,
-		async ({ proposal, verdict }) => {
+		async ({ proposal, verdict, standalone, needsRewrite, evidence, loadEvidence }) => {
 			if (verdict === "nonclaim" || verdict === undefined) {
-				return { writes: [], split: 0 }
+				return { writes: [], split: 0, skipped: true }
 			}
 
-			// present-tense status from a dated report needs the source's observation date
-			const standalone = toStandaloneTopicMemory(proposal)
-			let evidence = proposal.findingIds.flatMap((id) => findingsById.get(id) ?? [])
-			const needsDate = needsDatedTopicMemoryContext(standalone?.text, evidence)
-			const needsRewrite = !standalone || verdict === "incomplete" || needsDate
 			if (verdict === "single" && standalone && !needsRewrite && toTopicMemoryEmbeddingText(standalone.text)) {
 				return { writes: [standalone], split: 0 }
 			}
 
 			// a claim that needs a rewrite is left out once the update is at its spend limit
 			if (!canSpendOnTopicMemories(input.spend)) {
-				return { writes: [], split: 0 }
+				return { writes: [], split: 0, skipped: true }
 			}
 
 			// resolve missing details once against the linked public article excerpts
 			if (topicId && needsRewrite) {
-				const articles = await loadTopicMemoryFindingEvidence(
-					topicId,
-					proposal.findingIds,
-					db,
-					proposal.text,
-					articleReads,
-				)
+				const evidenceForClaim = await loadEvidence()
+				const articles = await evidenceForClaim(topicId, proposal.findingIds, proposal.text)
 				evidence = [...articles].map(([id, context]) => ({ id, ...context }))
 			}
 			const splits = await splitTopicMemoryClaim({ ...input, claim: proposal, findings: evidence })
@@ -137,6 +129,13 @@ export async function validateTopicMemoryClaims({
 				split: Number(splits.length > 1),
 			}
 		},
+		progress
+			? {
+					results: progress.splits,
+					save: progress.save,
+					complete: (result) => !result.skipped && canSpendOnTopicMemories(input.spend),
+				}
+			: undefined,
 	)
 	return {
 		writes: checked.flatMap(({ writes }) => writes),
@@ -146,6 +145,37 @@ export async function validateTopicMemoryClaims({
 			rejected: checked.filter(({ writes }) => !writes.length).length,
 		},
 	}
+}
+
+// Share one lazy read across the rewrites in each concurrent batch and one article cache across the Scan.
+function prepareClaimReviews(
+	proposals: ProposedClaim[],
+	verdicts: ClaimVerdict[],
+	findings: TopicMemoryClaimFinding[],
+	topicId?: string,
+) {
+	const findingsById = new Map(findings.map((finding) => [finding.id, finding]))
+	const articleReads: ArticleReads = new Map()
+	const reviews = proposals.map((proposal, index) => {
+		// Determine which claims need full excerpts before reading any articles.
+		const verdict = verdicts[index]
+		const standalone = toStandaloneTopicMemory(proposal)
+		const evidence = proposal.findingIds.flatMap((id) => findingsById.get(id) ?? [])
+		const needsRewrite =
+			!standalone || verdict === "incomplete" || needsDatedTopicMemoryContext(standalone?.text, evidence)
+		return { proposal, verdict, standalone, needsRewrite, evidence }
+	})
+	// Let the first rewrite that passed the spend check start this page's read.
+	return toChunks(reviews, CLAIM_REVIEW_CONCURRENCY).flatMap((batch) => {
+		const requests = batch.flatMap(({ proposal, verdict, needsRewrite }) =>
+			topicId && verdict && verdict !== "nonclaim" && needsRewrite
+				? [{ topicId, findingIds: proposal.findingIds }]
+				: [],
+		)
+		let pending: ReturnType<typeof loadBatchFindingEvidence> | undefined
+		const loadEvidence = () => (pending ??= loadBatchFindingEvidence(requests, articleReads))
+		return batch.map((review) => ({ ...review, loadEvidence }))
+	})
 }
 
 // a date matters for statuses described in an older article
@@ -173,21 +203,33 @@ export async function checkTopicMemoryClaims(input: ClaimCheck): Promise<ClaimVe
 /** Checks stored statements in batches and extracts fields when requested by the repair. */
 export async function inspectTopicMemoryClaims({
 	claims,
+	progress,
 	usePremiumModel = false,
 	...input
 }: ClaimCheck): Promise<CheckedClaim[]> {
 	// an update at its spend limit checks no further batch, and an unchecked claim is not written
 	const canCheck = (): boolean => canSpendOnTopicMemories(input.spend)
 	const chunks = toChunks(claims, CLAIMS_PER_CHECK)
-	const batches = await reviewInBatches(chunks, canCheck, async (batch) => {
-		// check the whole batch in one call first
-		const verdicts = await readClaimVerdicts({ ...input, claims: batch, usePremiumModel })
-		if (verdicts) {
-			return verdicts
-		}
-		// Retry incomplete replies, including a first attempt with just one claim.
-		return retryClaimChecks({ ...input, claims: batch })
-	})
+	const batches = await reviewInBatches(
+		chunks,
+		canCheck,
+		async (batch) => {
+			// check the whole batch in one call first
+			const verdicts = await readClaimVerdicts({ ...input, claims: batch, usePremiumModel })
+			if (verdicts) {
+				return verdicts
+			}
+			// Retry incomplete replies, including a first attempt with just one claim.
+			return retryClaimChecks({ ...input, claims: batch })
+		},
+		progress
+			? {
+					results: progress.verdicts,
+					save: progress.save,
+					complete: (result, index) => result.length === chunks[index]?.length,
+				}
+			: undefined,
+	)
 	// a batch that the spend limit cut short ends the checked claims, so each verdict keeps its claim's index
 	const claimsInOrder: CheckedClaim[] = []
 	for (const [index, batch] of batches.entries()) {
@@ -244,32 +286,6 @@ async function readClaimVerdicts({
 		claims.every((_, index) => verdicts.has(index))
 		? claims.map((_, index) => verdicts.get(index) as CheckedClaim)
 		: undefined
-}
-
-// review the inputs a few at a time, in order, and return the results of the batches that canStart let begin
-async function reviewInBatches<Input, Result>(
-	inputs: Input[],
-	canStart: () => boolean,
-	review: (input: Input) => Promise<Result>,
-): Promise<Result[]> {
-	// let in-flight calls settle before releasing the Scan's budget or retrying it
-	const results: Result[] = []
-	for (const batch of toChunks(inputs, CLAIM_REVIEW_CONCURRENCY)) {
-		// start no batch once the caller says to stop
-		if (!canStart()) {
-			break
-		}
-		// wait for the whole batch, then throw its first failure
-		const settled = await Promise.allSettled(batch.map(review))
-		for (const result of settled) {
-			if (result.status === "rejected") {
-				throw result.reason
-			}
-			// keep each result in its input's order
-			results.push(result.value)
-		}
-	}
-	return results
 }
 
 /**

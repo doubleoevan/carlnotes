@@ -3,10 +3,10 @@
 import { toHtmlText } from "@carlnotes/contracts/text"
 import { clearVisitorPagesOfTopic } from "@carlnotes/db/visitorPageCaches"
 import { startTopicPostSummaryWorkflow } from "@carlnotes/pipeline/temporalClient"
-import { replaceChangedLinkTopicPostImage } from "@carlnotes/pipeline/topicPosts/linkTopicPostImage"
 import { trackEvent } from "@carlnotes/server/analytics"
 import { reportError } from "@carlnotes/server/monitoring"
 import type { Context } from "hono"
+import { trackBackgroundWork } from "../backgroundWork"
 import type { AppEnv } from "../currentUser"
 import { purgeTopicPostBodyImagesAtEdge } from "./topicPostBodyImages"
 import { toTopicPostResponse } from "./topicPostResponse"
@@ -21,8 +21,10 @@ type RespondWithTopicPostEditPublishOptions = { userId: string; topicPostRow: Au
  * Starts a workflow after a write that already stands. A failed start is reported and blocks nothing.
  */
 export function startTopicPostWorkflowBestEffort(startWorkflow: () => Promise<void>, topicPostId: string): void {
-	void startWorkflow().catch((error) =>
-		reportError(error, "api-route", { topicPostId, step: "topic-post-workflow-start" }),
+	trackBackgroundWork(
+		startWorkflow().catch((error: unknown) =>
+			reportError(error, "api-route", { topicPostId, step: "topic-post-workflow-start" }),
+		),
 	)
 }
 
@@ -71,12 +73,25 @@ export async function respondWithTopicPostEditPublish(
 		toHtmlText(pendingEdit.html) !== toHtmlText(topicPost.html) ||
 		pendingEdit.linkUrl !== topicPost.linkUrl
 
-	// replace a changed link's image before the summary workflow starts
+	// Hand the old preview hash to the worker while keeping both links out of workflow history.
 	if (isTextOrLinkChanged) {
-		startTopicPostWorkflowBestEffort(async () => {
-			await replaceChangedLinkTopicPostImage(topicPost, pendingEdit.linkUrl)
-			await startTopicPostSummaryWorkflow(topicPost.id)
-		}, topicPost.id)
+		const previousPreviewHash =
+			pendingEdit.linkUrl &&
+			pendingEdit.linkUrl !== topicPost.linkUrl &&
+			(topicPost.imageOrigin === "linkPreview" || topicPost.imageOrigin === null)
+				? topicPost.imageHash
+				: null
+		// Dispatch a distinct job for each published link change.
+		startTopicPostWorkflowBestEffort(
+			() =>
+				previousPreviewHash
+					? startTopicPostSummaryWorkflow(topicPost.id, {
+							previousImageHash: previousPreviewHash,
+							version: topicPost.version + 1,
+						})
+					: startTopicPostSummaryWorkflow(topicPost.id),
+			topicPost.id,
+		)
 	}
 
 	// a dropped image leaves the edge, the edit is reported by its ids, and the visitor pages that show the Topic Post

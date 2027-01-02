@@ -5,10 +5,17 @@ import { z } from "zod"
 import type { ApiRouteContract } from "./apiRouteContracts"
 import { cardsPageQuery } from "./cardPages"
 import { linkPreviewResponse } from "./chat"
+import { teamBookmarksPage, teamBookmarksQuery } from "./findings"
 import { homeQuery, homeResponse, podcastEpisodeCardsPage, yourTopicsPage } from "./home"
-import { inviteAcceptResponse, inviteCreateResponse } from "./invites"
+import {
+	inviteAcceptResponse,
+	inviteCreateResponse,
+	pendingInviteEmailsPage,
+	pendingInviteEmailsQuery,
+} from "./invites"
 import {
 	note,
+	noteBadgesQuery,
 	noteBadgesResponse,
 	noteBodyConflictResponse,
 	noteBodyResponse,
@@ -39,7 +46,6 @@ import {
 	noteCommentsQuery,
 	notesQuery,
 	okResponse,
-	pendingTopicInviteEmails,
 	stopScanResponse,
 	topicAttachmentUploadResponse,
 	topicCardsPageQuery,
@@ -82,6 +88,8 @@ import {
 	topicFeedResponse,
 	topicResponse,
 	topicScansPage,
+	topicTagsPage,
+	topicTagsQuery,
 } from "./topics"
 import { updatesOpenerResponse, updatesRecapResponse } from "./updates"
 import { podcastEpisodeCounts, topicCounts, viewerCounts } from "./viewerCounts"
@@ -140,6 +148,12 @@ export const topicRouteContracts: Record<string, ApiRouteContract> = {
 		response: suggestSourcesResponse,
 	},
 	"topicClient.fetchTopicAttachment": { method: "GET", path: "/api/attachments/:id/download", params: idParam },
+	"topicClient.fetchTopicTags": {
+		method: "GET",
+		path: "/api/topic-feed/tags",
+		query: topicTagsQuery,
+		response: topicTagsPage,
+	},
 	"topicClient.fetchTopicFeed": {
 		method: "GET",
 		path: "/api/topic-feed",
@@ -157,7 +171,14 @@ export const topicRouteContracts: Record<string, ApiRouteContract> = {
 		method: "GET",
 		path: "/api/topics/:id/invite-emails",
 		params: idParam,
-		response: pendingTopicInviteEmails,
+		response: z.array(z.string()),
+	},
+	"topicClient.fetchTopicPage#inviteEmailPage": {
+		method: "GET",
+		path: "/api/topics/:id/invite-emails/page",
+		params: idParam,
+		query: pendingInviteEmailsQuery,
+		response: pendingInviteEmailsPage,
 	},
 	"topicClient.fetchTopicScansPage": {
 		method: "GET",
@@ -350,6 +371,13 @@ export const topicRouteContracts: Record<string, ApiRouteContract> = {
 	},
 
 	// topic findings
+	"topicFindingClient.fetchTeamBookmarks": {
+		method: "GET",
+		path: "/api/topic-findings/:id/team-bookmarks",
+		params: idParam,
+		query: teamBookmarksQuery,
+		response: teamBookmarksPage,
+	},
 	"topicFindingClient.fetchTopicFindingLinkPreview": {
 		method: "GET",
 		path: "/api/topic-findings/:id/link-preview",
@@ -461,7 +489,12 @@ export const topicRouteContracts: Record<string, ApiRouteContract> = {
 		response: okResponse,
 	},
 	"noteClient.fetchNote": { method: "GET", path: "/api/notes/:id", params: idParam, response: noteResponse },
-	"noteClient.fetchNoteBadges": { method: "GET", path: "/api/note-badges", response: noteBadgesResponse },
+	"noteClient.fetchNoteBadges": {
+		method: "GET",
+		path: "/api/note-badges",
+		query: noteBadgesQuery,
+		response: noteBadgesResponse,
+	},
 	"noteClient.fetchNoteComments": {
 		method: "GET",
 		path: "/api/notes/:id/comments",

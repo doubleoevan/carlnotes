@@ -2,6 +2,7 @@
 // selection is too large for it. the workflow's name must not change because a workflow under way replays by name
 
 import {
+	INSPECTION_LARGE_PREVIEW_TASK_QUEUE,
 	INSPECTION_READ_PREVIEW_TASK_QUEUE,
 	INSPECTION_TASK_QUEUE,
 	type InspectionReadPreviewInput,
@@ -19,8 +20,12 @@ const PREVIEW_ACTIVITY_OPTIONS = {
 	retry: { maximumAttempts: 1 },
 }
 
-// a preview of a large selection takes a slot beside the finding passes, and any other preview has slots of its own
+// Replay old workflows on the original queue and keep the activity type stable.
 const largePreviewActivities = proxyActivities<typeof activities>({
+	...PREVIEW_ACTIVITY_OPTIONS,
+	taskQueue: INSPECTION_LARGE_PREVIEW_TASK_QUEUE,
+})
+const legacyPreviewActivities = proxyActivities<typeof activities>({
 	...PREVIEW_ACTIVITY_OPTIONS,
 	taskQueue: INSPECTION_TASK_QUEUE,
 })
@@ -37,6 +42,8 @@ export async function previewInspectionReadWorkflow(
 ): Promise<InspectionQuotes | null> {
 	const { previewInspectionReadActivity } = previewInput.isSmallSelection
 		? smallPreviewActivities
-		: largePreviewActivities
+		: previewInput.useLargePreviewQueue
+			? largePreviewActivities
+			: legacyPreviewActivities
 	return await previewInspectionReadActivity(previewInput)
 }

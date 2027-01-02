@@ -21,9 +21,8 @@ import {
 	inspectionConnectionEvents,
 	inspectionConnections,
 	inspectionExecutionModels,
-	inspectionModelCalls,
-	inspections,
-} from "@carlnotes/db/schema/inspections"
+} from "@carlnotes/db/schema/inspectionRepositories"
+import { inspectionModelCalls, inspections } from "@carlnotes/db/schema/inspections"
 import { topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
 import { eq } from "drizzle-orm"

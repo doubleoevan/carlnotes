@@ -30,7 +30,7 @@ import {
 } from "@carlnotes/contracts/inspections"
 import { TOPIC_PROMPT_CHARS, toInspectionTopicName } from "@carlnotes/contracts/topics"
 import { type DbTransaction, db, isUniqueViolation } from "@carlnotes/db"
-import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
+import { inspectionRepositories } from "@carlnotes/db/schema/inspectionRepositories"
 import { subscriptions, topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
 import { addViewer } from "@carlnotes/db/viewerCounts"

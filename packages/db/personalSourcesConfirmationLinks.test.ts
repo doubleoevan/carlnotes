@@ -14,12 +14,14 @@ afterEach(() => {
 	restoreConnectionPool()
 	mock.restore()
 })
-const confirmation = { userId: "sender", topicId: "topic", entryId: "entry" }
+const confirmation = { topicId: "topic", entryId: "entry" }
 
 test("confirmation links require authority before any private content read", async () => {
 	spyOn(authorization, "isAllowed").mockResolvedValue(false)
 	const queries = stubConnectionPool(() => [toTableRow(topics, { id: "topic" })])
-	expect(await loadPersonalSourcesConfirmationLinks(confirmation)).toEqual([])
+	expect(await loadPersonalSourcesConfirmationLinks("sender", [confirmation])).toEqual([
+		{ entryId: "entry", links: [] },
+	])
 	expect(queries).toHaveLength(1)
 })
 
@@ -71,9 +73,17 @@ test("confirmation links are sender scoped, retained, send-only, deduplicated, a
 			[urls[2], "finding-id", "Existing Finding"],
 		]
 	})
-	expect(await loadPersonalSourcesConfirmationLinks(confirmation)).toEqual([
-		{ url: "https://example.com/queued", title: "Queued article" },
+	const confirmed = await loadPersonalSourcesConfirmationLinks("sender", [
+		confirmation,
+		{ ...confirmation, topicId: "other" },
+		confirmation,
 	])
+	expect(confirmed[0]?.links).toEqual([{ url: "https://example.com/queued", title: "Queued article" }])
+	expect(confirmed[1]?.links).toEqual([])
+	expect(confirmed[2]).toEqual(confirmed[0])
+	// Verify batching and sender isolation at the database boundary.
+	expect(queries.filter((query) => query.text.includes('from "topics"'))).toHaveLength(1)
+	expect(queries.filter((query) => query.text.includes('from "personal_source_entries"'))).toHaveLength(1)
 	const privateRead = queries.find((query) => query.text.includes('from "personal_source_entries"'))
 	expect(privateRead?.values).toEqual(expect.arrayContaining(["sender", "topic", "entry", "send"]))
 	expect(privateRead?.text).not.toContain("clock_timestamp()")
@@ -83,5 +93,7 @@ test("confirmation links are sender scoped, retained, send-only, deduplicated, a
 test("a deleted send returns no stale confirmation links", async () => {
 	spyOn(authorization, "isAllowed").mockResolvedValue(true)
 	stubConnectionPool(({ text }) => (text.includes('from "topics"') ? [toTableRow(topics, { id: "topic" })] : []))
-	expect(await loadPersonalSourcesConfirmationLinks(confirmation)).toEqual([])
+	expect(await loadPersonalSourcesConfirmationLinks("sender", [confirmation])).toEqual([
+		{ entryId: "entry", links: [] },
+	])
 })

@@ -4,7 +4,7 @@ import type { OwnerTopic } from "@carlnotes/contracts/activity"
 import { toAvatarVersion } from "@carlnotes/contracts/avatars"
 import type { CardsPagePosition } from "@carlnotes/contracts/cardPages"
 import type { ProfileResponse, ProfileTopicsPage } from "@carlnotes/contracts/profilePage"
-import { profileQuery } from "@carlnotes/contracts/profiles"
+import { profileTeamStatusesQuery, profileTeamsQuery, profileWithTeamsQuery } from "@carlnotes/contracts/profiles"
 import { SEARCH_MIN_CHARS, type UserSearchRow } from "@carlnotes/contracts/search"
 import { toNormalizedUsername } from "@carlnotes/contracts/usernames"
 import { type DbHandle, db } from "@carlnotes/db"
@@ -19,6 +19,7 @@ import { Hono } from "hono"
 import { loadTopics } from "./activityTopics"
 import { loadUserAvatarRow, withAvatarVersion } from "./avatars"
 import { type AppEnv, currentProfileAudienceUser, currentUser } from "./currentUser"
+import { parseJsonCursor, timedRowCursor } from "./cursors"
 import {
 	loadProfileCards,
 	loadProfileTopicPostCards,
@@ -26,7 +27,8 @@ import {
 	toProfileCardTopicFilter,
 	toProfileTableTopicFilter,
 } from "./profileCards"
-import { loadProfileTeamStatuses, loadPublicTeams, loadTeamSummaries } from "./team/helpers"
+import { loadAllTeamSummaries, loadProfileTeamStatuses, loadTeamSummaries } from "./team/helpers"
+import { completePublicTeams, countProfileTeams, loadProfileTeamsPage, loadPublicTeams } from "./team/profileTeams"
 import { toTopicTableRows } from "./topic/topicTableRows"
 import { hasUserBlock } from "./userBlocks"
 
@@ -92,6 +94,7 @@ export function toUserSearchQuery({
 // whether the person's own profile also returns their table rows with the owner's columns, and the zero-based page of
 // the Topic Posts
 type LoadProfileOptions = {
+	isTeamPageRequested?: boolean
 	includesOwnTopics?: boolean
 	topicPostsPage?: number
 }
@@ -104,7 +107,7 @@ type LoadProfileOptions = {
 export async function loadProfile(
 	profileUserId: string,
 	userId: string | null,
-	{ includesOwnTopics = false, topicPostsPage = 0 }: LoadProfileOptions = {},
+	{ includesOwnTopics = false, topicPostsPage = 0, isTeamPageRequested = false }: LoadProfileOptions = {},
 ): Promise<ProfileResponse | null> {
 	// the person, who reads the profile, and whether the signed-in reader has blocked the person
 	const isOwnProfile = userId === profileUserId
@@ -140,7 +143,11 @@ export async function loadProfile(
 		}),
 		// a user's own profile shows every team they belong to.
 		// other users only see the public teams they are a member of.
-		isOwnProfile ? loadTeamSummaries(user.id) : loadPublicTeams(user.id),
+		isOwnProfile
+			? isTeamPageRequested
+				? loadTeamSummaries(user.id)
+				: loadAllTeamSummaries(user.id)
+			: loadPublicTeams(user.id).then((page) => (isTeamPageRequested ? page : completePublicTeams(user.id, page))),
 	])
 	return {
 		userId: user.id,
@@ -155,7 +162,8 @@ export async function loadProfile(
 		topics: profileTopicsPage.topics,
 		topicsPage: { page: profileTopicsPage.page, totalCount: profileTopicsPage.totalCount },
 		ownTopics: profileTopicsPage.ownTopics,
-		teams: profileTeams,
+		...profileTeams,
+		...(profileTeams.nextCursor ? { teamCount: await countProfileTeams(user.id, isOwnProfile) } : {}),
 		...profileCards,
 		...profileTopicPostCards,
 	}
@@ -240,16 +248,58 @@ export async function countDistinctSubscribers(userId: string, handle: DbHandle 
 export const profilesRoute = new Hono<AppEnv>()
 	// a profile does not require a session. but a session is required to show non-public topics to the owner or an
 	// admin, and the visitor audience reads the profile with none
-	.get("/profiles/:userId", zValidator("query", profileQuery), async (context) => {
+	.get("/profiles/:userId", zValidator("query", profileWithTeamsQuery), async (context) => {
 		const userId = currentProfileAudienceUser(context, context.req.valid("query").audience)
-		const profile = await loadProfile(context.req.param("userId"), userId, { includesOwnTopics: true })
+		const profile = await loadProfile(context.req.param("userId"), userId, {
+			includesOwnTopics: true,
+			isTeamPageRequested: Boolean(context.req.valid("query").pagedTeams),
+		})
 		return profile ? context.json(profile) : context.json({ error: "not found" }, 404)
 	})
-	.get("/profiles/:userId/team-statuses", async (context) => {
+	.get("/profiles/:userId/teams", zValidator("query", profileTeamsQuery), async (context) => {
+		// Recheck the profile and the active audience for each continuation.
+		const { cursor, audience } = context.req.valid("query")
+		const profileId = context.req.param("userId")
+		if (!(await loadUserAvatarRow(profileId))) {
+			return context.json({ error: "not found" }, 404)
+		}
+		const page = await loadProfileTeamsPage(
+			profileId,
+			currentProfileAudienceUser(context, audience) === profileId,
+			cursor,
+		)
+		return page ? context.json(page) : context.json({ error: "invalid cursor" }, 400)
+	})
+	.get("/profiles/:userId/team-statuses", zValidator("query", profileTeamStatusesQuery), async (context) => {
 		// the user's teams, each with the profile user's status there
 		const userId = currentUser(context)
 		if (!userId) {
 			return context.json({ error: "unauthorized" }, 401)
 		}
-		return context.json({ teams: await loadProfileTeamStatuses(userId, context.req.param("userId")) })
+		// A blank cursor opts in to the first page. Earlier mobile clients omit the parameter.
+		const { cursor } = context.req.valid("query")
+		const boundary = cursor ? parseJsonCursor(timedRowCursor, cursor) : null
+		if (cursor && !boundary) {
+			return context.json({ error: "invalid cursor" }, 400)
+		}
+		// Read one page for current clients.
+		const profileId = context.req.param("userId")
+		const firstStatusPage = await loadProfileTeamStatuses(userId, profileId, boundary)
+		if (cursor !== undefined) {
+			return context.json(firstStatusPage)
+		}
+
+		// Assemble the released response from the same bounded reads.
+		let nextStatusCursor = firstStatusPage.nextCursor
+		while (nextStatusCursor) {
+			const statusBoundary = parseJsonCursor(timedRowCursor, nextStatusCursor)
+			if (!statusBoundary) {
+				throw new Error("Invalid team status cursor")
+			}
+			// Preserve the order and omit cursors on the legacy response.
+			const nextStatusPage = await loadProfileTeamStatuses(userId, profileId, statusBoundary)
+			firstStatusPage.teams.push(...nextStatusPage.teams)
+			nextStatusCursor = nextStatusPage.nextCursor
+		}
+		return context.json({ teams: firstStatusPage.teams })
 	})

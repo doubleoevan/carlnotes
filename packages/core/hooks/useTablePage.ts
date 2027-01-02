@@ -20,12 +20,12 @@ export const TablePageContext = createContext<TablePage | null>(null)
 /**
  * Keeps sorting and pagination together and starts each new order on its first page.
  */
-export function useTablePage(size: number = TABLE_PAGE_SIZE, initialSort?: string) {
+export function useTablePage(size: number = TABLE_PAGE_SIZE, initialSort?: string | { ascending: string }) {
 	const [query, setQuery] = useState<TableQuery>({
 		page: 0,
 		pageSize: size,
-		sortKey: initialSort,
-		descending: initialSort ? "1" : undefined,
+		sortKey: typeof initialSort === "object" ? initialSort.ascending : initialSort,
+		descending: typeof initialSort === "string" ? "1" : undefined,
 	})
 	function controls(rowCount: number, displayedQuery = query): TablePage {
 		// after a failed read, navigate from the last page the table actually displayed

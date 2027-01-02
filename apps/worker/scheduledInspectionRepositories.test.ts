@@ -212,9 +212,12 @@ test("a repository read in the last day asks no plan, and an unread or stale one
 	addDueInspectionRepository("topic-3")
 	await runScheduledInspectionsStage()
 
-	// the plan is asked of the two repositories the sweep reads, once each
-	const hasInspectionPlanSpy = inspectionPlan.hasInspectionPlan as unknown as { mock: { calls: unknown[][] } }
-	expect(hasInspectionPlanSpy.mock.calls.map((hasInspectionPlanCall) => hasInspectionPlanCall[2])).toEqual([2, 3])
+	// Request only the two eligible repositories in a single batch.
+	const planRead = spyOn(inspectionPlan, "loadEligibleInspectionTopicIds")
+	expect(planRead.mock.calls.map(([repositories]) => repositories.map((row) => row.githubRepositoryId))).toEqual([
+		[2, 3],
+	])
+	expect(inspectionPlan.hasInspectionPlan).not.toHaveBeenCalled()
 	expect(readRepositoryIds).toEqual([2, 3])
 })
 
@@ -227,7 +230,7 @@ test("a pending push read in the last day still asks the plan once", async () =>
 	})
 	spyOn(installedReader, "inspectionRepositoryReader").mockResolvedValue(toFakeRepositoryReader())
 	await runScheduledInspectionsStage(new Date(NOW.getTime() + DAY_MS))
-	expect(inspectionPlan.hasInspectionPlan).toHaveBeenCalledTimes(1)
+	expect(inspectionPlan.loadEligibleInspectionTopicIds).toHaveBeenCalledTimes(1)
 })
 
 test("the sweep reads Inspection Repositories and their histories a page of 500 Topics at a time", async () => {

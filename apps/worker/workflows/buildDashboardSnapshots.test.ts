@@ -2,9 +2,53 @@
 // page in a fresh history, and the retention delete runs once after the last
 import { expect, test } from "bun:test"
 import type { DashboardSubject } from "@carlnotes/contracts/dashboards"
+import type { RestoredInspectionTopic } from "@carlnotes/pipeline/restoredInspectionTopics"
 import { createWorkflowTestEnvironment, runWithTestWorkers } from "./workflowTestFixtures"
 
 const NIGHTLY_QUEUE = "test-dashboard-snapshots"
+
+test("a reconnect refreshes every restored Topic in ordered batches", async () => {
+	// Give the refresh a full batch and one partial batch.
+	const restoredTopics = Array.from(
+		{ length: 40 },
+		(_, index): RestoredInspectionTopic => ({
+			topicId: String(index),
+			ownerId: "owner",
+			teamId: null,
+			previousVisibility: "private",
+		}),
+	)
+	const batches: RestoredInspectionTopic[][] = []
+	const environment = await createWorkflowTestEnvironment()
+
+	// Record each activity call through the same entry point the worker loads.
+	try {
+		await runWithTestWorkers(
+			environment,
+			[
+				{
+					taskQueue: NIGHTLY_QUEUE,
+					workflowsPath: new URL("./buildDashboardSnapshots.ts", import.meta.url).pathname,
+					activities: {
+						refreshRestoredInspectionTopics: async (topics: RestoredInspectionTopic[]) => {
+							batches.push(topics)
+						},
+					},
+				},
+			],
+			async () => {
+				await environment.client.workflow.execute("refreshRestoredTopics", {
+					taskQueue: NIGHTLY_QUEUE,
+					workflowId: "test-restored-topics",
+					args: [restoredTopics],
+				})
+			},
+		)
+	} finally {
+		await environment.teardown()
+	}
+	expect(batches).toEqual([restoredTopics.slice(0, 25), restoredTopics.slice(25)])
+}, 120_000)
 
 test("the nightly build takes one page of Dashboards per run and deletes expired counts once", async () => {
 	// 60 Dashboards in two pages, with the calls each activity gets

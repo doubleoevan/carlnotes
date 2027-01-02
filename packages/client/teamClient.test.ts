@@ -1,13 +1,50 @@
 // team client tests: a team avatar upload that never reaches the server fails with the generic rejection, and a rejected
 // one returns the reason the server names. a team create and a team update each read a rejection by its status
-import { afterEach, expect, test } from "bun:test"
+import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { stubFailingFetch, stubFetch } from "./fetchTestFixtures"
-import { fetchTeamPage, sendCreateTeam, sendTeamAvatar, sendUpdateTeam } from "./teamClient"
+import { fetchTeamPage, fetchTeams, sendCreateTeam, sendTeamAvatar, sendUpdateTeam } from "./teamClient"
 
 // the real fetch to put back after each test
 const originalFetch = globalThis.fetch
 afterEach(() => {
+	mock.restore()
 	globalThis.fetch = originalFetch
+})
+
+test("teams retain the first invitation count and surface failed continuations", async () => {
+	// Keep invitations from the initial page.
+	const first = { teams: [], sentInvites: [], receivedInvites: [], sentInviteCount: 4, nextCursor: "next" }
+	const request = spyOn(globalThis, "fetch")
+		.mockResolvedValueOnce(Response.json(first))
+		.mockResolvedValueOnce(Response.json({ ...first, sentInviteCount: 0, nextCursor: null }))
+	expect((await fetchTeams()).sentInviteCount).toBe(4)
+	expect(String(request.mock.calls[1]?.[0])).toContain("cursor=next")
+
+	// A failed page must not silently truncate memberships.
+	request.mockResolvedValueOnce(Response.json(first)).mockResolvedValueOnce(new Response(null, { status: 503 }))
+	await expect(fetchTeams()).rejects.toThrow("503")
+})
+
+test("received invitations continue separately and retain their total", async () => {
+	// Follow the invite cursor without repeating a membership page.
+	const first = {
+		teams: [],
+		receivedInvites: [],
+		sentInvites: [],
+		receivedInviteCount: 101,
+		receivedInvitesCursor: "older",
+	}
+	const read = spyOn(globalThis, "fetch")
+		.mockResolvedValueOnce(Response.json(first))
+		.mockResolvedValueOnce(Response.json({ ...first, receivedInviteCount: 100, receivedInvitesCursor: null }))
+	const result = await fetchTeams()
+	expect(result.receivedInviteCount).toBe(101)
+	expect(result.receivedInvitesCursor).toBeNull()
+	expect(String(read.mock.calls[1]?.[0])).toContain("receivedInvitesCursor=older")
+
+	// Reject an incomplete read.
+	read.mockResolvedValueOnce(Response.json(first)).mockResolvedValueOnce(new Response(null, { status: 500 }))
+	await expect(fetchTeams()).rejects.toThrow("500")
 })
 
 // only an access rejection is an answer about the team. any other rejected read throws, so the team screen shows its

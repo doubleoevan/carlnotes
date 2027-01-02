@@ -5,7 +5,7 @@ import { View } from "react-native"
 import { USER_BLOCKS_ELEMENTS } from "./AccountFields"
 
 // a loaded list, which each state story changes
-const LOADED_LIST = toLoadedUserBlocksList({ retry: () => undefined, unblock: async () => true })
+const LOADED_LIST = toLoadedUserBlocksList({ loadPage: () => undefined, unblock: async () => true })
 
 // the Blocked people card's states, with the web account page's words and no user block requests
 const meta: Meta<typeof UserBlocksCard> = {
@@ -24,6 +24,7 @@ const meta: Meta<typeof UserBlocksCard> = {
 export default meta
 type Story = StoryObj<typeof meta>
 export const Default: Story = {}
+export const MorePeople: Story = { args: { userBlocksList: { ...LOADED_LIST, hasMore: true } } }
 export const Unblocking: Story = {
 	args: { userBlocksList: { ...LOADED_LIST, unblockingUserIds: new Set([BLOCKED_USER_ID]) } },
 }

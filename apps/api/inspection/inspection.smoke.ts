@@ -3,12 +3,8 @@
 // episode's MP3 and the film's MP4, and one Fix Prompt in both formats. bun run smoke:inspection runs it with the
 // copy's url in INSPECTION_SMOKE_REPOSITORY_URL
 import { db } from "@carlnotes/db"
-import {
-	inspectionFindings,
-	inspectionModelCalls,
-	inspectionRepositories,
-	inspections,
-} from "@carlnotes/db/schema/inspections"
+import { inspectionRepositories } from "@carlnotes/db/schema/inspectionRepositories"
+import { inspectionFindings, inspectionModelCalls, inspections } from "@carlnotes/db/schema/inspections"
 import { podcastEpisodes, topicVideos } from "@carlnotes/db/schema/podcast"
 import { subscriptions } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"

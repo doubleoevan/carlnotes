@@ -6,8 +6,12 @@ import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { DOCX_TYPE, XLSX_TYPE } from "@carlnotes/contracts/attachmentTypes"
 import { ATTACHMENT_NO_TEXT_REASON } from "@carlnotes/contracts/topics"
 import { restoreConnectionPool, stubConnectionPool, toTableRow } from "@carlnotes/db/connectionPoolStub"
+import { chatAttachments } from "@carlnotes/db/schema/chat"
 import { attachments } from "@carlnotes/db/schema/topics"
 import * as store from "@carlnotes/db/store"
+import * as grants from "@carlnotes/db/topicMemorySelection"
+import * as keys from "@carlnotes/models/litellm"
+import * as summaries from "@carlnotes/pipeline/attach"
 import * as attachExtraction from "@carlnotes/pipeline/attachExtraction"
 import {
 	toDocxFixtureBytes,
@@ -17,7 +21,12 @@ import {
 } from "@carlnotes/pipeline/attachTestFixtures"
 import { encryptPrivateBytes } from "@carlnotes/server/privateBytes"
 import { ApplicationFailure } from "@temporalio/activity"
-import { extractAttachmentText, failAttachment } from "./processAttachmentActivities"
+import {
+	describeStoredRoomImage,
+	extractAttachmentText,
+	failAttachment,
+	writeChatAttachmentSummary,
+} from "./processAttachmentActivities"
 
 // a stored file to stub: its attachment's id, its Topic, its name and type, and its bytes
 type StoredFile = { attachmentId: string; topicId: string; filename: string; contentType: string; bytes: Uint8Array }
@@ -26,6 +35,146 @@ type StoredFile = { attachmentId: string; topicId: string; filename: string; con
 afterEach(() => {
 	restoreConnectionPool()
 	mock.restore()
+})
+
+test.each([true, false])("recover only a pending room image with an active uploader (%s)", async (active) => {
+	// Return a pending image until the first status change.
+	let pending = true
+	const queries = stubConnectionPool(({ text }) => {
+		if (text.startsWith("update")) {
+			pending = false
+			return []
+		}
+
+		// Check current membership before reading a stored object.
+		if (text.includes('from "team_members"')) {
+			return active ? [["user"]] : []
+		}
+		return pending ? [["team", null, "user", "private-object", "image/png"]] : []
+	})
+
+	// Keep the model call inside the activity and skip completed rows.
+	const read = spyOn(store, "getAttachmentBytes").mockResolvedValue(new Uint8Array([1]))
+	spyOn(keys, "loadOrProvisionUserLiteLLMKey").mockResolvedValue("fixture")
+	const describe = spyOn(summaries, "generateImageContext").mockResolvedValue("room context")
+	await describeStoredRoomImage("image")
+	await describeStoredRoomImage("image")
+
+	// Fail inaccessible images without loading bytes or calling the model.
+	expect(read).toHaveBeenCalledTimes(active ? 1 : 0)
+	expect(describe).toHaveBeenCalledTimes(active ? 1 : 0)
+	expect(queries.find((q) => q.text.startsWith("update"))?.values).toContain(active ? "ready" : "failed")
+})
+
+test.each(["text", "pdf", "image"] as const)(
+	"the worker reads a pending %s once and checks access before writing",
+	async (kind) => {
+		// Read encrypted words or image bytes inside the activity.
+		let pending = true
+		const row = toTableRow(chatAttachments, {
+			id: "a",
+			userId: "u",
+			topicId: "t",
+			kind,
+			rawText: "notes",
+			isKept: true,
+			status: "pending",
+			objectKey: "key",
+			contentType: "image/png",
+			context: "",
+		})
+		// Suppress future reads once the summary commits.
+		const queries = stubConnectionPool(({ text }) => {
+			if (text.startsWith('update "chat_attachments"')) {
+				pending = false
+			}
+			// Return the Topic only for permission checks.
+			if (text.includes('from "topics"')) {
+				return [["t", "owner", null, "public", "topic", null]]
+			}
+			return pending && text.includes('from "chat_attachments"') ? [row] : []
+		})
+		// Keep model output private and avoid a second paid call on redelivery.
+		spyOn(keys, "loadOrProvisionUserLiteLLMKey").mockResolvedValue("fixture")
+		const allowed = spyOn(grants, "canReadTopicMemories").mockResolvedValue(true)
+		spyOn(store, "getAttachmentBytes").mockResolvedValue(new Uint8Array([0]))
+		const image = spyOn(summaries, "generateImageContext").mockResolvedValue("summary")
+		const document = spyOn(summaries, "generateAttachmentContext").mockResolvedValue("summary")
+		await writeChatAttachmentSummary("a", null)
+		await writeChatAttachmentSummary("a", null)
+
+		// Assert one committed summary and two grant checks.
+		expect(allowed).toHaveBeenCalledTimes(2)
+		expect(image.mock.calls.length + document.mock.calls.length).toBe(1)
+		if (kind === "image") {
+			expect(image).toHaveBeenCalledWith("data:image/png;base64,AA==", "fixture")
+		} else {
+			expect(document).toHaveBeenCalledWith("notes", "fixture")
+		}
+		// Commit once across both deliveries.
+		expect(queries.filter((q) => q.text.startsWith('update "chat_attachments"'))).toHaveLength(1)
+	},
+)
+
+test("a revoked Inspection grant prevents a queued summary even for the Topic owner", async () => {
+	// Return a pending upload from the owner of a private Inspection.
+	const attachment = toTableRow(chatAttachments, {
+		id: "a",
+		userId: "owner",
+		topicId: "t",
+		kind: "text",
+		rawText: "notes",
+		isKept: true,
+		status: "pending",
+		context: "",
+	})
+	const queries = stubConnectionPool(({ text }) => {
+		// Return the closed repository to the shared view gate.
+		if (text.includes('from "topics"')) {
+			return [["t", "owner", null, "private", "inspection", "security"]]
+		}
+		if (text.includes('from "topic_repositories"')) {
+			return [["t"]]
+		}
+		return text.startsWith("select") ? [attachment] : []
+	})
+
+	// Refuse the call before loading a model key and remove the pending upload.
+	const loadKey = spyOn(keys, "loadOrProvisionUserLiteLLMKey").mockResolvedValue("fixture")
+	const summarize = spyOn(summaries, "generateAttachmentContext").mockResolvedValue("summary")
+	await writeChatAttachmentSummary("a", null)
+	expect(loadKey).not.toHaveBeenCalled()
+	expect(summarize).not.toHaveBeenCalled()
+	expect(queries.some((query) => query.text.startsWith('delete from "chat_attachments"'))).toBe(true)
+})
+
+test("a grant lost during a summary discards the pending attachment", async () => {
+	// Revoke between generation and publication.
+	const row = toTableRow(chatAttachments, {
+		id: "a",
+		userId: "u",
+		topicId: "t",
+		kind: "text",
+		rawText: "notes",
+		isKept: true,
+		status: "pending",
+		context: "",
+	})
+	// Read the current Topic for the pending attachment.
+	const queries = stubConnectionPool(({ text }) =>
+		text.includes('from "topics"')
+			? [["t", "owner", null, "public", "topic", null]]
+			: text.startsWith("select")
+				? [row]
+				: [],
+	)
+	spyOn(keys, "loadOrProvisionUserLiteLLMKey").mockResolvedValue("fixture")
+	spyOn(grants, "canReadTopicMemories").mockResolvedValueOnce(true).mockResolvedValueOnce(false)
+	spyOn(summaries, "generateAttachmentContext").mockResolvedValue("summary")
+	// Drop the pending upload without writing the summary.
+	await writeChatAttachmentSummary("a", null)
+	expect(queries.some((q) => q.text.startsWith('update "chat_attachments"'))).toBe(false)
+	expect(queries.some((q) => q.text.startsWith('delete from "chat_attachments"'))).toBe(true)
 })
 
 // stub the stored files, each read through its attachment row

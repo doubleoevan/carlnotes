@@ -9,7 +9,7 @@ import {
 	toAccountCloseWorkflowId,
 } from "@carlnotes/contracts/accountCloseWork"
 import { inviteAccessPayload, notificationsEmailPayload } from "@carlnotes/contracts/payloads"
-import { db } from "@carlnotes/db"
+import { type DbTransaction, db } from "@carlnotes/db"
 import {
 	clearAccountClosing,
 	clearAccountPages,
@@ -17,14 +17,14 @@ import {
 	markAccountClosing,
 } from "@carlnotes/db/accountClosing"
 import { runWithJobLease } from "@carlnotes/db/jobLease"
-import { teamMembers } from "@carlnotes/db/schema/teams"
+import { teamMembers, teams } from "@carlnotes/db/schema/teams"
 import { users } from "@carlnotes/db/schema/users"
 import { refreshSessionUser, revokeUserSessions } from "@carlnotes/db/sessions"
 import { deleteLiteLLMKey } from "@carlnotes/models/litellmProxy"
 import { startWorkflowOnce } from "@carlnotes/pipeline/temporalClient"
 import { reportError } from "@carlnotes/server/monitoring"
 import { zValidator } from "@hono/zod-validator"
-import { and, asc, count, eq, inArray, ne, sql } from "drizzle-orm"
+import { and, asc, count, eq, gt, inArray, ne, sql } from "drizzle-orm"
 import { Hono } from "hono"
 import { revokeAppleTokens } from "./appleProvider"
 import { loadAppleProviderOptions } from "./auth"
@@ -32,8 +32,13 @@ import { toAllowedUserId } from "./authorization"
 import { cancelUserSubscription } from "./billing"
 import { type AnalyticsProperties, type AppEnv, currentUser, toAnalyticsProperties } from "./currentUser"
 import { deleteRevenueCatCustomer } from "./storeBilling"
-import { deleteTeamRow, purgeDeletedTeamsAtEdge } from "./team/deleteTeam"
-import { lockTeam } from "./team/members"
+import {
+	deleteTeamRows,
+	drainReservedTeams,
+	purgeDeletedTeamsAtEdge,
+	reserveLargeTeamDeletion,
+} from "./team/deleteTeam"
+import { lockTeamTopics } from "./team/members"
 
 // the error that both close routes send with a 503 while Redis is unreachable
 const ACCOUNT_CLOSE_UNAVAILABLE_TEXT = "closing an account is unavailable for a moment. try again"
@@ -58,60 +63,119 @@ export async function saveNotificationsEmailSwitch(
 	await refreshSessionUser(userId)
 }
 
-// promote a new leader to the team if the user is the only leader and there are more than one team member
+// Settle a closing account's solo teams in one page at a time.
+const TEAM_CLOSE_BATCH_SIZE = 500
 async function setNewTeamLeaders(userId: string): Promise<void> {
-	// the teams they lead where no other active leader remains
-	const leaderTeamIds = db
+	let afterTeamId: string | undefined
+	for (;;) {
+		// Settle a whole page before advancing. Failed pages remain eligible on retry.
+		const page = await db.transaction((transaction) => settleTeamPage(transaction, userId, afterTeamId))
+		const { deletedTeamIds, needsDrain, teamIds } = page
+		if (needsDrain) {
+			await drainReservedTeams(userId, deletedTeamIds)
+		}
+
+		// Purge each committed page before a failure on a later page can interrupt the close.
+		if (deletedTeamIds.length) {
+			await purgeDeletedTeamsAtEdge(deletedTeamIds)
+		}
+		// Advance even if another request already removed some teams.
+		if (teamIds.length < TEAM_CLOSE_BATCH_SIZE) {
+			return
+		}
+		afterTeamId = teamIds.at(-1)
+	}
+}
+
+// Select only sole leaders. Serialize with joins, image uploads and other handovers.
+async function settleTeamPage(transaction: DbTransaction, userId: string, afterTeamId?: string) {
+	const leaderTeamIds = transaction
 		.select({ teamId: teamMembers.teamId })
 		.from(teamMembers)
 		.where(and(eq(teamMembers.userId, userId), eq(teamMembers.role, "leader"), eq(teamMembers.isActive, true)))
-	const onlyLeaderTeamRows = await db
+	const after = afterTeamId ? gt(teamMembers.teamId, afterTeamId) : undefined
+	// Keep the ids in SQL until the page has been limited.
+	const soleLeaderTeams = await transaction
 		.select({ teamId: teamMembers.teamId })
 		.from(teamMembers)
 		.where(
-			and(inArray(teamMembers.teamId, leaderTeamIds), eq(teamMembers.role, "leader"), eq(teamMembers.isActive, true)),
+			and(
+				inArray(teamMembers.teamId, leaderTeamIds),
+				after,
+				eq(teamMembers.role, "leader"),
+				eq(teamMembers.isActive, true),
+			),
 		)
+		// Count active leaders across all members of each team.
 		.groupBy(teamMembers.teamId)
 		.having(eq(count(), 1))
-
-	// Select the oldest active successor in each team. Keep a stable tie-breaker for equal join times.
-	const promoted = new Set<string>()
-	for (let start = 0; start < onlyLeaderTeamRows.length; start += 500) {
-		// this batch's team ids and their successors
-		const ids = onlyLeaderTeamRows.slice(start, start + 500).map((row) => row.teamId)
-		const successors = db
-			.selectDistinctOn([teamMembers.teamId], { teamId: teamMembers.teamId, userId: teamMembers.userId })
-			.from(teamMembers)
-			.where(and(inArray(teamMembers.teamId, ids), eq(teamMembers.isActive, true), ne(teamMembers.userId, userId)))
-			.orderBy(teamMembers.teamId, asc(teamMembers.createdAt), teamMembers.userId)
-
-		// promote each team's successor to leader
-		const rows = await db
-			.update(teamMembers)
-			.set({ role: "leader" })
-			.where(sql`(${teamMembers.teamId},${teamMembers.userId}) in ${successors}`)
-			.returning({ teamId: teamMembers.teamId })
-
-		// keep the teams that got a new leader
-		for (const row of rows) {
-			promoted.add(row.teamId)
-		}
+		.orderBy(teamMembers.teamId)
+		.limit(TEAM_CLOSE_BATCH_SIZE)
+	// Lock teams by id before looking for a remaining member.
+	const teamIds = soleLeaderTeams.map((row) => row.teamId)
+	if (!teamIds.length) {
+		return { teamIds, deletedTeamIds: [], needsDrain: false }
+	}
+	await lockTeamTopics(transaction, teamIds)
+	// A team deleted since selection cannot move the original page boundary.
+	const locked = await transaction
+		.select({ id: teams.id })
+		.from(teams)
+		.where(inArray(teams.id, teamIds))
+		.orderBy(teams.id)
+		.for("update")
+	// Skip teams that no longer exist.
+	const lockedTeamIds = locked.map((row) => row.id)
+	if (!lockedTeamIds.length) {
+		return { teamIds, deletedTeamIds: [], needsDrain: false }
 	}
 
-	// a team with nobody to promote is deleted with the account, and its topics return to their topic owners. the
-	// transaction records its avatar and chat room attachment keys as pending, and the sweep deletes those objects
-	const deletedTeamIds = onlyLeaderTeamRows.map((row) => row.teamId).filter((teamId) => !promoted.has(teamId))
-	for (const teamId of deletedTeamIds) {
-		await db.transaction(async (transaction) => {
-			await lockTeam(transaction, teamId)
-			return deleteTeamRow(transaction, teamId)
-		})
+	// Prefer an existing co-leader who joined during the locking read, then the oldest active member.
+	const otherMembers = and(
+		inArray(teamMembers.teamId, lockedTeamIds),
+		eq(teamMembers.isActive, true),
+		ne(teamMembers.userId, userId),
+	)
+	// Break ties using the account id.
+	const successors = transaction
+		.selectDistinctOn([teamMembers.teamId], { teamId: teamMembers.teamId, userId: teamMembers.userId })
+		.from(teamMembers)
+		.where(otherMembers)
+		// Match the established handover order.
+		.orderBy(
+			teamMembers.teamId,
+			sql`(${teamMembers.role}='leader') desc`,
+			asc(teamMembers.createdAt),
+			teamMembers.userId,
+		)
+	// Promote the selected members before identifying empty teams.
+	const promoted = await transaction
+		.update(teamMembers)
+		.set({ role: "leader" })
+		.where(and(eq(teamMembers.isActive, true), sql`(${teamMembers.teamId},${teamMembers.userId}) in ${successors}`))
+		.returning({ teamId: teamMembers.teamId })
+	const survivingTeamIds = new Set(promoted.map((row) => row.teamId))
+	// Delete only teams that had no candidate.
+	const deletedTeamIds = lockedTeamIds.filter((id) => !survivingTeamIds.has(id))
+	if (!deletedTeamIds.length) {
+		return { teamIds, deletedTeamIds, needsDrain: false }
 	}
 
-	// purge every deleted team's avatar, page, and Team Dashboard from the edge at once
-	if (deletedTeamIds.length > 0) {
-		await purgeDeletedTeamsAtEdge(deletedTeamIds)
+	// Refuse deletion if a successor disappeared mid-promotion but someone else remains.
+	const [remaining] = await transaction
+		.select({ teamId: teamMembers.teamId })
+		.from(teamMembers)
+		.where(and(otherMembers, inArray(teamMembers.teamId, deletedTeamIds)))
+		.limit(1)
+	if (remaining) {
+		throw new Error("Team membership changed during account closure")
 	}
+	// Drain unusually large rooms separately. Ordinary pages commit their files, rows and pending keys together.
+	const needsDrain = await reserveLargeTeamDeletion(transaction, deletedTeamIds)
+	if (!needsDrain) {
+		await deleteTeamRows(transaction, userId, deletedTeamIds)
+	}
+	return { teamIds, deletedTeamIds, needsDrain }
 }
 
 /**

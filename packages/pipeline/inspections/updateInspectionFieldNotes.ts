@@ -10,7 +10,8 @@ import {
 import { toOneLineText } from "@carlnotes/contracts/text"
 import { TOPIC_MEMORY_TEXT_LIMIT } from "@carlnotes/contracts/topicMemories"
 import { db } from "@carlnotes/db"
-import { inspectionFieldNotes, inspectionFindingEvents, inspectionFindings } from "@carlnotes/db/schema/inspections"
+import { inspectionFieldNotes } from "@carlnotes/db/schema/inspectionFieldNotes"
+import { inspectionFindingEvents, inspectionFindings } from "@carlnotes/db/schema/inspections"
 import { clearVisitorPagesOfTopic } from "@carlnotes/db/visitorPageCaches"
 import { type BuiltPrompt, fetchPromptTemplate } from "@carlnotes/models/prompts/fetch"
 import { loadSecurityConductBlock } from "@carlnotes/models/prompts/fragment"
@@ -86,11 +87,13 @@ export type InspectionFieldNotesPromptInput = {
  * architecture read, or a refused or unreadable result writes nothing, and the last is reported.
  */
 export async function updateInspectionFieldNotes({
+	signal,
 	inspectionId,
 	reservedCents,
 }: {
 	inspectionId: string
 	reservedCents: number
+	signal?: AbortSignal
 }): Promise<InspectionFieldNotesUpdate> {
 	// an Inspection that already wrote or kept a field note makes no call
 	const pinned = await loadPinnedInspection(inspectionId)
@@ -115,15 +118,18 @@ export async function updateInspectionFieldNotes({
 		loadRejectedInspectionFieldNoteTexts(pinned.topicId),
 	])
 	const { githubOwner, githubName } = pinned.repository
-	const call = await sendInspectionFieldNotesCall({
-		inspectionKind: pinned.inspectionKind,
-		repositoryName: `${githubOwner}/${githubName}`,
-		architecture: checkpoint.architecture.read,
-		findings: fieldNoteInspectionFindings,
-		dismissedFindings,
-		fieldNotes,
-		rejectedFieldNotes,
-	})
+	const call = await sendInspectionFieldNotesCall(
+		{
+			inspectionKind: pinned.inspectionKind,
+			repositoryName: `${githubOwner}/${githubName}`,
+			architecture: checkpoint.architecture.read,
+			findings: fieldNoteInspectionFindings,
+			dismissedFindings,
+			fieldNotes,
+			rejectedFieldNotes,
+		},
+		signal,
+	)
 	await chargeInspection({
 		inspectionId,
 		billedUserId: pinned.billedUserId,
@@ -212,10 +218,11 @@ export function toFieldNoteChanges(
  */
 export async function sendInspectionFieldNotesCall(
 	fieldNotesPromptInput: InspectionFieldNotesPromptInput,
+	signal?: AbortSignal,
 ): Promise<SchemaLockedInspectionCallResult<InspectionFieldNotesOutput>> {
 	const { prompt } = await buildInspectionFieldNotesPrompt(fieldNotesPromptInput)
 	const { inspectionKind } = fieldNotesPromptInput
-	return sendSchemaLockedInspectionCall({ inspectionKind, prompt, outputSchema: inspectionFieldNotesOutput })
+	return sendSchemaLockedInspectionCall({ inspectionKind, prompt, signal, outputSchema: inspectionFieldNotesOutput })
 }
 
 /**

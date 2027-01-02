@@ -56,7 +56,7 @@ export function rememberUse(review: InspectionSkillReview, pair: SkillPair) {
 // Run one bounded conversation with the existing masked tools and charge each physical turn.
 async function judgeGroup(options: SkillReviewSession, group: ReviewGroup) {
 	const { inspectionKind, pass, modelFiles, prompts, signal, litellmApiKey, review } = options
-	const { system, content } = skillReviewMessage(group, prompts, pass.findings)
+	const { system, content } = skillReviewMessage(group, prompts, pass.findings, pass.nonce)
 	const messages: Anthropic.Beta.BetaMessageParam[] = [{ role: "user", content }]
 	const reads: NonNullable<SkillAnswers[string]["reads"]> = []
 	const tools = createSnapshotReadTools(modelFiles).map((tool) => ({
@@ -73,20 +73,17 @@ async function judgeGroup(options: SkillReviewSession, group: ReviewGroup) {
 		}
 		// Revalidate each pinned revision before dispatch, including tool follow-ups.
 		if (options.pinned) {
-			const live = await loadInspectionEntries([
-				...new Set(group.pairs.map((pair) => skillPackageKey(pair.publication.entry))),
-			])
-			if (
-				group.pairs.some(
-					(pair) =>
-						!live.some(
-							(row) => row.revision === pair.reference.revision && row.topicId === pair.reference.skillTopicId,
-						),
-				)
-			) {
+			const names = [...new Set(group.pairs.map((pair) => skillPackageKey(pair.publication.entry)))]
+			const live = new Map<string, string>()
+			for await (const row of loadInspectionEntries(names, inspectionKind)) {
+				live.set(row.revision, row.topicId)
+			}
+			// Stop before paying for a review against withdrawn advice.
+			if (group.pairs.some(({ reference }) => live.get(reference.revision) !== reference.skillTopicId)) {
 				return
 			}
 		}
+		// Charge the next physical turn against this pass.
 		const step = pass.step + 1
 		const more = await withFindingDecision(inspectionKind, "analysis", () =>
 			withInspectionStep(

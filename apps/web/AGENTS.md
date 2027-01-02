@@ -105,11 +105,11 @@ the browser bundle and renders pages through the server build, behind its own ro
   delete confirmation, its target linked or in bold, and `TooltipSwitch.tsx` and `TooltipRemoveButton.tsx` are their row
   switch and ghost X button, each with a tooltip that names its action. `TeamSubtables.tsx` holds the members or topics
   subtable a membership row opens under itself, on the sunken card, and `loadTeamSubtablesPage`, the team page read that
-  fills it, `AdminUserRows.tsx` the admin users table's row with its subtables, and `PagedTableSection.tsx` the titled
+  fills it, `AdminUserRows.tsx` the admin users table's row, `UserTeamsSubtable.tsx` its paged Team memberships, and `PagedTableSection.tsx` the titled
   section of a paged, sortable table that Similar topics and both episode tables share. `OwnerTopicsTable.tsx` opens a
   topic row's scan costs from `TopicScansTable.tsx` and, in the admin console, its subscribers from
   `TopicSubscribersTable.tsx`, which reads them when it opens. `UserLinks.tsx` holds the links the user tables share:
-  the avatar and username to the profile, and the email and plan to the activity and account pages. `TableSelect.tsx`
+  the avatar and username to the profile, and the email and plan to the activity and account pages. `AdminSubtable.tsx` pages expanded admin tables and keeps earlier rows on retry. `TableSelect.tsx`
   gives the native role, visibility, plan and page-size menus a consistent chevron inset. `usePagination` in
   `TablePagination.tsx` wraps core's shared pagination hook with server-rendered row handling. `usePaginatedRowSort`
   adds the same server policy around core's shared sorting and page-reset hook. It starts a table at ten rows a page
@@ -478,7 +478,7 @@ the browser bundle and renders pages through the server build, behind its own ro
   and `@carlnotes/contracts/mcpScanStatusTestFixtures` holds the Scan statuses it shares with the stories. The MCP view
   build aliases `@carlnotes/client/authClient` to `mcpViewAuthClient.ts`, whose session is the tool result's caller, and
   `@/lib/visitAnalytics` to `mcpViewVisitAnalytics.ts`, which reports nothing, and `@/lib/voiceActivity` to
-  `mcpViewVoiceActivity.ts`, which never starts, and `mcpViewFetch.ts` returns a podcast episode read from the tool
+  `mcpViewVoiceActivity.ts`, which never starts, and `mcpViewFetch.ts` continues an open Team bookmark tooltip through the app-only tool. `TopicMcpView.tsx` continues the owner’s read-only invite preview. `mcpViewFetch.ts` returns a podcast episode read from the tool
   result, sends a finding's feedback, a comment thread's read and post, a reaction, and a Topic Post's read through
   their tools, and fails every other request, so an MCP view reaches the api only through a tool call.
   `mcpViewElements.tsx` holds every element more than one MCP view replaces in the site's components: the tables' narrow
@@ -778,7 +778,7 @@ breakpoints and densities, checks image priority when each home section leads, a
 independently. Run it against the locally served production build with
 `BROWSER_LOAD_TEST_ORIGIN=http://localhost:3000 bun test apps/web/src/routes/-browserLoad.test.ts`.
 
-The profile page uses `useProfileTeamStatuses` to keep team names scoped to the signed-in account and the profile being viewed.
+The profile page uses `@carlnotes/core/hooks/useProfileTeamStatuses` to keep team names scoped to the signed-in account and the profile being viewed.
 
 `src/components/podcast/ChapterPlaylistSlot.tsx` adapts the shared recent updates video player to inline video elements. One plays while the next seeks to its first frame. The recent updates video shares the existing film dialog, playback controls and TopicUpdatesList stories.
 

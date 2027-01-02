@@ -14,7 +14,8 @@ import {
 	toTopicImageCacheTag,
 	toTopicPostCacheTag,
 } from "@carlnotes/server/edgePurge"
-import { eq } from "drizzle-orm"
+import { eq, inArray } from "drizzle-orm"
+import type { AfterImagePublish } from "../topicImages/imagePublication"
 import { toTopicPostImageObjectKeys } from "../topicImages/topicImageFiles"
 import {
 	recordReplacedImageDeletions,
@@ -71,7 +72,12 @@ export async function startTopicPostCreateImageRender(topicPostId: string): Prom
 }
 
 // the Topic Post a drawn image is for, its Topic, and its author, who is billed
-type StartDrawnTopicPostImageRenderOptions = { topicPostId: string; topicId: string; authorUserId: string }
+type StartDrawnTopicPostImageRenderOptions = {
+	renderId?: string
+	topicPostId: string
+	topicId: string
+	authorUserId: string
+}
 
 /**
  * Starts the render that draws a Topic Post an image, billed to its author, which replaces its current image once it
@@ -81,8 +87,16 @@ export function startDrawnTopicPostImageRender({
 	topicPostId,
 	topicId,
 	authorUserId,
+	renderId,
 }: StartDrawnTopicPostImageRenderOptions): Promise<string> {
-	return startTopicImageRender({ topicId, topicPostId, userId: authorUserId, kind: "create", model: topicImageModel() })
+	return startTopicImageRender({
+		renderId,
+		topicId,
+		topicPostId,
+		userId: authorUserId,
+		kind: "create",
+		model: topicImageModel(),
+	})
 }
 
 // a stored image to make a Topic Post's current one: the render that drew it or null for an upload, its hash, its
@@ -104,15 +118,10 @@ export type ReplaceTopicPostImageOptions = {
  * grace, closes the render row as succeeded with its cost, and purges a public Topic's Topic Post page at the edge.
  * Returns whether the image is the Topic Post's current one.
  */
-export async function replaceTopicPostImage({
-	topicPostId,
-	renderId,
-	hash,
-	origin,
-	imagePrompt,
-	costDollars,
-	expectedImageAndLink,
-}: ReplaceTopicPostImageOptions): Promise<boolean> {
+export async function replaceTopicPostImage(
+	{ topicPostId, renderId, hash, origin, imagePrompt, costDollars, expectedImageAndLink }: ReplaceTopicPostImageOptions,
+	afterPublish: AfterImagePublish = (work) => work(),
+): Promise<boolean> {
 	// swap the image and close its render in one transaction
 	const replacedImage = await db.transaction(async (transaction) => {
 		// the image this one replaces, and the topic whose visibility decides the edge purge
@@ -166,17 +175,19 @@ export async function replaceTopicPostImage({
 		return true
 	}
 
-	// the visitor pages that show the post leave the cache. a public topic's post page leaves the edge with the image
-	// it showed, and so do the replaced files, which are tagged with the post's topic
-	try {
-		await clearVisitorPagesOfTopic(replacedImage.topicId)
-	} finally {
-		// the edge purge runs even if the visitor page clear fails
-		if (replacedImage.visibility === "public") {
-			const replacedFileTags = replacedImage.previousHash ? [toTopicImageCacheTag(replacedImage.topicId)] : []
-			await purgeEdgeCacheTagsWithDeferredRetry(toTopicPostCacheTag(topicPostId), ...replacedFileTags)
+	await afterPublish(async () => {
+		// the visitor pages that show the post leave the cache. a public topic's post page leaves the edge with the image
+		// it showed, and so do the replaced files, which are tagged with the post's topic
+		try {
+			await clearVisitorPagesOfTopic(replacedImage.topicId)
+		} finally {
+			// the edge purge runs even if the visitor page clear fails
+			if (replacedImage.visibility === "public") {
+				const replacedFileTags = replacedImage.previousHash ? [toTopicImageCacheTag(replacedImage.topicId)] : []
+				await purgeEdgeCacheTagsWithDeferredRetry(toTopicPostCacheTag(topicPostId), ...replacedFileTags)
+			}
 		}
-	}
+	})
 	return true
 }
 
@@ -184,11 +195,11 @@ export async function replaceTopicPostImage({
  * Clears a Topic Post's current image on the caller's transaction, with the time it changed, and keeps the image's
  * files.
  */
-export async function clearTopicPostImage(transaction: DbTransaction, topicPostId: string): Promise<void> {
+export async function clearTopicPostImages(transaction: DbTransaction, topicPostIds: string[]): Promise<void> {
 	await transaction
 		.update(topicPosts)
 		.set({ imageHash: null, imageOrigin: null, imagePrompt: null, imageUpdatedAt: new Date() })
-		.where(eq(topicPosts.id, topicPostId))
+		.where(inArray(topicPosts.id, topicPostIds))
 }
 
 /**
@@ -214,7 +225,7 @@ export async function removeTopicPostImageUpload(topicPostId: string): Promise<b
 		}
 
 		// the hash goes with its objects
-		await clearTopicPostImage(transaction, topicPostId)
+		await clearTopicPostImages(transaction, [topicPostId])
 		await recordPendingObjectDeletions({
 			handle: transaction,
 			objectKeys: toTopicPostImageObjectKeys(topicPostId, topicPost.hash),

@@ -20,6 +20,8 @@ import {
 	sentTeamInvitesQuery,
 	teamCreateResponse,
 	teamDeleteResponse,
+	teamMembersPage,
+	teamMembersPageQuery,
 	teamNameTakenResponse,
 	teamPageQuery,
 	teamPageResponse,
@@ -30,7 +32,7 @@ import {
 	teamTopicsPage,
 } from "./teams"
 import { topicPostCardsPage } from "./topicPosts"
-import { userBlocksResponse } from "./userBlocks"
+import { userBlocksQuery, userBlocksResponse } from "./userBlocks"
 
 // the entries, in client module order
 export const teamRouteContracts: Record<string, ApiRouteContract> = {
@@ -61,6 +63,13 @@ export const teamRouteContracts: Record<string, ApiRouteContract> = {
 		params: idParam,
 		query: topicCardsPageQuery,
 		response: teamTopicCardsPage,
+	},
+	"teamClient.fetchTeamMembersPage": {
+		method: "GET",
+		path: "/api/teams/:id/members",
+		params: idParam,
+		query: teamMembersPageQuery,
+		response: teamMembersPage,
 	},
 	"teamClient.fetchTeamTopicsPage": {
 		method: "GET",
@@ -175,7 +184,12 @@ export const teamRouteContracts: Record<string, ApiRouteContract> = {
 	},
 
 	// user blocks
-	"userBlockClient.fetchUserBlocks": { method: "GET", path: "/api/users/me/blocks", response: userBlocksResponse },
+	"userBlockClient.fetchUserBlocks": {
+		method: "GET",
+		path: "/api/users/me/blocks",
+		query: userBlocksQuery,
+		response: userBlocksResponse,
+	},
 	"userBlockClient.sendUserBlock": {
 		method: "POST",
 		path: "/api/users/:id/block",

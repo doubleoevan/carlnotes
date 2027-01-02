@@ -6,8 +6,8 @@ import {
 	isNotExplainerTopicPost,
 	toActivatedAfterFilter,
 	toActivatedScanFilter,
+	toNotAdminBlockedAuthorFilter,
 	toPlatformAdminFilter,
-	toVisibleAuthorFilter,
 } from "@carlnotes/db/contentFilters"
 import { type ProfileReadAccess, toAdminReadFilter } from "@carlnotes/db/profileReadAccess"
 import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
@@ -16,11 +16,27 @@ import { findings, resources, scans } from "@carlnotes/db/schema/scans"
 import { comments, reactions } from "@carlnotes/db/schema/social"
 import { topicPosts } from "@carlnotes/db/schema/topicPosts"
 import { topics } from "@carlnotes/db/schema/topics"
+import { userBlocks } from "@carlnotes/db/schema/userBlocks"
 import { users } from "@carlnotes/db/schema/users"
 import { scanTopicFilter } from "@carlnotes/db/topicKindFilters"
 import { toOwningTeamEditFilter, toTopicAccessFilter } from "@carlnotes/db/topicPermissions"
 import type { TopicIdsByUpdatesGroup, TopicUpdatesGroup } from "@carlnotes/db/topicUpdatesGroups"
-import { and, asc, type Column, count, desc, eq, inArray, isNotNull, isNull, max, or, type SQL, sql } from "drizzle-orm"
+import {
+	and,
+	asc,
+	type Column,
+	count,
+	desc,
+	eq,
+	inArray,
+	isNotNull,
+	isNull,
+	max,
+	notInArray,
+	or,
+	type SQL,
+	sql,
+} from "drizzle-orm"
 import { alias, unionAll } from "drizzle-orm/pg-core"
 import {
 	SOCIAL_TARGET_JOIN_COLUMNS,
@@ -70,12 +86,18 @@ export type NewsEventRow = Awaited<ReturnType<typeof loadNewsEventRows>>[number]
  * Comments, and the Comments and reactions on their Topic Posts.
  */
 // biome-ignore lint/nursery/useExplicitReturnType: the row's type is the union's generated type, which NewsEventRow names
-export async function loadNewsEventRows(options: LoadNewsEventRowsOptions) {
-	// a group with no Topic holds no row, except the own group, which also reads the person's Comments and Topic Posts
-	const { group, topicIds, limit, offset } = options
-	if (group !== "own" && topicIds[group].length === 0) {
+export async function loadNewsEventRows(read: LoadNewsEventRowsOptions) {
+	// Skip only groups excluded by access. An empty own query can still match a person's posts.
+	const { group, topicIds, limit, offset } = read
+	const groupQuery = topicIds[group]
+	if (!groupQuery) {
 		return []
 	}
+
+	// Share the same Topic subquery across all event kinds and their candidate filters.
+	const groupTopics = db.$with("group_topics", { id: topics.id }).as(groupQuery.getSQL())
+	const ids = db.select({ id: groupTopics.id }).from(groupTopics)
+	const options = { ...read, topicIds: { ...topicIds, [group]: ids } }
 
 	// the rows of every kind, read together
 	const newsEvents = db
@@ -92,7 +114,7 @@ export async function loadNewsEventRows(options: LoadNewsEventRowsOptions) {
 			),
 		)
 	return db
-		.with(newsEvents)
+		.with(groupTopics, newsEvents)
 		.select({
 			// the row's kind, record, time, and Topic
 			kind: newsEvents.kind,
@@ -133,9 +155,30 @@ export async function loadNewsEventRows(options: LoadNewsEventRowsOptions) {
 		.offset(offset)
 }
 
+// Compute the reader's two block lists through their indexes once per event type.
+function toNewsAuthorFilter(readerId: string | null, authorId: Column): SQL | undefined {
+	const visible = toNotAdminBlockedAuthorFilter(authorId)
+	if (!readerId) {
+		return visible
+	}
+
+	// Preserve anonymous events and hide either direction of a block.
+	const blocked = db
+		.select({ id: userBlocks.blockedUserId })
+		.from(userBlocks)
+		.where(eq(userBlocks.blockerUserId, readerId))
+	// Include people who blocked the reader.
+	const blockers = db
+		.select({ id: userBlocks.blockerUserId })
+		.from(userBlocks)
+		.where(eq(userBlocks.blockedUserId, readerId))
+	return and(visible, or(isNull(authorId), notInArray(authorId, blocked.unionAll(blockers))))
+}
+
 // whether a column's Topic is one of the group's
 function toGroupTopicFilter(topicIdColumn: Column, { group, topicIds }: LoadNewsEventRowsOptions): SQL {
-	return topicIds[group].length > 0 ? inArray(topicIdColumn, topicIds[group]) : sql`false`
+	const query = topicIds[group]
+	return query ? inArray(topicIdColumn, query) : sql`false`
 }
 
 // a Comment's or a reaction's place in the group. the own group also holds what hangs on the person's Comments and
@@ -223,7 +266,7 @@ function toTopicPostRows(options: LoadNewsEventRowsOptions) {
 				toOwnCandidateFilter(topicPosts.id, options, toTopicPostCandidateIdReads),
 				toWindowFilter(topicPosts.publishedAt, options),
 				toActivatedAfterFilter(options.readerUserId, topicPosts.publishedAt),
-				toVisibleAuthorFilter(options.readerUserId, topicPosts.authorUserId),
+				toNewsAuthorFilter(options.readerUserId, topicPosts.authorUserId),
 				isNotExplainerTopicPost,
 			),
 		)
@@ -261,7 +304,7 @@ function toCommentRows(options: LoadNewsEventRowsOptions) {
 			toWindowFilter(comments.createdAt, options),
 			toGroupScopeFilter(comments.targetTopicId, isOnPersonTarget, options),
 			toOwnCandidateFilter(comments.id, options, toCommentCandidateIdReads),
-			toVisibleAuthorFilter(options.readerUserId, comments.authorUserId),
+			toNewsAuthorFilter(options.readerUserId, comments.authorUserId),
 			toOpenSocialTargetFilter(options.readerUserId),
 		),
 	)
@@ -295,7 +338,7 @@ function toReactionRows(options: LoadNewsEventRowsOptions) {
 			toWindowFilter(reactions.createdAt, options),
 			toGroupScopeFilter(reactions.targetTopicId, isOnPersonTarget, options),
 			toOwnCandidateFilter(reactions.id, options, toReactionCandidateIdReads),
-			toVisibleAuthorFilter(options.readerUserId, reactions.userId),
+			toNewsAuthorFilter(options.readerUserId, reactions.userId),
 			toOpenSocialTargetFilter(options.readerUserId),
 		),
 	)
@@ -321,7 +364,7 @@ function toCommentReactionRows(options: LoadNewsEventRowsOptions) {
 				options.group === "own"
 					? toOwnCandidateFilter(reactions.id, options, toCommentReactionCandidateIdReads)
 					: toGroupTopicFilter(reactions.targetTopicId, options),
-				toVisibleAuthorFilter(options.readerUserId, reactions.userId),
+				toNewsAuthorFilter(options.readerUserId, reactions.userId),
 			),
 		)
 		.groupBy(reactions.commentId)
@@ -351,7 +394,7 @@ function toCommentReactionRows(options: LoadNewsEventRowsOptions) {
 	).where(
 		and(
 			toGroupScopeFilter(targetComments.targetTopicId, isOnPersonTarget, options),
-			toVisibleAuthorFilter(options.readerUserId, targetComments.authorUserId),
+			toNewsAuthorFilter(options.readerUserId, targetComments.authorUserId),
 			toOpenSocialTargetFilter(options.readerUserId),
 		),
 	)
@@ -409,7 +452,7 @@ function toScheduleChangeRows(options: LoadNewsEventRowsOptions) {
 				toGroupTopicFilter(scheduleChanges.topicId, options),
 				toWindowFilter(scheduleChanges.createdAt, options),
 				isOwnNewsRead ? toOwningTeamEditFilter(readerUserId) : sql`false`,
-				toVisibleAuthorFilter(readerUserId, scheduleChanges.userId),
+				toNewsAuthorFilter(readerUserId, scheduleChanges.userId),
 			),
 		)
 }

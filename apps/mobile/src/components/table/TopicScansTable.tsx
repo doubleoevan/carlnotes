@@ -38,12 +38,11 @@ function ScanNotesCell({ scan, topic }: { scan: ActivityScan; topic: Pick<OwnerT
 	const query = useQuery({
 		queryKey: ["scan-note", session?.user.id, scan.id],
 		queryFn: async ({ signal }) => {
-			const page = await fetchTopicPage(topic.id, { isPaged: true, signal })
-			if (page.status !== "visible") {
-				return null
-			}
-			const scanNote = await fetchScanNote(scan.id)
-			if (!scanNote) {
+			const [page, scanNote] = await Promise.all([
+				fetchTopicPage(topic.id, { isPaged: true, signal }),
+				fetchScanNote(scan.id),
+			])
+			if (page.status !== "visible" || !scanNote) {
 				return null
 			}
 			return { scanNote, topic: page.topic }

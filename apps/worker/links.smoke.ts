@@ -7,7 +7,8 @@ import { sources, topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
 import { FIRECRAWL_COST_PER_FETCH } from "@carlnotes/models/budget"
 import { deleteUserLiteLLMKey } from "@carlnotes/models/litellm"
-import { eq, inArray } from "drizzle-orm"
+import { trackResourceInserts } from "@carlnotes/pipeline/ingest/storeResources"
+import { and, eq, inArray, sql } from "drizzle-orm"
 import { ingestForScan } from "./workflows/runTopicScanActivities"
 
 // a page that lists links to other sites
@@ -137,25 +138,30 @@ function countResourceKinds(foundLinks: (typeof resources.$inferSelect)[]): Reco
 	return resourceKindCounts
 }
 
-// returns every Resource url stored right now
-async function readStoredResourceUrls(): Promise<Set<string>> {
-	const resourceRows = await db.select({ url: resources.url }).from(resources)
-	return new Set(resourceRows.map((resourceRow) => resourceRow.url))
+// Read the database clock at the same precision as created_at.
+async function readResourceStartTime(): Promise<string> {
+	const result = await db.execute<{ startedAt: string }>(sql`select clock_timestamp()::text as "startedAt"`)
+	const startedAt = result.rows[0]?.startedAt
+	if (!startedAt) {
+		throw new Error("Missing Resource start time")
+	}
+	return startedAt
 }
 
-// delete the LiteLLM key that the seeded owner's first ingest created, then the owner.
-// the owner delete cascades to the topic, its Sources, and its Scans
-async function cleanUp(userId: string, urlsBefore: Set<string>): Promise<void> {
+// Remove only the temporary owner's key and account, then this run's Resource inserts.
+async function cleanUp(userId: string, startedAt: string, resourceIds: string[]): Promise<void> {
 	await deleteUserLiteLLMKey(userId)
 	await db.delete(users).where(eq(users.id, userId))
-	const addedUrls = [...(await readStoredResourceUrls())].filter((url) => !urlsBefore.has(url))
-	if (addedUrls.length > 0) {
-		await db.delete(resources).where(inArray(resources.url, addedUrls))
+	// Other Scans can write to the same database during this check.
+	if (resourceIds.length) {
+		await db
+			.delete(resources)
+			.where(and(inArray(resources.id, resourceIds), sql`${resources.createdAt} >= ${startedAt}::timestamptz`))
 	}
 }
 
 // clear any body a killed earlier run left behind. that run's page row is never cleaned, since the next
-// run snapshots it as pre-existing, and its stored content would make this run's first ingest free
+// run keeps it as pre-existing, and its stored content would make this run's first ingest free
 async function resetPageContent(): Promise<void> {
 	await db
 		.update(resources)
@@ -163,17 +169,19 @@ async function resetPageContent(): Promise<void> {
 		.where(inArray(resources.url, [INDEX_URL, UNFETCHABLE_URL]))
 }
 
-// snapshot what was already stored, seed, check, then clean up only what this run added
-const urlsBefore = await readStoredResourceUrls()
+// Bound cleanup to inserts attempted after the smoke started.
+const startedAt = await readResourceStartTime()
+const resourceIds: string[] = []
 await resetPageContent()
 const { topicId, userId } = await seedTestData()
 try {
-	// a thrown check still cleans up, so a failed run leaves the database as it found it
-	const isTestPassing = await check(topicId, userId)
-	await cleanUp(userId, urlsBefore)
+	// Track both ingests even if the first one fails.
+	const isTestPassing = await trackResourceInserts(resourceIds, () => check(topicId, userId))
 	process.exitCode = isTestPassing ? 0 : 1
 } catch (error) {
 	console.error("url source links smoke failed", error)
-	await cleanUp(userId, urlsBefore)
 	process.exitCode = 1
+} finally {
+	// Clean up after a failure even if neither ingest returned its URLs.
+	await cleanUp(userId, startedAt, resourceIds)
 }

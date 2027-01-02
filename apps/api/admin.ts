@@ -1,6 +1,7 @@
 // the admin writes: a user's role, budget override, admin plan change, a platform's minimum app version, the spend
 // control settings, and the Fix Prompt model recommendations, and the admin console routes
 
+import { adminUserTopicsQuery } from "@carlnotes/contracts/activity"
 import { cardsPageQuery } from "@carlnotes/contracts/cardPages"
 import { isNativePlatform } from "@carlnotes/contracts/clientTelemetry"
 import { fixPromptModelRecommendationPayload } from "@carlnotes/contracts/fixPrompts"
@@ -13,6 +14,7 @@ import {
 	spendControlSettingsPayload,
 } from "@carlnotes/contracts/payloads"
 import { adminReportsQuery, resolveReportPayload } from "@carlnotes/contracts/reports"
+import { adminUserTeamsQuery, teamMembersPageQuery } from "@carlnotes/contracts/teams"
 import { db } from "@carlnotes/db"
 import { requestInspectionChecks } from "@carlnotes/db/inspectionChecks"
 import { users } from "@carlnotes/db/schema/users"
@@ -28,6 +30,7 @@ import { adminConsoleRoute } from "./adminConsoleRoute"
 import { ADMIN_TOPIC_SUBSCRIBER_PAGE_SIZE, loadAdminTopicSubscribers } from "./adminTopicSubscribers"
 import { isAdminRole, toAllowedUserId } from "./authorization"
 import type { AppEnv } from "./currentUser"
+import { parseJsonCursor, timedRowCursor } from "./cursors"
 import {
 	addFixPromptModelRecommendation,
 	deleteFixPromptModelRecommendation,
@@ -216,32 +219,51 @@ export const adminRoute = new Hono<AppEnv>()
 		}
 		return roleResult === "set" ? context.json({ ok: true }) : context.json({ error: "not found" }, 404)
 	})
-	.get("/admin/users/:id/topics", async (context) => {
+	.get("/admin/users/:id/topics", zValidator("query", adminUserTopicsQuery), async (context) => {
 		// reject a signed-out visitor and anyone but an admin
 		const userId = await toAllowedUserId(context, "admin:console")
 		if (typeof userId !== "string") {
 			return userId
 		}
-		const topics = await loadAdminUserTopics({ userId: context.req.param("id"), adminUserId: userId })
-		return topics ? context.json({ topics }) : context.json({ error: "not found" }, 404)
+		// a sequential cursor applies only to the default order
+		const { cursor, ...adminTable } = context.req.valid("query")
+		const topicCursor = cursor ? parseJsonCursor(timedRowCursor, cursor) : null
+		if (cursor && (!topicCursor || adminTable.sortKey || adminTable.page)) {
+			return context.json({ error: "invalid cursor" }, 400)
+		}
+		const page = await loadAdminUserTopics({
+			userId: context.req.param("id"),
+			adminUserId: userId,
+			cursor: topicCursor ?? undefined,
+			adminTable,
+		})
+		return page ? context.json(page) : context.json({ error: "not found" }, 404)
 	})
-	.get("/admin/teams/:id/members", async (context) => {
+	.get("/admin/teams/:id/members", zValidator("query", teamMembersPageQuery), async (context) => {
 		// reject a signed-out visitor and anyone but an admin
 		const userId = await toAllowedUserId(context, "admin:console")
 		if (typeof userId !== "string") {
 			return userId
 		}
-		const members = await loadAdminTeamMembers(context.req.param("id"))
-		return members ? context.json({ members }) : context.json({ error: "not found" }, 404)
+		// reject invalid continuation keys before returning any members
+		const page = await loadAdminTeamMembers(context.req.param("id"), context.req.valid("query"))
+		if (page === "invalidCursor") {
+			return context.json({ error: "invalid cursor" }, 400)
+		}
+		return page ? context.json(page) : context.json({ error: "not found" }, 404)
 	})
-	.get("/admin/users/:id/teams", async (context) => {
+	.get("/admin/users/:id/teams", zValidator("query", adminUserTeamsQuery), async (context) => {
 		// reject a signed-out visitor and anyone but an admin
 		const userId = await toAllowedUserId(context, "admin:console")
 		if (typeof userId !== "string") {
 			return userId
 		}
-		const userTeams = await loadAdminUserTeams(context.req.param("id"))
-		return userTeams ? context.json({ teams: userTeams }) : context.json({ error: "not found" }, 404)
+		// Load the next active memberships in creation order.
+		const userTeams = await loadAdminUserTeams(context.req.param("id"), context.req.valid("query").cursor)
+		if (userTeams === "invalidCursor") {
+			return context.json({ error: "invalid cursor" }, 400)
+		}
+		return userTeams ? context.json(userTeams) : context.json({ error: "not found" }, 404)
 	})
 	.get("/admin/teams/:id/topics", zValidator("query", cardsPageQuery), async (context) => {
 		// reject a signed-out visitor and anyone but an admin

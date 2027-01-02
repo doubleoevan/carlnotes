@@ -1,4 +1,5 @@
 import type { TopicFeedFilters } from "@carlnotes/core/hooks/useTopicFeedState"
+import { useTopicTagChoices } from "@carlnotes/core/hooks/useTopicTagChoices"
 import { router, useLocalSearchParams, usePathname } from "expo-router"
 import { Check, Plus, X } from "lucide-react-native"
 import { type ComponentRef, useEffect, useRef, useState } from "react"
@@ -16,10 +17,17 @@ import { NewTopicDialog } from "./TopicEditorChoiceSheet"
 /**
  * Matches Home's tags and New Topic row with working tag selection.
  */
-export function TopicHomeActions({ filters, knownTags }: { filters: TopicFeedFilters; knownTags: string[] }) {
+export function TopicHomeActions({
+	filters,
+	knownTags: visibleTags,
+}: {
+	filters: TopicFeedFilters
+	knownTags: string[]
+}) {
 	// keep tag selection in the shared feed filters
 	const [isOpen, setIsOpen] = useState(false)
 	const triggerRef = useRef<ComponentRef<typeof View>>(null)
+	const { choices: knownTags, isLoading, retry } = useTopicTagChoices(isOpen, visibleTags)
 	return (
 		<View className="mx-4 mt-2 mb-1 flex-row flex-wrap items-center justify-between gap-2">
 			<View className="flex-row items-center gap-1">
@@ -55,7 +63,17 @@ export function TopicHomeActions({ filters, knownTags }: { filters: TopicFeedFil
 			) : null}
 			{isOpen ? (
 				<Sheet title="Tags" triggerRef={triggerRef} onClose={() => setIsOpen(false)}>
-					{knownTags.length === 0 ? <Text className="py-3 text-sm text-muted-foreground">No tags yet.</Text> : null}
+					{retry ? (
+						<Button variant="ghost" accessibilityLabel="Retry loading tags" onPress={retry}>
+							<Text>Retry loading tags</Text>
+						</Button>
+					) : null}
+					{isLoading && knownTags.length === 0 ? (
+						<Text className="py-3 text-sm text-muted-foreground">Loading tags…</Text>
+					) : null}
+					{!isLoading && !retry && knownTags.length === 0 ? (
+						<Text className="py-3 text-sm text-muted-foreground">No tags yet.</Text>
+					) : null}
 					{knownTags.map((tag) => (
 						<Button
 							key={tag}

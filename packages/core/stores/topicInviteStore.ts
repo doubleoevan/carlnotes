@@ -5,16 +5,22 @@ import { toStoreListeners } from "./storeListeners"
 
 // what the poll last read
 let inviteBadgeRevision = 0
+let topicInviteCount = 0
 let topicInviteBadges: TopicInviteBadge[] = []
 const { publish, useStoreVersion } = toStoreListeners()
 
 /**
  * Replaces the waiting invitations with what the poll last read, and publishes only a changed read.
  */
-export function setTopicInviteBadges(updatedTopicInviteBadges: TopicInviteBadge[]): void {
+export function setTopicInviteBadges(
+	updatedTopicInviteBadges: TopicInviteBadge[],
+	totalCount = updatedTopicInviteBadges.length,
+): void {
 	inviteBadgeRevision++
 	// include changes to the Topic name and the sender in the comparison
-	const isInviteListUnchanged = JSON.stringify(updatedTopicInviteBadges) === JSON.stringify(topicInviteBadges)
+	const isInviteListUnchanged =
+		totalCount === topicInviteCount && JSON.stringify(updatedTopicInviteBadges) === JSON.stringify(topicInviteBadges)
+	topicInviteCount = totalCount
 	topicInviteBadges = updatedTopicInviteBadges
 	if (!isInviteListUnchanged) {
 		publish()
@@ -22,13 +28,21 @@ export function setTopicInviteBadges(updatedTopicInviteBadges: TopicInviteBadge[
 }
 
 /** A poll that started before an invitation was accepted cannot put that badge back. */
-export function beginTopicInviteBadgeRead(): (pendingTopicInvites: TopicInviteBadge[]) => void {
+export function beginTopicInviteBadgeRead(): (pendingTopicInvites: TopicInviteBadge[], totalCount?: number) => void {
 	const readRevision = ++inviteBadgeRevision
-	return (pendingTopicInvites) => {
+	return (pendingTopicInvites, totalCount) => {
 		if (readRevision === inviteBadgeRevision) {
-			setTopicInviteBadges(pendingTopicInvites)
+			setTopicInviteBadges(pendingTopicInvites, totalCount)
 		}
 	}
+}
+
+/**
+ * Returns the total including invitations outside the preview.
+ */
+export function useTopicInviteCount(): number {
+	useStoreVersion()
+	return topicInviteCount
 }
 
 /** Reads the topic invitations waiting for the user's answer. */
@@ -61,9 +75,12 @@ export async function declineTopicInvite(inviteId: string): Promise<void> {
 
 // clear only the answered invitation before checking for any others on the same Topic
 function refreshTopicInviteBadges(inviteId: string): void {
-	setTopicInviteBadges(topicInviteBadges.filter((invite) => invite.inviteId !== inviteId))
+	// Preserve the confirmed count if a poll already removed the invitation.
+	const pendingBadges = topicInviteBadges.filter((invite) => invite.inviteId !== inviteId)
+	const removedCount = topicInviteBadges.length - pendingBadges.length
+	setTopicInviteBadges(pendingBadges, Math.max(pendingBadges.length, topicInviteCount - removedCount))
 	const applyTopicInviteBadges = beginTopicInviteBadgeRead()
 	void fetchTopicInviteBadges()
-		.then(applyTopicInviteBadges)
+		.then(({ invites, totalCount }) => applyTopicInviteBadges(invites, totalCount))
 		.catch(() => {})
 }

@@ -2,9 +2,15 @@
 // held, then published, deleted, or removed under its subject's lock, and only if it is still the unchecked image that
 // was read
 
+import { type UncheckedImageSubjectKind, uncheckedImageSubjectKinds } from "@carlnotes/contracts/enums"
 import { DAY_MS } from "@carlnotes/contracts/time"
-import type { DbTransaction } from "@carlnotes/db"
+import { type DbTransaction, db } from "@carlnotes/db"
 import { deleteUncheckedAvatar, publishUncheckedAvatar, toAvatarContentType } from "@carlnotes/db/avatars"
+import { podcastEpisodes, topicVideos } from "@carlnotes/db/schema/podcast"
+import { teams } from "@carlnotes/db/schema/teams"
+import { topicPosts } from "@carlnotes/db/schema/topicPosts"
+import { topics } from "@carlnotes/db/schema/topics"
+import { users } from "@carlnotes/db/schema/users"
 import { attachmentExists, getAttachmentBytes } from "@carlnotes/db/store"
 import { toTopicVideoImageKey } from "@carlnotes/db/topicVideoKeys"
 import {
@@ -18,7 +24,9 @@ import {
 import { classifyImage } from "@carlnotes/models/moderation"
 import { toDataUrl } from "@carlnotes/server/dataUrl"
 import { reportError } from "@carlnotes/server/monitoring"
+import { and, eq, inArray, ne } from "drizzle-orm"
 import { startImageTopicVideoRebuilds } from "./publishedUncheckedImages"
+import type { PublishImage } from "./topicImages/imagePublication"
 import { removeImageUpload } from "./topicImages/removedImageUploads"
 import {
 	toPodcastEpisodeImageOriginalKey,
@@ -29,7 +37,6 @@ import {
 	deleteFilesAfterUncheckedImageSubjectLock,
 	isUncheckedAvatarKind,
 	loadUncheckedImageSubjectState,
-	publishUploadedImage,
 	recordUncheckedImageFileDeletions,
 	type UncheckedImageHashSubject,
 } from "./uncheckedImages"
@@ -75,6 +82,7 @@ export async function checkUncheckedImages(now = new Date()): Promise<UncheckedI
 	const batchEndsAtMs = Date.now() + UNCHECKED_IMAGE_CHECK_BATCH_MS
 	const readUncheckedImageIds: string[] = []
 	let uncheckedImagePage: UncheckedImageRow[] = []
+	let existingSubjects = new Map<UncheckedImageSubjectKind, Set<string>>()
 
 	// check one unchecked image at a time until none is left, the batch's time is up, or a check could not run
 	while (Date.now() < batchEndsAtMs) {
@@ -84,6 +92,7 @@ export async function checkUncheckedImages(now = new Date()): Promise<UncheckedI
 				limit: UNCHECKED_IMAGE_CHECK_PAGE_SIZE,
 				readUncheckedImageIds,
 			})
+			existingSubjects = await loadImageSubjects(uncheckedImagePage)
 			readUncheckedImageIds.push(...uncheckedImagePage.map((readUncheckedImage) => readUncheckedImage.id))
 		}
 		const uncheckedImage = uncheckedImagePage.shift()
@@ -94,7 +103,10 @@ export async function checkUncheckedImages(now = new Date()): Promise<UncheckedI
 		// report an image unchecked for over a day once, then check the image. a failure on one image is reported and
 		// leaves the others
 		await reportDayOldUncheckedImage(uncheckedImage, now)
-		const uncheckedImageCheckOutcome = await checkUncheckedImage(uncheckedImage).catch((error: unknown) => {
+		const uncheckedImageCheckOutcome = await checkUncheckedImage(
+			uncheckedImage,
+			existingSubjects.get(uncheckedImage.subjectKind)?.has(uncheckedImage.subjectId),
+		).catch((error: unknown) => {
 			reportError(error, "unchecked-image", toUncheckedImageReportExtra(uncheckedImage))
 			return "kept" as const
 		})
@@ -119,12 +131,70 @@ export async function checkUncheckedImages(now = new Date()): Promise<UncheckedI
 	return uncheckedImageCheckSummary
 }
 
+// Keep a failed lookup separate from an empty result so a read failure never deletes an upload.
+async function loadImageSubjects(page: UncheckedImageRow[]) {
+	const subjects = new Map<UncheckedImageSubjectKind, Set<string>>()
+	for (const kind of uncheckedImageSubjectKinds) {
+		const ids = page.filter((row) => row.subjectKind === kind).map((row) => row.subjectId)
+		if (!ids.length) {
+			continue
+		}
+		// Defer only the affected kind to the next sweep.
+		try {
+			const rows = await loadExistingSubjectIds(kind, ids)
+			subjects.set(kind, new Set(rows.map((row) => row.id)))
+		} catch (error) {
+			reportError(error, "unchecked-image", { uncheckedImageSubjectKind: kind })
+		}
+	}
+	// Return only kinds whose lookup succeeded.
+	return subjects
+}
+
+// Mirror the locked lookup's removal rules without fetching hashes or visibility.
+function loadExistingSubjectIds(kind: UncheckedImageSubjectKind, ids: string[]) {
+	switch (kind) {
+		case "userAvatar":
+			return db.select({ id: users.id }).from(users).where(inArray(users.id, ids))
+		case "teamAvatar":
+			return db.select({ id: teams.id }).from(teams).where(inArray(teams.id, ids))
+		// Look up Topics and posts by their primary keys.
+		case "topicImage":
+			return db.select({ id: topics.id }).from(topics).where(inArray(topics.id, ids))
+		case "topicPostImage":
+			return db
+				.select({ id: topicPosts.id })
+				.from(topicPosts)
+				.innerJoin(topics, eq(topics.id, topicPosts.topicId))
+				.where(inArray(topicPosts.id, ids))
+		// Exclude removed episodes from both their own images and their films.
+		case "podcastEpisodeImage":
+			return db
+				.select({ id: podcastEpisodes.id })
+				.from(podcastEpisodes)
+				.where(and(inArray(podcastEpisodes.id, ids), ne(podcastEpisodes.status, "removed")))
+		// A film upload names the episode it was made for.
+		case "topicPodcastEpisodeVideoImage":
+			return db
+				.select({ id: topicVideos.podcastEpisodeId })
+				.from(topicVideos)
+				.innerJoin(podcastEpisodes, eq(podcastEpisodes.id, topicVideos.podcastEpisodeId))
+				.where(and(inArray(topicVideos.podcastEpisodeId, ids), ne(podcastEpisodes.status, "removed")))
+	}
+}
+
 // check one unchecked image with no lock held, and act on what the check finds
-async function checkUncheckedImage(uncheckedImage: UncheckedImageRow): Promise<UncheckedImageCheckOutcome> {
+async function checkUncheckedImage(
+	uncheckedImage: UncheckedImageRow,
+	hasSubject: boolean | undefined,
+): Promise<UncheckedImageCheckOutcome> {
+	// Leave failed lookups for the next sweep.
+	if (hasSubject === undefined) {
+		return "kept"
+	}
 	// a subject that is gone, or a stored file that is, leaves nothing to check
-	const subjectState = await loadUncheckedImageSubjectState(uncheckedImage)
 	const checkedObjectKey = toCheckedObjectKey(uncheckedImage)
-	if (!subjectState || !checkedObjectKey || !(await attachmentExists(checkedObjectKey))) {
+	if (!hasSubject || !checkedObjectKey || !(await attachmentExists(checkedObjectKey))) {
 		return actOnUncheckedImage(uncheckedImage, "gone")
 	}
 
@@ -165,8 +235,14 @@ async function actOnUncheckedImage(
 	// any other image is acted on under its subject's lock, and the files recorded as pending are deleted once the
 	// lock's transaction has committed
 	const uncheckedImageSubject = { subjectKind, subjectId }
-	const deletedObjectKeys = await deleteFilesAfterUncheckedImageSubjectLock(uncheckedImageSubject, (transaction) =>
-		actOnLockedUncheckedImage(transaction, { uncheckedImage, uncheckedImageSubject, uncheckedImageCheckResult }),
+	const deletedObjectKeys = await deleteFilesAfterUncheckedImageSubjectLock(
+		uncheckedImageSubject,
+		(transaction, publish) =>
+			actOnLockedUncheckedImage(transaction, publish, {
+				uncheckedImage,
+				uncheckedImageSubject,
+				uncheckedImageCheckResult,
+			}),
 	)
 	if (!deletedObjectKeys) {
 		return "kept"
@@ -192,6 +268,7 @@ type ActOnLockedUncheckedImageOptions = {
 // null for an unchecked image that is left as it is
 async function actOnLockedUncheckedImage(
 	transaction: DbTransaction,
+	publish: PublishImage,
 	{ uncheckedImage, uncheckedImageSubject, uncheckedImageCheckResult }: ActOnLockedUncheckedImageOptions,
 ): Promise<string[] | null> {
 	// an unchecked image that a newer upload replaced, or a write dropped, while its check ran is left as it is
@@ -225,7 +302,7 @@ async function actOnLockedUncheckedImage(
 	if (uncheckedImageCheckResult === "clean" && subjectState && imageHash) {
 		const { topicVideoId } = subjectState
 		const uploadedImageSize = { width: width ?? undefined, height: height ?? undefined }
-		await publishUploadedImage({
+		await publish({
 			...uncheckedImageSubject,
 			imageHash,
 			...uploadedImageSize,

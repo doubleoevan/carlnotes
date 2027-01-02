@@ -6,7 +6,7 @@ import { loadRankedTopicMemories } from "./rankedTopicMemories"
 import { EMBED_DIMENSIONS } from "./schema/scans"
 import { TOPIC_MEMORY_EMBEDDING_MODEL, topicMemories, topicMemoryFeedback } from "./schema/topicMemories"
 import { topics } from "./schema/topics"
-import { loadTopicMemoriesPage, toTopicMemoryGroupCount, toVisibleTopicMemoryGroups } from "./topicMemories"
+import { loadTopicMemoriesPage, loadTopicMemoryGroupCount, toTopicMemoryCounts } from "./topicMemories"
 import { saveTopicMemoryFeedback } from "./topicMemoryFeedback"
 
 afterEach(restoreConnectionPool)
@@ -34,8 +34,8 @@ test("the Journal groups from creation order while prompts keep feedback priorit
 	})
 	await loadRankedTopicMemories({ topicId: "topic-1", embeddings: [[1, 0]], isPublicOnly: true })
 	// keep the Journal's date order independent of prompt relevance and ratings
-	const [journal, prompt] = queries
-	expect(journal?.text).toContain('order by "topic_memories"."created_at", "topic_memories"."id"')
+	const [, journal, prompt] = queries
+	expect(journal?.text).toContain('order by "visible_memories"."created_at", "visible_memories"."id"')
 	expect(journal?.values).toContain("active")
 	expect(prompt?.values).toContain("active")
 	// the prompt read ranks by rating tier, then relevance and importance, over a public Topic's rows
@@ -43,38 +43,38 @@ test("the Journal groups from creation order while prompts keep feedback priorit
 	expect(prompt?.text).toContain("then 1 else 2 end")
 	expect(prompt?.text).toContain('"importance" desc')
 	expect(prompt?.text).toContain("<=>")
+	// Rank complete candidate buckets before reading their vectors.
+	expect(prompt?.text).toContain('with "ranked_memories"')
+	expect(prompt?.text).toContain("order by min(")
 	expect(prompt?.text).toContain('"scans"."id" = "topic_memories"."last_seen_scan_id"')
 	expect(prompt?.text).toContain('"topics"."visibility" = \'public\'')
 })
 
 test("a Journal count reads only the rows that can group and counts the rest in SQL", async () => {
-	// the count's read returns a number and the rows that share a key with another row
-	const queries = stubConnectionPool(() => [])
-	await db.select({ groups: toVisibleTopicMemoryGroups({ topicId: "topic-1", userId: null }) }).from(topics)
-	expect(queries[0]?.text).toContain("'ungroupedCount', count(*) filter (where")
-	expect(queries[0]?.text).toContain('"group_embedding" is not null)')
+	// Read the singleton count with no vector array in the Scan.
+	const options = { topicId: "topic-1", userId: null }
+	const queries = stubConnectionPool(({ text }) =>
+		text.includes('"key_rank"')
+			? [
+					[...toJournalGroupRow({ id: "memory-1", embedding: "[1,0]" }), 1],
+					[...toJournalGroupRow({ id: "memory-2", embedding: "[0.99,0.1]" }), 1],
+				]
+			: [],
+	)
+	await db.select({ total: toTopicMemoryCounts(options) }).from(topics)
+	expect(queries[0]?.text).toContain('"group_embedding" is null')
+	expect(queries[0]?.text).not.toContain("json_agg")
 
-	// ninety-eight rows that stand alone, and two statements of one fact with near vectors
-	const groupRow = {
-		subject: '["cafe"]',
-		claimType: "price" as const,
-		value: "usd 10",
-		factDate: null,
-		embeddingModel: TOPIC_MEMORY_EMBEDDING_MODEL,
-	}
-	const groupRows = [
-		{ ...groupRow, id: "memory-1", embedding: [1, 0] },
-		{ ...groupRow, id: "memory-2", embedding: [0.99, 0.1] },
-	]
-	expect(toTopicMemoryGroupCount({ ungroupedCount: 98, groupRows })).toBe(99)
-	expect(toTopicMemoryGroupCount({ ungroupedCount: 98, groupRows: [] })).toBe(98)
-	expect(toTopicMemoryGroupCount(null)).toBe(0)
+	// Count two matching statements as one more group.
+	expect(await loadTopicMemoryGroupCount(db, options, 98)).toBe(99)
+	expect(queries[1]?.text).toContain("dense_rank()")
+	expect(queries[1]?.values.at(-1)).toBe(50)
 })
 
 test("every read of ratings counts only the raters who may rate now", async () => {
 	// the Journal page and the ranked prompt read, each with its subqueries over the ratings
 	const queries = stubConnectionPool(({ text }) =>
-		isJournalGroupRead(text) ? [toJournalGroupRow({ id: "memory-1", embedding: null })] : [],
+		text.startsWith("select count(*)") ? [[1]] : isLeaderRead(text) ? [["memory-1"]] : [],
 	)
 	await loadTopicMemoriesPage({ topicId: "topic-1", userId: "user-1", page: 1 })
 	await loadRankedTopicMemories({ topicId: "topic-1" })
@@ -97,8 +97,8 @@ test("invite Journal rows and Brew diary counts share the first-Scan activation 
 	const queries = stubConnectionPool(() => [])
 	const invite = { topicId: "topic-1", userId: "subscriber-1", visibility: "invite" } as const
 	expect((await loadTopicMemoriesPage({ ...invite, page: 1 })).pageCount).toBe(0)
-	await db.select({ groups: toVisibleTopicMemoryGroups(invite) }).from(topics)
-	expect(queries).toHaveLength(2)
+	await db.select({ groups: toTopicMemoryCounts(invite) }).from(topics)
+	expect(queries).toHaveLength(3)
 	// the count must hide the same history as the page
 	for (const { text } of queries) {
 		expect(text).toContain('"scans"."id" = "topic_memories"."first_scan_id"')
@@ -214,9 +214,12 @@ test("clearing a rating also removes the caller's correction", async () => {
 	expect(queries.some(({ text }) => text.startsWith('update "topic_memories"'))).toBe(false)
 })
 
-// whether a query is the Journal page's read of every row's grouping columns, not its read of the page's rows in full
+// Identify the separately paged leaders and vector candidates.
+function isLeaderRead(text: string): boolean {
+	return text.includes('order by "topic_memories"."created_at" desc, "topic_memories"."id" desc')
+}
 function isJournalGroupRead(text: string): boolean {
-	return text.includes('"group_embedding" from "topic_memories"')
+	return text.includes('"group_embedding" is not null')
 }
 
 // one row of the Journal page's grouping read, in its select order: its id, no date, its fact, and its vector as the
@@ -243,25 +246,29 @@ function toJournalRow(row: {
 test("a newer statement of a fact does not hide the note that the caller saved on an older one", async () => {
 	// the caller rated the first statement, and a later Scan added a second one that now leads the group
 	stubConnectionPool(({ text }) =>
-		isJournalGroupRead(text)
-			? [
-					toJournalGroupRow({ id: "memory-old", embedding: "[1,0]" }),
-					toJournalGroupRow({ id: "memory-new", embedding: "[0.99,0.1]" }),
-				]
-			: [
-					toJournalRow({
-						id: "memory-old",
-						text: "A coffee costs $10.",
-						rating: "up",
-						note: "Checked the menu.",
-						lastSeenAt: "2026-11-01T09:00:00Z",
-					}),
-					toJournalRow({
-						id: "memory-new",
-						text: "A coffee costs ten dollars at the counter.",
-						lastSeenAt: "2026-11-05T09:00:00Z",
-					}),
-				],
+		isLeaderRead(text)
+			? [["memory-old"]]
+			: text.startsWith("select count(*)")
+				? [[0]]
+				: isJournalGroupRead(text)
+					? [
+							toJournalGroupRow({ id: "memory-old", embedding: "[1,0]" }),
+							toJournalGroupRow({ id: "memory-new", embedding: "[0.99,0.1]" }),
+						]
+					: [
+							toJournalRow({
+								id: "memory-old",
+								text: "A coffee costs $10.",
+								rating: "up",
+								note: "Checked the menu.",
+								lastSeenAt: "2026-11-01T09:00:00Z",
+							}),
+							toJournalRow({
+								id: "memory-new",
+								text: "A coffee costs ten dollars at the counter.",
+								lastSeenAt: "2026-11-05T09:00:00Z",
+							}),
+						],
 	)
 	const page = await loadTopicMemoriesPage({ topicId: "topic-1", userId: "owner-1", page: 1 })
 
@@ -281,15 +288,18 @@ test("a newer statement of a fact does not hide the note that the caller saved o
 test("a Journal of seven facts shows the five added last, then two, and a page past the end shows the last page", async () => {
 	// seven facts of seven values in the order they were added, none of which can group
 	const queries = stubConnectionPool(({ text, values }) =>
-		isJournalGroupRead(text)
-			? Array.from({ length: 7 }, (_, index) =>
-					toJournalGroupRow({ id: `memory-${index + 1}`, value: `coffee ${index + 1}`, embedding: null }),
-				)
-			: values
-					.filter((value) => String(value).startsWith("memory-"))
-					.map((id) =>
-						toJournalRow({ id: String(id), text: `${id} is on the menu.`, lastSeenAt: "2026-11-01T09:00:00Z" }),
-					),
+		text.startsWith("select count(*)")
+			? [[7]]
+			: isLeaderRead(text)
+				? Array.from({ length: 7 }, (_, i) => [`memory-${7 - i}`]).slice(
+						text.includes(" offset ") ? 5 : 0,
+						text.includes(" offset ") ? 7 : 5,
+					)
+				: values
+						.filter((value) => String(value).startsWith("memory-"))
+						.map((id) =>
+							toJournalRow({ id: String(id), text: `${id} is on the menu.`, lastSeenAt: "2026-11-01T09:00:00Z" }),
+						),
 	)
 	const toPageIds = async (page: number): Promise<string[]> =>
 		(await loadTopicMemoriesPage({ topicId: "topic-1", userId: null, page })).items.map(({ id }) => id)
@@ -300,9 +310,10 @@ test("a Journal of seven facts shows the five added last, then two, and a page p
 	expect(await toPageIds(9)).toEqual(["memory-2", "memory-1"])
 	expect((await loadTopicMemoriesPage({ topicId: "topic-1", userId: null, page: 1 })).pageCount).toBe(2)
 
-	// each page reads the grouping columns of every row, and the text of the page's rows alone
+	// Read full text only for the page and leave singletons out of the vector results.
+	expect(queries.filter(({ text }) => isJournalGroupRead(text))).toHaveLength(4)
 	const fullReadIdCounts = queries
-		.filter(({ text }) => !isJournalGroupRead(text))
+		.filter(({ text }) => text.includes('as "memory_kind"'))
 		.map(({ values }) => values.filter((value) => String(value).startsWith("memory-")).length)
 	expect(fullReadIdCounts).toEqual([5, 2, 2, 5])
 })

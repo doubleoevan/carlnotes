@@ -56,7 +56,7 @@ const FULL_PAGE_READS: FullPageRead[] = [
 		isRead: ({ text }) => text.includes('row_number() over (order by "scans"."started_at" desc'),
 		toRows: () => {
 			const countColumns = [5, 1, 4, "0.1", null]
-			const newestScanColumns = [null, 1, FIXTURE_DATE, "A summary", "A summary", "0.1", 1]
+			const newestScanColumns = [{ ungrouped: 0, candidates: 0 }, 1, FIXTURE_DATE, "A summary", "A summary", "0.1", 1]
 			return [["scan-1", "succeeded", FIXTURE_DATE, FIXTURE_DATE, null, ...countColumns, ...newestScanColumns]]
 		},
 	},

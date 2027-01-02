@@ -1,12 +1,58 @@
 import { expect, test } from "bun:test"
 import type { InspectionGap } from "@carlnotes/contracts/inspections"
-import { ARCHIVE_TOO_LARGE_FAILURE_TYPE, STOP_INSPECTION_FINDING_PASS } from "@carlnotes/contracts/inspectionWork"
+import {
+	ARCHIVE_TOO_LARGE_FAILURE_TYPE,
+	INSPECTION_ENRICHMENT_TASK_QUEUE,
+	INSPECTION_TASK_QUEUE,
+	INSPECTION_WRITE_TASK_QUEUE,
+	STOP_INSPECTION_FINDING_PASS,
+} from "@carlnotes/contracts/inspectionWork"
 import { WORKER_SHUTDOWN_FAILURE_TYPE } from "@carlnotes/contracts/scanFailure"
 import { ApplicationFailure, Context } from "@temporalio/activity"
 
-import { ALL_STAGES, setUpInspectionWorkflowTests, toInspectionStubs } from "./inspectionActivityTestFixtures"
+import {
+	ALL_STAGES,
+	setUpInspectionWorkflowTests,
+	toInspectionStubs,
+	WORKFLOWS_PATH,
+} from "./inspectionActivityTestFixtures"
+
+import { runTestWorkflow } from "./workflowTestFixtures"
 
 const { runInspection, environment } = setUpInspectionWorkflowTests()
+
+test("an activated Inspection sends only its field notes, titles and ranks to the enrichment worker", async () => {
+	// Record the queue for each model step in a complete Inspection.
+	const { activities, stages } = toInspectionStubs()
+	const steps: string[] = []
+	const recordQueue = async (): Promise<void> => {
+		// Identify the actual polling worker.
+		const { activityType, taskQueue } = Context.current().info
+		steps.push(`${activityType}/${taskQueue}`)
+	}
+	// Observe all three activity types.
+	const enrichment = {
+		updateInspectionFieldNotesActivity: recordQueue,
+		writeInspectionFindingTitlesActivity: recordQueue,
+		rankInspectionFindingsActivity: recordQueue,
+	}
+
+	// Register every step on the old queue to catch accidental fallback.
+	const result = await runTestWorkflow({
+		testEnvironment: environment(),
+		workflowName: "runInspectionWorkflow",
+		workflowArgs: [{ inspectionId: "enrichment", reservedCents: 2000, scopedReads: true, useEnrichmentQueue: true }],
+		taskQueue: INSPECTION_TASK_QUEUE,
+		workers: [
+			{ taskQueue: INSPECTION_TASK_QUEUE, workflowsPath: WORKFLOWS_PATH, activities },
+			{ taskQueue: INSPECTION_WRITE_TASK_QUEUE, activities: { ...activities, ...enrichment } },
+			{ taskQueue: INSPECTION_ENRICHMENT_TASK_QUEUE, activities: enrichment },
+		],
+	})
+	expect(result).toBeUndefined()
+	expect(stages).toEqual(ALL_STAGES)
+	expect(steps).toEqual(Object.keys(enrichment).map((name) => `${name}/${INSPECTION_ENRICHMENT_TASK_QUEUE}`))
+}, 60_000)
 
 test("a whole Inspection writes every stage in order, succeeds at the publish, emails, and waits for the topic video", async () => {
 	// a topic video still rendering at the first ask, and ready at the second

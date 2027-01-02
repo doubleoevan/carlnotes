@@ -15,14 +15,18 @@ export class FetchedSourceLimitError extends Error {
 /**
  * Checks fetched capacity while the caller holds the Topic lock.
  */
-export async function assertFetchedSourceCapacity(transaction: DbTransaction, topicId: string): Promise<void> {
+export async function assertFetchedSourceCapacity(
+	transaction: DbTransaction,
+	topicId: string,
+	additions = 1,
+): Promise<void> {
 	// count the topic’s fetched sources
 	const [sourceCount] = await transaction
 		.select({ count: count() })
 		.from(sources)
 		.where(and(eq(sources.topicId, topicId), isNull(sources.personalSourcesIdentity)))
 	// reject additions beyond capacity
-	if ((sourceCount?.count ?? 0) >= MAX_TOPIC_SOURCES) {
+	if ((sourceCount?.count ?? 0) + additions > MAX_TOPIC_SOURCES) {
 		throw new FetchedSourceLimitError()
 	}
 }

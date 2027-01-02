@@ -3,11 +3,13 @@
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
 import { DAY_MS } from "@carlnotes/contracts/time"
 import { restoreConnectionPool } from "@carlnotes/db/connectionPoolStub"
+import * as inspectionPlan from "@carlnotes/db/inspectionPlan"
 import * as inspectionReadPreview from "@carlnotes/pipeline/inspections/inspectionReadPreview"
 import * as inspectionRepositoryPause from "@carlnotes/pipeline/inspections/inspectionRepositoryPause"
 import { RepositoryReadError } from "@carlnotes/pipeline/inspections/repositoryReader"
 import * as startInspectionModule from "@carlnotes/pipeline/inspections/startInspection"
 import * as monitoring from "@carlnotes/server/monitoring"
+import * as checks from "./scheduledInspectionRepositories"
 import { startScheduledInspections } from "./scheduledInspections"
 import {
 	addDueInspectionRepository,
@@ -34,6 +36,41 @@ beforeEach(stubScheduledInspectionStage)
 afterEach(() => {
 	restoreConnectionPool()
 	mock.restore()
+})
+
+test("a failed page read checks each plan separately and isolates a failed owner", async () => {
+	// Fail the grouped read and one individual check.
+	addDueInspectionRepository("topic-1")
+	addDueInspectionRepository("topic-2")
+	spyOn(inspectionPlan, "loadEligibleInspectionTopicIds").mockRejectedValueOnce(new Error("plan batch"))
+	spyOn(inspectionPlan, "hasInspectionPlan").mockRejectedValueOnce(new Error("owner"))
+	const summary = await runScheduledInspectionsStage()
+
+	// Allow the second owner to proceed through the live start.
+	expect(inspectionPlan.hasInspectionPlan).toHaveBeenCalledTimes(2)
+	expect(summary).toMatchObject({ scheduled: 2, failed: 1, started: 1 })
+	expect(startedTopicIds).toEqual(["topic-2"])
+})
+
+test("a failed batch of hourly checks reports once and counts all unread Topics", async () => {
+	// Fail only the hourly update after the loader has claimed both Topics.
+	addDueInspectionRepository("topic-1", { ownerId: "off-plan" })
+	addDueInspectionRepository("topic-2", { ownerId: "off-plan" })
+	const failure = new Error("write failed")
+	// Preserve the loader's initial writes.
+	const write = checks.writeNextInspectionChecks
+	spyOn(checks, "writeNextInspectionChecks").mockImplementation(async (batch) => {
+		if (batch.some((check) => check.nextInspectionCheckAt > NOW)) {
+			throw failure
+		}
+		await write(batch)
+	})
+
+	// Count each Topic but send only one report.
+	const summary = await runScheduledInspectionsStage()
+	expect(summary).toMatchObject({ scheduled: 2, failed: 2, started: 0 })
+	expect(monitoring.reportError).toHaveBeenCalledTimes(1)
+	expect(monitoring.reportError).toHaveBeenCalledWith(failure, "inspection", { step: "schedule", topicCount: "2" })
 })
 
 test("a moved commit and changed module paths each start a scheduled Inspection", async () => {

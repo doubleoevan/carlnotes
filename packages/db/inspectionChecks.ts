@@ -2,7 +2,7 @@
 
 import { eq } from "drizzle-orm"
 import type { DbHandle } from "./index"
-import { inspectionRepositories } from "./schema/inspections"
+import { inspectionRepositories } from "./schema/inspectionRepositories"
 
 /**
  * Makes the next sweep check every Inspection Repository of an owner, after a change to the owner's plan or role that

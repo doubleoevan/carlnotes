@@ -3,7 +3,7 @@
 // waiting first scans against the first scan dispatch limit, a ring of the past hour's signups against the signup
 // alert, the generated image limit, and the permission switches. each save sends only the settings this tab changed
 
-import { sendSpendControlSettings } from "@carlnotes/client/billingClient"
+import { sendSpendControlSettings } from "@carlnotes/client/adminClient"
 import type { AdminDailySpendCutoffs, DailySpendCutoffKind } from "@carlnotes/contracts/admin"
 import { toWholeDollarLabel } from "@carlnotes/core/lib/labels"
 import { cn } from "@carlnotes/nightshift/classNames"

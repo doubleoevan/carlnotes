@@ -20,7 +20,7 @@ import { saveSkillCheckResults } from "./saveSkillCheckResults"
 import { isSkillGuideCurrent, readPublicRepositoryUrls } from "./skillGuideDiscovery"
 import { skillSourceLocation, stablePackageVersions } from "./skillGuideSources"
 import { readSkillPackage } from "./skillPackageReleases"
-import { recheckSkillRange, reviseSkillRange } from "./skillReleaseChecks"
+import { recheckSkillRange, reviseSkillRanges, type SkillRangeChange } from "./skillReleaseChecks"
 
 import { excludeSkillReleaseFixes } from "./skillReleaseFixes"
 
@@ -265,32 +265,40 @@ async function planSkillRechecks(name: string, assignment: SkillAssignment, sign
 	const repositoryUrls = shouldReadRepository ? await readPublicRepositoryUrls({ packageMetadata, signal }) : []
 	const pins = packageMetadata ? stablePackageVersions(packageMetadata) : []
 	const entries: SkillEntry[] = []
+	const changes: SkillRangeChange[] = []
+	let needsGuideReview = false
 	// Skip failed proposals on the next head.
-	for (const { row, revision } of rows) {
+	for (const { revision } of rows) {
 		if (revision.failure) {
 			continue
 		}
+		// Verify the source against the current registry and repository.
 		const sourceUrl = revision.entry.source
 		if (!packageMetadata || !isSkillGuideCurrent({ packageMetadata, sourceUrl, repositoryUrls })) {
-			throw new PublicationWait("Review the package source after registry changes")
+			needsGuideReview = true
+			break
 		}
 		// Propose a changed endpoint without asking a model.
 		const next = recheckSkillRange(revision.entry, pins)
 		if (next) {
-			await db.transaction(async (tx) => {
-				const [live] = await tx.select().from(skillEntries).where(eq(skillEntries.id, row.id)).for("update")
-				if (live?.desired !== row.desired) {
-					throw new PublicationWait("Entry changed during release check")
-				}
-				// Save the new endpoint under the entry lock.
-				await reviseSkillRange(tx, next, revision.evidence, revision.digest)
-			})
+			changes.push({ entry: next, previousDigest: revision.digest, evidence: revision.evidence })
 		}
 		entries.push(next ?? revision.entry)
 	}
+	await saveSkillRechecks(changes, needsGuideReview)
 	// Keep all digests in the concurrency check, even when a correction cannot be published.
 	const upgrades = packageMetadata ? await excludeSkillReleaseFixes(packageMetadata, entries, signal) : []
 	return { pins, entries: upgrades, candidates: entries }
+}
+
+async function saveSkillRechecks(changes: SkillRangeChange[], needsGuideReview: boolean): Promise<void> {
+	// Commit earlier revisions before reporting a stale entry or guide.
+	if (changes.length && !(await db.transaction((tx) => reviseSkillRanges(tx, changes)))) {
+		throw new PublicationWait("Entry changed during release check")
+	}
+	if (needsGuideReview) {
+		throw new PublicationWait("Review the package source after registry changes")
+	}
 }
 
 function dueSkillPublications() {

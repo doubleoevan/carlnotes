@@ -4,11 +4,10 @@
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
 import { restoreConnectionPool, type SentQuery, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import * as findingPermissions from "@carlnotes/db/findingPermissions"
-import * as quotas from "@carlnotes/db/quotas"
-import * as topicPermissions from "@carlnotes/db/topicPermissions"
 import * as topicViewAccess from "@carlnotes/db/topicViewAccess"
 import * as email from "@carlnotes/emails/email"
 import * as notificationsEmail from "@carlnotes/emails/notifications-email"
+import * as monitoring from "@carlnotes/server/monitoring"
 import * as notificationRows from "./notificationsEmailRows"
 import { sendDayNotificationsEmails, sendNotificationsEmails } from "./notificationsEmails"
 import {
@@ -207,15 +206,15 @@ test("activity on someone else's Topic needs the Finding or the Topic to be read
 	})
 
 	// the Finding is closed to the recipient, and the Topic is open
-	const loadVisibleTopicFindingIds = spyOn(findingPermissions, "loadVisibleTopicFindingIds").mockResolvedValue(
-		new Set(),
-	)
-	const loadViewableTopicIds = spyOn(topicViewAccess, "loadViewableTopicIds").mockResolvedValue(new Set(["topic-3"]))
+	const readFindings = spyOn(findingPermissions, "loadVisibleNotificationFindings").mockResolvedValue([])
+	const readTopics = spyOn(topicViewAccess, "loadNotificationTopics").mockResolvedValue([
+		{ userId: "mentioned-1", targetId: "topic-3", activatedAt: undefined },
+	])
 
-	// only the Topic's comment is mailed, and each visibility is read once
+	// Send only the Topic comment and deduplicate the Finding.
 	expect(await sendDayNotificationsEmails(NOW)).toBe(1)
-	expect(loadVisibleTopicFindingIds.mock.calls).toEqual([["mentioned-1", ["finding-1"]]])
-	expect(loadViewableTopicIds.mock.calls).toEqual([["mentioned-1", ["topic-3"]]])
+	expect(readFindings.mock.calls).toEqual([[[{ userId: "mentioned-1", targetId: "finding-1" }]]])
+	expect(readTopics.mock.calls).toEqual([[[{ userId: "mentioned-1", targetId: "topic-3" }]]])
 	expect(sendIdempotentEmailCall.mock.calls[0]?.[0].messages[0]?.plainTextContent).toContain("cupper")
 	expect(sendIdempotentEmailCall.mock.calls[0]?.[0].messages[0]?.plainTextContent).not.toContain("roastfan")
 })
@@ -262,13 +261,9 @@ test("a Podcast Episode published before the recipient's subscription activated 
 	})
 
 	// the Topic is open, and the recipient's subscription activated between the two Podcast Episodes
-	spyOn(topicViewAccess, "loadViewableTopicIds").mockResolvedValue(new Set(["topic-2"]))
-	spyOn(quotas, "loadUserAccess").mockResolvedValue({ isAdmin: false } as Awaited<
-		ReturnType<typeof quotas.loadUserAccess>
-	>)
-	spyOn(topicPermissions, "loadTopicSubscriptionStartDates").mockResolvedValue(
-		new Map([["topic-2", new Date("2026-06-01T00:00:00Z")]]),
-	)
+	spyOn(topicViewAccess, "loadNotificationTopics").mockResolvedValue([
+		{ userId: "mentioned-1", targetId: "topic-2", activatedAt: new Date("2026-06-01T00:00:00Z") },
+	])
 
 	// only the later Podcast Episode's mention reaches the email
 	expect(await sendDayNotificationsEmails(NOW)).toBe(1)
@@ -349,6 +344,49 @@ test("the sweep reads activity for at most a thousand recipients at a time", asy
 	expect(activity.mock.calls.map(([{ recipientStarts }]) => recipientStarts.length)).toEqual([1000, 1000, 100])
 })
 
+test("a failed permission batch takes no day and leaves other recipients' grants separate", async () => {
+	// Supply one shared target, including one extra row for a recipient with a failed check.
+	const recipients = Array.from({ length: 502 }, (_, index) => [
+		"reader" + index,
+		"reader" + index + "@example.com",
+		null,
+		null,
+	])
+	const mentions = recipients.map(([id]) => [id, ...toActivityRow("cupper", "hello").slice(1)])
+	const ownMention = toActivityRow("cupper", "own topic")
+	ownMention[0] = "reader0"
+	ownMention[5] = "reader0"
+
+	// Make the first 500 reads fail and let only one of the next two recipients see the Topic.
+	const report = spyOn(monitoring, "reportError").mockImplementation(() => {})
+	const readTopics = spyOn(topicViewAccess, "loadNotificationTopics")
+		.mockRejectedValueOnce(new Error("read failed"))
+		.mockResolvedValueOnce([{ userId: "reader500", targetId: "topic-1", activatedAt: undefined }])
+	// Return all the mentions and reserve the day only for the successful send.
+	const queries = stubConnectionPool(({ text }) => {
+		if (text.includes(MENTION_READ)) {
+			return [...mentions, ownMention]
+		}
+		// Supply the recipients before recording any sends.
+		if (text.startsWith('select "users"."id"')) {
+			return recipients
+		}
+		return text.startsWith('insert into "notifications_email_sends"') ? [["reader500"]] : []
+	})
+
+	// Record one email and one quiet day, both from the successful batch.
+	expect(await sendDayNotificationsEmails(NOW)).toBe(1)
+	expect(readTopics.mock.calls.map(([targets]) => targets.length)).toEqual([500, 2])
+	expect(report).toHaveBeenCalledTimes(1)
+	expect(findSendInserts(queries).map(({ values }) => values)).toEqual([
+		["reader500", TODAY, NOW.toISOString()],
+		["reader501", TODAY, NOW.toISOString(), true],
+	])
+	expect(sendIdempotentEmailCall.mock.calls[0]?.[0].messages.map((message) => message.to)).toEqual([
+		"reader500@example.com",
+	])
+})
+
 test("a recipient's access is read once however many Podcast Episodes their activity names", async () => {
 	// a mention on each of three Podcast Episodes of an invite Topic the recipient subscribes to
 	const toPodcastEpisodeRow = (podcastEpisodeId: string): unknown[] => [
@@ -384,18 +422,9 @@ test("a recipient's access is read once however many Podcast Episodes their acti
 		if (text.startsWith('select "users"."id"')) {
 			return [["mentioned-1", "mentioned@example.com", null, null]]
 		}
-		if (text.startsWith('select "role", "plan"')) {
-			return [["user", "free", null, null, null]]
-		}
-
-		// the Topic is open to them, with no role on it
-		if (text.startsWith('select "id" from "topics"')) {
-			return text.includes('"topic_kind"') ? [["topic-2"]] : []
-		}
-
-		// an active subscription, which activated in June
-		if (text.includes("min(")) {
-			return [["topic-2", "2026-06-01T00:00:00Z"]]
+		// Return the active subscription with the recipient's Topic permission.
+		if (text.includes("as requested(user_id, target_id)")) {
+			return [["mentioned-1", "topic-2", true, "2026-06-01T00:00:00Z"]]
 		}
 
 		// the day's row
@@ -405,12 +434,9 @@ test("a recipient's access is read once however many Podcast Episodes their acti
 	// every Podcast Episode published after the subscription, so one email
 	expect(await sendDayNotificationsEmails(NOW)).toBe(1)
 
-	// one access read and one role read for the recipient, and no read that repeats for a Podcast Episode
-	const accessReads = sentQueries.filter(({ text }) => text.startsWith('select "role", "plan"'))
-	const roleReads = sentQueries.filter(
-		({ text }) => text.startsWith('select "id" from "topics"') && !text.includes('"topic_kind"'),
-	)
+	// Check the same pair just once across all three episodes.
+	const accessReads = sentQueries.filter(({ text }) => text.includes("as requested(user_id, target_id)"))
 	expect(accessReads).toHaveLength(1)
-	expect(roleReads).toHaveLength(1)
-	expect(sentQueries).toHaveLength(14)
+	expect(accessReads[0]?.values).toContainEqual(["topic-2"])
+	expect(sentQueries).toHaveLength(11)
 })

@@ -1,9 +1,9 @@
-import { fetchAdminTeamMembers, fetchAdminTeamTopics } from "@carlnotes/client/billingClient"
+import { fetchAdminTeamMembers, fetchAdminTeamTopics } from "@carlnotes/client/adminClient"
 import type { AdminTeamRow, AdminTeamTopicsPage, AdminTeamTotals } from "@carlnotes/contracts/admin"
 import { teamSortValues } from "@carlnotes/contracts/adminSort"
 import { DEFAULT_PAGE_SIZE } from "@carlnotes/contracts/pagination"
 import { toTeamPath } from "@carlnotes/contracts/seo"
-import type { TeamPageResponse } from "@carlnotes/contracts/teams"
+import type { AdminTeamMembersPage } from "@carlnotes/contracts/teams"
 import { toCountLabel } from "@carlnotes/contracts/text"
 import { toServerCardPages } from "@carlnotes/core/hooks/useServerPagedCards"
 import type { TablePage } from "@carlnotes/core/hooks/useTablePage"
@@ -17,6 +17,7 @@ import { TeamAvatar } from "@/components/branding/TeamAvatar"
 import { AnchorLink } from "@/components/common/AnchorLink"
 import { STANDALONE_LINK_CLASS } from "@/lib/styleClasses"
 import { SUBTABLE_CARD_CLASS, TABLE_CLASS, TABLE_HEAD_CLASS, TABLE_SCROLL_CLASS } from "@/lib/tableClasses"
+import { AdminSubtable } from "./AdminSubtable"
 import { TopicsSubtableRow } from "./OwnerTopicsTable"
 import { SortableHeader } from "./SortableHeader"
 import { SubtableCountButton } from "./SubtableCountButton"
@@ -114,7 +115,7 @@ function TeamRow({ team }: { team: AdminTeamRow }) {
 	// only one subtable shows at a time per row
 	const [openSubtable, setOpenSubtable] = useState<"members" | "topics" | null>(null)
 	const [teamTopicsPage, setTeamTopicsPage] = useState<AdminTeamTopicsPage | null>(null)
-	const [teamMembers, setTeamMembers] = useState<TeamPageResponse["members"] | null>(null)
+	const [teamMembers, setTeamMembers] = useState<AdminTeamMembersPage | null>(null)
 
 	// an admin can see any team's members, private teams included
 	async function handleTeamMembersClick(): Promise<void> {
@@ -200,13 +201,27 @@ function TeamRow({ team }: { team: AdminTeamRow }) {
 					<td colSpan={7} className="py-2">
 						{teamMembers ? (
 							<TableCard className={SUBTABLE_CARD_CLASS}>
-								<TeamMembersTable
-									teamId={team.teamId}
-									members={teamMembers}
-									hiddenMemberCount={0}
-									isTeamLeader={false}
-									isReadOnly
-									onChanged={() => {}}
+								<AdminSubtable
+									queryKey={["admin-team-members", team.teamId]}
+									rows={teamMembers.members}
+									nextCursor={teamMembers.nextCursor}
+									totalCount={teamMembers.totals.rowCount}
+									initialSortKey="member"
+									fetchPage={async (options) => {
+										const page = await fetchAdminTeamMembers(team.teamId, options)
+										return { rows: page.members, nextCursor: page.nextCursor }
+									}}
+									renderTable={(members) => (
+										<TeamMembersTable
+											teamId={team.teamId}
+											members={members}
+											totals={teamMembers.totals}
+											hiddenMemberCount={0}
+											isTeamLeader={false}
+											isReadOnly
+											onChanged={() => {}}
+										/>
+									)}
 								/>
 							</TableCard>
 						) : (

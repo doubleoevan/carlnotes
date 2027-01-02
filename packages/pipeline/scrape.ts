@@ -101,7 +101,12 @@ type ResourceKind = (typeof resourceKinds)[number]
 
 // what a fetch may name beside its url and kind: the transcript the publisher declared, the moment after which no
 // retry wait may end, and the signal that aborts a Firecrawl request
-type FetchContentOptions = { transcriptUrl?: string | null; waitDeadlineAt?: number | null; signal?: AbortSignal }
+type FetchContentOptions = {
+	scrapeAttempts?: number
+	transcriptUrl?: string | null
+	waitDeadlineAt?: number | null
+	signal?: AbortSignal
+}
 
 /**
  * Fetch one Resource's content by the path its kind and url select. A transcript or caption path that produces no text
@@ -111,7 +116,7 @@ type FetchContentOptions = { transcriptUrl?: string | null; waitDeadlineAt?: num
 export async function fetchContent(
 	url: string,
 	resourceKind: ResourceKind,
-	{ transcriptUrl = null, waitDeadlineAt = null, signal }: FetchContentOptions = {},
+	{ transcriptUrl = null, waitDeadlineAt = null, signal, scrapeAttempts = SCRAPE_ATTEMPTS }: FetchContentOptions = {},
 ): Promise<FetchResult> {
 	// a transcript that the publisher declared is the page's words without the page, whatever kind of Resource it is
 	if (transcriptUrl) {
@@ -132,7 +137,7 @@ export async function fetchContent(
 
 	// only a video publishes captions worth reading, so anything else is scraped
 	if (resourceKind !== "watch") {
-		return fetchFirecrawlMarkdown({ url, waitDeadlineAt, signal })
+		return fetchFirecrawlMarkdown({ url, waitDeadlineAt, signal, scrapeAttempts })
 	}
 
 	// a video's words are published as its caption track, so the url selects which host to ask for it
@@ -142,17 +147,23 @@ export async function fetchContent(
 			return captionHost.fetchTranscript(videoId)
 		}
 	}
-	return fetchFirecrawlMarkdown({ url, waitDeadlineAt, signal })
+	return fetchFirecrawlMarkdown({ url, waitDeadlineAt, signal, scrapeAttempts })
 }
 
 // what Firecrawl returns for a scraped page: its Markdown and its metadata
 type FirecrawlScrape = { data?: { markdown?: string; metadata?: Record<string, unknown> } }
 
 // the page a scrape reads, the moment after which no retry wait may end, and the signal that aborts its requests
-type FetchFirecrawlMarkdownOptions = { url: string; waitDeadlineAt: number | null; signal?: AbortSignal }
+type FetchFirecrawlMarkdownOptions = {
+	scrapeAttempts: number
+	url: string
+	waitDeadlineAt: number | null
+	signal?: AbortSignal
+}
 
 // scrape one url to Markdown via Firecrawl
 async function fetchFirecrawlMarkdown({
+	scrapeAttempts,
 	url,
 	waitDeadlineAt,
 	signal,
@@ -166,7 +177,7 @@ async function fetchFirecrawlMarkdown({
 	// a timeout, a rate limit, or a server error waits and tries again. a failed scrape throws an error, which the review catches to
 	// score the snippet instead
 	const payload = await runWithRetries({
-		attempts: SCRAPE_ATTEMPTS,
+		attempts: scrapeAttempts,
 		runAttempt: () => requestFirecrawlScrape({ url, apiKey, signal }),
 		isRetryable: isRetryableFirecrawlFault,
 		toDelayMs: (error, attempt) => toScrapeDelayMs({ error, attempt, waitDeadlineAt }),

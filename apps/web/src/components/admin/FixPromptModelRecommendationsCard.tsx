@@ -1,8 +1,5 @@
 // The admin table of model recommendations and its editor for one fix size.
-import {
-	sendDeleteFixPromptModelRecommendation,
-	sendFixPromptModelRecommendation,
-} from "@carlnotes/client/billingClient"
+import { sendDeleteFixPromptModelRecommendation, sendFixPromptModelRecommendation } from "@carlnotes/client/adminClient"
 import { type InspectionKind, inspectionKinds } from "@carlnotes/contracts/enums"
 import {
 	type FixPromptModelRecommendationRow,

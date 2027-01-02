@@ -11,7 +11,7 @@ import type { z } from "zod"
 import { loadChatMentionCount } from "../badges"
 import { toSignedOutRejection } from "../bodyLimit"
 import { type AppEnv, currentUser, toAnalyticsProperties } from "../currentUser"
-import { parseJsonCursor, timedRowCursor } from "../cursors"
+import { parseJsonCursor } from "../cursors"
 import { toObjectionableContentResponse } from "../moderation"
 import { toolCallerRateLimiter } from "../rateLimit"
 import { isSessionTermsCurrent, toTermsOutdatedRejection } from "../termsAcceptance"
@@ -31,7 +31,7 @@ import { streamChatRoomEvents } from "./roomEvents"
 import { loadChatRoomMessageLinkPreviews, toChatMessageIds } from "./roomMessages"
 import { postCheckedChatRoomMessage } from "./roomPosts"
 import { loadChatRoomMessagePage, toBeforeChatMessageId } from "./roomReads"
-import { loadChatRooms } from "./rooms"
+import { chatRoomsCursor, loadChatRooms } from "./rooms"
 
 // how long a cache may keep a link preview image. the bytes for one link preview id never change,
 // and one stored image is the same for everyone who loads it
@@ -91,12 +91,41 @@ async function postChatRoomMessageRoute(
 }
 
 // the chat room routes. every access rejection is a 404, so a chat room's existence follows the team's
+// Authorize every preview read and read acknowledgement against the current room.
+async function loadRoomForMember(context: Context<AppEnv>, topicId: string | null, teamId: string) {
+	const userId = currentUser(context)
+	if (!userId) {
+		return null
+	}
+	const room = await loadChatRoom(userId, topicId, teamId)
+	return room ? { userId, topicId, teamId: room.teamId } : null
+}
+
+type MemberRoom = Awaited<ReturnType<typeof loadRoomForMember>>
+
+async function readRoomPreviews(context: Context<AppEnv>, room: MemberRoom) {
+	if (!room) {
+		return context.json({ error: "not found" }, 404)
+	}
+	// Fetch only the messages still waiting for their cards.
+	const ids = toChatMessageIds(context.req.query("ids"))
+	return context.json({ linkPreviews: await loadChatRoomMessageLinkPreviews(room.topicId, room.teamId, ids) })
+}
+
+async function markRoomMentionsSeen(context: Context<AppEnv>, room: MemberRoom) {
+	if (!room) {
+		return context.json({ error: "not found" }, 404)
+	}
+	await saveSeenChatMentions(room.userId, room.topicId, room.teamId)
+	return context.json({ ok: true })
+}
+
 export const chatRoomRoute = new Hono<AppEnv>()
 	// a page of the chat rooms the user may open, for the chat panel that the app shell mounts once
 	.get("/rooms", zValidator("query", chatRoomsQuery), async (context) => {
 		// a cursor that no page returned is rejected
-		const { cursor: cursorText, openTopicIds } = context.req.valid("query")
-		const cursor = cursorText ? parseJsonCursor(timedRowCursor, cursorText) : null
+		const { cursor: cursorText, openTopicIds, openTeamIds } = context.req.valid("query")
+		const cursor = cursorText ? parseJsonCursor(chatRoomsCursor, cursorText) : null
 		if (cursorText && !cursor) {
 			return context.json({ error: "invalid cursor" }, 400)
 		}
@@ -105,7 +134,11 @@ export const chatRoomRoute = new Hono<AppEnv>()
 		const userId = currentUser(context)
 		return context.json(
 			userId
-				? await loadChatRooms(userId, { cursor, openTopicIds: openTopicIds?.split(",").filter(Boolean) })
+				? await loadChatRooms(userId, {
+						cursor,
+						openTopicIds: openTopicIds?.split(",").filter(Boolean),
+						openTeamIds: openTeamIds?.split(",").filter(Boolean),
+					})
 				: ({ rooms: [], nextCursor: null } satisfies ChatRoomsResponse),
 		)
 	})
@@ -149,54 +182,21 @@ export const chatRoomRoute = new Hono<AppEnv>()
 		})
 		return chatMessagePage ? context.json(chatMessagePage) : context.json({ error: "not found" }, 404)
 	})
-	.get("/topics/:id/rooms/:teamId/link-previews", async (context) => {
-		// the cards for a few loading chat messages, members only, so the poll never reloads the chat room
-		const userId = currentUser(context)
-		const chatRoom = await loadChatRoom(userId, context.req.param("id"), context.req.param("teamId"))
-		if (!userId || !chatRoom) {
-			return context.json({ error: "not found" }, 404)
-		}
-		// the loading chat message ids the client is waiting on cards for
-		const chatMessageIds = toChatMessageIds(context.req.query("ids"))
-		return context.json({
-			linkPreviews: await loadChatRoomMessageLinkPreviews(context.req.param("id"), chatRoom.teamId, chatMessageIds),
-		})
-	})
-	.get("/teams/:id/room/link-previews", async (context) => {
-		// the same, for the team's own chat room
-		const userId = currentUser(context)
-		const chatRoom = await loadChatRoom(userId, null, context.req.param("id"))
-		if (!userId || !chatRoom) {
-			return context.json({ error: "not found" }, 404)
-		}
-		// the loading chat message ids the client is waiting on cards for
-		const chatMessageIds = toChatMessageIds(context.req.query("ids"))
-		return context.json({ linkPreviews: await loadChatRoomMessageLinkPreviews(null, chatRoom.teamId, chatMessageIds) })
-	})
-	.post("/topics/:id/rooms/:teamId/mentions-seen", async (context) => {
-		// opening the panel is what counts as seeing, so this clears the member's chat mention badge
-		const userId = currentUser(context)
-		const chatRoom = await loadChatRoom(userId, context.req.param("id"), context.req.param("teamId"))
-		if (!userId || !chatRoom) {
-			return context.json({ error: "not found" }, 404)
-		}
-
-		// the save itself, bounded to this chat room's chat messages
-		await saveSeenChatMentions(userId, context.req.param("id"), chatRoom.teamId)
-		return context.json({ ok: true })
-	})
-	.post("/teams/:id/room/mentions-seen", async (context) => {
-		// the team chat room's own seen time, cleared the same way on its panel open
-		const userId = currentUser(context)
-		const chatRoom = await loadChatRoom(userId, null, context.req.param("id"))
-		if (!userId || !chatRoom) {
-			return context.json({ error: "not found" }, 404)
-		}
-
-		// the save itself, bounded to this chat room's chat messages
-		await saveSeenChatMentions(userId, null, chatRoom.teamId)
-		return context.json({ ok: true })
-	})
+	.get("/topics/:id/rooms/:teamId/link-previews", async (context) =>
+		readRoomPreviews(context, await loadRoomForMember(context, context.req.param("id"), context.req.param("teamId"))),
+	)
+	.get("/teams/:id/room/link-previews", async (context) =>
+		readRoomPreviews(context, await loadRoomForMember(context, null, context.req.param("id"))),
+	)
+	.post("/topics/:id/rooms/:teamId/mentions-seen", async (context) =>
+		markRoomMentionsSeen(
+			context,
+			await loadRoomForMember(context, context.req.param("id"), context.req.param("teamId")),
+		),
+	)
+	.post("/teams/:id/room/mentions-seen", async (context) =>
+		markRoomMentionsSeen(context, await loadRoomForMember(context, null, context.req.param("id"))),
+	)
 	.get("/topics/:id/rooms/:teamId/events", async (context) => {
 		// the live stream with cursor resume, members only
 		const userId = currentUser(context)

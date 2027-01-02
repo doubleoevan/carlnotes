@@ -4,7 +4,7 @@ import {
 	githubAppDeliveries,
 	githubRepositoryGrants as grants,
 	inspectionRepositories,
-} from "@carlnotes/db/schema/inspections"
+} from "@carlnotes/db/schema/inspectionRepositories"
 import { topics } from "@carlnotes/db/schema/topics"
 
 import { trackBotEvent } from "@carlnotes/server/analytics"

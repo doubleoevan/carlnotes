@@ -90,6 +90,7 @@ function stubTopicDeletes(failingTopicIds: FailingTopicIds = {}): TopicDeleteRec
 		return {
 			topic: { ownerId: "user-1", teamId: topic.id === "topic-1" ? "team-1" : null },
 			objectKeys: [`objects/${topic.id}`],
+			chatDeletionBatchId: null,
 			cleanUpDeletedTopic: async (cacheTags) => {
 				if (topic.id === failingTopicIds.cleanupFailure) {
 					throw new Error("cache failed")
@@ -134,6 +135,7 @@ test("each committed delete is cleaned up before the next delete starts", async 
 		return {
 			topic: { ownerId: "user-1", teamId: null },
 			objectKeys: [],
+			chatDeletionBatchId: null,
 			cleanUpDeletedTopic: async () => {
 				topicGroupSteps.push(`clean up ${topic.id}`)
 			},
@@ -239,7 +241,11 @@ function stubClosedUserRow(deletedUserRow: (string | null)[]): SentQuery[] {
 		if (text.startsWith('delete from "users"')) {
 			return [deletedUserRow]
 		}
-		return text.includes('from "chat_attachments"') ? [["topics/t1/chat-attachments/user-1/a1/notes.pdf"]] : []
+		// Simulate one queued key and its post-commit read.
+		if (text.includes('from "chat_attachments"')) {
+			return [[]]
+		}
+		return text.includes('from "pending_object_deletions"') ? [["topics/t1/chat-attachments/user-1/a1/notes.pdf"]] : []
 	})
 }
 
@@ -265,18 +271,23 @@ test("the row's delete records every key the account kept and deletes its object
 	const sentQueries = stubClosedUserRow([null, ...avatarKeys])
 	await deleteClosedAccountActivity(ACCOUNT_CLOSE_INPUT)
 
-	// one insert records every key after the user row's delete returns them
+	// Queue chat keys before the cascade and avatars once the delete returns them.
 	const pendingObjectDeletionInserts = sentQueries.filter(({ text }) =>
 		text.startsWith('insert into "pending_object_deletions"'),
 	)
 	const userDeleteIndex = sentQueries.findIndex(({ text }) => text.startsWith('delete from "users"'))
-	expect(pendingObjectDeletionInserts).toHaveLength(1)
-	expect(sentQueries.indexOf(pendingObjectDeletionInserts[0] as SentQuery)).toBeGreaterThan(userDeleteIndex)
-	const objectKeys = ["topics/t1/chat-attachments/user-1/a1/notes.pdf", ...avatarKeys]
-	expect(pendingObjectDeletionInserts[0]?.values).toEqual(expect.arrayContaining(objectKeys))
+	expect(pendingObjectDeletionInserts).toHaveLength(2)
+	// Check the queue writes on opposite sides of the cascade.
+	expect(sentQueries.indexOf(pendingObjectDeletionInserts[0] as SentQuery)).toBeLessThan(userDeleteIndex)
+	expect(pendingObjectDeletionInserts[0]?.text).toContain('from "chat_attachments"')
+	expect(sentQueries.indexOf(pendingObjectDeletionInserts[1] as SentQuery)).toBeGreaterThan(userDeleteIndex)
+	expect(pendingObjectDeletionInserts[1]?.values).toEqual(expect.arrayContaining(avatarKeys))
 
 	// the objects, the unchecked image's row, and the profile, Dashboards, and avatar at the edge go after it
-	expect(deleteStoredObjectsSpy.mock.calls).toEqual([[objectKeys]])
+	expect(deleteStoredObjectsSpy.mock.calls).toEqual([
+		[avatarKeys],
+		[["topics/t1/chat-attachments/user-1/a1/notes.pdf"]],
+	])
 	const uncheckedImageDelete = sentQueries.find(({ text }) => text.startsWith('delete from "unchecked_images"'))
 	expect(uncheckedImageDelete?.values).toEqual(["userAvatar", "user-1"])
 	expect(clearPagesSpy).toHaveBeenCalledWith({
@@ -364,7 +375,7 @@ test("closing the owner locks the Topic and clears retained Inspections before r
 		if (text.includes('from "inspections"') && text.includes("num_nonnulls")) {
 			return [["billed", true, null, null, null, "platform", "full", "private", null, null, null]]
 		}
-		return text.includes('from "attachments"') ? [["topic-upload"]] : []
+		return text.includes('from "attachments"') ? [["attachment-1", "topic-upload"]] : []
 	})
 	// run the account activity with no external side effects
 	const deleteStoredObjectsSpy = spyOn(store, "deleteStoredObjects").mockResolvedValue()

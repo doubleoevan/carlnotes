@@ -270,7 +270,7 @@ function stubSlowRevenueList(): {
 	let nextTotalCents: number | Error = 0
 	const pendingReleases: (() => void)[] = []
 
-	// one list call: its own release and the total set before it, yielded as three pages
+	// Hold every date range until the test releases the shared refresh.
 	const listBalanceTransactions = (): AsyncIterable<{ net: number }> => {
 		listCount += 1
 		const totalCents = nextTotalCents
@@ -284,7 +284,7 @@ function stubSlowRevenueList(): {
 				if (totalCents instanceof Error) {
 					throw totalCents
 				}
-				yield { net: totalCents / 3 }
+				yield { net: totalCents / 12 }
 			}
 		})()
 	}
@@ -295,7 +295,11 @@ function stubSlowRevenueList(): {
 	} as never)
 	return {
 		listCount: () => listCount,
-		releaseList: () => pendingReleases.shift()?.(),
+		releaseList: () => {
+			for (const release of pendingReleases.splice(0)) {
+				release()
+			}
+		},
 		setNextTotalCents: (totalCents) => {
 			nextTotalCents = totalCents
 		},
@@ -309,6 +313,30 @@ async function isResolvedNow(pendingRead: Promise<unknown>): Promise<boolean> {
 		new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 0)),
 	])
 }
+
+test("revenue counts boundary transactions once, includes refunds and leaves the last range open", async () => {
+	// Include the instant before the range and one after the fixed clock.
+	const since = 1_800_000_000
+	setSystemTime((since + 12) * 1000)
+	const times = [-1, 0, 2, 3, 5, 6, 8, 9, 12, 13]
+	const ranges: { gte: number; lt?: number }[] = []
+	async function* list({ created }: { created: { gte: number; lt?: number } }) {
+		// Yield only transactions included in the requested range.
+		ranges.push(created)
+		for (const time of times) {
+			const at = since + time
+			if (at >= created.gte && (created.lt === undefined || at < created.lt)) {
+				yield { net: time === 6 ? -10 : 1 }
+			}
+		}
+	}
+	// Request one shared total and verify the exact window boundaries.
+	spyOn(webBillingClientModule, "webBillingClient").mockReturnValue({ balanceTransactions: { list } } as never)
+	expect(await readWebBillingTotalRevenueCents(since)).toBe(-2)
+	expect(ranges.map((range) => range.gte - since)).toEqual([0, 3, 6, 9])
+	expect(ranges.at(-1)?.lt).toBeUndefined()
+	setSystemTime()
+})
 
 // a month's revenue total stays fresh for a minute, then returns at once while one shared read refreshes it
 test("an expired revenue total returns at once while one shared read refreshes it in the background", async () => {
@@ -324,20 +352,20 @@ test("an expired revenue total returns at once while one shared read refreshes i
 	releaseList()
 	expect(await firstRead).toBe(300)
 	expect(await readWebBillingTotalRevenueCents(1_000)).toBe(300)
-	expect(listCount()).toBe(1)
+	expect(listCount()).toBe(4)
 
 	// after the minute the last total returns at once, and the reads during the refresh share one list
 	setSystemTime(new Date("2026-12-01T00:11:01Z"))
 	setNextTotalCents(600)
 	expect(await isResolvedNow(readWebBillingTotalRevenueCents(1_000))).toBe(true)
 	expect(await readWebBillingTotalRevenueCents(1_000)).toBe(300)
-	expect(listCount()).toBe(2)
+	expect(listCount()).toBe(8)
 
 	// the refreshed total returns once its pages load, with no further list
 	releaseList()
 	await new Promise((resolve) => setTimeout(resolve, 0))
 	expect(await readWebBillingTotalRevenueCents(1_000)).toBe(600)
-	expect(listCount()).toBe(2)
+	expect(listCount()).toBe(8)
 
 	// a new month never reads the last month's total, and its failed read returns null without being cached
 	setNextTotalCents(new Error("unreachable"))
@@ -351,6 +379,6 @@ test("an expired revenue total returns at once while one shared read refreshes i
 	const retriedRead = readWebBillingTotalRevenueCents(2_000)
 	releaseList()
 	expect(await retriedRead).toBe(900)
-	expect(listCount()).toBe(4)
+	expect(listCount()).toBe(16)
 	setSystemTime()
 })

@@ -11,13 +11,13 @@ import { toDiscoverableRepositoryFilter } from "@carlnotes/db/contentFilters"
 import { dailyTopicIdsWithinLimit } from "@carlnotes/db/dailyTopicLimits"
 import { isMonthlyBudgetCutoffPassed } from "@carlnotes/db/monthlyBudgetCutoffs"
 import { dailyScanLimit } from "@carlnotes/db/quotas"
-import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
+import { inspectionRepositories } from "@carlnotes/db/schema/inspectionRepositories"
 import { teamMembers, teams } from "@carlnotes/db/schema/teams"
 import { teamTopics } from "@carlnotes/db/schema/teamTopics"
 import { topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
 import { toInspectionRepositoryGrantFilter } from "@carlnotes/db/topicViewAccess"
-import { and, eq, inArray, not, or, sql } from "drizzle-orm"
+import { and, count, eq, inArray, not, or, sql } from "drizzle-orm"
 import { isAllowed, isMonthlySpendExhausted } from "../authorization"
 import { withAvatarVersion } from "../avatars"
 import { loadPendingTopicInvites } from "../invite/invites"
@@ -244,17 +244,17 @@ export async function toTeamFields(
 > {
 	// the owning team's own row, the source of both the badge fields and the byline, and the teams that have this
 	// topic: the owning team in the topic's own column, and one shared row for each
-	const [[teamRow], sharedTeamRows] = await Promise.all([
+	const [[teamRow], [sharedTeams]] = await Promise.all([
 		teamId
 			? db
 					.select({ name: teams.name, isPublic: teams.isPublic, avatarKey: teams.avatarKey })
 					.from(teams)
 					.where(eq(teams.id, teamId))
 			: [],
-		db.select({ teamId: teamTopics.teamId }).from(teamTopics).where(eq(teamTopics.topicId, topicId)),
+		db.select({ sharedTeamCount: count() }).from(teamTopics).where(eq(teamTopics.topicId, topicId)),
 	])
 	const team = teamId && teamRow ? { teamId, name: teamRow.name, isPublic: teamRow.isPublic } : null
-	const teamCount = sharedTeamRows.length + (teamId ? 1 : 0)
+	const teamCount = (sharedTeams?.sharedTeamCount ?? 0) + (teamId ? 1 : 0)
 
 	// the byline's link to the owning team, which only a credited team gets
 	const isPublicTeam = teamRow?.isPublic === true
@@ -279,7 +279,7 @@ export async function toTeamFields(
 	const isTeamMember = [
 		inArray(
 			teamMembers.teamId,
-			sharedTeamRows.map((sharedTeamRow) => sharedTeamRow.teamId),
+			db.select({ teamId: teamTopics.teamId }).from(teamTopics).where(eq(teamTopics.topicId, topicId)),
 		),
 	]
 	if (teamId) {

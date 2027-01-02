@@ -14,6 +14,7 @@ const USER_BLOCKS_COPY = {
 	loading: "Reading the list…",
 	failed: "Carl couldn't read the list.",
 	retry: "Try again",
+	more: "Load more",
 	unblock: "Unblock",
 } as const
 
@@ -53,7 +54,7 @@ export function UserBlocksCard({
 	userBlocksList: UserBlocksList
 }) {
 	const { Card, Group, Heading, Text, Button, Row, UserLink, Confirm } = elements
-	const { userBlocks, isLoading, hasError, unblockingUserIds, retry, unblock } = userBlocksList
+	const { userBlocks, isLoading, hasError, unblockingUserIds, loadPage, unblock } = userBlocksList
 	const [userToUnblock, setUserToUnblock] = useState<UserBlock | null>(null)
 
 	// unblock the confirmed person, then close the dialog
@@ -73,10 +74,10 @@ export function UserBlocksCard({
 			{hasError && (
 				<Group>
 					<Text className="text-destructive text-sm">{USER_BLOCKS_COPY.failed}</Text>
-					<Button label={USER_BLOCKS_COPY.retry} onPress={retry} />
+					<Button label={USER_BLOCKS_COPY.retry} onPress={loadPage} />
 				</Group>
 			)}
-			{!isLoading && !hasError && userBlocks.length === 0 && (
+			{!isLoading && !hasError && !userBlocksList.hasMore && userBlocks.length === 0 && (
 				<Text className="text-muted-foreground mt-3 text-sm">{USER_BLOCKS_COPY.empty}</Text>
 			)}
 			{/* each blocked person with their unblock, which removes the row once the user confirms and the server accepts */}
@@ -92,6 +93,11 @@ export function UserBlocksCard({
 							/>
 						</Row>
 					))}
+				</Group>
+			)}
+			{userBlocksList.hasMore && !hasError && !isLoading && (
+				<Group>
+					<Button label={USER_BLOCKS_COPY.more} onPress={loadPage} />
 				</Group>
 			)}
 			{userToUnblock && (

@@ -14,7 +14,7 @@ import { PENDING_WAIT_HEADER, toPendingWait } from "@carlnotes/contracts/pending
 import { db } from "@carlnotes/db"
 import { loadInspectionPayer } from "@carlnotes/db/inspectionBillingPin"
 import { authorizedRepositoryColumns } from "@carlnotes/db/inspectionMetadata"
-import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
+import { inspectionRepositories } from "@carlnotes/db/schema/inspectionRepositories"
 import { checkInspectionRepositoryPause } from "@carlnotes/pipeline/inspections/checkInspectionRepositoryPause"
 import { createGitHubRepositoryReader } from "@carlnotes/pipeline/inspections/githubRepositoryReader"
 import { canUseInspectionFileNotes } from "@carlnotes/pipeline/inspections/inspectionReadEvidence"

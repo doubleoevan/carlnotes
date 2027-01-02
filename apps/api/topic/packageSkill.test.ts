@@ -7,7 +7,7 @@ import { loadAdminSkills, retireSkillEntry } from "@carlnotes/db/adminSkills"
 import { restoreConnectionPool, stubConnectionPool, toTableRow } from "@carlnotes/db/connectionPoolStub"
 import * as dailySpendCutoffs from "@carlnotes/db/dailySpendCutoffs"
 import { loadPublishedSkill } from "@carlnotes/db/packageSkills"
-import { packageSkills, skillEntries, skillPublications } from "@carlnotes/db/schema/packageSkills"
+import { packageSkills, skillEntries } from "@carlnotes/db/schema/packageSkills"
 import { topics } from "@carlnotes/db/schema/topics"
 import { queueSkillScan } from "@carlnotes/pipeline/packageSkills/extractSkillEntries"
 import * as skillReleases from "@carlnotes/pipeline/packageSkills/skillPackageReleases"
@@ -180,26 +180,30 @@ test("a removed assignment queues nothing and a repeated Scan uses the same key"
 test("Admin sees failed checks and waiting PRs and a stale retirement cannot hide a replacement", async () => {
 	const digest = "a".repeat(64)
 	stubConnectionPool(({ text }) => {
-		if (text.includes('from "skill_entries"')) {
+		if (text.includes('from "skill_entries"') && text.includes("union all")) {
 			return [
-				["a", "hono", "json", digest, true, "Check failed at 5.0.6"],
-				["a", "hono", "json", "b".repeat(64), false, "Check failed at 5.0.5"],
+				["hono", "npm:hono", 1, "", "", "PR #7", "Waiting for proof", 7, null, 3],
+				["hono", "npm:hono", 2, "a", digest, "json", "Check failed at 5.0.6", null, digest, 3],
+				["hono", "npm:hono", 2, "a", "b".repeat(64), "json", "Check failed at 5.0.5", null, null, 3],
 			]
-		}
-		// Keep the waiting PR distinct from the check failure.
-		if (text.includes('from "skill_publications"')) {
-			return [toTableRow(skillPublications, { name: "hono", pullRequest: 7, blocker: "Waiting for proof" })]
 		}
 		return []
 	})
 	// Show the reason on the right row without exposing a check.
-	const rows = await loadAdminSkills()
+	const { skillRows: rows, skillRowCount } = await loadAdminSkills()
+	expect(skillRowCount).toBe(3)
 	expect(rows[0]).toMatchObject({ pr: 7, digest: null, reason: "Waiting for proof" })
 	expect(rows[1]).toMatchObject({ pr: null, digest, reason: "Check failed at 5.0.6" })
 	// Historical failures remain visible without a second retirement target.
 	expect(rows[2]).toMatchObject({ digest: null, reason: "Check failed at 5.0.5" })
 	expect(rows[2]?.id).not.toBe(rows[1]?.id)
 	expect(await retireSkillEntry("a", digest)).toBe(false)
+})
+
+test("an empty Skills page retains the table total after a removal", async () => {
+	// Return the count only when the requested offset leaves the page empty.
+	stubConnectionPool(({ text }) => (text.startsWith("select count(*)::int") ? [[50]] : []))
+	expect(await loadAdminSkills({ page: 1 })).toEqual({ skillRows: [], skillRowCount: 50, nextSkillCursor: null })
 })
 
 test("retirement immediately removes the proof and schedules withdrawal", async () => {

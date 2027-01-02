@@ -1,5 +1,6 @@
 // the paid stages: fetch each Resource, score it against the topic context, and write its Finding
 
+import { discardPersonalSourceScores } from "@carlnotes/db/personalSourceScores"
 import type { scans } from "@carlnotes/db/schema/scans"
 import { FIRECRAWL_COST_PER_FETCH, premiumModelCost, toEstimatedTokens } from "@carlnotes/models/budget"
 import { isBudgetRejection, SCORE_OUTPUT_TOKENS } from "@carlnotes/models/models"
@@ -143,6 +144,7 @@ async function fetchAndScoreResource(
 		// Retire the filtered Finding only for a completed no-text rejection or a page ready to score.
 		await deleteFilteredFinding(topicId, resourceToScore.id)
 		if (!hasResourceText) {
+			await discardRejectedScores(topicContext, topicId, resourceToScore.id)
 			if (fetchOutcome !== "fetched") {
 				scanBudget.fetchCounts[toFetchCountField(fetchOutcome)]++
 			}
@@ -160,7 +162,9 @@ async function fetchAndScoreResource(
 			topicContext.personalSources,
 			topicMemoryPrompts?.get(resourceToScore.id, resourceContent),
 			resourceToScore.packageRelease && (await loadPromptFragment("scan-review-major-release")),
+			resourceToScore.id,
 		)
+		// Keep a private safety judgment out of the public Resource record.
 		if (!topicContext.personalSourcesVersions) {
 			await markResourceSafety(resourceToScore.id, scoredResource.isUnsafe)
 		}
@@ -168,6 +172,7 @@ async function fetchAndScoreResource(
 		// a rejected score ends here, and a kept one is saved as a Finding
 		const scoreRejection = toScoreRejection(scoredResource, Boolean(topicContext.personalSources?.length))
 		if (scoreRejection) {
+			await discardRejectedScores(topicContext, topicId, resourceToScore.id)
 			return scoreRejection
 		}
 		reviewStage = "save"
@@ -205,6 +210,13 @@ async function fetchAndScoreResource(
 	} finally {
 		// what the Resource spent was charged as it ran, so its reservation ends however the paid section ended
 		releaseScanSpend(scanBudget, reservedResourceDollars)
+	}
+}
+
+// A completed private review has no remaining work, even when it yields no Finding.
+async function discardRejectedScores(context: TopicContext, topicId: string, resourceId: string): Promise<void> {
+	if (context.personalSources?.length) {
+		await discardPersonalSourceScores(topicId, resourceId)
 	}
 }
 

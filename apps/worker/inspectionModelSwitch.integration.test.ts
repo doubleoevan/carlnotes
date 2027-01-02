@@ -2,7 +2,8 @@
 // an incremental read on a new model keeps an unchanged file's findings, doesn't send the file and stores a baseline
 import { expect, test } from "bun:test"
 import { db } from "@carlnotes/db"
-import { inspectionFindings, inspectionRepositories } from "@carlnotes/db/schema/inspections"
+import { inspectionRepositories } from "@carlnotes/db/schema/inspectionRepositories"
+import { inspectionFindings } from "@carlnotes/db/schema/inspections"
 import { currentGuidanceEvidence } from "@carlnotes/pipeline/inspections/inspectionGuidanceEvidence"
 import {
 	isIsolatedInspectionDatabase,

@@ -254,7 +254,7 @@ test("toScanRecapPlaceholder matches the scan outcome", () => {
 
 	// a succeeded scan whose report call threw an error still has its findings, so it must not show still-reading
 	expect(toScanRecapPlaceholder({ status: "succeeded", error: null, stoppedAt: null })).toBe(
-		"No entry for this one.\nThe raccoon stole my keyboard.\nFindings are there though.",
+		"No entry for this one.\nThe coffee was weak.\nFindings are there though.",
 	)
 
 	// a stopped scan closes as succeeded, so only its stoppedAt tells it apart from one that had no note written

@@ -1,6 +1,7 @@
 import type { TeamMember } from "@carlnotes/contracts/teams"
 import {
 	TeamMembersTable as SharedTeamMembersTable,
+	type TeamMemberPages,
 	type TeamMembersTableElements,
 } from "@carlnotes/core/components/TeamMembersTable"
 import { memberSortValues } from "@carlnotes/core/lib/teamMembersTableColumns"
@@ -9,6 +10,7 @@ import { useState } from "react"
 import { View } from "react-native"
 import { ChoiceSelect } from "@/components/common/ChoiceSelect"
 import { showConfirmAlert } from "@/components/common/ConfirmDialog"
+import { LoadFailedNotice } from "@/components/common/LoadFailedNotice"
 import { PreferenceSwitch } from "@/components/common/PreferenceSwitch"
 import { UserProfileLink } from "@/components/common/UserProfileLink"
 import { Button } from "@/components/primitives/button"
@@ -21,12 +23,14 @@ import { DataTable } from "./DataTable"
  */
 export function TeamMembersTable({
 	teamId,
+	memberPage,
+	readMembers,
 	members,
 	hiddenMemberCount,
 	isTeamLeader,
 	isReadOnly = false,
 	onChanged,
-}: {
+}: TeamMemberPages & {
 	teamId: string
 	members: TeamMember[]
 	hiddenMemberCount: number
@@ -39,6 +43,8 @@ export function TeamMembersTable({
 	return (
 		<View className="gap-2">
 			<SharedTeamMembersTable
+				memberPage={memberPage}
+				readMembers={readMembers}
 				teamId={teamId}
 				members={members}
 				hiddenMemberCount={hiddenMemberCount}
@@ -56,6 +62,7 @@ export function TeamMembersTable({
 
 // the native cells and the fixed-column table, starting sorted by member
 const TEAM_MEMBERS_TABLE_ELEMENTS: TeamMembersTableElements = {
+	LoadFailed: LoadFailedNotice,
 	Text: ({ children }) => <Text className="text-sm text-muted-foreground">{children}</Text>,
 	MemberLink: ({ member }) => <UserProfileLink user={member} />,
 	Select: ({ label, value, options, isDisabled, onChange }) => (

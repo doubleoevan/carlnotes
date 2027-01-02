@@ -14,7 +14,7 @@ import { loadPodcastEpisodePageHead } from "../share/pageHead"
 import { loadTopicGateResponse, toTopicGateResponse } from "../topic/helpers"
 import { overlayUncheckedPodcastEpisodePageImages } from "../uncheckedImageOverlays"
 import { loadPodcastEpisodePage } from "./podcastEpisodePage"
-import { loadPodcastEpisodePageRow } from "./podcastEpisodeRows"
+import { loadPodcastEpisodePageRow } from "./podcastEpisodePageRow"
 
 // the podcast episode page that the user may listen to, the gate of its invite topic, or neither
 type PodcastEpisodePageOrGate = {

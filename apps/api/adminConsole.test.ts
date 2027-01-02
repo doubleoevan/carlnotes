@@ -6,8 +6,14 @@ import { afterEach, beforeEach, expect, test } from "bun:test"
 import { restoreConnectionPool, stubConnectionPool, toSqliteRows } from "@carlnotes/db/connectionPoolStub"
 import { startOfUtcMonth } from "@carlnotes/db/quotas"
 import { restoreRedisClient, stubRedisClient } from "@carlnotes/db/redisClientStub"
-import { computeContributionCents, loadAdminTeamRows, loadAdminUserRows } from "./adminConsole"
-import { toCountsByTeamId } from "./team/helpers"
+import {
+	computeContributionCents,
+	loadAdminTeamMembers,
+	loadAdminTeamRows,
+	loadAdminUserRows,
+	loadAdminUserTeams,
+} from "./adminConsole"
+import { loadToolTeams, toCountsByTeamId } from "./team/helpers"
 
 // each test writes through an in-memory Redis
 beforeEach(() => {
@@ -18,6 +24,58 @@ beforeEach(() => {
 afterEach(() => {
 	restoreConnectionPool()
 	restoreRedisClient()
+})
+
+test("the next membership stays out of the admin page's count, spend and mention reads", async () => {
+	// Give the user an extra membership at a tied timestamp.
+	const queries = stubConnectionPool(({ text }) => {
+		if (text.startsWith('select "id" from "users"')) {
+			return [["user"]]
+		}
+		if (text.includes('from "team_members" inner join "teams"') && text.includes('"inviters"')) {
+			return Array.from({ length: 51 }, (_, i) => [
+				`team-${i}`,
+				"Team",
+				"member",
+				true,
+				null,
+				null,
+				"2026-07-01T12:00:00.000012Z",
+				null,
+				null,
+				null,
+				null,
+			])
+		}
+		return []
+	})
+	// Check the first page before inspecting follow-up reads.
+	const page = await loadAdminUserTeams("user")
+	if (!page || page === "invalidCursor") {
+		throw new Error("missing page")
+	}
+	expect(page.teams).toHaveLength(50)
+	expect(page.nextCursor).toBeTruthy()
+
+	// Every enrichment query must exclude the lookahead.
+	expect(queries.some(({ values }) => values.includes("team-49"))).toBe(true)
+	expect(queries.some(({ values }) => values.includes("team-50"))).toBe(false)
+	expect(await loadAdminUserTeams("user", "bad")).toBe("invalidCursor")
+})
+
+test("the MCP team window only reads counts for the requested teams", async () => {
+	// Return two teams with a third left for the next page.
+	const queries = stubConnectionPool(({ text }) =>
+		text.includes('from "team_members" inner join "teams"')
+			? ["first", "second", "third"].map((id) => [id, id, null, true, "member"])
+			: [],
+	)
+	const page = await loadToolTeams("user", 5, 2)
+	expect(page.hasMore).toBe(true)
+	expect(page.teams.map((team) => team.teamId)).toEqual(["first", "second"])
+	expect(queries).toHaveLength(3)
+	expect(queries[0]?.values.slice(-2)).toEqual([3, 5])
+	expect(queries.slice(1).every((q) => !q.values.includes("third"))).toBe(true)
 })
 
 // contribution is net revenue minus tracked variable cost minus the optional fixed-cost constant
@@ -102,6 +160,29 @@ function toTeamDatabase(): Database {
 	`)
 	return teamDatabase
 }
+
+test("the admin member table reads one extra active member and continues after the last displayed name", async () => {
+	const members = Array.from({ length: 101 }, (_, i) => ["user" + i, "name" + i, null, null, "member", true, true])
+	const queries = stubConnectionPool(({ text }) => {
+		if (text.includes('from "teams"')) {
+			return [["team"]]
+		}
+		return text.includes('join "users"') ? members : [[101, 1, 98]]
+	})
+	// load the first hundred and retain the last displayed name
+	const page = await loadAdminTeamMembers("team")
+	if (!page || page === "invalidCursor" || !page.nextCursor) {
+		throw new Error("Missing member cursor")
+	}
+
+	// check the query boundary and the whole table's counts
+	expect(page.members).toHaveLength(100)
+	expect(page.totals).toMatchObject({ rowCount: 101, leaderCount: 1, shownCount: 98 })
+	expect(queries.some((query) => query.values.includes(101))).toBe(true)
+	await loadAdminTeamMembers("team", { cursor: page.nextCursor })
+	expect(queries.some((query) => query.values.includes("user99") && query.values.includes("name99"))).toBe(true)
+	expect(await loadAdminTeamMembers("team", { cursor: "no" })).toBe("invalidCursor")
+})
 
 // a topic the team owns and also holds a shared row for counts once, and a topic shared in counts too, on both pages
 test("the teams table and the teams page count each of a team's topics once", async () => {

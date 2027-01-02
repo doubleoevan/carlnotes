@@ -1,18 +1,23 @@
 // the intro and outro share one durable workflow for a reader's ordered recent updates video
-import type { RecentUpdatesVideoRecordingInput } from "@carlnotes/pipeline/podcast/recentUpdatesVideoRecording"
-import { proxyActivities } from "@temporalio/workflow"
-import type * as activities from "./recordPodcastEpisodeActivities"
 
-const { recordRecentUpdatesVideoBookendActivity } = proxyActivities<typeof activities>({
-	startToCloseTimeout: "6 minutes",
-	heartbeatTimeout: "1 minute",
-	retry: { maximumAttempts: 3 },
-})
-// The database-only recovery retries until the known charge is settled.
-const { settleInterruptedBookend } = proxyActivities<typeof activities>({ startToCloseTimeout: "1 minute" })
+import { RECENT_UPDATES_BOOKEND_TASK_QUEUE } from "@carlnotes/contracts/podcastEpisodeWork"
+import type { RecentUpdatesVideoRecordingInput } from "@carlnotes/pipeline/podcast/recentUpdatesVideoRecording"
+import { patched, proxyActivities } from "@temporalio/workflow"
+import type * as activities from "./recordPodcastEpisodeActivities"
 
 /** Records the two host bookends in order, stopping when a cutoff or speech failure selects clips alone. */
 export async function recordRecentUpdatesVideoWorkflow(bookends: RecentUpdatesVideoRecordingInput[]): Promise<void> {
+	// Preserve the original queue on replay, including the activity that settles an interrupted charge.
+	const queue = patched("recent-updates-bookend-queue") ? { taskQueue: RECENT_UPDATES_BOOKEND_TASK_QUEUE } : {}
+	const { recordRecentUpdatesVideoBookendActivity } = proxyActivities<typeof activities>({
+		...queue,
+		startToCloseTimeout: "6 minutes",
+		heartbeatTimeout: "1 minute",
+		retry: { maximumAttempts: 3 },
+	})
+	const { settleInterruptedBookend } = proxyActivities<typeof activities>({ ...queue, startToCloseTimeout: "1 minute" })
+
+	// Record the intro before starting the outro.
 	for (const bookend of bookends) {
 		try {
 			const result = await recordRecentUpdatesVideoBookendActivity(bookend)

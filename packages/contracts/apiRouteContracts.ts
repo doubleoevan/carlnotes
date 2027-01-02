@@ -63,6 +63,7 @@ export const API_ROUTE_HELPERS: readonly string[] = [
 	"topicUpdatesClient.addTopicUpdatesWriteListener",
 	"topicUpdatesClient.notifyTopicUpdatesWrite",
 	"podcastEpisodeClient.isPodcastEpisodeAccessDenied",
+	"profileClient.collectProfileTeamStatuses",
 	"profileClient.uploadAvatar",
 	"teamClient.fetchLeaderTeams",
 	"topicPageResult.readTopicGate",

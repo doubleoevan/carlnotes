@@ -1,19 +1,7 @@
-import { sendCreateTopicInvite, sendUserInvite } from "@carlnotes/client/topicClient"
+import { sendCreateTopicInvite } from "@carlnotes/client/topicClient"
 import { toTopicPath } from "@carlnotes/contracts/seo"
 import { toast } from "sonner"
 import { InviteFields } from "./InviteFields"
-
-// send the usernames staged in the editor once the topic save gives them a topic to open
-export async function sendPendingUsernameInvites(topicId: string, usernames: string[]): Promise<void> {
-	for (const username of usernames) {
-		const rejection = await sendUserInvite({ topicId }, { username })
-		if (rejection) {
-			toast.error(`The invite to @${username} didn't go through.`)
-		} else {
-			toast(`Invited @${username}. They'll find it on their Activity page.`)
-		}
-	}
-}
 
 /**
  * The topic's invite editor: staged addresses and usernames as chips to send on save,

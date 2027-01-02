@@ -157,6 +157,9 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   query and the owned-or-shared topic filter, one IN list over a UNION ALL, which `packages/db/topicUpdatesGroups.ts`
   shares, and `topicRowPages.ts` holds `loadClampedPage` and `toEitherTopicFilter` for the paged topic and Topic Post
   reads.
+  `team/teamTopicEdits.ts` checks ordered edits, locks Topics and applies changes in batches.
+  `team/teamSubscriptions.ts` changes delivery in batches within the membership transaction.
+  `team/profileTeams.ts` pages profile Teams by audience and keeps old cached pages readable.
   `packages/db/profileReadAccess.ts` distinguishes the profile owner's access, an admin's access and the public view.
   `GET /api/profile-order` reads one page of the topics or Topic Posts that a rank dialog may add, for the lists that
   the profile page does not hold whole.
@@ -177,8 +180,8 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   read, right before the podcast episodes. `apiPageStyle.ts` holds `API_PAGE_BASE_STYLE`, the body and
   link rules in the emails' palette that the api's own pages start with: the pages `content.ts` renders and the
   unsubscribe page in `unsubscribe.ts`. `topic/userTopicSection.ts` reads one page of the feed's own or followed section
-  with its tags and the first 100 topics that the chat picker names. `topic/topicFeedRoute.ts` holds `GET
-  /api/topic-feed` with its rate limit, and `share/previewCardsRoute.ts` the topic, profile, team, and invite
+  with the first 100 topics that the chat picker names. `topic/topicFeedRoute.ts` holds `GET
+  /api/topic-feed` and `GET /api/topic-feed/tags` with their rate limit, and `share/previewCardsRoute.ts` the topic, profile, team, and invite
   `preview.png` cards. `billingRoute.ts` holds the billing routes over `billing.ts` (web billing) and
   `webBillingPrices.ts` (configured price IDs) and `storeBilling.ts` (the App Store and Google Play through RevenueCat);
   its web billing webhook responds 400 to a bad signature and its RevenueCat webhook to a missing or wrong Authorization
@@ -273,11 +276,11 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   with a minute's cache, and serves the png at its current version as immutable. A request at a version the cached
   lookup does not draw reads the lookup again, at most once a second per card, so a card that just changed is never
   redirected to an earlier version.
-- `releases.ts` — the `/releases` index and each release's own page, both
+- `releases.ts` — the `/releases` index (50 per page) and each release's own page, both
   rendered through `content.ts`, plus the signed GitHub webhook that upserts the rows they read.
-  `releases.sync.ts` (`bun run sync:releases`) re-reads the GitHub API through the same write, which
-  seeds history and repairs a missed delivery, and `releases.preview.ts` (`bun run releases:preview`) stores a
-  local notes file through it for reading on the dev server. The convention for writing one is
+  `releases.sync.ts` (`bun run sync:releases`) upserts a page of GitHub releases in one write to repair missed deliveries.
+  The site feed includes the newest 50 published releases. The preview script `releases.preview.ts` (`bun run releases:preview`) stores a
+  local notes file for reading on the dev server. The convention for writing one is
   `apps/docs/release-notes.md`.
 - `social/` — reactions and comments on a social target: a Finding, a Podcast Episode, a Topic, a published Topic Post,
   or, for a reaction, a Comment. `socialTargets.ts` resolves a social target to its Topic, its page's path, and its name
@@ -347,9 +350,9 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   link at publish and a published Topic Post's changed link: an unsafe page is a 422 `unsafe-page`, a page the screen
   could not judge a 422 `unchecked-page`, and a spent budget a 429 with `SPENT_BUDGET_LINE`, each with the old link
   kept. Every screened page's card title and description join the texts the publish classifies. `topicPostRejections.ts`
-  holds the 429 responses for the day's limit and a spent budget. `linkTopicPostImage.ts` gives a link Topic Post its
-  page's stored link preview image as its image after the publish returns, in the background before the publish workflow
-  starts. The image is a jpeg, png, or webp at least 600 pixels wide that `toStrictImageModeration` finds clean, stored
+  holds the 429 responses for the day's limit and a spent budget. The API tracks the workflow start through shutdown.
+  The worker's pipeline module `topicPosts/linkTopicPostImage.ts` gives a link Topic Post its page's stored
+  preview image before the publish workflow writes a summary. The image is a jpeg, png, or webp at least 600 pixels wide that `toStrictImageModeration` finds clean, stored
   as an upload is with origin `linkPreview`. A published Topic Post's changed link takes its new page's image or a drawn
   one only while its image is a `linkPreview` image, before the summary workflow starts. `linkTopicPostsRoute.ts` serves
   `GET /api/topic-posts/:id/link-preview`, the saved link's card for the Topic Post's author alone, behind
@@ -371,7 +374,7 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   old page. A published Topic Post's delete clears the home's caches and purges its author's profile page).
   `topicPostsRoute.test.ts`, `topicPostEditsRoute.test.ts`, the published edits, and `linkTopicPostsRoute.test.ts`, a
   link Topic Post's save and card, share the draft and the stubbed reads and writes in `topicPostsRouteTestFixtures.ts`.
-- `topic/findingsRoute.ts` serves Finding previews, ratings, bookmarks, views and feedback. Search and Brews News use the same Finding read and permissions for their popup rows.
+- `topic/findingsRoute.ts` serves Finding previews, ratings, bookmarks, views and feedback. `topic/teamBookmarks.ts` returns five members per Finding and pages the rest by user ID. Search and Brews News use the same Finding read and permissions for their popup rows.
 - `news/` serves Topic updates for Home, profiles and Teams. `newsRoute.ts` also serves the released `GET /api/news`
   and `GET /api/profiles/:userId/news` routes. A profile accepts `audience=visitor` for a public preview.
   `topicUpdatesCaches.ts` caches the first page of each window for 60 seconds. Visitors share a profile's
@@ -515,10 +518,10 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   the public one, and `loadDashboard`, the snapshot at that access), and `dashboardPageHead.ts` (a Dashboard page's head
   from the public snapshot alone, with Carl's AI summary or the summary as its description and the share image as its
   card).
-- `scanCalendar/` — the Scan Calendar: `scanCalendarRoute.ts` (`GET /api/scan-calendar`, the feed's url and its reset,
+- `scanCalendar/` — the Scan Calendar: `scanCalendarRoute.ts` (`GET /api/scan-calendar`, `GET /api/scan-calendar/history`, `GET /api/scan-calendar/topics`, `POST /api/scan-calendar/status` for up to 100 visible entries, the feed's url and its reset,
   the feed itself at `/api/calendar-feeds/:tokenFile`, `POST /api/topics/:id/schedule-changes`, its `DELETE` for Undo
   and "Put it back", and `PATCH /api/topics/:id/schedule` for the schedule card), `scanCalendarRead.ts` (the entries of
-  a range and the month's counts and estimate), `upcomingStarts.ts` (each Topic's upcoming starts as its sweep runs
+  a range and the month's counts and estimate), `calendarHistory.ts` (100 past entries per page), `upcomingStarts.ts` (each Topic's upcoming starts as its sweep runs
   them, with the slot due now. `upcomingStarts.integration.test.ts` reads each Topic's own Scans on a disposable
   database), `scanCalendarEstimates.ts` (the month's estimate on the Topics the user pays for, and
   one Topic's after each write), `topicScheduledSlotSchedules.ts` (a Topic's schedule with its moves and skips, an
@@ -532,6 +535,7 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   `scanCalendarFeedTokens.ts` (the feed's secret token), and `scanCalendarFeed.ts` (the iCal serializer, one
   recurring event for each scheduled Topic the user may edit). `mcp/scanCalendarTools.ts` and
   `mcp/scanCalendarWriteTools.ts` call the same functions.
+- `chat/roomMemberPreviews.ts` selects the first active members and the remaining count for each Team in the room menu.
 - `chat/roomStream.ts` fans a stored chat message out across replicas over Redis pub/sub through `@carlnotes/db/redis`.
   It delivers to its own instance's subscribers first, publishes a payload that names the instance, and skips the echo
   of its own publish. Nothing missed while a subscriber was down is replayed. Chat catches up from its cursor.
@@ -545,6 +549,7 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   limits in `index.ts`, allowing an absent header, production, and the configured app origin), `tools.ts` (the reads,
   the site search, and the per-user writes it registers, with their schemas and annotations), `feedbackTools.ts`
   (`rate_finding`, `read_finding_rating_note`, `bookmark_finding`, `send_finding_feedback`, and `follow_topic`),
+  `topicPageTools.ts` (view-only pages of pending invite emails, Topic tags and Team bookmarks),
   `topicEditTools.ts` (`edit_topic`, `suggest_sources`, and `create_topic`), `topicImageTool.ts` (`set_topic_image`, a
   regenerate or a public image url, returning the topic MCP view. If the image set from a url stays unchecked, it
   returns the Topic's current image and says only the caller can see the new one), `topicAttachmentTool.ts`
@@ -561,7 +566,7 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   (`read_activity`, the caller's topics, the topic and team invites with the ids `respond_to_invite` takes, and the
   offers of an Inspection),
   `accountTool.ts` (`read_account`, the plan, the spend meter, the day's scans, and the regenerations left, with links
-  to the plans and account pages), `reportTools.ts` (`report_content` and `block_user`, through `flagContent` and the
+  to the plans and account pages), `reportTools.ts` (`list_blocked_users`, `report_content` and `block_user`, through `flagContent` and the
   user block functions the site's routes call), `socialTools.ts` (`save_reaction`, `read_hot_takes`, `post_hot_take`,
   and `delete_hot_take`, over the same writes and limits as the site's routes, with a thread's bodies fenced),
   `toolShapes.ts` (the topic id argument, the registration options, and the result shapes every tool shares),
@@ -690,7 +695,7 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   the podcast switch, and removing an episode), `podcastEpisodeListens.ts` (saving a listener's progress, with a
   playback start counted among the listeners, and finding their next unplayed podcast episode), `podcastEpisodeRows.ts`
   (the episode row reads, the episode view rules in SQL, and the subscription activation gate that limit each read to
-  what the user may listen to), `helpers.ts` (the page reads over them: the topic page's podcast and a season's
+  what the user may listen to), `podcastEpisodePageRow.ts` (page and head fields), `podcastFeedBatches.ts` (audio and film feed pages), `helpers.ts` (the page reads over them: the topic page's podcast and a season's
   episodes), `podcastEpisodePage.ts` (a podcast episode page), `podcastEpisodeShapes.ts` (an episode as the player shows
   it, with its chapters, and as a table row shows it, with its chapter count. `loadTopicVideos` reads the ready and the
   rendering film rows of a list of podcast episodes in one query, so a podcast episode has its `video` for a ready film
@@ -727,6 +732,7 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
 - `tool/` — the Topic Tools, each with its own gate check: `topicTools.ts` (the prompt and field updates),
   `topicEditSaves.ts` (a topic edit's saves in order through the Topic Tools, which the chat applies an agreed proposal
   with and `edit_topic` its edit),
+  `topicSourceEdits.ts` (a single transaction for the Source changes in one edit),
   `topicSourceTools.ts` (adding and removing a source, and what one more costs; removing keeps the topic's web search,
   which only the editor turns off, and its last source), and `topicDraftTools.ts` (creating a topic from a draft and
   suggesting its sources). The chat adapters are `chatTools.ts` (the preview tools a chat binds on a topic, the saves
@@ -835,8 +841,8 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   position another row holds, and drops the cached lines on each write). `adminConsoleRoute.ts` handles the console and
   inspection reads. `pendingResponse.ts` is the 202 that a polled request returns while its work runs. `adminConsole.ts`
   loads users, teams and totals. `userAndTeamTotals.ts` holds the grouped queries of
-  users' and teams' counts, storage and spend, which the users and teams tables sort and total by and a page's rows
-  select from. The cost sort and the cost total read the recorded spend, and a row's cost cell reads the proxy, in one
+  users' and teams' counts and spend. Storage totals and sorting use `user_storage_totals`, refreshed for
+  changed owners through `@carlnotes/db/userStorage.ts`. The page's rows use the scoped live count. The cost sort and the cost total read the recorded spend, and a row's cost cell reads the proxy, in one
   request for the page. Each has its own test file, and the access rows the admin gate reads come from `toAdminGateRows`
   and `toAccessRows` in `@carlnotes/db/connectionPoolStub`. `adminTopicSubscribers.ts` pages and sorts the subscriber
   table by offset, counts the emails of the page's subscribers alone unless an email column sorts it, and reads the
@@ -924,7 +930,7 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   the message's push workflow through `startChatMentionPushWorkflow` without awaiting it, and a failed start is
   reported under the `push` stage.
 - `activity.ts` — the activity page and its routes, over `activityTopics.ts` (each topic's counts, chat mentions, and
-  latest podcast episode), `activityScans.ts` (a topic's month scan totals and pages), `activitySubscriptions.ts` (the
+  latest podcast episode), `adminTopicColumns.ts` (the complete owner table totals and sort order), `activityScans.ts` (a topic's month scan totals and pages), `activitySubscriptions.ts` (the
   followed topics), and `activitySentInvites.ts` (the sent topic invites). The page holds the first rows of each list
   with its counts, and `GET /api/activity/subscriptions`, `/api/activity/invites`, and `/api/activity/topics/:id/scans`
   read a later page or another order. `topic/ownerAndTeamColumns.ts` holds the owner and team columns of the topic rows,
@@ -981,7 +987,9 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   `auth.ts` trusts Apple's origin for Apple's posted callback alone. `users.ts` starts an account's close: it cancels
   billing and the LiteLLM key, revokes the Apple tokens through `revokeAppleTokens`, reporting a failed revoke without
   stopping the close, marks `closing_at`, deletes the sessions, API keys, OAuth tokens, and podcast feed tokens, starts
-  the worker's `closeAccountWorkflow`, and responds 202. One start runs at a time under the account's job lease, and a
+  the worker's `closeAccountWorkflow`, and responds 202. Before sign-out it settles solo-led teams 500 at a time,
+  promoting successors in stable order and purging each committed page. Large rooms use the same resumable
+  attachment drain as a single team delete. One start runs at a time under the account's job lease, and a
   start of an account already closing runs every step again. `auth.ts` rejects a closing account's sign-in and deletes a
   session stored after the close began, and an API key, an MCP bearer token, and the profile and Dashboard reads treat a
   closing account as gone. `users.closeStart.test.ts` tests the start and `users.test.ts` the rest, over the hooks and
@@ -1115,7 +1123,7 @@ the rank dialogs, and the sitemap leave it out through `isNotExplainerTopicPost`
 Topic Post body images: `topicPost/topicPostImagesRoute.ts` also takes the author's upload at `POST
 /api/topic-posts/:id/body-images` (`TOPIC_POST_BODY_IMAGE_UPLOAD_PATH`, with a body limit of its own at the largest
 plan's file size), behind the per-user `topicPostBodyImageRateLimiter`, the plan's file size and count of images, the
-decode in `@carlnotes/pipeline/topicPosts/topicPostBodyImageFiles.ts`, and the pipeline's `toStrictImageModeration`,
+decode in `@carlnotes/pipeline/topicPosts/topicPostBodyImageFiles.ts`, and `toStrictImageModeration` in `@carlnotes/pipeline/strictImageModeration.ts`,
 which fails closed with a 503 `moderation-unavailable`. It serves one file at `GET
 /api/topic-post-body-images/:topicPostId/:imageId/:file`: a saved image to whoever may read the post, an upload the body
 does not name to its author, and either to a valid read signature, cached at the edge only for a public Topic's
@@ -1173,6 +1181,10 @@ The film image route checks access before probing for a page, list or thumbnail 
 current JPEG. Public fallbacks have a short cache lifetime. Private and uploader-only responses use
 `private, no-store`, including the uploader’s unchecked poster at every size.
 
+The invitation preview counts distinct pending Topics across all pages. The pending invitation route keeps its
+array body and sends X-Total-Count and X-Next-Cursor. The MCP read accepts received_invites_cursor for the next
+page, including when its character limit cuts a page short.
+
 The combined badges route shares one indexed Postgres version read across its caches. To test a Redis outage, point
 `DATABASE_URL` and `BADGE_TEST_DATABASE_URL` at the same migrated, disposable localhost database and run
 `bun --no-env-file test apps/api/badgeRecovery.test.ts` with Docker available. It signs in two test accounts and
@@ -1222,6 +1234,8 @@ admin leads. `topic/topicSaveResponses.ts` has the responses to a new Topic and 
 `topic/skillTestFixtures.ts` stubs the work around a Skill's creation for the database tests.
 
 ## Topic Memory retrieval
+
+The drain waits for chat attachment storage and room replies, including a rejection and reservation release. A kept attachment starts the durable summary on the attachment queue after the row commits. The worker resolves the account key.
 
 Only an ordinary Chat Turn in private Topic chat for a Scan Topic opts in through `chat/chatTurnAnswer.ts`. Recheck access before saving, suggesting and storing attachments. Stop at disconnect or 15 minutes. Skip answer link previews on private Scan Topic turns, including follow-ups that replay earlier evidence. A local search records a redacted marker, never an edit or web fee. Add embedding usage at its
 own rate in `chat/chatSpendRows.ts`. A request to look up evidence cannot approve a pending Topic edit.

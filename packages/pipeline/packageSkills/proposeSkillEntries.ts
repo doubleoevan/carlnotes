@@ -41,12 +41,12 @@ function proposalRejectionReason(error: unknown) {
 }
 
 // Preserve each coverage line even when its proposal cannot be used.
-export function readSkillProposals(
+export async function readSkillProposals(
 	text: string,
 	evidence: SkillEvidence,
 	truncated = false,
 	originalLine?: string,
-): SkillProposal[] {
+): Promise<SkillProposal[]> {
 	let parsed: z.infer<typeof skillWriterResponse>
 	try {
 		parsed = skillWriterResponse.parse(
@@ -69,15 +69,26 @@ export function readSkillProposals(
 	if (parsed.entries.length > parsed.changes.length) {
 		return [{ invalidReply: true, line: "Unmatched entries", proposal: null, reason: "An entry has no change line" }]
 	}
-	return parsed.changes.map((line, index) => {
+	return validateSkillProposals(parsed, evidence, originalLine)
+}
+
+// Validate the drafts in writer order, keeping a single parser alive at a time.
+async function validateSkillProposals(
+	parsed: z.infer<typeof skillWriterResponse>,
+	evidence: SkillEvidence,
+	originalLine?: string,
+): Promise<SkillProposal[]> {
+	const proposals: SkillProposal[] = []
+	for (const [index, line] of parsed.changes.entries()) {
 		const proposal = evidence.text ? (parsed.entries[index] ?? null) : null
 		if (!canStoreSkillDraft(line, proposal)) {
-			return {
-				invalidReply: true as const,
+			proposals.push({
+				invalidReply: true,
 				line: "Invalid coverage data",
 				proposal: null,
 				reason: "Unsupported draft text",
-			}
+			})
+			continue
 		}
 		try {
 			if (
@@ -92,12 +103,13 @@ export function readSkillProposals(
 				throw Error("Missing proposal in incomplete response")
 			}
 			// Validate each remaining line independently.
-			const entry = toSkillEntry(proposal, evidence, originalLine ?? line)
-			return { line, proposal, entry }
+			const entry = await toSkillEntry(proposal, evidence, originalLine ?? line)
+			proposals.push({ line, proposal, entry })
 		} catch (error) {
-			return { line, proposal, reason: proposalRejectionReason(error) }
+			proposals.push({ line, proposal, reason: proposalRejectionReason(error) })
 		}
-	})
+	}
+	return proposals
 }
 
 // Protect Postgres text and JSON from NUL and unpaired surrogates in untrusted responses.
@@ -179,7 +191,7 @@ export async function prepareSkillProposals(
 		async send(signal: AbortSignal, key?: string) {
 			const { text, cost, truncated } = await request.send(signal, key)
 			const isEmptyResponse = !text.trim()
-			const skillProposals = readSkillProposals(text, writerSection, truncated, repair?.line)
+			const skillProposals = await readSkillProposals(text, writerSection, truncated, repair?.line)
 			// Ask again a limited number of times, because each response costs as much as a complete response.
 			if (
 				retry < MAX_INCOMPLETE_RETRIES &&

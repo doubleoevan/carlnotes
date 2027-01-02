@@ -1,7 +1,7 @@
 // the admin console's mobile app section: each platform's minimum app version, who saved it and when, and the input
 // that raises, lowers, or clears it
 
-import { sendMobileMinimumVersion } from "@carlnotes/client/billingClient"
+import { sendMobileMinimumVersion } from "@carlnotes/client/adminClient"
 import type { MobileMinimumVersionRow } from "@carlnotes/contracts/admin"
 import { parseAppVersion } from "@carlnotes/contracts/appVersions"
 import type { MobilePlatform } from "@carlnotes/contracts/clientTelemetry"

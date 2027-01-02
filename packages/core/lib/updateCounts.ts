@@ -26,11 +26,14 @@ export type UpdateSection = { heading: string; lines: UpdateLine[]; totalLineCou
 // the groups a badge sums. only an admin has open reports, and a badge with no thread counts no Comment Mention
 export type UpdateBadges = {
 	chatMentions: ChatMention[]
+	chatMentionCount?: number
 	commentMentions?: UnseenCommentMention[]
 	noteBadges: NoteBadge[]
+	noteTotals?: import("../stores/noteBadgeStore").NoteTotals
 	invites: TopicInviteBadge[]
 	// the Transfer Offers on Activity. the count includes only the new offers
 	transferNotices?: TransferNotice[]
+	topicInviteCount?: number
 	openReportCount?: number
 }
 
@@ -40,19 +43,22 @@ export type UpdateBadges = {
  */
 export function toUpdateCount({
 	chatMentions,
+	chatMentionCount = toChatMentionCount(chatMentions),
 	commentMentions = [],
 	noteBadges,
+	noteTotals,
 	invites,
 	transferNotices = [],
+	topicInviteCount = invites.length,
 	openReportCount = 0,
 }: UpdateBadges): number {
 	// combine mentions and unread notes
 	return (
-		toChatMentionCount(chatMentions) +
+		chatMentionCount +
 		commentMentions.length +
-		toNoteCount(noteBadges) +
-		// include invitations, new Transfer Offers, and open reports
-		invites.length +
+		(noteTotals ? noteTotals.unreadComments + noteTotals.unreadEdits : toNoteCount(noteBadges)) +
+		// include invitations, Transfer Offers and open reports
+		topicInviteCount +
 		transferNotices.filter(({ isNew }) => isNew).length +
 		openReportCount
 	)
@@ -101,25 +107,37 @@ export function toMenuTriggerLabel(menuLabel: string, updateBadges: UpdateBadges
  */
 export function toUpdateSections({
 	chatMentions,
+	chatMentionCount = toChatMentionCount(chatMentions),
 	commentMentions = [],
 	noteBadges,
+	noteTotals,
 	invites,
 	transferNotices = [],
+	topicInviteCount = invites.length,
 	openReportCount = 0,
 }: UpdateBadges): UpdateSection[] {
+	const noteChanges = noteTotals ? noteTotals.unreadComments + noteTotals.unreadEdits : toNoteCount(noteBadges)
 	const newTransferNotices = transferNotices.filter(({ isNew }) => isNew)
 	const sections = [
-		chatMentions.length > 0 && {
-			heading: toChatLabel(chatMentions),
+		chatMentionCount > 0 && {
+			heading: toChatLabel(chatMentionCount),
 			lines: toChatMentionLines(chatMentions),
-			totalLineCount: toChatMentionCount(chatMentions),
+			totalLineCount: chatMentionCount,
 		},
 		commentMentions.length > 0 && {
 			heading: toCommentMentionLabel(commentMentions.length),
 			lines: toCommentMentionLines(commentMentions),
 		},
-		noteBadges.length > 0 && { heading: toNoteLabel(toNoteCount(noteBadges)), lines: toNoteLines(noteBadges) },
-		invites.length > 0 && { heading: toTopicInviteLabel(invites.length), lines: toTopicInviteLines(invites) },
+		noteChanges > 0 && {
+			heading: toNoteLabel(noteChanges),
+			lines: toNoteLines(noteBadges),
+			...(noteTotals ? { totalLineCount: noteTotals.noteCount } : {}),
+		},
+		topicInviteCount > 0 && {
+			heading: toTopicInviteLabel(topicInviteCount),
+			lines: toTopicInviteLines(invites),
+			totalLineCount: topicInviteCount,
+		},
 		newTransferNotices.length > 0 && {
 			heading: toCountLabel(newTransferNotices.length, "inspection offer"),
 			lines: newTransferNotices.map(toTransferNoticeLine),
@@ -226,8 +244,7 @@ function toNoteLines(noteBadges: NoteBadge[]): UpdateLine[] {
 }
 
 // the chat and note groups' headings
-function toChatLabel(chatMentions: ChatMention[]): string {
-	const count = toChatMentionCount(chatMentions)
+function toChatLabel(count: number): string {
 	return count === 1 ? "1 chat for you" : `${count} chats for you`
 }
 function toNoteLabel(noteCount: number): string {

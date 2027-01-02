@@ -6,12 +6,9 @@ import type {
 	InspectionFindingsResponse,
 	InspectionIssueType,
 } from "@carlnotes/contracts/inspectionFindings"
-import { inspectionPathExclusion } from "@carlnotes/contracts/inspectionPackageChanges"
-import { HOUR_MS } from "@carlnotes/contracts/time"
 import { db } from "@carlnotes/db"
-import { cacheJson } from "@carlnotes/db/redis"
 import { inspectionFindings } from "@carlnotes/db/schema/inspections"
-import { and, asc, count, desc, eq, gt, inArray, lt, not, notInArray, type SQL, sql } from "drizzle-orm"
+import { and, asc, count, desc, eq, gt, inArray, lt, not, type SQL, sql } from "drizzle-orm"
 import {
 	INSPECTION_FINDINGS_ORDER,
 	readFindingContext,
@@ -24,10 +21,6 @@ import {
 	toPackageFilterCounts,
 	toPackageIssuePage,
 } from "./inspectionPackageChanges"
-
-// how many findings' paths one read decrypts, and how long a Topic's excluded findings stay cached.
-const FINDING_PATHS_BATCH_SIZE = 500
-const EXCLUDED_FINDINGS_TTL_MS = HOUR_MS
 
 // what a page of issues reads
 type ReadPackageIssuesOptions = {
@@ -58,24 +51,22 @@ export async function readPackageIssues({
 	pageSize,
 	includeUnlinkedPackageChanges,
 }: ReadPackageIssuesOptions): Promise<InspectionFindingsResponse> {
-	// the published package changes, the repository and latest compared Inspection, and the findings at excluded paths
-	const [{ page: packageChangePage, replacedReviewFingerprints }, findingContext, excludedFindingIds] =
-		await Promise.all([
-			readPublishedPackageChangeData(topicId, true),
-			readFindingContext(topicId),
-			readExcludedFindingIds(topicId),
-		])
+	// Read the published changes alongside the context for links and counts.
+	const [{ page: packageChangePage, replacedReviewFingerprints }, findingContext] = await Promise.all([
+		readPublishedPackageChangeData(topicId, true),
+		readFindingContext(topicId),
+	])
 
 	// leave out an open finding that a package change's review replaced, and keep the closed ones
 	const replacedReviewFilter = replacedReviewFingerprints?.size
 		? and(
 				inArray(inspectionFindings.status, ["open", "reopened"]),
-				inArray(inspectionFindings.fingerprint, [...replacedReviewFingerprints]),
+				sql`${inspectionFindings.fingerprint} = any(${sql.param([...replacedReviewFingerprints])}::text[])`,
 			)
 		: undefined
 	const visibleFilter = and(
 		scopeFilter,
-		excludedFindingIds.length ? notInArray(inspectionFindings.id, excludedFindingIds) : undefined,
+		eq(inspectionFindings.isPackagePathExcluded, false),
 		replacedReviewFilter && not(replacedReviewFilter),
 	)
 
@@ -227,38 +218,5 @@ async function readFindingsOnPage({
 			),
 		)
 		.orderBy(findingIssues.lastIssuePosition)
-}
-
-// the ids of a Topic's findings at paths that the package rules exclude. a path is encrypted, so a query cannot match
-// it
-function readExcludedFindingIds(topicId: string): Promise<string[]> {
-	return cacheJson({
-		key: `inspection-excluded-finding-ids:${topicId}`,
-		ttlMs: EXCLUDED_FINDINGS_TTL_MS,
-		load: async () => {
-			// decrypt the paths a batch at a time
-			const excludedFindingIds: string[] = []
-			let lastFindingId = ""
-			while (true) {
-				// the next batch of paths in id order
-				const pathRows = await db
-					.select({ id: inspectionFindings.id, filePath: inspectionFindings.filePath })
-					.from(inspectionFindings)
-					.where(and(eq(inspectionFindings.topicId, topicId), gt(inspectionFindings.id, lastFindingId)))
-					.orderBy(asc(inspectionFindings.id))
-					.limit(FINDING_PATHS_BATCH_SIZE)
-
-				// keep the ids whose path is excluded
-				excludedFindingIds.push(
-					...pathRows.filter(({ filePath }) => inspectionPathExclusion(filePath)).map(({ id }) => id),
-				)
-
-				// stop after the last batch
-				lastFindingId = pathRows.at(-1)?.id ?? ""
-				if (pathRows.length < FINDING_PATHS_BATCH_SIZE) {
-					return excludedFindingIds
-				}
-			}
-		},
-	})
+		.limit(pageSize)
 }

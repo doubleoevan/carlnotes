@@ -45,6 +45,8 @@ export const reactions = pgTable(
 		...socialTargetColumns(),
 		// the Comment it reacts to, which takes the reaction with it
 		commentId: text("comment_id").references((): AnyPgColumn => comments.id, { onDelete: "cascade" }),
+		// Let the database copy the target Comment's author for the recipient's news window.
+		commentAuthorUserId: text("comment_author_user_id"),
 		reactionType: reactionType("reaction_type").notNull(),
 		...timestamps(),
 	},
@@ -75,6 +77,9 @@ export const reactions = pgTable(
 			.where(sql`${table.podcastEpisodeId} is not null`),
 		index("reactions_topic_created_at_idx").on(table.topicId, table.createdAt).where(sql`${table.topicId} is not null`),
 		index("reactions_post_created_at_idx").on(table.postId, table.createdAt).where(sql`${table.postId} is not null`),
+		index("reactions_comment_author_created_idx")
+			.on(table.commentAuthorUserId, table.createdAt)
+			.where(sql`${table.commentAuthorUserId} is not null`),
 		index("reactions_comment_idx").on(table.commentId).where(sql`${table.commentId} is not null`),
 		// a Topic's reactions newest first, which the news reads
 		index("reactions_target_topic_created_at_idx").on(table.targetTopicId, table.createdAt),
@@ -96,6 +101,8 @@ export const comments = pgTable(
 		chapterPosition: integer("chapter_position"),
 		// the top-level comment a reply answers, on the same social target. the thread shows one level
 		parentCommentId: text("parent_comment_id").references((): AnyPgColumn => comments.id, { onDelete: "cascade" }),
+		// Keep the author of the stored parent, including replies flattened to the root.
+		parentAuthorUserId: text("parent_author_user_id"),
 		body: text("body").notNull(),
 		// when a Topic editor shared it with the podcast, and the Topic its social target belongs to. both are set together
 		sharedWithPodcastAt: timestamp("shared_with_podcast_at", { withTimezone: true }),
@@ -133,7 +140,11 @@ export const comments = pgTable(
 		index("comments_target_topic_created_at_idx").on(table.targetTopicId, table.createdAt),
 		// the day's comments, which the notifications email reads
 		index("comments_created_at_idx").on(table.createdAt),
+		index("comments_parent_author_created_idx")
+			.on(table.parentAuthorUserId, table.createdAt)
+			.where(sql`${table.parentAuthorUserId} is not null`),
 		index("comments_author_user_id_idx").on(table.authorUserId),
+		index("comments_author_post_idx").on(table.authorUserId, table.postId).where(sql`${table.postId} is not null`),
 		index("comments_aired_podcast_episode_idx")
 			.on(table.airedPodcastEpisodeId)
 			.where(sql`${table.airedPodcastEpisodeId} is not null`),

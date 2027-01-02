@@ -24,6 +24,7 @@ import type { InspectionFinderOptions } from "./inspectionFinderOptions"
 import { readSnapshotEvidence } from "./inspectionGuidanceEvidence"
 import { inspectionPolicyKey, selectInspectionSnapshotFiles } from "./inspectionScopes"
 import type { SkillReviewIdentities } from "./inspectionSkillHistory"
+import type { InspectionEntryLoader } from "./inspectionSkillInputs"
 import type { InspectionSourceRead } from "./inspectionSourceRead"
 import { mergeInspectionEvidence } from "./mergeInspectionEvidence"
 import { findPackageChangeFindings, type PackageChangeRead } from "./packageChangeFinder"
@@ -55,7 +56,7 @@ const INSPECTION_FINDERS: Record<InspectionKind, InspectionFinder> = {
 export type FindInspectionFindingsOptions = {
 	skillSource?: SkillReviewIdentities & {
 		metadata: Map<string, string>
-		load?: typeof import("@carlnotes/db/packageSkills").loadInspectionEntries
+		load?: InspectionEntryLoader
 	}
 	pinned?: InspectionFinderOptions["pinned"]
 	prior?: InspectionFinderOptions["prior"]

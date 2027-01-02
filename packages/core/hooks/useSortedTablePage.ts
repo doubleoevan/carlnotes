@@ -5,13 +5,14 @@ import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 import { type TablePage, useTablePage } from "./useTablePage"
 
-// the table's loaded first rows, how many rows it has in all, what its reads are keyed by, the column its loaded rows
-// are ordered by, newest first, if it marks one, and the read of one page
+// Describe the loaded rows, their initial sort and how the table reads another page.
 export type SortedTablePageOptions<Row> = {
 	loadedRows: Row[]
 	rowCount: number
 	queryKey: readonly unknown[]
 	initialSortKey?: string
+	isInitialSortAscending?: boolean
+	isLoadedInInitialOrder?: boolean
 	fetchRows: (table: TableQuery, signal: AbortSignal) => Promise<Row[]>
 }
 
@@ -28,17 +29,23 @@ export function useSortedTablePage<Row>({
 	rowCount,
 	queryKey,
 	initialSortKey,
+	isInitialSortAscending,
+	isLoadedInInitialOrder = true,
 	fetchRows,
 }: SortedTablePageOptions<Row>): SortedTablePageRead<Row> {
 	// the page asked for, moved back to the last page if a deletion shortened the table
-	const table = useTablePage(undefined, initialSortKey)
+	const table = useTablePage(undefined, toInitialOrder(initialSortKey, isInitialSortAscending))
 	const { pageSize = loadedRows.length, sortKey, descending } = table.query
 	const pageIndex = toShownPageIndex({ page: table.query.page ?? 0, totalCount: rowCount, pageSize })
 	const tableQuery = { page: pageIndex, pageSize, sortKey, descending }
 
 	// the loaded rows' own slice, if the page is one of theirs in the order they came in
 	const isServerPaged = rowCount > loadedRows.length
-	const isInLoadedOrder = sortKey === initialSortKey && Boolean(descending) === Boolean(initialSortKey)
+	const isInLoadedOrder =
+		isLoadedInInitialOrder &&
+		sortKey === initialSortKey &&
+		Boolean(descending) === Boolean(initialSortKey && !isInitialSortAscending)
+	// Use loaded rows only for complete pages in the requested order.
 	const pageEndIndex = Math.min((pageIndex + 1) * pageSize, rowCount)
 	const loadedPageRows =
 		isInLoadedOrder && pageEndIndex <= loadedRows.length
@@ -70,6 +77,11 @@ export function useSortedTablePage<Row>({
 		controls: table.controls(rowCount, pageRows ? undefined : shownPage.tableQuery),
 		retry: rowsQuery.isError ? () => void rowsQuery.refetch() : undefined,
 	}
+}
+
+// a table starts newest first unless its first column is alphabetical
+function toInitialOrder(key?: string, isAscending?: boolean): string | { ascending: string } | undefined {
+	return key && isAscending ? { ascending: key } : key
 }
 
 // whether two pages hold the same row objects in the same order

@@ -8,7 +8,7 @@ import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
 import { EMBED_MODEL_NAME } from "@carlnotes/db/schema/scans"
 import { topics } from "@carlnotes/db/schema/topics"
 import { podcastEpisodeVectors } from "@carlnotes/db/schema/vectors"
-import { and, desc, eq, exists, inArray, lte, ne, sql } from "drizzle-orm"
+import { and, desc, eq, exists, inArray, lte, ne, type SQLWrapper, sql } from "drizzle-orm"
 import {
 	loadRelatedIds,
 	MAX_RELATED_PODCAST_EPISODE_SCORE,
@@ -154,7 +154,7 @@ export function toPublicRelatedPodcastEpisodeScoresQuery(
 	handle: DbHandle,
 	{ podcastEpisodeId, topicId, embeddingCentroid }: ToPublicRelatedPodcastEpisodeScoresQueryOptions,
 ) {
-	// the podcast episode's own current model vector, which orders the candidates
+	// Read one current model vector by page or candidate ID., which orders the candidates
 	const podcastEpisodeVectorQuery = toPodcastEpisodeVectorQuery(handle, podcastEpisodeId)
 
 	// the vectors of other topics' podcast episodes whose topic is saved as public and shown, nearest by their plain
@@ -210,7 +210,7 @@ type ToAccessibleRelatedPodcastEpisodeScoresQueryOptions = ToPublicRelatedPodcas
 }
 
 /**
- * Returns the accessible related podcast episodes read: other topics' published podcast episodes that the user may
+ * Ranks the newest published podcast episodes from other topics that the user may
  * listen to through their account, each with a current model vector, scored against the podcast episode's vector
  * without an index, kept within the limit, most related first.
  */
@@ -219,37 +219,54 @@ export function toAccessibleRelatedPodcastEpisodeScoresQuery(
 	handle: DbHandle,
 	{ podcastEpisodeId, topicId, userId, embeddingCentroid }: ToAccessibleRelatedPodcastEpisodeScoresQueryOptions,
 ) {
-	// each accessible podcast episode's score against the page's episode vector, with its topic's tags
+	// Use the public ranking's candidate budget, four times the result limit.
+	const candidates = handle.$with("accessible_episodes").as(
+		handle
+			.select({ id: podcastEpisodes.id, topicId: podcastEpisodes.topicId })
+			.from(podcastEpisodes)
+			.innerJoin(topics, eq(podcastEpisodes.topicId, topics.id))
+			.where(
+				and(
+					toPodcastEpisodeAccessFilter(userId),
+					eq(podcastEpisodes.status, "published"),
+					ne(podcastEpisodes.topicId, topicId),
+				),
+			)
+			// Break ties by ID so repeated reads consider the same recent episodes.
+			.orderBy(desc(podcastEpisodes.publishedAt), podcastEpisodes.id)
+			.limit(RELATED_CANDIDATE_LIMIT),
+	)
+
+	// Probe one primary key per candidate so the planner cannot scan the entire vector table.
+	const candidateVector = toPodcastEpisodeVectorQuery(handle, candidates.id).limit(1).as("candidate_vector")
+
+	// Score the selected episodes against the page vector and its Topic's tags.
 	const relatedScore = toRelatedScore({
-		candidateEmbedding: podcastEpisodeVectors.embedding,
+		candidateEmbedding: candidateVector.embedding,
 		pageEmbedding: toPodcastEpisodeVectorQuery(handle, podcastEpisodeId),
 		embeddingCentroid,
 		candidateTags: topics.tags,
 		pageTopicId: topicId,
 	})
 
-	// the accessible published podcast episodes within the score's limit, most related first
-	return handle
-		.select({ id: podcastEpisodeVectors.podcastEpisodeId, relatedScore: relatedScore.mapWith(Number) })
-		.from(podcastEpisodeVectors)
-		.innerJoin(podcastEpisodes, eq(podcastEpisodeVectors.podcastEpisodeId, podcastEpisodes.id))
-		.innerJoin(topics, eq(podcastEpisodes.topicId, topics.id))
-		.where(
-			and(
-				toPodcastEpisodeAccessFilter(userId),
-				eq(podcastEpisodes.status, "published"),
-				ne(podcastEpisodes.topicId, topicId),
-				eq(podcastEpisodeVectors.embeddingModel, EMBED_MODEL_NAME),
-				lte(relatedScore, MAX_RELATED_PODCAST_EPISODE_SCORE),
-			),
-		)
-		.orderBy(relatedScore)
-		.limit(NO_SCRIPT_ROW_LIMIT)
+	// Read vectors only after applying the access and recency limits.
+	return (
+		handle
+			.with(candidates)
+			.select({ id: candidates.id, relatedScore: relatedScore.mapWith(Number) })
+			.from(candidates)
+			.innerJoinLateral(candidateVector, sql`true`)
+			.innerJoin(topics, eq(candidates.topicId, topics.id))
+			// Retain the same score ceiling and result count.
+			.where(lte(relatedScore, MAX_RELATED_PODCAST_EPISODE_SCORE))
+			.orderBy(relatedScore)
+			.limit(NO_SCRIPT_ROW_LIMIT)
+	)
 }
 
-// the podcast episode's own current model vector
+// Read one current model vector by page or candidate ID.
 // biome-ignore lint/nursery/useExplicitReturnType: drizzle's select builder type is generated, and naming it here would break on an upgrade
-function toPodcastEpisodeVectorQuery(handle: DbHandle, podcastEpisodeId: string) {
+function toPodcastEpisodeVectorQuery(handle: DbHandle, podcastEpisodeId: string | SQLWrapper) {
 	return handle
 		.select({ embedding: podcastEpisodeVectors.embedding })
 		.from(podcastEpisodeVectors)

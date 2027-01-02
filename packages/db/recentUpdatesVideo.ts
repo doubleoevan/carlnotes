@@ -5,7 +5,11 @@ import {
 } from "@carlnotes/contracts/recentUpdatesVideo"
 import { toPodcastEpisodePath } from "@carlnotes/contracts/seo"
 import { TOPIC_UPDATES_WINDOW_MILLISECONDS } from "@carlnotes/contracts/topicUpdates"
-import { loadRecentUpdatesVideoChapters } from "./recentUpdatesVideoChapters"
+import {
+	loadRecentUpdatesVideoChapters,
+	loadRecentVideoTopicNames,
+	RECENT_VIDEO_CHAPTER_LIMIT,
+} from "./recentUpdatesVideoChapters"
 import { readRecentUpdatesVideoAnchor } from "./recentUpdatesVideoWindow"
 import { loadTopicUpdatesScope } from "./topicUpdatesScope"
 
@@ -31,15 +35,13 @@ async function loadAuthorizedChapters(payerUserId: string | null, query: RecentU
 		return null
 	}
 	// load chapters in that scope
-	const rows = await loadRecentUpdatesVideoChapters(
-		{
-			userId: readerUserId,
-			topicIds: Object.values(scope.topicIds).flat(),
-			since: new Date(until - TOPIC_UPDATES_WINDOW_MILLISECONDS[query.window]),
-			until: new Date(until),
-		},
-		chapterId,
-	)
+	const publicationWindow = {
+		userId: readerUserId,
+		topicIds: scope.topicIds,
+		since: new Date(until - TOPIC_UPDATES_WINDOW_MILLISECONDS[query.window]),
+		until: new Date(until),
+	}
+	const rows = await loadRecentUpdatesVideoChapters(publicationWindow, chapterId)
 	const chapters = toRecentUpdatesVideoChapters(
 		rows.flatMap(({ publishedAt, filmRevision, season, ...row }) =>
 			publishedAt
@@ -60,7 +62,7 @@ async function loadAuthorizedChapters(payerUserId: string | null, query: RecentU
 				: [],
 		),
 	)
-	return { readerUserId, chapters }
+	return { readerUserId, chapters, publicationWindow }
 }
 
 /** Checks current chapter access and selects the newest eligible narration of its Finding. */
@@ -73,7 +75,7 @@ export async function loadRecentUpdatesVideoChapter(
 	return window?.chapters.find((chapter) => chapter.chapterId === chapterId) ?? null
 }
 
-/** Selects the whole playlist for a Play press or a bookend that names its Topics. */
+/** Selects the bounded playlist for a Play press or a bookend that names its Topics. */
 export async function loadRecentUpdatesVideo(payerUserId: string | null, query: RecentUpdatesVideoQuery) {
 	const window = await loadAuthorizedChapters(payerUserId, query)
 	if (!window) {
@@ -81,7 +83,10 @@ export async function loadRecentUpdatesVideo(payerUserId: string | null, query: 
 	}
 	// the key excludes transient URLs, votes, dates of requests and other readers' private recordings
 	const { readerUserId, chapters } = window
-	const names = toRecentUpdatesVideoTopicNames(chapters)
+	const names =
+		chapters.length === RECENT_VIDEO_CHAPTER_LIMIT
+			? await loadRecentVideoTopicNames(window.publicationWindow)
+			: toRecentUpdatesVideoTopicNames(chapters)
 	const identity = [
 		1,
 		payerUserId,

@@ -1,6 +1,7 @@
 // the unpaid stages that decide: the Resources worth scoring, the topic context they are measured against, and the
 // relevance gate over their embeddings
 
+import { toChunks } from "@carlnotes/contracts/arrays"
 import type { PersonalSourceScoreBonus } from "@carlnotes/contracts/sourceScoring"
 import { db } from "@carlnotes/db"
 import { EMBED_MODEL_NAME, filteredFindings, findings, resources } from "@carlnotes/db/schema/scans"
@@ -14,7 +15,14 @@ import { cosineSimilarity } from "ai"
 import { and, eq, inArray, notInArray, or, sql } from "drizzle-orm"
 import type { NewResource, PackageRelease } from "../ingest/ingester"
 import { toCanonicalUrl } from "../ingest/normalize"
-import { loadFilteredResources, toCurrentFilteredFindingFilter, toRequiredBonusSql } from "./filteredFindings"
+import { loadEarlierFindings } from "./earlierFindings"
+import {
+	type FilteredResource,
+	loadFilteredResources,
+	reviewResourceFields,
+	toCurrentFilteredFindingFilter,
+	toRequiredBonusSql,
+} from "./filteredFindings"
 import { loadFilteredResourcesInsideLimit } from "./maxTopicFindings"
 import type { TopicContext } from "./topicContext"
 import { type ResourceOutcome, type ReviewOutcome, trackOutcomes } from "./track"
@@ -25,9 +33,10 @@ const RELEVANCE_THRESHOLDS: Record<Resource["kind"], number> = { read: 0.35, wat
 // the text limit that bounds embedding tokens and spend
 const MAX_EMBED_CHARS = 8000
 
-// a persisted Resource with what only the current Scan knows. a Resource of a Personal source has a score bonus
-// a page about a major version has this version, and whether the Topic has a Finding about it
-export type Resource = typeof resources.$inferSelect & {
+// a persisted Resource with the current Topic queue's transient score bonus
+export type Resource = FilteredResource["resource"] & {
+	embedding?: number[] | null
+	embeddingModel?: string | null
 	personalSourceScoreBonus?: PersonalSourceScoreBonus
 	packageRelease?: PackageRelease & { hasFinding: boolean }
 }
@@ -62,63 +71,87 @@ export async function loadResourcesToReview({
 	topicContextHash: string
 	personalSourceScoreBonuses?: ReadonlyMap<string, PersonalSourceScoreBonus>
 }): Promise<Resource[]> {
-	// the urls this scan discovered (already deduped by ingestion)
-	const urls = discoveredResources.map((resource) => resource.url)
-
-	// the url Sources' own pages, which every Scan reads again
+	// Include priority pages outside the rotating allowance only if discovered or held by this Topic.
+	const discoveredUrls = new Set(discoveredResources.map(({ url }) => url))
 	const urlSourcePageUrls = await loadUrlSourcePageUrls(topicId)
+	const priorityUrls = new Set([...discoveredUrls, ...urlSourcePageUrls, ...personalSourceScoreBonuses.keys()])
+	const resourcesToScore: Resource[] = []
+	const filteredResources: FilteredResource[] = []
+	for (const urls of toChunks([...priorityUrls], 100)) {
+		// Keep both the bonus lists and the discovery predicates local to this page.
+		const pageBonuses = new Map<string, PersonalSourceScoreBonus>()
+		for (const url of urls) {
+			const bonus = personalSourceScoreBonuses.get(url)
+			if (bonus) {
+				pageBonuses.set(url, bonus)
+			}
+		}
+		// Compare the stored score with the contribution for this page.
+		const requiredBonus = toRequiredBonusSql(pageBonuses)
+		const storedReviewMatch = { topicId, topicContextHash, requiredBonus }
 
-	// a stronger personal contribution earns a fresh review even when content and context match
-	const requiredBonus = toRequiredBonusSql(personalSourceScoreBonuses)
-	const storedReviewMatch = { topicId, topicContextHash, requiredBonus }
-
-	// the Resources already reviewed against this context and content, and the Resources rated thumbs down.
-	// a Resource rated thumbs down never scores again
-	const reviewedResourceIds = db
-		.select({ id: findings.resourceId })
-		.from(findings)
-		.innerJoin(resources, eq(findings.resourceId, resources.id))
-		.where(
-			and(
-				eq(findings.topicId, topicId),
-				or(
-					and(
-						eq(findings.reviewedContextHash, topicContextHash),
-						sql`${findings.reviewedContentHash} is not distinct from ${resources.contentHash}`,
-						sql`${findings.personalSourceScoreBonus} >= ${requiredBonus}`,
+		// the Resources already reviewed against this context and content, and the Resources rated thumbs down.
+		// a Resource rated thumbs down never scores again
+		const reviewedResourceIds = db
+			.select({ id: findings.resourceId })
+			.from(findings)
+			.innerJoin(resources, eq(findings.resourceId, resources.id))
+			.where(
+				and(
+					eq(findings.topicId, topicId),
+					or(
+						and(
+							eq(findings.reviewedContextHash, topicContextHash),
+							sql`${findings.reviewedContentHash} is not distinct from ${resources.contentHash}`,
+							sql`${findings.personalSourceScoreBonus} >= ${requiredBonus}`,
+						),
+						eq(findings.rating, "down"),
 					),
-					eq(findings.rating, "down"),
 				),
-			),
+			)
+
+		// the Resources whose Finding the Topic's limit removed, while their filtered findings still hold
+		const filteredResourceIds = db
+			.select({ id: filteredFindings.resourceId })
+			.from(filteredFindings)
+			.innerJoin(resources, eq(filteredFindings.resourceId, resources.id))
+			.where(toCurrentFilteredFindingFilter(storedReviewMatch))
+
+		// a Resource is worth scoring when no Finding has reviewed it against this context and content, and no filtered
+		// finding holds for it. a url Source's own page is re-read every Scan, whatever it scored last time
+		const needsScoring = or(
+			and(notInArray(resources.id, reviewedResourceIds), notInArray(resources.id, filteredResourceIds)),
+			inArray(resources.url, urlSourcePageUrls),
 		)
 
-	// the Resources whose Finding the Topic's limit removed, while their filtered findings still hold
-	const filteredResourceIds = db
-		.select({ id: filteredFindings.resourceId })
-		.from(filteredFindings)
-		.innerJoin(resources, eq(filteredFindings.resourceId, resources.id))
-		.where(toCurrentFilteredFindingFilter(storedReviewMatch))
-
-	// a Resource is worth scoring when no Finding has reviewed it against this context and content, and no filtered
-	// finding holds for it. a url Source's own page is re-read every Scan, whatever it scored last time
-	const needsScoring = or(
-		and(notInArray(resources.id, reviewedResourceIds), notInArray(resources.id, filteredResourceIds)),
-		inArray(resources.url, urlSourcePageUrls),
-	)
-
-	// the Resources this Scan may score: the ones it discovered, plus every Resource the Topic already
-	// holds a Finding for, since a bookmarked or rated Finding outlives the feed it came from
-	const topicResourceIds = db.select({ id: findings.resourceId }).from(findings).where(eq(findings.topicId, topicId))
-	const isTopicResource =
-		urls.length > 0
-			? or(inArray(resources.url, urls), inArray(resources.id, topicResourceIds))
-			: inArray(resources.id, topicResourceIds)
-
-	// the rows worth paying to score, and the filtered pages that rank inside the Topic's limit, which fill its open places
-	const [resourcesToScore, filteredResources] = await Promise.all([
-		db.select().from(resources).where(and(isTopicResource, needsScoring)),
-		loadFilteredResources(urls, storedReviewMatch),
-	])
+		// Restrict undiscovered priority pages to Findings already held by the Topic.
+		const topicResourceIds = db.select({ id: findings.resourceId }).from(findings).where(eq(findings.topicId, topicId))
+		const discovered = urls.filter((url) => discoveredUrls.has(url))
+		const downRated = db
+			.select({ id: findings.resourceId })
+			.from(findings)
+			.where(and(eq(findings.topicId, topicId), eq(findings.rating, "down")))
+		// Read only the fields shared by the gate and fetch.
+		const [candidates, filtered] = await Promise.all([
+			db
+				.select(reviewResourceFields)
+				.from(resources)
+				.where(
+					and(
+						inArray(resources.url, urls),
+						or(inArray(resources.url, discovered), inArray(resources.id, topicResourceIds)),
+						notInArray(resources.id, downRated),
+						needsScoring,
+					),
+				),
+			loadFilteredResources(discovered, storedReviewMatch),
+		])
+		resourcesToScore.push(...candidates)
+		filteredResources.push(...filtered)
+	}
+	// Rank all rediscovered filtered pages together across discovery batches.
+	resourcesToScore.push(...(await loadEarlierFindings(topicId, topicContextHash, priorityUrls)))
+	filteredResources.sort((first, second) => second.relevanceScore - first.relevanceScore)
 	const filteredResourcesInsideLimit = await loadFilteredResourcesInsideLimit(topicId, filteredResources)
 
 	// a url Source's own page with a filtered row is already among the rows
@@ -162,37 +195,41 @@ export async function gateResources(
 	stopSignal?: AbortSignal,
 	gateExemptResourceIds: Set<string> = new Set(),
 ): Promise<RelevantResource[]> {
-	// embed the candidates with no stored vector in batched calls first, one HTTP request per chunk
-	const embeddedBatchOutcome = await embedMissingVectors(resourcesToReview, budget, litellmApiKey, stopSignal)
-
-	// a relevant Resource goes on to the ranked pass. anything else is already a finished outcome
+	// Fetch stored vectors for this gate batch alone and release the rejected ones immediately.
 	const relevantResources: RelevantResource[] = []
-	for (const resource of resourcesToReview) {
-		// a stopped Scan leaves the rest of the candidates for the next scan instead of walking the list to no end
+	for (const candidates of toChunks(resourcesToReview, EMBED_BATCH_SIZE)) {
 		if (stopSignal?.aborted) {
 			break
 		}
-		const gateOutcome = gateResource(
-			resource,
-			embeddedBatchOutcome,
-			topicContext,
-			gateExemptResourceIds.has(resource.id),
-		)
-		if (gateOutcome.status === "relevant") {
-			relevantResources.push(gateOutcome.relevantResource)
-			continue
-		}
+		// Reuse vectors before scheduling any paid embedding work.
+		const batch = await loadGateBatch(candidates)
+		const embeddedBatchOutcome = await embedMissingVectors(batch, budget, litellmApiKey, stopSignal)
+		for (const resource of batch) {
+			// a stopped Scan leaves the rest of the candidates for the next scan instead of walking the list to no end
+			if (stopSignal?.aborted) {
+				break
+			}
+			const gateOutcome = gateResource(
+				resource,
+				embeddedBatchOutcome,
+				topicContext,
+				gateExemptResourceIds.has(resource.id),
+			)
+			if (gateOutcome.status === "relevant") {
+				relevantResources.push(gateOutcome.relevantResource)
+				continue
+			}
 
-		// filtered or failed, so it is counted here and never reaches the ranked pass
-		trackOutcomes(reviewOutcome, gateOutcome)
-		if (gateOutcome.status === "filtered") {
-			await reviewOutcome.onResourceConsidered?.(resource.url, {
-				reviewOutcome: "rejected",
-				reviewReason: gateOutcome.reason,
-			})
+			// filtered or failed, so it is counted here and never reaches the ranked pass
+			trackOutcomes(reviewOutcome, gateOutcome)
+			if (gateOutcome.status === "filtered") {
+				await reviewOutcome.onResourceConsidered?.(resource.url, {
+					reviewOutcome: "rejected",
+					reviewReason: gateOutcome.reason,
+				})
+			}
 		}
 	}
-
 	// the relevant Resources are still in discovery order. the reviewScan caller ranks them before anything paid runs
 	return relevantResources
 }
@@ -213,6 +250,23 @@ export function rankBySimilarity(
 	)
 }
 
+// Read at most one gate batch of stored vectors.
+async function loadGateBatch(candidates: Resource[]): Promise<Resource[]> {
+	const missingIds = candidates
+		.filter((candidate) => candidate.embedding === undefined)
+		.map((candidate) => candidate.id)
+	// Fetch only missing vectors and preserve explicit nulls.
+	const stored = missingIds.length
+		? await db
+				.select({ id: resources.id, embedding: resources.embedding, embeddingModel: resources.embeddingModel })
+				.from(resources)
+				.where(inArray(resources.id, missingIds))
+		: []
+	const storedById = new Map(stored.map((row) => [row.id, row]))
+	// Preserve input order regardless of the query plan.
+	return candidates.map((candidate) => ({ ...candidate, ...storedById.get(candidate.id) }))
+}
+
 // measure one candidate against the topic context, using its stored vector or the one the batch pass just embedded
 function gateResource(
 	resource: Resource,
@@ -222,7 +276,7 @@ function gateResource(
 ): RelevanceGateOutcome {
 	// matched personal links reach scoring without another embedding gate
 	if (resource.personalSourceScoreBonus) {
-		return { status: "relevant", relevantResource: { resource, embedding: resource.embedding, similarity: 0 } }
+		return { status: "relevant", relevantResource: { resource, embedding: resource.embedding ?? null, similarity: 0 } }
 	}
 
 	// reuse a Resource's existing global embedding

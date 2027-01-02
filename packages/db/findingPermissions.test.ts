@@ -1,5 +1,5 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
-import { isTopicFindingVisible, loadVisibleTopicFindingIds } from "./findingPermissions"
+import { isTopicFindingVisible, loadVisibleNotificationFindings } from "./findingPermissions"
 import { db } from "./index"
 import * as personalSourcesAuthority from "./personalSourcesAuthority"
 import * as quotas from "./quotas"
@@ -77,25 +77,36 @@ const FINDING_TOPICS = (["public", "invite", "private"] as const).map((visibilit
 // the reads of many Findings at once: the Topics the user has a role on, the Topics with Personal sources left to
 // convert, and when the user's subscription to the invite Topic activated
 function stubManyFindings(accessRows: {
+	userId?: string
+	isAdmin?: boolean
 	roleTopicIds?: string[]
 	unconvertedTopicIds?: string[]
 	subscriptionActivatedAt?: Date
 }): void {
-	const joinedQuery = { innerJoin: () => joinedQuery, where: async () => FINDING_TOPICS }
+	// Return the role and subscription on the same row as each Finding.
+	const joinedQuery = {
+		innerJoin: () => joinedQuery,
+		where: () => joinedQuery,
+		leftJoin: async () =>
+			FINDING_TOPICS.map((topic) => ({
+				...topic,
+				hasRole: accessRows.roleTopicIds?.includes(topic.id) ?? false,
+				activatedAt: topic.visibility === "invite" ? (accessRows.subscriptionActivatedAt ?? null) : null,
+				role: accessRows.isAdmin ? "admin" : "user",
+				userId: accessRows.userId ?? "user-1",
+			})),
+	}
 	spyOn(db, "select").mockReturnValue({ from: () => joinedQuery } as never)
-	spyOn(topicPermissions, "loadRoleTopicIds").mockResolvedValue(new Set(accessRows.roleTopicIds))
+	// Supply only the private Topics awaiting conversion.
 	spyOn(personalSourcesAuthority, "loadUnconvertedPersonalSourcesTopicIds").mockResolvedValue(
 		new Set(accessRows.unconvertedTopicIds),
-	)
-	spyOn(topicSubscriptions, "subscriptionActivatedAtByTopicId").mockResolvedValue(
-		new Map(accessRows.subscriptionActivatedAt ? [["invite-topic", accessRows.subscriptionActivatedAt]] : []),
 	)
 }
 
 // the Findings of the three Topics that a user sees, by visibility
 async function loadVisibleFindings(userId: string): Promise<string[]> {
-	const findingIds = FINDING_TOPICS.map(({ findingId }) => findingId)
-	return [...(await loadVisibleTopicFindingIds(userId, findingIds))].map((findingId) => findingId.split("-")[0] ?? "")
+	const targets = FINDING_TOPICS.map(({ findingId }) => ({ userId, targetId: findingId }))
+	return (await loadVisibleNotificationFindings(targets)).map(({ targetId }) => targetId.split("-")[0] ?? "")
 }
 
 test("a read of many Findings applies the same rules as a read of one: a role, a subscription's start, an admin, and Personal sources", async () => {
@@ -109,16 +120,16 @@ test("a read of many Findings applies the same rules as a read of one: a role, a
 	expect(await loadVisibleFindings("user-1")).toEqual(["public"])
 
 	// a team member sees a private Topic's Finding unless Personal sources are left to convert, and the owner always does
-	stubManyFindings({ roleTopicIds: ["private-topic"] })
+	stubManyFindings({ userId: "member-1", roleTopicIds: ["private-topic"] })
 	expect(await loadVisibleFindings("member-1")).toEqual(["public", "private"])
-	stubManyFindings({ roleTopicIds: ["private-topic"], unconvertedTopicIds: ["private-topic"] })
+	stubManyFindings({ userId: "member-1", roleTopicIds: ["private-topic"], unconvertedTopicIds: ["private-topic"] })
 	expect(await loadVisibleFindings("member-1")).toEqual(["public"])
+	stubManyFindings({ userId: "owner-1", roleTopicIds: ["private-topic"], unconvertedTopicIds: ["private-topic"] })
 	expect(await loadVisibleFindings("owner-1")).toEqual(["public", "private"])
 
 	// an admin sees every Finding but one of a private Topic with Personal sources left to convert
-	stubAccess({ isAdmin: true })
-	stubManyFindings({})
+	stubManyFindings({ isAdmin: true, userId: "admin-1" })
 	expect(await loadVisibleFindings("admin-1")).toEqual(["public", "invite", "private"])
-	stubManyFindings({ unconvertedTopicIds: ["private-topic"] })
+	stubManyFindings({ isAdmin: true, userId: "admin-1", unconvertedTopicIds: ["private-topic"] })
 	expect(await loadVisibleFindings("admin-1")).toEqual(["public", "invite"])
 })

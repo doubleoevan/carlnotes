@@ -1,5 +1,5 @@
 // drafts and writes topic memories from eligible public Findings
-import { toChunks } from "@carlnotes/contracts/arrays"
+
 import { db } from "@carlnotes/db"
 import { isUserPastDailySpendCutoff } from "@carlnotes/db/dailySpendCutoffs"
 import { runWithJobLease } from "@carlnotes/db/jobLease"
@@ -12,13 +12,10 @@ import { reserveUserSpend, type SpendReservation } from "@carlnotes/models/spend
 import { reportError } from "@carlnotes/server/monitoring"
 import { eq, sql } from "drizzle-orm"
 import type { EmbeddedTopicMemoryWrite } from "./applyTopicMemoryWrite"
+import { draftTopicMemoryGroups } from "./draftTopicMemoryGroups"
 import { type TopicMemoryClaimCounts, validateTopicMemoryClaims } from "./topicMemoryClaimReview"
 import { isTopicMemoryLimitFilledBySaved } from "./topicMemoryCleanup"
-import {
-	draftTopicMemoriesFromFindings,
-	type EmbeddedTopicMemoryFinding,
-	type TopicMemoryDraft,
-} from "./topicMemoryDrafts"
+import type { draftTopicMemoriesFromFindings, EmbeddedTopicMemoryFinding, TopicMemoryDraft } from "./topicMemoryDrafts"
 import { embedTopicMemoryClaims, embedTopicMemoryTexts } from "./topicMemoryEmbeddings"
 import {
 	isTopicMemoryFindingEligible,
@@ -27,9 +24,10 @@ import {
 	type TopicMemoryFinding,
 } from "./topicMemoryEvidence"
 import type { TopicMemoryModelInput } from "./topicMemoryModelCall"
-import { groupSimilarFindings } from "./topicMemoryOperations"
+
 import { loadTopicMemoryReconciliationJournal, reconcileTopicMemoryClaims } from "./topicMemoryReconciliation"
 import { reviewTopicMemoryReplacements } from "./topicMemoryReplacements"
+import { loadTopicMemoryReviewProgress, type TopicMemoryReviewProgress } from "./topicMemoryReviewProgress"
 import {
 	canSpendOnTopicMemories,
 	newTopicMemorySpend,
@@ -43,8 +41,6 @@ import { saveTopicMemoryUpdates } from "./topicMemoryWrites"
 // the owner's budget. dev's recorded updates cost a cent at the median and under nine cents at most, so only a
 // runaway update reaches it
 const MAX_TOPIC_MEMORY_UPDATE_DOLLARS = 0.12
-const CONCURRENT_FINDING_GROUPS = 4
-const MAX_PREMIUM_EXTRACTION_ATTEMPTS = 3
 const MAX_TOPIC_MEMORY_DRAFTS_PER_SCAN = 60
 const MAX_TOPIC_MEMORY_WRITES_PER_SCAN = 120
 const SPEND_PAUSED = Symbol("Topic memory spend paused")
@@ -225,77 +221,33 @@ export async function prepareTopicMemoryWrites({
 	// reuse Resource vectors and embed only the public Finding text for missing or older vectors
 	const { signal, waitDeadlineAt } = input
 	const modelInput = { signal, spend, waitDeadlineAt, litellmApiKey }
-	const [[scope], vectors, subjects, journal] = await Promise.all([
+	const [[scope], subjects, journal] = await Promise.all([
 		db
 			.select({ name: topics.name, prompt: sql<string>`left(${topics.prompt}, 2400)` })
 			.from(topics)
 			.where(eq(topics.id, input.topicId)),
-		toEmbeddedFindings(eligibleFindings, modelInput),
 		loadTopicMemorySubjects(input.topicId),
 		loadTopicMemoryReconciliationJournal(input.topicId),
 	])
-	const findingGroups = groupSimilarFindings(vectors)
-	const draftedClaims: TopicMemoryDraft[] = []
-	const ratedMemories = journal?.filter(({ feedback }) => feedback.length > 0).slice(0, 5)
-	// limit optional premium calls across the parallel Finding groups in this Scan
-	let premiumAttempts = 0
-	const reservePremiumRetry = (): boolean => {
-		if (premiumAttempts >= MAX_PREMIUM_EXTRACTION_ATTEMPTS) {
-			return false
-		}
-		premiumAttempts++
-		return true
-	}
-	// draft from a few Finding groups at a time
-	for (const batch of toChunks(findingGroups, CONCURRENT_FINDING_GROUPS)) {
-		input.signal.throwIfAborted()
-		// an update at its spend limit drafts from no further Finding group
-		if (!canSpendOnTopicMemories(spend)) {
-			break
-		}
-		const results = await Promise.allSettled(
-			batch.map((relatedFindings) =>
-				draftTopicMemoriesFromFindings({
-					...input,
-					...modelInput,
-					relatedFindings,
-					scope,
-					subjects,
-					ratedMemories,
-					reservePremiumRetry,
-				}),
-			),
-		)
-		for (const result of results) {
-			if (result.status === "rejected") {
-				throw result.reason
-			}
-			// an invalid model draft leaves the other drafts in this batch intact
-			draftedClaims.push(...result.value)
-		}
-	}
-
-	// validate and repair claim boundaries before embedding or matching them. the Scan row takes the spend once a stage
-	await saveSpend(spend)
-	const drafts = limitTopicMemoryClaims(draftedClaims, MAX_TOPIC_MEMORY_DRAFTS_PER_SCAN)
-	const { writes, counts } = await validateTopicMemoryClaims({
-		...modelInput,
-		topicId: input.topicId,
-		proposals: drafts,
-		findings: eligibleFindings,
-	})
-	await saveSpend(spend)
-	// embed the checked claims and match them against the Journal under their established subjects
-	const checked = limitTopicMemoryClaims(writes, MAX_TOPIC_MEMORY_WRITES_PER_SCAN)
-	const embeddings = await embedTopicMemoryClaims(checked, modelInput)
-	const candidates = checked.map((write, index) => ({
-		...resolveTopicMemorySubject(write, subjects),
-		embedding: requireEmbedding(embeddings[index]),
-	}))
+	// Only an update under a Scan lease has a spend record. Keep eval replays read-only.
+	const progress = spend
+		? await loadTopicMemoryReviewProgress(input.scanId, input.topicId, [
+				input.scanStartedAt,
+				scope,
+				subjects,
+				journal,
+				eligibleFindings,
+			])
+		: undefined
+	// Preserve both checked wording and vector order on a retry.
+	const { candidates, counts } =
+		progress?.checked ??
+		(await checkFindingGroups(input, modelInput, { eligibleFindings, scope, subjects, journal, progress }))
 	const operations = await reconcileTopicMemoryClaims({
 		...modelInput,
 		topicId: input.topicId,
 		candidates,
+		progress: progress?.checked ? progress : undefined,
 		journal,
 		subjects,
 	})
@@ -313,6 +265,67 @@ export async function prepareTopicMemoryWrites({
 		}),
 		counts,
 	}
+}
+
+type DraftContext = {
+	scope: Parameters<typeof draftTopicMemoriesFromFindings>[0]["scope"]
+	subjects: Awaited<ReturnType<typeof loadTopicMemorySubjects>>
+	journal: Awaited<ReturnType<typeof loadTopicMemoryReconciliationJournal>>
+}
+
+// Save checked candidates before making the first Journal match.
+async function checkFindingGroups(
+	input: TopicMemoryUpdateInput,
+	modelInput: TopicMemoryModelInput,
+	{
+		eligibleFindings,
+		scope,
+		subjects,
+		journal,
+		progress,
+	}: DraftContext & { eligibleFindings: TopicMemoryFinding[]; progress?: TopicMemoryReviewProgress },
+) {
+	const { spend } = modelInput
+	let drafts = progress?.drafts
+	if (!drafts) {
+		const vectors = await toEmbeddedFindings(eligibleFindings, modelInput)
+		const ratedMemories = journal?.filter(({ feedback }) => feedback.length > 0).slice(0, 5)
+		const claims = await draftTopicMemoryGroups(
+			vectors,
+			{ ...input, ...modelInput, scope, subjects, ratedMemories },
+			progress,
+		)
+		await saveSpend(spend)
+		drafts = limitTopicMemoryClaims(claims, MAX_TOPIC_MEMORY_DRAFTS_PER_SCAN)
+		// Do not checkpoint a prefix cut short by the spend limit.
+		if (progress && canSpendOnTopicMemories(spend)) {
+			progress.groups = undefined
+			progress.drafts = drafts
+			await progress.save()
+		}
+	}
+	const { writes, counts } = await validateTopicMemoryClaims({
+		...modelInput,
+		topicId: input.topicId,
+		proposals: drafts,
+		progress: progress?.drafts ? progress : undefined,
+		findings: eligibleFindings,
+	})
+	await saveSpend(spend)
+	// embed the checked claims and match them against the Journal under their established subjects
+	const checked = limitTopicMemoryClaims(writes, MAX_TOPIC_MEMORY_WRITES_PER_SCAN)
+	const embeddings = await embedTopicMemoryClaims(checked, modelInput)
+	const candidates = checked.map((write, index) => ({
+		...resolveTopicMemorySubject(write, subjects),
+		embedding: requireEmbedding(embeddings[index]),
+	}))
+
+	// A partial validation at the budget limit cannot stand for the full batch.
+	if (progress && canSpendOnTopicMemories(spend)) {
+		progress.checked = { candidates, counts }
+		await progress.save()
+	}
+	return { candidates, counts }
 }
 
 // write an update's unsaved spend to its Scan row. a replay outside an update keeps no spend

@@ -2,7 +2,8 @@
 // database
 import { expect } from "bun:test"
 import { db } from "@carlnotes/db"
-import { inspectionFindings, inspectionRepositories } from "@carlnotes/db/schema/inspections"
+import { inspectionRepositories } from "@carlnotes/db/schema/inspectionRepositories"
+import { inspectionFindings } from "@carlnotes/db/schema/inspections"
 import type { StoredCheckpointOptions } from "@carlnotes/pipeline/inspections/inspectionCheckpoint"
 import { loadEmailInspectionFindings } from "@carlnotes/pipeline/inspections/inspectionEmailRead"
 import { readSymbolLines, toSymbolLinesHash } from "@carlnotes/pipeline/inspections/inspectionFindingFingerprint"

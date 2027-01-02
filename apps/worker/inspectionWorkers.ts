@@ -1,7 +1,11 @@
 // the inspections queue group's Workers: an Inspection's workflow and its long steps, apart from the scans so a finding
 // pass never shares a replica, its slots, or its restarts with them, and the read previews that people ask for
 
-import { INSPECTION_READ_PREVIEW_TASK_QUEUE, INSPECTION_TASK_QUEUE } from "@carlnotes/contracts/inspectionWork"
+import {
+	INSPECTION_LARGE_PREVIEW_TASK_QUEUE,
+	INSPECTION_READ_PREVIEW_TASK_QUEUE,
+	INSPECTION_TASK_QUEUE,
+} from "@carlnotes/contracts/inspectionWork"
 import { checkSourceReader } from "@carlnotes/pipeline/inspections/sourceReader"
 import { inspectionConcurrency } from "@carlnotes/server/inspectionSettings"
 import type { CreateWorkerOptions } from "./temporalWorkers"
@@ -30,6 +34,12 @@ export function createInspectionWorkers<CreatedWorker>(
 			activities: { previewInspectionReadActivity },
 			taskQueue: INSPECTION_READ_PREVIEW_TASK_QUEUE,
 			maxConcurrentActivityTaskExecutions: INSPECTION_READ_PREVIEW_CONCURRENCY,
+		}),
+		// Reserve a single large selection alongside the finding passes.
+		createWorker({
+			activities: { previewInspectionReadActivity },
+			taskQueue: INSPECTION_LARGE_PREVIEW_TASK_QUEUE,
+			maxConcurrentActivityTaskExecutions: 1,
 		}),
 	]
 }

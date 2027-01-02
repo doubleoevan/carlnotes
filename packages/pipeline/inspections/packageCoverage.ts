@@ -107,6 +107,7 @@ type RegistryLookup = (
 ) => Promise<PackageReleaseEvidence | null>
 
 type CreateRegistryLookupOptions = {
+	outage?: { reason?: string }
 	ecosystem: PackageEcosystem
 	packageCoverageGaps: PackageCoverageGap[]
 	signal?: AbortSignal
@@ -120,13 +121,13 @@ export function createRegistryLookup({
 	ecosystem,
 	packageCoverageGaps,
 	signal,
+	outage = {},
 }: CreateRegistryLookupOptions): RegistryLookup {
-	let registryOutageReason: string | undefined
 	return async (packageName, readEvidence) => {
 		// send nothing more to a registry that is down
 		signal?.throwIfAborted()
-		if (registryOutageReason) {
-			packageCoverageGaps.push({ packageName, packageCoverageReason: registryOutageReason })
+		if (outage.reason) {
+			packageCoverageGaps.push({ packageName, packageCoverageReason: outage.reason })
 			return null
 		}
 		try {
@@ -137,7 +138,7 @@ export function createRegistryLookup({
 			const packageCoverageReason = packageRegistryFailureReason(error, ecosystem)
 			packageCoverageGaps.push({ packageName, packageCoverageReason })
 			// only a failure that outlasted its retries marks the registry as down
-			registryOutageReason = isRegistryOutage(error) ? packageCoverageReason : undefined
+			outage.reason = isRegistryOutage(error) ? packageCoverageReason : undefined
 			return null
 		}
 	}

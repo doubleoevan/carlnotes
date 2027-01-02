@@ -1,9 +1,14 @@
 // the calendar tools, registered after every earlier tool: read_scan_calendar reads the caller's Scan Calendar with
 // the page's read, and the write tools after it change one Scheduled Slot, or all of a Topic's, with the page's writes
 
-import { isScanCalendarRange, SCAN_CALENDAR_RANGE_MAX_DAYS } from "@carlnotes/contracts/scanCalendar"
+import {
+	calendarTopicCursor,
+	isScanCalendarRange,
+	SCAN_CALENDAR_RANGE_MAX_DAYS,
+} from "@carlnotes/contracts/scanCalendar"
 import { DAY_MS, toTimeZoneDateInstant, UTC_TIME_ZONE } from "@carlnotes/contracts/time"
 import { z } from "zod"
+import { parseHistoryCursor } from "../scanCalendar/calendarHistory"
 import { loadScanCalendar } from "../scanCalendar/scanCalendarRead"
 import { CONNECT_ACCOUNT_TEXT } from "./results"
 import { toReadResult } from "./scanCalendarResults"
@@ -41,10 +46,21 @@ function registerReadScanCalendarTool({ mcpServer, toolCaller, routeTopicId }: R
 					.describe(`The last date to read, at most ${SCAN_CALENDAR_RANGE_MAX_DAYS} days after from.`),
 				time_zone: timeZoneArgument,
 				followed: z.boolean().optional().describe("Add the topics the caller follows, which they cannot change."),
+				topic_cursor: calendarTopicCursor
+					.optional()
+					.describe(
+						"Continue Topics with nextTopicCursor and the same dates and filters. Omit the history cursor when changing Topic pages.",
+					),
+				cursor: z
+					.string()
+					.min(1)
+					.max(1024)
+					.optional()
+					.describe("Continue past entries with nextCursor and the same dates and filters."),
 			},
 			annotations: { title: "Read Carl's Calendar", readOnlyHint: true },
 		},
-		async ({ from, to, time_zone, followed }) => {
+		async ({ from, to, time_zone, followed, cursor, topic_cursor }) => {
 			// the calendar is an account's own
 			if (toolCaller.kind !== "user") {
 				return toTextResult(CONNECT_ACCOUNT_TEXT)
@@ -57,12 +73,21 @@ function registerReadScanCalendarTool({ mcpServer, toolCaller, routeTopicId }: R
 				return toTextResult(REFUSED_RANGE_TEXT, true)
 			}
 
-			// the page's read, with a bound server's Topic alone
+			// Restrict the cursor itself to the bound Topic.
+			const after = cursor ? parseHistoryCursor(cursor) : null
+			if (cursor && !after) {
+				return toTextResult("Invalid calendar cursor.", true)
+			}
+			// Read the same range and filters on each continuation.
 			const scanCalendar = await loadScanCalendar({
 				userId: toolCaller.userId,
 				from: range.from,
 				to: range.to,
 				isFollowedShown: followed ?? false,
+				...(after && { cursor: after }),
+				...(topic_cursor && { topicCursor: topic_cursor }),
+				isToolRead: true,
+				...(routeTopicId && { routeTopicId }),
 				now,
 			})
 			return toJsonResult(toReadResult(scanCalendar, time_zone ?? null, routeTopicId))

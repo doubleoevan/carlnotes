@@ -52,15 +52,10 @@ export async function loadSendMcpViewData(userId: string, result: PersonalSource
 		return metadata
 	}
 	try {
-		metadata.sendConfirmationLinks = await Promise.all(
-			(result.confirmations ?? [result]).map(async (confirmation) => ({
-				entryId: confirmation.entryId,
-				links: await loadPersonalSourcesConfirmationLinks({
-					userId,
-					topicId: confirmation.topic.id,
-					entryId: confirmation.entryId,
-				}),
-			})),
+		const confirmations = result.confirmations ?? [result]
+		metadata.sendConfirmationLinks = await loadPersonalSourcesConfirmationLinks(
+			userId,
+			confirmations.map(({ topic, entryId }) => ({ topicId: topic.id, entryId })),
 		)
 	} catch {
 		// a display read must preserve the successful send outcome

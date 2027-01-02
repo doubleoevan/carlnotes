@@ -1,7 +1,6 @@
 // Compare the latest two publications only if their graded areas and their score formula match.
 // The route and read_inspection_report_card check Topic access before this read.
 
-import type { InspectionFindingUsage } from "@carlnotes/contracts/inspectionFindings"
 import {
 	haveComparableInspectionScores,
 	INSPECTION_COVERAGE_PAGE_SIZE,
@@ -9,13 +8,12 @@ import {
 	type InspectionReportCard,
 	inspectionModelNote,
 	inspectionSkipNote,
-	toInspectionCoverageGroups,
+	inspectionSummaryGaps,
 	toInspectionScoreChange,
+	toLabeledCoverageGroups,
 	toOpenCount,
-	toUnresolvedLeadsText,
 } from "@carlnotes/contracts/inspectionReportCards"
 import type { InspectionSkill } from "@carlnotes/contracts/inspectionSkills"
-import { type InspectionGap, inspectionGapLabels } from "@carlnotes/contracts/inspections"
 import { packageSkill, skillPackageKey } from "@carlnotes/contracts/packageSkills"
 import { SITE_URL } from "@carlnotes/contracts/site"
 import { db } from "@carlnotes/db"
@@ -118,6 +116,7 @@ export async function readInspectionCoverage(
 			usage: inspections.findingUsage,
 			status: inspections.status,
 			written: inspections.findingsWrittenAt,
+			recoveryMetrics: inspections.recoveryMetrics,
 		})
 		.from(inspections)
 		.where(
@@ -134,8 +133,10 @@ export async function readInspectionCoverage(
 	if (!latestInspection) {
 		return null
 	}
-	// recognize incomplete reports from earlier releases.
-	const gaps = latestInspection.gaps ?? []
+	// Keep detailed gaps when available, then try saved counts before legacy flags.
+	const gaps = latestInspection.gaps?.length
+		? latestInspection.gaps
+		: inspectionSummaryGaps(latestInspection.recoveryMetrics)
 	// A completed comparison can still be recording its episode.
 	if (
 		latestInspection.status === "running" &&
@@ -167,27 +168,9 @@ export async function readInspectionCoverage(
 	}
 }
 
-// a group of the coverage list: the label that a reader sees, and the areas, files or packages under it
-type LabeledCoverageGroup = { label: string; items?: string[] }
-
-// label each group of the coverage list. leads without a verdict change neither the grade nor the baseline
-function toLabeledCoverageGroups(gaps: InspectionGap[], usage: InspectionFindingUsage | null): LabeledCoverageGroup[] {
-	const coverageGroups = toInspectionCoverageGroups(gaps, usage)
-	const labeledCoverageGroups: LabeledCoverageGroup[] = coverageGroups.map(({ reason, items }) => ({
-		label: inspectionGapLabels[reason] ?? "Read incomplete",
-		items,
-	}))
-
-	// show those leads on their own if no area is unfinished. otherwise they stand above the unfinished areas
-	if (usage?.unresolvedLeads && !coverageGroups.some(({ reason }) => reason === "subject")) {
-		labeledCoverageGroups.unshift({ label: toUnresolvedLeadsText(usage.unresolvedLeads) })
-	}
-	return labeledCoverageGroups
-}
-
 function toInspectionCoveragePage(
 	inspectionId: string,
-	coverageGroups: LabeledCoverageGroup[],
+	coverageGroups: ReturnType<typeof toLabeledCoverageGroups>,
 	offset: number,
 ): InspectionCoveragePage {
 	const lines: InspectionCoveragePage["lines"] = []

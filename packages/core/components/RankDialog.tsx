@@ -1,4 +1,5 @@
 import type { ProfileResponse } from "@carlnotes/contracts/profilePage"
+import { HOME_FEATURED_LIMIT } from "@carlnotes/contracts/topicPayloads"
 import { type ComponentType, type ReactNode, useEffect, useRef, useState } from "react"
 import { useProfileRankItems } from "../hooks/useProfileRankItems"
 import { sendProfileOrderMoves } from "../lib/profileSections"
@@ -74,7 +75,7 @@ export function RankDialog({
 	pageItem,
 	isPageItemFeatured = false,
 	candidateItems = [],
-	limit,
+	limit = HOME_FEATURED_LIMIT,
 	onLoadMoreCandidates,
 	onSave,
 	onClose,
@@ -82,9 +83,11 @@ export function RankDialog({
 }: RankDialogProps) {
 	const { Frame, List, Row, AddPicker, EmptyText, Footer, RemoveConfirm } = elements
 
-	// the working order, edited locally until Save, with the page's item appended if it is not featured yet
-	const [rankedItems, setRankedItems] = useState(
-		pageItem && !isPageItemFeatured ? [...featuredItems, pageItem] : featuredItems,
+	// Show the positions an edit will keep on an older, oversized order.
+	const [rankedItems, setRankedItems] = useState(() =>
+		pageItem && !isPageItemFeatured && featuredItems.length < limit
+			? [...featuredItems, pageItem]
+			: featuredItems.slice(0, limit),
 	)
 	const [draggedItemIndex, setDraggedItemIndex] = useState<number | null>(null)
 	const [isSaving, setIsSaving] = useState(false)
@@ -124,6 +127,9 @@ export function RankDialog({
 	// move the page's item to the pressed row, adding it back first if the X dropped it
 	const handleMovePageItem = (movedPageItem: RankedItem, toIndex: number): void => {
 		setRankedItems((currentOrder) => {
+			if (currentOrder.length >= limit && !currentOrder.some((item) => item.id === movedPageItem.id)) {
+				return currentOrder
+			}
 			const withoutPageItem = currentOrder.filter((rankedItem) => rankedItem.id !== movedPageItem.id)
 			withoutPageItem.splice(toIndex, 0, movedPageItem)
 			return withoutPageItem
@@ -169,7 +175,7 @@ export function RankDialog({
 	}
 
 	// the items the picker offers: every candidate not in the working order, while the order is under its limit
-	const isUnderLimit = limit === undefined || rankedItems.length < limit
+	const isUnderLimit = rankedItems.length < limit
 	const addableItems = isUnderLimit
 		? candidateItems.filter((candidateItem) => !rankedItems.some((rankedItem) => rankedItem.id === candidateItem.id))
 		: []
@@ -282,8 +288,7 @@ export function ProfileRankDialog({
 		return null
 	}
 
-	// the page's item joins the order if it is featured already or the featured items are under their limit, which Topic Posts do
-	// not have. a full profile adds it from the picker once a featured item is removed
+	// Allow a new item after the owner removes a featured item from a full profile.
 	const { featuredItems, candidateItems, limit } = profileRankItems
 	const isPageItemFeatured = featuredItems.some((featuredItem) => featuredItem.id === pageItem?.id)
 	const hasPageItem = isPageItemFeatured || limit === undefined || featuredItems.length < limit

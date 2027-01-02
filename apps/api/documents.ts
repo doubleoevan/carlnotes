@@ -136,8 +136,8 @@ export const documentsRoute = new Hono<AppEnv>()
 		// each release reads as its own item, pointing at its own page and dated by when it went out.
 		// a failed releases read is logged and dropped, so the feed still serves the blog
 		const releaseItems = await loadReleases()
-			.then((releases) =>
-				releases.map((release) => ({
+			.then(({ rows }) =>
+				rows.map((release) => ({
 					title: release.name,
 					url: `${appUrl()}${toReleasePath(release.tag)}`,
 					explanation: toReleaseSummary(release.body).trim(),

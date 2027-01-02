@@ -27,6 +27,45 @@ import {
 
 setUpInspectionRecoveryTests()
 
+test.skipIf(!isIsolatedInspectionDatabase)(
+	"carry old pending calls but round only this month's costs per Inspection",
+	async () => {
+		await withInspectionFixture("performance", async ({ charge: { inspectionId, billedUserId: ownerId } }) => {
+			// Close the Inspection without a remaining customer hold.
+			await db
+				.update(inspections)
+				.set({ inspectionPayer: "customer", status: "succeeded", stage: "done" })
+				.where(eq(inspections.id, inspectionId))
+			const old = new Date("2020-01-02T00:00:00Z")
+			const current = new Date()
+			const rows = [
+				{ startedAt: old, costDollars: 12, pendingCents: 0 },
+				{ startedAt: old, costDollars: null, pendingCents: 17 },
+				{ startedAt: current, costDollars: 0.001, pendingCents: 0 },
+				{ startedAt: current, costDollars: 0.002, pendingCents: 0 },
+			]
+			// Insert through the same compatibility trigger used by in-flight workers.
+			const owners = await db
+				.insert(inspectionModelCalls)
+				.values(
+					rows.map(({ startedAt, costDollars, pendingCents }, index) => {
+						const measurement = pendingInspectionModelAttempt(inspectionId, "customer", index + 1)
+						return {
+							id: measurement.id,
+							inspectionId,
+							startedAt,
+							pendingCents,
+							measurement: { ...measurement, costDollars },
+						}
+					}),
+				)
+				.returning({ owner: inspectionModelCalls.ownerId })
+			expect(owners.map(({ owner }) => owner)).toEqual(rows.map(() => ownerId))
+			expect(await customerCommittedCents(db, ownerId)).toBe(18)
+		})
+	},
+)
+
 for (const payer of ["customer", "platform"] as const) {
 	for (const step of [1, 2]) {
 		test.skipIf(!isIsolatedInspectionDatabase)(

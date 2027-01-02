@@ -6,9 +6,22 @@ import { rankInspectionFindings } from "@carlnotes/pipeline/inspections/rankInsp
 import { updateInspectionFieldNotes } from "@carlnotes/pipeline/inspections/updateInspectionFieldNotes"
 import { writeInspectionFindingTitles } from "@carlnotes/pipeline/inspections/writeInspectionFindingTitles"
 import { INSPECTION_SHORT_ATTEMPTS } from "@carlnotes/pipeline/stageTimeouts"
+import { inspectionAttempt } from "@carlnotes/server/inspectionRetry"
 import { reportError } from "@carlnotes/server/monitoring"
 import { Context } from "@temporalio/activity"
+import { runWithHeartbeat } from "../activityHeartbeat"
 import type { InspectionActivityInput } from "./runInspectionActivities"
+
+// Leave ten seconds for billing and completion, including when a later title batch starts.
+function runEnrichment<Result>(request: (signal: AbortSignal) => Promise<Result>): Promise<Result> {
+	return runWithHeartbeat((signal) => {
+		// Apply one deadline across the attempt's requests.
+		const remainingMs =
+			(inspectionAttempt.getStore()?.deadline ?? Date.now() + Context.current().info.startToCloseTimeoutMs) - Date.now()
+		const timeout = AbortSignal.timeout(Math.max(0, remainingMs - 10_000))
+		return request(AbortSignal.any([signal, timeout]))
+	})
+}
 
 /**
  * Writes the Inspection's field notes once. The last failed attempt is reported, because the workflow goes on to the
@@ -20,7 +33,9 @@ export async function updateInspectionFieldNotesActivity(input: InspectionActivi
 		if (input.isDurable && (await readInspectionStep(input.inspectionId, "fieldNotes"))) {
 			return
 		}
-		await withInspectionCalls(input.inspectionId, "fieldNotes", () => updateInspectionFieldNotes(input))
+		await withInspectionCalls(input.inspectionId, "fieldNotes", () =>
+			runEnrichment((signal) => updateInspectionFieldNotes({ ...input, signal })),
+		)
 	} catch (error) {
 		// Report only the exhausted attempt.
 		if (Context.current().info.attempt >= INSPECTION_SHORT_ATTEMPTS) {
@@ -47,7 +62,7 @@ export async function writeInspectionFindingTitlesActivity({
 		}
 		const { topicId, billedUserId, inspectionKind } = await loadPinnedInspection(inspectionId)
 		const { dollars } = await withInspectionCalls(inspectionId, "findingTitles", () =>
-			writeInspectionFindingTitles({ topicId, inspectionKind }),
+			runEnrichment((signal) => writeInspectionFindingTitles({ topicId, inspectionKind, signal })),
 		)
 		await chargeInspection({
 			inspectionId,
@@ -85,7 +100,7 @@ export async function rankInspectionFindingsActivity({
 		}
 		const { topicId, billedUserId, inspectionKind } = await loadPinnedInspection(inspectionId)
 		const { dollars } = await withInspectionCalls(inspectionId, "findingRanks", () =>
-			rankInspectionFindings({ topicId, inspectionKind }),
+			runEnrichment((signal) => rankInspectionFindings({ topicId, inspectionKind, signal })),
 		)
 		await chargeInspection({
 			inspectionId,

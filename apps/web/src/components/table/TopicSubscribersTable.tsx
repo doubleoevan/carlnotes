@@ -1,4 +1,4 @@
-import { fetchAdminTopicSubscribers } from "@carlnotes/client/billingClient"
+import { fetchAdminTopicSubscribers } from "@carlnotes/client/adminClient"
 import { TABLE_PAGE_SIZE } from "@carlnotes/contracts/pagination"
 import { toCountLabel } from "@carlnotes/contracts/text"
 import { useRowSort } from "@carlnotes/core/hooks/useRowSort"

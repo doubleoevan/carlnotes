@@ -201,7 +201,7 @@ function readCallGraph({ snapshotFiles, mapFilesByPath }: QueryEvidence): CallGr
 	}
 }
 
-function isQueryFinding({ findingType }: Pick<QueryFinding, "findingType">): boolean {
+export function isQueryFinding({ findingType }: Pick<QueryFinding, "findingType">): boolean {
 	return findingType === "unboundedQuery"
 }
 

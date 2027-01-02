@@ -53,11 +53,17 @@ test("a film replica serves film demand, a main worker scan demand, and a worker
 			},
 		})
 
-	// film demand counts the film Worker's and the backfill Worker's renders, and reads the film queue's backlog
+	// Attribute in-flight activities and waiting work to the service that can take them.
 	const filmText = await readDemandGauges("films")
 	expect(filmText).toContain("# TYPE carlnotes_film_demand gauge\ncarlnotes_film_demand 8\n")
 	expect(filmText).not.toContain("carlnotes_scan_demand")
-	expect([readQueueNames, countedQueues]).toEqual([["episode-videos"], [["episode-videos", "episode-video-backfill"]]])
+	expect([readQueueNames, countedQueues]).toEqual([["episode-videos"], [["episode-videos"]]])
+
+	// Count backfill demand separately.
+	readQueueNames.length = 0
+	countedQueues.length = 0
+	expect(await readDemandGauges("film-backfill")).toContain("carlnotes_film_backfill_demand 8\n")
+	expect([readQueueNames, countedQueues]).toEqual([["episode-video-backfill"], [["episode-video-backfill"]]])
 
 	// scan demand alone from a main worker, over the Scan queue and the scheduled Scans' queue: three stages in
 	// progress on the two, and five waiting on each
@@ -71,6 +77,7 @@ test("a film replica serves film demand, a main worker scan demand, and a worker
 	expect(toDemandGauges("all").map((demandGauge) => demandGauge.name)).toEqual([
 		"carlnotes_scan_demand",
 		"carlnotes_film_demand",
+		"carlnotes_film_backfill_demand",
 		"carlnotes_inspection_demand",
 	])
 })
@@ -89,11 +96,11 @@ test("an inspection replica serves inspection demand alone, and a main worker se
 			},
 		})
 
-	// the inspection gauge counts the inspection queue alone
+	// Include the two large previews waiting on their own queue.
 	const inspectionText = await readDemandGauges("inspections")
-	expect(inspectionText).toContain("# TYPE carlnotes_inspection_demand gauge\ncarlnotes_inspection_demand 4\n")
+	expect(inspectionText).toContain("# TYPE carlnotes_inspection_demand gauge\ncarlnotes_inspection_demand 6\n")
 	expect(inspectionText).not.toContain("carlnotes_scan_demand")
-	expect(readQueueNames).toEqual(["inspections"])
+	expect(readQueueNames).toEqual(["inspections", "inspection-large-previews"])
 
 	// a main worker leaves the inspection queue to the inspection replicas
 	expect(await readDemandGauges("main")).not.toContain("carlnotes_inspection_demand")

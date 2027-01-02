@@ -1,8 +1,10 @@
 // give a link Topic Post the stored link preview image of its page, at its publish and after its link changed
 import { toLinkTopicPostUrl } from "@carlnotes/contracts/topicPosts"
-import type { topicPosts } from "@carlnotes/db/schema/topicPosts"
+import { db } from "@carlnotes/db"
+import { topicPosts } from "@carlnotes/db/schema/topicPosts"
 import { getAttachmentBytes } from "@carlnotes/db/store"
 import { reportError } from "@carlnotes/server/monitoring"
+import { eq } from "drizzle-orm"
 import { loadLinkPreviewImageByUrl } from "../storedLinkPreviews"
 import { toStrictImageModeration } from "../strictImageModeration"
 import {
@@ -23,29 +25,43 @@ type LinkTopicPostImageSubject = Pick<typeof topicPosts.$inferSelect, "id" | "ki
 // Topic Post's image or link changed meanwhile
 type LinkTopicPostImageOutcome = "set" | "none" | "superseded"
 
-// a published Topic Post's ids, its publish time, its link, and its image with the image's origin
-type ChangedLinkTopicPostSubject = Pick<
-	typeof topicPosts.$inferSelect,
-	"id" | "topicId" | "authorUserId" | "publishedAt" | "linkUrl" | "imageHash" | "imageOrigin"
->
-
-/**
- * Replaces the image of a published link Topic Post after its link changed, if the image came from the old page. The
- * new image comes from the new page or is drawn. An image that the author regenerated or uploaded stays. A draft and an
- * unchanged link change nothing.
- */
-export async function replaceChangedLinkTopicPostImage(
-	topicPost: ChangedLinkTopicPostSubject,
-	linkUrl: string | null,
+/** Resolve the current published link in the worker, keeping the URL out of workflow history. */
+export async function prepareLinkTopicPostImage(
+	topicPostId: string,
+	previousImageHash: string | null = null,
+	fallbackRenderId?: string,
 ): Promise<void> {
-	if (!topicPost.publishedAt || !linkUrl || linkUrl === topicPost.linkUrl || topicPost.imageOrigin !== "linkPreview") {
+	// Read the link as published, with the previous hash until replacement.
+	const [post] = await db
+		.select({
+			id: topicPosts.id,
+			kind: topicPosts.kind,
+			topicId: topicPosts.topicId,
+			authorUserId: topicPosts.authorUserId,
+			publishedAt: topicPosts.publishedAt,
+			linkUrl: topicPosts.linkUrl,
+			imageHash: topicPosts.imageHash,
+			imageOrigin: topicPosts.imageOrigin,
+		})
+		.from(topicPosts)
+		.where(eq(topicPosts.id, topicPostId))
+	// Skip a removed post, a user-supplied image and a retry after a successful replacement.
+	if (!post?.publishedAt || post.kind !== "link" || !post.linkUrl) {
 		return
 	}
-	// take the new page's image, or start to draw an image if the new page has none to use
-	const linkTopicPostImageOutcome = await setLinkTopicPostImage({ ...topicPost, kind: "link", linkUrl })
-	if (linkTopicPostImageOutcome === "none") {
-		await startDrawnTopicPostImageRender({ ...topicPost, topicPostId: topicPost.id }).catch((error: unknown) => {
-			reportError(error, "topic-image", { topicPostId: topicPost.id, step: "link-topic-post-drawn-image" })
+	// Keep later replacements and uploads.
+	if (post.imageOrigin !== null || post.imageHash !== previousImageHash) {
+		return
+	}
+	// Replace the preview only if the link still matches.
+	const outcome = await setLinkTopicPostImage(post)
+	// Leave the first publish's fallback until after the summary.
+	if (previousImageHash && outcome === "none") {
+		await startDrawnTopicPostImageRender({
+			topicPostId,
+			topicId: post.topicId,
+			authorUserId: post.authorUserId,
+			renderId: fallbackRenderId,
 		})
 	}
 }

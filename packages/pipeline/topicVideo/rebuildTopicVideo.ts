@@ -20,6 +20,7 @@ import { trackEvent } from "@carlnotes/server/analytics"
 import { and, eq } from "drizzle-orm"
 import { recordReplacedImageDeletions } from "../topicImages/topicImageRenders"
 import { type ReadyTopicVideo, type RebuiltFilm, rebuildFilmFiles } from "./rebuildFilmFiles"
+import { deleteStoredVideoShots } from "./topicVideoFailures"
 import { checkTopicVideoImage, checkVideoSceneSources } from "./topicVideoImageCheck"
 import {
 	loadTopicVideoPodcastEpisode,
@@ -29,6 +30,7 @@ import {
 import { toTopicVideoCostDollars, uploadTopicVideoFile } from "./topicVideoRows"
 import { withTopicVideoRebuildSlot } from "./topicVideoSlot"
 import { withVideoRenderResourceLimits } from "./videoRenderResourceLimits"
+import { runWithStoredVideoShots } from "./videoShotStore"
 
 // what a rebuild did. it rendered the new intro and sign-off, or skipped a podcast episode that is not published, a
 // film that is not ready, a film that plays while an upload that would be its image is unchecked, a film that already
@@ -67,15 +69,21 @@ async function rebuildFilm(podcastEpisodeId: string, signal: AbortSignal): Promi
 	const workDirectory = await mkdtemp(join(tmpdir(), "episode-video-rebuild-"))
 	const uploadedKeys: string[] = []
 	try {
-		const rebuiltFilm = await withVideoRenderResourceLimits(workDirectory, signal, (encodeSignal) =>
-			rebuildFilmFiles({
-				topicVideoPodcastEpisode,
-				readyTopicVideo,
-				workDirectory,
-				signal: encodeSignal,
-			}),
+		// Reuse shots from interrupted attempts only when their inputs still match.
+		const rebuiltFilm = await runWithStoredVideoShots(
+			{ podcastEpisodeId, renderVersion: readyTopicVideo.renderVersion },
+			() =>
+				withVideoRenderResourceLimits(workDirectory, signal, (encodeSignal) =>
+					rebuildFilmFiles({
+						topicVideoPodcastEpisode,
+						readyTopicVideo,
+						workDirectory,
+						signal: encodeSignal,
+					}),
+				),
 		)
-		signal?.throwIfAborted()
+		// Publish the completed film before discarding any checkpoints.
+		signal.throwIfAborted()
 		const published = await saveRebuiltFilm({
 			topicVideoPodcastEpisode,
 			readyTopicVideo,
@@ -87,7 +95,8 @@ async function rebuildFilm(podcastEpisodeId: string, signal: AbortSignal): Promi
 			return { outcome: "skipped", reason: "superseded" }
 		}
 
-		// the film's status copy goes, so a poll reads it ready
+		// Clear checkpoints and the status copy only after the swap succeeds.
+		await deleteStoredVideoShots(podcastEpisodeId)
 		await clearStatusReads("topicVideo", podcastEpisodeId)
 
 		// the film feeds and the visitor pages list the rebuilt film on their next fetch

@@ -4,7 +4,7 @@ import * as models from "@carlnotes/models/models"
 import type { LanguageModel } from "ai"
 import * as ai from "ai"
 import { APICallError, NoObjectGeneratedError } from "ai"
-import * as topicMemoryEvidence from "./topicMemoryEvidence"
+import * as topicMemoryNeighbors from "./topicMemoryNeighbors"
 import { loadTopicMemoryReconciliationJournal, reconcileTopicMemoryClaims } from "./topicMemoryReconciliation"
 import { newTopicMemorySpend } from "./topicMemorySpend"
 
@@ -183,11 +183,12 @@ test("a Journal past the input budget is matched a batch at a time against the b
 		person: null,
 		embedding: [index, 1],
 	}))
-	type NeighborRow = Awaited<ReturnType<typeof topicMemoryEvidence.loadTopicMemoryNeighbors>>[number]
+	type NeighborRow = Awaited<ReturnType<typeof topicMemoryNeighbors.loadTopicMemoryNeighbors>>[number]
 	const toRow = (id: string): NeighborRow =>
 		({ id, text: `Row ${id}.`, factDate: null, person: null, updatedAt: new Date() }) as unknown as NeighborRow
-	const loadNeighbors = spyOn(topicMemoryEvidence, "loadTopicMemoryNeighbors").mockImplementation(
-		async (_topicId, embedding) => [toRow("shared-1"), toRow("shared-2"), toRow(`own-${embedding[0]}`)],
+	const loadNeighbors = spyOn(topicMemoryNeighbors, "loadTopicMemoryNeighborLists").mockImplementation(
+		async (_topicId, embeddings) =>
+			embeddings.map((embedding) => [toRow("shared-1"), toRow("shared-2"), toRow(`own-${embedding[0]}`)]),
 	)
 	const generateText = spyOn(ai, "generateText").mockImplementation((async ({ prompt }: { prompt: string }) => ({
 		output: {
@@ -213,7 +214,8 @@ test("a Journal past the input budget is matched a batch at a time against the b
 	// two calls of fifteen candidates, where a call a candidate would have made thirty
 	expect(reconciledClaims).toEqual(candidates.map(() => ({ operation: "add" })))
 	expect(generateText).toHaveBeenCalledTimes(2)
-	expect(loadNeighbors).toHaveBeenCalledTimes(30)
+	expect(loadNeighbors).toHaveBeenCalledTimes(2)
+	expect(loadNeighbors.mock.calls.map(([, vectors]) => vectors.length)).toEqual([15, 15])
 
 	// each call lists a shared row once, beside each candidate's own row
 	const [firstPrompt] = generateText.mock.calls.map(([options]) => String(options.prompt))

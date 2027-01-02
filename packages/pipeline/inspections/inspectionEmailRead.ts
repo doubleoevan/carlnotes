@@ -1,12 +1,18 @@
 import { inspectionSummaryGaps, toInspectionCoverageSummary } from "@carlnotes/contracts/inspectionReportCards"
 import { db } from "@carlnotes/db"
 import { toUnmergedFindingFilter } from "@carlnotes/db/inspectionReports"
-import { inspectionFindings, inspectionRepositories, inspections } from "@carlnotes/db/schema/inspections"
+import { inspectionRepositories } from "@carlnotes/db/schema/inspectionRepositories"
+import { inspectionFindings, inspections } from "@carlnotes/db/schema/inspections"
 import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
 import { topicEmailSends } from "@carlnotes/db/schema/topicEmailSends"
 import { topics } from "@carlnotes/db/schema/topics"
-import { and, asc, desc, eq, inArray, type SQL } from "drizzle-orm"
-import type { EmailInspectionFindingRow, ToInspectionEmailPropsOptions } from "./inspectionEmailContent"
+import { and, asc, desc, eq, inArray, type SQL, sql } from "drizzle-orm"
+import {
+	type EmailInspectionFindingRow,
+	RESTRICTED_EMAIL_TITLE_LIMIT,
+	type ToInspectionEmailPropsOptions,
+	toChapterOrderedInspectionFindings,
+} from "./inspectionEmailContent"
 import { toShownReportCard } from "./missedInspectionChecks"
 import { restoreFindingServerNames, toSpokenServerNames } from "./serverPlaceholders"
 
@@ -95,22 +101,24 @@ export async function loadEmailInspection(inspectionId: string): Promise<EmailIn
 }
 
 /**
- * Returns eligible recipients with current repository access.
+ * Finds earlier accepted deliveries for the current page.
  */
-export async function loadInspectionEmailRecipientUserIds(inspectionId: string): Promise<Set<string>> {
+export async function loadInspectionEmailRecipientUserIds(
+	inspectionId: string,
+	userIds: string[],
+): Promise<Set<string>> {
 	const sentRows = await db
 		.select({ recipientUserId: topicEmailSends.recipientUserId })
 		.from(topicEmailSends)
-		.where(eq(topicEmailSends.inspectionId, inspectionId))
+		.where(and(eq(topicEmailSends.inspectionId, inspectionId), inArray(topicEmailSends.recipientUserId, userIds)))
 	return new Set(sentRows.flatMap((sentRow) => (sentRow.recipientUserId ? [sentRow.recipientUserId] : [])))
 }
 
 // Restrict private deliveries to the permitted title fields.
-const inspectionFindingTitleColumns = {
+const chapterOrderColumns = {
 	impact: inspectionFindings.impact,
 	status: inspectionFindings.status,
 	severityRank: inspectionFindings.severityRank,
-	title: inspectionFindings.title,
 	id: inspectionFindings.id,
 }
 /**
@@ -118,14 +126,31 @@ const inspectionFindingTitleColumns = {
  */
 export async function loadEmailInspectionFindingTitles(
 	topicId: string,
-): Promise<Pick<EmailInspectionFindingRow, keyof typeof inspectionFindingTitleColumns>[]> {
-	const titleRows = await db
-		.select(inspectionFindingTitleColumns)
-		.from(inspectionFindings)
-		.where(toEmailInspectionFindingFilter(topicId))
-		.orderBy(desc(inspectionFindings.lastSeenAt), asc(inspectionFindings.id))
-	// name no private package server to a recipient who may not read the code
-	return titleRows.map((titleRow) => ({ ...titleRow, title: titleRow.title && toSpokenServerNames(titleRow.title) }))
+): Promise<Pick<EmailInspectionFindingRow, keyof typeof chapterOrderColumns | "title">[]> {
+	return db.transaction(
+		async (transaction) => {
+			// Keep every link and rank the narrow rows in the same order as the chapters.
+			const rows = await transaction
+				.select(chapterOrderColumns)
+				.from(inspectionFindings)
+				.where(toEmailInspectionFindingFilter(topicId))
+				.orderBy(desc(inspectionFindings.lastSeenAt), asc(inspectionFindings.id))
+			// Select title IDs only after applying the full chapter order.
+			const ordered = toChapterOrderedInspectionFindings(rows)
+			const titleIds = ordered.slice(0, RESTRICTED_EMAIL_TITLE_LIMIT).map((row) => row.id)
+			if (!titleIds.length) {
+				return []
+			}
+			// Decrypt only the displayed titles and conceal private server names.
+			const titles = await transaction
+				.select({ id: inspectionFindings.id, title: inspectionFindings.title })
+				.from(inspectionFindings)
+				.where(and(toEmailInspectionFindingFilter(topicId), inArray(inspectionFindings.id, titleIds)))
+			const byId = new Map(titles.map(({ id, title }) => [id, title && toSpokenServerNames(title)]))
+			return ordered.map((row) => ({ ...row, title: byId.get(row.id) ?? null }))
+		},
+		{ isolationLevel: "repeatable read", accessMode: "read only" },
+	)
 }
 // Omit resolved and merged issues from the open count.
 function toEmailInspectionFindingFilter(topicId: string): SQL | undefined {
@@ -136,23 +161,55 @@ function toEmailInspectionFindingFilter(topicId: string): SQL | undefined {
 	)
 }
 
+const EMAIL_FINDINGS_PAGE_SIZE = 100
+
+// Keep PostgreSQL microseconds at the boundary of equal timestamps.
+type EmailFindingCursor = { seenAt: string; id: string }
+
 /**
  * Loads open findings in report order, breaking ties by the most recent evidence.
  */
 export async function loadEmailInspectionFindings(topicId: string): Promise<EmailInspectionFindingRow[]> {
-	const findingRows = await db
-		.select({
-			...inspectionFindingTitleColumns,
-			filePath: inspectionFindings.filePath,
-			symbolName: inspectionFindings.symbolName,
-			mechanism: inspectionFindings.mechanism,
-			startLine: inspectionFindings.startLine,
-			endLine: inspectionFindings.endLine,
-			lastSeenCommitSha: inspectionFindings.lastSeenCommitSha,
-			privateServerPlaceholders: inspectionFindings.privateServerPlaceholders,
-		})
-		.from(inspectionFindings)
-		.where(toEmailInspectionFindingFilter(topicId))
-		.orderBy(desc(inspectionFindings.lastSeenAt), asc(inspectionFindings.id))
-	return findingRows.map(restoreFindingServerNames)
+	return db.transaction(
+		async (transaction) => {
+			// Public reports show every finding's details. Keep the pages on one snapshot.
+			const findings: EmailInspectionFindingRow[] = []
+			let cursor: EmailFindingCursor | undefined
+			while (true) {
+				// Resume the descending timestamp and ascending ID order.
+				const { lastSeenAt, id } = inspectionFindings
+				const after: SQL | undefined = cursor
+					? sql`(${lastSeenAt} < ${cursor.seenAt}::timestamptz or (${lastSeenAt} = ${cursor.seenAt}::timestamptz and ${id} > ${cursor.id}))`
+					: undefined
+				const rows = await transaction
+					.select({
+						...chapterOrderColumns,
+						title: inspectionFindings.title,
+						filePath: inspectionFindings.filePath,
+						symbolName: inspectionFindings.symbolName,
+						mechanism: inspectionFindings.mechanism,
+						startLine: inspectionFindings.startLine,
+						endLine: inspectionFindings.endLine,
+						lastSeenCommitSha: inspectionFindings.lastSeenCommitSha,
+						privateServerPlaceholders: inspectionFindings.privateServerPlaceholders,
+						seenAt: sql<string>`${lastSeenAt}::text`,
+					})
+					.from(inspectionFindings)
+					.where(and(toEmailInspectionFindingFilter(topicId), after))
+					.orderBy(desc(lastSeenAt), asc(id))
+					.limit(EMAIL_FINDINGS_PAGE_SIZE)
+				// Restore the names only for the confirmed public delivery.
+				for (const { seenAt, ...finding } of rows) {
+					findings.push(restoreFindingServerNames(finding))
+				}
+				// Advance only when a full page could have a successor.
+				const last = rows.at(-1)
+				if (!last || rows.length < EMAIL_FINDINGS_PAGE_SIZE) {
+					return findings
+				}
+				cursor = { seenAt: last.seenAt, id: last.id }
+			}
+		},
+		{ isolationLevel: "repeatable read", accessMode: "read only" },
+	)
 }

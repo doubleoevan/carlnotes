@@ -3,6 +3,7 @@ import { fetchProfilePageRead } from "@carlnotes/client/pageReadClient"
 import { fetchAddableTopics } from "@carlnotes/client/topicClient"
 import { type ProfileResponse, toProfilePageTitle } from "@carlnotes/contracts/profilePage"
 import type { ProfileTeamStatus } from "@carlnotes/contracts/profiles"
+import { useProfileTeamStatuses } from "@carlnotes/core/hooks/useProfileTeamStatuses"
 import { toTopicPostsPageOptions, toTopicTableCount } from "@carlnotes/core/lib/cardSections"
 import { toProfileChatContext } from "@carlnotes/core/lib/chatConversations"
 import { toProfileWithUserState } from "@carlnotes/core/lib/pageUserStates"
@@ -27,7 +28,6 @@ import { InviteUserToTeamButton } from "@/components/team/InviteUserToTeamButton
 import { NewTopicButton, useNewTopicDialog } from "@/components/topic/TopicEditorChoiceDialog"
 import { useLoadInBrowser } from "@/hooks/useBrowserValue"
 import { usePageTitle } from "@/hooks/usePageTitle"
-import { useProfileTeamStatuses } from "@/hooks/useProfileTeamStatuses"
 import {
 	PAGE_BUTTON_ROW_CLASS,
 	PAGE_CLASS,

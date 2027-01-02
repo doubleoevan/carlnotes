@@ -14,7 +14,7 @@ import { inspectionFindings, inspectionReportedFindings, inspections } from "@ca
 import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
 import type { SpeechTier } from "@carlnotes/models/budget"
 import { podcastEpisodeSpeechModel } from "@carlnotes/server/podcastEpisodeSettings"
-import { and, asc, count, desc, eq, inArray, ne, or, type SQL } from "drizzle-orm"
+import { and, asc, count, desc, eq, inArray, ne, or, type SQL, sql } from "drizzle-orm"
 import { type ReportChapterFinding, readReportChapters } from "./inspectionReportChapters"
 
 export { readReportChapters } from "./inspectionReportChapters"
@@ -68,6 +68,7 @@ export type ToInspectionPodcastEpisodePlanOptions = {
 	readMode?: "incremental" | "full"
 	inspectionKind: InspectionKind
 	inspectionFindings: PlanInspectionFinding[]
+	omittedFindingCount?: number
 	dismissedMentionFindingIds: string[]
 	// what the cold open names
 	counts: InspectionFindingCounts | null
@@ -84,6 +85,7 @@ export function toInspectionPodcastEpisodePlan({
 	readMode,
 	inspectionKind,
 	inspectionFindings,
+	omittedFindingCount = 0,
 	dismissedMentionFindingIds,
 	counts,
 	leftOutModulePaths,
@@ -120,7 +122,9 @@ export function toInspectionPodcastEpisodePlan({
 		minutes: quiet || inspectionKind !== "performance" ? 1 : INSPECTION_KINDS[inspectionKind].architectureMinutes.max,
 	}
 	const chapters = inspectionFindingChapters.length ? inspectionFindingChapters : [architectureChapter]
-	const leftOutFindingCount = orderedInspectionFindings.length - inspectionFindingChapters.length
+	const leftOutFindingCount = quiet
+		? 0
+		: omittedFindingCount + orderedInspectionFindings.length - inspectionFindingChapters.length
 	return { chapters, counts, leftOutModulePaths, riskPlaces, dismissedMentionFindingIds, leftOutFindingCount }
 }
 
@@ -152,6 +156,7 @@ export async function planInspectionPodcastEpisode(
 		readMode: pinned.readMode,
 		inspectionKind: pinned.inspectionKind,
 		inspectionFindings: planInspectionFindings.chapterInspectionFindings,
+		omittedFindingCount: planInspectionFindings.omittedFindingCount,
 		dismissedMentionFindingIds: planInspectionFindings.dismissedMentionFindingIds,
 		counts: isTopicFirst ? null : (inspectionRow?.findingCounts ?? null),
 		leftOutModulePaths,
@@ -176,9 +181,26 @@ function toInspectionSpeechTier(trigger: InspectionTrigger): SpeechTier {
 export async function readInspectionChapterFindings(
 	handle: DbHandle,
 	topicId: string,
+	inspectionId: string,
 	scope?: SQL,
 	publicationEvidence?: ReadonlyMap<string, { mechanism: string; fix: string }>,
 ): Promise<ReportChapterFinding[]> {
+	// Rank only open findings in the planner's order. Preserve the sign-off's own dismissed findings.
+	const { id, status, impact, severityRank, lastSeenAt, lastSeenInspectionId } = inspectionFindings
+	const isOpen = inArray(status, ["open", "reopened"])
+	const isMention = and(eq(status, "dismissed"), eq(lastSeenInspectionId, inspectionId))
+	const position = sql<number>`row_number() over (partition by ${status}='dismissed'
+        order by ${severityRank} asc nulls last, ${impact}, ${lastSeenAt} desc, ${id})`
+	// Keep the omitted count without decrypting or saving the other findings.
+	const ranked = handle
+		.select({
+			id,
+			position: position.as("chapter_position"),
+			total: sql<number>`(count(*) filter(where ${isOpen}) over ())::int`.as("chapter_total"),
+		})
+		.from(inspectionFindings)
+		.where(and(eq(inspectionFindings.topicId, topicId), scope, or(isOpen, isMention)))
+		.as("ranked")
 	// Decrypt finding text only when saving the report for later narration.
 	const rows = await handle
 		.select({
@@ -195,18 +217,17 @@ export async function readInspectionChapterFindings(
 						fix: inspectionFindings.fix,
 					}
 				: {}),
+			total: ranked.total,
 		})
 		.from(inspectionFindings)
-		.where(
-			and(
-				eq(inspectionFindings.topicId, topicId),
-				scope,
-				inArray(inspectionFindings.status, ["open", "reopened", "dismissed"]),
-			),
-		)
+		.innerJoin(ranked, eq(ranked.id, id))
+		.where(or(eq(status, "dismissed"), sql`${ranked.position}<=${MAX_INSPECTION_FINDING_CHAPTERS}`))
 		.orderBy(desc(inspectionFindings.lastSeenAt), asc(inspectionFindings.id))
 	// Use recovered wording when another Inspection has since changed the public finding.
-	return rows.map(({ fingerprint, ...finding }) => {
+	return rows.map(({ fingerprint, total, ...finding }, index) => {
+		if (!index && total > MAX_INSPECTION_FINDING_CHAPTERS) {
+			Object.assign(finding, { omittedFindingCount: total - MAX_INSPECTION_FINDING_CHAPTERS })
+		}
 		const recovered = fingerprint && publicationEvidence?.get(fingerprint)
 		return recovered ? { ...finding, mechanism: recovered.mechanism, fix: recovered.fix } : finding
 	})
@@ -255,6 +276,7 @@ async function loadPlanInspectionFindings(
 	fromStoredReport: boolean,
 ): Promise<{
 	chapterInspectionFindings: PlanInspectionFinding[]
+	omittedFindingCount: number
 	dismissedMentionFindingIds: string[]
 }> {
 	// Restore the status at publication even if a subsequent read fixed the issue.
@@ -264,6 +286,7 @@ async function loadPlanInspectionFindings(
 		(await readInspectionChapterFindings(
 			db,
 			topicId,
+			inspectionId,
 			and(
 				await inspectionChapterScope(inspectionId, topicId, inspectionKind, fromStoredReport),
 				toUnmergedFindingFilter(topicId),
@@ -285,7 +308,11 @@ async function loadPlanInspectionFindings(
 				inspectionFindingRow.status === "dismissed" && inspectionFindingRow.lastSeenInspectionId === inspectionId,
 		)
 		.map((inspectionFindingRow) => inspectionFindingRow.inspectionFindingId)
-	return { chapterInspectionFindings, dismissedMentionFindingIds }
+	return {
+		chapterInspectionFindings,
+		dismissedMentionFindingIds,
+		omittedFindingCount: inspectionFindingRows[0]?.omittedFindingCount ?? 0,
+	}
 }
 
 // whether the Topic has never published an inspection podcast episode, counting one since removed

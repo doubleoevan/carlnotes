@@ -1,7 +1,7 @@
 // the note routes: a page's note list, the note lifecycle, the note read with its body and version, and the body save
 // at the version the editor opened at
 
-import { NOTE_HTML_MAX_CHARS } from "@carlnotes/contracts/notes"
+import { NOTE_HTML_MAX_CHARS, type NoteBadgesResponse, noteBadgesQuery } from "@carlnotes/contracts/notes"
 import {
 	type NoteCreatePayload,
 	noteBodyPayload,
@@ -13,14 +13,38 @@ import { loadNoteBadges, saveNoteRead } from "@carlnotes/db/noteBadges"
 import { trackEvent } from "@carlnotes/server/analytics"
 import { zValidator } from "@hono/zod-validator"
 import { type Context, Hono } from "hono"
+import { z } from "zod"
 import { toBodyLimit, toSignedOutRejection } from "../bodyLimit"
 import { type AppEnv, currentUser, toAnalyticsProperties } from "../currentUser"
+import { parseJsonCursor, toJsonCursor } from "../cursors"
 import { toObjectionableContentResponse } from "../moderation"
 import { noteBodySaveRateLimiter, toolCallerRateLimiter } from "../rateLimit"
 import { isSessionTermsCurrent, toTermsOutdatedRejection } from "../termsAcceptance"
 import { loadNotesPayload, loadVisibleNote, toNoteResponse } from "./notePayloads"
 import { createPageNote, deleteNote, type NoteWriteRejection, saveNoteBodyEdit, updateNote } from "./noteWrites"
 import { loadTeamPage, loadTopicPage } from "./permissions"
+
+const noteBadgeCursor = z.object({
+	noteId: z
+		.string()
+		.min(1)
+		.max(256)
+		.refine((id) => !id.includes("\0")),
+})
+
+/** Return the same initial page to the combined poll and a note refresh. */
+export async function readNoteBadgePage(
+	userId: string | null,
+	version?: string,
+	afterNoteId?: string,
+): Promise<NoteBadgesResponse> {
+	const { nextNoteId, ...page } = await loadNoteBadges(userId, version, afterNoteId)
+	return {
+		...page,
+		...(version && nextNoteId ? { version } : {}),
+		nextCursor: nextNoteId ? toJsonCursor({ noteId: nextNoteId }) : null,
+	}
+}
 
 // the path of a note's body save, after the /api base, with a body limit of its own
 export const NOTE_BODY_PATH = "/notes/:id/body"
@@ -100,9 +124,16 @@ export const notesRoute = new Hono<AppEnv>()
 	.post("/teams/:id/notes", toolCallerRateLimiter, zValidator("json", noteCreatePayload), (context) =>
 		toCreatedNoteResponse(context, "team", context.req.valid("json")),
 	)
-	.get("/note-badges", async (context) => {
-		// every unread count the signed-in user has. a visitor is given none
-		return context.json({ badges: await loadNoteBadges(currentUser(context)) })
+	.get("/note-badges", zValidator("query", noteBadgesQuery), async (context) => {
+		// Restrict each continuation to the signed-in reader.
+		const { cursor } = context.req.valid("query")
+		const after = cursor ? parseJsonCursor(noteBadgeCursor, cursor) : null
+		if (cursor && !after) {
+			return context.json({ error: "Invalid note cursor" }, 400)
+		}
+		// Keep note names out of shared caches.
+		context.header("Cache-Control", "private, no-store")
+		return context.json(await readNoteBadgePage(currentUser(context), undefined, after?.noteId))
 	})
 	.post("/notes/:id/read", async (context) => {
 		// opening a note clears both of its counts. marking it read takes the same access reading it does

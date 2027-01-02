@@ -67,7 +67,7 @@ and the viewer counts. `viewerElements.ts` turns a counted person into the eleme
 user, and for a visitor a keyed hash of the address and the user agent through `hmac.ts`, never stored. `voiceChat.ts`
 reads the transcription model from `CHAT_TRANSCRIPTION_MODEL` and says whether voice chat is on, which needs that model
 and the podcast speech model. `PUBLIC_TOPIC_SPEECH_DAILY_DOLLARS` defaults to 5 for new public Topic speech requests in a
-24-hour window. Zero permits cached Topic speech only. `podcastEpisodeSettings.ts` reads `PODCAST_SPEECH_MODEL`, which defaults to
+24-hour window. Zero permits cached Topic speech only. `podcastEpisodeSettings.ts` checks `PODCAST_RECORDING_QUEUES_ENABLED` and reads `PODCAST_SPEECH_MODEL`, which defaults to
 `gemini-3.8-flash-tts`, and Podcast Episodes are off if it is set empty. It also reads the film settings:
 `TOPIC_VIDEO_CONCURRENCY` and `TOPIC_VIDEO_BACKFILL_CONCURRENCY`, both 1 by default. The film concurrency is how many
 films a replica renders at once, and production's film service sets 2. A film concurrency of 0 turns films
@@ -77,7 +77,7 @@ generated images one film draws at most, where 0 turns them off. `scanSettings.t
 Scans one sweep may hand to Temporal, where 0 starts none, and `SCAN_LATE_REPORT_MINUTES`, the 60 minutes past its slot
 a scheduled Topic may wait before the sweep reports it, where 0 reads as 60. `topicMemorySettings.ts` reads
 `TOPIC_MEMORY_CONCURRENCY`, the 2 topic memory updates one worker replica runs at once, where 0 reads as 2.
-`inspectionSettings.ts` reads `DEFAULT_INSPECTION_MODEL`, the model of every kind but Security if a Topic chose none.
+`inspectionSettings.ts` checks `INSPECTION_LARGE_PREVIEW_QUEUE_ENABLED` and `INSPECTION_ENRICHMENT_QUEUE_ENABLED` for new workflow starts. It reads `DEFAULT_INSPECTION_MODEL`, the model of every kind but Security if a Topic chose none.
 Unset, it selects Claude Opus 5.6. An unknown or trial model throws an error.
 `canShareInspectionReads` requires a platform deployment qualified as both reader and analyzer.
 Only Opus 5.6 has passed. To disable new shared reads, return `[]` from `qualifiedReaders()`.

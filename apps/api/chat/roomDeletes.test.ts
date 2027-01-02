@@ -1,5 +1,5 @@
 // chat room clear tests: a member who is not a leader gets a 404 with nothing deleted, and a leader's clear deletes the
-// rows first and returns before the shared files' objects are deleted
+// rows first and leaves the objects to the pending deletion sweep
 
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
 import { restoreConnectionPool, type SentQuery, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
@@ -13,16 +13,13 @@ import * as roomAccess from "./roomAccess"
 import * as roomAttachments from "./roomAttachments"
 import { clearChatRoom } from "./roomDeletes"
 
-// the shared files' keys that the clear deletes
-const OBJECT_KEYS = ["teams/team-1/room-attachments/a1/notes.pdf", "teams/team-1/room-attachments/a2/photo.png"]
-
 // team-1's chat room, the shared files' keys, a stubbed object delete, and each query sent
 let sentQueries: SentQuery[]
 let deleteStoredObjectsSpy: ReturnType<typeof spyOn<typeof store, "deleteStoredObjects">>
 beforeEach(() => {
 	sentQueries = stubConnectionPool()
 	spyOn(roomAccess, "loadChatRoom").mockResolvedValue({ topic: null, teamId: "team-1" })
-	spyOn(roomAttachments, "deleteChatRoomAttachmentRows").mockResolvedValue(OBJECT_KEYS)
+	spyOn(roomAttachments, "deleteChatRoomAttachmentRows").mockResolvedValue()
 	deleteStoredObjectsSpy = spyOn(store, "deleteStoredObjects").mockResolvedValue(undefined)
 })
 
@@ -53,16 +50,17 @@ test("a member who is neither a leader nor an admin gets a 404 and nothing is de
 	expect(deleteStoredObjectsSpy).not.toHaveBeenCalled()
 })
 
-test("a leader's clear deletes the rows, then returns before the objects are deleted", async () => {
-	// a leader, and object deletes that never finish
+test("a leader clears the files before the messages and leaves object cleanup to the sweep", async () => {
+	// Authorize the team leader.
 	spyOn(members, "toTeamRole").mockResolvedValue("leader")
-	deleteStoredObjectsSpy.mockReturnValue(new Promise<void>(() => {}))
 
-	// the clear returns, with the chat messages and the summary deleted and the objects' delete started
+	// Remove the cutoff in the same transaction as the messages and summary.
 	expect(await clearTeamChatRoom()).toBe(200)
 	expect(sentQueries.filter(({ text }) => text.startsWith("delete")).map(({ text }) => text.split(" ")[2])).toEqual([
 		'"room_messages"',
 		'"room_summaries"',
+		'"room_clears"',
 	])
-	expect(deleteStoredObjectsSpy.mock.calls).toEqual([[OBJECT_KEYS]])
+	expect(roomAttachments.deleteChatRoomAttachmentRows).toHaveBeenCalledTimes(1)
+	expect(deleteStoredObjectsSpy).not.toHaveBeenCalled()
 })

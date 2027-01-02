@@ -7,7 +7,9 @@ import { INSPECTION_TASK_QUEUE } from "@carlnotes/contracts/inspectionWork"
 import {
 	PODCAST_EPISODE_ENCODE_TASK_QUEUE,
 	PODCAST_EPISODE_SCHEDULED_CHAPTER_TASK_QUEUE,
+	PODCAST_EPISODE_STANDARD_CHAPTER_TASK_QUEUE,
 	PODCAST_EPISODE_TASK_QUEUE,
+	PODCAST_EPISODE_WRITE_TASK_QUEUE,
 } from "@carlnotes/contracts/podcastEpisodeWork"
 import type { SpeechTier } from "@carlnotes/models/budget"
 import type { PublishInspectionPodcastEpisodeOptions } from "@carlnotes/pipeline/inspections/publishInspectionPodcastEpisode"
@@ -114,7 +116,12 @@ function toRecordingStubs(speechTier: SpeechTier): RecordingRunRecord & {
 // run a recording on the Inspection's queue while a worker polls each podcast episode queue
 function runRecording(
 	activities: Partial<typeof recordActivities>,
-	options: { interim?: boolean; replaceInterim?: boolean; fromStoredReport?: boolean } = {},
+	options: {
+		useRecordingQueues?: boolean
+		interim?: boolean
+		replaceInterim?: boolean
+		fromStoredReport?: boolean
+	} = {},
 ): Promise<unknown> {
 	return runTestWorkflow({
 		testEnvironment,
@@ -126,6 +133,8 @@ function runRecording(
 			{ taskQueue: PODCAST_EPISODE_TASK_QUEUE, activities },
 			{ taskQueue: PODCAST_EPISODE_SCHEDULED_CHAPTER_TASK_QUEUE, activities },
 			{ taskQueue: PODCAST_EPISODE_ENCODE_TASK_QUEUE, activities },
+			{ taskQueue: PODCAST_EPISODE_STANDARD_CHAPTER_TASK_QUEUE, activities },
+			{ taskQueue: PODCAST_EPISODE_WRITE_TASK_QUEUE, activities },
 		],
 	})
 }
@@ -160,6 +169,17 @@ test("a scheduled Inspection's chapters record on the flex tier on the scheduled
 		recordedChapterPositions: [0, 1, 2],
 	})
 	expect(failureReasons).toEqual([])
+}, 60_000)
+
+test("isolate a new interim recording's speech and short writes from the script", async () => {
+	// Verify each write and speech call reaches its own queue.
+	const { steps, activities } = toRecordingStubs("standard")
+	await runRecording(activities, { interim: true, useRecordingQueues: true })
+	expect(steps.filter((step) => step.endsWith("@episode-writes"))).toEqual(
+		["plan", "save", "publish", "video"].map((step) => `${step}@episode-writes`),
+	)
+	expect(steps.filter((step) => step.endsWith("@episode-standard-chapters"))).toHaveLength(3)
+	expect(steps).toContain("outline@episode-recordings")
 }, 60_000)
 
 test("try the script route even when the read provider is down", async () => {

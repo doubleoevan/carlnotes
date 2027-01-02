@@ -1,5 +1,5 @@
 import { sendSubscriptionEmail } from "@carlnotes/client/topicClient"
-import type { OwnerTopic } from "@carlnotes/contracts/activity"
+import type { OwnerTopic, OwnerTopicTotals } from "@carlnotes/contracts/activity"
 import type { DataTableElements } from "@carlnotes/core/components/DataTable"
 import {
 	type OwnerTopicsTableElements,
@@ -38,6 +38,7 @@ const VISIBILITY_METADATA = {
  */
 export function OwnerTopicsTable({
 	topics,
+	totals,
 	tablePages,
 	profileUserId,
 	onReloadPage,
@@ -45,6 +46,7 @@ export function OwnerTopicsTable({
 	className,
 }: {
 	topics: OwnerTopic[]
+	totals?: OwnerTopicTotals
 	// the server's pages of the topics, or undefined for a table that holds every topic
 	tablePages?: ServerCardPages<OwnerTopic>
 	// on a profile, the person whose rows show the owner's controls
@@ -60,6 +62,7 @@ export function OwnerTopicsTable({
 	}
 	return (
 		<SharedOwnerTopicsTable
+			totals={totals}
 			topics={topics}
 			tablePages={tablePages}
 			profileUserId={profileUserId}

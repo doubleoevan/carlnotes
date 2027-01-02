@@ -5,8 +5,8 @@
 import { isInspectionEnabled } from "@carlnotes/contracts/enums"
 import { DAY_MS, HOUR_MS } from "@carlnotes/contracts/time"
 import { db } from "@carlnotes/db"
-import { hasInspectionPlan } from "@carlnotes/db/inspectionPlan"
-import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
+import { hasInspectionPlan, loadEligibleInspectionTopicIds } from "@carlnotes/db/inspectionPlan"
+import { inspectionRepositories } from "@carlnotes/db/schema/inspectionRepositories"
 import { createGitHubRepositoryReader } from "@carlnotes/pipeline/inspections/githubRepositoryReader"
 import { previewInspectionRead } from "@carlnotes/pipeline/inspections/inspectionReadPreview"
 import {
@@ -74,6 +74,19 @@ export async function startScheduledInspections({
 	// a few due Topics at a time, under the lease
 	const scheduledInspectionRepositories = await loadScheduledInspectionRepositories(now)
 	summary.scheduled = scheduledInspectionRepositories.length
+	const deferredChecks: Parameters<typeof writeNextInspectionChecks>[0] = []
+	// Ask only for the plans of Topics eligible for a repository read.
+	signal.throwIfAborted()
+	const eligibleRepositories = scheduledInspectionRepositories.filter((repository) =>
+		needsRepositoryRead(repository, now),
+	)
+	const planTopicIds = await loadEligibleInspectionTopicIds(eligibleRepositories).catch((error: unknown) => {
+		signal.throwIfAborted()
+		reportError(error, "inspection", { step: "schedule", topicCount: String(eligibleRepositories.length) })
+		return null
+	})
+
+	// Process each due Topic under the sweep lease.
 	await runWithConcurrency(
 		scheduledInspectionRepositories,
 		SCHEDULED_INSPECTION_CONCURRENCY,
@@ -81,14 +94,12 @@ export async function startScheduledInspections({
 			signal.throwIfAborted()
 			try {
 				// each outcome that the summary counts
-				const startOutcome = await startScheduledInspection({ inspectionRepository, now, reader, signal })
+				const startOutcome = await startScheduledInspection({ inspectionRepository, now, reader, signal, planTopicIds })
 				if (startOutcome === "notRead") {
 					// the sweep stored its own time as this Topic's next check
 					const { topicId } = inspectionRepository
 					const nextInspectionCheckAt = new Date(now.getTime() + NOT_READ_RECHECK_DELAY_MS)
-					await writeNextInspectionChecks([
-						{ topicId, storedNextInspectionCheckAt: now.toISOString(), nextInspectionCheckAt },
-					])
+					deferredChecks.push({ topicId, storedNextInspectionCheckAt: now.toISOString(), nextInspectionCheckAt })
 				} else if (startOutcome !== "notStarted") {
 					summary[startOutcome] += 1
 				}
@@ -102,31 +113,52 @@ export async function startScheduledInspections({
 			}
 		},
 	)
+
+	// Delay unread Topics together, unless the lease expired or a newer schedule took their place.
+	signal.throwIfAborted()
+	if (deferredChecks.length) {
+		try {
+			await writeNextInspectionChecks(deferredChecks)
+		} catch (error) {
+			// Leave every unwritten Topic due for the next sweep.
+			signal.throwIfAborted()
+			reportError(error, "inspection", { step: "schedule", topicCount: String(deferredChecks.length) })
+			summary.failed += deferredChecks.length
+		}
+	}
 	return summary
+}
+
+// Leave a disabled kind or a recent scheduled read for the next check.
+function needsRepositoryRead(repository: ScheduledInspectionRepository, now: Date): boolean {
+	const { inspectionKind, commitCheckedAt, isPush } = repository
+	return (
+		isInspectionEnabled(inspectionKind) &&
+		(isPush || !commitCheckedAt || now.getTime() - commitCheckedAt.getTime() >= DAY_MS)
+	)
 }
 
 // read one due Topic's repository once a day and start its scheduled Inspection if its commit or module paths moved
 async function startScheduledInspection({
 	inspectionRepository,
+	planTopicIds,
 	now,
 	reader,
 	signal,
 }: {
 	signal: AbortSignal
+	planTopicIds: Set<string> | null
 	inspectionRepository: ScheduledInspectionRepository
 	now: Date
 	reader: RepositoryReader
 }): Promise<ScheduledInspectionOutcome> {
-	// a kind switched off, and a scheduled read within a day of the last one, read nothing and ask no plan
-	const { topicId, ownerId, githubRepositoryId, commitCheckedAt, inspectionKind } = inspectionRepository
-	const isReadInLastDay =
-		!inspectionRepository.isPush && !!commitCheckedAt && now.getTime() - commitCheckedAt.getTime() < DAY_MS
-	if (!isInspectionEnabled(inspectionKind) || isReadInLastDay) {
-		return "notRead"
-	}
-
-	// an owner off the plan reads nothing
-	if (!(await hasInspectionPlan(ownerId, "execution", githubRepositoryId, { inspectionKind }))) {
+	// Fall back to an isolated live check only if the page query failed.
+	const { topicId, ownerId, githubRepositoryId, inspectionKind } = inspectionRepository
+	const hasPlan =
+		planTopicIds?.has(topicId) ??
+		(needsRepositoryRead(inspectionRepository, now) &&
+			(await hasInspectionPlan(ownerId, "execution", githubRepositoryId, { inspectionKind })))
+	if (!hasPlan) {
 		return "notRead"
 	}
 

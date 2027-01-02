@@ -1,5 +1,5 @@
 // the admin console's mobile app section: both minimums set, none set, a save, a save that failed, and a rejected version
-import { sendMobileMinimumVersion } from "@carlnotes/client/billingClient"
+import { sendMobileMinimumVersion } from "@carlnotes/client/adminClient"
 import type { MobileMinimumVersionRow } from "@carlnotes/contracts/admin"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
 import { expect, fn, mocked, waitFor, within } from "storybook/test"

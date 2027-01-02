@@ -6,6 +6,7 @@ import { restoreRedisClient, stubRedisClient } from "@carlnotes/db/redisClientSt
 import type { TeamPageAccess } from "@carlnotes/db/teamPageAccess"
 import * as teamPageAccess from "@carlnotes/db/teamPageAccess"
 import * as uncheckedImagesDb from "@carlnotes/db/uncheckedImages"
+import * as visitorPages from "@carlnotes/db/visitorPageCaches"
 import { toVisitorTeamPageKey } from "@carlnotes/db/visitorPageCaches"
 import * as dashboardRebuild from "@carlnotes/pipeline/dashboardRebuild"
 import * as monitoring from "@carlnotes/server/monitoring"
@@ -14,9 +15,10 @@ import { toTestPageHead } from "../pageReadTestFixtures"
 import * as profileCards from "../profileCards"
 import * as pageHead from "../share/pageHead"
 import { toSignedInApp } from "../testSession"
+import * as skillTeam from "../topic/skillTeam"
 import * as teamPage from "./teamPage"
-import * as teamEdits from "./teams"
 import { teamsRoute } from "./teamsRoute"
+import * as teamEdits from "./teamTopicEdits"
 
 // the team page's head, which these tests do not build from rows, and what each reader is to the public team
 beforeEach(() => {
@@ -224,18 +226,24 @@ test("a later page of a gated team's Topic Posts is not found", async () => {
 
 test("a failed Team edit and dashboard refresh preserve the accepted Topic changes", async () => {
 	// The first change committed. Neither the next write nor the refresh should hide it.
+	const saveLanguage = spyOn(skillTeam, "saveSkillTeamLanguage").mockResolvedValue()
 	const report = spyOn(monitoring, "reportError").mockImplementation(() => {})
 	const rebuild = spyOn(dashboardRebuild, "rebuildDashboardsByTopicId").mockRejectedValue(new Error("refresh failed"))
-	const apply = spyOn(teamEdits, "applyTeamTopicChange").mockImplementation(
-		async (_userId, _teamId, topicId, _action, changes) => {
-			if (topicId === "second") {
-				throw new Error("save failed")
-			}
-			// the first change commits
-			changes.topicIds.push(topicId)
-			return null
-		},
-	)
+	spyOn(visitorPages, "clearVisitorPagesOfTopic").mockResolvedValue()
+	// A rollback isolates the edit that fails, and the third edit never commits.
+	const apply = spyOn(teamEdits, "saveTeamTopicBatch").mockImplementation(async (_userId, _teamId, edits) => {
+		if (edits.some((edit) => edit.topicId === "second")) {
+			throw new Error("save failed")
+		}
+		return {
+			attached: [{ id: "first", ownerId: "leader-1", teamId: null, frequency: "weekly" as const }],
+			activated: [],
+			deactivated: [],
+			removed: [],
+			applied: 1,
+			rejection: null,
+		}
+	})
 
 	// The editor can resume at the second change.
 	const response = await toSignedInApp(teamsRoute, "leader-1").request("/teams/team-1/topics", {
@@ -244,7 +252,12 @@ test("a failed Team edit and dashboard refresh preserve the accepted Topic chang
 		body: JSON.stringify({ changes: ["first", "second", "third"].map((topicId) => ({ topicId, action: "add" })) }),
 	})
 	expect(await response.json()).toEqual({ applied: 1, rejection: expect.any(String) })
-	expect(apply).toHaveBeenCalledTimes(2)
+	expect(apply.mock.calls.map(([, , edits]) => edits.map((edit) => edit.topicId))).toEqual([
+		["first", "second", "third"],
+		["first"],
+		["second"],
+	])
 	expect(rebuild).toHaveBeenCalledWith(expect.objectContaining({ topicIds: ["first"] }))
-	expect(report).toHaveBeenCalledTimes(2)
+	expect(saveLanguage.mock.calls).toEqual([["leader-1", "first"]])
+	expect(report).toHaveBeenCalledTimes(3)
 })

@@ -38,6 +38,7 @@ import "../src/globals.css"
 // keep the sign-up form offline when a story opens the email option
 sb.mock(import("../src/components/session/TurnstileWidget.tsx"))
 sb.mock(import("@carlnotes/client/activityClient"))
+sb.mock(import("@carlnotes/client/adminClient"))
 sb.mock(import("@carlnotes/client/aiAgentClient"))
 sb.mock(import("@carlnotes/client/personalSourcesClient"))
 sb.mock(import("@carlnotes/client/apiClient"))

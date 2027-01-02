@@ -7,6 +7,9 @@ import { loadAcceptedInviteShares, toAccountSignalWeight } from "./inviteLimits"
 import { countRateLimitHit } from "./redisRateLimits"
 import { users } from "./schema/users"
 
+// Limit both the account read and the invitation totals for each set of authors.
+const AUTHOR_BATCH_SIZE = 500
+
 // how many reactions an account may save and how many comments it may post in a day, far above what a person does.
 // the limits do not vary with the account's age or plan
 const DAILY_SOCIAL_WRITE_LIMIT = 200
@@ -35,21 +38,23 @@ export async function loadAccountSignalWeights(userIds: string[]): Promise<Map<s
 		return new Map()
 	}
 
-	// read each account's creation time and accepted invite share together
-	const [userRows, acceptedInviteShares] = await Promise.all([
-		db.select({ id: users.id, createdAt: users.createdAt }).from(users).where(inArray(users.id, userIds)),
-		loadAcceptedInviteShares(userIds),
-	])
-
-	// weigh each account by its age in days and its accepted share
+	// Weigh each author once, using the same account age cutoff across batches.
+	const weights = new Map<string, number>()
 	const now = Date.now()
-	return new Map(
-		userRows.map((userRow) => [
-			userRow.id,
-			toAccountSignalWeight({
-				accountAgeDays: (now - userRow.createdAt.getTime()) / DAY_MS,
-				acceptedShare: acceptedInviteShares.get(userRow.id) ?? null,
-			}),
-		]),
-	)
+	const authorIds = [...new Set(userIds)]
+	for (let start = 0; start < authorIds.length; start += AUTHOR_BATCH_SIZE) {
+		// Read ages and invitation totals together for this batch.
+		const batchIds = authorIds.slice(start, start + AUTHOR_BATCH_SIZE)
+		const [accounts, acceptedShares] = await Promise.all([
+			db.select({ id: users.id, createdAt: users.createdAt }).from(users).where(inArray(users.id, batchIds)),
+			loadAcceptedInviteShares(batchIds),
+		])
+
+		// Leave missing accounts out of the result.
+		for (const { id, createdAt } of accounts) {
+			const accountAgeDays = (now - createdAt.getTime()) / DAY_MS
+			weights.set(id, toAccountSignalWeight({ accountAgeDays, acceptedShare: acceptedShares.get(id) ?? null }))
+		}
+	}
+	return weights
 }

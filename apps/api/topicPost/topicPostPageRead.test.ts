@@ -81,6 +81,7 @@ afterEach(() => {
 
 test("a signed-in reader shares the copy, and their own part names the person they blocked and counts without them", async () => {
 	// the reader blocked one commenter and reacted to nothing
+	spyOn(userBlocks, "hasAnyUserBlock").mockResolvedValue(true)
 	spyOn(userBlocks, "loadUserBlocksBetween").mockResolvedValue({
 		blockedUserIds: new Set(["blocked-1"]),
 		userBlockUserIds: new Set(["blocked-1"]),

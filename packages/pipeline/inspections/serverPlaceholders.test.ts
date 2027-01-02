@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
 import {
+	collectServerPlaceholders,
 	createServerPlaceholders,
 	hasServerPlaceholder,
 	keepServerNames,
@@ -12,6 +13,12 @@ import {
 	toSpokenEvidence,
 	toSpokenServerNames,
 } from "./serverPlaceholders"
+
+test("collect each placeholder once and ignore ordinary path identifiers", () => {
+	expect(
+		collectServerPlaceholders(["Private-server-aaaaaaaa/path-deadbeef", "private-server-AAAAAAAA", "path-12345678"]),
+	).toEqual(["private-server-aaaaaaaa", "path-deadbeef"])
+})
 
 describe("the placeholders of a repository", () => {
 	afterEach(saveEnvSettings(["BETTER_AUTH_SECRET"]))

@@ -152,8 +152,13 @@ test("the stored text is read only as far as the judgment reads, and the fetch's
 	expect(ingestUrl.loadStoredPage).toHaveBeenCalledWith("https://example.com/essay", {
 		maxChars: resourceScoring.MAX_SCORE_CHARS,
 	})
-	const fetchOptions = fetchSpy.mock.calls[0]?.[2] as { waitDeadlineAt: number; signal: AbortSignal }
-	expect(fetchOptions.waitDeadlineAt).toBeLessThanOrEqual(Date.now() + 20_000)
+	const fetchOptions = fetchSpy.mock.calls[0]?.[2] as {
+		scrapeAttempts: number
+		waitDeadlineAt: number
+		signal: AbortSignal
+	}
+	expect(fetchOptions.scrapeAttempts).toBe(1)
+	expect(fetchOptions.waitDeadlineAt).toBeLessThanOrEqual(Date.now() + 3_000)
 	expect(fetchOptions.signal).toBeInstanceOf(AbortSignal)
 })
 

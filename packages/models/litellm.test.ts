@@ -1,7 +1,7 @@
 // LiteLLM key replacement tests: the replacement stores its key over the key it read alone, and a replacement that
 // another one beat deletes its own key
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test"
-import { loadBudgetExhaustedUserIds, replaceUserLiteLLMKey } from "./litellm"
+import { loadBudgetExhaustedUserIds, replaceUserLiteLLMKey, resetMonthlyBudgets } from "./litellm"
 import * as litellmProxy from "./litellmProxy"
 import {
 	restoreLiteLLMTest,
@@ -46,6 +46,57 @@ test("a replacement stores the new key over the key it read, then retires that k
 	// the old key is retired once the new one is stored
 	expect(proxyRequests.map((proxyRequest) => proxyRequest.path)).toEqual(["/key/generate", "/key/delete"])
 	expect(proxyRequests[1]?.body).toEqual({ keys: ["sk-old"] })
+})
+
+test("a cancelled monthly reset starts no replacement after the second owner read", async () => {
+	// Track cancellation across both owner reads.
+	const controller = new AbortController()
+	const cancellation = new Error("Reset cancelled")
+	// Return the first page, then lose the update.
+	stubConnectionPoolInCallOrder(({ text }) => {
+		if (text.includes("order by")) {
+			return [["user-1", ...toUserRow("stale")]]
+		}
+		if (text.startsWith("update")) {
+			return []
+		}
+		// Cancel as the retry loads the owner.
+		controller.abort(cancellation)
+		return [toUserRow("stale")]
+	})
+	// Remove the unused replacement and keep the original abort reason.
+	const requests = stubReplacementProxy()
+	await expect(resetMonthlyBudgets({ signal: controller.signal })).rejects.toBe(cancellation)
+	expect(requests.map(({ path }) => path)).toEqual(["/key/generate", "/key/delete"])
+})
+
+test("a reset records a failure if the key is still due after two lost updates", async () => {
+	// Keep returning a key from before the month boundary.
+	stubConnectionPoolInCallOrder(({ text }) => {
+		if (text.includes("order by")) {
+			return [["user-1", ...toUserRow("stale")]]
+		}
+		return text.startsWith("update") ? [] : [toUserRow("stale")]
+	})
+	// Report the unresolved reset and discard both unused keys.
+	const requests = stubReplacementProxy()
+	expect(await resetMonthlyBudgets()).toEqual({ replacedCount: 0, failedCount: 1 })
+	expect(requests.map(({ path }) => path)).toEqual(["/key/generate", "/key/delete", "/key/generate", "/key/delete"])
+})
+
+test("a monthly reset keeps the winner's current-month key after losing a store race", async () => {
+	// Return a stale owner on the page, then no owner due before the original cutoff.
+	const queries = stubConnectionPoolInCallOrder((query) =>
+		query.text.includes("order by") ? [["user-1", ...toUserRow("sk-old")]] : [],
+	)
+	const proxy = stubReplacementProxy()
+	expect(await resetMonthlyBudgets()).toEqual({ replacedCount: 1, failedCount: 0 })
+	expect(proxy.map((request) => request.path)).toEqual(["/key/generate", "/key/delete"])
+
+	// Keep both reads on the same month boundary.
+	const reads = queries.filter((query) => query.text.startsWith("select"))
+	expect(reads[1]?.text).toContain('"litellm_key_created_at" <')
+	expect(reads[1]?.values).toContain(reads[0]?.values[0])
 })
 
 // two replacements of one user overlap. the one whose store matched no row deletes the key it created, keeps the

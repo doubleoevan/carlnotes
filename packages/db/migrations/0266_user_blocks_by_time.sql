@@ -1,0 +1,2 @@
+SET LOCAL lock_timeout = '3s';--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "user_blocks_by_time_idx" ON "user_blocks" USING btree ("blocker_user_id","created_at" DESC NULLS LAST,"blocked_user_id" DESC NULLS LAST);

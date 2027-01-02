@@ -64,7 +64,7 @@ function stubReads({
 	const filterVersion = isFetchedMeanwhile ? RESOURCE_IMAGE_FILTER_VERSION : resourceRow[4]
 	const rowsByQueryStart: [string, unknown[][]][] = [
 		['select "images_filter_version" from "resources"', [[filterVersion]]],
-		['select "content" from "resources"', [[null]]],
+		['select "id", "content" from "resources"', [["r1", null]]],
 		['update "resources"', isUnsafeMeanwhile ? [] : [["r1"]]],
 	]
 

@@ -3,15 +3,22 @@
 // RFC 5545 text
 
 import type { DayOfWeek, WeekOfMonth } from "@carlnotes/contracts/enums"
+import { isDailyFrequency } from "@carlnotes/contracts/enums"
 import { type ScanSchedule, type ScheduledSlotChange, toScheduledSlots } from "@carlnotes/contracts/scanSchedule"
 import { toTopicPath } from "@carlnotes/contracts/seo"
 import { DAY_MS, toClockTime, toClockTimeParts } from "@carlnotes/contracts/time"
-import { toTopicKindDefinition } from "@carlnotes/contracts/topicKinds"
+import { isInspectionTopic, toTopicKindDefinition } from "@carlnotes/contracts/topicKinds"
 import { isWithinDailyTopicLimit, loadDailyTopicIdsForOwners } from "@carlnotes/db/dailyTopicLimits"
+import { topics } from "@carlnotes/db/schema/topics"
 import { toOwningTeamEditFilter } from "@carlnotes/db/topicPermissions"
 import { appUrl } from "@carlnotes/server/appUrl"
+import { and, isNull, sql } from "drizzle-orm"
 import { tzlib_get_ical_block } from "timezones-ical-library"
-import { loadTopicScheduledSlotSchedules } from "./topicScheduledSlotSchedules"
+import {
+	loadTopicScheduledSlotSchedules,
+	SCHEDULE_PAGE_SIZE,
+	type TopicScheduledSlotSchedule,
+} from "./topicScheduledSlotSchedules"
 
 // how long each event lasts, and how far past a schedule's save its first slot is looked for
 const FEED_EVENT_DURATION = "PT15M"
@@ -48,13 +55,34 @@ export type ScanCalendarFeedTopic = {
  * schedule, a push inspection, a paused repository and a daily Topic over its owner's daily topic limit.
  */
 export async function loadScanCalendarFeedIcs({ userId, now }: { userId: string; now: Date }): Promise<string> {
-	// the Topics the user may edit, and the daily Topics each owner's limit keeps running
-	const topicScheduledSlotSchedules = await loadTopicScheduledSlotSchedules(toOwningTeamEditFilter(userId), now)
-	const ownerIds = [...new Set(topicScheduledSlotSchedules.map(({ topic }) => topic.ownerId))]
+	// Exclude paused schedules before reading their changes or daily allowances.
+	const filter = and(toOwningTeamEditFilter(userId), isNull(topics.schedulePausedAt)) ?? sql`false`
+	const calendar = startFeed(new URL(appUrl()).host, now)
+	let afterId: string | undefined
+	do {
+		const page = await loadTopicScheduledSlotSchedules({ filter, afterId }, now)
+		// Render this page before reading another one.
+		calendar.append(await toFeedTopics(page))
+		afterId = page.length === SCHEDULE_PAGE_SIZE ? page.at(-1)?.topic.id : undefined
+	} while (afterId)
+	return calendar.finish()
+}
+
+// Load allowances only for owners of daily scan Topics on this page.
+async function toFeedTopics(
+	topicScheduledSlotSchedules: TopicScheduledSlotSchedule[],
+): Promise<ScanCalendarFeedTopic[]> {
+	const ownerIds = [
+		...new Set(
+			topicScheduledSlotSchedules.flatMap(({ topic }) =>
+				!isInspectionTopic(topic) && isDailyFrequency(topic.frequency) ? [topic.ownerId] : [],
+			),
+		),
+	]
 	const dailyTopicIdsByOwner = await loadDailyTopicIdsForOwners(ownerIds)
 
 	// each Topic that will start on a schedule
-	const feedTopics = topicScheduledSlotSchedules.flatMap(
+	return topicScheduledSlotSchedules.flatMap(
 		({ topic, schedule, scheduleChanges, inspectionScheduledSlotSchedule }) => {
 			// a push inspection, a paused repository and a daily Topic over its owner's limit have no event
 			const isLeftOutOfFeed = inspectionScheduledSlotSchedule
@@ -78,7 +106,6 @@ export async function loadScanCalendarFeedIcs({ userId, now }: { userId: string;
 			]
 		},
 	)
-	return toScanCalendarFeedIcs({ feedTopics, host: new URL(appUrl()).host, now })
 }
 
 /**
@@ -94,37 +121,56 @@ export function toScanCalendarFeedIcs({
 	host: string
 	now: Date
 }): string {
-	// each time zone's VTIMEZONE and the TZID it names, leaving out a Topic whose time zone the library does not know
-	const timeZoneBlocks = new Map<string, { vtimezone: string; tzid: string }>()
-	for (const { schedule } of feedTopics) {
-		const timeZoneBlock = tzlib_get_ical_block(schedule.scheduledTimeZone)
-		if (Array.isArray(timeZoneBlock) && timeZoneBlock[0] && timeZoneBlock[1]) {
-			timeZoneBlocks.set(schedule.scheduledTimeZone, { vtimezone: timeZoneBlock[0], tzid: timeZoneBlock[1] })
+	const calendar = startFeed(host, now)
+	calendar.append(feedTopics)
+	return calendar.finish()
+}
+
+// Keep only serialized events and one definition of each time zone as schedule pages arrive.
+function startFeed(
+	host: string,
+	now: Date,
+): { append: (topics: ScanCalendarFeedTopic[]) => void; finish: () => string } {
+	const zones = new Map<string, { vtimezone: string; tzid: string }>()
+	const events: string[] = []
+	function append(feedTopics: ScanCalendarFeedTopic[]): void {
+		for (const feedTopic of feedTopics) {
+			const zone = feedTopic.schedule.scheduledTimeZone
+			// Resolve each time zone once for the complete feed.
+			if (!zones.has(zone)) {
+				const block = tzlib_get_ical_block(zone)
+				if (Array.isArray(block) && block[0] && block[1]) {
+					zones.set(zone, { vtimezone: block[0], tzid: block[1] })
+				}
+			}
+
+			// Skip a time zone the calendar library cannot describe.
+			const tzid = zones.get(zone)?.tzid
+			if (tzid) {
+				events.push(...toTopicEventLines({ feedTopic, tzid, host, now }))
+			}
 		}
 	}
-
-	// the calendar, its time zones, and its events
-	const lines = [
-		// the calendar's own properties, read again every hour
-		"BEGIN:VCALENDAR",
-		"VERSION:2.0",
-		"PRODID:-//CarlNotes//Carl's Calendar//EN",
-		"CALSCALE:GREGORIAN",
-		"METHOD:PUBLISH",
-		"X-WR-CALNAME:Carl's Calendar",
-		"REFRESH-INTERVAL;VALUE=DURATION:PT1H",
-		"X-PUBLISHED-TTL:PT1H",
-		// each time zone once, then each Topic's events
-		...[...new Set([...timeZoneBlocks.values()].map(({ vtimezone }) => vtimezone))].flatMap((block) =>
-			block.split("\r\n"),
-		),
-		...feedTopics.flatMap((feedTopic) => {
-			const timeZoneBlock = timeZoneBlocks.get(feedTopic.schedule.scheduledTimeZone)
-			return timeZoneBlock ? toTopicEventLines({ feedTopic, tzid: timeZoneBlock.tzid, host, now }) : []
-		}),
-		"END:VCALENDAR",
-	]
-	return `${lines.map(toWrappedLine).join("\r\n")}\r\n`
+	function finish(): string {
+		// the calendar, its time zones, and its events
+		const lines = [
+			// the calendar's own properties, read again every hour
+			"BEGIN:VCALENDAR",
+			"VERSION:2.0",
+			"PRODID:-//CarlNotes//Carl's Calendar//EN",
+			"CALSCALE:GREGORIAN",
+			"METHOD:PUBLISH",
+			"X-WR-CALNAME:Carl's Calendar",
+			"REFRESH-INTERVAL;VALUE=DURATION:PT1H",
+			"X-PUBLISHED-TTL:PT1H",
+			// each time zone once, then each Topic's events
+			...[...new Set([...zones.values()].map(({ vtimezone }) => vtimezone))].flatMap((block) => block.split("\r\n")),
+			...events,
+			"END:VCALENDAR",
+		]
+		return `${lines.map(toWrappedLine).join("\r\n")}\r\n`
+	}
+	return { append, finish }
 }
 
 // one Topic's recurring event from its first slot after its schedule's save, with an EXDATE for each skip, and an event

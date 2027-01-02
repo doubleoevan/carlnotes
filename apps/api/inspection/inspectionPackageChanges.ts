@@ -7,7 +7,7 @@ import {
 } from "@carlnotes/contracts/inspectionPackageChanges"
 import { db } from "@carlnotes/db"
 import { inspectionFindings, inspections } from "@carlnotes/db/schema/inspections"
-import { and, desc, eq, inArray, isNotNull, or } from "drizzle-orm"
+import { and, desc, eq, isNotNull, or, sql } from "drizzle-orm"
 
 type PublishedPackageChangePage = InspectionPackageChangePage &
 	Required<Pick<InspectionPackageChangePage, "inspectionPackageChanges" | "isPackageCoverageIncomplete">>
@@ -136,14 +136,18 @@ export async function readPublishedPackageChangeData(
 					id: inspectionFindings.id,
 					fingerprint: inspectionFindings.fingerprint,
 					status: inspectionFindings.status,
-					filePath: inspectionFindings.filePath,
 				})
 				.from(inspectionFindings)
-				.where(and(eq(inspectionFindings.topicId, topicId), inArray(inspectionFindings.fingerprint, fingerprints)))
+				.where(
+					and(
+						eq(inspectionFindings.topicId, topicId),
+						eq(inspectionFindings.isPackagePathExcluded, false),
+						sql`${inspectionFindings.fingerprint} = any(${sql.param(fingerprints)}::text[])`,
+					),
+				)
 		: []
 	const findingIdsByFingerprint = new Map(
 		matchingFindings
-			.filter((row) => !inspectionPathExclusion(row.filePath))
 			.filter((row) => includeClosedFindings || row.status === "open" || row.status === "reopened")
 			.map((row) => [row.fingerprint, row.id]),
 	)

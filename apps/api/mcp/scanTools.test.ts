@@ -242,5 +242,5 @@ test("a Scan the tool starts takes the page's start, with no scan option in the 
 
 	// the start is the page's call, with the same three arguments, so the workflow and its Podcast Episode follow
 	await callTool("start_scan")
-	expect(startTopicScanSpy.mock.calls).toEqual([["topic-1", "user-1", "manual"]])
+	expect(startTopicScanSpy.mock.calls).toEqual([["topic-1", "user-1", "manual", null, false]])
 })

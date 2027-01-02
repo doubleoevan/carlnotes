@@ -7,6 +7,7 @@ import {
 	restoreConnectionPool,
 	type SentQuery,
 	stubConnectionPool,
+	toStoredJson,
 	toStoredText,
 } from "@carlnotes/db/connectionPoolStub"
 import * as visitorPageCaches from "@carlnotes/db/visitorPageCaches"
@@ -51,6 +52,41 @@ afterEach(() => {
 	restoreConnectionPool()
 	mock.restore()
 })
+
+for (const actions of [[], ["resolved", "a", "a", null, "b"]]) {
+	test(`upgrade ranking looks up only named actions and clears stale ranks with ${actions.length} actions`, async () => {
+		const rows = actions.map((inspectionFindingFingerprint) => ({ inspectionFindingFingerprint }))
+		// Supply the stored action list and deliberately reverse the matching rows.
+		const queries = stubConnectionPool(({ text }) => {
+			if (text.includes('from "inspections"')) {
+				return [[toStoredJson({ rows, incomplete: false })]]
+			}
+			// Omit the resolved finding and return matches in database order.
+			if (text.includes('from "inspection_findings"')) {
+				return [
+					["second", "b"],
+					["first", "a"],
+				]
+			}
+			return []
+		})
+		// Resolve the named fingerprints before limiting the action order.
+		const clear = spyOn(visitorPageCaches, "clearVisitorPagesOfTopic").mockResolvedValue(undefined)
+		const result = await rankInspectionFindings({ topicId: "target", inspectionKind: "upgrades" })
+		const reads = queries.filter((query) => query.text.includes('from "inspection_findings"'))
+		expect(reads).toHaveLength(actions.length ? 1 : 0)
+		if (actions.length) {
+			expect(reads[0]?.values.slice(-3)).toEqual(["resolved", "a", "b"])
+		}
+		// Clear the previous selection even for an empty publication.
+		expect(result.rankedCount).toBe(actions.length ? 2 : 0)
+		expect(queries.at(-1)?.text).toContain('update "inspection_findings"')
+		if (actions.length) {
+			expect(queries.at(-1)?.values.slice(0, 2)).toEqual(["first", "second"])
+		}
+		expect(clear).toHaveBeenCalledWith("target")
+	})
+}
 
 // what a run of the step returns and records
 type FindingRanksRun = {

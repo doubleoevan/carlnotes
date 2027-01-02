@@ -11,7 +11,7 @@ import * as scan from "@carlnotes/pipeline/scan"
 import { TemporalConnectError } from "@carlnotes/pipeline/temporalClient"
 import * as monitoring from "@carlnotes/server/monitoring"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
-import { startUndispatchedScans, toDispatchableScanCount } from "./scanQueue"
+import { loadWaitingScanTopicIds, startUndispatchedScans, toDispatchableScanCount } from "./scanQueue"
 
 // each test starts with the scan dispatch limit unset
 const restoreEnvSettings = saveEnvSettings(["SCAN_DISPATCH_LIMIT"])
@@ -64,8 +64,11 @@ function stubUndispatchedScans(
 		}
 
 		// the Topics left waiting are every row's but the ones the sweep starts
-		if (text.startsWith("select distinct")) {
-			return undispatchedScanRows.filter(({ id }) => !values.includes(id)).map(({ topicId }) => [topicId])
+		if (text.includes("as page(topic_id)")) {
+			const topicIds = values[0] as string[]
+			return undispatchedScanRows
+				.filter(({ id, topicId }) => topicIds.includes(topicId) && !values.includes(id))
+				.map(({ topicId }) => [topicId])
 		}
 
 		// the rows of one read: the waiting ones or the rest
@@ -145,9 +148,9 @@ test("an undispatched Scan whose owner's budget read throws an error is reported
 		dispatchableScanCount: DISPATCHABLE_SCAN_COUNT,
 	})
 
-	// the error is reported with the Scan's id, and only the two reads of the undispatched rows were sent
+	// the error is reported with the Scan's id, and only the dispatch read was sent
 	expect(reportErrorSpy.mock.calls[0]?.slice(1)).toEqual(["scheduled-scan", { scanId: "scheduled-scan" }])
-	expect(sentQueries.map((sentQuery) => sentQuery.text.split(" ")[0])).toEqual(["select", "select"])
+	expect(sentQueries.map((sentQuery) => sentQuery.text.split(" ")[0])).toEqual(["select"])
 	expect(failUnstartedScanSpy).not.toHaveBeenCalled()
 	expect(scanTopicSpy).not.toHaveBeenCalled()
 })
@@ -168,9 +171,9 @@ test("an undispatched Scan that stopped running after the sweep read the row is 
 	})
 
 	// the update matches only a row that is still running, and no Scan started
-	expect(sentQueries[2]?.text).toStartWith('update "scans"')
-	expect(sentQueries[2]?.text).toContain('"scans"."status" = $')
-	expect(sentQueries[2]?.values).toEqual(expect.arrayContaining(["scheduled-scan", "running"]))
+	expect(sentQueries[1]?.text).toStartWith('update "scans"')
+	expect(sentQueries[1]?.text).toContain('"scans"."status" = $')
+	expect(sentQueries[1]?.values).toEqual(expect.arrayContaining(["scheduled-scan", "running"]))
 	expect(scanTopicSpy).not.toHaveBeenCalled()
 })
 
@@ -189,7 +192,7 @@ test("waiting scans start oldest first up to the first scan dispatch limit", asy
 	const sentQueries = stubUndispatchedScans(waitingScanRows)
 	spyOn(console, "log").mockImplementation(() => {})
 	const scanTopicSpy = spyOn(scan, "scanTopic").mockResolvedValue({ status: "running" })
-	const waitingScanTopicIds = await startUndispatchedScans({
+	const startedScanIds = await startUndispatchedScans({
 		cutoffState: toDailySpendCutoffState(PASSED_CUTOFF_FREE_PLAN_SPEND_CENTS, { firstScanDispatchLimit: 5 }),
 		dispatchableScanCount: DISPATCHABLE_SCAN_COUNT,
 	})
@@ -205,7 +208,11 @@ test("waiting scans start oldest first up to the first scan dispatch limit", asy
 	])
 	expect(scanTopicSpy.mock.calls.every((scanTopicCall) => scanTopicCall[3] === "creation")).toBe(true)
 
-	// the other seven Topics are returned as still waiting
+	// Read just the Topics on this page and leave out the five dispatches.
+	const waitingScanTopicIds = await loadWaitingScanTopicIds(
+		waitingScanRows.map((row) => row.topicId),
+		startedScanIds,
+	)
 	expect([...waitingScanTopicIds]).toEqual([
 		"topic-5",
 		"topic-6",
@@ -225,14 +232,14 @@ test("a first scan dispatch limit of zero starts no waiting scan", async () => {
 	])
 	spyOn(console, "log").mockImplementation(() => {})
 	const scanTopicSpy = spyOn(scan, "scanTopic").mockResolvedValue({ status: "running" })
-	const waitingScanTopicIds = await startUndispatchedScans({
+	const startedScanIds = await startUndispatchedScans({
 		cutoffState: toDailySpendCutoffState(PASSED_CUTOFF_FREE_PLAN_SPEND_CENTS, { firstScanDispatchLimit: 0 }),
 		dispatchableScanCount: DISPATCHABLE_SCAN_COUNT,
 	})
 
 	// no Scan starts, and its Topic stays waiting
 	expect(scanTopicSpy).not.toHaveBeenCalled()
-	expect([...waitingScanTopicIds]).toEqual(["topic-1"])
+	expect([...(await loadWaitingScanTopicIds(["topic-1"], startedScanIds))]).toEqual(["topic-1"])
 })
 
 // a waiting first scan starts without its owner's key budget being read
@@ -285,14 +292,14 @@ test("undispatched Scans past the dispatchable count wait for the next sweep", a
 	])
 	spyOn(console, "log").mockImplementation(() => {})
 	const scanTopicSpy = spyOn(scan, "scanTopic").mockResolvedValue({ status: "running" })
-	const waitingScanTopicIds = await startUndispatchedScans({
+	const startedScanIds = await startUndispatchedScans({
 		cutoffState: UNAVAILABLE_CUTOFF_STATE,
 		dispatchableScanCount: 2,
 	})
 
 	// the two oldest start, and the third Topic counts as still waiting
 	expect(scanTopicSpy.mock.calls.map((scanTopicCall) => scanTopicCall[1])).toEqual(["topic-1", "topic-2"])
-	expect([...waitingScanTopicIds]).toEqual(["topic-3"])
+	expect([...(await loadWaitingScanTopicIds(["topic-1", "topic-2", "topic-3"], startedScanIds))]).toEqual(["topic-3"])
 })
 
 // a Scan queue with a worker polling it and nothing waiting
@@ -340,7 +347,7 @@ test("a scan dispatch limit of zero still starts waiting scans up to the first s
 	const scanTopicSpy = spyOn(scan, "scanTopic").mockResolvedValue({ status: "running" })
 
 	// dispatch within a scan dispatch limit of zero and a first scan dispatch limit of five
-	const waitingScanTopicIds = await startUndispatchedScans({
+	const startedScanIds = await startUndispatchedScans({
 		cutoffState: toDailySpendCutoffState(PASSED_CUTOFF_FREE_PLAN_SPEND_CENTS, { firstScanDispatchLimit: 5 }),
 		dispatchableScanCount: toDispatchableScanCount(HEALTHY_SCAN_QUEUE),
 	})
@@ -353,6 +360,9 @@ test("a scan dispatch limit of zero still starts waiting scans up to the first s
 		"waiting-topic-3",
 		"waiting-topic-4",
 	])
+	// Recheck both kinds of waiting Topic on the scheduled page.
+	const pageTopicIds = [...waitingScanRows, ...orphanedScanRows].map((row) => row.topicId)
+	const waitingScanTopicIds = await loadWaitingScanTopicIds(pageTopicIds, startedScanIds)
 	expect([...waitingScanTopicIds]).toEqual([
 		"waiting-topic-5",
 		"waiting-topic-6",

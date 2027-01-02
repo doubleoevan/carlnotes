@@ -17,6 +17,7 @@ type ProfileHeaderProfile = Pick<
 	| "isBlocked"
 	| "profilePodcastEpisodes"
 	| "teams"
+	| "teamCount"
 >
 
 // the profile, whether the signed-in user is the person, and how many topics the page's table lists, null until the
@@ -61,7 +62,7 @@ export function ProfileHeader({
 					profile={profile}
 					topicCount={topicCount}
 					podcastEpisodeCount={profile.profilePodcastEpisodes.length}
-					teamCount={profile.teams.length}
+					teamCount={profile.teamCount ?? profile.teams.length}
 				/>
 			</Identity>
 		</Row>

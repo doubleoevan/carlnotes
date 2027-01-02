@@ -12,10 +12,10 @@ import {
 } from "@carlnotes/contracts/inspectionWork"
 import { db } from "@carlnotes/db"
 import { reserveInspectionModels } from "@carlnotes/db/inspectionExecution"
+import { inspectionRepositories } from "@carlnotes/db/schema/inspectionRepositories"
 import {
 	inspectionModelCalls,
 	inspectionReportedFindings,
-	inspectionRepositories,
 	inspectionSteps,
 	inspections,
 } from "@carlnotes/db/schema/inspections"
@@ -27,8 +27,10 @@ import {
 } from "@carlnotes/models/spendReservations"
 import { trackBotEvent } from "@carlnotes/server/analytics"
 import { retryOperation } from "@carlnotes/server/inspectionRetry"
+import { isInspectionEnrichmentQueueEnabled } from "@carlnotes/server/inspectionSettings"
 import { captureInspectionEnding, reportError } from "@carlnotes/server/monitoring"
 import { recordInspectionMeasurements } from "@carlnotes/server/monitoringTracing"
+import { areRecordingQueuesEnabled } from "@carlnotes/server/podcastEpisodeSettings"
 import { and, eq, sql } from "drizzle-orm"
 import { isTemporalTransportFailure, readWorkflowStatus, startWorkflowOnce } from "../temporalClient"
 import type { InspectionCheckpoint } from "./inspectionCheckpoint"
@@ -195,7 +197,13 @@ export async function startInspectionWorkflow(workflowInput: InspectionWorkflowI
 		workflow: INSPECTION_WORKFLOW,
 		taskQueue: INSPECTION_TASK_QUEUE,
 		workflowId: toInspectionWorkflowId(workflowInput.inspectionId),
-		args: [workflowInput],
+		args: [
+			{
+				...workflowInput,
+				...(isInspectionEnrichmentQueueEnabled() ? { useEnrichmentQueue: true } : {}),
+				...(areRecordingQueuesEnabled() ? { useRecordingQueues: true } : {}),
+			},
+		],
 	})
 }
 

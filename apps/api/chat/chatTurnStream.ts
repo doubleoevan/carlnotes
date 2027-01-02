@@ -18,6 +18,7 @@ import { reportError } from "@carlnotes/server/monitoring"
 import { isSuggestedReplyOn } from "@carlnotes/server/suggestedReplySettings"
 import type { Context } from "hono"
 import { stream } from "hono/streaming"
+import { trackBackgroundWork } from "../backgroundWork"
 import type { AnalyticsProperties } from "../currentUser"
 import type { ChatTurnToolCalls } from "../tool/chatTools"
 import { saveTopicDraft } from "../topic/topicDrafts"
@@ -185,16 +186,19 @@ async function finishStreamedChatTurn({
 	if (!savedChatTurn || !isReplyFinished || !(await canStoreAttachment())) {
 		return
 	}
-	storeTopicChatAttachments(
-		chatTurn.userId,
-		storedTopicId,
-		savedChatTurn.isPersisted ? savedChatTurn.chatTurnId : null,
-		chatTurn.attachments,
-		chatTurn.customerChat ?? chatTurn.litellmApiKey,
-		canStoreAttachment,
-	).catch(() => {
-		reportError(new Error("Chat attachment batch failed"), "chat", { topicId: storedTopicId })
-	})
+	// Register the entire storage batch before releasing the response stream.
+	trackBackgroundWork(
+		storeTopicChatAttachments(
+			chatTurn.userId,
+			storedTopicId,
+			savedChatTurn.isPersisted ? savedChatTurn.chatTurnId : null,
+			chatTurn.attachments,
+			chatTurn.customerChat,
+			canStoreAttachment,
+		).catch(() => {
+			reportError(new Error("Chat attachment batch failed"), "chat", { topicId: storedTopicId })
+		}),
+	)
 }
 
 // the closing line of a reply that failed. a spent budget closes with its text. any other failure is reported and closes with the failed line

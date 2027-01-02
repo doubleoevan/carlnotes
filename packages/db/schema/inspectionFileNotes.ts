@@ -1,6 +1,6 @@
 import { bigint, check, index, integer, pgTable, primaryKey, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core"
 import { encryptedJson, primaryId, toJsonCiphertextCheckSql } from "./columns"
-import { inspectionRepositories } from "./inspections"
+import { inspectionRepositories } from "./inspectionRepositories"
 import { users } from "./users"
 
 // Fence a file read across Topics without indexing any source path or fact.

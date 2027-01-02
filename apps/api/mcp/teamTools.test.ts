@@ -27,7 +27,7 @@ afterEach(() => {
 
 // what read_team returns for a visible page
 type ReadTeamResult = {
-	members: { items: { username: string }[]; totalCount: number }
+	members: { items: { username: string }[]; totalCount: number; nextCursor: string | null }
 	notes: { items: unknown[]; totalCount: number }
 	room: { messages: { id: number; content: string }[]; earlierCursor: string | null } | null
 }
@@ -115,6 +115,33 @@ test("a member reads the newest room messages that fit, fenced, with a cursor ab
 	expect(team?.teamPage.name).toBe("Roasters")
 	expect(team?.chatMessagePage?.chatMessages).toHaveLength(40)
 	expect(team?.chatMessagePage?.chatMessages[0]?.content).not.toContain(UNTRUSTED_DATA_TAG)
+})
+
+test("read_team resumes after the last member that fits and counts the full list", async () => {
+	// Force the character limit before the database page ends.
+	const team = toTeamPage(null)
+	const member = team.members[0]
+	if (!member) {
+		throw new Error("missing member fixture")
+	}
+	team.members = Array.from({ length: 50 }, (_, index) => ({
+		...member,
+		username: "a".repeat(180),
+		cursor: String(index),
+	}))
+	team.memberTotals = { rowCount: 123, activeCount: 123, leaderCount: 1, shownCount: 123 }
+	team.nextMembersCursor = "last"
+	spyOn(teamPage, "loadTeamPage").mockResolvedValue({ status: "visible", team })
+	stubNoNotes()
+
+	// Offer a cursor at the emitted row and reject a malformed continuation.
+	const tool = toToolHandler("read_team")
+	const result = await tool({ team_id: "team-1" })
+	const { members } = result.structuredContent as ReadTeamResult
+	expect(members.totalCount).toBe(123)
+	expect(members.items.length).toBeLessThan(50)
+	expect(members.nextCursor).toBe(String(members.items.length - 1))
+	expect((await tool({ team_id: "team-1", members_cursor: "bad" })).isError).toBe(true)
 })
 
 test("read_team reads one page of the team's notes and counts every one", async () => {

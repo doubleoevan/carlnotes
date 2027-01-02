@@ -4,9 +4,11 @@
 // read, and a Dashboard's chart selection go to their tools, and every other request fails
 import { activityTableQuery } from "@carlnotes/contracts/activity"
 import { dashboardParam, dashboardQuery } from "@carlnotes/contracts/dashboards"
+import { teamBookmarksPage } from "@carlnotes/contracts/findings"
 import { DASHBOARD_TOOL_KINDS, type McpViewData } from "@carlnotes/contracts/mcpViews"
 import { findingRatingNoteResponse } from "@carlnotes/contracts/payloads"
 import { commentThreadQuery, postCommentPayload, saveReactionPayload } from "@carlnotes/contracts/social"
+import { topicTagsPage } from "@carlnotes/contracts/topics"
 import {
 	addMcpViewPodcastEpisodes,
 	callMcpViewTool,
@@ -21,6 +23,9 @@ const PODCAST_EPISODE_PATH_PATTERN = /^\/api\/episodes\/([^/]+)$/
 
 // a finding's rating field reloads the note that belongs to the connected account
 const FINDING_RATING_PATH_PATTERN = /^\/api\/topic-findings\/([^/]+)\/rating$/
+
+// Read the next Team bookmarks for one Finding.
+const BOOKMARKS_PATH_PATTERN = /^\/api\/topic-findings\/([^/]+)\/team-bookmarks$/
 
 // a Topic Post's own read, which its info popup sends
 const TOPIC_POST_PATH_PATTERN = /^\/api\/topic-posts\/([^/]+)$/
@@ -88,6 +93,15 @@ function readThroughTool(requestUrl: URL): Promise<Response> | null {
 		return readActivityTable(activityTableName, requestUrl.searchParams)
 	}
 
+	// Continue an open Topic tag picker.
+	if (requestUrl.pathname === "/api/topic-feed/tags") {
+		return readTopicTags(requestUrl.searchParams.get("cursor"))
+	}
+	// Continue the Team bookmark list.
+	const bookmarkFindingId = BOOKMARKS_PATH_PATTERN.exec(requestUrl.pathname)?.[1]
+	if (bookmarkFindingId) {
+		return readTeamBookmarks(decodeURIComponent(bookmarkFindingId), requestUrl.searchParams.get("cursor"))
+	}
 	// a finding's rating note through its tool
 	const findingId = FINDING_RATING_PATH_PATTERN.exec(requestUrl.pathname)?.[1]
 	if (findingId) {
@@ -110,6 +124,24 @@ async function readActivityTable(tableName: string, searchParams: URLSearchParam
 		table: { name: tableName, page, page_size: pageSize, sort_key: sortKey, is_descending: Boolean(descending) },
 	})
 	return toToolResponse(toolResult, ({ activity: mcpViewActivity }) => mcpViewActivity?.activity)
+}
+
+// Use the same page contract inside the isolated MCP view.
+async function readTopicTags(cursor: string | null): Promise<Response> {
+	const result = await callMcpViewTool("read_topic_tags", cursor === null ? {} : { cursor })
+	const page = topicTagsPage.safeParse(result._meta?.topicTags)
+	return !result.isError && page.success
+		? Response.json(page.data)
+		: Response.json({ error: "Tags unavailable" }, { status: 403 })
+}
+
+// Keep member profiles out of the model's result.
+async function readTeamBookmarks(findingId: string, cursor: string | null): Promise<Response> {
+	const result = await callMcpViewTool("read_team_bookmarks", { finding_id: findingId, cursor })
+	const page = teamBookmarksPage.safeParse(result._meta?.teamBookmarks)
+	return !result.isError && page.success
+		? Response.json(page.data)
+		: Response.json({ error: "Bookmarks unavailable" }, { status: 403 })
 }
 
 // read the note through metadata reserved for the view

@@ -9,13 +9,13 @@ import { toInspectionCheckpointKeyPrefix, toInspectionTopicSnapshotKeyPrefix } f
 import { clearTopicInspectionContent } from "@carlnotes/db/inspectionRetention"
 import { TopicOwnerChangedError } from "@carlnotes/db/personalSourcesLocks"
 import { chatRoomAttachments } from "@carlnotes/db/schema/chat"
-import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
-import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
+import { inspectionRepositories } from "@carlnotes/db/schema/inspectionRepositories"
 import { topicImages } from "@carlnotes/db/schema/topicImages"
 import { attachments, topics } from "@carlnotes/db/schema/topics"
 import {
 	deleteStoredObjects,
 	listStoredObjectKeys,
+	PENDING_OBJECT_DELETION_BATCH_SIZE,
 	recordPendingObjectDeletions,
 	toStoredObjectKeys,
 } from "@carlnotes/db/store"
@@ -25,18 +25,20 @@ import { clearUnseenCommentMentions, loadTopicMentionedUserIds } from "@carlnote
 import { loadVisitorPagesOfTopic } from "@carlnotes/db/visitorPageCaches"
 import { trackEvent } from "@carlnotes/server/analytics"
 import { appUrl } from "@carlnotes/server/appUrl"
-import { and, eq, isNotNull } from "drizzle-orm"
-import { loadChatAttachmentObjectKeys } from "./chat/chatAttachmentObjectKeys"
+import { reportError } from "@carlnotes/server/monitoring"
+import { and, eq, gt } from "drizzle-orm"
+import { deleteQueuedChatAttachments, queueChatAttachmentDeletions } from "./chat/chatAttachmentObjectKeys"
 import { rebuildTopicDashboards } from "./dashboardRebuild"
 import { notifyIndexNow } from "./indexNow"
 import { loadTopicPodcastEpisodeObjectKeys } from "./podcast/removePodcastEpisode"
-import { toPodcastEpisodeImageObjectKeys, toTopicImageObjectKeys } from "./topicImages/topicImageFiles"
+import { toTopicImageObjectKeys } from "./topicImages/topicImageFiles"
 import { loadTopicPostObjectKeys } from "./topicPosts/topicPostObjectKeys"
 
 // A closing account drains committed cleanups in small groups while keeping featured-order mutations serial.
 export type DeletedTopicCleanup = {
 	topic: { ownerId: string; teamId: string | null }
 	objectKeys: string[]
+	chatDeletionBatchId: string | null
 	cleanUpDeletedTopic: (pendingCacheTags?: Set<string>) => Promise<void>
 }
 
@@ -56,6 +58,9 @@ export async function deleteAllowedTopic(deleteAllowedTopicOptions: DeleteAllowe
 	const deletedTopicCleanup = await deleteTopicWithDeferredCleanup(deleteAllowedTopicOptions)
 	await deletedTopicCleanup.cleanUpDeletedTopic()
 	void deleteStoredObjects(deletedTopicCleanup.objectKeys)
+	void deleteQueuedChatAttachments(deletedTopicCleanup.chatDeletionBatchId).catch((error) =>
+		reportError(error, "object-storage"),
+	)
 	await rebuildTopicDashboards(deleteAllowedTopicOptions.topic)
 }
 
@@ -82,7 +87,7 @@ export async function deleteTopicWithDeferredCleanup({
 	// sources, findings, invites, subscriptions, and attachment rows. a scan, a podcast episode, and an Inspection keep
 	// their rows
 	let releasedFeaturedOrders: ReleasedTopicFeaturedOrders = { isHomeOrderReleased: false, releasedProfileUserIds: [] }
-	const objectKeys = await db.transaction(async (topicDeleteTransaction) => {
+	const { objectKeys, chatDeletionBatchId } = await db.transaction(async (topicDeleteTransaction) => {
 		// block new foreign key references while collecting files and detaching Inspections. a takeover can have given the
 		// topic to somebody else since the caller checked who may delete it
 		const [lockedTopic] = await topicDeleteTransaction
@@ -98,10 +103,12 @@ export async function deleteTopicWithDeferredCleanup({
 		await clearTopicInspectionContent(topicDeleteTransaction, topicId)
 		const topicObjectKeys = [...(await loadTopicObjectKeys(topicId, topicDeleteTransaction)), ...inspectionObjectKeys]
 		await recordPendingObjectDeletions({ handle: topicDeleteTransaction, objectKeys: topicObjectKeys })
+		// Queue chat files separately to keep their keys off this connection.
+		const chatDeletionBatchId = await queueChatAttachmentDeletions({ topicId }, topicDeleteTransaction)
 		// the topic and its podcast episodes leave the home's featured items and their owner's featured profile items
 		releasedFeaturedOrders = await releaseTopicFeaturedOrders(topicId, topicDeleteTransaction)
 		await topicDeleteTransaction.delete(topics).where(eq(topics.id, topicId))
-		return topicObjectKeys
+		return { objectKeys: topicObjectKeys, chatDeletionBatchId }
 	})
 
 	const cleanUpDeletedTopic = async (pendingCacheTags?: Set<string>): Promise<void> => {
@@ -131,49 +138,51 @@ export async function deleteTopicWithDeferredCleanup({
 		})
 	}
 
-	return { topic: { ownerId: topic.ownerId, teamId: topic.teamId }, objectKeys, cleanUpDeletedTopic }
+	return {
+		topic: { ownerId: topic.ownerId, teamId: topic.teamId },
+		objectKeys,
+		chatDeletionBatchId,
+		cleanUpDeletedTopic,
+	}
 }
 
-// the keys of every stored object a topic holds: its attachments, its chat attachments, its chat rooms' shared files,
+// the keys of every stored object a topic holds: its attachments, its chat rooms' shared files,
 // its podcast episodes' audio, chapter audio, and images, its own image, and its Topic Posts' images and discussion
 // audio
 async function loadTopicObjectKeys(topicId: string, handle: DbHandle): Promise<string[]> {
-	const [
-		attachmentRows,
-		chatAttachmentObjectKeys,
-		chatRoomAttachmentRows,
-		podcastEpisodeObjectKeys,
-		podcastEpisodeImageRows,
-		topicImageRows,
-		topicPostObjectKeys,
-	] = await Promise.all([
-		handle.select({ objectKey: attachments.objectKey }).from(attachments).where(eq(attachments.topicId, topicId)),
-		loadChatAttachmentObjectKeys({ topicId }, handle),
-		handle
-			.select({ objectKey: chatRoomAttachments.objectKey })
-			.from(chatRoomAttachments)
-			.where(eq(chatRoomAttachments.topicId, topicId)),
-		loadTopicPodcastEpisodeObjectKeys(topicId, handle),
-		handle
-			.select({ id: podcastEpisodes.id, imageHash: podcastEpisodes.imageHash })
-			.from(podcastEpisodes)
-			.where(and(eq(podcastEpisodes.topicId, topicId), isNotNull(podcastEpisodes.imageHash))),
-		handle.select({ hash: topicImages.hash }).from(topicImages).where(eq(topicImages.topicId, topicId)),
-		loadTopicPostObjectKeys({ topicId }, handle),
-	])
-	return [
-		...toStoredObjectKeys(attachmentRows),
-		...chatAttachmentObjectKeys,
-		...toStoredObjectKeys(chatRoomAttachmentRows),
-		...podcastEpisodeObjectKeys,
-		...podcastEpisodeImageRows.flatMap((podcastEpisodeImageRow) =>
-			podcastEpisodeImageRow.imageHash
-				? toPodcastEpisodeImageObjectKeys(podcastEpisodeImageRow.id, podcastEpisodeImageRow.imageHash)
-				: [],
-		),
-		...topicImageRows.flatMap((topicImageRow) => toTopicImageObjectKeys(topicId, topicImageRow.hash)),
-		...topicPostObjectKeys,
-	]
+	// Keep the transaction and the returned key list, but release each page of file rows.
+	const objectKeys: string[] = []
+	for (const files of [attachments, chatRoomAttachments]) {
+		let after: string | undefined
+		while (true) {
+			// Read one page from this attachment table in primary key order.
+			const rows: { id: string; objectKey: string | null }[] = await handle
+				.select({ id: files.id, objectKey: files.objectKey })
+				.from(files)
+				.where(and(eq(files.topicId, topicId), after === undefined ? undefined : gt(files.id, after)))
+				.orderBy(files.id)
+				.limit(PENDING_OBJECT_DELETION_BATCH_SIZE)
+			// Skip text-only room attachments while advancing past every ID.
+			objectKeys.push(...toStoredObjectKeys(rows))
+			if (rows.length < PENDING_OBJECT_DELETION_BATCH_SIZE) {
+				break
+			}
+			after = rows.at(-1)?.id
+		}
+	}
+	// Topic ID is the primary key of the one current image.
+	const [image] = await handle
+		.select({ hash: topicImages.hash })
+		.from(topicImages)
+		.where(eq(topicImages.topicId, topicId))
+		.limit(1)
+	if (image) {
+		objectKeys.push(...toTopicImageObjectKeys(topicId, image.hash))
+	}
+	// Include the audio, film, post and cover keys in the same cleanup.
+	objectKeys.push(...(await loadTopicPodcastEpisodeObjectKeys(topicId, handle)))
+	objectKeys.push(...(await loadTopicPostObjectKeys({ topicId }, handle)))
+	return objectKeys
 }
 
 // an inspection Topic's checkpoint objects, and the snapshots that it keeps of a repository that is not public

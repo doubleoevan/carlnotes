@@ -1,4 +1,4 @@
-import { type OwnerTopic, toOwnerTopicFrequency } from "@carlnotes/contracts/activity"
+import { type OwnerTopic, type OwnerTopicTotals, toOwnerTopicFrequency } from "@carlnotes/contracts/activity"
 import { type Frequency, frequencies, isDailyFrequency } from "@carlnotes/contracts/enums"
 import { toFrequencyLabel } from "@carlnotes/contracts/scheduleLabels"
 import { toCountLabel } from "@carlnotes/contracts/text"
@@ -29,6 +29,7 @@ export const ownerTopicSortValues = {
  */
 export function toOwnerTopicsTableColumns({
 	topics,
+	totals,
 	renderText,
 	renderName,
 	renderOwner,
@@ -38,6 +39,7 @@ export function toOwnerTopicsTableColumns({
 	renderCost,
 }: {
 	topics: OwnerTopic[]
+	totals?: OwnerTopicTotals
 	// the cell renderers each app supplies with its own elements
 	renderText: (text: string) => ReactNode
 	renderName: (topic: OwnerTopic) => ReactNode
@@ -49,10 +51,10 @@ export function toOwnerTopicsTableColumns({
 	renderCost: (topic: OwnerTopic) => ReactNode
 }): TableColumn<OwnerTopic>[] {
 	// summarize the complete set, including topics on other pages
-	const totalScans = topics.reduce((total, topic) => total + topic.monthScanCount, 0)
-	const totalSubscribers = topics.reduce((total, topic) => total + topic.subscriberCount, 0)
-	const totalEmails = topics.reduce((total, topic) => total + topic.monthEmailCount, 0)
-	const totalCost = topics.reduce((total, topic) => total + topic.monthCostCents, 0)
+	const totalScans = totals?.scanCount ?? topics.reduce((total, topic) => total + topic.monthScanCount, 0)
+	const totalSubscribers = totals?.subscriberCount ?? topics.reduce((total, topic) => total + topic.subscriberCount, 0)
+	const totalEmails = totals?.emailCount ?? topics.reduce((total, topic) => total + topic.monthEmailCount, 0)
+	const totalCost = totals?.costCents ?? topics.reduce((total, topic) => total + topic.monthCostCents, 0)
 	return [
 		{ key: "name", label: "Topic", width: 192, render: renderName, footer: renderText("Total") },
 		...(renderOwner
@@ -82,7 +84,9 @@ export function toOwnerTopicsTableColumns({
 			width: 112,
 			tooltip: "Who may see this topic",
 			render: renderVisibility,
-			footer: renderText(`${topics.filter((topic) => topic.visibility === "public").length}/${topics.length} public`),
+			footer: renderText(
+				`${totals?.publicCount ?? topics.filter((topic) => topic.visibility === "public").length}/${totals?.rowCount ?? topics.length} public`,
+			),
 		},
 		{
 			key: "schedule",
@@ -90,7 +94,9 @@ export function toOwnerTopicsTableColumns({
 			width: 112,
 			tooltip: "How often Carl brews",
 			render: (topic) => renderText(toFrequencyLabel(toOwnerTopicFrequency(topic))),
-			footer: renderText(`${topics.filter((topic) => isDailyFrequency(toOwnerTopicFrequency(topic))).length} daily`),
+			footer: renderText(
+				`${totals?.dailyCount ?? topics.filter((topic) => isDailyFrequency(toOwnerTopicFrequency(topic))).length} daily`,
+			),
 		},
 		{
 			key: "emails",
@@ -98,7 +104,9 @@ export function toOwnerTopicsTableColumns({
 			width: 96,
 			tooltip: "Receive emails",
 			render: renderEmail,
-			footer: renderText(`${topics.filter((topic) => topic.isEmailEnabled).length}/${topics.length} on`),
+			footer: renderText(
+				`${totals?.emailOnCount ?? topics.filter((topic) => topic.isEmailEnabled).length}/${totals?.rowCount ?? topics.length} on`,
+			),
 		},
 		{
 			key: "emailed",

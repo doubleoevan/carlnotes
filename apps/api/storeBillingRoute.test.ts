@@ -123,6 +123,38 @@ test("a transfer webhook re-reads both users", async () => {
 	expect(toBillingWrites(sentQueries)).toEqual(["delete", "insert"])
 })
 
+test("a transfer shares one deadline and writes only users before a failed read", async () => {
+	// Reverse the lookup order and interleave duplicate, empty and unknown IDs.
+	const userIds = ["user-3", "user-2", "user-1"]
+	const { sentQueries, fetchSpy } = stubStoreSync(
+		{
+			"user-1": toRevenueCatCustomer(PLUS_MONTHLY),
+			"user-2": "unreachable",
+			"user-3": toRevenueCatCustomer(PLUS_MONTHLY),
+		},
+		{ userIds },
+	)
+	const response = await postRevenueCatEvent(
+		{
+			type: "TRANSFER",
+			transferred_from: ["", "revenuecat-user-1", "unknown"],
+			transferred_to: ["revenuecat-user-1", "revenuecat-user-2", "revenuecat-user-3"],
+		},
+		"Bearer webhook-secret",
+	)
+
+	// Keep the first projection and let the provider resend.
+	expect(response.status).toBe(500)
+	expect(toBillingWrites(sentQueries)).toEqual(["insert"])
+	expect(fetchSpy.mock.calls.map(([url]) => String(url).split("/").at(-1))).toEqual([
+		"revenuecat-user-1",
+		"revenuecat-user-2",
+		"revenuecat-user-3",
+	])
+	expect(new Set(fetchSpy.mock.calls.map(([, options]) => options?.signal)).size).toBe(1)
+	expect(sentQueries.filter((query) => query.text.includes('"revenuecat_app_user_id" from "users"'))).toHaveLength(1)
+})
+
 // a closing account's RevenueCat customer is deleted by its RevenueCat app user id, and a deployment without the
 // secret key sends nothing
 test("deleteRevenueCatCustomer deletes the user's RevenueCat customer", async () => {
@@ -365,4 +397,12 @@ test("the account page reads the stored row if the re-read fails", async () => {
 		revenueCatAppUserId: "revenuecat-user-1",
 	})
 	expect(reportErrorSpy.mock.calls[0]?.[2]).toEqual({ outcome: "stale store row read failed" })
+	// Keep the same state through the cooldown and report only actual attempts.
+	for (let index = 1; index < 10; index++) {
+		expect(await loadBillingState("user-1")).toEqual(billingState)
+	}
+	expect(reportErrorSpy).toHaveBeenCalledTimes(1)
+	setSystemTime(NOW_MS + 61_000)
+	await loadBillingState("user-1")
+	expect(reportErrorSpy).toHaveBeenCalledTimes(2)
 })

@@ -5,6 +5,7 @@ import { FREE_USER_ACCESS_ROW, restoreConnectionPool, stubConnectionPool } from 
 import * as meanVectors from "@carlnotes/pipeline/meanVectors"
 import * as monitoring from "@carlnotes/server/monitoring"
 import { TEST_ANALYTICS_PROPERTIES } from "../analyticsTestFixtures"
+import { waitForBackgroundWork } from "../backgroundWork"
 import { recordView, setRating } from "./findingFeedback"
 
 // the topic's owner, who may rate its findings
@@ -27,6 +28,13 @@ function toRatingRows(sentQueryText: string): unknown[] {
 		return [FREE_USER_ACCESS_ROW]
 	}
 
+	// Return the previous rating under lock and the revision after commit.
+	if (sentQueryText.includes("for update")) {
+		return [["topic-1", "up"]]
+	}
+	if (sentQueryText.includes('from "pending_topic_vectors"')) {
+		return [["revision"]]
+	}
 	// the rated finding, and the topic's saved vector
 	if (sentQueryText.startsWith('update "findings"')) {
 		return [["topic-1"]]
@@ -38,22 +46,33 @@ test("a rating saves its topic's vectors again after the finding's update", asyn
 	const sentQueries = stubConnectionPool((sentQuery) => toRatingRows(sentQuery.text))
 	expect(await setRating(OWNER_ID, "finding-1", "down", TEST_ANALYTICS_PROPERTIES)).toBe(true)
 
-	// the finding's update returns its topic, and the topic's vector upsert comes after it
-	const updateIndex = sentQueries.findIndex((sentQuery) => sentQuery.text.startsWith('update "findings"'))
-	const vectorSaveIndex = sentQueries.findIndex((sentQuery) => sentQuery.text.startsWith('insert into "topic_vectors"'))
-	expect(sentQueries[updateIndex]?.text).toContain('returning "topic_id"')
-	expect(vectorSaveIndex).toBeGreaterThan(updateIndex)
-	expect(sentQueries[vectorSaveIndex]?.values).toContain("topic-1")
+	await waitForBackgroundWork()
+	// Queue the durable request before computing the mean.
+	const texts = sentQueries.map((query) => query.text)
+	const queued = texts.findIndex((text) => text.startsWith('insert into "pending_topic_vectors"'))
+	expect(queued).toBeGreaterThan(texts.findIndex((text) => text.startsWith('update "findings"')))
+	expect(texts.findIndex((text) => text.startsWith('insert into "topic_vectors"'))).toBeGreaterThan(queued)
+	expect(texts.some((text) => text.startsWith('delete from "pending_topic_vectors"'))).toBe(true)
+})
+
+test("note edits, repeated votes and changes between up and clear skip the mean", async () => {
+	const queries = stubConnectionPool((query) => toRatingRows(query.text))
+	for (const rating of ["up", null] as const) {
+		expect(await setRating(OWNER_ID, "finding-1", rating, TEST_ANALYTICS_PROPERTIES, "coffee")).toBe(true)
+	}
+	expect(queries.filter((query) => query.text.startsWith('update "findings"'))).toHaveLength(2)
+	expect(queries.some((query) => query.text.includes("topic_vectors"))).toBe(false)
 })
 
 test("a failed vector save is reported and the rating still saves", async () => {
 	// fail the vector save and silence the error report
-	stubConnectionPool((sentQuery) => toRatingRows(sentQuery.text))
+	stubConnectionPool(({ text }) => (text.includes("for update") ? [["topic-1", "down"]] : toRatingRows(text)))
 	spyOn(meanVectors, "saveTopicVectors").mockRejectedValue(new Error("database unreachable"))
 	const reportErrorSpy = spyOn(monitoring, "reportError").mockImplementation(() => {})
 
 	// the rating returns true, and the failure is reported with the topic
 	expect(await setRating(OWNER_ID, "finding-1", null, TEST_ANALYTICS_PROPERTIES)).toBe(true)
+	await waitForBackgroundWork()
 	expect(reportErrorSpy).toHaveBeenCalledWith(expect.any(Error), "database", { topicId: "topic-1" })
 })
 

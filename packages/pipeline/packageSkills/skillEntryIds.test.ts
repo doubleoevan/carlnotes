@@ -48,16 +48,16 @@ const PUBLISHED_ENTRIES: [packageKey: string, changedAt: string, check: SkillChe
 
 test.each(PUBLISHED_ENTRIES)(
 	"a published entry of %s from %s keeps its id",
-	(packageKey, changedAt, check, skillEntryId) => {
+	async (packageKey, changedAt, check, skillEntryId) => {
 		// a minimum has no replacement, because its advice comes from the check alone
 		const replacementField = check.mode === "minimum" ? {} : { replacement: "Use the documented replacement." }
 		const changeText = `${JSON.stringify(check)} for Node.js, CommonJS and ES modules`
 		const guideSection = toGuideSection({ packageKey, changedAt, changeText })
-		expect(readDraftEntry({ ...replacementField, check }, guideSection).id).toBe(skillEntryId)
+		expect((await readDraftEntry({ ...replacementField, check }, guideSection)).id).toBe(skillEntryId)
 	},
 )
 
-test("an example keeps the id of its change line", () => {
+test("an example keeps the id of its change line", async () => {
 	const exampleAdvice = {
 		api: "parse",
 		kinds: ["upgrades"],
@@ -90,7 +90,7 @@ test("an example keeps the id of its change line", () => {
 			changedAt: "3.0.0",
 			changeText: "parse now rejects an empty text.",
 		})
-		expect(readDraftEntry({ ...exampleAdvice, fix: "Pass a text to parse.", check }, guideSection).id).toBe(
+		expect((await readDraftEntry({ ...exampleAdvice, fix: "Pass a text to parse.", check }, guideSection)).id).toBe(
 			skillEntryId,
 		)
 	}

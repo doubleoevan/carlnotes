@@ -34,6 +34,75 @@ const REPORT = { ...LONG_REPORT, startLine: 280, endLine: 290 }
 
 afterEach(() => mock.restore())
 
+for (const isUsingAnthropicOptions of [false, true]) {
+	test(`a full lead conversation resumes with ${isUsingAnthropicOptions ? "provider compaction" : "the last tool exchange"}`, async () => {
+		const input = openLeads("app")
+		const { pass } = input.options
+		let calls = 0
+		// Fill the context on the second read with cached input.
+		stubInspectModel(async () => {
+			calls++
+			if (calls > 2) {
+				return toReportTurn({ ...REPORT, relatedSites: [{ path: STORE_PATH, line: 11 }] })
+			}
+			// Include the cached prefix in the context check.
+			const turn = toToolTurn("readFile", { path: STORE_PATH, startLine: calls * 10, endLine: calls * 10 + 2 })
+			if (calls === 2 && turn.usage) {
+				turn.usage.cache_read_input_tokens = 172000
+			}
+			return turn
+		}, isUsingAnthropicOptions)
+		// Stop after the checkpoint and verify the older read is still available for citation.
+		input.options.savePass = async () => {
+			if (pass.step === 2) {
+				throw Error("resume")
+			}
+		}
+		// Compare checkpoint histories before resuming.
+		await expect(resolveOpenLeads(input)).rejects.toThrow("resume")
+		expect(pass.messages).toHaveLength(isUsingAnthropicOptions ? 5 : 3)
+		if (!isUsingAnthropicOptions) {
+			expect(JSON.stringify(pass.messages[0])).toContain("previouslyRead")
+		}
+		expect(pass.leadSession?.evidence.seen).toContainEqual({ path: STORE_PATH, line: 11 })
+		// Use only one more turn to reach the decision.
+		Object.assign(pass, JSON.parse(JSON.stringify(pass)))
+		await resolveOpenLeads(input)
+		expect(input.decisions.app?.outcome).toBe("accepted")
+		expect(calls).toBe(3)
+	})
+}
+
+test("restart an oversized customer Anthropic turn without allowing a citation to a discarded read", async () => {
+	// Fill the budget with a cached prefix and a read outside the opening.
+	const input = openLeads("app")
+	const { pass } = input.options
+	let calls = 0
+	stubInspectModel(async () => {
+		if (calls++ > 0) {
+			return toReportTurn(REPORT)
+		}
+		// Include the cached prompt in the next request estimate.
+		const turn = toToolTurn("readFile", { path: STORE_PATH, startLine: 10, endLine: 12 })
+		if (turn.usage) {
+			turn.usage.cache_read_input_tokens = 172000
+		}
+		return turn
+	})
+	// Check the persisted boundary before the next request.
+	input.options.savePass = async () => {
+		if (pass.step === 1) {
+			expect(pass.messages).toHaveLength(1)
+			expect(pass.leadSession?.evidence.seen).not.toContainEqual({ path: STORE_PATH, line: 11 })
+		}
+	}
+	// Complete the verdict against the fresh opening.
+	const context = { customerProvider: "anthropic", inspectionPayer: "customer" } as InspectionCallContext
+	await inspectionCallContext.run(context, () => resolveOpenLeads(input))
+	expect(input.decisions.app?.outcome).toBe("accepted")
+	expect(calls).toBe(2)
+})
+
 test("a repeated refused answer ends its lead after six, and the pass goes on with the next lead", async () => {
 	// Repeat the refused report for the first lead and settle the second one.
 	const input = openLeads("app", "store")

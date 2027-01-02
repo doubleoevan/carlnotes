@@ -1,11 +1,11 @@
 // the chat room switcher, a row under the title that opens the chat room list
 
 import type { ChatMention, ChatRoom } from "@carlnotes/contracts/chat"
-import { toChatMentionCount } from "@carlnotes/contracts/chat"
+
 import type { TeamIdentity } from "@carlnotes/contracts/teamIdentity"
 import { loadOlderChatRooms } from "@carlnotes/core/hooks/useUpdateBadges"
 import { NEW_TOPIC_CHAT_COPY, toPrivateChatLabel } from "@carlnotes/core/lib/chatCopy"
-import { useAllChatMentions, useNextChatRoomsCursor } from "@carlnotes/core/stores/chatRoomStore"
+import { useAllChatMentions, useChatMentionCount, useNextChatRoomsCursor } from "@carlnotes/core/stores/chatRoomStore"
 import { ChevronDown, Plus, Trash2 } from "lucide-react"
 import { useState } from "react"
 import { HostAvatar } from "@/components/branding/HostAvatar"
@@ -103,7 +103,7 @@ export function ChatOptionsMenu({
 	}
 
 	// every chat mention across the app, for the badge on the trigger row
-	const chatMentions = useAllChatMentions()
+	const chatMentionCount = useChatMentionCount(useAllChatMentions())
 	const nextChatRoomsCursor = useNextChatRoomsCursor()
 
 	// nothing to switch to and nothing to clear. no row to show
@@ -137,9 +137,7 @@ export function ChatOptionsMenu({
 						>
 							{currentChatName ?? "Select a chat"}
 						</span>
-						{chatMentions.length > 0 && (
-							<CountBadge count={toChatMentionCount(chatMentions)} className="h-5 min-w-5 shrink-0 text-xs" />
-						)}
+						{chatMentionCount > 0 && <CountBadge count={chatMentionCount} className="h-5 min-w-5 shrink-0 text-xs" />}
 						<ChevronDown className="text-muted-foreground size-3.5 shrink-0" />
 					</button>
 				</PopoverTrigger>

@@ -191,7 +191,12 @@ export type ChatRoom = z.infer<typeof chatRoom>
 
 // a page of the chat rooms the signed-in user may open, latest first, and the cursor of the older topic chat rooms,
 // null after the last
-export const chatRoomsResponse = z.object({ rooms: z.array(chatRoom), nextCursor: z.string().nullable() })
+export const chatRoomsResponse = z.object({
+	rooms: z.array(chatRoom),
+	nextCursor: z.string().nullable(),
+	topicMentionCount: z.number().int().nonnegative().optional(),
+	teamMentionCount: z.number().int().nonnegative().optional(),
+})
 export type ChatRoomsResponse = z.infer<typeof chatRoomsResponse>
 
 // the user's unviewed chat mentions summed over every chat room

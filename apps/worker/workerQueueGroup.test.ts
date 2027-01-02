@@ -14,7 +14,7 @@ beforeEach(() => {
 afterEach(restoreEnvSettings)
 
 test("each queue group reads as itself, and no queue group reads as all", () => {
-	for (const queueGroup of ["main", "films", "inspections"] as const) {
+	for (const queueGroup of ["main", "films", "film-backfill", "inspections"] as const) {
 		expect(readWorkerQueueGroup(queueGroup)).toBe(queueGroup)
 	}
 	expect(readWorkerQueueGroup(undefined)).toBe("all")

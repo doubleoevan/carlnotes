@@ -1,7 +1,9 @@
-import { and, desc, eq, gt, inArray, isNull, lte, notExists, sql } from "drizzle-orm"
+import { toChunks } from "@carlnotes/contracts/arrays"
+import { and, desc, eq, exists, gt, inArray, isNull, lte, notExists, sql } from "drizzle-orm"
 import { type DbHandle, type DbTransaction, db } from "./index"
 import { inspectionFileNotes as notes, inspectionFileNoteSources as sources } from "./schema/inspectionFileNotes"
-import { inspectionModelCalls, inspections, inspectionRepositories as repositories } from "./schema/inspections"
+import { inspectionRepositories as repositories } from "./schema/inspectionRepositories"
+import { inspectionModelCalls, inspections } from "./schema/inspections"
 
 export type FileNoteScope = {
 	ownerId: string
@@ -126,50 +128,88 @@ export async function claimFileNotes(
 ): Promise<Map<string, ClaimResult>> {
 	return db.transaction(async (handle) => {
 		await authorize(handle, scope)
-		const { ownerId, githubRepositoryId, inspectionId, topicId, snapshot, expiresAt } = scope
+		const { ownerId, githubRepositoryId, inspectionId, expiresAt } = scope
 		// Serialize simultaneous cold inserts for this numeric repository and owner.
 		await lockFileNotes(handle, { ownerId, githubRepositoryId })
 		const notesByDigest = await lockNotesByDigest(handle, { ownerId, githubRepositoryId, inputDigests: digests })
+		const rows = [...notesByDigest.values()]
 		const activeNoteIds = await authorizedNoteIds(
 			handle,
 			scope,
 			[...notesByDigest.values()].map((noteRow) => noteRow.id),
 		)
-		// Stop at the first blocked key to keep all concurrent readers in digest order.
-		const results = new Map<string, ClaimResult>()
-		const inserts: (typeof notes.$inferInsert)[] = []
-		const links: (typeof sources.$inferInsert)[] = []
-		for (const digest of digests) {
-			const row = notesByDigest.get(digest)
-			const id = row?.id ?? crypto.randomUUID()
-			const payload = row && activeNoteIds.has(id) && toVerifiedNotePayload(row)
-			// Reuse only complete notes with matching ciphertext and a live source.
-			if (payload) {
-				results.set(digest, { status: "hit", note: payload.note })
-			} else if (row) {
-				if (!(await mayReclaim(handle, row, inspectionId))) {
-					results.set(digest, { status: "wait" })
-					break
-				}
-				// Fence any stale publication before changing writer.
-				const generation = row.generation + 1
-				await handle
-					.update(notes)
-					.set({ writer: inspectionId, generation, deadline, payload: null })
-					.where(eq(notes.id, id))
-				results.set(digest, { status: "claim", claim: { id, generation, digest } })
-			} else {
-				// Reserve new keys in a single insert.
-				inserts.push({ id, ownerId, githubRepositoryId, inputDigest: digest, writer: inspectionId, deadline })
-				results.set(digest, { status: "claim", claim: { id, generation: 1, digest } })
-			}
-			// Retain only the selected snapshot's remaining lifetime.
-			links.push({ noteId: id, topicId, snapshot, expiresAt })
+		// Read other writers once. Check this Inspection's pending calls only if we reach its first empty note.
+		const runningWriters = await loadRunningWriters(handle, rows, inspectionId)
+		const { reclaimedIds, results, inserts, links, needsInvoiceCheck } = planFileClaims(
+			scope,
+			digests,
+			deadline,
+			rows,
+			activeNoteIds,
+			runningWriters,
+		)
+		if (needsInvoiceCheck) {
+			await assertNoPendingCall(handle, inspectionId)
 		}
+		// Fence stale publications for the accepted prefix in one update.
+		if (reclaimedIds.length) {
+			await handle
+				.update(notes)
+				.set({ writer: inspectionId, generation: sql`${notes.generation}+1`, deadline, payload: null })
+				.where(inArray(notes.id, reclaimedIds))
+		}
+
 		// Batch cold claims and warm links independently of the number of files.
 		await saveClaimRows(handle, inserts, links, expiresAt)
 		return results
 	})
+}
+
+function planFileClaims(
+	scope: FileNoteScope,
+	digests: string[],
+	deadline: Date,
+	rows: NoteRow[],
+	activeNoteIds: Set<string>,
+	runningWriters: Set<string>,
+) {
+	// Decide on the locked rows in the caller's requested order.
+	const { ownerId, githubRepositoryId, inspectionId, topicId, snapshot, expiresAt } = scope
+	const notesByDigest = new Map(rows.map((row) => [row.inputDigest, row]))
+	const reclaimedIds: string[] = []
+	let needsInvoiceCheck = false
+	// Stop at the first blocked key to keep all concurrent readers in digest order.
+	const results = new Map<string, ClaimResult>()
+	const inserts: (typeof notes.$inferInsert)[] = []
+	const links: (typeof sources.$inferInsert)[] = []
+	for (const digest of digests) {
+		const row = notesByDigest.get(digest)
+		const id = row?.id ?? crypto.randomUUID()
+		const payload = row && activeNoteIds.has(id) && toVerifiedNotePayload(row)
+		// Reuse only complete notes with matching ciphertext and a live source.
+		if (payload) {
+			results.set(digest, { status: "hit", note: payload.note })
+		} else if (row) {
+			// Record only a retry reached before the first wait.
+			needsInvoiceCheck ||= !row.payload && row.writer === inspectionId
+			if (!canReclaim(row, inspectionId, runningWriters)) {
+				results.set(digest, { status: "wait" })
+				break
+			}
+			// Use the locked generation until the batch update advances it.
+			const generation = row.generation + 1
+			reclaimedIds.push(id)
+			results.set(digest, { status: "claim", claim: { id, generation, digest } })
+		} else {
+			// Reserve new keys in a single insert.
+			inserts.push({ id, ownerId, githubRepositoryId, inputDigest: digest, writer: inspectionId, deadline })
+			results.set(digest, { status: "claim", claim: { id, generation: 1, digest } })
+		}
+		// Retain only the selected snapshot's remaining lifetime.
+		links.push({ noteId: id, topicId, snapshot, expiresAt })
+	}
+
+	return { reclaimedIds, results, inserts, links, needsInvoiceCheck }
 }
 
 async function saveClaimRows(
@@ -190,52 +230,7 @@ async function saveClaimRows(
 	}
 }
 
-/** Publish in the same transaction as the original receipt. Fence any late result. */
-export async function publishFileNotes(handle: DbTransaction, writes: FileNoteWrite[]): Promise<void> {
-	// Lock the rows in digest order, as a claim does.
-	const sortedWrites = writes.toSorted((firstWrite, secondWrite) =>
-		firstWrite.claim.digest < secondWrite.claim.digest ? -1 : 1,
-	)
-	for (const { scope, claim, note } of sortedWrites) {
-		const { id, generation, digest } = claim
-		const { ownerId: owner, githubRepositoryId: repository } = scope
-		// Revalidate the snapshot link at commit time.
-		const [snapshotLink] = await handle
-			.select({ id: sources.noteId })
-			.from(sources)
-			.innerJoin(repositories, eq(sources.topicId, repositories.topicId))
-			.where(
-				and(
-					eq(sources.noteId, id),
-					eq(sources.topicId, scope.topicId),
-					eq(sources.snapshot, scope.snapshot),
-					gt(sources.expiresAt, new Date()),
-					eq(repositories.ownerId, owner),
-					eq(repositories.githubRepositoryId, repository),
-					isNull(repositories.pausedAt),
-				),
-			)
-			.for("share")
-		if (!snapshotLink) {
-			continue
-		}
-		// Match the attempt generation and authorized input before exposing the result.
-		await handle
-			.update(notes)
-			.set({ payload: { id, owner, repository, digest, note } })
-			.where(
-				and(
-					eq(notes.id, id),
-					eq(notes.writer, scope.inspectionId),
-					eq(notes.generation, generation),
-					eq(notes.ownerId, owner),
-					eq(notes.githubRepositoryId, repository),
-					eq(notes.inputDigest, digest),
-					isNull(notes.payload),
-				),
-			)
-	}
-}
+export { publishFileNotes } from "./publishFileNotes"
 
 /**
  * Releases the claims on files that an Inspection has given up, so that another Inspection can read them.
@@ -271,18 +266,58 @@ export async function retireFileNotes(
 		"topicId" in filter
 			? eq(sources.topicId, filter.topicId)
 			: "keys" in filter
-				? inArray(
-						sources.snapshot,
-						filter.keys.map((key) => Bun.SHA256.hash(key, "hex")),
-					)
+				? sql`${sources.snapshot}=any(${sql.param(filter.keys.map((key) => Bun.SHA256.hash(key, "hex")))}::text[])`
 				: lte(sources.expiresAt, filter.now)
-	const removed = await handle.delete(sources).where(condition).returning({ id: sources.noteId })
-	// Keep notes with an independent authorization on another Topic.
-	if (removed.length || "now" in filter) {
-		await handle
-			.delete(notes)
-			.where(notExists(handle.select({ id: sources.noteId }).from(sources).where(eq(sources.noteId, notes.id))))
+	// Commit one page at a time unless the caller owns an enclosing transaction.
+	if ("keys" in filter && !filter.keys.length) {
+		return
 	}
+	while (true) {
+		const removedCount = await handle.transaction(async (transaction) => {
+			// Lock at most one page, even when one snapshot covers the whole repository.
+			const removed = await transaction.execute<{ id: string }>(sql`with batch as materialized (
+                select ctid,note_id,topic_id,snapshot from ${sources} where ${condition}
+                limit ${NOTE_RETIREMENT_BATCH_SIZE} for update
+            ) delete from ${sources} as source using batch
+            where source.ctid=any(array(select ctid from batch))
+			and (source.note_id,source.topic_id,source.snapshot)=(batch.note_id,batch.topic_id,batch.snapshot)
+            returning source.note_id as id`)
+			// Roll back these links if their orphan cleanup fails.
+			await deleteUnlinkedNotes(transaction, [...new Set(removed.rows.map((row) => row.id))])
+			return removed.rows.length
+		})
+		if (!removedCount) {
+			return
+		}
+	}
+}
+
+const NOTE_RETIREMENT_BATCH_SIZE = 1000
+
+/** Remove only the notes that lost their final link in the caller's transaction. */
+export async function deleteUnlinkedNotes(handle: DbHandle, ids: string[]): Promise<void> {
+	// Recheck independent links after the selected links have been deleted.
+	for (const batch of toChunks(ids, NOTE_RETIREMENT_BATCH_SIZE)) {
+		// Keep the subquery correlated for indexed note ID lookups.
+		const links = sql`(select 1 from ${sources} where ${sources.noteId}=${notes.id} offset 0)`
+		await handle.delete(notes).where(and(inArray(notes.id, batch), notExists(links)))
+	}
+}
+
+/** Check one page for orphans left by repository cascades or interrupted older sweeps. */
+export async function sweepUnlinkedFileNotes(afterId: string): Promise<string> {
+	// Advance through linked notes too so an entirely live page cannot stall the sweep.
+	const rows = await db
+		.select({ id: notes.id })
+		.from(notes)
+		.where(gt(notes.id, afterId))
+		.orderBy(notes.id)
+		.limit(NOTE_RETIREMENT_BATCH_SIZE)
+	await deleteUnlinkedNotes(
+		db,
+		rows.map(({ id }) => id),
+	)
+	return rows.length === NOTE_RETIREMENT_BATCH_SIZE ? (rows.at(-1)?.id ?? "") : ""
 }
 
 /** Look up only live notes owned by the caller's authorized numeric repository. Never extend retention on preview. */
@@ -290,7 +325,22 @@ export async function previewFileNotes(ownerId: string, githubRepositoryId: numb
 	const notesByDigest = new Map<string, unknown>()
 	for (let offset = 0; offset < digests.length; offset += 1000) {
 		const digestBatch = digests.slice(offset, offset + 1000)
-		// Load live sources in bounded slices.
+		// Authorize the digest once, however many snapshots still link to it.
+		const liveLink = db
+			.select({ id: sources.noteId })
+			.from(sources)
+			.innerJoin(repositories, eq(sources.topicId, repositories.topicId))
+			.where(
+				and(
+					eq(sources.noteId, notes.id),
+					eq(repositories.ownerId, ownerId),
+					eq(repositories.githubRepositoryId, githubRepositoryId),
+					isNull(repositories.pausedAt),
+					gt(sources.expiresAt, new Date()),
+				),
+			)
+
+		// Read each encrypted note at most once in this batch.
 		const rows = await db
 			.select({
 				id: notes.id,
@@ -300,17 +350,12 @@ export async function previewFileNotes(ownerId: string, githubRepositoryId: numb
 				payload: notes.payload,
 			})
 			.from(notes)
-			.innerJoin(sources, eq(sources.noteId, notes.id))
-			.innerJoin(repositories, eq(sources.topicId, repositories.topicId))
 			.where(
 				and(
 					eq(notes.ownerId, ownerId),
 					eq(notes.githubRepositoryId, githubRepositoryId),
-					eq(repositories.ownerId, ownerId),
-					eq(repositories.githubRepositoryId, githubRepositoryId),
-					isNull(repositories.pausedAt),
-					gt(sources.expiresAt, new Date()),
 					inArray(notes.inputDigest, digestBatch),
+					exists(liveLink),
 				),
 			)
 		// Reject a swapped ciphertext even inside the same owner's repository.
@@ -344,35 +389,44 @@ export async function fileReadSamples(topicId: string, route: string) {
 	return rows.flatMap((row) => (row.usage ? [row.usage] : []))
 }
 
-async function mayReclaim(
-	handle: DbTransaction,
-	row: typeof notes.$inferSelect,
-	inspectionId: string,
-): Promise<boolean> {
-	const { payload } = row
-	const [active] = await handle
+async function loadRunningWriters(handle: DbTransaction, rows: NoteRow[], inspectionId: string): Promise<Set<string>> {
+	// Only an unfilled note from another writer can block a claim.
+	const writers = [
+		...new Set(rows.filter((row) => !row.payload && row.writer !== inspectionId).map((row) => row.writer)),
+	]
+	if (!writers.length) {
+		return new Set()
+	}
+	// Resolve all distinct writers in one query.
+	const active = await handle
 		.select({ id: inspections.id })
 		.from(inspections)
-		.where(and(eq(inspections.id, row.writer), eq(inspections.status, "running")))
-	if (!payload && row.writer === inspectionId) {
-		// Permit resuming an undispatched range only when no prior invoice is outstanding.
-		const [pending] = await handle
-			.select({ id: inspectionModelCalls.id })
-			.from(inspectionModelCalls)
-			.where(
-				and(
-					eq(inspectionModelCalls.inspectionId, inspectionId),
-					sql`(${inspectionModelCalls.pendingCents} > 0 or ${inspectionModelCalls.measurement}->>'status'='pending')`,
-				),
-			)
-			.limit(1)
-		// Never retry an unknown provider outcome.
-		if (pending) {
-			throw Error("Inspection outcome unconfirmed")
-		}
-	} else if (!payload && !mayTakeFileClaim(row.writer, inspectionId, !active, row.deadline.getTime() <= Date.now())) {
-		return false
-	}
+		.where(and(inArray(inspections.id, writers), eq(inspections.status, "running")))
+	return new Set(active.map((row) => row.id))
+}
 
-	return true
+function canReclaim(row: NoteRow, inspectionId: string, runningWriters: Set<string>): boolean {
+	return (
+		Boolean(row.payload) ||
+		row.writer === inspectionId ||
+		mayTakeFileClaim(row.writer, inspectionId, !runningWriters.has(row.writer), row.deadline.getTime() <= Date.now())
+	)
+}
+
+async function assertNoPendingCall(handle: DbTransaction, inspectionId: string): Promise<void> {
+	// Permit resuming an undispatched range only when no prior invoice is outstanding.
+	const [pending] = await handle
+		.select({ id: inspectionModelCalls.id })
+		.from(inspectionModelCalls)
+		.where(
+			and(
+				eq(inspectionModelCalls.inspectionId, inspectionId),
+				sql`(${inspectionModelCalls.pendingCents} > 0 or ${inspectionModelCalls.measurement}->>'status'='pending')`,
+			),
+		)
+		.limit(1)
+	// Never retry an unknown provider outcome.
+	if (pending) {
+		throw Error("Inspection outcome unconfirmed")
+	}
 }

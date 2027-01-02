@@ -1,22 +1,4 @@
-import { DEFAULT_INSPECTION_MODEL, inspectionModels, scheduledInspectionFrequencies } from "@carlnotes/contracts/enums"
-import type { InspectionModelAttempt } from "@carlnotes/contracts/inspectionModelCalls"
-import {
-	type InspectionFailureReason,
-	type InspectionGap,
-	type InspectionSubject,
-	inspectionFindingTypes,
-	inspectionPauseReasons,
-	inspectionStages,
-	inspectionStatuses,
-	inspectionSubjects,
-	inspectionTriggers,
-} from "@carlnotes/contracts/inspections"
-import type { SecurityProof } from "@carlnotes/contracts/securityProof"
-
-// the Inspection tables: each inspection Topic's Inspection Repository, its Inspections, its Inspection
-// Findings with each reader's thumbs on them, its field notes with each rater's thumbs on them, and the Inspection
-// Finding Events
-
+import { inspectionModels } from "@carlnotes/contracts/enums"
 import {
 	type InspectionFindingCounts,
 	type InspectionFindingUsage,
@@ -26,14 +8,20 @@ import {
 	inspectionFindingSeverities,
 	inspectionFindingStatuses,
 } from "@carlnotes/contracts/inspectionFindings"
-import type {
-	InspectionProvider,
-	InspectionProviderPause,
-	InspectionRole,
-	InventoryModel,
-	ProviderCredential,
-} from "@carlnotes/contracts/inspectionProviders"
+import type { InspectionModelAttempt } from "@carlnotes/contracts/inspectionModelCalls"
+import type { InspectionProvider, InspectionProviderPause } from "@carlnotes/contracts/inspectionProviders"
 import type { StoredInspectionReportCard } from "@carlnotes/contracts/inspectionReportCards"
+import {
+	type InspectionFailureReason,
+	type InspectionGap,
+	type InspectionSubject,
+	inspectionFindingTypes,
+	inspectionStages,
+	inspectionStatuses,
+	inspectionSubjects,
+	inspectionTriggers,
+} from "@carlnotes/contracts/inspections"
+import type { SecurityProof } from "@carlnotes/contracts/securityProof"
 import { sql } from "drizzle-orm"
 import {
 	bigint,
@@ -62,8 +50,6 @@ import {
 	timestamps,
 	toCiphertextCheckSql,
 	toJsonCiphertextCheckSql,
-	visibility,
-	weekOfMonth,
 } from "./columns"
 import { topics } from "./topics"
 import { users } from "./users"
@@ -74,8 +60,7 @@ export const inspectionStatus = pgEnum("inspection_status", inspectionStatuses)
 export const inspectionTrigger = pgEnum("inspection_trigger", inspectionTriggers)
 /** @public Drizzle Kit uses this export to generate the enum before creating the table. */
 export const inspectionStage = pgEnum("inspection_stage", inspectionStages)
-/** @public Drizzle Kit uses this export to generate the enum before creating the table. */
-export const inspectionPauseReason = pgEnum("inspection_pause_reason", inspectionPauseReasons)
+
 /** @public Drizzle Kit uses this export to generate the enum before creating the table. */
 export const inspectionFindingStatus = pgEnum("inspection_finding_status", inspectionFindingStatuses)
 /** @public Drizzle Kit uses this export to generate the enum before creating the table. */
@@ -86,228 +71,6 @@ export const inspectionFindingSeverity = pgEnum("inspection_finding_severity", i
 export const inspectionDismissalReason = pgEnum("inspection_dismissal_reason", inspectionDismissalReasons)
 /** @public Drizzle Kit uses this export to generate the enum before creating the table. */
 export const inspectionFindingEventKind = pgEnum("inspection_finding_event_kind", inspectionFindingEventKinds)
-
-// A short-lived single-use state for each redirect. OAuth codes and provider credentials never enter this table.
-export const githubSetupStates = pgTable(
-	"github_setup_states",
-	{
-		stateHash: text("state_hash").primaryKey(),
-		ownerId: text("owner_id")
-			.notNull()
-			.references(() => users.id, { onDelete: "cascade" }),
-		installationId: bigint("installation_id", { mode: "number" }),
-		expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-	},
-	(table) => [index("github_setup_expiry_idx").on(table.expiresAt)],
-)
-
-// The model inventory is scoped to the same owner and version as the secret.
-// Removal erases both without allowing a later credential to reuse the version.
-export const inspectionConnections = pgTable(
-	"inspection_connections",
-	{
-		ownerId: text("owner_id")
-			.primaryKey()
-			.references(() => users.id, { onDelete: "cascade" }),
-		version: integer("version").notNull(),
-		provider: text("provider").$type<InspectionProvider>().notNull(),
-		credential: encryptedJson("credential").$type<ProviderCredential>(),
-		inventory: encryptedJson("inventory").$type<InventoryModel[]>(),
-		checkedAt: timestamp("checked_at", { withTimezone: true }),
-		stale: boolean("stale").notNull().default(true),
-		selectedModel: encryptedText("selected_model"),
-		credentialVersion: integer("credential_version").notNull().default(1),
-		monthlyLimitCents: integer("monthly_limit_cents").notNull(),
-		...timestamps(),
-	},
-	(t) => [
-		check("inspection_connection_json", toJsonCiphertextCheckSql(t.credential, t.inventory)),
-		check("inspection_connection_selection", toCiphertextCheckSql(t.selectedModel)),
-		check("inspection_connection_limit", sql`${t.monthlyLimitCents}>0 and ${t.version}>0`),
-	],
-)
-
-// Authentication, replacement and removal leave an event, never an old copy of a secret.
-export const inspectionConnectionEvents = pgTable(
-	"inspection_connection_events",
-	{
-		id: primaryId(),
-		ownerId: text("owner_id")
-			.notNull()
-			.references(() => users.id, { onDelete: "cascade" }),
-		action: text("action").$type<"connect" | "refresh" | "select" | "remove" | "rotate" | "failed">().notNull(),
-		provider: text("provider").$type<InspectionProvider>().notNull(),
-		version: integer("version").notNull(),
-		modelId: encryptedText("model_id"),
-		createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-	},
-	(t) => [
-		check("inspection_event_model", toCiphertextCheckSql(t.modelId)),
-		index("inspection_event_owner").on(t.ownerId, t.createdAt),
-	],
-)
-
-// Only an evaluated provider, exact deployment context and revision can authorize a model.
-export const inspectionExecutionModels = pgTable(
-	"inspection_execution_models",
-	{
-		id: primaryId(),
-		inspectionKind: inspectionKind("inspection_kind").notNull(),
-		provider: text("provider").$type<InspectionProvider>().notNull(),
-		modelId: text("model_id").notNull(),
-		context: text("context").notNull(),
-		version: text("version").notNull(),
-		roles: jsonb("roles").$type<InspectionRole[]>().notNull(),
-		rates: jsonb("rates").$type<InspectionModelAttempt["rates"]>(),
-		verifiedAt: timestamp("verified_at", { withTimezone: true }),
-		efforts: jsonb("efforts").$type<("high" | "xhigh")[]>().notNull(),
-		passed: boolean("passed").notNull(),
-		recommended: boolean("recommended").notNull().default(false),
-		...timestamps(),
-	},
-	(t) => [
-		uniqueIndex("inspection_execution_identity").on(t.inspectionKind, t.provider, t.modelId, t.context, t.version),
-	],
-)
-
-// The installation is shared at GitHub. Each owner must prove access separately.
-export const githubRepositoryGrants = pgTable(
-	"github_repository_grants",
-	{
-		id: primaryId(),
-		ownerId: text("owner_id")
-			.notNull()
-			.references(() => users.id, { onDelete: "cascade" }),
-		installationId: bigint("installation_id", { mode: "number" }).notNull(),
-		githubUserId: bigint("github_user_id", { mode: "number" }),
-		generation: integer("generation").notNull().default(1),
-		githubRepositoryId: bigint("github_repository_id", { mode: "number" }).notNull(),
-		fullName: encryptedText("full_name").notNull(),
-		isPrivate: boolean("is_private").notNull(),
-		revokedAt: timestamp("revoked_at", { withTimezone: true }),
-		...timestamps(),
-	},
-	(table) => [
-		uniqueIndex("github_owner_repository_idx").on(table.ownerId, table.githubRepositoryId),
-		index("github_installation_idx").on(table.installationId),
-		check("github_grant_ciphertext", toCiphertextCheckSql(table.fullName)),
-	],
-)
-
-// GitHub retries the same delivery ID. Claim it in the transaction that changes access.
-export const githubAppDeliveries = pgTable("github_app_deliveries", {
-	id: text("id").primaryKey(),
-	cleanupTopicIds: text("cleanup_topic_ids").array(),
-	receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
-})
-
-// the repository of one inspection Topic, keyed by the Topic
-export const inspectionRepositories = pgTable(
-	"topic_repositories",
-	{
-		topicId: text("topic_id")
-			.primaryKey()
-			.references(() => topics.id, { onDelete: "cascade" }),
-		// a copy of the Topic's owner and inspection kind, for the unique index below
-		ownerId: text("owner_id")
-			.notNull()
-			.references(() => users.id, { onDelete: "cascade" }),
-		inspectionKind: inspectionKind("inspection_kind").notNull(),
-		// GitHub's repository id, which a rename or a transfer keeps, and the rest as last read
-		githubRepositoryId: bigint("github_repository_id", { mode: "number" }).notNull(),
-		githubOwner: text("github_owner").notNull(),
-		githubName: text("github_name").notNull(),
-		// Retained only for the previous release during a rolling deployment.
-		legacyPublicInspection: boolean("uses_free_public_inspection_allowance").notNull().default(false),
-		readBaseline: encryptedReadEvidence("read_baseline"),
-		// An owner's ordered choices survive a canceled plan change. They only limit work above the actual plan capacity.
-		repositoryPriority: integer("repository_priority"),
-		firstPushAt: timestamp("first_push_at", { withTimezone: true }),
-		latestPushAt: timestamp("latest_push_at", { withTimezone: true }),
-		lastPushInspectionAt: timestamp("last_push_inspection_at", { withTimezone: true }),
-		// when the sweep next checks whether a scheduled Inspection is due, null for a row it has not checked yet. a write
-		// that can make one due earlier sets it to the current time
-		nextInspectionCheckAt: timestamp("next_inspection_check_at", { withTimezone: true }),
-		githubGrantId: text("github_grant_id").references(() => githubRepositoryGrants.id, { onDelete: "restrict" }),
-		defaultBranch: text("default_branch").notNull(),
-		privateRepository: encryptedJson("private_repository").$type<{
-			githubOwner: string
-			githubName: string
-			defaultBranch: string
-		}>(),
-		repositoryVisibility: text("repository_visibility").notNull(),
-		// the picked repository modules, sorted, with "." for the root files. null means the whole repository
-		modulePaths: text("module_paths").array(),
-		privateModulePaths: encryptedJson("private_module_paths").$type<string[]>(),
-		// the measured size of the module paths, or of the whole repository, written at the create and at each pin
-		inspectableBytes: bigint("inspectable_bytes", { mode: "number" }).notNull(),
-		// how many repository modules the repository has, written at the create, at a pick's save, and at each pin.
-		// null for a row from before the count
-		moduleCount: integer("module_count"),
-		inspectionModel: text("inspection_model", { enum: inspectionModels }).notNull().default(DEFAULT_INSPECTION_MODEL),
-		// null keeps the plan schedule of a Topic created before owners could pick a frequency
-		scheduledFrequency: text("scheduled_frequency", { enum: scheduledInspectionFrequencies }),
-		// which of a UTC month's scheduled weekdays a monthly scheduled Inspection starts on
-		scheduledWeekOfMonth: weekOfMonth("scheduled_week_of_month").notNull().default("first"),
-		// the last succeeded Inspection's commit, and when the sweep last read the default branch
-		inspectedCommitSha: text("inspected_commit_sha"),
-		commitCheckedAt: timestamp("commit_checked_at", { withTimezone: true }),
-		// when the owner was last told that a scheduled Inspection was skipped for budget
-		budgetNoticeSentAt: timestamp("budget_notice_sent_at", { withTimezone: true }),
-		// when and why the Inspection Repository was paused, both null if it is not
-		pausedAt: timestamp("paused_at", { withTimezone: true }),
-		pauseReason: inspectionPauseReason("pause_reason"),
-		// Separate losing the App from losing public access to the repository.
-		accessChange: text("access_change", {
-			enum: [
-				"checking",
-				"checkingArchive",
-				"moved",
-				"recovered",
-				"removed",
-				"lost",
-				"private",
-				"deleted",
-				"unavailable",
-			],
-		}),
-		visibilityBeforePause: visibility("visibility_before_pause"),
-		scheduleResumedAt: timestamp("schedule_resumed_at", { withTimezone: true }),
-		// when the owner took the Topic over from a former owner, null for a Topic that was never taken over
-		takenOverAt: timestamp("taken_over_at", { withTimezone: true }),
-		...timestamps(),
-	},
-	// one inspection Topic for each owner, repository, and inspection kind, and a pause that holds both of its columns
-	(table) => [
-		uniqueIndex("free_public_inspection_owner_kind")
-			.on(table.ownerId, table.inspectionKind)
-			.where(sql`${table.legacyPublicInspection}`),
-		check(
-			"free_public_repository",
-			sql`not ${table.legacyPublicInspection} or (${table.githubGrantId} is null and ${table.repositoryVisibility} = 'public')`,
-		),
-		check(
-			"topic_repository_private_fields",
-			toJsonCiphertextCheckSql(table.privateRepository, table.privateModulePaths),
-		),
-		check(
-			"topic_repository_no_public_paths",
-			sql`${table.repositoryVisibility} = 'public' or ${table.modulePaths} is null`,
-		),
-		index("inspection_repository_grant_idx").on(table.githubGrantId),
-		// the Inspection Repositories the sweep checks, the longest waiting first
-		index("topic_repositories_next_check_idx")
-			.on(table.nextInspectionCheckAt.asc().nullsFirst(), table.topicId)
-			.where(sql`${table.pausedAt} is null`),
-		uniqueIndex("topic_repositories_owner_repository_kind_unique").on(
-			table.ownerId,
-			table.githubRepositoryId,
-			table.inspectionKind,
-		),
-		check("topic_repositories_baseline_ciphertext", toJsonCiphertextCheckSql(table.readBaseline)),
-		check("topic_repositories_pause_complete", sql`(${table.pausedAt} is null) = (${table.pauseReason} is null)`),
-	],
-)
 
 // one Inspection: one execution of an inspection kind at one commit
 export const inspections = pgTable(
@@ -407,6 +170,13 @@ export const inspections = pgTable(
 		uniqueIndex("inspections_topic_running_unique").on(table.topicId).where(sql`${table.status} = 'running'`),
 		index("inspections_topic_started_idx").on(table.topicId, table.startedAt),
 		index("inspections_owner_started_idx").on(table.billedUserId, table.startedAt),
+		// Find open customer holds without reading an owner's completed history.
+		index("inspections_customer_holds_idx")
+			.on(table.billedUserId, table.id)
+			.where(
+				sql`${table.inspectionPayer}='customer' and ${table.customerHoldCents}>0 and
+			(${table.status}='running' or (${table.status}='succeeded' and ${table.stage}='recording' and ${table.progressRevision} is not null))`,
+			),
 		// the few Inspections under way, which the reaper reads by when each began
 		index("inspections_pending_report_idx")
 			.on(table.updatedAt, table.id)
@@ -435,6 +205,8 @@ export const inspectionFindings = pgTable(
 		// what the finding names, at the commit that last saw it, its repository's text encrypted
 		findingType: text("finding_type", { enum: inspectionFindingTypes }).notNull(),
 		filePath: encryptedText("file_path").notNull(),
+		// Record the package path rule while the writer has the plaintext. Null marks a legacy path.
+		isPackagePathExcluded: boolean("is_package_path_excluded"),
 		symbolName: encryptedText("symbol_name").notNull(),
 		startLine: integer("start_line").notNull(),
 		endLine: integer("end_line").notNull(),
@@ -446,6 +218,8 @@ export const inspectionFindings = pgTable(
 		skillEntries:
 			encryptedJson("skill_entries").$type<import("@carlnotes/contracts/inspectionSkills").InspectionSkillEntry[]>(),
 		securityProof: encryptedJson("security_proof").$type<SecurityProof>(),
+		// Identify pending test refreshes without decrypting unrelated proofs. Null means unknown.
+		hasCreditedTests: boolean("has_credited_tests"),
 		evidenceDigest: encryptedText("evidence_digest"),
 		impact: inspectionFindingImpact("impact").notNull(),
 		// how much work its fix takes, null for a finding that no report has judged yet
@@ -492,6 +266,7 @@ export const inspectionFindings = pgTable(
 	// encrypted columns
 	(table) => [
 		uniqueIndex("inspection_findings_topic_fingerprint_unique").on(table.topicId, table.fingerprint),
+		index("inspection_findings_topic_created_idx").on(table.topicId, table.createdAt, table.id),
 		index("inspection_findings_topic_status_idx").on(table.topicId, table.status),
 		index("inspection_findings_first_inspection_idx").on(table.firstInspectionId),
 		index("inspection_findings_last_seen_inspection_idx").on(table.lastSeenInspectionId),
@@ -520,6 +295,24 @@ export const inspectionFindings = pgTable(
 	],
 )
 
+// Let a field note look up one encrypted name by the opaque placeholder it contains.
+export const inspectionServerNames = pgTable(
+	"inspection_server_names",
+	{
+		findingId: text("finding_id")
+			.notNull()
+			.references(() => inspectionFindings.id, { onDelete: "cascade" }),
+		placeholder: text("placeholder").notNull(),
+		realName: encryptedText("real_name").notNull(),
+	},
+	(table) => [
+		primaryKey({ columns: [table.findingId, table.placeholder] }),
+		index("inspection_server_names_placeholder_idx").on(table.placeholder),
+		check("inspection_server_names_ciphertext", toCiphertextCheckSql(table.realName)),
+		check("inspection_server_names_placeholder", sql`${table.placeholder} ~ '^(private-server|path)-[0-9a-f]{8}$'`),
+	],
+)
+
 // Store each reader’s rating and optional feedback separately from the finder’s evidence.
 export const inspectionFindingRatings = pgTable(
 	"inspection_finding_ratings",
@@ -539,60 +332,6 @@ export const inspectionFindingRatings = pgTable(
 		primaryKey({ columns: [table.inspectionFindingId, table.userId] }),
 		index("inspection_finding_ratings_user_idx").on(table.userId),
 		check("inspection_finding_ratings_ciphertext", toCiphertextCheckSql(table.note)),
-	],
-)
-
-// a field note's status: active while the next Inspection reads it, outdated once an Inspection says it no longer
-// holds, and rejected once a rater gives it a thumbs-down with no note
-const inspectionFieldNoteStatuses = ["active", "outdated", "rejected"] as const
-
-// Retain repository facts and owner decisions for subsequent Inspections.
-export const inspectionFieldNotes = pgTable(
-	"inspection_field_notes",
-	{
-		id: primaryId(),
-		topicId: text("topic_id")
-			.notNull()
-			.references(() => topics.id, { onDelete: "cascade" }),
-		// the note's text, encrypted. the write checks the length that the ciphertext hides
-		text: encryptedText("text").notNull(),
-		status: text("status", { enum: inspectionFieldNoteStatuses }).notNull().default("active"),
-		// the Inspection that wrote it, and the Inspection that last kept it active
-		firstInspectionId: text("first_inspection_id").references(() => inspections.id, { onDelete: "set null" }),
-		lastSeenInspectionId: text("last_seen_inspection_id").references(() => inspections.id, {
-			onDelete: "set null",
-		}),
-		...timestamps(),
-	},
-	// the Topic's notes by status, the Inspection references a delete clears, and the text's ciphertext
-	(table) => [
-		index("inspection_field_notes_topic_status_idx").on(table.topicId, table.status),
-		index("inspection_field_notes_first_inspection_idx").on(table.firstInspectionId),
-		index("inspection_field_notes_last_seen_inspection_idx").on(table.lastSeenInspectionId),
-		check("inspection_field_notes_ciphertext", toCiphertextCheckSql(table.text)),
-	],
-)
-
-// one rater's thumb on a field note with the note they gave, as a Topic's raters rate its topic memories
-export const inspectionFieldNoteFeedback = pgTable(
-	"inspection_field_note_feedback",
-	{
-		fieldNoteId: text("field_note_id")
-			.notNull()
-			.references(() => inspectionFieldNotes.id, { onDelete: "cascade" }),
-		userId: text("user_id")
-			.notNull()
-			.references(() => users.id, { onDelete: "cascade" }),
-		// the thumb and its encrypted note. the route checks the length that the ciphertext hides
-		rating: rating("rating").notNull(),
-		note: encryptedText("note"),
-		...timestamps(),
-	},
-	// one thumb for each rater and field note, a rater's thumbs for an account's delete, and the note's ciphertext
-	(table) => [
-		primaryKey({ columns: [table.fieldNoteId, table.userId] }),
-		index("inspection_field_note_feedback_user_idx").on(table.userId),
-		check("inspection_field_note_feedback_ciphertext", toCiphertextCheckSql(table.note)),
 	],
 )
 
@@ -626,6 +365,8 @@ export const inspectionFindingEvents = pgTable(
 export const inspectionModelCalls = pgTable(
 	"inspection_model_calls",
 	{
+		// Copy the billed owner on insert, including dispatches from older workers.
+		ownerId: text("owner_id"),
 		id: text("id").primaryKey(),
 		inspectionId: text("inspection_id")
 			.notNull()
@@ -636,58 +377,10 @@ export const inspectionModelCalls = pgTable(
 		measurement: jsonb("measurement").$type<InspectionModelAttempt>().notNull(),
 	},
 	(table) => [
+		index("inspection_model_calls_owner_started_idx").on(table.ownerId, table.startedAt),
+		index("inspection_model_calls_pending_owner_idx").on(table.ownerId).where(sql`${table.pendingCents}>0`),
 		index("inspection_model_calls_run_idx").on(table.inspectionId, table.startedAt),
 		uniqueIndex("inspection_model_calls_receipt_idx").on(table.inspectionId, table.receipt),
-	],
-)
-
-// Pool identity includes the billing owner, team, and immutable GitHub repository. Never reuse an old owner's evidence.
-export const repositoryTakeaways = pgTable(
-	"repository_takeaways",
-	{
-		id: primaryId(),
-		pool: text("pool").notNull(),
-		sourceTopicId: text("source_topic_id")
-			.notNull()
-			.references(() => topics.id, { onDelete: "cascade" }),
-		sourceVisibility: text("source_visibility").notNull(),
-		tag: text("tag", { enum: ["product", "performance", "security", "upgrades", "quality"] }).notNull(),
-		identity: text("identity").notNull(),
-		evidence: encryptedJson("evidence")
-			.$type<{ text: string; path: string; line: number; symbol: string; digest: string }>()
-			.notNull(),
-		learnedSha: text("learned_sha").notNull(),
-		outdatedSha: text("outdated_sha"),
-		outdatedAt: timestamp("outdated_at", { withTimezone: true }),
-		status: text("status", { enum: inspectionFieldNoteStatuses }).notNull().default("active"),
-		version: integer("version").notNull().default(1),
-		...timestamps(),
-	},
-	(table) => [
-		index("repository_takeaways_pool_idx").on(table.pool, table.status),
-		index("repository_takeaways_source_idx").on(table.sourceTopicId),
-		check("repository_takeaways_ciphertext", toJsonCiphertextCheckSql(table.evidence)),
-	],
-)
-// Append-only votes preserve the order of overlapping corrections. Read the last version for each actor.
-export const repositoryTakeawayFeedback = pgTable(
-	"repository_takeaway_feedback",
-	{
-		takeawayId: text("takeaway_id")
-			.notNull()
-			.references(() => repositoryTakeaways.id, { onDelete: "cascade" }),
-		userId: text("user_id")
-			.notNull()
-			.references(() => users.id, { onDelete: "cascade" }),
-		version: integer("version").notNull(),
-		rating: rating("rating"),
-		note: encryptedText("note"),
-		...timestamps(),
-	},
-	(table) => [
-		primaryKey({ columns: [table.takeawayId, table.version] }),
-		index("repository_takeaway_feedback_actor_idx").on(table.userId),
-		check("repository_takeaway_feedback_ciphertext", toCiphertextCheckSql(table.note)),
 	],
 )
 

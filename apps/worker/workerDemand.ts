@@ -2,7 +2,7 @@
 // replica holds, and its share of what waits in the queue. the replicas' average is then the whole demand over the
 // replicas, which the autoscaler compares with one replica's slots
 
-import { INSPECTION_TASK_QUEUE } from "@carlnotes/contracts/inspectionWork"
+import { INSPECTION_LARGE_PREVIEW_TASK_QUEUE, INSPECTION_TASK_QUEUE } from "@carlnotes/contracts/inspectionWork"
 import { TOPIC_VIDEO_BACKFILL_TASK_QUEUE, TOPIC_VIDEO_TASK_QUEUE } from "@carlnotes/contracts/topicVideoWork"
 import { SCAN_TASK_QUEUE, SCHEDULED_SCAN_TASK_QUEUE } from "@carlnotes/pipeline/scanWorkflowClient"
 import { describeTaskQueue, type TaskQueueDescription } from "@carlnotes/pipeline/temporalTaskQueues"
@@ -23,13 +23,19 @@ const GAUGES_CACHE_MS = 5000
 // activities in progress on this replica it counts
 type DemandGauge = { name: string; help: string; backlogTaskQueues: string[]; inFlightTaskQueues: string[] }
 
-// film demand counts the renders of new films and of the backfill, each of which holds a render slot or waits for one
-// in this process, because a film Worker takes a task before a slot is free
+// Scale new films independently of the backfill service.
 const FILM_DEMAND_GAUGE: DemandGauge = {
 	name: "carlnotes_film_demand",
 	help: "The film renders this replica runs or holds, plus its share of the films waiting in the film queue.",
 	backlogTaskQueues: [TOPIC_VIDEO_TASK_QUEUE],
-	inFlightTaskQueues: [TOPIC_VIDEO_TASK_QUEUE, TOPIC_VIDEO_BACKFILL_TASK_QUEUE],
+	inFlightTaskQueues: [TOPIC_VIDEO_TASK_QUEUE],
+}
+
+const BACKFILL_DEMAND_GAUGE: DemandGauge = {
+	name: "carlnotes_film_backfill_demand",
+	help: "The backfill activities in progress plus this replica's share of the waiting backfill tasks.",
+	backlogTaskQueues: [TOPIC_VIDEO_BACKFILL_TASK_QUEUE],
+	inFlightTaskQueues: [TOPIC_VIDEO_BACKFILL_TASK_QUEUE],
 }
 
 // scan demand counts the ingests and reviews this replica runs, of a person's Scans and of the scheduled ones, which
@@ -46,22 +52,23 @@ const SCAN_DEMAND_GAUGE: DemandGauge = {
 // a slot for minutes to hours
 const INSPECTION_DEMAND_GAUGE: DemandGauge = {
 	name: "carlnotes_inspection_demand",
-	help: "The Inspection steps this replica runs, plus its share of the Inspection steps waiting in the inspection queue.",
-	backlogTaskQueues: [INSPECTION_TASK_QUEUE],
-	inFlightTaskQueues: [INSPECTION_TASK_QUEUE],
+	help: "The Inspection steps this replica runs, plus its share of the Inspection steps waiting in the inspection and large preview queues.",
+	backlogTaskQueues: [INSPECTION_TASK_QUEUE, INSPECTION_LARGE_PREVIEW_TASK_QUEUE],
+	inFlightTaskQueues: [INSPECTION_TASK_QUEUE, INSPECTION_LARGE_PREVIEW_TASK_QUEUE],
 }
 
 // the demand gauges each queue group serves, and every gauge from a worker with no queue group
 const DEMAND_GAUGES_BY_QUEUE_GROUP: Record<WorkerQueueGroup, DemandGauge[]> = {
 	main: [SCAN_DEMAND_GAUGE],
 	films: [FILM_DEMAND_GAUGE],
+	"film-backfill": [BACKFILL_DEMAND_GAUGE],
 	inspections: [INSPECTION_DEMAND_GAUGE],
-	all: [SCAN_DEMAND_GAUGE, FILM_DEMAND_GAUGE, INSPECTION_DEMAND_GAUGE],
+	all: [SCAN_DEMAND_GAUGE, FILM_DEMAND_GAUGE, BACKFILL_DEMAND_GAUGE, INSPECTION_DEMAND_GAUGE],
 }
 
 /**
  * Returns the demand gauges a worker in a queue group serves: film demand from a film replica, scan demand from a main
- * worker, inspection demand from an inspection replica, and all three from a worker with no queue group.
+ * worker, inspection demand from an inspection replica, and all four from a worker with no queue group.
  */
 export function toDemandGauges(queueGroup: WorkerQueueGroup): DemandGauge[] {
 	return DEMAND_GAUGES_BY_QUEUE_GROUP[queueGroup]

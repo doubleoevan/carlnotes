@@ -4,7 +4,12 @@ import {
 	NoteUnreadBadge as SharedNoteUnreadBadge,
 } from "@carlnotes/core/components/NoteUnreadBadge"
 import { toNoteBadgeDetails } from "@carlnotes/core/lib/noteBadges"
-import { useNoteBadge, usePageNoteBadges } from "@carlnotes/core/stores/noteBadgeStore"
+import {
+	useNoteBadge,
+	useNoteBadgeDetails,
+	usePageNoteBadges,
+	usePageNoteTotals,
+} from "@carlnotes/core/stores/noteBadgeStore"
 import { useContext } from "react"
 import { Alert, Pressable } from "react-native"
 import { toCountBadgeClassName } from "@/components/common/CountBadge"
@@ -57,16 +62,14 @@ export function PageNoteBadge({
 	page: { pageType: "topic" | "team"; pageId: string }
 	isOutline?: boolean
 }) {
+	useNoteBadgeDetails()
 	const badges = usePageNoteBadges(
 		page.pageType === "topic" ? page.pageId : null,
 		page.pageType === "team" ? page.pageId : undefined,
 	)
-	const counts = badges.reduce(
-		(sum, badge) => ({
-			unreadEdits: sum.unreadEdits + badge.unreadEdits,
-			unreadComments: sum.unreadComments + badge.unreadComments,
-		}),
-		{ unreadEdits: 0, unreadComments: 0 },
+	const counts = usePageNoteTotals(
+		page.pageType === "topic" ? page.pageId : null,
+		page.pageType === "team" ? page.pageId : undefined,
 	)
 	return <NoteUnreadBadge {...counts} details={toNoteBadgeDetails(badges)} isOutline={isOutline} />
 }

@@ -1,5 +1,7 @@
 // the unread note counts the poll last read, plus the notes opened this session that already cleared
-import type { NoteBadge } from "@carlnotes/contracts/notes"
+import { fetchNoteBadges } from "@carlnotes/client/noteClient"
+import type { NoteBadge, NotePageTotal } from "@carlnotes/contracts/notes"
+import { useEffect, useSyncExternalStore } from "react"
 import { toStoreListeners } from "./storeListeners"
 
 // the notes opened this session, which clear their badge before the next poll confirms it
@@ -10,7 +12,15 @@ let accountId: string | null = null
 let generation = 0
 // what the poll last read
 let noteBadges: NoteBadge[] = []
-const { publish, useStoreVersion } = toStoreListeners()
+let pageTotals: NotePageTotal[] = []
+let nextCursor: string | null = null
+let firstPageSnapshot: string | undefined
+// Share one detail request across visible rows.
+let detailReaderCount = 0
+let badgeVersion = 0
+let loadingVersion: number | undefined
+const { publish, useStoreVersion, subscribe } = toStoreListeners()
+const currentBadgeVersion = () => badgeVersion
 
 /**
  * Marks a note opened, which clears its badges everywhere they show.
@@ -31,6 +41,11 @@ export function resetNoteBadges(nextAccountId: string | null): number {
 	accountId = nextAccountId
 	generation += 1
 	noteBadges = []
+	pageTotals = []
+	firstPageSnapshot = undefined
+	nextCursor = null
+	badgeVersion++
+	// Clear tentative reads from the previous account.
 	openedNoteIds.clear()
 	readTokens.clear()
 	publish()
@@ -66,33 +81,117 @@ export function settleNoteOpened(noteId: string, token: number): void {
 /**
  * Replaces the note badge counts with what the poll last read.
  */
-export function setNoteBadges(updatedNoteBadges: NoteBadge[]): void {
-	const isUnchanged = toNoteBadgesKey(updatedNoteBadges) === toNoteBadgesKey(noteBadges)
-	noteBadges = updatedNoteBadges
+export function setNoteBadges(
+	updatedNoteBadges: NoteBadge[],
+	totals?: NotePageTotal[],
+	cursor?: string | null,
+	version?: string,
+): void {
+	// Older clients and stories can supply a complete list without totals.
+	const updatedTotals = totals ?? updatedNoteBadges.map((badge) => ({ ...badge, noteCount: 1 }))
+	const snapshot = JSON.stringify([updatedNoteBadges, updatedTotals, cursor ?? null, version])
+	if (firstPageSnapshot === snapshot) {
+		// Resume a failed continuation only while a reader still needs the details.
+		if (detailReaderCount > 0) {
+			void loadNoteBadgeDetails(hasDetailReader)
+		}
+		return
+	}
+	firstPageSnapshot = snapshot
 
-	// a note the poll no longer counts has been cleared on the server, so the local mark can go
-	for (const noteId of openedNoteIds) {
-		if (!updatedNoteBadges.some((badge) => badge.noteId === noteId)) {
-			openedNoteIds.delete(noteId)
+	// Invalidate any active detail read before publishing a different page.
+	noteBadges = [...updatedNoteBadges]
+	pageTotals = updatedTotals
+	nextCursor = cursor ?? null
+	badgeVersion++
+
+	// Release a local mark only after a complete read confirms that the note is gone.
+	if (!nextCursor) {
+		for (const noteId of openedNoteIds) {
+			if (!updatedNoteBadges.some((badge) => badge.noteId === noteId)) {
+				openedNoteIds.delete(noteId)
+			}
+		}
+	}
+	// Notify rows after removing stale marks.
+	publish()
+}
+
+/** Load names and row counts when someone opens a badge list or the notes table. */
+export async function loadNoteBadgeDetails(shouldContinue: () => boolean = () => true): Promise<void> {
+	// Share a single walk among all the mounted rows and invalidate it on account changes or refresh.
+	if (!nextCursor || loadingVersion === badgeVersion) {
+		return
+	}
+	const version = badgeVersion
+	loadingVersion = version
+	try {
+		// Ignore any continuation that arrived after the account or first page changed.
+		while (nextCursor && version === badgeVersion && shouldContinue()) {
+			const cursor: string = nextCursor
+			const page = await fetchNoteBadges(cursor)
+			if (version !== badgeVersion || cursor === page.nextCursor) {
+				return
+			}
+
+			// Preserve grouped totals while the list fills in.
+			noteBadges.push(...page.badges)
+			nextCursor = page.nextCursor ?? null
+			publish()
+		}
+	} catch {
+		// Keep the counts and retry on the next foreground read or open.
+	} finally {
+		if (loadingVersion === version) {
+			loadingVersion = undefined
+		}
+	}
+}
+
+type PageIdentity = Pick<NotePageTotal, "teamId" | "topicId" | "teamIds">
+export type NoteTotals = Pick<NotePageTotal, "noteCount" | "unreadEdits" | "unreadComments">
+
+// Sum each eligible page once and subtract only the opened notes awaiting acknowledgement.
+function sumNoteTotals(matches: (page: PageIdentity) => boolean): NoteTotals {
+	const totals = { unreadEdits: 0, unreadComments: 0, noteCount: 0 }
+	// Count each matching group before applying local reads.
+	for (const page of pageTotals) {
+		if (matches(page)) {
+			totals.unreadEdits += page.unreadEdits
+			totals.unreadComments += page.unreadComments
+			totals.noteCount += page.noteCount
 		}
 	}
 
-	// a read that matches the last one publishes nothing
-	if (!isUnchanged) {
-		publish()
+	// The individual counts come from the same account's latest detail read.
+	for (const badge of noteBadges) {
+		if (openedNoteIds.has(badge.noteId) && matches(badge)) {
+			// Remove the same counts shown on the opened row.
+			totals.unreadEdits -= badge.unreadEdits
+			totals.unreadComments -= badge.unreadComments
+			totals.noteCount--
+		}
 	}
+	return totals
 }
 
-// the read as one string: each note's id and its two counts
-function toNoteBadgesKey(badges: NoteBadge[]): string {
-	return badges.map((badge) => `${badge.noteId}:${badge.unreadEdits}:${badge.unreadComments}`).join(",")
+// Sum only the groups each menu row owns.
+export function useNoteTotals(group: "all" | "topic" | "team"): NoteTotals {
+	useStoreVersion()
+	return sumNoteTotals((page) => group === "all" || (group === "topic" ? page.topicId !== null : page.teamId !== null))
 }
 
-// the edits and comments waiting on the notes a filter picks, with everything opened this session left out
-function toCount(matches: (badge: NoteBadge) => boolean): number {
-	return noteBadges
-		.filter((noteBadge) => !openedNoteIds.has(noteBadge.noteId) && matches(noteBadge))
-		.reduce((total, badge) => total + badge.unreadEdits + badge.unreadComments, 0)
+// Keep the page count accurate even if its notes have not loaded yet.
+export function usePageNoteTotals(topicId: string | null, teamId: string | undefined): NoteTotals {
+	useStoreVersion()
+	return sumNoteTotals((page) =>
+		topicId ? page.topicId === topicId : teamId !== undefined && page.teamIds.includes(teamId),
+	)
+}
+
+function toCount(matches: (page: PageIdentity) => boolean): number {
+	const { unreadEdits, unreadComments } = sumNoteTotals(matches)
+	return unreadEdits + unreadComments
 }
 
 /**
@@ -148,8 +247,28 @@ export function useAllNoteBadges(): NoteBadge[] {
 	return noteBadges.filter((noteBadge) => !openedNoteIds.has(noteBadge.noteId))
 }
 
+function hasDetailReader(): boolean {
+	return detailReaderCount > 0
+}
+
+/** Request detail pages only while individual notes or their names are visible. */
+export function useNoteBadgeDetails(): void {
+	const expectedVersion = useSyncExternalStore(subscribe, currentBadgeVersion, currentBadgeVersion)
+	useEffect(() => {
+		detailReaderCount++
+		if (expectedVersion === badgeVersion) {
+			void loadNoteBadgeDetails(hasDetailReader)
+		}
+		// Stop before requesting another page after the last row closes.
+		return () => {
+			detailReaderCount--
+		}
+	}, [expectedVersion])
+}
+
 /** One note's two numbers. */
 export function useNoteBadge(noteId: string): { unreadEdits: number; unreadComments: number } {
 	useStoreVersion()
+	useNoteBadgeDetails()
 	return toNoteBadge(noteId)
 }

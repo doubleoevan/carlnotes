@@ -164,6 +164,7 @@ Visitors and connected accounts see the same tool catalog. Sign in to read priva
 | `read_activity` | Reads your activity: the topics you own and follow, the topic and team invites waiting for your answer with the id `respond_to_invite` takes, the invites you sent, and the offers of an inspection that you received or made. | Requires a connected account. Read-only. You answer an offer on its page, and no tool does it for you. |
 | `read_account` | Reads your plan, this month's spend against your budget with the points where features pause, today's scans, and the image regenerations left this month. | Requires a connected account. Changing the plan or billing happens on carlnotes.com, which the result links to. Read-only. |
 | `report_content` | Reports a topic, profile, team, chat message, tasting note, note comment, finding, podcast episode, hot take, topic image, or Open Mic post to the admins, and can block its author. | Requires a connected account. Uses the site's daily report limit and goes to the same queue. Not on a topic-bound server. |
+| `list_blocked_users` | Lists the people you blocked, newest first, 50 at a time. | Requires a connected account on the main server. |
 | `block_user` | Blocks or unblocks a person, which hides each one's hot takes, chat messages, and mentions from the other. | Requires a connected account. You cannot block yourself. Not on a topic-bound server. |
 | `send_to_topic` | Saves a summary you explicitly ask an app to send, with up to ten public links. | Requires a live connected account and one to twenty Topics you can edit. Counts once toward the daily send allowance; never pastes a raw conversation. |
 | `suggest_topics` | Lists every editable send destination with the strongest matches first, for the supplied title, summary, and links, with five editable Topics per page. | Requires an account. Stores nothing, spends no send or draft allowance, and uses the existing model budget for transient matching. Uses `list_topics` cursor paging. |
@@ -237,6 +238,7 @@ calls a tool when you ask, and never on its own.
 | "my activity", "my invites", "what topics do I follow" | `read_activity` |
 | "my plan", "my usage", "how much budget is left" | `read_account` |
 | "report this", "flag this", "report this person" | `report_content` |
+| "list blocked people", "who have I blocked" | `list_blocked_users` |
 | "block this person", "unblock someone", "stop seeing someone" | `block_user` |
 | "send this to Carl", "save this to CarlNotes", "add this to my topic" | `send_to_topic`, or `suggest_topics` first if you name no Topic |
 | "Carl, what's new", "catch me up", "update me", "what's new on…" | `read_updates` |

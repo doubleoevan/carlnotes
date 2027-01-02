@@ -7,13 +7,13 @@ import {
 	skillExtractions,
 } from "@carlnotes/db/schema/packageSkills"
 import { PublicationWait } from "@carlnotes/server/skillGithub"
-import { and, eq, inArray, isNull, sql } from "drizzle-orm"
+import { and, eq, inArray, isNotNull, sql } from "drizzle-orm"
 import type { SkillFolderEntry } from "./chooseSkillFolderEntries"
 import { findNextSkillRange, hasSameSkillCheck, isReleaseAfterSkillRange } from "./findNextSkillRange"
 import type { SkillCheckResult, SkillPublicationResult } from "./publishSkillFolder"
 import { currentSkillJobFilter } from "./refreshSkillGuides"
 import { skillDigest } from "./renderSkillFiles"
-import { applySkillCheckResult, reviseSkillRange } from "./skillReleaseChecks"
+import { applySkillCheckResults, reviseSkillRange } from "./skillReleaseChecks"
 
 // the failure of a revision whose check gave no result, which an admin reads
 const noResultFailure = "The check gave no result"
@@ -38,17 +38,34 @@ export async function saveSkillCheckResults(
 	tx: DbTransaction,
 	{ result, folderEntries, pins, endedDigests }: SaveSkillCheckResultsOptions,
 ): Promise<boolean> {
+	// Match only outcomes that belong to this folder.
 	const outcomes = new Map(result.checks?.results.map((outcome) => [outcome.digest, outcome]))
-	let isFolderOutdated = false
-
-	// an unfinished check has no outcome
-	for (const folderEntry of folderEntries) {
+	const matches = folderEntries.flatMap((folderEntry) => {
 		const outcome = outcomes.get(folderEntry.revision.digest)
-		if (!outcome) {
-			continue
-		}
-
-		// leave a change without a result as it is until it ends
+		return outcome ? [{ folderEntry, outcome }] : []
+	})
+	// Keep a newer candidate waiting behind a public revision.
+	const heldDesired = new Map(
+		matches
+			.filter(({ folderEntry: { row, revision } }) => row.desired !== revision.digest)
+			.map(({ folderEntry: { row } }) => [row.id, row.desired]),
+	)
+	let isFolderOutdated = await applySkillCheckResults(
+		tx,
+		result,
+		matches.map(({ outcome }) => outcome),
+		pins,
+		heldDesired,
+	)
+	// Restrict range extensions to desired revisions.
+	const passedIds = matches
+		.filter(({ outcome }) => outcome.status === "passed" && !heldDesired.has(outcome.id))
+		.map(({ outcome }) => outcome.id)
+	// Handle failures and expired checks without changing the order of their repairs.
+	for (const {
+		outcome,
+		folderEntry: { row, publicRevision },
+	} of matches) {
 		if (outcome.status === "unrun") {
 			if (endedDigests.has(outcome.digest)) {
 				await endCheckWithoutResult(tx, outcome, pins)
@@ -56,77 +73,41 @@ export async function saveSkillCheckResults(
 			}
 			continue
 		}
-
-		// save a pass or a failure
-		if (await saveSkillCheckOutcome(tx, { result, outcome, folderEntry, pins })) {
-			isFolderOutdated = true
+		// Leave a newer candidate unchanged after a failed public revision.
+		if (outcome.status === "passed") {
+			continue
 		}
+		isFolderOutdated = true
+		if (heldDesired.has(row.id)) {
+			continue
+		}
+		// Keep the public revision if the failed release follows its range.
+		if (outcome.at && publicRevision && isReleaseAfterSkillRange(publicRevision.entry, outcome.at)) {
+			await tx.update(skillEntries).set({ published: publicRevision.digest }).where(eq(skillEntries.id, row.id))
+		}
+		await moveToNextSkillRange(tx, row.id, pins)
 	}
-	return isFolderOutdated
+	const advanced = await extendPassedRanges(tx, passedIds, pins)
+	return isFolderOutdated || advanced
 }
 
-// a pass or a failure of one change, with the check that it belongs to
-type SaveSkillCheckOutcomeOptions = {
-	result: SkillPublicationResult
-	outcome: SkillCheckResult
-	folderEntry: SkillFolderEntry
-	pins: string[]
-}
-
-// Save a pass or a failure, and move the change to the next range of its search. Returns whether the change has another
-// revision or another place in the next folder.
-async function saveSkillCheckOutcome(
-	tx: DbTransaction,
-	{ result, outcome, folderEntry, pins }: SaveSkillCheckOutcomeOptions,
-): Promise<boolean> {
-	const { row, revision, publicRevision } = folderEntry
-	const skillEntryFilter = eq(skillEntries.id, row.id)
-	const hasCheckFailed = outcome.status === "failed"
-
-	// lock a change whose folder holds the public revision in place of the newer one
-	if (row.desired !== revision.digest) {
-		const [entry] = await tx
-			.select({ desired: skillEntries.desired })
-			.from(skillEntries)
-			.where(skillEntryFilter)
-			.for("update")
-
-		// save the result as the desired revision's, then give the place back to the newer one
-		await tx.update(skillEntries).set({ desired: revision.digest }).where(skillEntryFilter)
-		await applySkillCheckResult(tx, result, outcome, pins)
-		await tx.update(skillEntries).set({ desired: entry?.desired }).where(skillEntryFilter)
-		return hasCheckFailed
-	}
-	await applySkillCheckResult(tx, result, outcome, pins)
-
-	// keep the public revision if the failed release follows its range
-	if (hasCheckFailed && outcome.at && publicRevision && isReleaseAfterSkillRange(publicRevision.entry, outcome.at)) {
-		await tx.update(skillEntries).set({ published: publicRevision.digest }).where(skillEntryFilter)
-	}
-	const isNewlyPassed = !hasCheckFailed && (await saveProposalProof(tx, result, outcome))
-	const hasNextRange = await moveToNextSkillRange(tx, row.id, pins)
-	return hasCheckFailed || isNewlyPassed || hasNextRange
-}
-
-// Save the proof that a pull request's check gives. It has no commit, so it puts a passed change into the next folder
-// but publishes nothing. Returns false for a change that had its proof, such as a public one.
-async function saveProposalProof(
-	tx: DbTransaction,
-	{ confirmed, checks, head }: SkillPublicationResult,
-	{ digest, versions }: SkillCheckResult,
-): Promise<boolean> {
-	// main's check has its own proof
-	if (confirmed || !checks || !head) {
+// Only a previous failure can put a passing check in the middle of a range search.
+async function extendPassedRanges(tx: DbTransaction, passedIds: string[], pins: string[]): Promise<boolean> {
+	if (!passedIds.length) {
 		return false
 	}
-
-	// keep the proof that a public change has from main
-	const newlyPassedRevisions = await tx
-		.update(skillEntryRevisions)
-		.set({ proof: { run: checks.run, head, versions } })
-		.where(and(eq(skillEntryRevisions.digest, digest), isNull(skillEntryRevisions.proof)))
-		.returning({ digest: skillEntryRevisions.digest })
-	return newlyPassedRevisions.length > 0
+	const failures = await tx
+		.selectDistinct({ id: skillEntryRevisions.entryId })
+		.from(skillEntryRevisions)
+		.where(and(inArray(skillEntryRevisions.entryId, passedIds), isNotNull(skillEntryRevisions.failure)))
+	// Finish every search even when an earlier change already requires a new folder.
+	let advanced = false
+	for (const { id } of failures) {
+		if (await moveToNextSkillRange(tx, id, pins)) {
+			advanced = true
+		}
+	}
+	return advanced
 }
 
 // Move a change to the next range of its search: a longer one after a pass, a shorter one after a failure. Returns

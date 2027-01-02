@@ -1,4 +1,10 @@
-import { retireSkillEntryPayload, type UserSearchPage, userSearchQuery } from "@carlnotes/contracts/admin"
+import {
+	type AdminSkillPage,
+	adminSkillCursor,
+	retireSkillEntryPayload,
+	type UserSearchPage,
+	userSearchQuery,
+} from "@carlnotes/contracts/admin"
 import { toAvatarVersion } from "@carlnotes/contracts/avatars"
 import { inspectionKinds } from "@carlnotes/contracts/enums"
 import { tableQuery } from "@carlnotes/contracts/pagination"
@@ -18,7 +24,7 @@ import { loadAdminInspectionContext, loadAdminInspectionsPage } from "./adminIns
 import { loadAdminInspectionWeeks } from "./adminInspectionWeeks"
 import { isAdminRole, toAllowedUserId } from "./authorization"
 import type { AppEnv } from "./currentUser"
-import { parseJsonCursor, timedRowCursor } from "./cursors"
+import { parseJsonCursor, timedRowCursor, toJsonCursor } from "./cursors"
 import { toContainsLikePattern } from "./likePattern"
 import { loadMobileMinimumVersionRows } from "./mobileMinimumVersions"
 import { loadAdminDailySpendCutoffs } from "./spendControlSettings"
@@ -36,6 +42,12 @@ const inspectionPageQuery = inspectionWeekQuery.extend({
 
 // how many users a page of the user search holds
 export const USER_SEARCH_PAGE_SIZE = 100
+
+// Keep the initial console and the Skills table's later pages on the same contract.
+async function readAdminSkillPage(query: Parameters<typeof loadAdminSkills>[0] = {}): Promise<AdminSkillPage> {
+	const { nextSkillCursor, ...page } = await loadAdminSkills(query)
+	return { ...page, nextSkillCursor: nextSkillCursor ? toJsonCursor(nextSkillCursor) : null }
+}
 
 export const adminConsoleRoute = new Hono<AppEnv>()
 	.post("/admin/skill-entries/:id/retire", zValidator("json", retireSkillEntryPayload), async (context) => {
@@ -169,6 +181,11 @@ export const adminConsoleRoute = new Hono<AppEnv>()
 			"query",
 			tableQuery.extend({
 				blocked: z.literal("1").optional(),
+				skillCursor: z.string().min(1).max(2048).optional(),
+				skillPage: tableQuery.shape.page,
+				skillPageSize: tableQuery.shape.pageSize,
+				skillSortKey: z.enum(["entry", "package", "status"]).optional(),
+				skillDescending: tableQuery.shape.descending,
 				teamPage: tableQuery.shape.page,
 				teamPageSize: tableQuery.shape.pageSize,
 				teamSortKey: tableQuery.shape.sortKey,
@@ -182,8 +199,25 @@ export const adminConsoleRoute = new Hono<AppEnv>()
 				return adminUserId
 			}
 
-			// load the two table pages with their totals
+			// Avoid reloading unrelated totals when only the Skills table changes.
 			const query = context.req.valid("query")
+			const cursor = query.skillCursor ? parseJsonCursor(adminSkillCursor, query.skillCursor) : null
+			if (query.skillCursor && (!cursor || query.skillPage || query.skillSortKey || query.skillDescending)) {
+				return context.json({ error: "invalid skill cursor" }, 400)
+			}
+			if (cursor || query.skillPage !== undefined) {
+				return context.json({
+					skillPageOnly: true as const,
+					...(await readAdminSkillPage({
+						cursor: cursor ?? undefined,
+						page: query.skillPage,
+						pageSize: query.skillPageSize,
+						sortKey: query.skillSortKey,
+						descending: query.skillDescending,
+					})),
+				})
+			}
+			// Load the initial table pages and totals together.
 			const signal = context.req.raw.signal
 			const [
 				{ storageAndCostTotals, ...userTable },
@@ -191,7 +225,7 @@ export const adminConsoleRoute = new Hono<AppEnv>()
 				mobileMinimumVersions,
 				dailySpendCutoffs,
 				inspectionWeeks,
-				skillRows,
+				skillPage,
 			] = await Promise.all([
 				loadAdminUserTable(query, !!query.blocked, signal),
 				loadAdminTeamTable(
@@ -206,7 +240,7 @@ export const adminConsoleRoute = new Hono<AppEnv>()
 				loadMobileMinimumVersionRows(),
 				loadAdminDailySpendCutoffs(),
 				loadAdminInspectionWeeks(),
-				loadAdminSkills(),
+				readAdminSkillPage(),
 			])
 			return context.json({
 				...userTable,
@@ -215,7 +249,7 @@ export const adminConsoleRoute = new Hono<AppEnv>()
 				mobileMinimumVersions,
 				dailySpendCutoffs,
 				inspectionWeeks,
-				skillRows,
+				...skillPage,
 			})
 		},
 	)

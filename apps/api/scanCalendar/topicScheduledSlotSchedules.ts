@@ -7,11 +7,38 @@ import { type ScanSchedule, type ScheduledSlotChange, toScanSchedule } from "@ca
 import { isInspectionTopic } from "@carlnotes/contracts/topicKinds"
 import { db } from "@carlnotes/db"
 import { isInspectionBlocked } from "@carlnotes/db/inspectionMetadata"
-import { loadScheduleChanges } from "@carlnotes/db/scheduleChanges"
-import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
+import { loadScheduleChanges, topicScheduleColumns } from "@carlnotes/db/scheduleChanges"
+import { inspectionRepositories } from "@carlnotes/db/schema/inspectionRepositories"
 import { topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
-import { eq, type SQL } from "drizzle-orm"
+import { and, eq, gt, inArray, type SQL } from "drizzle-orm"
+
+// Limit each collection read, including the follow-up changes for its IDs.
+export const SCHEDULE_PAGE_SIZE = 100
+type ScheduleSelection = { filter: SQL; afterId?: string } | { topicIds: string[] }
+
+// Select the identity and permission fields used by the calendar and schedule editor.
+const scheduleTopic = {
+	id: topics.id,
+	ownerId: topics.ownerId,
+	teamId: topics.teamId,
+	name: topics.name,
+	visibility: topics.visibility,
+	topicKind: topics.topicKind,
+	inspectionKind: topics.inspectionKind,
+	packageSkill: topics.packageSkill,
+	// Keep the card counts and image without the Topic's prompt or settings.
+	viewerCount: topics.viewerCount,
+	subscriberCount: topics.subscriberCount,
+	imageHash: topics.imageHash,
+	// Read the recurrence, its local clock and its version.
+	...topicScheduleColumns,
+	scheduledWeekStart: topics.scheduledWeekStart,
+	// Distinguish a paused schedule from one that has never started.
+	scheduleSetAt: topics.scheduleSetAt,
+	schedulePausedAt: topics.schedulePausedAt,
+	scheduleVersion: topics.scheduleVersion,
+}
 
 // an inspection Topic's schedule as the inspection schedule reads it, whether its repository or its schedule is
 // paused, and whether its repository is
@@ -27,7 +54,7 @@ type InspectionScheduledSlotSchedule = Pick<
 // its kind's days, the frequency its slots follow even while paused, the moves and skips of its slots, and an
 // inspection Topic's inspection schedule
 export type TopicScheduledSlotSchedule = {
-	topic: typeof topics.$inferSelect
+	topic: Pick<typeof topics.$inferSelect, keyof typeof scheduleTopic>
 	schedule: ScanSchedule | null
 	slotFrequency: Frequency | null
 	scheduleChanges: ScheduledSlotChange[]
@@ -41,7 +68,7 @@ export async function loadTopicScheduledSlotSchedule(
 	topicId: string,
 	now: Date,
 ): Promise<TopicScheduledSlotSchedule | null> {
-	const [topicScheduledSlotSchedule] = await loadTopicScheduledSlotSchedules(eq(topics.id, topicId), now)
+	const [topicScheduledSlotSchedule] = await loadTopicScheduledSlotSchedules({ topicIds: [topicId] }, now)
 	return topicScheduledSlotSchedule ?? null
 }
 
@@ -49,13 +76,20 @@ export async function loadTopicScheduledSlotSchedule(
  * Returns the rows of the Topics a filter names, each with its schedule and its moves and skips.
  */
 export async function loadTopicScheduledSlotSchedules(
-	topicFilter: SQL | undefined,
+	selection: ScheduleSelection,
 	now: Date,
 ): Promise<TopicScheduledSlotSchedule[]> {
-	// the Topics, their owners' plans, and each inspection Topic's repository
+	// A lookup names its exact IDs. A collection continues after the last Topic returned.
+	const filter =
+		"topicIds" in selection
+			? inArray(topics.id, selection.topicIds)
+			: and(selection.filter, selection.afterId ? gt(topics.id, selection.afterId) : undefined)
+	const limit = "topicIds" in selection ? selection.topicIds.length : SCHEDULE_PAGE_SIZE
+
+	// Read the Topics, their owners' plans, and each inspection Topic's repository.
 	const topicRows = await db
 		.select({
-			topic: topics,
+			topic: scheduleTopic,
 			plan: users.plan,
 			ownerRole: users.role,
 			scheduledFrequency: inspectionRepositories.scheduledFrequency,
@@ -68,7 +102,9 @@ export async function loadTopicScheduledSlotSchedules(
 		.from(topics)
 		.innerJoin(users, eq(users.id, topics.ownerId))
 		.leftJoin(inspectionRepositories, eq(inspectionRepositories.topicId, topics.id))
-		.where(topicFilter)
+		.where(filter)
+		.orderBy(topics.id)
+		.limit(limit)
 
 	// each Topic's moves and skips, read at once
 	const scheduleChangesByTopicId = await loadScheduleChanges({ now, topicIds: topicRows.map((row) => row.topic.id) })

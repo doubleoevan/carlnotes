@@ -47,6 +47,7 @@ export type PackageChangeRead = {
 	repositoryUrl?: string
 	performanceSites?: () => Promise<PerformanceSite[]>
 	rankScope?: string
+	registryCheckpoint?: { inspectionId: string; topicId: string; commitSha: string }
 	asOf?: Date
 	// supply the evidence and checkpoint operations
 	metadata: Map<string, string>

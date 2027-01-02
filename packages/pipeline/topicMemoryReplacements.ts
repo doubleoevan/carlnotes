@@ -9,7 +9,6 @@ import { PRIVATE_MODEL_OPTIONS } from "@carlnotes/models/privateModelOptions"
 import { type BuiltPrompt, fetchPromptTemplate, promptTelemetry } from "@carlnotes/models/prompts/fetch"
 import { writePrompt } from "@carlnotes/models/prompts/write"
 import { writingCost, writingModel } from "@carlnotes/models/writingModels"
-import { runWithConcurrency } from "@carlnotes/server/concurrency"
 import { generateText, type LanguageModelUsage, NoObjectGeneratedError, Output } from "ai"
 import { and, eq, isNull, sql } from "drizzle-orm"
 import { z } from "zod"
@@ -38,8 +37,13 @@ export async function loadTopicMemoryReplacementCandidate(
 	{ write, topicId, startedAt }: ReplacementInput,
 	handle: DbHandle = db,
 ): Promise<ReplacementCandidate | undefined> {
-	// Limit replacements to a runtime or air date for one dated edition.
+	return (await loadReplacementCandidates([write], topicId, startedAt, handle)).get(write)
+}
+
+// Limit replacements to a runtime or air date for one dated edition.
+function replacementKey(write: EmbeddedTopicMemoryWrite) {
 	const { claimType, factDate } = write
+	// Require a date with enough precision to identify the edition.
 	if (
 		(claimType !== "runtime" && claimType !== "airDate") ||
 		!factDate ||
@@ -47,12 +51,41 @@ export async function loadTopicMemoryReplacementCandidate(
 	) {
 		return
 	}
-	// Match the stored subject and value formats.
-	const subject = toTopicMemorySubject(write.subject, write.person)
-	const value = normalizeTopicMemoryValue(write.value)
+	// Compare against the normalized subject used for stored claims.
+	return { subject: toTopicMemorySubject(write.subject, write.person), claimType, factDate }
+}
 
-	// Read a second match to rule out ambiguous replacements.
-	const candidates = await handle
+async function loadReplacementCandidates(
+	writes: EmbeddedTopicMemoryWrite[],
+	topicId: string,
+	startedAt: Date,
+	handle: DbHandle,
+) {
+	// Deduplicate lookup keys without merging different proposals for the same edition.
+	const eligible = writes.flatMap((write) => {
+		const key = replacementKey(write)
+		return key ? [{ write, key, identity: JSON.stringify(key) }] : []
+	})
+	const matches = new Map<EmbeddedTopicMemoryWrite, ReplacementCandidate>()
+	if (!eligible.length) {
+		return matches
+	}
+	// Bind each distinct proposal key once.
+	const keys = new Map(eligible.map(({ identity, key }) => [identity, key]))
+	const values = [...keys].map(
+		([identity, key]) => sql`(${identity}::text,${key.subject}::text,${key.claimType}::text,${key.factDate}::text)`,
+	)
+	// Let the indexed read return a second row to expose ambiguous editions.
+	const lookup = handle
+		.select({
+			identity: sql<string>`identity_key`.as("identity_key"),
+			subject: sql<string>`edition`.as("edition"),
+			claimType: sql<"runtime" | "airDate">`edition_kind`.as("edition_kind"),
+			factDate: sql<string>`day`.as("day"),
+		})
+		.from(sql`(values ${sql.join(values, sql`,`)}) as editions(identity_key,edition,edition_kind,day)`)
+		.as("lookup")
+	const earlier = handle
 		.select({
 			id: topicMemories.id,
 			text: topicMemories.text,
@@ -65,16 +98,16 @@ export async function loadTopicMemoryReplacementCandidate(
 			updatedAt: topicMemories.updatedAt,
 			embedding: topicMemories.embedding,
 			embeddingModel: topicMemories.embeddingModel,
-			isProtected: sql<boolean>`${topicMemoryIsSaved} or ${topicMemoryCorrection} is not null`,
+			isProtected: sql<boolean>`${topicMemoryIsSaved} or ${topicMemoryCorrection} is not null`.as("protected"),
 		})
 		.from(topicMemories)
 		.innerJoin(scans, eq(scans.id, topicMemories.lastSeenScanId))
 		.where(
 			and(
 				eq(topicMemories.topicId, topicId),
-				eq(topicMemories.subject, subject),
-				eq(topicMemories.claimType, claimType),
-				eq(topicMemories.factDate, factDate),
+				eq(topicMemories.subject, lookup.subject),
+				eq(topicMemories.claimType, lookup.claimType),
+				eq(topicMemories.factDate, lookup.factDate),
 				eq(topicMemories.status, "active"),
 				eq(topicMemories.isAtomic, true),
 				eq(topicMemories.needsReview, false),
@@ -82,17 +115,29 @@ export async function loadTopicMemoryReplacementCandidate(
 			),
 		)
 		.limit(2)
-	// Keep saved facts and reader corrections active even when feedback arrived during review.
-	const [candidate] = candidates
-	const canReplaceCandidate =
-		candidates.length === 1 &&
-		candidate &&
-		!candidate.isProtected &&
-		candidate.value !== value &&
-		canModelCombineTopicMemories(candidate, { subject, claimType, value }) &&
-		startedAt > candidate.lastSeenAt
-	// Keep both claims when the newer one cannot replace the earlier one.
-	return canReplaceCandidate ? candidate : undefined
+		.as("earlier")
+
+	const rows = await handle.select().from(lookup).crossJoinLateral(earlier)
+	const byKey = Map.groupBy(rows, (row) => row.lookup.identity)
+	// Evaluate each proposal against the same two-row snapshot in write order.
+	for (const { write, key, identity } of eligible) {
+		const candidates = byKey.get(identity) ?? []
+		const candidate = candidates[0]?.earlier
+		const value = normalizeTopicMemoryValue(write.value)
+		// Reject ambiguous editions, saved rows and unchanged values.
+		if (
+			candidates.length === 1 &&
+			candidate &&
+			!candidate.isProtected &&
+			candidate.value !== value &&
+			canModelCombineTopicMemories(candidate, { ...key, value }) &&
+			startedAt > candidate.lastSeenAt
+		) {
+			// Retain the exact snapshot for the write-time recheck.
+			matches.set(write, candidate)
+		}
+	}
+	return matches
 }
 
 /** Reviews the possible replacements before the write takes the Topic lock. */
@@ -114,10 +159,8 @@ export async function reviewTopicMemoryReplacements({
 	}
 	const additions = writes.filter((write) => write.reconciliation?.operation !== "update")
 	// Find earlier values that each new claim could replace.
-	const possibleMatches = await runWithConcurrency(additions, 4, async (write) => ({
-		write,
-		candidate: await loadTopicMemoryReplacementCandidate({ write, topicId, startedAt: scanStartedAt }),
-	}))
+	const matches = await loadReplacementCandidates(additions, topicId, scanStartedAt, db)
+	const possibleMatches = additions.map((write) => ({ write, candidate: matches.get(write) }))
 	const candidates = possibleMatches
 		.flatMap(({ write, candidate }) => (candidate ? [{ write, candidate }] : []))
 		.slice(0, REPLACEMENT_REVIEW_LIMIT)

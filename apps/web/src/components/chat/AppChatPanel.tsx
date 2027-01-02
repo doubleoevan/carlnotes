@@ -140,7 +140,7 @@ export function AppChatPanel() {
 	// the chat rooms, each with the user's unread chat mentions in it, and whether their list has loaded yet
 	const chatRooms = useChatRooms()
 	const userId = session?.user.id
-	const { hasLoadedChatRooms, updateChatRooms } = useChatRoomsLoad(userId, pageContext?.topicId)
+	const { hasLoadedChatRooms, updateChatRooms } = useChatRoomsLoad(userId, pageContext?.topicId, pageContext?.teamId)
 
 	// poll the chat mention count, the topic invitation badges, and an admin's open report count while the tab is visible
 	// and online

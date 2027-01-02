@@ -44,6 +44,14 @@ test("the update count sums every group", () => {
 	expect(toUpdateCount({ chatMentions: [], noteBadges: [], invites: [] })).toBe(0)
 })
 
+test("an invitation preview counts every page and labels the hidden invitations", () => {
+	const badges = { chatMentions: [], noteBadges: [], invites: INVITES, topicInviteCount: 500 }
+	const [section] = toUpdateSections(badges)
+	expect(toUpdateCount(badges)).toBe(500)
+	expect(section?.heading).toBe("500 topic invites")
+	expect(toListedLines(section?.lines ?? [], undefined, section?.totalLineCount).moreLinesLabel).toBe("and 499 more")
+})
+
 // the labels name each waiting group, and skip an empty one
 test("a badge counts the mentions beyond the room previews", () => {
 	const chatMentions = CHAT_MENTIONS.map((row) => ({ ...row, additionalMentionCount: 6 }))

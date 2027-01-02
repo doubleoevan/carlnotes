@@ -9,6 +9,7 @@ import {
 	jsonb,
 	numeric,
 	pgTable,
+	primaryKey,
 	real,
 	text,
 	timestamp,
@@ -107,10 +108,15 @@ export const podcastEpisodes = pgTable(
 		// the few podcast episodes still recording, which the reaper reads by when each began
 		index("episodes_recording_created_idx").on(table.createdAt).where(sql`${table.status} = 'recording'`),
 		uniqueIndex("episodes_topic_season_number_unique").on(table.topicId, table.season, table.episodeNumber),
+		index("episodes_topic_id_idx").on(table.topicId, table.id),
 		index("episodes_topic_published_idx").on(table.topicId, table.publishedAt),
 		// the published podcast episodes newest first, which the home's reads of the week's new podcast episodes and
 		// films read by index
 		index("episodes_published_at_idx").on(table.publishedAt.desc()).where(sql`${table.status} = 'published'`),
+		// Seek unpublished covers by time and ID, including undated episodes at the end.
+		index("episodes_missing_image_idx")
+			.on(table.publishedAt, table.id)
+			.where(sql`${table.status} = 'published' and ${table.imageHash} is null`),
 		// the few featured podcast episodes, which the home's home topic and podcast cards and the admin console read
 		index("episodes_feature_order_idx").on(table.homeOrder).where(sql`${table.homeOrder} is not null`),
 		// the few podcast episodes featured on a profile page
@@ -126,6 +132,23 @@ export const podcastEpisodes = pgTable(
 			"episodes_ciphertext",
 			sql`${toJsonCiphertextCheckSql(table.script, table.inspectionVisuals)} and ${toCiphertextCheckSql(table.imagePrompt, table.privateInspectionTitle, table.privateInspectionDescription)}`,
 		),
+	],
+)
+
+// Keep the last draft and completed repairs until the episode has a saved script.
+export const podcastSegmentDrafts = pgTable(
+	"podcast_segment_drafts",
+	{
+		podcastEpisodeId: text("podcast_episode_id")
+			.notNull()
+			.references(() => podcastEpisodes.id, { onDelete: "cascade" }),
+		segmentIndex: integer("segment_index").notNull(),
+		inputHash: text("input_hash").notNull(),
+		draft: encryptedJson("draft").$type<unknown>().notNull(),
+	},
+	(table) => [
+		primaryKey({ columns: [table.podcastEpisodeId, table.segmentIndex] }),
+		check("podcast_segment_drafts_ciphertext", toJsonCiphertextCheckSql(table.draft)),
 	],
 )
 

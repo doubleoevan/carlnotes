@@ -49,6 +49,8 @@ export const users = pgTable(
 		personalSourcesConnectionDismissedAt: timestamp("personal_source_connection_dismissed_at", { withTimezone: true }),
 		// the billing plan
 		plan: plan("plan").notNull().default("free"),
+		// Detect concurrent billing events even when a cancellation leaves no subscription row.
+		billingRevision: integer("billing_revision").notNull().default(0),
 		// preserve each existing account's Free allowance when the public plan changes
 		freeTopicLimit: integer("free_topic_limit").notNull().default(1),
 		// the id the app logs in to RevenueCat with: random, so a known user id never reads someone's store customer

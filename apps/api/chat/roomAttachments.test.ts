@@ -6,7 +6,13 @@ import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connect
 import * as store from "@carlnotes/db/store"
 import * as litellm from "@carlnotes/models/litellm"
 import * as attach from "@carlnotes/pipeline/attach"
-import { describeChatRoomImage, prepareChatRoomAttachments, storeChatRoomAttachment } from "./roomAttachments"
+import { sql } from "drizzle-orm"
+import {
+	deleteChatRoomAttachmentRows,
+	describeChatRoomImage,
+	prepareChatRoomAttachments,
+	storeChatRoomAttachment,
+} from "./roomAttachments"
 import { loadPromptMessageImages } from "./roomTurns"
 
 // a shared image as the room post sends it
@@ -21,6 +27,20 @@ const SHARED_IMAGE: ChatAttachment = {
 afterEach(() => {
 	restoreConnectionPool()
 	mock.restore()
+})
+
+test("attachment cleanup checks for more rows after a short batch with no storage keys", async () => {
+	// Simulate a concurrent delete followed by another matching text attachment.
+	let deleteCount = 0
+	stubConnectionPool(({ text }) => {
+		if (text.startsWith('delete from "room_attachments"')) {
+			return ++deleteCount <= 2 ? [[null]] : []
+		}
+		return []
+	})
+	// Finish only after a query sees no matching row.
+	await deleteChatRoomAttachmentRows(sql`true`)
+	expect(deleteCount).toBe(3)
 })
 
 // a shared image prepares as-is
@@ -58,7 +78,7 @@ test("a room turn never reads a failed image", async () => {
 // a shared file's key is recorded as pending before its bytes store, and the row's transaction clears it
 test("a shared file records its key before the upload and clears it with the row", async () => {
 	// a stubbed database with every query recorded, and a spied upload
-	const sentQueries = stubConnectionPool()
+	const sentQueries = stubConnectionPool(({ text }) => (text.includes('from "room_messages"') ? [[42]] : []))
 	const uploadAttachmentSpy = spyOn(store, "uploadAttachment").mockResolvedValue()
 	await storeChatRoomAttachment("user-1", "ann", "topic-1", "team-1", 42, {
 		attachment: { kind: "pdf", name: "paper.pdf", dataUrl: "data:application/pdf;base64,AA", keep: false },

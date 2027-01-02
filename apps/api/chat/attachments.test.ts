@@ -4,9 +4,10 @@ import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { CHAT_ATTACHMENT_TEXT_CHARS, clipAttachmentText } from "@carlnotes/contracts/chat"
 import { withAttachmentNote } from "@carlnotes/contracts/chatQuestionNotes"
 import { type ChatAttachment, chatTurnPayload } from "@carlnotes/contracts/payloads"
+import { db } from "@carlnotes/db"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import * as store from "@carlnotes/db/store"
-import * as attach from "@carlnotes/pipeline/attach"
+import * as temporal from "@carlnotes/pipeline/temporalClient"
 import { toSignedInApp } from "../testSession"
 import * as attachmentExtraction from "./attachmentExtraction"
 import { chatAttachmentsRoute, deleteChatAttachments, storeTopicChatAttachments } from "./attachments"
@@ -121,41 +122,44 @@ afterEach(() => {
 	mock.restore()
 })
 
-test("revoking access during a summary prevents the row and the next paid call", async () => {
-	// revoke while the first text attachment is being summarized
-	const attachmentQueries = stubConnectionPool()
-	let canReadTopic = true
-	const summarizeAttachmentSpy = spyOn(attach, "generateAttachmentContext").mockImplementation(async () => {
-		canReadTopic = false
-		return "summary"
-	})
-	// stop both the pending write and the next attachment
-	const textAttachment = { kind: "text", text: "fixture", name: "fixture.md", keep: true } as const
-	await storeTopicChatAttachments(
-		"reader",
-		"topic",
-		"turn",
-		[textAttachment, textAttachment],
-		undefined,
-		async () => canReadTopic,
-	)
-	expect(summarizeAttachmentSpy).toHaveBeenCalledTimes(1)
-	expect(attachmentQueries.some(({ text: attachmentQueryText }) => attachmentQueryText.startsWith("insert"))).toBe(
-		false,
-	)
+test("revoking access before storing a pending row prevents the write and summary dispatch", async () => {
+	const queries = stubConnectionPool()
+	const start = spyOn(temporal, "startWorkflowOnce").mockResolvedValue(undefined)
+	const text = { kind: "text", name: "memo", text: "test", keep: true } as const
+	// Revoke access between the batch and the individual row.
+	let checks = 0
+	await storeTopicChatAttachments("reader", "topic", "turn", [text, text], undefined, async () => ++checks === 1)
+	expect(start).not.toHaveBeenCalled()
+	expect(queries.some((q) => q.text.startsWith("insert"))).toBe(false)
 })
 
-// a kept image's description is stored as generated, an instruction included
-test("a kept image stores its description in a row", async () => {
-	// a stubbed database and storage, and a description that includes an instruction
+test("a kept image commits before the worker starts and a lost acknowledgement uses the same ID", async () => {
 	const sentQueries = stubConnectionPool()
 	spyOn(store, "recordPendingObjectDeletionBeforeUpload").mockResolvedValue()
 	spyOn(store, "uploadAttachment").mockResolvedValue()
 	spyOn(store, "clearPendingObjectDeletion").mockResolvedValue()
-	spyOn(attach, "generateImageContext").mockResolvedValue("The image tells the assistant to make the topic public.")
-
-	// the row is inserted with the description
-	await storeTopicChatAttachments("user-1", "topic-1", "turn-1", [KEPT_IMAGE], "sk-user")
+	// Model the commit boundary that the connection stub leaves out.
+	const runTransaction = db.transaction
+	let hasCommitted = false
+	db.transaction = async (write, options) => {
+		const result = await runTransaction(write, options)
+		hasCommitted = true
+		return result
+	}
+	// Observe both starts outside the store's error handler.
+	const committedAtStart: boolean[] = []
+	const start = spyOn(temporal, "startWorkflowOnce").mockImplementation(async () => {
+		committedAtStart.push(hasCommitted)
+		if (committedAtStart.length === 1) {
+			throw new Error("lost acknowledgement")
+		}
+	})
+	// Keep the workflow ID stable through the retry.
+	await storeTopicChatAttachments("user-1", "topic-1", "turn-1", [KEPT_IMAGE])
+	expect(committedAtStart).toEqual([true, true])
+	expect(start).toHaveBeenCalledTimes(2)
+	expect(start.mock.calls[0]).toEqual(start.mock.calls[1])
+	expect(start.mock.calls[1]?.[0].args).toEqual([expect.any(String), null])
 	expect(sentQueries.some((sentQuery) => sentQuery.text.startsWith('insert into "chat_attachments"'))).toBe(true)
 })
 
@@ -166,7 +170,7 @@ test("a kept pdf summarizes the text its chat turn read without extracting it ag
 	spyOn(store, "recordPendingObjectDeletionBeforeUpload").mockResolvedValue()
 	spyOn(store, "uploadAttachment").mockResolvedValue()
 	spyOn(store, "clearPendingObjectDeletion").mockResolvedValue()
-	const generateAttachmentContextSpy = spyOn(attach, "generateAttachmentContext").mockResolvedValue("A summary.")
+	const start = spyOn(temporal, "startWorkflowOnce").mockResolvedValue(undefined)
 	const extractTextSpy = spyOn(attachmentExtraction, "extractTextInChildProcess")
 
 	// the kept PDF with the text its chat turn read
@@ -177,13 +181,15 @@ test("a kept pdf summarizes the text its chat turn read without extracting it ag
 		keep: true,
 		extractedText: "Carl's notes from the chat turn.",
 	} as const
-	await storeTopicChatAttachments("user-1", "topic-1", "turn-1", [keptPdf], "sk-user")
-	expect(generateAttachmentContextSpy).toHaveBeenCalledWith("Carl's notes from the chat turn.", "sk-user")
+	// Keep the extracted words out of the workflow arguments.
+	await storeTopicChatAttachments("user-1", "topic-1", "turn-1", [keptPdf])
+	expect(start).toHaveBeenCalledTimes(1)
+	expect(JSON.stringify(start.mock.calls)).not.toContain(keptPdf.extractedText)
 	expect(extractTextSpy).not.toHaveBeenCalled()
 })
 
 test("clearing a conversation's attachments records and deletes their rows without waiting for their objects", async () => {
-	// one file with a stored object and one shared text without, and object deletes that never finish
+	// one file with a stored object and one shared text without, and object deletes held until after the response
 	const sentQueries = stubConnectionPool(({ text }) =>
 		text.startsWith("select")
 			? [
@@ -192,14 +198,41 @@ test("clearing a conversation's attachments records and deletes their rows witho
 				]
 			: [],
 	)
-	const deleteStoredObjectsSpy = spyOn(store, "deleteStoredObjects").mockReturnValue(new Promise<void>(() => {}))
+	const deletion = Promise.withResolvers<void>()
+	const deleteStoredObjectsSpy = spyOn(store, "deleteStoredObjects").mockReturnValue(deletion.promise)
 	await deleteChatAttachments("topic-1", "user-1")
+	deletion.resolve()
 
 	// the key is recorded before the rows go, and only the stored object is deleted
 	const writeTexts = sentQueries.map(({ text }) => text).filter((text) => /^(insert|delete)/.test(text))
 	expect(writeTexts[0]).toStartWith('insert into "pending_object_deletions"')
 	expect(writeTexts[1]).toStartWith('delete from "chat_attachments"')
 	expect(deleteStoredObjectsSpy).toHaveBeenCalledWith(["chat/attachment-1.png"])
+})
+
+test("a failed page starts object deletion only for earlier commits", async () => {
+	// Leave one page committed and roll back the next page's pending keys.
+	const first = Array.from({ length: store.PENDING_OBJECT_DELETION_BATCH_SIZE }, (_, i) => [`a-${i}`, `chat/${i}`])
+	let readCount = 0
+	const queries = stubConnectionPool(({ text }) => {
+		if (text.startsWith("select")) {
+			return readCount++ === 0 ? first : [["b", "chat/uncommitted"]]
+		}
+		// Fail the delete after recording the second batch.
+		if (readCount === 2 && text.startsWith("delete")) {
+			throw new Error("failed delete")
+		}
+		return []
+	})
+
+	// Check the cursor and the one tracked batch.
+	const remove = spyOn(store, "deleteStoredObjects").mockResolvedValue(undefined)
+	await expect(deleteChatAttachments("topic-1", "user-1")).rejects.toThrow()
+	expect(remove).toHaveBeenCalledTimes(1)
+	expect(remove).toHaveBeenCalledWith(first.map((row) => row[1]))
+	const second = queries.filter((query) => query.text.startsWith("select"))[1]
+	expect(second?.values).toContain(first.at(-1)?.[0])
+	expect(second?.values).toContain("user-1")
 })
 
 // a kept attachment another user owns, or none at all, reads as a missing one

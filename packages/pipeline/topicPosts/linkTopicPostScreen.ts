@@ -17,7 +17,7 @@ import { toTopicContextText } from "../review/topicContext"
 import { fetchContent } from "../scrape"
 
 // how long a publish waits for the page's text before it publishes on the preview alone
-const PAGE_FETCH_TIME_LIMIT_MS = 20_000
+const PAGE_FETCH_TIME_LIMIT_MS = 3_000
 
 // how long the judgment may take with its retries, so a screen ends while the publish that waits for it still polls
 const JUDGMENT_TIME_LIMIT_MS = 60_000
@@ -31,7 +31,7 @@ export type ScreenLinkTopicPostPageOptions = { userId: string; topicId: string; 
 
 /**
  * Screens a link Topic Post's page. A Resource already marked unsafe is unsafe with no fetch. Otherwise the stored text
- * that the judgment reads, or a fetch within 20 seconds on the author's budget, is judged by the link safety check on
+ * that the judgment reads, or a single scrape within three seconds on the author's budget, is judged by the link safety check on
  * the author's key.
  */
 export async function screenLinkTopicPostPage({
@@ -81,9 +81,10 @@ async function fetchLinkTopicPostPageBody({
 		const paidFetch = await runUserPaidCall(
 			{ userId, kind: "topicPostPageFetch", topicId, maxDollars: FIRECRAWL_COST_PER_FETCH },
 			async () => {
-				// the fetch, its retry waits, and its requests all end at the time limit
+				// Limit publication to one scrape within the editor's polling interval.
 				const fetchResult = await withTimeLimit({
 					work: fetchContent(linkUrl, toResourceKind(linkUrl), {
+						scrapeAttempts: 1,
 						waitDeadlineAt: Date.now() + PAGE_FETCH_TIME_LIMIT_MS,
 						signal: AbortSignal.timeout(PAGE_FETCH_TIME_LIMIT_MS),
 					}),

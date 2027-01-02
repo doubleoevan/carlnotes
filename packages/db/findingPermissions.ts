@@ -1,20 +1,29 @@
 // the access checks for a topic's findings: who may see a finding, and who may rate and bookmark one, alone or for
 // many topics at once
 
+import { isAdminRole } from "@carlnotes/contracts/enums"
 import { toTopicKindDefinition } from "@carlnotes/contracts/topicKinds"
-import { eq, inArray } from "drizzle-orm"
+import { eq, sql } from "drizzle-orm"
+import { toTopicRoleFilter } from "./contentFilters"
 import { type DbHandle, db } from "./index"
+import {
+	activeRecipientSubscription,
+	type NotificationTarget,
+	notificationRecipientId,
+	notificationTargetId,
+	toNotificationTargetRows,
+} from "./notificationAccess"
 import { hasUnconvertedPersonalSources, loadUnconvertedPersonalSourcesTopicIds } from "./personalSourcesAuthority"
 import { loadUserAccess } from "./quotas"
 import { findings, scans } from "./schema/scans"
-import { topics } from "./schema/topics"
+import { subscriptions, topics } from "./schema/topics"
+import { users } from "./schema/users"
 import { assertNever, gatedTopicColumns, loadRoleTopicIds, toTopicEditRole, toTopicRole } from "./topicPermissions"
 import {
 	hasSubscription,
 	isVisibleAfterActivation,
 	loadSubscribedTopicIds,
 	subscriptionActivatedAt,
-	subscriptionActivatedAtByTopicId,
 } from "./topicSubscriptions"
 
 // the topic columns that decide who may rate the topic
@@ -174,6 +183,7 @@ export async function isTopicFindingVisible(userId: string | null, findingId: st
 		userId,
 		topic,
 		accessReads: {
+			isAdmin: () => isUserAdmin(userId),
 			hasRole: async () => (await toTopicRole(userId, topic)) !== null,
 			hasUnconvertedPersonalSources: () => hasUnconvertedPersonalSources(topic.id),
 			loadSubscriptionActivatedAt: async () => (userId ? subscriptionActivatedAt(userId, topic.id) : null),
@@ -181,46 +191,54 @@ export async function isTopicFindingVisible(userId: string | null, findingId: st
 	})
 }
 
-/**
- * Returns the ids of the topic findings the user may see among the given ones, by isTopicFindingVisible's rule, in the
- * same few reads however many findings there are.
- */
-export async function loadVisibleTopicFindingIds(userId: string, findingIds: string[]): Promise<Set<string>> {
-	// an empty selection needs no database query
-	if (findingIds.length === 0) {
-		return new Set()
-	}
+// Check many recipients' Findings with the same rules as a direct read.
+export async function loadVisibleNotificationFindings(targets: NotificationTarget[]): Promise<NotificationTarget[]> {
+	// Load the role and subscription for the exact recipient and Finding.
+	const findingTopics = await db
+		.select({
+			...gatedTopicColumns,
+			scanStartedAt: scans.startedAt,
+			findingId: findings.id,
+			userId: notificationRecipientId,
+			role: users.role,
+			hasRole: sql<boolean>`(${toTopicRoleFilter(notificationRecipientId)}) is true`,
+			activatedAt: subscriptions.createdAt,
+		})
+		.from(toNotificationTargetRows(targets))
+		.innerJoin(findings, eq(findings.id, notificationTargetId))
+		.innerJoin(topics, eq(findings.topicId, topics.id))
+		.innerJoin(scans, eq(findings.scanId, scans.id))
+		.innerJoin(users, eq(users.id, notificationRecipientId))
+		.leftJoin(subscriptions, activeRecipientSubscription)
 
-	// each finding's topic and scan, then the user's role, subscription, and Personal sources state for all of the topics
-	const findingTopics = await toFindingTopicQuery().where(inArray(findings.id, findingIds))
-	const topicIds = [...new Set(findingTopics.map((findingTopic) => findingTopic.id))]
-	const [roleTopicIds, activatedAtByTopicId, unconvertedTopicIds] = await Promise.all([
-		loadRoleTopicIds(userId, topicIds),
-		subscriptionActivatedAtByTopicId(userId, topicIds),
-		loadUnconvertedPersonalSourcesTopicIds(topicIds),
-	])
-
-	// the rule for each finding, from the reads above
-	const visibleFindingIds = new Set<string>()
-	for (const { findingId, ...topic } of findingTopics) {
+	// Check Personal sources once per private Topic.
+	const privateTopicIds = new Set(
+		findingTopics.filter((topic) => topic.visibility === "private").map((topic) => topic.id),
+	)
+	const unconvertedTopicIds = await loadUnconvertedPersonalSourcesTopicIds([...privateTopicIds])
+	const visible: NotificationTarget[] = []
+	for (const { userId, findingId, role, hasRole, activatedAt, ...topic } of findingTopics) {
+		// Supply only this recipient's facts to the Finding rule.
 		const isVisible = await isFindingTopicVisible({
 			userId,
 			topic,
 			accessReads: {
-				hasRole: async () => roleTopicIds.has(topic.id),
+				isAdmin: async () => isAdminRole(role),
+				hasRole: async () => hasRole,
 				hasUnconvertedPersonalSources: async () => unconvertedTopicIds.has(topic.id),
-				loadSubscriptionActivatedAt: async () => activatedAtByTopicId.get(topic.id) ?? null,
+				loadSubscriptionActivatedAt: async () => activatedAt,
 			},
 		})
 		if (isVisible) {
-			visibleFindingIds.add(findingId)
+			visible.push({ userId, targetId: findingId })
 		}
 	}
-	return visibleFindingIds
+	return visible
 }
 
 // what the finding rule reads about a user and a finding's topic, each only if the rule comes to it
 type FindingTopicAccessReads = {
+	isAdmin: () => Promise<boolean>
 	hasRole: () => Promise<boolean>
 	hasUnconvertedPersonalSources: () => Promise<boolean>
 	loadSubscriptionActivatedAt: () => Promise<Date | null>
@@ -254,11 +272,11 @@ async function isFindingTopicVisible({
 			}
 			return (
 				isVisibleAfterActivation(topic.scanStartedAt, await accessReads.loadSubscriptionActivatedAt()) ||
-				(await isUserAdmin(userId))
+				(await accessReads.isAdmin())
 			)
 		// a private topic with Personal sources left to convert stays closed to an admin
 		case "private":
-			return (await isUserAdmin(userId)) && !(await accessReads.hasUnconvertedPersonalSources())
+			return (await accessReads.isAdmin()) && !(await accessReads.hasUnconvertedPersonalSources())
 		// a new visibility value fails to compile here
 		default:
 			return assertNever(topic.visibility)

@@ -32,10 +32,11 @@ describe("the write", () => {
 		})
 
 		// the order is read and locked once, and one update writes the topic and the two topics below it
-		expect(sentQueries).toHaveLength(2)
-		expect(sentQueries[0]?.text).toContain('where "topics"."feature_order" is not null')
-		expect(sentQueries[0]?.text).toContain("for no key update")
-		expect(sentQueries[1]?.values).toEqual([UPDATED_AT, "topic-1", 2, "topic-b", 3, "topic-c", 4])
+		expect(sentQueries).toHaveLength(3)
+		expect(sentQueries[0]?.text).toContain("pg_advisory_xact_lock")
+		expect(sentQueries[1]?.text).toContain('where "topics"."feature_order" is not null')
+		expect(sentQueries[1]?.text).toContain("for no key update")
+		expect(sentQueries[2]?.values).toEqual([UPDATED_AT, "topic-1", 2, "topic-b", 3, "topic-c", 4])
 	})
 
 	test("a position past the end appends", async () => {
@@ -44,7 +45,7 @@ describe("the write", () => {
 		await db.transaction(async (transaction) => {
 			await setHomeOrder({ table: podcastEpisodes, id: "episode-1", position: 5, transaction })
 		})
-		expect(sentQueries[1]?.values).toEqual([UPDATED_AT, "episode-1", 2])
+		expect(sentQueries[2]?.values).toEqual([UPDATED_AT, "episode-1", 2])
 	})
 
 	test("position zero only releases", async () => {
@@ -63,7 +64,7 @@ describe("the write", () => {
 		})
 
 		// the row below moves up, and the released row has no position
-		expect(sentQueries[1]?.values).toEqual([UPDATED_AT, "topic-b", 2, "topic-1", null])
+		expect(sentQueries[2]?.values).toEqual([UPDATED_AT, "topic-b", 2, "topic-1", null])
 	})
 })
 
@@ -85,14 +86,15 @@ describe("the release", () => {
 		expect(sentQueries[1]?.values).toEqual([null, UPDATED_AT, "episode-1"])
 	})
 
-	test("a topic's featured Topic Posts are cleared together, and a topic with none reports none released", async () => {
-		// the topic's two featured posts, and a write returns no row
+	test("multiple Topics release their featured Topic Posts together, and a Topic with none reports none released", async () => {
+		// Return one featured post per requested Topic.
 		const sentQueries = stubConnectionPool(({ text }) => (text.startsWith("select") ? [["post-1"], ["post-2"]] : []))
-		expect(await releaseTopicHomeOrders({ table: topicPosts, topicId: "topic-1", handle: db })).toBe(true)
+		expect(await releaseTopicHomeOrders({ table: topicPosts, topicIds: ["topic-1", "topic-3"], handle: db })).toBe(true)
 
-		// the read takes the topic's featured posts alone, one update clears them, and one numbers the posts left
+		// Clear both Topics in one update and close the gaps once.
+		expect(sentQueries[0]?.values).toEqual(["topic-1", "topic-3"])
 		expect(sentQueries.map(({ text }) => text)).toEqual([
-			'select "id" from "topic_posts" where ("topic_posts"."topic_id" = $1 and "topic_posts"."home_order" is not null)',
+			'select "id" from "topic_posts" where ("topic_posts"."topic_id" in ($1, $2) and "topic_posts"."home_order" is not null)',
 			'update "topic_posts" set "home_order" = $1, "updated_at" = $2 where "topic_posts"."id" in ($3, $4)',
 			expect.stringContaining("row_number() over ("),
 		])
@@ -100,7 +102,8 @@ describe("the release", () => {
 
 		// a topic with no featured post sends the one read
 		const emptyQueries = stubConnectionPool(() => [])
-		expect(await releaseTopicHomeOrders({ table: topicPosts, topicId: "topic-2", handle: db })).toBe(false)
+		expect(await releaseTopicHomeOrders({ table: topicPosts, topicIds: ["topic-2"], handle: db })).toBe(false)
 		expect(emptyQueries).toHaveLength(1)
+		expect(emptyQueries[0]?.values).toEqual(["topic-2"])
 	})
 })

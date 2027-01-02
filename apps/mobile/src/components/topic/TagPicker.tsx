@@ -1,3 +1,4 @@
+import { useTopicTagChoices } from "@carlnotes/core/hooks/useTopicTagChoices"
 import { Plus } from "lucide-react-native"
 import { useState } from "react"
 import { View } from "react-native"
@@ -11,13 +12,15 @@ import { SessionTextInput } from "@/components/session/SessionTextInput"
  */
 export function TagPicker({
 	tags,
-	knownTags,
+	knownTags: visibleTags,
 	onTagsChange,
 }: {
 	tags: string[]
 	knownTags: string[]
 	onTagsChange: (tags: string[]) => void
 }) {
+	const [isOpen, setIsOpen] = useState(false)
+	const { choices: knownTags, isLoading, retry } = useTopicTagChoices(isOpen, visibleTags)
 	const [newTag, setNewTag] = useState("")
 	function handleAdd(): void {
 		const tag = newTag.trim()
@@ -34,7 +37,9 @@ export function TagPicker({
 				values={tags}
 				onUpdateValues={onTagsChange}
 				placeholder="Pick tags…"
-				emptyLabel="No tags yet."
+				emptyLabel={isLoading ? "Loading tags…" : "No tags yet."}
+				onOpenChange={setIsOpen}
+				onRetry={retry}
 			/>
 			<View className="flex-row items-end gap-2">
 				<View className="flex-1">

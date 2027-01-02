@@ -18,8 +18,9 @@ import { loadOrProvisionUserLiteLLMKey } from "@carlnotes/models/litellm"
 import { topicImageCostDollars, topicImageRegenerateModel } from "@carlnotes/models/topicImageModel"
 import { reportError } from "@carlnotes/server/monitoring"
 import { runWithRetries } from "@carlnotes/server/retry"
-import { eq, isNull } from "drizzle-orm"
+import { eq, inArray, isNull } from "drizzle-orm"
 import { clearReplacedImageCopies, loadPodcastEpisodeImageSceneInput } from "../podcast/podcastEpisodeImageRenders"
+import type { AfterImagePublish } from "../topicImages/imagePublication"
 import {
 	deleteDrawnImage,
 	type RenderedTopicImageOriginal,
@@ -236,15 +237,18 @@ export type PublishTopicVideoImageOptions = Omit<ReplaceTopicVideoImageOptions, 
  * Makes a stored image the film's current one, schedules the replaced image for deletion after a grace, closes the
  * render row as succeeded with its cost, and starts the rebuild of the film's intro and sign-off.
  */
-export async function publishTopicVideoImage({
-	topicVideoId,
-	podcastEpisodeId,
-	imageHash,
-	renderId,
-	origin,
-	imagePrompt,
-	costDollars,
-}: PublishTopicVideoImageOptions): Promise<void> {
+export async function publishTopicVideoImage(
+	{
+		topicVideoId,
+		podcastEpisodeId,
+		imageHash,
+		renderId,
+		origin,
+		imagePrompt,
+		costDollars,
+	}: PublishTopicVideoImageOptions,
+	afterPublish: AfterImagePublish = (work) => work(),
+): Promise<void> {
 	const replacedImage = await db.transaction(async (transaction) => {
 		// the image this one replaces, and the topic whose visibility decides the edge purge
 		const [topicVideo] = await transaction
@@ -273,15 +277,17 @@ export async function publishTopicVideoImage({
 		return topicVideo
 	})
 
-	// the topic's visitor pages and a public topic's replaced image leave the caches, after a first image too
-	if (replacedImage && replacedImage.previousHash !== imageHash) {
-		await clearReplacedImageCopies(replacedImage)
-	}
+	await afterPublish(async () => {
+		// the topic's visitor pages and a public topic's replaced image leave the caches, after a first image too
+		if (replacedImage && replacedImage.previousHash !== imageHash) {
+			await clearReplacedImageCopies(replacedImage)
+		}
 
-	// the intro and the sign-off are rendered again from the new image. a failed start is reported, and the next play
-	// starts the rebuild
-	await startTopicVideoRebuild(podcastEpisodeId).catch((error: unknown) => {
-		reportError(error, "topic-video", { podcastEpisodeId, step: "rebuild" })
+		// the intro and the sign-off are rendered again from the new image. a failed start is reported, and the next play
+		// starts the rebuild
+		await startTopicVideoRebuild(podcastEpisodeId).catch((error: unknown) => {
+			reportError(error, "topic-video", { podcastEpisodeId, step: "rebuild" })
+		})
 	})
 }
 
@@ -289,11 +295,11 @@ export async function publishTopicVideoImage({
  * Clears a film's current image on the caller's transaction, by the film's one podcast episode, and keeps the image's
  * files.
  */
-export async function clearTopicVideoImage(transaction: DbTransaction, podcastEpisodeId: string): Promise<void> {
+export async function clearTopicVideoImages(transaction: DbTransaction, podcastEpisodeIds: string[]): Promise<void> {
 	await transaction
 		.update(topicVideos)
 		.set({ imageHash: null, imageOrigin: null, imagePrompt: null })
-		.where(eq(topicVideos.podcastEpisodeId, podcastEpisodeId))
+		.where(inArray(topicVideos.podcastEpisodeId, podcastEpisodeIds))
 }
 
 /**
@@ -323,7 +329,7 @@ export async function removeTopicVideoImageUpload(podcastEpisodeId: string): Pro
 		}
 
 		// the hash goes with its files
-		await clearTopicVideoImage(transaction, podcastEpisodeId)
+		await clearTopicVideoImages(transaction, [podcastEpisodeId])
 		await recordPendingObjectDeletions({
 			handle: transaction,
 			objectKeys: toTopicVideoImageObjectKeys(podcastEpisodeId, topicVideo.imageHash),

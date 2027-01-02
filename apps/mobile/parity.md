@@ -65,20 +65,21 @@ capability the app will never need, with the reason, or `deferred` for one an ac
 | `personalSourcesClient.sendImportConversations` | web-only | Conversation exports are parsed and explicitly selected in a browser worker. iOS and Android explain the web import and read the resulting entries through the shared Personal sources components. |
 | `authClient.passSignupGate` | web-only | The web's Turnstile gate. The app attests its install through its own signup gate instead |
 | `inspectionClient.startGithubInstallation` | web-only | Connect GitHub opens the web flow so the same browser session starts installation, proves ownership and receives the callback. Both apps read the verified selections. |
-| `billingClient.fetchAdminInspectionContext` | web-only | Admin stays on the web |
-| `billingClient.fetchAdminInspections` | web-only | Admin stays on the web |
-| `billingClient.fetchAdminInspectionCalls` | web-only | Admin stays on the web |
-| `billingClient.fetchAdminConsole` | web-only | Admin stays on the web, opened from the menu as an explicit web handoff |
-| `billingClient.fetchAdminTeamMembers` | web-only | Admin stays on the web |
-| `billingClient.fetchAdminTeamTopics` | web-only | Admin stays on the web |
-| `billingClient.fetchAdminTopicSubscribers` | web-only | Admin stays on the web |
-| `billingClient.fetchAdminUserTeams` | web-only | Admin stays on the web |
-| `billingClient.fetchAdminUserTopics` | web-only | Admin stays on the web |
-| `billingClient.sendDeleteUser` | web-only | Admin stays on the web |
-| `billingClient.sendUserBudgetOverride` | web-only | Admin stays on the web |
-| `billingClient.sendAdminPlanChange` | web-only | The admin console's admin plan change. Admin stays on the web |
-| `billingClient.sendUserRole` | web-only | Admin stays on the web |
-| `billingClient.sendAdminBlock` | web-only | The admin console's admin block of a user from reactions and comments. Admin stays on the web |
+| `adminClient.fetchAdminInspectionContext` | web-only | Admin stays on the web |
+| `adminClient.fetchAdminInspections` | web-only | Admin stays on the web |
+| `adminClient.fetchAdminInspectionCalls` | web-only | Admin stays on the web |
+| `adminClient.fetchAdminSkills` | web-only | The Skills table is part of the web admin console. |
+| `adminClient.fetchAdminConsole` | web-only | Admin stays on the web, opened from the menu as an explicit web handoff |
+| `adminClient.fetchAdminTeamMembers` | web-only | Admin stays on the web |
+| `adminClient.fetchAdminTeamTopics` | web-only | Admin stays on the web |
+| `adminClient.fetchAdminTopicSubscribers` | web-only | Admin stays on the web |
+| `adminClient.fetchAdminUserTeams` | web-only | Admin stays on the web |
+| `adminClient.fetchAdminUserTopics` | web-only | Admin stays on the web |
+| `adminClient.sendDeleteUser` | web-only | Admin stays on the web |
+| `adminClient.sendUserBudgetOverride` | web-only | Admin stays on the web |
+| `adminClient.sendAdminPlanChange` | web-only | The admin console's admin plan change. Admin stays on the web |
+| `adminClient.sendUserRole` | web-only | Admin stays on the web |
+| `adminClient.sendAdminBlock` | web-only | The admin console's admin block of a user from reactions and comments. Admin stays on the web |
 | `dashboardClient.fetchDashboardMapSettings` | web-only | The web's Google Maps key and Map ID. The app's builds embed their own Maps keys from EAS |
 | `topicClient.sendTopicHomeOrder` | web-only | An admin's home order control. Admin stays on the web |
 | `podcastEpisodeClient.sendPodcastEpisodeHomeOrder` | web-only | An admin's home order control for a podcast episode. Admin stays on the web |
@@ -98,13 +99,13 @@ capability the app will never need, with the reason, or `deferred` for one an ac
 | `profileClient.sendAvatarDecodeFailure` | web-only | A browser's image decode telemetry. The system photo picker returns images the app decodes |
 | `reportClient.fetchAdminReports` | web-only | The admin console's open reports. Admin stays on the web |
 | `reportClient.sendReportResolution` | web-only | The admin console's Remove, Block, and Clear. Admin stays on the web |
-| `billingClient.retireSkillEntry` | web-only | Admins retire an entry from the web admin console. Package editing stays available in both Topic forms. |
-| `billingClient.sendMobileMinimumVersion` | web-only | The admin console's minimum app version write. Admin stays on the web |
-| `billingClient.sendSpendControlSettings` | web-only | The admin console's spend control settings write. Admin stays on the web |
-| `billingClient.sendPlatformInspectionInventory` | web-only | Administrators review provider capabilities and tested inspection models on the web. |
-| `billingClient.fetchFixPromptModelRecommendations` | web-only | The rows of the admin console's Fix Prompt model recommendations editor in its Inspections section. Admin stays on the web |
-| `billingClient.sendFixPromptModelRecommendation` | web-only | The admin console's add and save of a Fix Prompt model recommendation. Admin stays on the web |
-| `billingClient.sendDeleteFixPromptModelRecommendation` | web-only | The admin console's delete of a Fix Prompt model recommendation. Admin stays on the web |
+| `adminClient.retireSkillEntry` | web-only | Admins retire an entry from the web admin console. Package editing stays available in both Topic forms. |
+| `adminClient.sendMobileMinimumVersion` | web-only | The admin console's minimum app version write. Admin stays on the web |
+| `adminClient.sendSpendControlSettings` | web-only | The admin console's spend control settings write. Admin stays on the web |
+| `adminClient.sendPlatformInspectionInventory` | web-only | Administrators review provider capabilities and tested inspection models on the web. |
+| `adminClient.fetchFixPromptModelRecommendations` | web-only | The rows of the admin console's Fix Prompt model recommendations editor in its Inspections section. Admin stays on the web |
+| `adminClient.sendFixPromptModelRecommendation` | web-only | The admin console's add and save of a Fix Prompt model recommendation. Admin stays on the web |
+| `adminClient.sendDeleteFixPromptModelRecommendation` | web-only | The admin console's delete of a Fix Prompt model recommendation. Admin stays on the web |
 | `billingClient.fetchBillingPortalUrl` | web-only | The app sends store subscribers to the store's subscription page. Web subscribers see where they pay, with no link |
 | `billingClient.fetchCheckoutOffers` | web-only | Only the web app shows web checkout options |
 | `billingClient.fetchCheckoutUrl` | web-only | Web checkout. The app sells its plans as in-app subscriptions through the App Store and Google Play |
@@ -287,7 +288,7 @@ their reason.
 | The profile page | `profiles/[userId].tsx`, `account/ProfileSections.tsx` | component | `ProfileHeader`, core's `ProfileSections` for the news, the sections, and their order, `TopicUpdatesList` for the person's news, read whole by an admin, and the recap from `useProfileUpdatesRecap`, the Featured sections through `CardsSection` over `TopicCard`, `PodcastEpisodeCard`, and `TopicPostCard`, Featured Posts last with every post of the person and no Topic Posts section, as on the web, `RankDialog` for the person's own picks in a native sheet, the shared tables in `CollapsibleSection`s as on the Activity and Teams screens, each row's Owner column naming its Team or else its owner, and the Visitors line from `ViewerCountLine` |
 | Teams | `teams/index.tsx` | component | the shared membership table and the title badge |
 | Team | `teams/[teamId].tsx`, `team/TeamHeader.tsx`, `team/TeamSections.tsx` | component | core's `TeamHeader` and `TeamSections` for the header and the sections in their order, the shared tables and the notes in `CollapsibleSection`s as on the profile, the header's update badge |
-| Featured Posts on the home, the profile, and a team page | `(tabs)/index.tsx`, `account/ProfileSections.tsx`, `team/TeamSections.tsx` | component | the sections from `core/lib/homeFaces.ts`, core's `ProfileSections`, and core's `TeamSections` through `CardsSection` over `TopicPostCard`, right below Featured Podcasts on the profile and a team page, right below New podcasts this week on the home, and absent with no post. A team page lists every published post of its topics that the reader may open, the ones their authors featured on their profiles first and then the rest newest first, as the profile lists its person's. The home's **New posts this week** follows its Featured posts through the same section, absent in a week with no new post. The profile's own **Featured posts** option, with no limit on its featured items, under the notebook-pen icon, opens `RankDialog` in a native sheet, and so does the same option on the author's own published post of a public topic, with the post offered a place, as on the web. **Home posts** for an admin, on the web home and on a Topic Post's page, is web only, since Admin stays on the web |
+| Featured Posts on the home, the profile, and a team page | `(tabs)/index.tsx`, `account/ProfileSections.tsx`, `team/TeamSections.tsx` | component | the sections from `core/lib/homeFaces.ts`, core's `ProfileSections`, and core's `TeamSections` through `CardsSection` over `TopicPostCard`, right below Featured Podcasts on the profile and a team page, right below New podcasts this week on the home, and absent with no post. A team page lists every published post of its topics that the reader may open, the ones their authors featured on their profiles first and then the rest newest first, as the profile lists its person's. The home's **New posts this week** follows its Featured posts through the same section, absent in a week with no new post. The profile's own **Featured posts** option, with up to twelve featured items, under the notebook-pen icon, opens `RankDialog` in a native sheet, and so does the same option on the author's own published post of a public topic, with the post offered a place, as on the web. **Home posts** for an admin, on the web home and on a Topic Post's page, is web only, since Admin stays on the web |
 | Featured Films on the profile | `account/ProfileSections.tsx` | component | the section from core's `ProfileSections` through `CardsSection` over `PodcastEpisodeCard` in its video variant, right before Featured Podcasts and absent with no film. A film card shows the film's own image in the card's frame, and its round play button, the app's `PodcastEpisodePlayButton` at the film player's size under the label Play film, centered over that image, opens the Video sheet and plays the film. The title row holds only the title. Platform adaptation: the sheet returns focus to the view around the play button. A Featured Podcasts card shows play alone, with or without a film. The profile's own **Featured films** option, under the clapperboard icon, opens `RankDialog` in a native sheet, as on the web. No separately built piece |
 | Featured Films on a team page | `team/TeamSections.tsx` | component | the section from core's `TeamSections` through `CardsSection` over `PodcastEpisodeCard` in its video variant, right before Featured Podcasts and absent with no film, with the profile's film card and its Video sheet. A team has no picks of its own, so the screen has no Featured films option, as on the web. No separately built piece |
 | Activity | `activity.tsx` | component | the shared `ActivitySections` with the offers of an Inspection, `TopicSubscriptionsTable` and `TopicInvitesTable` over `SentInvitesTable`, each paged through the shared `SortedTablePage`, the scans through `TopicMonthScans`, the title badge. Platform adaptation: a delete confirmation is the system alert (`TableConfirmAlert`) where the web opens its confirm dialog |

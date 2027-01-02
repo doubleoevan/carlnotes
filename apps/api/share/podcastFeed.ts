@@ -71,15 +71,24 @@ export type ToPodcastFeedXmlOptions = {
 /**
  * Builds a Topic's podcast feed or film feed xml, with a channel for the Topic and an item for each podcast episode.
  */
-export function toPodcastFeedXml({
-	appUrl,
-	topic,
-	feedUrl,
-	podcastEpisodeFilesBaseUrl,
-	isBlockedFromPodcastDirectories,
-	podcastEpisodes,
-	format = "audio",
-}: ToPodcastFeedXmlOptions): string {
+export function toPodcastFeedXml(options: ToPodcastFeedXmlOptions): string {
+	return toPodcastFeedDocument(options, toPodcastFeedItems(options, options.podcastEpisodes))
+}
+
+type FeedChannel = Omit<ToPodcastFeedXmlOptions, "podcastEpisodes">
+
+/** Render one batch of episodes in the order the listener may hear them. */
+export function toPodcastFeedItems(channel: FeedChannel, episodes: PodcastFeedEpisode[]): string {
+	return episodes
+		.map((episode) => toPodcastFeedItem({ ...channel, format: channel.format ?? "audio" }, episode))
+		.join("")
+}
+
+/** Wrap the completed items in the channel only after every batch succeeds. */
+export function toPodcastFeedDocument(
+	{ appUrl, topic, feedUrl, isBlockedFromPodcastDirectories }: FeedChannel,
+	feedItems: string,
+): string {
 	// the show's page, title, cover, and description, which ends with the theme song's credits and its link
 	const topicUrl = `${appUrl}${toTopicPath(topic)}`
 	const showTitle = `${topic.name}: ${PODCAST_SHOW_NAME}`
@@ -119,10 +128,7 @@ export function toPodcastFeedXml({
 		isBlockedFromPodcastDirectories ? "<itunes:block>Yes</itunes:block>" : "",
 	].filter(Boolean)
 
-	// the items, newest first, then the document around the channel's tags and the items
-	const feedItems = podcastEpisodes
-		.map((podcastEpisode) => toPodcastFeedItem({ appUrl, topic, podcastEpisodeFilesBaseUrl, format }, podcastEpisode))
-		.join("")
+	// Wrap the channel and its items in the RSS document.
 	const openingTags = `<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0" ${RSS_NAMESPACES}>\n<channel>`
 	return `${openingTags}\n${channelTags.join("\n")}\n${feedItems}</channel>\n</rss>`
 }

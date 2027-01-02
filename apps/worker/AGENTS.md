@@ -21,9 +21,8 @@ Each group module creates one Worker per task queue, with its activities and slo
 main group's scan Worker takes its concurrency from `SCAN_CONCURRENCY`, with a second scan Worker on
 `topic-scans-scheduled` for the sweep's scheduled Scans with `SCHEDULED_SCAN_CONCURRENCY` slots, 8 by default, so a
 person's first or manual Scan never waits behind them, the concurrency of each of its attachment and Source screening
-Workers by `SCREEN_CONCURRENCY`, and a Worker of its own for the `scan-closing` queue that records a scan's outcome
-apart from the scan slots. The main queue group starts 20 Workers, the film group three, and the inspections group one,
-on `INSPECTION_CONCURRENCY` slots (2 by default, read through `@carlnotes/server/inspectionSettings`, which throws on
+Workers by `SCREEN_CONCURRENCY`, and a Worker of its own for the `scan-closing` queue that reports authorized manual overages and records a scan's outcome
+apart from the scan slots. The main group polls recording, processing and write queues. The inspection group has two preview Workers and one Worker with `INSPECTION_CONCURRENCY` slots (2 by default, read through `@carlnotes/server/inspectionSettings`, which throws on
 anything but a whole number above zero). `inspectionWorkers.ts` checks the source reader's binary and its rules version
 first, so a replica that could read no file never polls. An inspection replica computes its inspection worker hash
 through `inspectionWorkerHash.ts` before it polls and logs it in its startup line. A failure that stops it is reported
@@ -32,7 +31,7 @@ SIGTERM shuts the Workers down and gives a running activity two minutes to finis
 `temporalWorkers.ts` keeps a repeated one from ending the process, and aborts `workerStopSignal` at the first one for an
 activity that cannot finish then. It starts only as the process's entry, so a test imports it without starting a
 worker), `schedule.ts` (the sweep, `bun run
-schedule`, or `bun run dev:worker` on a minute's interval: it reads the daily spend cutoffs once through
+schedule`, or `bun run dev:worker` on a minute's interval: it refreshes storage totals for changed users in `@carlnotes/db/userStorage.ts`, retries pending Topic vectors and reads the daily spend cutoffs once through
 `@carlnotes/db/dailySpendCutoffs`, starts as many scheduled scans as the backlog allows through
 `scheduledTopicScans.ts`, each at its Scheduled Slot, a daily topic past its owner's daily scans cutoff once a week, and
 no scheduled scan of a free owner past the scheduled scans cutoff or of a Topic whose first scan still waits, then
@@ -53,7 +52,7 @@ is still the one the sweep read, tested in `scheduledInspections.test.ts` for th
 stubs in `scheduledInspectionsTestFixtures.ts`. An unchanged commit starts an Inspection if the last report missed a
 check, so that it is made. Tech Stack checks releases on the selected schedule even if the branch
 is unchanged. The sweep sends one budget notice per UTC month and deletes Inspection snapshots and checkpoints older
-than 90 days through `inspectionObjectExpiry.ts`, which reads each object's last modified time and no table. The day's
+than 90 days through `inspectionObjectExpiry.ts`, which checks each object's last modified time and one page of orphaned file notes. The day's
 spend is read through Redis under `daily-spend:<UTC day>` for five minutes, so a sweep that runs again inside five
 minutes sums nothing, and a failed read stores nothing. Each stage runs in its own try: a stage that throws is reported
 under its stage with the stage's name, and the stages after it still run. A cron run with a failed stage exits with code
@@ -67,14 +66,14 @@ and a Redis that cannot say sends it), `taskQueueReads.ts` (a task queue read wh
 shared by the minute line and the sweep), `scanQueue.ts` (the sweep's view of the scan queue: the start of the rows a
 dying caller never dispatched with the trigger it would have used, oldest first up to the sweep's dispatch count with
 the rest left for the next sweep, the waiting scans started oldest first up to the first scan dispatch limit with no key
-budget read, the queue's report, and how many Scans a sweep may start, `SCAN_DISPATCH_LIMIT` minus the backlog, which
+budget read, the waiting IDs checked only for the current scheduled page, the queue's report, and how many Scans a sweep may start, `SCAN_DISPATCH_LIMIT` minus the backlog, which
 the waiting scans do not count against. `readScanDispatchCounts` reads both scan queues: the rows that were never
 dispatched are sized by `topic-scans`'s backlog and the scheduled Scans by `topic-scans-scheduled`'s, and a scheduled
 queue that cannot be read starts no scheduled Scan. It reads the limit each sweep through `scanDispatchLimit` in
 `@carlnotes/server/scanSettings`, and 0 starts no scheduled Scan. `scanQueue.test.ts` tests its dispatch and
 `scanQueueReads.test.ts` its queue reads, dispatch counts, and limit), `scheduledTopicScans.ts` (the scheduled Topics'
 Scans, started a page at a time within each owner's quota, daily topic limit, daily scans cutoff, and budget, each Scan
-and the failed Scan that a spent budget saves recording its slot, and the topic sweep summary with the Topics left
+and the failed Scans that `overBudgetScans.ts` saves by page recording their slots, and the topic sweep summary with the Topics left
 waiting behind the backlog and the longest wait past a slot, which `reportLateScheduledScans` reports once a sweep as
 `scan-late` past `SCAN_LATE_REPORT_MINUTES`, 60 by default, through `scanLateReportMinutes` in
 `@carlnotes/server/scanSettings`. Tested in `scheduledTopicScans.test.ts` and, for its pages and the shared slot,
@@ -122,6 +121,7 @@ job, `migrate`, `docs-sync`, or `edge-purge`, is reported in the `job` stage).
   batch's report says how many sweeps in a row have failed one, which Redis counts and a sweep that saves every batch
   clears. A take that Redis could not run is reported, and so is a failed batch that Redis could not put back, which
   is lost.
+- The `refreshRestoredTopics` workflow on `dashboard-snapshots` refreshes restored Inspection Topics in batches after GitHub reconnects. One activity runs up to four refreshes at a time.
 - The sweep starts `workflows/buildDashboardSnapshots.ts` on the `dashboard-snapshots` queue once per UTC day, under the
   id `dashboard-snapshots-<day>`, which only a failed run frees. Its activities in
   `buildDashboardSnapshotsActivities.ts` read the modules under `dashboards/`: `dashboardSubjects.ts` lists each person
@@ -133,7 +133,7 @@ job, `migrate`, `docs-sync`, or `edge-purge`, is reported in the `job` stage).
   its postal code or city, and `dashboardSnapshots.ts` writes the public snapshots and any full ones that differ. An
   unchanged snapshot is not written again and keeps its AI summary and share image. A batch purges its Dashboards' edge
   cache tags. A new day, a change in counts, titles or places, or a missing AI summary queues the summary for writing.
-  Each batch covers up to 25 summaries, with one AI summary per selection. Builds and deletes share a per-Dashboard
+  Each batch covers up to 25 summaries, with one AI summary per selection. Snapshot reads group ten summaries at a time and separate the public and full levels before building prompts. Builds and deletes share a per-Dashboard
   transaction lock. Public AI summary writes also purge the cache tags once saved. The run then deletes daily count rows
   past 400 days. A one-Dashboard rebuild runs the same workflow with a subject under one workflow id per Dashboard, and
   a change during a rebuild signals it to build again.
@@ -142,7 +142,7 @@ job, `migrate`, `docs-sync`, or `edge-purge`, is reported in the `job` stage).
   writes the report's reminded time, so a report is reminded once. It stops for the sweep after two rejected sends in a
   row. Without `SUPPORT_EMAIL` it reads nothing.
 - `notificationsEmails.ts` sends the daily notifications email once the UTC send hour has passed, under its own job
-  lease. `notificationsEmailRows.ts` holds its reads. It reads a week of reactions and comments on each owner's Topics,
+  lease. `notificationsEmailRows.ts` holds its activity reads. The sweep checks access in batches of 500 recipient and target pairs before rendering. A failed batch leaves those recipients eligible for a retry. It reads a week of reactions and comments on each owner's Topics,
   Findings, and published Podcast Episodes, the reactions and replies to someone's comment, and the comments that
   mention someone, then sends each recipient what happened since their last email, or the last day for a first one. It
   leaves out the recipient's own writes, an author in a user block with them or under an admin block, a mention on a
@@ -169,10 +169,10 @@ job, `migrate`, `docs-sync`, or `edge-purge`, is reported in the `job` stage).
   timeouts, through `reapStaleScans` in `@carlnotes/pipeline/staleScans`, and starts the url Source screen of every
   Source still waiting on one through `@carlnotes/pipeline/screen`.
 - `reaper.ts` is the sweep's reaper, which runs under the sweep's lease right after `reapStaleScans`, and
-  `staleWorkRows.ts` shares row selection and restart bookkeeping. `reapedKinds.ts` holds the six kinds of row it reaps and `reapStaleWork`, which the sweep calls. It reads the rows
+  `staleWorkRows.ts` shares row selection and restart bookkeeping. `staleAttachments.ts` handles uploads and room images. `reapedKinds.ts` lists all eight kinds and exposes `reapStaleWork` to the sweep. It reads the rows
   still in progress past their limit: a podcast episode at `recording` that names no Inspection, an Inspection at
   `running`, a film at `rendering`, a Topic Post Discussion at `recording`, a topic image
-  render at `pending`, and an attachment at `pending`. A limit is the workflow's longest
+  render at `pending`, an attachment at `pending`, a pending chat room image and a pending kept chat attachment. The reaper discards a stale kept upload only after Temporal confirms no workflow runs. Its row lacks the original payer. The `recoverRoomImage` workflow retries a stored image once on the attachment queue, only for an active member with a recoverable payer. A limit is the workflow's longest
   run plus the 15-minute `REAPER_MARGIN_MS`, both from `@carlnotes/pipeline/stageTimeouts`, which is the one copy of
   each timeout: the workflow files import their activity options from it. Past the limit the reaper asks Temporal
   whether the row's workflow still runs, through `isWorkflowRunning` in `@carlnotes/pipeline/temporalClient`. A
@@ -193,7 +193,7 @@ job, `migrate`, `docs-sync`, or `edge-purge`, is reported in the `job` stage).
   Temporal spies that `reaper.test.ts` and `reapedKinds.test.ts` share.
 -  `workflows/` — the Temporal workflows and their activities, one pair of files per workflow: `runTopicScan.ts` (the
   durable Scan, which runs the pipeline's three stages as activities and names the `scan-closing` queue),
-  `processAttachment.ts` (a topic attachment's extraction and summaries. The extraction runs in a child process under
+  `processAttachment.ts` (the `summarizeChatAttachment` workflow reads a pending chat row in an activity, checks the current Topic grant before and after the summary and writes the result only while still pending. The same queue also runs a topic attachment's extraction and summaries. The extraction runs in a child process under
   a memory limit, through `@carlnotes/pipeline/attachExtraction`. One attempt has 4.5 minutes, its wait included, and
   a file that is itself at fault, or whose read ran past its time or its memory limit, fails without another
   attempt), `screenSource.ts` (a url Source's screen that
@@ -220,6 +220,7 @@ job, `migrate`, `docs-sync`, or `edge-purge`, is reported in the `job` stage).
   backfill and the film backfill both list by.
   `workflows/topicImageWorkflows.ts` is the one bundle the topic image worker loads, both workflows, and
   `topicImageWorkflowActivities.ts` registers both activity sets as one namespace.
+- `workflows/scanXRetries.ts` waits for X search resets on workflow timers. `retryXSourceForScan` reads only the deferred Source on the original Scan queue. It uses one attempt and the remaining ingestion deadline.
 - `workflows/runTopicScanActivities.ts` — the Scan's three stages. `ingestForScan` passes on the discovered Resources
   with the Source each is credited to, each Source's outcome narrowed by `toScannedSource` in
   `@carlnotes/pipeline/ingest/index` to the four fields the scan report reads, and each Source's result. `finishScan`
@@ -233,7 +234,7 @@ job, `migrate`, `docs-sync`, or `edge-purge`, is reported in the `job` stage).
   stop cancelled returns what it scored. One that its worker's shutdown cancelled checkpoints its spend and fails with
   a retryable `WorkerShutdown` failure, so Temporal starts it again on a worker that is staying up, where it skips the
   pages already scored. The review gets three attempts, which cover two deploys close together.
-  `runTopicScanActivities.test.ts` tests the ingest and review stages, and `runTopicScanClosingActivities.test.ts` the
+  `workflows/closeTopicScanActivities.ts` saves a finished, stopped or failed Scan. `runTopicScanActivities.test.ts` tests the ingest and review stages, and `runTopicScanClosingActivities.test.ts` the
   finish, stop, and failure writes.
 - A completed Scan's email runs in its own workflow, `workflows/sendScanEmail.ts`, on the `scan-emails` queue that the
   file names, with its own Worker in `mainWorkers.ts`. The scan workflow starts it as a child workflow that outlives
@@ -251,7 +252,9 @@ job, `migrate`, `docs-sync`, or `edge-purge`, is reported in the `job` stage).
   throws a `PushFailure`, final if waiting cannot fix it.
 - A succeeded Scan's podcast episode is recorded in its own workflow, `workflows/recordPodcastEpisode.ts`, on the
   `episode-recordings` queue that `@carlnotes/contracts/podcastEpisodeWork` names, with its own Worker in
-  `mainWorkers.ts` whose concurrency is set by `PODCAST_RECORDING_CONCURRENCY`. A scheduled Scan's chapters record
+  `mainWorkers.ts` whose concurrency is set by `PODCAST_RECORDING_CONCURRENCY`. `workflows/recordingQueues.ts` selects `episode-writes` for short writes and `episode-standard-chapters` for
+  standard speech when `PODCAST_RECORDING_QUEUES_ENABLED` was true at the start. Keep old activities for replay.
+  A scheduled Scan's chapters record
   on the `episode-scheduled-chapters` queue, behind `patched("scheduled-chapter-queue")`, which an activities-only
   Worker polls
   with `PODCAST_SCHEDULED_CHAPTER_CONCURRENCY` slots, 32 by default, so a chapter that waits hours for speech capacity
@@ -285,7 +288,8 @@ job, `migrate`, `docs-sync`, or `edge-purge`, is reported in the `job` stage).
   `@carlnotes/pipeline/topicVideo/`. An attempt that the worker's shutdown cut short fails with the `WorkerShutdown`
   type and its attempt number, and the workflow schedules the render again with the attempts it had left, at most 20
   times, behind the `topic-video-shutdown-reschedule` patch, through `runThroughShutdowns` in
-  `workflows/shutdownReschedule.ts`, which an Inspection's finding pass shares. A render stops at its worker's SIGTERM
+  `workflows/shutdownReschedule.ts`, which an Inspection's finding pass shares. Rebuilds use the same helper behind
+  `topic-video-rebuild-shutdown-reschedule`, retaining the original one-argument activity for replay. A render stops at its worker's SIGTERM
   and takes none of the two minutes, because the signal can end its ffmpeg and its browser too, and a picture whose clip
   fails is left still. The activity's heartbeat also reads
   whether the podcast episode is still published, and a render whose podcast episode was removed stops and ends as
@@ -321,15 +325,16 @@ job, `migrate`, `docs-sync`, or `edge-purge`, is reported in the `job` stage).
   polls, `INSPECTION_CONCURRENCY` slots on a replica. A person's read preview, and the sweep's for a selection above
   50,000,000 bytes, runs on an inspection replica too, as `previewInspectionReadWorkflow` in
   `workflows/previewInspectionRead.ts`, which `runInspection.ts` exports, with its one activity in
-  `workflows/previewInspectionReadActivities.ts`. A larger selection takes a slot beside the finding passes, and a
+  `workflows/previewInspectionReadActivities.ts`. After rollout a large selection uses one slot on `inspection-large-previews` and a
   smaller one runs on the `inspection-previews` queue with two slots of its own, so a small estimate never waits for a
   finding pass. The api and the sweep start it through `runInspectionReadPreviewWorkflow`, under one workflow id for its
   Topic, user and options, so a repeated request joins the preview under way. Its one attempt has
   `INSPECTION_READ_PREVIEW_TIMEOUT_MS`. A client that polls waits `INSPECTION_READ_PREVIEW_POLL_WAIT_MS` a request,
   another waits `INSPECTION_READ_PREVIEW_REQUEST_WAIT_MS`, and the sweep waits the whole time. The stage writes, the
-  comparison, the field notes, the finding titles and ranks, the recording pause's asks, the success, the email, the
+  comparison, the recording pause's asks, the success, the email, the
   topic video's status, and the failure run on `inspection-writes`, a Worker with no workflow bundle, so none waits
-  behind a finding pass. For a stopped read, prepare finding titles privately before comparison and reuse them.
+  behind a finding pass. Field notes, titles and ranks use four slots on `inspection-enrichment` after activation.
+  Keep them registered on `inspection-writes` for existing workflows. For a stopped read, prepare finding titles privately before comparison and reuse them.
   Otherwise the field notes and finding titles follow comparison behind the patches `inspection-field-notes` and
   `inspection-finding-titles`, five minutes and three attempts each, then Carl's ranks of the open findings behind
   `inspection-finding-ranks`, ten minutes and three attempts, and a step that fails every attempt is reported and leaves
@@ -353,10 +358,10 @@ job, `migrate`, `docs-sync`, or `edge-purge`, is reported in the `job` stage).
   day. No film delays delivery. The podcast episode records in the child workflow
   `recordInspectionPodcastEpisodeWorkflow` in `workflows/recordInspectionPodcastEpisode.ts`, which `runInspection.ts`
   exports so it runs on the `inspections` queue. It writes the `episodes` row of kind `inspection` whatever the Topic's
-  podcast switch and the owner's podcast cutoff hold, bills whoever its Inspection bills, and runs every activity on the
-  podcast episode queues: the plan, the outline, one script call a chapter, the saved script, the publish, and the image
-  on `episode-recordings`, a scheduled Inspection's chapters on the Flex tier on `episode-scheduled-chapters` and any other
-  Inspection's on the standard tier on `episode-recordings`, and the encode with the theme cues and chapter markers on
+  podcast switch and the owner's podcast cutoff hold, bills whoever its Inspection bills, and runs every activity on the podcast
+  episode queues. After activation, writes use `episode-writes` and scripts and images use
+  `episode-recordings`, a scheduled Inspection's chapters on the Flex tier on `episode-scheduled-chapters` and any other
+  Inspection's on the standard tier on `episode-standard-chapters`, and the encode with the theme cues and chapter markers on
   `episode-encodes`. Its own activities are in `workflows/recordInspectionPodcastEpisodeActivities.ts`, which
   `recordPodcastEpisodeActivities.ts` exports, and its script failures go through `nonRetryableScriptFailures.ts` beside
   the Scan's, which ends a rejected script, a spent budget, and a request the provider rejects with a 400 with no retry.
@@ -398,12 +403,12 @@ job, `migrate`, `docs-sync`, or `edge-purge`, is reported in the `job` stage).
 - `workerDemand.ts` serves a replica's demand at `/metrics` on `WORKER_METRICS_PORT`, 9464 by default, for the
   platform's autoscaling: `carlnotes_film_demand` on a film replica, the renders its film Workers have taken plus the
   film queue's backlog divided by its pollers, `carlnotes_scan_demand` on a main worker, over both scan queues, and
-  `carlnotes_inspection_demand` on an inspection replica, over the `inspections` queue. A queue that cannot be read
+  `carlnotes_inspection_demand` on an inspection replica, over `inspections` and `inspection-large-previews`. A queue that cannot be read
   answers 503 with no number. An inspection replica also serves its hash and `NF_DEPLOYMENT_SHA` as JSON at
   `/inspection-worker-hash`, and any other replica answers 404 there. `workerGauges.ts` chooses the queues in a
   replica's minute line by its queue group: a film replica gauges `episode-videos` and `episode-video-writes` and
   counts the films left to render, keeping the count for ten minutes because it is a pass over every Topic, loading
-  the count by `await import(...)` so no other group loads film code. An inspection replica gauges `inspectionQueue`
+  the count by `await import(...)` so no other group loads film code. An inspection replica gauges `inspectionQueue` and `largePreviewQueue`
   and warns with `inspection-backlog` once a step waited over an hour.
 - `inspectionWorkerHash.ts` hashes what the inspections queue group runs: every file that `temporal.ts` and
   `inspectionWorkers.ts` reach through a static import or a literal `new URL` outside `node_modules`, read with
@@ -429,7 +434,7 @@ job, `migrate`, `docs-sync`, or `edge-purge`, is reported in the `job` stage).
   the first reports its time, limit overshoot, and kept resources, the second scores none of the pages that the Topic's
   limit removed, the third scores exactly the three removed pages that changed (other content, a url Source, a rated
   chapter), and the fourth reviews everything again after an edited prompt; `links.smoke.ts` (`bun run smoke:links`)
-  checks the links a url Source finds; `podcastEpisode.smoke.ts` (`bun run smoke:podcast-episode`) plans, scripts,
+  checks the links a url Source finds and removes only its own new Resource IDs. `podcastEpisode.smoke.ts` (`bun run smoke:podcast-episode`) plans, scripts,
   records, publishes, and removes a short podcast episode through the workflow's own activity functions, seeding its
   rows through `@carlnotes/pipeline/podcast/podcastEpisodeSmokeFixtures`.
 - Imports: `@carlnotes/pipeline`, `@carlnotes/models`, `@carlnotes/emails`, `@carlnotes/db`, `@carlnotes/server`, and
@@ -450,7 +455,8 @@ job, `migrate`, `docs-sync`, or `edge-purge`, is reported in the `job` stage).
 Temporal supplies replayable waits and activity calls.
 
 - `workflows/publishTopicPost.ts` and `publishTopicPostActivities.ts` run on the `topic-posts` queue:
-  `publishTopicPostWorkflow` writes a published Topic Post's summary, starts its image's render, and starts its first
+  `refreshTopicPostLinkWorkflow` replaces the previous page's image and queues the summary after a link edit.
+  `publishTopicPostWorkflow` checks a link's stored image first, writes a published Topic Post's summary, starts its image's render, and starts its first
   discussion 15 minutes later. `summarizeTopicPostWorkflow` writes the summary again after an edit: one workflow per
   post, which waits 30 seconds and summarizes the stored text, so the edits saved in that time share one rewrite. Every
   step is best effort. The image render itself is `renderTopicImageWorkflow`, which stores a Topic Post render's files
@@ -465,7 +471,8 @@ post's first discussion, billed to its author, through `startTopicPostPublishDis
 `workflows/recordTopicPostDiscussion.ts` holds `recordTopicPostDiscussionWorkflow`: the script, then the one speech
 call with its encode and store, closing the row as failed if either fails for good. Its activities are in
 `workflows/recordTopicPostDiscussionActivities.ts`, and both are exported from `recordPodcastEpisode.ts` and
-`recordPodcastEpisodeActivities.ts`, so they run on the `episode-recordings` queue. `notificationsEmailRows.ts`
+`recordPodcastEpisodeActivities.ts`, so active runs on `episode-recordings` can finish. When recording queues are
+enabled, `startTopicPostDiscussionWorkflow` sends new runs to `discussion-recordings` with four slots. `notificationsEmailRows.ts`
 joins a reaction's and a comment's Topic Post, sends a post's activity to its author as well as to its topic's owner,
 once if they are one person, and `notificationsEmails.ts` names the post by its title with a link to its page.
 
@@ -496,19 +503,19 @@ montage and the host illustration’s reviewed steam loop. Encode cancellation u
 deadline starts once the render holds the slot.
 
 `workerQueueGroup.ts` selects the queues. The main queue group runs scans, recordings, and an Inspection's short writes,
-and dispatches new films. The films queue group polls the film queue, the rebuild queue, and the backfill's queue. The
-inspections queue group polls the `inspections` and `inspection-previews` queues. A film replica has
-`TOPIC_VIDEO_CONCURRENCY` render slots, which a new film's render and a backfill's render wait for in one line, oldest
-first. A render gives its slot back while it waits on a provider for an image, a chapter's plan, or a clip. A rebuild
+and dispatches new films. `bun run temporal:films` polls only the film and rebuild queues. `bun run temporal:film-backfill`
+starts the `film-backfill` group on a dedicated service with its own cores, slots and disk. Only that group
+starts the backfill in production. With no group, local development still runs all queues in one process.
+The inspections group polls `inspections`, `inspection-previews` and `inspection-large-previews`.
+A film replica has `TOPIC_VIDEO_CONCURRENCY` render slots. A render gives its slot back while it waits on a provider for an image, a chapter's plan, or a clip. A rebuild
 has a slot of its own. A selected upgrade checks for outstanding new films before admission, and the backfill starts no
-render while a new film waits for a film Worker. A newly arrived film can wait for a backfill render that has already
-started. The automatic backfill stays at version 3.
+render while a new film waits for a film Worker. The backfill has its own `carlnotes_film_backfill_demand` gauge. The automatic backfill stays at version 3.
 
 For a new version 4 film, the video model can animate one eligible public Finding’s generated picture for five seconds. Free accounts get one unique picture per UTC month, Plus gets three and Premium gets seven. An admin who pays for the film can generate additional pictures on their model key. The platform pays for the first Free picture each month. Optional platform-paid upgrades skip video generation. The worker stops calling the animation model after it selects eight distinct local effects across the film. The reusable host steam uses neither allowance.
 
 The Scan smoke test renders the full Finding and independent shared link safety prompts through `scanPromptChecks.ts`.
 
-`workflows/recordRecentUpdatesVideo.ts` runs the two bookends on the episode-recording queue. Each activity resumes the paid recording after an upload or mix failure. If the database cannot save the speech, Temporal retains the known charge and retries its spend write with the original ID and time. If a worker dies before reporting the provider's result, the replacement closes the claim and the recent updates video plays clips alone. The provider's cost for that interruption is unknown. The scheduled sweep deletes expired recording rows.
+`workflows/recordRecentUpdatesVideo.ts` keeps the workflow on `episode-recordings`. The `recent-updates-bookend-queue` patch sends new recording and settlement activities to `recent-updates-bookends` with four slots per main replica and a one-minute backlog alert. Each activity resumes the paid recording after an upload or mix failure. If the database cannot save the speech, Temporal retains the known charge and retries its spend write with the original ID and time. If a worker dies before reporting the provider's result, the replacement closes the claim and the recent updates video plays clips alone. The provider's cost for that interruption is unknown. The scheduled sweep deletes expired recording rows.
 
 `dashboards/platformDashboard.ts` builds Week and Day from fourteen completed UTC days of public views and accepted plays. `workflows/buildDashboardSnapshots.ts` also registers `buildPlatformDashboardWorkflow` on the Dashboard queue. The sweep starts one build per completed day and prompt wording. Publication and visibility changes coalesce into a rebuild. Both paths write missing notes or replace notes whose facts or prompt changed. Weekly and Daily Specials share the UTC day’s $2 allowance with all other Dashboard summaries. The sweep waits up to 15 minutes after midnight UTC for the public build. After that, regular snapshots and retention run even if public notes are pending. Subjects can spend only after that build finishes. Each request and retry holds its maximum cost until usage arrives. Each subject gets up to six attempts across both access levels.
 The platform build retries a superseded nightly read and writes and purges only changed windows.

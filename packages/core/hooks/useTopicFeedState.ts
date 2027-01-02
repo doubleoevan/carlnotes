@@ -37,7 +37,7 @@ export type TopicFeedFilters = {
 }
 // the filters with the feed, its read status, its refresh, and its finding actions
 export type TopicFeedState = TopicFeedFilters & {
-	// the feed, every tag its topics have, and its read status
+	// the feed, the visible and selected tags, and its read status
 	topicFeed: TopicFeedResponse | null
 	knownTags: string[]
 	isLoading: boolean
@@ -111,10 +111,9 @@ export function useTopicFeedState({
 		[presentedTopicFeed, filters],
 	)
 	const knownTags = useMemo(() => {
-		const tags =
-			query.data?.sections.flatMap((section) => section.allTags ?? section.topics.flatMap((topic) => topic.tags)) ?? []
-		return [...new Set(tags)].sort()
-	}, [query.data])
+		const tags = query.data?.sections.flatMap((section) => section.topics.flatMap((topic) => topic.tags)) ?? []
+		return [...new Set([...tags, ...filters.tagFilters])].sort()
+	}, [query.data, filters.tagFilters])
 	return useMemo(
 		() => ({
 			...filters,

@@ -6,7 +6,7 @@ import { pageHead } from "./pageHead"
 import { profileUserState, topicPostUserState } from "./pageUserStates"
 import { podcastEpisodePageResponse } from "./podcastEpisodePage"
 import { profileResponse } from "./profilePage"
-import { profileQuery } from "./profiles"
+import { profileQuery, profileWithTeamsQuery } from "./profiles"
 import { topicCardsPageQuery } from "./routeShapes"
 import { topicPostResponse } from "./topicPosts"
 import { topicAccessResponse, topicGateResponse, topicResponse } from "./topics"
@@ -26,7 +26,7 @@ export type ProfilePageRead = z.infer<typeof profilePageRead>
 
 // a profile page read's query: the audience an admin reads someone else's profile as, the paged flag that the profile
 // read ignores, and the zero-based page of the person's Topic Posts it holds
-export const profilePageReadQuery = profileQuery.extend({
+export const profilePageReadQuery = profileWithTeamsQuery.extend({
 	...pagedQuery.shape,
 	topicPostsPage: optionalCardsPageNumber,
 })

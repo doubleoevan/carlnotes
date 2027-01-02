@@ -258,13 +258,16 @@ export async function loadPersonalSourcesReviewContext({
 	return context ? decodeReviewContext(context) : null
 }
 
+// Bound scoring calls per Resource as well as the number of private summaries held in memory.
+const MAX_REVIEW_SENDERS = 20
+
 /**
  * Loads settled sender contexts for scoring on their destination Topic.
  */
 export async function loadPersonalSourcesReviewContexts(topicId: string): Promise<PersonalSourcesReviewContext[]> {
-	// read each sender independently and recheck current edit authority
+	// Prefer the Topic owner and keep the same senders across Scans while eligibility is unchanged.
 	const rows = await db
-		.select({ context: topicPersonalSourceContexts, topic: topics })
+		.select({ context: topicPersonalSourceContexts })
 		.from(topicPersonalSourceContexts)
 		.innerJoin(topics, eq(topics.id, topicPersonalSourceContexts.topicId))
 		.where(
@@ -274,10 +277,19 @@ export async function loadPersonalSourcesReviewContexts(topicId: string): Promis
 				toPersonalSourcesTopicFilter(topicPersonalSourceContexts.userId),
 			),
 		)
-		.orderBy(topicPersonalSourceContexts.userId)
-	// collect the decoded contexts
+		.orderBy(
+			desc(eq(topicPersonalSourceContexts.userId, topics.ownerId)),
+			topicPersonalSourceContexts.activatedAt,
+			topicPersonalSourceContexts.userId,
+		)
+		.limit(MAX_REVIEW_SENDERS + 1)
+	// Record the overflow without exposing any sender or Topic identifiers.
+	if (rows.length > MAX_REVIEW_SENDERS) {
+		console.warn("Personal sources review omitted senders beyond the limit", { limit: MAX_REVIEW_SENDERS })
+	}
+	// Decrypt only the selected summaries.
 	const contexts: PersonalSourcesReviewContext[] = []
-	for (const row of rows) {
+	for (const row of rows.slice(0, MAX_REVIEW_SENDERS)) {
 		const context = decodeReviewContext(row.context)
 		// retain successful reads
 		if (context) {
@@ -288,25 +300,30 @@ export async function loadPersonalSourcesReviewContexts(topicId: string): Promis
 }
 
 /**
- * Checks a review input against its sender’s current revision and Topic edit authority.
+ * Recheck every sender's current revision and edit authority in the same database snapshot.
  */
-export async function isPersonalSourcesContextCurrent(
-	version: PersonalSourcesContextVersion,
+export async function arePersonalSourcesContextsCurrent(
+	versions: PersonalSourcesContextVersion[],
 	transaction: DbHandle = db,
 ): Promise<boolean> {
-	const [record] = await transaction
-		.select({ topic: topics })
-		.from(topicPersonalSourceContexts)
-		.innerJoin(topics, eq(topics.id, topicPersonalSourceContexts.topicId))
-		.where(
-			and(
-				eq(topicPersonalSourceContexts.topicId, version.topicId),
-				eq(topicPersonalSourceContexts.userId, version.userId),
-				eq(topicPersonalSourceContexts.revision, version.revision),
-				readyContextFilter,
-			),
-		)
-	return Boolean(record && (await isPersonalSourcesTopic({ userId: version.userId, topic: record.topic, transaction })))
+	if (!versions.length) {
+		return true
+	}
+	const contexts = topicPersonalSourceContexts
+	// Match complete tuples so one sender's revision never satisfies another's.
+	const requested = versions.map(({ topicId, userId, revision }) =>
+		and(eq(contexts.topicId, topicId), eq(contexts.userId, userId), eq(contexts.revision, revision)),
+	)
+	const current = await transaction
+		.select({ topicId: contexts.topicId, userId: contexts.userId, revision: contexts.revision })
+		.from(contexts)
+		.innerJoin(topics, eq(topics.id, contexts.topicId))
+		.where(and(or(...requested), readyContextFilter, toPersonalSourcesTopicFilter(contexts.userId)))
+	// Compare identities even if the same sender appears more than once.
+	const versionKey = ({ topicId, userId, revision }: PersonalSourcesContextVersion) =>
+		JSON.stringify([topicId, userId, revision])
+	const available = new Set(current.map(versionKey))
+	return versions.every((version) => available.has(versionKey(version)))
 }
 
 // unsettled context never enters a private read or model request

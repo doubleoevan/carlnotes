@@ -4,7 +4,8 @@ import { expect, spyOn } from "bun:test"
 import { WORKER_SHUTDOWN_FAILURE_TYPE } from "@carlnotes/contracts/scanFailure"
 import { db } from "@carlnotes/db"
 import { closeInterruptedInspectionAttempts } from "@carlnotes/db/inspectionModelCalls"
-import { inspectionFindingEvents, inspectionFindings, inspectionRepositories } from "@carlnotes/db/schema/inspections"
+import { inspectionRepositories } from "@carlnotes/db/schema/inspectionRepositories"
+import { inspectionFindingEvents, inspectionFindings } from "@carlnotes/db/schema/inspections"
 import type {
 	InspectionFindingPassCheckpoint,
 	StoredCheckpointOptions,

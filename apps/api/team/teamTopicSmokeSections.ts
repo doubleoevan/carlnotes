@@ -3,6 +3,7 @@
 import { db } from "@carlnotes/db"
 import { teamMembers, teams } from "@carlnotes/db/schema/teams"
 import { teamTopics } from "@carlnotes/db/schema/teamTopics"
+import { subscriptions } from "@carlnotes/db/schema/topics"
 import { attachmentExists, uploadAttachment } from "@carlnotes/db/store"
 import { and, count, eq } from "drizzle-orm"
 import { canSeeTopic, toTopicRole } from "../topic/permissions"
@@ -103,6 +104,18 @@ export async function checkRemoveDeactivation(): Promise<void> {
 	check(keptSubscription?.isActive === true, "the member covered by another team with it keeps theirs")
 	const ownerSubscription = await loadSubscription(toId("owner"), toId("topic-multi"))
 	check(ownerSubscription?.isActive === true, "the owner keeps theirs")
+
+	// A later direct subscription survives a retry of the original removal.
+	const subscriberUserId = toId("member-gone")
+	const topicId = toId("topic-multi")
+	await db
+		.update(subscriptions)
+		.set({ isActive: true })
+		.where(and(eq(subscriptions.topicId, topicId), eq(subscriptions.subscriberUserId, subscriberUserId)))
+	// Retry after the member subscribed directly.
+	await removeTopicFromTeam(toId("owner"), toId("team-multi-d"), topicId)
+	const renewed = await loadSubscription(subscriberUserId, topicId)
+	check(renewed?.isActive === true, "the repeated removal preserves a new direct subscription")
 }
 
 /** 9. The topic role matrix, and the view gate on a private team topic. */

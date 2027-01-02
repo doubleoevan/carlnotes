@@ -77,7 +77,7 @@ export async function loadInspectionLog({
 		}) => {
 			// show only published reasons and leave encrypted paths on the authorized report page
 			const coverage =
-				inspectionRow.status === "succeeded" && recoveryMetrics
+				inspectionRow.status === "succeeded" && (recoveryMetrics || findingUsage?.unresolvedLeads)
 					? toInspectionCoverageSummary(inspectionSummaryGaps(recoveryMetrics), findingUsage, recoveryMetrics)
 					: []
 			return {

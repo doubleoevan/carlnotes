@@ -3,11 +3,12 @@
 import { FLAG_REASON_MAX_CHARS } from "@carlnotes/contracts/chat"
 import { reportSubjectKinds } from "@carlnotes/contracts/enums"
 import { z } from "zod"
+import { parseJsonCursor, timedRowCursor } from "../cursors"
 import { flagContent, type ReportContentResult } from "../report/flagContent"
-import { deleteUserBlock, saveUserBlock } from "../userBlocks"
+import { deleteUserBlock, loadUserBlocks, saveUserBlock } from "../userBlocks"
 import { BOUND_SERVER_TEXT, CONNECT_ACCOUNT_TEXT } from "./results"
 import { toMcpAnalyticsProperties } from "./toolCaller"
-import { type RegisterToolsOptions, toTextResult } from "./toolShapes"
+import { type RegisterToolsOptions, toJsonResult, toTextResult } from "./toolShapes"
 
 // what a report says for each result: sent, or why nothing was sent
 const REPORT_RESULT_TEXTS: Record<ReportContentResult, string> = {
@@ -57,6 +58,35 @@ export function registerReportTools({ mcpServer, toolCaller, routeTopicId }: Reg
 				analyticsProperties: toMcpAnalyticsProperties(toolCaller),
 			})
 			return toTextResult(REPORT_RESULT_TEXTS[flagContentResult], flagContentResult !== "sent")
+		},
+	)
+	mcpServer.registerTool(
+		"list_blocked_users",
+		{
+			title: "List blocked people",
+			description:
+				"List people blocked by the connected CarlNotes account, newest first. Use it when the user asks Carl or CarlNotes to list blocked people or asks who have I blocked. Pass nextCursor as cursor for the next page.",
+			inputSchema: z.object({ cursor: z.string().min(1).max(1024).optional() }),
+			annotations: { title: "List blocked people", readOnlyHint: true, destructiveHint: false },
+		},
+		async ({ cursor }) => {
+			// Keep this account read off public and Topic-bound servers.
+			if (toolCaller.kind !== "user") {
+				return toTextResult(CONNECT_ACCOUNT_TEXT)
+			}
+			if (routeTopicId) {
+				return toTextResult(BOUND_SERVER_TEXT, true)
+			}
+			// Only return identifiers the account can use with block_user.
+			const before = cursor ? parseJsonCursor(timedRowCursor, cursor) : null
+			if (cursor && !before?.id) {
+				return toTextResult("Invalid cursor.", true)
+			}
+			const page = await loadUserBlocks(toolCaller.userId, before)
+			return toJsonResult({
+				blockedUsers: page.blockedUsers.map(({ id, username }) => ({ id, username })),
+				nextCursor: page.nextCursor,
+			})
 		},
 	)
 	mcpServer.registerTool(

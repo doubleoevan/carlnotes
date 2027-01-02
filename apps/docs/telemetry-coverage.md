@@ -445,6 +445,9 @@ mention acknowledgment and message reads, including earlier pages. A failed page
 the existing addable Topics read, attach action and New Topic flow. A failed list read keeps retry available.
 These paths retain existing server measurements and traces without additional PostHog events. Spacing and keyboard dismissal are local and record no input.
 
+Activity and admin table page reads use the existing request spans, database query counters and error reporting.
+Pagination sends no additional PostHog event. A failed admin page read retains the displayed rows for retry.
+
 Menu counts and long-press details use the existing badge poll and keep the last confirmed counts on a failed read.
 They add no request, event, trace, log or measurement. A row keeps its destination's screen visit. Sign up from the
 mobile menu uses the existing `visit_cta_clicked` event with `cta=menu`. Keep update details out of analytics.
@@ -527,6 +530,10 @@ This is one table for the feature author and reviewer. Its first four groups com
 | Topic Widget • copy selected snippet | +`visit_topic_widget_copied` | Both | format |
 | Widget • in-frame Finding, title and player links | ~`visit_finding_clicked` +`visit_topic_widget_link_clicked` | Web | link kind |
 | Topic • Journal and Scan history opened | +`visit_journal_opened` +`visit_scan_history_opened` | Both | kind, page, count |
+| Topic tag picker • open and retry | Existing request traces for `/api/topic-feed/tags` and `read_topic_tags` | Both, MCP | Duration, response bytes and failed reads. Keep selected tags out of events. |
+| Scan • X search reset | Ingest and `scan-x-retry` traces, Scan queue wait and source results | Worker | Record Scan and Topic IDs, duration and cost. Report a lost retry on the workflow. Do not log credentials. |
+| Manual Scan • metered overage | `scan_requested` and closing activity outcomes | API, worker | Scan ID, attempt, duration and final error. Keep billing identifiers out of events. |
+| Finding • changed rating or clear and queued vector refresh | `finding_rated`, `finding_rating_cleared` | API, worker | rating, database errors by Topic ID, sweep stage for retries. Bookmark continuation uses route timing only. |
 | Finding • open, dismiss, rating note, bookmark and read selection | =`visit_finding_clicked` +`visit_finding_action` | Both | kind, action, public host |
 | Podcast Episode • play, complete, switch format, subscribe dialog and chapters | =`visit_episode_played` =`visit_episode_completed` =`visit_episode_format_switched` =`visit_podcast_subscribe_clicked` +`visit_episode_control` | Both | format, action, startup ms, played ms |
 | Topic Video • section, dialog, seek, captions, fullscreen and playback error | =`visit_episode_video_section_toggled` =`visit_episode_video_dialog_opened` +`visit_episode_control` | Both | origin, action, stall count and ms |
@@ -542,7 +549,7 @@ This is one table for the feature author and reviewer. Its first four groups com
 | Share menus • Topic, Team, profile, Podcast Episode, Topic Video, Dashboard, Topic Post, invite and widget | ~`visit_share_clicked` +`visit_share_row_selected` | Both | kind, row, outcome |
 | Admin • Inspection week details, counts, reports, model settings and controls | +`visit_admin_action` | Web | section, action, ready ms |
 | Email links • invite, verification, reset, Topic, unsubscribe and notifications landing | +`visit_email_link_opened` | Both | link kind |
-| Web • /blog, /blog/:slug, /releases, /releases/:tag, /api/unsubscribe landing | +`$pageview` +`$pageleave` | Web | navigation ms, vitals |
+| Web • /blog, /blog/:slug, /releases (including Older releases), /releases/:tag, /api/unsubscribe landing | +`$pageview` +`$pageleave` | Web | navigation ms, vitals |
 | Web • /docs missing page | +`$pageview` +`$pageleave` | Web | navigation ms, vitals |
 | Docs • `/docs/account/` `add-to-ai`, `carls-calendar`, `notifications`, `plans-and-limits`, `reporting-and-blocking`, `specials` | +`$pageview` +`$pageleave` | Web | navigation, vitals |
 | Docs • `/docs/feed/` `chat`, `coffee-break`, `editing-a-topic-in-chat`, `hot-takes`, `making-a-topic-in-chat`, `open-mic`, `reading-your-feed`, `searching`, `tasting-notes` | +`$pageview` +`$pageleave` | Web | navigation, vitals |
@@ -551,6 +558,7 @@ This is one table for the feature author and reviewer. Its first four groups com
 | Docs • `/docs/teams/` `group-chat`, `teaming-up` | +`$pageview` +`$pageleave` | Web | navigation, vitals |
 | Docs • `/docs/topics/` `adding-sources`, `attachments`, `brew-diary`, `email-carl`, `health-code-inspections`, `personal-sources`, `security-faq`, `send-ai-chats-to-carlnotes`, `skills`, `topic-and-podcast-visions`, `topic-widget`, `writing-a-prompt` | +`$pageview` +`$pageleave` | Web | navigation, vitals |
 | `DELETE /api/admin/fix-prompt-model-recommendations/:id` · `POST /api/admin/fix-prompt-model-recommendations` · `PUT /api/admin/fix-prompt-model-recommendations/:id` | +`fix_prompt_recommendation_changed` | API | operation |
+| `GET /api/admin/console` • Skills | Existing request timing and errors. Retry keeps the last page. No package details or cursors in events. | API, web | admin only |
 | `POST /api/admin/skill-entries/:id/retire` | +`skill_entry_retired` | API | success after transaction |
 | `POST /api/admin/inspection-models` | +`inspection_models_changed` | API | kind |
 | `POST /api/admin/mobile-minimum-versions/:platform` | +`minimum_app_version_changed` | API | platform |
@@ -607,6 +615,7 @@ This is one table for the feature author and reviewer. Its first four groups com
 | `POST /api/recent-updates-video` | +`recent_updates_video_requested` | API | clip count |
 | `POST /api/recent-updates-video/media/:id/played` | +`recent_updates_video_part_played` | API | part kind |
 | `POST /api/scan-calendar/feed/reset` | +`scan_calendar_feed_reset` | API | none |
+| `POST /api/scan-calendar/status` | Read-only status poll, no action event | API | none |
 | `DELETE /api/notes/:id/comments/:commentId` | +`note_comment_deleted` | API | count |
 | `POST /api/notes/:id/comments` | =`note_comment_added` | API | count |
 | `DELETE /api/notes/:id` | +`note_deleted` | API | visibility |
@@ -650,6 +659,8 @@ This is one table for the feature author and reviewer. Its first four groups com
 | `DELETE /api/teams/:id` | =`team_deleted` | API | count |
 | `DELETE /api/teams/:id/invites/:inviteId` | +`team_invite_revoked` | API | kind |
 | `DELETE /api/teams/:id/join-requests/me` | +`team_join_cancelled` | API | count |
+| Chat • pending attachment and room reply | Existing `chat_attachment_added` after storage, workflow retries by attachment ID, redacted failures and shutdown timings. No file contents, key or summary in events. | API, worker | Worker checks permission before publishing. |
+| `GET /api/teams/:id/members` | Existing request duration and status. Page failures keep the last rows and offer retry. No member identifiers or cursors in events. | API, web, mobile | `read_team` shares the visibility filter. |
 | `DELETE /api/teams/:id/members/:userId` | =`team_member_removed` | API | self |
 | `DELETE /api/teams/:id/topics/:topicId` | =`team_topic_removed` | API | count |
 | `PATCH /api/teams/:id` | +`team_updated` | API | field count |
@@ -712,7 +723,7 @@ This is one table for the feature author and reviewer. Its first four groups com
 | Auth • sign out, edit account, change password or email, request and confirm reset | +`signed_out` +`account_updated` +`password_changed` +`email_change_requested` +`password_reset_requested` +`password_reset_completed` | API | operation, outcome |
 | Auth • OAuth authorize, consent, exchange, refresh, revoke, registration | =`mcp_connected` +`oauth_operation_completed` | API | operation, outcome |
 | GET /api/github-app/setup and /api/github-app/callback | +`github_app_setup_completed` +`github_app_connected` | API | grant count |
-| GET /api/github-app/repositories and /api/topics/:id/repository/modules | +`inspection_selection_loaded` | API | kind, option count |
+| GET /api/github-app/repositories and /api/topics/:id/repository/modules | +`inspection_selection_loaded` | API | kind, option count per page. Keep grant names and cursors out of telemetry. |
 | GET /api/search | +`search_run` | API | total and page result counts, kind, page |
 | GET /api/topics/:id/inspection-report-card, /inspection-findings, /inspection-findings/by-id and /inspection-findings/:findingId under the same Topic | +`inspection_results_read` | API | read kind, count |
 | GET /api/topics/:id/fix-prompt and /api/topics/:id/inspection-findings/:findingId/fix-prompt | +`fix_prompt_read` | API | export or single, fix group count |
@@ -742,6 +753,11 @@ This is one table for the feature author and reviewer. Its first four groups com
 | Mobile • permission grant or loss, notification response from cold or warm app | +`visit_push_enabled` +`visit_push_disabled` +`visit_push_opened` | Mobile | notification kind, open ms |
 | Mobile • store purchase, restore and manage subscription | +`visit_store_action` | Mobile | action, outcome, elapsed ms |
 | MCP `add_topic_attachment` | =`mcp_tool_called` ~`attachment_added` | Tool | outcome |
+| Blocked people pages | Account read traces and `mcp_tool_called` for `list_blocked_users` | Both, MCP | Read duration and failure. Exclude account lists and cursors. |
+| MCP `list_blocked_users` | =`mcp_tool_called` | Tool | outcome |
+| MCP `read_team_bookmarks` | =`mcp_tool_called` | Tool | outcome |
+| MCP `read_topic_invite_emails` | =`mcp_tool_called` | Tool | outcome |
+| MCP `read_topic_tags` | =`mcp_tool_called` | Tool | outcome |
 | MCP `block_user` | =`mcp_tool_called` +`user_blocked` +`user_unblocked` | Tool | outcome |
 | MCP `bookmark_finding` | =`mcp_tool_called` =`finding_bookmarked` =`finding_unbookmarked` | Tool | outcome |
 | MCP `create_inspection` | =`mcp_tool_called` +`inspection_repository_checked` +`inspection_estimate_prepared` ~`topic_created` +`inspection_requested` | Tool | outcome |
@@ -806,13 +822,14 @@ This is one table for the feature author and reviewer. Its first four groups com
 | Temporal `sendChatMentionPushWorkflow` | +`workflow_finished` +`chat_mention_push_finished` | Workflow • send, receipt wait, check, report | accepted, invalid, failed |
 | Temporal `recordPodcastEpisodeWorkflow` | +`workflow_finished` +`episode_recorded` +`episode_recording_failed` | Workflow • plan, outline, segments, script, chapters, encode, publish, image, start Topic Video | chapter counts, audio ms |
 | Temporal `recordInspectionPodcastEpisodeWorkflow` | +`workflow_finished` +`inspection_episode_recorded` +`inspection_episode_recording_failed` | Workflow • plan, outline, script, chapters, encode, publish, image, start Topic Video | chapter counts, audio ms |
-| Temporal `recordRecentUpdatesVideoWorkflow` | +`workflow_finished` +`recent_updates_video_recorded` +`recent_updates_video_recording_failed` | Workflow • intro, outro, settle each | bookends, fallback count |
+| Temporal `recordRecentUpdatesVideoWorkflow` | +`workflow_finished` +`recent_updates_video_recorded` +`recent_updates_video_recording_failed` | Workflow • intro, outro, settle each | bookends, fallback count, `recentUpdatesBookendQueue` backlog and `recent-updates-bookend-backlog` above one minute |
 | Temporal `renderTopicPodcastEpisodeVideoWorkflow` | +`workflow_finished` +`episode_video_rendered` ~`episode_video_render_failed` | Workflow • mark rendering, render parts, join, store, finalize | shots, frames, video ms, bytes |
 | Temporal `rebuildTopicPodcastEpisodeVideoWorkflow` | +`workflow_finished` =`episode_video_rebuilt` +`episode_video_rebuild_failed` | Workflow • read, redraw, join, replace | parts, bytes |
 | Temporal `backfillTopicPodcastEpisodeVideosWorkflow` | +`workflow_finished` +`topic_video_backfill_finished` | Workflow • select, page, wait, dispatch, continue | eligible, rendered, failed |
 | Temporal `renderTopicImageWorkflow` | +`workflow_finished` +`topic_image_rendered` +`topic_image_render_failed` =`topic_image_generate` =`topic_image_regenerate` =`social_topic_post_image_regenerate` | Workflow • scene, draw, store, publish or fail | kind, bytes |
 | Temporal `backfillTopicImagesWorkflow` | +`workflow_finished` +`topic_image_backfill_finished` | Workflow • page, derive or start child, continue | selected, updated, failed |
 | Temporal `publishTopicPostWorkflow` | +`workflow_finished` +`topic_post_publication_finished` | Workflow • summary, image start, delay, start discussion | step failure count |
+| Temporal `refreshTopicPostLinkWorkflow` | +`workflow_finished` | Workflow • replace stored link preview and queue summary | activity failures and retries |
 | Temporal `summarizeTopicPostWorkflow` | +`workflow_finished` +`topic_post_summary_finished` | Workflow • quiet wait, rewrite | rewrite count |
 | Temporal `publishExplainerTopicPostWorkflow` | +`workflow_finished` +`topic_post_publication_finished` | Workflow • read the article, publish or update the link Topic Post, image, summary | step failure count |
 | Temporal `recordTopicPostDiscussionWorkflow` | +`workflow_finished` +`topic_post_discussion_recorded` +`topic_post_discussion_failed` | Workflow • script, audio, publish or fail | audio ms, bytes |
@@ -1048,8 +1065,36 @@ Compare completed Scans, deferrals, latency, attempts per Resource, unsafe flags
 with the same hour and workload. Use LiteLLM spend by deployment for cache, output, errors and charged retries.
 Use only aggregate counters and opaque IDs. Never log page bodies, reader messages, notes, private annotations or keys.
 
+GitHub reconnect retains `github_app_connected` after the grants commit. A queue error reports `queueRestoredTopics` and runs the same refresh inline. Each failed Topic refresh reports `refreshChangedTopic` with its Topic ID. Temporal records completion of the refresh batches.
+
+Calendar history and Topic pages use the existing private API request traces and client read errors. Web and mobile load later
+pages without a new screen event. MCP records each read through the same tool event. No event contains a cursor.
+
+The badge poll carries unread totals for each Topic and Team. Web and mobile use the existing note badge route for
+later detail pages. Its request traces and error counts cover those reads without logging note names or cursors.
+No new PostHog event fires when a row loads.
+
+Room mentions and clears keep their request traces. The sweep reports interrupted image descriptions under room images. Recovery uses the attachment queue and sends only an attachment ID to Temporal. The API logs the row ID on failure. Neither path logs image content. Existing worker counts and workflow failures cover recovery.
+
 Chat keeps the current budget and failure events. Stream completion records every finished step at the writer's rate,
 including a step before an interruption. Security and customer-paid turns retain their own pricing and permissions.
 This server change adds no client event or PostHog property. The same API supplies web, mobile and room responses.
 The existing private call options keep model content out of telemetry. See the
 [release checks and rollback](../../evals/review-pipeline/fireworks-selection.md).
+
+### Admin storage totals
+
+The sweep reports failed storage recounts through its database stage. Database traces cover the batched refresh
+and the API reads. The UI and its events are unchanged. The counters include byte totals only.
+
+### Personal sources review
+
+The worker warns when more than 20 senders qualify. It logs only the limit. A Scan scores the owner's settled
+context first and then other senders in activation order. Skipped senders keep their existing private annotations.
+
+### Publishing a link Topic Post
+
+The API drains pending workflow starts and reports failed starts by post ID. The topic-posts queue records preview
+and summary activity timings and retries. A link edit dispatches one refresh per published version. The worker reads
+the current URL from the post. No URL or image bytes enter workflow history. Existing publish and edit events remain
+the same on every client.

@@ -362,7 +362,11 @@ isolatedDatabaseTest(
 		// the owner's news
 		const newsRows = await loadNewsEventRows({
 			group: "own",
-			topicIds: { own: [topicId], team: [], subscribed: [] },
+			topicIds: {
+				own: db.select({ id: topics.id }).from(topics).where(eq(topics.id, topicId)),
+				team: null,
+				subscribed: null,
+			},
 			profileUserId: adminId,
 			readerUserId: adminId,
 			profileReadAccess: "person",

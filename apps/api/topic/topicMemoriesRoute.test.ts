@@ -5,7 +5,6 @@ import {
 	restoreConnectionPool,
 	stubConnectionPool,
 	toPlainSentValue,
-	toStoredJson,
 	toStoredText,
 	toTableRow,
 } from "@carlnotes/db/connectionPoolStub"
@@ -180,8 +179,8 @@ const INSPECTION_TOPIC = {
 	inspectionKind: "performance",
 } as const
 
-// the start of the query for the names of private servers that a Topic's findings store
-const SERVER_NAMES_QUERY = 'select "private_server_placeholders" from "inspection_findings"'
+// the table in the query for the names of private servers that a Topic's findings store
+const SERVER_NAMES_QUERY = 'from "inspection_server_names"'
 
 // stub an inspection Topic with one active field note that a rater corrected
 function stubFieldNote(fieldNoteText: string): ReturnType<typeof stubConnectionPool> {
@@ -206,9 +205,10 @@ function stubFieldNote(fieldNoteText: string): ReturnType<typeof stubConnectionP
 		}
 
 		// the names that two findings of the Topic store, one for each part of the feed's address
-		if (text.startsWith(SERVER_NAMES_QUERY)) {
+		if (text.includes(SERVER_NAMES_QUERY)) {
 			return Object.entries(PRIVATE_FEED.serverNames).map(([serverPlaceholder, serverName]) => [
-				toStoredJson({ [serverPlaceholder]: serverName }),
+				serverPlaceholder,
+				toStoredText(serverName),
 			])
 		}
 		return text.includes('"budget_override_cents" from "users"') ? [FREE_USER_ACCESS_ROW] : []
@@ -242,6 +242,14 @@ test("an inspection Topic's Journal is its Binder's field notes, with no rating 
 		canRate: false,
 		topicKind: "inspection",
 	})
+
+	// Restrict the newest spelling lookup to the placeholders this page mentions.
+	const lookup = queries.find(({ text }) => text.includes(SERVER_NAMES_QUERY))
+	expect(lookup?.text).toContain("distinct on")
+	expect(lookup?.values).toEqual(
+		expect.arrayContaining(["topic-1", npmServerPlaceholder, ...Object.keys(PRIVATE_FEED.serverNames)]),
+	)
+	expect(lookup?.text).toContain('"last_seen_at" desc')
 
 	// only active field notes are read, and no topic memory is
 	const fieldNotesQuery = queries.find(({ text }) => text.includes('"readable_field_notes"'))

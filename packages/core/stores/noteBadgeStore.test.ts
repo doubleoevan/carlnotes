@@ -1,8 +1,10 @@
 // the note badge store's rules. the two numbers stay apart on a note and sum on a page, and opening a note clears it
 
-import { afterEach, expect, test } from "bun:test"
+import { afterEach, expect, spyOn, test } from "bun:test"
+import * as noteClient from "@carlnotes/client/noteClient"
 import type { NoteBadge } from "@carlnotes/contracts/notes"
 import {
+	loadNoteBadgeDetails,
 	markNoteOpened,
 	resetNoteBadges,
 	setNoteBadges,
@@ -49,6 +51,64 @@ const TEAM_NOTE: NoteBadge = {
 	unreadEdits: 1,
 	unreadComments: 3,
 }
+
+test("a partial list keeps totals for other notes while suppressing one opened note", () => {
+	// Keep the first note's details and the full server counts.
+	setNoteBadges([TOPIC_EDIT], [{ ...TOPIC_EDIT, noteCount: 100, unreadEdits: 80, unreadComments: 55 }], "next")
+	expect(toTopicNoteCount("topic-a")).toBe(135)
+	markNoteOpened("n1")
+	expect(toAllNoteCount()).toBe(134)
+})
+
+test("an unchanged poll during or after pagination preserves detail rows until the version changes", async () => {
+	const fetchPage = spyOn(noteClient, "fetchNoteBadges").mockResolvedValue({
+		badges: [TOPIC_COMMENTS],
+		nextCursor: null,
+	})
+	const poll = (version: string) => setNoteBadges([TOPIC_EDIT], undefined, "page-two", version)
+	try {
+		// Receive the same first page before and after the continuation settles.
+		poll("first")
+		const loading = loadNoteBadgeDetails()
+		poll("first")
+		await loading
+		poll("first")
+		await loadNoteBadgeDetails()
+		expect(fetchPage).toHaveBeenCalledTimes(1)
+		expect(toNoteBadge("n2").unreadComments).toBe(2)
+
+		// A change outside the first page invalidates the previous details.
+		poll("second")
+		expect(toNoteBadge("n2").unreadComments).toBe(0)
+		await loadNoteBadgeDetails()
+		expect(fetchPage).toHaveBeenCalledTimes(2)
+	} finally {
+		fetchPage.mockRestore()
+	}
+})
+
+test("load each detail page once and ignore a response for a previous account", async () => {
+	// Share one continuation across two mounted note rows.
+	const fetch = spyOn(noteClient, "fetchNoteBadges").mockResolvedValue({ badges: [TOPIC_COMMENTS], nextCursor: null })
+	try {
+		setNoteBadges([TOPIC_EDIT], [{ ...TOPIC_EDIT, noteCount: 2, unreadComments: 2 }], "page-two")
+		await Promise.all([loadNoteBadgeDetails(), loadNoteBadgeDetails()])
+		expect(fetch).toHaveBeenCalledTimes(1)
+		expect(toNoteBadge("n2").unreadComments).toBe(2)
+		expect(toAllNoteCount()).toBe(3)
+
+		// Discard a second walk while changing accounts.
+		setNoteBadges([TOPIC_EDIT], undefined, "page-two")
+		const reading = loadNoteBadgeDetails()
+		resetNoteBadges("other")
+		await reading
+		// Confirm that neither counts nor detail rows returned.
+		expect(toAllNoteCount()).toBe(0)
+		expect(toNoteBadge("n2").unreadComments).toBe(0)
+	} finally {
+		fetch.mockRestore()
+	}
+})
 
 // a topic's badge sums the edits and comments of every note on it
 test("a topic sums its notes' two numbers", () => {

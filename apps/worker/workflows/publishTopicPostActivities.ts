@@ -2,10 +2,23 @@
 // and the explainer Topic Post. these activities run in the worker process, not the sandbox
 
 import { isBudgetRejection } from "@carlnotes/models/models"
+import { startTopicPostSummaryWorkflow } from "@carlnotes/pipeline/temporalClient"
+import { prepareLinkTopicPostImage } from "@carlnotes/pipeline/topicPosts/linkTopicPostImage"
 import { startTopicPostPublishDiscussion } from "@carlnotes/pipeline/topicPosts/topicPostDiscussions"
 import { startTopicPostCreateImageRender } from "@carlnotes/pipeline/topicPosts/topicPostImageRenders"
 import { writeStoredTopicPostSummary } from "@carlnotes/pipeline/topicPosts/topicPostSummaries"
-import { ApplicationFailure } from "@temporalio/activity"
+import { ApplicationFailure, activityInfo } from "@temporalio/activity"
+
+/** Resolve the stored link and moderate the image before the summary. */
+export async function prepareTopicPostPreview(topicPostId: string, previousImageHash?: string): Promise<void> {
+	// Reuse one fallback render across activity retries for this link change.
+	await prepareLinkTopicPostImage(topicPostId, previousImageHash, activityInfo().workflowExecution?.runId)
+}
+
+/** Keep one summary timer per post across several link edits. */
+export async function queueTopicPostSummary(topicPostId: string): Promise<void> {
+	await startTopicPostSummaryWorkflow(topicPostId)
+}
 
 export { saveExplainerTopicPost } from "@carlnotes/pipeline/topicPosts/explainerTopicPost"
 

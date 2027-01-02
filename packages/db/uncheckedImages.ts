@@ -77,8 +77,7 @@ export function withUncheckedImageSubjectLock<Result>(
 	})
 }
 
-// ponytail: one transaction that takes a subject's lock runs at a time in a process. give the publish inside the work
-// the lock's transaction if uploads queue here
+// Reserve one slot for publication. File deletes use their own slot and the same subject lock.
 const runOneSubjectTransaction = createConcurrencyLimiter(1)
 
 /**
@@ -288,18 +287,34 @@ export function loadTopicPublishedUncheckedImages(
 		.orderBy(asc(uncheckedImages.id))
 }
 
-/**
- * Unpublishes a published unchecked image on the caller's transaction, so the image is shown to its uploader alone
- * until its check runs. An unchecked image that a newer upload replaced since it was read stays as it is.
- */
-export async function saveUncheckedImageUnpublished(
+// Recheck the original upload timestamps after all advisory locks are held.
+function unchangedUploads(images: UncheckedImageRow[]): SQL {
+	if (images.length === 1) {
+		return toUnchangedUncheckedImageFilter(images[0]!)!
+	}
+	const ids = images.map((image) => image.id)
+	const times = images.map((image) => image.uploadedAt.toISOString())
+	return sql`(${uncheckedImages.id},${uncheckedImages.uploadedAt}) in (select * from unnest(${sql.param(ids)}::text[],${sql.param(times)}::timestamptz[]))`
+}
+
+export async function loadUnchangedImageIds(transaction: DbHandle, images: UncheckedImageRow[]): Promise<Set<string>> {
+	const rows = await transaction
+		.select({ id: uncheckedImages.id })
+		.from(uncheckedImages)
+		.where(unchangedUploads(images))
+	return new Set(rows.map((row) => row.id))
+}
+
+export async function deleteReplacedUncheckedImages(transaction: DbHandle, images: UncheckedImageRow[]): Promise<void> {
+	await transaction.delete(uncheckedImages).where(unchangedUploads(images))
+}
+
+// Show these uploads only to their uploaders while moderation is pending.
+export async function saveUncheckedImagesUnpublished(
 	transaction: DbHandle,
-	uncheckedImage: UncheckedImageRow,
+	images: UncheckedImageRow[],
 ): Promise<void> {
-	await transaction
-		.update(uncheckedImages)
-		.set({ isPublished: false })
-		.where(toUnchangedUncheckedImageFilter(uncheckedImage))
+	await transaction.update(uncheckedImages).set({ isPublished: false }).where(unchangedUploads(images))
 }
 
 // the sweep's next page of unchecked images: how many to read, and the unchecked images this sweep already read

@@ -1,15 +1,19 @@
 // the state of the user's chat rooms and their chat mention badge counts
-import type { ChatMention, ChatRoom } from "@carlnotes/contracts/chat"
+import { type ChatMention, type ChatRoom, toChatMentionCount } from "@carlnotes/contracts/chat"
 import { toStoreListeners } from "./storeListeners"
 
 // the chat rooms that the user opened this session
 const openedChatRoomKeys = new Set<string>()
 // the chat rooms that the chat panel last read
 let chatRooms: ChatRoom[] = []
+// Count mentions from pages that have not loaded yet.
+let unloadedTopicMentionCount = 0
+let unloadedTeamMentionCount = 0
 // the cursor of the older topic chat rooms, or null once every chat room is read
 let nextChatRoomsCursor: string | null = null
 // the open topics whose chat rooms the last read asked for
 let lastReadOpenTopicIds: string[] = []
+let lastReadOpenTeamIds: string[] = []
 // whether the last chat room read failed
 let hasChatRoomsLoadFailed = false
 const { publish, useStoreVersion } = toStoreListeners()
@@ -33,11 +37,29 @@ export function markChatRoomOpened(topicId: string | null, teamId: string): void
  */
 export function setChatRooms(
 	updatedChatRooms: ChatRoom[],
-	{ nextCursor = null, openTopicIds = [] }: { nextCursor?: string | null; openTopicIds?: string[] } = {},
+	{
+		nextCursor = null,
+		openTopicIds = [],
+		openTeamIds = [],
+		topicMentionCount = 0,
+		teamMentionCount = 0,
+	}: {
+		nextCursor?: string | null
+		openTopicIds?: string[]
+		openTeamIds?: string[]
+		topicMentionCount?: number
+		teamMentionCount?: number
+	} = {},
 ): void {
+	// Reset counts and cursors to the newest page.
 	chatRooms = withTeamMembers(updatedChatRooms)
+	unloadedTopicMentionCount = Math.max(0, topicMentionCount - countRoomMentions(updatedChatRooms, "topic"))
+	unloadedTeamMentionCount = Math.max(0, teamMentionCount - countRoomMentions(updatedChatRooms, "team"))
 	nextChatRoomsCursor = nextCursor
+
+	// Remember requested rooms even when the account has no access.
 	lastReadOpenTopicIds = openTopicIds
+	lastReadOpenTeamIds = openTeamIds
 	hasChatRoomsLoadFailed = false
 	publish()
 }
@@ -50,9 +72,36 @@ export function addChatRooms(olderChatRooms: ChatRoom[], nextCursor: string | nu
 	const addedChatRooms = olderChatRooms.filter(
 		(chatRoom) => !listedChatRoomKeys.has(toChatRoomKey(chatRoom.topicId, chatRoom.teamId)),
 	)
+	// Subtract newly visible previews once, even when pages overlap.
 	chatRooms = withTeamMembers([...chatRooms, ...addedChatRooms])
+	unloadedTopicMentionCount = nextCursor
+		? Math.max(0, unloadedTopicMentionCount - countRoomMentions(addedChatRooms, "topic"))
+		: 0
+	// Keep Team counts separate from the Profile row.
+	unloadedTeamMentionCount = nextCursor
+		? Math.max(0, unloadedTeamMentionCount - countRoomMentions(addedChatRooms, "team"))
+		: 0
 	nextChatRoomsCursor = nextCursor
 	publish()
+}
+
+// Count visible previews with the older messages they represent.
+function countRoomMentions(rooms: ChatRoom[], group: "team" | "topic") {
+	return rooms.reduce(
+		(count, room) =>
+			(room.topicId === null) === (group === "team") ? count + toChatMentionCount(room.chatMentions) : count,
+		0,
+	)
+}
+
+/** Include older rooms only in the badge group they belong to. */
+export function useChatMentionCount(visibleMentions: ChatMention[], group: "team" | "topic" | "all" = "all") {
+	useStoreVersion()
+	return (
+		toChatMentionCount(visibleMentions) +
+		(group === "team" ? 0 : unloadedTopicMentionCount) +
+		(group === "topic" ? 0 : unloadedTeamMentionCount)
+	)
 }
 
 // share the team chat room's member list with its topic chat rooms
@@ -99,13 +148,29 @@ export function useHasReadTopicChatRooms(topicId: string | null | undefined): bo
 	)
 }
 
+/** Tell the caller whether a page read already checked this team's membership. */
+export function useHasReadTeamChatRoom(teamId: string | null | undefined): boolean {
+	useStoreVersion()
+
+	// A missing team is known only once requested or after the last page.
+	return (
+		!teamId ||
+		nextChatRoomsCursor === null ||
+		lastReadOpenTeamIds.includes(teamId) ||
+		chatRooms.some((room) => room.teamId === teamId)
+	)
+}
+
 /**
  * Records a chat room read that failed, keeping the rooms last read on screen. The open topics it asked for count as
  * read, so nothing waits on their chat rooms.
  */
-export function markChatRoomsLoadFailed(openTopicIds: string[] = []): void {
+export function markChatRoomsLoadFailed(openTopicIds: string[] = [], openTeamIds: string[] = []): void {
 	hasChatRoomsLoadFailed = true
+
+	// Remember requested rooms even when the account has no access.
 	lastReadOpenTopicIds = openTopicIds
+	lastReadOpenTeamIds = openTeamIds
 	publish()
 }
 
@@ -123,9 +188,14 @@ export function useHasChatRoomsLoadFailed(): boolean {
 export function resetChatRooms(): void {
 	// clear account-owned rooms and mention state
 	chatRooms = []
+	unloadedTopicMentionCount = 0
+	unloadedTeamMentionCount = 0
 	nextChatRoomsCursor = null
 	lastReadOpenTopicIds = []
+	lastReadOpenTeamIds = []
 	hasChatRoomsLoadFailed = false
+
+	// Retire the previous account's opened rooms.
 	openedChatRoomKeys.clear()
 	publish()
 }

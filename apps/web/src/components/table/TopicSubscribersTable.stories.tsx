@@ -1,6 +1,6 @@
 // the admin console's table of a topic's subscribers, read when the table opens, with each subscriber's account,
 // subscription, and the topic's emails to them
-import { fetchAdminTopicSubscribers } from "@carlnotes/client/billingClient"
+import { fetchAdminTopicSubscribers } from "@carlnotes/client/adminClient"
 import { toDateLabel } from "@carlnotes/core/lib/labels"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
 import { focusManager } from "@tanstack/react-query"
@@ -14,7 +14,7 @@ const meta = {
 	component: TopicSubscribersTable,
 	args: { topicId: "topic-llm-tooling" },
 	parameters: { session: "admin" },
-	// the subscribers load from the mocked billing client
+	// the subscribers load from the mocked admin client
 	beforeEach: () => {
 		mocked(fetchAdminTopicSubscribers).mockResolvedValue(TOPIC_SUBSCRIBER_PAGE_FIXTURE)
 	},

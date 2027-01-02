@@ -179,10 +179,11 @@ function toUserRows(sentQuery: SentQuery, userIds: string[]): unknown[][] | null
 		return userIds.includes(queriedId) ? [[`${REVENUECAT_APP_USER_ID_PREFIX}${queriedId}`]] : []
 	}
 
-	// a prefixed RevenueCat app user id finds its listed user
-	if (sentQuery.text.startsWith('select "id" from "users"')) {
-		const userId = queriedId.replace(REVENUECAT_APP_USER_ID_PREFIX, "")
-		return queriedId.startsWith(REVENUECAT_APP_USER_ID_PREFIX) && userIds.includes(userId) ? [[userId]] : []
+	// Return matching accounts in database order, independent of the transfer order.
+	if (sentQuery.text.startsWith('select "id", "revenuecat_app_user_id" from "users"')) {
+		return userIds
+			.map((userId) => [userId, REVENUECAT_APP_USER_ID_PREFIX + userId])
+			.filter((row) => sentQuery.values.includes(row[1]))
 	}
 	return null
 }

@@ -2,6 +2,7 @@
 // film rebuild each start once, a Topic Post's edits share one summary rewrite, a recording starts again under its
 // Scan's id, and a workflow's state is read as running, closed, or not found
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
+import * as podcastSettings from "@carlnotes/server/podcastEpisodeSettings"
 import {
 	Connection,
 	WorkflowClient,
@@ -16,6 +17,7 @@ import {
 	runInspectionReadPreviewWorkflow,
 	startChatMentionPushWorkflow,
 	startPodcastEpisodeRecordingWorkflow,
+	startTopicPostDiscussionWorkflow,
 	startTopicPostSummaryWorkflow,
 	TemporalConnectError,
 	terminateWorkflow,
@@ -172,6 +174,18 @@ test("a film render started again names its podcast episode, its version, and it
 	expect(startSpy.mock.calls[1]?.[1]?.args).toEqual([{ podcastEpisodeId: "e1", renderVersion: 3, isRestart: true }])
 })
 
+test("a changed link starts once per published version and sends no URL", async () => {
+	spyOn(Connection, "connect").mockResolvedValue(toFakeConnection())
+	const start = spyOn(WorkflowClient.prototype, "start").mockResolvedValue({} as never)
+	await startTopicPostSummaryWorkflow("p1", { previousImageHash: "old", version: 2 })
+	expect(start.mock.calls[0]?.[0]).toBe("refreshTopicPostLinkWorkflow")
+	expect(start.mock.calls[0]?.[1]).toMatchObject({
+		workflowId: "topic-post-link-p1-2",
+		taskQueue: "topic-posts",
+	})
+	expect(start.mock.calls[0]?.[1]?.args).toEqual([{ topicPostId: "p1", previousImageHash: "old" }])
+})
+
 // a summary rewrite starts under the post's id alone, and a start while one is running is ignored
 test("the edits of one Topic Post share one summary rewrite", async () => {
 	// a connected client whose start succeeds, then finds the rewrite running
@@ -189,6 +203,25 @@ test("the edits of one Topic Post share one summary rewrite", async () => {
 	})
 	await startTopicPostSummaryWorkflow("p1")
 	expect(startSpy).toHaveBeenCalledTimes(2)
+})
+
+test("start a Discussion on its own queue only after worker rollout", async () => {
+	// Use the same durable id for both routes.
+	spyOn(Connection, "connect").mockResolvedValue(toFakeConnection())
+	const start = spyOn(WorkflowClient.prototype, "start").mockResolvedValue({} as never)
+	const enabled = spyOn(podcastSettings, "areRecordingQueuesEnabled").mockReturnValue(false)
+	await startTopicPostDiscussionWorkflow({ discussionId: "d1" })
+	enabled.mockReturnValue(true)
+	await startTopicPostDiscussionWorkflow({ discussionId: "d1" })
+
+	// Preserve the workflow name and id.
+	expect(start.mock.calls.map(([name, { taskQueue, workflowId }]) => [name, taskQueue, workflowId])).toEqual(
+		["episode-recordings", "discussion-recordings"].map((queue) => [
+			"recordTopicPostDiscussionWorkflow",
+			queue,
+			"topic-post-discussion-d1",
+		]),
+	)
 })
 
 // a recording that the reaper starts again takes the workflow, the id, the queue, and the input of the Scan's own child

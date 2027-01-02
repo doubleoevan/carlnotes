@@ -5,7 +5,10 @@ import { SCAN_COST_CENTS } from "@carlnotes/contracts/plans"
 import { MAX_TOPIC_SOURCES } from "@carlnotes/contracts/topics"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import { restoreRedisClient, stubRedisClient } from "@carlnotes/db/redisClientStub"
+import * as caches from "@carlnotes/db/topicFeedCaches"
 import { toVisitorTopicPageKey } from "@carlnotes/db/visitorPageCaches"
+import { toEmptyChatTurnToolCalls } from "./chatTools"
+import { applyTopicEditSaves } from "./topicEditSaves"
 import {
 	addTopicSource,
 	isSameTopicSource,
@@ -181,6 +184,54 @@ function stubEditableTopic(): void {
 		topic: { id: "t1", visibility: "private", frequency: "daily" } as never,
 	})
 }
+
+test("a mixed edit gates once, keeps the last Source and preserves each tool result", async () => {
+	// Begin with two removable Sources.
+	const gate = spyOn(topicTools, "loadEditableTopic").mockResolvedValue({
+		status: "ok",
+		userId: "user-1",
+		topic: { id: "t1", frequency: "daily", visibility: "public" } as never,
+	})
+	const clear = spyOn(caches, "clearVisitorTopicCaches").mockResolvedValue()
+	const queries = stubConnectionPool(({ text }) => {
+		if (text.includes('from "sources"') && !text.includes("count") && text.startsWith("select")) {
+			return ["one", "two"].map((id) => [id, "rss", { url: "https://a.test/" + id }, "ready", "t1", true])
+		}
+		return []
+	})
+
+	// The second removal and repeated addition do not change the Topic.
+	const toolCalls = toEmptyChatTurnToolCalls()
+	const calls = await applyTopicEditSaves(
+		{ userId: "user-1", topicId: "t1", origin: "chat", toolCalls },
+		{
+			removeSourceIds: ["one", "two"],
+			addSources: [
+				{ sourceOption: "reddit", value: "coffee" },
+				{ sourceOption: "reddit", value: "coffee" },
+				{ sourceOption: "webSearch", value: "" },
+			],
+		},
+	)
+	expect(calls.map((call) => call.toolName)).toEqual([
+		"removeSource",
+		"removeSource",
+		"addSource",
+		"addSource",
+		"addSource",
+	])
+	expect(calls[1]?.output).toContain("last source")
+	expect(calls[3]?.output).toContain("already reads")
+
+	// Report and invalidate only after the one delete and one insert.
+	expect(gate).toHaveBeenCalledTimes(1)
+	expect(clear).toHaveBeenCalledTimes(1)
+	expect(toolCalls.count).toBe(5)
+	expect(toolCalls.topicSaves).toHaveLength(3)
+	expect(toolCalls.topicSaveRejections).toHaveLength(2)
+	expect(queries.filter((query) => query.text.startsWith('insert into "sources"'))).toHaveLength(1)
+	expect(queries.filter((query) => query.text.startsWith('delete from "sources"'))).toHaveLength(1)
+})
 
 // web search stays on a topic
 test("removeTopicSource keeps web search and deletes nothing", async () => {

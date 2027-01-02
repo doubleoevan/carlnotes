@@ -12,21 +12,26 @@ import {
 	clearPendingObjectDeletion,
 	deleteStoredObject,
 	deleteStoredObjects,
+	PENDING_OBJECT_DELETION_BATCH_SIZE,
 	recordPendingObjectDeletionBeforeUpload,
 	recordPendingObjectDeletions,
 	toChatAttachmentKey,
 	toStoredObjectKeys,
 	uploadAttachment,
 } from "@carlnotes/db/store"
-import { generateAttachmentContext } from "@carlnotes/pipeline/attach"
 import { toCanonicalContentType } from "@carlnotes/pipeline/attachContentType"
+import {
+	ATTACHMENT_TASK_QUEUE,
+	startWorkflowOnce,
+	toChatAttachmentWorkflowId,
+} from "@carlnotes/pipeline/temporalClient"
 import { reportError } from "@carlnotes/server/monitoring"
-import { and, eq, inArray } from "drizzle-orm"
+import { and, eq, gt, inArray } from "drizzle-orm"
 import { Hono } from "hono"
 import { type AppEnv, currentUser } from "../currentUser"
 import { toStoredFileHeaders } from "../topic/attachments"
 import { contentTypeFromDataUrl, decodeDataUrl, type StorableChatAttachment } from "./chatAttachmentParts"
-import { loadDownloadableChatAttachment, streamVideoAttachment, toKeptAttachmentContext } from "./chatAttachmentReads"
+import { loadDownloadableChatAttachment, streamVideoAttachment } from "./chatAttachmentReads"
 import { toChatRejection } from "./chatTurnAuthorization"
 
 /**
@@ -38,7 +43,7 @@ export async function storeTopicChatAttachments(
 	topicId: string,
 	chatTurnId: string | null,
 	turnAttachments: StorableChatAttachment[],
-	chatRoute?: string | CustomerChat,
+	customerChat?: CustomerChat,
 	checkChatAccess?: () => Promise<boolean>,
 ): Promise<void> {
 	// skip turns without attachments
@@ -53,6 +58,7 @@ export async function storeTopicChatAttachments(
 		.where(
 			and(eq(chatAttachments.userId, userId), eq(chatAttachments.topicId, topicId), eq(chatAttachments.isKept, true)),
 		)
+		.limit(CHAT_ATTACHMENT_KEEP_LIMIT)
 	let remainingAttachmentSlots = CHAT_ATTACHMENT_KEEP_LIMIT - keptAttachments.length
 
 	for (const chatAttachment of turnAttachments) {
@@ -73,7 +79,7 @@ export async function storeTopicChatAttachments(
 					chatTurnId,
 					chatAttachment,
 					isAttachmentKept,
-					chatRoute,
+					customerChat,
 					checkChatAccess,
 				)
 			) {
@@ -96,7 +102,7 @@ async function storeTopicChatAttachment(
 	chatTurnId: string | null,
 	chatAttachment: StorableChatAttachment,
 	isAttachmentKept: boolean,
-	chatRoute?: string | CustomerChat,
+	customerChat?: CustomerChat,
 	checkChatAccess?: () => Promise<boolean>,
 ): Promise<boolean> {
 	// an unkept PDF or paste is already in the question's own words, so only an image is worth its bytes
@@ -108,26 +114,24 @@ async function storeTopicChatAttachment(
 		return false
 	}
 
-	// a text attachment has no file, so its own words are what gets stored, encrypted like a chat turn's text
+	// Send the worker only a row ID and the pinned customer selection, never an API key or private document.
+	const attachmentId = crypto.randomUUID()
 	if (chatAttachment.kind === "text") {
-		const clippedAttachmentText = clipAttachmentText(chatAttachment.text)
-
-		// summarize the attachment and store the row
-		const attachmentContext = await generateAttachmentContext(clippedAttachmentText, chatRoute)
-		if (checkChatAccess && !(await checkChatAccess())) {
-			return false
-		}
+		const rawText = clipAttachmentText(chatAttachment.text)
+		await requireAttachmentAccess(checkChatAccess)
 		await db.insert(chatAttachments).values({
+			id: attachmentId,
 			userId,
 			topicId,
 			chatTurnId,
-			isKept: isAttachmentKept,
+			isKept: true,
 			kind: "text",
 			name: chatAttachment.name,
-			rawText: clippedAttachmentText,
-			context: attachmentContext,
-			status: "ready",
+			rawText,
+			context: "",
+			status: "pending",
 		})
+		await startChatAttachmentSummary(attachmentId, customerChat)
 		return true
 	}
 
@@ -140,7 +144,6 @@ async function storeTopicChatAttachment(
 
 	// image, PDF, and video attachments keep their original bytes under a key namespaced to the user.
 	// the key is recorded as pending with the upload grace period first
-	const attachmentId = crypto.randomUUID()
 	const attachmentContentType = toCanonicalContentType(
 		contentTypeFromDataUrl(chatAttachment.dataUrl),
 		chatAttachment.name,
@@ -152,15 +155,13 @@ async function storeTopicChatAttachment(
 	}
 	await uploadAttachment(attachmentObjectKey, attachmentBytes, attachmentContentType)
 
-	// summarize a kept attachment, then store the chat attachment row and clear the key's pending deletion in one
-	// transaction. a failure deletes the object
-	try {
-		// discard a revoked upload before sending it for a summary
-		await requireAttachmentAccess(checkChatAccess)
-		const attachmentContext = isAttachmentKept
-			? await toKeptAttachmentContext(chatAttachment, attachmentDocumentText, chatRoute)
+	// Commit the upload and its pending summary before a potentially long model call.
+	const needsSummary = isAttachmentKept && chatAttachment.kind !== "video"
+	const videoContext =
+		chatAttachment.kind === "video"
+			? `The reader attached a video named "${chatAttachment.name}". Carl can't watch videos yet.`
 			: ""
-
+	try {
 		await requireAttachmentAccess(checkChatAccess)
 		// the row, with the key's pending deletion cleared
 		await db.transaction(async (attachmentTransaction) => {
@@ -175,8 +176,9 @@ async function storeTopicChatAttachment(
 				objectKey: attachmentObjectKey,
 				contentType: attachmentContentType,
 				byteSize: attachmentBytes.byteLength,
-				context: attachmentContext,
-				status: "ready",
+				rawText: attachmentDocumentText || null,
+				context: videoContext,
+				status: needsSummary ? "pending" : "ready",
 			})
 			await clearPendingObjectDeletion(attachmentObjectKey, attachmentTransaction)
 		})
@@ -185,7 +187,24 @@ async function storeTopicChatAttachment(
 		await discardUploadedObject(attachmentObjectKey)
 		throw attachmentWriteError
 	}
+	// Leave a committed object in place if the workflow start needs retrying.
+	if (needsSummary) {
+		await startChatAttachmentSummary(attachmentId, customerChat)
+	}
 	return true
+}
+
+// Use the same workflow ID on a lost start acknowledgement.
+async function startChatAttachmentSummary(attachmentId: string, customerChat?: CustomerChat): Promise<void> {
+	const start = (): Promise<void> =>
+		startWorkflowOnce({
+			workflow: "summarizeChatAttachment",
+			taskQueue: ATTACHMENT_TASK_QUEUE,
+			workflowId: toChatAttachmentWorkflowId(attachmentId),
+			args: [attachmentId, customerChat ?? null],
+			workflowIdReusePolicy: "REJECT_DUPLICATE",
+		})
+	await start().catch(start)
 }
 
 // route a lost grant through the same cleanup as any other failed upload
@@ -235,32 +254,54 @@ async function deleteKeptAttachment(userId: string, keptAttachmentId: string): P
  * Deletes the chat attachments for a topic, or for one user on that topic, with their stored objects.
  */
 export async function deleteChatAttachments(topicId: string, userId?: string): Promise<void> {
-	// read the rows with their keys
-	const chatAttachmentRows = await db
-		.select({ id: chatAttachments.id, objectKey: chatAttachments.objectKey })
-		.from(chatAttachments)
-		.where(
-			userId
-				? and(eq(chatAttachments.topicId, topicId), eq(chatAttachments.userId, userId))
-				: eq(chatAttachments.topicId, topicId),
-		)
-	if (chatAttachmentRows.length === 0) {
-		return
-	}
+	// Keep one deletion queue for committed batches, including when a later batch fails.
+	const pendingObjectKeys: string[] = []
+	const attachmentFilter = and(
+		eq(chatAttachments.topicId, topicId),
+		userId === undefined ? undefined : eq(chatAttachments.userId, userId),
+	)
+	let lastAttachmentId: string | undefined
+	try {
+		for (;;) {
+			// Read one ordered batch within the original conversation.
+			const attachmentRows = await db
+				.select({ id: chatAttachments.id, objectKey: chatAttachments.objectKey })
+				.from(chatAttachments)
+				.where(
+					and(attachmentFilter, lastAttachmentId === undefined ? undefined : gt(chatAttachments.id, lastAttachmentId)),
+				)
+				.orderBy(chatAttachments.id)
+				.limit(PENDING_OBJECT_DELETION_BATCH_SIZE)
+			// Stop after an empty page, including an exact multiple of the batch size.
+			const lastAttachment = attachmentRows.at(-1)
+			if (!lastAttachment) {
+				break
+			}
 
-	// record the keys and delete the rows in one transaction, then delete the objects without waiting for the deletes.
-	// a failed delete stays recorded as pending
-	const objectKeys = toStoredObjectKeys(chatAttachmentRows)
-	await db.transaction(async (transaction) => {
-		await recordPendingObjectDeletions({ handle: transaction, objectKeys })
-		await transaction.delete(chatAttachments).where(
-			inArray(
-				chatAttachments.id,
-				chatAttachmentRows.map((chatAttachmentRow) => chatAttachmentRow.id),
-			),
-		)
-	})
-	trackBackgroundWork(deleteStoredObjects(objectKeys))
+			// Record the keys and delete their attachment rows atomically.
+			const objectKeys = toStoredObjectKeys(attachmentRows)
+			await db.transaction(async (transaction) => {
+				await recordPendingObjectDeletions({ handle: transaction, objectKeys })
+				// Retain the conversation filter alongside the bounded list of IDs.
+				const attachmentIds = attachmentRows.map((row) => row.id)
+				await transaction
+					.delete(chatAttachments)
+					.where(and(attachmentFilter, inArray(chatAttachments.id, attachmentIds)))
+			})
+
+			// Advance only after the transaction commits.
+			pendingObjectKeys.push(...objectKeys)
+			if (attachmentRows.length < PENDING_OBJECT_DELETION_BATCH_SIZE) {
+				break
+			}
+			lastAttachmentId = lastAttachment.id
+		}
+	} finally {
+		// Start one tracked cleanup even after a partial failure.
+		if (pendingObjectKeys.length) {
+			trackBackgroundWork(deleteStoredObjects(pendingObjectKeys))
+		}
+	}
 }
 
 // a chat attachment's routes, both scoped to the user who sent it

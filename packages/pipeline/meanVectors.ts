@@ -29,10 +29,18 @@ const UPSERTED_VECTOR_COLUMNS = {
  * shown, or deletes the vector of a topic with no kept finding that has a current model embedding. Also saves whether
  * the topic is public and shown on its podcast episodes' vectors. Returns whether the topic has a vector.
  */
-export async function saveTopicVectors(topicId: string): Promise<boolean> {
+export async function saveTopicVectors(topicId: string, handle: DbHandle = db): Promise<boolean> {
+	return (await saveTopicVectorBatch([topicId], handle)).length > 0
+}
+
+/** Save each Topic's mean and update its episodes' visibility on the same handle. */
+export async function saveTopicVectorBatch(topicIds: string[], handle: DbHandle): Promise<string[]> {
+	if (!topicIds.length) {
+		return []
+	}
 	// the mean over the topic's kept findings, with whether the topic is public and shown. the selected fields follow
 	// the table's column order
-	const topicMeanVector = db
+	const topicMeanVector = handle
 		.select({
 			topicId: findings.topicId,
 			...MEAN_VECTOR_FIELDS,
@@ -42,11 +50,11 @@ export async function saveTopicVectors(topicId: string): Promise<boolean> {
 		.from(findings)
 		.innerJoin(resources, eq(findings.resourceId, resources.id))
 		.innerJoin(topics, eq(findings.topicId, topics.id))
-		.where(and(eq(findings.topicId, topicId), isFindingShown, isCurrentModelEmbedding))
+		.where(and(inArray(findings.topicId, topicIds), isFindingShown, isCurrentModelEmbedding))
 		.groupBy(findings.topicId, topics.id)
 
 	// write the mean over the topic's vector
-	const savedTopicVectorRows = await db
+	const savedTopicVectorRows = await handle
 		.insert(topicVectors)
 		.select(topicMeanVector)
 		.onConflictDoUpdate({
@@ -55,28 +63,30 @@ export async function saveTopicVectors(topicId: string): Promise<boolean> {
 		})
 		.returning({ topicId: topicVectors.topicId })
 
-	// delete the vector if there was no mean
-	if (savedTopicVectorRows.length === 0) {
-		await db.delete(topicVectors).where(eq(topicVectors.topicId, topicId))
+	// Delete stale vectors only for Topics whose own mean was missing.
+	const savedIds = new Set(savedTopicVectorRows.map((row) => row.topicId))
+	const missingIds = topicIds.filter((id) => !savedIds.has(id))
+	if (missingIds.length) {
+		await handle.delete(topicVectors).where(inArray(topicVectors.topicId, missingIds))
 	}
 
 	// save whether the topic is public and shown on its podcast episodes' vectors, writing only the rows that change
 	const isTopicPublicAndShown = exists(
-		db
+		handle
 			.select({ id: topics.id })
 			.from(topics)
-			.where(and(eq(topics.id, topicId), isPublicAndShown)),
+			.where(and(eq(topics.id, podcastEpisodeVectors.topicId), isPublicAndShown)),
 	)
-	await db
+	await handle
 		.update(podcastEpisodeVectors)
 		.set({ isTopicPublicAndShown })
 		.where(
 			and(
-				eq(podcastEpisodeVectors.topicId, topicId),
+				inArray(podcastEpisodeVectors.topicId, topicIds),
 				ne(podcastEpisodeVectors.isTopicPublicAndShown, isTopicPublicAndShown),
 			),
 		)
-	return savedTopicVectorRows.length > 0
+	return [...savedIds]
 }
 
 /**
@@ -85,6 +95,14 @@ export async function saveTopicVectors(topicId: string): Promise<boolean> {
  * a vector.
  */
 export async function savePodcastEpisodeVector(podcastEpisodeId: string, handle: DbHandle = db): Promise<boolean> {
+	return (await savePodcastEpisodeVectorBatch([podcastEpisodeId], handle)).length > 0
+}
+
+/** Save chapter means together and remove any stale episode vectors in the same batch. */
+export async function savePodcastEpisodeVectorBatch(episodeIds: string[], handle: DbHandle): Promise<string[]> {
+	if (!episodeIds.length) {
+		return []
+	}
 	// the mean over the podcast episode's chapters, with whether its topic is public and shown. an episode with no topic
 	// has no vector, and the selected fields follow the table's column order
 	const podcastEpisodeMeanVector = handle
@@ -99,7 +117,7 @@ export async function savePodcastEpisodeVector(podcastEpisodeId: string, handle:
 		.innerJoin(podcastEpisodes, eq(podcastEpisodeChapters.podcastEpisodeId, podcastEpisodes.id))
 		.innerJoin(topics, eq(podcastEpisodes.topicId, topics.id))
 		.innerJoin(resources, eq(podcastEpisodeChapters.resourceId, resources.id))
-		.where(and(eq(podcastEpisodeChapters.podcastEpisodeId, podcastEpisodeId), isCurrentModelEmbedding))
+		.where(and(inArray(podcastEpisodeChapters.podcastEpisodeId, episodeIds), isCurrentModelEmbedding))
 		.groupBy(podcastEpisodeChapters.podcastEpisodeId, topics.id)
 
 	// write the mean over the podcast episode's vector
@@ -112,11 +130,13 @@ export async function savePodcastEpisodeVector(podcastEpisodeId: string, handle:
 		})
 		.returning({ podcastEpisodeId: podcastEpisodeVectors.podcastEpisodeId })
 
-	// delete the vector if there was no mean
-	if (savedPodcastEpisodeVectorRows.length === 0) {
-		await deletePodcastEpisodeVectors([podcastEpisodeId], handle)
+	// An episode without a current embedding must drop its previous vector.
+	const savedIds = new Set(savedPodcastEpisodeVectorRows.map((row) => row.podcastEpisodeId))
+	const missingIds = episodeIds.filter((id) => !savedIds.has(id))
+	if (missingIds.length) {
+		await deletePodcastEpisodeVectors(missingIds, handle)
 	}
-	return savedPodcastEpisodeVectorRows.length > 0
+	return [...savedIds]
 }
 
 /**

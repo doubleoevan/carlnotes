@@ -101,7 +101,7 @@ const meta = {
 			topicName: "Home espresso",
 		})
 		mocked(sendDeclineInvite).mockResolvedValue(undefined)
-		mocked(fetchTopicInviteBadges).mockResolvedValue([])
+		mocked(fetchTopicInviteBadges).mockResolvedValue({ invites: [], totalCount: 0, nextCursor: null })
 	},
 } satisfies Meta<typeof TopicSubscriptionsTable>
 

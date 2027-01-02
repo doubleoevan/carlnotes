@@ -4,7 +4,7 @@ import carlAvatar from "@carlnotes/nightshift/assets/carl-avatar.png"
 import viennaAvatar from "@carlnotes/nightshift/assets/vienna-avatar.png"
 import { cn } from "@carlnotes/nightshift/classNames"
 
-// each host's own picture: carl the raccoon, and vienna
+// Match each host to their portrait.
 const HOST_AVATAR_IMAGES: Record<PodcastEpisodeSpeaker, string> = { host: carlAvatar, cohost: viennaAvatar }
 
 /**

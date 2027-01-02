@@ -4,7 +4,7 @@ import { type DbTransaction, db } from "@carlnotes/db"
 import { scans } from "@carlnotes/db/schema/scans"
 import { topicMemories, topicMemoryFeedback } from "@carlnotes/db/schema/topicMemories"
 import { topicMemoryCorrection, topicMemoryIsSaved } from "@carlnotes/db/topicMemories"
-import { and, count, eq, inArray, type SQL, sql } from "drizzle-orm"
+import { and, count, eq, gte, inArray, type SQL, sql } from "drizzle-orm"
 import { toEvictedTopicMemoryIds } from "./topicMemoryCleanupRules"
 
 // the active topic memories that count toward a Topic's limit. a claim queued for review does not
@@ -40,7 +40,36 @@ export async function limitActiveTopicMemories(transaction: DbTransaction, topic
 		return
 	}
 
-	// rank the successful Scans once, starting at zero for the newest
+	// Count older protected memories toward the limit without ranking their entire Scan history.
+	const successful = and(eq(scans.topicId, topicId), eq(scans.status, "succeeded"))
+	// Fetch each memory's successful Scan by ID once, including saved and corrected memories.
+	const lastSeen = transaction
+		.select({ startedAt: scans.startedAt, topicId: scans.topicId, status: scans.status })
+		.from(scans)
+		.where(eq(scans.id, topicMemories.lastSeenScanId))
+		.limit(1)
+		.as("last_seen")
+	// Reuse protection flags in the cutoff and retirement reads.
+	const ready = transaction.$with("ready").as(
+		transaction
+			.select({
+				id: topicMemories.id,
+				lastSeenScanId: topicMemories.lastSeenScanId,
+				startedAt: lastSeen.startedAt,
+				importance: topicMemories.importance,
+				isSavedTopicMemory: topicMemoryIsSaved.as("saved"),
+				hasCorrection: sql<boolean>`${topicMemoryCorrection} is not null`.as("corrected"),
+			})
+			.from(topicMemories)
+			.innerJoinLateral(lastSeen, and(eq(lastSeen.topicId, topicId), eq(lastSeen.status, "succeeded")))
+			.where(active),
+	)
+	const oldestUnprotected = transaction
+		.select({ start: sql`min(${ready.startedAt})` })
+		.from(ready)
+		.where(sql`not ${ready.isSavedTopicMemory} and not ${ready.hasCorrection}`)
+
+	// Rank only Scans that could affect an unprotected memory's age.
 	const successfulScans = transaction
 		.select({
 			id: scans.id,
@@ -48,19 +77,23 @@ export async function limitActiveTopicMemories(transaction: DbTransaction, topic
 				sql<number>`(row_number() over (order by ${scans.startedAt} desc, ${scans.id} desc) - 1)::int`.as("age"),
 		})
 		.from(scans)
-		.where(and(eq(scans.topicId, topicId), eq(scans.status, "succeeded")))
-		.as("successful_scans")
+		.where(and(successful, gte(scans.startedAt, oldestUnprotected)))
+
+	// Materialize the rank once even with a nested-loop plan for a small Topic.
 	const rows = await transaction
+		.with(ready)
 		.select({
-			id: topicMemories.id,
-			importance: topicMemories.importance,
-			isSavedTopicMemory: topicMemoryIsSaved,
-			hasCorrection: sql<boolean>`${topicMemoryCorrection} is not null`,
-			scansSinceLastSeen: successfulScans.scansSinceLastSeen,
+			id: ready.id,
+			importance: ready.importance,
+			isSavedTopicMemory: ready.isSavedTopicMemory,
+			hasCorrection: ready.hasCorrection,
+			scansSinceLastSeen: sql<number>`coalesce(ages.age,0)`.mapWith(Number),
 		})
-		.from(topicMemories)
-		.innerJoin(successfulScans, eq(successfulScans.id, topicMemories.lastSeenScanId))
-		.where(active)
+		.from(ready)
+		.leftJoin(
+			sql`(with successful_scans as materialized (${successfulScans}) select * from successful_scans) as ages`,
+			eq(sql`ages.id`, ready.lastSeenScanId),
+		)
 
 	// retire the weakest unprotected topic memories in one write
 	const evictedIds = toEvictedTopicMemoryIds(rows)

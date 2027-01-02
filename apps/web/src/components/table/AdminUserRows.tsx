@@ -1,3 +1,4 @@
+import { UserTeamsSubtable } from "./UserTeamsSubtable"
 // the admin users table's row, with its topics and teams subtables and its inline role, budget, and admin block edits
 
 import {
@@ -7,29 +8,26 @@ import {
 	sendAdminPlanChange,
 	sendDeleteUser,
 	sendUserBudgetOverride,
-} from "@carlnotes/client/billingClient"
-import type { OwnerTopic } from "@carlnotes/contracts/activity"
+} from "@carlnotes/client/adminClient"
+import type { OwnedTopicsPage } from "@carlnotes/contracts/activity"
 import type { AdminUserRow } from "@carlnotes/contracts/admin"
 import { isAdminRole, plans } from "@carlnotes/contracts/enums"
 import { PLAN_NAMES, toCentsFromDollars } from "@carlnotes/contracts/plans"
-import { toTeamPath } from "@carlnotes/contracts/seo"
-import type { TeamSummary } from "@carlnotes/contracts/teams"
+import type { TeamSummariesPage } from "@carlnotes/contracts/teams"
 import { toBytesLabel, toCentsLabel, toDateLabel } from "@carlnotes/core/lib/labels"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { Ban, Trash2 } from "lucide-react"
 import { useState } from "react"
 import { toast } from "sonner"
 import { CoffeeLoading } from "@/components/branding/CoffeeLoading"
-import { TeamAvatar } from "@/components/branding/TeamAvatar"
-import { AnchorLink } from "@/components/common/AnchorLink"
 import { ConfirmDialog } from "@/components/common/pageDialogs"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/primitives/tooltip"
-import { ADMIN_NUMBER_INPUT_CLASS, STANDALONE_LINK_CLASS } from "@/lib/styleClasses"
-import { SUBTABLE_CARD_CLASS, TABLE_CLASS, TABLE_HEAD_CLASS, TABLE_SCROLL_CLASS } from "@/lib/tableClasses"
+import { ADMIN_NUMBER_INPUT_CLASS } from "@/lib/styleClasses"
+import { SUBTABLE_CARD_CLASS } from "@/lib/tableClasses"
 import { type AdminUserChange, changeUserRole } from "@/lib/userRoleChange"
-import { TopicsSubtableRow } from "./OwnerTopicsTable"
+import { AdminSubtable } from "./AdminSubtable"
+import { OwnerTopicsTable } from "./OwnerTopicsTable"
 import { SubtableCountButton } from "./SubtableCountButton"
-import { TableCard } from "./TableCard"
 import { TableSelect } from "./TableSelect"
 import { UserAccountLink, UserEmailLink, UserNameLink } from "./UserLinks"
 
@@ -50,8 +48,8 @@ export function UserRow({
 }) {
 	// which of the row's subtables is open, and the rows each loads the first time it opens
 	const [openSubtable, setOpenSubtable] = useState<"topics" | "teams" | null>(null)
-	const [userTopics, setUserTopics] = useState<OwnerTopic[] | null>(null)
-	const [userTeams, setUserTeams] = useState<TeamSummary[] | null>(null)
+	const [userTopics, setUserTopics] = useState<OwnedTopicsPage | null>(null)
+	const [userTeams, setUserTeams] = useState<TeamSummariesPage | null>(null)
 	const [isConfirmingDelete, setIsConfirmingDelete] = useState(false)
 
 	// open or close this row's teams subtable, loading the rows on the first open
@@ -307,7 +305,7 @@ export function UserRow({
 				<tr className="border-b">
 					<td colSpan={ADMIN_TABLE_COLUMN_COUNT} className="py-2">
 						{userTeams ? (
-							<UserTeamsSubtable teams={userTeams} />
+							<UserTeamsSubtable page={userTeams} userId={user.id} setPage={setUserTeams} />
 						) : (
 							<CoffeeLoading className="min-h-0 justify-start py-2 text-sm" />
 						)}
@@ -316,52 +314,34 @@ export function UserRow({
 			)}
 			{/* this user's topics subtable */}
 			{openSubtable === "topics" && (
-				<TopicsSubtableRow topics={userTopics} colSpan={ADMIN_TABLE_COLUMN_COUNT} onReloadPage={() => onReloadPage()} />
+				<tr className="border-b">
+					<td colSpan={ADMIN_TABLE_COLUMN_COUNT} className="py-2">
+						{userTopics ? (
+							<AdminSubtable
+								queryKey={["admin-user-topics", user.id]}
+								rows={userTopics.topics}
+								totalCount={userTopics.totalCount}
+								nextCursor={userTopics.nextCursor}
+								fetchPage={async (options) => {
+									const page = await fetchAdminUserTopics(user.id, options)
+									return { rows: page.topics, nextCursor: page.nextCursor }
+								}}
+								renderTable={(topics) => (
+									<OwnerTopicsTable
+										topics={topics}
+										totals={userTopics.totals}
+										onReloadPage={() => onReloadPage()}
+										canListSubscribers
+										className={SUBTABLE_CARD_CLASS}
+									/>
+								)}
+							/>
+						) : (
+							<CoffeeLoading className="min-h-0 justify-start py-2 text-sm" />
+						)}
+					</td>
+				</tr>
 			)}
 		</>
-	)
-}
-
-// the teams one user belongs to, read-only under their row: the team link, their role, and the team's numbers
-function UserTeamsSubtable({ teams }: { teams: TeamSummary[] }) {
-	return (
-		<TableCard className={SUBTABLE_CARD_CLASS}>
-			<div className={TABLE_SCROLL_CLASS}>
-				<table className={TABLE_CLASS}>
-					<thead className={TABLE_HEAD_CLASS}>
-						<tr>
-							<th className="py-2 pr-4 font-normal">Team</th>
-							<th className="py-2 pr-4 font-normal">Role</th>
-							<th className="py-2 pr-4 font-normal">Visibility</th>
-							<th className="py-2 pr-4 font-normal">Members</th>
-							<th className="py-2 pr-4 font-normal">Topics</th>
-							<th className="py-2 pr-4 font-normal">Scans</th>
-							<th className="py-2 font-normal">Chat</th>
-						</tr>
-					</thead>
-					<tbody>
-						{teams.map((team) => (
-							<tr key={team.teamId} className="border-b last:border-b-0">
-								<td className="py-2 pr-4">
-									<AnchorLink
-										href={toTeamPath(team.teamId)}
-										className={cn(STANDALONE_LINK_CLASS, "flex items-center gap-2")}
-									>
-										<TeamAvatar team={team} className="size-6" />
-										{team.name}
-									</AnchorLink>
-								</td>
-								<td className="py-2 pr-4">{team.role}</td>
-								<td className="py-2 pr-4">{team.isPublic ? "public" : "private"}</td>
-								<td className="py-2 pr-4">{team.memberCount}</td>
-								<td className="py-2 pr-4">{team.topicCount}</td>
-								<td className="py-2 pr-4">{toCentsLabel(team.scanSpendCents)}</td>
-								<td className="py-2">{toCentsLabel(team.chatSpendCents)}</td>
-							</tr>
-						))}
-					</tbody>
-				</table>
-			</div>
-		</TableCard>
 	)
 }

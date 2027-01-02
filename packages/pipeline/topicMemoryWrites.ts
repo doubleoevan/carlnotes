@@ -4,6 +4,7 @@ import { type DbTransaction, db } from "@carlnotes/db"
 import { hasUnconvertedPersonalSources } from "@carlnotes/db/personalSourcesAuthority"
 import { lockPersonalSourcesTopic } from "@carlnotes/db/personalSourcesLocks"
 import { scans } from "@carlnotes/db/schema/scans"
+import { topicMemoryReviews } from "@carlnotes/db/schema/topicMemories"
 import { trackBotEvent } from "@carlnotes/server/analytics"
 import { eq } from "drizzle-orm"
 import {
@@ -13,6 +14,7 @@ import {
 	loadRejectedTopicMemoryWrites,
 	type TopicMemoryMergedPair,
 } from "./applyTopicMemoryWrite"
+import { preloadExactTopicMemories } from "./exactTopicMemories"
 import { limitActiveTopicMemories } from "./topicMemoryCleanup"
 import { loadEligibleTopicMemoryFindingIds, loadTopicMemoryScan } from "./topicMemoryEvidence"
 import { saveTopicMemorySubjects, type TopicMemorySubjectEntry } from "./topicMemorySubjects"
@@ -68,6 +70,8 @@ export async function saveTopicMemoryUpdates({
 		})
 		signal.throwIfAborted()
 		await limitActiveTopicMemories(transaction, topicId, now)
+		// Finish the Scan and remove its private review results in one commit.
+		await transaction.delete(topicMemoryReviews).where(eq(topicMemoryReviews.scanId, scanId))
 		await transaction
 			.update(scans)
 			.set({
@@ -112,17 +116,22 @@ async function applyEligibleTopicMemoryWrites(
 	// the Topic's rejected topic memories are read once for every write, and the subjects are saved in one statement
 	// after the last write, so the Topic lock is held for as few statements as the writes need
 	const rejectedWrites = await loadRejectedTopicMemoryWrites(transaction, options.topicId, orderedWrites)
+	// Exclude dropped or hidden evidence before reading exact matches.
+	const eligibleWrites = orderedWrites.filter(
+		(write) =>
+			!rejectedWrites.has(write) && write.findingIds.length > 0 && write.findingIds.every((id) => eligibleIds.has(id)),
+	)
+	const takeExactMatch = await preloadExactTopicMemories(transaction, options.topicId, eligibleWrites)
 	const subjectEntries: TopicMemorySubjectEntry[] = []
-	for (const write of orderedWrites) {
+	for (const write of eligibleWrites) {
 		signal.throwIfAborted()
-		if (write.findingIds.length === 0 || write.findingIds.some((id) => !eligibleIds.has(id))) {
-			continue
-		}
+		// Apply writes serially so an earlier decision is visible to later duplicates.
 		const memoryId = await applyTopicMemoryWrite(transaction, {
 			...options,
 			write,
 			replacement: replacements?.get(write),
-			isRejected: rejectedWrites.has(write),
+			isRejected: false,
+			exactMatch: takeExactMatch(write),
 		})
 		if (memoryId) {
 			// the established spelling comes before an alias of it whose public Finding is still eligible

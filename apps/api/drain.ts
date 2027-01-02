@@ -79,6 +79,12 @@ export function drainOnStopSignal(drainWork: Pick<DrainOptions, "waitForBackgrou
 	})
 }
 
+/** Leave the final part of the shutdown window for a rejection and the spend release. */
+export function roomWorkSignal(): AbortSignal {
+	const { drainLimitMs } = readDrainSettings()
+	return AbortSignal.timeout(Math.max(0, drainLimitMs - Math.min(10_000, Math.ceil(drainLimitMs / 4))))
+}
+
 // the drain's two waits: API_DRAIN_ROUTING_GRACE_MS, 5 seconds in production and none elsewhere, where no platform
 // routes to the process, and API_DRAIN_LIMIT_MS, 120 seconds
 function readDrainSettings(): Pick<DrainOptions, "routingGraceMs" | "drainLimitMs"> {

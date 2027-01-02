@@ -214,7 +214,11 @@ test("a paused Scan of a paid owner keeps its Findings and writes no podcast epi
 	expect(await planPodcastEpisode(RECORDABLE_PLAN_OPTIONS)).toBeNull()
 	expect(consoleLogSpy.mock.calls.at(-1)?.[0]).toContain("new podcast episodes are paused")
 	expect(sentQueries.length).toBeGreaterThan(0)
-	expect(sentQueries.filter((sentQuery) => !sentQuery.text.startsWith("select"))).toEqual([])
+	// Include the ranked Journal read while rejecting writes inside any common table expression.
+	for (const { text } of sentQueries) {
+		expect(text).toMatch(/^(select |with "ranked_memories" )/)
+		expect(text).not.toMatch(/\b(insert|update|delete|merge|truncate|alter|drop)\b/i)
+	}
 })
 
 // a retried plan finds the row its earlier attempt created, and that recording goes on

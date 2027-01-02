@@ -1,3 +1,4 @@
+import { collectPendingInviteEmails, type PendingInviteEmailsPage } from "@carlnotes/contracts/invites"
 import {
 	type TopicAccessResponse,
 	type TopicResponse,
@@ -20,14 +21,14 @@ export type TopicPageResult =
  */
 export async function readTopicPageResult(
 	response: ApiResponse,
-	loadPendingInviteEmails?: () => Promise<string[]>,
+	loadPendingInviteEmails?: (cursor: string) => Promise<PendingInviteEmailsPage>,
 ): Promise<TopicPageResult> {
 	if (response.ok) {
 		// Validate the page before requesting any extra owner data.
 		const topic = await readApiResponse(topicResponse, response)
 		// Defer pending addresses unless the owner needs the whole list to save edits.
 		if (topic.inviteCursor && loadPendingInviteEmails) {
-			topic.inviteEmails = await loadPendingInviteEmails()
+			topic.inviteEmails = await collectPendingInviteEmails(topic, loadPendingInviteEmails)
 		} else if (topic.inviteCursor) {
 			topic.areInvitesDeferred = true
 		}

@@ -2,7 +2,7 @@
 import { toAiAgentIdentity } from "@carlnotes/contracts/aiAgentIdentity"
 import type { ConnectedAiAgent } from "@carlnotes/contracts/personalSourcesAccounts"
 import { appUrl } from "@carlnotes/server/appUrl"
-import { and, arrayContains, eq, gt, inArray, isNotNull, isNull, or, sql } from "drizzle-orm"
+import { and, arrayContains, eq, gt, inArray, isNull, sql } from "drizzle-orm"
 import { type DbHandle, db } from "./index"
 import { sources } from "./schema/topics"
 import { oauthClients, oauthConsents, oauthRefreshTokens, users } from "./schema/users"
@@ -57,14 +57,27 @@ export async function loadConnectedAiAgents(userId: string): Promise<ConnectedAi
 		})
 	}
 
-	// retained Source configuration names a disconnected client even after its OAuth rows are removed
+	// Deduplicate client identities across Topics before transferring Source history.
+	const clientId = sql<string>`${sources.config}->>'clientId'`
+	const appDomain = sql<string | null>`${sources.config}->>'appDomain'`
 	const history = await db
-		.select({ config: sources.config })
+		.selectDistinct({ clientId, appDomain })
 		.from(sources)
-		.where(and(eq(sources.personalSourcesUserId, userId), eq(sources.kind, "ai_agent")))
-	// include disconnected AI agents from source history
-	for (const { config } of history) {
-		appendDisconnectedAiAgent(byIdentity, config)
+		.where(
+			and(
+				eq(sources.personalSourcesUserId, userId),
+				eq(sources.kind, "ai_agent"),
+				// Accept explicit JSON null for a local client and reject missing or malformed fields.
+				sql`${sources.config}->>'delivery'='oauth'`,
+				sql`jsonb_typeof(${sources.config}->'clientId')='string'`,
+				sql`jsonb_typeof(${sources.config}->'appDomain') in ('string','null')`,
+			),
+		)
+		.orderBy(clientId, appDomain)
+
+	// Merge disconnected registrations without replacing a live grant.
+	for (const registration of history) {
+		appendDisconnectedAiAgent(byIdentity, registration)
 	}
 	return [...byIdentity.values()].sort((aiAgent, otherAiAgent) => aiAgent.label.localeCompare(otherAiAgent.label))
 }
@@ -82,15 +95,25 @@ export async function revokeConnectedAiAgent({
 	await db.transaction(async (transaction) => {
 		// serialize every group grant with confirmation and credential revocation
 		await transaction.select({ id: users.id }).from(users).where(eq(users.id, userId)).for("update")
-		const clientRows = await transaction
-			.selectDistinct(aiAgentClientColumns)
-			.from(oauthClients)
-			.leftJoin(oauthConsents, and(eq(oauthConsents.clientId, oauthClients.clientId), eq(oauthConsents.userId, userId)))
-			.leftJoin(
-				oauthRefreshTokens,
-				and(eq(oauthRefreshTokens.clientId, oauthClients.clientId), eq(oauthRefreshTokens.userId, userId)),
+
+		// Include consent-only registrations and rotated tokens until they are revoked.
+		const grantedClientIds = transaction
+			.select({ clientId: oauthConsents.clientId })
+			.from(oauthConsents)
+			.where(eq(oauthConsents.userId, userId))
+			.union(
+				transaction
+					.select({ clientId: oauthRefreshTokens.clientId })
+					.from(oauthRefreshTokens)
+					.where(and(eq(oauthRefreshTokens.userId, userId), isNull(oauthRefreshTokens.revoked))),
 			)
-			.where(or(isNotNull(oauthConsents.id), isNotNull(oauthRefreshTokens.id)))
+
+		// Group only the registrations that can still grant this user access.
+		const clientRows = await transaction
+			.select(aiAgentClientColumns)
+			.from(oauthClients)
+			.where(inArray(oauthClients.clientId, grantedClientIds))
+		// Match every registered host in the requested app group.
 		const clientIds = clientRows
 			.filter((client) => toAiAgentIdentity(client).id === aiAgentId)
 			.map((client) => client.clientId)
@@ -102,7 +125,13 @@ export async function revokeConnectedAiAgent({
 		await transaction
 			.update(oauthRefreshTokens)
 			.set({ revoked: new Date() })
-			.where(and(eq(oauthRefreshTokens.userId, userId), inArray(oauthRefreshTokens.clientId, clientIds)))
+			.where(
+				and(
+					eq(oauthRefreshTokens.userId, userId),
+					isNull(oauthRefreshTokens.revoked),
+					inArray(oauthRefreshTokens.clientId, clientIds),
+				),
+			)
 		// remove the matching consents
 		await transaction
 			.delete(oauthConsents)
@@ -142,15 +171,10 @@ async function loadLiveAiAgentRegistrations(
 }
 
 // history labels were derived from the authenticated registration at confirmation time
-function appendDisconnectedAiAgent(byIdentity: Map<string, ConnectedAiAgent>, config: Record<string, unknown>): void {
-	// require an OAuth client id and a string or null app domain
-	if (
-		config.delivery !== "oauth" ||
-		typeof config.clientId !== "string" ||
-		(config.appDomain !== null && typeof config.appDomain !== "string")
-	) {
-		return
-	}
+function appendDisconnectedAiAgent(
+	byIdentity: Map<string, ConnectedAiAgent>,
+	config: { clientId: string; appDomain: string | null },
+): void {
 	// derive an identity from the domain or client
 	const identity =
 		config.appDomain === null

@@ -1,5 +1,5 @@
 // the admin console's teams table: each team's visibility, members and topics subtables, and its topics' spend
-import { fetchAdminTeamMembers, fetchAdminTeamTopics } from "@carlnotes/client/billingClient"
+import { fetchAdminTeamMembers, fetchAdminTeamTopics } from "@carlnotes/client/adminClient"
 import type { AdminTeamRow } from "@carlnotes/contracts/admin"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
 import { expect, mocked } from "storybook/test"
@@ -53,9 +53,18 @@ const meta = {
 	component: AdminTeamsTable,
 	args: { teams: ADMIN_TEAM_ROW_FIXTURES },
 	parameters: { session: "admin" },
-	// a team's subtables load its members and topics from the mocked billing client
+	// a team's subtables load its members and topics from the mocked admin client
 	beforeEach: () => {
-		mocked(fetchAdminTeamMembers).mockResolvedValue(TEAM_MEMBER_FIXTURES)
+		mocked(fetchAdminTeamMembers).mockResolvedValue({
+			members: TEAM_MEMBER_FIXTURES,
+			nextCursor: null,
+			totals: {
+				rowCount: TEAM_MEMBER_FIXTURES.length,
+				activeCount: TEAM_MEMBER_FIXTURES.length,
+				leaderCount: 1,
+				shownCount: TEAM_MEMBER_FIXTURES.length - 1,
+			},
+		})
 		mocked(fetchAdminTeamTopics).mockResolvedValue({
 			topics: OWNER_TOPIC_FIXTURES,
 			page: 0,

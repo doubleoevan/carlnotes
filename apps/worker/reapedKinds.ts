@@ -1,13 +1,3 @@
-import {
-	notifyInspectionEnding,
-	recoverInterruptedInspection,
-} from "@carlnotes/pipeline/inspections/inspectionPublication"
-// the six kinds of row that the sweep's reaper reaps, each with the read of its rows past their limit, the restart
-// of a row's work, and the write that fails a row for good, and the sweep's reap of them all. each limit is the kind's
-// workflow's longest run from stageTimeouts.ts and the reaper's margin.
-// ponytail: each kind's read scans its table once a sweep, except the podcast episodes' and the Inspections', which
-// have an index. give a kind a partial index on its status if its table passes a few hundred thousand rows
-
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import type { InspectionStage } from "@carlnotes/contracts/inspections"
 import { toInspectionWorkflowId } from "@carlnotes/contracts/inspectionWork"
@@ -20,12 +10,14 @@ import { podcastEpisodes, topicVideos } from "@carlnotes/db/schema/podcast"
 import { scans } from "@carlnotes/db/schema/scans"
 import { topicImageRenders } from "@carlnotes/db/schema/topicImages"
 import { topicPostDiscussions } from "@carlnotes/db/schema/topicPosts"
-import { attachments } from "@carlnotes/db/schema/topics"
+import {
+	notifyInspectionEnding,
+	recoverInterruptedInspection,
+} from "@carlnotes/pipeline/inspections/inspectionPublication"
 import { endFailedInspection } from "@carlnotes/pipeline/inspections/inspectionStages"
 import { restartInspection } from "@carlnotes/pipeline/inspections/restartInspection"
 import { failPodcastEpisode } from "@carlnotes/pipeline/podcast/publishPodcastEpisode"
 import {
-	MAX_ATTACHMENT_PROCESSING_MS,
 	MAX_INSPECTION_MS,
 	MAX_PODCAST_EPISODE_RECORDING_MS,
 	MAX_TOPIC_IMAGE_RENDER_MS,
@@ -34,11 +26,9 @@ import {
 	REAPER_MARGIN_MS,
 } from "@carlnotes/pipeline/stageTimeouts"
 import {
-	startAttachmentWorkflow,
 	startPodcastEpisodeRecordingWorkflow,
 	startTopicImageWorkflow,
 	startTopicPostDiscussionWorkflow,
-	toAttachmentWorkflowId,
 	toTopicImageWorkflowId,
 	toTopicPostDiscussionWorkflowId,
 } from "@carlnotes/pipeline/temporalClient"
@@ -60,8 +50,8 @@ import {
 	toStartedBeforeFilter,
 } from "./reaper"
 import { toScanTrigger } from "./scanQueue"
+import { STALE_ATTACHMENTS, STALE_CHAT_ATTACHMENTS, STALE_ROOM_IMAGES } from "./staleAttachments"
 import { loadCreatedStaleRows, recordRestart } from "./staleWorkRows"
-import { failAttachment } from "./workflows/processAttachmentActivities"
 import { isTopicPodcastEpisodeVideoEnabled } from "./workflows/recordPodcastEpisodeActivities"
 
 // a podcast episode still recording past its limit, with what a restart of its recording takes: its Scan, its Topic,
@@ -354,37 +344,6 @@ export const STALE_TOPIC_IMAGE_RENDERS: ReapedKind<StaleTopicImageRenderRow> = {
 	failRow: deleteStaleTopicImageRender,
 }
 
-// start an attachment's processing again on its own row and its stored file, then record the restart
-async function restartAttachmentProcessing({ id }: StaleRow): Promise<RestartOutcome> {
-	await startAttachmentWorkflow(id)
-	return recordRestart(attachments, id, "pending")
-}
-
-// fail an attachment that is still pending, as its own workflow fails it, and report it
-async function failStaleAttachment({ id }: StaleRow, reason: string): Promise<void> {
-	await failAttachment(id, reason, true)
-	reportError(new Error("an attachment never finished processing and was failed"), "worker", {
-		attachmentId: id,
-		reason,
-	})
-}
-
-// the attachments stuck pending
-export const STALE_ATTACHMENTS: ReapedKind<StaleRow> = {
-	name: "attachment",
-	stage: "worker",
-	limitMs: MAX_ATTACHMENT_PROCESSING_MS + REAPER_MARGIN_MS,
-	loadStaleRows: (startedBefore) =>
-		loadCreatedStaleRows({
-			table: attachments,
-			status: "pending",
-			toWorkflowId: toAttachmentWorkflowId,
-			startedBefore,
-		}),
-	restartWork: restartAttachmentProcessing,
-	failRow: failStaleAttachment,
-}
-
 // reap one kind's rows, with the signal that the sweep's lease aborts
 type ReapKind = (signal?: AbortSignal) => Promise<ReapSummary>
 
@@ -395,6 +354,8 @@ const REAPED_KINDS: Record<string, ReapKind> = {
 	films: (signal) => reapStaleRows({ reapedKind: STALE_TOPIC_VIDEOS, signal }),
 	"topic post discussions": (signal) => reapStaleRows({ reapedKind: STALE_TOPIC_POST_DISCUSSIONS, signal }),
 	"topic image renders": (signal) => reapStaleRows({ reapedKind: STALE_TOPIC_IMAGE_RENDERS, signal }),
+	"chat attachments": (signal) => reapStaleRows({ reapedKind: STALE_CHAT_ATTACHMENTS, signal }),
+	"room images": (signal) => reapStaleRows({ reapedKind: STALE_ROOM_IMAGES, signal }),
 	attachments: (signal) => reapStaleRows({ reapedKind: STALE_ATTACHMENTS, signal }),
 }
 

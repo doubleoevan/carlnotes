@@ -16,7 +16,6 @@ import { withAvatarVersion } from "../avatars"
 import { loadTopicChatMentions } from "../chat/mentions"
 import { loadPrivateInspectionNames } from "../inspection/inspectionTopicNames"
 import { loadInspectionTopicPageFields } from "../inspection/inspectionTopicPage"
-import { loadPendingTopicInviteEmails } from "../invite/invites"
 import { loadTopicPodcast } from "../podcast/helpers"
 import { loadPublishedAndNewestPodcastEpisodeRows } from "../podcast/podcastEpisodeRows"
 import { loadPageCommentThread } from "../social/pageCommentThread"
@@ -59,12 +58,8 @@ type TopicPageWithHeadRows = { topicPage: TopicResponse; topicHeadRows: TopicPag
  * A signed-out visitor may view a public topic, with no consumed state and no owner extras.
  */
 export async function loadTopicPage(userId: string | null, topicId: string): Promise<TopicResponse | null> {
-	const topicPage = (await loadTopicPageWithHeadRows(userId, topicId, { topicPostsPage: null }))?.topicPage ?? null
-	// Internal editor reads reconcile every pending address when saving.
-	if (topicPage?.isTopicOwner && topicPage.inviteCursor) {
-		topicPage.inviteEmails = await loadPendingTopicInviteEmails(topicId)
-	}
-	return topicPage
+	// MCP edits save only named fields. Keep the preview and its continuation together.
+	return (await loadTopicPageWithHeadRows(userId, topicId, { topicPostsPage: null }))?.topicPage ?? null
 }
 
 /**
@@ -131,6 +126,8 @@ export async function loadTopicPageWithHeadRows(
 		homeTopics,
 		// an inspection Topic's kind, repository line, and what the user may do there
 		inspectionTopicPageFields,
+		publishedSkill,
+		privateNames,
 	] = await traceRequestStage("topic_page.reads", () =>
 		Promise.all([
 			// the user's access and the findings it gates
@@ -173,6 +170,9 @@ export async function loadTopicPageWithHeadRows(
 			loadHomeTopicsForUser(userId, topic.homeOrder),
 			// an inspection Topic's fields, none for a Topic that runs Scans
 			loadInspectionTopicPageFields(userId, topic),
+			// Read the public Skill and private display name once the Topic has passed the gate.
+			readSkill(topic),
+			loadPrivateInspectionNames(userId ? [topic] : []),
 		]),
 	)
 
@@ -217,12 +217,11 @@ export async function loadTopicPageWithHeadRows(
 		return null
 	}
 	const { userId: ownerUserId, username, avatarSource, avatarKey } = topicWithOwner.owner
-	const privateNames = await loadPrivateInspectionNames(userId ? [topic] : [])
 	const topicPage: TopicResponse = {
 		topicKind: topic.topicKind,
 		packageSkill: topic.packageSkill,
 		skillVersion: topic.skillVersion,
-		publishedSkill: await readSkill(topic),
+		publishedSkill,
 		// the topic identity and its editable fields
 		id: topic.id,
 		name: privateNames.get(topic.id) ?? topic.name,
@@ -312,7 +311,7 @@ type StartTopicFindingsAndPodcastReadsOptions = {
 	topic: typeof topics.$inferSelect
 	userId: string | null
 	isPoll: boolean
-	pageScanIds?: Promise<ReadonlySet<string>>
+	pageScanIds: Promise<ReadonlySet<string>>
 }
 
 // the topic page's findings read with its reactions, and its podcast, started together. the published podcast episodes
@@ -329,7 +328,7 @@ function startTopicFindingsAndPodcastReads({
 	// a failed podcast episode read fails the podcast, so the reaction read goes on without those targets.
 	// Include only the episodes shown with this page of scans and the podcast preview.
 	const publishedAndNewestPodcastEpisodeRows = isPodcastEpisodeRecordingConfigured()
-		? Promise.resolve(pageScanIds).then((scanIds) => loadPublishedAndNewestPodcastEpisodeRows(topic, userId, scanIds))
+		? pageScanIds.then((scanIds) => loadPublishedAndNewestPodcastEpisodeRows(topic, userId, scanIds))
 		: undefined
 	const podcastEpisodeReactionTargets = publishedAndNewestPodcastEpisodeRows?.then(
 		({ publishedPodcastEpisodeRows }) =>

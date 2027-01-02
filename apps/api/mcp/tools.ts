@@ -30,6 +30,7 @@ import { registerTopicContextTool } from "./topicContextTool"
 import { registerTopicEditTools } from "./topicEditTools"
 import { registerTopicImageTool } from "./topicImageTool"
 import { registerTopicMemoriesTool } from "./topicMemoriesTool"
+import { registerTopicPageTools } from "./topicPageTools"
 import { registerTopicPostTools } from "./topicPostTools"
 import {
 	listSimilarTopics,
@@ -53,6 +54,8 @@ export function registerTools(registerToolsOptions: RegisterToolsOptions): void 
 	registerMcpUiResources(registerToolsOptions.mcpServer)
 	registerReadTools(registerToolsOptions)
 	registerFeedbackTools(registerToolsOptions)
+	// Serve additional names to open Topic views.
+	registerTopicPageTools(registerToolsOptions)
 	registerTopicEditTools(registerToolsOptions)
 	registerTopicImageTool(registerToolsOptions)
 	registerTopicAttachmentTool(registerToolsOptions)

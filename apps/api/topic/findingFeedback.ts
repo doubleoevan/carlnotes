@@ -3,15 +3,17 @@
 import { type DbHandle, db } from "@carlnotes/db"
 import { bookmarks, consumptions, findingFeedback, findings, findingViews } from "@carlnotes/db/schema/scans"
 import { topics } from "@carlnotes/db/schema/topics"
-import { saveTopicVectorsReportingFailure } from "@carlnotes/pipeline/topicIndexing"
+import { pendingTopicVectors } from "@carlnotes/db/schema/vectors"
+import { refreshRatedTopic } from "@carlnotes/pipeline/pendingTopicVectors"
 import { trackEvent } from "@carlnotes/server/analytics"
 import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm"
+import { trackBackgroundWork } from "../backgroundWork"
 import type { AnalyticsProperties } from "../currentUser"
 import { canBookmarkFinding, canRateFinding, isTopicFindingVisible } from "./findingPermissions"
 import { toTopicRole } from "./permissions"
 
 /**
- * Sets a topic finding's rating to thumbs up or down, or clears it, and saves its topic's vectors again. Returns false
+ * Sets a topic finding's rating to thumbs up or down, or clears it, and queues a new mean if visibility changes. Returns false
  * if the user may not rate.
  */
 export async function setRating(
@@ -35,21 +37,38 @@ export async function setRating(
 				sql<string | null>`case when ${findings.ratedByUserId} = ${userId} then ${findings.ratingNote}
 				when ${findings.ratingNote} is not null then '' end`)
 
-	// skip a second clear when the finding has no rating
-	const [ratedFindingRow] = await db
-		.update(findings)
-		.set({ rating, ratingNote, ...snapshot })
-		.where(
-			rating === null
-				? sql`${findings.id}=${findingId} and ${findings.rating} is not null`
-				: eq(findings.id, findingId),
-		)
-		.returning({ topicId: findings.topicId })
+	// Lock the Finding so simultaneous votes compare with the last committed rating.
+	const ratedFindingRow = await db.transaction(async (transaction) => {
+		const [previous] = await transaction
+			.select({ topicId: findings.topicId, rating: findings.rating })
+			.from(findings)
+			.where(eq(findings.id, findingId))
+			.for("update")
+		// Skip a deleted Finding or a second clear.
+		if (!previous || (previous.rating === null && rating === null)) {
+			return null
+		}
 
-	// save the topic's vectors again. a rating to or from down changes its mean and its shown count, and a failed save
-	// is reported and never fails the rating
-	if (ratedFindingRow) {
-		await saveTopicVectorsReportingFailure(ratedFindingRow.topicId)
+		// Save notes and rater details even when the vote did not change.
+		await transaction
+			.update(findings)
+			.set({ rating, ratingNote, ...snapshot })
+			.where(eq(findings.id, findingId))
+		const shouldRefresh = (rating === "down") !== (previous.rating === "down")
+		if (shouldRefresh) {
+			// Replace the pending revision in the same commit as the change to the shown Findings.
+			const revision = crypto.randomUUID()
+			await transaction
+				.insert(pendingTopicVectors)
+				.values({ topicId: previous.topicId, revision })
+				.onConflictDoUpdate({ target: pendingTopicVectors.topicId, set: { revision } })
+		}
+		return { topicId: previous.topicId, shouldRefresh }
+	})
+
+	// Let the worker retry after a failed refresh or process exit.
+	if (ratedFindingRow?.shouldRefresh) {
+		trackBackgroundWork(refreshRatedTopic(ratedFindingRow.topicId))
 	}
 
 	// distinguish clearing a rating from setting one

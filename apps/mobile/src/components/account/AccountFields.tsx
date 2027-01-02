@@ -83,7 +83,14 @@ export const USER_BLOCKS_ELEMENTS: UserBlocksElements = {
 	Heading: ACCOUNT_FIELD_ELEMENTS.Heading,
 	Text: ACCOUNT_FIELD_ELEMENTS.Text,
 	Button: ({ label, onPress, isDisabled }) => (
-		<Button variant="outline" size="sm" accessibilityLabel={label} onPress={onPress} disabled={isDisabled}>
+		<Button
+			variant="outline"
+			size="sm"
+			hasFullTouchTarget
+			accessibilityLabel={label}
+			onPress={onPress}
+			disabled={isDisabled}
+		>
 			<Text>{label}</Text>
 		</Button>
 	),

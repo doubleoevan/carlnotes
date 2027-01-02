@@ -88,7 +88,7 @@ test.each([["comment", "comments"]] as const)("removing a reported %s deletes it
 		if (text.includes('from "reports"')) {
 			return [["report-1", subjectKind, "subject-1", "author-1"]]
 		}
-		return text.includes('from "comment_mentions"') ? [["user-ava"]] : []
+		return text.includes('from "comment_mentions"') ? [["comment-1", "user-ava"]] : []
 	})
 
 	// the removal, with the delete of the cached reads spied

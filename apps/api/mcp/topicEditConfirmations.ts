@@ -23,6 +23,7 @@ type TopicEditConfirmationOptions = {
 	topicEdit: ProposeTopicEditPayload
 	topicTeamChange: TopicTeamChange | null
 	editableTopicFields: EditableTopicFields
+	pendingInvites?: { count: number; latest: string | null }
 }
 
 /**
